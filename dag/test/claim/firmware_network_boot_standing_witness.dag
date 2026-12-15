@@ -17,7 +17,7 @@ import std.optional { Optional, Present, Absent }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, CensusSelector, rows_all, row_count, row_located_blocking_eq, row_census_pair,
   selector_classes, selector_located, severity_blocking, cmp_eq, cmp_at_least,
-  census_relation_count_delta, delta_cmp_at_least, single_module_fixture, inline_fixture_module,
+  census_relation_count_delta, delta_cmp_at_least, single_module_fixture, inline_fixture_module, measure_occurrences,
 }
 // THE FRONTIER IS WITNESSED, NOT ASSERTED IN PROSE: the witness reads the bound triggers and
 // states what their status is TODAY, so the day the probe lands, this is the thing that changes.
@@ -2273,9 +2273,9 @@ data lawful_verdict_source: String = verdict_probe_hdr + "\nfn honest_observatio
 // have been rung inflation inside my own evidence -- the exact defect, so the claim here is written to what a probe executed rather than to what the type appears to say.
 test data no_foreign_module_may_write_a_verdict_by_hand: CompileFixtureRow =
   rows_all(rows: [
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_evidence_only_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_ready_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: lawful_verdict_source)), selector: sole_ctor_selector(), cmp: cmp_eq(), k: 0)
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_evidence_only_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_ready_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: lawful_verdict_source)), selector: sole_ctor_selector(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
   ])
 
 // THE THREE-SOURCE SEAL MEASUREMENT, asserted as a DELTA. What is claimed is
@@ -2287,12 +2287,12 @@ test data no_foreign_module_may_write_a_verdict_by_hand: CompileFixtureRow =
 // SOMETHING before this change and can tell how much of the refusal the change added.
 test data the_conclusion_seal_is_a_wall_measured_as_a_delta_not_a_lone_count: CompileFixtureRow =
   rows_all(rows: [
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_evidence_only_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: rewrap_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: passthrough_source)), selector: sole_ctor_selector(), cmp: cmp_eq(), k: 0),
-    row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: rewrap_source)), source_b: passthrough_source, relation: census_relation_count_delta(selector: sole_ctor_selector(), cmp: delta_cmp_at_least(), k: 1)),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_ready_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: lawful_verdict_source)), selector: sole_ctor_selector(), cmp: cmp_eq(), k: 0)
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_evidence_only_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: rewrap_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: passthrough_source)), selector: sole_ctor_selector(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+    row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: rewrap_source)), source_b: passthrough_source, relation: census_relation_count_delta(selector: sole_ctor_selector(), cmp: delta_cmp_at_least(), k: 1, measure: measure_occurrences())),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_ready_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: lawful_verdict_source)), selector: sole_ctor_selector(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
   ])
 
 // (2) CUSTODY OF THE CALL ROUTE, and the swapped-conclusion case in one: a caller that RESPECTS
@@ -2338,7 +2338,7 @@ test fn the_probe_header_pins_the_secure_boot_leaf_import_line() -> Bool {
 }
 
 test data no_foreign_module_may_call_the_verdict_mint_directly: CompileFixtureRow =
-  row_count(fixture: single_module_fixture(inline_fixture_module(content: direct_mint_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "prepare", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: direct_mint_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "prepare", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 
 // THE JOIN, TESTED DIRECTLY, ALL FIVE ARMS. This is the seam's most load-bearing function after
 // `decide` -- every Ready in the module passes through it -- so each arm is pinned with its fields,
@@ -3680,4 +3680,4 @@ test fn an_unread_unit_selects_the_first_refusal() -> Bool {
 data old_selection_shape_source: String = "module probe_old_selection\nimport std.optional { Absent }\nimport gunbc.firmware_network_boot_standing { AdmissibleRouteSelection, Executable }\nfn old_shape() -> AdmissibleRouteSelection {\n  Executable { executable: Absent, first_refusal: Absent }\n}\n"
 
 test data the_old_disagree_shape_is_refused_by_the_compiler: CompileFixtureRow =
-  row_count(fixture: single_module_fixture(inline_fixture_module(content: old_selection_shape_source)), selector: selector_located(diagnostic_class: "FieldNotFound", subject_name: "executable", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: old_selection_shape_source)), selector: selector_located(diagnostic_class: "FieldNotFound", subject_name: "executable", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())

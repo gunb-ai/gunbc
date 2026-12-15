@@ -4,7 +4,8 @@ import std.types { String, Int, Bool }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, inline_fixture_module, single_module_fixture, row_count, row_located_blocking_eq, selector_classes, severity_blocking, cmp_eq, cmp_at_least,
-CensusSelector, }
+CensusSelector, measure_occurrences,
+}
 
 fn parse_error_selector() -> CensusSelector {
   selector_classes(classes: ["ParseError"], severity: severity_blocking())
@@ -69,7 +70,7 @@ test data a_record_literal_assigning_one_field_twice_refuses: CompileFixtureRow 
   row_count(
       fixture: single_module_fixture(inline_fixture_module(content: red_duplicate_field_source)),
       selector: parse_error_selector(),
-      cmp: cmp_at_least(), k: 1)
+      cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 
 // THE REFUSAL IS ABOUT THE REPEATED KEY AND NAMES BOTH POSITIONS. A ParseError count alone is
 // satisfied by any malformed source; this reads the refusal's own subject, which for a parse error
@@ -84,4 +85,4 @@ test data the_same_literal_assigning_each_field_once_is_accepted: CompileFixture
   row_count(
       fixture: single_module_fixture(inline_fixture_module(content: green_each_field_once_source)),
       selector: parse_error_selector(),
-      cmp: cmp_eq(), k: 0)
+      cmp: cmp_eq(), k: 0, measure: measure_occurrences())

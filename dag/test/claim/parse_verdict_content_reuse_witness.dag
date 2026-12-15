@@ -1,0 +1,165 @@
+// THE CONTENT-KEYED PARSE-VERDICT REUSE, DECIDED WHERE IT IS DECIDED.
+//
+// WHY THIS CARRIER EXISTS HERE AND NOT UNDER src/v2/test/claim. The controls that decide whether a module
+// reuses are tests over v2 modules (v2.cli.population_verbs, v2.cli.parse_verdict_reuse), and after
+// gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12 the native
+// route stops at TYPED: a test module under src/v2/test/claim earns no EXECUTED verdict through the
+// interpreter. These four rows are the reuse ruling's own guards, so they run where the seed claim route
+// executes them -- in dag/test/claim, over the same v2 modules, the way test.claim.native_frontier_ceiling_witness
+// does. They decide the same standing the walk decides, on fixtures, with no cache and no workflow: what is
+// under test is the DECISION, not the transport.
+//
+// THE RULING THEY SERVE: gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01. The
+// restore now locates a publication by the compiler identity and the walked population's content digest, and
+// falls back to the compiler-identity PREFIX; these rows pin why that is safe -- a module still stands only on
+// its own sealed source digest and the compiler that produced it, so what a prefix can buy is a MISS, never a
+// verdict. Each row is named for the near-identity it kills.
+module test.claim.parse_verdict_content_reuse_witness
+
+import std.types { Bool, List, String }
+import std.optional { Absent, Optional, Present, optional_present }
+import gunbc.parse_population_refusals { RefusalClass }
+import gunbc.parse_verdict_schema {
+  ParseVerdictStanding,
+  Reused,
+  MissIdentityAbsent,
+  MissIdentityMismatch,
+  MissEntryAbsent,
+  MissDigestUnseen,
+  MissDeclaredRefused,
+  parse_verdict_stored_accepted_line,
+  parse_verdict_restore_cache_key_basename,
+}
+import v2.std.read_set { DigestAcceptsAbsent }
+import v2.cli.parse_verdict_reuse {
+  ParseVerdictBase,
+  parse_verdict_receipt_lines,
+  parse_verdict_reuse_counts_text,
+}
+import v2.cli.population_verbs {
+  PopulationBegun,
+  PopulationDeclarationDuplicated,
+  PopulationParse,
+  ParseVerdictReuse,
+  population_parse_begin,
+  population_parse_counted,
+  population_parse_standing,
+  parse_verdict_reuse_off,
+  parse_verdict_reuse_requested,
+}
+
+data fixture_compiler_identity: String = "content-reuse-fixture-compiler"
+data fixture_unseen_digest: String = "digest-the-recording-never-sealed"
+
+// One recording, written the way the walk writes it, over two modules whose contents are digests d-one and
+// d-two. The publication's own name is a CONTENT key -- compiler identity and population digest -- never a
+// sha, which is what the record step now carries.
+fn recording() -> String {
+  concat(
+    parse_verdict_stored_accepted_line(module_path: "dag:c/one.dag", source_digest: "d-one", compiler: fixture_compiler_identity),
+    concat(
+      "\n",
+      parse_verdict_stored_accepted_line(module_path: "dag:c/two.dag", source_digest: "d-two", compiler: fixture_compiler_identity)
+    )
+  )
+}
+
+fn reuse_of(i_base: Optional<String>, text: Optional<String>) -> ParseVerdictReuse {
+  parse_verdict_reuse_requested(base: ParseVerdictBase {
+    source: optional_present(value: join([fixture_compiler_identity, "-", "population-digest"], "")),
+    i_base: i_base,
+    receipt_lines: match text {
+      Absent => DigestAcceptsAbsent
+      Present { value: t } => parse_verdict_receipt_lines(text: t, current_compiler: fixture_compiler_identity)
+    }
+  })
+}
+
+fn tally_of(reuse: ParseVerdictReuse, classes: List<RefusalClass>) -> PopulationParse {
+  match population_parse_begin(classes: classes, compiler: optional_present(value: fixture_compiler_identity), reuse: reuse) {
+    PopulationBegun { tally: tally } => tally
+    PopulationDeclarationDuplicated { keys: _ } => tally_of(reuse: parse_verdict_reuse_off(), classes: classes)
+  }
+}
+
+fn standing_of(reuse: ParseVerdictReuse, key: String, digest: String) -> Optional<ParseVerdictStanding> {
+  population_parse_standing(tally: tally_of(reuse: reuse, classes: []), key: key, source_digest: digest)
+}
+
+fn standing_is(reuse: ParseVerdictReuse, key: String, digest: String, expected: ParseVerdictStanding) -> Bool {
+  match standing_of(reuse: reuse, key: key, digest: digest) {
+    Present { value: got } => got == expected
+    Absent => false
+  }
+}
+
+// R2, NO WRONG REUSE. A module whose content changed is NOT reused, even though the recording that was
+// restored is the recording this compiler published for this population and its line for that module is
+// present and well-formed. The near-identity it kills: a restore that admitted a module because its PATH was
+// in the recording (or because the key matched) instead of comparing the sealed digest -- which would print a
+// REUSED count for a module whose bytes the recording never saw. The unchanged sibling still stands, so the
+// row also shows the miss is per module and not per unit.
+test fn a_module_whose_content_changed_is_never_reused_though_its_sibling_is() -> Bool {
+  let reuse = reuse_of(i_base: optional_present(value: fixture_compiler_identity), text: optional_present(value: recording()))
+  standing_is(reuse: reuse, key: "dag:c/one.dag", digest: fixture_unseen_digest, expected: MissDigestUnseen)
+    && standing_is(reuse: reuse, key: "dag:c/two.dag", digest: "d-two", expected: Reused)
+}
+
+// R6, REUSE IS PARTIAL, WHICH IS WHAT THE PREFIX IS FOR. One module's content changed (a pull request that
+// touches one file), and every other module in the population still reuses: the counts line reads exactly one
+// re-parse and one reuse, under the content key the restore matched. The near-identity it kills: a reuse that
+// is all-or-nothing on the unit -- the sha-keyed shape this ruling replaced, where one changed file meant the
+// key missed and 10,771 modules were re-parsed. If the fallback were dropped, or the standing demanded the
+// whole population digest, the first conjunct survives and this one fails.
+test fn one_changed_module_reuses_every_unchanged_module_and_counts_both() -> Bool {
+  let reuse = reuse_of(i_base: optional_present(value: fixture_compiler_identity), text: optional_present(value: recording()))
+  let tally = tally_of(reuse: reuse, classes: [])
+  let after_one = population_parse_counted(
+    tally: population_parse_counted(tally: tally, standing: standing_of(reuse: reuse, key: "dag:c/one.dag", digest: fixture_unseen_digest)),
+    standing: standing_of(reuse: reuse, key: "dag:c/two.dag", digest: "d-two")
+  )
+  parse_verdict_reuse_counts_text(counts: after_one.reuse.counts)
+    == "parse-verdict reuse: source=content-reuse-fixture-compiler-population-digest reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=1 miss_declared_refused=0"
+}
+
+// R3, A DECLARED REFUSAL NEVER REUSES. A module the roster declares refused has NO parse result, so a stored
+// line that says it parsed is a contradiction to be reported, not a licence to skip the parse -- even when its
+// digest and compiler match exactly. The near-identity it kills: moving the declared check behind the reuse
+// decision, which would let a stale receipt silence a declaration the walk is required to re-earn.
+test fn a_declared_refused_module_reuses_nothing_even_on_an_exact_line() -> Bool {
+  let reuse = reuse_of(i_base: optional_present(value: fixture_compiler_identity), text: optional_present(value: recording()))
+  let classes = [RefusalClass { drop: "fixture_drop_c", cause: "parse_g0_tokens_remain", keys: ["dag:c/two.dag"] }]
+  standing_is(reuse: reuse, key: "dag:c/two.dag", digest: "d-two", expected: Reused)
+    && match population_parse_standing(tally: tally_of(reuse: reuse, classes: classes), key: "dag:c/two.dag", source_digest: "d-two") {
+      Present { value: got } => got == MissDeclaredRefused
+      Absent => false
+    }
+}
+
+// R5, THE COMPILER IDENTITY STILL BINDS, IN BOTH DIRECTIONS. The restore may fall back to whatever the newest
+// publication under this compiler prefix is, but a module stands only while the restored recording's generator
+// identity IS this run's compiler: a mismatch is a typed miss, and a recording that was never published at all
+// is a different typed miss. The near-identity it kills: a prefix restore that treated "we found some entry"
+// as "the entry is ours" -- which would reuse another compiler's parse verdicts, the one outcome the content
+// ruling cannot allow, since a verdict is a product of a specific compiler.
+test fn a_publication_from_another_compiler_or_none_at_all_is_a_typed_miss() -> Bool {
+  standing_is(
+    reuse: reuse_of(i_base: optional_present(value: "another-compiler-identity"), text: optional_present(value: recording())),
+    key: "dag:c/two.dag",
+    digest: "d-two",
+    expected: MissIdentityMismatch
+  )
+    && standing_is(
+      reuse: reuse_of(i_base: Absent, text: optional_present(value: recording())),
+      key: "dag:c/two.dag",
+      digest: "d-two",
+      expected: MissIdentityAbsent
+    )
+    && standing_is(
+      reuse: reuse_of(i_base: optional_present(value: fixture_compiler_identity), text: Absent),
+      key: "dag:c/two.dag",
+      digest: "d-two",
+      expected: MissEntryAbsent
+    )
+    && string_contains(s: parse_verdict_reuse_counts_text(counts: reuse_of(i_base: Absent, text: Absent).counts), pattern: "source=")
+}

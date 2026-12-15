@@ -219,11 +219,11 @@ use crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::{
     QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared,
 };
 pub use crate::v1_compiler_infer_emit_info::{
-    add_emit_item_summary, build_enum_field_summaries, build_struct_field_summaries,
-    close_fn_fields, derive_variant_to_enum, empty_emit_graph_info, empty_type_decl_index,
-    empty_type_summary_index, is_enum_in_summaries, lookup_emit_type_summary,
-    type_decl_index_with_qualified_names, type_summary_lookup, EmitGraphInfo, EmitInfoBuildState,
-    TypeRepr, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion,
+    add_emit_item_summary, close_fn_fields, derive_variant_to_enum, empty_emit_graph_info,
+    empty_type_decl_index, empty_type_summary_index, is_enum_in_summaries,
+    lookup_emit_type_summary, type_decl_index_with_qualified_names, type_summary_lookup,
+    EmitGraphInfo, EmitInfoBuildState, TypeRepr, TypeSummary, TypeSummaryIndex, TypeSummaryLookup,
+    TypeSummaryQuestion,
 };
 pub use crate::v1_compiler_infer_env::empty_type_env;
 use crate::v1_compiler_infer_env::GlobalBareLookupState::{
@@ -237,27 +237,28 @@ use crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomPr
 pub use crate::v1_compiler_infer_env::{
     alias_rhs_head_of_declaration, bare_name_miss_diagnostic, binding_declares_name,
     build_unit_variant_index, carried_declaration_ref, census_declaration_type_env,
-    declaration_named_by_type_name, declaration_node_of_ref, declaration_provenance_of_ref,
-    declaration_ref_of_declaration_node, declaration_ref_of_type_node,
-    declaration_substitution_basis, declared_module_owner, effective_visible_binding,
-    empty_symbol_index, empty_type_env_cache, env_with_type_variable_bindings,
-    generic_actual_position_type, global_bare_is_ambiguous, global_bare_lookup_candidates,
-    global_bare_strict_ambiguity_candidates, host_text_into_structural_sequence,
-    inductive_fields_for, inductive_fields_list_to_map, is_recursive_type,
-    is_recursive_type_by_name, is_unsolved_type_variable, is_where_refinement_node,
-    kernel_settled_name, listed_import_required_bare_call_blocked, lookup_binding_by_name,
-    lookup_binding_on_chain, lookup_type, lookup_type_by_name, lookup_type_for,
-    lookup_unit_variant_phantom_type, merge_inductive_fields, merge_type_env_cache,
-    merge_type_env_cache_guarded, node_is_kernel_mint_named, node_with_children,
-    node_with_inferred, overlay_skips_kernel_name, parameterized_alias_rhs, put_inductive_field,
-    put_inductive_field_cross, qualified_all_but_last, qualify_borrowed_inferred,
-    qualify_borrowed_type_names, qualify_decl_reference_positions, settled_head_of_declaration,
-    settled_type, settled_type_of_declaration, str_bindings_from_bindings, symbol_index_insert,
-    symbol_index_insert_decl, symbol_index_insert_service, symbol_index_lookup,
-    text_crossing_by_identity, text_representation_by_identity, text_representation_is_text_arm,
-    text_representation_is_unidentified, text_representations_cross, transparent_alias_rhs,
-    type_env_with_equality_by_target, type_reference_declaration,
-    type_reference_declaration_reading, type_reference_declaration_ref,
+    declaration_named_by_type_name, declaration_named_in_module, declaration_node_of_ref,
+    declaration_provenance_of_ref, declaration_ref_of_declaration_node,
+    declaration_ref_of_type_node, declaration_substitution_basis, declared_module_owner,
+    effective_visible_binding, empty_symbol_index, empty_type_env_cache,
+    env_with_type_variable_bindings, generic_actual_position_type, global_bare_is_ambiguous,
+    global_bare_lookup_candidates, global_bare_strict_ambiguity_candidates,
+    host_text_into_structural_sequence, inductive_fields_for, inductive_fields_list_to_map,
+    is_recursive_type, is_recursive_type_by_name, is_unsolved_type_variable,
+    is_where_refinement_node, kernel_settled_name, listed_import_required_bare_call_blocked,
+    lookup_binding_by_name, lookup_binding_on_chain, lookup_type, lookup_type_by_name,
+    lookup_type_for, lookup_unit_variant_phantom_type, merge_inductive_fields,
+    merge_type_env_cache, merge_type_env_cache_guarded, node_is_kernel_mint_named,
+    node_with_children, node_with_inferred, overlay_skips_kernel_name, parameterized_alias_rhs,
+    put_inductive_field, put_inductive_field_cross, qualified_all_but_last,
+    qualify_borrowed_inferred, qualify_borrowed_type_names, qualify_decl_reference_positions,
+    settled_head_of_declaration, settled_type, settled_type_of_declaration,
+    str_bindings_from_bindings, symbol_index_insert, symbol_index_insert_decl,
+    symbol_index_insert_service, symbol_index_lookup, text_crossing_by_identity,
+    text_identity_std_algebra_free_monoid, text_representation_by_identity,
+    text_representation_is_text_arm, text_representation_is_unidentified,
+    text_representations_cross, transparent_alias_rhs, type_env_with_equality_by_target,
+    type_reference_declaration, type_reference_declaration_reading, type_reference_declaration_ref,
     unit_variant_index_shadow_insert, CensusImportRow, GlobalBareCandidate, GlobalBareLookupState,
     GuardedTypeEnvCacheMerge, ServiceCensusEntry, SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache,
     TypeEnvCacheMergeConflict, TypeReferenceDeclarationReading, UnitVariantContribution,
@@ -359,18 +360,18 @@ pub use crate::v1_compiler_infer_types::{
     alias_identity_in_judgment, alias_names_identity_in_judgment, apply_type_substitution,
     arithmetic_carrier_selection, arithmetic_requirement, bare_map_node, bare_set_node,
     build_type_substitution, callable_inferred, callable_return_type, canonical_template_name,
-    child_type_node, collection_carrier_node, declaration_carried_through_resolution,
-    declaration_is_std_optional, emit_map_has, extract_optional_inner_node,
-    for_each_element_type_node, infer_arithmetic_binop_type_node, infer_binop_type_node,
-    infer_literal_node, infer_neg_type_node, is_declared_container_alias_spelling,
-    is_fully_resolved, is_product_type, is_type_expr_annotation, is_unit_like, join_element_type,
-    kernel_profile_lookup, make_callable_type, make_container_type, method_receiver_element_node,
-    node_declaration_file, node_declaration_identity, node_is_collection,
-    node_is_element_collection, node_is_keyed_collection, node_is_set_collection,
-    node_type_compatible, node_type_deps, node_type_equals, node_type_shape, nominal_type_ref,
-    normalize_access_type_node, operand_carrier_ref, prefer_specific_type,
-    resolve_type_variables_from_template, resolved_type, std_optional_declaration_ref,
-    structural_carrier_template_name, template_return_has_variables,
+    child_type_node, collection_carrier_node, container_alias_canonical_spelling,
+    declaration_carried_through_resolution, declaration_is_std_optional, emit_map_has,
+    extract_optional_inner_node, for_each_element_type_node, infer_arithmetic_binop_type_node,
+    infer_binop_type_node, infer_literal_node, infer_neg_type_node,
+    is_declared_container_alias_spelling, is_fully_resolved, is_product_type,
+    is_type_expr_annotation, is_unit_like, join_element_type, kernel_profile_lookup,
+    make_callable_type, make_container_type, method_receiver_element_node, node_declaration_file,
+    node_declaration_identity, node_is_collection, node_is_element_collection,
+    node_is_keyed_collection, node_is_set_collection, node_type_compatible, node_type_deps,
+    node_type_equals, node_type_shape, nominal_type_ref, normalize_access_type_node,
+    operand_carrier_ref, prefer_specific_type, resolve_type_variables_from_template, resolved_type,
+    std_optional_declaration_ref, structural_carrier_template_name, template_return_has_variables,
     template_return_is_receiver_self, type_node_is_callable, unary_arithmetic_requirement,
     ArithmeticRequirement, KernelTypeBuild, TextJudgment, TextNotAskedReason,
 };
@@ -3264,6 +3265,7 @@ pub fn template_field_carrier(sf: Rc<Node>) -> Option<Rc<Node>> {
 pub struct RecordLitExpectedInstantiation {
     pub template_fields: Rc<Vec<Rc<Node>>>,
     pub owner_subst: Rc<HashMap<String, Rc<Node>>>,
+    pub owner_decl: Option<Rc<DeclarationRef>>,
 }
 
 pub fn record_lit_expected_instantiation(
@@ -3330,6 +3332,7 @@ match exp.children.clone().get((pair.0.clone()) as usize).cloned() {
     std::option::Option::None => acc.clone(),
 }
 }),
+    owner_decl: crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(decl.clone(), si.clone(), scope.type_env.clone()),
 })),
 }
                                     }
@@ -3360,6 +3363,66 @@ pub fn record_lit_instantiated_fields(
     }
 }
 
+pub fn stamp_record_self_ref_template_head(
+    t: Rc<Node>,
+    owner_decl: Option<Rc<DeclarationRef>>,
+    env: Rc<TypeEnv>,
+) -> Rc<Node> {
+    match owner_decl.clone() {
+        std::option::Option::None => t.clone(),
+        Some(od) => {
+            if ((t.connective.clone() != Connective::NoConnective)
+                || ((t.children.clone().len() as i64) == 0))
+            {
+                t.clone()
+            } else {
+                match t.declaration.clone() {
+                    Some(_) => t.clone(),
+                    std::option::Option::None => {
+                        match crate::v1_compiler_infer_env::declaration_named_in_module(
+                            t.name.clone(),
+                            od.module_path.clone(),
+                            env,
+                        ) {
+                            Some(r) => {
+                                if crate::std_decl_ref::declaration_ref_eq(r.clone(), od.clone()) {
+                                    Rc::new(Node {
+                                        ident: t.ident.clone(),
+                                        occurrence_identity: t.occurrence_identity.clone(),
+                                        name: t.name.clone(),
+                                        span: t.span.clone(),
+                                        ident_span: t.ident_span.clone(),
+                                        children: t.children.clone(),
+                                        connective: t.connective.clone(),
+                                        params: t.params.clone(),
+                                        inferred: t.inferred.clone(),
+                                        return_cardinality: t.return_cardinality.clone(),
+                                        uses: t.uses.clone(),
+                                        body: t.body.clone(),
+                                        transport: t.transport.clone(),
+                                        properties: t.properties.clone(),
+                                        type_annotation: t.type_annotation.clone(),
+                                        is_self_recursive: t.is_self_recursive.clone(),
+                                        has_non_tail_self_call: t.has_non_tail_self_call.clone(),
+                                        match_pattern: t.match_pattern.clone(),
+                                        module_item_kind: t.module_item_kind.clone(),
+                                        declaration_marker: t.declaration_marker.clone(),
+                                        declaration: Some(od.clone()),
+                                        expr_data: t.expr_data.clone(),
+                                    })
+                                } else {
+                                    t.clone()
+                                }
+                            }
+                            std::option::Option::None => t.clone(),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn record_lit_fields_under_instantiation(
     inst: Rc<RecordLitExpectedInstantiation>,
     scope: Rc<InferScope>,
@@ -3383,7 +3446,7 @@ Rc::new(Node {
     params: sf.params.clone(),
     inferred: match applied.clone() {
     Some(t) => Some(Rc::new(InferredNode::Resolved {
-    node: substitute_generics(t.clone(), subst.clone(), si.clone()),
+    node: substitute_generics(stamp_record_self_ref_template_head(t.clone(), inst.owner_decl.clone(), scope.type_env.clone()), subst.clone(), si.clone()),
 })),
     std::option::Option::None => Some(Rc::new(InferredNode::CompilerError {
     message: v1_rt::concat("record_lit_instantiated_fields: template field ".to_string(), v1_rt::concat(sf.name.clone(), " has no resolved type form; the resolver invariant was broken".to_string())),
@@ -15286,12 +15349,43 @@ pub fn annotate_pattern_parent_enums(
                                             ),
                                         })
                                     } else {
-                                        Rc::new(PatternParentReading {
+                                        match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(resolved_scrut_node.clone(), scope.type_env.source_indices.clone(), scope.type_env.clone()) {
+    std::option::Option::None => Rc::new(PatternParentReading {
+    parent_enum: std::option::Option::None,
+    identity: Rc::new(VariantParentIdentity::VariantParentUnrecovered {
+    cause: "the scrutinee's resolved type is not a coproduct declaration".to_string(),
+}),
+}),
+    Some(d) => match crate::v1_compiler_infer_env::settled_head_of_declaration(d.clone(), scope.type_env.source_indices.clone(), scope.type_env.clone(), 16) {
+    std::option::Option::None => Rc::new(PatternParentReading {
+    parent_enum: std::option::Option::None,
+    identity: Rc::new(VariantParentIdentity::VariantParentUnrecovered {
+    cause: "the scrutinee's resolved type is not a coproduct declaration".to_string(),
+}),
+}),
+    Some(head) => match crate::v1_compiler_infer_env::declaration_node_of_ref(head.clone(), scope.type_env.clone()) {
+    std::option::Option::None => Rc::new(PatternParentReading {
+    parent_enum: std::option::Option::None,
+    identity: Rc::new(VariantParentIdentity::VariantParentUnrecovered {
+    cause: "the scrutinee's resolved type is not a coproduct declaration".to_string(),
+}),
+}),
+    Some(target) => if (target.connective.clone() == Connective::Disj) {
+                                    Rc::new(PatternParentReading {
+    parent_enum: Some(crate::v1_std_core::authored_name_at(scope.type_env.source_indices.clone(), target.clone())),
+    identity: variant_parent_identity_of(Some(target.clone()), scope.clone()),
+})
+                                } else {
+                                    Rc::new(PatternParentReading {
     parent_enum: std::option::Option::None,
     identity: Rc::new(VariantParentIdentity::VariantParentUnrecovered {
     cause: "the scrutinee's resolved type is not a coproduct declaration".to_string(),
 }),
 })
+                                },
+},
+},
+}
                                     }
                                 }
                             }
@@ -17265,104 +17359,106 @@ pub fn qualified_path_has_declared_prefix(
     }
 }
 
-pub fn unresolved_qualified_reference_optional(
-    receiver: Rc<Node>,
-    root: String,
-    path: String,
-    span: Rc<SourceSpan>,
+pub fn unshadowed_field_spine(
+    texpr: Rc<Node>,
     scope: Rc<InferScope>,
-) -> Option<Rc<InferResult>> {
-    if ((spine_root_is_shadowed(scope.clone(), root.clone())
-        || name_is_enclosing_declared_type_parameter(root.clone(), scope.clone()))
-        || qualified_path_has_declared_prefix(scope.type_env.symbol_index.clone(), path.clone()))
-    {
-        std::option::Option::None
-    } else {
-        if typed_var_is_unbound(
-            infer_expr(
-                field_access_spine_root_node(receiver),
-                scope.clone(),
-                std::option::Option::None,
-            )
-            .typed
-            .clone(),
-        ) {
-            Some(Rc::new(InferResult {
-                typed: crate::v1_std_core::make_expr_error_node(
-                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                    ExprErrorKind::SemanticExprError,
-                    v1_rt::concat(
-                        v1_rt::concat("unresolved qualified reference '".to_string(), path.clone()),
-                        "'".to_string(),
-                    ),
-                    span.clone(),
-                ),
-                emissions: infer_emissions_of_diagnostics(Rc::new(vec![
-                    crate::v1_std_core::make_error_node(
-                        Rc::new(CompilerDiagnostic::UnresolvedQualifiedReference {
-                            path: path.clone(),
-                            span: span.clone(),
-                        }),
-                        scope.module_name.clone(),
-                    ),
-                ])),
-            }))
-        } else {
-            std::option::Option::None
+) -> Option<Rc<FieldAccessSpine>> {
+    match crate::v1_std_core::field_access_spine(texpr, scope.type_env.source_indices.clone()) {
+        std::option::Option::None => std::option::Option::None,
+        Some(spine) => {
+            if spine_root_is_shadowed(scope.clone(), spine.root.clone()) {
+                std::option::Option::None
+            } else {
+                Some(spine.clone())
+            }
         }
     }
 }
 
-pub fn qualified_value_projection(
-    texpr: Rc<Node>,
+pub fn service_spine_projection(
+    spine: Rc<FieldAccessSpine>,
     scope: Rc<InferScope>,
-    span: Rc<SourceSpan>,
-    expected: Option<Rc<Node>>,
-) -> Option<Rc<InferResult>> {
-    match crate::v1_std_core::field_access_spine(
-        texpr.clone(),
-        scope.type_env.source_indices.clone(),
-    ) {
+) -> Option<Rc<Node>> {
+    match v1_rt::map_get(&scope.service_registry.clone(), spine.dotted.clone()) {
         std::option::Option::None => std::option::Option::None,
-        Some(spine) => match spine_root_is_shadowed(scope.clone(), spine.root.clone()) {
-            true => std::option::Option::None,
-            false => match crate::v1_compiler_infer_env::symbol_index_lookup(
-                scope.type_env.symbol_index.clone(),
-                spine.dotted.clone(),
-            ) {
-                std::option::Option::None => std::option::Option::None,
-                Some(decl) => {
-                    let raw_value_type = match decl.inferred.clone().as_deref().cloned() {
-                        Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
-                        _ => match decl.type_annotation.clone() {
-                            Some(ann) => ann.clone(),
-                            std::option::Option::None => decl.clone(),
-                        },
-                    };
-                    let declared_type = crate::v1_compiler_infer_env::qualify_borrowed_type_names(
-                        raw_value_type,
-                        crate::v1_compiler_infer_env::qualified_all_but_last(spine.dotted.clone()),
-                        scope.type_env.clone(),
-                        v1_rt::rc_empty_map::<String, bool>(),
-                    );
-                    let value_type =
-                        qualified_function_value_type(decl.clone(), declared_type, expected);
-                    Some(ok_infer(crate::v1_std_core::make_named_expr_node(
-                        texpr.occurrence_identity.clone(),
-                        spine.dotted.clone(),
-                        Rc::new(ExprData::ExprVar {
-                            binding_kind: Some(Rc::new(VarBindingKind::FunctionValueBinding)),
-                        }),
-                        Rc::new(vec![]),
-                        Some(Rc::new(InferredNode::Resolved {
-                            node: value_type.clone(),
-                        })),
-                        span,
-                        kernel_span(spine.dotted.clone()),
-                    )))
-                }
-            },
+        Some(_) => Some(crate::v1_compiler_infer_types::nominal_type_ref(
+            spine.dotted.clone(),
+        )),
+    }
+}
+
+pub fn qualified_method_candidate(
+    recv: Rc<Node>,
+    method_name: String,
+    scope: Rc<InferScope>,
+) -> Option<Rc<FieldAccessSpine>> {
+    match unshadowed_field_spine(recv, scope.clone()) {
+        std::option::Option::None => std::option::Option::None,
+        Some(spine) => match service_spine_projection(spine.clone(), scope.clone()) {
+            Some(_) => std::option::Option::None,
+            std::option::Option::None => Some(Rc::new(FieldAccessSpine {
+                root: spine.root.clone(),
+                dotted: v1_rt::concat(
+                    v1_rt::concat(spine.dotted.clone(), ".".to_string()),
+                    method_name.clone(),
+                ),
+            })),
         },
+    }
+}
+
+pub fn unresolved_qualified_reference_optional(
+    receiver: Rc<Node>,
+    spine: Rc<FieldAccessSpine>,
+    span: Rc<SourceSpan>,
+    scope: Rc<InferScope>,
+) -> Option<Rc<InferResult>> {
+    {
+        let path = spine.dotted.clone();
+        if (name_is_enclosing_declared_type_parameter(spine.root.clone(), scope.clone())
+            || qualified_path_has_declared_prefix(
+                scope.type_env.symbol_index.clone(),
+                path.clone(),
+            ))
+        {
+            std::option::Option::None
+        } else {
+            if typed_var_is_unbound(
+                infer_expr(
+                    field_access_spine_root_node(receiver),
+                    scope.clone(),
+                    std::option::Option::None,
+                )
+                .typed
+                .clone(),
+            ) {
+                Some(Rc::new(InferResult {
+                    typed: crate::v1_std_core::make_expr_error_node(
+                        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                        ExprErrorKind::SemanticExprError,
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                "unresolved qualified reference '".to_string(),
+                                path.clone(),
+                            ),
+                            "'".to_string(),
+                        ),
+                        span.clone(),
+                    ),
+                    emissions: infer_emissions_of_diagnostics(Rc::new(vec![
+                        crate::v1_std_core::make_error_node(
+                            Rc::new(CompilerDiagnostic::UnresolvedQualifiedReference {
+                                path: path.clone(),
+                                span: span.clone(),
+                            }),
+                            scope.module_name.clone(),
+                        ),
+                    ])),
+                }))
+            } else {
+                std::option::Option::None
+            }
+        }
     }
 }
 
@@ -17383,62 +17479,82 @@ pub fn qualified_function_value_type(
     }
 }
 
+pub fn projected_variable(
+    texpr: Rc<Node>,
+    name: String,
+    binding: Rc<VarBindingKind>,
+    value_type: Rc<Node>,
+) -> Rc<InferResult> {
+    ok_infer(crate::v1_std_core::make_named_expr_node(
+        texpr.occurrence_identity.clone(),
+        name.clone(),
+        Rc::new(ExprData::ExprVar {
+            binding_kind: Some(binding.clone()),
+        }),
+        Rc::new(vec![]),
+        Some(Rc::new(InferredNode::Resolved {
+            node: value_type.clone(),
+        })),
+        texpr.span.clone(),
+        kernel_span(name.clone()),
+    ))
+}
+
 pub fn qualified_or_service_projection(
     texpr: Rc<Node>,
     scope: Rc<InferScope>,
-    span: Rc<SourceSpan>,
     expected: Option<Rc<Node>>,
 ) -> Option<Rc<InferResult>> {
-    match qualified_value_projection(texpr.clone(), scope.clone(), span.clone(), expected) {
-        Some(proj) => Some(proj.clone()),
-        std::option::Option::None => match service_spine_projection(texpr.clone(), scope.clone()) {
-            std::option::Option::None => match crate::v1_std_core::field_access_spine(
-                texpr.clone(),
-                scope.type_env.source_indices.clone(),
-            ) {
-                std::option::Option::None => std::option::Option::None,
-                Some(spine) => unresolved_qualified_reference_optional(
-                    crate::v1_std_core::field_access_base(texpr.clone()),
-                    spine.root.clone(),
-                    spine.dotted.clone(),
-                    span.clone(),
-                    scope.clone(),
-                ),
-            },
-            Some(svc_type) => {
-                let svc_name = crate::v1_std_core::authored_name_at(
-                    scope.type_env.source_indices.clone(),
-                    svc_type.clone(),
-                );
-                Some(ok_infer(crate::v1_std_core::make_named_expr_node(
-                    texpr.occurrence_identity.clone(),
-                    svc_name.clone(),
-                    Rc::new(ExprData::ExprVar {
-                        binding_kind: Some(Rc::new(VarBindingKind::ServiceValueBinding)),
-                    }),
-                    Rc::new(vec![]),
-                    Some(Rc::new(InferredNode::Resolved {
-                        node: svc_type.clone(),
-                    })),
-                    span.clone(),
-                    kernel_span(svc_name.clone()),
-                )))
-            }
-        },
-    }
-}
-
-pub fn service_spine_projection(texpr: Rc<Node>, scope: Rc<InferScope>) -> Option<Rc<Node>> {
-    match crate::v1_std_core::field_access_spine(texpr, scope.type_env.source_indices.clone()) {
+    match unshadowed_field_spine(texpr.clone(), scope.clone()) {
         std::option::Option::None => std::option::Option::None,
-        Some(spine) => match spine_root_is_shadowed(scope.clone(), spine.root.clone()) {
-            true => std::option::Option::None,
-            false => match v1_rt::map_get(&scope.service_registry.clone(), spine.dotted.clone()) {
-                std::option::Option::None => std::option::Option::None,
-                Some(_) => Some(crate::v1_compiler_infer_types::nominal_type_ref(
+        Some(spine) => match crate::v1_compiler_infer_env::symbol_index_lookup(
+            scope.type_env.symbol_index.clone(),
+            spine.dotted.clone(),
+        ) {
+            Some(decl) => {
+                let raw = match decl.inferred.clone().as_deref().cloned() {
+                    Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+                    _ => match decl.type_annotation.clone() {
+                        Some(ann) => ann.clone(),
+                        std::option::Option::None => decl.clone(),
+                    },
+                };
+                let declared = crate::v1_compiler_infer_env::qualify_borrowed_type_names(
+                    raw,
+                    crate::v1_compiler_infer_env::qualified_all_but_last(spine.dotted.clone()),
+                    scope.type_env.clone(),
+                    v1_rt::rc_empty_map::<String, bool>(),
+                );
+                let value_type = qualified_function_value_type(decl.clone(), declared, expected);
+                Some(projected_variable(
+                    texpr.clone(),
                     spine.dotted.clone(),
-                )),
-            },
+                    Rc::new(VarBindingKind::FunctionValueBinding),
+                    value_type,
+                ))
+            }
+            std::option::Option::None => {
+                match service_spine_projection(spine.clone(), scope.clone()) {
+                    Some(svc_type) => {
+                        let name = crate::v1_std_core::authored_name_at(
+                            scope.type_env.source_indices.clone(),
+                            svc_type.clone(),
+                        );
+                        Some(projected_variable(
+                            texpr.clone(),
+                            name,
+                            Rc::new(VarBindingKind::ServiceValueBinding),
+                            svc_type.clone(),
+                        ))
+                    }
+                    std::option::Option::None => unresolved_qualified_reference_optional(
+                        crate::v1_std_core::field_access_base(texpr.clone()),
+                        spine.clone(),
+                        texpr.span.clone(),
+                        scope.clone(),
+                    ),
+                }
+            }
         },
     }
 }
@@ -18144,6 +18260,178 @@ pub fn expected_type_is_set_collection(exp: Rc<Node>, scope: Rc<InferScope>) -> 
     }
 }
 
+pub fn inferred_field_access(
+    texpr: Rc<Node>,
+    base: Rc<Node>,
+    name: String,
+    inferred: Rc<InferredNode>,
+    summary: Option<Rc<FieldSummary>>,
+    emissions: Rc<InferEmissions>,
+) -> Rc<InferResult> {
+    Rc::new(InferResult {
+        typed: crate::v1_std_core::make_named_expr_node(
+            texpr.occurrence_identity.clone(),
+            name,
+            Rc::new(ExprData::ExprFieldAccess {
+                summary: summary.clone(),
+            }),
+            Rc::new(vec![base.clone()]),
+            Some(inferred.clone()),
+            texpr.span.clone(),
+            crate::v1_std_core::node_name_span(texpr.clone()),
+        ),
+        emissions: emissions.clone(),
+    })
+}
+
+pub fn infer_instance_field(texpr: Rc<Node>, scope: Rc<InferScope>) -> Rc<InferResult> {
+    {
+        let si = scope.type_env.source_indices.clone();
+        let name = crate::v1_std_core::field_access_field_at(texpr.clone(), si.clone());
+        let base = infer_expr(
+            crate::v1_std_core::field_access_base(texpr.clone()),
+            scope.clone(),
+            std::option::Option::None,
+        );
+        let original = crate::v1_compiler_infer_types::resolved_type(base.typed.clone());
+        let expansion = if is_deferred_field_access_base(original.clone(), scope.type_env.clone()) {
+            Rc::new(NodeResolveResult {
+                resolved: original.clone(),
+                diagnostics: Rc::new(vec![]),
+            })
+        } else {
+            expand_type_for_field_access(
+                original.clone(),
+                scope.type_env.clone(),
+                scope.module_name.clone(),
+            )
+        };
+        let resolved = expansion.resolved.clone();
+        let emissions = infer_emissions_concat(
+            base.emissions.clone(),
+            infer_emissions_of_diagnostics(expansion.diagnostics.clone()),
+        );
+        if ((resolved.inferred.clone() != std::option::Option::None)
+            && crate::v1_std_core::is_compiler_error(resolved.inferred.clone().clone().unwrap()))
+        {
+            return Rc::new(InferResult {
+                typed: crate::v1_std_core::make_expr_error_node(
+                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                    ExprErrorKind::SemanticExprError,
+                    "error type cascade".to_string(),
+                    texpr.span.clone(),
+                ),
+                emissions: emissions.clone(),
+            });
+        }
+        match crate::v1_compiler_infer_lookup::lookup_field_type_node(
+            resolved.clone(),
+            name.clone(),
+            si.clone(),
+        ) {
+            Some(raw) => {
+                let field_type =
+                    stamp_field_type_from_decl_params(raw.clone(), resolved.clone(), si.clone());
+                let summary = match crate::v1_compiler_infer_lookup::field_summary_for_type(
+                    original.clone(),
+                    scope.type_env.clone(),
+                    name.clone(),
+                ) {
+                    Some(s) => Some(s.clone()),
+                    std::option::Option::None => {
+                        crate::v1_compiler_infer_lookup::field_summary_for_type(
+                            resolved.clone(),
+                            scope.type_env.clone(),
+                            name.clone(),
+                        )
+                    }
+                };
+                inferred_field_access(
+                    texpr.clone(),
+                    base.typed.clone(),
+                    name.clone(),
+                    Rc::new(InferredNode::Resolved {
+                        node: field_type.clone(),
+                    }),
+                    summary,
+                    emissions.clone(),
+                )
+            }
+            std::option::Option::None => {
+                let stored = Rc::new(FieldSummary {
+                    access_style: FieldAccessStyle::StoredField,
+                    value_shape: FieldValueShape::PlainValue,
+                });
+                if (is_deferred_field_access_base(resolved.clone(), scope.type_env.clone())
+                    && !is_never_constrained_enclosing_generic_base(
+                        resolved.clone(),
+                        base.typed.clone(),
+                        scope.clone(),
+                    ))
+                {
+                    inferred_field_access(
+                        texpr.clone(),
+                        base.typed.clone(),
+                        name.clone(),
+                        Rc::new(InferredNode::TypeVariable {
+                            id: "field_of_type_var".to_string(),
+                        }),
+                        Some(stored.clone()),
+                        emissions.clone(),
+                    )
+                } else {
+                    match crate::v1_compiler_infer_service::check_service_field_access_node(
+                        original.clone(),
+                        name.clone(),
+                        scope.service_registry.clone(),
+                        si.clone(),
+                    ) {
+                        Some(svc_type) => inferred_field_access(
+                            texpr.clone(),
+                            base.typed.clone(),
+                            name.clone(),
+                            Rc::new(InferredNode::Resolved {
+                                node: svc_type.clone(),
+                            }),
+                            Some(stored.clone()),
+                            emissions.clone(),
+                        ),
+                        std::option::Option::None => {
+                            let message = v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat("no field '".to_string(), name.clone()),
+                                        "' on type '".to_string(),
+                                    ),
+                                    type_node_label(resolved.clone(), si.clone()),
+                                ),
+                                "'".to_string(),
+                            );
+                            let error = inference_error(
+                                message.clone(),
+                                texpr.span.clone(),
+                                scope.module_name.clone(),
+                            );
+                            Rc::new(InferResult {
+                                typed: crate::v1_std_core::make_expr_error_node(
+                                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                                    ExprErrorKind::SemanticExprError,
+                                    message.clone(),
+                                    texpr.span.clone(),
+                                ),
+                                emissions: infer_emissions_concat(
+                                    emissions.clone(),
+                                    infer_emissions_of_diagnostics(Rc::new(vec![error.clone()])),
+                                ),
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn infer_expr_body(
     texpr: Rc<Node>,
     scope: Rc<InferScope>,
@@ -18425,172 +18713,9 @@ Rc::new(InferResult {
             }
         }
         ExprData::ExprFieldAccess { summary: _, .. } => {
-            let field_name = crate::v1_std_core::field_access_field_at(
-                texpr.clone(),
-                scope.type_env.source_indices.clone(),
-            );
-            let span = texpr.span.clone();
-            let base_expr = crate::v1_std_core::field_access_base(texpr.clone());
-            match qualified_or_service_projection(
-                texpr.clone(),
-                scope.clone(),
-                span.clone(),
-                expected.clone(),
-            ) {
-                Some(proj) => proj.clone(),
-                std::option::Option::None => {
-                    let base_result =
-                        infer_expr(base_expr.clone(), scope.clone(), std::option::Option::None);
-                    let base_typed = base_result.typed.clone();
-                    let base_emissions = base_result.emissions.clone();
-                    let base_rt = crate::v1_compiler_infer_types::resolved_type(base_typed.clone());
-                    let base_expansion =
-                        if is_deferred_field_access_base(base_rt.clone(), scope.type_env.clone()) {
-                            Rc::new(NodeResolveResult {
-                                resolved: base_rt.clone(),
-                                diagnostics: Rc::new(vec![]),
-                            })
-                        } else {
-                            expand_type_for_field_access(
-                                base_rt.clone(),
-                                scope.type_env.clone(),
-                                scope.module_name.clone(),
-                            )
-                        };
-                    let resolved_base = base_expansion.resolved.clone();
-                    let resolved_base_diags = base_expansion.diagnostics.clone();
-                    let resolved_base_is_error =
-                        if (resolved_base.inferred.clone() != std::option::Option::None) {
-                            crate::v1_std_core::is_compiler_error(
-                                resolved_base.inferred.clone().clone().unwrap(),
-                            )
-                        } else {
-                            false
-                        };
-                    if resolved_base_is_error.clone() {
-                        Rc::new(InferResult {
-                            typed: crate::v1_std_core::make_expr_error_node(
-                                Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                                ExprErrorKind::SemanticExprError,
-                                "error type cascade".to_string(),
-                                span.clone(),
-                            ),
-                            emissions: infer_emissions_concat(
-                                base_emissions.clone(),
-                                infer_emissions_of_diagnostics(resolved_base_diags.clone()),
-                            ),
-                        })
-                    } else {
-                        {
-                            let field_type_lookup =
-                                crate::v1_compiler_infer_lookup::lookup_field_type_node(
-                                    resolved_base.clone(),
-                                    field_name.clone(),
-                                    scope.type_env.source_indices.clone(),
-                                );
-                            match field_type_lookup.clone() {
-                                Some(raw_field_type) => {
-                                    let field_type = stamp_field_type_from_decl_params(
-                                        raw_field_type.clone(),
-                                        resolved_base.clone(),
-                                        scope.type_env.source_indices.clone(),
-                                    );
-                                    let field_summary = match crate::v1_compiler_infer_lookup::field_summary_for_type(base_rt.clone(), scope.type_env.clone(), field_name.clone()) {
-    Some(s) => Some(s.clone()),
-    std::option::Option::None => crate::v1_compiler_infer_lookup::field_summary_for_type(resolved_base.clone(), scope.type_env.clone(), field_name.clone()),
-};
-                                    let fa_texpr = crate::v1_std_core::make_named_expr_node(
-                                        texpr.occurrence_identity.clone(),
-                                        field_name.clone(),
-                                        Rc::new(ExprData::ExprFieldAccess {
-                                            summary: field_summary.clone(),
-                                        }),
-                                        Rc::new(vec![base_typed.clone()]),
-                                        Some(Rc::new(InferredNode::Resolved {
-                                            node: field_type.clone(),
-                                        })),
-                                        span.clone(),
-                                        crate::v1_std_core::node_name_span(texpr.clone()),
-                                    );
-                                    Rc::new(InferResult {
-                                        typed: fa_texpr.clone(),
-                                        emissions: infer_emissions_concat(
-                                            base_emissions.clone(),
-                                            infer_emissions_of_diagnostics(
-                                                resolved_base_diags.clone(),
-                                            ),
-                                        ),
-                                    })
-                                }
-                                std::option::Option::None => {
-                                    let defer_field_miss = (is_deferred_field_access_base(
-                                        resolved_base.clone(),
-                                        scope.type_env.clone(),
-                                    )
-                                        && !is_never_constrained_enclosing_generic_base(
-                                            resolved_base.clone(),
-                                            base_typed.clone(),
-                                            scope.clone(),
-                                        ));
-                                    if defer_field_miss.clone() {
-                                        {
-                                            let fa_texpr = crate::v1_std_core::make_named_expr_node(
-                                                texpr.occurrence_identity.clone(),
-                                                field_name.clone(),
-                                                Rc::new(ExprData::ExprFieldAccess {
-                                                    summary: Some(Rc::new(FieldSummary {
-                                                        access_style: FieldAccessStyle::StoredField,
-                                                        value_shape: FieldValueShape::PlainValue,
-                                                    })),
-                                                }),
-                                                Rc::new(vec![base_typed.clone()]),
-                                                Some(Rc::new(InferredNode::TypeVariable {
-                                                    id: "field_of_type_var".to_string(),
-                                                })),
-                                                span.clone(),
-                                                crate::v1_std_core::node_name_span(texpr.clone()),
-                                            );
-                                            Rc::new(InferResult {
-                                                typed: fa_texpr.clone(),
-                                                emissions: infer_emissions_concat(
-                                                    base_emissions.clone(),
-                                                    infer_emissions_of_diagnostics(
-                                                        resolved_base_diags.clone(),
-                                                    ),
-                                                ),
-                                            })
-                                        }
-                                    } else {
-                                        match crate::v1_compiler_infer_service::check_service_field_access_node(base_rt.clone(), field_name.clone(), scope.service_registry.clone(), scope.type_env.source_indices.clone()) {
-    Some(svc_type) => {
-                                let fa_texpr = crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), field_name.clone(), Rc::new(ExprData::ExprFieldAccess {
-    summary: Some(Rc::new(FieldSummary {
-    access_style: FieldAccessStyle::StoredField,
-    value_shape: FieldValueShape::PlainValue,
-})),
-}), Rc::new(vec![base_typed.clone()]), Some(Rc::new(InferredNode::Resolved {
-    node: svc_type.clone(),
-})), span.clone(), crate::v1_std_core::node_name_span(texpr.clone()));
-Rc::new(InferResult {
-    typed: fa_texpr.clone(),
-    emissions: infer_emissions_concat(base_emissions.clone(), infer_emissions_of_diagnostics(resolved_base_diags.clone())),
-})
-},
-    std::option::Option::None => {
-                                let error_message = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("no field '".to_string(), field_name.clone()), "' on type '".to_string()), type_node_label(resolved_base.clone(), scope.type_env.source_indices.clone())), "'".to_string());
-let fa_texpr = crate::v1_std_core::make_expr_error_node(Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic), ExprErrorKind::SemanticExprError, error_message.clone(), span.clone());
-Rc::new(InferResult {
-    typed: fa_texpr.clone(),
-    emissions: infer_emissions_concat(base_emissions.clone(), infer_emissions_of_diagnostics(v1_rt::concat(resolved_base_diags.clone(), Rc::new(vec![inference_error(error_message.clone(), span.clone(), scope.module_name.clone())])))),
-})
-},
-}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            match qualified_or_service_projection(texpr.clone(), scope.clone(), expected.clone()) {
+                Some(projection) => projection.clone(),
+                std::option::Option::None => infer_instance_field(texpr.clone(), scope.clone()),
             }
         }
         ExprData::ExprCall { .. } => {
@@ -18879,14 +19004,7 @@ Rc::new(InferResult {
                                 }
                             }
                         };
-                        let arg_infer_results = payload_arm_tag_reference_waiver_results(
-                            func_name.clone(),
-                            crate::v1_compiler_infer_sigs::call_target_is_locally_bound(
-                                call_target.clone(),
-                            ),
-                            arg_call.results.clone(),
-                            scope.clone(),
-                        );
+                        let arg_infer_results = payload_arm_tag_reference_waiver_results(Some(crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone())), arg_call.results.clone(), scope.clone());
                         let call_subst = arg_call.subst.clone();
                         let typed_args = Rc::new({
                             let mut __result = Vec::new();
@@ -19672,34 +19790,41 @@ Rc::new(InferResult {
             let span = texpr.span.clone();
             let recv = crate::v1_std_core::method_receiver(texpr.clone());
             let mc_args = crate::v1_std_core::method_arg_nodes(texpr.clone());
-            let qualified_direct_call = match crate::v1_std_core::field_access_spine(
+            let qualified_direct_call = match qualified_method_candidate(
                 recv.clone(),
-                scope.type_env.source_indices.clone(),
+                method_name.clone(),
+                scope.clone(),
             ) {
                 std::option::Option::None => std::option::Option::None,
-                Some(recv_spine) => {
-                    match spine_root_is_shadowed(scope.clone(), recv_spine.root.clone()) {
-                        true => std::option::Option::None,
-                        false => {
-                            let dotted = v1_rt::concat(
-                                v1_rt::concat(recv_spine.dotted.clone(), ".".to_string()),
-                                method_name.clone(),
-                            );
-                            match service_spine_projection(recv.clone(), scope.clone()) {
-    Some(_) => std::option::Option::None,
-    std::option::Option::None => match crate::v1_compiler_infer_env::declared_module_owner(scope.type_env.symbol_index.clone(), dotted.clone()) {
-    std::option::Option::None => unresolved_qualified_reference_optional(recv.clone(), recv_spine.root.clone(), dotted.clone(), span.clone(), scope.clone()),
-    Some(_) => Some(infer_expr(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), dotted.clone(), Rc::new(ExprData::ExprCall {
-    call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
-    target: Rc::new(CallTargetIdentity::CallableTargetUndetermined),
-})),
-    descent_evidence: std::option::Option::None,
-}), mc_args.clone(), std::option::Option::None, span.clone(), kernel_span(dotted.clone())), scope.clone(), expected.clone())),
-},
-}
-                        }
-                    }
-                }
+                Some(candidate) => match crate::v1_compiler_infer_env::declared_module_owner(
+                    scope.type_env.symbol_index.clone(),
+                    candidate.dotted.clone(),
+                ) {
+                    std::option::Option::None => unresolved_qualified_reference_optional(
+                        recv.clone(),
+                        candidate.clone(),
+                        span.clone(),
+                        scope.clone(),
+                    ),
+                    Some(_) => Some(infer_expr(
+                        crate::v1_std_core::make_named_expr_node(
+                            texpr.occurrence_identity.clone(),
+                            candidate.dotted.clone(),
+                            Rc::new(ExprData::ExprCall {
+                                call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+                                    target: Rc::new(CallTargetIdentity::CallableTargetUndetermined),
+                                })),
+                                descent_evidence: std::option::Option::None,
+                            }),
+                            mc_args.clone(),
+                            std::option::Option::None,
+                            span.clone(),
+                            kernel_span(candidate.dotted.clone()),
+                        ),
+                        scope.clone(),
+                        expected.clone(),
+                    )),
+                },
             };
             match qualified_direct_call.clone() {
                 Some(qdc) => qdc.clone(),
@@ -22799,14 +22924,11 @@ pub fn payload_arm_tag_reference_is_waived(arm_name: String, scope: Rc<InferScop
 }
 
 pub fn payload_arm_tag_reference_waiver_results(
-    func_name: String,
-    callee_is_body_binding: bool,
+    target: Option<Rc<CallTargetIdentity>>,
     results: Rc<Vec<Rc<ArgInferResult>>>,
     scope: Rc<InferScope>,
 ) -> Rc<Vec<Rc<ArgInferResult>>> {
-    if (((func_name.clone() != "discriminant".to_string()) || callee_is_body_binding.clone())
-        || ((results.clone().len() as i64) != 1))
-    {
+    if (!discriminant_waiver_eligible(target) || ((results.clone().len() as i64) != 1)) {
         results.clone()
     } else {
         Rc::new({
@@ -23667,6 +23789,59 @@ pub struct RecordFieldInferContext {
     pub uninstantiated_owner_param_names: Rc<Vec<String>>,
 }
 
+pub fn canonicalize_field_container_head(n: Rc<Node>) -> Rc<Node> {
+    if ((n.connective.clone() != Connective::NoConnective)
+        || ((n.children.clone().len() as i64) == 0))
+    {
+        n.clone()
+    } else {
+        {
+            let head_is_std_free_monoid = match n.declaration.clone() {
+                Some(d) => crate::std_decl_ref::declaration_ref_eq(
+                    d.clone(),
+                    crate::v1_compiler_infer_env::text_identity_std_algebra_free_monoid(),
+                ),
+                std::option::Option::None => false,
+            };
+            if !head_is_std_free_monoid.clone() {
+                n.clone()
+            } else {
+                match crate::v1_compiler_infer_types::container_alias_canonical_spelling(
+                    crate::v1_compiler_infer_env::text_identity_std_algebra_free_monoid()
+                        .decl_name
+                        .clone(),
+                ) {
+                    std::option::Option::None => n.clone(),
+                    Some(canon) => Rc::new(Node {
+                        ident: std::option::Option::None,
+                        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                        name: canon.clone(),
+                        span: kernel_span(canon.clone()),
+                        ident_span: Some(kernel_span(canon.clone())),
+                        children: n.children.clone(),
+                        connective: n.connective.clone(),
+                        params: n.params.clone(),
+                        inferred: n.inferred.clone(),
+                        return_cardinality: n.return_cardinality.clone(),
+                        uses: n.uses.clone(),
+                        body: n.body.clone(),
+                        transport: n.transport.clone(),
+                        properties: n.properties.clone(),
+                        type_annotation: n.type_annotation.clone(),
+                        is_self_recursive: n.is_self_recursive.clone(),
+                        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+                        match_pattern: n.match_pattern.clone(),
+                        module_item_kind: n.module_item_kind.clone(),
+                        declaration_marker: n.declaration_marker.clone(),
+                        declaration: n.declaration.clone(),
+                        expr_data: n.expr_data.clone(),
+                    }),
+                }
+            }
+        }
+    }
+}
+
 pub fn infer_record_field_init(
     fi: Rc<Node>,
     sibling_bound_expected: Option<Rc<Node>>,
@@ -23866,6 +24041,9 @@ pub fn infer_record_field_init(
             Some(expected_node) => {
                 let got_node = crate::v1_compiler_infer_types::resolved_type(ar_typed.clone());
                 let got_value = expression_value_type(ar_typed.clone());
+                let expected_field_container =
+                    canonicalize_field_container_head(expected_node.clone());
+                let produced_field_container = canonicalize_field_container_head(got_node.clone());
                 let field_cardinality_diags =
                     if direct_call_formal_has_unbound_type_variable(field_conformance_type.clone())
                     {
@@ -23911,16 +24089,16 @@ pub fn infer_record_field_init(
                             )])
                         } else {
                             if application_pair(
-                                expected_node.clone(),
-                                got_node.clone(),
+                                expected_field_container.clone(),
+                                produced_field_container.clone(),
                                 scope.type_env.source_indices.clone(),
                             ) {
                                 declared_type_obligation_diags(
                                     Rc::new(DeclaredTypeObligation {
                                         position: DeclaredTypePosition::PositionRecordLiteralField,
                                         subject: fi_name.clone(),
-                                        declared: expected_node.clone(),
-                                        produced: got_node.clone(),
+                                        declared: expected_field_container.clone(),
+                                        produced: produced_field_container.clone(),
                                         span: ar_typed.span.clone(),
                                     }),
                                     scope.clone(),
@@ -41690,12 +41868,15 @@ pub fn compiler_realized_synthesized_items(
     items: Rc<Vec<Rc<Node>>>,
     module_name: String,
     env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    program_source_closure: Rc<Vec<String>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<Vec<Rc<Node>>> {
     {
         let scope = Rc::new(RealizeScope {
             module_name: module_name.clone(),
-            entry: "".to_string(),
-            pool_roots: Rc::new(vec![]),
+            program_source_closure: program_source_closure.clone(),
+            program_import_facts: program_import_facts.clone(),
             env: env.clone(),
         });
         let equality_keys = Rc::new({
@@ -41722,11 +41903,18 @@ pub fn compiler_realized_synthesized_items(
             v1_rt::concat(equality_rows.clone(), nullary_rows.clone()),
             compiler_realization_rows(),
         );
-        Rc::new({
+        let outcomes = Rc::new({
             let mut __result = Vec::new();
             for row in rows.iter().cloned() {
+                __result.push(synthesize_realization(row.clone(), scope.clone()));
+            }
+            __result
+        });
+        let synthesized_items = Rc::new({
+            let mut __result = Vec::new();
+            for o in outcomes.iter().cloned() {
                 __result.extend(
-                    (*match (*synthesize_realization(row.clone(), scope.clone())).clone() {
+                    (*match (*o.clone()).clone() {
                         RealizeOutcome::Synthesized {
                             item: synthesized_item,
                             ..
@@ -41738,7 +41926,150 @@ pub fn compiler_realized_synthesized_items(
                 );
             }
             __result
-        })
+        });
+        let replaced_names = Rc::new({
+            let mut __result = Vec::new();
+            for o in outcomes.iter().cloned() {
+                __result.extend(
+                    (*match (*o.clone()).clone() {
+                        RealizeOutcome::Synthesized { realized_ref, .. } => {
+                            if (realized_ref.module_path.clone() == module_name.clone()) {
+                                Rc::new(vec![realized_ref.decl_name.clone()])
+                            } else {
+                                Rc::new(vec![])
+                            }
+                        }
+                        RealizeOutcome::Refused { reason: _, .. } => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let withheld_carriers = Rc::new({
+            let mut __result = Vec::new();
+            for row in rows.iter().cloned() {
+                __result.extend(
+                    (*match (*row.clone()).clone() {
+                        RealizeRow::ArgumentFreeRow { key: k, .. } => {
+                            if (k.module_path.clone() != module_name.clone()) {
+                                Rc::new(vec![])
+                            } else {
+                                if (k.decl_name.clone() == keyed_import_facts_decl_name()) {
+                                    if ((program_import_facts.clone().len() as i64) == 0) {
+                                        Rc::new(vec![k.clone()])
+                                    } else {
+                                        Rc::new(vec![])
+                                    }
+                                } else {
+                                    if ((program_source_closure.clone().len() as i64) == 0) {
+                                        Rc::new(vec![k.clone()])
+                                    } else {
+                                        Rc::new(vec![])
+                                    }
+                                }
+                            }
+                        }
+                        _ => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let refusal_names = Rc::new({
+            let mut __result = Vec::new();
+            for k in withheld_carriers.iter().cloned() {
+                __result.push(k.decl_name.clone());
+            }
+            __result
+        });
+        let refusal_items = Rc::new({
+            let mut __result = Vec::new();
+            for k in withheld_carriers.iter().cloned() {
+                __result.push(refusal_carrier_declaration(
+                    module_name.clone(),
+                    k.decl_name.clone(),
+                ));
+            }
+            __result
+        });
+        let all_replaced = v1_rt::concat(replaced_names.clone(), refusal_names.clone());
+        let kept = Rc::new({
+            let mut __result = Vec::new();
+            for item in items.iter().cloned() {
+                if !{
+                    let mut __found = false;
+                    for n in all_replaced.iter().cloned() {
+                        if (crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            item.clone(),
+                        ) == n.clone())
+                        {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                } {
+                    __result.push(item);
+                }
+            }
+            __result
+        });
+        v1_rt::concat(
+            v1_rt::concat(kept.clone(), synthesized_items.clone()),
+            refusal_items.clone(),
+        )
+    }
+}
+
+pub fn refusal_carrier_declaration(module_name: String, decl_name: String) -> Rc<Node> {
+    {
+        let sp = equality_synthetic_span(module_name.clone(), decl_name.clone());
+        let keyed = (decl_name.clone() == keyed_import_facts_decl_name());
+        let row_build =
+            crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type());
+        let list_build = if keyed.clone() {
+            crate::v1_compiler_infer_types::make_container_type(
+                "List".to_string(),
+                row_build.ty.clone(),
+            )
+        } else {
+            crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type())
+        };
+        let list_ty = list_build.ty.clone();
+        let sentinel = v1_rt::concat(
+            if keyed.clone() {
+                "KEYED_IMPORT_FACTS_WITHHELD_BY_LOADER_".to_string()
+            } else {
+                "RUNNING_PROGRAM_SOURCE_CLOSURE_WITHHELD_BY_LOADER_".to_string()
+            },
+            module_name.clone(),
+        );
+        let body = crate::v1_std_core::make_named_expr_node(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            sentinel.clone(),
+            Rc::new(ExprData::ExprCall {
+                call_semantics: std::option::Option::None,
+                descent_evidence: std::option::Option::None,
+            }),
+            Rc::new(vec![]),
+            Some(Rc::new(InferredNode::Resolved {
+                node: list_ty.clone(),
+            })),
+            sp,
+            elaborated_span(sentinel.clone()),
+        );
+        equality_synthetic_fn(
+            module_name.clone(),
+            decl_name.clone(),
+            Rc::new(vec![]),
+            list_ty.clone(),
+            body,
+        )
     }
 }
 
@@ -41765,13 +42096,26 @@ pub enum RealizeOutcome {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RealizeScope {
     pub module_name: String,
-    pub entry: String,
-    pub pool_roots: Rc<Vec<String>>,
+    pub program_source_closure: Rc<Vec<String>>,
+    pub program_import_facts: Rc<Vec<Rc<ImportFact>>>,
     pub env: Rc<TypeEnv>,
 }
 
 pub fn compiler_realization_rows() -> Rc<Vec<Rc<RealizeRow>>> {
-    Rc::new(vec![])
+    Rc::new(vec![
+        Rc::new(RealizeRow::ArgumentFreeRow {
+            key: crate::std_decl_ref::decl_ref(
+                "v2.lens.module_graph".to_string(),
+                "running_program_source_closure".to_string(),
+            ),
+        }),
+        Rc::new(RealizeRow::ArgumentFreeRow {
+            key: crate::std_decl_ref::decl_ref(
+                "v2.lens.module_graph".to_string(),
+                "keyed_import_facts".to_string(),
+            ),
+        }),
+    ])
 }
 
 pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> Rc<RealizeOutcome> {
@@ -41824,12 +42168,64 @@ pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> R
                 }),
             }
         }
-        RealizeRow::ArgumentFreeRow { key: _, .. } => Rc::new(RealizeOutcome::Refused {
-            reason: v1_rt::concat(
-                "compiler-realized argument-free row pending author in ".to_string(),
-                scope.module_name.clone(),
-            ),
-        }),
+        RealizeRow::ArgumentFreeRow { key: k, .. } => {
+            if (k.module_path.clone() != scope.module_name.clone()) {
+                Rc::new(RealizeOutcome::Refused {
+    reason: v1_rt::concat("argument-free realization row answers only in its declaring module, not in ".to_string(), scope.module_name.clone()),
+})
+            } else {
+                if (k.decl_name.clone() == keyed_import_facts_decl_name()) {
+                    if ((scope.program_source_closure.clone().len() as i64) == 0) {
+                        Rc::new(RealizeOutcome::Refused {
+                            reason: v1_rt::concat(
+                                "running-program source closure not handed in by the loader for "
+                                    .to_string(),
+                                scope.module_name.clone(),
+                            ),
+                        })
+                    } else {
+                        if ((scope.program_import_facts.clone().len() as i64) == 0) {
+                            Rc::new(RealizeOutcome::Refused {
+                                reason: v1_rt::concat(
+                                    "per-module import facts not handed in by the loader for "
+                                        .to_string(),
+                                    scope.module_name.clone(),
+                                ),
+                            })
+                        } else {
+                            Rc::new(RealizeOutcome::Synthesized {
+                                item: keyed_import_facts_declaration(
+                                    scope.module_name.clone(),
+                                    k.decl_name.clone(),
+                                    scope.program_import_facts.clone(),
+                                    scope.program_source_closure.clone(),
+                                ),
+                                realized_ref: k.clone(),
+                            })
+                        }
+                    }
+                } else {
+                    if ((scope.program_source_closure.clone().len() as i64) == 0) {
+                        Rc::new(RealizeOutcome::Refused {
+                            reason: v1_rt::concat(
+                                "running-program source closure not handed in by the loader for "
+                                    .to_string(),
+                                scope.module_name.clone(),
+                            ),
+                        })
+                    } else {
+                        Rc::new(RealizeOutcome::Synthesized {
+                            item: closure_list_declaration(
+                                scope.module_name.clone(),
+                                k.decl_name.clone(),
+                                scope.program_source_closure.clone(),
+                            ),
+                            realized_ref: k.clone(),
+                        })
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -42135,30 +42531,15 @@ pub fn nullary_callee_spelling(n: Rc<Node>, scope: Rc<InferScope>) -> Option<Str
             } => {
                 let method_name = crate::v1_std_core::expr_method_name_at(n.clone(), si.clone());
                 let recv = crate::v1_std_core::method_receiver(n.clone());
-                match crate::v1_std_core::field_access_spine(recv.clone(), si.clone()) {
+                match qualified_method_candidate(recv, method_name, scope.clone()) {
                     std::option::Option::None => std::option::Option::None,
-                    Some(spine) => {
-                        if spine_root_is_shadowed(scope.clone(), spine.root.clone()) {
-                            std::option::Option::None
-                        } else {
-                            match service_spine_projection(recv.clone(), scope.clone()) {
-                                Some(_) => std::option::Option::None,
-                                std::option::Option::None => {
-                                    let dotted = v1_rt::concat(
-                                        spine.dotted.clone(),
-                                        v1_rt::concat(".".to_string(), method_name.clone()),
-                                    );
-                                    match crate::v1_compiler_infer_env::declared_module_owner(
-                                        scope.type_env.symbol_index.clone(),
-                                        dotted.clone(),
-                                    ) {
-                                        std::option::Option::None => std::option::Option::None,
-                                        Some(_) => Some(dotted.clone()),
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    Some(candidate) => match crate::v1_compiler_infer_env::declared_module_owner(
+                        scope.type_env.symbol_index.clone(),
+                        candidate.dotted.clone(),
+                    ) {
+                        std::option::Option::None => std::option::Option::None,
+                        Some(_) => Some(candidate.dotted.clone()),
+                    },
                 }
             }
             _ => std::option::Option::None,
@@ -43052,6 +43433,207 @@ pub fn nullary_redirect_call(texpr: Rc<Node>, scope: Rc<InferScope>) -> Rc<Node>
     }
 }
 
+pub fn closure_list_declaration(
+    module_name: String,
+    decl_name: String,
+    members: Rc<Vec<String>>,
+) -> Rc<Node> {
+    {
+        let sp = equality_synthetic_span(module_name.clone(), decl_name.clone());
+        let list_build =
+            crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type());
+        let list_ty = list_build.ty.clone();
+        let literals = Rc::new({
+            let mut __result = Vec::new();
+            for m in members.iter().cloned() {
+                __result.push(crate::v1_std_core::make_expr_node(
+                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                    Rc::new(ExprData::ExprLiteral {
+                        value: Rc::new(LiteralValue::LitStr { value: m.clone() }),
+                    }),
+                    Rc::new(vec![]),
+                    Some(Rc::new(InferredNode::Resolved {
+                        node: string_type(),
+                    })),
+                    sp.clone(),
+                ));
+            }
+            __result
+        });
+        let body = elaborated_expr_node(
+            "<running-program-closure>".to_string(),
+            Rc::new(ExprData::ExprListLit),
+            literals,
+            list_ty.clone(),
+            sp.clone(),
+        );
+        equality_synthetic_fn(
+            module_name.clone(),
+            decl_name.clone(),
+            Rc::new(vec![]),
+            list_ty.clone(),
+            body,
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ImportFact {
+    pub importer: String,
+    pub target: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct KeyedImportRow {
+    pub path: String,
+    pub targets: Rc<Vec<String>>,
+}
+
+pub fn keyed_import_facts_decl_name() -> String {
+    "keyed_import_facts".to_string()
+}
+
+pub fn keyed_import_facts_declaration(
+    module_name: String,
+    decl_name: String,
+    facts: Rc<Vec<Rc<ImportFact>>>,
+    admitted_paths: Rc<Vec<String>>,
+) -> Rc<Node> {
+    {
+        let sp = equality_synthetic_span(module_name.clone(), decl_name.clone());
+        let row_build =
+            crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type());
+        let row_type = row_build.ty.clone();
+        let list_build = crate::v1_compiler_infer_types::make_container_type(
+            "List".to_string(),
+            row_type.clone(),
+        );
+        let list_ty = list_build.ty.clone();
+        let seed = Rc::new({
+            let mut __result = Vec::new();
+            for p in admitted_paths.iter().cloned() {
+                __result.push(Rc::new(KeyedImportRow {
+                    path: p.clone(),
+                    targets: Rc::new(vec![]),
+                }));
+            }
+            __result
+        });
+        let grouped = facts.iter().cloned().fold(
+            seed.clone(),
+            |acc: Rc<Vec<Rc<KeyedImportRow>>>, fact: Rc<ImportFact>| {
+                if {
+                    let mut __found = false;
+                    for r in acc.iter().cloned() {
+                        if (r.path.clone() == fact.importer.clone()) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                } {
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for r in acc.iter().cloned() {
+                            __result.push(if (r.path.clone() != fact.importer.clone()) {
+                                r.clone()
+                            } else {
+                                if {
+                                    let mut __found = false;
+                                    for t in r.targets.clone().iter().cloned() {
+                                        if (t.clone() == fact.target.clone()) {
+                                            __found = true;
+                                            break;
+                                        }
+                                    }
+                                    __found
+                                } {
+                                    r.clone()
+                                } else {
+                                    Rc::new(KeyedImportRow {
+                                        path: r.path.clone(),
+                                        targets: v1_rt::concat(
+                                            r.targets.clone(),
+                                            Rc::new(vec![fact.target.clone()]),
+                                        ),
+                                    })
+                                }
+                            });
+                        }
+                        __result
+                    })
+                } else {
+                    v1_rt::concat(
+                        acc.clone(),
+                        Rc::new(vec![Rc::new(KeyedImportRow {
+                            path: fact.importer.clone(),
+                            targets: Rc::new(vec![fact.target.clone()]),
+                        })]),
+                    )
+                }
+            },
+        );
+        let row_nodes = Rc::new({
+            let mut __result = Vec::new();
+            for r in grouped.iter().cloned() {
+                __result.push(elaborated_expr_node(
+                    "<keyed-import-facts-row>".to_string(),
+                    Rc::new(ExprData::ExprListLit),
+                    v1_rt::concat(
+                        Rc::new(vec![crate::v1_std_core::make_expr_node(
+                            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                            Rc::new(ExprData::ExprLiteral {
+                                value: Rc::new(LiteralValue::LitStr {
+                                    value: r.path.clone(),
+                                }),
+                            }),
+                            Rc::new(vec![]),
+                            Some(Rc::new(InferredNode::Resolved {
+                                node: string_type(),
+                            })),
+                            sp.clone(),
+                        )]),
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for t in r.targets.clone().iter().cloned() {
+                                __result.push(crate::v1_std_core::make_expr_node(
+                                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                                    Rc::new(ExprData::ExprLiteral {
+                                        value: Rc::new(LiteralValue::LitStr { value: t.clone() }),
+                                    }),
+                                    Rc::new(vec![]),
+                                    Some(Rc::new(InferredNode::Resolved {
+                                        node: string_type(),
+                                    })),
+                                    sp.clone(),
+                                ));
+                            }
+                            __result
+                        }),
+                    ),
+                    row_type.clone(),
+                    sp.clone(),
+                ));
+            }
+            __result
+        });
+        let body = elaborated_expr_node(
+            "<keyed-import-facts>".to_string(),
+            Rc::new(ExprData::ExprListLit),
+            row_nodes,
+            list_ty.clone(),
+            sp.clone(),
+        );
+        equality_synthetic_fn(
+            module_name.clone(),
+            decl_name.clone(),
+            Rc::new(vec![]),
+            list_ty.clone(),
+            body,
+        )
+    }
+}
+
 pub fn equality_synthesis_scope(env: Rc<TypeEnv>, module_name: String) -> Rc<InferScope> {
     Rc::new(InferScope {
         type_env: env.clone(),
@@ -43677,6 +44259,8 @@ pub fn typecheck_module(
         Rc::new(DeclarationDemand::AllDeclarations),
         std::option::Option::None,
         true,
+        Rc::new(vec![]),
+        Rc::new(vec![]),
     )
 }
 
@@ -43692,6 +44276,8 @@ pub fn typecheck_module_demanded(
     demand: Rc<DeclarationDemand>,
     service_census: Option<Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>>,
     equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<TypecheckModuleResult> {
     {
         let realization = declaration_demand_realization(demand.clone());
@@ -43792,12 +44378,15 @@ pub fn typecheck_module_demanded(
         }
         let resolved_module_name =
             crate::v1_std_core::authored_name_at(source_indices.clone(), resolved.module.clone());
-        let synthesized_items = compiler_realized_synthesized_items(
+        let module_items_out = compiler_realized_synthesized_items(
             realized_items.clone(),
             resolved_module_name.clone(),
             env.clone(),
+            source_indices.clone(),
+            program_source_closure,
+            program_import_facts,
         );
-        let realized_index = synthesized_items.iter().cloned().fold(
+        let realized_index = module_items_out.iter().cloned().fold(
             env.symbol_index.clone(),
             |index: Rc<SymbolIndex>, item: Rc<Node>| {
                 crate::v1_compiler_infer_env::symbol_index_insert_decl(
@@ -43820,10 +44409,7 @@ pub fn typecheck_module_demanded(
         );
         let contributions = Rc::new({
             let mut __result = Vec::new();
-            for item in v1_rt::concat(realized_items.clone(), synthesized_items.clone())
-                .iter()
-                .cloned()
-            {
+            for item in module_items_out.iter().cloned() {
                 __result.push(analyze_item(
                     item.clone(),
                     realized_env.clone(),
@@ -44777,6 +45363,12 @@ pub fn build_value_ref_graph_info(
                 built.type_summaries.clone(),
             ),
             type_decl_items: base.type_decl_items.clone(),
+            fn_constructor_tag_bounds: base.fn_constructor_tag_bounds.clone(),
+            constructor_tag_impl_types: base.constructor_tag_impl_types.clone(),
+            constructor_tag_impl_refusals: base.constructor_tag_impl_refusals.clone(),
+            fn_constructor_tag_params: base.fn_constructor_tag_params.clone(),
+            fn_ctor_tag_operand_types: base.fn_ctor_tag_operand_types.clone(),
+            fn_ctor_tag_operand_table: base.fn_ctor_tag_operand_table.clone(),
             data_variant_wire_spellings: base.data_variant_wire_spellings.clone(),
             fn_decl_items: base.fn_decl_items.clone(),
             fn_decl_identity_items: base.fn_decl_identity_items.clone(),
@@ -44852,6 +45444,12 @@ pub fn build_emit_graph_info(
             bare_import_owner_index: bare_import_owner_index(modules.clone(), registry.clone()),
             type_summaries: built.type_summaries.clone(),
             type_decl_items: built.type_decl_items.clone(),
+            fn_constructor_tag_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+            constructor_tag_impl_types: v1_rt::rc_empty_set::<String>(),
+            constructor_tag_impl_refusals: Rc::new(vec![]),
+            fn_constructor_tag_params: Rc::new(vec![]),
+            fn_ctor_tag_operand_types: Rc::new(vec![]),
+            fn_ctor_tag_operand_table: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
             data_variant_wire_spellings: v1_rt::rc_empty_map::<String, Rc<DataVariantWireSpelling>>(
             ),
             fn_decl_items: built.fn_decl_items.clone(),
@@ -45170,6 +45768,8 @@ pub fn typecheck(
         intern_table,
         Rc::new(DeclarationScope::EveryDeclaration),
         true,
+        Rc::new(vec![]),
+        Rc::new(vec![]),
     )
 }
 
@@ -45196,6 +45796,8 @@ pub fn typecheck_scoped(
     intern_table: Rc<InternTable>,
     scope: Rc<DeclarationScope>,
     equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<TypecheckPass> {
     typecheck_with_provider_roots(
         graph,
@@ -45204,6 +45806,8 @@ pub fn typecheck_scoped(
         scope,
         Rc::new(vec![]),
         equality_key_census,
+        program_source_closure,
+        program_import_facts,
     )
 }
 
@@ -45251,6 +45855,8 @@ pub fn typecheck_with_provider_roots(
     mut __tco_loop_scope: Rc<DeclarationScope>,
     mut __tco_loop_providers: Rc<Vec<Rc<GeneratedDeclarationRoot>>>,
     mut __tco_loop_equality_key_census: bool,
+    mut __tco_loop_program_source_closure: Rc<Vec<String>>,
+    mut __tco_loop_program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<TypecheckPass> {
     {
         loop {
@@ -45266,6 +45872,10 @@ pub fn typecheck_with_provider_roots(
             let mut providers = __tco_loop_providers;
             #[allow(unused_mut)]
             let mut equality_key_census = __tco_loop_equality_key_census;
+            #[allow(unused_mut)]
+            let mut program_source_closure = __tco_loop_program_source_closure;
+            #[allow(unused_mut)]
+            let mut program_import_facts = __tco_loop_program_import_facts;
             let provider_roots = providers.iter().cloned().fold(
                 v1_rt::rc_empty_map::<String, Rc<Vec<_>>>(),
                 |by_module: _, root: Rc<GeneratedDeclarationRoot>| {
@@ -45364,6 +45974,8 @@ pub fn typecheck_with_provider_roots(
                         demand.clone(),
                         service_census.clone(),
                         equality_key_census.clone(),
+                        program_source_closure.clone(),
+                        program_import_facts.clone(),
                     )
                 },
             );
@@ -45380,6 +45992,8 @@ pub fn typecheck_with_provider_roots(
                 global_variant_base.clone(),
                 service_census.clone(),
                 equality_key_census.clone(),
+                program_source_closure.clone(),
+                program_import_facts.clone(),
             );
             let modules = Rc::new({
                 let mut __result = Vec::new();
@@ -45548,12 +46162,16 @@ if already_typed.clone() {
                     let __tco_3 = scope;
                     let __tco_4 = v1_rt::concat(providers, more.clone());
                     let __tco_5 = equality_key_census;
+                    let __tco_6 = program_source_closure;
+                    let __tco_7 = program_import_facts;
                     __tco_loop_graph = __tco_0;
                     __tco_loop_source_indices = __tco_1;
                     __tco_loop_intern_table = __tco_2;
                     __tco_loop_scope = __tco_3;
                     __tco_loop_providers = __tco_4;
                     __tco_loop_equality_key_census = __tco_5;
+                    __tco_loop_program_source_closure = __tco_6;
+                    __tco_loop_program_import_facts = __tco_7;
                     continue;
                 }
             }
@@ -45823,6 +46441,8 @@ pub fn realize_module(
     demand: Rc<DeclarationDemand>,
     service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<RealizeState> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match v1_rt::map_get(&state.module_index.clone(), name.clone()) {
@@ -45845,6 +46465,8 @@ pub fn realize_module(
                                 demand.clone(),
                                 service_census.clone(),
                                 equality_key_census.clone(),
+                                program_source_closure.clone(),
+                                program_import_facts.clone(),
                             )
                         },
                     );
@@ -45865,6 +46487,8 @@ pub fn realize_module(
                         scoped_module_demand(demand.clone(), name.clone(), provider_roots.clone()),
                         Some(service_census.clone()),
                         equality_key_census.clone(),
+                        program_source_closure.clone(),
+                        program_import_facts.clone(),
                     );
                     let typed = tc_result.typed.clone();
                     let typed_path = crate::v1_std_core::authored_name_at(
@@ -45995,6 +46619,8 @@ pub fn realization_retype(
     demand: Rc<DeclarationDemand>,
     service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<RealizeState> {
     names
         .iter()
@@ -46017,6 +46643,8 @@ pub fn realization_retype(
                         scoped_module_demand(demand.clone(), key.clone(), provider_roots.clone()),
                         Some(service_census.clone()),
                         equality_key_census.clone(),
+                        program_source_closure.clone(),
+                        program_import_facts.clone(),
                     );
                     let typed = tc_result.typed.clone();
                     let typed_path = crate::v1_std_core::authored_name_at(
@@ -46083,6 +46711,8 @@ pub fn realization_fixpoint(
     mut __tco_loop_global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     mut __tco_loop_service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     mut __tco_loop_equality_key_census: bool,
+    mut __tco_loop_program_source_closure: Rc<Vec<String>>,
+    mut __tco_loop_program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<RealizeState> {
     {
         loop {
@@ -46110,6 +46740,10 @@ pub fn realization_fixpoint(
             let mut service_census = __tco_loop_service_census;
             #[allow(unused_mut)]
             let mut equality_key_census = __tco_loop_equality_key_census;
+            #[allow(unused_mut)]
+            let mut program_source_closure = __tco_loop_program_source_closure;
+            #[allow(unused_mut)]
+            let mut program_import_facts = __tco_loop_program_import_facts;
             if !realization.active.clone() {
                 break state.clone();
             } else {
@@ -46146,6 +46780,8 @@ pub fn realization_fixpoint(
                             demand,
                             service_census.clone(),
                             equality_key_census.clone(),
+                            program_source_closure.clone(),
+                            program_import_facts.clone(),
                         );
                         {
                             let __tco_0 = provider_roots;
@@ -46160,6 +46796,8 @@ pub fn realization_fixpoint(
                             let __tco_9 = global_variant_base;
                             let __tco_10 = service_census;
                             let __tco_11 = equality_key_census;
+                            let __tco_12 = program_source_closure;
+                            let __tco_13 = program_import_facts;
                             __tco_loop_provider_roots = __tco_0;
                             __tco_loop_round = __tco_1;
                             __tco_loop_state = __tco_2;
@@ -46172,6 +46810,8 @@ pub fn realization_fixpoint(
                             __tco_loop_global_variant_base = __tco_9;
                             __tco_loop_service_census = __tco_10;
                             __tco_loop_equality_key_census = __tco_11;
+                            __tco_loop_program_source_closure = __tco_12;
+                            __tco_loop_program_import_facts = __tco_13;
                             continue;
                         }
                     }
@@ -46540,6 +47180,8 @@ pub fn reconcile(
         intern_table,
         Rc::new(DeclarationScope::EveryDeclaration),
         true,
+        Rc::new(vec![]),
+        Rc::new(vec![]),
     )
 }
 
@@ -46549,6 +47191,8 @@ pub fn reconcile_scoped(
     intern_table: Rc<InternTable>,
     scope: Rc<DeclarationScope>,
     equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 ) -> Rc<ReconciledPass> {
     {
         let pass = typecheck_scoped(
@@ -46557,6 +47201,8 @@ pub fn reconcile_scoped(
             intern_table,
             scope,
             equality_key_census,
+            program_source_closure,
+            program_import_facts,
         );
         let typed = pass.graph.clone();
         let index_seed = v1_rt::rc_empty_map::<String, Rc<TypedModule>>();
@@ -46589,6 +47235,71 @@ pub fn reconcile_scoped(
             }),
             provider_demands: pass.provider_demands.clone(),
         })
+    }
+}
+
+pub fn std_reflection_discriminant_declaration() -> Option<Rc<DeclarationRef>> {
+    match crate::std_primitive_projection::primitive_projection_row_for_primitive(
+        crate::std_primitive_projection::primitive_discriminant(),
+    ) {
+        Some(row) => Some(row.declaration.clone()),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn callee_is_std_reflection_discriminant(target: Rc<CallTargetIdentity>) -> bool {
+    match (*target.clone()).clone() {
+        CallTargetIdentity::SourceDeclarationCall {
+            owner_module_path: m,
+            decl_name: dn,
+            ..
+        } => match std_reflection_discriminant_declaration() {
+            Some(dref) => crate::std_decl_ref::declaration_ref_eq(
+                crate::std_decl_ref::decl_ref(m.clone(), dn.clone()),
+                dref.clone(),
+            ),
+            std::option::Option::None => false,
+        },
+        CallTargetIdentity::RuntimePrimitiveCall {
+            projected_from: Some(d),
+            ..
+        } => match std_reflection_discriminant_declaration() {
+            Some(dref) => crate::std_decl_ref::declaration_ref_eq(
+                crate::std_decl_ref::decl_ref(d.owner_module_path.clone(), d.decl_name.clone()),
+                dref.clone(),
+            ),
+            std::option::Option::None => false,
+        },
+        CallTargetIdentity::RuntimePrimitiveCall {
+            projected_from: std::option::Option::None,
+            ..
+        } => false,
+        CallTargetIdentity::LocallyBoundCall { name: _, .. } => false,
+        CallTargetIdentity::CallableTargetUndetermined => false,
+    }
+}
+
+pub fn discriminant_bare_legacy_exception(target: Rc<CallTargetIdentity>) -> bool {
+    match (*target.clone()).clone() {
+        CallTargetIdentity::RuntimePrimitiveCall {
+            primitive_name: pn,
+            projected_from: std::option::Option::None,
+            ..
+        } => match std_reflection_discriminant_declaration() {
+            Some(dref) => (pn.clone() == dref.decl_name.clone()),
+            std::option::Option::None => false,
+        },
+        _ => false,
+    }
+}
+
+pub fn discriminant_waiver_eligible(target: Option<Rc<CallTargetIdentity>>) -> bool {
+    match target.clone() {
+        Some(y) => {
+            (callee_is_std_reflection_discriminant(y.clone())
+                || discriminant_bare_legacy_exception(y.clone()))
+        }
+        std::option::Option::None => false,
     }
 }
 

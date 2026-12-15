@@ -1,22 +1,23 @@
 module v2.compiler.live_resolution_context
 
-import std.algebra { Empty, FreeMonoid, empty_map, fold_list, length, list_snoc_item, map_insert, map_lookup }
+import std.algebra { Empty, FreeMonoid, empty_map, fold_list, length, list_snoc_item, map_insert, map_lookup, map_support_keys }
 import std.content_hash { Fnv1a64Structural }
-import std.optional { Absent, Present }
+import std.optional { Absent, Optional, Present }
 import std.occurrence_identity { OccurrenceIdAllocator }
-import std.types { List, Map }
+import std.types { Int, List, Map }
 import v2.compiler.name_resolve { ResolutionContext, resolution_context }
 import v2.compiler.normalized_tree { NormalizedTree, normalized_tree_import_bindings, normalized_tree_imported_modules }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.program_assembly { program_assembly_read_to_normalized_root_seeded }
+import v2.compiler.parse { ParseArtifact, PreparedGrammar }
+import v2.compiler.program_assembly { program_assembly_parsed_alloc, program_assembly_phase_normalize_seeded, program_assembly_phase_parse_seeded, program_assembly_phase_tokenize }
 import v2.compiler.source_authority { DagSourceReadWitness }
 import v2.compiler.tokenize { PreparedLexRules }
-import v2.extdeps.languages.dag { qualified_name_from_module_node }
+import v2.std.compilers.lexing { TokenStream }
+import v2.extdeps.languages.dag { dag_node_is_fn_decl, dag_surface_kw_then_ident_from_captured, parse_production_captured_child_optional, qualified_name_from_module_node }
 import v2.std.cross_tree.import_model { SourceRootRef }
 import v2.std.cross_tree.resolution { SourceRootIndex, source_root_index_empty, source_root_index_insert }
 import v2.std.diagnostic { Accepted, Outcome, Rejected }
 import v2.std.language_model { LanguageModel }
-import v2.std.node { symbol_lexeme }
+import v2.std.node { Node, node_subtree_nodes, symbol_lexeme }
 import v2.std.namespace_alias { AliasBindingRow }
 import v2.std.qualified_name { QualifiedName, qualified_name_owning_module, qualified_name_to_dotted_string }
 import v2.std.resolution_policy { NameResolutionPolicy }
@@ -24,11 +25,15 @@ import v2.std.resolution_policy { NameResolutionPolicy }
 // THE LIVE-TREE RESOLUTION CONTEXT: the one ResolutionContext a caller whose subject is the tree
 // itself (not a fixture population) resolves its citations in. It is built from exactly the modules
 // the caller names, each reached by one lookup in `by_name` (module name to the read that declares
-// it) and one normalize, never from a corpus-wide pass. `by_name` is a PARAMETER: where the reads
+// it) and ONE tokenize+parse+normalize, never from a corpus-wide pass. `by_name` is a PARAMETER: where the reads
 // come from stays the caller's fact, so this module imports no layout and no reader, and every step
 // here is pure. A module absent from `by_name`, or whose read does not normalize, is simply not in
 // `roots`, which is what makes the resolver answer ModuleAbsent for it
 // (v2.std.decl_ref_resolution: the arm is decided by the ingest's own module roots).
+//
+// THE SAME PARSE ALSO ANSWERS "WHAT DOES THIS MODULE DECLARE", for a caller that asks
+// (RawEntryRetention): the load keeps each read's raw declaration projection or the stage that
+// refused it, because normalize -- the next stage -- is the one that can drop a declaration.
 //
 // ONE RE-EXPORT HOP. A cited module that only imports a name (a relay) declares nothing: the resolver
 // answers for the name under its HOME, which is an import target of the relay. So after the named
@@ -42,12 +47,61 @@ import v2.std.resolution_policy { NameResolutionPolicy }
 // those modules itself, loads them and finishes. The reads stay in the caller, outside any closure
 // here; live_resolution_context is the same steps for a caller holding every read up front.
 
+// WHAT ONE MODULE'S FIRST PARSE SAID, kept for the consumer that asks AFTER the load. The load
+// tokenizes, parses and normalizes each read it attempts, and normalize is the stage that can make a
+// declaration vanish: ImportScoped normalize/finish DROPS a top-level `fn` whose `uses` capability is
+// out of scope while still returning an Accepted tree (gunbc.integration_concern::
+// normalize_drops_fn_with_out_of_scope_capability, where 27 real capability entries read as absent
+// from the normalized roots). So "what does this module DECLARE" is a question the parse can answer
+// and a root cannot. The three arms are what the two parse phases can say about one read: the lexer
+// refused, the parser refused, or the parse was accepted and these are the top-level `fn` names it
+// saw. THE NAMES ARE KEYED (Map<String, Bool>) so a caller's question about one name is a lookup and
+// not a re-walk -- the same shape the consumer's question has.
+//
+// THE LEXER AND THE PARSER RAN ONCE FOR THIS MODULE, HERE. A consumer that reads one of these arms
+// asks nothing of them: it holds no lexer and no grammar, which is what makes "the same read parsed
+// twice" unwritable at that route rather than merely discouraged
+// (gunbc.recurring_failure_mode::a_stage_discards_a_fact_its_consumer_must_recover, whose repair this
+// is: the stage that holds the fact keeps it instead of discarding it for a consumer that must
+// recover it).
+type LiveContextRawEntry
+  = RawEntryUnlexable
+  | RawEntryUnparseable
+  | RawEntryDeclared { names: Map<String, Bool> }
+
+// WHETHER A LOAD KEEPS what its first parse said, AND FOR WHICH MODULES. The two phases run either way --
+// normalize consumes their output -- so this decides only whether the ANSWER survives the load or is
+// discarded with it. It is a property of the load, so the several load steps of one load cannot disagree about
+// it the way three separate call-site arguments could; and it NAMES the modules whose answer it keeps, so
+// there is no arm by which a caller can ask for the projection of everything. A retained set is bounded by
+// construction, not by a caller's good intentions (the ticket's first slice: keep the raw declaration
+// projection "for a demanded target" -- new memory nothing reads is a defect, not a saving).
+//
+// WHY THE CALLER NAMES THE SET, AND WHY THE SET IS NOT SIMPLY THE CONSUMER'S QUESTION. A projection exists
+// only where some consumer asks, and the only asker is the run-step target's entry check
+// (v2.cli.reference_check::run_step_target_entry_scan_of), so the bound is that check's own demand: a module
+// it will never ask about costs no tree walk and no entry. A caller with no consumer at all -- the marker-only
+// reference check -- passes DiscardRawEntries and pays nothing. What a caller cannot do is DISCOVER the set
+// after the round that read the module: `live_context_load_target` attempts each module once, so a module that
+// joined before the caller knew to demand it has no parse left to ask about, and the only way to get an answer
+// then is the second parse this cut removes. So the caller names ahead whatever could still turn out to be
+// demanded -- the batch it is about to read, bounded by what its own walk queued and its own citations named,
+// never a transitive closure -- and WIDENS the set (live_context_load_demands) with the demands it has since
+// discovered, before the round that reads them. Widening is union: a demand named early is never lost; a
+// demand named after the module was read keeps nothing, and the entry check answers that case
+// RunStepTargetEntryUnretained rather than certifying it (gunbc.design_argument::fail_closed).
+type RawEntryRetention
+  = RetainRawEntriesFor { demanded: Map<String, Bool> }
+  | DiscardRawEntries
+
 type LiveContextLoad {
   roots: FreeMonoid<NormalizedTree>
   index: SourceRootIndex
   alloc: OccurrenceIdAllocator
   refused_files: List<String>
   attempted: Map<String, Bool>
+  raw_entries: Map<String, LiveContextRawEntry>
+  retention: RawEntryRetention
 }
 
 type LiveResolutionContext {
@@ -56,8 +110,43 @@ type LiveResolutionContext {
   refused_files: List<String>
 }
 
-fn live_context_load_empty(seed: OccurrenceIdAllocator) -> LiveContextLoad {
-  LiveContextLoad { roots: Empty, index: source_root_index_empty(), alloc: seed, refused_files: [], attempted: empty_map() }
+fn live_context_load_empty(seed: OccurrenceIdAllocator, retention: RawEntryRetention) -> LiveContextLoad {
+  LiveContextLoad {
+    roots: Empty,
+    index: source_root_index_empty(),
+    alloc: seed,
+    refused_files: [],
+    attempted: empty_map(),
+    raw_entries: empty_map(),
+    retention: retention
+  }
+}
+
+// WIDEN WHOSE PROJECTION IS KEPT, for the rounds that follow. Union, never subtraction: a module demanded by
+// an earlier round stays kept. The caller names a demand BEFORE the round that reads that module
+// (RawEntryRetention) -- a module already attempted has no parse left to ask about, and the entry check
+// answers that case RunStepTargetEntryUnretained rather than re-running a front end. A load created to discard
+// keeps nothing whatever this is asked: there is no consumer to serve, and inventing one is how a projection
+// becomes memory nobody reads.
+fn live_context_load_demands(load: LiveContextLoad, demanded: Map<String, Bool>) -> LiveContextLoad {
+  match load.retention {
+    DiscardRawEntries => load
+    RetainRawEntriesFor { demanded: kept } =>
+      LiveContextLoad {
+        roots: load.roots,
+        index: load.index,
+        alloc: load.alloc,
+        refused_files: load.refused_files,
+        attempted: load.attempted,
+        raw_entries: load.raw_entries,
+        retention: RetainRawEntriesFor { demanded: live_context_demanded_union(base: kept, added: demanded) }
+      }
+  }
+}
+
+// THE ONE WIDENING, as an insert per newly named name -- a demand is a name, never a count or a shape.
+fn live_context_demanded_union(base: Map<String, Bool>, added: Map<String, Bool>) -> Map<String, Bool> {
+  fold_list(xs: map_support_keys(m: added), empty: base, cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
 }
 
 fn live_context_load_target(
@@ -70,10 +159,26 @@ fn live_context_load_target(
 ) -> LiveContextLoad {
   match map_lookup(m: load.attempted, key: module) {
     Present { value: _ } => load
-    Absent => live_context_load_unattempted(load: LiveContextLoad { roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: map_insert(load.attempted, module, true) }, by_name: by_name, lex: lex, prepared: prepared, ingest_scope: ingest_scope, module: module)
+    Absent => live_context_load_unattempted(load: LiveContextLoad { roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: map_insert(load.attempted, module, true), raw_entries: load.raw_entries, retention: load.retention }, by_name: by_name, lex: lex, prepared: prepared, ingest_scope: ingest_scope, module: module)
   }
 }
 
+// ONE READ, THE THREE PHASES, IN THE ORDER THE COMPOSED DOOR RUNS THEM -- and the raw entry kept
+// while the parse artifact is still in hand. `program_assembly_read_to_normalized_root_seeded`
+// composes the same three phases and returns only the normalized outcome, discarding the artifact;
+// this caller needs the artifact's tree, which is exactly the reason `v2.compiler.program_assembly`
+// exposes the phases one by one and the reason `reference_conservation` already sequences them itself
+// ("the subject only keeps the ParseArtifact that route discards, because the population is read from
+// it"). IT IS NOT A FOURTH FRONT END: every phase below is program_assembly's own, the seeding is
+// `program_assembly_parsed_alloc` (the same accessor the emitted driver threads with), and the arms
+// agree with the composed door file for file --
+//   tokenize or parse refuses   -> alloc stays the seed, produced Rejected (door: `alloc: seed`)
+//   normalize refuses           -> alloc is the parse's own mark  (door: `alloc: artifact.alloc`),
+//                                  and THIS read still keeps its raw entry: the refusal is normalize's,
+//                                  downstream of the question the entry asks
+//   accepted                    -> alloc is the scoped allocator's mark
+// The stage that refused is readable because `program_assembly_phase_parse_seeded` passes a Rejected
+// token stream through untouched: a refused parse whose tokens were accepted is the PARSER'S refusal.
 fn live_context_load_unattempted(
   load: LiveContextLoad,
   by_name: Map<String, DagSourceReadWitness>,
@@ -85,9 +190,12 @@ fn live_context_load_unattempted(
   match map_lookup(m: by_name, key: module) {
     Absent => load
     Present { value: read } =>
-      let result = program_assembly_read_to_normalized_root_seeded(read: read, lex: lex, prepared: prepared, seed: load.alloc, scope: ingest_scope)
-      let refused = LiveContextLoad { roots: load.roots, index: load.index, alloc: result.alloc, refused_files: list_snoc_item(xs: load.refused_files, item: symbol_lexeme(sym: read.compilation_unit)), attempted: load.attempted }
-      match result.produced {
+      let tokens = program_assembly_phase_tokenize(read: read, lex: lex)
+      let parsed = program_assembly_phase_parse_seeded(tokens: tokens, prepared: prepared, seed: load.alloc)
+      let normalized = program_assembly_phase_normalize_seeded(parsed: parsed, seed: program_assembly_parsed_alloc(parsed: parsed, seed: load.alloc), scope: ingest_scope)
+      let kept = live_context_raw_entries_kept(load: load, module: module, tokens: tokens, parsed: parsed)
+      let refused = LiveContextLoad { roots: load.roots, index: load.index, alloc: normalized.alloc, refused_files: list_snoc_item(xs: load.refused_files, item: symbol_lexeme(sym: read.compilation_unit)), attempted: load.attempted, raw_entries: kept, retention: load.retention }
+      match normalized.outcome {
         Rejected { diagnostics: _ } => refused
         Accepted { value: root, diagnostics: _ } =>
           match qualified_name_from_module_node(root: root.root) {
@@ -96,14 +204,79 @@ fn live_context_load_unattempted(
               LiveContextLoad {
                 roots: list_snoc_item(xs: load.roots, item: root),
                 index: source_root_index_insert(index: load.index, module: qn, root: read.source_root),
-                alloc: result.alloc,
+                alloc: normalized.alloc,
                 refused_files: load.refused_files,
-                attempted: load.attempted
+                attempted: load.attempted,
+                raw_entries: kept,
+                retention: load.retention
               }
           }
       }
   }
 }
+
+// THE RETAINED ENTRY for the parse just taken, keyed by the module name the caller asked for. Under
+// DiscardRawEntries the map is returned untouched and NO projection is computed -- the phases already ran
+// (normalize consumes their output), and nothing further is derived from them. Under RetainRawEntriesFor the
+// bound is enforced HERE, at the door where the memory would be spent: a module the caller never named is
+// neither walked nor keyed, so the retained set is no wider than the caller's demand and an undemanded module
+// costs no tree walk at all.
+fn live_context_raw_entries_kept(load: LiveContextLoad, module: String, tokens: Outcome<TokenStream>, parsed: Outcome<ParseArtifact>) -> Map<String, LiveContextRawEntry> {
+  match load.retention {
+    DiscardRawEntries => load.raw_entries
+    RetainRawEntriesFor { demanded: demanded } =>
+      match map_lookup(m: demanded, key: module) {
+        Absent => load.raw_entries
+        Present { value: _ } =>
+          let entry = match parsed {
+            Accepted { value: artifact, diagnostics: _ } => RawEntryDeclared { names: live_context_declared_fn_names(tree: artifact.tree) }
+            Rejected { diagnostics: _ } => match tokens {
+              Rejected { diagnostics: _ } => RawEntryUnlexable
+              Accepted { value: _, diagnostics: _ } => RawEntryUnparseable
+            }
+          }
+          map_insert(m: load.raw_entries, key: module, value: entry)
+      }
+  }
+}
+
+// THE TOP-LEVEL fn NAMES one module's RAW PARSE TREE declares, keyed so a caller's question is a
+// lookup instead of a subtree walk. node_subtree_nodes filtered by dag_node_is_fn_decl IS the
+// top-level scan: the grammar mints no nested fn DECLARATIONS (a lambda is an fn expression under a
+// different production), so every fn-declaration production node in a module's tree is a top-level
+// entry. Keying on the PRODUCTION, not a spelling, is what keeps a same-named data or type -- or a
+// string literal spelling the name -- from satisfying it. THIS RUNS ON THE PRE-NORMALIZE TREE, which
+// is the whole point: a capability entry that ImportScoped normalize would drop is still declared
+// (LiveContextRawEntry), and it runs ONCE PER MODULE AT THE PARSE THAT ALREADY HAD THE TREE.
+fn live_context_declared_fn_names(tree: Node) -> Map<String, Bool> {
+  let no_names: Map<String, Bool> = empty_map()
+  fold_list(xs: node_subtree_nodes(root: tree), empty: no_names, cons: fn(acc, node) {
+    if dag_node_is_fn_decl(node: node) {
+      match live_context_fn_decl_name(node: node) {
+        Absent => acc
+        Present { value: name } => map_insert(m: acc, key: name, value: true)
+      }
+    } else {
+      acc
+    }
+  })
+}
+
+// The fn-declaration's own name, read off the PARSE production: its captured child (the parse-stage
+// projection) decoded as the `fn <ident>` keyword-then-identifier pair.
+// parse_production_captured_child_optional -- not the body-lowering accessor -- because the tree is
+// the raw parse output, before any shell was lowered. Absent when the production carries no readable
+// name, which declares nothing and so joins no key.
+fn live_context_fn_decl_name(node: Node) -> Optional<String> {
+  match parse_production_captured_child_optional(node: node) {
+    Absent => Absent
+    Present { value: captured } => match dag_surface_kw_then_ident_from_captured(captured: captured) {
+      Absent => Absent
+      Present { value: sym } => Present { value: symbol_lexeme(sym: sym) }
+    }
+  }
+}
+
 
 // Every module in `modules` loaded into `load` from `by_name`, in order.
 fn live_context_load_modules(
@@ -132,11 +305,17 @@ fn live_context_hop_home(acc: List<String>, row: AliasBindingRow, homes: FreeMon
   }
 }
 
-// THE HOP HOMES of the loaded roots: the home module of each import that binds a cited name.
-fn live_context_hop_homes(load: LiveContextLoad, names: Map<String, Bool>) -> List<String> {
+// THE ONE HOP OVER ONE SET OF ROOTS: the home module of each import that binds a cited name, for
+// exactly these roots. THE PASS IS A PURE FUNCTION OF (root, names) — the homes it returns for a root
+// it has already been asked about are the homes it returned the first time, and the caller that read
+// and loaded those already holds them (`cited_targets_read` dedups by standing, `live_context_load_target`
+// by `attempted`). So a caller whose load GREW since its last pass asks this over the growth, and the
+// union of homes is unchanged: the earlier pass's homes are already in the load, and the new roots'
+// homes are the only ones the wider pass could still contribute.
+fn live_context_hop_homes_over(roots: FreeMonoid<NormalizedTree>, names: Map<String, Bool>) -> List<String> {
   let no_homes: List<String> = []
   fold_list(
-    xs: load.roots,
+    xs: roots,
     empty: no_homes,
     cons: fn(acc, root) {
       let homes = fold_list(
@@ -153,6 +332,30 @@ fn live_context_hop_homes(load: LiveContextLoad, names: Map<String, Bool>) -> Li
   )
 }
 
+// THE HOP HOMES of the loaded roots: the home module of each import that binds a cited name.
+fn live_context_hop_homes(load: LiveContextLoad, names: Map<String, Bool>) -> List<String> {
+  live_context_hop_homes_over(roots: load.roots, names: names)
+}
+
+// THE ROOTS A LOAD ADDED past a size its caller observed. `live_context_load_modules` appends each root
+// it normalizes, in order, and appends NOTHING for a module that refused — so the roots one load added
+// are exactly the tail past the length the load had before it. Naming the delta by its position costs
+// one walk of the prefix; no per-root projection is re-run to discover it.
+fn live_context_roots_after(load: LiveContextLoad, already: Int) -> FreeMonoid<NormalizedTree> {
+  roots_after(xs: load.roots, remaining: already)
+}
+
+fn roots_after(xs: FreeMonoid<NormalizedTree>, remaining: Int) -> FreeMonoid<NormalizedTree> {
+  if remaining <= 0 {
+    xs
+  } else {
+    match xs {
+      Empty => Empty
+      Cons { head: _, tail: rest } => roots_after(xs: rest, remaining: remaining - 1)
+    }
+  }
+}
+
 fn live_context_finish(load: LiveContextLoad, lm: LanguageModel, active_roots: FreeMonoid<SourceRootRef>, policy: NameResolutionPolicy) -> LiveResolutionContext {
   LiveResolutionContext {
     context: resolution_context(lm: lm, roots: load.roots, index: load.index, active_roots: active_roots, policy: policy),
@@ -161,6 +364,10 @@ fn live_context_finish(load: LiveContextLoad, lm: LanguageModel, active_roots: F
   }
 }
 
+// THE ONE-SHOT FORM, for a caller holding every read up front. It discards the raw declaration
+// projection: the caller this shape serves reads the finished CONTEXT (a cited name's resolution),
+// and a load keeps a fact only for the consumer that asks it (RawEntryRetention). A caller that does
+// ask takes the exposed steps and names its own retention.
 fn live_resolution_context(
   by_name: Map<String, DagSourceReadWitness>,
   targets: List<String>,
@@ -173,7 +380,7 @@ fn live_resolution_context(
   active_roots: FreeMonoid<SourceRootRef>,
   policy: NameResolutionPolicy
 ) -> LiveResolutionContext {
-  let named = live_context_load_modules(load: live_context_load_empty(seed: seed), by_name: by_name, modules: targets, lex: lex, prepared: prepared, ingest_scope: ingest_scope)
+  let named = live_context_load_modules(load: live_context_load_empty(seed: seed, retention: DiscardRawEntries), by_name: by_name, modules: targets, lex: lex, prepared: prepared, ingest_scope: ingest_scope)
   let loaded = live_context_load_modules(load: named, by_name: by_name, modules: live_context_hop_homes(load: named, names: names), lex: lex, prepared: prepared, ingest_scope: ingest_scope)
   live_context_finish(load: loaded, lm: lm, active_roots: active_roots, policy: policy)
 }

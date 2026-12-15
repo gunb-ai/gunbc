@@ -3,8 +3,8 @@ use std::path::Path;
 use std::rc::Rc;
 
 use crate::v1_compiler_parse::parse;
-use crate::v1_compiler_tokenize::tokenize;
-use crate::v1_std_core::{build_newline_index, NewlineIndex, Node};
+use crate::v1_compiler_tokenize::tokenize_artifact;
+use crate::v1_std_core::{newline_index_from_chars, NewlineIndex, Node};
 
 type SourceIndices = Rc<HashMap<String, Rc<NewlineIndex>>>;
 
@@ -67,16 +67,14 @@ pub fn parse_dag_content_checked(
     content: &str,
     filename: &str,
 ) -> Result<ParsedDagFile, DagParseRefusal> {
-    let tokens = tokenize(
+    let lexed = tokenize_artifact(
         content.to_string(),
         filename.to_string(),
         crate::extdeps_languages_dag_syntax::dag_parse_environment(),
     );
-    let source_index = build_newline_index(filename.to_string(), content.to_string());
-    let mut indices = HashMap::new();
-    indices.insert(filename.to_string(), source_index);
-    let source_indices: SourceIndices = Rc::new(indices);
-    let result = parse(tokens, source_indices.clone());
+    let source_index = newline_index_from_chars(filename.to_string(), lexed.source_chars.clone());
+    let source_indices = Rc::new(im::hashmap! { filename.to_string() => source_index.clone() });
+    let result = parse(lexed.tokens.clone(), source_indices.clone());
     if let Some(error) = result.error.as_ref() {
         // THE CAUSE IS KEPT, NOT DROPPED (RFM: parse_errors_are_swallowed_before_the_batch_names_the_file).
         // The ErrorNode holds the diagnostic and its span right here. `parse_dag_content` renders
@@ -91,8 +89,7 @@ pub fn parse_dag_content_checked(
         let message = crate::v1_std_core::diagnostic_to_message(error.diagnostic.clone());
         let span = crate::v1_std_core::diagnostic_to_span(error.diagnostic.clone());
         let located = if span.file == filename {
-            let index = build_newline_index(filename.to_string(), content.to_string());
-            let lc = crate::v1_std_core::byte_to_line_col(index, span.start);
+            let lc = crate::v1_std_core::byte_to_line_col(source_index, span.start);
             format!("{filename}:{}:{}", lc.line, lc.col)
         } else {
             filename.to_string()

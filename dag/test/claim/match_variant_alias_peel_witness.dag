@@ -7,7 +7,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_count,
   selector_located,
   severity_blocking,
-  cmp_eq,
+  cmp_eq, measure_occurrences,
 }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
@@ -82,8 +82,8 @@ test fn w_red_specimen_list_binder_cons_arm_peels() -> CompileFixtureRow {
     single_module_fixture(inline_fixture_module(red_specimen_source)),
     selector_located("VariantNotFound", "Cons", severity_blocking()),
     cmp_eq(),
-    0
-  )
+    0,
+  measure: measure_occurrences())
 }
 
 // The coproduct spelling produces no such refusal either: the variants are valid on
@@ -93,8 +93,8 @@ test fn w_freespelled_coproduct_cons_arm_peels() -> CompileFixtureRow {
     single_module_fixture(inline_fixture_module(freespelled_source)),
     selector_located("VariantNotFound", "Cons", severity_blocking()),
     cmp_eq(),
-    0
-  )
+    0,
+  measure: measure_occurrences())
 }
 
 // GENERICALITY: a Cons arm on a Bag<Int> binder (local alias, not List) produces no such
@@ -104,8 +104,8 @@ test fn w_bag_binder_cons_arm_peels() -> CompileFixtureRow {
     single_module_fixture(inline_fixture_module(bag_positive_source)),
     selector_located("VariantNotFound", "Cons", severity_blocking()),
     cmp_eq(),
-    0
-  )
+    0,
+  measure: measure_occurrences())
 }
 
 // The wrong variant is STILL REFUSED on the List binder: exactly one blocking
@@ -115,8 +115,8 @@ test fn w_list_binder_present_variant_refused_named() -> CompileFixtureRow {
     single_module_fixture(inline_fixture_module(neg_list_source)),
     selector_located("VariantNotFound", "Present", severity_blocking()),
     cmp_eq(),
-    1
-  )
+    1,
+  measure: measure_occurrences())
 }
 
 // The wrong variant is STILL REFUSED on the Bag binder too, through the local alias.
@@ -125,6 +125,6 @@ test fn w_bag_binder_present_variant_refused_named() -> CompileFixtureRow {
     single_module_fixture(inline_fixture_module(neg_bag_source)),
     selector_located("VariantNotFound", "Present", severity_blocking()),
     cmp_eq(),
-    1
-  )
+    1,
+  measure: measure_occurrences())
 }

@@ -2,10 +2,6 @@ module gunbc.fleet.fleet_intent_network
 
 import std.types { NonEmptyStr }
 import gunbc.fleet.fleet_tailnet { fleet_tailnet_domain }
-import extdeps.dhcp.v4 { StaticDhcpReservation, Active }
-import extdeps.network.ipv4 { ipv4_address }
-import extdeps.network.mac { mac_address }
-import extdeps.router.verizon_cr1000a { Cr1000aDhcpLeaseRow }
 import gunbc.fleet.fleet_asset_identity { printer_01, printer_02 }
 import product.network_topology {
   NetworkAttachmentRole,
@@ -204,30 +200,16 @@ data srv3_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
 // model-level claim that .236 belongs to a sold host. Procurement and inventory containment of the sold unit
 // stays the serving lane's, as that drop records.
 //
-// KEN (H11SSL unit3, host-e2d4b7) AT THE SAME ADDRESS -- A DATED LEASE OBSERVATION, NOT A RESERVATION.
-// Three sightings, none of them a router reservation, all pinned in
-// gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation: srv1's neighbour table paired the install
-// NIC ac:1f:6b:e6:75:eb with .236 in state STALE; the LAN spelling the operator calls the box by,
-// h11-new.mynetworksettings.com, answered with .236 from this container at 2026-11-16T00:53:00Z and ssh
-// answers there; and the operator's report of 2026-11-16 puts this unit's ssh answer at that address. This
-// row does NOT confirm the address and does not discharge the owed reads: the lease table read naming which
-// MAC holds .236, an in-band address read on the installed OS, and a host key confirmed from this unit's own
-// console are still owed, and are carried as the read_obligation on
-// #gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation::supermicro_h11ssl_unit3_install_nic_address_standing.
-// It is a lease, so it is dynamic: nothing durable may bind to it, and reach for this host anchors on its
-// tailnet name once the fleet join lands. Nothing acts on it today -- ken has no HostPrimaryNetworkDesired
-// row (gunbc.host.host_primary_network), is not a harness replica (gunbc.harness.harness_wire), the runner
-// deploy path names only srv14 (gunbc.runner.runner_host_deploy), and its enrollment keeps HostKeyLoginRefused
-// (gunbc.fleet.fleet_enrollment), so no sudo-bearing effect can be aimed at this address from the model.
-// Writing it is honest only because srv9's row above is gone in the same change: two hosts on one address is
-// exactly the drift the retirement prevents.
-data ken_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
-  label: "ken-host-lan",
-  subject: EndpointHost { host: operator_host_e2d4b7 },
-  address: "192.168.1.236",
-  role: HostOperatingSystem,
-  locality: Lan,
-}
+// KEN (H11SSL unit3, host-e2d4b7) HAS NO AUTHORED LAN ADDRESS (deleted 2026-12-12, operator decision D4: the tailnet
+// name plus the pinned host-key fingerprint supersedes the address). The row that stood here was a dated LEASE
+// OBSERVATION, never a reservation, and it was written to be dropped once ken's tailnet anchor landed ("reach for
+// this host anchors on its tailnet name once the fleet join lands"). That anchor is now on main:
+// #gunbc.fleet.fleet_host_key_enrollment::fleet_host_key_enrollments carries ken at
+// fleet_tailnet_name(machine: fleet_machine_ken) with his pinned key, and every read of ken goes there. No
+// consumer read the lease -- ken has no HostPrimaryNetworkDesired row and no first-contact LAN key -- so
+// host_lan_address answers Absent for him, which its consumers already read as "unjudged", never as an address.
+// The intake row's address standing records the supersession
+// (#gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation::supermicro_h11ssl_unit3_install_nic_address_standing).
 
 // THE OTHER THREE GROUP B SLOTS FOLLOW srv9, ABOVE, FOR THE SAME REASON AND ON THE SAME RULING.
 // #gunbc.spark.dgx_procurement::dgx_spark_group_b_sale_2026_10_10 is the operator's ruling of 2026-10-10:
@@ -276,37 +258,20 @@ data operator_lan_gateway_endpoint: NetworkEndpoint = NetworkEndpoint {
 data printer_01_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
   label: "printer-01-lan",
   subject: EndpointAsset { asset: printer_01 },
-  address: "192.168.1.234",
+  address: "192.168.0.41",
   role: FabricationAppliance,
   locality: Lan,
 }
 
-// BOTH PRINTER RESERVATIONS, TRANSCRIBED FROM THE OPERATOR'S LIVE CR1000A TABLE ON 2026-09-04. The
-// table reports Static, Active and expiry Never for both bindings. These rows carry MAC and status;
-// each endpoint projects the same address into the topology until NetworkEndpoint.address reaches
-// the grounded IpAddress carrier named by the dissolve-on row.
-data printer_01_lan_reservation: Cr1000aDhcpLeaseRow = Cr1000aDhcpLeaseRow {
-  mac_address: mac_address(octet1: 104, octet2: 238, octet3: 143, octet4: 102, octet5: 42, octet6: 40),
-  ipv4_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 234),
-  lease: StaticDhcpReservation {
-    reservation_label: "printer-01" as NonEmptyStr,
-    status: Active,
-  },
-}
-
-data printer_02_lan_reservation: Cr1000aDhcpLeaseRow = Cr1000aDhcpLeaseRow {
-  mac_address: mac_address(octet1: 104, octet2: 238, octet3: 143, octet4: 96, octet5: 172, octet6: 20),
-  ipv4_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 235),
-  lease: StaticDhcpReservation {
-    reservation_label: "printer-02" as NonEmptyStr,
-    status: Active,
-  },
-}
-
+// THE PRINTER ADDRESSES ARE THE OPERATOR'S STATEMENT OF 2026-12-13, after the operator moved: printer-01
+// at 192.168.0.41 and printer-02 at 192.168.0.42 (to nimble-stag-233). Not a router-table read. The
+// reservation rows transcribed from the previous site's Verizon CR1000A table on 2026-09-04
+// (192.168.1.234 and .235, static, MAC-bound) described that router and are deleted with the move;
+// whether the new addresses are static reservations is unread.
 data printer_02_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
   label: "printer-02-lan",
   subject: EndpointAsset { asset: printer_02 },
-  address: "192.168.1.235",
+  address: "192.168.0.42",
   role: FabricationAppliance,
   locality: Lan,
 }
@@ -324,7 +289,6 @@ data fleet_intent_network: NetworkTopology = NetworkTopology {
     srv2_host_lan_endpoint,
     srv3_host_lan_endpoint,
     srv14_host_lan_endpoint,
-    ken_host_lan_endpoint,
     srv1_bmc_endpoint,
     srv2_bmc_endpoint,
     srv3_bmc_endpoint,

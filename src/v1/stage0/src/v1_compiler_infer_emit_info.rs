@@ -58,7 +58,7 @@ use crate::v1_std_core::ParsedModuleItemKind::{
     ModuleItemTypeDeclaration, ModuleItemUnrecognized, NotAModuleItem,
 };
 pub use crate::v1_std_core::{
-    authored_name_at, callable_identity, find_child_named, has_child_named, param_node_name_at,
+    authored_name_at, callable_identity, find_child_named, param_node_name_at,
     qualified_last_segment, with_required_cardinality, Cardinality, Connective,
     DeclaredCallableIdentity, FieldAccessStyle, FieldSummary, FieldValueShape, InferredNode,
     LeafOwner, NewlineIndex, Node, ParsedModuleItemKind,
@@ -352,6 +352,12 @@ pub fn collect_type_node_import_surface_occurrences(
         } else {
             Rc::new(vec![])
         };
+        if (((peeled.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemTypeDeclaration)
+            && (peeled.connective.clone() != Connective::NoConnective))
+            && (name.clone() != "".to_string()))
+        {
+            return own.clone();
+        }
         let children_are_applied_arguments = (((name.clone() != "".to_string())
             && (peeled.connective.clone() == Connective::NoConnective))
             && ((peeled.children.clone().len() as i64) > 0));
@@ -1015,6 +1021,7 @@ pub struct SharedTypes {
     pub type_decl_items: Rc<TypeDeclIndex>,
     pub inconsistent_leaves: Rc<Vec<String>>,
     pub representation_keys: Rc<BTreeSet<String>>,
+    pub disagreeing_leaves: Rc<BTreeSet<String>>,
 }
 
 pub fn empty_shared_types() -> Rc<SharedTypes> {
@@ -1024,6 +1031,7 @@ pub fn empty_shared_types() -> Rc<SharedTypes> {
         type_decl_items: empty_type_decl_index(),
         inconsistent_leaves: Rc::new(vec![]),
         representation_keys: v1_rt::rc_empty_set::<String>(),
+        disagreeing_leaves: v1_rt::rc_empty_set::<String>(),
     })
 }
 
@@ -1052,6 +1060,12 @@ pub struct EmitGraphInfo {
     pub map_key_required_type_names: Rc<BTreeSet<String>>,
     pub clone_impl_required_type_params: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     pub map_key_bounded_type_params: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
+    pub fn_constructor_tag_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
+    pub constructor_tag_impl_types: Rc<BTreeSet<String>>,
+    pub constructor_tag_impl_refusals: Rc<Vec<String>>,
+    pub fn_constructor_tag_params: Rc<Vec<String>>,
+    pub fn_ctor_tag_operand_types: Rc<Vec<String>>,
+    pub fn_ctor_tag_operand_table: Rc<HashMap<String, Rc<Vec<String>>>>,
     pub fn_generic_param_names: Rc<Vec<String>>,
     pub fn_type_env: Rc<TypeEnv>,
     pub fn_return_type: Option<Rc<Node>>,
@@ -1101,6 +1115,12 @@ pub fn empty_emit_graph_info() -> Rc<EmitGraphInfo> {
         map_key_required_type_names: v1_rt::rc_empty_set::<String>(),
         clone_impl_required_type_params: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
         map_key_bounded_type_params: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
+        fn_constructor_tag_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+        constructor_tag_impl_types: v1_rt::rc_empty_set::<String>(),
+        constructor_tag_impl_refusals: Rc::new(vec![]),
+        fn_constructor_tag_params: Rc::new(vec![]),
+        fn_ctor_tag_operand_types: Rc::new(vec![]),
+        fn_ctor_tag_operand_table: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
         fn_generic_param_names: Rc::new(vec![]),
         fn_type_env: crate::v1_compiler_infer_env::empty_type_env(),
         fn_return_type: std::option::Option::None,
@@ -1143,14 +1163,20 @@ pub fn emit_info_with_fn_type_context(
         let __rb_22_0 = emit_info.map_key_required_type_names.clone();
         let __rb_23_0 = emit_info.clone_impl_required_type_params.clone();
         let __rb_24_0 = emit_info.map_key_bounded_type_params.clone();
-        let __rb_25_0 = generic_param_names.clone();
-        let __rb_26_0 = env.clone();
-        let __rb_27_0 = emit_info.fn_return_type.clone();
-        let __rb_28_0 = emit_info.expected_type.clone();
-        let __rb_29_0 = emit_info.tco_cursor_params.clone();
-        let __rb_30_0 = emit_info.tco_cursor_tails.clone();
-        let __rb_31_0 = emit_info.trmc_out.clone();
-        let __rb_32_0 = emit_info.dying_base_sites.clone();
+        let __rb_25_0 = emit_info.fn_constructor_tag_bounds.clone();
+        let __rb_26_0 = emit_info.constructor_tag_impl_types.clone();
+        let __rb_27_0 = emit_info.constructor_tag_impl_refusals.clone();
+        let __rb_28_0 = emit_info.fn_constructor_tag_params.clone();
+        let __rb_29_0 = emit_info.fn_ctor_tag_operand_types.clone();
+        let __rb_30_0 = emit_info.fn_ctor_tag_operand_table.clone();
+        let __rb_31_0 = generic_param_names.clone();
+        let __rb_32_0 = env.clone();
+        let __rb_33_0 = emit_info.fn_return_type.clone();
+        let __rb_34_0 = emit_info.expected_type.clone();
+        let __rb_35_0 = emit_info.tco_cursor_params.clone();
+        let __rb_36_0 = emit_info.tco_cursor_tails.clone();
+        let __rb_37_0 = emit_info.trmc_out.clone();
+        let __rb_38_0 = emit_info.dying_base_sites.clone();
         let mut __rb_h = emit_info;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -1179,14 +1205,20 @@ pub fn emit_info_with_fn_type_context(
                 __rb_r.map_key_required_type_names = __rb_22_0;
                 __rb_r.clone_impl_required_type_params = __rb_23_0;
                 __rb_r.map_key_bounded_type_params = __rb_24_0;
-                __rb_r.fn_generic_param_names = __rb_25_0;
-                __rb_r.fn_type_env = __rb_26_0;
-                __rb_r.fn_return_type = __rb_27_0;
-                __rb_r.expected_type = __rb_28_0;
-                __rb_r.tco_cursor_params = __rb_29_0;
-                __rb_r.tco_cursor_tails = __rb_30_0;
-                __rb_r.trmc_out = __rb_31_0;
-                __rb_r.dying_base_sites = __rb_32_0;
+                __rb_r.fn_constructor_tag_bounds = __rb_25_0;
+                __rb_r.constructor_tag_impl_types = __rb_26_0;
+                __rb_r.constructor_tag_impl_refusals = __rb_27_0;
+                __rb_r.fn_constructor_tag_params = __rb_28_0;
+                __rb_r.fn_ctor_tag_operand_types = __rb_29_0;
+                __rb_r.fn_ctor_tag_operand_table = __rb_30_0;
+                __rb_r.fn_generic_param_names = __rb_31_0;
+                __rb_r.fn_type_env = __rb_32_0;
+                __rb_r.fn_return_type = __rb_33_0;
+                __rb_r.expected_type = __rb_34_0;
+                __rb_r.tco_cursor_params = __rb_35_0;
+                __rb_r.tco_cursor_tails = __rb_36_0;
+                __rb_r.trmc_out = __rb_37_0;
+                __rb_r.dying_base_sites = __rb_38_0;
             }
             None => {
                 __rb_h = Rc::new(EmitGraphInfo {
@@ -1215,14 +1247,20 @@ pub fn emit_info_with_fn_type_context(
                     map_key_required_type_names: __rb_22_0,
                     clone_impl_required_type_params: __rb_23_0,
                     map_key_bounded_type_params: __rb_24_0,
-                    fn_generic_param_names: __rb_25_0,
-                    fn_type_env: __rb_26_0,
-                    fn_return_type: __rb_27_0,
-                    expected_type: __rb_28_0,
-                    tco_cursor_params: __rb_29_0,
-                    tco_cursor_tails: __rb_30_0,
-                    trmc_out: __rb_31_0,
-                    dying_base_sites: __rb_32_0,
+                    fn_constructor_tag_bounds: __rb_25_0,
+                    constructor_tag_impl_types: __rb_26_0,
+                    constructor_tag_impl_refusals: __rb_27_0,
+                    fn_constructor_tag_params: __rb_28_0,
+                    fn_ctor_tag_operand_types: __rb_29_0,
+                    fn_ctor_tag_operand_table: __rb_30_0,
+                    fn_generic_param_names: __rb_31_0,
+                    fn_type_env: __rb_32_0,
+                    fn_return_type: __rb_33_0,
+                    expected_type: __rb_34_0,
+                    tco_cursor_params: __rb_35_0,
+                    tco_cursor_tails: __rb_36_0,
+                    trmc_out: __rb_37_0,
+                    dying_base_sites: __rb_38_0,
                 });
             }
         }
@@ -1260,14 +1298,20 @@ pub fn emit_info_with_fn_return(
         let __rb_22_0 = emit_info.map_key_required_type_names.clone();
         let __rb_23_0 = emit_info.clone_impl_required_type_params.clone();
         let __rb_24_0 = emit_info.map_key_bounded_type_params.clone();
-        let __rb_25_0 = emit_info.fn_generic_param_names.clone();
-        let __rb_26_0 = emit_info.fn_type_env.clone();
-        let __rb_27_0 = fn_return_type.clone();
-        let __rb_28_0 = fn_return_type.clone();
-        let __rb_29_0 = emit_info.tco_cursor_params.clone();
-        let __rb_30_0 = emit_info.tco_cursor_tails.clone();
-        let __rb_31_0 = emit_info.trmc_out.clone();
-        let __rb_32_0 = emit_info.dying_base_sites.clone();
+        let __rb_25_0 = emit_info.fn_constructor_tag_bounds.clone();
+        let __rb_26_0 = emit_info.constructor_tag_impl_types.clone();
+        let __rb_27_0 = emit_info.constructor_tag_impl_refusals.clone();
+        let __rb_28_0 = emit_info.fn_constructor_tag_params.clone();
+        let __rb_29_0 = emit_info.fn_ctor_tag_operand_types.clone();
+        let __rb_30_0 = emit_info.fn_ctor_tag_operand_table.clone();
+        let __rb_31_0 = emit_info.fn_generic_param_names.clone();
+        let __rb_32_0 = emit_info.fn_type_env.clone();
+        let __rb_33_0 = fn_return_type.clone();
+        let __rb_34_0 = fn_return_type.clone();
+        let __rb_35_0 = emit_info.tco_cursor_params.clone();
+        let __rb_36_0 = emit_info.tco_cursor_tails.clone();
+        let __rb_37_0 = emit_info.trmc_out.clone();
+        let __rb_38_0 = emit_info.dying_base_sites.clone();
         let mut __rb_h = emit_info;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -1296,14 +1340,20 @@ pub fn emit_info_with_fn_return(
                 __rb_r.map_key_required_type_names = __rb_22_0;
                 __rb_r.clone_impl_required_type_params = __rb_23_0;
                 __rb_r.map_key_bounded_type_params = __rb_24_0;
-                __rb_r.fn_generic_param_names = __rb_25_0;
-                __rb_r.fn_type_env = __rb_26_0;
-                __rb_r.fn_return_type = __rb_27_0;
-                __rb_r.expected_type = __rb_28_0;
-                __rb_r.tco_cursor_params = __rb_29_0;
-                __rb_r.tco_cursor_tails = __rb_30_0;
-                __rb_r.trmc_out = __rb_31_0;
-                __rb_r.dying_base_sites = __rb_32_0;
+                __rb_r.fn_constructor_tag_bounds = __rb_25_0;
+                __rb_r.constructor_tag_impl_types = __rb_26_0;
+                __rb_r.constructor_tag_impl_refusals = __rb_27_0;
+                __rb_r.fn_constructor_tag_params = __rb_28_0;
+                __rb_r.fn_ctor_tag_operand_types = __rb_29_0;
+                __rb_r.fn_ctor_tag_operand_table = __rb_30_0;
+                __rb_r.fn_generic_param_names = __rb_31_0;
+                __rb_r.fn_type_env = __rb_32_0;
+                __rb_r.fn_return_type = __rb_33_0;
+                __rb_r.expected_type = __rb_34_0;
+                __rb_r.tco_cursor_params = __rb_35_0;
+                __rb_r.tco_cursor_tails = __rb_36_0;
+                __rb_r.trmc_out = __rb_37_0;
+                __rb_r.dying_base_sites = __rb_38_0;
             }
             None => {
                 __rb_h = Rc::new(EmitGraphInfo {
@@ -1332,14 +1382,20 @@ pub fn emit_info_with_fn_return(
                     map_key_required_type_names: __rb_22_0,
                     clone_impl_required_type_params: __rb_23_0,
                     map_key_bounded_type_params: __rb_24_0,
-                    fn_generic_param_names: __rb_25_0,
-                    fn_type_env: __rb_26_0,
-                    fn_return_type: __rb_27_0,
-                    expected_type: __rb_28_0,
-                    tco_cursor_params: __rb_29_0,
-                    tco_cursor_tails: __rb_30_0,
-                    trmc_out: __rb_31_0,
-                    dying_base_sites: __rb_32_0,
+                    fn_constructor_tag_bounds: __rb_25_0,
+                    constructor_tag_impl_types: __rb_26_0,
+                    constructor_tag_impl_refusals: __rb_27_0,
+                    fn_constructor_tag_params: __rb_28_0,
+                    fn_ctor_tag_operand_types: __rb_29_0,
+                    fn_ctor_tag_operand_table: __rb_30_0,
+                    fn_generic_param_names: __rb_31_0,
+                    fn_type_env: __rb_32_0,
+                    fn_return_type: __rb_33_0,
+                    expected_type: __rb_34_0,
+                    tco_cursor_params: __rb_35_0,
+                    tco_cursor_tails: __rb_36_0,
+                    trmc_out: __rb_37_0,
+                    dying_base_sites: __rb_38_0,
                 });
             }
         }
@@ -1377,14 +1433,20 @@ pub fn emit_info_with_expected_type(
         let __rb_22_0 = emit_info.map_key_required_type_names.clone();
         let __rb_23_0 = emit_info.clone_impl_required_type_params.clone();
         let __rb_24_0 = emit_info.map_key_bounded_type_params.clone();
-        let __rb_25_0 = emit_info.fn_generic_param_names.clone();
-        let __rb_26_0 = emit_info.fn_type_env.clone();
-        let __rb_27_0 = emit_info.fn_return_type.clone();
-        let __rb_28_0 = expected_type.clone();
-        let __rb_29_0 = emit_info.tco_cursor_params.clone();
-        let __rb_30_0 = emit_info.tco_cursor_tails.clone();
-        let __rb_31_0 = emit_info.trmc_out.clone();
-        let __rb_32_0 = emit_info.dying_base_sites.clone();
+        let __rb_25_0 = emit_info.fn_constructor_tag_bounds.clone();
+        let __rb_26_0 = emit_info.constructor_tag_impl_types.clone();
+        let __rb_27_0 = emit_info.constructor_tag_impl_refusals.clone();
+        let __rb_28_0 = emit_info.fn_constructor_tag_params.clone();
+        let __rb_29_0 = emit_info.fn_ctor_tag_operand_types.clone();
+        let __rb_30_0 = emit_info.fn_ctor_tag_operand_table.clone();
+        let __rb_31_0 = emit_info.fn_generic_param_names.clone();
+        let __rb_32_0 = emit_info.fn_type_env.clone();
+        let __rb_33_0 = emit_info.fn_return_type.clone();
+        let __rb_34_0 = expected_type.clone();
+        let __rb_35_0 = emit_info.tco_cursor_params.clone();
+        let __rb_36_0 = emit_info.tco_cursor_tails.clone();
+        let __rb_37_0 = emit_info.trmc_out.clone();
+        let __rb_38_0 = emit_info.dying_base_sites.clone();
         let mut __rb_h = emit_info;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -1413,14 +1475,20 @@ pub fn emit_info_with_expected_type(
                 __rb_r.map_key_required_type_names = __rb_22_0;
                 __rb_r.clone_impl_required_type_params = __rb_23_0;
                 __rb_r.map_key_bounded_type_params = __rb_24_0;
-                __rb_r.fn_generic_param_names = __rb_25_0;
-                __rb_r.fn_type_env = __rb_26_0;
-                __rb_r.fn_return_type = __rb_27_0;
-                __rb_r.expected_type = __rb_28_0;
-                __rb_r.tco_cursor_params = __rb_29_0;
-                __rb_r.tco_cursor_tails = __rb_30_0;
-                __rb_r.trmc_out = __rb_31_0;
-                __rb_r.dying_base_sites = __rb_32_0;
+                __rb_r.fn_constructor_tag_bounds = __rb_25_0;
+                __rb_r.constructor_tag_impl_types = __rb_26_0;
+                __rb_r.constructor_tag_impl_refusals = __rb_27_0;
+                __rb_r.fn_constructor_tag_params = __rb_28_0;
+                __rb_r.fn_ctor_tag_operand_types = __rb_29_0;
+                __rb_r.fn_ctor_tag_operand_table = __rb_30_0;
+                __rb_r.fn_generic_param_names = __rb_31_0;
+                __rb_r.fn_type_env = __rb_32_0;
+                __rb_r.fn_return_type = __rb_33_0;
+                __rb_r.expected_type = __rb_34_0;
+                __rb_r.tco_cursor_params = __rb_35_0;
+                __rb_r.tco_cursor_tails = __rb_36_0;
+                __rb_r.trmc_out = __rb_37_0;
+                __rb_r.dying_base_sites = __rb_38_0;
             }
             None => {
                 __rb_h = Rc::new(EmitGraphInfo {
@@ -1449,14 +1517,20 @@ pub fn emit_info_with_expected_type(
                     map_key_required_type_names: __rb_22_0,
                     clone_impl_required_type_params: __rb_23_0,
                     map_key_bounded_type_params: __rb_24_0,
-                    fn_generic_param_names: __rb_25_0,
-                    fn_type_env: __rb_26_0,
-                    fn_return_type: __rb_27_0,
-                    expected_type: __rb_28_0,
-                    tco_cursor_params: __rb_29_0,
-                    tco_cursor_tails: __rb_30_0,
-                    trmc_out: __rb_31_0,
-                    dying_base_sites: __rb_32_0,
+                    fn_constructor_tag_bounds: __rb_25_0,
+                    constructor_tag_impl_types: __rb_26_0,
+                    constructor_tag_impl_refusals: __rb_27_0,
+                    fn_constructor_tag_params: __rb_28_0,
+                    fn_ctor_tag_operand_types: __rb_29_0,
+                    fn_ctor_tag_operand_table: __rb_30_0,
+                    fn_generic_param_names: __rb_31_0,
+                    fn_type_env: __rb_32_0,
+                    fn_return_type: __rb_33_0,
+                    expected_type: __rb_34_0,
+                    tco_cursor_params: __rb_35_0,
+                    tco_cursor_tails: __rb_36_0,
+                    trmc_out: __rb_37_0,
+                    dying_base_sites: __rb_38_0,
                 });
             }
         }
@@ -1721,6 +1795,68 @@ pub fn is_tuple_type(n: Rc<Node>) -> bool {
         && ((n.children.clone().len() as i64) == 2))
 }
 
+pub fn struct_field_summary_at(is_pair: bool, index: i64, child: Rc<Node>) -> Rc<FieldSummary> {
+    {
+        let style = if is_pair.clone() {
+            if (index.clone() == 0) {
+                FieldAccessStyle::TupleFirst
+            } else {
+                FieldAccessStyle::TupleSecond
+            }
+        } else {
+            FieldAccessStyle::StoredField
+        };
+        Rc::new(FieldSummary {
+            access_style: style.clone(),
+            value_shape: field_value_shape_from_type_node(
+                crate::v1_compiler_infer_types::child_type_node(child),
+            ),
+        })
+    }
+}
+
+pub fn struct_field_summary(
+    parent: Rc<Node>,
+    field_name: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<FieldSummary>> {
+    {
+        let is_pair = is_tuple_type(parent.clone());
+        Rc::new(
+            parent
+                .children
+                .clone()
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
+                .collect::<Vec<_>>(),
+        )
+        .iter()
+        .cloned()
+        .fold(
+            std::option::Option::None,
+            |acc: _, pair: (i64, Rc<Node>)| {
+                let child = pair.1.clone();
+                if ((child.inferred.clone() != std::option::Option::None)
+                    && (crate::v1_std_core::authored_name_at(
+                        source_indices.clone(),
+                        child.clone(),
+                    ) == field_name.clone()))
+                {
+                    Some(struct_field_summary_at(
+                        is_pair.clone(),
+                        pair.0.clone(),
+                        child.clone(),
+                    ))
+                } else {
+                    acc.clone()
+                }
+            },
+        )
+    }
+}
+
 pub fn build_struct_field_summaries(
     parent: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -1742,21 +1878,11 @@ pub fn build_struct_field_summaries(
         .fold(
             v1_rt::rc_empty_map::<String, Rc<FieldSummary>>(),
             |acc: Rc<HashMap<String, Rc<FieldSummary>>>, pair: (i64, Rc<Node>)| {
-                let idx = pair.0.clone();
                 let child = pair.1.clone();
                 if (child.inferred.clone() == std::option::Option::None) {
                     acc.clone()
                 } else {
                     {
-                        let style = if is_pair.clone() {
-                            if (idx.clone() == 0) {
-                                FieldAccessStyle::TupleFirst
-                            } else {
-                                FieldAccessStyle::TupleSecond
-                            }
-                        } else {
-                            FieldAccessStyle::StoredField
-                        };
                         let key = crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
                             child.clone(),
@@ -1764,12 +1890,7 @@ pub fn build_struct_field_summaries(
                         v1_rt::rc_map_insert(
                             acc.clone(),
                             key.clone(),
-                            Rc::new(FieldSummary {
-                                access_style: style.clone(),
-                                value_shape: field_value_shape_from_type_node(
-                                    crate::v1_compiler_infer_types::child_type_node(child.clone()),
-                                ),
-                            }),
+                            struct_field_summary_at(is_pair.clone(), pair.0.clone(), child.clone()),
                         )
                     }
                 }
@@ -1778,73 +1899,58 @@ pub fn build_struct_field_summaries(
     }
 }
 
-pub fn find_first_enum_field_node(
+pub fn enum_field_summary(
     variants: Rc<Vec<Rc<Node>>>,
     field_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<Rc<Node>> {
-    match variants.clone().first().cloned() {
-        Some(variant) => {
-            match crate::v1_std_core::find_child_named(variant.clone(), field_name, source_indices)
-            {
-                Some(field_child) => Some(field_child.clone()),
-                std::option::Option::None => std::option::Option::None,
-            }
-        }
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn enum_field_present_in_all_variants(
-    variants: Rc<Vec<Rc<Node>>>,
-    field_name: String,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
+) -> Option<Rc<FieldSummary>> {
     {
-        let mut __all = true;
-        for variant in variants.iter().cloned() {
-            if !(crate::v1_std_core::has_child_named(
+        let first_field = match variants.clone().first().cloned() {
+            Some(variant) => crate::v1_std_core::find_child_named(
                 variant.clone(),
                 field_name.clone(),
                 source_indices.clone(),
-            )) {
-                __all = false;
-                break;
+            ),
+            std::option::Option::None => std::option::Option::None,
+        };
+        match first_field.clone() {
+            std::option::Option::None => std::option::Option::None,
+            Some(field) => {
+                let expected = crate::v1_compiler_infer_types::child_type_node(field.clone());
+                let consistent = {
+                    let mut __all = true;
+                    for variant in variants.iter().cloned() {
+                        if !(match crate::v1_std_core::find_child_named(
+                            variant.clone(),
+                            field_name.clone(),
+                            source_indices.clone(),
+                        ) {
+                            Some(found) => crate::v1_compiler_infer_types::node_type_equals(
+                                crate::v1_compiler_infer_types::child_type_node(found.clone()),
+                                expected.clone(),
+                                source_indices.clone(),
+                                Rc::new(TextJudgment::TextNotAsked {
+                                    reason: TextNotAskedReason::TextNotAskedInVariantFieldSummary,
+                                }),
+                            ),
+                            std::option::Option::None => false,
+                        }) {
+                            __all = false;
+                            break;
+                        }
+                    }
+                    __all
+                };
+                if consistent.clone() {
+                    Some(Rc::new(FieldSummary {
+                        access_style: FieldAccessStyle::EnumAccessor,
+                        value_shape: field_value_shape_from_type_node(expected.clone()),
+                    }))
+                } else {
+                    std::option::Option::None
+                }
             }
         }
-        __all
-    }
-}
-
-pub fn enum_field_type_consistent(
-    variants: Rc<Vec<Rc<Node>>>,
-    field_name: String,
-    expected: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    {
-        let mut __all = true;
-        for variant in variants.iter().cloned() {
-            if !(match crate::v1_std_core::find_child_named(
-                variant.clone(),
-                field_name.clone(),
-                source_indices.clone(),
-            ) {
-                Some(field_child) => crate::v1_compiler_infer_types::node_type_equals(
-                    crate::v1_compiler_infer_types::child_type_node(field_child.clone()),
-                    expected.clone(),
-                    source_indices.clone(),
-                    Rc::new(TextJudgment::TextNotAsked {
-                        reason: TextNotAskedReason::TextNotAskedInVariantFieldSummary,
-                    }),
-                ),
-                std::option::Option::None => false,
-            }) {
-                __all = false;
-                break;
-            }
-        }
-        __all
     }
 }
 
@@ -1852,78 +1958,21 @@ pub fn build_enum_field_summaries(
     variants: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, Rc<FieldSummary>>> {
-    {
-        let first_field_names = match variants.clone().first().cloned() {
-            Some(first_variant) => Rc::new({
-                let mut __result = Vec::new();
-                for f in first_variant.children.clone().iter().cloned() {
-                    __result.push(crate::v1_std_core::authored_name_at(
-                        source_indices.clone(),
-                        f.clone(),
-                    ));
-                }
-                __result
-            }),
-            std::option::Option::None => Rc::new(vec![]),
-        };
-        let shared = Rc::new({
-            let mut __result = Vec::new();
-            for field_name in first_field_names.iter().cloned() {
-                if enum_field_present_in_all_variants(
-                    variants.clone(),
-                    field_name.clone(),
-                    source_indices.clone(),
-                ) {
-                    __result.push(field_name);
-                }
-            }
-            __result
-        });
-        let consistent = Rc::new({
-            let mut __result = Vec::new();
-            for field_name in shared.iter().cloned() {
-                if match find_first_enum_field_node(
-                    variants.clone(),
-                    field_name.clone(),
-                    source_indices.clone(),
-                ) {
-                    Some(first_field) => enum_field_type_consistent(
-                        variants.clone(),
-                        field_name.clone(),
-                        crate::v1_compiler_infer_types::child_type_node(first_field.clone()),
-                        source_indices.clone(),
-                    ),
-                    std::option::Option::None => false,
-                } {
-                    __result.push(field_name);
-                }
-            }
-            __result
-        });
-        consistent.iter().cloned().fold(
+    match variants.clone().first().cloned() {
+        std::option::Option::None => v1_rt::rc_empty_map::<String, Rc<FieldSummary>>(),
+        Some(first_variant) => first_variant.children.clone().iter().cloned().fold(
             v1_rt::rc_empty_map::<String, Rc<FieldSummary>>(),
-            |acc: Rc<HashMap<String, Rc<FieldSummary>>>, field_name: String| {
-                match find_first_enum_field_node(
-                    variants.clone(),
-                    field_name.clone(),
-                    source_indices.clone(),
-                ) {
-                    Some(first_field) => v1_rt::rc_map_insert(
-                        acc.clone(),
-                        field_name.clone(),
-                        Rc::new(FieldSummary {
-                            access_style: FieldAccessStyle::EnumAccessor,
-                            value_shape: field_value_shape_from_type_node(
-                                crate::v1_compiler_infer_types::child_type_node(
-                                    first_field.clone(),
-                                ),
-                            ),
-                        }),
-                    ),
+            |acc: Rc<HashMap<String, Rc<FieldSummary>>>, child: Rc<Node>| {
+                let name =
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), child.clone());
+                match enum_field_summary(variants.clone(), name.clone(), source_indices.clone()) {
+                    Some(summary) => {
+                        v1_rt::rc_map_insert(acc.clone(), name.clone(), summary.clone())
+                    }
                     std::option::Option::None => acc.clone(),
                 }
             },
-        )
+        ),
     }
 }
 

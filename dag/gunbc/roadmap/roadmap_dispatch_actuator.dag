@@ -209,6 +209,7 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import gunbc.roadmap.roadmap_attempt_identity_store_root { AttemptIdentityStore, AttemptIdentityClaimed, AttemptIdentityClaimRefused, attempt_identity_claim, attempt_identity_claim_first_for_order }
 import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key }
 import gunbc.roadmap.roadmap_dashboard_instance {
+  dashboard_instance_worker_identity,
   HostDashboardInstance,
   srv1_dashboard_lab_id,
   dashboard_instance_provider_state_root,
@@ -2303,7 +2304,7 @@ fn attempt_state_prepare_argvs_for_instance(
     attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: AttemptDirectoryAudit),
   ]
   let wire = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: AttemptDirectoryWire)
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => [
       attempt_state_install_argv(instance: instance, mode: DirectoryOwnerOnly, paths: concat(concat([attempt_directory, worker_scratch], stages), [wire])),
     ]
@@ -2420,7 +2421,7 @@ fn dispatch_worker_unit_properties(
 // already exists (probe becomes probe1) and the grant plus the unit's ReadWritePaths= would then point
 // at a directory git is not using.
 fn dispatch_attempt_worker_git_entry_directories(instance: HostDashboardInstance, attempt_worktree: String) -> List<OwnedDirectoryTarget> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       OwnedDirectoryDeclared {
@@ -2492,7 +2493,7 @@ fn dispatch_attempt_worker_git_entry_grant(
   attempt_worktree: String,
   group: NonEmptyStr,
 ) -> DispatchWorkerGitEntryGrant? {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => none
     WorkerDedicatedAccount => Present {
       value: DispatchWorkerGitEntryGrant {
@@ -2523,7 +2524,7 @@ fn dispatch_attempt_worker_worktree_grant(
   attempt_worktree: String,
   group: NonEmptyStr,
 ) -> List<ArgvCommand> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       find_subtree_group_writable_command(
@@ -2555,7 +2556,7 @@ fn dispatch_attempt_worker_git_entry_migration(
   attempt_worktree: String,
   group: NonEmptyStr,
 ) -> List<ArgvCommand> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       // THE ENTRY'S TOP IS INSTALLED, NOT MERELY SWEPT, and the distinction is the round-3 finding the

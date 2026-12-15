@@ -29,8 +29,9 @@ import gunbc.roadmap.roadmap_authority { nid }
 import std.checked_arithmetic { checked_int_to_nat }
 import gunbc.roadmap.roadmap_belt { BeltCapacity }
 import gunbc.roadmap.roadmap_event_log {
-  RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, RoadmapStandings, StandingsObserved,
-  LeafInFlightEntry, Claimed, Released, EventPrincipal, LegacyEmailPrincipal, EventPrincipalAuthenticated, ClaimGrain, AtPath,
+  RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, RoadmapStandings, StandingsObserved, StandingsUnobserved,
+  LeafInFlightEntry, Claimed, Released, Retired, Progress, ResultReturned, ResultPublished, Pathless,
+  EventPrincipal, LegacyEmailPrincipal, EventPrincipalAuthenticated, ClaimGrain, AtPath,
   roadmap_event_envelope, roadmap_event_id, roadmap_leaf_in_flight_from_envs, LeafInFlightRead, InFlightLeaves, InFlightRefused,
 }
 import gunbc.principal_projection { PrincipalRef }
@@ -39,6 +40,7 @@ import gunbc.roadmap.roadmap_work_item_projection {
   ProjectionLeaf, ProjectionInFlight, ProjectionEvent, ProjectionInputs, ProjectionRow, ProjectionRefusal,
   ProjectionRowResult, ProjectionRowBuilt, ProjectionRowRefused, RowScheduleRefused, InFlightUnordered,
   projection_build_row, projection_in_flight_entries, projection_leaf_from_dated, projection_leaves_for_item,
+  ProjectionClaimStanding, ProjectionItemClaims,
   roadmap_work_item_projection_document_json, projection_row_json,
   roadmap_projection_row_read, roadmap_projection_document_for_read, projection_refusal_step,
 }
@@ -120,13 +122,20 @@ fn bound_node(node: String) -> IntentionBinding {
 
 fn open_standings() -> RoadmapStandings { StandingsObserved { rows: [] } }
 
+// THE STANDINGS THE CARRIER HAS NOT OBSERVED -- the state a served tick is in before its first standings read
+// lands, or after one that refused. It refuses every timeline row; it is not a fact about any claim.
+fn unobserved_standings() -> RoadmapStandings {
+  StandingsUnobserved { reason: "the carrier's standings read was refused at this tick" }
+}
+
 fn read_inputs() -> ProjectionInputs {
   ProjectionInputs { worker_count: 1, day_priors: [2, 3], assumed_findings_counts: [0] }
 }
 
 fn doc_of(rows: List<ProjectionRow>) -> String {
   serialize_json(v: roadmap_work_item_projection_document_json(
-    rows: rows, refused: [] as List<ProjectionRefusal>, read_on: "2026-11-24", inputs: read_inputs()))
+    rows: rows, refused: [] as List<ProjectionRefusal>, read_on: "2026-11-24", inputs: read_inputs(),
+    claims: [] as List<ProjectionItemClaims>))
 }
 
 // The FIRST row: an item with two leaves, one in flight (read off the log's derived set), claimed in the
@@ -151,7 +160,8 @@ test fn first_slice_item_with_leaves_in_flight_shows_every_declared_field() -> B
   ]
   match projection_build_row(
     node: "item-a", bindings: [bound_node("item-a")], standings: open_standings(),
-    leaves: leaves, in_flight: projection_in_flight_entries(entries: derived, item: "item-a"), envs: envs,
+    leaves: leaves, in_flight: projection_in_flight_entries(entries: derived, item: "item-a"),
+    envs: envs,
     day_priors: [] as List<Int>,
   ) {
     ProjectionRowBuilt { row: r, day_priors: _ } =>
@@ -288,17 +298,35 @@ test fn permuting_the_log_order_leaves_the_row_unchanged() -> Bool {
 test fn unbound_node_refuses_the_whole_document_not_drops_the_row() -> Bool {
   let built = projection_build_row(
     node: "never-bound", bindings: [bound_node("item-a")], standings: open_standings(),
-    leaves: [] as List<ProjectionLeaf>, in_flight: [] as List<ProjectionInFlight>, envs: [] as List<RoadmapEventEnvelope>,
+    leaves: [] as List<ProjectionLeaf>, in_flight: [] as List<ProjectionInFlight>,
+    envs: [] as List<RoadmapEventEnvelope>,
     day_priors: [] as List<Int>,
   )
   match built {
     ProjectionRowBuilt { row: _, day_priors: _ } => false
     ProjectionRowRefused { refusal: r } =>
+      // The claim report rides a refused document: the writer is checked HERE, at the wire, beside the two
+      // executed controls that read it from a real log. Hand-built entries are legitimate in THIS row -- it
+      // tests the writer, not the read; the read is tested by an_overdue_claim_is_served_* below.
+      let claim_report = [ ProjectionItemClaims {
+        item: "never-bound",
+        entries: [ ProjectionClaimStanding {
+          claim: "evt-claim-never-bound", standing_key: "silent_past_declared_deadline",
+          declared_working_days: Present { value: 1 }, elapsed_working_days: Present { value: 3 },
+          replan_criterion: "meets_replan_criterion",
+          cause: Absent, cause_item: Absent, cause_leaf: Absent, cause_rows: Absent,
+          cause_ids: [] as List<String>,
+        } ],
+      } ]
       let refusal_doc = serialize_json(v: roadmap_work_item_projection_document_json(
-        rows: [] as List<ProjectionRow>, refused: [r], read_on: "2026-11-24", inputs: read_inputs()))
+        rows: [] as List<ProjectionRow>, refused: [r], read_on: "2026-11-24", inputs: read_inputs(),
+        claims: claim_report))
       string_contains(s: refusal_doc, pattern: "\"refused\"")
         && string_contains(s: refusal_doc, pattern: "never-bound")
         && !string_contains(s: refusal_doc, pattern: "\"rows\"")
+        && string_contains(s: refusal_doc, pattern: "\"claims\": [{\"item\": \"never-bound\"")
+        && string_contains(s: refusal_doc, pattern: "\"standing\": \"silent_past_declared_deadline\"")
+        && string_contains(s: refusal_doc, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
   }
 }
 
@@ -575,17 +603,237 @@ fn hb_released() -> String {
 }
 
 // The served document for the CLAIMED read, byte for byte.
-data hb_claimed_json: String = "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-claim-names-leaf\", \"intention\": \"gunbc.plans.planning_consolidation::planning_consolidation_plan\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"assignee\": \"principal:google-oidc/accounts/alice\", \"return_to\": \"principal:google-oidc/accounts/bob\"}], \"latest_event\": \"claimed\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}]}]}"
+// The claim's own content-derived id, from the log's id law (roadmap_event_id) -- the pinned document
+// below is the served bytes with THAT id spliced in, so the pin covers every served field while the id
+// stays the log's own answer rather than a copy this file could drift from.
+fn hb_claimed_json_head() -> String { "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-claim-names-leaf\", \"intention\": \"gunbc.plans.planning_consolidation::planning_consolidation_plan\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"assignee\": \"principal:google-oidc/accounts/alice\", \"return_to\": \"principal:google-oidc/accounts/bob\"}], \"latest_event\": \"claimed\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}]}], \"claims\": [{\"item\": \"roadmap-claim-names-leaf\", \"claims\": [{\"claim\": \"" }
+
+fn hb_claimed_json_tail() -> String { "\", \"standing\": \"open_within_declared_deadline\", \"declared_working_days\": 1, \"elapsed_working_days\": 0, \"replan_criterion\": \"does_not_meet_replan_criterion\", \"cause\": null, \"cause_item\": null, \"cause_leaf\": null, \"cause_rows\": null, \"cause_ids\": []}]}]}" }
+
+fn hb_claimed_json() -> String { concat(hb_claimed_json_head(), concat(roadmap_event_id(e: claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")), hb_claimed_json_tail())) }
 
 // The served document AFTER the release, byte for byte: same schema/read_on/inputs/leaf, in_flight empty,
 // latest_event released, both events carried.
-data hb_released_json: String = "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-claim-names-leaf\", \"intention\": \"gunbc.plans.planning_consolidation::planning_consolidation_plan\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [], \"latest_event\": \"released\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}, {\"kind\": \"released\", \"recorded_at\": \"2026-11-20T10:00:00Z\"}]}]}"
+// The claim's own content-derived id, from the log's id law (roadmap_event_id) -- the pinned document
+// below is the served bytes with THAT id spliced in, so the pin covers every served field while the id
+// stays the log's own answer rather than a copy this file could drift from.
+fn hb_released_json_head() -> String { "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-claim-names-leaf\", \"intention\": \"gunbc.plans.planning_consolidation::planning_consolidation_plan\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-claim-names-leaf#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [], \"latest_event\": \"released\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}, {\"kind\": \"released\", \"recorded_at\": \"2026-11-20T10:00:00Z\"}]}], \"claims\": [{\"item\": \"roadmap-claim-names-leaf\", \"claims\": [{\"claim\": \"" }
+
+// The closed claim's entry names WHICH closer the ledger law answered with and WHICH event it was: the
+// release's own content-derived id, spliced in from the same id law the log uses. This is the wire proof
+// that "not_open" is not one flat word -- a settled claim, a released one, a retired one and an accepted one
+// each serve their own closer word plus the closer's identity.
+fn hb_released_json_mid() -> String { "\", \"standing\": \"not_open\", \"declared_working_days\": null, \"elapsed_working_days\": null, \"replan_criterion\": \"does_not_meet_replan_criterion\", \"cause\": \"closed_by_release\", \"cause_item\": null, \"cause_leaf\": null, \"cause_rows\": null, \"cause_ids\": [\"" }
+
+fn hb_released_json_tail() -> String { "\"]}]}]}" }
+
+fn hb_released_json() -> String {
+  let c = claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")
+  let r = release_event(linked_to: c, at: "2026-11-20T10:00:00Z")
+  concat(hb_released_json_head(), concat(roadmap_event_id(e: c),
+    concat(hb_released_json_mid(), concat(roadmap_event_id(e: r), hb_released_json_tail()))))
+}
 
 // EXECUTED, byte-exact: what the route serves for the claimed read, and for the released read.
 test fn handback_served_projection_claimed_is_the_pinned_document() -> Bool {
-  hb_claimed() == hb_claimed_json
+  hb_claimed() == hb_claimed_json()
 }
 
 test fn handback_served_projection_released_is_the_pinned_document() -> Bool {
-  hb_released() == hb_released_json
+  hb_released() == hb_released_json()
+}
+
+// ══ THE CLAIM REPORT IS NOT A TIMELINE FIELD (merge review 2026-12-13, P1/P2) ══════════════════
+// The four rows below run the SERVED composition -- roadmap_projection_document_for_read, the one call the
+// /projection.json surface makes, over constructed logs read back IN MEMORY (no durable append, no host, no
+// launched process; the same envelope-sealed fixtures the rest of this witness builds). They are the controls
+// for the two merge findings:
+//
+//   P1 -- an overdue claim is never silenced by a refusal that is not about it. The rows that refuse here are
+//         refusals of the TIMELINE: another item's forked history (the in-flight read refuses, and the honest
+//         projection drops EVERY row rather than draw a partial plan), and the projection's own input the
+//         carrier has not observed (the standings), which refuses every row. Neither is a fact about any
+//         claim, and neither may take a claim's escalation down with it -- so the located refusal is served,
+//         no rows are served, and both claims still are: the overdue one as the escalation, the forked one as
+//         unestablished with the law's own reason and head ids. (An overdue held leaf does NOT refuse its own
+//         row: the from-now read carries an exhausted pin in `refused_pins` and still schedules the item --
+//         that is why the healthy-document row below is the overdue case's positive.)
+//   P2 -- the wire keeps the discriminants. "not_open" is not one flat word: each closer, each undeclared
+//         cause and each unestablished reason serves its own word plus the identities it names.
+
+fn pday(y: Int, m: Int, d: Int) -> Iso8601CivilDate { Iso8601CivilDate { year: y, month: m, day: d } }
+
+// THE SERVED DOCUMENT, as its bytes: the composition the /projection.json surface makes, in memory, over
+// these envelopes, at this read day, with these standings -- the standings included because the served state
+// is not always "standings observed", and a claim report must not depend on that input.
+fn served_doc_with(
+  nodes: List<RoadmapNodeId>,
+  read_on: Iso8601CivilDate,
+  standings: RoadmapStandings,
+  envs: List<RoadmapEventEnvelope>,
+) -> String {
+  match checked_int_to_nat(n: 1) {
+    Absent => ""
+    Present { value: findings } => serialize_json(v: roadmap_projection_document_for_read(
+      nodes: nodes,
+      read_on_date: read_on,
+      workers: BeltCapacity { max_concurrent: 4 },
+      findings_count: findings,
+      standings: standings,
+      envs: envs,
+    ))
+  }
+}
+
+fn served_doc(nodes: List<RoadmapNodeId>, read_on: Iso8601CivilDate, envs: List<RoadmapEventEnvelope>) -> String {
+  served_doc_with(nodes: nodes, read_on: read_on, standings: open_standings(), envs: envs)
+}
+
+// The at-path grain for one leaf of an item -- the shape a real claim on a decomposed leaf carries.
+fn leaf_grain(node: RoadmapNodeId) -> ClaimGrain {
+  AtPath { path: LeafPath { item: node, stage: 0, piece: 0, member: 0 } }
+}
+
+// A claim over ANY grain, parent-linked as the log links them (the ids stay the log's own).
+fn claim_env_full(node: RoadmapNodeId, grain: ClaimGrain, at: String) -> RoadmapEventEnvelope {
+  roadmap_event_envelope(e: RoadmapEvent {
+    node: node, author: auth("alice"), parent: Absent, recorded_at: at,
+    kind: Claimed { assignee: auth("alice"), return_to: auth("bob"), grain: grain },
+  })
+}
+
+fn ev_full(node: RoadmapNodeId, kind: RoadmapEventKind, parent: RoadmapEventId, at: String) -> RoadmapEventEnvelope {
+  roadmap_event_envelope(e: RoadmapEvent {
+    node: node, author: auth("alice"), parent: Present { value: parent }, recorded_at: at, kind: kind,
+  })
+}
+
+// THE GOOD ROW, on the healthy document: one item, one claim, the timeline served. The claim binds
+// roadmap-claim-names-leaf #0#0#0, whose decomposition declares ONE working day, and the read is two working
+// days after it was recorded -- so the standing is silent_past_declared_deadline with the plan's own two day
+// counts, and the classifier says the criterion is met. The claims section sits beside `rows`, carrying the
+// standing, the null causes this standing has none of, and no refusal anywhere.
+test fn the_overdue_claim_is_served_with_its_own_days_and_the_criterion() -> Bool {
+  let c = claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")
+  let d = served_doc(nodes: [nid(s: "roadmap-claim-names-leaf")], read_on: pday(2026, 11, 24), envs: [roadmap_event_envelope(e: c)])
+  string_contains(s: d, pattern: "\"rows\"")
+    && !string_contains(s: d, pattern: "\"refused\"")
+    && string_contains(s: d, pattern: "\"claims\": [{\"item\": \"roadmap-claim-names-leaf\", \"claims\": [{\"claim\": \"")
+    && string_contains(s: d, pattern: roadmap_event_id(e: c))
+    && string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
+    && string_contains(s: d, pattern: "\"declared_working_days\": 1")
+    && string_contains(s: d, pattern: "\"elapsed_working_days\": 2")
+    && string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
+    && string_contains(s: d, pattern: "\"cause\": null")
+    && string_contains(s: d, pattern: "\"cause_ids\": []")
+}
+
+// P1, the refusal from the OTHER end of the served state: the carrier has not observed the standings, so EVERY
+// timeline row refuses at the standing step and the document serves no rows at all. That is the timeline's
+// fail-closed contract, and it is a fact about the projection's inputs -- not about any claim. The overdue
+// claim is still served, with its standing, its days and the classifier's answer.
+test fn the_overdue_claim_is_served_when_every_timeline_row_refuses() -> Bool {
+  let c = claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")
+  let d = served_doc_with(
+    nodes: [nid(s: "roadmap-claim-names-leaf")],
+    read_on: pday(2026, 11, 24),
+    standings: unobserved_standings(),
+    envs: [roadmap_event_envelope(e: c)],
+  )
+  string_contains(s: d, pattern: "\"refused\"")
+    && string_contains(s: d, pattern: "\"step\": \"standing\"")
+    && !string_contains(s: d, pattern: "\"rows\"")
+    && string_contains(s: d, pattern: "\"claims\": [{\"item\": \"roadmap-claim-names-leaf\", \"claims\": [{\"claim\": \"")
+    && string_contains(s: d, pattern: roadmap_event_id(e: c))
+    && string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
+    && string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
+}
+
+// P1, the mixed log: A is well-formed and overdue, B's history is forked (one Claimed with two children, so
+// the log has two tips). B's refusal would previously have taken A's escalation down with it. Now the document
+// refuses at the in_flight step, A is served as the escalation and B as unestablished WITH the law's own
+// reason and the two head ids -- no claim is reported as nothing.
+test fn an_overdue_claim_is_served_through_another_items_forked_history() -> Bool {
+  let a = claim_event("roadmap-claim-names-leaf", "2026-11-20T09:00:00Z")
+  let b = nid(s: "roadmap-silent-claim-fork-item")
+  let b_claim = claim_env_full(node: b, grain: AtPath { path: LeafPath { item: b, stage: 0, piece: 0, member: 0 } }, at: "2026-12-07T09:00:00Z")
+  let b_release = ev_full(node: b, kind: Released, parent: b_claim.id, at: "2026-12-10T09:00:00Z")
+  let b_progress = ev_full(node: b, kind: Progress { note: "a second branch of the same claim" as NonEmptyStr }, parent: b_claim.id, at: "2026-12-10T09:30:00Z")
+  let d = served_doc(
+    nodes: [nid(s: "roadmap-claim-names-leaf"), b],
+    read_on: pday(2026, 12, 14),
+    envs: [roadmap_event_envelope(e: a), b_claim, b_release, b_progress],
+  )
+  string_contains(s: d, pattern: "\"refused\"")
+    && string_contains(s: d, pattern: "\"step\": \"in_flight\"")
+    && !string_contains(s: d, pattern: "\"rows\"")
+    // A: still the escalation, after another item's fork refused the document.
+    && string_contains(s: d, pattern: "\"item\": \"roadmap-claim-names-leaf\"")
+    && string_contains(s: d, pattern: roadmap_event_id(e: a))
+    && string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
+    && string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
+    // B: unestablished, and the wire says WHICH defect and WHICH entries -- the law's own fork reason, not a
+    // silence and not a hand-written summary.
+    && string_contains(s: d, pattern: "\"item\": \"roadmap-silent-claim-fork-item\"")
+    && string_contains(s: d, pattern: "\"standing\": \"history_unestablished\"")
+    && string_contains(s: d, pattern: "\"cause\": \"history_forked\"")
+    && string_contains(s: d, pattern: b_release.id)
+    && string_contains(s: d, pattern: b_progress.id)
+}
+
+// P2, the undeclared causes on the WIRE: "nobody decomposed this item" and "the item's plan prices no days"
+// are different debts, and they arrive as different bytes -- cause word, cause_item, and cause_rows (0 for no
+// plan at all; null where a row count would be a lie). Neither one is ever served as the on-time standing.
+test fn the_served_wire_names_which_plan_declared_no_deadline() -> Bool {
+  let unplanned = nid(s: "no-such-silent-claim-node")
+  let unpriced = nid(s: "namespace-reference-derived-closure")
+  let c_unplanned = claim_env_full(node: unplanned, grain: AtPath { path: LeafPath { item: unplanned, stage: 0, piece: 0, member: 0 } }, at: "2026-12-07T09:00:00Z")
+  let c_unpriced = claim_env_full(node: unpriced, grain: Pathless, at: "2026-12-07T09:00:00Z")
+  let d = served_doc(nodes: [unplanned, unpriced], read_on: pday(2026, 12, 21), envs: [c_unplanned, c_unpriced])
+  string_contains(s: d, pattern: "\"cause\": \"no_item_plan_declared\"")
+    && string_contains(s: d, pattern: "\"cause_item\": \"no-such-silent-claim-node\"")
+    && string_contains(s: d, pattern: "\"cause_rows\": 0")
+    && string_contains(s: d, pattern: "\"cause\": \"item_prices_no_days\"")
+    && string_contains(s: d, pattern: "\"cause_item\": \"namespace-reference-derived-closure\"")
+    // Every claim the log records is still listed, both standing keys present, and neither folds into "within".
+    && string_contains(s: d, pattern: "\"standing\": \"declared_deadline_undeclared\"")
+    && string_contains(s: d, pattern: c_unplanned.id)
+    && string_contains(s: d, pattern: c_unpriced.id)
+    && !string_contains(s: d, pattern: "\"standing\": \"open_within_declared_deadline\"")
+    && !string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
+}
+
+// P2, the closers on the WIRE. One log, three items, three different terminal entries: a returned result, a
+// retirement and a release. Each served entry names WHICH closer the ledger law answered with and WHICH event
+// closed it -- so a reader never has to guess, and "not_open" is demonstrably not one flat word.
+test fn the_served_wire_names_which_closer_closed_a_claim() -> Bool {
+  let by_result = nid(s: "roadmap-silent-claim-result-item")
+  let by_retire = nid(s: "roadmap-silent-claim-retire-item")
+  let by_release = nid(s: "roadmap-silent-claim-release-item")
+  let c_result = claim_env_full(node: by_result, grain: leaf_grain(by_result), at: "2026-12-07T09:00:00Z")
+  let result = ev_full(
+    node: by_result,
+    kind: ResultReturned {
+      attempt: "attempt-silent-1" as NonEmptyStr, claim: c_result.id,
+      outcome: ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/18001" as NonEmptyStr, head: "abcdef1234567890" as NonEmptyStr },
+    },
+    parent: c_result.id, at: "2026-12-09T09:00:00Z")
+  let c_retire = claim_env_full(node: by_retire, grain: leaf_grain(by_retire), at: "2026-12-07T09:00:00Z")
+  let retired = ev_full(node: by_retire, kind: Retired { reason: "retired by the operator" as NonEmptyStr }, parent: c_retire.id, at: "2026-12-09T09:00:00Z")
+  let c_release = claim_env_full(node: by_release, grain: leaf_grain(by_release), at: "2026-12-07T09:00:00Z")
+  let released = ev_full(node: by_release, kind: Released, parent: c_release.id, at: "2026-12-09T09:00:00Z")
+  let d = served_doc(
+    nodes: [by_result, by_retire, by_release],
+    read_on: pday(2026, 12, 21),
+    envs: [c_result, result, c_retire, retired, c_release, released],
+  )
+  string_contains(s: d, pattern: "\"standing\": \"not_open\"")
+    && string_contains(s: d, pattern: "\"cause\": \"settled_by_result\"")
+    && string_contains(s: d, pattern: result.id)
+    && string_contains(s: d, pattern: "\"cause\": \"closed_by_retirement\"")
+    && string_contains(s: d, pattern: retired.id)
+    && string_contains(s: d, pattern: "\"cause\": \"closed_by_release\"")
+    && string_contains(s: d, pattern: released.id)
+    // A closed claim owes no escalation: none of the three is the criterion, whichever closer it had.
+    && !string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
 }

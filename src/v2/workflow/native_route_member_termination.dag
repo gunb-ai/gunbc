@@ -9,6 +9,7 @@ import gunbc.target_invocation {
   InvocationSubjectUnreached, InvocationRefused,
 }
 import v2.compiler.native_test_vocabulary {
+  NativeTestTyped,
   NativeTestPassed, NativeTestReturnedFalse, NativeTestReturnedOther, NativeTestRefused,
   NativeRouteMemberRow,
 }
@@ -53,6 +54,16 @@ fn native_route_termination_step(
   row: NativeRouteMemberRow
 ) -> NativeRouteTerminationTally {
   match row.verdict {
+    // TYPED BUT NOT EXECUTED reads as UNOBSERVED, not as a pass and not as a failure. The route stopped
+    // at typing (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12); no execution verdict was
+    // observed for this member, so the selection cannot be reported as held on it. Fail-closed, and it
+    // keeps a typed-only selection from reading ObservationHeld (exit 0) on a verdict this route no
+    // longer produces -- that verdict is native-test-verdict-realization's to observe.
+    NativeTestTyped => NativeRouteTerminationTally {
+      observed_failure: acc.observed_failure,
+      unobserved: true,
+      members: acc.members + 1
+    }
     NativeTestPassed => NativeRouteTerminationTally {
       observed_failure: acc.observed_failure,
       unobserved: acc.unobserved,

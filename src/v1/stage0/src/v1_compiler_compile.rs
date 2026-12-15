@@ -54,6 +54,7 @@ pub use crate::v1_compiler_emit_go::emit_go;
 pub use crate::v1_compiler_emit_python::emit_python;
 pub use crate::v1_compiler_emit_rust::{ambiguous_leaf_value_ref_diagnostics, emit_rust_selected};
 use crate::v1_compiler_infer::DeclarationScope::{EveryDeclaration, ReachableFrom};
+pub use crate::v1_compiler_infer::ImportFact;
 pub use crate::v1_compiler_infer::{reconcile_scoped, DeclarationScope};
 pub use crate::v1_compiler_infer_items::{ResolvedGraph, TypedModule};
 pub use crate::v1_compiler_infer_types::algebra_field_kind_name;
@@ -338,6 +339,8 @@ pub struct CompilePipelineOptions {
     pub analyze_test_references: bool,
     pub analyze_equality_key_census: bool,
     pub declaration_scope: Rc<DeclarationScope>,
+    pub program_source_closure: Rc<Vec<String>>,
+    pub program_import_facts: Rc<Vec<Rc<ImportFact>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -914,6 +917,8 @@ pub fn default_compile_pipeline_options() -> Rc<CompilePipelineOptions> {
         analyze_test_references: true,
         analyze_equality_key_census: true,
         declaration_scope: Rc::new(DeclarationScope::EveryDeclaration),
+        program_source_closure: Rc::new(vec![]),
+        program_import_facts: Rc::new(vec![]),
     })
 }
 
@@ -924,6 +929,8 @@ pub fn run_settle_compile_options(scope: Rc<DeclarationScope>) -> Rc<CompilePipe
         analyze_test_references: false,
         analyze_equality_key_census: false,
         declaration_scope: scope.clone(),
+        program_source_closure: Rc::new(vec![]),
+        program_import_facts: Rc::new(vec![]),
     })
 }
 
@@ -3601,6 +3608,8 @@ pub fn compile_frontend_with_options(
                     frontend.intern_table.clone(),
                     options.declaration_scope.clone(),
                     options.analyze_equality_key_census.clone(),
+                    options.program_source_closure.clone(),
+                    options.program_import_facts.clone(),
                 );
                 let typed = pass.graph.clone();
                 let _ = v1_rt::trace_mark("compile.reconcile.done".to_string());
@@ -3631,26 +3640,18 @@ pub fn compile_frontend_with_options(
                         typed.clone(),
                         source_indices.clone(),
                     );
-                let shared_consistency_diags =
-                    crate::v1_compiler_emit_rust::shared_type_consistency_diagnostics(
-                        typed.clone(),
-                        source_indices.clone(),
-                    );
                 let _ = v1_rt::trace_mark("compile.analyses.done".to_string());
                 Rc::new(ResolvedPipelineResult {
                     graph: Some(typed.clone()),
                     diagnostics: v1_rt::concat(
                         v1_rt::concat(
                             v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(frontend.diagnostics.clone(), norm_diags.clone()),
-                                    all_diags.clone(),
-                                ),
-                                test_reference_diags.clone(),
+                                v1_rt::concat(frontend.diagnostics.clone(), norm_diags.clone()),
+                                all_diags.clone(),
                             ),
-                            ambiguous_leaf_diags.clone(),
+                            test_reference_diags.clone(),
                         ),
-                        shared_consistency_diags.clone(),
+                        ambiguous_leaf_diags.clone(),
                     ),
                     provider_demands: pass.provider_demands.clone(),
                     source_indices: source_indices.clone(),

@@ -49,6 +49,7 @@ import extdeps.systemd.systemd_run {
 }
 import std.measure { kibibyte }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance, srv1_dashboard_lab_root, srv1_live_dashboard_instance }
+import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance }
 
 // The srv1 lab, 2026-10-21: the unit ran as gunbc-worker (uid 1004; groups gunbc-worker and
 // gunbc-attempt) and systemd failed it with 200/CHDIR because .local/share is 0710 briansrls:briansrls.
@@ -220,7 +221,7 @@ fn fixture_hook() -> NonEmptyStr {
 
 fn fixture_properties() -> List<SystemdRunProperty> {
   dispatch_worker_unit_properties(
-    instance: srv1_lab_dashboard_instance(),
+    instance: dedicated_worker_probe_instance(),
     working_directory: "/wt",
     attempt_worktree: "/wt",
     worker_log_path: "/wt/log",
@@ -233,7 +234,7 @@ fn fixture_properties() -> List<SystemdRunProperty> {
 
 fn fixture_set() -> List<HandedEntry> {
   dispatch_worker_handed_set(
-    instance: srv1_lab_dashboard_instance(),
+    instance: dedicated_worker_probe_instance(),
     working_directory: "/wt",
     attempt_worktree: "/wt",
     stdout_path: "/wt/log",
@@ -243,6 +244,33 @@ fn fixture_set() -> List<HandedEntry> {
 
 test fn the_unit_path_settings_are_exactly_the_handed_set_rendering() -> Bool {
   dispatch_worker_path_settings_are_the_set(properties: fixture_properties(), set: fixture_set(), exit_hook: fixture_hook())
+}
+
+// THE PRODUCTION SERVICE-USER LEG (new, deployment-stage-ladder R1). srv1-live is WorkerIsServiceUser
+// at the Prod stage, so its unit keeps the FULL filesystem sandbox and its rendered path settings are
+// exactly its own handed set. The equality above is probe-carried (the dedicated route); this label
+// fails iff the PRODUCTION handoff stops rendering what it hands -- the contract the lab-carried form
+// used to cover only accidentally, via a lab row that was dedicated at the time.
+test fn the_live_worker_unit_path_settings_are_exactly_the_handed_set_rendering() -> Bool {
+  let live = srv1_live_dashboard_instance()
+  let live_set = dispatch_worker_handed_set(
+    instance: live,
+    working_directory: "/wt",
+    attempt_worktree: "/wt",
+    stdout_path: "/wt/log",
+    stderr_path: "/wt/log",
+  )
+  let live_props = dispatch_worker_unit_properties(
+    instance: live,
+    working_directory: "/wt",
+    attempt_worktree: "/wt",
+    worker_log_path: "/wt/log",
+    granted: kibibyte(count: 1048576),
+    process_bounds: session_process_bounds,
+    exit_hook: fixture_hook(),
+    launch_route: UnitRunOnSystemManager,
+  )
+  dispatch_worker_path_settings_are_the_set(properties: live_props, set: live_set, exit_hook: fixture_hook())
 }
 
 // RED: a raw path-carrying setting appended beside the set -- a path the hand list never had -- breaks
@@ -330,7 +358,7 @@ test fn a_layout_the_worker_cannot_traverse_to_the_exit_inbox_is_admitted() -> B
       DispatchWorkerAncestorNotTraversable { worker: _, handed_path: _, blocking_dir: d, observed_owner: _, observed_mode: _ } => starts_with(s: d, prefix: inbox)
       _ => false
     })
-    && count(dispatch_worker_entered_paths(set: set)) + 1 + count(dispatch_worker_credentials(instance: srv1_lab_dashboard_instance())) == count(set)
+    && count(dispatch_worker_entered_paths(set: set)) + 1 + count(dispatch_worker_credentials(instance: dedicated_worker_probe_instance())) == count(set)
 }
 
 // ── THE DEDICATED WORKER'S CREDENTIAL: handed by the manager from the root credstore ─────────────────
@@ -365,7 +393,7 @@ fn loads_both_route_files_from_the_root_credstore(props: List<SystemdRunProperty
 }
 
 test fn the_dedicated_worker_unit_loads_the_route_files_from_the_root_credstore() -> Bool {
-  loads_both_route_files_from_the_root_credstore(props: loaded_credentials(props: fixture_properties()), instance_id: srv1_lab_dashboard_instance().instance_id as String)
+  loads_both_route_files_from_the_root_credstore(props: loaded_credentials(props: fixture_properties()), instance_id: dedicated_worker_probe_instance().instance_id as String)
 }
 
 // RED CONTROL THROUGH THE REAL PATH: the handed set the real launcher builds (dispatch_worker_handed_set) with the
@@ -373,7 +401,7 @@ test fn the_dedicated_worker_unit_loads_the_route_files_from_the_root_credstore(
 // rendered by the real renderer (dispatch_worker_set_credential_settings), and the SAME judgement the row above
 // applies refuses it. The positive control is the unmodified set, which that judgement admits.
 test fn a_worker_unit_without_the_certificate_entry_is_refused() -> Bool {
-  let id = srv1_lab_dashboard_instance().instance_id as String
+  let id = dedicated_worker_probe_instance().instance_id as String
   let without = dispatch_worker_set_credential_settings(set: filter(fixture_set(), e => match e.role {
     HandedCredentialSource { identifier: i } => (i as String) != (operator_route_certificate_file.identifier as String)
     _ => true

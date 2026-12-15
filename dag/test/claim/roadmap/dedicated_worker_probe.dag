@@ -1,0 +1,93 @@
+module test.claim.roadmap.dedicated_worker_probe
+
+// THE DEDICATED-ACCOUNT PROBE (node deployment-stage-ladder, R1).
+//
+// Before this node the srv1 lab row WAS the fleet's only WorkerDedicatedAccount instance, so the
+// dedicated-account witnesses (worker_dedicated_account_witness, dispatch_worker_traversal_witness)
+// drove the dedicated route off srv1_lab_dashboard_instance(). This node lands the lab branch's
+// commit 2aaa88e4b5e ("lab workers run as the service user so they can compile and test locally",
+// operator decision 2026-12-05 "unsandboxed is fine for the lab"): the lab row is now
+// WorkerIsServiceUser, and the dedicated-account MODEL route -- which the model still carries -- had
+// no carrier left to be witnessed through. This fixture is that carrier.
+//
+// It is the lab row's own shape, rebuilt through the exported constructor with exactly three kinds
+// of change: the worker variant (WorkerDedicatedAccount), the stage (Prod, so the instance keeps the
+// dedicated worker's FULL confinement -- the sandbox relaxation fires only for Test + service user),
+// and the identity (a probe id and an unused port, so no claim can confuse it with the lab row or
+// collide with a serving instance). Every path the claims walk derives from srv1_dashboard_lab_root,
+// unchanged from the lab row, so a re-anchored claim asserts the SAME words it asserted before.
+//
+// This is a witness fixture, not a rostered instance: it appears in no roster, is never dispatched,
+// and its stage assignment carries no deployment meaning. No rostered instance carries
+// WorkerDedicatedAccount after this PR; whether the variant retires is the decision of
+// lab-workers-validate-on-the-remote-compile-route (its planned cutover), not of this node.
+
+import std.types { Bool, NonEmptyStr }
+import gunbc.deployment_risk { srv1_lab_codex_feedback_deployment }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, deployment_stage_spawn_mode, WorkerIsServiceUser, WorkerDedicatedAccount, DeclaredWorkerAccount, DeclaredAcceptanceSource
+}
+import gunbc.roadmap.roadmap_dashboard_instance {
+  dashboard_instance_worker_identity,
+  DeclaredStore,
+  HostDashboardInstance,
+  DashboardSeededByConvergence,
+  BuildInPlaceFromAdmittedRevision,
+  DashboardActuationPosture,
+  DashboardActuating,
+  isolated_dashboard_instance_admitting,
+  srv1_dashboard_lab_id,
+  srv1_dashboard_lab_root,
+  srv1_dashboard_lab_provision_parent,
+  srv1_lab_admitted_revision_source,
+  srv1_lab_publication_base_branch,
+  srv1_lab_belt_max_concurrent,
+  srv1_lab_dispatch_worker_memory_max,
+  srv1_lab_dashboard_instance,
+  dashboard_apply_neutral_workdir,
+}
+
+data dedicated_worker_probe_id: NonEmptyStr = "srv1-lab-dedicated-probe" as NonEmptyStr
+
+fn dedicated_worker_probe_instance() -> HostDashboardInstance {
+  isolated_dashboard_instance_admitting(
+    deployment: srv1_lab_codex_feedback_deployment,
+    instance_id: dedicated_worker_probe_id,
+    // Prod: the dedicated-account route keeps the full filesystem sandbox and the full privilege
+    // set. (Test + WorkerIsServiceUser is the ONLY combination the confinement relaxation fires for.)
+    stage: Prod,
+    layout: srv1_host_layout(),
+    root: srv1_dashboard_lab_root,
+    serve_function: "roadmap_serve_handle_dedicated_probe" as NonEmptyStr,
+    listen_port: 18099,
+    source_seed: DashboardSeededByConvergence {
+      serve_binary_origin: BuildInPlaceFromAdmittedRevision,
+      apply_workdir: dashboard_apply_neutral_workdir,
+    },
+    actuation: DashboardActuating,
+    actuator_host: "srv1" as NonEmptyStr,
+    admitted_revision: DeclaredAcceptanceSource { source: srv1_lab_admitted_revision_source },
+    dispatch_base_ref: srv1_lab_admitted_revision_source.ref_name as NonEmptyStr,
+    publication_base_branch: srv1_lab_publication_base_branch,
+    // THE ROUTE UNDER TEST: the dedicated worker account.
+    worker: DeclaredWorkerAccount { identity: WorkerDedicatedAccount },
+    provision_parent_root: srv1_dashboard_lab_provision_parent,
+    belt_max_concurrent: srv1_lab_belt_max_concurrent,
+    belt_spawn_mode_override: Present { value: deployment_stage_spawn_mode(Prod) },
+    materialization_store_root: DeclaredStore { root: none },
+    dispatch_worker_memory_max: srv1_lab_dispatch_worker_memory_max,
+  )
+}
+
+// The pairing claim for the fixture itself: the probe carries the dedicated route it was built to
+// police, and it is NOT the lab row (different identity, service-user worker there), so a
+// re-anchored witness cannot quietly be reading the lab again.
+test fn the_dedicated_probe_carries_the_dedicated_route() -> Bool {
+  let probe = dedicated_worker_probe_instance()
+  let lab = srv1_lab_dashboard_instance()
+  (dashboard_instance_worker_identity(instance: probe) == WorkerDedicatedAccount)
+    && (dashboard_instance_worker_identity(instance: lab) == WorkerIsServiceUser)
+    && (probe.instance_id != lab.instance_id)
+    && ((probe.instance_id as String) == (dedicated_worker_probe_id as String))
+    && (probe.repo_root == lab.repo_root)
+}

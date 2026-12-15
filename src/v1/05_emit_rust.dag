@@ -1,6 +1,6 @@
 module v1.compiler.emit_rust
 
-import v1.compiler.infer_emit_info { declaring_span_key, type_decl_occurrence_binding, type_decl_resolution_at_identity }
+import v1.compiler.infer_emit_info { declaring_span_key, type_decl_occurrence_binding, type_decl_resolution_at_identity, type_decl_identity }
 import v1.std.core { expr_literal_string_optional, item_generic_param_names }
 import v1.compiler.infer_types { is_leaf_type }
 import v1.compiler.emit { render_target_name }
@@ -264,7 +264,7 @@ import v1.compiler.infer {
   caller_resource_requirements, established_resource_binding
 }
 import v1.compiler.infer_emit_info {
-  EmitGraphInfo, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf,
+  EmitGraphInfo, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key,
   lookup_emit_type_summary, empty_emit_graph_info,
   DataVariantSpellingRefused, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf,
   TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared, resolve_type_decl_reference,
@@ -3513,40 +3513,73 @@ fn ambiguous_leaf_value_ref_diagnostics(typed: ResolvedGraph, source_indices: Ma
   typed.modules |> flat_map(tm => ambiguous_leaf_value_ref_diagnostics_in_module(tm: tm, emit_info: emit_info, registry: typed.item_registry, source_indices: source_indices))
 }
 
-// THE (1b) CONSISTENCY GUARD, RUN ON THE PRE-EMISSION LOCATED-DIAGNOSTIC CHANNEL -- the same
-// List<ErrorNode> route ambiguous_leaf_value_ref_diagnostics rides (collected into the resolution
-// boundary's diagnostics in compile.dag), NOT a new error channel on the emitter entry points. For
-// every leaf the emitter can be asked about it reads EACH declarer's own identity answer through the
-// one marking rule (maybe_mark_shared_type, via type_summary_declarer_is_marked); a leaf with both a
-// marked and an unmarked declarer is refused: an identity site resolving to the marked declaration
-// renders Rc while a same-spelling residual site renders it bare -- the E0308 class by a second route.
-// It reads the SAME inputs the carrier (build_shared_types) does -- type_summaries from the emitter's
-// own fold (build_value_ref_graph_info reuses emit_graph_info_build_state) and recursive_type_set via
-// compute_emit_recursive_type_set -- so the guard and the carrier can never disagree on which leaves
-// are inconsistent. Located at a module that authors the offending leaf (the module node span, the
-// same located span the reference-derived diagnostics use), naming the leaf and every disagreeing
-// declaration identity.
-fn shared_type_consistency_diagnostics(typed: ResolvedGraph, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
-  // The SAME guard the carrier computes (build_shared_types), so the located refusal and the carrier can
-  // never disagree on which residual-served leaves have an unmarked declarer. Read through the emitter's
-  // OWN fold, v1.compiler.infer.emit_graph_info_build_state -- the same call the emit entry (line 4377/5105)
-  // feeds build_shared_types -- so the guard sees the REAL type_decl_items: build_value_ref_graph_info
-  // keeps type_decl_items EMPTY (it carries summaries and fn items only; the routed resolver's
-  // declaration index comes from the fold itself). With an empty index route_divergent could never fire;
-  // with the fold's index it sees exactly the identities resolve_type_decl_routed can produce.
-  let built = v1.compiler.infer.emit_graph_info_build_state(modules: typed.modules)
-  let index = built.type_summaries
-  let recursive_type_set = v1.compiler.infer.compute_emit_recursive_type_set(modules: typed.modules)
-  let shared = build_shared_types(type_summaries: index, recursive_type_set: recursive_type_set, target: Rust, type_decl_items: built.type_decl_items)
-  shared.inconsistent_leaves |> flat_map(leaf =>
-    let declarers = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
-    match shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices) {
-      Present { value: site } => [make_error_node(
-        diagnostic: SharedTypeSharingDisagreement { name: leaf, declarers: declarers, span: site.span },
-        module_name: site.module_name
-      )]
-      Absent => []
-    }
+// THE (1b) CONSISTENCY GUARD, REFUSED BY THE REALIZATION WHOSE REPRESENTATION IT PROTECTS. For every
+// leaf the emitter can be asked about it reads EACH declarer's own identity answer through the one
+// marking rule (type_summary_is_marked_shared, via type_summary_declarer_is_marked); a declaration that
+// answers MARKED at one serving position and UNMARKED at another is refused: the same declaration
+// renders Rc at an identity site and bare at a residual site -- the E0308 class by a second route.
+// Two DIFFERENT declarations of one spelling are NOT a disagreement and are not refused
+// (gunbc.design_argument::closed_grounded_substrate: identity keys on the declaration a position
+// resolves to, never on its leaf name; operator decision msg_18da8df0, roadmap node
+// emitted-shared-types-key-on-declaration-identity) -- with ONE realization-side exception that is
+// not about the pair at all: a variant pattern over such a spelling is now answered by the
+// occurrence's OWN resolved parent identity inside analyze_rc_pattern (side-chat round 2 (a): the
+// answer rides the pattern, nested field-binding patterns included), so the pattern-population guard
+// that used to refuse it here became unreachable and is DELETED, not completed. Each declaration
+// being answered by its own shape is the rule.
+//
+// IT READS THE CARRIER'S OWN ANSWER, NOT A RECOMPUTATION OF IT. The leaves it refuses are
+// SharedTypes.inconsistent_leaves of the SharedTypes emit_rust_selected renders with
+// (build_emit_rust_context -> build_shared_types), so the refusal and the emission are one value: the
+// guard cannot refuse a leaf the emission would have served consistently, nor admit one it would not.
+//
+// WHY IT RUNS HERE AND NOT AT THE RESOLUTION BOUNDARY (where it first landed, beside
+// ambiguous_leaf_value_ref_diagnostics in v1.compiler.compile compile_frontend_with_options). Its
+// subject is a fact about ONE realization -- whether Rust renders a declaration behind Rc
+// (sharing_for_target(Rust)) -- and nothing about the program's meaning: two modules declaring one
+// leaf are two declarations, and resolution, typing and interpretation all key on the declaration
+// (DESIGN section 4: compatibility keys on the exact declaration, never its leaf name). Refused at the
+// resolution boundary it was a target's inability imposed on every route, so `gunbc run`, the claim
+// route and the Python/Go targets refused closures they realize correctly (fleet-converge
+// approval_broker_dark_install on main cc8d1d185d9: TeardownRefusalCause, ServingTopology and EntryKind,
+// each two unrelated declarations). DESIGN section 4's rule for conversions applies unchanged: target
+// realization may refuse its own inability to realize, and never decides what the program is. The
+// ambiguous-leaf guard stays at resolution because an ambiguous VALUE reference is a semantic fact
+// every route needs; a representation disagreement is not.
+//
+// THE LEAF KEY IS THE EMITTER'S, NOT THE GUARD'S -- and this is the boundary that keeps it honest. Rust
+// value sites with no readable declaration still read the leaf-keyed residual (SharedTypes.leaf_shared,
+// set_contains sites listed in the fix commit's root-generalization inventory and registered as
+// gunbc.integration_concern::emitted_shared_type_rendering_readers_answer_the_leaf_name --
+// gunbc.recurring_failure_mode
+// emitter_index_keyed_on_a_type_leaf_takes_the_last_declarer names shared_types among them), so a leaf can
+// be served bare at a value site while the SAME declaration's identity route serves Rc. That single
+// declaration, two renders is exactly what this guard still refuses. A leaf with TWO declarers can no
+// longer reach it: the residual population is agreement-gated (shared_by_every_declarer admits a
+// spelling only when every declarer's own answer is shared), so a disagreeing homonym pair gets no
+// residual answer at all -- and the representation-sensitive value sites that HOLD a resolved reference
+// (the record-literal constructor sites and both `with` spread sites, corrected per the gunbc#17945 side
+// chat's P1-1) ask the one routed authority on the reference itself, so each declaration's literal,
+// receiver and constructor render with ITS OWN Rc answer and never its partner's. When every residual
+// reader is keyed on the declaration instead of the spelling, this refusal becomes unreachable and can be
+// deleted with them; until then it is the guard's whole job (the root-generalization inventory is on the
+// roadmap node's carrier and in the fix commit's message).
+//
+// Located at a module that authors the offending leaf (the module node span, the same located span
+// the reference-derived diagnostics use), naming the leaf and every disagreeing declaration identity.
+fn shared_type_consistency_diagnostics(typed: ResolvedGraph, shared_types: v1.compiler.infer_emit_info.SharedTypes, type_summaries: TypeSummaryIndex) -> List<ErrorNode> {
+  let source_indices = merged_module_source_indices(modules: typed.modules)
+  concat(
+    shared_types.inconsistent_leaves |> flat_map(leaf =>
+      let declarers = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
+      match shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices) {
+        Present { value: site } => [make_error_node(
+          diagnostic: SharedTypeSharingDisagreement { name: leaf, declarers: declarers, span: site.span },
+          module_name: site.module_name
+        )]
+        Absent => []
+      }
+    )
   )
 }
 
@@ -3987,17 +4020,29 @@ fn is_type_constant(summary: TypeSummary, recursive_type_set: Set<String>) -> Bo
   }
 }
 
-fn maybe_mark_shared_type(acc: Set<String>, summary: TypeSummary, recursive_type_set: Set<String>, target_needs_sharing: Bool) -> Set<String> {
+// THE ONE MARKING RULE, ASKED OF A DECLARATION. It answers whether THE DECLARATION this summary
+// describes is a shared (Rc-wrapped) carrier: the shape that needs sharing (a product, or a
+// coproduct with a payload) and is not a constant. The rule takes a TypeSummary, which is a
+// declaration's own facts, and returns a Bool -- it never inserts a key, because WHICH key a
+// marking is stored under is the caller's indexing question and not the rule's. It used to insert
+// summary.name, the LEAF, into the caller's set, and every caller then asked `contains(summary.name)`:
+// a rule about a declaration wearing a set keyed by spelling, which is what let two unrelated
+// declarations answer one another (gunbc.recurring_failure_mode
+// emitter_index_keyed_on_a_type_leaf_takes_the_last_declarer, gunbc.design_argument
+// ::closed_grounded_substrate). The marking is now read by declaration identity at every site that
+// renders a declaration or a reference that resolves to one; the residual spelling answer survives
+// only where no declaration is readable at all (reference_is_shared_type's residual arms).
+fn type_summary_is_marked_shared(summary: TypeSummary, recursive_type_set: Set<String>, target_needs_sharing: Bool) -> Bool {
   let needs_sharing = target_needs_sharing && match summary.repr {
     StructRepr => true
     EnumRepr { unit_only: unit_only } => unit_only == false
   }
   if summary_declares_grounded_coproduct_native_alias(summary: summary) {
-    acc
+    false
   } else if needs_sharing && !is_type_constant(summary: summary, recursive_type_set: recursive_type_set) {
-    set_insert(acc, summary.name)
+    true
   } else {
-    acc
+    false
   }
 }
 
@@ -4016,13 +4061,13 @@ fn shared_by_every_declarer(type_summaries: TypeSummaryIndex, name: String, recu
 }
 
 // THE PER-DECLARER ANSWER the (1b) consistency guard compares: apply the ONE marking rule
-// (maybe_mark_shared_type) to the declaration named by this identity key, and ask whether it marks
+// (type_summary_is_marked_shared) to the declaration named by this identity key, and ask whether it marks
 // that declaration shared. This is a read of a single declaration through its identity key -- NOT
 // shared_by_every_declarer, which is a fold of these same answers and so could never disagree with
 // itself. An absent summary counts as not-marked (the identity arm simply will not select it).
 fn type_summary_declarer_is_marked(type_summaries: TypeSummaryIndex, key: String, recursive_type_set: Set<String>, target_needs_sharing: Bool) -> Bool {
   match type_summary_decided(index: type_summaries, key: key) {
-    Present { value: summary } => set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: target_needs_sharing), summary.name)
+    Present { value: summary } => type_summary_is_marked_shared(summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: target_needs_sharing)
     Absent => false
   }
 }
@@ -4038,13 +4083,12 @@ fn type_summary_declarer_is_marked(type_summaries: TypeSummaryIndex, key: String
 // gunbc.recurring_failure_mode emitter_index_keyed_on_a_type_leaf_takes_the_last_declarer still
 // names. So the roster arm reads THIS declaration's summary by the identity key TypeSummaryIndex
 // already mints (type_decl_identity, no second key type), and calls it shared exactly when the one
-// existing marking rule (maybe_mark_shared_type) would mark it. A spelling this module does not
+// existing marking rule (type_summary_is_marked_shared) would mark it. A spelling this module does not
 // declare keeps the leaf answer, so single-declarer types are unaffected.
 fn shared_type_declaration_is_marked_shared(module_path: String, name: String, emit_info: EmitGraphInfo) -> Bool {
-  set_contains(emit_info.shared_types.leaf_shared, name) || match type_summary_decided(index: emit_info.type_summaries, key: type_decl_identity(owner_module: module_path, decl_name: name)) {
-    Present { value: summary } =>
-      set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: emit_info.recursive_type_set, target_needs_sharing: sharing_for_target(target: Rust).needs_sharing), summary.name)
-    Absent => false
+  match type_summary_decided(index: emit_info.type_summaries, key: type_decl_identity(owner_module: module_path, decl_name: name)) {
+    Present { value: summary } => type_summary_is_marked_shared(summary: summary, recursive_type_set: emit_info.recursive_type_set, target_needs_sharing: sharing_for_target(target: Rust).needs_sharing)
+    Absent => set_contains(emit_info.shared_types.leaf_shared, name)
   }
 }
 
@@ -4061,32 +4105,21 @@ fn shared_type_declaration_is_marked_shared(module_path: String, name: String, e
 // resolver answers with the INDEX mint, and both are type_decl_identity of the same fold module_name and
 // declaration name) every marked declarer's identity is in identity_shared, so a miss is exactly a mint
 // or membership drift between the two passes -- the same E0282/E0308 class -- and it refuses located.
-// THE OWNERSHIP FILTER IS THE MODEL, NOT A GATE PALLIATIVE (manager ask-2, gate d7e2d39eca7). The alias
-// std.integer `type PositiveInt = Nat where gt_zero` beside v2.std.refinement's record PositiveInt fired
-// this arm BEFORE the filter: an alias has no summary (build_type_summary refuses NoConnective items), so
-// no constructor and no value site ever renders under its leaf, and no reference to it can produce the
-// divergent render this arm exists to refuse -- its sites render the right-hand side's text, answered
-// (by reference_is_shared_type) with the leaf's answer, which is exactly the answer the shared leaf
-// already gives. Counting it as an unmarked declarer refused a pair that BUILDS on main; the filter
-// leaves the mint-drift class (a record/coproduct identity missing from identity_shared) firing.
-// WHAT A SINGLE DECLARER IS ACTUALLY SERVED at its leaf, under the emitter's two rendering
-// routes (the guard's comparison unit, manager msg_88fb0df5 pair + msg_1a09ae38 alias ruling).
-// A declarer that OWNS a representation is answered by the identity arm -- its own marking in
-// identity_shared. A declarer with NO representation (a transparent alias: no summary, no
-// constructor, no value site) is answered by the RESIDUAL leaf arm -- leaf_with_containers under
-// its leaf -- which is exactly main's by-spelling answer at those sites (accepted manager
-// ruling: an alias site keeps the leaf answer for this PR; the series-end debt is that an alias
-// should answer its TARGET's representation, recorded in the PR body). One declarer, one answer:
-// the guard refuses only when TWO declarers of one leaf are served DIFFERENT answers, which is
-// the only shape where the same spelling can render Rc at one site and bare at another.
-fn shared_declarer_serves_shared(declarer: String, leaf: String, representation_keys: Set<String>, identity_shared_pop: Set<String>, leaf_with_containers: Set<String>) -> Bool {
-  if set_contains(representation_keys, declarer) {
-    set_contains(identity_shared_pop, declarer)
-  } else {
-    set_contains(leaf_with_containers, leaf)
-  }
-}
-
+// THE GUARD'S COMPARISON UNIT IS A DECLARATION, NOT A SPELLING (operator decision msg_18da8df0). What
+// this test refuses is ONE declaration served two different answers by the emitter's two rendering
+// routes; that a leaf has two declarations answering DIFFERENTLY is not a disagreement at all -- each is
+// answered once, by its own shape (gunbc.design_argument::closed_grounded_substrate: type identity keys
+// on the declaration a position resolves to, never on its leaf spelling). See build_shared_types's
+// (1b) comment for the homonym pairs this used to refuse.
+//
+// THE OWNERSHIP FILTER (manager ask-2, gate d7e2d39eca7). A declarer that OWNS a representation (has a
+// TypeSummary: fields and value sites under its leaf) is answered by the identity arm; a declarer with NO
+// representation (a transparent alias: no summary, no constructor, no value site) is answered by the
+// RESIDUAL leaf arm -- its sites render the right-hand side's text, which is exactly the answer the
+// shared leaf already gives. Counting an alias as an unmarked declarer refused a pair that BUILDS on
+// main -- the std.integer `type PositiveInt = Nat where gt_zero` alias beside v2.std.refinement's record
+// PositiveInt -- so this test filters to representation owners; the alias series-end debt (an alias should
+// answer its TARGET's representation) is recorded in the lane's PR body.
 fn shared_leaf_route_divergent(type_summaries: TypeSummaryIndex, leaf: String, keys: List<String>, identity_shared: Set<String>, type_decl_items: TypeDeclIndex, recursive_type_set: Set<String>, target_needs_sharing: Bool, representation_keys: Set<String>) -> Bool {
   let identities = type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf)
   if identities |> count == 0 {
@@ -4104,7 +4137,10 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
   // with no readable declaration.
   let leaf_shared = type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
     if shared_by_every_declarer(type_summaries: type_summaries, name: summary.name, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing) {
-      maybe_mark_shared_type(acc: acc, summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing)
+      // The universal fold above already asked THIS summary (its leaf's declarers all agree "shared",
+      // and this declaration is one of them), so the spelling enters the residual set on this
+      // declaration's OWN answer -- never on a same-spelling partner's.
+      set_insert(acc, summary.name)
     } else { acc }
   )
 
@@ -4116,13 +4152,13 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
   )
 
   // Identity arm: the declaration identity (TypeSummaryIndex's own key) of every declaration the ONE
-  // marking rule (maybe_mark_shared_type) marks shared, read PER DECLARATION, plus the forced
+  // marking rule (type_summary_is_marked_shared) marks shared, read PER DECLARATION, plus the forced
   // collection carriers keyed by DECLARATION IDENTITY through gunbc.rust_source_type_bindings
   // forced_algebra_carrier_declarations (the kernel_spelling_rows precedent: membership decided from
   // (module_path, decl_name), never from an authored spelling). A full-path head and the bare spelling
   // of the same resolved declaration take this same answer; a foreign homonym is answered by its OWN
   // declaration, not std's. WHY the carriers are not already carried by the marking rule: FreeMonoid
-  // is a grounded-coproduct native alias (maybe_mark_shared_type's first early-out), so the rule that
+  // is a grounded-coproduct native alias (type_summary_is_marked_shared's first early-out), so the rule that
   // decides marking from a declaration's own shape declines it -- the sharing is the algebra backing's
   // (the Rc-forced Vec realization), which is exactly the population the FreeMonoid gate-break ruling
   // authorized "every declaration the old forced-collection leaf set made shared, keyed by identity".
@@ -4133,14 +4169,15 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
   // List/Map/Set need no entry: transparent aliases own no summary, their references answer through
   // the alias arm and their right-hand sides render the carriers with the sharing baked in. The
   // residual leaf set keeps the forced collection spellings for BARE spellings (PR5/6's lane); a
-  // foreign homonym whose own answer diverges from the leaf answer the residual serves is REFUSED,
-  // located, by the (1b) guard -- never silently shared.
+  // homonym pair whose declarers disagree never enters that set at all (the agreement gate), so no
+  // residual position takes one partner's answer for the other -- and the value sites that hold a
+  // resolved reference ask the routed authority, as the paragraph below this fold records.
   // ONE pass over type_summary_values (build_shared_types runs per policy unit, so a second scan here
   // doubled the per-unit cost and blew up emit).
   let forced_carrier_keys = gunbc.rust_source_type_bindings.forced_algebra_carrier_declarations()
     |> map(d => v1.compiler.infer_emit_info.type_decl_identity(owner_module: (d.module_path as String), decl_name: (d.decl_name as String)))
   let identity_with_containers = type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
-    if set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing), summary.name)
+    if type_summary_is_marked_shared(summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing)
       || (forced_carrier_keys |> any(key => key == summary.key)) {
       set_insert(acc, summary.key)
     } else { acc }
@@ -4152,47 +4189,68 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
     set_insert(acc, summary.key)
   )
 
-  // (1b) consistency guard, COMPUTED -- not a tautology. A leaf is INCONSISTENT only when it has at
-  // least TWO declarers whose identity answers DISAGREE: at least one declarer that the ONE marking
-  // rule (maybe_mark_shared_type) marks shared AND at least one it does not. This is the manager's
-  // RED ("two declarers of one leaf get different identity answers, one shared, one not"), and it is
-  // the condition that makes a divergent render reachable: a reference that reaches the residual is
-  // served the leaf answer "shared", while the same declaration read through the identity arm answers
-  // "unshared" -- the E0308 class, by two routes.
+  // (1b) consistency guard, COMPUTED -- not a tautology, and keyed on a DECLARATION. A leaf is
+  // INCONSISTENT only when ONE DECLARATION of that leaf is served two different answers by the two
+  // rendering routes -- the identity route (identity_shared under the declaration identity, which every
+  // position that RESOLVES the declaration reads) against the residual route (leaf_with_containers under
+  // the spelling, which only a position with no readable declaration reads). That is the E0308 class the
+  // guard exists for: one declaration, two renders.
   //
-  // WHY IT MUST REQUIRE BOTH A MARKED AND AN UNMARKED DECLARER (the FreeMonoid false positive this
-  // replaced). The earlier test was `count(keys) > 0 && any_unmarked`, which fires on a LEAF WITH ONE
-  // UNMARKED DECLARER. That is wrong here for two reasons. First, the guard's scope is
-  // leaf_with_containers = leaf_shared UNION the collection spellings added unconditionally (their
-  // Pascal name is inserted without consulting whether the declaration is marked). FreeMonoid -- the
-  // algebra backing List lowers to, which container_spelling_is_algebra treats as a container -- sat in
-  // that scope with exactly one declarer that the per-declarer marking rule (maybe_mark_shared_type)
-  // does not mark, so `any_unmarked` refused it with "1 candidates": one declarer, no disagreement at
-  // all. That is the refusal the manager observed breaking self-host at std/algebra.dag:154. Second, a
-  // single-declarer leaf has no two routes to disagree: the residual and the identity arm both ask the
-  // SAME one declaration, so they cannot produce a divergent render. Requiring BOTH a marked and an
-  // unmarked declarer keeps every single-declarer leaf (all of self-host's, including FreeMonoid) safe,
-  // while still refusing the collection-spelling homonym (a foreign `Set` beside std.types' `Set`, one
-  // unmarked one marked), which is the only non-vacuous shape. SCOPE (manager msg_88fb0df5): (A) is
-  // computed over EVERY leaf with declarers, not only the residual-served ones -- a foreign constant
-  // (all-scalar) homonym beside std's marked declaration must REFUSE, located, naming both declarers;
-  // it never silently adopts the partner's Rc answer through the leaf. (B) keeps the residual-served
-  // scope (leaf_with_containers), where the two routes' answers are compared for a leaf the population
-  // already serves as shared.
+  // WHAT IT NO LONGER REFUSES (gunbc.roadmap.roadmap::emitted-shared-types-key-on-declaration-identity,
+  // operator decision msg_18da8df0). The condition this replaced was
+  // `any_served_shared && any_served_bare` over the leaf's declarers -- "TWO declarers of one leaf are
+  // served different answers". That is not one declaration rendered two ways; it is TWO declarations,
+  // each answered once, by its own shape. Type identity keys on the declaration a position resolves to,
+  // never on its leaf spelling (gunbc.design_argument::closed_grounded_substrate), so three real
+  // homonym pairs in the corpus -- ServingTopology (dag/gunbc/spark/serving_arm.dag:114 beside
+  // dag/gunbc/serving/flash_next_topology.dag:15), Placement (dag/std/realization.dag:99 beside
+  // dag/gunbc/roadmap/roadmap_placement.dag:59) and TeardownRefusalCause
+  // (dag/gunbc/live_deploy/spec.dag:235 beside dag/gunbc/membership_reconcile.dag:28) -- each pair with
+  // one shape the marking rule marks and one it does not -- refused whole witness closures for a shape
+  // that emits and compiles. #17857's activation witness alone carried 115 unobserved claims.
+  //
+  // WHY DROPPING IT LEAVES NO HOLE. The residual route cannot disagree with a representation-owning
+  // declaration: leaf_shared is populated by shared_by_every_declarer, the universal fold, so a leaf
+  // enters the residual set only when EVERY declarer's own answer is "shared". A homonym pair therefore
+  // gets no residual answer at all -- and a bare residual answer is not thereby correct everywhere:
+  // the arms of reference_is_shared_type that fail to resolve a declaration (TypeDeclLeafAmbiguous /
+  // KernelSpellingUndecided / NotDeclared) return leaf MEMBERSHIP directly -- leaf absence is a bare
+  // ANSWER, not a refusal, and this comment claimed otherwise until the gunbc#17945 side chat (P1-1)
+  // corrected it. So every representation-sensitive VALUE site that HOLDS a resolved reference asks the
+  // one routed authority on that reference, never the leaf set: the record-literal constructor wrapper
+  // and its contextual-parent pick, the plain-shared-literal nominal constructor, and both `with`
+  // spread sites. Each such position renders its OWN declaration's Rc answer; a position with no
+  // readable declaration reads the residual, which is sound exactly because the residual population is
+  // unanimous and the forced carriers carry their identities directly. The leaf-keyed readers that
+  // remain are the registered residue (the (1b) header's list),
+  // gunbc.integration_concern::emitted_shared_type_rendering_readers_answer_the_leaf_name; the census
+  // re-keying them is what makes the refusal below unreachable and deletable.
+  // The remaining refusal is the MINT-DRIFT
+  // class below, shared_leaf_route_divergent: the residual route serves a leaf shared while a
+  // representation-owning declarer of it is not admitted by identity_shared (or the routed index holds no
+  // declarer at all for a leaf some summary marks) -- one declaration, two routes, two answers, located.
+  // The ownership filter (manager ask-2, gate d7e2d39eca7) survives inside that test: a transparent alias
+  // owns no representation, renders its right-hand side, and so is not a divergent declarer.
   let inconsistent_leaves = map_keys(type_summaries.keys_by_leaf) |> fold(init: [], f: (acc, leaf) =>
     let keys = type_summary_keys_of_leaf(index: type_summaries, leaf: leaf)
-    let ids = type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf)
-    let declarers = ids |> fold(init: keys, f: (acc2, id) => if acc2 |> any(k => k == id) { acc2 } else { concat(acc2, [id]) })
-    let any_served_shared = declarers |> any(d => shared_declarer_serves_shared(declarer: d, leaf: leaf, representation_keys: representation_keys, identity_shared_pop: identity_with_containers, leaf_with_containers: leaf_with_containers))
-    let any_served_bare = declarers |> any(d => !shared_declarer_serves_shared(declarer: d, leaf: leaf, representation_keys: representation_keys, identity_shared_pop: identity_with_containers, leaf_with_containers: leaf_with_containers))
     let route_divergent = set_contains(leaf_with_containers, leaf) && shared_leaf_route_divergent(type_summaries: type_summaries, leaf: leaf, keys: keys, identity_shared: identity_with_containers, type_decl_items: type_decl_items, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing, representation_keys: representation_keys)
-    if (any_served_shared && any_served_bare) || route_divergent { concat(acc, [leaf]) } else { acc }
+    if route_divergent { concat(acc, [leaf]) } else { acc }
   )
 
-  v1.compiler.infer_emit_info.SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves, representation_keys: representation_keys }
+  // SPLIT leaves: at least one declarer the one marking rule marks, at least one it declines. The
+  // agreement-gated residual population already declines to answer these at all; the pattern route
+  // (refuse_disagreeing_unrecovered_variant_pattern) turns that withheld answer into a located
+  // refusal wherever inference left the occurrence's declaration unread. Computed from the SAME
+  // per-declarer answers as every other arm here -- no second marking rule exists.
+  let disagreeing_leaves = map_keys(type_summaries.keys_by_leaf) |> fold(init: empty_set(), f: (acc, leaf) =>
+    let keys = type_summary_keys_of_leaf(index: type_summaries, leaf: leaf)
+    let any_marked = keys |> any(key => type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
+    let all_marked = keys |> all(key => type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
+    if any_marked && !all_marked { set_insert(acc, leaf) } else { acc }
+  )
+
+  v1.compiler.infer_emit_info.SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves, representation_keys: representation_keys, disagreeing_leaves: disagreeing_leaves }
 }
-
-
 
 
 type OwnershipProofEntry {
@@ -4402,6 +4460,11 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
   )
   let data_items = build_data_item_index(modules: typed.modules)
   let module_index = build_module_index(modules: typed.modules, leaf_owner_modules: base_info.item_leaf_owner_modules)
+  let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(fn_decl_identity_items: base_info.fn_decl_identity_items, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
+  let ctor_tag_operands = v1_fn_ctor_tag_operand_type_table(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
+  let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
+  let ctor_tag_impl_types = ctor_tag_impl_all
+  let ctor_tag_impl_refusals = ctor_tag_impl_all |> filter(x => starts_with(s: x, prefix: "refuse:"))
   let emit_info = EmitGraphInfo {
     item_leaf_owner_modules: base_info.item_leaf_owner_modules,
     bare_import_owner_index: base_info.bare_import_owner_index,
@@ -4412,6 +4475,12 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
     fn_decl_identity_items: base_info.fn_decl_identity_items,
     fn_map_key_bounds: v1_fn_map_key_bound_table(fn_decl_items: base_info.fn_decl_items, type_decl_items: base_info.type_decl_items, type_bounds: map_key_bounded, source_indices: closure_source_indices),
     fn_equality_bounds: v1_fn_equality_bound_table(fn_decl_items: base_info.fn_decl_items, source_indices: closure_source_indices),
+    fn_constructor_tag_bounds: ctor_tag_bounds,
+    fn_ctor_tag_operand_table: ctor_tag_operands,
+    constructor_tag_impl_types: ctor_tag_impl_types,
+    constructor_tag_impl_refusals: ctor_tag_impl_refusals,
+    fn_constructor_tag_params: [],
+    fn_ctor_tag_operand_types: [],
     recursive_type_set: base_info.recursive_type_set,
     fielded_variants: base_info.fielded_variants,
     positional_payload_variants: base_info.positional_payload_variants,
@@ -4550,6 +4619,12 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   let symbol_collisions = emitted_symbol_collision_diagnostics(typed: typed)
   if symbol_collisions |> count > 0 {
     return EmitResult { files: [], diagnostics: symbol_collisions, emitted_edges: [], rust_crates: [] }
+  }
+  // The shared-type consistency refusal is this realization's, so it is refused here, over the
+  // SharedTypes the render below uses (see shared_type_consistency_diagnostics).
+  let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, shared_types: shared_types, type_summaries: emit_info.type_summaries)
+  if shared_consistency_diags |> count > 0 {
+    return EmitResult { files: [], diagnostics: shared_consistency_diags, emitted_edges: [], rust_crates: [] }
   }
   let test_projections = ctx.test_projections
   let module_emissions = typed.modules
@@ -5162,6 +5237,11 @@ fn emit_module(typed_module: TypedModule, registry: Map<String, ItemInfo>) -> Te
   )
   let data_items = build_data_item_index(modules: [typed_module])
   let module_index = build_module_index(modules: [typed_module], leaf_owner_modules: base_info.item_leaf_owner_modules)
+  let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(fn_decl_identity_items: base_info.fn_decl_identity_items, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
+  let ctor_tag_operands = v1_fn_ctor_tag_operand_type_table(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
+  let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
+  let ctor_tag_impl_types = ctor_tag_impl_all
+  let ctor_tag_impl_refusals = ctor_tag_impl_all |> filter(x => starts_with(s: x, prefix: "refuse:"))
   let emit_info = EmitGraphInfo {
     item_leaf_owner_modules: base_info.item_leaf_owner_modules,
     bare_import_owner_index: base_info.bare_import_owner_index,
@@ -5172,6 +5252,12 @@ fn emit_module(typed_module: TypedModule, registry: Map<String, ItemInfo>) -> Te
     fn_decl_identity_items: base_info.fn_decl_identity_items,
     fn_map_key_bounds: v1_fn_map_key_bound_table(fn_decl_items: base_info.fn_decl_items, type_decl_items: base_info.type_decl_items, type_bounds: map_key_bounded, source_indices: merged_module_source_indices(modules: [typed_module])),
     fn_equality_bounds: v1_fn_equality_bound_table(fn_decl_items: base_info.fn_decl_items, source_indices: merged_module_source_indices(modules: [typed_module])),
+    fn_constructor_tag_bounds: ctor_tag_bounds,
+    fn_ctor_tag_operand_table: ctor_tag_operands,
+    constructor_tag_impl_types: ctor_tag_impl_types,
+    constructor_tag_impl_refusals: ctor_tag_impl_refusals,
+    fn_constructor_tag_params: [],
+    fn_ctor_tag_operand_types: [],
     recursive_type_set: base_info.recursive_type_set,
     fielded_variants: base_info.fielded_variants,
     positional_payload_variants: base_info.positional_payload_variants,
@@ -6630,6 +6716,12 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
     map_key_required_type_names: emit_info.map_key_required_type_names,
     clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
     map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
+    fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
+    constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
+              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
+    fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
+    fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
+    fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
         fn_generic_param_names: emit_info.fn_generic_param_names,
     fn_type_env: scope.type_env,
     fn_return_type: emit_info.fn_return_type,
@@ -6735,6 +6827,9 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   let coproduct_wire_contract_validation_section = if coproduct_wire_contract_validations == "" { "" } else { concat(coproduct_wire_contract_validations, "\n\n") }
   let local_uses_str = if local_enum_uses |> count == 0 { "" }
     else { concat("\n", local_enum_uses |> join(separator: "\n")) }
+  let ctor_tag_refusal_owner = concat(" instantiated at ", authored_name(env: scope.type_env, node: m), ".")
+  let ctor_tag_refusal_lines = emit_info.constructor_tag_impl_refusals |> filter(r => string_contains(s: r, pattern: ctor_tag_refusal_owner)) |> map(r => concat("compile_error!(\"", r, "\");"))
+  let ctor_tag_refusal_section = if ctor_tag_refusal_lines |> count == 0 { "" } else { concat("\n\n", ctor_tag_refusal_lines |> join(separator: "\n")) }
   let phantom_zst_markers = emit_module_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: emit_info)
   let phantom_section = if phantom_zst_markers == "" { "" } else { concat("\n\n", phantom_zst_markers) }
   let module_emit_path = rust_module_emit_path(module_name: authored_name(env: scope.type_env, node: m))
@@ -6744,7 +6839,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   let content = concat("// Generated by v1 compiler -- do not edit.\n",
     "// Source module: ", authored_name(env: scope.type_env, node: m), "\n\n",
     module_attrs, prelude, imports_section, svc_imports_str, local_uses_str, "\n\n",
-    coproduct_wire_contract_validation_section, items_str, phantom_section, "\n")
+    coproduct_wire_contract_validation_section, items_str, phantom_section, ctor_tag_refusal_section, "\n")
   ModuleEmission {
     file: TextFile { path: module_emit_path, content: content },
     reference_rows: reference_plan.rows,
@@ -8817,6 +8912,18 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             map_key_required_type_names: emit_info.map_key_required_type_names,
             clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
             map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
+            fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
+            constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
+              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
+            fn_constructor_tag_params: match map_get(emit_info.fn_constructor_tag_bounds, type_decl_identity(owner_module: module_name, decl_name: item_text)) {
+              Present { value: ctor_row } => ctor_row
+              Absent => []
+            },
+            fn_ctor_tag_operand_types: match map_get(emit_info.fn_ctor_tag_operand_table, type_decl_identity(owner_module: module_name, decl_name: item_text)) {
+              Present { value: op_row } => op_row
+              Absent => []
+            },
+            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
                         fn_generic_param_names: emit_info.fn_generic_param_names,
             fn_type_env: emit_info.fn_type_env,
             fn_return_type: emit_info.fn_return_type,
@@ -8872,7 +8979,13 @@ fn emit_rust_item_refusal(item_text: String, reason: String) -> String {
 fn needs_box_wrapping(n: Node, recursive_types: Set<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>) -> Bool {
   let authored = authored_name_at(source_indices: source_indices, node: n)
   let name = qualified_last_segment(name: authored)
-  if set_contains(shared_types.leaf_shared, name) { false }
+  // THE BOXING DECISION IS A REPRESENTATION DECISION (side-chat P1-1 on gunbc#17945, manager
+  // accounting ask): an Rc-shared carrier needs no Box for recursion, so a mixed spelling must not
+  // answer for the marked declaration from the leaf -- this site holds the type reference node, so it
+  // asks the one routed authority. No caller env: the routed resolver needs none, and the by-NODE
+  // machine-scalar ask carries the stamped provenance (the empty-env precedent, v1.compiler.emit
+  // render_node_type).
+  if v1.compiler.infer_emit_info.reference_is_shared_type(n: n, leaf: name, shared_types: shared_types, source_indices: source_indices, env: v1.compiler.infer_env.empty_type_env(), family: "needs_box_wrapping") { false }
   else if set_contains(recursive_types, name) { true }
   else if n.children |> count == 0 {
     if coerce_primitive_type(decision: type_reference_realization(n: n, dag_name: name, target: Rust), dag_name: name) != name { false }
@@ -9177,11 +9290,44 @@ fn emit_type_def_from_connective(item: Node, recursive_types: Set<String>, share
     } else {
       concat(validations, "\n", clone_bound_refusal)
     }
-    if validations == "" {
+    let enum_body = if validations == "" {
       enum_text
     } else {
       concat(validations, "\n", enum_text)
     }
+    // THE DEMANDED POPULATION EARNS AN IMPL (manager msg 33af6d05 item 2): a coproduct gets the
+    // generated structural impl of v1_rt::DagConstructorTag EXACTLY when some fn in this closure
+    // instantiates the bound-carrying generic std.primitives.tag_of at it -- the set is derived
+    // from call targets through the identity-keyed type index, never from a spelling. A coproduct
+    // nobody asks a tag for earns nothing, and no coproduct earns a SPELLED tag: when a bounded
+    // generic instantiates at a type that lacks the impl, rustc refuses the bound at the
+    // instantiation. The impl body reuses the ONE arm builder the match lowering uses.
+    let impl_text = if set_contains(emit_info.constructor_tag_impl_types, type_decl_identity(owner_module: env.module_path, decl_name: item_text)) {
+      let impl_generics = if (generic_param_names |> count) == 0 {
+        ""
+      } else {
+        concat("<", generic_param_names |> join(separator: ", "), ">")
+      }
+      concat(
+        "\nimpl",
+        concat(
+          impl_generics,
+          concat(
+            concat(" v1_rt::DagConstructorTag for ", item_text),
+            concat(
+              impl_generics,
+              concat(
+                " {\n    fn dag_constructor_tag(&self) -> String {\n        match self {\n",
+                concat(v1_discriminant_match_arms(enum_node: item, ty_name: item_text, type_env: env), "\n        }\n    }\n}")
+              )
+            )
+          )
+        )
+      )
+    } else {
+      ""
+    }
+    concat(enum_body, impl_text)
   }
 }
 
@@ -9898,7 +10044,8 @@ fn v1_fn_bounds_by_param(
   eq_param_names: List<String>,
   map_key_param_names: List<String>,
   set_element_param_names: List<String>,
-  static_param_names: List<String>
+  static_param_names: List<String>,
+  constructor_tag_param_names: List<String>
 ) -> Map<String, List<String>> {
   let bounds_seed: Map<String, List<String>> = empty_map()
   let with_clone = clone_param_names |> fold(init: bounds_seed, f: (m, n) => map_insert(m, n, ["Clone"]))
@@ -9920,10 +10067,18 @@ fn v1_fn_bounds_by_param(
       Absent => map_insert(m, n, v1_set_element_bound_spellings())
     }
   )
-  static_param_names |> fold(init: with_set, f: (m, n) =>
+  let with_static = static_param_names |> fold(init: with_set, f: (m, n) =>
     match map_get(m, n) {
       Present { value: traits } => map_insert(m, n, concat(traits, ["'static"]))
       Absent => map_insert(m, n, ["'static"])
+    }
+  )
+  // The tag bound renders as the trait PATH declared once in v1.runtime_rust; the emitter never
+  // spells a tag for a bounded generic -- the generated structural impl answers (gunbc#17565).
+  constructor_tag_param_names |> fold(init: with_static, f: (m, n) =>
+    match map_get(m, n) {
+      Present { value: traits } => map_insert(m, n, concat(traits, ["v1_rt::DagConstructorTag"]))
+      Absent => map_insert(m, n, ["v1_rt::DagConstructorTag"])
     }
   )
 }
@@ -10740,6 +10895,619 @@ fn v1_fn_equality_bound_table(fn_decl_items: Map<String, Node>, source_indices: 
   v1_fn_bound_fixpoint(names: names, fn_decl_items: fn_decl_items, source_indices: source_indices, table: seed, fuel: names |> count)
 }
 
+// THE CONSTRUCTOR-TAG FAMILY: ONE IDENTITY-KEYED POPULATION (manager msg 3d6d1a11, P1a/P1b/P1c).
+// Bound derivation, forwarding and impl demand consult ONE table keyed by declaration IDENTITY
+// (type_decl_identity, the key fn_decl_identity_items is built on). There is no special case for
+// std.primitives::tag_of anywhere in this family: tag_of earns its row by the SAME seed rule as
+// any fn -- its body passes its generic to the discriminant primitive through the lambda -- and
+// every other bounded declaration, a user-defined bounded generic or a forwarding wrapper, is
+// admitted by that one rule and drives impl demand from its OWN concrete instantiations.
+//
+//   SEED    -- a fn owes the bound on a generic it passes as the OPERAND of a call whose RESOLVED
+//              target is the discriminant primitive: call_target_runtime_primitive_name, the
+//              identity key of the primitive projection row (dag/std/primitive_projection.dag),
+//              never a callee spelling -- a local named discriminant earns nothing here.
+//   FORWARD -- a fn owes the bound on a generic it hands to a callee whose OWN row binds the
+//              matching formal. The callee is read through the call's RESOLVED identity
+//              (call_semantics_target -> SourceDeclarationCall -> fn_decl_identity_items), and
+//              actuals pair to formals through the one actual-to-formal authority
+//              (call_args_by_name). A same-spelled lexical or foreign callee is not that identity
+//              and earns nothing; the spelling key the equality family still carries was not
+//              admitted into this family (that family's redesign is out of scope by ruling).
+//   IMPL    -- the coproducts that earn a generated v1_rt::DagConstructorTag impl are the CONCRETE
+//              coproducts instantiated at any row's bounded formal, earned AT THE CALL SITE where
+//              they become concrete. A generic argument earns nothing at such a site -- it earns
+//              where its own caller instantiates it, which the same walk reaches from above -- so
+//              a generic forwarding chain propagates demand to the concrete call and never mints a
+//              copy of the impl per wrapper. An actual whose type resolves to no coproduct
+//              declaration earns nothing; its consumer then fails the bound at rustc, which IS the
+//              refusal at the instantiation.
+//
+// THE OPERAND'S TYPE IS NEVER A DESCENDANT'S (P1c). An operand contributes its own Resolved stamp,
+// else the declared type of the BINDER THAT TYPED IT: for an fn parameter the authored type
+// expression build_params_scope binds; for a lambda parameter the Resolved stamp 04_infer
+// (ExprLambda, typed_param_nodes) gave it from the declared arrow -- the same stamp
+// lambda_scope_from_children binds into the emitter's scope. That is why the lambda parameter of
+// std.primitives::tag_of carries its inferred type: fn(w) is checked against the field arrow of
+// ConstructorTag<T>, fn(T) -> Bool, so w inhabits T and the trait call is ESTABLISHED, not
+// assumed. The first-typed-descendant search is DELETED -- the first typed descendant of a
+// call-shaped operand is not that operand's type -- and the unresolved-operand admission (empty
+// type name plus any bounded generic of the enclosing fn) is DELETED: an operand that establishes
+// neither REFUSES at the realization boundary. No emitted text anywhere spells a tag for a type
+// parameter.
+
+// The declared type node of a binder: the authored type expression when it carries text (fn
+// params -- the exact node build_params_scope binds), else the binder's own Resolved stamp (a
+// lambda param, stamped by the checker from the declared arrow, the node lambda_scope_from_children
+// binds). A binder with neither contributes nothing, and every consumer of an unestablished name
+// refuses or earns nothing.
+fn v1_ctor_tag_param_ctx(param_nodes: List<Node>, seed: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
+  param_nodes |> fold(init: seed, f: (acc, p) =>
+    let pname = param_node_name_at(n: p, source_indices: source_indices)
+    let authored_ty = param_node_type_expr(n: p)
+    let stamped_ty = match p.inferred {
+      Present { value: Resolved { node: stamped } } => stamped
+      _ => authored_ty
+    }
+    let ty = if authored_name_at(source_indices: source_indices, node: authored_ty) != "" { authored_ty } else { stamped_ty }
+    if pname == "" || (authored_name_at(source_indices: source_indices, node: ty) == "" && resolved_type_name(n: ty, source_indices: source_indices) == "") {
+      acc
+    } else {
+      map_insert(acc, pname, ty)
+    }
+  )
+}
+
+// The name a type node answers with: its own stamp when it carries one, else its authored text.
+fn v1_ctor_tag_type_node_name(n: Node, source_indices: Map<String, NewlineIndex>) -> String {
+  let stamped = resolved_type_name(n: n, source_indices: source_indices)
+  if stamped != "" { stamped } else { authored_name_at(source_indices: source_indices, node: n) }
+}
+
+// The operand's declared type node at table time: its own Resolved stamp, else the binder in the
+// threaded param context that typed it. NO descendant search: the first typed descendant of a
+// call-shaped operand is not that operand's type (side chat via manager msg 3d6d1a11, P1c).
+fn v1_ctor_tag_operand_type_node(n: Node, param_ctx: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Optional<Node> {
+  match n.inferred {
+    Present { value: Resolved { node: rt } } => Present { value: rt }
+    _ =>
+      let nm = authored_name_at(source_indices: source_indices, node: n)
+      if nm == "" { none } else { map_get(param_ctx, nm) }
+  }
+}
+
+fn v1_ctor_tag_operand_type_name(n: Node, param_ctx: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> String {
+  match v1_ctor_tag_operand_type_node(n: n, param_ctx: param_ctx, source_indices: source_indices) {
+    Present { value: ty } => v1_ctor_tag_type_node_name(n: ty, source_indices: source_indices)
+    Absent => ""
+  }
+}
+
+// The lowering's operand authority: three readings, each of which ESTABLISHES that the operand
+// inhabits the type it names; none descends a subtree for a stray stamp.
+// (1) the operand's own Resolved stamp -- the checker's judgment about this occurrence;
+// (2) the binder: scope.locals, bound by build_params_scope (fn params) and
+//     lambda_scope_from_children (lambda params) -- the same TypeBinding.resolved the checker used;
+// (3) the callable's DECLARED SIGNATURE: the enclosing fn's declared return type resolved through
+//     the declaration index, whose record members' arrow formals type the lambdas checked against
+//     them (v1_ctor_tag_operand_type_from_callable). std.primitives::tag_of's fn(w) is the
+//     specimen: 04_infer deliberately declines to hand a field type mentioning the owner's unbound
+//     parameters down as an expectation (the not-an-expectation rule), so the stamp route stays
+//     silent there; the emitter then reads the member arrow's formal -- declaration-routed, never
+//     a spelling, and a type_variable placeholder never answers.
+// RECOGNITION: a candidate name answers only when the environment knows it as a TYPE -- either
+// as a bounded generic of this fn (the trait-call population) or as a declared type (the match
+// and record populations). A VALUE name (the authored spelling of an ident or its parameter node)
+// is never recognized here; it survives only as the text of a refusal.
+fn v1_ctor_tag_type_is_recognized(name: String, scope: InferScope, emit_info: EmitGraphInfo) -> Bool {
+  if name == "" {
+    false
+  } else if emit_info.fn_constructor_tag_params |> any(g => g == name) {
+    true
+  } else {
+    match lookup_type_by_name(env: scope.type_env, name: name) {
+      Present { value: _ } => true
+      Absent => false
+    }
+  }
+}
+
+fn v1_ctor_tag_operand_type_name_scoped(n: Node, scope: InferScope, emit_info: EmitGraphInfo) -> String {
+  let si = scope.type_env.source_indices
+  let nm = authored_name_at(source_indices: si, node: n)
+  // The operand's OWN stamped type name, read from the operand node (a construction, a call, a
+  // literal carries its resolved type name on itself). Reading it through the stamp's NODE instead
+  // answers a coproduct's first variant, not its type -- the stamp of the node is a name, the
+  // node's authored text is not.
+  let own = resolved_type_name(n: n, source_indices: si)
+  let from_binder = if nm == "" {
+    ""
+  } else {
+    match map_get(scope.locals, nm) {
+      Present { value: b } => v1_ctor_tag_type_node_name(n: b.resolved, source_indices: si)
+      Absent => ""
+    }
+  }
+  let from_callable = if nm == "" {
+    ""
+  } else {
+    v1_ctor_tag_operand_type_from_callable(operand_name: nm, emit_info: emit_info, source_indices: si)
+  }
+  // A CANDIDATE ANSWERS ONLY WHEN THE ENVIRONMENT RECOGNIZES IT: as a bounded generic of this
+  // fn (the trait-call population) or as a declared type (the match/record population). An ident
+  // stamped with its PARAMETER NODE otherwise answers its authored VALUE name -- "w", the name of
+  // the lambda's parameter, is not a type the declaration ever named a tag for. Recognition is
+  // the judgment; the routes are only the candidates. When nothing is recognized the operand
+  // REFUSES at the realization boundary; a spelling of the value name never reaches emitted text.
+  let from_fn = if nm == "" {
+    ""
+  } else {
+    v1_ctor_tag_operand_type_lookup(rows: emit_info.fn_ctor_tag_operand_types, name: nm)
+  }
+  if v1_ctor_tag_type_is_recognized(name: own, scope: scope, emit_info: emit_info) {
+    own
+  } else if v1_ctor_tag_type_is_recognized(name: from_binder, scope: scope, emit_info: emit_info) {
+    from_binder
+  } else if v1_ctor_tag_type_is_recognized(name: from_callable, scope: scope, emit_info: emit_info) {
+    from_callable
+  } else if v1_ctor_tag_type_is_recognized(name: from_fn, scope: scope, emit_info: emit_info) {
+    from_fn
+  } else if own != "" {
+    // Unrecognized but named: keep the spelling for the REFUSAL MESSAGE only -- the caller's
+    // lookup arm refuses it; no tag is derived from it.
+    own
+  } else if from_binder != "" {
+    from_binder
+  } else {
+    from_callable
+  }
+}
+
+// THE CALLABLE'S DECLARED SIGNATURE, AS THE PARAMETER-TYPE AUTHORITY A LAMBDA NEEDS. When a lambda
+// is checked as a record member's value, the member's arrow is the callable signature it is judged
+// against; the enclosing fn's declared return type resolves to that declaration through the same
+// identity-keyed index the impl census uses. A parameter of that lambda inhabits the formal's type
+// -- exactly the fact the lowering must establish before emitting a tag. Only a positively resolved
+// declaration with an arrow member naming the operand answers; everything else returns "" and the
+// operand REFUSES at the realization boundary. The formal's type node is read by the same
+// param_node_type_expr the bound seed reads; a placeholder or unnamed formal answers "".
+fn v1_ctor_tag_operand_type_from_callable(operand_name: String, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String {
+  match emit_info.fn_return_type {
+    Absent => ""
+    Present { value: ret } =>
+      match resolve_type_decl_reference(index: emit_info.type_decl_items, type_expr: ret, source_indices: source_indices) {
+        TypeDeclResolved { identity: identity, decl: tdecl } =>
+          tdecl.children |> fold(init: "", f: (acc, field) =>
+            if acc != "" {
+              acc
+            } else {
+              let field_type = resolved_type(n: field)
+              if field_type.connective == Arrow {
+                function_value_params(params: field_type.params) |> fold(init: "", f: (inner, cp) =>
+                  if inner != "" { inner }
+                  else if param_node_name_at(n: cp, source_indices: source_indices) == operand_name {
+                    v1_ctor_tag_type_node_name(n: param_node_type_expr(n: cp), source_indices: source_indices)
+                  } else { "" }
+                )
+              } else { "" }
+            }
+          )
+        _ => ""
+      }
+  }
+}
+
+// THE SAME FOURTH ROUTE, FROM THE CENSUS SIDE. The lowering's scoped reader reads the enclosing
+// callable's declared signature through the checker's scope; the census runs before any scope
+// exists, so it reads the SAME declaration through the identity-keyed type-declaration index it
+// already carries. One meaning, two entrances to one authority: the member arrow's formal types
+// the lambda checked against it -- declaration-routed, never a spelling.
+fn v1_ctor_tag_operand_type_name_census(
+  n: Node,
+  param_ctx: Map<String, Node>,
+  ret: Node?,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> String {
+  let own = v1_ctor_tag_operand_type_name(n: n, param_ctx: param_ctx, source_indices: source_indices)
+  if own != "" {
+    own
+  } else {
+    match ret {
+      Absent => ""
+      Present { value: node } =>
+        let rn = v1_ctor_tag_type_node_name(n: node, source_indices: source_indices)
+        if rn == "" {
+          ""
+        } else {
+          match resolve_type_decl_reference(index: type_decl_items, type_expr: node, source_indices: source_indices) {
+            TypeDeclResolved { identity: _, decl: tdecl } =>
+              if tdecl.connective != Conj {
+                ""
+              } else {
+                let arrows = tdecl.children |> filter(field =>
+                  let ft = resolved_type(n: field)
+                  ft.connective == Arrow)
+                if (arrows |> count) != 1 {
+                  ""
+                } else {
+                  match arrows |> first {
+                    Absent => ""
+                    Present { value: field } =>
+                      let ft = resolved_type(n: field)
+                      let fs = function_value_params(params: ft.params)
+                      if (fs |> count) != 1 {
+                        ""
+                      } else {
+                        match fs |> first {
+                          Absent => ""
+                          Present { value: fp } =>
+                            // PARTICIPATION, NOT GUESSING: the operand inhabits the formal only when it IS
+                            // the formal the lambda bound -- the same name judgment 04_infer uses to check
+                            // the lambda against the member arrow. A different name does not inhabit it.
+                            if param_node_name_at(n: fp, source_indices: source_indices) != authored_name_at(source_indices: source_indices, node: n) {
+                              ""
+                            } else {
+                              v1_ctor_tag_type_node_name(n: param_node_type_expr(n: fp), source_indices: source_indices)
+                            }
+                        }
+                      }
+                  }
+                }
+              }
+            _ => ""
+          }
+        }
+    }
+  }
+}
+
+// The seed reading, one fn body: the generics passed as the operand of a resolved
+// discriminant-primitive call. The context grows at every lambda boundary descended through, so a
+// seam call nested in a closure is still the enclosing fn's obligation (std.primitives tag_of is
+// that specimen, whose main-era emitted body compared the type-parameter's SPELLING).
+fn v1_ctor_tag_seed_in_body(
+  body: Node,
+  param_ctx: Map<String, Node>,
+  generic_param_names: List<String>,
+  ret: Node?,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> List<String> {
+  let here = match body.expr_data {
+    ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match call_target_runtime_primitive_name(target: call_semantics_target(cs: cs)) {
+        Present { value: p } =>
+          if p == "discriminant" {
+            let arg_by_name = call_args_by_name(call: body, source_indices: source_indices)
+            match map_get(arg_by_name, "v") {
+              Present { value: arg } =>
+                let t = v1_ctor_tag_operand_type_name_census(n: arg, param_ctx: param_ctx, ret: ret, type_decl_items: type_decl_items, source_indices: source_indices)
+                if t != "" && (generic_param_names |> any(g => g == t)) { [t] } else { [] }
+              Absent => []
+            }
+          } else { [] }
+        Absent => []
+      }
+    _ => []
+  }
+  let ctx_next = match body.expr_data {
+    ExprLambda => v1_ctor_tag_param_ctx(param_nodes: body.children |> skip(1), seed: param_ctx, source_indices: source_indices)
+    _ => param_ctx
+  }
+  body.children |> fold(init: here, f: (acc, child) =>
+    v1_union_bound_param_names(base: acc, extra: v1_ctor_tag_seed_in_body(body: child, param_ctx: ctx_next, generic_param_names: generic_param_names, ret: ret, type_decl_items: type_decl_items, source_indices: source_indices))
+  )
+}
+
+// The forwarding reading, one fn body under the current table: a generic handed at a RESOLVED
+// callee's bounded formal earns the bound for the caller's own generic. Identity in, identity
+// out -- fn_decl_items' name key never enters this family (P1b).
+fn v1_ctor_tag_forward_in_body(
+  body: Node,
+  param_ctx: Map<String, Node>,
+  generic_param_names: List<String>,
+  fn_decl_identity_items: Map<String, Node>,
+  table: Map<String, List<String>>,
+  source_indices: Map<String, NewlineIndex>
+) -> List<String> {
+  let here = match body.expr_data {
+    ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match call_semantics_target(cs: cs) {
+        SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+          let id = type_decl_identity(owner_module: owner, decl_name: decl)
+          match map_get(table, id) {
+            Absent => []
+            Present { value: row } =>
+              match map_get(fn_decl_identity_items, id) {
+                Absent => []
+                Present { value: callee } =>
+                  let arg_by_name = call_args_by_name(call: body, source_indices: source_indices)
+                  function_value_params(params: callee.params) |> fold(init: [], f: (acc, cp) =>
+                    if (row |> any(r => r == v1_ctor_tag_type_node_name(n: param_node_type_expr(n: cp), source_indices: source_indices))) {
+                      match map_get(arg_by_name, cp.name) {
+                        Absent => acc
+                        Present { value: arg } =>
+                          let t = v1_ctor_tag_operand_type_name(n: arg, param_ctx: param_ctx, source_indices: source_indices)
+                          if t != "" && (generic_param_names |> any(g => g == t)) {
+                            v1_union_bound_param_names(base: acc, extra: [t])
+                          } else { acc }
+                      }
+                    } else { acc }
+                  )
+              }
+          }
+        _ => []
+      }
+    _ => []
+  }
+  let ctx_next = match body.expr_data {
+    ExprLambda => v1_ctor_tag_param_ctx(param_nodes: body.children |> skip(1), seed: param_ctx, source_indices: source_indices)
+    _ => param_ctx
+  }
+  body.children |> fold(init: here, f: (acc, child) =>
+    v1_union_bound_param_names(base: acc, extra: v1_ctor_tag_forward_in_body(body: child, param_ctx: ctx_next, generic_param_names: generic_param_names, fn_decl_identity_items: fn_decl_identity_items, table: table, source_indices: source_indices))
+  )
+}
+
+// THE TABLE: every fn's constructor-tag bound, keyed by declaration IDENTITY. Seeded once, then
+// closed under forwarding with the fuel discipline the equality family already uses -- one pass
+// per round, rows only grow, rounds bounded by the fn count. The bound list is read per-fn at
+// signature assembly and in the discriminant lowering from THIS table, keyed the same way, so
+// bound and call can never disagree.
+fn v1_fn_constructor_tag_bound_table(
+  fn_decl_identity_items: Map<String, Node>,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> Map<String, List<String>> {
+  let ids = sorted_map_keys(fn_decl_identity_items)
+  let seed = ids |> fold(init: empty_map(), f: (acc, id) =>
+    match map_get(fn_decl_identity_items, id) {
+      Present { value: item } =>
+        match item.body {
+          Absent => acc
+          Present { value: body } =>
+            let generics = function_type_params(params: item.params) |> map(pp => generic_param_name_at(n: pp, source_indices: source_indices))
+            let ctx = v1_ctor_tag_param_ctx(param_nodes: function_value_params(params: item.params), seed: empty_map(), source_indices: source_indices)
+            let ret_node = match item.inferred {
+              Present { value: Resolved { node: rt } } => Present { value: rt }
+              _ => none
+            }
+            let bound = v1_ctor_tag_seed_in_body(body: body, param_ctx: ctx, generic_param_names: generics, ret: ret_node, type_decl_items: type_decl_items, source_indices: source_indices)
+            if (bound |> count) > 0 { map_insert(acc, id, bound) } else { acc }
+        }
+      Absent => acc
+    }
+  )
+  v1_ctor_tag_fixpoint(identities: ids, fn_decl_identity_items: fn_decl_identity_items, source_indices: source_indices, table: seed, fuel: ids |> count)
+}
+
+// THE OPERAND READING of the same census, one fn body: for every named operand of a resolved
+// discriminant-primitive call whose census answer is one of the fn's bounded generics, the pair
+// (operand name, formal type) as two adjacent entries. The lambda's parameter name is the census's
+// own reading of the body's lambda boundary (v1_ctor_tag_param_ctx growth) -- never a spelling of
+// a type: the ANSWER is the formal's declared type token, the name is only the key.
+fn v1_ctor_tag_operand_pair_in_body(
+  body: Node,
+  param_ctx: Map<String, Node>,
+  generic_param_names: List<String>,
+  table: Map<String, List<String>>,
+  id: String,
+  ret: Node?,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> List<String> {
+  let here = match body.expr_data {
+    ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match call_target_runtime_primitive_name(target: call_semantics_target(cs: cs)) {
+        Present { value: p } =>
+          if p == "discriminant" {
+            let arg_by_name = call_args_by_name(call: body, source_indices: source_indices)
+            match map_get(arg_by_name, "v") {
+              Absent => []
+              Present { value: arg } =>
+                let nm = authored_name_at(source_indices: source_indices, node: arg)
+                if nm == "" {
+                  []
+                } else {
+                  let t = v1_ctor_tag_operand_type_name_census(n: arg, param_ctx: param_ctx, ret: ret, type_decl_items: type_decl_items, source_indices: source_indices)
+                  let bounded = match map_get(table, id) {
+                    Present { value: row } => row |> any(r => r == t)
+                    Absent => false
+                  }
+                  if t != "" && bounded && (generic_param_names |> any(g => g == t)) { [nm, t] } else { [] }
+                }
+            }
+          } else { [] }
+        Absent => []
+      }
+    _ => []
+  }
+  let ctx_next = match body.expr_data {
+    ExprLambda => v1_ctor_tag_param_ctx(param_nodes: body.children |> skip(1), seed: param_ctx, source_indices: source_indices)
+    _ => param_ctx
+  }
+  body.children |> fold(init: here, f: (acc, child) =>
+    v1_union_bound_param_names(base: acc, extra: v1_ctor_tag_operand_pair_in_body(body: child, param_ctx: ctx_next, generic_param_names: generic_param_names, table: table, id: id, ret: ret, type_decl_items: type_decl_items, source_indices: source_indices))
+  )
+}
+
+// THE OPERAND TABLE: per fn identity, the operand-name bindings read from the body under the
+// BOUNDED table -- an operand is answered only where the same census already bounds the answer's
+// type, so signature, impl demand and operand binding are three readings of ONE population.
+fn v1_fn_ctor_tag_operand_type_table(
+  fn_decl_identity_items: Map<String, Node>,
+  table: Map<String, List<String>>,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> Map<String, List<String>> {
+  if (map_keys(table) |> count) == 0 {
+    empty_map()
+  } else {
+    sorted_map_keys(fn_decl_identity_items) |> fold(init: empty_map(), f: (acc, id) =>
+      match map_get(fn_decl_identity_items, id) {
+        Absent => acc
+        Present { value: item } =>
+          match item.body {
+            Absent => acc
+            Present { value: body } =>
+              let generics = function_type_params(params: item.params) |> map(pp => generic_param_name_at(n: pp, source_indices: source_indices))
+              let ctx = v1_ctor_tag_param_ctx(param_nodes: function_value_params(params: item.params), seed: empty_map(), source_indices: source_indices)
+              let ret_node = match item.inferred {
+                Present { value: Resolved { node: rt } } => Present { value: rt }
+                _ => none
+              }
+              let pairs = v1_ctor_tag_operand_pair_in_body(body: body, param_ctx: ctx, generic_param_names: generics, table: table, id: id, ret: ret_node, type_decl_items: type_decl_items, source_indices: source_indices)
+              if (pairs |> count) > 0 { map_insert(acc, id, pairs) } else { acc }
+          }
+      }
+    )
+  }
+}
+
+// THE OPERAND LOOKUP, emit side: rows are adjacent (name, type) pairs; a name answers its paired
+// type, anything else answers "" and the operand REFUSES at the realization boundary.
+fn v1_ctor_tag_operand_type_lookup(rows: List<String>, name: String) -> String {
+  match rows |> first {
+    Absent => ""
+    Present { value: head } =>
+      if head != name {
+        v1_ctor_tag_operand_type_lookup(rows: rows |> skip(2), name: name)
+      } else {
+        match rows |> skip(1) |> first {
+          Present { value: ty } => ty
+          Absent => ""
+        }
+      }
+  }
+}
+
+fn v1_ctor_tag_fixpoint(
+  identities: List<String>,
+  fn_decl_identity_items: Map<String, Node>,
+  source_indices: Map<String, NewlineIndex>,
+  table: Map<String, List<String>>,
+  fuel: Int
+) -> Map<String, List<String>> {
+  if fuel <= 0 {
+    return table
+  }
+  let next = identities |> fold(init: table, f: (acc, id) =>
+    match map_get(fn_decl_identity_items, id) {
+      Present { value: item } =>
+        match item.body {
+          Absent => acc
+          Present { value: body } =>
+            let generics = function_type_params(params: item.params) |> map(pp => generic_param_name_at(n: pp, source_indices: source_indices))
+            let ctx = v1_ctor_tag_param_ctx(param_nodes: function_value_params(params: item.params), seed: empty_map(), source_indices: source_indices)
+            let forwarded = v1_ctor_tag_forward_in_body(body: body, param_ctx: ctx, generic_param_names: generics, fn_decl_identity_items: fn_decl_identity_items, table: acc, source_indices: source_indices)
+            let existing = match map_get(acc, id) {
+              Present { value: e } => e
+              Absent => []
+            }
+            let merged = v1_union_bound_param_names(base: existing, extra: forwarded)
+            if (merged |> count) > 0 { map_insert(acc, id, merged) } else { acc }
+        }
+      Absent => acc
+    }
+  )
+  if v1_fn_bound_total(table: next) == v1_fn_bound_total(table: table) {
+    next
+  } else {
+    v1_ctor_tag_fixpoint(identities: identities, fn_decl_identity_items: fn_decl_identity_items, source_indices: source_indices, table: next, fuel: fuel - 1)
+  }
+}
+
+// WHICH COPRODUCTS EARN AN IMPL: the CONCRETE coproducts instantiated at any row's bounded formal
+// (P1a) -- no callee special case, tag_of included. The actual-to-formal pairing is
+// call_args_by_name; an actual's type is its own stamp or its binder's declared type, never a
+// descendant's; a generic actual earns NOTHING here because it is not concrete yet -- it earns at
+// the call site where it becomes concrete, which this same walk reaches from above.
+fn v1_constructor_tag_impl_type_names(
+  fn_decl_identity_items: Map<String, Node>,
+  table: Map<String, List<String>>,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> Set<String> {
+  if (map_keys(table) |> count) == 0 {
+    empty_set()
+  } else {
+    sorted_map_keys(fn_decl_identity_items) |> fold(init: empty_set(), f: (acc, id) =>
+      match map_get(fn_decl_identity_items, id) {
+        Absent => acc
+        Present { value: item } =>
+          match item.body {
+            Absent => acc
+            Present { value: body } =>
+              let generics = function_type_params(params: item.params) |> map(pp => generic_param_name_at(n: pp, source_indices: source_indices))
+              let ctx = v1_ctor_tag_param_ctx(param_nodes: function_value_params(params: item.params), seed: empty_map(), source_indices: source_indices)
+              v1_ctor_tag_impl_in_body(body: body, param_ctx: ctx, generic_param_names: generics, fn_decl_identity_items: fn_decl_identity_items, table: table, type_decl_items: type_decl_items, source_indices: source_indices, caller_id: id, seed: acc)
+          }
+      }
+    )
+  }
+}
+
+fn v1_ctor_tag_impl_in_body(
+  body: Node,
+  param_ctx: Map<String, Node>,
+  generic_param_names: List<String>,
+  fn_decl_identity_items: Map<String, Node>,
+  table: Map<String, List<String>>,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>,
+  caller_id: String,
+  seed: Set<String>
+) -> Set<String> {
+  let here = match body.expr_data {
+    ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match call_semantics_target(cs: cs) {
+        SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+          let id = type_decl_identity(owner_module: owner, decl_name: decl)
+          match map_get(table, id) {
+            Absent => seed
+            Present { value: row } =>
+              match map_get(fn_decl_identity_items, id) {
+                Absent => seed
+                Present { value: callee } =>
+                  let arg_by_name = call_args_by_name(call: body, source_indices: source_indices)
+                  function_value_params(params: callee.params) |> fold(init: seed, f: (acc, cp) =>
+                    if (row |> any(r => r == v1_ctor_tag_type_node_name(n: param_node_type_expr(n: cp), source_indices: source_indices))) {
+                      match map_get(arg_by_name, cp.name) {
+                        Absent => acc
+                        Present { value: arg } =>
+                          let t = v1_ctor_tag_operand_type_name(n: arg, param_ctx: param_ctx, source_indices: source_indices)
+                          if t == "" || (generic_param_names |> any(g => g == t)) {
+                            acc
+                          } else {
+                            match v1_ctor_tag_operand_type_node(n: arg, param_ctx: param_ctx, source_indices: source_indices) {
+                              Present { value: ty } =>
+                                match resolve_type_decl_reference(index: type_decl_items, type_expr: ty, source_indices: source_indices) {
+                                  TypeDeclResolved { identity: identity, decl: tdecl } =>
+                                    if is_coproduct_type(n: tdecl) { set_insert(acc, identity) } else { set_insert(acc, concat("refuse:", identity, " instantiated at ", caller_id, " formal ", cp.name, ": not a declared coproduct")) }
+                                  _ => set_insert(acc, concat("refuse:", t, " instantiated at ", caller_id, " formal ", cp.name, ": type resolves to no declaration"))
+                                }
+                              Absent => acc
+                            }
+                          }
+                      }
+                    } else { acc }
+                  )
+              }
+          }
+        _ => seed
+      }
+    _ => seed
+  }
+  let ctx_next = match body.expr_data {
+    ExprLambda => v1_ctor_tag_param_ctx(param_nodes: body.children |> skip(1), seed: param_ctx, source_indices: source_indices)
+    _ => param_ctx
+  }
+  body.children |> fold(init: here, f: (acc, child) =>
+    v1_ctor_tag_impl_in_body(body: child, param_ctx: ctx_next, generic_param_names: generic_param_names, fn_decl_identity_items: fn_decl_identity_items, table: table, type_decl_items: type_decl_items, source_indices: source_indices, caller_id: caller_id, seed: acc)
+  )
+}
+
 fn v1_fn_bound_total(table: Map<String, List<String>>) -> Int {
   map_values(table) |> fold(init: 0, f: (acc, l) => acc + (l |> count))
 }
@@ -11059,6 +11827,10 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
     base: self_eq_param_names,
     extra: call_forwarding_eq_param_names
   )
+  // THE CONSTRUCTOR-TAG BOUNDS OF THIS FN, READ FROM fn_emit_info -- computed once where
+  // fn_emit_info was assembled, by the SAME two helpers the table uses, and read HERE (signature)
+  // and in the discriminant lowering. Bound and trait call share one decision (gunbc#17565).
+  let constructor_tag_param_names = emit_info.fn_constructor_tag_params
   let map_key_param_names = v1_union_bound_param_names(
     base: v1_fn_signature_map_key_bound_names(
       value_params: value_params,
@@ -11108,9 +11880,10 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
     eq_param_names: eq_param_names,
     map_key_param_names: map_key_param_names,
     set_element_param_names: set_element_param_names,
-    static_param_names: static_param_names
+    static_param_names: static_param_names,
+    constructor_tag_param_names: constructor_tag_param_names
   )
-  let needs_bound = (clone_param_names |> count) > 0 || (eq_param_names |> count) > 0 || (map_key_param_names |> count) > 0 || (set_element_param_names |> count) > 0 || (static_param_names |> count) > 0
+  let needs_bound = (clone_param_names |> count) > 0 || (eq_param_names |> count) > 0 || (map_key_param_names |> count) > 0 || (set_element_param_names |> count) > 0 || (static_param_names |> count) > 0 || (constructor_tag_param_names |> count) > 0
   let type_params_str = if needs_bound {
     v1_emit_type_params_with_bounds(params: type_params, bounds_by_param: bounds_by_param, source_indices: si)
   } else {
@@ -12047,6 +12820,79 @@ fn unresolved_variant_pattern_refusal(name: String, scrut_type: String) -> Strin
     ": its parent enum does not resolve, and a bare identifier pattern binds as a catch-all variable in Rust"))
 }
 
+// THE LEAF AN UNIDENTIFIED PATTERN WOULD ASK, decided ONCE for the analysis and the refusal.
+// Mirrors the fallback route in analyze_rc_pattern exactly: the parent the summaries name for this
+// variant spelling, else the variant's own spelling when a summary exists under it, else nothing to
+// ask. Both readers consuming ONE function is the point: the analysis cannot answer one leaf while
+// the refusal checks another (the class this file's header calls two routes, two answers).
+fn unresolved_pattern_consulted_leaf(name: String, parent_enum: String?, scrut_type: String, emit_info: EmitGraphInfo) -> String? {
+  let bare_name = qualified_last_segment(name: name)
+  match pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries) {
+    Present { value: enum_name } => Present { value: enum_name }
+    Absent =>
+      match type_summary_decided(index: emit_info.type_summaries, key: bare_name) {
+        Present { value: _ } => Present { value: bare_name }
+        Absent => none
+      }
+  }
+}
+
+// WHETHER A LEAF'S OWN DECLARERS DISAGREE about the one marking rule -- answered from the carrier
+// build_shared_types populated, so the emission, this refusal and the marking the identity route
+// serves are ONE value (the header's "the guard cannot refuse a leaf the emission would have served
+// consistently"). True only for SPLIT leaves -- at least one declarer marked shared, at least one
+// not -- the split the agreement-gated residual population (shared_by_every_declarer) deliberately
+// leaves UNANSWERED in leaf_shared. A leaf with no declarer and a unanimous leaf answer false:
+// those are exactly the legitimate no-declarer and unanimous fallbacks the residual route exists to
+// serve (manager round 3 P1: keep the legitimate fallback, refuse only the poisoned occurrence).
+fn leaf_shared_answer_disagrees(leaf: String, shared_types: v1.compiler.infer_emit_info.SharedTypes) -> Bool {
+  set_contains(shared_types.disagreeing_leaves, leaf)
+}
+
+// THE FAIL-CLOSED ARM OF THE PATTERN ROUTE (gunbc#17945 side-chat round 3 P1; roadmap node
+// emitted-shared-types-key-on-declaration-identity; operator msg_18da8df0). When inference could not
+// attach a declaration to this occurrence (Unrecovered / BeforeInference -- the routes its alias arm
+// now follows, plus the dynamic, lookup-blocked and wrapper readings) and the leaf its fallback would
+// consult has SPLIT declarers, asking the leaf set answers a declaration-needing-Rc BARE: measured at
+// the pre-fix head, a fielded arm over a marked Placement emitted with no Rc handling (rustc E0308 at
+// fx_unrec_marked.rs:46:5) while the unit arm alone carried a located refusal. A silent misshape is
+// not a legitimate fallback, so the occurrence is REFUSED with a located compile_error!, covering the
+// fielded and positional renderings the bare-identifier refusal does not reach. Identifications,
+// host-optional arms, unanimous leaves and no-declarer leaves are untouched: this refuses exactly the
+// poisoned residual answer, nothing else.
+fn variant_pattern_disagreeing_unrecovered_parent(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> Bool {
+  let bare_name = qualified_last_segment(name: name)
+  if is_optional_variant_name(name: bare_name) && is_optional_parent(parent_enum: parent_enum) {
+    false
+  } else {
+    match parent_identity {
+      VariantParentIdentified { key: _ } => false
+      VariantParentUnrecovered { cause: _ } =>
+        match unresolved_pattern_consulted_leaf(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info) {
+          Present { value: leaf } => leaf_shared_answer_disagrees(leaf: leaf, shared_types: shared_types)
+          Absent => false
+        }
+      VariantParentBeforeInference =>
+        match unresolved_pattern_consulted_leaf(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info) {
+          Present { value: leaf } => leaf_shared_answer_disagrees(leaf: leaf, shared_types: shared_types)
+          Absent => false
+        }
+    }
+  }
+}
+
+fn refuse_disagreeing_unrecovered_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, rendered: String) -> String {
+  if variant_pattern_disagreeing_unrecovered_parent(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info) {
+    let scrut = if scrut_type == "" { "an unstamped scrutinee" } else { concat("scrutinee type `", scrut_type, "`") }
+    emit_rust_compile_error_expr(message: concat(
+      "v1.compiler.emit_rust will not render the variant pattern `", qualified_last_segment(name: name),
+      "` against ", scrut,
+      ": inference did not resolve which declaration owns it, and the spelling it would fall back to has declarations that disagree about sharing -- a bare answer could misshape the Rc carrier, so the occurrence is refused (gunbc#17945 round 3 P1)"))
+  } else {
+    rendered
+  }
+}
+
 // WHETHER A PATTERN ARM IS AN ARM OF THE HOST OPTION, decided by the identity inference carried.
 // An arm whose owner is the declaration the kernel optional mint stands for
 // (gunbc.structural_realization_bindings kernel_mint_declaration_rows), or a declaration the Rust
@@ -12098,8 +12944,9 @@ fn host_option_arm_reading(identity: VariantParentIdentity, bare_name: String, i
 }
 
 fn emit_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
-  refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
-    rendered: emit_resolved_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info))
+  refuse_disagreeing_unrecovered_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info,
+    rendered: refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
+    rendered: emit_resolved_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)))
 }
 
 fn emit_resolved_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
@@ -12234,7 +13081,7 @@ fn field_needs_rc_ref(field_name: String, rc_analysis: RcPatternAnalysis) -> Boo
 // `AdmitExportsFold`, four record sites). The record is decided by the same shared set.
 fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> RcPatternAnalysis {
   match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
+    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
       if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
         if fbs |> count == 1 {
@@ -12252,11 +13099,41 @@ fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v
         } else { empty_rc_pattern_analysis() }
       } else {
         let resolved_parent = pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries)
-        let matches_rc_variant = match resolved_parent {
-          Present { value: enum_name } => set_contains(shared_types.leaf_shared, enum_name)
-          Absent =>
-            match type_summary_decided(index: emit_info.type_summaries, key: bare_n) {
-              Present { value: _ } => set_contains(shared_types.leaf_shared, bare_n)
+        // PARENT IDENTITY DRIVES THE ANSWER (gunbc#17945 side-chat round 2 (a); round 3 P1 extended
+        // it; roadmap node emitted-shared-types-key-on-declaration-identity; operator msg_18da8df0).
+        // A VariantPattern carries the parent identity INFERENCE RESOLVED FOR IT -- including for the
+        // nested field-binding patterns this recursion reaches (the optional counterexample
+        // `match c: Choice? { Present { value: Hot { payload: _ } } => ... }` answers its inner Hot
+        // pattern from Hot's OWN declaration, so matches_option_rc_variant turns true for a marked
+        // Choice). Identified -> the resolved declaration's own marking in identity_shared; a kernel
+        // type is never an Rc carrier. The Unrecovered/BeforeInference readings consult the leaf
+        // through ONE authority (unresolved_pattern_consulted_leaf) and answer it only where the leaf
+        // is legitimate: a no-declarer or unanimous leaf keeps its agreement-gated residual answer,
+        // a SPLIT leaf answers false and is refused at the same leaf by the located
+        // refuse_disagreeing_unrecovered_variant_pattern (round 3 P1: absence is a bare answer, so a
+        // poisoned occurrence must not render silently). The alias route that used to land in
+        // Unrecovered is ROUTED to its coproduct head by annotate_pattern_parent_enums (04_infer)
+        // and arrives Identified. The 21 callers need no per-caller threading: the answer rides the
+        // pattern, which is why the pattern-population guard at the top of this file became
+        // unreachable and was deleted with this change rather than completed.
+        let matches_rc_variant = match pid {
+          VariantParentIdentified { key: key } =>
+            match key {
+              VariantParentDeclaration { declaration: d } => set_contains(shared_types.identity_shared, v1.compiler.infer_emit_info.type_decl_identity(owner_module: (d.module_path as String), decl_name: (d.decl_name as String)))
+              VariantParentKernelType { kernel_name: _ } => false
+            }
+          // The unidentified readings consult the SAME single authority the located refusal below
+          // checks (unresolved_pattern_consulted_leaf), and answer false wherever the answer would
+          // be poisoned by split declarers -- the emitted occurrence is refused at that same leaf by
+          // refuse_disagreeing_unrecovered_variant_pattern, so analysis and rendering cannot diverge.
+          VariantParentUnrecovered { cause: _ } =>
+            match unresolved_pattern_consulted_leaf(name: n, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info) {
+              Present { value: leaf } => if leaf_shared_answer_disagrees(leaf: leaf, shared_types: shared_types) { false } else { set_contains(shared_types.leaf_shared, leaf) }
+              Absent => false
+            }
+          VariantParentBeforeInference =>
+            match unresolved_pattern_consulted_leaf(name: n, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info) {
+              Present { value: leaf } => if leaf_shared_answer_disagrees(leaf: leaf, shared_types: shared_types) { false } else { set_contains(shared_types.leaf_shared, leaf) }
               Absent => false
             }
         }
@@ -12378,8 +13255,9 @@ fn emit_pattern_rc_aware(pattern: MatchPattern, path_prefix: List<String>, rc_an
 }
 
 fn emit_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
-  refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
-    rendered: emit_resolved_variant_pattern_rc_aware(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info))
+  refuse_disagreeing_unrecovered_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info,
+    rendered: refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
+    rendered: emit_resolved_variant_pattern_rc_aware(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)))
 }
 
 fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
@@ -12869,8 +13747,24 @@ fn effective_variant_parent(name: String, binding_kind: VarBindingKind?, resolve
   }
 }
 
-fn variant_ref_self_wraps(name: String, enum_name: String, shared_types: v1.compiler.infer_emit_info.SharedTypes) -> Bool {
-  freemonoid_empty_from_variant_parent(leaf_name: name, enum_name: enum_name) || set_contains(shared_types.leaf_shared, enum_name)
+fn variant_binding_parent_identity(binding_kind: VarBindingKind?) -> VariantParentIdentity {
+  match binding_kind {
+    Present { value: VariantValueBinding { parent_identity: pi } } => pi
+    _ => VariantParentBeforeInference
+  }
+}
+
+fn variant_ref_self_wraps(name: String, enum_name: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, parent_identity: VariantParentIdentity) -> Bool {
+  // THE VARIANT ANSWERS BY ITS IDENTIFIED PARENT (side-chat P1-1's accounting, manager ask): a marked
+  // enum beside a bare unit-only homonym of the same spelling self-wraps ONLY on its own side -- the
+  // identified parent answers from its own marking. Kernel and unrecovered parents keep the residual
+  // leaf answer, which is exactly today's population for them.
+  freemonoid_empty_from_variant_parent(leaf_name: name, enum_name: enum_name)
+    || match parent_identity {
+         VariantParentIdentified { key: VariantParentDeclaration { declaration: declaration } } =>
+           set_contains(shared_types.identity_shared, v1.compiler.infer_emit_info.type_decl_identity(owner_module: declaration.module_path as String, decl_name: declaration.decl_name as String))
+         _ => set_contains(shared_types.leaf_shared, enum_name)
+       }
 }
 
 // Construction wall for the dotted-render class in VALUE-EXPRESSION position (sibling of
@@ -12972,7 +13866,7 @@ fn emit_var_ref(name: String, binding_kind: VarBindingKind?, resolved_type: Infe
         } else {
           rust_variant_path(parent: enum_name, rust_name: leaf_name)
         }
-        if variant_ref_self_wraps(name: leaf_name, enum_name: enum_name, shared_types: shared_types) {
+        if variant_ref_self_wraps(name: leaf_name, enum_name: enum_name, shared_types: shared_types, parent_identity: variant_binding_parent_identity(binding_kind)) {
           rust_shared_wrap_ctor(inner_expr: body)
         } else { body }
       Absent =>
@@ -13068,7 +13962,8 @@ fn emit_typed_expr_base(texpr: Node, registry: Map<String, ItemInfo>, scope: Inf
           } else {
             rust_variant_path(parent: enum_name, rust_name: leaf_name)
           }
-          if set_contains(shared_types.leaf_shared, enum_name) {
+          // THE VARIANT ANSWERS BY ITS IDENTIFIED PARENT, as at the other variant sites (P1-1 accounting).
+          if variant_ref_self_wraps(name: leaf_name, enum_name: enum_name, shared_types: shared_types, parent_identity: variant_binding_parent_identity(binding_kind)) {
             rust_shared_wrap_ctor(inner_expr: qualified)
           } else { qualified }
           }
@@ -13953,12 +14848,20 @@ fn emit_rust_expr_record_lit(expr: Node, registry: Map<String, ItemInfo>, scope:
             Absent =>
 
               let expanded_name = authored_name_at(source_indices: si, node: expanded_rt)
-              if expanded_rt.ident_span != none && expanded_name != "" && expanded_name != variant_name && set_contains(shared_types.leaf_shared, expanded_name) {
+              // THE RESOLVED REFERENCE ANSWERS FOR ITSELF (operator decision msg_18da8df0, side-chat
+              // P1-1 on gunbc#17945): this is a value site HOLDING the literal's resolved type node, so it
+              // asks the one routed authority -- a resolved declaration renders its OWN Rc answer, and the
+              // leaf-keyed residual is asked only when no declaration resolves (the kernel-carrier
+              // population). Keying this on leaf membership served a marked declaration's literal BARE
+              // beside a mixed-spelling partner -- the inverse Rc/bare mismatch -- because leaf absence is
+              // a bare ANSWER, not an undecided state (reference_is_shared_type's unresolved arms return
+              // leaf membership directly).
+              if expanded_rt.ident_span != none && expanded_name != "" && expanded_name != variant_name && v1.compiler.infer_emit_info.reference_is_shared_type(n: expanded_rt, leaf: expanded_name, shared_types: shared_types, source_indices: si, env: scope.type_env, family: "record_lit_contextual_parent") {
                 expanded_name
               } else { variant_name }
           }
       }
-      if rc_name != "" && set_contains(shared_types.leaf_shared, rc_name) && !rust_expr_is_grounded_shared_value(expr: raw) {
+      if rc_name != "" && v1.compiler.infer_emit_info.reference_is_shared_type(n: expanded_rt, leaf: rc_name, shared_types: shared_types, source_indices: si, env: scope.type_env, family: "record_lit_ctor_wrap") && !rust_expr_is_grounded_shared_value(expr: raw) {
         rust_shared_wrap_ctor(inner_expr: raw)
       } else { raw }
     _ => emit_error_expr(message: "emit_rust_expr_record_lit expected ExprRecordLit", target: Rust)
@@ -14126,27 +15029,69 @@ fn rust_callable_list_element(el: Node, element_type: String?, registry: Map<Str
 }
 
 fn emit_typed_expr_shared(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, fuel: Int) -> String {
+  // A LAMBDA AT AN ARROW-TYPED POSITION IS CHECKED AGAINST THAT ARROW -- THE PAIRING IS THE
+  // AUTHORITY. When the position's expected type resolves to an arrow (a record's fn-valued
+  // member: std.primitives' ConstructorTag.accepts is the specimen; a typed list element is
+  // another), the lambda's parameters stand at the arrow's formals BY POSITION -- the same
+  // index pairing the checker used to type the body. Binding the emitter's scope from the
+  // DECLARED formals (stamped at the declaration, read through the same param-node authority
+  // every signature uses) gives a parameter of an unannotated member lambda its type without a
+  // stamp the not-an-expectation rule withholds and without a spelling: an arity mismatch
+  // Binds nothing; an unannotated lambda at a non-arrow position Binds nothing; the operand
+  // still refuses downstream when no route establishes a type. tag_of's fn(w) reaches the trait
+  // call through exactly this binding (manager msg 3d6d1a11 P1c: the parameter carries its
+  // inferred type through the existing parameter-type authority -- here, the arrow it was
+  // judged against).
+  let scope_next = match texpr.expr_data {
+    ExprLambda =>
+      match emit_info.expected_type {
+        Present { value: et0 } =>
+          // A FIELD-INIT TYPED POSITION CARRIES ITS ARROW AS THE INIT'S CHILD: a record member's
+          // declared type reaches the value emitter as the field-init node (name + value child),
+          // whose OWN resolution is the field, not the arrow. Descend one level only when the
+          // child resolves to an arrow -- a non-arrow child changes nothing.
+          let et = match et0.children |> first {
+            Present { value: c } =>
+              if resolved_type(n: c).connective == Arrow { c } else { et0 }
+            Absent => et0
+          }
+          let ft = if et.connective == Arrow { et } else { resolved_type(n: et) }
+          if ft.connective == Arrow {
+            let fs = function_value_params(params: ft.params)
+            let ps = lambda_param_names_at(texpr: texpr, source_indices: scope.type_env.source_indices)
+            if (fs |> count) == (ps |> count) {
+              lambda_scope_from_children(scope: scope, params: ps, param_nodes: fs)
+            } else {
+              scope
+            }
+          } else {
+            scope
+          }
+        Absent => scope
+      }
+    _ => scope
+  }
   emit_shared_expr(
     texpr: texpr,
     target: Rust,
-    source_indices: scope.type_env.source_indices,
+    source_indices: scope_next.type_env.source_indices,
     wrap_result: result => result,
-    recurse: child => emit_typed_expr(texpr: child, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: fuel - 1),
+    recurse: child => emit_typed_expr(texpr: child, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: fuel - 1),
     emit_var: expr => emit_rust_expr_var(expr: expr, registry: registry, shared_types: shared_types, emit_info: emit_info, source_indices: scope.type_env.source_indices, module_name: scope.module_name),
-    emit_field_access: expr => emit_rust_expr_field_access(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_call: expr => emit_rust_expr_call(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_method_call: expr => emit_rust_expr_method_call(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_match: expr => emit_rust_expr_match(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_if: expr => emit_rust_expr_if(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_let: expr => emit_rust_expr_let(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_record_lit: expr => emit_rust_expr_record_lit(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_string_interp: expr => emit_rust_expr_string_interp(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_block: expr => emit_rust_expr_block(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_cast: expr => emit_rust_expr_cast(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_for_each: expr => emit_rust_expr_for_each(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_index: expr => emit_rust_expr_index(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_slice: expr => emit_rust_expr_slice(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_bin_op: expr => emit_rust_expr_bin_op(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info))
+    emit_field_access: expr => emit_rust_expr_field_access(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_call: expr => emit_rust_expr_call(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_method_call: expr => emit_rust_expr_method_call(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_match: expr => emit_rust_expr_match(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_if: expr => emit_rust_expr_if(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_let: expr => emit_rust_expr_let(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_record_lit: expr => emit_rust_expr_record_lit(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_string_interp: expr => emit_rust_expr_string_interp(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_block: expr => emit_rust_expr_block(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_cast: expr => emit_rust_expr_cast(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_for_each: expr => emit_rust_expr_for_each(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_index: expr => emit_rust_expr_index(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_slice: expr => emit_rust_expr_slice(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_bin_op: expr => emit_rust_expr_bin_op(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info))
 }
 
 fn emit_cloned_arg(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
@@ -14230,11 +15175,20 @@ fn discriminant_zero_field_variant_tag(arg: Node, scope: InferScope, emit_info: 
   }
 }
 
+// ONE renderer for a discriminant tag as a Rust String expression, shared by every arm of this
+// lowering (zero-field fold, coproduct match arms, non-coproduct and Absent type-name arms). The
+// arms previously each concat-ed their own literal; one of them got the owned-String contract
+// right and the others shipped a bare &str (E0308, latent until a generic-T discriminant call
+// became lowering-reachable). With one helper a fourth arm cannot drift.
+fn discriminant_tag_string_expr(tag: String) -> String {
+  concat("\"", tag, "\".to_string()")
+}
+
 fn emit_discriminant_call_lowering(value_arg: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
   let arg = arg_value(n: value_arg)
   match discriminant_zero_field_variant_tag(arg: arg, scope: scope, emit_info: emit_info) {
     Present { value: tag } =>
-      emit_rust_host_to_dag_string_via_seam(host_expr: concat("\"", tag, "\".to_string()"))
+      emit_rust_host_to_dag_string_via_seam(host_expr: discriminant_tag_string_expr(tag: tag))
     Absent =>
       emit_discriminant_call_scrutinee_lowering(arg: arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   }
@@ -14242,35 +15196,83 @@ fn emit_discriminant_call_lowering(value_arg: Node, registry: Map<String, ItemIn
 
 fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
   let scrutinee = emit_typed_expr(texpr: arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-  let ty_name = resolved_type_name(n: arg, source_indices: scope.type_env.source_indices)
+  let ty_name = v1_ctor_tag_operand_type_name_scoped(n: arg, scope: scope, emit_info: emit_info)
+  // A BOUNDED PARAMETER TAKES THE TRAIT CALL (manager msg 33af6d05 item 3). The bound list is
+  // fn_emit_info's OWN per-fn row -- the same decision that renders `T: v1_rt::DagConstructorTag`
+  // in the signature -- so bound and call can never disagree. Bound and call together are the ONLY
+  // realization for a generic tag: no emitted text anywhere spells a tag for a type parameter.
+  // The bound list is keyed by declaration IDENTITY (fn_constructor_tag_bounds) and read per-fn
+  // at signature assembly (fn_constructor_tag_params) from THAT table -- one identity-keyed
+  // population for bound derivation, forwarding and impl demand (manager msg 3d6d1a11).
+  if emit_info.fn_constructor_tag_params |> any(g => g == ty_name) {
+    emit_rust_host_to_dag_string_via_seam(host_expr: concat(scrutinee, ".dag_constructor_tag()"))
+  } else {
   match lookup_type_by_name(env: scope.type_env, name: ty_name) {
     Present { value: enum_node } =>
       if is_coproduct_type(n: enum_node) {
-        let arms = enum_node.children |> map(child =>
-          let child_text = authored_name(env: scope.type_env, node: child)
-          let variant_path = rust_variant_path(parent: ty_name, rust_name: child_text)
-          let pat = if child.children |> count == 0 {
-            variant_path
-          } else if variant_is_synthetic_positional_payload(fields: child.children, source_indices: scope.type_env.source_indices) {
-            concat(variant_path, "(_)")
-          } else {
-            concat(variant_path, " { .. }")
-          }
-        concat("        ", pat, " => ", emit_rust_host_to_dag_string_via_seam(host_expr: concat("\"", child_text, "\".to_string()")), ",")
-        )
-
-        let scrut_ref = if set_contains(shared_types.leaf_shared, ty_name) {
+        let arms = v1_discriminant_match_arms(enum_node: enum_node, ty_name: ty_name, type_env: scope.type_env)
+        // THE SCRUTINEE'S DECLARATION ANSWERS (P1-1 accounting): the deref-vs-ref form must match how
+        // the scrutinee's OWN declaration is rendered; the reference node is in hand, so it asks the one
+        // routed authority.
+        let scrut_ref = if v1.compiler.infer_emit_info.reference_is_shared_type(n: arg, leaf: ty_name, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "discriminant_scrutinee") {
           concat("&*(", scrutinee, ")")
         } else {
           concat("&(", scrutinee, ")")
         }
-        concat("(match ", scrut_ref, " {\n", arms |> join(separator: "\n"), "\n    })")
+        concat("(match ", scrut_ref, " {\n", arms, "\n    })")
       } else {
-
-        emit_rust_host_to_dag_string_via_seam(host_expr: concat("\"", ty_name, "\""))
+        // THE TYPE-NAME ANSWER IS ADMITTED ONLY FOR A POSITIVELY ESTABLISHED RECORD
+        // DECLARATION (side chat, manager msg 6d9611f5 item 1): connective == Conj is the
+        // record shape in this AST -- a conjunction of declared fields; a coproduct (Disj)
+        // answered above with the structural match. A NON-COPRODUCT IS NOT NECESSARILY A
+        // RECORD: a leaf primitive, a kernel scalar or an application node reaching this arm
+        // would otherwise be handed its type name as a constructor tag -- a spelling the
+        // source never wrote. Unsupported shapes REFUSE here, at the realization boundary,
+        // through the file's own located-refusal vehicle (a green emission contains no
+        // compile_error!); they never return a spelling. No general reflection is added.
+        if enum_node.connective == Conj {
+          emit_rust_host_to_dag_string_via_seam(host_expr: discriminant_tag_string_expr(tag: ty_name))
+        } else {
+          emit_rust_compile_error_expr(message: concat("std.reflection.discriminant: unsupported operand ", ty_name, " in ", scope.module_name, ": the declaration is neither a coproduct nor a record; no tag derives"))
+        }
       }
-    Absent => emit_rust_host_to_dag_string_via_seam(host_expr: concat("\"", ty_name, "\""))
+    Absent =>
+      // THE UNRESOLVED OPERAND REFUSES (P1c, side chat via manager msg 3d6d1a11). The former
+      // admission (empty type name plus any bounded generic of the enclosing fn) emitted a trait
+      // call WITHOUT establishing that the operand inhabits that parameter, and the deleted
+      // first-typed-descendant search had the same flaw: the first typed descendant of a
+      // call-shaped operand is not that operand's type. An operand whose own Resolved stamp,
+      // binder (scope.locals -- the same TypeBinding.resolved the checker bound) and declared
+      // callable signature (v1_ctor_tag_operand_type_from_callable -- the enclosing fn's declared
+      // return resolved to its declaration, whose record member arrows type the lambdas checked
+      // against them) all fail to establish a type names no declaration to derive a tag from; a
+      // type parameter's name is not its constructor tag, and answering with the spelling would
+      // fabricate identity. tag_of's lambda parameter reaches the bounded trait call through the
+      // third route: 04_infer's not-an-expectation rule keeps the member arrow from stamping the
+      // unannotated lambda's parameter, so the emitter reads the formal from the declaration --
+      // established, not assumed.
+      emit_rust_compile_error_expr(message: concat("std.reflection.discriminant: unresolved operand type ", concat(ty_name, concat(" in ", concat(scope.module_name, ": no declaration to derive a tag from")))))
   }
+  }
+}
+
+// THE ONE ARM BUILDER, SHARED BY THE MATCH LOWERING AND THE GENERATED IMPL (manager
+// msg 33af6d05 item 3: impl body and lowering reuse the same arm builder, no second copy of the
+// arm shapes). Each arm binds the variant's WHOLE shape -- `Variant { .. }` / `Variant(_)` -- so
+// the payload is never traversed, and returns the AUTHORED variant name through the one renderer.
+fn v1_discriminant_match_arms(enum_node: Node, ty_name: String, type_env: TypeEnv) -> String {
+  enum_node.children |> map(child =>
+    let child_text = authored_name(env: type_env, node: child)
+    let variant_path = rust_variant_path(parent: ty_name, rust_name: child_text)
+    let pat = if child.children |> count == 0 {
+      variant_path
+    } else if variant_is_synthetic_positional_payload(fields: child.children, source_indices: type_env.source_indices) {
+      concat(variant_path, "(_)")
+    } else {
+      concat(variant_path, " { .. }")
+    }
+    concat("        ", pat, " => ", discriminant_tag_string_expr(tag: child_text), ",")
+  ) |> join(separator: "\n")
 }
 
 fn emit_typed_call_expr(func: String, args: List<Node>, inferred: InferredNode?, call_semantics: CallSemantics?, callee_is_function_value: Bool, call_target: CallTargetIdentity, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
@@ -14863,7 +15865,12 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
       _ => [emit_typed_expr(texpr: update_arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)]
     }
     let fields_str = field_strs |> join(separator: ", ")
-    let needs_rc = set_contains(shared_types.leaf_shared, type_name)
+    // THE RECEIVER'S RESOLVED DECLARATION ANSWERS, NOT ITS LEAF (side-chat P1-1 on gunbc#17945): the
+    // spread form (dereference-clone + Rc wrap vs plain clone) must match the representation the
+    // receiver's OWN declaration was rendered with, which is the identity answer. Under the leaf set a
+    // marked receiver beside a bare homonym took the bare update form -- `Placement { ..p.clone() }`
+    // against an `Rc<Placement>` -- unsound Rust the removed arm used to refuse whole.
+    let needs_rc = v1.compiler.infer_emit_info.reference_is_shared_type(n: resolved_type(n: base_arg), leaf: type_name, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "with_direct_spread")
     let sharing = language_spec(target: Rust).sharing
     let spread = if needs_rc { apply_type_template1(template: sharing.deref_clone, arg0: base_str) } else { apply_type_template1(template: sharing.clone_value, arg0: base_str) }
     let raw = concat(type_name, " { ", fields_str, ", ..", spread, " }")
@@ -14894,7 +15901,30 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
     }
     return decode_result
   }
-  if target_is_runtime && func == "discriminant" {
+  // THE DISCRIMINANT INTERCEPT IS KEYED BY THE TARGET'S PRIMITIVE IDENTITY, NOT BY THE CALLEE
+  // SPELLING (side-chat review of gunbc#17565, 2026-12-09). A bare roster call and a fully qualified
+  // std.reflection.discriminant call carry the SAME runtime primitive target -- the row
+  // dag/std/primitive_projection.dag carries for std.reflection::discriminant -- and both must take
+  // the ONE structural tag lowering: the compile-time tag for a known zero-field constructor, the
+  // synthesized match over the declared variants for a coproduct (patterns bind `Variant { .. }` /
+  // `Variant(_)`: no payload traversal, no clone, no formatting), and the type-name answer for a
+  // record -- the same two answers the interpreter's free_call.discriminant arm gives, so emit realizes
+  // the interpretation's meaning rather than restating it. The former host realization (v1_rt::discriminant
+  // over the Debug rendering) was a SECOND AUTHORITY for the same tag and is DELETED, not aliased: any
+  // custom Debug, a bool (`true`), or a Rust Option (`Some`/`None`) passes a prefix guard with a readable
+  // WRONG answer, std.optional emits Present/Absent as Some/None under rust_optional_variant_spelling --
+  // authored and emitted names do NOT generally coincide -- and formatting the whole payload to read a
+  // name the declaration already has is the cost-shape regression
+  // gunbc.design_argument::minimize_redundancy forbids. Its bridge row and host fn are gone; a call this
+  // lowering cannot answer structurally falls to the realization boundary (the seam arms below render
+  // the located refusal), never to a universal generic host fn.
+  let discriminant_target_is_primitive = if target_is_runtime {
+    match call_target_runtime_primitive_name(target: call_target) {
+      Present { value: pn } => pn == "discriminant"
+      Absent => false
+    }
+  } else { false }
+  if discriminant_target_is_primitive {
     let disc_args = order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
     let disc_result = match disc_args |> first {
       Present { value: value_arg } =>
@@ -15429,7 +16459,11 @@ fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Nod
   let fold_proof = analyze_single_fold(method_call: method_call_node, si: scope.type_env.source_indices)
   let structural_unwrap = fold_proof.eligible && fold_proof.body_constructs_acc && fold_proof.safe_field_moves
   let structural_move = fold_proof.eligible && fold_proof.whole_acc_single_use
-  let acc_unwrap = structural_unwrap && set_contains(shared_types.leaf_shared, acc_type_name)
+  // THE ACCUMULATOR'S DECLARATION ANSWERS (P1-1 accounting): the structural-unwrap lowering peels an
+  // Rc off the accumulator, so it must fire only when the accumulator's OWN declaration is shared. The
+  // node is the fold's real accumulator type reference when present; the synthetic fallback keeps the
+  // residual leaf answer through the routed authority's NotDeclared arm.
+  let acc_unwrap = structural_unwrap && v1.compiler.infer_emit_info.reference_is_shared_type(n: acc_type_node, leaf: acc_type_name, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "fold_acc_unwrap")
   let fold_emit_info = if acc_unwrap {
     match fold_lambda_node.expr_data {
       ExprLambda =>
@@ -15462,6 +16496,12 @@ fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Nod
               map_key_required_type_names: emit_info.map_key_required_type_names,
               clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
               map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
+              fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
+              constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
+              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
+              fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
+            fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
+            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
                             fn_generic_param_names: emit_info.fn_generic_param_names,
               fn_type_env: emit_info.fn_type_env,
               fn_return_type: emit_info.fn_return_type,
@@ -15507,6 +16547,12 @@ fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Nod
               map_key_required_type_names: emit_info.map_key_required_type_names,
               clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
               map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
+              fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
+              constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
+              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
+              fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
+            fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
+            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
                             fn_generic_param_names: emit_info.fn_generic_param_names,
               fn_type_env: emit_info.fn_type_env,
               fn_return_type: emit_info.fn_return_type,
@@ -15813,7 +16859,15 @@ fn emit_rust_with_method_call(receiver: Node, args: List<Node>, registry: Map<St
     _ => [emit_typed_expr(texpr: update_arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)]
   }
   let fields_str = field_strs |> join(separator: ", ")
-  let needs_rc = set_contains(shared_types.leaf_shared, type_name)
+  // THE RECEIVER'S RESOLVED DECLARATION ANSWERS, NOT ITS LEAF -- same ask as the direct `with` site
+  // above (side-chat P1-1 on gunbc#17945): the spread form must match the representation the receiver's
+  // OWN declaration was rendered with. The unresolved arm keeps today's leaf answer; its type_name is
+  // already a located compile_error, so nothing sound is decided there by this set either way.
+  let base_rt = match receiver.inferred {
+    Present { value: Resolved { node: rtn } } => rtn
+    _ => receiver
+  }
+  let needs_rc = v1.compiler.infer_emit_info.reference_is_shared_type(n: base_rt, leaf: type_name, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "with_method_spread")
   let sharing = language_spec(target: Rust).sharing
   let spread = if needs_rc { apply_type_template1(template: sharing.deref_clone, arg0: base_str) } else { apply_type_template1(template: sharing.clone_value, arg0: base_str) }
   let raw = concat(type_name, " { ", fields_str, ", ..", spread, " }")
@@ -17297,14 +18351,77 @@ fn emit_field_value_with_context(field_value: Node, struct_node: Node, outer_typ
             Present { value: en } => en
             Absent => variant_name
           }
-          if rc_name != "" && set_contains(shared_types.leaf_shared, qualified_last_segment(name: rc_name)) && !rust_expr_is_grounded_shared_value(expr: raw) {
+          // THE NESTED FIELD VALUE ANSWERS BY ITS OWN DECLARATION (P1-1's record-literal class, one
+          // frame deeper): nested_rt is the field value's resolved reference, so the ctor wrap is asked
+          // of the routed authority, not the spelling.
+          if rc_name != "" && v1.compiler.infer_emit_info.reference_is_shared_type(n: nested_rt, leaf: qualified_last_segment(name: rc_name), shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "field_value_ctor_wrap") && !rust_expr_is_grounded_shared_value(expr: raw) {
             rust_shared_wrap_ctor(inner_expr: raw)
           } else { raw }
         Absent =>
-          emit_typed_expr(texpr: field_value, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info_with_expected_type(emit_info: emit_info, expected_type: record_field_expected_type(struct_node: struct_node, outer_type_name: outer_type_name, field_name: field_name, scope: scope, emit_info: emit_info)), fuel: 1024)
+          emit_typed_expr(texpr: field_value, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info_with_expected_type(emit_info: emit_info, expected_type: match record_field_arrow_expectation(struct_node: struct_node, outer_type_name: outer_type_name, field_name: field_name, scope: scope, emit_info: emit_info) { Present { value: arrow_expectation } => Present { value: arrow_expectation }  Absent => record_field_expected_type(struct_node: struct_node, outer_type_name: outer_type_name, field_name: field_name, scope: scope, emit_info: emit_info) }), fuel: 1024)
       }
     _ =>
-      emit_typed_expr(texpr: field_value, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info_with_expected_type(emit_info: emit_info, expected_type: record_field_expected_type(struct_node: struct_node, outer_type_name: outer_type_name, field_name: field_name, scope: scope, emit_info: emit_info)), fuel: 1024)
+      emit_typed_expr(texpr: field_value, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info_with_expected_type(emit_info: emit_info, expected_type: match record_field_arrow_expectation(struct_node: struct_node, outer_type_name: outer_type_name, field_name: field_name, scope: scope, emit_info: emit_info) { Present { value: arrow_expectation } => Present { value: arrow_expectation }  Absent => record_field_expected_type(struct_node: struct_node, outer_type_name: outer_type_name, field_name: field_name, scope: scope, emit_info: emit_info) }), fuel: 1024)
+  }
+}
+
+// A FIELD INIT LIVES ON ITS CONSTRUCTOR: a sole_constructor product's declaration resolves as a
+// sum whose CHILD is the constructor holding the field inits, so a one-level find_child_named on
+// the declaration misses it. Ask the container directly first, then one level down through its
+// children (constructors) -- the same shape coproduct arm readers use.
+fn find_field_init_shallow_or_under_constructors(container: Node, field_name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
+  match find_child_named(n: container, name: field_name, source_indices: source_indices) {
+    Present { value: f } => Present { value: f }
+    Absent =>
+      container.children |> fold(init: none, f: (acc, c) =>
+        match acc {
+          Present { value: v } => Present { value: v }
+          Absent => find_child_named(n: c, name: field_name, source_indices: source_indices)
+        }
+      )
+  }
+}
+
+// THE FN-VALUED MEMBER'S ARROW, UNMEDIATED. rust_struct_field_type_node_from_container answers a
+// field by resolving the FIELD-INIT NODE -- right for value members, meaningless for an fn member
+// (resolving the member's NAME as a value answers the container's shape, not the arrow). When the
+// named child's own value child resolves to an arrow, THAT child is the field's declared type: the
+// lambda checked against it pairs its parameters with its formals by position (the checker's own
+// pairing). Answers none when no arrow is positively established; the caller then falls back to the
+// ordinary expectation unchanged.
+fn record_field_arrow_expectation(struct_node: Node, outer_type_name: String?, field_name: String, scope: InferScope, emit_info: EmitGraphInfo) -> Node? {
+  let si = scope.type_env.source_indices
+  let from_container = match find_field_init_shallow_or_under_constructors(container: struct_node, field_name: field_name, source_indices: si) {
+    Present { value: fnode } =>
+      match fnode.children |> first {
+        Present { value: c } => if resolved_type(n: c).connective == Arrow { Present { value: c } } else { none }
+        Absent => none
+      }
+    Absent => none
+  }
+  match from_container {
+    Present { value: a } => Present { value: a }
+    Absent =>
+      // THE SAME AUTHORITY the storage decision uses: rust_record_field_needs_fn_rc sweeps
+      // rust_struct_field_lookup_candidates (the name widened through its container template
+      // algebra -- an algebra declares its OPERATIONS as arrow-typed members) and reads each
+      // candidate's field type. That sweep is what proves the member is fn-valued before the
+      // value is wrapped in Rc<dyn Fn(..)>; ask it the same question, and when it answers an
+      // arrow, that arrow is the lambda's expectation.
+      match outer_type_name {
+        Present { value: sn } =>
+          rust_struct_field_lookup_candidates(struct_name: sn, scope: scope) |> fold(init: none, f: (acc, candidate) =>
+            match acc {
+              Present { value: a } => Present { value: a }
+              Absent =>
+                match rust_struct_field_type_node(scope: scope, struct_name: candidate, field_name: field_name) {
+                  Present { value: ft } => if ft.connective == Arrow { Present { value: ft } } else { none }
+                  Absent => none
+                }
+            }
+          )
+        Absent => none
+      }
   }
 }
 
@@ -17522,7 +18639,16 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
           match fields |> first {
             Present { value: f } =>
               let fname0 = field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices)
-              let fval0 = emit_typed_expr(texpr: field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+              // THE FIELD'S DECLARED TYPE IS THE FIELD VALUE'S EXPECTATION -- asked before the
+              // value is rendered, so an fn-valued member (std.primitives ConstructorTag.accepts
+              // is the specimen) reaches the lambda as the ARROW it is checked against: the
+              // emitter binds the lambda's parameters from that arrow's declared formals. A
+              // miss answers none and changes nothing; the value renders as before.
+              let fexpect0 = match struct_name {
+                Present { value: sn0 } => rust_struct_field_type_node_variant_aware(scope: scope, emit_info: emit_info, struct_name: sn0, field_name: fname0)
+                Absent => none
+              }
+              let fval0 = emit_typed_expr(texpr: field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info_with_expected_type(emit_info: emit_info, expected_type: fexpect0), fuel: 1024)
               let single_field_names = fields |> map(ff => field_init_node_name_at(n: ff, source_indices: scope.type_env.source_indices))
               // Lane G (P1.5 step 2, v1-interface-cull-audit@63a464ed): one candidate set drives
               // zero/one/many. With no hints the shared helper returns the shape roster unchanged
@@ -17536,7 +18662,11 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
                     if rust_record_field_needs_fn_rc(scope: scope, struct_name: r_sn, field_name: fname0) {
                     let wrapped_val = wrap_rust_record_field_value(raw: fval0, value_node: Present { value: field_init_node_value(n: f) }, scope: scope, emit_info: emit_info, shared_types: shared_types, struct_name: r_sn, field_name: fname0)
                     let struct_lit = concat(r_sn, " {\n    ", emit_ident(name: fname0, target: Rust), ": ", wrapped_val, ",\n}")
-                    if set_contains(shared_types.leaf_shared, r_sn) {
+                    // THE CANDIDATE'S OWN KEY, NOT ITS SPELLING (side-chat r2 (b)): the
+                    // candidate was selected uniquely BY KEY through the typed-hint filter; projecting
+                    // cand.name back into the leaf-keyed residual would answer a marked candidate bare
+                    // beside a bare homonym. The rendered name stays the spelling; only the wrap asks identity.
+                    if set_contains(shared_types.identity_shared, cand.key) {
                       rust_shared_wrap_ctor(inner_expr: struct_lit)
                     } else { struct_lit }
                   } else { fval0 }
@@ -17575,7 +18705,8 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
                 )
                 let body = field_strs |> join(separator: "\n")
                 let struct_lit = concat(resolved_sn, " {\n", body, "\n}")
-                if set_contains(shared_types.leaf_shared, resolved_sn) {
+                // THE CANDIDATE'S OWN KEY, NOT ITS SPELLING (side-chat r2 (b)) -- as above.
+                if set_contains(shared_types.identity_shared, cand.key) {
                   rust_shared_wrap_ctor(inner_expr: struct_lit)
                 } else { struct_lit }
               // Unreachable by totality: a count==1 list always has a first element; the
@@ -17828,7 +18959,11 @@ fn plain_shared_struct_literal_name(lit: Node, scope: InferScope, shared_types: 
                 Present { value: ts } => (sorted_map_keys(ts.field_summaries) |> count) == (lit.children |> count)
                 Absent => false
               }
-              if set_contains(shared_types.leaf_shared, tn) && no_generics && covers_all_fields
+              // THE NOMINAL CONSTRUCTOR ASKS ITS OWN DECLARATION (side-chat P1-1 on gunbc#17945): this
+              // site already requires the resolved node to NAME tn, so the routed authority answers with
+              // tn's declaration -- under a mixed spelling the marked record's constructor wraps and the
+              // bare homonym's does not, each by its own declaration. The leaf set answered both alike.
+              if v1.compiler.infer_emit_info.reference_is_shared_type(n: rt, leaf: tn, shared_types: shared_types, source_indices: si, env: scope.type_env, family: "plain_shared_struct_literal") && no_generics && covers_all_fields
                 && authored_name_at(source_indices: si, node: rt) == tn
                 && !set_contains(emit_info.recursive_type_set, tn)
                 && !is_optional_variant_name(name: tn) {
@@ -19448,6 +20583,32 @@ fn emit_modifier_doc_from_props(properties: List<Node>, source_indices: Map<Stri
   }
 }
 
+// AN OPERATION'S RETURN / CLIENT-STUB TYPE RENDERS FROM THE AUTHORED OUTPUT TYPE EXPRESSIONS,
+// THE ONE RENDERER RECORD FIELDS ALREADY USE. `render_rust_field_type_with_applied_binding` reads
+// each output field's authored type expr (`field_node_type_expr`), so a zero-parameter alias keeps
+// its authored name (`Second`) instead of losing it to the resolved expansion (`Measure<Time,One,Nat>`),
+// and the host optional/carrier mapping matches the field position -- exactly the two ways the old
+// `render_rust_type(resolved_type(op_node))` diverged from the decode body, which already produces
+// `Option<Second>`-shaped values. No resolved-type -> alias inference, no per-alias special case.
+fn render_operation_output_tuple_type(op_node: Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
+  // The operation's output record already lives on `inferred`: outputs_to_inferred builds a Conj
+  // whose children are field_to_child_node(output field) nodes, each carrying its AUTHORED type
+  // expression as `resolved_type(child)`. Rendering that Conj as a whole through render_rust_type
+  // routes every field through resolve_conj_field_type, which expands a zero-parameter alias to its
+  // expansion (Second -> Measure<Time, One, Nat>). Rendering each field individually from its own
+  // authored expression -- the same field path render_rust_field_type_with_applied_binding takes --
+  // keeps the authored alias name. No resolved->alias guessing, no Second special case.
+  match op_node.inferred {
+    Present { value: Resolved { node: conj } } =>
+      if conj.children |> count == 0 {
+        "()"
+      } else {
+        concat("(", conj.children |> map(f => render_rust_type(n: resolved_type(n: f), shared_types: shared_types, source_indices: source_indices, emit_info: emit_info_with_fn_type_context(emit_info: empty_emit_graph_info(), generic_param_names: [], env: env))) |> join(separator: ", "), ")")
+      }
+    _ => "()"
+  }
+}
+
 fn emit_operation_method(service_name: String, transport: Node, op_node: Node, registry: Map<String, ItemInfo>, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, env: TypeEnv, service_item: Node, emit_info: EmitGraphInfo, endpoint_answer: ServiceEndpointSupply) -> String {
   let op_text = authored_name(env: env, node: op_node)
   let input_params = op_node.params |> map(p =>
@@ -19459,7 +20620,7 @@ fn emit_operation_method(service_name: String, transport: Node, op_node: Node, r
   } else {
     concat("&self, ", params_str)
   }
-  let output_type = render_rust_type(n: resolved_type(n: op_node), shared_types: shared_types, source_indices: env.source_indices, emit_info: empty_emit_graph_info())
+  let output_type = render_operation_output_tuple_type(op_node: op_node, shared_types: shared_types, source_indices: env.source_indices, env: env)
   let eff_transport = effective_operation_transport(op_node: op_node, fallback: transport)
   let bound = bind_operation_transport(t: eff_transport, op_node: op_node, source_indices: env.source_indices)
   let is_rest = match bound {
@@ -19599,7 +20760,7 @@ fn emit_rest_call(op_name: String, transport: Node, registry: Map<String, ItemIn
     let val_str = emit_simple_expr(expr: hval, target: Rust, source_indices: source_indices)
     concat("let request = request.header(\"", field_init_node_name_at(n: h, source_indices: source_indices), "\", ", val_str, ");")
   )
-  let output_type = render_rust_type(n: resolved_type(n: op_node), shared_types: shared_types, source_indices: source_indices, emit_info: empty_emit_graph_info())
+  let output_type = render_operation_output_tuple_type(op_node: op_node, shared_types: shared_types, source_indices: source_indices, env: env)
   let result_lowering = emit_rust_rest_result_lowering(op_node: op_node, transport: transport, output_type: output_type, source_indices: source_indices, shared_types: shared_types, env: env)
   let all_lines = concat([client_init, url_line, auth_line, basic_auth_line],
     header_lines, [query_line, body_line, result_lowering])
@@ -21215,7 +22376,7 @@ fn emit_data_def_body(type_node: Node, value: Node, registry: Map<String, ItemIn
         ExprVar { binding_kind: bk } =>
           let vname = expr_var_name_at(texpr: value, source_indices: scope.type_env.source_indices)
           match effective_variant_parent(name: vname, binding_kind: bk, resolved_type: value.inferred, emit_info: emit_info, source_indices: scope.type_env.source_indices) {
-            Present { value: enum_name } => variant_ref_self_wraps(name: vname, enum_name: enum_name, shared_types: shared_types)
+            Present { value: enum_name } => variant_ref_self_wraps(name: vname, enum_name: enum_name, shared_types: shared_types, parent_identity: variant_binding_parent_identity(bk))
             Absent => value_inferred_type_is_rc_wrapped(value: value, shared_types: shared_types, scope: scope, emit_info: emit_info)
           }
         _ => value_inferred_type_is_rc_wrapped(value: value, shared_types: shared_types, scope: scope, emit_info: emit_info)
@@ -21504,13 +22665,15 @@ fn emit_candidate_compile_host_method(params: String) -> String {
     "        match &run.disposition {\n",
     "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n",
     "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n",
-    "                std::process::exit(1);\n",
+    "                cli_run::pre_entry_phase::print_invocation_receipt();\n",
+    "                end_process_without_teardown(1);\n",
     "            }\n",
     "            cli_run::CompileDisposition::Refused { phase, cause } => {\n",
     "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n",
     "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n",
     "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n",
-    "                std::process::exit(1);\n",
+    "                cli_run::pre_entry_phase::print_invocation_receipt();\n",
+    "                end_process_without_teardown(1);\n",
     "            }\n",
     "            cli_run::CompileDisposition::Completed { emitted_count } => {\n",
     "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n",
@@ -21524,7 +22687,8 @@ fn emit_candidate_compile_host_method(params: String) -> String {
     "                    total_diagnostics += emission.result.diagnostics.len();\n",
     "                }\n",
     "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n",
-    "                std::process::exit(0);\n",
+    "                cli_run::pre_entry_phase::print_invocation_receipt();\n",
+    "                end_process_without_teardown(0);\n",
     "            }\n",
     "        }\n",
     "    }\n")
@@ -21679,11 +22843,16 @@ fn module_compiler_pipeline_entry_decls(tm: TypedModule) -> List<CompilerPipelin
         Present { value: ta } => authored_name_at(source_indices: si, node: ta)
         Absent => ""
       }
-      if type_name != compiler_entry_driver_type_name {
+      // A FULL PATH NAMES THE SAME DECLARATION AS THE IMPORTED SPELLING: the type annotation and
+      // the driver body are compared by their LAST SEGMENT, the same authority every qualified
+      // reference folds to (qualified_last_segment). An unqualified module authored pre-import-cut
+      // reads identically through this projection, so nothing existing moves; an entry row written
+      // by full path (the import-cut idiom, no import line) binds without bolting on debt.
+      if qualified_last_segment(name: type_name) != compiler_entry_driver_type_name {
         []
       } else {
         let driver = match item.body {
-          Present { value: b } => authored_name_at(source_indices: si, node: b)
+          Present { value: b } => qualified_last_segment(name: authored_name_at(source_indices: si, node: b))
           Absent => ""
         }
         [CompilerPipelineEntryDecl { module_name: module_name, driver: driver, body: item.body, source_indices: si, span: item.span }]
@@ -24948,7 +26117,8 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "            NativeTestVerdict::NativeTestPassed => \{\}", "\n",
       "            NativeTestVerdict::NativeTestReturnedFalse", "\n",
       "            | NativeTestVerdict::NativeTestReturnedOther", "\n",
-      "            | NativeTestVerdict::NativeTestRefused \{ .. \} => \{", "\n",
+      "            | NativeTestVerdict::NativeTestRefused \{ .. \}", "\n",
+      "            | NativeTestVerdict::NativeTestTyped => \{", "\n",
       "                eprintln!(\"[native-verdict] {}\", native_route_member_row_text(row.clone()));", "\n",
       "            \}", "\n",
       "        \}", "\n",

@@ -1,0 +1,55 @@
+module test.claim.roadmap.deployment_stage_compile_refusal
+
+// CONTROL 4: "An instance with no stage does not compile."
+// This claim calls isolated_dashboard_instance_admitting WITHOUT the required stage: argument.
+// The claim route must report UNOBSERVED with ClosureDiagnostics (missing required argument).
+
+import std.types { Bool, NonEmptyStr, FilePath, Port }
+import std.measure { ByteSize, byte_size, gibibyte, gibibyte_to_byte_size }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.roadmap.roadmap_deployment_stage {
+  WorkerDedicatedAccount, DeclaredWorkerAccount, InheritStageAcceptanceSource,
+}
+import gunbc.roadmap.roadmap_dashboard_instance {
+  DeclaredStore,
+  HostDashboardInstance,
+  DashboardSourceSeed,
+  DashboardGitBundle,
+  DashboardActuationPosture,
+  isolated_dashboard_instance_admitting,
+  dashboard_instance_child,
+  dashboard_inbox_under,
+}
+import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, ManualReady }
+
+test fn control_missing_stage_refused() -> Bool {
+  let layout = srv1_host_layout()
+  let root = "/tmp/gunbc-compile-refusal" as FilePath
+  let inst = isolated_dashboard_instance_admitting(
+    deployment: deployment_id(name: "compile-refusal" as NonEmptyStr),
+    instance_id: "compile-refusal" as NonEmptyStr,
+    layout: layout,
+    root: root,
+    serve_function: "main" as NonEmptyStr,
+    listen_port: 19999,
+    source_seed: DashboardGitBundle {
+      controller_repo: layout.controller_repo,
+      staged_bundle: dashboard_instance_child(root: dashboard_inbox_under(root: root), child: "source.bundle"),
+      anchor_ref: "refs/heads/main" as NonEmptyStr,
+      history_remote: "origin" as NonEmptyStr,
+    },
+    actuation: DashboardActuating,
+    actuator_host: layout.host_identity,
+    admitted_revision: InheritStageAcceptanceSource,
+    dispatch_base_ref: "origin/main" as NonEmptyStr,
+    publication_base_branch: "main" as NonEmptyStr,
+    worker: DeclaredWorkerAccount { identity: WorkerDedicatedAccount },
+    provision_parent_root: "/opt/gunbc",
+    belt_max_concurrent: 1,
+    belt_spawn_mode_override: Present { value: ManualReady },
+    materialization_store_root: DeclaredStore { root: none },
+    dispatch_worker_memory_max: gibibyte_to_byte_size(gibibyte(count: 8)),
+  )
+  inst.instance_id == "compile-refusal"
+}

@@ -1,0 +1,111 @@
+module gunbc.integration_concern.parse_verdict_pr_reuse_cannot_reach_a_published_ancestor
+
+// One row of the integration-concern register. The roster derives the row from this file (module gunbc.integration_concern.roster);
+// there is no list to append to.
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Absent }
+import std.types { CommitSha }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern {
+  ConcernSighting, IntegrationConcern, CitesDeclaration, ExistingHome, PreservedObligation,
+  RequirementEstablished, SuspectedCapabilityGap, Triaged,
+}
+
+// THE PULL-REQUEST PARSE-VERDICT WALK FOUND NO REUSABLE UNIT, AND NOBODY HAS CHANGED HOW THE RECEIPTS
+// ARE PUBLISHED TO TRY. The step "Walk parse-population reusing the nearest published ancestor's receipts"
+// (gunbc.witness.compiler_gate_workflow, restore logic gunbc.parse_verdict_restore) restores the parse-verdict
+// unit main published for the nearest published ancestor and walks with --reuse-from, so only the modules those
+// receipts do not cover should re-parse. In the one pull-request run examined here (49093689097) it restored
+// nothing and re-parsed the whole population (~10,825 modules), and a pull request whose own diff lands on a
+// ~1.5x runner (srv3-08) can then reach the job's 90-minute cap with no contribution from its diff (#17945
+// cancelled at 90m). The operator decision (escalation msg_0c1decad, then the Hold of msg_965b8461) was Hold --
+// no change to the publisher -- so no .dag change to the walk or its publisher was made and this row records
+// the gap without concluding it.
+//
+// WHAT THE MODEL CANNOT SAY TODAY, STATED WITHOUT OVERREACH. The restore key (parse_verdict_restore_receipts_key)
+// and the publisher key (parse_verdict_publish_cache_key) must agree exactly for a restore to happen, and they
+// embed the parse-compiler identity that the run carries. The model CAN express a hit -- an audit tip inside the
+// lookback window whose published identity equals the identity the run carries gives matching keys and a restore,
+// so nothing here claims reuse is impossible. What the model has no expression for is a pull request reliably
+// REACHING such a unit: the identity in the key is the whole-compiler digest (the tokenize/parse/schema import
+// closure, their self-hosted emitted rust, the whole src/v1/stage0_runtime crate, and rustc), and the fast-lane
+// (push) publisher reaches commits the schedule-only parse-verdict publisher (parse_verdict_publish
+// materialization_audit_publish_if, event_name == 'schedule', the ruling
+// gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24) never published a unit for. The
+// two things that keep a run from a hit -- window reachability and identity compatibility -- are separate and are
+// kept separate below.
+//
+// DECISION OF 2026-12-13, RECORDED HERE (operator, via fierce-dove-781, msg_4f8098a1). THE HOLD ABOVE NEVER BARED
+// THIS CUT. The Hold of msg_965b8461 -- "no change to the publisher" -- was scoped to the PUSH-LANE PROPOSAL (a
+// parse-verdict publish on the fast lane, the one named proposal this row's question mentions), not to the
+// publication KEY: the operator's answer to "does the Hold cover keying the parse-verdict publication by content?"
+// was that it does not ("2 is ifne, thanks"). So "no change to the publisher" no longer reads as barring a
+// content-keyed parse-verdict publication, and this row's obstacle is being closed by the key, NOT by a push-lane
+// publish. The closure is gunbc.parse_verdict_publish::parse_verdict_publish_cache_key and
+// gunbc.parse_verdict_restore::parse_verdict_restore_receipts_key keyed by the population CONTENT DIGEST (authorised
+// by gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01 and by the standing authority
+// gunbc.roadmap_authority::module-verdicts-served-by-content, rn_01M8RCHMWCDGFNFPC70C78DRVA, which this change is
+// the first to integrate for its module-verdict family), with the ancestor lookback deleted for this family only.
+// What left the key is the COMMIT SHA: the key is <compiler identity>-<population digest>, and the compiler
+// identity stays IN it -- a parse verdict is a product of a specific parse compiler, so an entry another compiler
+// published is a typed miss, not a verdict -- while the per-module compiler identity also stays INSIDE every
+// receipt, where the standing it certifies actually lives (gunbc.parse_verdict_schema::parse_verdict_standing
+// demands the recording's compiler identity AND the module's sealed source digest). No build PROVENANCE enters the
+// key beyond that identity: rustc's build-time provenance is not a discriminator for a module's parse verdict,
+// which is a function of the module's bytes and the parse compiler.
+// What still belongs to this row: the fail-closed miss behaviour (a restore with no compatible unit is a typed miss,
+// never a pass, never an error) must survive the key change, and the row's disposition moves to Integrated in a
+// small follow-up after merge, with the merge sha, the superseded declarations and the executed controls of this
+// change as its retained executions. Its sighting stays as history. The `requirement` and `question` texts below
+// still speak in the ancestor-lookback vocabulary they were written in and are rewritten in that same follow-up;
+// only the climb trigger is brought to the content contract now, because the trigger is what tells the next
+// operator what would close the row.
+data parse_verdict_pr_reuse_cannot_reach_a_published_ancestor: IntegrationConcern = IntegrationConcern {
+  identity: "parse_verdict_pr_reuse_cannot_reach_a_published_ancestor",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "gunbc.parse_verdict_restore", decl_name: "parse_verdict_restore_receipts_key"),
+    requirement: "The compatible-reuse requirement gunbc.plans.read_set_convergence row A2 states for v2-bootstrap on pull requests, and its P3 disposition: a pull request's parse-population walk reuses the nearest published ancestor's parse-verdict receipts for the modules those receipts already cover, each receipt validated by its module's source digest under the generator's identity, with the typed misses preserved. The model has no expression today for a pull request reaching a published unit that is compatible -- in the ancestor lookback window AND under the identity the run carries -- because the key embeds a whole-compiler identity and the parse-verdict publisher runs only on the daily schedule while the fast-lane lookback reaches push-time commits. This is a reachability gap, not a claim that no compatible publication can ever be hit: a tip in the window carrying the run's identity would match.",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.plans.read_set_convergence", decl_name: "read_set_convergence_plan") },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "gunbc.parse_verdict_restore", decl_name: "parse_verdict_restore_receipts_key"),
+    tail: [
+      decl_ref(module_path: "gunbc.parse_verdict_restore", decl_name: "parse_verdict_reuse_walk_step"),
+      decl_ref(module_path: "gunbc.parse_verdict_restore", decl_name: "materialization_restore_chain_condition"),
+      decl_ref(module_path: "gunbc.parse_verdict_publish", decl_name: "parse_verdict_publish_cache_key"),
+      decl_ref(module_path: "gunbc.parse_verdict_publish", decl_name: "parse_verdict_compiler_expr"),
+      decl_ref(module_path: "gunbc.parse_verdict_publish", decl_name: "materialization_audit_publish_if"),
+      decl_ref(module_path: "gunbc.read_set_publish", decl_name: "fast_lane_publish_gate"),
+    ],
+  },
+  question: "How is a pull request meant to reach a parse-verdict unit compatible with the native CLI it runs, when window reachability and identity compatibility are each independent obstacles and the schedule-only publisher leaves the commits the fast-lane lookback reaches with no unit at all? A push-lane publish is one named proposal (held, msg_965b8461), not the only route; whatever is chosen, the fail-closed miss behaviour (a restore with no compatible unit is a typed miss, never a pass, never an error) must survive.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "d201926c575cbd993b5ddbfd021e7af905291c5c" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.parse_verdict_restore", decl_name: "parse_verdict_restore_receipts_key") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.parse_verdict_publish", decl_name: "materialization_audit_publish_if") },
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.plans.read_set_convergence", decl_name: "read_set_convergence_plan") },
+        ],
+      },
+      account: "Sighted 2026-12-13 by session clever-newt-424 on the single pull-request run 49093689097 (head 50c27dbad798), against the sampled audit interval 2026-12-07..2026-12-12; one run and one sample, read for evidence, not a census. THE RUN, AS ITS LOG SHOWS: the fast-lane unit cache-HIT at first-parent ancestor fa4163de, but the fast-lane decision then classified full_own (the pull request's own changed paths fell under a recorded directory / fixed input prefix), so the run did a full run, built a FRESH gen-one native CLI, and walked with it -- so the identity in the restore keys is that fresh build's whole-compiler identity 1f3e1b3565...; the fast-lane cache hit did not supply the identity. THE COUNTS LINE the walk printed: `parse-verdict reuse: ancestor=none reused=0 miss_identity_absent=10825 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0`. TWO SEPARATE OBSTACLES, NOT ONE. (1) WINDOW REACHABILITY: miss_identity_absent=10825 with miss_entry_absent=0 means NO identity blob was restored at any of the 30 keys -- a lookup miss, not a failed comparison. The 30 located ordinals a0..a29 (anchor HEAD^1=74d78a22) include none of the six published parse-verdict shas, and the nearest live audit tip 0221b30e sits 49 first-parent commits behind the restored ancestor fa4163de (57 behind main tip), outside the 30-step lookback -- so no published unit was reachable in-window. (2) IDENTITY COMPATIBILITY, SEPARATE AND NEVER TESTED: miss_identity_mismatch=0, so no restored unit's identity was ever compared. The six published identities over the sampled interval are 594942c7@2b96a6ce(12-07), 625d0742@6c30003a(12-08), 09e734f0@eaca55ae(12-09), 09e734f0@b4de07cd(12-10), 4f7b6700@0001fe47(12-11), 0b704ffc@0221b30e(12-12): across the 5 consecutive daily-tip transitions the identity changed on 4 -- an observation of THIS sample, not a law. The identity is the whole-compiler digest (import closure of tokenize/parse/schema + their self-hosted emitted rust + src/v1/stage0_runtime + rustc), so it can differ between consecutive commits; 1f3e1b35 (this run's fresh build) is none of the six. WHAT THIS DOES NOT CLAIM: that reuse is impossible -- the model can express a hit (a tip in the window under the run's identity gives matching keys). It claims only that in this run window reachability failed and identity compatibility was never reached, and that as configured the pull-request restore chain reused 0. NOT THE CAUSE, RULED OUT WITH RECEIPTS: the daily scheduled audit is green and saving (run 49012596338, 2026-12-12, walk + save both success); the six live parse-verdict entries are all under ref=refs/heads/main (default-branch scope, PR-restorable, not a scope bug); the locator tried all 30 ordinals. REMEDY LEFT OPEN: publishing parse-verdict receipts on the main push lane beside the fast-lane push publish is ONE named proposal that would place a unit at the commits the lookback reaches, but it changes which events run/publish the walk and is held (msg_965b8461, default Hold on msg_0c1decad); it is not the only possible route and this row does not name it as the fix.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "gunbc.plans.read_set_convergence", decl_name: "read_set_convergence_plan") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.parse_verdict_restore", decl_name: "materialization_restore_chain_condition"),
+        control: Absent,
+        statement: "a result whose validity cannot be established is never served: a restore that found no compatible unit leaves no file, the verb reads a typed miss, and the run re-parses -- a miss is never a pass and never an error (gunbc.design_argument::fail_closed); any future reuse match must keep that",
+      },
+    ],
+    next: climbs_when(capability: "A demonstrated compatible reuse at green, UNDER THE CONTENT KEY: a pull request's v2-bootstrap parse walk reports reused > 0 from a content-keyed publication -- its receipts restored under the content key <compiler identity>-<population digest> -- both halves content, with no ancestor commit in any key and no build provenance beyond the compiler identity, which stays in the key exactly so another compiler's publication is a typed miss -- while the fail-closed miss behaviour is preserved: a restore that found no compatible unit stays a typed miss, never a pass and never an error. The key change itself is in the tree with this row's update; what still climbs the rung is the demonstration on the required path -- one pull-request run reporting reused > 0 whose verdicts are identical to a cold walk over the same population -- and then this row's move to Integrated, in the small follow-up that records the merge sha, the superseded declarations and the executed controls as its retained executions. Publishing parse-verdict receipts on the main push lane (gunbc.parse_verdict_publish, beside the fast-lane push publish) is a SEPARATE proposal, held by the operator (msg_965b8461, whose scope the operator fixed on 2026-12-13 as that push-lane proposal alone); it is not what this trigger waits on and it is not the only route. Semantic home is gunbc.plans.read_set_convergence row A2 (parse_verdict reuse), instance P3."),
+  },
+}
