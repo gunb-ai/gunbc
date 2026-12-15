@@ -1,0 +1,504 @@
+module test.claim.roadmap.roadmap_serve_standing_route_wet_witness
+
+
+import std.types { Bool, String, NonEmptyStr, List }
+import std.optional { Present, Absent }
+import std.content_hash { Fnv1a64Structural }
+import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
+import gunbc.principal_projection { PrincipalRef }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, srv2_preview_dashboard_instance }
+import gunbc.roadmap.roadmap_model {
+  RoadmapNode, RoadmapNodeId, RoadmapAcceptanceReceipt, node_criteria_digest,
+}
+import gunbc.roadmap.roadmap_spawner { doc_all_nodes }
+import gunbc.roadmap.roadmap_status {
+  RedControlEvidence, RedControlExecuted, HandbackEvidence, HandbackDelivered, RedObservedOnMain,
+}
+import gunbc.roadmap.roadmap_event_log {
+  EventPrincipal, EventPrincipalAuthenticated, AcceptancePrEvidence, AcceptedOnPullRequestHead,
+}
+import gunbc.roadmap.roadmap_issue_command {
+  IssueCommand, IssueCommandSubject, AcceptNode, issue_command_apply,
+}
+import gunbc.roadmap.roadmap_event_carrier {
+  RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance,
+  EventAppended, EventAlreadyPresent, EventAppendRefused,
+  CarrierClosed, CarrierSnapshotClose, SnapshotClosed, SnapshotNotOpened,
+}
+import test.claim.roadmap.roadmap_event_carrier_fixture {
+  RoadmapEventCarrierReady, RoadmapEventCarrierRefused,
+  roadmap_event_carrier_provision, roadmap_event_carrier_run_scoped,
+  RoadmapCarrierScopedMintRefused, RoadmapCarrierScopedRan,
+  RoadmapEventCarrierScratch, roadmap_event_carrier_sweep,
+  RoadmapCarrierSweepDone, RoadmapCarrierSweepRefused, RoadmapCarrierSweepFailed,
+  roadmap_carrier_seal_name, roadmap_carrier_seal_create, roadmap_carrier_seal_is_present,
+  roadmap_carrier_path_is_present, roadmap_carrier_teardown_is_complete,
+}
+import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
+import test.claim.roadmap.roadmap_authority_subtree_fixture {
+  fx_authority_subtree_doc, fx_multi_parent_ids,
+}
+import gunbc.roadmap.roadmap_authority {
+  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
+  roadmap_acceptance_event_history_load_over, roadmap_acceptance_receipts,
+  RoadmapAcceptanceReceiptsProjected, RoadmapAcceptanceReceiptsProjectionRefused,
+}
+import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection_for_instance }
+import extdeps.shell
+import gunbc.roadmap.roadmap_document { RoadmapDocument }
+import gunbc.roadmap.roadmap_serve { roadmap_serve_handle_over, DailyBodyRenderedUnderThisPlan, ServeWireResponse, serve_issue_close_response_over }
+import gunbc.roadmap.roadmap_operator_acceptance { OperatorPrReadback, PrReadbackUnavailable }
+import test.claim.roadmap.roadmap_operator_close_retire_witness { close_request_as_operator, node_param, close_body_ready }
+import gunbc.auth.request_authentication { IngressUnattested }
+import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
+
+fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
+
+fn wet_row_id() -> String { "namespace-legacy-choice-retirement" }
+
+fn wet_undeclared_id() -> String { "a-name-no-authority-declares" }
+
+data wet_accepted_by: String = "operator-one-sync-wet"
+data wet_accepted_on: String = "2026-12-14"
+data wet_pr_url: String = "https://github.com/gunb-ai/gunbc/pull/17953"
+data wet_pr_head: String = "280c053f3810813207ea54f586020dd128c7d5f6"
+data wet_operation: String = "wet-standing-acceptance-1"
+data wet_recorded_at: String = "2026-12-14T04:00:00Z"
+data wet_red_at: String = "0123456789abcdef0123456789abcdef01234567"
+data wet_green_at: String = "9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f"
+
+fn wet_principal() -> EventPrincipal {
+  EventPrincipalAuthenticated { ref: PrincipalRef {
+    authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr,
+    subject: "roadmap-serve-standing-route-wet-witness" as NonEmptyStr } }
+}
+
+fn wet_doc() -> RoadmapDocument {
+  fx_authority_subtree_doc(ids: fx_multi_parent_ids(), title: "wet standing")
+}
+
+fn wet_row_of(doc: RoadmapDocument) -> RoadmapNode? {
+  let rows = filter(doc_all_nodes(doc: doc), n => (n.node as String) == wet_row_id())
+  match rows.first() { Present { value } => Present { value: value }  Absent => Absent }
+}
+
+fn wet_row_digest(rn: RoadmapNode) -> Fnv1a64Structural? { node_criteria_digest(rn: rn) }
+
+fn wet_red_evidence() -> RedControlEvidence {
+  RedControlExecuted {
+    witness_module: "test.claim.roadmap.roadmap_serve_standing_route_wet_witness" as NonEmptyStr,
+    witness_fn: "the_served_issue_route_answers_200_with_the_acceptance_the_instances_own_carrier_states" as NonEmptyStr,
+    executed_on: "2026-12-13" as NonEmptyStr,
+    observation: RedObservedOnMain {
+      red_at: wet_red_at as NonEmptyStr, green_at: wet_green_at as NonEmptyStr,
+    },
+  }
+}
+
+fn wet_handback() -> HandbackEvidence {
+  HandbackDelivered {
+    first_artifact: "PR #17910, leaf L3 handback: the standing, the probe and the controls" as NonEmptyStr,
+    further_artifacts: [],
+  }
+}
+
+fn wet_receipt(rn: RoadmapNode, digest: Fnv1a64Structural) -> RoadmapAcceptanceReceipt {
+  RoadmapAcceptanceReceipt {
+    node: rn.node,
+    criteria_digest: digest,
+    red_control: wet_red_evidence(),
+    handback: wet_handback(),
+    accepted_by: wet_accepted_by as NonEmptyStr,
+    accepted_on: wet_accepted_on as NonEmptyStr,
+  }
+}
+
+fn issue_path(node_id: String) -> String { concat("/issue/", node_id) }
+
+data decoy_root: String = "/tmp/gunbc_l3_source_red_decoy"
+data decoy_accepted_by: String = "decoy-voice-not-this-claim"
+data decoy_accepted_on: String = "2026-12-13"
+data decoy_operation: String = "wet-standing-decoy-acceptance-1"
+data decoy_recorded_at: String = "2026-12-13T04:00:00Z"
+
+type DecoyAcquisition
+  = DecoyAcquired { root: FilePath, effects: List<String> }
+  | DecoyRefused { reason: String, effects: List<String> }
+
+fn decoy_acquire_plan(created: Bool, sealed: Bool, path: String) -> DecoyAcquisition {
+  if !created {
+    DecoyRefused { reason: "the decoy root could not be created owner-only (the name existed, or the disk refused)", effects: [] }
+  } else if !sealed {
+    DecoyRefused { reason: "the decoy root could not be sealed", effects: [] }
+  } else if path == "" {
+    DecoyRefused { reason: "the decoy root came back empty", effects: [] }
+  } else {
+    DecoyAcquired { root: path as FilePath, effects: ["provision", "append", "read-back", "sweep"] }
+  }
+}
+
+type DecoyOccupation
+  = DecoyFree
+  | DecoyRefuseBeforeCreate { reason: String }
+
+fn decoy_occupation(present: Bool, sealed: Bool) -> DecoyOccupation {
+  if !present {
+    DecoyFree
+  } else if sealed {
+    DecoyRefuseBeforeCreate { reason: join(["the decoy root ", decoy_root, " carries this fixture's seal (", roadmap_carrier_seal_name, "), so an invocation owns it; neither an ownership handover nor that run's termination is established here, so a live decoy is never swept: this run refuses the occupied decoy"], "") }
+  } else {
+    DecoyRefuseBeforeCreate { reason: join(["an entry sits at the decoy root ", decoy_root, " and carries no ownership seal (", roadmap_carrier_seal_name, "), so this fixture did not create it and will not remove it"], "") }
+  }
+}
+
+fn decoy_acquire() -> DecoyAcquisition {
+  match roadmap_carrier_path_is_present(path: decoy_root) {
+    false => match decoy_occupation(present: false, sealed: false) {
+      DecoyFree => decoy_create()
+      DecoyRefuseBeforeCreate { reason: r } => DecoyRefused { reason: r, effects: [] }
+    }
+    true => match roadmap_carrier_seal_is_present(root: decoy_root) {
+      false => match decoy_occupation(present: true, sealed: false) {
+        DecoyRefuseBeforeCreate { reason: r } => DecoyRefused { reason: join([r, "; nothing was created and nothing was removed"], ""), effects: [] }
+        DecoyFree => DecoyRefused { reason: "the occupation verdict said free for an existing unsealed entry, which is the guard answering its own question wrongly", effects: [] }
+      }
+      true => match decoy_occupation(present: true, sealed: true) {
+        DecoyRefuseBeforeCreate { reason: r } => DecoyRefused { reason: join([r, "; nothing was created and nothing was removed"], ""), effects: [] }
+        DecoyFree => DecoyRefused { reason: "the occupation verdict said free for an existing sealed entry, which is the guard answering its own question wrongly", effects: [] }
+      }
+    }
+  }
+}
+
+fn decoy_create() -> DecoyAcquisition {
+  match shell.Mkdir.NewOwnerOnly(path: decoy_root as FilePath).success {
+    false => DecoyRefused {
+      reason: join(["the decoy root could not be created owner-only at ", decoy_root, " (the name appeared between the provenance question and the exclusive create, or the disk refused); nothing was created and nothing was removed"], ""),
+      effects: [] }
+    true => match roadmap_carrier_seal_create(root: decoy_root) {
+      false => match shell.Remove.RecursiveForce(path: decoy_root as FilePath).success {
+        true => DecoyRefused {
+          reason: "the decoy root could not be sealed, and the directory this invocation exclusively created was taken back",
+          effects: [] }
+        false => DecoyRefused {
+          reason: "the decoy root could not be sealed AND could not be taken back",
+          effects: [] }
+      }
+      true => decoy_acquire_plan(created: true, sealed: true, path: decoy_root)
+    }
+  }
+}
+
+fn decoy_instance() -> HostDashboardInstance { fabric_fixture_instance(root: decoy_root) }
+
+fn decoy_scratch() -> RoadmapEventCarrierScratch {
+  RoadmapEventCarrierScratch { path: decoy_root, template: decoy_root }
+}
+
+fn decoy_append(layout: RoadmapEventCarrierLayout, rn: RoadmapNode, digest: Fnv1a64Structural) -> Bool {
+  let appended = issue_command_apply(
+    layout: layout,
+    command: AcceptNode {
+      subject: IssueCommandSubject {
+        node: rn.node, author: wet_principal(),
+        operation: decoy_operation as NonEmptyStr, expected: none },
+      receipt: RoadmapAcceptanceReceipt {
+        node: rn.node,
+        criteria_digest: digest,
+        red_control: wet_red_evidence(),
+        handback: wet_handback(),
+        accepted_by: decoy_accepted_by as NonEmptyStr,
+        accepted_on: decoy_accepted_on as NonEmptyStr,
+      },
+      evidence: AcceptedOnPullRequestHead {
+        pr_url: wet_pr_url as NonEmptyStr, head_sha: wet_pr_head as NonEmptyStr },
+    },
+    recorded_at: decoy_recorded_at)
+  let closed_cleanly = match appended.close {
+    SnapshotClosed => true
+    SnapshotNotOpened => false
+    SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => false
+  }
+  match appended.result {
+    EventAppendRefused { id: _, step, reason } =>
+      claim(join(["the decoy acceptance was refused at ", step, ": ", reason], ""), false)
+    EventAlreadyPresent { id: _ } =>
+      claim("a freshly acquired decoy carrier answered the decoy acceptance as already present", false)
+    EventAppended { id: _, published_as: _ } =>
+      claim("the decoy acceptance was appended and its private snapshot closed", closed_cleanly)
+  }
+}
+
+fn decoy_states_its_own(layout: RoadmapEventCarrierLayout) -> Bool {
+  match roadmap_acceptance_receipts(history: roadmap_acceptance_event_history_load_over(layout: layout)) {
+    RoadmapAcceptanceReceiptsProjected { receipts } =>
+      match filter(receipts, r => ((r.accepted_by as String) == decoy_accepted_by) && ((r.accepted_on as String) == decoy_accepted_on)).first() {
+        Present { value: _ } => true
+        Absent => claim("the decoy carrier does not state the acceptance this claim put into it", false)
+      }
+    RoadmapAcceptanceReceiptsProjectionRefused { detail } =>
+      claim(join(["the decoy carrier refused the read-back: ", detail], ""), false)
+  }
+}
+
+type DecoyStage
+  = DecoyUp { layout: RoadmapEventCarrierLayout, scratch: RoadmapEventCarrierScratch }
+  | DecoyAllocationRefused { reason: String, effects: List<String> }
+  | DecoyFailed { scratch: RoadmapEventCarrierScratch, reason: String }
+
+fn decoy_open(rn: RoadmapNode, digest: Fnv1a64Structural) -> DecoyStage {
+  match decoy_acquire() {
+    DecoyRefused { reason: reason, effects: effects } =>
+      DecoyAllocationRefused { reason: reason, effects: effects }
+    DecoyAcquired { root: root, effects: _ } => {
+      let scratch = decoy_scratch()
+      match roadmap_event_carrier_provision(instance: decoy_instance(), scratch: scratch) {
+        RoadmapEventCarrierRefused { step: step, detail: detail } =>
+          DecoyFailed { scratch: scratch, reason: join(["the decoy carrier refused to stand (", step, "): ", detail], "") }
+        RoadmapEventCarrierReady { instance: _, layout: layout, scratch: ready } =>
+          match decoy_append(layout: layout, rn: rn, digest: digest) {
+            false => DecoyFailed { scratch: ready, reason: "the decoy carrier would not take the decoy acceptance" }
+            true => match decoy_states_its_own(layout: layout) {
+              false => DecoyFailed { scratch: ready, reason: "the decoy carrier does not state the acceptance it was given" }
+              true => DecoyUp { layout: layout, scratch: ready }
+            }
+          }
+      }
+    }
+  }
+}
+
+fn decoy_close(scratch: RoadmapEventCarrierScratch, verdict: ProcessExit) -> ProcessExit {
+  let swept = roadmap_event_carrier_sweep(scratch: scratch)
+  match roadmap_carrier_teardown_is_complete(scratch: scratch, sweep: swept) {
+    true => verdict
+    false => match verdict {
+      ExitSuccess => exit_failure(reason: "the decoy root was left behind: the sweep did not take it back, or the root is still there")
+      ExitFailure { code: _, reason: reason } => exit_failure(reason: join(["the decoy root was left behind: the sweep did not take it back, or the root is still there; the judgement itself said: ", reason], ""))
+    }
+  }
+}
+
+fn decoy_is_silent_in(declared_body: String, unknown_body: String) -> Bool {
+  claim("the accepted page says nothing of the decoy voice", !string_contains(s: declared_body, pattern: decoy_accepted_by))
+    && claim("the accepted page says nothing of the decoy day", !string_contains(s: declared_body, pattern: decoy_accepted_on))
+    && claim("the not-found page says nothing of the decoy voice either", !string_contains(s: unknown_body, pattern: decoy_accepted_by))
+}
+
+
+test fn an_existing_decoy_is_refused_and_nothing_at_the_fixed_path_is_touched() -> Bool {
+  (match decoy_occupation(present: false, sealed: false) { DecoyFree => true  _ => false })
+    && (match decoy_occupation(present: true, sealed: true) {
+         DecoyRefuseBeforeCreate { reason } =>
+           string_contains(s: reason, pattern: "never swept") && string_contains(s: reason, pattern: decoy_root)
+         _ => false })
+    && (match decoy_occupation(present: true, sealed: false) {
+         DecoyRefuseBeforeCreate { reason } => string_contains(s: reason, pattern: "will not remove it")
+         _ => false })
+}
+
+fn drive(instance: HostDashboardInstance, plan: fn() -> RoadmapAuthorityProjection, node_id: String) -> ServeWireResponse {
+  roadmap_serve_handle_over(
+    instance: instance,
+    plan: plan,
+    daily_body: DailyBodyRenderedUnderThisPlan,
+    method: "GET",
+    path: issue_path(node_id: node_id),
+    body: "",
+    tailscale_identity: "",
+    ingress: IngressUnattested,
+    request_headers: [],
+    release_revision: deploy_witness_release_revision,
+  )
+}
+
+fn occurrences(haystack: String, needle: String) -> Int {
+  if needle == "" { 0 } else { count(haystack.split(needle)) - 1 }
+}
+
+fn yes_no(b: Bool) -> String { if b { "yes" } else { "no" } }
+
+fn carrier_read_words(layout: RoadmapEventCarrierLayout) -> String {
+  match roadmap_acceptance_receipts(history: roadmap_acceptance_event_history_load_over(layout: layout)) {
+    RoadmapAcceptanceReceiptsProjected { receipts } =>
+      match filter(receipts, r => (r.node as String) == wet_row_id()).first() {
+        Present { value: r } => join(["the carrier this claim was handed reads accepted_by \"", r.accepted_by as String, "\" and accepted_on \"", r.accepted_on as String, "\" for ", wet_row_id()], "")
+        Absent => join(["the carrier this claim was handed reads NO acceptance for ", wet_row_id()], "")
+      }
+    RoadmapAcceptanceReceiptsProjectionRefused { detail } =>
+      join(["the carrier read-back refused: ", detail], "")
+  }
+}
+
+fn wet_failure_receipt(layout: RoadmapEventCarrierLayout, declared_body: String, digest_text: String, declared_status: Int, unknown_status: Int) -> String {
+  join([
+    "judgement failed; ", carrier_read_words(layout: layout),
+    "; the page for ", wet_row_id(), " states the claim voice \"", wet_accepted_by, "\": ",
+    yes_no(string_contains(s: declared_body, pattern: wet_accepted_by)),
+    ", the claim day \"", wet_accepted_on, "\": ",
+    yes_no(string_contains(s: declared_body, pattern: wet_accepted_on)),
+    ", the derived digest \"", digest_text, "\": ",
+    yes_no(string_contains(s: declared_body, pattern: digest_text)),
+    "; the decoy must be silent in these bytes, yet it names the decoy voice \"", decoy_accepted_by, "\": ",
+    yes_no(string_contains(s: declared_body, pattern: decoy_accepted_by)),
+    " and the decoy day \"", decoy_accepted_on, "\": ",
+    yes_no(string_contains(s: declared_body, pattern: decoy_accepted_on)),
+    "; the two drives answered: declared id ", wet_row_id(), " status ", to_string(declared_status),
+    ", unknown id ", wet_undeclared_id(), " status ", to_string(unknown_status),
+    " (the not-found answer must be 404, not 200 and not 410)"], "")
+}
+
+fn wet_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout) -> ProcessExit {
+  let doc = wet_doc()
+  match wet_row_of(doc: doc) {
+    Absent => exit_failure(reason: join(["the subtree fixture does not carry the row this claim accepts (", wet_row_id(), ")"], ""))
+    Present { value: rn } => {
+      match wet_row_digest(rn: rn) {
+        Absent => exit_failure(reason: join(["the declared row ", wet_row_id(), " carries no criteria digest, so no acceptance can name one"], ""))
+        Present { value: digest } => {
+        let digest_text = digest.digest as String
+        let appended = issue_command_apply(
+          layout: layout,
+          command: AcceptNode {
+            subject: IssueCommandSubject {
+              node: rn.node, author: wet_principal(),
+              operation: wet_operation as NonEmptyStr, expected: none },
+            receipt: wet_receipt(rn: rn, digest: digest),
+            evidence: AcceptedOnPullRequestHead {
+              pr_url: wet_pr_url as NonEmptyStr, head_sha: wet_pr_head as NonEmptyStr },
+          },
+          recorded_at: wet_recorded_at)
+        match appended.result {
+          EventAppendRefused { id: _, step, reason } =>
+            exit_failure(reason: join(["the modelled acceptance command refused at ", step, ": ", reason], ""))
+          EventAlreadyPresent { id: _ } =>
+            exit_failure(reason: join(["a freshly provisioned carrier answered this claim's acceptance for ", wet_row_id(), " as already present"], ""))
+          EventAppended { id: _, published_as: _ } => {
+            let closed_cleanly = match appended.close {
+              SnapshotClosed => true
+              SnapshotNotOpened => false
+              SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => false
+            }
+            let decoy = decoy_open(rn: rn, digest: digest)
+            let real_plan = roadmap_plan_projection_for_instance(instance: instance)
+            let fold_facts = match real_plan {
+              RoadmapAuthorityProjected { doc: fold_doc, accepted: fold_accepted, withheld: _, receipt_mismatched: _ } => {
+                let fold_rows = doc_all_nodes(doc: fold_doc)
+                claim("the real plan fold ADMITS the acceptance this claim recorded: the row rides the projection's accepted list",
+                  any(fold_accepted, a => (a as String) == wet_row_id()))
+                  && claim("and the fold DROPS it from the active document: the frontier subtraction scheduling reads is untouched",
+                    !any(fold_rows, n => (n.node as String) == wet_row_id()))
+                  && claim("the fold's document still carries the frontier (it did not collapse to nothing)", count(fold_rows) > 0)
+              }
+              RoadmapAuthorityProjectionRefused { detail: _ } =>
+                claim("the real plan fold refused this claim's scratch carrier: the route would answer 503, which is not this label's verdict", false)
+            }
+            let declared = drive(instance: instance, plan: fn() { real_plan }, node_id: wet_row_id())
+            let unknown = drive(instance: instance, plan: fn() { real_plan }, node_id: wet_undeclared_id())
+            let declared_status = declared.status
+            let declared_body = declared.body
+            let unknown_status = unknown.status
+            let unknown_body = unknown.body
+            let accepted_class = "acceptance-standing-answer accepted"
+            let judged =
+              claim("the acceptance was appended and its private snapshot closed", closed_cleanly)
+              && fold_facts
+              && claim("the declared id is answered 200", declared_status == 200)
+              && claim("the page prints exactly one acceptance standing", occurrences(haystack: declared_body, needle: "acceptance-standing-answer") == 1)
+              && claim("and it is the accepted arm", occurrences(haystack: declared_body, needle: accepted_class) == 1)
+              && claim("the answer states WHO accepted, from the event this claim wrote", string_contains(s: declared_body, pattern: wet_accepted_by))
+              && claim("it states WHEN, from that event", string_contains(s: declared_body, pattern: wet_accepted_on))
+              && claim("it states the criteria digest the declared row derives", string_contains(s: declared_body, pattern: digest_text))
+              && claim("an id no plan declares is answered 404, not 200 and not 410", unknown_status == 404)
+              && claim("the not-found answer names the id it could not find", string_contains(s: unknown_body, pattern: wet_undeclared_id()))
+              && claim("and the unknown answer carries no acceptance standing at all", !string_contains(s: unknown_body, pattern: "acceptance-standing-answer"))
+              && claim("the unknown answer states no acceptance at all, so it cannot be this claim's leaking through", !string_contains(s: unknown_body, pattern: wet_accepted_by))
+              && decoy_is_silent_in(declared_body: declared_body, unknown_body: unknown_body)
+            match decoy {
+              DecoyAllocationRefused { reason: reason, effects: effects } =>
+                if count(effects) == 0 {
+                  exit_failure(reason: join(["the decoy allocation refused (", reason, ") and planned no effect, so the route's second possible source was never on the host and the discriminator could not run"], ""))
+                } else {
+                  exit_failure(reason: "a refused decoy allocation carried planned effects, which is the defect the pure guard exists to prevent")
+                }
+              DecoyFailed { scratch: scratch, reason: reason } =>
+                decoy_close(scratch: scratch, verdict: exit_failure(reason: reason))
+              DecoyUp { layout: _, scratch: scratch } =>
+                match judged {
+                  true => decoy_close(scratch: scratch, verdict: ExitSuccess)
+                  false => decoy_close(scratch: scratch, verdict: exit_failure(
+                    reason: wet_failure_receipt(
+                      layout: layout,
+                      declared_body: declared_body,
+                      digest_text: digest_text,
+                      declared_status: declared_status,
+                      unknown_status: unknown_status)))
+                }
+            }
+          }
+        }
+        }
+      }
+    }
+  }
+}
+
+test fn the_served_issue_route_answers_200_with_the_acceptance_the_instances_own_carrier_states() -> ProcessExit {
+  match roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_serve_standing_route_wet.XXXXXX" as NonEmptyStr,
+    body: fn(scratch) {
+      let instance = fabric_fixture_instance(root: scratch.path)
+      match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+        RoadmapEventCarrierRefused { step: step, detail: detail } =>
+          exit_failure(reason: join(["the fixture refused to stand the carrier up at ", step, ": ", detail], ""))
+        RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } =>
+          wet_judgement(instance: provisioned, layout: roadmap_event_carrier_layout_for_instance(instance: provisioned))
+      }
+    }
+  ) {
+    RoadmapCarrierScopedMintRefused { detail: detail } =>
+      exit_failure(reason: join(["the scratch mint refused: ", detail], ""))
+    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+      match judged {
+        ExitSuccess =>
+          if torn_down {
+            ExitSuccess
+          } else {
+            exit_failure(reason: "the body held but the scratch was not torn down")
+          }
+        ExitFailure { code: _, reason: reason } =>
+          if torn_down {
+            exit_failure(reason: reason)
+          } else {
+            exit_failure(reason: join([reason, "; the scratch was not torn down either"], ""))
+          }
+      }
+  }
+}
+
+test fn closing_an_accepted_node_is_refused_by_state_not_answered_as_unknown() -> Bool {
+  let node_id = wet_row_id()
+  let accepted_plan = fn() {
+    RoadmapAuthorityProjected {
+      doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [] },
+      accepted: [node_id as NonEmptyStr as RoadmapNodeId], withheld: [], receipt_mismatched: [],
+    }
+  }
+  let blind_read: fn(String, Int) -> OperatorPrReadback = fn(_repo, _n) {
+    PrReadbackUnavailable { cause: "witness: the frontier guard must refuse before any readback is attempted" as NonEmptyStr }
+  }
+  let closed_accepted = serve_issue_close_response_over(
+    instance: srv2_preview_dashboard_instance(), plan: accepted_plan,
+    request: close_request_as_operator(body: close_body_ready, node_id: node_id),
+    params: node_param(node_id), read: blind_read)
+  let closed_undeclared = serve_issue_close_response_over(
+    instance: srv2_preview_dashboard_instance(), plan: accepted_plan,
+    request: close_request_as_operator(body: close_body_ready, node_id: wet_undeclared_id()),
+    params: node_param(wet_undeclared_id()), read: blind_read)
+  closed_accepted.status == 409
+    && claim("the accepted close names the node", string_contains(s: closed_accepted.body, pattern: node_id))
+    && claim("and its ACCEPTED state", string_contains(s: closed_accepted.body, pattern: "is already accepted"))
+    && claim("and never the unknown bytes", !string_contains(s: closed_accepted.body, pattern: "unknown node"))
+    && closed_undeclared.status == 404
+    && claim("while the undeclared close keeps today's unknown bytes", string_contains(s: closed_undeclared.body, pattern: "close refused: unknown node"))
+}

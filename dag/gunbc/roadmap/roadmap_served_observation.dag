@@ -329,11 +329,18 @@ fn served_observation_workflow_surface_for_instance(instance: HostDashboardInsta
 }
 
 fn served_observation_standings_surface_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
-  served_observation_standings_surface_over_read(
-    plan: plan,
-    observed_at: observed_at,
-    identity: identity,
-    read: served_head_read_after_close(read: roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))))
+  match plan {
+    RoadmapAuthorityProjectionRefused { detail: _ } =>
+      served_observation_standings_surface_over_read(
+        plan: plan, observed_at: observed_at, identity: identity,
+        read: StandingsAtHeadUnobserved { step: "plan", reason: "the plan refused; the carrier was never read" })
+    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      served_observation_standings_surface_over_read(
+        plan: plan,
+        observed_at: observed_at,
+        identity: identity,
+        read: served_head_read_after_close(read: roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))))
+  }
 }
 
 fn served_observation_standings_surface_over_read(plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity, read: RoadmapStandingsAtHead) -> ServedObservationSurface {

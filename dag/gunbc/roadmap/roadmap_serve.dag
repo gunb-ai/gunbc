@@ -150,14 +150,18 @@ import gunbc.roadmap.roadmap_launch_admission {
 }
 import gunbc.roadmap.roadmap_page { issue_detail_not_found_page,
   roadmap_fleet_page,
-  issue_detail_page_for, issue_detail_node_exists,
+  issue_detail_page_for, issue_detail_nodes,
+  issue_route_answer, RouteAnswered, RouteUnknown, RouteRefused,
+  issue_frontier_state, issue_frontier_is_active, FrontierAccepted, FrontierWithheld, FrontierRefused,
   event_principal_display_with_profile, EventPrincipalNamed, EventPrincipalUndisplayable,
 }
 import gunbc.roadmap.roadmap_authority {
   RoadmapAuthorityProjection,
   RoadmapAuthorityProjectionRefused,
   RoadmapAuthorityProjected,
+  roadmap_acceptance_event_history_load_over, roadmap_retired_node_ids_load_over, roadmap_acceptance_receipts,
 }
+import gunbc.roadmap.roadmap_serve_standing { roadmap_issue_acceptance_standing }
 import gunbc.roadmap.roadmap_operator_acceptance {
   OperatorPrRow, OperatorPrReadback, PrRoster, PrReadbackUnavailable,
   OperatorCloseInputs, OperatorCloseWrite, OperatorCloseRefusal,
@@ -713,8 +717,11 @@ fn serve_issue_detail_response_over(
 ) -> ServeHttpResponse {
   let node_id = path_param_value(params: params, name: "node_id")
   let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
-  if !issue_detail_node_exists(proj: plan, node_id: node_id) { serve_page_response_with_status(page: issue_detail_not_found_page(node_id: node_id, viewer: ""), status: 404) }
-  else { match serve_history_after_snapshot_close(read: roadmap_events_read(layout: layout, node: node_id as NonEmptyStr as RoadmapNodeId)) {
+  match issue_route_answer(proj: plan, node_id: node_id) {
+    RouteRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8,
+      body: join(["issue not answerable for ", node_id, ": the authority projection is refused: ", d, "\n"], ""))
+    RouteUnknown => serve_page_response_with_status(page: issue_detail_not_found_page(node_id: node_id, viewer: ""), status: 404)
+    RouteAnswered => { match serve_history_after_snapshot_close(read: roadmap_events_read(layout: layout, node: node_id as NonEmptyStr as RoadmapNodeId)) {
     EventsReadRefused { node: _, step, reason } => serve_text_response(status: 503, content_type: text_plain_utf8,
       body: join(["Issue history unavailable at ", step, ": ", reason, ". No revision-pinned mutations are available."], ""))
     EventsRead { node: _, envelopes } => {
@@ -742,6 +749,11 @@ fn serve_issue_detail_response_over(
           WorkflowAttemptsObserved { attempts: _ } => none
           WorkflowAttemptsRefused { reason: r } => Present { value: r }
         }
+        let acceptance_standing = roadmap_issue_acceptance_standing(
+          plan: plan, nodes: issue_detail_nodes(proj: plan),
+          acceptance: fn() { roadmap_acceptance_receipts(history: roadmap_acceptance_event_history_load_over(layout: layout)) },
+          retired: fn() { roadmap_retired_node_ids_load_over(layout: layout) },
+          node_id: node_id)
         let page = issue_detail_page_for(proj: plan, node_id: node_id, attempts: attempts,
           attempts_refused: attempts_refused,
           standings: StandingsObserved { rows: [NodeStandingRow { node_id: node_id, standing: standing, assignment: state.assignment }] },
@@ -751,13 +763,14 @@ fn serve_issue_detail_response_over(
             current_revision_hex: served_current_revision_hex(launch: launch)),
           events: envelopes,
           viewer: authenticated_viewer_label(evidence: request.security.authentication), recents: recents, command_context: context,
-          profiles: serve_profiles_for_instance(instance: instance))
+          profiles: serve_profiles_for_instance(instance: instance), standing: acceptance_standing)
         let response = serve_page_response_with_status(page: page, status: 200)
         response
       }
       }
     }
   } }
+  }
 }
 
 fn serve_profiles_for_instance(instance: HostDashboardInstance) -> List<PrincipalProfile> {
@@ -776,8 +789,13 @@ fn serve_issue_assignment_context_over(
   let node_id = path_param_value(params: params, name: "node_id")
   match request.security.authentication {
     GoogleOidcSession { session } =>
-      if !issue_detail_node_exists(proj: plan, node_id: node_id) {
-        serve_text_response(status: 404, content_type: text_plain_utf8, body: "Issue not found.")
+      if !issue_frontier_is_active(proj: plan, node_id: node_id) {
+        match issue_frontier_state(proj: plan, node_id: node_id) {
+          FrontierAccepted => serve_text_response(status: 409, content_type: text_plain_utf8, body: join(["Issue not available: ", node_id, " is already accepted."], ""))
+          FrontierWithheld => serve_text_response(status: 409, content_type: text_plain_utf8, body: join(["Issue not available: ", node_id, " is withheld from the frontier."], ""))
+          FrontierRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["Cannot answer for ", node_id, ": the authority projection is refused: ", d], ""))
+          _ => serve_text_response(status: 404, content_type: text_plain_utf8, body: "Issue not found.")
+        }
       } else {
         let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
         match serve_history_after_snapshot_close(read: roadmap_events_read(layout: layout, node: node_id as NonEmptyStr as RoadmapNodeId)) {
@@ -855,7 +873,14 @@ fn serve_issue_assign_response_over(
     Deny { refusal } => serve_text_response(status: 403, content_type: text_plain_utf8, body: access_refusal_reason(refusal: refusal))
     Permit => {
       let proj = plan()
-      if !issue_detail_node_exists(proj: proj, node_id: node_id) { serve_text_response(status: 404, content_type: text_plain_utf8, body: "issue not found") }
+      if !issue_frontier_is_active(proj: proj, node_id: node_id) {
+        match issue_frontier_state(proj: proj, node_id: node_id) {
+          FrontierAccepted => serve_text_response(status: 409, content_type: text_plain_utf8, body: join(["assign refused: ", node_id, " is already accepted\n"], ""))
+          FrontierWithheld => serve_text_response(status: 409, content_type: text_plain_utf8, body: join(["assign refused: ", node_id, " is withheld from the frontier\n"], ""))
+          FrontierRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["assign refused: ", node_id, ": the authority projection is refused: ", d, "\n"], ""))
+          _ => serve_text_response(status: 404, content_type: text_plain_utf8, body: "issue not found")
+        }
+      }
       else { serve_issue_assign_permitted(instance: instance, plan: proj, request: request, node_id: node_id, observed_at: human_write_observed_at(security: request.security)) }
     }
   }
@@ -925,7 +950,14 @@ fn serve_issue_close_response_over(
     Deny { refusal } => serve_text_response(status: 403, content_type: text_plain_utf8, body: access_refusal_reason(refusal: refusal))
     Permit => {
       let proj = plan()
-      if !issue_detail_node_exists(proj: proj, node_id: node_id) { serve_text_response(status: 404, content_type: text_plain_utf8, body: "close refused: unknown node\n") }
+      if !issue_frontier_is_active(proj: proj, node_id: node_id) {
+        match issue_frontier_state(proj: proj, node_id: node_id) {
+          FrontierAccepted => serve_text_response(status: 409, content_type: text_plain_utf8, body: join(["close refused: ", node_id, " is already accepted\n"], ""))
+          FrontierWithheld => serve_text_response(status: 409, content_type: text_plain_utf8, body: join(["close refused: ", node_id, " is withheld from the frontier\n"], ""))
+          FrontierRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["close refused: ", node_id, ": the authority projection is refused: ", d, "\n"], ""))
+          _ => serve_text_response(status: 404, content_type: text_plain_utf8, body: "close refused: unknown node\n")
+        }
+      }
       else { match authenticated_write_author_principal(security: request.security) {
         Absent => serve_text_response(status: 403, content_type: text_plain_utf8, body: "authenticated principal required")
         Present { value: author } => match roadmap_plan_node_ticket(proj: proj, node_id: node_id) {
@@ -1093,7 +1125,14 @@ fn serve_issue_retire_response_over(
     Deny { refusal } => serve_text_response(status: 403, content_type: text_plain_utf8, body: access_refusal_reason(refusal: refusal))
     Permit => {
       let proj = plan()
-      if !issue_detail_node_exists(proj: proj, node_id: node_id) { serve_text_response(status: 404, content_type: text_plain_utf8, body: "retire refused: unknown node\n") }
+      if !issue_frontier_is_active(proj: proj, node_id: node_id) {
+        match issue_frontier_state(proj: proj, node_id: node_id) {
+          FrontierAccepted => serve_text_response(status: 409, content_type: text_plain_utf8, body: join(["retire refused: ", node_id, " is already accepted\n"], ""))
+          FrontierWithheld => serve_text_response(status: 409, content_type: text_plain_utf8, body: join(["retire refused: ", node_id, " is withheld from the frontier\n"], ""))
+          FrontierRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["retire refused: ", node_id, ": the authority projection is refused: ", d, "\n"], ""))
+          _ => serve_text_response(status: 404, content_type: text_plain_utf8, body: "retire refused: unknown node\n")
+        }
+      }
       else { match authenticated_write_author_principal(security: request.security) {
         Absent => serve_text_response(status: 403, content_type: text_plain_utf8, body: "authenticated principal required")
         Present { value: author } => {
@@ -1323,8 +1362,11 @@ fn serve_issue_comment_response_over(
     observed_at: fn() { human_write_observed_at(security: request.security) }) {
     Deny { refusal } => serve_text_response(status: 403, content_type: text_plain_utf8, body: access_refusal_reason(refusal: refusal))
     Permit =>
-      if !issue_detail_node_exists(proj: plan(), node_id: node_id) { serve_text_response(status: 404, content_type: text_plain_utf8, body: "issue not found") }
-      else { serve_issue_comment_permitted(instance: instance, request: request, node_id: node_id, observed_at: human_write_observed_at(security: request.security)) }
+      match issue_route_answer(proj: plan(), node_id: node_id) {
+        RouteRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["comment refused: ", node_id, ": the authority projection is refused: ", d, "\n"], ""))
+        RouteUnknown => serve_text_response(status: 404, content_type: text_plain_utf8, body: "issue not found")
+        RouteAnswered => serve_issue_comment_permitted(instance: instance, request: request, node_id: node_id, observed_at: human_write_observed_at(security: request.security))
+      }
   }
 }
 
