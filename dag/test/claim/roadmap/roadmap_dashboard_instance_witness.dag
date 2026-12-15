@@ -1,6 +1,7 @@
 module test.claim.roadmap.roadmap_dashboard_instance_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev, fleet_admitted_revision_source, InheritStageWorker, InheritStageAcceptanceSource
+}
 import std.optional { Present, Absent }
 import std.types { Bool, String, NonEmptyStr, FilePath, Port }
 import gunbc.roadmap.dashboard_instance_directories { dashboard_instance_directory_demands }
@@ -35,21 +36,22 @@ import gunbc.host.host_layout {
 }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_spawn_mode { roadmap_belt_production_spawn_mode }
-import gunbc.roadmap.roadmap_dashboard_instance { DeclaredStore
-  dashboard_instance_own_directory_demands, macbook_local_dashboard_instance,
+import gunbc.roadmap.roadmap_dashboard_instance {
+  DeclaredStore,
+  dashboard_instance_own_directory_demands,
+  macbook_local_dashboard_instance,
   dashboard_instance_converged_ref,
   DashboardServeBinaryOrigin,
   DeclaredBuiltBinary,
   CargoReleaseOfInstanceCheckout,
   BuildInPlaceFromAdmittedRevision,
-  WorkerIsServiceUser,
   dispatch_base_branch,
   prod_role_realization,
-  fleet_admitted_revision_source,
   HostDashboardInstance,
   DashboardObserveOnly,
   DashboardActuating,
-  DashboardInstanceProvisionOp, DashboardEnsureGitSharedRepositoryPosture,
+  DashboardInstanceProvisionOp,
+  DashboardEnsureGitSharedRepositoryPosture,
   DashboardMigrateGitWorkerSubtree,
   DashboardHydrateControllerHistory,
   DashboardPrepareGitBundle,
@@ -881,7 +883,7 @@ fn witness_production_slot(
     actuation: DashboardActuating,
     actuator_host: "macbook" as NonEmptyStr,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: fleet_admitted_revision_source,
+    admitted_revision: InheritStageAcceptanceSource,
     toolchain: srv1_linux_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -890,7 +892,7 @@ fn witness_production_slot(
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: Present { value: roadmap_belt_production_spawn_mode },
     directory_owner: srv1_live_dashboard_instance().directory_owner,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: DeclaredStore { root: none },
   }
 }
@@ -1268,7 +1270,7 @@ fn outside_instance_claiming_live_id_on_live_footprint() -> HostDashboardInstanc
     belt_max_concurrent: live.belt_max_concurrent,
     belt_spawn_mode_override: live.belt_spawn_mode_override,
     directory_owner: live.directory_owner,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: live.materialization_store_root,
   }
 }

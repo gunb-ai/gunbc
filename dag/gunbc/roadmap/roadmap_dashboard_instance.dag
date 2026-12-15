@@ -31,8 +31,13 @@ import gunbc.roadmap.roadmap_attempt_state_move_rows { attempt_state_move_rows }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, roadmap_belt_production_spawn_mode }
 import gunbc.roadmap.roadmap_deployment_stage {
   DeploymentStage, Prod, Stage, Test, Dev, DashboardStoreSelection, InheritStageStore, DeclaredStore,
+  WorkerIdentity, WorkerIsServiceUser, WorkerDedicatedAccount,
+  DashboardWorkerAccountSelection, InheritStageWorker, DeclaredWorkerAccount,
+  DashboardAdmittedRevisionSource, DashboardAcceptanceSourceSelection,
+  InheritStageAcceptanceSource, DeclaredAcceptanceSource, fleet_admitted_revision_source,
   deployment_stage_spawn_mode, deployment_stage_dispatch_admitted,
-  deployment_stage_materialization_store_root,
+  deployment_stage_materialization_store_root, deployment_stage_worker_account,
+  deployment_stage_acceptance_source,
 }
 import std.algebra { trim }
 import extdeps.access.posix {
@@ -82,7 +87,6 @@ import gunbc.deployment_risk {
   macbook_local_deployment,
   fleet_compute_hermetic_deployment,
 }
-import gunbc.fleet.fleet_main_revision { fleet_landed_main_ref_name }
 import gunbc.provider_account {
   AdmittedAccountBinding,
   CodexAccountSelection,
@@ -178,7 +182,7 @@ type DashboardSourceSeed
 // admitted_revision.ref_name, read where convergence wrote it. The seed arm carries no ref of its own, so the
 // plan and the preflight cannot name different revisions (one fact, one place, section 3).
 fn dashboard_instance_converged_ref(instance: HostDashboardInstance) -> NonEmptyStr {
-  instance.admitted_revision.ref_name as NonEmptyStr
+  dashboard_instance_acceptance_source(instance: instance).ref_name as NonEmptyStr
 }
 
 // THE ADMITTED BINDING IS A FIELD, NOT A CHECK SOMEONE MAY RUN. gunbc.provider_account models which
@@ -322,7 +326,13 @@ type HostDashboardInstance {
   actuation: DashboardActuationPosture
   actuator_host: NonEmptyStr
   source_seed: DashboardSourceSeed
-  admitted_revision: DashboardAdmittedRevisionSource
+  // WHICH AUTHORITY ADMITS A REVISION FOR THIS INSTANCE, declared as a stage selection (L3):
+  // InheritStageAcceptanceSource takes the stage's source (the fleet answer, origin/main);
+  // DeclaredAcceptanceSource names the row's own admitting ref -- the way the srv1 lab, macbook-local
+  // and the srv2-deploy rehearsal keep their deliberately-advanced refs, each a visible act with a
+  // receipt in the reflog, never a bypass (the full argument rides with the type on the ladder).
+  // Every consumer asks dashboard_instance_acceptance_source, never this field.
+  admitted_revision: DashboardAcceptanceSourceSelection
   toolchain: DashboardToolchain
   // THE WORKER SESSION'S MEMORY CAP, AND NOTHING ELSE: the dispatched worker unit's MemoryMax
   // (roadmap_dispatch_actuator) and the per-seat reservation of the AgentSessionPool
@@ -389,7 +399,13 @@ type HostDashboardInstance {
   // lab, which opts in; srv1 prod keeps WorkerIsServiceUser until an operator qualifies the
   // lab and decides the cutover, at which point this field is deleted and the worker is always the
   // dedicated account. The group of a distinct worker_user is the shared attempt group.
-  worker: WorkerIdentity
+  // THE ACCOUNT A DISPATCHED WORKER UNIT RUNS AS, declared as a stage selection (L3):
+  // InheritStageWorker takes the stage's worker-account default; DeclaredWorkerAccount is the way a
+  // row opts into another arm. The dedicated-arm shadow migration itself is
+  // gunbc.design_argument::replacement_migration (see the type's header on the ladder); the cutover
+  // deletes the selection field beside the defaults it reads. Every consumer asks
+  // dashboard_instance_worker_identity, never this field.
+  worker: DashboardWorkerAccountSelection
   materialization_store_root: DashboardStoreSelection
 }
 
@@ -411,31 +427,6 @@ type HostDashboardInstance {
 // Dissolution trigger: that repoint. Until then this is one authority with a derived copy beside
 // it, which is a weaker guarantee than one authority alone and is recorded as such.
 
-// WHICH AUTHORITY ADMITS A REVISION FOR THIS INSTANCE -- a required field, so that no instance can
-// exist without answering it.
-//
-// The launch gate asks whether the tree an instance dispatches from is the ADMITTED revision, and
-// until the fleet-desired withdrawal the answer came from refs/fleet/desired; it is now origin/main. That
-// is the right authority for a fleet host and the wrong question for a development checkout, which
-// is not a fleet member and whose HEAD is ahead of the admitted fleet revision by construction --
-// that being the entire point of a development checkout.
-//
-// The refusal that must NOT be built here is the exempting one. "Skip the revision gate for local
-// instances" is a toggle whose only effect is to proceed as if the refusal had not fired, which is
-// the escape hatch gunbc.design_argument::fail_closed names; it would also make the gate untestable on the one machine a
-// human iterates on. So the gate keeps its exact form -- HEAD compared against a named ref, drift
-// refuses, unobserved refuses -- and only the NAMED REF varies. A development instance points at a
-// ref in its own repository that the operator advances deliberately; dispatching from a tree nobody
-// admitted stays refused, and admitting your own tree becomes a visible act with a receipt in the
-// reflog rather than a bypass with no trace.
-//
-// It is a record rather than a coproduct because both fields are genuinely free: the pair is
-// (which remote advertises it, which ref it is), and a closed variant set would have to be widened
-// for every future admitting authority while carrying no fact the pair does not already carry.
-type DashboardAdmittedRevisionSource {
-  remote: String
-  ref_name: GitRef
-}
 
 // THE INSTANCE'S RISK CLASS, derived through the one switchable row. Nothing else may answer it.
 fn dashboard_instance_risk_class(instance: HostDashboardInstance) -> DeploymentRiskClass {
@@ -474,12 +465,32 @@ fn dashboard_instance_store_root(instance: HostDashboardInstance) -> Materializa
   }
 }
 
-// The fleet's authority is origin/main: a revision is admitted when it has landed on the default
-// branch. Named here rather than spelled at each instance so the fleet answer stays one value.
-data fleet_admitted_revision_source: DashboardAdmittedRevisionSource = DashboardAdmittedRevisionSource {
-  remote: "origin",
-  ref_name: fleet_landed_main_ref_name as GitRef,
+// THE ACCOUNT THE WORKER UNIT RUNS AS, RESOLVED ONCE (deployment-stage-ladder L3). The row declares a
+// DashboardWorkerAccountSelection: InheritStageWorker takes the stage's worker-account default;
+// DeclaredWorkerAccount is explicit. Every consumer -- the account, the writable ownership, the unit
+// confinement, the apply legs, the attempt-state store -- asks THIS accessor and never the field, so
+// no consumer can re-decide what the stage already answers.
+fn dashboard_instance_worker_identity(instance: HostDashboardInstance) -> WorkerIdentity {
+  match instance.worker {
+    InheritStageWorker => deployment_stage_worker_account(instance.stage)
+    DeclaredWorkerAccount { identity } => identity
+  }
 }
+
+// THE AUTHORITY THAT ADMITS THIS INSTANCE'S REVISIONS, RESOLVED ONCE (deployment-stage-ladder L3).
+// THE ANSWER THE RELEASE RECORD CONSUMES (R1 L3; R2 instances-deploy-only-through-the-release-pair-
+// route reads the admitted source from here -- one place, no re-spelling). The row declares a
+// DashboardAcceptanceSourceSelection: InheritStageAcceptanceSource takes the stage's source (the
+// fleet answer); DeclaredAcceptanceSource is the row's own admitting ref, kept by the rows that
+// admit against a deliberately-advanced ref (the srv1 lab, macbook-local, the srv2-deploy rehearsal).
+// Every consumer asks THIS accessor and never the field.
+fn dashboard_instance_acceptance_source(instance: HostDashboardInstance) -> DashboardAdmittedRevisionSource {
+  match instance.admitted_revision {
+    InheritStageAcceptanceSource => deployment_stage_acceptance_source(instance.stage)
+    DeclaredAcceptanceSource { source } => source
+  }
+}
+
 
 // A dashboard is an explicit host instance, not an ambient serve process. One value moves the
 // source repository, local Git origin, attempt-worktree root, semantic execution-capability
@@ -1321,7 +1332,7 @@ fn macbook_local_dashboard_instance() -> HostDashboardInstance {
     actuation: DashboardActuating,
     actuator_host: "macbook" as NonEmptyStr,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: macbook_local_admitted_revision_source,
+    admitted_revision: DeclaredAcceptanceSource { source: macbook_local_admitted_revision_source },
     toolchain: macbook_local_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -1330,7 +1341,7 @@ fn macbook_local_dashboard_instance() -> HostDashboardInstance {
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: macbook_local_directory_owner,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: MacbookLocal } } },
   }
 }
@@ -1431,7 +1442,7 @@ fn srv1_live_dashboard_instance() -> HostDashboardInstance {
     actuation: DashboardActuating,
     actuator_host: "macbook" as NonEmptyStr,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: fleet_admitted_revision_source,
+    admitted_revision: InheritStageAcceptanceSource,
     toolchain: srv1_linux_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -1440,7 +1451,7 @@ fn srv1_live_dashboard_instance() -> HostDashboardInstance {
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: linux_service_directory_owner(),
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: InheritStageStore,
   }
 }
@@ -1699,10 +1710,10 @@ fn isolated_dashboard_instance(
       history_remote: "origin" as NonEmptyStr,
     },
     actuation: actuation, actuator_host: actuator_host,
-    admitted_revision: fleet_admitted_revision_source,
+    admitted_revision: InheritStageAcceptanceSource,
     dispatch_base_ref: "origin/main" as NonEmptyStr,
     publication_base_branch: "main" as NonEmptyStr,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     provision_parent_root: dashboard_home_provision_parent_root,
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
@@ -1725,7 +1736,7 @@ fn isolated_dashboard_instance_admitting(
   source_seed: DashboardSourceSeed,
   actuation: DashboardActuationPosture,
   actuator_host: NonEmptyStr,
-  admitted_revision: DashboardAdmittedRevisionSource,
+  admitted_revision: DashboardAcceptanceSourceSelection,
   // The ref a fresh attempt forks from, named PER INSTANCE: the srv1 lab names its admitted ref
   // (refs/gunbc/srv1-lab-admitted) so its attempts fork from the revision it actually serves --
   // "origin/main" there was a third spelling of an already-forked meaning, and once convergence
@@ -1733,7 +1744,7 @@ fn isolated_dashboard_instance_admitting(
   // moves again (silent staleness, worse than today).
   dispatch_base_ref: NonEmptyStr,
   publication_base_branch: NonEmptyStr,
-  worker: WorkerIdentity,
+  worker: DashboardWorkerAccountSelection,
   provision_parent_root: FilePath,
   belt_max_concurrent: Nat,
   belt_spawn_mode_override: SpawnMode?,
@@ -1828,7 +1839,7 @@ fn srv1_lab_dashboard_instance() -> HostDashboardInstance {
     },
     actuation: DashboardActuating,
     actuator_host: "srv1" as NonEmptyStr,
-    admitted_revision: srv1_lab_admitted_revision_source,
+    admitted_revision: DeclaredAcceptanceSource { source: srv1_lab_admitted_revision_source },
     dispatch_base_ref: srv1_lab_admitted_revision_source.ref_name as NonEmptyStr,
     publication_base_branch: srv1_lab_publication_base_branch,
     // THE SRV1 LAB'S WORKER IS THE SERVICE USER (test stage's local-validation value,
@@ -1836,7 +1847,7 @@ fn srv1_lab_dashboard_instance() -> HostDashboardInstance {
     // as longa s the cutover is planned"). This replaces the lab-branch commit
     // 2aaa88e4b5e "lab only: srv1 lab workers run as the service user so they can compile and test
     // locally." Planned cutover: lab-workers-validate-on-the-remote-compile-route.
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     provision_parent_root: srv1_dashboard_lab_provision_parent,
     // THE SRV1 LAB WIDENS TO 6. Operator ruling 2026-11-04, held as the row
     // gunbc.design_ruling.belt_concurrency_is_a_per_instance_fact (concurrency is a per-instance fact read
@@ -1990,7 +2001,7 @@ fn srv2_deploy_dashboard_instance() -> HostDashboardInstance {
     actuation: DashboardActuating,
     actuator_host: srv2_host_layout().host_identity,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: srv2_deploy_admitted_revision_source,
+    admitted_revision: DeclaredAcceptanceSource { source: srv2_deploy_admitted_revision_source },
     toolchain: srv1_linux_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -1999,7 +2010,7 @@ fn srv2_deploy_dashboard_instance() -> HostDashboardInstance {
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: linux_service_directory_owner(),
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: Srv2Deploy } } },
   }
 }
@@ -2138,7 +2149,7 @@ fn fleet_compute_hermetic_dashboard_instance_at(workspace: FilePath, frame: Int,
     actuation: DashboardObserveOnly,
     actuator_host: "ghrunner-hermetic" as NonEmptyStr,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: fleet_admitted_revision_source,
+    admitted_revision: InheritStageAcceptanceSource,
     toolchain: toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -2147,7 +2158,7 @@ fn fleet_compute_hermetic_dashboard_instance_at(workspace: FilePath, frame: Int,
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: fleet_compute_hermetic_directory_owner,
-    worker: WorkerIsServiceUser,
+    worker: InheritStageWorker,
     materialization_store_root: DeclaredStore { root: Present { value: FrameJobWorkspace { frame: frame } } },
   }
 }
@@ -2334,19 +2345,9 @@ fn dashboard_instance_footprint_paths(instance: HostDashboardInstance) -> List<F
 // empty-directory refusal that guards the source tree (gunbc.live_deploy.retract_legs retract_dispatch_root_paths).
 data dashboard_dispatch_worktree_member: NonEmptyStr = "dispatch-worktree-root" as NonEmptyStr
 
-// THE WORKER'S IDENTITY IS A DECLARED TWO-ARM SUM, NOT A COMPARISON OF USER NAMES. WorkerIsServiceUser is the
-// STAGED form of a replacement migration (gunbc.design_argument::replacement_migration, gap-intolerant boundary): the worker runs as
-// the instance's service user (X). WorkerDedicatedAccount is Y: gunbc.fleet.fleet_posix_accounts
-// fleet_posix_worker_user in the shared attempt group, both read from that row, so no instance can name a
-// third account or another group. Y runs in shadow on the srv1 lab; the cutover (an operator decision
-// after the lab qualifies) deletes the first arm and this sum with it.
-type WorkerIdentity
-  = WorkerIsServiceUser
-  | WorkerDedicatedAccount
-
 // The account the worker unit runs as, derived from the arm.
 fn dashboard_instance_worker_user(instance: HostDashboardInstance) -> NonEmptyStr {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => instance.directory_owner.user
     WorkerDedicatedAccount => fleet_posix_worker_user.name
   }
@@ -2355,14 +2356,14 @@ fn dashboard_instance_worker_user(instance: HostDashboardInstance) -> NonEmptySt
 // OWNER OF A DIRECTORY THE WORKER WRITES: the service user keeps ownership; a dedicated worker's group is the
 // shared attempt group. The staged arm keeps the pre-existing pair, so prod's directories are unchanged.
 fn dashboard_instance_worker_writable_owner(instance: HostDashboardInstance) -> PosixOwnerNames {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => instance.directory_owner
     WorkerDedicatedAccount => PosixOwnerNames { user: instance.directory_owner.user, group: fleet_posix_worker_shared_group_name }
   }
 }
 
 fn dashboard_instance_worker_writable_mode(instance: HostDashboardInstance, staged: DeclaredDirectoryMode) -> DeclaredDirectoryMode {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => staged
     WorkerDedicatedAccount => DirectoryOwnerGroupWritableSetgid
   }
@@ -2387,7 +2388,7 @@ fn dashboard_instance_worker_writable_mode(instance: HostDashboardInstance, stag
 // group is still foreign, and every other stage keeps ForeignOwnershipRefuses, so prod's "ownership is
 // never adopted" is untouched.
 fn dashboard_instance_worker_writable_group_adoption(instance: HostDashboardInstance) -> OwnedDirectoryGroupAdoption {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => match instance.stage {
       Test => SameUserRegroupFromPriorGroup { prior_group: fleet_posix_worker_shared_group_name }
       Prod => ForeignOwnershipRefuses
@@ -2547,7 +2548,7 @@ fn is_dashboard_git_worker_directory_demand(t: OwnedDirectoryTarget) -> Bool {
 data dashboard_git_worktrees_child: NonEmptyStr = ".git/worktrees"
 
 fn dashboard_instance_worker_git_directories(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => map(dashboard_git_worker_directory_children, child => OwnedDirectoryDeclared {
       member: dashboard_git_worker_directory_member(child: child),
@@ -2624,7 +2625,7 @@ data dashboard_git_worker_unwritable_children: List<NonEmptyStr> = [
 ] as List<NonEmptyStr>
 
 fn dashboard_instance_worker_git_unwritable_paths(instance: HostDashboardInstance) -> List<FilePath> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => map(
       dashboard_git_worker_unwritable_children,
@@ -2851,7 +2852,7 @@ fn dashboard_git_worker_subtree_acl_grants(instance: HostDashboardInstance, chil
 // THE GRANTS OF EVERY SUBTREE OF A DEDICATED-WORKER INSTANCE, in children order; none on an instance whose worker
 // is the service user, which has no subtree demands at all.
 fn dashboard_instance_worker_git_subtree_acl_grants(instance: HostDashboardInstance, reader: PosixUser?) -> List<DirectoryAclGrant> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => flat_map(dashboard_git_worker_directory_children, child => dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: reader))
   }
@@ -2904,7 +2905,7 @@ fn dashboard_instance_worker_git_subtree_migration(
   group: NonEmptyStr,
   reader: PosixUser?,
 ) -> List<ArgvCommand> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     // THE DECLARED WHOLE-REPO ORDER: re-group EVERY subtree first, then grant the modes on every
     // subtree. That order is itself part of the contract the claims assert (group membership must be
@@ -3019,7 +3020,7 @@ fn dashboard_git_maintenance_timer_unit_name(instance: HostDashboardInstance) ->
 // the sweep to another repository, and an ambient `gc.auto` must not make the nightly sweep
 // conditional on a threshold nobody declared.
 fn dashboard_git_maintenance_exec_commands(instance: HostDashboardInstance) -> List<ArgvCommand> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       git_repack_quiet_command(repo: instance.repo_root),
@@ -3353,7 +3354,7 @@ fn dashboard_git_worker_directory_mode_is_unmigrated(mode: FileMode) -> Bool {
 // write there (#13942); they run under the instance principal -- the account the apply's enrolled SSH
 // user is on the lab, which is also the repository's owner.
 fn dashboard_ensure_git_shared_repository_posture(instance: HostDashboardInstance) -> List<ArgvCommand> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       git_shared_repository_group_config_command(repo: instance.repo_root),
@@ -3618,7 +3619,7 @@ fn dashboard_instance_inbox_directories(instance: HostDashboardInstance) -> List
 // owned_directory_apply_steps), observed by dashboard_instance_observe. A service-user instance
 // declares neither: its unit enters nothing it does not own.
 fn dashboard_instance_provision_parent_directory(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       OwnedDirectoryDeclared {
@@ -3633,7 +3634,7 @@ fn dashboard_instance_provision_parent_directory(instance: HostDashboardInstance
 }
 
 fn dashboard_instance_root_directory(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
-  match instance.worker {
+  match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       OwnedDirectoryDeclared {
@@ -3928,7 +3929,7 @@ fn dashboard_instance_provision_plan(instance: HostDashboardInstance) -> List<Da
       },
     ]
   }
-  let shared_git_posture = match instance.worker {
+  let shared_git_posture = match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
       DashboardEnsureGitSharedRepositoryPosture { repo: instance.repo_root },

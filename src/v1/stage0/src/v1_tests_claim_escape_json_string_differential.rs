@@ -61,7 +61,7 @@ pub fn vej_expected(cp: i64) -> String {
 
 pub fn vej_agrees(cp: i64) -> bool {
     match (*crate::std_unicode_scalar::from_code_point(cp.clone())).clone() {
-        Result::Ok { value: t, .. } => {
+        crate::std_error_primitives::Result::Ok { value: t, .. } => {
             (crate::v1_compiler_emit_core_support::escape_json_string(v1_rt::concat(
                 "a".to_string(),
                 v1_rt::concat(t.clone(), "b".to_string()),
@@ -70,7 +70,7 @@ pub fn vej_agrees(cp: i64) -> bool {
                 v1_rt::concat(vej_expected(cp.clone()), "b".to_string()),
             ))
         }
-        Result::Err { value: _, .. } => false,
+        crate::std_error_primitives::Result::Err { value: _, .. } => false,
     }
 }
 

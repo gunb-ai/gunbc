@@ -76,18 +76,6 @@ pub struct ResolveFuncSigsResult {
     pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct SigsAccum {
-    pub signatures: Rc<HashMap<String, Rc<ResolvedFuncSig>>>,
-    pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct CallEdge {
-    pub caller: String,
-    pub callee: String,
-}
-
 pub fn flatten_parent_envs(
     direct_parents: Rc<Vec<Rc<ResolvedFuncEnv>>>,
 ) -> Rc<Vec<Rc<ResolvedFuncEnv>>> {
@@ -204,13 +192,14 @@ pub struct CallableCandidate {
 
 pub fn callable_identity_label(identity: Rc<CallableIdentity>) -> String {
     match (*identity.clone()).clone() {
-        CallableIdentity::DeclaredCallable {
-            identity: identity, ..
+        crate::v1_compiler_infer_sigs::CallableIdentity::DeclaredCallable {
+            identity: identity,
+            ..
         } => v1_rt::concat(
             v1_rt::concat(identity.owner_module_path.clone(), ".".to_string()),
             identity.decl_name.clone(),
         ),
-        CallableIdentity::BuiltinCallable {
+        crate::v1_compiler_infer_sigs::CallableIdentity::BuiltinCallable {
             primitive_name: prim,
             ..
         } => v1_rt::concat(
@@ -275,37 +264,80 @@ pub enum CallTargetOutcome {
 
 pub fn call_target_is_locally_bound(outcome: Rc<CallTargetOutcome>) -> bool {
     match (*outcome.clone()).clone() {
-        CallTargetOutcome::LocallyBoundCallee { .. } => true,
-        CallTargetOutcome::DeclaredCallableResolved { .. } => false,
-        CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => false,
-        CallTargetOutcome::BuiltinCallableResolved { .. } => false,
-        CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
-        CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
-        CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => true,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableResolved { .. } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableIdentityResolved {
+            ..
+        } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved {
+            name: _, ..
+        } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous {
+            candidates: _,
+            ..
+        } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing {
+            name: _,
+            ..
+        } => false,
     }
 }
 
 pub fn call_target_local_binding(outcome: Rc<CallTargetOutcome>) -> Option<Rc<TypeBinding>> {
     match (*outcome.clone()).clone() {
-        CallTargetOutcome::LocallyBoundCallee { binding: b, .. } => Some(b.clone()),
-        CallTargetOutcome::DeclaredCallableResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::BuiltinCallableResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::CallableUnresolved { name: _, .. } => std::option::Option::None,
-        CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => std::option::Option::None,
-        CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee {
+            binding: b, ..
+        } => Some(b.clone()),
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableResolved { .. } => {
+            std::option::Option::None
+        }
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableIdentityResolved {
+            ..
+        } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => {
+            std::option::Option::None
+        }
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved {
+            name: _, ..
+        } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous {
+            candidates: _,
+            ..
+        } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing {
+            name: _,
+            ..
+        } => std::option::Option::None,
     }
 }
 
 pub fn call_target_declared_sig(outcome: Rc<CallTargetOutcome>) -> Option<Rc<ResolvedFuncSig>> {
     match (*outcome.clone()).clone() {
-        CallTargetOutcome::DeclaredCallableResolved { sig: s, .. } => Some(s.clone()),
-        CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::BuiltinCallableResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::LocallyBoundCallee { .. } => std::option::Option::None,
-        CallTargetOutcome::CallableUnresolved { name: _, .. } => std::option::Option::None,
-        CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => std::option::Option::None,
-        CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableResolved {
+            sig: s,
+            ..
+        } => Some(s.clone()),
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableIdentityResolved {
+            ..
+        } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => {
+            std::option::Option::None
+        }
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => {
+            std::option::Option::None
+        }
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved {
+            name: _, ..
+        } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous {
+            candidates: _,
+            ..
+        } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing {
+            name: _,
+            ..
+        } => std::option::Option::None,
     }
 }
 
@@ -339,14 +371,17 @@ pub enum DerivedCalleeSig {
 
 pub fn func_sig_for_derivation(lookup: Rc<FuncSigLookup>) -> Rc<DerivedCalleeSig> {
     match (*lookup.clone()).clone() {
-        FuncSigLookup::FuncSigResolved { sig, .. } => {
+        crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigResolved { sig, .. } => {
             Rc::new(DerivedCalleeSig::DerivedFromSig { sig: sig.clone() })
         }
-        FuncSigLookup::FuncSigUnresolved => Rc::new(DerivedCalleeSig::NoDerivableSig {
-            reason: Rc::new(NoDerivableSigReason::DerivationSigUnresolved),
-        }),
-        FuncSigLookup::FuncSigAmbiguous {
-            candidates: cands, ..
+        crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigUnresolved => {
+            Rc::new(DerivedCalleeSig::NoDerivableSig {
+                reason: Rc::new(NoDerivableSigReason::DerivationSigUnresolved),
+            })
+        }
+        crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigAmbiguous {
+            candidates: cands,
+            ..
         } => Rc::new(DerivedCalleeSig::NoDerivableSig {
             reason: Rc::new(NoDerivableSigReason::DerivationSigAmbiguous {
                 candidates: cands.clone(),
@@ -389,99 +424,23 @@ pub fn parent_closure_callable_candidates(
     )
 }
 
-pub fn owner_module_leaf_callable_candidates(
-    env: Rc<ResolvedFuncEnv>,
-    owner: String,
-    leaf: String,
-) -> Rc<Vec<Rc<CallableCandidate>>> {
-    {
-        let self_owner = if (owner.clone() == "".to_string()) {
-            env.name.clone()
-        } else {
-            owner.clone()
-        };
-        let self_matches =
-            ((env.name.clone() == owner.clone()) || (owner.clone() == "".to_string()));
-        let self_hits = if self_matches.clone() {
-            match v1_rt::map_get(&env.local.clone(), leaf.clone()) {
-                Some(sig) => Rc::new(vec![Rc::new(CallableCandidate {
-                    identity: Rc::new(CallableIdentity::DeclaredCallable {
-                        identity: Rc::new(DeclaredCallableIdentity {
-                            owner_module_path: self_owner.clone(),
-                            decl_name: leaf.clone(),
-                        }),
-                    }),
-                    sig: sig.clone(),
-                })]),
-                std::option::Option::None => Rc::new(vec![]),
-            }
-        } else {
-            Rc::new(vec![])
-        };
-        env.parents.clone().iter().cloned().fold(
-            self_hits.clone(),
-            |acc: Rc<Vec<Rc<CallableCandidate>>>, p: Rc<ResolvedFuncEnv>| {
-                if (p.name.clone() == owner.clone()) {
-                    match v1_rt::map_get(&p.local.clone(), leaf.clone()) {
-                        Some(sig) => v1_rt::concat(
-                            acc.clone(),
-                            Rc::new(vec![Rc::new(CallableCandidate {
-                                identity: Rc::new(CallableIdentity::DeclaredCallable {
-                                    identity: Rc::new(DeclaredCallableIdentity {
-                                        owner_module_path: owner.clone(),
-                                        decl_name: leaf.clone(),
-                                    }),
-                                }),
-                                sig: sig.clone(),
-                            })]),
-                        ),
-                        std::option::Option::None => acc.clone(),
-                    }
-                } else {
-                    acc.clone()
-                }
-            },
-        )
-    }
-}
-
 pub fn decide_callable_candidates(candidates: Rc<Vec<Rc<CallableCandidate>>>) -> Rc<FuncSigLookup> {
-    match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new(
-        {
-            let mut __result = Vec::new();
-            for c in candidates.iter().cloned() {
-                __result.push(callable_identity_label(c.identity.clone()));
-            }
-            __result
-        },
-    )))
-    .clone()
-    {
-        ModulePathBindingProjection::ModulePathBindingMiss => {
-            Rc::new(FuncSigLookup::FuncSigUnresolved)
-        }
-        ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => {
-            match candidates.clone().first().cloned() {
-                Some(only) => match (*only.identity.clone()).clone() {
-                    CallableIdentity::DeclaredCallable {
-                        identity: identity, ..
-                    } => Rc::new(FuncSigLookup::FuncSigResolved {
-                        sig: only.sig.clone(),
-                        declared: identity.clone(),
-                    }),
-                    CallableIdentity::BuiltinCallable {
-                        primitive_name: _, ..
-                    } => Rc::new(FuncSigLookup::FuncSigUnresolved),
-                },
-                std::option::Option::None => Rc::new(FuncSigLookup::FuncSigUnresolved),
-            }
-        }
-        ModulePathBindingProjection::ModulePathBindingAmbiguous { owners: _, .. } => {
-            Rc::new(FuncSigLookup::FuncSigAmbiguous {
-                candidates: candidates.clone(),
-            })
-        }
-    }
+    match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new({ let mut __result = Vec::new(); for c in candidates.iter().cloned() { __result.push(callable_identity_label(c.identity.clone())); } __result }))).clone() {
+    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingMiss => Rc::new(FuncSigLookup::FuncSigUnresolved),
+    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => match candidates.clone().first().cloned() {
+    Some(only) => match (*only.identity.clone()).clone() {
+    crate::v1_compiler_infer_sigs::CallableIdentity::DeclaredCallable { identity: identity, .. } => Rc::new(FuncSigLookup::FuncSigResolved {
+    sig: only.sig.clone(),
+    declared: identity.clone(),
+}),
+    crate::v1_compiler_infer_sigs::CallableIdentity::BuiltinCallable { primitive_name: _, .. } => Rc::new(FuncSigLookup::FuncSigUnresolved),
+},
+    std::option::Option::None => Rc::new(FuncSigLookup::FuncSigUnresolved),
+},
+    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingAmbiguous { owners: _, .. } => Rc::new(FuncSigLookup::FuncSigAmbiguous {
+    candidates: candidates.clone(),
+}),
+}
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -600,130 +559,78 @@ pub fn none_resolved_sig_with_owner() -> Option<Rc<ResolvedSigWithOwner>> {
     std::option::Option::None
 }
 
-pub fn collect_func_call_edges(
-    items: Rc<Vec<Rc<Node>>>,
+pub fn local_callees_in_expr(
+    body: Rc<Node>,
     local_func_set: Rc<HashMap<String, bool>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<CallEdge>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for item in items.iter().cloned() {
-            __result.extend(
-                (*if (((item.params.clone().len() as i64) > 0)
-                    && (item.body.clone() != std::option::Option::None))
-                {
-                    collect_calls_in_expr(
-                        crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()),
-                        item.body.clone().clone().unwrap(),
-                        local_func_set.clone(),
-                        source_indices.clone(),
-                    )
-                } else {
-                    Rc::new(vec![])
-                })
-                .iter()
-                .cloned(),
-            );
-        }
-        __result
-    })
-}
-
-pub fn collect_calls_in_expr(
-    caller: String,
-    texpr: Rc<Node>,
-    local_func_set: Rc<HashMap<String, bool>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<CallEdge>>> {
+) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let this_edges = match (*texpr.expr_data.clone()).clone() {
-            ExprData::ExprCall { .. } => {
-                let f =
-                    crate::v1_std_core::expr_call_func_at(texpr.clone(), source_indices.clone());
-                if crate::v1_compiler_infer_types::emit_map_has(local_func_set.clone(), f.clone()) {
-                    Rc::new(vec![Rc::new(CallEdge {
-                        caller: caller.clone(),
-                        callee: f.clone(),
-                    })])
+        let here = match (*body.expr_data.clone()).clone() {
+            crate::v1_std_core::ExprData::ExprCall { .. } => {
+                let name =
+                    crate::v1_std_core::expr_call_func_at(body.clone(), source_indices.clone());
+                if crate::v1_compiler_infer_types::emit_map_has(
+                    local_func_set.clone(),
+                    name.clone(),
+                ) {
+                    Rc::new(vec![name.clone()])
                 } else {
                     Rc::new(vec![])
                 }
             }
             _ => Rc::new(vec![]),
         };
-        let child_edges = Rc::new({
-            let mut __result = Vec::new();
-            for child in texpr.children.clone().iter().cloned() {
-                __result.extend(
-                    (*collect_calls_in_expr(
-                        caller.clone(),
-                        child.clone(),
-                        local_func_set.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        let result = v1_rt::concat(this_edges.clone(), child_edges.clone());
-        result
+        v1_rt::concat(
+            here.clone(),
+            Rc::new({
+                let mut __result = Vec::new();
+                for child in body.children.clone().iter().cloned() {
+                    __result.extend(
+                        (*local_callees_in_expr(
+                            child.clone(),
+                            local_func_set.clone(),
+                            source_indices.clone(),
+                        ))
+                        .iter()
+                        .cloned(),
+                    );
+                }
+                __result
+            }),
+        )
     })
 }
 
-pub fn func_reaches_self(
-    root: String,
-    current: String,
-    call_edges: Rc<Vec<Rc<CallEdge>>>,
-    visited: Rc<HashMap<String, bool>>,
-) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if crate::v1_compiler_infer_types::emit_map_has(visited.clone(), current.clone()) {
-            false
-        } else {
-            {
-                let next_visited = v1_rt::rc_map_insert(visited.clone(), current.clone(), true);
-                let callees = Rc::new({
-                    let mut __result = Vec::new();
-                    for e in Rc::new({
-                        let mut __result = Vec::new();
-                        for e in call_edges.iter().cloned() {
-                            if (e.caller.clone() == current.clone()) {
-                                __result.push(e);
-                            }
-                        }
-                        __result
-                    })
-                    .iter()
-                    .cloned()
-                    {
-                        __result.push(e.callee.clone());
+pub fn collect_func_call_edges(
+    functions: Rc<Vec<Rc<Node>>>,
+    local_func_set: Rc<HashMap<String, bool>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, Rc<Vec<String>>>> {
+    {
+        let initial = v1_rt::rc_empty_map::<String, Rc<Vec<String>>>();
+        functions.iter().cloned().fold(
+            initial.clone(),
+            |acc: Rc<HashMap<String, Rc<Vec<String>>>>, item: Rc<Node>| {
+                let caller =
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone());
+                let calls = local_callees_in_expr(
+                    item.body.clone().clone().unwrap(),
+                    local_func_set.clone(),
+                    source_indices.clone(),
+                );
+                match v1_rt::map_get(&acc, caller.clone()) {
+                    Some(previous) => v1_rt::rc_map_insert(
+                        acc.clone(),
+                        caller.clone(),
+                        v1_rt::concat(previous.clone(), calls.clone()),
+                    ),
+                    std::option::Option::None => {
+                        v1_rt::rc_map_insert(acc.clone(), caller.clone(), calls.clone())
                     }
-                    __result
-                });
-                {
-                    let mut __found = false;
-                    for c in callees.iter().cloned() {
-                        if if (c.clone() == root.clone()) {
-                            true
-                        } else {
-                            func_reaches_self(
-                                root.clone(),
-                                c.clone(),
-                                call_edges.clone(),
-                                next_visited.clone(),
-                            )
-                        } {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
                 }
-            }
-        }
-    })
+            },
+        )
+    }
 }
 
 pub fn build_name_set(names: Rc<Vec<String>>) -> Rc<HashMap<String, bool>> {
@@ -748,106 +655,43 @@ pub fn declared_to_resolved(dsig: Rc<DeclaredFuncSig>) -> Rc<ResolvedFuncSig> {
 
 pub fn topo_resolve_loop(
     mut __tco_loop_remaining: Rc<Vec<String>>,
-    mut __tco_loop_resolved: Rc<HashMap<String, Rc<ResolvedFuncSig>>>,
+    mut __tco_loop_signatures: Rc<HashMap<String, Rc<ResolvedFuncSig>>>,
     mut __tco_loop_declared_sigs: Rc<HashMap<String, Rc<DeclaredFuncSig>>>,
-    mut __tco_loop_call_edges: Rc<Vec<Rc<CallEdge>>>,
-    mut __tco_loop_local_func_set: Rc<HashMap<String, bool>>,
+    mut __tco_loop_callees: Rc<HashMap<String, Rc<Vec<String>>>>,
     mut __tco_loop_module_name: String,
     mut __tco_loop_diagnostics: Rc<Vec<Rc<ErrorNode>>>,
-    mut __tco_loop_parent_envs: Rc<Vec<Rc<ResolvedFuncEnv>>>,
-    mut __tco_loop_fuel: i64,
-) -> Rc<ResolveFuncSigsResult> {
+) -> Rc<Vec<Rc<ErrorNode>>> {
     {
         loop {
             #[allow(unused_mut)]
             let mut remaining = __tco_loop_remaining;
             #[allow(unused_mut)]
-            let mut resolved = __tco_loop_resolved;
+            let mut signatures = __tco_loop_signatures;
             #[allow(unused_mut)]
             let mut declared_sigs = __tco_loop_declared_sigs;
             #[allow(unused_mut)]
-            let mut call_edges = __tco_loop_call_edges;
-            #[allow(unused_mut)]
-            let mut local_func_set = __tco_loop_local_func_set;
+            let mut callees = __tco_loop_callees;
             #[allow(unused_mut)]
             let mut module_name = __tco_loop_module_name;
             #[allow(unused_mut)]
             let mut diagnostics = __tco_loop_diagnostics;
-            #[allow(unused_mut)]
-            let mut parent_envs = __tco_loop_parent_envs;
-            #[allow(unused_mut)]
-            let mut fuel = __tco_loop_fuel;
             if ((remaining.clone().len() as i64) == 0) {
-                {
-                    let all_resolved = Rc::new(v1_rt::map_values(&declared_sigs))
-                        .iter()
-                        .cloned()
-                        .fold(
-                            resolved.clone(),
-                            |acc: Rc<HashMap<String, Rc<ResolvedFuncSig>>>,
-                             dsig: Rc<DeclaredFuncSig>| {
-                                if (dsig.inferred.clone() != std::option::Option::None) {
-                                    v1_rt::rc_map_insert(
-                                        acc,
-                                        dsig.name.clone(),
-                                        declared_to_resolved(dsig.clone()),
-                                    )
-                                } else {
-                                    acc
-                                }
-                            },
-                        );
-                    return Rc::new(ResolveFuncSigsResult {
-                        func_env: Rc::new(ResolvedFuncEnv {
-                            name: module_name.clone(),
-                            local: all_resolved.clone(),
-                            parents: parent_envs.clone(),
-                        }),
-                        diagnostics: diagnostics.clone(),
-                    });
-                }
+                return diagnostics.clone();
             }
+            let pending = build_name_set(remaining.clone());
             let ready = Rc::new({
                 let mut __result = Vec::new();
-                for fn_name in remaining.iter().cloned() {
-                    if {
-                        let local_callees = Rc::new({
-                            let mut __result = Vec::new();
-                            for c in Rc::new({
-                                let mut __result = Vec::new();
-                                for e in Rc::new({
-                                    let mut __result = Vec::new();
-                                    for e in call_edges.iter().cloned() {
-                                        if (e.caller.clone() == fn_name.clone()) {
-                                            __result.push(e);
-                                        }
-                                    }
-                                    __result
-                                })
-                                .iter()
-                                .cloned()
-                                {
-                                    __result.push(e.callee.clone());
-                                }
-                                __result
-                            })
-                            .iter()
-                            .cloned()
-                            {
-                                if crate::v1_compiler_infer_types::emit_map_has(
-                                    local_func_set.clone(),
-                                    c.clone(),
-                                ) {
-                                    __result.push(c);
-                                }
-                            }
-                            __result
-                        });
-                        {
+                for name in remaining.iter().cloned() {
+                    if match v1_rt::map_get(&callees, name.clone()) {
+                        std::option::Option::None => true,
+                        Some(calls) => {
                             let mut __all = true;
-                            for c in local_callees.iter().cloned() {
-                                if !(v1_rt::map_get(&resolved, c.clone())
-                                    != std::option::Option::None)
+                            for callee in calls.iter().cloned() {
+                                if !(!crate::v1_compiler_infer_types::emit_map_has(
+                                    pending.clone(),
+                                    callee.clone(),
+                                ) && (v1_rt::map_get(&signatures, callee.clone())
+                                    != std::option::Option::None))
                                 {
                                     __all = false;
                                     break;
@@ -856,160 +700,76 @@ pub fn topo_resolve_loop(
                             __all
                         }
                     } {
-                        __result.push(fn_name);
+                        __result.push(name);
                     }
                 }
                 __result
             });
-            if ((ready.clone().len() as i64) == 0) {
-                {
-                    let cycle_accum = remaining.iter().cloned().fold(
-                        Rc::new(SigsAccum {
-                            signatures: resolved.clone(),
-                            diagnostics: Rc::new(vec![]),
-                        }),
-                        |acc: Rc<SigsAccum>, fn_name: String| match v1_rt::map_get(
-                            &declared_sigs,
-                            fn_name.clone(),
-                        ) {
-                            Some(dsig) => {
-                                if (dsig.inferred.clone() != std::option::Option::None) {
-                                    Rc::new(SigsAccum {
-                                        signatures: v1_rt::rc_map_insert(
-                                            acc.signatures.clone(),
-                                            fn_name.clone(),
-                                            declared_to_resolved(dsig.clone()),
-                                        ),
-                                        diagnostics: acc.diagnostics.clone(),
-                                    })
-                                } else {
-                                    Rc::new(SigsAccum {
-                                        signatures: acc.signatures.clone(),
-                                        diagnostics: v1_rt::rc_list_push(
-                                            acc.diagnostics.clone(),
-                                            crate::v1_std_core::make_error_node(
-                                                Rc::new(CompilerDiagnostic::MissingAnnotation {
-                                                    fn_name: fn_name.clone(),
-                                                    what: "return type (recursive)".to_string(),
-                                                    span: crate::v1_std_core::no_span(),
-                                                }),
-                                                module_name.clone(),
-                                            ),
-                                        ),
-                                    })
-                                }
-                            }
-                            std::option::Option::None => acc.clone(),
-                        },
-                    );
-                    let all_resolved = Rc::new(v1_rt::map_values(&declared_sigs))
-                        .iter()
-                        .cloned()
-                        .fold(
-                            cycle_accum.signatures.clone(),
-                            |acc: Rc<HashMap<String, Rc<ResolvedFuncSig>>>,
-                             dsig: Rc<DeclaredFuncSig>| {
-                                if (dsig.inferred.clone() != std::option::Option::None) {
-                                    v1_rt::rc_map_insert(
-                                        acc,
-                                        dsig.name.clone(),
-                                        declared_to_resolved(dsig.clone()),
-                                    )
-                                } else {
-                                    acc
-                                }
-                            },
-                        );
-                    return Rc::new(ResolveFuncSigsResult {
-                        func_env: Rc::new(ResolvedFuncEnv {
-                            name: module_name.clone(),
-                            local: all_resolved.clone(),
-                            parents: parent_envs.clone(),
-                        }),
-                        diagnostics: v1_rt::concat(
-                            diagnostics.clone(),
-                            cycle_accum.diagnostics.clone(),
-                        ),
-                    });
-                }
-            }
-            let ready_accum = ready.iter().cloned().fold(
-                Rc::new(SigsAccum {
-                    signatures: resolved.clone(),
-                    diagnostics: diagnostics.clone(),
-                }),
-                |acc: Rc<SigsAccum>, fn_name: String| match v1_rt::map_get(
+            let blocked = ((ready.clone().len() as i64) == 0);
+            let batch = if blocked.clone() {
+                remaining.clone()
+            } else {
+                ready.clone()
+            };
+            let what = if blocked.clone() {
+                "return type (recursive)".to_string()
+            } else {
+                "return type".to_string()
+            };
+            let errors = batch.iter().cloned().fold(
+                diagnostics.clone(),
+                |acc: Rc<Vec<Rc<ErrorNode>>>, name: String| match v1_rt::map_get(
                     &declared_sigs,
-                    fn_name.clone(),
+                    name.clone(),
                 ) {
-                    Some(dsig) => {
-                        if (dsig.inferred.clone() != std::option::Option::None) {
-                            Rc::new(SigsAccum {
-                                signatures: v1_rt::rc_map_insert(
-                                    acc.signatures.clone(),
-                                    fn_name.clone(),
-                                    declared_to_resolved(dsig.clone()),
+                    Some(sig) => {
+                        if (sig.inferred.clone() == std::option::Option::None) {
+                            v1_rt::rc_list_push(
+                                acc.clone(),
+                                crate::v1_std_core::make_error_node(
+                                    Rc::new(CompilerDiagnostic::MissingAnnotation {
+                                        fn_name: name.clone(),
+                                        what: what.clone(),
+                                        span: crate::v1_std_core::no_span(),
+                                    }),
+                                    module_name.clone(),
                                 ),
-                                diagnostics: acc.diagnostics.clone(),
-                            })
+                            )
                         } else {
-                            Rc::new(SigsAccum {
-                                signatures: acc.signatures.clone(),
-                                diagnostics: v1_rt::rc_list_push(
-                                    acc.diagnostics.clone(),
-                                    crate::v1_std_core::make_error_node(
-                                        Rc::new(CompilerDiagnostic::MissingAnnotation {
-                                            fn_name: fn_name.clone(),
-                                            what: "return type".to_string(),
-                                            span: crate::v1_std_core::no_span(),
-                                        }),
-                                        module_name.clone(),
-                                    ),
-                                ),
-                            })
+                            acc.clone()
                         }
                     }
                     std::option::Option::None => acc.clone(),
                 },
             );
-            let ready_set = ready.iter().cloned().fold(
-                v1_rt::rc_empty_map::<String, bool>(),
-                |acc: Rc<HashMap<String, bool>>, fn_name: String| {
-                    v1_rt::rc_map_insert(acc, fn_name.clone(), true)
-                },
-            );
-            let next_remaining = Rc::new({
-                let mut __result = Vec::new();
-                for fn_name in remaining.iter().cloned() {
-                    if (crate::v1_compiler_infer_types::emit_map_has(
-                        ready_set.clone(),
-                        fn_name.clone(),
-                    ) == false)
-                    {
-                        __result.push(fn_name);
-                    }
-                }
-                __result
-            });
+            if blocked.clone() {
+                return errors.clone();
+            }
+            let ready_set = build_name_set(ready.clone());
             {
-                let __tco_0 = next_remaining;
-                let __tco_1 = ready_accum.signatures.clone();
+                let __tco_0 = Rc::new({
+                    let mut __result = Vec::new();
+                    for name in remaining.iter().cloned() {
+                        if !crate::v1_compiler_infer_types::emit_map_has(
+                            ready_set.clone(),
+                            name.clone(),
+                        ) {
+                            __result.push(name);
+                        }
+                    }
+                    __result
+                });
+                let __tco_1 = signatures;
                 let __tco_2 = declared_sigs;
-                let __tco_3 = call_edges;
-                let __tco_4 = local_func_set;
-                let __tco_5 = module_name;
-                let __tco_6 = ready_accum.diagnostics.clone();
-                let __tco_7 = parent_envs;
-                let __tco_8 = v1_rt::int_sub(fuel, 1);
+                let __tco_3 = callees;
+                let __tco_4 = module_name;
+                let __tco_5 = errors.clone();
                 __tco_loop_remaining = __tco_0;
-                __tco_loop_resolved = __tco_1;
+                __tco_loop_signatures = __tco_1;
                 __tco_loop_declared_sigs = __tco_2;
-                __tco_loop_call_edges = __tco_3;
-                __tco_loop_local_func_set = __tco_4;
-                __tco_loop_module_name = __tco_5;
-                __tco_loop_diagnostics = __tco_6;
-                __tco_loop_parent_envs = __tco_7;
-                __tco_loop_fuel = __tco_8;
+                __tco_loop_callees = __tco_3;
+                __tco_loop_module_name = __tco_4;
+                __tco_loop_diagnostics = __tco_5;
                 continue;
             }
         }
@@ -1024,45 +784,74 @@ pub fn resolve_func_sigs(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<ResolveFuncSigsResult> {
     {
-        let local_func_names = Rc::new({
-            let mut __result = Vec::new();
-            for item in Rc::new({
-                let mut __result = Vec::new();
-                for item in items.iter().cloned() {
-                    if (((item.params.clone().len() as i64) > 0)
-                        && (item.body.clone() != std::option::Option::None))
-                    {
-                        __result.push(item);
-                    }
+        let initial = v1_rt::rc_empty_map::<String, Rc<ResolvedFuncSig>>();
+        let declarations = Rc::new(v1_rt::map_values(&declared_sigs));
+        let signatures = declarations.iter().cloned().fold(
+            initial.clone(),
+            |acc: Rc<HashMap<String, Rc<ResolvedFuncSig>>>, sig: Rc<DeclaredFuncSig>| {
+                if (sig.inferred.clone() != std::option::Option::None) {
+                    v1_rt::rc_map_insert(acc, sig.name.clone(), declared_to_resolved(sig.clone()))
+                } else {
+                    acc
                 }
-                __result
-            })
-            .iter()
-            .cloned()
-            {
-                __result.push(crate::v1_std_core::authored_name_at(
-                    source_indices.clone(),
-                    item.clone(),
-                ));
-            }
-            __result
-        });
-        let local_func_set = build_name_set(local_func_names.clone());
-        let call_edges = collect_func_call_edges(
-            items.clone(),
-            local_func_set.clone(),
-            source_indices.clone(),
+            },
         );
-        topo_resolve_loop(
-            local_func_names.clone(),
-            v1_rt::rc_empty_map::<String, Rc<ResolvedFuncSig>>(),
-            declared_sigs,
-            call_edges,
-            local_func_set.clone(),
-            module_name,
-            Rc::new(vec![]),
-            flatten_parent_envs(parent_envs),
-            (local_func_names.clone().len() as i64),
-        )
+        let diagnostics = if {
+            let mut __all = true;
+            for sig in declarations.iter().cloned() {
+                if !(sig.inferred.clone() != std::option::Option::None) {
+                    __all = false;
+                    break;
+                }
+            }
+            __all
+        } {
+            Rc::new(vec![])
+        } else {
+            {
+                let functions = Rc::new({
+                    let mut __result = Vec::new();
+                    for item in items.iter().cloned() {
+                        if (((item.params.clone().len() as i64) > 0)
+                            && (item.body.clone() != std::option::Option::None))
+                        {
+                            __result.push(item);
+                        }
+                    }
+                    __result
+                });
+                let names = Rc::new({
+                    let mut __result = Vec::new();
+                    for item in functions.iter().cloned() {
+                        __result.push(crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            item.clone(),
+                        ));
+                    }
+                    __result
+                });
+                let callees = collect_func_call_edges(
+                    functions.clone(),
+                    build_name_set(names.clone()),
+                    source_indices.clone(),
+                );
+                topo_resolve_loop(
+                    names.clone(),
+                    signatures.clone(),
+                    declared_sigs.clone(),
+                    callees,
+                    module_name.clone(),
+                    Rc::new(vec![]),
+                )
+            }
+        };
+        Rc::new(ResolveFuncSigsResult {
+            func_env: Rc::new(ResolvedFuncEnv {
+                name: module_name.clone(),
+                local: signatures.clone(),
+                parents: flatten_parent_envs(parent_envs),
+            }),
+            diagnostics: diagnostics.clone(),
+        })
     }
 }

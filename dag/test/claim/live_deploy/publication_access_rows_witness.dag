@@ -40,6 +40,18 @@ import extdeps.tools { apt_package_of }
 import gunbc.owned_directory { owned_directory_path, directory_acl_grant_path }
 import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan }
 
+import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance }
+
+import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_target }
+
+import gunbc.live_deploy.member_observe { deployment_member_roster }
+
+import gunbc.live_deploy.member_identity { full_install_plan, GitWorkerSubtree, RepositorySharedPosture, ConvergedMember, ReleaseEffectPlan }
+
+import gunbc.live_deploy.apply_legs { deploy_apply_git_worker_subtree_group }
+
+import gunbc.roadmap.roadmap_dashboard_instance { dashboard_git_worker_directory_children, dashboard_instance_worker_git_directories }
+
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // ── The confined view ──────────────────────────────────────────────────────────────────────
@@ -191,9 +203,57 @@ fn at(legs: List<DeployApplyLeg>, step: String) -> Int { index_of_step(legs: leg
 // The dedicated-worker subtree group sets each store top's grant after that child's regroup and before the
 // repository posture, and logs/ gets none. RED if a grant leg is dropped, misplaced before its child's mode, or
 // added to logs/.
+// THE DEDICATED ROUTE, SUPPLIED BY THE DECLARED DEDICATED ROW (deployment-stage-ladder L3). With L1's
+// admitted interim change every rostered row answers the service-user arm, so these helpers drive the
+// route's own builders with the dedicated_worker_probe row (DeclaredWorkerAccount { WorkerDedicatedAccount },
+// sharing the lab's repo root). The dedicated members ride full_install_plan as an ARGUMENT; roster
+// MEMBERSHIP is untouched.
+fn dedicated_probe_row() -> HostDashboardInstance { dedicated_worker_probe_instance() }
+
+fn dedicated_git_worker_dirs() -> List<OwnedDirectoryTarget> {
+  dashboard_instance_worker_git_directories(instance: dedicated_probe_row())
+}
+
+fn dedicated_subtree_members() -> List<ConvergedMember> {
+  map(dashboard_git_worker_directory_children, child => GitWorkerSubtree {
+    path: dashboard_git_worker_subtree_path(instance: dedicated_probe_row(), child: child) as NonEmptyStr,
+    child: child,
+  })
+}
+
+fn dedicated_posture_member() -> List<ConvergedMember> {
+  [RepositorySharedPosture { path: dedicated_probe_row().repo_root as NonEmptyStr }]
+}
+
+fn dedicated_full_plan(spec: DeploymentSpec) -> ReleaseEffectPlan {
+  full_install_plan(
+    roster: concat(deployment_member_roster(spec: spec), concat(dedicated_subtree_members(), dedicated_posture_member())),
+    target: deploy_witness_release_target(spec: spec),
+  )
+}
+
+fn dedicated_group_plan(spec: DeploymentSpec) -> DeployApplyPlan {
+  deploy_apply_git_worker_subtree_group(
+    spec: DeploymentSpec {
+      role_singletons: spec.role_singletons,
+      target: spec.target,
+      steps: spec.steps,
+      service: spec.service,
+      approval_broker: spec.approval_broker,
+      names: spec.names,
+      instance_id: spec.instance_id,
+      directories: concat(spec.directories, dedicated_git_worker_dirs()),
+    },
+    plan: dedicated_full_plan(spec: spec),
+    instance: dedicated_probe_row(),
+  )
+}
+
 test fn the_subtree_group_sets_each_store_grant_after_its_child_regroups() -> Bool {
   let spec = selected_deployment_spec(row: srv1_lab_desired_deployment())
-  let legs = plan_legs(p: deploy_apply_git_worker_subtree_plan(spec: spec, plan: deploy_witness_full_install_plan(spec: spec)))
+  // THE DEDICATED ROUTE, SUPPLIED BY THE DECLARED DEDICATED ROW (deployment-stage-ladder L3): the grant
+  // legs live in the dedicated body, which the interim roster (all service-user rows) no longer dispatches.
+  let legs = plan_legs(p: dedicated_group_plan(spec: spec))
   let objects_acl = at(legs: legs, step: "git-worker-subtree-acl-.git/objects")
   let refs_acl = at(legs: legs, step: "git-worker-subtree-acl-.git/refs")
   let posture = at(legs: legs, step: "repository-shared-posture-0")
@@ -248,7 +308,9 @@ test fn the_door_directory_install_is_followed_by_its_connect_grant() -> Bool {
 // another package, or is required of a plan that sets no grant.
 test fn a_plan_that_sets_a_grant_requires_the_acl_tools() -> Bool {
   let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
-  let granting = plan_legs(p: deploy_apply_git_worker_subtree_plan(spec: lab, plan: deploy_witness_full_install_plan(spec: lab)))
+  // THE GRANTING PLAN is the dedicated body, supplied by the declared dedicated row (L3); the standing
+  // lab plan (the interim route through plan()) is the no-grant comparison through the real consumer.
+  let granting = plan_legs(p: dedicated_group_plan(spec: lab))
   let plain = plan_legs(p: deploy_apply_directories_plan(spec: lab, plan: deploy_witness_full_install_plan(spec: lab)))
   let tools = deploy_apply_host_cli_requirements(legs: granting)
   count(granting) > 0 && count(plain) > 0

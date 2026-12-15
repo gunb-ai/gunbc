@@ -133,6 +133,14 @@ data dan_administrator_hand_bootstrap_operator_approved_2026_12_11: DesignRuling
   provenance: "Operator decisions D7, D8 and D2, 2026-12-11, relayed by the coordinating session to the session enrolling ken and dan. DECIDED (D7, the operator's words as relayed): \"operator approved a one-time hand bootstrap of dan's administrator account; the modeled install route for an existing OS is the follow-up\". Over dan's existing operator login, the host-administrator account (the login of gunbc.fleet.fleet_bootstrap_principal executor_bootstrap_principal) was created with passwordless sudo through a validated sudoers drop-in, a locked password, and authorized_keys equal to gunbc.fleet.fleet_ssh_access authorized_keys_for_account(FleetAccountHostAdministrator). DECIDED (D8): once that account's login with the fleet keys was proven, dan's sshd login posture was brought to the fleet's key-only posture, the same posture ken carries. DECIDED (D2): once fleet-principal login was proven, the one key on dan that no fleet principal row grants was removed. Performed 2026-12-11 by that session, each command logged with fingerprints only and read back: the account and its key fingerprints equal the roster projection, sudo -n succeeds as that account, sshd -T reports key-only login. WHAT THIS ROW IS NOT: it is not a route. The modeled apply route for an existing OS stays open as gunbc.integration_concern::existing_os_administrator_account_has_no_modeled_apply_route, and dan's access is grounded by a fleet administrator_access_observe read, never by this row.",
 }
 
+// A REACH ADMISSION CARRIES ITS EVIDENCE, AND THE PRE-RECEIPT ADMISSIONS ARE A CLOSED POPULATION THAT ONLY SHRINKS.
+data reach_admission_carries_its_evidence_operator_ruled_2026_12_13: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "reach_admission_carries_its_evidence_operator_ruled_2026_12_13"),
+  decided: "2026-12-13",
+  governs: decl_ref(module_path: "gunbc.fleet.fleet_enrollment", decl_name: "ReachAdmissionEvidence"),
+  provenance: "Operator decision D1, ruled option (a), 2026-12-13, relayed by the coordinating session to the session enrolling ken and dan. The question was what a host enrollment's HostKeyLoginAdmitted stands on once a repeatable fleet read of the administrator account exists (gunbc.fleet.fleet_multi_principal_probe, the administrator_access_observe fleet-converge mode), given that six admitted rows predate any such read. DECIDED, as relayed: HostKeyLoginAdmitted carries evidence that is either a fleet read receipt (run id plus artifact digest) or 'admitted before receipts' under this one ruling; the second arm is closed to exactly the six named rows -- srv1, srv2, butch, mtcollins1, the Hetzner guests, the rented allocation; a seventh row using it refuses, and new admissions take the receipt arm; each of the six moves to the receipt arm when its own read lands, which is the arm's end condition. The options not taken: (b) run the read for all six before any new admission, and (c) a second admitted arm beside a bare one, which would give one meaning two names. HOW IT IS HELD: the six rows are the variants of gunbc.fleet.fleet_enrollment::PreReceiptAdmittedRow, and gunbc.fleet.fleet_reach_admission::reach_admission_for_enrollment refuses the pre-receipt arm on any row its variant does not cover.",
+}
+
 data srv14_serving_memory_charge_retirement_operator_approved_2026_11_24: DesignRuling = DesignRuling {
   reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "srv14_serving_memory_charge_retirement_operator_approved_2026_11_24"),
   decided: "2026-11-24",
@@ -1957,8 +1965,36 @@ data merged_unaccepted_work_bounds_new_starts_2026_12_13: DesignRuling = DesignR
   provenance: "Operator, 2026-12-13, directly to the lab session, while the session laid out what automatic dispatch still needs (acceptance and replan working and tested first). Operator words, verbatim, typos included: (1) \"btw - one small thing - i think we shouldn't let nodes get too far ahead w/o acceptance - basically post merge acceptance should probably be a requirement in some way for starting work on new nodes - its okay to run ahead a bit, but i think that's an important relationship we should draw\" The session proposed four parts: an acceptance-owed arm in the one readiness predicate (gunbc.roadmap.roadmap_readiness) beside the owed-replan arm, not a second gate; a per-project bound K on merged-but-unaccepted nodes, proposed as 2, with an escalation once such a node is past its acceptance deadline; a dependency relation, under which starting a node on a merged-but-unaccepted predecessor is run-ahead and a refused predecessor acceptance makes its dependent owe a replan; and that it lands after the acceptance stage, counting only work dispatched after it lands. It asked for K, the grain (per project or per owner) and the backlog's treatment. Operator answer, verbatim: (2) \"your proposal is fine - regarding the backlog, we can do that manually for now\" RULED: the proposal as stated, with K = 2 per project; the merged-but-unaccepted backlog that exists when the arm lands is handled by the operator by hand and is not counted by the predicate. INTERPRETATION, the session's, not operator words: merged means merged to main and accepted means an acceptance recorded under gunbc.design_ruling::acceptance_is_recorded_only_on_work_merged_to_main_2026_12_11; the bound is a readiness refusal with a typed cause naming the unaccepted nodes, so a refused start is visible as an open obligation rather than as silence; and a start on top of a merged-but-unaccepted predecessor is admitted only within that slack, since the operator allowed running ahead a bit and not none.",
 }
 
+// THE PARSE-VERDICT SAVE STATES THE TRUST IT RESTS ON. Staffed by roadmap node
+// ci-parse-publication-guard, after the proof of ci-parse-publication-proof.
+data parse_verdict_save_states_its_walk_and_digest_trust_2026_12_14: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "parse_verdict_save_states_its_walk_and_digest_trust_2026_12_14"),
+  decided: "2026-12-14",
+  governs: decl_ref(module_path: "gunbc.design_argument", decl_name: "fail_closed"),
+  provenance: "Operator, 2026-12-14, directly to manager session cool-koi-909 (ci-performance lane), which put this to the operator on worker witty-badger-501's analysis for roadmap node ci-parse-publication-proof (gunbc#18045). The question, the session's words: the save of the scheduled audit's parse-verdict unit is guarded only by materialization_audit_publish_if (schedule event on refs/heads/main) and names neither the walk nor the digest step; its trust in the walk rests on step order and on the success() GitHub prepends to an if without a status function. A FAILED walk or digest therefore skips the save, but a SKIPPED walk does not make success() false, and the walk's guard and the save's guard are supplied separately (equal today, unforced), so a divergence would publish an unwalked unit. Proposal: give the walk step a stable id and AND steps.<walk>.outcome == success and steps.parse_population_digest.outcome == success into the save guard, the way the fast lane states its trust in fast_lane_publish_gate; byte-identical receipts when both succeed; this changes the publisher, which is under the operator's hold. Operator words, verbatim: \"yes authorized\". RULED: the follow-up is authorized as a change to the publisher under the hold: the save states the success of the walk and the digest as its condition rather than inheriting it from step order. INTERPRETATION, the session's, not operator words: the authorization covers exactly that condition and the walk id it needs (dag/gunbc/parse_verdict_publish.dag and its binding in dag/gunbc/witness/compiler_gate_workflow.dag); moving the save earlier, onto the push lane, stays a separate held proposal; the store, the key and the complete audit are unchanged.",
+}
+
+// A JOB THAT TIMES OUT IS BROKEN, NOT UNDER-BUDGETED.
+data timed_out_job_is_broken_not_a_budget_to_raise_2026_12_14: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "timed_out_job_is_broken_not_a_budget_to_raise_2026_12_14"),
+  decided: "2026-12-14",
+  governs: decl_ref(module_path: "gunbc.design_document", decl_name: "ci_contract_blocks"),
+  provenance: "Operator, 2026-12-14, directly to manager session cool-koi-909, answering a recommendation relayed from another session that ctrl#2629's manual measurement job, whose two attempts both timed out, have its limit raised to 180 minutes. Operator words, verbatim: \"i'd prefer not to raise limits, you can consider timed out jobs broken basically and need to be fixed separately\". RULED: the limit is not raised; a job that times out is treated as broken, and the fix is separate work on the job, not a larger limit. INTERPRETATION, the session's, not operator words: this applies gunbc.design_ruling::ci_job_budgets_closed_to_growth to a manual job and to ctrl as well as gunbc, and it adds that a timeout is a defect in the job to be root-caused, so a recommendation to raise a limit is answered by a work item on the job rather than by a budget escalation.",
+}
+
+// SRC/V1 IMPROVEMENTS ARE NOT HELD BEHIND #17701.
+data src_v1_improvements_land_beside_the_17701_hold_2026_12_15: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "src_v1_improvements_land_beside_the_17701_hold_2026_12_15"),
+  decided: "2026-12-15",
+  governs: decl_ref(module_path: "gunbc.v1.v1_maintenance_standing", decl_name: "v1_seed_standing"),
+  provenance: "Operator, 2026-12-15, directly to manager session cool-koi-909 (ci-performance lane). The question, the session's words: the side-chat review advised keeping the src/v1 landing hold pending gunbc#17701 or an explicit exception, and the lane's emitter cuts E1 (#18058), E3 (#18070), E4 and E6 (#18072) all touch src/v1; should they wait for #17701, or is there an exception? Operator words, verbatim: \"yes we are allowing improvements FYI\". RULED: planned src/v1 improvements may land without waiting for #17701. INTERPRETATION, the session's, not operator words: this applies gunbc.design_ruling::v1_is_not_frozen_for_improvements_and_v2_work_2026_12_12 to the coordination hold around #17701. Each such pull request still meets its own required checks, regenerates the stage0 mirrors through heal_repair after rebasing, and leaves #17701 to merge over it as #17701's catch-ups already do.",
+}
+
 fn design_rulings() -> List<DesignRuling> {
   [
+    src_v1_improvements_land_beside_the_17701_hold_2026_12_15,
+    parse_verdict_save_states_its_walk_and_digest_trust_2026_12_14,
+    timed_out_job_is_broken_not_a_budget_to_raise_2026_12_14,
     merged_unaccepted_work_bounds_new_starts_2026_12_13,
     srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13,
     srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
@@ -2233,6 +2269,7 @@ fn design_rulings() -> List<DesignRuling> {
     butch_serving_retirement_is_operator_handled_2026_11_21,
     butch_tailnet_join_is_operator_handled_2026_11_21,
     dan_administrator_hand_bootstrap_operator_approved_2026_12_11,
+    reach_admission_carries_its_evidence_operator_ruled_2026_12_13,
     srv14_serving_memory_charge_retirement_operator_approved_2026_11_24,
     ken_build_pool_one_seat_default_approved_2026_11_26,
     remote_build_capacity_ruling_default_approved_2026_11_27,
