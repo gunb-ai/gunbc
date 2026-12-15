@@ -76,14 +76,6 @@ fn step_cache_path(step: Step) -> String {
   step_with_value(step: step, wanted: "path")
 }
 
-// THE PARSE UNIT IS RESTORED BY CONTENT, UNDER A COMPILER-IDENTITY PREFIX. POSITIVE CONTROL, ROUTE
-// ASSERTED: the step is the cache RESTORE action (not save), guarded by the pull-request scope, and it
-// carries BOTH a key and a DECLARED restore-keys fallback. That is the shape the content-not-commit ruling
-// leaves the parse family with (gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01):
-// the exact key is <compiler identity>-<population digest>, and the fallback is the compiler identity ALONE,
-// which is what makes reuse partial. A near-identity that dropped the fallback turns reuse all-or-nothing
-// (a one-module PR reparses all 10,771) and fails here; one that put a commit into either key fails on the
-// two negative assertions below.
 test fn the_parse_unit_is_restored_by_content_under_the_compiler_prefix() -> Bool {
   let step = parse_verdict_receipts_restore_step()
   let key = step_with_value(step: step, wanted: "key")
@@ -102,11 +94,6 @@ test fn the_parse_unit_is_restored_by_content_under_the_compiler_prefix() -> Boo
     && (parse_verdict_restore_if() != materialization_publish_if())
 }
 
-// NO CHAIN, NO LOOKBACK: the parse family consulted the ancestor locator to choose a publication by
-// COMMIT, so its restore was gated on the nearest earlier `cache-hit`. What the computation decides is
-// which RECORDING to compare digests against, and that decision needs no commit: one restore, no chain.
-// The assertion is negative on purpose — the locator still exists (the fast-lane family reads it), so a
-// control that merely counted restore steps would pass on a shape that had quietly re-added the chain.
 test fn the_parse_restore_chains_on_no_ancestor_and_consults_no_locator() -> Bool {
   let step = parse_verdict_receipts_restore_step()
   let condition = step_condition(step: step)
@@ -117,32 +104,18 @@ test fn the_parse_restore_chains_on_no_ancestor_and_consults_no_locator() -> Boo
         && (string_contains(s: parse_verdict_reuse_command(), pattern: "--ancestor") == false))
 }
 
-// The walk that consumes them is the reuse walk: it names --reuse-from, and writes nothing.
 test fn the_pull_request_walk_reuses_and_does_not_publish() -> Bool {
-  // The emitted STEP, not only its command text: a reuse shape that quietly became an action step, or that
-  // ran a command different from the one the builder names, is a different walk and must fail here.
   let walk = parse_verdict_reuse_walk_step()
   (string_contains(s: parse_verdict_reuse_command(), pattern: " --reuse-from "))
     && (string_contains(s: parse_verdict_reuse_command(), pattern: "--receipts") == false)
     && (string_contains(s: parse_verdict_reuse_command(), pattern: "--write-identity") == false)
     && match walk {
-      // The emitted run text is the builder's command as authored, plus the trailing newline a GitHub `run:`
-      // block needs, so containment is the assertion: it fails if the step runs anything other than the
-      // command the builder names, and it does not pin the harness's own whitespace.
       RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
         string_contains(s: r, pattern: parse_verdict_reuse_command())
       _ => false
     }
 }
 
-// THE LOCATOR IS STILL BOUNDED NEWEST-FIRST, for the family that keeps it (the fast-lane read set restores
-// a compiler PRODUCT by ancestor key, which this row does not migrate): ordinal 0 is the base itself
-// (--skip=0), the script walks first-parent only, and the restore key reads the ordinal's own output.
-// THE WINDOW IS THE DECLARED ORDINAL LIST AND NOTHING DEEPER: the bound below is read from
-// parse_verdict_restore_ancestor_ordinals, so it cannot rot when the window moves. It is named here because
-// the row this one replaces asserted `--skip=11` present and `--skip=12` ABSENT while the declared ordinals
-// were already 0..29 -- a row red by construction, invisible only because no lane on a PR run evaluates a
-// claim (the same failure mode recorded at the top of test.claim.compiler_gate_contract_stamp_witness).
 test fn the_locator_walks_first_parent_ancestors_of_the_base_exactly() -> Bool {
   let script = parse_verdict_locate_script()
   let deepest = fold_list(
@@ -157,20 +130,12 @@ test fn the_locator_walks_first_parent_ancestors_of_the_base_exactly() -> Bool {
     && string_contains(s: parse_verdict_ancestor_sha_expr(ordinal: 3), pattern: "steps.parse_ancestors.outputs.a3")
 }
 
-// WRITER AND READER KEY THE SAME PUBLICATION. The pull request may only fall back to the newest entry under
-// its compiler because the publisher writes under the SAME content key the pull request matches exactly:
-// both sides read one builder, so neither can drift into a key the other cannot produce. A publisher that
-// keyed by something else (a sha, a path, a date) would publish entries no pull request could name, and the
-// counts line would read as zero reuse with every step still green.
 test fn the_publisher_and_the_pull_request_key_the_same_publication() -> Bool {
   let published = parse_verdict_publish_cache_key()
   let restored = parse_verdict_restore_receipts_key()
   (published == restored) && key_carries_both_content_halves(text: published)
 }
 
-// THE DIGEST COVERS EXACTLY THE WALKED ROOTS, AS CONTENT: one `git rev-parse HEAD:<root>` per declared root
-// and a step output, no history walk and no commit sha. `--first-parent` in this script would mean the
-// digest had become a lineage again; an unreadable root yields an empty segment, which costs a miss.
 test fn the_digest_step_is_emittable_at_all() -> Bool {
   parse_verdict_population_digest_script() != parse_verdict_digest_unemittable_marker
 }
@@ -185,19 +150,12 @@ test fn the_digest_step_digests_the_walked_roots_without_a_history_walk() -> Boo
     && (string_contains(s: script, pattern: "rev-list") == false)
 }
 
-// POSITIVE CONTROL, ROUTE ASSERTED: publisher and restore spell the SAME relative paths, which is what
-// makes a cache entry's version (a hash of the path) agree across runners. A path through the runner's
-// temp directory is a version only that runner can reproduce.
 test fn publisher_and_restore_share_one_runner_independent_path() -> Bool {
   (step_cache_path(step: parse_verdict_receipts_restore_step()) == parse_verdict_unit_path())
     && (string_contains(s: parse_verdict_identity_blob_file(), pattern: "runner") == false)
     && (string_contains(s: parse_verdict_receipts_file(), pattern: "/") == false)
 }
 
-// The walk is told which publication it reused by the KEY the restore matched (the cache action's own
-// cache-matched-key output, which names the prefix fallback when the exact key missed), through env — an
-// expression never enters the script — and the script only writes that variable to the record the verb
-// reads. The record's file is the CONTENT key's file, not the ancestor's: the parse family keeps no sha.
 test fn the_record_step_names_the_matched_publication_through_env() -> Bool {
   let e = serialize_expression(expression: parse_verdict_restored_publication_expression())
   string_contains(s: e, pattern: join(["steps.", parse_verdict_receipts_restore_id(), ".outputs['cache-matched-key']"], ""))
@@ -207,19 +165,11 @@ test fn the_record_step_names_the_matched_publication_through_env() -> Bool {
     && (string_contains(s: parse_verdict_record_script(), pattern: "gunbc-parse-ancestor") == false)
 }
 
-// The two halves a content key must carry, read from the SAME builders the key composes: the compiler
-// identity expression and the population-digest step output. Asserting on the builders rather than on typed
-// strings means a key that dropped either half fails here, and neither half is a commit.
 fn key_carries_both_content_halves(text: String) -> Bool {
   string_contains(s: text, pattern: parse_verdict_compiler_expr())
     && string_contains(s: text, pattern: parse_verdict_population_digest_expr())
 }
 
-// THE FAMILIES THIS PR EDITS ASSEMBLE, AS A CLAIM. Two bound-step lists changed shape here: the pull
-// request's restore family lost its ordinal chain and gained the digest step, and the scheduled audit gained
-// the digest step beside its publisher. A family that fails to assemble is not a slower job, it is no job --
-// the generation gate refuses to emit -- so the assertion is that each yields steps at all, and that the ones
-// the walk depends on are in the tail the required job runs.
 test fn the_bound_step_families_this_pr_edited_assemble() -> Bool {
   let tail = compiler_gate_emit_build_tail_bound_steps()
   let restore_family = compiler_gate_parse_verdict_restore_bound_steps()

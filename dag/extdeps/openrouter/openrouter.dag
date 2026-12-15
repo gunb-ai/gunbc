@@ -16,15 +16,6 @@ import extdeps.languages.json.parse {
   JsonFieldRead, FieldAbsent, FieldRead, FieldMalformed, json_field, json_field_string, json_field_int, json_field_bool,
 }
 
-// OPENROUTER, as its own extdeps authority: an independently governed router that relays an
-// OpenAI-compatible chat-completions request to one of several providers. It is not OpenAI (its
-// errors, limits, reasoning parameter and key surface are its own), so it does not live in
-// extdeps.llm.openai_rest, and it is not any provider it relays to. A model OpenRouter lists is a row in
-// its own module beside this one (extdeps.openrouter.nvidia_nemotron_3_ultra_free), so a second listing
-// is a new file rather than an edit here.
-//
-// READ 2026-10-05: the API reference overview (the anchor), the limits page and the errors page. The
-// facts below cite which.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https,
@@ -58,9 +49,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [openrouter_limits_authority, openrouter_reasoning_authority],
 }
 
-// THE TWO ENDPOINTS THIS REPOSITORY CALLS. Chat completions is OpenAI-compatible in shape; the key read
-// answers what the presented key may still spend. Both authenticate with `Authorization: Bearer <key>`,
-// and both are HTTPS -- there is no plain-http door.
 data openrouter_chat_completions_url: NonEmptyStr = "https://openrouter.ai/api/v1/chat/completions" as NonEmptyStr
 
 data openrouter_key_url: NonEmptyStr = "https://openrouter.ai/api/v1/key" as NonEmptyStr
@@ -69,17 +57,6 @@ fn openrouter_authorization_header_line(key: NonEmptyStr) -> String {
   join(["Authorization: Bearer ", key as String, "\n"], "")
 }
 
-// ── THE FREE-MODEL LIMITS, FROM THE LIMITS PAGE ───────────────────────────────────────────────
-//
-// Free variants (model ids ending in ":free") are limited to 20 requests per minute, and per day to 50
-// when the account has purchased fewer than 10 credits all-time or 1000 when it has purchased at least
-// 10. Both limits bind at once, so a caller leases BOTH pools before each request.
-//
-// THE DAILY TIER IS SELECTED BY A TYPED FACT, NOT CHOSEN AS A LITERAL. Which row applies is a property
-// of the account, and the account says which: the key read below returns free_model_daily_requests.limit,
-// so the fact is DERIVED from what OpenRouter reports for the presented key rather than asserted beside
-// it. Both tiers share one scope and therefore one quota partition, because they are one pool on the
-// upstream whose ceiling moves with the account -- two scopes would let a caller spend both.
 type OpenRouterCreditsPurchased
   = CreditsPurchasedBelowTen
   | CreditsPurchasedAtLeastTen
@@ -103,9 +80,6 @@ fn openrouter_free_models_per_day(credits: OpenRouterCreditsPurchased) -> Upstre
   }
 }
 
-// THE TIER IS READ OFF THE DAILY LIMIT THE KEY REPORTS, and a limit that is neither published tier is a
-// refusal rather than the nearer one: a third tier is a change to the limits page this module has not
-// read, and guessing it would lease against a ceiling nobody published.
 type OpenRouterCreditsReading
   = CreditsTierObserved { credits: OpenRouterCreditsPurchased }
   | CreditsTierUnrecognized { daily_limit: Int }
@@ -120,22 +94,6 @@ fn openrouter_credits_from_daily_limit(daily_limit: Int) -> OpenRouterCreditsRea
   }
 }
 
-// ── THE KEY READ ─────────────────────────────────────────────────────────────────────────────
-//
-// GET /api/v1/key answers data.{limit, limit_remaining, usage, is_free_tier, free_model_daily_requests
-// {used, limit, remaining}}. Only the members a consumer reads are decoded: whether the key is accepted
-// at all (a 200 that decodes), the key's own credit limit, and the free-model daily counters the tier
-// is derived from.
-//
-// THE KEY'S CREDIT LIMIT IS A DIFFERENT FACT FROM THE ACCOUNT'S TIER. data.limit is a per-KEY spending
-// cap set on the key (null when the key has none); the daily free-model ceiling is per ACCOUNT, set by
-// credits purchased. A key capped at zero credits can spend nothing on a priced model and is still
-// metered by the account's free tier, which is exactly the guard a free-only caller wants: a request
-// that reaches a priced model answers 402 from openrouter_key_limit instead of charging anything.
-//
-// ZERO IS READ OFF THE LEXEME, NOT A FLOAT. The wire carries a JSON number ("0", "0.0"); a lexeme whose
-// digits are all zero is zero in every notation JSON admits for it, and anything else is a positive cap
-// a free-only caller must refuse.
 type OpenRouterKeySpendLimit
   = KeySpendUncapped
   | KeySpendCappedAtZero
@@ -239,20 +197,6 @@ fn openrouter_decode_key_read(body: String) -> OpenRouterKeyDecode {
   }
 }
 
-// ── THE ERROR BODY, FROM THE ERRORS AND LIMITS PAGES ──────────────────────────────────────────
-//
-// Every error is {error: {code, message, metadata?}}. Two codes carry metadata a caller must branch on:
-//
-//   - 402: metadata.limit_source names WHICH budget refused -- openrouter_in_flight_budget,
-//     openrouter_key_limit or openrouter_credits -- and metadata.reason refines the in-flight case as
-//     in_flight_budget_exhausted or weight_exceeds_budget. metadata.remedy_hint is documented as
-//     log-only, so it is carried as text and never branched on. Free models are exempt from the
-//     in-flight budget, but a negative balance still answers 402 from openrouter_credits.
-//   - 429: metadata.error_type is rate_limit_exceeded, with provider_code when the limit was the
-//     provider's rather than OpenRouter's own.
-//
-// THE ENUMS ARE CLOSED AND AN UNKNOWN SPELLING REFUSES. A fourth limit_source decoded as the nearest of
-// three would send a caller to repair the wrong budget, which is the whole reason the field exists.
 type OpenRouterLimitSource
   = InFlightBudgetLimit
   | KeySpendLimit
@@ -387,10 +331,6 @@ fn openrouter_decode_error_body(body: String) -> OpenRouterErrorDecode {
   }
 }
 
-// WHAT A 402'S SOURCE MEANS FOR A FREE-ONLY KEY. openrouter_key_limit on a key capped at zero credits
-// is not a budget to top up: it says the request reached a PRICED model, which a free-only caller must
-// refuse and never retry -- retrying sends the same paid request again. The other two sources keep
-// their published meaning.
 fn openrouter_limit_source_meaning(s: OpenRouterLimitSource) -> String {
   match s {
     KeySpendLimit => "a priced model was requested through a key whose credit limit forbids spending (never retried); "
@@ -399,21 +339,6 @@ fn openrouter_limit_source_meaning(s: OpenRouterLimitSource) -> String {
   }
 }
 
-// ── A 429 IS A TYPED REFUSAL THAT CARRIES THE UPSTREAM'S OWN RETRY HINTS ──────────────────────────
-//
-// The limits page says an error OpenRouter itself returns for a platform limit carries X-RateLimit-Limit,
-// X-RateLimit-Remaining and X-RateLimit-Reset, and that Retry-After is added when every attempted provider
-// returned a retry hint. The headers are the upstream's word about when it will answer again, so they ride
-// the refusal instead of being dropped with the transport.
-//
-// WHAT IS NOT PUBLISHED IS NOT ASSERTED (gunbc.design_argument::epistemic_humility). The page gives neither the unit of
-// X-RateLimit-Reset nor says Retry-After is seconds rather than an HTTP date (RFC 9110 allows both). So
-// Retry-After is read as delta-seconds only when it is all digits and otherwise carried as the text it
-// was; and the reset value is carried VERBATIM, never converted to an instant. A consumer that waits
-// computes its wait from Retry-After alone; the reset is evidence for the operator, with a live reading
-// the thing that would ground its unit.
-// Retry-After is RFC 9110 (extdeps.ietf.http_semantics HttpRetryAfter). The dump shape is
-// extdeps.http.header_dump. OpenRouter's own facts on a 429 are X-RateLimit-Limit / Remaining / Reset.
 type OpenRouterRateLimitHints {
   retry_after: HttpRetryAfter
   reset: String?
@@ -433,8 +358,6 @@ fn openrouter_rate_limit_hints(dump: HttpHeaderDump) -> OpenRouterRateLimitHints
   }
 }
 
-// THE REFUSAL ITSELF: an OpenRouter 429 with its hints. It is never retried by the code that decodes it;
-// carrying the hint is how a caller that CHOOSES to wait learns how long.
 type OpenRouterRateLimitRefusal {
   message: String
   provider_code: String?
@@ -480,12 +403,6 @@ fn openrouter_error_wire(e: OpenRouterError) -> String {
   }
 }
 
-// ── THE REASONING PARAMETER, FROM THE REASONING-TOKENS GUIDE ─────────────────────────────────
-//
-// reasoning.effort is one of max, xhigh, high, medium, low, minimal or none; reasoning.enabled false
-// turns reasoning off where the model does not make it mandatory. Which efforts a given model honours
-// is published per model in GET /api/v1/models as reasoning.supported_efforts -- so the vocabulary is
-// OpenRouter's and the admitted subset is each listing's row, never this module's guess.
 type OpenRouterReasoningEffort
   = EffortMax
   | EffortXhigh
@@ -511,9 +428,6 @@ fn openrouter_effort_eq(a: OpenRouterReasoningEffort, b: OpenRouterReasoningEffo
   (openrouter_reasoning_effort_wire(e: a) as String) == (openrouter_reasoning_effort_wire(e: b) as String)
 }
 
-// AN EFFORT OUTSIDE THE LISTING'S SUPPORTED SET IS REFUSED, NOT SENT. OpenRouter's own guide shows what
-// an unsupported effort becomes on another provider -- Gemini maps xhigh down to high -- so sending it
-// is not an error the wire reports, it is a different setting the caller never sees.
 type OpenRouterEffortAdmission
   = EffortAdmitted { effort: OpenRouterReasoningEffort }
   | EffortNotSupported { effort: OpenRouterReasoningEffort, supported: List<OpenRouterReasoningEffort> }
@@ -526,6 +440,4 @@ fn openrouter_effort_admitted(effort: OpenRouterReasoningEffort, supported: List
   }
 }
 
-// THE MESSAGE MEMBER REASONING RIDES ON. The guide: "Reasoning tokens will appear in the reasoning field
-// of each message", and the same field is how prior reasoning is passed back.
 data openrouter_message_reasoning_field: NonEmptyStr = "reasoning" as NonEmptyStr

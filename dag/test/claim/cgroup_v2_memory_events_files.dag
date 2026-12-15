@@ -11,12 +11,6 @@ import extdeps.linux.cgroup_v2_memory {
 }
 import std.types { String }
 
-// THE TWO EVENTS FILES, AT THEIR OWN INTERFACE. cgroup-v2 gives them the same entries and moves only
-// the hierarchy: memory.events is hierarchical, memory.events.local is not ("Note that all fields in
-// this file are hierarchical and the file modified event can be generated due to an event down the
-// hierarchy. For the local events at the cgroup level see memory.events.local."). A witness over both
-// pins the name the kernel uses and the kind the quantity has, which is everything a consumer is
-// allowed to inherit rather than re-decide.
 test fn the_events_files_are_named_by_the_kernel_and_share_a_kind() -> Bool {
   cgroup_memory_interface_file_name(f: MemoryEvents) == "memory.events"
     && cgroup_memory_interface_file_name(f: MemoryEventsLocal) == "memory.events.local"
@@ -24,31 +18,11 @@ test fn the_events_files_are_named_by_the_kernel_and_share_a_kind() -> Bool {
     && cgroup_memory_metric_kind(f: MemoryEventsLocal) == CumulativeCounter
 }
 
-// THE NAMES DIFFER, AND NOTHING ELSE ABOUT THE PAIR DOES. If the two names ever collapse, a witness
-// that read one and printed the other becomes indistinguishable from one that read the right file --
-// the silent half of charging a descendant's OOM to the level that asked.
 test fn the_local_events_file_is_not_the_hierarchical_one() -> Bool {
   cgroup_memory_interface_file_name(f: MemoryEvents) != cgroup_memory_interface_file_name(f: MemoryEventsLocal)
     && cgroup_memory_metric_kind(f: MemoryEvents) == cgroup_memory_metric_kind(f: MemoryEventsLocal)
 }
 
-// NO TEST IS WRITTEN OVER THE RECORD'S FIELD LIST, AND THAT IS STATED RATHER THAN HIDDEN. A test
-// would build a literal, read it back and compare it with what it put in: true by construction, with
-// no forbidden state expressible anywhere it runs. The record's consumer is the memory_events field
-// of BuildCacheEndpointObservation in gunbc.build_cache.build_cache_instance, and that field is the
-// only place the five names are exercised. A field-level check needs a reader of an events body,
-// which the corpus does not have yet -- the authority module says the same thing where the record
-// sits.
-
-// ── THE READER THE GAP NOTE WAITED FOR ─────────────────────────────────────────────────────────────
-//
-// The note above said a field-level check needed a reader of an events body, and the corpus did not
-// have one. It does now -- parse_cgroup_memory_events -- and its executing consumer is the front
-// door's hand-off diagnostic (gunbc.compute.remote_build_serve_front_door
-// remote_build_serve_front_door_slice_diagnostic), which reads the slice's own memory.events through
-// the cgroup interface file. These claims are that reader discriminating, not a round-trip.
-
-// THE KERNEL FILE'S GRAMMAR: one line per field, "<name> <count>". A complete body answers by value.
 test fn a_complete_events_body_reads_all_five_counters() -> Bool {
   match parse_cgroup_memory_events(body: "low 0\nhigh 932657525\nmax 6007630\noom 521\noom_kill 40\n") {
     CgroupMemoryEventsObserved { counters: c } =>
@@ -57,8 +31,6 @@ test fn a_complete_events_body_reads_all_five_counters() -> Bool {
   }
 }
 
-// A BODY MISSING ONE FIELD REFUSES, NAMING IT. Zeroing a lost counter would witness a non-event the
-// cgroup may have seen (fail-closed).
 test fn an_events_body_missing_one_field_refuses_naming_it() -> Bool {
   match parse_cgroup_memory_events(body: "low 0\nhigh 3\nmax 1\noom 0\n") {
     CgroupMemoryEventsUnreadable { detail: d } => contains(haystack: d, needle: "oom_kill")
@@ -70,7 +42,6 @@ test fn an_events_body_missing_one_field_refuses_naming_it() -> Bool {
        }
 }
 
-// ZEROS ARE DATA, A REFUSAL IS A REFUSAL, AND THE TWO NEVER PRINT ALIKE.
 test fn the_events_wire_prints_zeros_and_refusals_apart() -> Bool {
   cgroup_memory_events_wire(reading: parse_cgroup_memory_events(body: "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\n"))
     == "low=0 high=0 max=0 oom=0 oom_kill=0"
@@ -78,8 +49,6 @@ test fn the_events_wire_prints_zeros_and_refusals_apart() -> Bool {
       == "unreadable(no readable low=)"
 }
 
-// A FIELD THAT IS THERE BUT NOT A COUNT IS AS UNREADABLE AS ONE MISSING -- a corrupted counter
-// cannot be trusted as zero either.
 test fn an_unparseable_counter_is_a_refusal_not_a_zero() -> Bool {
   match cgroup_memory_events_field(body: "low notanumber\nhigh 1\nmax 2\noom 3\noom_kill 4\n", key: "low") {
     Absent => true
@@ -87,13 +56,6 @@ test fn an_unparseable_counter_is_a_refusal_not_a_zero() -> Bool {
   }
 }
 
-// ── THE DOOR ────────────────────────────────────────────────────────────────────────────────────────
-//
-// A single ProcessExit entry so the posted manual receipt is ONE command (gunbc run --entry <this file> --function run_cgroup_v2_memory_events_files_witness). Every claim in
-// this module is hermetic, so hermetic discovery remains the authority on WHICH claims exist and
-// runs each of them independently of this list -- which is why this call list can stay a plain
-// roster without a second enumeration of the module's declarations: completeness is owned by the
-// discovery lane (single authority), and this door only aggregates verdicts for one receipt.
 fn check_or_name(name: String, held: Bool) -> String {
   if held { return "" }
   return concat(name, "\n")

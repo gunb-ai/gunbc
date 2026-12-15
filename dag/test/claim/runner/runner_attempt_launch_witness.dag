@@ -123,10 +123,6 @@ fn accepted_attempt(i: Nat, id: String) -> List<MicroVmAttempt> {
   }
 }
 
-// THE CREDENTIAL FIXTURE IS BUILT THROUGH jit_config_mint_outcome, the one authority that turns a
-// 201 body into an EncodedJitConfig, so the witnesses below are fed the same carrier a real mint
-// produces rather than a second constructor of it. Lengths are made by doubling so the floor
-// (512) and ceiling (65536) are straddled without spelling kilobytes of literal.
 fn doubled(s: String, k: Int) -> String {
   if k <= 0 { s } else { doubled(s: concat(s, s), k: k - 1) }
 }
@@ -140,18 +136,8 @@ fn minted_credential(encoded: String) -> List<EncodedJitConfig> {
   }
 }
 
-// 20 characters: GitHub never mints this short, and it is the fail-open receipt's shape --
-// something that is not a whole credential, handed on as if it were.
 data short_blob: String = "ZmFrZS1qaXQtY29uZmln"
 
-// THE DELIVERY IS MINTED, NOT HAND-BUILT, AND IT NEVER LEAVES THIS FUNCTION. A successful delivery is
-// a sealed BoundJitCredential that only receive_jit_mint constructs, carrying the authorized dispatch
-// that produced it; this fixture takes the real route for the credential's attempt -- an owned cell
-// binding, dispatch_jit_mint and receive_jit_mint over upstream's own 201 outcome fold, both of which
-// admit this function by name -- and hands back only the PLAN the planner built from it. A fixture
-// that returned the delivery would be a public proxy for the mint (an admitted call edge does not
-// confine a value the caller hands back), so a plan, which carries no delivery, is the only egress.
-// minted_for differs from attempt in the claim about a credential bound to a sibling attempt.
 fn planned_with(
   pair: IssuedPair,
   account: MoneyAccount,
@@ -216,9 +202,6 @@ fn refusal_of(plan: AttemptLaunchPlan) -> List<JitDeviceRefusal> {
   }
 }
 
-// THE srv4 MVP SIZE WITH THE FLEET'S WORKSPACE GRANT AND TASK ROW: a supplied shape, because the
-// production shape (gunbc_runner_microvm_shape) is judged by its own witnesses and this module's
-// subject is the planner's refusal order, not the fit.
 fn fixture_shape() -> RunnerMicroVmShape {
   RunnerMicroVmShape {
     size: gunbc_runner_microvm_declared_size,
@@ -227,18 +210,10 @@ fn fixture_shape() -> RunnerMicroVmShape {
   }
 }
 
-// NEITHER A DEVICE NOR A VMM. The device and the jailer are fields of the one LaunchAuthorized arm,
-// so a plan from THIS PLANNER carries both or neither: zero launches IS zero devices. That is a
-// fact about plans this planner builds, not a construction wall -- LaunchAuthorized is assemblable
-// elsewhere and exposes its jailer field. This helper counts
-// launches and says nothing more; a second count read off the same arm would be green by
-// construction (gunbc.design_argument::guarantee_ladder).
 fn no_device_no_vmm(plan: AttemptLaunchPlan) -> Bool {
   planned_jailer_launches(plan: plan) == 0
 }
 
-// THE RECEIPTED FAIL-OPEN, AS A RED. X staged whatever bytes it had and launched. A credential below
-// the floor must yield no device and no VMM, and the refusal must say it was the floor.
 test fn a_below_floor_credential_stages_no_device_and_starts_no_vmm() -> Bool {
   match issued_pairs() {
     Cons { head: pair, tail: _ } =>
@@ -257,11 +232,6 @@ test fn a_below_floor_credential_stages_no_device_and_starts_no_vmm() -> Bool {
   }
 }
 
-// THE WALL MEASURES BYTES, NOT CODE POINTS, AND THIS IS THE CASE WHERE THEY DIVERGE. Sixty-five
-// thousand five hundred thirty-six two-byte code points are 65,536 characters -- exactly the
-// ceiling when counted as characters, and 131,072 bytes, twice it. A wall built on string_length
-// admits this; the byte wall refuses it. GitHub returns base64, where the two coincide, so only a
-// multi-byte case can hold the measure honest.
 test fn a_credential_at_the_ceiling_in_code_points_but_over_it_in_bytes_is_refused() -> Bool {
   match issued_pairs() {
     Cons { head: pair, tail: _ } =>
@@ -301,8 +271,6 @@ test fn an_above_ceiling_credential_stages_no_device_and_starts_no_vmm() -> Bool
   }
 }
 
-// A CREDENTIAL IS THE ATTEMPT'S OR IT IS NOBODY'S. A live credential bound to a sibling attempt on
-// the same slot must not become this attempt's device -- that is the segment race inside one host.
 test fn a_credential_bound_to_another_attempt_stages_no_device() -> Bool {
   match issued_pairs() {
     Cons { head: pair, tail: _ } =>
@@ -325,9 +293,6 @@ test fn a_credential_bound_to_another_attempt_stages_no_device() -> Bool {
   }
 }
 
-// EVERY NON-DELIVERY ARM OF THE MINT -- an unsigned App JWT, a commit-ambiguous generate step, and a
-// GitHub refusal that created nothing -- yields no device and no VMM, and each is carried as ITS
-// OWN refusal rather than collapsed into one "no credential".
 test fn a_mint_that_delivered_nothing_stages_no_device_and_starts_no_vmm() -> Bool {
   match issued_pairs() {
     Cons { head: pair, tail: _ } =>
@@ -403,11 +368,6 @@ fn jit_drive_is_read_only_at(cfg_drives: List<FirecrackerDrive>, path: String) -
     acc || ((d.path_on_host as String) == path && d.is_read_only))
 }
 
-// THE POSITIVE CONTROL. Without it every red above is satisfied by a planner that refuses
-// unconditionally. A live grant yields EXACTLY ONE staged device and one launch; the device is the
-// attempt's jail /jit.bin, created 0400 and owned by the uid the jailer drops to BEFORE any byte is
-// written, padded to whole sectors, carrying the minted credential unchanged; the VM sees it only
-// as a read-only drive; and the registration id and runner name are recorded on the launch.
 test fn a_live_grant_stages_exactly_one_device_and_records_the_registration() -> Bool {
   match issued_pairs() {
     Cons { head: pair, tail: _ } =>
@@ -477,11 +437,6 @@ test fn a_live_grant_stages_exactly_one_device_and_records_the_registration() ->
   }
 }
 
-// THE STAGED BYTES ARE THE GUEST'S CONTRACT (gunbc.runner.runner_microvm jit_drive_content), pinned two
-// ways so neither side can drift alone: equal to the guest-side function, AND independently shaped
-// as that function's documented contract -- one <actions_runner_jitconfig_env_name>=<blob> line, then
-// only newline padding, in whole 512-byte sectors. A host that wrote the bare blob or NUL padding
-// (the recovered init's format) fails both.
 fn staged_bytes_are_the_guest_contract(content: String, blob: String) -> Bool {
   let line = join([actions_runner_jitconfig_env_name(), "=", blob, "\n"], "")
   let size = byte_size_count(b: drive_text_utf8_size(text: content))
@@ -503,10 +458,6 @@ fn readback_refused(r: BootstrapDeviceStagingOutcome?) -> Bool {
   }
 }
 
-// THE READBACK DECIDES ON WHAT THE HOST REPORTS. Each of the three facts refuses on its own -- a
-// root-owned device (unreadable to the dropped uid), a group-readable one, a short one -- a stat
-// that FAILED refuses as unread rather than as a mismatch, and the exact triple the staging should
-// produce is the only one that admits.
 test fn staging_readback_refuses_each_wrong_fact_and_admits_the_right_one() -> Bool {
   let content = jit_drive_content(encoded_jit_config: doubled(s: "A", k: 10) as NonEmptyStr)
   let size = to_string(byte_size_count(b: drive_text_utf8_size(text: content)))
@@ -566,8 +517,6 @@ fn staging_label(v: AttemptStagingVerdict) -> String {
   }
 }
 
-// THE STAGED DEVICE THIS ATTEMPT'S OWN PLAN NAMES, so the workspace cases below vary only the
-// workspace and the gate's other input is the honest one.
 fn staged_device_of(plan: AttemptLaunchPlan) -> BootstrapDeviceStagingOutcome {
   match plan {
     LaunchAuthorized {
@@ -599,8 +548,6 @@ fn staging_with(jit_of: Bool, obs: WorkspaceStagingObservation, ground: AttemptG
   }
 }
 
-// A JAIL WHOSE MATERIAL STAGED, supplied so the claims above are about the gate they name. The
-// jail-material reds below supply the failing shapes instead.
 fn staged_jail_material() -> JailMaterialStaging {
   JailMaterialStaging {
     jail_root_exit: 0,
@@ -612,15 +559,6 @@ fn staged_jail_material() -> JailMaterialStaging {
   }
 }
 
-// THE JAIL'S MATERIAL GATES THE JAILER TOO, and it did not before: stage_jail_root, stage_kernel and
-// stage_rootfs ran with their exits discarded, so a copy that failed still minted the receipt and
-// released the jailer onto a chroot with no kernel in it (review 69084). Each arm is asserted
-// separately, and the exits are checked in causal order: a jail root that was not created makes the
-// copies meaningless.
-//
-// THE READBACK ARMS ARE THE POINT OF THE PAIR. `cp` exiting zero is the tool's word; the file being
-// where the jailer will open it is the host's, and the two are separated by a full disk. A gate that
-// read only the exits would pass the first three reds and fail these two.
 test fn a_failed_or_missing_jail_material_does_not_admit_the_jailer() -> Bool {
   jail_label(m: JailMaterialStaging { jail_root_exit: 1, kernel_exit: 0, rootfs_exit: 0, kernel: PathPresent, rootfs: PathPresent, inputs: [] }) == "step-failed:jail root"
     && jail_label(m: JailMaterialStaging { jail_root_exit: 0, kernel_exit: 1, rootfs_exit: 0, kernel: PathPresent, rootfs: PathPresent, inputs: [] }) == "step-failed:kernel"
@@ -665,10 +603,6 @@ fn staging_for(obs: WorkspaceStagingObservation, ground: AttemptGround) -> Strin
   )
 }
 
-// THE GATE CONSUMES BOTH STAGINGS. A ready workspace does not buy a launch when THIS attempt's
-// credential device failed to stage, and it does not buy one when the staged device is some other
-// attempt's path. Both were admitted by the workspace-only gate a merge produced (sunny-ant-606
-// hold on #11677), which is the guest-with-no-credential burn this planner exists to prevent.
 test fn a_ready_workspace_does_not_admit_a_failed_or_foreign_jit_device() -> Bool {
   staging_with(
     jit_of: false,
@@ -686,9 +620,6 @@ test fn a_ready_workspace_does_not_admit_a_failed_or_foreign_jit_device() -> Boo
     && admitted_receipt_names_this_attempts_paths()
 }
 
-// THE RECEIPT NAMES WHAT WAS READ BACK, not staging in general: the device path is the one this
-// plan's jit_device names and the workspace path is the one it formatted. The jailer is reachable
-// only inside this value, which attempt_staging_verdict alone can construct.
 fn admitted_receipt_names_this_attempts_paths() -> Bool {
   match issued_pairs() {
     Cons { head: pair, tail: _ } =>
@@ -709,10 +640,6 @@ fn admitted_receipt_names_this_attempts_paths() -> Bool {
   }
 }
 
-// THE JAILER IS REACHED ONLY THROUGH A READ-BACK WORKSPACE. The positive control admits; each
-// failure refuses under its own name, and the earliest failure is the one named -- a failed create
-// with a failed format reports the create. The red is any arm that launches onto a workspace the
-// host did not read back as an ext filesystem of the planned size.
 test fn the_jailer_is_admitted_only_onto_a_read_back_workspace() -> Bool {
   staging_for(obs: good_workspace(), ground: GroundClear) == "admit"
     && staging_for(obs: WorkspaceStagingObservation {
@@ -732,32 +659,14 @@ test fn the_jailer_is_admitted_only_onto_a_read_back_workspace() -> Bool {
     }, ground: GroundClear) == "unreadable"
 }
 
-// A GOOD WORKSPACE CANNOT BUY A LAUNCH THE PLAN REFUSED. The red is a staging gate that reads only
-// the observation: occupied ground would then launch because the image happened to format.
 test fn a_good_workspace_does_not_admit_a_refused_plan() -> Bool {
   staging_for(obs: good_workspace(), ground: GroundOccupied) == "unauthorized"
 }
 
-// THE READBACK READS THE PLANNED IMAGE'S SUPERBLOCK. The red is a readback of any path but the one
-// the plan formatted.
-//
-// THE FRONTIER HALF OF THIS CLAIM IS GONE BECAUSE THE FRONTIER IS. workspace_staging_consumer_frontier
-// asserted that its own row still stood, and that row named this file's staging step as its consumer
-// with the trigger "that step executes workspace_create and workspace_format, executes
-// stage_bootstrap_device and reaches the jailer only through attempt_staging_verdict". gunbc.runner.runner_microvm
-// _lifecycle_realize stage_attempt is that step and does exactly those three things, so the row is
-// discharged and deleted in the same change (review 69117: a row whose trigger the author says is met,
-// kept standing, is the roster ceasing to mean what it says). What retires with it is the assertion
-// that it was UNBOUND -- which could only ever be true while the consumer was missing -- not the argv
-// assertion beside it, which is evidence about the command and survives (gunbc.design_argument::guarantee_ladder (dissolution on climb): a climb deletes
-// the obsolete production machinery, never the discriminating evidence).
 test fn the_workspace_readback_reads_the_planned_image() -> Bool {
   argv_words(command: workspace_readback_command(workspace_path: "/jail/work.img")) == ["dumpe2fs", "-h", "/jail/work.img"]
 }
 
-// ANOTHER IMAGE'S READBACK DOES NOT AUTHORIZE THIS PLAN. A clean ext superblock of the right size, read
-// from any path but the one this plan formatted -- the previous attempt's image, another slot's --
-// refuses. The red is a staging gate that reads only magic and size (sunny-ant-606 ruling on #11675).
 test fn another_images_readback_does_not_authorize_this_plan() -> Bool {
   planned_ws_path() != ""
     && staging_for(obs: WorkspaceStagingObservation {

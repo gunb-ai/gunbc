@@ -852,8 +852,6 @@ fn python_float_inhabitant_node() -> Node {
   )
 }
 
-// The field of an inhabitant record whose target is the type the record declares; every other
-// field states a fact about that type (v2.std.kind roster_kind_index).
 fn python_declared_inhabitants_subject_field() -> Symbol {
   ^python_inhabitant_field_atom
 }
@@ -1115,8 +1113,6 @@ fn python_emit_host_runtime_primitive_type_node() -> Node {
   }
 }
 
-// The ambient variables this target's emitted program may see; see v2.std.host_transport
-// HostBuildEnvironment. Toolchain LOCATIONS only -- no flag carrier.
 fn python_host_build_environment() -> HostBuildEnvironment {
   HostBuildEnvironment { ambient_names: concat(host_process_location_names(), ["PYTHONPATH", "PYTHONHOME"]) }
 }
@@ -1282,9 +1278,6 @@ fn python_grammar_atom(id: Symbol) -> Node {
   python_inhabitant_atom(id: id)
 }
 
-// A suite is one or more statements. Authored as `stmt suite | stmt` it was an ordered choice
-// whose two arms share every FIRST terminal (the grammar's one choice-overlap row); as a
-// statement followed by a repetition of statements there is no choice to resolve at all.
 fn python_grammar_production_suite() -> GrammarProduction {
   GrammarProduction {
     name: ^python_production_suite,
@@ -1456,10 +1449,6 @@ fn python_grammar() -> ParseGrammar {
   ModeledGrammar { root: python_grammar_root() }
 }
 
-// The token-class membership map for python_lex_rules(), built ONCE and read by key: the
-// membership of a class is a pure function of this module-literal rule set, so per-query
-// rebuilds of the set and linear scans of it were authored duplication (gunbc.design_argument::minimize_redundancy,
-// gunbc.recurring_failure_mode.nested_membership_scan_where_a_map_primitive_exists).
 data python_lex_token_class_membership: Map<Symbol, Bool> = lex_rule_set_token_class_map(rules: python_lex_rules())
 
 fn python_lex_token_symbol(sym: Symbol) -> Bool {

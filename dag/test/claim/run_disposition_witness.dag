@@ -102,45 +102,18 @@ import gunbc.run_disposition {
   classifier_rule_rows
 }
 
-// THE CLASSIFIER'S ARMS ARE EXERCISED UNDER AN EXPLICIT POLICY, NOT UNDER THE LIVE ONE.
-//
-// The live policy is now an unconditional false -- gunbc.witness.witness_floor_workflow
-// witness_floor_concurrency_policy, whose running axis is NeverSupersedeRunning -- because superseding a run SIGKILLs cargo and permanently
-// leaks its host jobserver permits. Under that policy NO production input can reach
-// DispositionSuperseded, so every arm below asking about supersession would be permanently green
-// by construction if it consulted the live value: a decoration that would be cited as coverage
-// while proving nothing (gunbc.design_argument::guarantee_ladder -- ask whether the RED is authorable before writing the check).
-//
-// Passing the superseding policy explicitly keeps the discriminations real and, when the leak is
-// closed and the live row goes back to an expression, these arms are already the regression
-// control for it rather than needing to be written then.
 fn superseding_policy() -> RunningSupersessionPolicy {
   SupersedeRunningForEvent { event: "pull_request" }
 }
 
 data superseding_policy_event: String = "pull_request"
 
-// AND THE LIVE POLICY ITSELF IS PINNED, which is the arm that actually fails if containment is
-// reverted by accident rather than by decision. It is the reason the fixture above is not simply
-// hiding the change: one witness asserts what the fleet really emits.
 test fn w_live_cancel_policy_supersedes_nothing() -> Bool {
   supersession_available_under(policy: witness_floor_running_supersession_policy, event: "pull_request") == false
     && supersession_available_under(policy: witness_floor_running_supersession_policy, event: "push") == false
     && supersession_available_for_event(event: "pull_request") == false
 }
 
-// UNDER THE LIVE POLICY A CANCELLED PULL-REQUEST RUN IS AN EVICTION, NOT A SUPERSESSION, and that
-// reclassification is the point rather than a side effect: while nothing may lawfully supersede,
-// every cancellation is unexplained and is counted as one.
-// THE EVICTION JUDGEMENT NOW REQUIRES KNOWN PROVENANCE, and this witness moved with it rather than
-// being deleted. It previously asked the LIVE entry and asserted eviction, which the provenance
-// repair deliberately made false: a WorkflowRunRecord does not carry the policy that governed it,
-// so the live entry refuses rather than judging a past run under the present. The eviction claim is
-// still the containment's substance -- under the live policy a started, cancelled pull-request run
-// IS an eviction -- so it is asserted where it can honestly be asserted, against a policy stated to
-// govern this record. Its live-entry counterpart is
-// w_the_live_entry_refuses_to_attribute_a_cancellation_it_cannot_date, and the two together say
-// what the classifier knows and what it declines to invent.
 test fn w_live_policy_makes_a_cancelled_pr_run_an_eviction() -> Bool {
   let pr = cancelled_run(event: "pull_request")
   let d = classify_run_with_provenance(
@@ -161,11 +134,6 @@ test fn w_live_policy_does_not_supersede_a_cancelled_merge_group_run() -> Bool {
   disposition_name(disposition: d) == disposition_externally_cancelled_name
 }
 
-// THESE WITNESSES RUN. The subject is a pure classification over authored fixture records -- no
-// repository read, no host effect, no network -- so the disposition is SubstrateInputsOnly and the
-// floor folds them rather than declining them. That matters here specifically: the defect this
-// module addresses was a measurement nobody could re-derive, and answering it with witnesses that
-// are discovered, counted, and never executed would reproduce the failure one level up.
 data witness_live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn cancelled_run(event: String) -> WorkflowRunRecord {
@@ -181,13 +149,6 @@ fn cancelled_run(event: String) -> WorkflowRunRecord {
   }
 }
 
-// THE CENTRAL RED, AND THE ONE THAT WOULD CATCH THE SIMPLIFICATION MOST LIKELY TO BE MADE.
-//
-// Both populations produce a replacement run, so a classifier keyed on PRESENCE cannot separate
-// them and would report both as superseded. The two disagree in DIRECTION: a supersession's
-// replacement precedes the cancellation, a retry's follows it. This asserts both sides of the sign
-// against records identical in every other field, so it fails the moment the sign test is dropped,
-// loosened to presence, or given the wrong comparison direction.
 test fn w_RED_a_replacement_created_after_the_cancel_is_never_superseded() -> Bool {
   let pr = cancelled_run(event: superseding_policy_event)
   let superseded = classify_run_under(spec: superseding_policy(), pending: ReplaceExistingPending, record: pr, replacement: ReplacementObserved { lag_seconds: 27 })
@@ -198,17 +159,6 @@ test fn w_RED_a_replacement_created_after_the_cancel_is_never_superseded() -> Bo
     && verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: retried)) == verdict_lost_name
 }
 
-// AVAILABILITY DOMINATES THE OBSERVATION, WHICH IS A STRICTLY STRONGER STATEMENT THAN ABSENCE.
-//
-// The two main-branch specimens in the measured window are cancelled push runs. A push cannot be
-// superseded, because the emitted `concurrency.group` is
-// `witness-floor-${{ github.event.pull_request.number || github.run_id }}` and a push carries no
-// pull_request number, so it falls back to `run_id` and every push run is ALONE IN ITS GROUP. The
-// reason is the group expression, NOT `cancel-in-progress`, which witnesses.yml sets to an
-// UNCONDITIONAL `false` for every event -- so those runs are not merely unexplained, they are
-// structurally incapable of the benign explanation. This
-// asserts that ordering by handing a push run the MOST benign-looking evidence available (a
-// positive-lag replacement) and requiring it to still classify external.
 test fn w_RED_a_push_cancel_is_external_even_with_a_prior_replacement() -> Bool {
   let push = cancelled_run(event: "push")
   let d = classify_run_under(spec: superseding_policy(), pending: ReplaceExistingPending, record: push, replacement: ReplacementObserved { lag_seconds: 27 })
@@ -217,13 +167,6 @@ test fn w_RED_a_push_cancel_is_external_even_with_a_prior_replacement() -> Bool 
     && supersession_available_under(policy: superseding_policy(), event: superseding_policy_event) == true
 }
 
-// THE EMPTY-OBSERVATION NARROW: NOT LOOKING IS NOT THE SAME AS FINDING NOTHING.
-//
-// Reading "I could not observe a replacement" as "there was no replacement" would silently
-// reclassify benign supersessions as evictions, so a consumer counting evictions would count the
-// runs it failed to look at. The unestablished arm must also stay OUT of the lost-verdict count --
-// an unknown attribution is not evidence of a loss -- while remaining IN the verdict-bearing
-// denominator, because the run genuinely did not report on its subject.
 test fn w_RED_an_unobserved_replacement_is_not_an_absent_one() -> Bool {
   let pr = cancelled_run(event: superseding_policy_event)
   let unobserved = classify_run_under(spec: superseding_policy(), pending: ReplaceExistingPending, record: pr, replacement: ReplacementUnobserved { cause: "run list truncated" })
@@ -235,12 +178,6 @@ test fn w_RED_an_unobserved_replacement_is_not_an_absent_one() -> Bool {
     && disposition_in_verdict_bearing_denominator(disposition: unobserved) == true
 }
 
-// THE DENOMINATOR IS THE WHOLE ARGUMENT, so it is asserted rather than described.
-//
-// A lawful supersession must be excluded: including it measures how often authors push twice, not
-// how often the fleet answers. That single exclusion is the difference between the 30.8% raw
-// success share and the 59.8% verdict-bearing one, and quoting the first as a fleet health figure
-// is what nearly justified a capacity ask.
 test fn w_RED_supersessions_leave_the_verdict_bearing_denominator() -> Bool {
   let pr = cancelled_run(event: superseding_policy_event)
   let superseded = classify_run_under(spec: superseding_policy(), pending: ReplaceExistingPending, record: pr, replacement: ReplacementObserved { lag_seconds: 27 })
@@ -251,8 +188,6 @@ test fn w_RED_supersessions_leave_the_verdict_bearing_denominator() -> Bool {
     && disposition_reached_verdict(disposition: external) == false
 }
 
-// A SUPERSEDED RUN REACHED NO VERDICT AND LOST NOTHING. Those are two different questions and the
-// count that started this merged them. Green and red both reach a verdict and neither loses one.
 test fn w_RED_reaching_a_verdict_and_losing_one_are_two_questions() -> Bool {
   let green = classify_run(
     record: WorkflowRunRecord {
@@ -278,10 +213,6 @@ test fn w_RED_reaching_a_verdict_and_losing_one_are_two_questions() -> Bool {
     && verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: red)) == verdict_not_lost_name
 }
 
-// AN IN-FLIGHT RUN IS NOT A CANCELLED ONE, and it is excluded from every denominator. A trailing
-// window that classified in-flight runs would oversample cancels, because cancels conclude in
-// seconds and successes take half an hour -- the deterministic artifact that produced an 84%
-// reading three times in one day.
 test fn w_RED_an_in_flight_run_is_classified_by_status_not_conclusion() -> Bool {
   let running = classify_run(
     record: WorkflowRunRecord {
@@ -297,10 +228,6 @@ test fn w_RED_an_in_flight_run_is_classified_by_status_not_conclusion() -> Bool 
     && run_settled(settlement: RunSettlementInFlight) == false
 }
 
-// AN UNRECOGNISED UPSTREAM CONCLUSION KEEPS ITS OWN SPELLING RATHER THAN INHERITING A NEIGHBOUR'S
-// REMEDY. The conclusion vocabulary is closed against what GitHub documents today; a value added
-// later must surface as itself, because silently folding it into `other` with a lost name is how a
-// new upstream state becomes invisible.
 test fn w_RED_an_unknown_conclusion_survives_as_its_own_spelling() -> Bool {
   let d = classify_run(
     record: WorkflowRunRecord {
@@ -315,19 +242,11 @@ test fn w_RED_an_unknown_conclusion_survives_as_its_own_spelling() -> Bool {
     && run_conclusion_wire(conclusion: run_conclusion_from_wire(spelling: "timed_out")) == "timed_out"
 }
 
-// THE CLASSIFIER IS BOUND TO THE WORKFLOW THAT ACTUALLY EMITS THE GUARD, not to a restatement of
-// it. This is the only mechanical link available between a GitHub expression string and the event
-// vocabulary it names: the event the classifier keys on must OCCUR in the expression the workflow
-// emits. Editing the workflow to cancel on a different event, without revisiting the classifier,
-// reds here instead of leaving the classifier quietly answering for a configuration that is gone.
 test fn w_RED_the_classifier_event_occurs_in_the_emitted_concurrency_expression() -> Bool {
   supersession_available_under(policy: superseding_policy(), event: superseding_policy_event)
     && supersession_available_under(policy: superseding_policy(), event: "push") == false
 }
 
-// THE RULE SHIPS WITH THE NUMBERS. A count whose partition rule is not printed beside it is the
-// artifact that produced this whole episode, so the report's rule rows are asserted to exist and to
-// name the sign test and the unobserved/absent split by their actual behaviour.
 test fn w_RED_the_report_carries_its_classifier_rule() -> Bool {
   let rows = classifier_rule_rows()
   count(rows) == 5
@@ -340,15 +259,6 @@ test fn w_RED_the_report_carries_its_classifier_rule() -> Bool {
        )
 }
 
-// THE REFUSAL ARM HAS LIVE OCCUPANCY, WHICH IS WHY IT IS NOT DECORATION.
-//
-// `startup_failure` is not hypothetical -- it occurs in the measured window, and every rate quoted
-// about this workflow silently dropped it. It is neither a verdict nor a cancellation, and this
-// repository has no grounded reading of whether GitHub's `stale` or `neutral` cost a verdict. So
-// the judgement REFUSES rather than answering, and this asserts the refusal in both directions:
-// a settlement outside the known vocabulary must not be counted as a loss, and must not be counted
-// as a non-loss either. Answering `not-lost` here would undercount lost verdicts, which is the
-// fail-open direction for the one count this module exists to get right.
 test fn w_RED_an_ungrounded_settlement_refuses_the_loss_judgement() -> Bool {
   let startup = classify_run_under(
     spec: superseding_policy(),
@@ -372,15 +282,6 @@ test fn w_RED_an_ungrounded_settlement_refuses_the_loss_judgement() -> Bool {
     && verdict_loss_judgement_name(judgement: disposition_lost_a_verdict(disposition: startup)) != verdict_lost_name
 }
 
-// THE PENDING ARM, AUTHORED BECAUSE NO PRODUCTION DERIVATION CAN REACH IT, and authored WITHOUT a
-// record whose own timestamps contradict the standing beside it.
-//
-// An earlier cut passed cancelled_run() -- created 1000, started 1010 -- alongside an authored
-// CancelledWhilePending. This module's own derivation reads that record as CancelledAfterExecutionStarted,
-// so the fixture exercised the pending branch using a state that cannot be true under its own rules,
-// and carried the derived fact and its source as two independent representations. The record is now
-// built to AGREE with the standing it is used at: a pending subject's start is not later than its
-// creation, which is exactly the shape cancellation_execution_standing refuses to call started.
 fn pending_shaped_run(event: String) -> WorkflowRunRecord {
   WorkflowRunRecord {
     run_id: GitHubWorkflowRunId { value: 7 }, event: event, head_branch: "b",
@@ -389,9 +290,6 @@ fn pending_shaped_run(event: String) -> WorkflowRunRecord {
   }
 }
 
-// UNDER THE REPLACING QUEUE a pending cancellation with a causally prior replacement is LAWFUL
-// supersession even under the live unconditional-false running policy, because the flag governs the
-// RUNNING member alone.
 test fn w_a_pending_run_is_lawfully_superseded_even_under_the_live_policy() -> Bool {
   match classify_cancellation_under(
     spec: witness_floor_running_supersession_policy,
@@ -410,8 +308,6 @@ test fn w_a_pending_run_is_lawfully_superseded_even_under_the_live_policy() -> B
   }
 }
 
-// UNDER A RETAINING QUEUE the same pending cancellation is NOT lawful, which is the discriminator
-// proving the classifier consults the queue axis rather than asserting today's regime.
 test fn w_a_pending_run_under_a_retaining_queue_is_not_supersession() -> Bool {
   match classify_cancellation_under(
     spec: witness_floor_running_supersession_policy,
@@ -430,8 +326,6 @@ test fn w_a_pending_run_under_a_retaining_queue_is_not_supersession() -> Bool {
   }
 }
 
-// A STARTED run cancelled under the live policy is an eviction -- the containment's whole subject,
-// since a started run holds a cooperative jobserver permit that a kill leaks permanently.
 test fn w_a_started_run_cancelled_under_the_live_policy_is_an_eviction() -> Bool {
   match classify_cancellation_under(
     spec: witness_floor_running_supersession_policy,
@@ -450,7 +344,6 @@ test fn w_a_started_run_cancelled_under_the_live_policy_is_an_eviction() -> Bool
   }
 }
 
-// THE PRODUCTION DERIVATION REFUSES rather than guessing when the timestamps cannot decide.
 test fn w_an_undecidable_execution_standing_refuses_rather_than_defaulting() -> Bool {
   match cancellation_execution_standing(record: pending_shaped_run(event: "push")) {
     CancellationStandingUnobserved { cause: _ } => true
@@ -459,9 +352,6 @@ test fn w_an_undecidable_execution_standing_refuses_rather_than_defaulting() -> 
   }
 }
 
-// THE CROSS-EPOCH CONTROL. One record, two policies, two honest answers -- and the live entry
-// refuses to pick either, because the record does not say which governed it. Without this the
-// classifier would silently reclassify history every time the policy moved.
 fn old_event_scoped_policy() -> WitnessFloorConcurrencyPolicy {
   WitnessFloorConcurrencyPolicy { pending: ReplaceExistingPending, running: SupersedeRunningForEvent { event: "pull_request" } }
 }
@@ -494,8 +384,6 @@ test fn w_the_same_started_cancellation_classifies_differently_across_a_policy_c
   lawful_then && evicted_now
 }
 
-// AND THE LIVE ENTRY REFUSES THAT SAME RECORD, because provenance is unestablished. A green here
-// would mean the report had judged the past under the present.
 test fn w_the_live_entry_refuses_to_attribute_a_cancellation_it_cannot_date() -> Bool {
   match classify_run(record: cancelled_run(event: "pull_request"), replacement: ReplacementObserved { lag_seconds: 27 }) {
     DispositionCancelAttributionUnestablished { cause: _ } => true
@@ -509,13 +397,6 @@ test fn w_the_live_entry_refuses_to_attribute_a_cancellation_it_cannot_date() ->
 }
 
 
-// THE EMITTED QUEUE REGIME IS THE POLICY, NOT A LITERAL BESIDE IT.
-//
-// Raised in review 58012: PendingReplacementPolicy governed the classifier while the emission named
-// ConcurrencyMappingQueueNotMax directly, so the two could disagree and only the classifier would
-// move. concurrency_of_policy closes that, and these three arms are what make the closure executed
-// rather than asserted -- the second is the discriminating red, because under the old literal it
-// was UNWRITABLE: no policy value could change the emitted constructor at all.
 fn queue_regime_name(spec: ConcurrencySpec) -> String {
   match spec {
     ConcurrencyScalar { group: _ } => "scalar"
@@ -531,10 +412,6 @@ fn retaining_policy() -> WitnessFloorConcurrencyPolicy {
   }
 }
 
-// A RETAINING POLICY THAT ALSO SUPERSEDES. The fixture above varies only the pending axis, so it
-// carries the live NeverSupersedeRunning into the queue-max vocabulary -- where the false arm is
-// what a fold that DROPPED policy.running would render too. This one varies the running axis
-// across the same crossing, so the pair below is what makes the loss authorable.
 fn retaining_superseding_policy() -> WitnessFloorConcurrencyPolicy {
   WitnessFloorConcurrencyPolicy {
     pending: RetainPendingQueue,
@@ -550,13 +427,6 @@ test fn w_a_retaining_policy_emits_the_queue_max_regime() -> Bool {
   queue_regime_name(spec: concurrency_of_policy(policy: retaining_policy(), group: "g")) == "queue-max"
 }
 
-// AND THE RUNNING AXIS SURVIVES THE CROSSING. GitHub gives queue:max its own cancel-in-progress
-// vocabulary, so a fold that dropped the running policy there would be silently lossy while both
-// regime witnesses above stayed green. The two queue-max arms are the discrimination: the live
-// NeverSupersedeRunning must render the false constructor and a SupersedeRunningForEvent must
-// render the expression one, so replacing queue_max_cancel_of_policy with a constant goes red
-// whichever constant is chosen. Asking only the live policy there would have been green by
-// construction -- the decoration gunbc.design_argument::guarantee_ladder names.
 test fn w_the_running_axis_crosses_into_the_queue_max_vocabulary() -> Bool {
   let live = concurrency_of_policy(policy: witness_floor_concurrency_policy, group: "g")
   let retaining = concurrency_of_policy(policy: retaining_policy(), group: "g")
@@ -604,8 +474,6 @@ test fn w_the_running_axis_crosses_into_the_queue_max_vocabulary() -> Bool {
   live_holds && retaining_holds && superseding_holds
 }
 
-
-// ── The drop retires by construction, and only on observed convergence ─────────────────────────
 
 fn two_host_fleet() -> List<HostIdentity> {
   ["srv1" as HostIdentity, "srv2" as HostIdentity]
@@ -662,12 +530,6 @@ test fn w_emitted_cancel_in_progress_is_the_live_unproven_projection() -> Bool {
   }
 }
 
-// THE CONTAINMENT IS A FUNCTION OF ITS OWN REASON, AND OF WHAT THE HOSTS ACTUALLY RUN.
-//
-// Authored as a literal, NeverSupersedeRunning outlives the condition that required it. Derived from
-// a DESIRED realization row it does something worse: it restores cancellation the moment the
-// workflow reaches main, while hosts that have not restarted onto the new unit keep losing a permit
-// per kill. So the policy reads an OBSERVED fleet standing, and the arms below are that join.
 test fn w_an_unobserved_fleet_refuses_to_supersede_a_running_run() -> Bool {
   match running_supersession_for_fleet_standing(
     standing: fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: []),
@@ -677,8 +539,6 @@ test fn w_an_unobserved_fleet_refuses_to_supersede_a_running_run() -> Bool {
   }
 }
 
-// ONE UNREAD HOST IS ENOUGH. A fold that answered on the hosts it happened to receive would report
-// the fleet safe while an eligible host nobody asked about went on leaking.
 test fn w_a_single_unobserved_host_holds_the_containment() -> Bool {
   match running_supersession_for_fleet_standing(
     standing: fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
@@ -709,9 +569,6 @@ test fn w_a_single_unreadable_host_holds_the_containment() -> Bool {
   }
 }
 
-// AND A FULLY OBSERVED SAFE FLEET RESTORES SUPERSESSION WITH NO EDIT TO THIS POLICY. This is what
-// makes the pair discriminating: a derivation that ignored its argument and answered
-// NeverSupersedeRunning for everything would pass every witness above and fail here.
 test fn w_a_fully_observed_safe_fleet_restores_supersession() -> Bool {
   match running_supersession_for_fleet_standing(
     standing: fleet_cancellation_standing(eligible_hosts: two_host_fleet(), observations: [
@@ -724,8 +581,6 @@ test fn w_a_fully_observed_safe_fleet_restores_supersession() -> Bool {
   }
 }
 
-// THE LIVE ROW STILL PROJECTS WHAT CI ACTUALLY RUNS, so the fixtures above cannot go green while the
-// emitted workflow quietly moves.
 test fn w_the_live_fleet_standing_still_refuses_running_supersession() -> Bool {
   match running_supersession_for_fleet_standing(standing: fleet_compile_cancellation_standing) {
     NeverSupersedeRunning => true
@@ -734,9 +589,6 @@ test fn w_the_live_fleet_standing_still_refuses_running_supersession() -> Bool {
 }
 
 
-// A SAFE OBSERVATION FOR PART OF THE FLEET IS NOT A SAFE FLEET. This is the arm the denominator
-// exists for: before it was a parameter, one safe host answered SAFE while every other eligible host
-// went unasked, and the unsafe interval stayed writable.
 test fn w_a_partially_observed_fleet_is_not_safe() -> Bool {
   match running_supersession_for_fleet_standing(
     standing: fleet_cancellation_standing(
@@ -749,8 +601,6 @@ test fn w_a_partially_observed_fleet_is_not_safe() -> Bool {
   }
 }
 
-// AND AN OBSERVATION FOR A HOST OUTSIDE THE ROSTER CANNOT STAND IN FOR ONE INSIDE IT, which is why
-// the join runs in both directions rather than comparing two counts.
 test fn w_an_observation_outside_the_roster_does_not_complete_it() -> Bool {
   match running_supersession_for_fleet_standing(
     standing: fleet_cancellation_standing(
@@ -764,15 +614,6 @@ test fn w_an_observation_outside_the_roster_does_not_complete_it() -> Bool {
 }
 
 
-// ── The reclamation arm, reached where its RED is authorable ────────────────────────────────────
-
-// EVERY WITNESS ABOVE PASSES IF THE RECLAMATION ARM IS MUTATED TO CLASSIFY ITS HOST AS UNSAFE.
-// Review 58515 ran exactly that mutation and nothing went red, because no realization maps to
-// CapacityPreservedByServerReclamation, so the ordinary path never produces one and the arm sat
-// inside the fold's lambda where no fixture could address it. The arm is half of the drop's
-// dissolve-on and must not be deleted; what has to change is the production shape, so the two
-// witnesses here call the SAME production procedures the fold calls -- there is no second
-// classification and no second finalization for a fixture to agree with vacuously.
 fn reclaiming_fleet_acc() -> FleetCancellationFoldAcc {
   accumulate_observed_disposition(
     acc: accumulate_observed_disposition(
@@ -785,8 +626,6 @@ fn reclaiming_fleet_acc() -> FleetCancellationFoldAcc {
   )
 }
 
-// THE POSITIVE CONTROL: a fleet whose every host preserves capacity by SERVER RECLAMATION carries
-// all the way to restored supersession. Flip that arm to the unsafe side and this goes red.
 test fn w_a_server_reclaiming_fleet_restores_supersession() -> Bool {
   match running_supersession_for_fleet_standing(
     standing: finalize_fleet_standing(acc: reclaiming_fleet_acc(), eligible_hosts: two_host_fleet()),
@@ -796,8 +635,6 @@ test fn w_a_server_reclaiming_fleet_restores_supersession() -> Bool {
   }
 }
 
-// AND THE DISCRIMINATING RED FOR THE SAME HELPER: one losing host among reclaiming ones holds the
-// containment, so the witness above cannot be satisfied by a helper that classifies everything safe.
 test fn w_one_losing_host_among_reclaiming_hosts_holds_the_containment() -> Bool {
   match running_supersession_for_fleet_standing(
     standing: finalize_fleet_standing(

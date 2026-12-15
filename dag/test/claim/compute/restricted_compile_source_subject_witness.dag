@@ -21,10 +21,6 @@ import gunbc.compute.restricted_compile_source_subject {
   RestrictedCompileSourceSubjectDecoded, RestrictedCompileSourceSubjectUndecodable,
 }
 
-// The source subject record of gunbc.compute.restricted_compile_source_subject, decided without a store: the
-// catalog each store scope declares, the key the request derives, the ladder's judgment over each catalog,
-// and the record's one part. The real store path is test.claim.compute.restricted_compile_source_subject_wet_witness.
-
 fn hex40(c: String) -> String {
   join([c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c], "")
 }
@@ -33,8 +29,6 @@ fn hex64(c: String) -> String {
   join([hex40(c: c), c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c], "")
 }
 
-// A fixture request from single hex digits, each repeated to its field's width. Every digit used here is valid hex,
-// so the request exists; a malformed one is none and every claim over it is false.
 fn subject_req(tree: String, revision: String, environment: String) -> ArtifactRequest? {
   match git_object_id_from_untagged_hex(hex: hex40(c: tree)) {
     Absent => none
@@ -58,10 +52,6 @@ fn digest(c: String) -> Sha256Digest? {
   sha256_hex_digest(hex: hex64(c: c))
 }
 
-// THE CATALOG EVERY OTHER STORE ALREADY CARRIES IN ITS MARKER. The literal is not a reading of this tree: it is
-// the catalog field of the markers already written on every initialized store (extdeps.realization.materialization_store_local
-// store_marker_content), and a store refuses to reopen under any other catalog. A change that moved any of these
-// scopes off it would refuse every such store at its next open, so this is the boundary it is compared with.
 data catalog_already_written: String = "12:compute_work=1073741824;12:typed_module=4294967296;"
 
 test fn every_other_store_scope_keeps_the_catalog_its_marker_already_carries() -> Bool {
@@ -76,7 +66,6 @@ test fn every_other_store_scope_keeps_the_catalog_its_marker_already_carries() -
     && store_marker_catalog_field(budgets: materialization_store_durable_family_budgets) == catalog_already_written
 }
 
-// The restricted compile store alone adds the family, and only that row: its catalog is the shared rows plus one.
 test fn only_the_restricted_compile_store_declares_source_subjects() -> Bool {
   let restricted = materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: RestrictedCompileServing })
   let field = store_marker_catalog_field(budgets: restricted)
@@ -88,8 +77,6 @@ test fn only_the_restricted_compile_store_declares_source_subjects() -> Bool {
     && string_contains(s: field, pattern: "14:source_subject=268435456;")
 }
 
-// THE KEY IS EXACTLY THE THREE INPUTS: one request keys equal to itself, and moving any one input moves the key.
-// The request is admitted to the persistent store, its tree and revision as git object identities.
 test fn the_source_subject_key_moves_with_each_of_its_inputs_and_nothing_else() -> Bool {
   let base = subject_req(tree: "a", revision: "b", environment: "c")
   let admitted = match base {
@@ -124,7 +111,6 @@ fn plan_word_of(budgets_root: MaterializationStoreRoot, req: ArtifactRequest) ->
   }
 }
 
-// THE LADDER ANSWERS FROM THE STORE'S OWN CATALOG: memoize where the family is declared, refuse where it is not.
 test fn the_ladder_memoizes_source_subjects_only_where_the_catalog_declares_them() -> Bool {
   plan_word(budgets_root: PersistentInstanceWorkspace { scope: RestrictedCompileServing }) == "memoized"
     && plan_word(budgets_root: PersistentInstanceWorkspace { scope: Srv2Deploy }) == "refused"
@@ -146,7 +132,6 @@ fn undecodable(text: String) -> Bool {
   }
 }
 
-// THE RECORD READS BACK AS EXACTLY WHAT WAS WRITTEN, IN ORDER, AND ANYTHING ELSE REFUSES.
 test fn the_record_round_trips_and_every_other_text_refuses() -> Bool {
   match digest(c: "1") {
     Absent => false

@@ -2,11 +2,6 @@ module gunbc.roadmap.roadmap_issue_status
 
 import std.types { Bool, Int, List, String }
 
-// The status an issue is shown with, as a closed vocabulary. It is DERIVED and never stored:
-// gunbc.roadmap.roadmap_presentation issue_display_status projects it from a row's standing, lifecycle,
-// scheduling and activity, and every surface that shows a status renders this value. The label
-// and the sort rank are total matches over it, so a tenth status cannot be added without naming
-// its word, its place in the order and whether it is closed.
 type IssueDisplayStatus
   = DisplayReady
   | DisplayAssigned
@@ -15,8 +10,6 @@ type IssueDisplayStatus
   | DisplayBlocked
   | DisplayReturned
   | DisplayDone
-  // The operator's retirement (operator ruling 2026-11-04): ended by the operator, from any state,
-  // recorded as 'retired by <principal>'. Closed — and, unlike Done, it satisfies no dependency.
   | DisplayRetired
   | DisplayUnknown
 
@@ -39,8 +32,6 @@ fn issue_display_status_label(status: IssueDisplayStatus) -> String {
   }
 }
 
-// Owner 2026-10-04: descending status means Ready first, not lexical order. The same number
-// drives the initial server order and interactive column sorting.
 fn issue_display_status_sort_rank(status: IssueDisplayStatus) -> Int {
   match status {
     DisplayReady => 10
@@ -55,9 +46,6 @@ fn issue_display_status_sort_rank(status: IssueDisplayStatus) -> Int {
   }
 }
 
-// CLOSED DESCRIBES THE NODE, NOT ANY EDGE INTO IT: a done or superseded node is closed. Whether a
-// dependency on it is satisfied is the readiness predicate's question
-// (gunbc.roadmap.roadmap_readiness), never this one's.
 fn issue_display_status_is_closed(status: IssueDisplayStatus) -> Bool {
   match status {
     DisplayDone => true

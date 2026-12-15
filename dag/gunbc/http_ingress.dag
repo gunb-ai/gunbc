@@ -18,28 +18,6 @@ import gunbc.native_serve {
   native_serve_startup_deadline, NativeServeContract, native_serve_authorization,
 }
 
-// AN HTTP INGRESS BINDING: SERVING AS A DEPLOYMENT FACT ABOUT AN ORDINARY ENTRY.
-//
-// gunbc.plans.converged_ingress (deleted 2026-11-08) (operator decision 2026-11-04: the fact "this entry is served" lives
-// in a deployment binding that names the entry, not on the entry). A handler is an ordinary `.dag`
-// function from request facts to a ServeWireResponse; its declared parameter names are its handler
-// contract. A binding names that handler and the listener, release and per-request bounds it is
-// served under. `gunbc run` evaluates a binding constructor once; when the answer is an
-// HttpIngressBound it realizes the binding: bind, accept, and one independent handler evaluation
-// per admitted request. There is no serve verb and no serving vocabulary in argv.
-//
-// EVERY DECISION BETWEEN THE HOST'S READS AND WRITES IS A FOLD HERE OR IN gunbc.native_serve. The
-// host (the seed's ingress realization in v1) performs only what no fold can: bind and accept the
-// listener, read the kernel-attested peer of a unix connection, read bytes within the limits the
-// binding hands it, arm the per-request budget around the handler, and write the bytes the response
-// fold returns. Which request facts a handler may receive, whether a head is admissible, how many
-// body bytes follow, whether /livez answers before the handler, what a failure means, and the
-// response's exact bytes are decided below.
-
-// ── THE LISTENER ─────────────────────────────────────────────────────────────────────────────
-// TCP, or a unix socket whose every peer the kernel attests (SO_PEERCRED). A unix socket file is
-// opened to every class (mode 0666) so that its containing directory's traverse bits are the whole
-// filesystem wall: who may connect is the directory's decision, never the process umask's.
 type HttpIngressListener
   = HttpIngressTcp { host: String, port: Int }
   | HttpIngressUnixSocket { path: NonEmptyStr, mode: Int }
@@ -53,10 +31,6 @@ fn http_ingress_listener_attests_peer(listener: HttpIngressListener) -> Bool {
   }
 }
 
-// THE LISTENER'S ONE TEXT ENCODING, because a binding constructor's per-host values arrive as
-// `gunbc run --arg` text: `tcp:<host>:<port>` or `unix:<path>`. The deployment renders it with
-// http_ingress_listener_text and the binding reads it back with http_ingress_listener_of, so the
-// encoding has one authority and a malformed value refuses rather than defaulting.
 fn http_ingress_listener_text(listener: HttpIngressListener) -> String {
   match listener {
     HttpIngressTcp { host: h, port: p } => concat("tcp:", concat(h, concat(":", to_string(value: p))))
@@ -68,10 +42,6 @@ type HttpIngressListenerReading
   = HttpIngressListenerRead { listener: HttpIngressListener }
   | HttpIngressListenerRefused { reason: String }
 
-// WHAT A LISTENER MAY CARRY, ONCE, for every route a listener arrives by: the text codec below, and a binding a
-// constructor returned directly (gunbc.http_ingress http_ingress_native_contract), which need not have come through
-// http_ingress_binding. A TCP port is a 16-bit unsigned number (RFC 9293 section 3.1); a socket file's mode is the
-// twelve permission bits of a POSIX mode_t. Anything outside refuses; a realization never narrows it into range.
 fn http_ingress_listener_refusal(listener: HttpIngressListener) -> String? {
   match listener {
     HttpIngressTcp { host: _, port: p } =>
@@ -120,10 +90,6 @@ fn http_ingress_listener_of(text: String) -> HttpIngressListenerReading {
   }
 }
 
-// ── THE BINDING ──────────────────────────────────────────────────────────────────────────────
-// The byte limits and read timeout are protocol values of gunbc.native_serve's contract; the
-// per-request CPU and wall budgets are deployment policy (gunbc.live_deploy.spec
-// DeploymentServiceConfig serve_cpu_limit, serve_wall_limit) and arrive with the binding.
 type HttpIngressBinding {
   handler: DeclarationRef
   listener: HttpIngressListener
@@ -133,15 +99,9 @@ type HttpIngressBinding {
   read_timeout: Millisecond
   cpu_limit: Millisecond
   wall_limit: Millisecond
-  // RESPONSES THE BINDING FIXES FOR THE PROCESS'S LIFE, answered from the table the host renders once at
-  // startup (http_ingress_pre_evaluation_routes) without entering the evaluator. Empty unless the entry
-  // supplies them through http_ingress_answering_before_evaluation.
   answered_before_evaluation: List<HttpIngressPreEvaluationRoute>
 }
 
-// What a binding constructor answers. A refused binding binds nothing: the host prints the reason
-// and exits nonzero before any listener exists, so a process that cannot say which release it is
-// never becomes reachable.
 type HttpIngressAdmission
   = HttpIngressBound { binding: HttpIngressBinding }
   | HttpIngressRefused { reason: String }
@@ -150,17 +110,8 @@ fn http_ingress_limit_of(ms: Int) -> Millisecond? {
   if ms > 0 { Present { value: millisecond(count: ms) } } else { none }
 }
 
-// 🟡 feature:run-arg-measure-binding -- THE TWO BUDGETS CROSS THE ARGUMENT BOUNDARY AS BARE Int,
-// and only there. `gunbc run --arg` binds kernel String, Int and Bool and std.types NonEmptyStr and
-// refuses every other parameter type, so a Millisecond parameter cannot be bound from argv today;
-// http_ingress_limit_of converts each to std.measure Millisecond on entry (refusing a non-positive
-// one), and HttpIngressBinding carries only Millisecond. The listener's text encoding
-// (http_ingress_listener_of) is the same boundary for the same reason.
 data http_ingress_run_arg_boundary_dissolve_on: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: `gunbc run --arg` binds a std.measure Measure parameter (and a closed variant such as HttpIngressListener) from its declared type, at which point http_ingress_binding takes cpu_limit and wall_limit as Millisecond and the listener as HttpIngressListener, and http_ingress_limit_of and the listener text codec are deleted. Owning lane: gunbc.plans.converged_ingress (the run-argument binder is the binding's realization boundary).")
 
-// THE ONE BINDING CONSTRUCTOR. A deployment's binding module calls it with the handler it serves
-// (an import of the handler's module is what puts the handler in the run's closure) and the per-host
-// values the converger renders.
 fn http_ingress_binding(
   handler_module: String, handler: String, listener: String, release_revision: String,
   cpu_limit_ms: Int, wall_limit_ms: Int,
@@ -202,47 +153,13 @@ fn http_ingress_cpu_limit_ms(b: HttpIngressBinding) -> Int { millisecond_count(m
 fn http_ingress_wall_limit_ms(b: HttpIngressBinding) -> Int { millisecond_count(m: b.wall_limit) }
 fn http_ingress_handler_name(b: HttpIngressBinding) -> String { b.handler.decl_name as String }
 fn http_ingress_handler_module(b: HttpIngressBinding) -> String { b.handler.module_path as String }
-// THE HANDLER'S MODULE-QUALIFIED IDENTITY, which is what the host resolves and calls: a binding names
-// a module and a declaration in it, so another module's declaration of the same bare name can never
-// be the one served.
 fn http_ingress_handler_identity(b: HttpIngressBinding) -> String { concat(http_ingress_handler_module(b: b), concat(".", http_ingress_handler_name(b: b))) }
 
-// WHETHER AN ENTRY MAY SERVE A HANDLER NAMED AT LAUNCH, and the one refusal its row gives. A
-// deployment binding takes its handler from `gunbc run --arg handler=...` (gunbc.live_deploy.emit
-// live_deploy_serve_unit_ingress_args renders the unit's ExecStart), so the name is RUNTIME data:
-// under the demanded-scope run (#16069, gunbc.design_ruling::run_realizes_only_demanded_declarations)
-// nothing in the graph names it, and the run host refuses at startup rather than bind a listener whose
-// FIRST request would die on a handler its loaded index does not hold
-// (src/v1/stage0/src/cli_run/http_ingress_host.rs realize_in, the second startup check). So the set an
-// entry serves is DECLARED DATA -- the entry's row, seeded into the realization by the runtime-key
-// registry (src/v1/04_infer.dag runtime_key_readers, instances loaded_index_runtime_named_handler_*) --
-// and this fold is the ONE admission test: an entry asks it before it constructs the binding, so a name
-// the row does not carry is refused before any socket is opened. No entry spells its own test; a fork
-// here is how a host ends up serving a handler no deployment ever declared.
-//
-// THE ROW LIVES WITH THE ENTRY, NOT HERE (gunbc.design_argument::single_authority). Which handler an
-// instance serves is that instance's own fact, so the DATA is declared in the module that binds it --
-// gunbc.roadmap.roadmap_ingress roadmap_ingress_served_handlers names the roadmap dashboard roster's
-// serve_function handlers and their door derivations -- while the RULE to judge one lives here, once,
-// beside the binding it guards. `served_handlers` is a List<String> because that is the shape the seed
-// fold reads out of a declared row (src/v1/04_infer.dag runtime_key_declared_row_keys reads a data row's
-// literal string elements); an empty row admits nothing, which is the fail-closed direction: a row that
-// forgets its handler refuses its own launch, loudly, naming the row.
-//
-// It is spelled with the builtin `fold` rather than std.list's list_member for the reason stated on
-// http_ingress_host_read_folds below: an import of a module that carries data declarations would add
-// those declarations to every module that binds an ingress entry, and the run host reads THIS module's
-// declarations by name when it checks a binding before it binds.
 fn http_ingress_serves_declared_handler(served_handlers: List<String>, handler: String) -> Bool {
   fold(served_handlers, init: false, f: (admitted, declared) =>
     if admitted { true } else if declared == handler { true } else { false })
 }
 
-// THE REFUSAL, spelled once so every entry says the same thing: the handler, the row that should have
-// carried it, and why a demanded run cannot serve what no declaration named -- so an operator reading a
-// refused unit knows which file to open, and a reviewer reading an entry sees the row its refusals rest
-// on. The phrase "not realized by this execution's loaded index" is the host's own wording
-// (http_ingress_host.rs realize_in), kept so one grep finds both halves of the guard.
 fn http_ingress_undeclared_handler_reason(entry: String, row: String, handler: String) -> String {
   join([
     "ingress entry ", entry, " declares no handler [", handler, "] in its row ", row,
@@ -253,12 +170,6 @@ fn http_ingress_undeclared_handler_reason(entry: String, row: String, handler: S
   ], "")
 }
 
-// THE ENTRY'S OWN COUPLING TO ITS AUTHORITY. A row mirrors a deployment authority -- for the roadmap
-// entry it is the instance roster's serve_function values -- so an entry that checks its row against
-// that authority reports a drifted row with this reason: the unit that WOULD serve the missing handler
-// refuses at startup, naming it, rather than starting for the handlers that happen to be declared and
-// failing after a cutover (gunbc.design_argument::fail_closed; the class is the 2026-11-14 srv1 outage,
-// where the cutover stopped production and the serve entry then refused on the host).
 fn http_ingress_row_missing_authority_handler_reason(row: String, handlers: List<String>) -> String {
   join([
     "ingress row ", row, " does not name every handler the deployment authority launches this entry",
@@ -268,9 +179,6 @@ fn http_ingress_row_missing_authority_handler_reason(row: String, handlers: List
   ], "")
 }
 
-// The line the host prints once it has bound, naming the address ACTUALLY bound (a port-0 caller
-// reads the chosen port from here) and every limit the process will enforce. Unset is not a state
-// a binding can hold: both budgets are positive by construction.
 fn http_ingress_announcement(b: HttpIngressBinding, bound_host: String, bound_port: Int) -> String {
   join([
     "http-ingress listening on ", bound_host, ":", to_string(value: bound_port),
@@ -284,13 +192,6 @@ fn http_ingress_announcement(b: HttpIngressBinding, bound_host: String, bound_po
   ], "")
 }
 
-// ── THE HANDLER CONTRACT: REQUEST FACTS BY DECLARED PARAMETER NAME ─────────────────────────────
-// A handler receives exactly the facts it declares, by name, from this closed vocabulary. A
-// host-side list of names pushed unconditionally would be a second authority for the handler's
-// signature and refuse every handler it disagreed with (gunbc.recurring_failure_mode
-// a_serve_contract_widened_for_one_handler_refuses_every_other). The plan is derived ONCE at
-// startup, before the listener serves, so a parameter naming no fact refuses there rather than as a
-// per-request 500.
 type HttpIngressRequestFact
   = IngressFactMethod
   | IngressFactPath
@@ -351,29 +252,14 @@ fn http_ingress_plan_from(b: HttpIngressBinding, declared: List<String>, acc: Li
   }
 }
 
-// The host reads the handler's declared parameter names from the loaded program (it holds the
-// program; nothing else can) and asks this fold what they mean.
 fn http_ingress_fact_plan(b: HttpIngressBinding, declared: List<String>) -> HttpIngressFactPlan {
   http_ingress_plan_from(b: b, declared: declared, acc: [])
 }
 
-// ── FRAMING: THE HEAD THE HOST READ, JUDGED HERE ─────────────────────────────────────────────
-// The host hands over the request line and header lines exactly as read (terminators stripped),
-// having enforced only the byte limit it was given. gunbc.native_serve native_serve_frame_within
-// decides everything those lines mean; this module reads its answer.
 fn http_ingress_frame(b: HttpIngressBinding, request_line: String, header_lines: List<String>) -> NativeServeFrame {
   native_serve_frame_within(body_limit: http_ingress_body_limit_bytes(b: b), request_line: request_line, header_lines: header_lines)
 }
 
-// ── THE PRE-EVALUATION ROUTE TABLE ──────────────────────────────────────────────────────────
-// GET /livez must be answered WITHOUT ENTERING THE EVALUATOR, for the reason gunbc.serve_liveness
-// states: the conditions that make a served process unhealthy are the conditions under which an
-// evaluation fails, so a health answer that needs one answers "healthy" or nothing (boot 15,
-// side-chat ruling 2026-09-19). Every value the document carries is fixed once the listener has
-// bound, so the graph produces the whole table ONCE, at startup, as a compiled value: the host
-// renders each response's bytes then, and per request compares the request line's method and target
-// against the table before it evaluates anything. This is the capability
-// gunbc.serve_liveness_seed_growth named as its trigger, so that row retires here.
 type HttpIngressPreEvaluationRoute {
   method: String
   target: String
@@ -397,14 +283,6 @@ fn http_ingress_liveness_route(b: HttpIngressBinding, bound_host: String, bound_
   }
 }
 
-// A BINDING MAY FIX MORE RESPONSES FOR THE PROCESS'S LIFE, and this is the one way it does. A response
-// qualifies only when its bytes are a pure function of what the process was launched with -- the loaded
-// program and the binding -- so rendering it once at startup answers every request exactly as evaluating the
-// handler per request would. The first consumer is gunbc.roadmap.roadmap_ingress, whose /healthz document is
-// the tree's surface plus the release revision (operator ruling 2026-11-26): re-rendering it per probe spent
-// the evaluator on a value fixed at launch. A supplied route that claims the liveness target, or a method and
-// target another supplied route already claims, refuses the binding: two answers for one request line is a
-// fork the host would settle by table order. A refused admission passes through unchanged.
 fn http_ingress_answering_before_evaluation(admission: HttpIngressAdmission, routes: List<HttpIngressPreEvaluationRoute>) -> HttpIngressAdmission {
   match admission {
     HttpIngressRefused { reason: r } => HttpIngressRefused { reason: r }
@@ -433,8 +311,6 @@ fn http_ingress_route_key(method: String, target: String) -> String {
   concat(method, concat(" ", target))
 }
 
-// THE FIRST REQUEST LINE TWO ANSWERS WOULD CLAIM, or none. `seen` starts with the liveness route and the
-// binding's own supplied routes.
 fn http_ingress_pre_evaluation_collision(seen: List<String>, routes: List<HttpIngressPreEvaluationRoute>) -> String? {
   match routes {
     Empty => none
@@ -449,16 +325,10 @@ fn http_ingress_pre_evaluation_collision(seen: List<String>, routes: List<HttpIn
   }
 }
 
-// ── THE HANDLER'S ARGUMENTS ─────────────────────────────────────────────────────────────────
-// One argument per planned fact, in the handler's declared order. Two shapes, because a fact is
-// text or the header list; the host unwraps each arm into a named argument and decides nothing.
 type HttpIngressArgument
   = HttpIngressTextArgument { name: String, value: String }
   | HttpIngressHeadersArgument { name: String, value: List<ServeRequestHeader> }
 
-// THE SHAPE OF ONE ARGUMENT, so a realization that types its handler's parameters ahead of time (the
-// native door: gunbc.native_serve) can state what each declared parameter carries and have the plan
-// judged against it before it binds. The seed's interpreter passes values untyped and needs no shape.
 type HttpIngressArgumentShape
   = HttpIngressTextShape
   | HttpIngressHeadersShape
@@ -477,8 +347,6 @@ fn http_ingress_shape_text(shape: HttpIngressArgumentShape) -> String {
   }
 }
 
-// One request parameter of a handler whose parameters were typed at emission: its declared name and
-// the shape its declared type carries.
 type HttpIngressDeclaredParameter {
   name: String
   shape: HttpIngressArgumentShape
@@ -499,8 +367,6 @@ fn http_ingress_ascii_lower_from(s: String, i: Int, acc: List<String>) -> String
   }
 }
 
-// RFC 9110 section 5.1: field names are case-insensitive, so the seam hands one spelling
-// (extdeps.http.server ServeRequestHeader).
 fn http_ingress_ascii_lower(s: String) -> String {
   http_ingress_ascii_lower_from(s: s, i: 0, acc: [])
 }
@@ -527,24 +393,14 @@ fn http_ingress_arguments(b: HttpIngressBinding, facts: List<HttpIngressRequestF
   facts |> map(f => http_ingress_argument(f: f, b: b, head: head, body: body, peer_user: peer_user))
 }
 
-// ── FAILURES THE HOST OBSERVES, AND WHAT THEY MEAN ───────────────────────────────────────────
-// The host observes these (it is the one counting bytes and running the handler); these folds say
-// what they mean. Read failures are the client's (400); a handler error is the server's (500).
 fn http_ingress_read_refused(reason: String) -> ServeWireResponse { native_serve_read_refused(reason: reason) }
 
 fn http_ingress_handler_error(reason: String) -> ServeWireResponse { native_serve_effect_failed(reason: reason) }
 
-// A BUDGET REFUSAL. The host renders the sealed consequence's machine body (the evaluation that
-// would have rendered it is the one just aborted; seed `serve_budget_refusal`), and this says what it
-// means: 500, not 503, because the request is deterministic against a fixed policy and will cross
-// again on retry, so a status meaning "temporary capacity" would assert something the model does not
-// know (std.evaluation_budget evaluation_budget_retry_semantics_note).
 fn http_ingress_budget_refused(machine_body: String) -> ServeWireResponse {
   ServeWireResponse { status: 500, content_type_label: native_serve_application_json, body: machine_body, headers: [] }
 }
 
-// The handler returned a value that is not a ServeWireResponse. The host cannot read it as one,
-// so it hands over the value's rendering and this says what that means.
 fn http_ingress_not_a_response(rendered: String) -> ServeWireResponse {
   ServeWireResponse {
     status: 500,
@@ -554,11 +410,6 @@ fn http_ingress_not_a_response(rendered: String) -> ServeWireResponse {
   }
 }
 
-// ── WHAT LEAVES THE PROCESS ─────────────────────────────────────────────────────────────────
-// Every response passes gunbc.native_serve native_serve_outgoing (status range, CR/LF/NUL). The
-// head's bytes are rendered here, so the host frames nothing: it measures the body's octets (a
-// reading, not a decision) and writes this head followed by the body. The reason phrase is empty,
-// which RFC 9112 section 4 admits and the native door already writes.
 fn http_ingress_outgoing(r: ServeWireResponse) -> NativeServeOutgoing {
   native_serve_outgoing(r: r)
 }
@@ -574,15 +425,6 @@ fn http_ingress_wire_head(o: NativeServeOutgoing, body_octets: Int) -> String {
   ], "")
 }
 
-// ── THE BINDING'S ARGUMENTS, ONE RENDERING FOR BOTH REALIZATIONS ────────────────────────────────
-// Every binding constructor takes the same per-host values: which handler of its module, the
-// listener in its one text encoding, the release, and the two per-request budgets. This is their one
-// rendering as argv words. `gunbc run` receives them after the source, entry and function selectors
-// that choose the constructor (gunbc.live_deploy.emit live_deploy_ingress_execstart); a native binary
-// receives them alone, because its constructor was fixed at emission (std.compiler_entry
-// NativeIngressDriver), and it refuses any selector (http_ingress_native_argv). A budget that is not
-// set is not rendered, and the constructor then refuses the missing argument.
-// The argument key the release rides under, rendered by http_ingress_binding_arguments and nowhere else.
 data http_ingress_release_argument_prefix: String = "release_revision="
 
 fn http_ingress_binding_arguments(handler: String, listener: HttpIngressListener, release_revision: String, cpu_limit_ms: Int?, wall_limit_ms: Int?) -> List<String> {
@@ -591,10 +433,6 @@ fn http_ingress_binding_arguments(handler: String, listener: HttpIngressListener
       http_ingress_binding_limit_arguments(cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms)))
 }
 
-// The two parts of that rendering a deployment's swap identity digests without the release
-// (gunbc.live_deploy.pre_swap_admission serve_entry_argv_identity_text): which handler and which
-// listener, and the budgets. They are the same parts http_ingress_binding_arguments composes, so the
-// digest and the unit cannot drift apart.
 fn http_ingress_binding_identity_arguments(handler: String, listener: HttpIngressListener) -> List<String> {
   ["--arg", concat("handler=", handler), "--arg", concat("listener=", http_ingress_listener_text(listener: listener))]
 }
@@ -609,12 +447,6 @@ fn http_ingress_limit_argument(name: String, ms: Int?) -> List<String> {
     Absent => []
   }
 }
-
-// ── THE NATIVE REALIZATION OF A BINDING (gunbc.plans.converged_ingress (deleted 2026-11-08) M2a) ─────────────────────
-// A natively emitted binding (std.compiler_entry NativeIngressDriver) reads its argv here into the
-// exact constructor's declared arguments, calls that constructor, and derives the contract it serves
-// under from the binding the constructor RETURNS -- never from a second argv grammar or a parallel
-// reconstruction of the binding.
 
 type HttpIngressNativeArgument {
   name: String
@@ -644,9 +476,6 @@ fn http_ingress_native_pair(word: String) -> HttpIngressNativeArgument? {
   }
 }
 
-// THE ARGV GRAMMAR IS `--arg name=value`, AND NOTHING ELSE: the selectors `gunbc run` takes before
-// the binding arguments (--source-root, --entry, --function) choose a constructor the native binary
-// already is, so they are refused rather than ignored, as is any word that is not a binding argument.
 fn http_ingress_native_argv_from(argv: List<String>, declared: List<String>, acc: List<HttpIngressNativeArgument>) -> HttpIngressNativeArgv {
   match argv {
     Empty =>
@@ -666,8 +495,6 @@ fn http_ingress_native_argv_from(argv: List<String>, declared: List<String>, acc
             match http_ingress_native_pair(word: word) {
               Absent => HttpIngressNativeArgvRefused { reason: concat("--arg expects name=value, got ", word) }
               Present { value: a } =>
-                // Membership as a filter count, not `contains`: the Rust emission realizes `contains` for its
-                // String overload only (gunbc.recurring_failure_mode a_kernel_function_name_realized_for_one_overload_only).
                 if (declared |> filter(n => n == a.name) |> count) == 0 {
                   HttpIngressNativeArgvRefused { reason: concat("the binding constructor declares no argument ", concat(a.name, concat("; ", http_ingress_native_usage(declared: declared)))) }
                 } else if (http_ingress_native_named(arguments: acc, name: a.name) |> count) > 0 {
@@ -685,9 +512,6 @@ fn http_ingress_native_argv(argv: List<String>, declared: List<String>) -> HttpI
   http_ingress_native_argv_from(argv: argv, declared: declared, acc: [])
 }
 
-// One declared argument's value, as the kernel type the constructor declares it. Absent only for a
-// name the argv fold did not admit, which its missing-argument refusal already rules out; an Int
-// argument that is not an integer is Absent and the rendered main refuses it by name.
 fn http_ingress_native_text_argument(arguments: List<HttpIngressNativeArgument>, name: String) -> String? {
   http_ingress_native_named(arguments: arguments, name: name) |> first
 }
@@ -703,17 +527,10 @@ fn http_ingress_native_argument_refused(name: String, kind: String) -> String {
   concat("binding argument ", concat(name, concat(" is not ", kind)))
 }
 
-// WHAT A NATIVE PROCESS STARTS WITH, from the admission the exact constructor returned: the contract
-// the request half serves under (gunbc.native_serve NativeServeContract), the listener to bind, and
-// the binding and planned request facts every request's arguments are built from
-// (http_ingress_arguments). A refused start binds nothing.
 type HttpIngressNativeStart
   = HttpIngressNativeListen { contract: NativeServeContract, listener: HttpIngressListener, binding: HttpIngressBinding, facts: List<HttpIngressRequestFact> }
   | HttpIngressNativeRefused { reason: String }
 
-// The planned facts against the parameters the handler was typed with, position by position. The plan
-// maps each declared name to exactly one fact in declared order, so the two lists have one length;
-// a shape the handler's declared type does not carry refuses by name.
 fn http_ingress_shape_refusal(declared: List<HttpIngressDeclaredParameter>, facts: List<HttpIngressRequestFact>) -> String? {
   match declared {
     Empty => match facts { Empty => none  Cons { head: _, tail: _ } => Present { value: "the fact plan names more facts than the handler declares parameters" } }
@@ -730,9 +547,6 @@ fn http_ingress_shape_refusal(declared: List<HttpIngressDeclaredParameter>, fact
   }
 }
 
-// THE NATIVE DOOR ANSWERS BEFORE EVALUATION ONLY WHAT gunbc.native_serve native_serve_route ANSWERS (/livez). A
-// binding that supplied more (http_ingress_answering_before_evaluation) is refused here rather than started with
-// those answers silently dropped onto the handler path: the native door has no table for them yet.
 fn http_ingress_native_listener_or_pre_evaluation_refusal(b: HttpIngressBinding) -> String? {
   match http_ingress_listener_refusal(listener: b.listener) {
     Present { value: why } => Present { value: why }
@@ -745,17 +559,6 @@ fn http_ingress_native_listener_or_pre_evaluation_refusal(b: HttpIngressBinding)
   }
 }
 
-// THE START A NATIVE PROCESS SERVES UNDER. A refused binding binds nothing. A bound binding must name
-// the handler the program descriptor names -- compared as declaration references, so a homonym in
-// another module, or another handler of the same module, is refused -- because the handler compiled
-// into this binary is the descriptor's and serving it under a binding that names another would answer
-// for a declaration nobody bound. The listener must be one a socket can carry (http_ingress_listener_refusal), because
-// the constructor may have built the binding itself. The handler's request parameters (`declared`, typed at emission;
-// a startup value is not a request fact and is not among them) are planned by the one fact plan the
-// seed's realization uses (http_ingress_fact_plan), so a parameter naming no fact, or `peer_user`
-// under a listener that attests no peer, refuses here, before any bind; then each planned fact's
-// shape must be the shape its parameter was typed with. The effective deadline is
-// min(cpu_limit, wall_limit).
 fn http_ingress_native_contract(admission: HttpIngressAdmission, program: NativeIngressProgram, declared: List<HttpIngressDeclaredParameter>) -> HttpIngressNativeStart {
   match admission {
     HttpIngressRefused { reason: r } => HttpIngressNativeRefused { reason: r }
@@ -798,22 +601,6 @@ fn http_ingress_native_contract(admission: HttpIngressAdmission, program: Native
   }
 }
 
-// THE HOST'S KEY SET, DECLARED WHERE THE CHECKER CAN READ IT. The ingress host
-// (src/v1/stage0/src/cli_run/http_ingress_host.rs) evaluates these folds BY NAME at startup and
-// per request -- the names exist in host source as strings, so no .dag declaration spells them
-// and the demanded grain (5e315131 onward) realizes none of them: the srv1 lab serve unit
-// crash-looped refusing `http_ingress_handler_identity` ("no declaration named ... in this
-// execution's loaded index"). This row is that reader's DECLARED KEY SET: the infer-side runtime
-// key registry (src/v1/04_infer.dag runtime_key_readers, instance loaded_index_keyed_call) seeds
-// and edges these names into realization, and the host reads THE SAME ROW at startup to refuse
-// with every missing key named instead of dying at the first consult. What each check enforces:
-// the STARTUP check (cli_run/http_ingress_host.rs) refuses a run where any name THIS ROW lists is
-// absent from the loaded index; the CI EQUALITY test
-// (src/v1/stage0/src/cli_run/demanded_typecheck_equivalence.rs
-// the_host_by_name_call_sites_equal_the_declared_key_row) refuses a host by-name call site absent
-// from this row -- the class startup cannot see, the crash-loop this row exists to remove -- and
-// refuses a row entry the host never evaluates, keeping dead weight visible. The row stays the
-// single authority: host startup and both tests READ IT, none transcribes it.
 data http_ingress_host_read_folds: List<String> = [
   "http_ingress_arguments",
   "http_ingress_announcement",
@@ -836,7 +623,4 @@ data http_ingress_host_read_folds: List<String> = [
   "http_ingress_host_read_folds_reader",
 ]
 
-// The row, reachable as a fold so the host -- which reaches the program only through folds --
-// reads THE ROW ITSELF and not a second transcription of it. It names itself in the row above:
-// the registry must realize the reader the host reads the key set through.
 fn http_ingress_host_read_folds_reader() -> List<String> { http_ingress_host_read_folds }

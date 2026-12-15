@@ -6,37 +6,11 @@ import std.optional { Present }
 import extdeps.linux.module_decompress { linux_module_zstd_decompress_failed_prefix, linux_module_zstd_decompress_failed_stem, ZstdErrorCode, zstd_error_code_of, zstd_error_code_name }
 import extdeps.kmod.libkmod { libkmod_insert_failed_prefix, libkmod_insert_failed_stem, libkmod_insert_failed_path_end }
 
-// WHAT A RETAINED CONSOLE CAPTURE SAYS ABOUT IN-KERNEL MODULE DECOMPRESSION, AT ITS REAL STRENGTH.
-//
-// Two populations, observed independently and kept apart:
-//   1. the kernel's decompression REFUSALS (extdeps.linux.module_decompress): a decoder status and
-//      nothing else -- the printk names no module;
-//   2. the loader's named INSERT FAILURES (extdeps.kmod.libkmod, reaching the capture under the
-//      module-identity instrument's KMOD_LOG / kmsg settings): a path and the errno the insertion
-//      returned.
-// NOTHING IN THE CAPTURE LINKS ONE INVOCATION TO THE OTHER. A zstd refusal returns -EINVAL, but EINVAL
-// does not establish a decompression failure -- the v6.8 loader returns it for other conditions too
-// (symbol-version and namespace checks, invalid flags), and libkmod reports the insertion's errno,
-// not the kernel's failing stage. So an EINVAL insert failure is a CANDIDATE for a refusal's
-// identity, never its known identity, and no nearest-line or time-window rule promotes it. A known
-// identity needs an invocation-level link this capture does not carry (the declared next rung).
-//
-// A RECOGNISED RECORD THAT CANNOT BE PARSED IS KEPT, never dropped: a truncated refusal line is not
-// evidence that no refusal occurred, and an incomplete loader record is not evidence that no module
-// failed. Each is retained with its line and the field that could not be read, and a refusal count
-// is never stated as complete while an unparsed refusal record stands beside it.
-//
-// This observation says nothing about device availability, live-root acceptance, SOL health or the
-// hardware. The xhci renesas_usb_fw.mem "fallback to ROM" warning is not read here at all -- it
-// appears in the census-reaching boot too, so it is not a refusal of anything.
-
 type ModuleDecompressionRefusal {
   at: String
   status: ZstdErrorCode
 }
 
-// `line` is the record's message text after the timestamp and CR/NUL are stripped; `at` is that
-// timestamp ("" when the line had none). The retained console capture stays the verbatim reference.
 type UnparsedRecord {
   at: String
   line: String
@@ -56,8 +30,6 @@ type ModuleInsertFailure {
   later: LaterDriverReading
 }
 
-// The candidates are the named insert failures whose errno is the one a refusal returns. Their
-// relationship to any particular refusal stays unresolved.
 type RefusalIdentityReading
   = RefusalIdentityUnread
   | RefusalIdentityCandidates { candidates: List<ModuleInsertFailure> }
@@ -72,8 +44,6 @@ type KernelModuleDecompressionObservation
       identity: RefusalIdentityReading,
     }
 
-// The errno a decompression refusal returns to finit_module (decompress.c: retval = -EINVAL), as
-// strerror renders it -- necessary for a candidate, not sufficient for an identity.
 data refused_decompression_strerror: String = "Invalid argument"
 
 data request_identity_on_sol_text: String = "requesting device/modalias: unread on SOL (kmsg ring only)"
@@ -85,7 +55,6 @@ fn first_or_empty(xs: List<String>) -> String {
   }
 }
 
-// A console line as written: CR and NUL removed.
 fn console_line(raw: String) -> String {
   join(split(s: join(split(s: raw, delimiter: "\r"), ""), delimiter: "\0"), "")
 }
@@ -95,7 +64,6 @@ type StampedLine {
   rest: String
 }
 
-// "[   10.374590] text" -> at "10.374590", rest "text". An unstamped line keeps at "".
 fn stamped(raw: String) -> StampedLine {
   let line = console_line(raw: raw)
   let closed = split(s: line, delimiter: "] ")
@@ -152,7 +120,6 @@ fn insert_line_reading(l: StampedLine) -> InsertLineReading {
   }
 }
 
-// ".../xhci-pci-renesas.ko.zst" -> "xhci_pci_renesas": the name the kernel prints a module under.
 fn module_name_of_path(path: String) -> String {
   let segments = split(s: path, delimiter: "/")
   let file = first_or_empty(xs: segments.skip(n: count(segments) - 1))
@@ -251,4 +218,3 @@ fn kernel_module_decompression_text(o: KernelModuleDecompressionObservation) -> 
       )
   }
 }
-

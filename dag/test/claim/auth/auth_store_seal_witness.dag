@@ -5,24 +5,6 @@ import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdic
 import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
 import std.process { ProcessExit }
 
-// AN AUTH RECORD STORE IS MINTED FROM ITS DECLARATION AND CANNOT BE SPELLED OR MINTED FROM A PATH.
-// gunbc.auth.session_store_root SessionStore, gunbc.auth.profile_store_root ProfileStore and
-// gunbc.auth.login_transaction_store_root LoginTransactionStore are sole_constructor; each business module takes
-// its own type, which only its root module's mint builds, from the instance alone. Each RED hands the compiler a
-// module outside the defining files and asserts the refusal on the real acceptance path:
-//   - a forged literal (fields copied from a lawful store), a forged cast, and a store whose operations close over
-//     a LITERAL PATH: each EXACTLY ONE SoleConstructorViolation on its subject;
-//   - the deleted path-taking route (the old layout record handed to the business function), another store's type
-//     where this one is required, and a root read out of the store: each at least one blocking diagnostic beyond a
-//     baseline importing the same closure (gunbc.compile_diagnostic_census).
-// The GREEN per store is the lawful route, the mint into a business function: no blocking diagnostic beyond the
-// baseline and no seal violation. The discriminating control is the same probes over a tree with sole_constructor
-// stripped from the three records (the receipts in the change): the literal, cast and literal-path REDs go to 0.
-// NOT witnessed, because it is not expressible: a store minted for instance A refused where B is required (one
-// type per store, not per instance). NOT closed here: any module can still build its own file operations over a
-// literal path, because Filesystem.* is ambient (gunbc.recurring_failure_mode
-// a_slot_store_is_built_over_a_literal_path_by_any_module); that is not one of these stores.
-
 fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
   blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
 }
@@ -31,12 +13,10 @@ fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> Cens
   census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: safe), holds: holds)
 }
 
-// A deleted callable is attributed by name: exactly one blocking MissingExport keyed on it, never a delta.
 fn deleted_callable_is_gone(source: String, deleted_callable: String) -> CensusVerdict {
   census_verdict(census: blocking_subject_census(source: source, wanted_class: "MissingExport", wanted_subject: deleted_callable), holds: fn(n) { n == 1 })
 }
 
-// Every probe imports the same closure, so a delta counts only what its body adds.
 fn probe(name: String, body: String) -> String {
   join([
     "module ", name, "\n",
@@ -59,8 +39,6 @@ fn probe(name: String, body: String) -> String {
 fn baseline_source() -> String {
   probe(name: "probe_auth_store_baseline", body: "fn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n")
 }
-
-// ── session store ──────────────────────────────────────────────────────────────────────────────
 
 fn session_forged_literal_source() -> String {
   probe(name: "probe_session_store_literal", body: "fn f(s: SessionStore) -> SessionStore {\n  SessionStore { instance: s.instance, root: s.root }\n}\n")
@@ -113,8 +91,6 @@ test fn the_lawful_session_store_mint_is_admitted() -> ProcessExit {
   ])
 }
 
-// ── profile store ──────────────────────────────────────────────────────────────────────────────
-
 fn profile_forged_literal_source() -> String {
   probe(name: "probe_profile_store_literal", body: "fn f(s: ProfileStore) -> ProfileStore {\n  ProfileStore { instance: s.instance, root: s.root }\n}\n")
 }
@@ -166,8 +142,6 @@ test fn the_lawful_profile_store_mint_is_admitted() -> ProcessExit {
   ])
 }
 
-// ── login transaction store ────────────────────────────────────────────────────────────────────
-
 fn login_forged_literal_source() -> String {
   probe(name: "probe_login_store_literal", body: "fn f(s: LoginTransactionStore) -> LoginTransactionStore {\n  LoginTransactionStore { instance: s.instance, root: s.root }\n}\n")
 }
@@ -218,10 +192,6 @@ test fn the_lawful_login_transaction_store_mint_is_admitted() -> ProcessExit {
     census_verdict(census: seal_violations(source: login_lawful_source(), subject: "LoginTransactionStore"), holds: fn(n) { n == 0 }),
   ])
 }
-
-// ── the two JWKS caches and the broker's host-singleton stores ─────────────────────────────────
-// Per record: a forged cast, and a literal of the record over a path the probe chose (the store "minted" from a
-// literal path), each exactly one seal violation; plus the two caches each refused where the other is required.
 
 fn broker_probe(name: String, body: String) -> String {
   join([
@@ -285,10 +255,6 @@ test fn an_assertion_counter_store_over_a_literal_path_is_refused_at_compile() -
   census_exit(census_verdict(census: seal_violations(source: literal_source(name: "probe_counter_store_literal", subject: "AssertionCounterStore", literal: "AssertionCounterStore { slots: file_slot_store(root: \"/tmp/forged-assertion-counters\") }"), subject: "AssertionCounterStore"), holds: fn(n) { n == 1 }))
 }
 
-// THE JWKS CARRIER ITSELF IS SEALED (ruling of jolly-hawk-60, 2026-10-25): a foreign module cannot spell or cast a
-// JwksCacheRoot over a directory it chose, so no module reaches the JWKS operations (jwks_cache_write here) except
-// over a root one of the two constructors derived. The lawful control reaches the same write through
-// broker_jwks_cache_root from a supplied tree and is admitted with no violation.
 test fn a_jwks_cache_root_over_a_literal_path_is_refused_at_compile() -> ProcessExit {
   census_exit(census_verdict(census: seal_violations(source: broker_probe(name: "probe_jwks_root_literal", body: "fn f() -> FilesystemWriteOutcome {\n  jwks_cache_write(cache: JwksCacheRoot { root: \"/tmp/forged-jwks\" }, content: \"{}\")\n}\n"), subject: "JwksCacheRoot"), holds: fn(n) { n == 1 }))
 }
@@ -321,10 +287,6 @@ test fn the_lawful_broker_jwks_cache_mint_is_admitted() -> ProcessExit {
   ])
 }
 
-// ── no authored hold outcome buys a consume ────────────────────────────────────────────────────
-// The fold login_transaction_consume_election_of (FileHoldAcquireOutcome -> LoginTransactionConsumeElection) is
-// deleted: its match lives inside login_transaction_store_consume beside its own file_hold_acquire, so a foreign
-// module holding an authored FileHoldAcquired has no export that turns it into LoginTransactionConsumeWon.
 fn consume_laundering_source() -> String {
   join([
     "module probe_login_consume_laundering\n",

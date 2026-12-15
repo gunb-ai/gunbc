@@ -1,0 +1,11 @@
+module gunbc.planning.piece.execution_attempt_one_record
+
+import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+
+data execution_attempt_one_record: Piece = Piece {
+  id: pid(s: "execution-attempt-one-record"),
+  name: "One execution-attempt record replaces the compute attempt records",
+  produces: [changes(module_path: "product.fabric.execution", decl_name: "Attempt"), changes(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "AttemptRecord"), changes(module_path: "gunbc.compute.durable_attempt_controller", decl_name: "ControllerAttempt")],
+  needs: [],
+  checks: [seed_tests(module_path: "test.claim.compute.durable_attempt_controller_witness", anchor: "stale_owner_rereading_current_revision_refuses_but_current_owner_commits")],
+}

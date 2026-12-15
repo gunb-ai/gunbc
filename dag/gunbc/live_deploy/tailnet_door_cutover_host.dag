@@ -35,7 +35,6 @@ import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, J
 import extdeps.tailscale.serve { tailscale_serve_route_key_label, tailscale_serve_proxy_url, tailscale_serve_backend_of_proxy_target }
 import gunbc.live_deploy.candidate_identity { CandidateRelease }
 
-// The node's serve configuration at the deployment's route key, read as the deploy principal.
 fn serve_route_observation_of_status(status_json: String, spec: DeploymentSpec) -> ServeRouteObservation {
   match tailscale_serve_status_route_proxy_targets(status_json: status_json, key: tailscale_serve_route_key(endpoint: spec.names.tailscale_serve_endpoint)) {
     ServeStatusUnreadable => ServeRouteUnreadable { detail: "tailscale serve status printed a document that could not be read" }
@@ -69,13 +68,6 @@ fn live_deploy_serve_route_observe(spec: DeploymentSpec, transport: HostEffectTr
   }
 }
 
-// ── THE CUTOVER JOURNAL, DURABLE ───────────────────────────────────────────────────────────────
-// One compare-and-set slot in the fabric state store per (host, route): the store's generation is
-// the fence, so a write that names a generation another run has since advanced is refused there,
-// not here. The slot outlives the job that wrote it, which is the whole reason it exists -- a run
-// cancelled between the re-point and the commit leaves its capture where the next run reads it.
-
-// What this run is cutting over.
 fn tailnet_door_cutover_binding(spec: DeploymentSpec, candidate: CandidateRelease) -> CutoverBinding {
   CutoverBinding {
     route: join([spec.target.ssh_host as String, " ", tailscale_serve_route_key_label(key: tailscale_serve_route_key(endpoint: spec.names.tailscale_serve_endpoint)) as String], ""),
@@ -84,12 +76,8 @@ fn tailnet_door_cutover_binding(spec: DeploymentSpec, candidate: CandidateReleas
   }
 }
 
-// A slot key may not carry a path separator and a route label does, so the key is the route's
-// content identity under a fixed prefix.
-// THE ONE DECLARATION OF THE CUTOVER JOURNAL SLOT FAMILY (see FabricStorageSlotMember for the shape).
 data tailnet_door_cutover_slots: FabricStorageSlotMember = FabricStorageSlotMember { member: "tailnet-door-cutover" as NonEmptyStr }
 
-// THE CUTOVER JOURNAL STORE, SEALED: tailnet_door_cutover_store is the one mint (binding in, member from the declaration, no path).
 type TailnetDoorCutoverStore sole_constructor { binding: FabricStorageBinding, member: NonEmptyStr }
 
 fn tailnet_door_cutover_store(binding: FabricStorageBinding) -> TailnetDoorCutoverStore {
@@ -119,7 +107,6 @@ fn cutover_phase_of_wire(wire: String) -> CutoverPhase? {
   else { none }
 }
 
-// The capture is journaled as the status target it was read as, the empty target being no route.
 fn cutover_journal_record_json(record: CutoverJournalRecord) -> NonEmptyStr {
   serialize_json(v: json_object(members: [
     json_kv(key: "route", value: json_string(s: record.route)),
@@ -134,8 +121,6 @@ fn cutover_journal_string(doc: JsonValue, key: String) -> String? {
   json_field_value(r: json_field_string(obj: doc, key: key))
 }
 
-// A record whose capture no longer restates as a serve backend is not a record this run may act
-// on: it decodes as nothing, and the read reports the slot unreadable.
 fn cutover_journal_record_of_json(text: String) -> CutoverJournalRecord? {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: _ } => none

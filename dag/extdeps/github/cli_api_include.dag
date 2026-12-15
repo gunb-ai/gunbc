@@ -6,12 +6,6 @@ import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import extdeps.github.pagination { GitHubLinkHeader, LinkHeaderPresent, LinkHeaderAbsent }
 
-// WHAT `gh api --include` PRINTS, as the gh CLI documents it: the HTTP status line and response
-// headers, a blank line, then the body -- on stdout, and on an HTTP error as well as on success
-// (the process exits non-zero on an error status, but still prints the head). Observed by
-// execution 2026-09-19 against api.github.com for a 200 with a Link header and for a 403. This
-// module owns reading that framing and nothing about any endpoint: which status means what for a
-// given resource is the resource module's fact.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -25,9 +19,6 @@ type GhApiIncludedResponse {
   body: String
 }
 
-// AN UNREADABLE HEAD IS ITS OWN ARM. Stdout with no status line is not "no Link header" and not
-// "status unknown, assume 200": gh failed before any response existed (no network, no auth, a
-// refused request), so nothing about the resource was observed and the caller must say so.
 type GhApiIncludedParse
   = GhApiIncludedParsed { response: GhApiIncludedResponse }
   | GhApiIncludedUnreadable { reason: NonEmptyStr }
@@ -51,9 +42,6 @@ fn http_status_from_line(line: String) -> Int? {
   }
 }
 
-// The head ends at the first empty line. A header line named "Link" (gh canonicalises header names
-// through Go's net/http, so the spelling is exact) is carried whole to extdeps.github.pagination,
-// which owns what its value means; two Link lines are refused rather than one silently chosen.
 type HeadScan {
   in_head: Bool
   links: List<String>

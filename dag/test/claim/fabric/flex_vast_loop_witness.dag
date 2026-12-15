@@ -65,8 +65,6 @@ import std.algebra { length }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ---- Supplied values at the boundary (gunbc.design_argument::witness_one_interface). The admitted bid is produced by the REAL
-// flex_bid_admission; the instances and charges are supplied as the Vast interface returns them.
 fn w_admitted() -> FlexBidAdmission {
   flex_bid_admission(
     policy: t_policy(cap: usd_hour(amount: money_amount_micro(count: 5000000))),
@@ -126,8 +124,6 @@ fn w_charges(units: Int) -> FlexChargesStanding {
 fn w_ours(id: Int, dollars: Int) -> VastAiInstance { inst_labelled(id: id, machine_id: 42, label: Present { value: "gunbc-flex" }, dollars: dollars) }
 fn w_foreign(id: Int, dollars: Int) -> VastAiInstance { inst_labelled(id: id, machine_id: 42, label: Present { value: "ctrl-bidder" }, dollars: dollars) }
 
-// THE PASS INPUT'S RECIPE: a recipe whose template resolves, so the create walls can clear. The selected flex
-// recipe (Flash-Next) does not resolve until its served model id is read, which the unresolved witness asserts.
 data w_recipe: ServingRecipe = serving_recipe_qwen3_8_27b_nvfp4_ninfer
 
 fn w_input(mode: ApplyMode, gates: FlexWetGates, roster: FlexInstancesStanding, charges: FlexChargesStanding, intent: FlexCreateIntent?) -> FlexPassInput {
@@ -181,9 +177,6 @@ fn w_is_write(p: FlexPassPlan) -> Bool {
   }
 }
 
-// ---- PASS SHAPE: an established entry, an admitted bid, a resolved template with its Vast hash, a
-// complete roster under the cap and room in the $50 ceiling plan ONE create, at the admitted bid,
-// labelled gunbc-flex.
 test fn a_pass_with_every_wall_cleared_plans_one_create_at_the_admitted_bid_under_our_label() -> Bool {
   let p = flex_plan_pass(input: w_input(mode: Apply, gates: w_open, roster: w_under_roster(), charges: w_charges(units: 10), intent: Present { value: w_intent(entry: w_established(), admitted: true) }))
   match w_plan_create_request(p: p) {
@@ -199,7 +192,6 @@ test fn a_pass_with_every_wall_cleared_plans_one_create_at_the_admitted_bid_unde
   }
 }
 
-// ---- DRY: the same pass in Plan mode records the write it WOULD make and performs none.
 test fn dry_records_the_would_be_create_and_plans_no_write() -> Bool {
   let p = flex_plan_pass(input: w_input(mode: Plan, gates: w_closed, roster: w_under_roster(), charges: w_charges(units: 10), intent: Present { value: w_intent(entry: w_established(), admitted: true) }))
   match p {
@@ -222,10 +214,6 @@ test fn dry_with_a_destroy_due_records_it_and_destroys_nothing() -> Bool {
   } && !w_is_write(p: p)
 }
 
-// ---- DEAD FIRST: the pass consumes flex_market's flex_cleanup_dead. A card still loading past the launch's
-// envelope is destroyed even with room under the cap and no replacement serving — the release-for-value pass
-// holds on all three of those, and the card is being paid for either way. Before this the cleanup function
-// had no production caller at all, so a stuck-loading card sat in the fleet forever.
 test fn a_stale_loading_card_is_destroyed_by_the_pass_even_with_room_and_no_replacement() -> Bool {
   let input = w_dead_input(loading_age: 7200, outbid: false)
   match flex_plan_pass(input: input) {
@@ -234,9 +222,6 @@ test fn a_stale_loading_card_is_destroyed_by_the_pass_even_with_room_and_no_repl
   }
 }
 
-// The same card at 600 s of loading is INSIDE the launch's envelope (an args-mode first boot was seen at
-// about 25 min, an ssh-mode one at 56+ min), so the pass plans nothing. This is the regression the old 600 s
-// cut caused: it destroyed cards that were booting normally, on a card whose rate was already being paid.
 test fn a_card_still_inside_the_launch_envelope_is_left_alone_by_the_pass() -> Bool {
   let input = w_dead_input(loading_age: 600, outbid: false)
   match flex_plan_pass(input: input) {
@@ -245,7 +230,6 @@ test fn a_card_still_inside_the_launch_envelope_is_left_alone_by_the_pass() -> B
   }
 }
 
-// An outbid card is dead whatever its loading age, and the pass destroys it.
 test fn an_outbid_card_is_destroyed_by_the_pass() -> Bool {
   let input = w_dead_input(loading_age: 0, outbid: true)
   match flex_plan_pass(input: input) {
@@ -282,7 +266,6 @@ fn w_two_cards() -> List<FlexOwnedCard> {
   [w_card(owner: "gunbc-flex", id: "1001" as NonEmptyStr), w_card(owner: "gunbc-flex", id: "1002" as NonEmptyStr)]
 }
 
-// ---- WET DESTROY binds the card to its allocation; a card with no allocation stops the pass.
 test fn a_wet_destroy_binds_the_card_to_its_allocation_and_a_card_without_one_stops_the_pass() -> Bool {
   let observation = FlexPassObservation { roster: exhausted(rows: [w_ours(id: 1001, dollars: 2), w_ours(id: 1002, dollars: 2)]), charges: w_charges(units: 1) }
   let base = w_input(mode: Apply, gates: w_open, roster: observation.roster, charges: observation.charges, intent: none)
@@ -300,7 +283,6 @@ test fn a_wet_destroy_binds_the_card_to_its_allocation_and_a_card_without_one_st
   }
 }
 
-// ---- WET DESTROY is closed by the gates (key custody, release gate) as the create is.
 test fn a_wet_destroy_is_held_by_the_closed_gates() -> Bool {
   let observation = FlexPassObservation { roster: exhausted(rows: [w_ours(id: 1001, dollars: 2), w_ours(id: 1002, dollars: 2)]), charges: w_charges(units: 1) }
   let base = w_input(mode: Apply, gates: w_closed, roster: observation.roster, charges: observation.charges, intent: none)
@@ -314,8 +296,6 @@ test fn a_wet_destroy_is_held_by_the_closed_gates() -> Bool {
   }
 }
 
-// ---- WET REFUSES: today's Estimated entry (member or non-member), an unestablished quote, a refused
-// admission, an unread template hash, and the closed gates each stop the pass.
 fn w_estimated(member: Bool) -> FlexShadowFieldEntry {
   ShadowEntryEstimated { provisional_member: member, standings: [w_recipe.driver_floor.standing] }
 }
@@ -363,8 +343,6 @@ fn w_quote_refusal() -> FlexPassRefusal? {
   w_refusal_of(p: flex_plan_pass(input: base))
 }
 
-// ---- THE PER-RENT LAUNCH: the create body carries runtype args, the container command and the base64
-// on-start script in the env; the stored onstart is empty.
 test fn the_create_body_carries_runtype_args_the_args_list_and_onstart_b64() -> Bool {
   let p = flex_plan_pass(input: w_input(mode: Apply, gates: w_open, roster: w_under_roster(), charges: w_charges(units: 10), intent: Present { value: w_intent(entry: w_established(), admitted: true) }))
   match w_plan_create_request(p: p) {
@@ -379,8 +357,6 @@ test fn the_create_body_carries_runtype_args_the_args_list_and_onstart_b64() -> 
   }
 }
 
-// ---- THE HASH BINDING: unbound until flex_template_ensure binds a hash. The retired hash is refused
-// whoever names it, and a create with no bound hash refuses.
 test fn the_binding_is_declared_unbound_and_a_create_with_no_bound_hash_refuses() -> Bool {
   let unbound = match flex_vast_template_hash_binding { FlexVastTemplateHashUnbound { reason: _ } => true  FlexVastTemplateHashBound { rows: _ } => false }
   let none_rows = length(flex_vast_template_hashes) == 0
@@ -401,7 +377,6 @@ test fn the_retired_hash_is_refused_even_when_bound() -> Bool {
   absent && refused
 }
 
-// The wet gates start closed: the key custody stops a create that cleared every wall.
 test fn the_wet_gates_start_closed_and_stop_a_create_that_cleared_every_wall() -> Bool {
   match w_wet_refusal(entry: w_established(), admitted: true, gates: w_closed, hashes: w_hashes) {
     Present { value: FlexPassCreateRefused { refusal: FlexRefusedKeyNotLive { custody: c, causes: cs } } } => ((c.host_path as String) == "/etc/gunbc-flex/vast-api-key") && ((cs |> length) == 1)
@@ -413,7 +388,6 @@ test fn the_wet_gates_start_closed_and_stop_a_create_that_cleared_every_wall() -
     }
 }
 
-// ---- STOP AT THE FIRST FAILURE: with every wall standing the pass names the FIRST and plans no write.
 test fn the_pass_stops_at_the_first_typed_failure_and_plans_no_write() -> Bool {
   let p = flex_plan_pass(input: w_input(mode: Apply, gates: w_closed, roster: w_under_roster(), charges: w_charges(units: 10), intent: Present { value: w_intent(entry: w_estimated(member: true), admitted: false) }))
   match p {
@@ -430,7 +404,6 @@ test fn a_partial_roster_stops_the_pass_before_any_wall() -> Bool {
   }
 }
 
-// ---- CAP: a labelled fleet at the cap refuses a create; the ceiling is a refusal, not a warning.
 test fn a_fleet_at_the_cap_refuses_the_create() -> Bool {
   let roster = exhausted(rows: [w_ours(id: 1001, dollars: 2), w_ours(id: 1002, dollars: 1)])
   match flex_plan_pass(input: w_input(mode: Apply, gates: w_open, roster: roster, charges: w_charges(units: 10), intent: Present { value: w_intent(entry: w_established(), admitted: true) })) {
@@ -463,10 +436,6 @@ fn w_wet_charges_state(c: FlexChargesStanding) -> FlexPassRefusal? {
   w_refusal_of(p: flex_plan_pass(input: w_input(mode: Apply, gates: w_open, roster: w_under_roster(), charges: c, intent: Present { value: w_intent(entry: w_established(), admitted: true) })))
 }
 
-// ---- ISOLATION OF THE CEILING: ctrl's spend on the shared account is not ours, and a row whose owner is
-// unread is never assumed not ours. $49 of ctrl-bidder charges plus $5 unlabelled plus $10 of ours stays under
-// the $50 ceiling with an hour's reservation (a fold summing every row sees $64 and refuses); $49 unlabelled
-// plus $1 of ours refuses, naming the unattributed $49 (a fold that drops unlabelled rows sees $1 and admits).
 fn w_charge_row(units: Int, label: String?, source: String) -> VastAiCharge {
   VastAiCharge {
     start: 1, end: 2, type: "instance", source: source, description: "spent",
@@ -512,7 +481,6 @@ test fn foreign_charges_do_not_count_and_unattributed_charges_do() -> Bool {
   }
 }
 
-// ---- ISOLATION: a foreign (ctrl) instance is invisible to the cap, the reconcile and the destroy.
 test fn a_foreign_instance_is_invisible_to_the_cap_and_does_not_block_a_create() -> Bool {
   let roster = exhausted(rows: [w_ours(id: 1001, dollars: 1), w_foreign(id: 2001, dollars: 50)])
   w_plan_create_request(p: flex_plan_pass(input: w_input(mode: Apply, gates: w_open, roster: roster, charges: w_charges(units: 10), intent: Present { value: w_intent(entry: w_established(), admitted: true) }))) != none
@@ -542,8 +510,6 @@ test fn a_foreign_card_is_never_planned_for_destroy() -> Bool {
   !w_is_write(p: p)
 }
 
-// ---- LOST CREATE: the cooldown starts at ASK time and the lost create carries no allocation; the next
-// pass's observation of our instance on the machine reconciles to HELD with no second ask.
 fn w_request() -> FlexCreateRequest {
   match w_plan_create_request(p: flex_plan_pass(input: w_input(mode: Apply, gates: w_open, roster: w_under_roster(), charges: w_charges(units: 10), intent: Present { value: w_intent(entry: w_established(), admitted: true) }))) {
     Present { value: r } => r
@@ -606,7 +572,6 @@ test fn a_lost_create_with_our_instance_observed_reconciles_to_the_allocation_an
   }
 }
 
-// ---- THE CARRIER: an answered create constructs RentedServingAllocation exactly as the join specifies.
 test fn an_answered_create_constructs_the_acquired_allocation_keyed_by_provider_and_instance_id() -> Bool {
   let r = w_request()
   let a = flex_acquired_allocation(policy: w_input(mode: Apply, gates: w_open, roster: w_under_roster(), charges: w_charges(units: 1), intent: none).policy, request: r, placement: w_placement(), instance_id: 555, asked_at: 1792008000000)
@@ -622,7 +587,6 @@ test fn an_answered_create_constructs_the_acquired_allocation_keyed_by_provider_
     }
 }
 
-// ---- RELEASE BINDING: the allocation is released through S5's receipt with the policy actuation as mode.
 test fn the_release_binding_passes_the_policy_actuation_to_the_s5_receipt() -> Bool {
   let listed = RentedInstanceObserved { instance: flex_vast_rented_instance(instance: w_vast_instance(id: 1001, label: Present { value: "gunbc-flex" })) }
   let readings = w_readings(before: listed, after: listed)
@@ -643,8 +607,6 @@ fn w_placement_refusal() -> FlexPassRefusal? {
   w_refusal_of(p: flex_plan_pass(input: w_input(mode: Apply, gates: w_open, roster: w_under_roster(), charges: w_charges(units: 10), intent: Present { value: intent })))
 }
 
-// ---- THE RELEASE LEG IS GATED ON S5b's TYPED OUTCOMES, not on a wall. The pass step is pure: it names the
-// one destroy the pass would perform, and only when S5b's receipt reports the bound card still listed.
 fn w_destroy_due_input() -> FlexPassInput {
   let observation = FlexPassObservation { roster: exhausted(rows: [w_ours(id: 1001, dollars: 2), w_ours(id: 1002, dollars: 2)]), charges: w_charges(units: 1) }
   let base = w_input(mode: Apply, gates: w_open, roster: observation.roster, charges: observation.charges, intent: none)
@@ -666,8 +628,6 @@ fn w_step(readings: RentedReleaseReadings) -> FlexPassStep {
   flex_pass_step(input: w_destroy_due_input(), releasing: Present { value: FlexReleaseInputs { roots: w_roots, protected: w_protected, readings: readings } })
 }
 
-// A wet release planned with no readings supplied stops typed and names the allocation; it never reaches
-// S5's receipt (which would judge readings the pass does not have) and plans no destroy.
 test fn a_release_without_readings_stops_typed_and_destroys_nothing() -> Bool {
   match flex_pass_step(input: w_destroy_due_input(), releasing: none) {
     FlexPassDone { outcome: FlexPassStopped { refusal: FlexPassReleaseReadingsUnread { allocation: a } } } =>
@@ -676,8 +636,6 @@ test fn a_release_without_readings_stops_typed_and_destroys_nothing() -> Bool {
   }
 }
 
-// A never-started card (host silent, control reached): the on-card legs are NotPerformed, the id-guarded
-// destroy is due, and nothing strands the paid card.
 test fn a_never_started_silent_card_is_released_with_its_destroy_due() -> Bool {
   match w_step(readings: w_release_readings(host: RentedHostSilent { control: RentedVantageReached }, before: w_listed(id: 1001), after: w_listed(id: 1001))) {
     FlexPassDestroyDue { receipt: r, request: q } =>
@@ -692,7 +650,6 @@ test fn a_never_started_silent_card_is_released_with_its_destroy_due() -> Bool {
   }
 }
 
-// The same card, already gone on the later read, is released with no destroy left to perform.
 test fn a_never_started_silent_card_gone_on_readback_has_no_destroy_left() -> Bool {
   match w_step(readings: w_release_readings(host: RentedHostSilent { control: RentedVantageReached }, before: w_listed(id: 1001), after: RentedInstanceAbsent)) {
     FlexPassDone { outcome: FlexPassReleased { receipt: r, destroy_status: none } } =>
@@ -704,7 +661,6 @@ test fn a_never_started_silent_card_gone_on_readback_has_no_destroy_left() -> Bo
   }
 }
 
-// Ambiguous silence refuses at the drain leg and no destroy is due.
 test fn ambiguous_silence_refuses_the_release_and_destroys_nothing() -> Bool {
   match w_step(readings: w_release_readings(host: RentedHostSilent { control: RentedVantageNotReached }, before: w_listed(id: 1001), after: w_listed(id: 1001))) {
     FlexPassDone { outcome: FlexPassReleased { receipt: r, destroy_status: none } } =>
@@ -719,7 +675,6 @@ test fn ambiguous_silence_refuses_the_release_and_destroys_nothing() -> Bool {
   }
 }
 
-// An id that is not the allocation's bound id is never destroyed, even silent and Apply.
 test fn an_unbound_instance_id_is_never_destroyed() -> Bool {
   match w_step(readings: w_release_readings(host: RentedHostSilent { control: RentedVantageReached }, before: w_listed(id: 2002), after: w_listed(id: 2002))) {
     FlexPassDone { outcome: FlexPassReleased { receipt: r, destroy_status: none } } =>
@@ -732,8 +687,6 @@ test fn an_unbound_instance_id_is_never_destroyed() -> Bool {
 }
 
 test fn the_selected_flex_recipe_has_an_unresolved_template_until_its_served_id_is_read() -> Bool {
-  // The pass takes its recipe as input: the selected Flash-Next recipe (served model id unread) refuses the
-  // create with the template wall even though its Vast template hash is present.
   let base = w_input(mode: Apply, gates: w_open, roster: w_under_roster(), charges: w_charges(units: 10), intent: Present { value: w_intent(entry: w_established(), admitted: true) })
   let hashes = [FlexTemplateHashRow { recipe: flex_serving_recipe.id, hash: "witness-template" as NonEmptyStr }]
   match w_refusal_of(p: flex_plan_pass(input: FlexPassInput {
@@ -746,7 +699,6 @@ test fn the_selected_flex_recipe_has_an_unresolved_template_until_its_served_id_
 }
 
 
-// Recorded-shape Vast rows (the fields the interface returns), never an error rendering.
 fn w_vast_instance(id: Int, label: String?) -> VastAiInstance {
   VastAiInstance {
     id: id,
@@ -763,10 +715,6 @@ fn w_vast_instance(id: Int, label: String?) -> VastAiInstance {
   }
 }
 
-// THE VAST DESTROY NAMES ONLY AN INSTANCE OF OURS THIS PASS READ. The agnostic request carries a string id;
-// the Vast row resolves it against the complete roster REDUCED TO OUR LABEL, so an id outside the roster,
-// any roster that is not complete, and a foreign or unlabelled row that carries the authorized id all
-// resolve to nothing and no destroy is sent.
 test fn the_vast_destroy_target_is_an_instance_of_the_complete_roster() -> Bool {
   let ours = flex_owner_label_gunbc_flex
   let q = RentedDestroyRequest { instance_id: "1001" as NonEmptyStr }
@@ -776,8 +724,6 @@ test fn the_vast_destroy_target_is_an_instance_of_the_complete_roster() -> Bool 
     && (match flex_vast_destroy_target(roster: FlexInstancesUnobserved, ours: ours, request: q) { Present { value: _ } => false  Absent => true })
 }
 
-// THE AUTHORIZED ID ON A FOREIGN ROW IS NOT DESTROYED. The release authorized id 1001 from a reading that
-// said ours; the current roster's row 1001 carries another label (or none), so actuation finds no target.
 test fn a_foreign_row_with_the_authorized_id_is_not_destroyed() -> Bool {
   let ours = flex_owner_label_gunbc_flex
   let q = RentedDestroyRequest { instance_id: "1001" as NonEmptyStr }
@@ -785,7 +731,6 @@ test fn a_foreign_row_with_the_authorized_id_is_not_destroyed() -> Bool {
     && (match flex_vast_destroy_target(roster: exhausted(rows: [w_vast_instance(id: 1001, label: none)]), ours: ours, request: q) { Present { value: _ } => false  Absent => true })
 }
 
-// THE VAST MAPPING INTO THE AGNOSTIC READING keeps the id, the label and the status, and nothing else.
 test fn the_vast_instance_maps_to_the_agnostic_reading() -> Bool {
   let r = flex_vast_rented_instance(instance: w_vast_instance(id: 1001, label: Present { value: "gunbc-flex" }))
   ((r.id as String) == "1001")

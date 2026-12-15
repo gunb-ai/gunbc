@@ -1,0 +1,15 @@
+module gunbc.planning.piece.v2_emitter_native_bootstrap
+
+import gunbc.planning.piece { Piece, pid, seed_tests, native_tests }
+import gunbc.planning.piece.second_generation { second_generation }
+
+data v2_emitter_native_bootstrap: Piece = Piece {
+  id: pid(s: "v2-emitter-native-bootstrap"),
+  name: "The v2-built compiler rebuilds itself without reaching the seed",
+  produces: [],
+  needs: [second_generation.id],
+  checks: [
+    native_tests(module_path: "v2.test.claim.self_host.ancestry_witness", anchor: "successor_whose_closure_reaches_the_seed_is_refused"),
+    seed_tests(module_path: "test.claim.self_host_generation_identity_witness", anchor: "generation_identity_agrees_with_itself"),
+  ],
+}

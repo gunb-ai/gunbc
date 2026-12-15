@@ -26,43 +26,6 @@ import extdeps.communication.medium { Lossless, Medium }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE STATEMENT-FORM ELSE-LESS IF, ON THE NATIVE LANE.
-//
-// THE SUBJECT is v2.compiler.body_lowering_fold's statement fold (body_lower_stmt_spine,
-// body_lower_else_less_if_statement) together with v2.compiler.infer's judgment of the no-value fact
-// (ruling keen-heron-809, option 2c), driven on the route the namespace_xl0 claims use:
-// native_test_context_from_ingest then native_census_module_resolution.
-//
-// `fallthrough` IS THE FLIP and the admit control: `if c { i }` as a statement followed by another
-// statement. On main it refused at lowering with else_less_if_unlowered; the statement fold now lowers it
-// to a Bind with NO BINDER whose value is a two-positional Branch, and the Bind row is the one site that
-// admits a value producing no value, so the module resolves.
-//
-// `arm_und` proves THE THEN ARM IS NOT SKIPPED: the arm names an undeclared identifier and the refusal is
-// located AT THAT ATOM, which is only reachable if the arm was folded into the statement. On a substrate
-// that infers no body effects for any construct, this is the observable form of the condition that the
-// arm's consequences belong to the Branch (ruling keen-heron-809: the effect control was withdrawn as
-// presuming a lattice that does not exist; nothing here claims effect soundness).
-//
-// `let_binder` and `tail` are the two value-position shapes the fold must ADMIT: a Bind that NAMES a
-// binder, and a function's return demand on its tail, each to an else-less `if` with an expression arm.
-// On this native-census resolve route the fold LOWERS them to the else-less Branch and the module RESOLVES;
-// the value they owe is refused by the value-owing CONSUMER on the target/serialize route, NOT here -- that
-// consumer refusal is guarded by the closure-emission member row
-// #v2.test.claim.self_host.closure_emission::a_closure_member_whose_body_does_not_lower_is_its_own_typed_refusal_holds
-// (its `ce_refusing_fn` is the SAME SHAPE as `tail`: a value-position else-less `if` with an expression arm,
-// `if p { p }`, refused with `target_value_expr_reason_branch_else_less_as_value`). `let_binder` is the
-// let-BINDER VARIANT (binder value, not fn tail): its value-owing consumer (the named binder) refuses at
-// the INFER stage during emission, guarded by the closure-emission member row
-// #v2.test.claim.self_host.closure_emission::a_closure_member_whose_let_binder_is_an_else_less_if_is_its_own_typed_refusal_holds
-// (its `ce_binder_fn` is the same shape, `let x = if p { p }; x`, refused with `infer_branch_else_less_as_value`).
-// The two consumer guards sit at different stages (tail at target, binder at infer) because the tail value is
-// consumed at realization while the binder value is consumed at typing. Each row asserts the module RESOLVES,
-// so it goes red if the fold ever refuses one of these well-formed shapes again -- a real discriminant, not a
-// tautology. The third RED (a no-value node applied as a callee) is pinned at the fact
-// reader in v2.compiler.infer infer_application_callee_arrow_with_facts; a surface spelling of applying an
-// if-expression is not surface syntax.
-
 data sil_fallthrough_source: String = "module v2.test.sil_fallthrough\n\nfn sil_probe(c: Bool, i: Int) -> Int {\n  if c { i }\n  i\n}\n"
 
 data sil_arm_und_source: String = "module v2.test.sil_arm_und\n\nfn sil_probe(c: Bool, i: Int) -> Int {\n  if c { sil_undeclared_arm }\n  i\n}\n"

@@ -41,12 +41,6 @@ import gunbc.information_query {
   information_evidence_is_admissible,
 }
 
-// THE SPECIMEN IS ONE RETRIEVAL JUDGED TWICE. Both arms below share every input except the digest
-// actually observed, so the only thing the pair can be measuring is reconciliation. That is the
-// discriminating control gunbc.design_argument::fail_closed requires: the positive arm is admissible, and the arm
-// that differs ONLY in observed bytes must not be. If a future edit lets a mismatch through as
-// evidence-with-a-caveat, w_mismatched_digest_is_not_admissible goes red and says so.
-
 data fixture_expected_hex: String = "1111111111111111111111111111111111111111111111111111111111111111"
 data fixture_other_hex: String = "2222222222222222222222222222222222222222222222222222222222222222"
 
@@ -136,8 +130,6 @@ fn fixture_admissible_for(expected_hex: String, observed_hex: String) -> Bool {
   }
 }
 
-// POSITIVE CONTROL. Observed bytes reconcile with the pin, so the retrieval is admissible evidence.
-// Without this the mismatch witness below would pass on a module that admits nothing at all.
 test fn w_verified_representation_is_admissible() -> Bool {
   fixture_admissible_for(
     expected_hex: fixture_expected_hex,
@@ -145,10 +137,6 @@ test fn w_verified_representation_is_admissible() -> Bool {
   )
 }
 
-// THE DISCRIMINATING RED. Identical to the control in every input but the observed digest. A
-// mismatch must produce a typed insufficiency, never a weaker link: admitting it would be the
-// absorbing fallback of gunbc.design_argument::fail_closed, and the exact mechanism by which unverified material
-// acquires the standing of verified material.
 test fn w_mismatched_digest_is_not_admissible() -> Bool {
   !fixture_admissible_for(
     expected_hex: fixture_expected_hex,
@@ -156,14 +144,6 @@ test fn w_mismatched_digest_is_not_admissible() -> Bool {
   )
 }
 
-// A RETRIEVAL THAT NEVER HAPPENED IS NOT INSUFFICIENT EVIDENCE, IT IS NO EVIDENCE. The unreachable
-// arm carries no representation, so there is no fact to record; the module must reach
-// InformationEvidenceUnavailable rather than fabricate a receipt for bytes nobody observed.
-//
-// THIS MATCHES THE ARM, NOT ADMISSIBILITY. Asking only whether the result is inadmissible cannot
-// see the difference this witness exists to protect: EvidenceInsufficient is inadmissible too, so a
-// wrong join that invented a receipt and routed the refusal through information_evidence_insufficient
-// would have stayed green. Refusing the Inferred arm outright is what makes fabrication go red.
 test fn w_unreachable_retrieval_is_not_admissible() -> Bool {
   match fixture_digest(hex: fixture_expected_hex) {
     Absent => false
@@ -193,9 +173,6 @@ test fn w_unreachable_retrieval_is_not_admissible() -> Bool {
   }
 }
 
-// A LEAD'S ONLY EXIT IS NAVIGATION. This asserts what the type system already enforces -- there is no
-// lead-to-evidence function to call -- so it is a reachability statement about the surface, not the
-// wall itself. The wall is that nothing in gunbc.information_query maps a SearchLead to evidence.
 test fn w_search_lead_only_becomes_a_retrieval_request() -> Bool {
   let lead = SearchLead {
     provider: "witness-provider" as NonEmptyStr,

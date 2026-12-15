@@ -20,23 +20,6 @@ import gunbc.scm.json_member {
 }
 import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
 
-// WHAT A REDFISH SERVICE SAYS ABOUT A SENSOR, A THERMAL SUBSYSTEM AND A LOG, as the DMTF schemas
-// define those resources -- and nothing about what the readings mean for a host.
-//
-// Three resource shapes, because the fleet's two BMC images serve telemetry through different ones
-// (extdeps.bmc.types RedfishThermalTelemetrySurface; observed 2026-09-18 with the read-only health
-// account): the ASRock 2.07 image serves one Sensor resource per sensor under Chassis/{id}/Sensors
-// and no Thermal resource; OpenBMC 3.22 serves the legacy Chassis/{id}/Thermal with Temperatures[]
-// and Fans[] and only power readings under Sensors. Both are decoded into one point shape so the
-// consumer asks one question of either image.
-//
-// A READING IS A VALUE, A NULL, OR MISSING -- THREE FACTS. Thermal carries `Reading: null` for a fan
-// header with nothing connected; a member that is absent altogether is a different rendering.
-// Neither is converted into zero, and zero is kept as a reading.
-//
-// HEALTH IS THE SERVICE'S OWN VERDICT (Resource.Health: OK, Warning, Critical), kept beside the
-// reading rather than recomputed from thresholds: the service is the authority for its verdict, and
-// the consumer decides what the verdict means.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -75,8 +58,6 @@ type RedfishResourceState
   | RedfishStateOther { state: NonEmptyStr }
   | RedfishStateUnreported
 
-// The whole-number part of the reading. Temperatures render as N.0 and tachometers as integers on
-// both images, so the integer part is exact for every point this module decodes.
 type RedfishReading
   = RedfishReadingValue { whole: Int }
   | RedfishReadingNull
@@ -137,8 +118,6 @@ fn redfish_whole_number(lexeme: String) -> Int? {
   }
 }
 
-// A reading that is present but neither a number nor null refuses the point: coercing it would
-// fabricate a value, and skipping it would read as missing.
 fn redfish_reading(v: JsonValue, key: String) -> ObservationAttempt<RedfishReading, NonEmptyStr> {
   match read_member_value(v: v, key: key) {
     MemberLookupFailed { cause: MemberReadMissing { key: _ } } => ObservationEstablished { observed: RedfishReadingMissing }
@@ -179,8 +158,6 @@ fn redfish_document(body: String, what: String) -> ObservationAttempt<JsonValue,
   }
 }
 
-// ONE Sensor resource (Sensor.v1_2_0). ReadingType selects the kind; a type this module does not
-// name is carried by name rather than dropped, so a caller can see what it did not ask for.
 fn redfish_sensor_point(body: String) -> ObservationAttempt<RedfishTelemetryPoint, NonEmptyStr> {
   match redfish_document(body: body, what: "Sensor") {
     ObservationRefused { cause } => ObservationRefused { cause: cause }
@@ -214,17 +191,9 @@ fn redfish_points_of(elements: List<JsonValue>, kind: RedfishPointKind, reading_
   }
 }
 
-// THE THERMAL RESOURCE'S OWN ARRAY KEYS, SPELLED ONCE. Two readers open a Thermal body -- the point reader
-// (redfish_thermal_points) and the sensor-typing reader this change adds (redfish_thermal_sensors_of) -- and
-// both look these arrays up by the upstream's name, so the module cannot read one body's Temperatures and
-// report another's. (The pagination key `Members@odata.nextLink` is typed at its two pre-existing sites and is
-// not part of this change.)
 data redfish_thermal_temperatures_key: String = "Temperatures"
 data redfish_thermal_fans_key: String = "Fans"
 
-// The legacy Thermal resource (Thermal.v1_3_0): Temperatures[] read ReadingCelsius, Fans[] read
-// Reading in RPM. Both arrays must be present; an image that omits one has not reported it, which is
-// a different fact from reporting none.
 fn redfish_thermal_points(body: String) -> ObservationAttempt<List<RedfishTelemetryPoint>, NonEmptyStr> {
   match redfish_document(body: body, what: "Thermal") {
     ObservationRefused { cause } => ObservationRefused { cause: cause }
@@ -248,8 +217,6 @@ fn redfish_thermal_points(body: String) -> ObservationAttempt<List<RedfishTeleme
   }
 }
 
-// A collection's member references, for walking a Sensors collection. Every member must name
-// itself; a member that does not makes the collection unreadable rather than shorter.
 fn redfish_member_ids(body: String) -> ObservationAttempt<List<NonEmptyStr>, NonEmptyStr> {
   match redfish_document(body: body, what: "collection") {
     ObservationRefused { cause } => ObservationRefused { cause: cause }
@@ -281,17 +248,12 @@ fn redfish_member_ids(body: String) -> ObservationAttempt<List<NonEmptyStr>, Non
   }
 }
 
-// ONE LOG ENTRY (LogEntry.v1_9_0), with the Id the service numbers entries by. The Id is what orders
-// and watermarks a log; Created is the BMC's clock and orders nothing. Message is carried whole: its
-// first line is the registry message id on OpenBMC, and interpreting it is the consumer's job.
 type RedfishLogEntry {
   id: Int
   severity: NonEmptyStr
   message: NonEmptyStr
 }
 
-// ONE LOG SERVICE (LogService.v1_0_0): its Id within its collection, and the LogEntry members of its
-// Entries collection, in the order the service numbers them.
 type RedfishLogService {
   id: NonEmptyStr
   entries: List<RedfishLogEntry>
@@ -349,11 +311,6 @@ fn redfish_log_entries(body: String) -> ObservationAttempt<List<RedfishLogEntry>
   }
 }
 
-// A THERMAL RESOURCE TYPES ITS SENSORS IN ITS OWN ARRAYS. The DMTF Thermal resource carries `Temperatures` and
-// `Fans` inline; only a *collection* (Sensors, Thermal of a newer profile) carries `Members`. Reading one shape
-// and refusing the other would report a board that measures eleven temperatures as a board with no sensors —
-// the empty-observation failure gunbc.design_argument::fail_closed refuses to conceal. An absent array yields no names; a member of a present array
-// that carries no `Name` is a REFUSAL, never a sensor that quietly disappears from the population.
 type RedfishThermalSensorsRead {
   temperatures: List<NonEmptyStr>,
   fans: List<NonEmptyStr>,
@@ -375,9 +332,6 @@ fn redfish_thermal_sensors_of(body: String) -> ObservationAttempt<RedfishThermal
   }
 }
 
-// `read_member` reports a key that is absent and a key of the wrong shape the same way (`MemberFailed`), so an
-// array that is not there yields no names and the CALLER decides what "no names at all" means: it is a refusal
-// there, never an inventory of zero sensors.
 fn redfish_thermal_array_names(v: JsonValue, key: NonEmptyStr) -> ObservationAttempt<List<NonEmptyStr>, NonEmptyStr> {
   let empty: List<NonEmptyStr> = []
   match read_member(v: v, key: key) {

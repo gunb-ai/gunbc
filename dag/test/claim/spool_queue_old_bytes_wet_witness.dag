@@ -10,11 +10,6 @@ import gunbc.spool_queue {
   SpoolListed, SpoolListingUnreadable, SpoolKeyMinted, SpoolKeyRefused, EntryStanding, EntryAbsent, EntryAmbiguous, EntryObservationUnavailable,
 }
 
-// OLD-BYTES READBACK (wet): entries as the PRE-MIGRATION writers left them on a live host -- the stop hook's
-// `mkdir <node>+<key>+<role>+<id>+<result>+<state>+<code>` in the exit inbox, the launcher's staged directory
-// `<node>+<key>` (node ids carry hyphens) in the unit spool's requests/, and the publication helper's
-// `<key>.json` file in the publication requests/. Each is listed and observed through gunbc.spool_queue as
-// Standing in the role whose directory holds it; none is refused, none is ambiguous.
 data old_exit_entry: String = "wet-node+feedfacefeedface+worker+0123456789abcdef0123456789abcdef+success+exited+0"
 data old_unit_entry: String = "wet-node-2+feedfacefeedface"
 data old_publication_key: String = "0123456789abcdef"
@@ -26,7 +21,6 @@ fn dir_of(kind: SpoolKind, root: String, role: SpoolRole) -> String {
   }
 }
 
-// A live host carries every role directory its installer made; the fixture makes the same set.
 fn make_role_dirs(kind: SpoolKind, root: String) -> Bool {
   spool_declared_roles(kind: kind) |> all(r => shell.Mkdir.Parents(path: dir_of(kind: kind, root: root, role: r) as FilePath).success)
 }
@@ -94,9 +88,6 @@ test fn an_old_publication_request_file_reads_back_as_pending() -> Bool {
 }
 
 
-// DIRECT CONTROL on the lower boundary (independently callable, so the guarded outer ops do not cover it): a key
-// minted for ANOTHER kind must never read as "no entry here". Same store, same root, same wire name: the
-// same-kind twin reads PresenceNone and the foreign key reads PresenceUnknown carrying the typed cause.
 test fn a_foreign_kind_key_cannot_read_as_no_presence_while_its_same_kind_twin_does() -> Bool {
   let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_old_bytes.XXXXXX").path
   if root == "" {

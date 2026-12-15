@@ -13,24 +13,6 @@ import gunbc.site.gunb_ai_css { render_sheet }
 import gunbc.site.gunb_ai_deck { render_deck }
 import gunbc.site.gunb_ai_mark { MarkRendered, MarkRefused, render_mark }
 
-// gunb.ai AS ONE SERVED SET: the files the deploy publishes, rendered together and written together.
-//
-// THE PATH LIST IS THE PAGE'S OWN LINKS. A file is served because index.html links it, so each path below
-// is read from the page module's own href rows (stylesheet_href, cards_script_src, icon_href) rather than
-// restated here; a link renamed on the page moves its served path with it. Nothing the page does not link
-// is published (gunbc.design_argument::consumption; the five unlinked PNG icons were dropped by
-// gunbc.design_ruling::gunb_ai_deploys_from_gunbc_2026_11_24).
-//
-// ALL OR NOTHING (gunbc.design_argument::fail_closed). Every file is rendered before the first directory
-// is made or byte written, so a guard refusal in any one of them leaves the stage directory untouched and
-// the deploy that reads it has nothing to upload. A write that fails part-way exits non-zero, and the
-// workflow uploads nothing after a failed step.
-//
-// Consumers: site_write_main is the deploy's render step (gunbc.site.gunb_ai_pages_workflow), which then
-// uploads gunb_ai_site_stage_dir; site_write_arg renders the same set into any directory by hand:
-//   gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/site/gunb_ai_site.dag \
-//     --function site_write_arg --arg dir=/tmp/gunbai
-
 type SiteFile { path: String, bytes: String }
 
 type SiteRender
@@ -88,8 +70,6 @@ fn site_exit(run: SiteWrite) -> ProcessExit {
   }
 }
 
-// Where the deploy stages the site before uploading it, relative to the checkout root the workflow's
-// steps run in. One fact read by both sides: this module writes here and the workflow uploads it.
 data gunb_ai_site_stage_dir: String = "_site"
 
 fn site_write_main() -> ProcessExit {

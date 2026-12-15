@@ -23,35 +23,6 @@ import gunbc.host.bmc_control_binding {
 import gunbc.machine_intake.subject { MachineIntakeSubject }
 import gunbc.rung_drop { RungDrop }
 
-// ── THE BOOT'S FEDERATION IS POLICY FOR THE PAIR (MANAGED HOST, BOOT), NOT HOST IDENTITY ───────
-// (docs/plans/managed-host-untangle.md, cut 4c; operator ruling (b), 2026-10-03.) A boot of a
-// managed host is a recurring automated effect, so gunbc.auth.privileged_effect_registry derives
-// FederatedScopedGrant for it: the run's own workload identity, holding one cell per secret it reads,
-// with no human per run, scoped to ONE job -- this repository, the fleet-converge workflow file at
-// reviewed main, a workflow_dispatch on main, and the job's GitHub environment -- never repo-wide.
-// None of the ids below is a field of gunbc.host.managed_host ManagedHost: a second operation on the same
-// host federates through its own pool, and the same host under another policy is a different pair.
-//
-// WHY A DEDICATED POOL, NOT gunbc.auth.github_gcp_federation github_wif_provider. That pool's one
-// provider admits every job in the repository, and a WIF principal is POOL-scoped: a binding scoped
-// to the boot job's subject inside the repo pool is reachable by any provider or claim path in that
-// pool that can produce the subject. gunbc#10887 is the receipt (a heal job reached an App key that
-// way), which is why gunbc.auth.heal_publisher_federation has its own pool; this inhabits that
-// precedent: one pool per pair with one provider whose attribute condition is the whole membership
-// rule, and one service account reachable only from that pool.
-//
-// THE JOB IS PINNED BY THE ENVIRONMENT CLAIM. OIDC tokens carry no job id; the one job-grain claim
-// GitHub asserts is `environment`, present only for a job that declares one. The honest residue: any
-// job in that branch's fleet-converge.yml that declared the same environment would also be admitted.
-// Operator 2026-10-10: this privileged boot identity is equality-pinned at main; a session-branch
-// dispatch cannot impersonate it. THE RUNNER IS NOT PINNED: the boot runs on the hold store host's
-// self-hosted runner, so `runner_environment == 'github-hosted'` would refuse it. Pull-request code
-// stays off it because event_name is workflow_dispatch and workflow_ref is the reviewed main file.
-
-// THE LIVE NAMES OF ONE PAIR'S FEDERATION, which ruling (b) keeps byte-identical: they exist in GCP
-// and GitHub today, and a renamed id is a different pool, account, environment or cell to
-// reconcile_gcp_policy. The cell title prefix and description are the strings the cells were
-// PROVISIONED with, so they are policy values of the pair too, not derived from any one job name.
 type BootFederationNames {
   pool_id: NonEmptyStr
   pool_display_name: NonEmptyStr
@@ -64,23 +35,11 @@ type BootFederationNames {
   cell_description: String
 }
 
-// ONE PROVISIONED BOOT-FEDERATION PAIR: the host and the names it federates under. A row is the unit
-// of provisioning, so a second managed host comes online by ADDING A ROW here -- never by a new branch
-// in a name function. The names are the pair's provisioned values (they exist in GCP and GitHub and a
-// renamed id is a different object), not a function of any job.
 type BootFederationRow sole_constructor {
   host: HostIdentity
   names: BootFederationNames
 }
 
-// THE BINDING TABLE: which managed hosts have a provisioned boot federation, and under which names.
-// Mt. Collins unit 1 is the one pair provisioned in GCP and GitHub (pool created 2026-09-24). Any
-// other host is unprovisioned and the admission below refuses it; a row here is added only by
-// provisioning the pair, never to make a host bootable. Names are READ FROM THE ROWS (PXEB 2b: the
-// run-scoped federation is row-derived, not mtcollins1-only); the binding is no longer an
-// `== operator_host_mtcollins1` special case sitting in code, so a second host needs no code change --
-// only its provisioned row. The pool display name stays under the 32-character ceiling
-// createWorkloadIdentityPool enforces (measured on the heal pool).
 data boot_federation_rows: List<BootFederationRow> = [
   BootFederationRow {
     host: operator_host_mtcollins1,
@@ -103,7 +62,6 @@ fn boot_federation_names(host: HostIdentity) -> BootFederationNames? {
     boot_federation_rows,
     init: none,
     f: (acc, row) => match acc {
-      // First row for the host wins; a second row naming the same host is never consulted.
       Present { value: _ } => acc
       Absent =>
         if host_identity_eq(a: row.host, b: host) { Present { value: row.names } } else { none }
@@ -111,10 +69,6 @@ fn boot_federation_names(host: HostIdentity) -> BootFederationNames? {
   )
 }
 
-// THE ADMITTED FEDERATION, and the only value a boot's effects take: the provisioner, the IAM
-// converge target, the workflow job's WIF step and environment, and the census's workload identity
-// all read it. sole_constructor, so admit_boot_federation is its only mint and no module can pair one
-// host with another pair's pool or hand an effect a federation that skipped the admission.
 type ManagedHostBootFederation sole_constructor {
   host: HostIdentity
   names: BootFederationNames
@@ -170,13 +124,6 @@ fn boot_federation_standing_of(m: ManagedHostMembership) -> ManagedHostBootFeder
   }
 }
 
-// THE PAIR'S ADMISSION INCLUDES ITS POLICY, and its cells are the ROW's values. The BMC credential
-// cell is the version the row's secure standing published (gunbc.machine_intake.bmc_secure
-// ManagedCredentialReference secret), read through the bound control route so it is never a secured
-// account beside some other controller's access; the fleet key cell is the census medium readback
-// on the store host, which runs over fleet ssh. The approval submission MAC key is NOT a cell: the
-// boot no longer signs an approval filing. Each cell is conditioned on its one version resource, so a
-// rotation is refused until the pin and the cell move together.
 fn admit_boot_federation(host: ManagedHost) -> ManagedHostBootFederationStanding {
   match bmc_control_binding(observed: host.access, secured: host.secure) {
     BmcControlBound { route: _ } =>
@@ -207,8 +154,6 @@ fn admit_boot_federation(host: ManagedHost) -> ManagedHostBootFederationStanding
   }
 }
 
-// THE STANDING FOR ONE HOST NAME: a host that is not a managed host is unprovisioned by that cause,
-// never booted with defaults.
 fn boot_federation_for(host: HostIdentity) -> ManagedHostBootFederationStanding {
   match managed_membership_for(host: host) {
     Absent => BootFederationUnprovisioned { host: host, cause: BootFederationHostNotManaged }
@@ -216,8 +161,6 @@ fn boot_federation_for(host: HostIdentity) -> ManagedHostBootFederationStanding 
   }
 }
 
-// EVERY PROVISIONED PAIR, in managed-host order: the population gunbc.auth.gcp_iam_converge converges
-// as targets. An unprovisioned host is a non-member, not a loss -- it has no pool to converge.
 fn provisioned_boot_federations() -> List<ManagedHostBootFederation> {
   fold(
     managed_host_memberships(),
@@ -237,7 +180,6 @@ data boot_federation_wif_attribute_mapping: Map<String, String> = {
   "attribute.workflow_ref": "assertion.workflow_ref"
 }
 
-// The pin list and both of its projections are gunbc.auth.oidc_claim_pins's.
 fn boot_federation_attribute_condition(f: ManagedHostBootFederation) -> String {
   claim_pins_attribute_condition(pins: f.claim_pins)
 }
@@ -260,8 +202,6 @@ fn boot_federation_provider_resource(f: ManagedHostBootFederation) -> String {
   wif_provider_resource(project_number: fleet_secrets_project_number, provider: boot_federation_wif_provider(f: f))
 }
 
-// Who may impersonate the service account: every identity in the dedicated pool, which is exactly
-// the identities the one provider's condition admitted.
 fn boot_federation_principal_set(f: ManagedHostBootFederation) -> String {
   join([
     "principalSet://iam.googleapis.com/",
@@ -274,8 +214,6 @@ fn boot_federation_service_account_member(f: ManagedHostBootFederation) -> Strin
   federated_service_account_member(email: f.names.service_account)
 }
 
-// ONE PINNED-VERSION CELL CONSTRUCTION for every dedicated job: gunbc.auth.gcp_iam_converge pins its
-// own version the same way under its own prefix and description.
 fn pinned_version_accessor_grant_for(title_prefix: String, description: String, target: SecretRef) -> SecretAccessGrant {
   let resource = gcp_version_resource_by_number(project_number: fleet_secrets_project_number, secret: target.secret, version: target.version)
   SecretAccessGrant {

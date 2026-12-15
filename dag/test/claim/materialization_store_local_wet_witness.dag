@@ -69,34 +69,10 @@ import std.render_repeat_string_bootstrap { repeat_string }
 import extdeps.filesystem.filesystem_io { FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemDeleteKindUnrecognized, filesystem_listing_observation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused, filesystem_listing_entry_names }
 import std.integer { int_to_decimal_string }
 
-// WET CONTROLS FOR THE LOCAL PERSISTENT REALIZATION: every control of the provider-spine brief,
-// executed against a REAL filesystem through extdeps.realization.materialization_store_local. Each
-// test owns a fresh store under a throwaway /tmp/gunbc_matstore.* directory (the WitnessScratchRoot
-// arm, whose durability is derived ephemeral -- this file never touches the durable root) and
-// removes it before returning. Effects: shell.Mktemp.DirWithTemplate, Filesystem.Read /
-// WriteCreateNew / Write (the Write is the corruption injector, never the store's own path),
-// shell.Test.IsFile, shell.Remove.RecursiveForce. No network, no cargo, no remote host.
-//
-// The hermetic decision evidence is test.claim.materialization_store_witness; this file is the
-// transport's evidence: that the real Filesystem observations reach those decisions with the
-// meanings the realization claims (NotFound is absent, AlreadyExists is occupied, the marker gates
-// the store) and that the bytes a commit publishes are the bytes a later read verifies.
-//
-// Concurrency: the second writer here is SEQUENTIAL, which exercises exactly the loser's arm -- a
-// create-new that answers already_exists, then a read-back -- because WriteCreateNew's publication
-// is one link(2), so a racing loser observes the identical AlreadyExists. The race itself is
-// executed at the primitive by v1_interpreter write_file_create_new_tests
-// concurrent_same_target_creates_produce_one_winner_and_no_residue, which also pins every loser to
-// the already_exists channel value.
-
 fn h(v: String) -> Fnv1a64Structural {
   content_hash_atom(value: v as NonEmptyStr)
 }
 
-// A FIXTURE DIGEST OF THE ADMITTED FAMILY, SUPPLIED RATHER THAN COMPUTED: the label's structural
-// fingerprint written four times. Distinct labels give distinct digests, which is all a fixture
-// input needs, and the value is never offered as the SHA-256 of anything. The store ADDRESS of a
-// request built from these is still derived for real by every operation in this file.
 fn fixture_digest(v: String) -> ContentHash {
   let seed = content_hash_atom(value: v as NonEmptyStr)
   let quad = join([seed.digest as String, seed.digest as String, seed.digest as String, seed.digest as String], "")
@@ -165,8 +141,6 @@ fn object_name(req: ArtifactRequest) -> String {
   }
 }
 
-// The receipt carries the host's typed answer, not a flag: a directory where a file should be is a
-// delete the host REFUSED, distinct from an absent target or an unrecognized kind.
 fn delete_was_refused_by_the_host(t: LocalStoreDeleteAttempt) -> Bool {
   match t.outcome {
     FilesystemDeleteRefused { path: _, kind: _, error: _ } => true
@@ -176,15 +150,11 @@ fn delete_was_refused_by_the_host(t: LocalStoreDeleteAttempt) -> Bool {
   }
 }
 
-// FIXTURE BUDGETS, this file's own: small enough that a wet witness overruns them in a few commits, so
-// eviction and the fit refusal are reached by execution. The store receives them as its parameter,
-// exactly as a production consumer passes gunbc.materialization_store_budgets.
 data witness_family_budgets: List<LocalStoreFamilyBudget> = [
   LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: native_module_verdict_bundle_artifact_kind, budget: byte_size(count: 4096) },
   LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: typed_module_artifact_kind, budget: byte_size(count: 4096) },
 ]
 
-// An evicted RECORD whose own file the host refused to delete, typed down to the host's answer.
 fn record_file_delete_was_refused_by_the_host(t: LocalStoreRecordDeleteAttempt) -> Bool {
   match t.outcome {
     LocalStoreRecordFileRefused { attempt: a } => delete_was_refused_by_the_host(t: a)
@@ -219,7 +189,6 @@ fn opened(root: MaterializationStoreRoot) -> LocalStoreCapability? {
   }
 }
 
-// commit + exact read-back; a fresh read of the committed name serves the same bytes.
 test fn commit_then_read_back_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -239,7 +208,6 @@ test fn commit_then_read_back_by_real_execution() -> Bool {
   verdict && removed.success
 }
 
-// corruption -> integrity refusal, and the refusal is not a miss (nothing may recompute past it).
 test fn corruption_is_an_integrity_refusal_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -259,9 +227,6 @@ test fn corruption_is_an_integrity_refusal_by_real_execution() -> Bool {
   verdict && removed.success
 }
 
-// wrong kind under a matching evaluation preimage: a universe-shaped object whose stored
-// preimage is the bundle lookup's, planted at the bundle name. A raw universe object at that
-// name is evaluation_preimage_mismatch (dry: a_foreign_object_refuses_as_evaluation_preimage_mismatch).
 test fn wrong_kind_refuses_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -281,9 +246,6 @@ test fn wrong_kind_refuses_by_real_execution() -> Bool {
   verdict && removed.success
 }
 
-// incomplete: the stored manifest omits a part the kind requires.
-// Plant the same incomplete object the dry control encodes — one required part, matching result_preimage —
-// rather than substring-filtering a complete object (that also deletes the result_preimage header).
 test fn incomplete_refuses_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -321,8 +283,6 @@ test fn incomplete_refuses_by_real_execution() -> Bool {
   verdict && removed.success
 }
 
-// concurrent writers of one key: the second converges on the first's commit, and every reader sees
-// the one verified content.
 test fn a_second_writer_converges_on_the_committed_artifact_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -346,8 +306,6 @@ test fn a_second_writer_converges_on_the_committed_artifact_by_real_execution() 
   verdict && removed.success
 }
 
-// a second writer with DIFFERENT content for the same key is result_content_conflict; the committed
-// artifact is untouched and is what every reader gets.
 test fn a_divergent_second_writer_conflicts_and_changes_nothing_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -368,8 +326,6 @@ test fn a_divergent_second_writer_conflicts_and_changes_nothing_by_real_executio
   verdict && removed.success
 }
 
-// provider unavailable: an uninitialized root is not a store. Open, batch and lookup all refuse,
-// nothing is answered as a miss, and nothing is written anywhere to stand in for it.
 test fn an_unavailable_store_refuses_and_leaves_no_shadow_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -393,7 +349,6 @@ test fn an_unavailable_store_refuses_and_leaves_no_shadow_by_real_execution() ->
   open_refused && ungranted && !no_marker.is_file && !no_object.is_file && removed.success
 }
 
-// batch: one open, one exact read per request -- a committed request hits, an uncommitted one misses.
 test fn a_batch_answers_each_request_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -414,11 +369,6 @@ test fn a_batch_answers_each_request_by_real_execution() -> Bool {
 }
 
 
-// ---------------------------------------------------------------------------------------------
-// THE BOUND, BY REAL EXECUTION. The WitnessScratchRoot fixture budget for the bundle family is 4096
-// bytes (witness_family_budgets); each commit below is ~1 KiB, so the store overruns its
-// budget within a few commits and must evict to stay inside it.
-
 fn padded_verdicts(module: String) -> List<ArtifactPayload> {
   verdicts(text: concat(module, repeat_string(s: " pass", n: 200)))
 }
@@ -430,8 +380,6 @@ fn bundle_family_budget_bytes(root: MaterializationStoreRoot) -> Int {
   }
 }
 
-// What the store's files actually occupy on disk: every record, byte part and temporary copy in the root, read and measured
-// with the store's own byte quantity. The index is not consulted, so this is an independent reading.
 fn root_object_bytes(root_path: String) -> Int {
   let listing = Filesystem.List(path: root_path)
   match filesystem_listing_observation(directory: root_path, success: listing.success, entries: listing.entries, error: listing.error) {
@@ -457,9 +405,6 @@ type BoundStep {
   evicted: Int
 }
 
-// N = 12 commits into a 4096-byte family. After EVERY commit the on-disk object bytes stay within the
-// budget; across the run some commit evicted; and the root's size before the run (0) and after it
-// (positive, <= budget) are both measured, which is the disk-bound evidence the bound owes.
 test fn the_family_budget_holds_on_disk_across_overrun_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -482,7 +427,6 @@ test fn the_family_budget_holds_on_disk_across_overrun_by_real_execution() -> Bo
   verdict && removed.success
 }
 
-// The same durable provider can retain entries instead of evicting them.
 test fn a_retained_family_refuses_capacity_and_survives_reopen_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -517,8 +461,6 @@ test fn a_retained_family_refuses_capacity_and_survives_reopen_by_real_execution
   verdict && removed.success
 }
 
-// An artifact larger than its family's WHOLE budget refuses before any eviction: the entry already
-// stored survives, and nothing is written for the oversized one.
 test fn an_artifact_over_its_family_budget_refuses_and_evicts_nothing_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -538,7 +480,6 @@ test fn an_artifact_over_its_family_budget_refuses_and_evicts_nothing_by_real_ex
   verdict && removed.success
 }
 
-// A family with no declared budget refuses; it never borrows another family's.
 test fn a_family_without_a_declared_budget_refuses_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -551,8 +492,6 @@ test fn a_family_without_a_declared_budget_refuses_by_real_execution() -> Bool {
   verdict && removed.success
 }
 
-// A corrupt occupancy index refuses the commit; it is never read as an empty store, so no bytes are
-// published past it.
 test fn a_corrupt_occupancy_index_refuses_and_never_reads_as_empty_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -572,8 +511,6 @@ test fn a_corrupt_occupancy_index_refuses_and_never_reads_as_empty_by_real_execu
   verdict && removed.success
 }
 
-// An object no index names -- the residue of a crash between an eviction's index write and its
-// delete -- is removed by the next open, and a named object and the marker are left alone.
 test fn an_open_sweeps_an_object_no_index_names_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -597,8 +534,6 @@ test fn an_open_sweeps_an_object_no_index_names_by_real_execution() -> Bool {
   verdict && removed.success
 }
 
-// The occupancy index is a windowed slot: after 12 commits its generation files number at most k+1
-// (k = 2), where a KeepAllGenerations slot would hold 12.
 test fn the_occupancy_index_slot_stays_within_its_window_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -616,8 +551,6 @@ test fn the_occupancy_index_slot_stays_within_its_window_by_real_execution() -> 
   verdict && removed.success
 }
 
-// Recency is recorded once and is advisory: a served name is bumped, and a name the index does not
-// hold records nothing rather than failing.
 test fn recency_is_recorded_once_and_never_fails_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -650,15 +583,12 @@ test fn recency_is_recorded_once_and_never_fails_by_real_execution() -> Bool {
   verdict && removed.success
 }
 
-// The host-wide ceiling is the declared sum of the durable root's family budgets, and today that is
-// the typed-module policy figure alone.
 test fn the_host_ceiling_is_the_declared_sum_of_family_budgets() -> Bool {
   measure_count(m: materialization_store_host_ceiling_bytes) == measure_count(m: local_store_budget_sum(budgets: materialization_store_durable_family_budgets))
     && measure_count(m: materialization_store_host_ceiling_bytes)
       == measure_count(m: materialization_store_typed_module_budget_policy) + measure_count(m: materialization_store_compute_work_budget_policy)
 }
 
-// Two artifacts that each fit the 4096-byte witness family alone and do not fit together.
 fn half_budget_verdicts(module: String) -> List<ArtifactPayload> {
   verdicts(text: concat(module, repeat_string(s: " pass", n: 150)))
 }
@@ -693,10 +623,6 @@ fn hold_refusal_is_busy(r: LocalStoreHoldRefusal?) -> Bool {
   }
 }
 
-// ONE WRITER PER FAMILY. While the family is held -- here by this very process, which is observed live
-// -- a commit refuses as busy and writes nothing: no index row, no object. Once released, the same
-// commit lands. The interleavings per-operation CAS once had to handle (a row evicted under its
-// publishing writer, a stale cleaner) need two writers in one family, and this is the wall between them.
 test fn a_commit_while_the_family_is_held_refuses_and_writes_nothing_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -721,12 +647,6 @@ test fn a_commit_while_the_family_is_held_refuses_and_writes_nothing_by_real_exe
   verdict && removed.success
 }
 
-// A HOLD LOSER WAITS OUT ANOTHER PROCESS, NEVER ITSELF. A family held by another live process, or a hold
-// slot another acquirer advanced first, is contention that ends when that process's one store operation
-// does, so the acquirer pauses and looks again (gunbc design: losers re-read and retry). A family held by
-// THIS process is not: no pause releases it, so waiting would only delay the refusal -- the real-path
-// control is a_commit_while_the_family_is_held_refuses_and_writes_nothing_by_real_execution, whose holder
-// is this process. RED: waiting out this process's own hold, or a refusal no pause can change.
 test fn a_hold_refusal_is_waited_out_only_when_another_process_holds() -> Bool {
   match self_process_identity() {
     SelfUnidentified { cause: _ } => false
@@ -762,10 +682,6 @@ fn hold_refusal_is_named_window_head_moved(r: LocalStoreHoldRefusal?) -> Bool {
   }
 }
 
-// RELEASE-THEN-MUTATE REFUSES. A bracket body returns the held value it was given, so it outlives its
-// release. Committing under that leaked value named-verifies G with G+1 present (the free successor
-// the release published) and refuses as NamedWindowHeadMoved; nothing is written. The listing path
-// used to decode the new free head as LocalStoreHoldStale; named verify does not observe that head.
 test fn a_hold_leaked_out_of_its_bracket_is_refused_as_stale_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -787,9 +703,6 @@ test fn a_hold_leaked_out_of_its_bracket_is_refused_as_stale_by_real_execution()
   verdict && removed.success
 }
 
-// A HOLDER THAT DIED HOLDING THE FAMILY IS FREED BY OBSERVATION, NEVER BY AGE. The family is held by an
-// owner naming this host's current boot and namespace but a pid with no process; the next commit looks
-// the holder up, observes it dead, recovers the hold at the generation it saw, and lands.
 test fn a_hold_left_by_a_dead_writer_is_recovered_by_observation_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -823,11 +736,6 @@ test fn a_hold_left_by_a_dead_writer_is_recovered_by_observation_by_real_executi
   verdict && removed.success
 }
 
-// A DELETE THE HOST KEEPS REFUSING STOPS THE WRITES; IT NEVER GROWS THE DISK. X is committed, then its
-// file is replaced by a directory, which Filesystem.Delete (a file delete) refuses on every attempt.
-// Y's reservation evicts X, the delete is refused, and Y is NOT published (cleanup outstanding). A
-// later Z refuses at reservation too, because X's bytes are still charged. Once the obstruction is
-// gone, the next reservation confirms X gone and Z commits. Disk stays within budget at every step.
 test fn a_persistently_refused_eviction_delete_stays_charged_and_stops_writes_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -861,9 +769,6 @@ test fn a_persistently_refused_eviction_delete_stays_charged_and_stops_writes_by
   verdict && removed.success
 }
 
-// THE DELETION AUTHORITY IS THE EXACT NAME RELATION. A traversal name and a foreign file that merely
-// contains ".materialization." are not object names: the sweep leaves the foreign file alone, and an
-// index row naming a traversal is a corrupt index that refuses, so it can never authorize a delete.
 test fn only_canonical_object_names_are_indexed_or_swept_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -899,11 +804,6 @@ test fn only_canonical_object_names_are_indexed_or_swept_by_real_execution() -> 
   names_judged && verdict && removed.success
 }
 
-// A RETRY IS NOT A WAY AROUND UNDELETED BYTES. Y's first attempt evicts X, whose delete the host
-// refuses, so Y's row is reserved but Y is never published. Retrying the SAME request finds its own row
-// live -- the arm that would converge -- but the object is absent, so the retry is an unfinished
-// reservation and stays cleanup outstanding while X's bytes remain; Y is still absent and disk stays
-// within budget. Once X is cleared, the same retry publishes.
 test fn a_retry_of_an_unpublished_request_stays_refused_until_the_doomed_bytes_are_gone_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -941,19 +841,6 @@ fn sized_verdicts(module: String, n: Int) -> List<ArtifactPayload> {
   verdicts(text: concat(module, repeat_string(s: " pass", n: n)))
 }
 
-// AN UNFINISHED RESERVATION BINDS NOTHING, INCLUDING ITS SIZE. X (oldest) and W are live; a SMALL Y
-// evicts X, whose delete is refused, so Y is refused unpublished with its small row live. X is
-// cleared. The same request Y is retried with a LARGER result: it must be charged at its current size
-// -- which no longer fits beside W, so W is evicted -- and disk stays within budget. Admitting the
-// retry on the first attempt's smaller row would publish Y beside W and settle over the ceiling.
-//
-// THE SIZES ARE DERIVED FROM THE OBJECT ENVELOPE, NOT CHOSEN. A stored verdict-bundle object is its
-// envelope E plus about fourteen bytes per repetition (the payload is written percent-encoded and
-// again inside the result preimage). E is about 1,170 bytes now that the evaluation preimage
-// carries five family-tagged digests where it carried one fingerprint. With X=30, W=20, small Y=40
-// and large Y=190 repetitions against the 4,096-byte budget: X and W fit together; adding small Y
-// does not, and W with small Y does, so exactly X is evicted; W with large Y does not fit and large
-// Y alone does, so exactly W is evicted. Each inequality holds for any E between 950 and 1,430.
 test fn a_retry_with_a_larger_result_is_charged_at_its_current_size_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -985,17 +872,6 @@ test fn a_retry_with_a_larger_result_is_charged_at_its_current_size_by_real_exec
   verdict && removed.success
 }
 
-// A STORE POPULATED BEFORE THE ADDRESS BECAME SHA-256 KEEPS WORKING, AND ITS OLD RECORDS ARE RETIRED BY
-// THE ORDINARY BOUND. The root is given what such a store holds: a record under a sixteen-digit
-// fingerprint name, a byte part beside it, and an occupancy row charging both. Reopened under this
-// code: the sweep leaves the indexed record and its part alone and the row still decodes (the name
-// predicate reads either address family); a request is a MISS, never served the old record, because
-// its address is a different name; a first commit lands beside the old record with the root inside
-// budget; and the second commit, which no longer fits beside both, evicts the OLDEST row -- the old
-// record -- by name, after which neither it nor its part is on disk and both new records are hits.
-// Nothing here is a migration step: the old record leaves the way any cold record does. The old
-// row is charged 2,000 bytes (an 1,800-byte record and a 200-byte part) and a new record is about
-// 1,190, so one new record fits beside it in the 4,096-byte budget and two do not.
 test fn a_fingerprint_named_record_stays_accounted_and_is_retired_by_capacity_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1043,9 +919,6 @@ fn index_row_count(store: LocalStoreCapability) -> Int {
   }
 }
 
-// PRESENCE THAT CANNOT BE ESTABLISHED REFUSES BEFORE ANY INDEX WRITE. Y's object path is occupied by
-// something the store cannot read (a directory): it is neither verified present nor established absent,
-// so the commit refuses, and the index is exactly what it was -- no row reserved, nothing evicted.
 test fn an_object_whose_presence_cannot_be_established_refuses_before_any_index_write_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1065,11 +938,6 @@ test fn an_object_whose_presence_cannot_be_established_refuses_before_any_index_
   let removed = shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
-
-// ---------------------------------------------------------------------------------------------
-// BYTE PARTS, BY REAL EXECUTION. A part is a file staged in the store root (the link that places it
-// is create-only and refuses across filesystems), carried in the record as (id, sha256, size), and
-// verified on every read. The bundle family's verdicts output is committed as a part here.
 
 fn diagnostics_only() -> List<ArtifactPayload> {
   [ArtifactPayload { id: output_module_preparation_diagnostics, content: "" }]
@@ -1140,8 +1008,6 @@ test fn a_missing_byte_part_refuses_the_lookup_by_real_execution() -> Bool {
   verdict && removed.success
 }
 
-// Parts are charged to the family budget and leave with their record: after 12 commits of ~1 KiB
-// parts into a 4096-byte family, every record and part file on disk together stays within budget.
 test fn byte_parts_count_against_the_budget_and_leave_with_their_record_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1182,11 +1048,6 @@ test fn an_open_sweeps_an_orphan_part_and_keeps_an_indexed_records_part_by_real_
   verdict && removed.success
 }
 
-// THE COMMITTED BYTES ARE THE STORE'S, NOT THE PRODUCER'S. After a part is committed the producer
-// overwrites and grows its staging file. The store published its own verified copy, so the committed
-// part still serves the staged bytes, still verifies, and the root stays within budget. Had the
-// staging inode itself been linked into the store, the write would have changed the committed bytes
-// past the size the index charged.
 test fn mutating_the_staging_file_after_commit_leaves_the_stored_part_unchanged_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1224,10 +1085,6 @@ fn opening_refused_for_catalog(o: LocalStoreOpening) -> Bool {
   }
 }
 
-// THE SWEEP RUNS ONLY AGAINST THE STORE'S OWN CATALOG. The store was initialized with two families and
-// holds an object of one of them. Reopening it with a roster that omits that family -- a partial one,
-// or none -- would make its object look like an orphan to the sweep; instead both opens refuse before
-// sweeping, and the object still serves.
 test fn opening_with_a_partial_family_catalog_refuses_and_sweeps_nothing_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1247,10 +1104,6 @@ test fn opening_with_a_partial_family_catalog_refuses_and_sweeps_nothing_by_real
   verdict && removed.success
 }
 
-// A WINDOWED SLOT STOPS ADVANCING WHILE ITS CLEANUP IS OUTSTANDING. The occupancy index's first
-// generation is replaced by a directory, which no reclamation can delete. Once the window has moved
-// past it, the next write finds a stale generation it cannot reclaim and refuses; every later write
-// refuses too, and the slot's generation files do not grow with them.
 test fn an_unreclaimable_index_generation_stops_further_writes_and_bounds_the_slot_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1282,10 +1135,6 @@ fn copy_path_of(root_path: String, req: ArtifactRequest) -> String {
   concat(part_path(root_path: root_path, req: req), ".copy")
 }
 
-// A VERIFIED HIT COPIES NOTHING. A record with a large part is committed close to the family budget, and
-// the part's temporary-copy name is then occupied by a directory, so any copy attempt would fail. The
-// identical request committed again finds the record and its part verified, publishes nothing new, and
-// settles; the directory is untouched and the root stays within budget.
 test fn an_identical_retry_of_a_verified_record_copies_nothing_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1308,9 +1157,6 @@ test fn an_identical_retry_of_a_verified_record_copies_nothing_by_real_execution
   verdict && removed.success
 }
 
-// A DIVERGENT RETRY IS A CONFLICT BEFORE ANY COPY. The same request is offered a different part; the
-// stored record and part verify, so the commit settles against them and refuses as a result-content
-// conflict. No temporary copy exists, the index holds the same rows, and the root's bytes are unchanged.
 test fn a_divergent_retry_conflicts_before_any_copy_and_changes_nothing_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1333,9 +1179,6 @@ test fn a_divergent_retry_conflicts_before_any_copy_and_changes_nothing_by_real_
   verdict && removed.success
 }
 
-// A REFUSED PUBLISH LEAVES NO TEMPORARY COPY. The part's final name is occupied by a directory, so the
-// store's copy verifies but cannot be published under it; the commit refuses, and the temporary copy it
-// made is gone.
 test fn a_refused_part_publish_leaves_no_temporary_copy_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1354,9 +1197,6 @@ test fn a_refused_part_publish_leaves_no_temporary_copy_by_real_execution() -> B
   verdict && removed.success
 }
 
-// A REOPEN WITH A DIFFERENT BUDGET IS A DIFFERENT CATALOG. The store was created with the fixture
-// budgets; reopening it with the same family at a larger budget refuses, so no capability exists that
-// would enforce the larger figure, and the root's bytes stay within the budget it was created with.
 test fn reopening_with_a_larger_budget_than_the_store_was_created_with_refuses_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1385,12 +1225,6 @@ fn opening_refused_for_sweep(o: LocalStoreOpening) -> Bool {
   }
 }
 
-// AN OPEN WHOSE SWEEP LEAVES AN ORPHAN ON DISK MINTS NO CAPABILITY. A canonical object name the index
-// does not charge is planted as a directory holding exactly the bytes the budget has left, so its
-// delete is refused. Reopening refuses with the incomplete sweep, and nothing is written: the root
-// holds the charged object plus that orphan and stays at the budget. Red when the capability is minted
-// regardless of the sweep: the reopened store commits a second half-budget object beside the orphan
-// and the root exceeds the budget.
 test fn a_refused_orphan_delete_leaves_the_store_unwritable_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1418,9 +1252,6 @@ test fn a_refused_orphan_delete_leaves_the_store_unwritable_by_real_execution() 
   verdict && removed.success
 }
 
-// AN OPEN WHOSE SWEEP CANNOT RUN MINTS NO CAPABILITY. While a bracket holds the family, a reopen cannot
-// hold every family, so its sweep is unavailable and the open refuses; the planted orphan is still on
-// disk. Once the bracket has released, the same reopen sweeps the orphan and opens.
 test fn an_unavailable_sweep_leaves_the_store_unwritable_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1448,12 +1279,6 @@ test fn an_unavailable_sweep_leaves_the_store_unwritable_by_real_execution() -> 
   verdict && removed.success
 }
 
-// A CRASH-LEFT TEMPORARY COPY THAT CANNOT BE REMOVED KEEPS THE STORE UNWRITABLE. The open sweep removes
-// every store copy (no writer can be mid-copy while it holds every family); here one is planted as a
-// directory holding exactly the bytes the budget has left, so its delete is refused. The reopen
-// refuses with the incomplete sweep and writes nothing, so the root stays at the budget. Red when the
-// capability is minted regardless of the sweep: the reopened store commits a second half-budget
-// object beside the copy and the root exceeds the budget.
 test fn a_leftover_copy_that_cannot_be_removed_leaves_the_store_unwritable_by_real_execution() -> Bool {
   let root_path = fresh_root_path()
   let root = WitnessScratchRoot { root: root_path }
@@ -1503,14 +1328,6 @@ fn session_commit_ok(c: LocalStoreCommit) -> Bool {
   commit_tag(c: c.commit) == "committed"
 }
 
-// N COMMITS UNDER ONE SESSION ACQUIRE THE HOLD ONCE. Open already takes and releases the family
-// hold (the sweep), so the discriminator is the DELTA after open: one session acquire+release
-// advances the slot by 2; N per-commit brackets advance it by 2N. If the session were secretly
-// the per-commit path, the two deltas would match and this claim would fail. Lookups run under
-// the same session. This measures hold-acquire count, not root-List count: occupancy writes still
-// list the store. N is three because three of these objects fit the 4,096-byte
-// fixture budget together and six do not: an eviction inside the session would turn a commit's
-// earlier hit into a miss for a reason this claim is not about.
 test fn n_commits_under_one_held_session_acquire_the_hold_once_by_real_execution() -> Bool {
   let n = 3
   let session_root_path = fresh_root_path()
@@ -1544,4 +1361,3 @@ test fn n_commits_under_one_held_session_acquire_the_hold_once_by_real_execution
   let removed_b = shell.Remove.RecursiveForce(path: bracket_root_path)
   session_ok && bracket_ok && removed_s.success && removed_b.success
 }
-

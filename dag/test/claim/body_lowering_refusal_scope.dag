@@ -22,14 +22,6 @@ import gunbc.instruments.body_lowering_population_probe {
 }
 import gunbc.instruments.frontier_ingestion_probe { NormalizeAccepted, NormalizeOther, NormalizeRetained }
 
-// A census refusal is scoped to the batch. These assert the scoping directly rather than through
-// a live census, because forcing CensusRefusedAtWorld would mean breaking the tree to observe the
-// arm — the arm's INPUT is a cause symbol, so it is reachable by ordinary call and needs no fixture.
-//
-// The first is the discriminating control: it goes RED against the revision that routed every
-// live-file subject through the refusal cause. The subject it uses (logic) is a real roster member
-// outside the execution batch, so the assertion is about the shipped roster and not a synthetic one.
-
 fn cause_of(s: BodyLoweringObservationStanding) -> Symbol {
   match s {
     SubjectUnmeasured { cause: c } => c
@@ -60,17 +52,11 @@ test fn specimen_class_keeps_its_own_cause_under_refusal() -> Bool {
   cause_of(s: refusal_standing_of(s: specimen_subject, cause: ^census_refused_at_world)) == ^no_committed_specimen_identity
 }
 
-// An observed stage is not a verdict. These pin the reading a stage licenses, and the RED is the
-// one that matters: NormalizeOther must not read as clean merely because it is no longer retention.
-
 test fn accepted_reads_clean() -> Bool { reading_of_stage(s: NormalizeAccepted) == ObservedClean }
 
 test fn normalize_other_does_not_read_clean_RED() -> Bool { reading_of_stage(s: NormalizeOther) == ObservedRefusedCauseUnclassified }
 
 test fn retained_reads_as_a_named_cause() -> Bool { reading_of_stage(s: NormalizeRetained) == ObservedRefusedCauseNamed }
-
-// An unmeasured subject has no reading at all. This is the distinction a first draft of
-// reading_of_standing collapsed by mapping unmeasured onto the unclassified-refusal arm.
 
 test fn an_unmeasured_subject_has_no_reading_RED() -> Bool {
   reading_of_standing(st: SubjectUnmeasured { cause: ^not_selected_into_execution_batch }) == StandingNotObserved

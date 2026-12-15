@@ -1,0 +1,13 @@
+module gunbc.planning.piece.v1_products_v1_free
+
+import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece.v1_interpreter_delete { v1_interpreter_delete }
+import gunbc.planning.piece.v1_hand_queue_drain { v1_hand_queue_drain }
+
+data v1_products_v1_free: Piece = Piece {
+  id: pid(s: "v1-products-v1-free"),
+  name: "Every product builds with the old source directory absent",
+  produces: [creates(module_path: "test.claim.v1_products_v1_free_witness")],
+  needs: [v1_interpreter_delete.id, v1_hand_queue_drain.id],
+  checks: [seed_tests(module_path: "test.claim.stage0_rust_product_reachability_witness", anchor: "product_reachability_exact_sets_partition_verdicts"), owed_tests(module_path: "test.claim.v1_products_v1_free_witness")],
+}

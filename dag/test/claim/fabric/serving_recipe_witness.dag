@@ -190,8 +190,6 @@ fn accepts(recipe: ServingRecipe, c: ServingCardFacts) -> Bool {
   verdict_is_accepted(v: serving_recipe_accepts_card(recipe: recipe, card: c))
 }
 
-// ── each recipe resolves to its card classes ─────────────────────────────────────────────────
-
 test fn qwen_recipe_resolves_to_the_catalogued_pro_6000_class() -> Bool {
   accepts(recipe: serving_recipe_qwen3_8_27b_nvfp4_ninfer, c: card(name: "RTX PRO 6000", vram_gib: 96, driver: Present { value: 595 }))
 }
@@ -214,8 +212,6 @@ test fn flash_next_refuses_the_pro_5000_rows() -> Bool {
 test fn flash_next_recipe_resolves_to_pro_6000_only() -> Bool {
   accepts(recipe: serving_recipe_flash_next_lab_vllm, c: card(name: "RTX PRO 6000", vram_gib: 96, driver: Present { value: 595 }))
 }
-
-// ── refusals ─────────────────────────────────────────────────────────────────────────────────
 
 test fn qwen_is_refused_on_cards_without_a_catalog_product_whatever_their_vram() -> Bool {
   (match serving_recipe_accepts_card(
@@ -290,8 +286,6 @@ test fn a_driver_below_the_floor_is_refused_and_an_unread_driver_is_refused() ->
     })
 }
 
-// ── non-fungible recipes are never substituted ───────────────────────────────────────────────
-
 test fn flash_next_is_not_interchangeable_with_the_27b_in_either_direction() -> Bool {
   serving_recipes_interchangeable(left: serving_recipe_qwen3_8_27b_nvfp4_ninfer, right: serving_recipe_qwen3_8_27b_nvfp4_ninfer)
     && serving_recipes_interchangeable(left: serving_recipe_flash_next_lab_vllm, right: serving_recipe_flash_next_lab_vllm)
@@ -314,9 +308,6 @@ test fn the_27b_recipe_names_the_existing_catalog_unit_and_flash_next_names_none
     })
 }
 
-// ── disk is part of a rented card's cost ─────────────────────────────────────────────────────
-
-// 400 GiB at 375 micro-dollars per GiB-hour is 150000 micro per hour (the operator's ~0.15/h).
 fn t_disk_rate() -> ServingDiskRate {
   ServingDiskRate { rate: MoneyRate { amount: money_amount_micro(count: 375), currency: Usd } }
 }
@@ -338,7 +329,6 @@ test fn a_rented_cards_hourly_cost_is_its_dph_plus_the_recipes_disk() -> Bool {
 }
 
 test fn disk_scales_with_the_recipes_disk_need() -> Bool {
-  // 27B needs 32 GiB: 32 * 375 = 12000
   hourly_micro(h: serving_card_hourly(
     recipe: serving_recipe_qwen3_8_27b_nvfp4_ninfer,
     supply: RentedCardSupply { dph: usd_hour(micro: 900000), disk_rate: t_disk_rate() },
@@ -359,7 +349,6 @@ test fn a_disk_rate_in_another_currency_is_refused_not_added() -> Bool {
 }
 
 test fn an_owned_card_amortizes_its_capital_and_zero_hours_is_unamortizable() -> Bool {
-  // $10,000 over 10,000 hours is $1/h.
   (hourly_micro(h: serving_card_hourly(
     recipe: serving_recipe_flash_next_lab_vllm,
     supply: OwnedCardSupply { capital: money_amount_micro(count: 10000000000), currency: Usd, amortization: second(count: 36000000) },
@@ -369,8 +358,6 @@ test fn an_owned_card_amortizes_its_capital_and_zero_hours_is_unamortizable() ->
       supply: OwnedCardSupply { capital: money_amount_micro(count: 10000000000), currency: Usd, amortization: second(count: 0) },
     )) == -1)
 }
-
-// ── owned and rented reach selection under one recipe; disk changes the ranking ──────────────
 
 fn recipe_rate(supply: ServingCardSupply) -> MoneyPerHour {
   match serving_card_hourly(recipe: serving_recipe_flash_next_lab_vllm, supply: supply) {
@@ -405,7 +392,6 @@ test fn an_owned_and_a_rented_pro_6000_both_reach_select_supply_under_one_recipe
 }
 
 test fn disk_cost_flips_the_selection_that_dph_alone_would_make() -> Bool {
-  // dph only: rented 0.90/h undercuts owned 1.00/h. With the 0.15/h disk, rented is 1.05/h.
   (t_selected_key(s: t_select(candidates: candidates(owned_rate: usd_hour(micro: 1000000), rented_rate: usd_hour(micro: 900000))))
     == "rented-pro6000")
     && (t_selected_key(s: t_select(candidates: candidates(
@@ -414,14 +400,11 @@ test fn disk_cost_flips_the_selection_that_dph_alone_would_make() -> Bool {
     ))) == "owned-pro6000")
 }
 
-// ── cost per accepted unit, per recipe × card ────────────────────────────────────────────────
-
 fn flash_hourly(micro: Int) -> ServingHourlyCost {
   HourlyCostQuoted { rate: usd_hour(micro: micro) }
 }
 
 test fn cost_per_million_tokens_is_computable_where_throughput_is_read_and_unread_where_not() -> Bool {
-  // Flash-Next: operator reading ~900 tok/s. 1.05/h -> 1050000 * 1e6 / (900 * 3600) = 324074 micro per Mtok.
   (match serving_cost_per_million_tokens(recipe: serving_recipe_flash_next_lab_vllm, hourly: flash_hourly(micro: 1050000)) {
     UnitCostEstimated { amount: a, currency: _, standings: _ } => (money_amount_micro_count(m: a) as Int) == 324075
     _ => false
@@ -440,7 +423,6 @@ test fn cost_per_million_tokens_is_computable_where_throughput_is_read_and_unrea
     })
 }
 
-// ── standing propagates (gunbc.design_argument::epistemic_humility): same numbers, only the standing changes, the outcome changes ──
 fn flash_with_throughput_standing(sd: CitedFigureStanding) -> ServingRecipe {
   ServingRecipe {
     id: serving_recipe_flash_next_lab_vllm.id,
@@ -488,7 +470,6 @@ fn selection_quote_is_established(c: ServingUnitCost) -> Bool {
 }
 
 test fn an_uncited_throughput_makes_the_cost_estimated_and_its_cited_twin_established() -> Bool {
-  // identical numbers (900 tok/s at 1.05/h); only the throughput standing differs.
   let uncited = serving_cost_per_million_tokens(recipe: flash_with_throughput_standing(sd: serving_recipe_flash_next_lab_vllm.driver_floor.standing), hourly: flash_hourly(micro: 1050000))
   let cited = serving_cost_per_million_tokens(recipe: flash_with_throughput_standing(sd: procps_kill_standing()), hourly: flash_hourly(micro: 1050000))
   (match uncited {
@@ -585,12 +566,6 @@ test fn an_estimate_carries_every_uncited_obligation_it_rests_on_through_to_the_
     })
 }
 
-// ── start route and cache adapt ──────────────────────────────────────────────────────────────
-
-// 2026-10-25: the flash row STARTS from its Hub-pinned checkpoint, so its start source is the pinned
-// arm — no fallback re-resolution, and the standing is an OBSERVED reading (the srv1 launcher's own
-// download behavior), not an operator ruling. The object-store arm below keeps the old expectation for
-// any recipe still observing one.
 test fn flash_next_starts_from_the_pinned_hub_revision_only_with_no_hub_fallback() -> Bool {
   match serving_start_source(recipe: serving_recipe_flash_next_lab_vllm) {
     StartSourceHubPinned { checkpoint: c, hub_fallback: fb, standing: sd } =>
@@ -643,18 +618,11 @@ test fn the_qwen_start_source_is_derived_from_its_placement() -> Bool {
     })
 }
 
-// THE ARM #15222 OWED ITS SIBLINGS (2026-10-27 main break, review protocol gunbc.design_argument::root_generalization). A recipe that STARTS
-// from placed weights but carries the HUB-PINNED weights source has nothing placed — the answer is
-// StartSourcePlacementMissing, spelled as its own arm (not folded into a wildcard, so a future variant
-// of ServingWeightsSource is refused by the compiler rather than absorbed silently). Without this arm
-// the closure through product.fabric.serving_recipe refuses to resolve as non-exhaustive — which is how
-// main broke: this file's fixtures all pair StartFromHubPinned with WeightsPinnedAtHub, so no EXISTING
-// row ever drove the StartFromPlacedWeights arm with a pinned source. This is that driving row.
 test fn a_placed_weights_start_over_a_hub_pinned_source_reports_placement_missing() -> Bool {
   match serving_start_source(
     recipe: ServingRecipe {
       id: serving_recipe_flash_next_lab_vllm.id,
-      model: serving_recipe_flash_next_lab_vllm.model,  // WeightsPinnedAtHub — the variant under test
+      model: serving_recipe_flash_next_lab_vllm.model,
       engine: serving_recipe_flash_next_lab_vllm.engine,
       catalog_unit: none,
       published_tcp_port: 8000,
@@ -677,15 +645,12 @@ test fn bare_flash_settings_carry_standing() -> Bool {
 }
 
 test fn cache_sizes_follow_the_host() -> Bool {
-  // one half of the host
   let half = CacheFractionOfHost { fraction: NonzeroNatFraction { num: 1, denom_predecessor: 1 } }
   (byte_size_count(b: serving_cache_bytes(sizing: half, host: gib(n: 512))) == byte_size_count(b: gib(n: 256)))
     && (byte_size_count(b: serving_cache_bytes(sizing: half, host: gib(n: 128))) == byte_size_count(b: gib(n: 64)))
     && byte_size_count(b: serving_cache_bytes(sizing: CacheNone, host: gib(n: 512))) == 0
 }
 
-// 5400 s is 1.5 h: capital 3000000 micro over it is 2000000 micro/h, not the 3000000 a whole-hour floor gives;
-// and a horizon under one hour is amortizable, not refused.
 test fn an_owned_cards_horizon_is_not_rounded_to_whole_hours() -> Bool {
   (match serving_card_hourly(
     recipe: serving_recipe_flash_next_lab_vllm,

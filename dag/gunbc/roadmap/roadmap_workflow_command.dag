@@ -6,22 +6,10 @@ import gunbc.roadmap.roadmap_verification_receipt { VerificationSubject }
 
 type AttemptKey = String
 
-// The attempt's modeled-state pointer standing, as an established fact of the read that observed it:
-// Observed carries the evidence; Absent is established absence; Unreadable is a pointer that could
-// not be read, with the owner's located cause -- never treated as absence.
 type WorkflowModeledStateStanding
   = WorkflowModeledStateObserved
   | WorkflowModeledStateAbsent
   | WorkflowModeledStateUnreadable { cause: NonEmptyStr }
-
-// THE THREE RETRY SHAPES ARE FIRST-CLASS COMMANDS, NOT INCIDENTAL TMUX CLEANUP. RetryMechanism
-// retries a failed mechanism at the same input identity without a new attempt or a consumed review
-// round. ResumeAttempt continues the same branch and worktree with a new worker turn and new head:
-// a new evidence round without a fresh tree. StartNewAttempt begins from a declared base revision,
-// optionally recording which prior attempt it supersedes; the superseded attempt's branch,
-// worktree, and receipts are retained as lineage, never deleted silently. A pre-receipt attempt is
-// typed LegacyAttemptDisposition and is cleared only through StartNewAttempt{supersedes: ...},
-// never by guessing progress from absent receipts.
 
 type WorkflowCommand
   = RetryVerification { subject: VerificationSubject }
@@ -62,8 +50,6 @@ type WorkflowCommandAdmission
   = WorkflowCommandAdmitted
   | WorkflowCommandRefused { reason: String }
 
-// Legacy standing comes only from an ESTABLISHED absence of the modeled-state pointer. An
-// unreadable pointer has unknown standing and is never legacy here.
 fn is_legacy_attempt(modeled_state: WorkflowModeledStateStanding) -> Bool {
   match modeled_state {
     WorkflowModeledStateAbsent => true
@@ -155,16 +141,6 @@ fn attempt_lineage_row_label(
       ], "")
   }
 }
-
-// P3 HANDOFF TO THE BELT WIRING LANE (#7679). These carriers name the commands and lineage facts
-// the belt must observe and actuate: belt_dispatch_node and belt_actuate_spawn_for_instance choose among
-// StartNewAttempt, ResumeAttempt, and RetryMechanism instead of silently clearing tmux state;
-// StartNewAttempt{supersedes} publishes the new attempt pointer and records Supersedes lineage
-// without deleting the superseded branch or worktree; ResumeAttempt mints a WorkerTurn on the same
-// attempt key; RetryMechanism reruns one mechanism without a new attempt key.
-// LegacyAttemptDisposition rows remain readable and clear only when a StartNewAttempt names them in
-// supersedes. This module performs no host effects — it is the typed admission and presentation
-// authority the driver wiring must consume.
 
 fn worker_turn_row_label(turn: WorkerTurn) -> String {
   match turn.resulting_head {

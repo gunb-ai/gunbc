@@ -1,9 +1,5 @@
 module test.claim.roadmap.roadmap_status
 
-// The types and predicates this witness discriminates, imported rather than left to resolve by luck:
-// the file carried none of them and so had not been resolvable at all -- it sits outside both emitted
-// closures, where the required job reports nothing. live_tree_disposition went with its import: the
-// data it declared was referenced by nothing in the file.
 import gunbc.roadmap.roadmap_status {
   RoadmapItem, DerivableLine, AuthoredLine, PlainLine, DriftVerdict,
   pr_merged, item_is_done, item_drifted, status_drift,
@@ -91,15 +87,6 @@ test fn witness_derivable_done_from_merge() -> Bool {
     && !item_is_done(item: derivable_item(prs: [9999], title: "bound + open"), merged: [5445])
 }
 
-// RETIRED WITH ITS SUBJECT (this file's own note below, and operator ruling
-// gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08): this case read `done: true` off an
-// authored row to ask whether the row was done. That flag no longer exists, so the claim could only compare a
-// fitted value against itself. Both of its arms are still claimed: an authored row never reports its own
-// ending (witness_no_line_shape_reports_its_own_ending), and citing a merged PR in the content is not done
-// (witness_partial_evidence_merged_mention_stays_green). What DOES end a node — an acceptance event folding
-// to accepted, or a retirement — is claimed over the event log in
-// dag/test/claim/roadmap/roadmap_event_log_witness.dag.
-
 test fn witness_partial_evidence_merged_mention_stays_green() -> Bool {
   let item = authored_status_fixture(content: "rust-gate coverage — cites merged #5445 as partial evidence, not done")
   is_underivable(v: status_drift(item: item, committed_box: false, merged: [5445]))
@@ -133,15 +120,6 @@ test fn witness_derivable_unmerged_box_todo_clean() -> Bool {
   is_clean(v: status_drift(item: item, committed_box: false, merged: [5445]))
 }
 
-// THE LINE NEVER STATES ITS OWN ENDING (operator ruling
-// gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08, steps 1(d) and 3). No row
-// shape reports itself done, and no row names a successor: the `done: Bool` the authored shapes
-// carried was a hand-editable second spelling of merged-PR evidence, and the SupersededLine variant
-// was a hand-editable second spelling of a retirement. Both are deleted with their witnesses. What
-// ENDS a node is the roadmap event log's standing — an acceptance that folds to accepted, or a
-// retirement — and that is claimed where it is decided:
-// dag/test/claim/roadmap/roadmap_event_log_witness.dag. What may still be asked of a row is whether
-// its implementation evidence has landed, which is a review state and never an acceptance.
 test fn witness_no_line_shape_reports_its_own_ending() -> Bool {
   !item_is_done(item: authored_status_fixture(content: "live row"), merged: [5445])
     && !item_is_done(item: PlainLine { content: "prose row" }, merged: [5445])
@@ -158,4 +136,3 @@ test fn item_against_prs_drifts() -> Bool {
   let item = derivable_item(prs: [5445], title: "live-edge stale")
   item_drifts_against_prs(item: item, committed_box: false, prs: [pr_5445, pr_open_9999])
 }
-

@@ -80,34 +80,6 @@ import v2.compiler.occurrence_role {
 import v2.std.anonymous_binder { anonymous_param_label, is_anonymous_param_label }
 import v2.std.node_query { is_wildcard_pattern_identity, pattern_wildcard_name }
 
-// REFERENCE CONSERVATION ACROSS LOWERING (XL-2).
-//
-// WHY ONE CHECK AND NOT ONE MORE SHAPE. Lowering has silently dropped a subtree three times -- call
-// arguments (#12108), the right-hand operand of a sequence (#12145), and a later statement of a
-// block -- and each was found one shape at a time by a probe that already knew what to look for.
-// A probe that names its shape can only ever confirm that shape; it cannot say the population is
-// complete. This module asks the question the other way round: it enumerates the population from
-// the PARSE tree, which is the thing lowering consumes, and asks the normalized tree to account for
-// every member. A member it cannot account for is a row, whatever shape dropped it.
-//
-// THE KEY IS THE LOCUS, NOT THE NAME. Every authored terminal the parser stamps carries a minted
-// OccurrenceId recorded in the parse's SpanIndex (v2.compiler.parse parse_mint_from_source), and
-// lowering that keeps a terminal keeps its node, occurrence and all. So "the normalized tree
-// contains this atom" is asked as: a node in the normalized tree carries the SAME minted occurrence
-// and the SAME atom identity. A name-keyed check could be satisfied by a different mention of the
-// same spelling elsewhere in the module; this one cannot.
-//
-// THE POPULATION IS DERIVED, NOT LISTED: see authored_atom_from_identity. No pattern over text is
-// involved anywhere; membership is symbol equality against the lexer's declared token classes.
-//
-// IMPORT DECLARATIONS ARE A SEPARATE, COUNTED DISPOSITION. v2.compiler.normalize normalize
-// consumes each `import` declaration into NormalizedTree.import_bindings, a channel whose rows carry
-// no occurrence, so its atoms are not in the tree by construction. They are counted as
-// `import_channel`, never folded into `conserved` and never silently skipped.
-
-// `context` is the chain of parse productions enclosing the atom, outermost first, read off the
-// parse tree's own production-identity projections. It is what a census groups rows by: two drops
-// under the same production chain are one shape, whatever their spellings.
 type AuthoredAtom {
   occurrence: OccurrenceId
   identity: Symbol
@@ -116,8 +88,6 @@ type AuthoredAtom {
   item: Int
 }
 
-// Every way an authored atom can fail to be accounted for, and nothing else. `found` in the
-// respelled arm is the identity the normalized tree put at that same occurrence.
 type DroppedReferenceCause
   = AbsentFromNormalizedTree
   | DeclarationAbsentFromNormalizedTree { declaration: Symbol }
@@ -129,53 +99,17 @@ type DroppedReference {
   cause: DroppedReferenceCause
 }
 
-// A module the check could not measure is its own typed outcome, never an empty (green) report:
-// a module that does not tokenize or parse has no parse tree to enumerate, and reporting it as
-// "zero drops" would be the fabricated green.
-// StringLiteralValueUncarried: a string literal whose value the parse did not carry cannot be
-// conserved by value -- the value is in neither tree, so comparing the bare class atom on both
-// sides would count as conserved exactly the loss this check exists to see (population_walk_node).
 type ReferenceConservationUnmeasured
   = TokenizeOrParseRefused { diagnostics: NonEmptyDiagnostics }
   | AtomExtentUnreadable { occurrence: OccurrenceId }
   | StringLiteralValueUncarried { occurrence: OccurrenceId }
   | OccurrenceRoleTableUnadmitted { unlisted: List<Symbol>, unknown: List<Symbol>, unkeyed: List<Symbol> }
 
-// SEPARATE NUMBERS, NEVER SUMMED: `conserved` (the atom's own occurrence survives with its
-// identity), `locus_erased` (the occurrence is gone but its declaration still holds an unconsumed
-// rebuilt copy of the spelling -- see conservation_against_tree), and `dropped` (neither).
-//
-// TWO TYPED EXCLUDED POPULATIONS (the lowering occurrence-projection slice). A locus-erased atom that
-// is not a reference to a module-scope name is outside what an import strip can observe -- stripping
-// imports cannot make resolve refuse at it -- so it is counted in its own number instead of `locus_erased`, which
-// is left meaning "a reference lost its locus":
-//   `role_excluded`: its occurrence has a recorded role (v2.compiler.occurrence_role) that is a
-//     DeclarationRole, or a ReferenceRole whose category std.occurrence_identity
-//     occurrence_category_module_scope_exposure_verdict says is not module-scope (a field label,
-//     an argument label).
-//   `header_channel`: a segment of the module header. HeaderSegmentsNotRefusalSites: no resolve
-//     refusal is located at a header segment (measured on the XL-2 rehearsal composition with a
-//     module whose header names no existing path). Nesting under a namespace grants no scope
-//     (operator ruling 2026-10-04), so a header does not change what a module's own references
-//     resolve to.
-// `role_not_yet_read` and `role_reader_refused` carry the role producer's own gaps, so a binder the
-// producer could not read is a number here too; such a binder stays in `locus_erased`.
-// `normalize_refusal` is WHY a module whose parse was accepted has a `refused` number at all: the
-// fatal diagnostic of the normalization that refused it, and its located text rendered once, while
-// this module's span index is in hand, by v2.std.lens_verdict lens_verdict_diagnostic_located_text_in_spans
-// (the one rendering of a diagnostic's locus; a node locus becomes file + bytes where the index has it). conservation_against_refusal used to
-// consume the diagnostics only as a cover, so a refused module reported `refusal-not-at-or-above`
-// per atom and named no cause (gunbc.recurring_failure_mode
-// census_counts_a_stage_refusal_without_naming_its_cause). Absent on every other arm.
 type ReferenceConservationNormalizeRefusal {
   fatal: Diagnostic
   located: String
 }
 
-// `advisories` IS THE ACCEPTED SUBJECT'S ADVISORIES, KEPT RATHER THAN MATCHED AWAY. A parse or
-// normalization that accepts may still attach non-fatal diagnostics; they used to be dropped at
-// reference_conservation_of_subject_admitted, so the census could not say an accepted module
-// carried any. They do not enter holds/accepted: an advisory is not a conservation fact.
 type ReferenceConservationReport {
   path: String
   authored: Int
@@ -193,8 +127,6 @@ type ReferenceConservationReport {
   advisories: Diagnostics
 }
 
-// The normalized subject's diagnostics already carry the parse's (normalization binds on the parse
-// outcome), so the accepted arm reads them once, from the normalized outcome.
 fn report_with_advisories(report: ReferenceConservationReport, advisories: Diagnostics) -> ReferenceConservationReport {
   ReferenceConservationReport {
     path: report.path,
@@ -218,13 +150,6 @@ fn reference_conservation_holds(report: ReferenceConservationReport) -> Bool {
   length(xs: report.dropped) == 0 && length(xs: report.unmeasured) == 0
 }
 
-// ACCEPTED IS A SEPARATE FACT FROM CONSERVED, AND A CONTROL THAT MEANS "THIS MODULE LOWERS" MUST ASK
-// BOTH. reference_conservation_holds admits refused atoms (a located refusal accounts for what it
-// covers), so on its own it cannot tell a module that lowered and kept every reference from one that
-// normalization REFUSED -- the refusal stands in for restored acceptance. A module is accepted when
-// nothing in it was refused and it conserved a nonzero population (a report that measured nothing
-// has not been accepted, only not rejected). Every control whose subject is "lowered, and ..." reads
-// these, not their parts, so no claim re-spells what acceptance is.
 fn reference_conservation_accepted(report: ReferenceConservationReport) -> Bool {
   (report.refused == 0) && (report.conserved > 0)
 }
@@ -233,11 +158,6 @@ fn reference_conservation_admitted(report: ReferenceConservationReport) -> Bool 
   reference_conservation_holds(report: report) && reference_conservation_accepted(report: report)
 }
 
-// ---- the parse-side population -----------------------------------------------------------------
-
-// `items` counts the top-level items entered so far; `item_names` records each item's declaring
-// name (see population_name_item). An atom outside every item -- the module header -- carries
-// item -1.
 type AuthoredAtomPopulation {
   atoms: FreeMonoid<AuthoredAtom>
   import_channel: Int
@@ -266,11 +186,6 @@ fn population_snoc_unreadable(acc: AuthoredAtomPopulation, item: ReferenceConser
   }
 }
 
-// THE IDENTITY CONSERVATION COMPARES. For a string literal it is the decoded value it carries
-// (v2.extdeps.languages.dag dag_string_literal_value_symbol_optional), read the same way on both
-// sides, so a lowering that keeps the literal's occurrence but drops or changes its value is
-// RespelledInNormalizedTree rather than conserved. A string literal with no value payload keeps its
-// class identity, which no value equals. Every other atom is compared by its own identity.
 fn conserved_identity_of(node: Node) -> Optional<Symbol> {
   match dag_string_literal_value_symbol_optional(node: node) {
     Present { value: v } => Present { value: v }
@@ -278,16 +193,6 @@ fn conserved_identity_of(node: Node) -> Optional<Symbol> {
   }
 }
 
-// THE POPULATION TEST IS A GRAMMAR FACT, NOT A TEXT COMPARISON. An earlier revision compared the
-// atom's identity with the interned source slice at its extent; on real corpus files the recorded
-// extents and the slice primitive disagree past the first multibyte character, so the comparison
-// silently EXCLUDED most atoms and the population shrank without a count -- the absorbing fallback
-// gunbc.design_argument::fail_closed forbids, in drop form. The test is now what the stamp mode means: a terminal
-// stamped with its token CLASS publishes a symbol the lexer declares (v2.std.compilers.lexing
-// TokenRule.token_class), so an atom whose identity is NOT a declared token class was stamped with
-// its lexeme and IS authored. An int / float literal publishes its class and carries its value
-// beneath, so it is admitted by its own predicate. An unknown identity therefore falls INTO the
-// population, where a drop is loud, never out of it.
 fn authored_atom_from_identity(
   node: Node,
   id: OccurrenceId,
@@ -316,10 +221,6 @@ fn declared_token_classes(lm: LanguageModel) -> Map<Symbol, Bool> {
   }
 }
 
-// An item's declaring name is its first authored atom: every declaration production writes its
-// binder before anything else it holds, and keywords and marker words -- `test` among them, an exact
-// word of the grammar (v2.extdeps.languages.dag dag_grammar_test_fn_decl_expr) -- are class-stamped,
-// so they never compete for it.
 fn population_name_item(acc: AuthoredAtomPopulation, frame: PopulationFrame, identity: Symbol) -> Map<Int, Symbol> {
   if frame.item >= 0 {
     match map_lookup(m: acc.item_names, key: frame.item) {
@@ -386,7 +287,6 @@ fn population_count_item(acc: AuthoredAtomPopulation, emitted: Symbol) -> Author
   }
 }
 
-// THE ACCUMULATOR IS THREADED, NEVER APPENDED (gunbc.design_argument::how_to_work, bare minimum cost).
 fn population_walk(
   acc: AuthoredAtomPopulation,
   node: Node,
@@ -491,10 +391,6 @@ fn authored_atom_population(artifact: ParseArtifact, span_index: SpanIndex, toke
   )
 }
 
-// ---- the normalized-side index -----------------------------------------------------------------
-
-// One pass over the normalized tree, keyed by occurrence, so each authored atom is answered by a
-// lookup rather than a rescan (gunbc.design_argument::how_to_work: a per-atom rescan is the quadratic this refuses).
 fn occurrence_identity_index(acc: Map<OccurrenceId, Symbol>, node: Node) -> Map<OccurrenceId, Symbol> {
   let here = match conserved_identity_of(node: node) {
     Absent => acc
@@ -521,18 +417,6 @@ fn occurrence_identity_index(acc: Map<OccurrenceId, Symbol>, node: Node) -> Map<
   })
 }
 
-// ---- the refusal side --------------------------------------------------------------------------
-
-// A refusal covers an atom only when it is LOCATED at or above it: a node locus whose subtree
-// carries the atom's occurrence, or a byte range enclosing the atom's extent. A diagnostic at an
-// invariant port or a declaration name locates nothing in this module's tree, so it covers nothing
-// -- an unlocated refusal that swallows a module is exactly the silence this check exists to count.
-// THE BYTE RANGE IS v2.std.diagnostic's Extent, declared once there; a local field-isomorphic
-// record (the deleted `type RefusalRange { start: Int, end: Int }`) was a structural nickname --
-// gunbc.design_argument::single_authority's one-declaration rule names the SYMBOL's home instead (gunbc.recurring_failure_mode
-// .nominal_isomorphic_record_admitted_at_sibling_declaration). The slot carries the coproduct
-// parent Extent, not one of its arms: ByteRange is an arm, not a type (review 38602), and the
-// arm is matched where the fields are read.
 type RefusalCover {
   anchored: Map<OccurrenceId, Bool>
   ranges: FreeMonoid<Extent>
@@ -576,11 +460,6 @@ fn refusal_cover_from(diagnostics: NonEmptyDiagnostics) -> RefusalCover {
 }
 
 fn range_encloses_atom(range: Extent, atom: AuthoredAtom) -> Bool {
-  // The ARM is matched here, where the fields are read; the slot carries the coproduct parent.
-  // A WholeFile range in a cover encloses nothing by itself: the cover is built only from
-  // byte-ranged refusals, and a whole-file arm carries no file identity to match the atom's
-  // Textual file against -- treating it as covering everything would be a silence this check
-  // exists to count, so it covers nothing (the deleted RefusalRange could not express it).
   match range {
     ByteRange { start: rs, end: re } =>
       match atom.locus {
@@ -605,8 +484,6 @@ fn refusal_covers(cover: RefusalCover, atom: AuthoredAtom) -> Bool {
       fold_list(xs: cover.ranges, empty: false, cons: fn(acc, r) { acc || range_encloses_atom(range: r, atom: atom) })
   }
 }
-
-// ---- the verdict -------------------------------------------------------------------------------
 
 fn report_from_population(path: String, population: AuthoredAtomPopulation) -> ReferenceConservationReport {
   ReferenceConservationReport {
@@ -703,25 +580,6 @@ fn report_count_locus_erased(report: ReferenceConservationReport) -> ReferenceCo
   }
 }
 
-// ---- the declaration-scoped spelling pool (the LocusErased disposition) ------------------------
-//
-// WHY THIS EXISTS, AND WHY IT IS A SEPARATE COUNT. Measured at main fec339d561, most authored atoms
-// do NOT keep their occurrence through lowering (type-position atoms have kept theirs since
-// #11985; see occurrence_spelling_conserved): field projections, constructors and
-// dotted spines are rebuilt, and binders become Named edge labels, which carry no occurrence. Those
-// atoms are not dropped, but "same locus" cannot be decided for them on today's carrier. Reporting
-// them as drops would bury the real drops; reporting them as conserved would claim a locus the tree
-// does not hold. So they are their own disposition: an atom whose occurrence is gone is LocusErased
-// only when the SAME top-level declaration's normalized subtree still holds an unconsumed copy of
-// its spelling that no preserved occurrence accounts for -- a rebuilt (non-minted) atom or an edge
-// label. The pool is a multiset and each match consumes one copy, so a spelling that appears twice
-// and is dropped once leaves exactly one DroppedReference. The scope is the declaration, never the
-// module, so a same-spelled mention in another declaration cannot mask a drop.
-//
-// DISSOLUTION: when lowering projects occurrences (OccurrenceProjected { caused_by } in place of
-// node_synthetic; recorded by XL-2 as its own prerequisite), every LocusErased atom becomes either
-// conserved or dropped by occurrence alone, and this pool is deleted.
-
 fn pool_add(pool: Map<Symbol, Int>, sym: Symbol) -> Map<Symbol, Int> {
   match map_lookup(m: pool, key: sym) {
     Present { value: n } => map_insert(m: pool, key: sym, value: n + 1)
@@ -729,13 +587,6 @@ fn pool_add(pool: Map<Symbol, Int>, sym: Symbol) -> Map<Symbol, Int> {
   }
 }
 
-// AN ANONYMOUS SLOT IS POOLED UNDER ITS MINTED IDENTITY, NOT UNDER A SPELLING. Lowering relabels
-// each authored `_` parameter with its slot's minted binder (v2.std.anonymous_binder), so the label
-// is never `_`, and every slot of every arity is one copy of the anonymous-slot class. Keying the
-// pool on the spelling `_` could not see a minted slot at all; keying it on each slot's own label
-// could not be asked by an authored `_`, which does not know its slot. So each minted label
-// contributes one copy under the class identity below, and an authored `_` consumes one: two `_`
-// parameters are conserved against two slots, and a third, unmatched `_` stays a DroppedReference.
 fn anonymous_slot_pool_key() -> Symbol {
   anonymous_param_label(slot: 0)
 }
@@ -763,12 +614,6 @@ fn rebuilt_spelling_pool(acc: Map<Symbol, Int>, node: Node) -> Map<Symbol, Int> 
   })
 }
 
-// THE MODULE BODY IS READ BY FOLLOWING THE MODULE'S OWN QUALIFIED NAME. Measured on the fixture
-// route, the normalized root is a production shell whose captured child carries the namespace
-// spine one Named edge per segment (v2 -> test -> <leaf>), and the declarations hang off the leaf.
-// The walk follows exactly those segment labels; a missing segment yields no body and therefore
-// empty pools, so every atom of the module whose occurrence was erased becomes a DroppedReference
-// -- loud, never an invented match.
 fn named_child_optional(node: Node, label: Symbol) -> Optional<Node> {
   fold(node.children, init: Absent, f: fn(acc, edge) {
     match acc {
@@ -796,9 +641,6 @@ fn module_body_optional(root: Node, module_qn: FreeMonoid<Symbol>) -> Optional<N
   })
 }
 
-// The module's declarations as the normalized tree names them: each Named edge of the module
-// body, keyed by its label. The label itself is in the pool, because it IS the rebuilt form
-// of the declaration's name binder.
 fn declaration_pools(tree: NormalizedTree, module_qn: Outcome<FreeMonoid<Symbol>>) -> Map<Symbol, Map<Symbol, Int>> {
   match module_qn {
     Rejected { diagnostics: _ } => empty_map()
@@ -818,8 +660,6 @@ fn declaration_pools(tree: NormalizedTree, module_qn: Outcome<FreeMonoid<Symbol>
   }
 }
 
-// The module header's pool is its qualified name, read back by the same authority the namespace
-// graft is read by.
 fn header_pool(module_qn: Outcome<FreeMonoid<Symbol>>) -> Map<Symbol, Int> {
   match module_qn {
     Rejected { diagnostics: _ } => empty_map()
@@ -857,11 +697,6 @@ fn item_pool(
   }
 }
 
-// A RESOLVED KERNEL TYPE ATOM IS SPELLED BY ITS CANONICAL BINDING, and the pool is asked in that
-// spelling: v2.extdeps.languages.dag dag_kernel_type_binding_optional is the single table
-// v2.compiler.resolve consults when it rewrites an unshadowed `Int` / `Bool`, so the fallback
-// consults that table rather than restating it. The authored spelling
-// is asked first; the canonical one only when the authored spelling has no copy left.
 fn kernel_type_spelling_of(sym: Symbol) -> Symbol {
   match dag_kernel_type_binding_optional(sym: sym) {
     Present { value: canonical } => canonical
@@ -876,8 +711,6 @@ fn pool_spelling_of(pool: Map<Symbol, Int>, identity: Symbol) -> Symbol {
   }
 }
 
-// The authored `_` of a parameter is asked against the anonymous-slot class when no `_` copy (a
-// pattern wildcard) is left; any other atom against lowering's canonical type binding.
 fn pool_fallback_spelling_of(identity: Symbol) -> Symbol {
   if identity == pattern_wildcard_name() {
     anonymous_slot_pool_key()
@@ -886,9 +719,6 @@ fn pool_fallback_spelling_of(identity: Symbol) -> Symbol {
   }
 }
 
-// An atom whose item names a declaration the normalized module body does not carry is not a
-// per-atom loss: the whole declaration is missing, so it is typed as that and the census can count
-// it once per declaration rather than once per atom.
 type ItemDeclarationStanding
   = ItemDeclarationFound
   | ItemDeclarationMissing { declaration: Symbol }
@@ -919,20 +749,6 @@ fn absent_cause(declared: ItemDeclarationStanding) -> DroppedReferenceCause {
   }
 }
 
-// THE SAME OCCURRENCE UNDER LOWERING'S CANONICAL SPELLING IS CONSERVED. Since #11985 a type atom
-// keeps its minted occurrence through lowering, and v2.compiler.resolve rewrites an unshadowed
-// kernel spelling through v2.extdeps.languages.dag dag_kernel_type_binding_optional (`Bool` -> `bool_node_symbol`, `Int` ->
-// `dag_binding_type_int`) at that same occurrence. That is the single authority the spelling pool
-// below already consults, so it is asked here too: the locus is held and the spelling is the one
-// the rewrite derives. Any other spelling at the occurrence is still RespelledInNormalizedTree.
-// An authored `_` pattern is conserved by the wildcard pattern form lowering mints at its occurrence
-// (v2.std.node_query is_wildcard_pattern_identity); the form is the `_`'s lowering, not a different atom.
-// An authored `_` PARAMETER is conserved by the slot label v2.std.anonymous_binder mints on the SAME
-// declaration edge (the index entry is keyed by that edge's DeclaresAt occurrence, so the label read
-// here is the one minted for this very parameter). It is the only minted family that replaces an
-// authored atom's spelling: the fresh type, constructor-use, fold and return variables name no
-// authored atom, so no authored occurrence can reach them and they need no arm. Any other atom
-// meeting a minted label is still RespelledInNormalizedTree.
 fn occurrence_spelling_conserved(found: Symbol, identity: Symbol) -> Bool {
   found == identity
     || found == kernel_type_spelling_of(sym: identity)
@@ -940,9 +756,6 @@ fn occurrence_spelling_conserved(found: Symbol, identity: Symbol) -> Bool {
     || ((identity == pattern_wildcard_name()) && is_anonymous_param_label(sym: found))
 }
 
-// WHERE AN ERASED ATOM IS COUNTED. The module header first (its item is -1), then an atom whose
-// recorded role puts it outside the XL-2 population, and otherwise a reference that lost its
-// locus. The role question is asked of std.occurrence_identity's own verdict, not restated.
 type ErasedAtomDisposition
   = ErasedHeaderSegment
   | ErasedOutsidePopulation
@@ -1003,7 +816,6 @@ fn map_int_total(m: Map<Symbol, Int>, keys: List<Symbol>) -> Int {
   })
 }
 
-// The role producer's own gaps, summed over the productions of the table it was admitted with.
 fn report_with_role_gaps(report: ReferenceConservationReport, roles: OccurrenceRoles) -> ReferenceConservationReport {
   let productions = dag_name_production_emitted_symbols()
   ReferenceConservationReport {
@@ -1029,8 +841,6 @@ type TreeConservationState {
   pools: ItemPools
 }
 
-// The module's qualified name is read ONCE here and handed to both pools, which previously each
-// re-derived it from the root (gunbc.design_argument::demand_before_materialization: one demand, one production).
 fn conservation_against_tree(path: String, population: AuthoredAtomPopulation, tree: NormalizedTree, roles: OccurrenceRoles) -> ReferenceConservationReport {
   let index = occurrence_identity_index(acc: empty_map(), node: tree.root)
   let role_index = occurrence_role_index(roles: roles)
@@ -1124,22 +934,12 @@ fn reference_conservation_unmeasured(path: String, diagnostics: NonEmptyDiagnost
   }
 }
 
-// THE SUBJECT IS THE PARSE AND THE NORMALIZE, CARRIED TOGETHER. Tokenize, parse and normalize are
-// the exact phase functions v2.compiler.program_assembly composes on the canonical route; the
-// subject only keeps the ParseArtifact that route discards, because the population is read from
-// it. It is split from the verdict so a fixture can share the production phases it is not about
-// (v2.workflow.floor_pure_producer_share enrols them warm) while every claim still executes the
-// check itself -- sharing the verdict would hand each claim its own answer.
 type ReferenceConservationSubject {
   path: String
   parsed: Outcome<ParseArtifact>
   normalized: Outcome<NormalizedTree>
 }
 
-// ONE MODULE, ONE ALLOCATOR SCOPE. The check parses each module on its own, which is the
-// standalone-parse case std.occurrence_identity occurrence_identity_scope_law names: an isolated
-// allocator scope, so the seed is the initial allocator. Occurrence ids are compared only within
-// this one subject, never across modules.
 fn reference_conservation_subject_of_read(
   read: DagSourceReadWitness,
   lex: PreparedLexRules,
@@ -1166,16 +966,10 @@ fn reference_conservation_subject_of_read(
   }
 }
 
-// THE `.dag` LANGUAGE'S TOKEN CLASSES, AS ONE NULLARY VALUE. Deriving them re-evaluates
-// dag_language_model(), which costs more than the check it feeds; the result is a map of symbols to
-// bools and reifies totally, so it is enrolled WARM in v2.workflow.floor_pure_producer_share and
-// paid once per floor rather than once per claim.
 fn dag_declared_token_classes() -> Map<Symbol, Bool> {
   declared_token_classes(lm: dag_language_model())
 }
 
-// A ROLE TABLE THE GRAMMAR DOES NOT ADMIT MEASURES NOTHING: without roles every erased atom would
-// read as a reference, which is the silent widening the table's admission exists to refuse.
 fn reference_conservation_role_table_unadmitted(path: String, unlisted: List<Symbol>, unknown: List<Symbol>, unkeyed: List<Symbol>) -> ReferenceConservationReport {
   ReferenceConservationReport {
     path: path,
@@ -1199,11 +993,6 @@ fn reference_conservation_of_subject(subject: ReferenceConservationSubject, toke
   reference_conservation_of_subject_admitted(subject: subject, token_classes: token_classes, admission: dag_name_table_admission())
 }
 
-// ROLES ARE READ FROM THE PARSE, SO THEY ARE OBSERVED WHATEVER NORMALIZATION DOES (review
-// 5330814496). A module that parses but whose normalization refuses still has binders; its report
-// carries the role producer's gaps beside normalization's own refusal accounting, and a role table
-// the grammar does not admit is recorded as unmeasured in that report too, never skipped because the
-// module took the refusal arm. The admission is a parameter so a control can supply a refused one.
 fn reference_conservation_of_subject_admitted(
   subject: ReferenceConservationSubject,
   token_classes: Map<Symbol, Bool>,
@@ -1305,12 +1094,6 @@ fn reference_conservation_of_ingest(
   )
 }
 
-// ---- the census rendering ----------------------------------------------------------------------
-
-// One line per dropped row: `<path>:<start>-<end> <identity> <cause> <production chain>`. A census reader groups the
-// lines into shapes by reading the source at the extent; the line never guesses the shape itself,
-// because a shape named by this module would be a second, unexecuted classification of a drop the
-// row already locates.
 fn dropped_reference_cause_word(cause: DroppedReferenceCause) -> String {
   match cause {
     AbsentFromNormalizedTree => "absent"
@@ -1347,11 +1130,6 @@ fn dropped_reference_line(path: String, row: DroppedReference) -> String {
   path + ":" + authored_atom_extent_text(atom: row.atom) + " " + symbol_lexeme(sym: row.atom.identity) + " " + dropped_reference_cause_word(cause: row.cause) + " " + authored_atom_context_text(atom: row.atom)
 }
 
-// THE STAGE REFUSAL, ON THE SUMMARY LINE: `refusal=<stage>:<fatal reason> @ <locus>`, or `refusal=none`,
-// LAST on the line because the located text carries spaces.
-// A module refused at normalize reads it from the report's normalize_refusal; one refused at
-// tokenize or parse reads it from the TokenizeOrParseRefused row the report already carries. It is
-// always printed, so a refused module and an accepted one differ on the line a reader joins by.
 fn conservation_stage_refusal_text(stage: String, located: String) -> String {
   stage + ":" + located
 }
@@ -1372,9 +1150,6 @@ fn reference_conservation_refusal_text(report: ReferenceConservationReport) -> S
   }
 }
 
-// After the summary and dropped-reference lines, one `advisory <path> <reason>` line per advisory
-// the accepted subject carried, in chain order: the census's per-path record of what an accepted
-// module's front end attached without refusing.
 fn reference_conservation_report_lines(report: ReferenceConservationReport) -> FreeMonoid<String> {
   let summary = "module " + report.path + " authored=" + int_to_decimal_string(value: report.authored) + " conserved=" + int_to_decimal_string(value: report.conserved) + " locus_erased=" + int_to_decimal_string(value: report.locus_erased) + " role_excluded=" + int_to_decimal_string(value: report.role_excluded) + " header_channel=" + int_to_decimal_string(value: report.header_channel) + " role_not_yet_read=" + int_to_decimal_string(value: report.role_not_yet_read) + " role_reader_refused=" + int_to_decimal_string(value: report.role_reader_refused) + " refused=" + int_to_decimal_string(value: report.refused) + " import_channel=" + int_to_decimal_string(value: report.import_channel) + " dropped=" + int_to_decimal_string(value: length(xs: report.dropped)) + " unmeasured=" + int_to_decimal_string(value: length(xs: report.unmeasured)) + " refusal=" + reference_conservation_refusal_text(report: report)
   let with_dropped = fold_list(

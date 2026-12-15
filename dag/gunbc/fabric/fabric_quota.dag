@@ -19,15 +19,6 @@ import gunbc.fabric.fabric_event_log {
   PoolTransition, PoolTransitionAppended, fabric_pool_transition, pool_transition_wire,
 }
 
-// A CALLER LEASES UPSTREAM QUOTA BEFORE IT SPENDS IT. The lease holds the calls it is about to
-// make against the upstream's pool on the fleet-wide partition for that scope; the settlement
-// after the calls records how many were actually made, at or below the lease, and the remainder
-// returns. A caller that cannot lease does not call: the refusal is typed and happens before the
-// upstream would have answered 429 (operator ruling 2026-09-06). The term is declared per lease --
-// the caller says how long its calls take -- and the release law is the fenced one, because an
-// upstream request that already went out cannot be un-sent by a stale holder: the only thing
-// expiry frees is the unspent remainder.
-
 type QuotaLease
   = QuotaLeased { grant: LeaseGrant, partition: PartitionId, store: FabricStorageBinding, limit: UpstreamRateLimit }
   | QuotaFull { wire: String }
@@ -37,11 +28,6 @@ fn quota_policy(term_seconds: Nat) -> LeasePolicy {
   LeasePolicy { maximum_duration_seconds: term_seconds, release_law: FencedResource }
 }
 
-// A TERM IS EITHER THE CALLER'S DURATION OR "TO THE END OF THIS WINDOW". A lapsing pool refuses a lease
-// that would outlive its window (product.capacity.pool LeaseCrossesLapse), so a caller whose spend is
-// an instant -- a request counted the moment it is sent -- cannot know a fixed term that always fits:
-// at second 59 of a minute window only one second is left. The window end is read from the SAME
-// clock reading the lease is stamped with, so the term fits by construction rather than by luck.
 type QuotaTerm
   = QuotaTermSeconds { seconds: Second }
   | QuotaTermToWindowEnd
@@ -61,8 +47,6 @@ fn checked_second(n: Int) -> Second? {
   }
 }
 
-// THE INSTANT THE CURRENT WINDOW BEGAN, read off the same pool the term is: what a caller needs to tell
-// which of its outstanding sends were admitted in an earlier window.
 fn quota_window_start(limit: UpstreamRateLimit, at: EpochSecs) -> EpochSecs? {
   match pool_window_at(pool: quota_root_pool(limit: limit), at: at) {
     WindowResolved { window: w } => Present { value: w.start }
@@ -93,10 +77,6 @@ fn fabric_quota_lease_for(short_hostname: String, limit: UpstreamRateLimit, amou
   }
 }
 
-// THE LEASE AT A GIVEN STORE AND INSTANT. fabric_quota_lease_for resolves both from the executing host;
-// everything after that -- the term derivation, the seat acquisition, the fold -- is this function, so a
-// witness that supplies a store in a temporary directory and an instant runs the PRODUCTION lease rather
-// than a constructed QuotaLeased.
 fn fabric_quota_lease_at(store: FabricStorageBinding, now: EpochSecs, limit: UpstreamRateLimit, amount: Nat, actor: NonEmptyStr, term: QuotaTerm) -> QuotaLease {
   match quota_term_seconds(limit: limit, term: term, at: now) {
     Absent => QuotaLeaseRefused { detail: join([upstream_rate_limit_key(l: limit) as String, ": no window end is defined at this instant"], "") }
@@ -116,13 +96,6 @@ fn fabric_quota_lease_at(store: FabricStorageBinding, now: EpochSecs, limit: Ups
   }
 }
 
-// WHAT THE UPSTREAM SAYS REMAINS IS RECORDED ON THE PARTITION, NOT KEPT BESIDE IT. A fresh local ledger
-// knows nothing of requests spent before it existed, or by another client of the same credential; an
-// upstream that reports how many remain is the authority on that. The reading is appended as the
-// existing PoolUpstreamObserved event, which the fold turns into a hold of the shortfall for the rest
-// of the window (product.capacity.pool observe_upstream_remaining) -- so a reading of zero leaves no
-// headroom, a partial one leaves exactly that much, and a later, larger reading never gives back what
-// an earlier one held. There is no second balance model: the pool is the balance.
 type QuotaObservation
   = QuotaUpstreamRecorded { partition: PartitionId, remaining: Nat }
   | QuotaObservationRefused { detail: String }
@@ -155,12 +128,6 @@ type QuotaSettle
   = QuotaSettled { partition: PartitionId, actual: Nat }
   | QuotaSettleRefused { detail: String }
 
-// SETTLEMENT IS ONE CHECKED PARTITION TRANSITION (gunbc.fabric.fabric_event_log fabric_pool_transition): the
-// partition is folded and the settlement applied to it before anything is written, under the same
-// compare-and-set the acquisition used. It was an unchecked append, which reported success for a
-// settlement whose lease had already lapsed -- an event the fold refuses on replay, leaving the whole
-// partition unfoldable while the caller believed it had settled. The lease carries its own limit so the
-// settlement folds against the pool the lease was granted from.
 fn fabric_quota_settle(lease: QuotaLease, actual: Nat) -> QuotaSettle {
   match now_epoch_seconds() {
     Absent => QuotaSettleRefused { detail: "the clock could not be read as epoch seconds" }
@@ -168,8 +135,6 @@ fn fabric_quota_settle(lease: QuotaLease, actual: Nat) -> QuotaSettle {
   }
 }
 
-// THE SETTLEMENT AT A GIVEN INSTANT, for the same reason the lease has one: the checked transition and
-// everything after the clock read is this function.
 fn fabric_quota_settle_at(lease: QuotaLease, actual: Nat, now: EpochSecs) -> QuotaSettle {
   match lease {
     QuotaFull { wire: w } => QuotaSettleRefused { detail: join(["nothing to settle: ", w], "") }

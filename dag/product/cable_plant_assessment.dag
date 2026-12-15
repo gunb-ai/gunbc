@@ -22,53 +22,7 @@ import std.goal_assessment {
   GoalAssessmentRefused,
 }
 import std.algebra { length }
-// THE INSTALLED CABLE PLANT AS A CONVERGENCE SUBJECT.
-//
-// `product.cable_order_admission` refuses a cable whose per-leg coding is undeclared BEFORE money
-// moves. That gate cannot help a plant already in the racks: those legs were bought without it, and
-// the only thing that settles what they are is a reading. This module is the other half -- the
-// standing question "does the copper in the floor still attest what we need", asked of the same
-// observation carrier and answered through the one global convergence shape.
-//
-// WHY IT IS BOUND TO std.goal_assessment AND NOT GIVEN ITS OWN LOOP. Observe then assess is not a
-// cabling idea; it is THE assessment idea, and that authority is subject-agnostic by construction.
-// A second loop authored here would be a fork of it (gunbc.design_argument::single_authority) and would arrive with its
-// own opinion about what "agreement" means.
-//
-// IT NO LONGER CARRIES AN ACTUATION ARM, AND THAT IS WHY THIS READS BETTER THAN IT DID. The shape
-// it used to bind DEMANDED an `apply`, so this module supplied one that could only refuse -- and
-// that refusal then shared a coproduct with the two causes meaning the plant could not be OBSERVED
-// at all. An unread leg and a miscoded leg both arrived as "not converged, here is a refusal",
-// which is one verdict answering two different questions. The observation layer now refuses on its
-// own and the assessment reports deviations on its own, so a reader tells "we could not look" from
-// "we looked and it is wrong" without inspecting the cause.
-//
-// THE INABILITY TO REPAIR IS THE HONEST RUNG, NOT A GAP. A transceiver's coding
-// lives in EEPROM on the leg itself; writing it needs the vendor's programmer and their part
-// definition. This repository can observe the plant and can say exactly which legs diverge, and it
-// cannot repair one. gunbc.design_argument::guarantee_ladder calls that column "outside the modeled guarantee": observed,
-// refused, or mitigated at a declared boundary, never fabricated. So divergence terminates at
-// `GoalDiverged` CARRYING THE DIVERGENT LEGS -- located and countable, which is what the operator
-// can act on -- rather than at a silent no-op that would let an unrepaired plant read as agreeing.
-//
-// THAT TERMINUS USED TO BE A REFUSAL CAUSE, `PlantCodingCannotBeActuatedHere`, and it is deleted
-// rather than kept: it existed only because the old shape had nowhere else to put a divergence once
-// the actuator refused, so it restated as a REFUSAL what the difference list already carried as a
-// VALUE. Two representations of one fact, and the weaker one was the arm the reader reached first.
-// The divergent legs now arrive as deviations, which is the same information without the fork.
-//
-// DISSOLVE-ON, NAMED AS A CAPABILITY: an admitted realization that writes a leg's extended
-// specification compliance bytes AND READS THEM BACK off the same leg afterwards. A programmer that
-// writes without a read-back leaves the repair unobserved and does not retire this hold; neither
-// does the arrival of a vendor tool that this repository cannot call.
 
-// ================= WHAT A LEG READING IS =================
-//
-// AN UNREAD LEG IS THE WHOLE POINT OF THE SUBJECT, so it is a variant of the reading rather than an
-// absence smuggled into the observation. gunbc.design_argument::single_authority: missing observations are coverage
-// obligations DOWNSTREAM. This module is that downstream, and the obligation surfaces as a refusal
-// to observe the plant at all -- not as a plant that quietly reports on the legs it happened to
-// have.
 type CableLegReading
   = LegNeverRead { endpoint: NonEmptyStr }
   | LegReadingTaken { endpoint: NonEmptyStr, observation: CableLegObservation }
@@ -92,39 +46,20 @@ type ObservedLeg sole_constructor {
   observation: CableLegObservation
 }
 
-// THE SNAPSHOT CARRIES THE UNREAD ENDPOINTS. An unread leg is a member of this plant that nobody
-// measured -- a fact inside the snapshot, not a failure to obtain one.
-//
-// THE CEILING, STATED SO IT IS NOT MISTAKEN FOR A GUARANTEE. These unknowns are EXPLICIT: they come
-// from `LegNeverRead` rows a caller authored, not from joining an independently declared expected-leg
-// roster against what was read. gunbc.spark.fabric_switch_assessment CAN do that join because
-// `SwitchIntent.lanes` already declares the expected population; this plant has no such roster --
-// the live subject maps observed lane readings straight into legs -- so a leg omitted from the
-// readings ENTIRELY disappears from the denominator and is not reported. That is a real gap and it
-// is outside this module's guarantee today. NEXT-RUNG TRIGGER: an independently declared expected-leg
-// roster for the fabric plant, at which point the unknowns become an expectation-driven join and
-// omission stops being invisible.
 type CablePlantObserved sole_constructor {
   legs: List<ObservedLeg>
   unread: List<NonEmptyStr>
 }
 
-// One row per leg nobody read, in the assessment's UnknownFact position.
 type CableLegUnknown sole_constructor {
   endpoint: NonEmptyStr
 }
 
-// One outcome row per leg: the endpoint that names it and the finding the observation carrier
-// produced against the required mode. It is the difference type AND the receipt's condition type,
-// because a FEC-conditional leg and a mis-coded leg differ in their FINDING, not in their shape.
 type CableLegOutcome sole_constructor {
   endpoint: NonEmptyStr
   finding: CableLegFinding
 }
 
-// AN EMPTY PLANT IS AN ILL-FORMED QUESTION, NOT A FAILED READ. `PlantLegNeverRead` has left this
-// vocabulary entirely -- it is a member-level unknown now -- and what remains is the one state where
-// there is no denominator to assess against at all.
 type CablePlantAssessRefusal
   = PlantHoldsNoLegs { required: LinkMode }
 
@@ -133,13 +68,6 @@ type CablePlantReceipt sole_constructor {
   conditional: List<CableLegOutcome>
 }
 
-// ================= THE ONE CLASSIFICATION =================
-//
-// Every question this module asks about a leg is asked of THIS fold, never of the finding directly.
-// A per-question `match ... -> Bool` over the finding coproduct is the non-fold residue
-// gunbc.design_argument::how_to_work names, and it is what let an earlier module in this same subject drift: two call sites
-// answering the same question by two matches eventually disagree. A new finding arm is one row here
-// and every consumer re-decides at once, because the match is exhaustive.
 type LegStanding
   = LegAgrees
   | LegAgreesSubjectToFec
@@ -165,12 +93,6 @@ fn plant_outcomes(goal: LinkMode, observed: CablePlantObserved) -> List<CableLeg
   map(observed.legs, l => plant_leg_outcome(required: goal, leg: l))
 }
 
-// SELECTION IS THE SAME FOLD, NOT A PREDICATE OVER IT. An `is_divergent(s) -> Bool` beside
-// `leg_standing` would be the per-question `match ... -> Bool` this file names as residue four
-// declarations above, reintroduced one layer later over the classification instead of over the
-// finding -- and a new LegStanding arm would then need remembering at each predicate rather than
-// being decided once. Each selector matches the classification directly and emits the row or
-// nothing, which is the same shape `plant_unread_endpoints` uses below.
 fn plant_divergent_outcomes(goal: LinkMode, observed: CablePlantObserved) -> List<CableLegOutcome> {
   flat_map(plant_outcomes(goal: goal, observed: observed), o =>
     match leg_standing(finding: o.finding) {
@@ -189,13 +111,6 @@ fn plant_conditional_outcomes(goal: LinkMode, observed: CablePlantObserved) -> L
     })
 }
 
-// ================= THE TWO STAGES =================
-//
-// TWO, NOT FOUR. The heading this replaces counted the stages of the handler record #10814 deleted
-// -- an actuation stage and an unchanged-receipt stage that no longer exist and never ran for this
-// subject. Observation and assessment are the stages this module has.
-
-// BOTH PARTITIONS TAKE THE READINGS, NOT THE SUBJECT, which carries the required mode.
 fn plant_unread_endpoints(readings: List<CableLegReading>) -> List<NonEmptyStr> {
   flat_map(readings, r =>
     match r {
@@ -213,21 +128,6 @@ fn plant_read_legs(readings: List<CableLegReading>) -> List<ObservedLeg> {
     })
 }
 
-// THE OBSERVER RECEIVES THE READINGS AND NOTHING ELSE, so it cannot consult `required_mode` to
-// decide which legs to report -- the separation std.goal_assessment now carries in its argument list.
-//
-// THE NOTE THIS REPLACES WAS HALF RIGHT AND REACHED THE WRONG ARM. It argued, correctly, that an
-// unread leg must not be DROPPED: a plant reported on its read subset is the absorbing fallback
-// gunbc.design_argument::fail_closed forbids, where narrowing the population to what could be measured makes an
-// unmeasured plant look healthy. But it concluded that the whole plant must therefore REFUSE, and
-// refusing is not the only alternative to dropping. Refusal on the first unread endpoint discarded
-// every mis-coded leg that HAD been read -- an unknown fact suppressing a proved one, which is the
-// precise harm std.goal_assessment's fourth arm exists to prevent, and the same ordering harm
-// #10814 removed from gunbc.repo.repo_ruleset. Unread legs now travel as unknowns beside the deviations,
-// so a plant with one miscoded leg and one unread leg reports BOTH.
-//
-// IT ALSO CANNOT REFUSE. The readings are declared corpus data; there is no transport whose failure
-// this would report.
 fn observe_cable_plant_attempt(
   plant: NonEmptyStr,
   readings: List<CableLegReading>,
@@ -266,9 +166,6 @@ fn assess_cable_plant(
   }
 }
 
-// A CONVERGED PLANT STILL CARRIES ITS CONDITIONS. A leg attesting the required mode only under
-// Clause 91 FEC has agreed, and the condition is a fact the deployment must honour -- so it rides in
-// the receipt rather than being discarded on the way to a green.
 fn cable_plant_agreement_receipt(
   goal: LinkMode,
   observed: CablePlantObserved,
@@ -281,8 +178,6 @@ fn cable_plant_agreement_receipt(
 
 type CablePlantInspection = GoalInspection<NonEmptyStr, LinkMode, List<CableLegReading>, CablePlantObserved, CablePlantReceipt, CableLegOutcome, CableLegUnknown, Never, CablePlantAssessRefusal>
 
-// `CablePlant` remains the corpus row that declares the three facts together; it is destructured
-// here so no stage receives more than its own question needs.
 fn inspect_cable_plant(subject: CablePlant) -> CablePlantInspection {
   inspect_goal(
     subject: subject.plant,

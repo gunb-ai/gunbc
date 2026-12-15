@@ -17,23 +17,6 @@ import gunbc.auth.gcp_iam_bootstrap_delta_route {
   BootstrapDeltaRequest, BootstrapDeltaRequested, BootstrapDeltaRequestRefused, bootstrap_delta_request, apply_approved_subjects,
 }
 
-// ── THE BOOTSTRAP DELTA RUN (fleet-converge mode gcp_iam_converge, two jobs ahead of the converge) ─
-// The converge's order (gunbc.auth.gcp_iam_converge_run), split across the environment boundary:
-//   request (job gcp-iam-bootstrap-request, UNGATED, the converge's environment and pool) -- as
-//            iam-observe: derive the whole roster's delta; an empty one exits clean and asks nobody; a
-//            nonempty one files ONE request over exactly its cells and writes the approved output only
-//            when the live gate admits an approval of exactly that request for this attempt.
-//   apply   (job gcp-iam-bootstrap-apply, the gcp-iam-bootstrap environment, only on that output) --
-//            re-derive the delta as iam-observe, re-derive the request for this attempt, re-admit the
-//            recorded approval, then federate as iam-bootstrap and apply exactly the approved cells,
-//            reading each back. The independent readback is the converge job that follows.
-// ORDER OF FIRST USE: the first-time root ceremony provisions iam-bootstrap's pool, provider, account,
-// role, project cell, deny policy and trust, and is read back; only then is a delta requestable. Before
-// it, the request refuses typed (RootCeremonyCellsMissing, naming the ceremony) and the apply job
-// never starts, so no absent identity is met as a raw authentication failure.
-// The approval is enforced by this reviewed code until a custom protection rule answered only on a
-// redeemed capability gates the environment (gunbc.rung_drop gcp_iam_bootstrap_approval_in_reviewed_code).
-
 data gcp_iam_bootstrap_delta_approved_output: String = "bootstrap_approved"
 
 data bootstrap_label: String = "gcp iam bootstrap delta"
@@ -43,7 +26,6 @@ type BootstrapDeltaStep
   | BootstrapStepRefused { reason: String }
   | BootstrapStepRequest { request: AuthorizationRequest<BootstrapDeltaRequestBody> }
 
-// THE ONE DERIVATION BOTH STEPS RUN, so the apply step's request is the request step's when nothing moved.
 fn bootstrap_delta_step(delta: BootstrapDelta) -> BootstrapDeltaStep {
   match run_attempt() {
     Absent => BootstrapStepRefused { reason: "GITHUB_RUN_ID is unset; this entry runs only as the fleet-converge job" }
@@ -85,22 +67,12 @@ fn gcp_iam_bootstrap_delta_apply_wet() -> ProcessExit
       BootstrapStepRequest { request } => match approved_gcp_admission_for_request(request: request) {
         ApprovedGcpDenied { reason } => exit_failure(reason: join([bootstrap_label, ": nothing applied: ", reason], ""))
         ApprovedGcpAdmitted { authorization: _ } =>
-          // MINT AT USE, THEN SPEND AT THE ADAPTER. The iam-bootstrap token is minted HERE (this wet apply
-          // entry, after the compile and after the approval is re-admitted), never read from the deleted
-          // wif_auth_iam_bootstrap step output -- the 600 s token that step federated ~11 min before first
-          // use was the ACCESS_TOKEN_EXPIRED class. The mint and the presentation are the ONE fleet sequence
-          // (gunbc.auth.gcp_fleet_impersonation), handed only the iam-bootstrap identity; the federation
-          // underneath is the single shared authority gunbc.auth.federated_workload_credential.
           match fleet_impersonated_credential_at_use(
             wif_provider: gcp_iam_bootstrap_wif_provider_resource(),
             service_account: iam_bootstrap_service_account,
             label: bootstrap_label,
           ) {
             FleetCredentialRefused { reason } => exit_failure(reason: reason)
-            // THE EXPIRY WAS CONSUMED IN THAT CALL, AT THE SPEND: it judged the credential against the SAME
-            // service account and scope it was minted for and released it into this arm only -- the
-            // approved-cell apply below, invoked in this same arm (the language refuses a generic helper taking
-            // the operation; gunbc.integration_concern).
             FleetCredentialPresented { credential: token } => {
               match apply_approved_subjects(subjects: request.subject.subjects, digest: bootstrap_delta_digest_hex(b: request.subject), token: token) {
                 ApprovedSubjectRefused { key, reason } => exit_failure(reason: join([bootstrap_label, ": an approved subject refused; nothing after it was applied: ", key, ": ", reason as String], ""))

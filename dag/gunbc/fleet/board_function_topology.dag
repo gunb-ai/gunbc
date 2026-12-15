@@ -5,23 +5,12 @@ import extdeps.pci.identity { PciAddress, PciVendorId, PciDeviceId }
 import extdeps.boards.types { BaseboardCatalogRow, BoardFunction, BmcGraphicsController }
 import extdeps.boards.asrock_rack { asrock_altrad8ud_1l2t_catalog }
 
-// WHERE A BOARD FUNCTION SITS ON THE PCIe TREE, FOR THE BOARDS WHOSE TREE HAS BEEN READ. A host-side
-// removal acts on concrete functions, so it needs their addresses and ids; the manual states neither, so
-// these are this repository's observations, not upstream facts (gunbc.design_argument::single_authority: an observation is a receipt in
-// the observing layer). A row is held at board grain because the same board and firmware enumerate the
-// same tree, and the route that consumes it checks every id on the host before it acts and refuses on any
-// difference -- so a host whose tree differs refuses rather than having the wrong link disabled.
 type PcieFunctionIdentity {
   address: PciAddress
   vendor: PciVendorId
   device: PciDeviceId
 }
 
-// THE ROUTE: detach every function the root port leads to -- a bridge the unwanted function sits behind, or
-// each function of a multi-function device -- which removes each of them and every function behind them
-// from the kernel, then Set Link Disable on the root port, so the link carries nothing until the next reset
-// brings it up again. `detached` is exactly the root port's children and `behind` is exactly what is
-// enumerated below them, so the link is disabled only when everything it served has been named and read.
 type PcieDetachRoute {
   root_port: PcieFunctionIdentity
   detached: List<PcieFunctionIdentity>
@@ -54,10 +43,6 @@ fn board_function_detach_route(catalog: BaseboardCatalogRow, f: BoardFunction) -
   map(filter(board_function_topology_rows, r => r.catalog == catalog && r.board_function == f), r => r.route).first()
 }
 
-// AN ETHERNET CONTROLLER'S ROUTE IS HELD AT CONTROLLER GRAIN, keyed by the controller its board's port rows
-// name (extdeps.boards.types OnboardEthernetPortRow controller), because one root port serves every port the
-// controller carries: the route removes all of them or none, and gunbc.fleet.board_function_admission
-// licenses it only when no port on the controller is admitted on the host.
 type EthernetControllerTopologyRow {
   catalog: BaseboardCatalogRow
   controller: NonEmptyStr

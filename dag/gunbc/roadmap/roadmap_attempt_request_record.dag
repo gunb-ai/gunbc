@@ -18,18 +18,6 @@ import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.roadmap.roadmap_event_log { RoadmapEventId }
 
-// THE ATTEMPT'S REQUEST RECORD: the durable, create-only fact of which request an attempt answers.
-// It is its own module, below the event carrier, because two readers on opposite sides of that
-// carrier need it: the launch (gunbc.roadmap.roadmap_attempt_request_binding), which decides the
-// binding with the carrier's help and commits it here, and the carrier's bound result append
-// (gunbc.roadmap.roadmap_event_carrier roadmap_bound_result_append), which reads it back to learn
-// the claim a result must name -- so that the claim on a result is never something a caller hands
-// in. This module knows the record, its codec, its path and its two operations, and nothing about
-// events.
-// THE BINDING AN ATTEMPT RECORDS, ONCE. Bound names the claim event; Autonomous is an attempt with
-// no requester. There is no third state: a request-bound launch whose claim cannot be established
-// does not launch (gunbc.roadmap.roadmap_attempt_request_binding attempt_request_binding_commit_for_instance refuses), because an attempt that
-// ran without knowing who asked could finish and never be able to answer.
 type AttemptRequestBinding
   = RequestClaimBound { claim: RoadmapEventId }
   | RequestAutonomous
@@ -67,8 +55,6 @@ type AttemptRequestBindingDecode
   = RequestBindingDecoded { binding: AttemptRequestBinding }
   | RequestBindingUndecodable { reason: String }
 
-// THE DECODE IS STRICT: the schema must be this one, the status one of the two, and a bound record
-// must name a non-empty claim. A document that is anything else is undecodable, never autonomous.
 fn attempt_request_binding_decode(text: String) -> AttemptRequestBindingDecode {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap } => RequestBindingUndecodable { reason: join(["not JSON: ", json_document_gap_text(gap: gap)], "") }
@@ -100,18 +86,10 @@ fn attempt_request_binding_decode(text: String) -> AttemptRequestBindingDecode {
   }
 }
 
-// THE CREATE-ONLY COMMIT, pure over what the create answered and what is on disk. Created is the
-// first commit. An occupied target is read back: the SAME binding is an idempotent success, so a
-// repeated initialization of the same decision changes nothing; a DIFFERENT binding, or a file that
-// does not decode, refuses -- the first commit stands and a later initialization under another
-// claim cannot replace it. Any other refusal of the create is the host's and fails the launch.
 type AttemptRequestBindingCommit
   = RequestBindingCommitted { binding: AttemptRequestBinding }
   | RequestBindingCommitRefused { step: String, detail: String }
 
-// THE CREATE-ONLY WRITE: publish the binding with a create that fails when the file exists, then
-// decide with attempt_request_binding_commit_of over what the create answered and, only when the
-// target was occupied, what is recorded there.
 fn attempt_request_binding_create_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, binding: AttemptRequestBinding) -> AttemptRequestBindingCommit {
   let created = attempt_state_create_new_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptRequestBindingFile, content: attempt_request_binding_json(binding: binding))
   match created {
@@ -129,9 +107,6 @@ fn attempt_request_binding_create_for_instance(instance: HostDashboardInstance, 
   }
 }
 
-// THE BINDING AS A LATER READER FINDS IT. Absent is an attempt launched before bindings were
-// recorded (or one whose state was never initialized): it has no recorded request, which is its
-// own arm and not autonomous. Unreadable is a file that is there and cannot be read or decoded.
 type AttemptRequestBindingRead
   = RequestBindingRead { binding: AttemptRequestBinding }
   | RequestBindingAbsent

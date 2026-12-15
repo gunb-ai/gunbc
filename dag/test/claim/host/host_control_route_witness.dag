@@ -29,9 +29,6 @@ import gunbc.host.host_control_route {
   BmcHostNotManaged, NoOutOfBandRoute, ProviderResourceNotAcquired, ProviderControlUnobserved, enrolled_host_control,
 }
 
-// THE PROVIDER'S ANSWER IS SUPPLIED AT THE API BOUNDARY and judged by the production judge
-// (gunbc.fleet.hetzner_cloud_server_reading judge_acquired_server_read), so the route below is the real one
-// from the GET's decoded body onward.
 fn read_of(acquisition: ProviderResourceAcquisition, answered_id: Int) -> AcquiredServerRead {
   judge_acquired_server_read(
     acquisition: acquisition,
@@ -56,10 +53,6 @@ fn control_of(host: HostIdentity) -> HostControlStanding? {
   control_of_with(host: host, reads: both_read)
 }
 
-// INHABITANCE, ASSERTING THE ROUTE: each enrolled CAX guest, read off the production roster, is
-// controlled through the provider API under the account its acquisition names, with that account's
-// own Secret Manager credential and the guest's own server id -- so a guest can never be driven with
-// another account's token or another server's id.
 fn guest_controlled_as(host: HostIdentity, resource_id: String) -> Bool {
   match control_of(host: host) {
     Present { value: HostControlled { controlled: c } } =>
@@ -81,9 +74,6 @@ test fn both_cax_guests_are_controlled_through_the_hetzner_project_account() -> 
     && guest_controlled_as(host: operator_host_3dde7f, resource_id: "169308796")
 }
 
-// RED: AN OWNED BOARD THAT gunbc.host.managed_host DOES NOT BIND HAS NO CONTROL ROUTE, even though it is
-// installed over its BMC. srv1 is enrolled and BMC-installed, and no managed-host row binds it today,
-// so claiming control of it would be claiming a route nobody secured.
 test fn an_owned_board_with_no_managed_host_row_is_not_controlled() -> Bool {
   match control_of(host: operator_host_srv1) {
     Present { value: HostControlRefused { refusal: BmcHostNotManaged { host: h } } } => (h as String) == (operator_host_srv1 as String)
@@ -91,7 +81,6 @@ test fn an_owned_board_with_no_managed_host_row_is_not_controlled() -> Bool {
   }
 }
 
-// RED: A GUEST WHOSE ACQUISITION IS NOT RECORDED IS NOT CONTROLLED, carrying its read obligation.
 test fn a_guest_without_a_recorded_acquisition_is_not_controlled() -> Bool {
   let intent = HostEnrollmentIntent {
     host: operator_host_3dde7f,
@@ -110,8 +99,6 @@ test fn a_guest_without_a_recorded_acquisition_is_not_controlled() -> Bool {
   }
 }
 
-// RED: AN ACQUISITION RECORD WITH NO PROVIDER READ IS NOT CONTROL. The acquisition says the server was
-// bought; only a read through the account's token says the route still reaches it.
 test fn a_guest_with_no_provider_read_is_not_controlled() -> Bool {
   match control_of_with(host: operator_host_183527, reads: []) {
     Present { value: HostControlRefused { refusal: ProviderControlUnobserved { host: _, resource_id: r, cause: _ } } } => (r as String) == "169308819"
@@ -119,7 +106,6 @@ test fn a_guest_with_no_provider_read_is_not_controlled() -> Bool {
   }
 }
 
-// RED: A READ THAT ANSWERED ABOUT ANOTHER SERVER CONTROLS NOTHING.
 test fn a_read_answering_about_another_server_is_not_control() -> Bool {
   match control_of_with(host: operator_host_183527, reads: [read_of(acquisition: hetzner_cax41_nbg1_1_acquisition, answered_id: 169308796)]) {
     Present { value: HostControlRefused { refusal: ProviderControlUnobserved { host: _, resource_id: _, cause: c } } } => c.contains("answered about server 169308796")
@@ -127,9 +113,6 @@ test fn a_read_answering_about_another_server_is_not_control() -> Bool {
   }
 }
 
-// RED: THE CONTROL ROUTE KEYS ON THE CONTROL FACT ALONE. A RAM-image host that is controlled over a BMC
-// can never be refused as having no out-of-band route, whatever its OS delivery says; keyed on delivery
-// (or on the fused arm) this refuses it. The enrolment is read off the production row.
 test fn a_ram_image_boot_host_cannot_refuse_no_out_of_band_control() -> Bool {
   match control_of(host: operator_host_mtcollins1) {
     Present { value: HostControlRefused { refusal: NoOutOfBandRoute { host: _ } } } => false
@@ -138,8 +121,6 @@ test fn a_ram_image_boot_host_cannot_refuse_no_out_of_band_control() -> Bool {
   }
 }
 
-// The converse control: the same RAM delivery with no BMC IS refused as having no out-of-band route, and a
-// BMC-less appliance image stays refused, so the first claim is not satisfied by a keying that never refuses.
 test fn control_refusal_follows_the_control_route_whatever_the_delivery() -> Bool {
   match enrolled_host_control(intent: owned_intent(provisioning: provisioning_self_booted_ram_image()), provider_reads: []) {
     HostControlRefused { refusal: NoOutOfBandRoute { host: _ } } =>
@@ -155,12 +136,6 @@ test fn control_refusal_follows_the_control_route_whatever_the_delivery() -> Boo
   }
 }
 
-// The pairing is handed over as a WRITTEN pair, through one of gunbc.fleet.fleet_host_backing's route
-// constructors -- outside that module there is no other way to hold one. The pairing this witness used to
-// spell here by hand ({NoOutOfBand, InstalledViaVirtualMedia}) has no constructor at all, so the claim that
-// it is refused is no longer an evaluated one: it is a claim about the compiler, and it is witnessed on the
-// compile path at test.claim.fleet.owned_provisioning_pair_witness, which feeds that exact source in and
-// requires the refusal (test.probe.compile_census_probe).
 fn owned_intent(provisioning: OwnedProvisioning) -> HostEnrollmentIntent {
   HostEnrollmentIntent {
     host: operator_host_mtcollins1,
@@ -170,20 +145,12 @@ fn owned_intent(provisioning: OwnedProvisioning) -> HostEnrollmentIntent {
   }
 }
 
-// CONTROL, KEPT FROM THE OLD REFUSAL PAIR: the BMC's virtual-media pairing is enrolled and reaches the
-// runner roster, so the sealing above did not seal away a pairing the fleet actually runs.
 test fn a_virtual_media_install_over_a_bmc_is_enrolled_and_on_the_runner_roster() -> Bool {
   let ok = owned_intent(provisioning: provisioning_over_bmc_via_virtual_media())
   any(hosts_enrolled_among(intents: [ok], wanted: CiRunnerParticipation), h => (h as String) == (ok.host as String))
     && runner_host_resolutions_among(intents: [ok]).length() == 1
 }
 
-// THE PRODUCTION ROSTER, READ BACK THROUGH THE PAIR'S OWN ACCESSORS: no enrolled owned board carries an OS
-// delivered over virtual media on a route that has no out-of-band control. This replaces
-// `the_production_roster_refuses_no_enrollment`, which counted the enrollment boundary's refusals: the
-// boundary is gone with the pair it could refuse (gunbc.rung_drop::
-// owned_provisioning_impossible_pair_admitted_at_enrolment, retired on that climb), and the fact it used to
-// report -- a clean roster -- is now read off the roster itself.
 test fn every_enrolled_owned_board_carries_a_pairing_a_route_can_run() -> Bool {
   !any(fleet_enrollments, e => match e.backing {
     OwnedMachine { provisioning: p, unit: _ } => match owned_provisioning_control(provisioning: p) {

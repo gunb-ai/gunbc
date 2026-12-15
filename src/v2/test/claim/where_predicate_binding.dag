@@ -22,19 +22,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUBJECT: v2.compiler.resolve resolve_where_refinement_clause -- a where-refinement predicate binds
-// to its declaration by ordinary name lookup, and a spelling nothing declares refuses
-// resolve_reason_where_predicate_unbound. BOUNDARY: source text in, assembled (normalized +
-// resolved) program out through assemble_program_from_ingest, the real path; the outcome and its
-// typed reason are the observation. Each fixture declares its own predicates, so what binds is the
-// fixture's declaration and not a std row a later edit could move.
-//
-// WHY THE REDS DISCRIMINATE. Before this repair lowering kept one bare atom per clause at the
-// clause's occurrence and resolve walked none of it: every spelling here, declared or not, was
-// accepted. So wpb_unbound_predicate_refuses is red on that tree, and wpb_second_predicate_is_bound
-// is red on any lowering that keeps only the first predicate of a clause -- its first predicate is
-// declared and only its second is not.
-
 data wpb_artifact: Artifact = Artifact {
   kind: SourceFile,
   id: ^where_predicate_binding_artifact,
@@ -78,8 +65,6 @@ fn wpb_outcome_refuses_with(o: Outcome<ResolvedTree>, reason: Symbol) -> Bool {
   }
 }
 
-// Nullary and pure: the resolved Outcome per subject is the share point (see
-// v2.test.claim.match_arm_binder_frame for why the language model itself cannot be).
 fn wpb_resolved_declared() -> Outcome<ResolvedTree> {
   wpb_assemble(src: "module p\n\ntype T = Int where wpb_positive\n\nfn wpb_positive(value: Int) -> Bool {\n  true\n}\n\nfn f() -> Int {\n  1\n}\n")
 }
@@ -96,23 +81,18 @@ fn wpb_resolved_labelled_and_marker() -> Outcome<ResolvedTree> {
   wpb_assemble(src: "module p\n\ntype wpb_brand = Nominal {}\n\ntype T = Int where wpb_at_least(min: 0, max: 9), wpb_brand(\"T\")\n\nfn wpb_at_least(value: Int, min: Int, max: Int) -> Bool {\n  true\n}\n\nfn f() -> Int {\n  1\n}\n")
 }
 
-// A declared predicate binds and the module assembles: the positive control.
 test fn wpb_declared_predicate_binds() -> Bool {
   wpb_outcome_accepts(o: wpb_resolved_declared())
 }
 
-// THE DISCRIMINATING RED: an undeclared predicate refuses, typed as a where predicate.
 test fn wpb_unbound_predicate_refuses() -> Bool {
   wpb_outcome_refuses_with(o: wpb_resolved_undeclared(), reason: ^resolve_reason_where_predicate_unbound)
 }
 
-// The SECOND predicate of a clause is carried and bound: the first is declared, the second is not.
 test fn wpb_second_predicate_is_bound() -> Bool {
   wpb_outcome_refuses_with(o: wpb_resolved_labelled_then_undeclared(), reason: ^resolve_reason_where_predicate_unbound)
 }
 
-// Labelled arguments and a marker with a positional string argument, both declared, assemble.
 test fn wpb_labelled_arguments_and_marker_bind() -> Bool {
   wpb_outcome_accepts(o: wpb_resolved_labelled_and_marker())
 }
-

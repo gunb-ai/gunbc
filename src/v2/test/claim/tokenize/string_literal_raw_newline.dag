@@ -22,15 +22,10 @@ fn dag_string_token_classes(src: String) -> List<Symbol> {
   }
 }
 
-// DISCRIMINATING RED (review 78485): `\u{E9}` is a Unicode escape. E is IdentStartChar, so if the
-// body walk does not consume `\u{` as v1 scan_string_body does, `{E` is a hole opener and this
-// source is a template. It must stay one string literal.
 test fn unicode_escape_letter_hex_lexes_as_one_string_literal() -> Bool {
   dag_string_token_classes(src: "\"\\u\{E9\}\"") == [^dag_token_string_literal]
 }
 
-// GREEN: a digit after the brace is not a hole start, so `\u{0002}` already survived; it must keep
-// surviving once the letter-hex arm is admitted.
 test fn unicode_escape_digit_hex_lexes_as_one_string_literal() -> Bool {
   dag_string_token_classes(src: "\"\\u\{0002\}\"") == [^dag_token_string_literal]
 }

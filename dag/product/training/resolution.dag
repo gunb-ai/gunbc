@@ -13,31 +13,6 @@ import std.integer { PositiveInt }
 import std.nat { Nat }
 import std.types { NonEmptyStr, List }
 
-// THE RESOLUTION STAGE: authored intent becomes an exact computation, and only then a Work.
-//
-// A recipe answers "are these the same authored instructions". It does NOT answer "will these
-// instructions perform the same training computation", and the gap between those two questions is
-// where a training run silently becomes a different run. Resolution closes it by freezing every
-// value that can move the update trajectory BEFORE the Work is minted, so a Work identity names
-// one computation rather than a family of them.
-//
-// THIS SLICE MODELS LOW-RANK ADAPTATION AND NOTHING ELSE, and that is a narrowing rather than an
-// omission. An earlier revision carried TrainingMethod = FullParameter | LowRankAdaptation while
-// keeping target_modules, rank, scaling and dropout as UNCONDITIONAL manifest coordinates -- a sum
-// whose parameters were modelled as a product. The consequence is the exact inverse of the
-// collision this module exists to prevent: a full-parameter computation would have carried a LoRA
-// rank the trainer never reads, so two identical full-parameter runs would derive DIFFERENT Work
-// keys because someone authored rank 16 rather than rank 32, and one computation would receive
-// many identities. Deleting the arm is correct rather than convenient: a full-parameter arm kept
-// only to anticipate a consumer that does not exist is the carrier-before-consumer scaffold this
-// module otherwise refuses. When full-parameter training has a real consumer the honest shape is a
-// sum OF PRODUCTS -- each arm carrying only the coordinates its method consumes -- and the
-// discriminating control is that a full-parameter value has no spelling containing rank at all.
-
-// THE CLOSED AXIS VOCABULARY. Every coordinate that can be unresolved names itself here, so a new
-// manifest field cannot be added without adding an axis and failing every exhaustive match over
-// this type. An open NonEmptyStr axis label would let the manifest grow a coordinate while the
-// refusal population silently stayed complete-looking.
 type TrainingResolutionAxis
   = BaseArtifactAxis
   | DatasetManifestAxis
@@ -63,19 +38,12 @@ type TrainingResolutionAxis
   | CheckpointFormatAxis
   | OutputContractAxis
 
-// CLOSED FAMILIES, because these are the coordinates where a convention word is the failure mode.
-// `numeric_format: NonEmptyStr` admits "auto" and "default"; TrainingNumericFormat does not, and
-// that is the difference between a pinned value and a word that looks like one.
 type TrainingNumericFormat = Bf16 | Fp16 | Fp32 | Fp8E4M3 | Fp8E5M2
 
 type PackingPolicy = NoPacking | ConcatenatedPacking
 
 type LossMaskPolicy = MaskPromptTokens | AllTokens
 
-// A DROPOUT RATE IS BOUNDED AND Nat IS NOT. Zero is meaningful here, so PositiveInt would be the
-// wrong narrowing -- but Nat admits 1001 and 5000, which are not probabilities. There is no
-// bounded refinement predicate to consume, so the bound is carried by a sealed mint: the only way
-// to obtain a DropoutPermille is through a door that refuses anything above one thousand.
 type DropoutPermille sole_constructor { permille: Nat }
 
 type DropoutPermilleAdmission
@@ -100,9 +68,6 @@ fn dropout_permille_value(d: DropoutPermille) -> Nat {
   d.permille
 }
 
-// ONE RESOLVED COORDINATE: the value AND the receipt that resolved it, never a bare value. The
-// receipt is what makes a later divergence between two runs of one recipe explicable rather than
-// merely visible.
 type ResolvedAxis<T> {
   value: T
   receipt: ObservationReceiptRef
@@ -112,12 +77,6 @@ type AxisResolution<T>
   = AxisResolved { resolved: ResolvedAxis<T> }
   | AxisUnresolved { cause: NonEmptyStr }
 
-// THE OBSERVATIONS ARE THE ONLY INPUT TO THE DOOR, and that is what makes the manifest derived
-// rather than asserted. An earlier revision took a prebuilt manifest AND its evidence as separate
-// arguments, which sealed WHO could construct while leaving WHAT IS TRUE of the pair entirely
-// unchecked -- a manifest naming base B beside evidence saying base A resolved was constructible
-// and no wall could see it. sole_constructor confines construction; it establishes nothing about
-// caller-supplied values, which is exactly the ceiling this repository already records for it.
 type TrainingResolutionObservations {
   base_artifact: AxisResolution<ContentHash>
   dataset_manifest: AxisResolution<ContentHash>
@@ -144,8 +103,6 @@ type TrainingResolutionObservations {
   output_contract: AxisResolution<ContentHash>
 }
 
-// Evidence holds every coordinate WITH its receipt. It is not constructible with a missing or
-// deferred coordinate, because AxisResolved is the only arm that yields a ResolvedAxis.
 type TrainingResolutionEvidence {
   base_artifact: ResolvedAxis<ContentHash>
   dataset_manifest: ResolvedAxis<ContentHash>
@@ -172,18 +129,6 @@ type TrainingResolutionEvidence {
   output_contract: ResolvedAxis<ContentHash>
 }
 
-// THE MANIFEST IS A TOTAL PROJECTION OF THE EVIDENCE, never an independent argument. There is
-// therefore no pair to disagree: the values in the manifest ARE the values the receipts attest.
-//
-// GLOBAL BATCH IS ABSENT AND DERIVED, and that is a repair rather than a simplification. An
-// earlier revision stored micro_batch, gradient_accumulation AND global_batch as three
-// independent coordinates with no worker count anywhere. Under the ordinary relation
-// global = micro * accumulation * workers, a fixture of 2, 8 and 64 silently asserts four data
-// parallel workers -- a topology fact the manifest never carried. Both (2, 8, 16) and (2, 8, 64)
-// construct, and their difference is an OMITTED topology rather than two valid spellings of one
-// computation. So the independent causes are carried and the consequence is derived. This slice
-// admits single-worker training only; a worker count and a gradient reduction policy are
-// semantic, not placement, and belong here when a coordinated multi-host realization exists.
 type TrainingResolvedManifest {
   base_artifact: ContentHash
   dataset_manifest: ContentHash
@@ -238,53 +183,10 @@ fn training_resolved_manifest(evidence: TrainingResolutionEvidence) -> TrainingR
   }
 }
 
-// The effective global batch under this slice's single-worker topology. Derived, never stored:
-// storing it would reintroduce the third writable representation described above.
 fn effective_global_batch(m: TrainingResolvedManifest) -> PositiveInt {
   m.micro_batch * m.gradient_accumulation
 }
 
-// WHAT IS DELIBERATELY NOT IN THE MANIFEST, and the rule that decides it. A fact belongs here
-// only if changing it changes the answer the training Work promises. Changing the seed, the
-// optimizer configuration, the data order or the numeric format changes the produced weights, so
-// those are in. The selected host, the supplier quote, the metered electricity rate, the current
-// wall draw, the opportunity cost, the queue position, the free capacity, the lease generation,
-// the checkpoint save CADENCE, the log cadence and the retention duration change none of it, so
-// those are out. The consequence is the point: a change in the electricity tariff must not mint a
-// new semantic training Work, and it cannot, because no field here can carry it. Checkpoint
-// FORMAT is in and checkpoint CADENCE is out, and the split is one rule applied twice -- the
-// format decides whether a resume continues the same trajectory, the cadence decides only how
-// often we pay to write one.
-//
-// SUBSTRATE-DEPENDENT SEMANTIC RESOLUTION IS REFUSED AT THIS SLICE. A microbatch chosen as the
-// largest that fits the selected host, a precision taken from a runtime default, or a gradient
-// accumulation derived from available memory would let two hosts execute different update
-// trajectories under ONE Work identity. So exact values are required before the demand is
-// dispatched. A later authority may prove two substrate-specific realizations semantically
-// equivalent; that relation does not exist yet, and asserting it early would be a fabricated
-// equivalence rather than a convenience.
-
-// THE COMPLETENESS WALL: EVERY MANIFEST COORDINATE REACHES THE WORK KEY, BY PROJECTION.
-//
-// An earlier revision took the WorkContract as an ARGUMENT beside the observations. That is the
-// same defect as taking a manifest beside its evidence, one level out: the contract and the
-// manifest were independent inputs, so a caller could resolve a manifest pinning seed 7 and pass
-// a contract that mentioned nothing about it, and derive_work_key -- which reads ONLY the
-// contract and requirements -- would mint an identity that ignored every training coordinate.
-// Two runs differing in seed, optimizer and numeric format would then share one Work key while
-// producing different weights. The contract is therefore DERIVED here and never accepted.
-//
-// THE MATERIAL IS FIELD-TAGGED AND DELIMITER-SEPARATED over delimiter-free renderings, which is
-// the honest description of what the code does: U+001F separates a field tag from its value and
-// U+001E separates coordinates, and no rendering can contain either -- serialized hashes, decimal
-// numerals and the closed enum spellings are all delimiter-free -- so the encoding is injective
-// over this domain. An earlier annotation called it length-separated, which it never was; a
-// mechanism described as one it does not implement is a defect in the description whether or not
-// the code is right, and if a renderable domain ever gains a delimiter the claim has to become
-// real length prefixing rather than a comment nobody rechecked. ContentHash coordinates go
-// through serialize_content_hash rather than a bare digest cast because that preserves the hash
-// FAMILY -- dropping it can make values from different families render alike, and a cross-family
-// collision here would be an identity collision.
 fn training_numeric_format_material(v: TrainingNumericFormat) -> NonEmptyStr {
   match v {
     Bf16 => "bf16"
@@ -309,12 +211,6 @@ fn loss_mask_policy_material(v: LossMaskPolicy) -> NonEmptyStr {
   }
 }
 
-// ONE PLACE A COORDINATE'S MATERIAL IS SPELLED. The work key and the effective-manifest
-// comparison both need to know what a coordinate's value IS; if each folded the manifest itself,
-// a coordinate could enter the key and be invisible to the comparison, or drift between the two
-// spellings, and both failures compile. The axis-keyed projection below is the single authority,
-// training_manifest_material folds it in axis order, and the reconciliation comparator reads the
-// same function per axis -- so a coordinate cannot reach the key without being comparable.
 fn training_manifest_coordinate_material(
   m: TrainingResolvedManifest,
   axis: TrainingResolutionAxis,
@@ -374,8 +270,6 @@ fn training_resolution_axis_name(axis: TrainingResolutionAxis) -> NonEmptyStr {
   }
 }
 
-// The axis roster is enumerated ONCE. A consumer that hand-listed the axes it cared about would be
-// a second, silently-narrower roster, and the coordinate it forgot would be the one that drifts.
 fn training_resolution_axes() -> List<TrainingResolutionAxis> {
   [
     BaseArtifactAxis, DatasetManifestAxis, TokenizerAxis, ChatTemplateAxis,
@@ -408,11 +302,6 @@ fn training_manifest_material(m: TrainingResolvedManifest) -> NonEmptyStr {
   ) as NonEmptyStr
 }
 
-// AGREEMENT IS A POPULATION OF DIFFERING COORDINATES, NOT A BOOLEAN. "The manifests differ" sends
-// a reader to twenty-three coordinates; naming the first one that differs hides the rest until it
-// is fixed. Both are answers a hash could have given, which is why this reads the axis-keyed
-// projection rather than comparing a digest: a hash answers same-or-different and can never answer
-// WHICH, and which is the entire purpose of the effective-manifest axis.
 type TrainingManifestAgreement
   = TrainingManifestIdentical
   | TrainingManifestDiffers {
@@ -466,14 +355,6 @@ fn training_manifest_reference(m: TrainingResolvedManifest) -> NonEmptyStr {
   )
 }
 
-// The contract's semantic fields all descend from the manifest. `inputs` carries the canonical
-// manifest reference, so a change to ANY coordinate changes the contract and therefore the key;
-// runtime_closure and output_contract additionally travel in their own fields because the fabric
-// reads them for its own purposes and flattening them into the reference would hide them.
-// Content-hash wire as opaque OutputContractRef identity (not content-serialised
-// obligations). The owed artifact is a stable subject id, not the contract digest —
-// commit manifests key by obligation id; a digest that changes with every
-// coordinate would mint a new owed subject per resolution.
 fn training_work_contract(evidence: TrainingResolutionEvidence) -> WorkContract {
   let m = training_resolved_manifest(evidence: evidence)
   let contract_id = serialize_content_hash(hash: m.output_contract)
@@ -487,9 +368,6 @@ fn training_work_contract(evidence: TrainingResolutionEvidence) -> WorkContract 
   }
 }
 
-// SEALED. The evidence record is the whole specification and the contract is DERIVED from it, so
-// the only door that yields one is resolve_training below, which cannot produce it while any
-// coordinate is unresolved.
 type ResolvedTrainingWork sole_constructor {
   evidence: TrainingResolutionEvidence
   contract: WorkContract
@@ -514,9 +392,6 @@ fn resolved_training_manifest(resolved: ResolvedTrainingWork) -> TrainingResolve
   training_resolved_manifest(evidence: resolved.evidence)
 }
 
-// The deferral the manifest cannot spell lands HERE, named by a CLOSED axis and located by a
-// cause. A caller that has not pinned the base artifact does not write base_artifact: Auto -- it
-// cannot -- its observation is AxisUnresolved and the run does not start.
 type TrainingResolution
   = TrainingResolved { resolved: ResolvedTrainingWork }
   | TrainingResolutionRefused { axis: TrainingResolutionAxis, cause: NonEmptyStr }
@@ -674,15 +549,6 @@ fn resolve_training(
   }
 }
 
-// THE WORK KEY IS NOT MINTED HERE, and that is the most load-bearing line in this module.
-//
-// derive_work_key(contract, requirements) in product.fabric.work is the sole semantic identity
-// authority and it stays that way: this function projects and delegates. A local hash over the
-// manifest would be a second identity for one concept -- the fork gunbc.design_argument::single_authority forbids -- and
-// it would drift from the fabric's the first time either side gained a field.
-//
-// Nothing stores the resulting identity either. ResolvedTrainingWork carries no work_identity
-// field, so a stored key cannot disagree with the derived one, because there is no stored key.
 fn training_work_for<P>(principal: P, resolved: ResolvedTrainingWork) -> Work<P> {
   work_for(
     principal: principal,
@@ -691,15 +557,6 @@ fn training_work_for<P>(principal: P, resolved: ResolvedTrainingWork) -> Work<P>
   )
 }
 
-// THE DESIRED CONVERGENCE OCCURRENCE.
-//
-// Sealed on ONE relation: the demand's work must be the work this resolution derives. Without it
-// the record is two halves that merely travel together -- a demand for one computation carrying
-// the resolution of another -- and every downstream observation joining on "the work" would join
-// on a lie no later stage could detect.
-//
-// There is deliberately no `work` field. Demand already carries one, and a second copy would be a
-// place for the two to disagree.
 type TrainingRunDesired<P> sole_constructor {
   demand: Demand<P>
   resolved: ResolvedTrainingWork
@@ -721,19 +578,6 @@ fn training_run_desired_seal<P>(
   ]
   = TrainingRunDesired { demand: demand, resolved: resolved }
 
-// THE PRINCIPAL COMES FROM demand.work, NOT FROM demand.id, AND THE DIFFERENCE IS A REAL RELATION
-// RATHER THAN A DETAIL. An earlier revision derived under demand.id.principal, reasoning that
-// taking it from the demand made a cross-principal match unconstructible. That was over-tight and
-// it encoded a tenancy policy inside semantic identity: the demand's principal is the REQUESTER,
-// the work's principal is the ACCOUNTING AND ISOLATION SCOPE, and the fabric keeps them separate
-// precisely so a requester can ask for work accounted under an organization scope. Deriving under
-// the requester refused every such demand even when demand.work named the correct scope, which
-// would have made service accounts and delegated execution unrepresentable.
-//
-// Using demand.work.principal smuggles nothing in. It establishes exactly one thing: the resolved
-// manifest derives the semantic Work this demand NAMES. Whether the requester may execute and be
-// charged under that scope is a separate grant question the fabric already answers downstream, and
-// answering it here would be this module deciding a policy it does not own.
 fn admit_training_run_desired<P>(
   demand: Demand<P>,
   resolved: ResolvedTrainingWork,

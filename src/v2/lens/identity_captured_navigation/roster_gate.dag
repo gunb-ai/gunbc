@@ -18,24 +18,6 @@ import v2.lens.common.source_analysis_standing {
 }
 import std.types { List }
 
-// The fast inline-source controls are required-floor witnesses at
-// src/v2/test/claim/identity_captured_navigation/roster_gate.dag. The five file_gate corpus
-// sweeps are isolated at src/v2/test/claim/identity_captured_navigation/long/roster_gate.dag
-// with ReadsLiveTree standing because filesystem_read makes their input the live production tree. A
-// manual claim_batch recipe is diagnostic only and is not coverage; scheduling that live sweep is a
-// separate consumer lane conditional on the real analyzer-to-dependency-fidelity consumer retaining
-// this lens.
-
-// Reads the RAW parsed surface tree (parse_module, no normalize pass) rather than the normalized
-// tree: this lens's target is a source-syntax defect (a find_named_child(name:
-// ^grammar_production_identity_node_projection) call whose result escapes un-reduced) that must be
-// located by the surface grammar's own ^dag_surface_match_expr production identity - the
-// proven-working precedent (v2.test.claim.manual.body_lowering_match's
-// body_lowering_find_match_expr) locates match_expr the same way, on the pre-normalize tree,
-// because downstream body-lowering/normalize stages replace a match construct's surface identity
-// with a ComputationNode{behavior: Match} - by the time a tree is normalized,
-// ^dag_surface_match_expr is no longer a reliable anchor for this static-analysis walk.
-
 type SourceFindingsStanding
   = SourceFindingsEstablished { findings: List<Finding> }
   | SourceFindingsNotEstablished { cause: SourceAnalysisNotEstablishedCause }
@@ -44,8 +26,6 @@ type SourceTreeStanding
   = SourceTreeEstablished { parsed: ParsedSource }
   | SourceTreeNotEstablished { cause: SourceAnalysisNotEstablishedCause }
 
-// Local to this analyzer: only the not-established CAUSE vocabulary is shared. The standing is
-// still returned whole so callers can keep clean, suspect, and could-not-analyze distinct.
 type FindingStanding
   = NoSuspect
   | SuspectObserved { suspects: Int }
@@ -71,13 +51,6 @@ type ParsedSource {
   tree: Node
 }
 
-// THE GRAMMAR IS MATCHED BEFORE THE SUBJECT IS READ, and that ordering is a correctness fix rather
-// than a tidier spelling. This function used to pass `lm.grammar` straight into parse_module without
-// inspecting it, so a VOID GRAMMAR ARRIVED DISGUISED AS A PARSE REJECTION: at that site the lens
-// could not distinguish "the language model has no grammar" from "this text does not parse", and
-// the information was already gone. Those have opposite owners -- a grammar outage cannot be
-// repaired by anyone editing a snippet, an unparsable snippet is repaired by its author, at once.
-// Matching first is what lets each not-established cause below be true rather than merely typed.
 fn source_findings_tree(source_text: String) -> SourceTreeStanding {
   let lm = dag_language_model()
   match lm.grammar {
@@ -159,12 +132,6 @@ fn file_gate(path: String, refusal_ceiling: Int) -> Bool {
   }
 }
 
-// THE STANDING IS RETURNED, NOT COLLAPSED -- the same repair as the accumulator lens's, for the
-// identical defect. `source_has_suspect -> Bool` answered `false` when the analysis could not be
-// established, and `false` is the value that MEANS "no suspect", so an unread subject reported the
-// clean verdict. The controls that rest on this are the `== false` GREEN controls pinning the lens
-// against FALSE POSITIVES: if their snippet ever stopped parsing they asserted "not flagged" about
-// a source nobody read, and the anti-false-positive guarantee would have evaporated in silence.
 fn source_finding_standing(source_text: String) -> FindingStanding {
   match v2.lens.identity_captured_navigation.roster_gate.source_findings(source_text: source_text) {
     SourceFindingsNotEstablished { cause: cause } => FindingNotEstablished { cause: cause }

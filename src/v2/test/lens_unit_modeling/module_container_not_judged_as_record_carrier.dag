@@ -37,9 +37,6 @@ import v2.extdeps.languages.dag {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// GREEN: a Conj whose Authored member is a synthetic dag_surface_module Atom. The PARENT
-// remains a record-field carrier (a module-surface child does not opt the whole Conj out).
-// The member is skipped because its TARGET is a module surface, per-edge.
 data module_surface_atom: Node = Node {
   kind: TypeNode { connective: Atom { identity: ^dag_surface_module } },
   children: [],
@@ -83,10 +80,6 @@ test fn lifecycle_carrier_accepts_a_module_container() -> Bool {
   }
 }
 
-// The door used to refuse this shape with member_not_a_binder at the module-surface child
-// before later lenses (mandatory_tag at root grain among them) ran. After the carrier
-// narrowing, that cause is gone. A later subtree lens may still refuse a different class
-// (fact_density on a bare identity Atom is a separate subject).
 test fn subtree_required_lenses_do_not_refuse_member_not_a_binder_on_a_module_container() -> Bool {
   match run_required_lens_gates_on_subtree(
     inferred: module_container_tree(),
@@ -113,8 +106,6 @@ data malformed_record_root: Node = Node {
   occurrence_id: OccurrenceSynthetic
 }
 
-// RED: a payload Conj whose Authored member is not a binder is still refused. The carrier
-// narrowing must not swallow this wall.
 test fn a_hand_built_record_field_is_still_member_not_a_binder() -> Bool {
   match unit_modeling_gate(node: malformed_record_root) {
     Rejected { diagnostics: r } => r.head.reason == ^member_not_a_binder
@@ -122,8 +113,6 @@ test fn a_hand_built_record_field_is_still_member_not_a_binder() -> Bool {
   }
 }
 
-// RED (review 77884): a user field whose name happens to be a parse-projection spelling
-// is still a record field. Skip those names only on a module-surface carrier.
 data projection_named_record_root: Node = Node {
   kind: TypeNode { connective: Conj },
   children: [
@@ -172,9 +161,6 @@ data mixed_int_leaf: Node = Node {
   occurrence_id: OccurrenceSynthetic
 }
 
-// RED (review 38602): a Conj that CONTAINS a module-surface member must still judge its
-// other members. A clock_hz binder typed as bare Int was refused before the container-wide
-// skip and must stay refused.
 data mixed_module_and_unit_field_root: Node = Node {
   kind: TypeNode { connective: Conj },
   children: [
@@ -191,8 +177,6 @@ test fn a_mixed_conj_still_refuses_a_bare_int_unit_field() -> Bool {
   }
 }
 
-// RED (review 77837): skipping every Conj/Arrow/ComputationNode member would swallow a
-// real record field. Only module-surface and fn-decl identities skip.
 data conj_shaped_member_root: Node = Node {
   kind: TypeNode { connective: Conj },
   children: [
@@ -298,7 +282,6 @@ test fn an_unstamped_header_edge_conj_still_refuses_member_not_a_binder() -> Boo
   }
 }
 
-// GREEN: the exception is producer identity dag_surface_fn_decl on the member, not Conj shape.
 data fn_decl_identity_atom: Node = Node {
   kind: TypeNode { connective: Atom { identity: ^dag_surface_fn_decl } },
   children: [],

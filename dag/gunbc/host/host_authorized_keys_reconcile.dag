@@ -43,20 +43,6 @@ import gunbc.membership_reconcile {
 
 type HostAuthorizedKeysMemberAt = NonEmptyStr
 
-// Instantiates the grain-agnostic gunbc.membership_reconcile spine for one host's
-// ~/.ssh/authorized_keys, keyed by SSH key IDENTITY. This is the durable fix for the srv3
-// first-contact gap (fleet_subsumption_manual_gaps A1/B2) AND for every future key rotation, both
-// instances of the same silent drift: authorized_keys is materialized once at install and never
-// re-converged against fleet_ssh_access.fleet_authorized_keys, so a key added to the model after a
-// host was installed never reaches that host. srv3 is the live proof: installed via the pre-#7027
-// lane before fleet_automation_ssh_key existed, so its ubuntu authorized_keys carries the operator
-// macbook key (operator reach) but NOT fleet-automation (workflow reach) — observed 2026-07-24.
-// This module does NOT fork the spine: member = SshPublicKey, and the (key_of, key_eq, value_eq,
-// ownership_of) bundle below is passed to the ONE membership_reconcile fn (a Realization — one fn,
-// N bundles; a forked reconcile would mean the genericity bought nothing). key_of returns the key
-// MATERIAL (the cryptographic identity), never the whole line, so a comment-only drift is Modified
-// (re-upsert the line), not Remove+Add (which would delete then re-add the key).
-
 fn authorized_key_identity(k: SshPublicKey) -> NonEmptyStr {
   k.material
 }
@@ -75,19 +61,6 @@ fn authorized_key_value_eq(a: SshPublicKey, b: SshPublicKey) -> Bool {
     && (a.comment == b.comment)
 }
 
-// The registry of key materials the FLEET manages — the ownership authority the R5
-// teardown-owned-only wall reads for a Removed key. DERIVED from fleet_authorized_keys (single
-// authority, never a hand-copied material list), so today it is exactly the two declared fleet
-// keys. A key NOT in this registry (an out-of-band key like node-orch@srv2 or briansrls@srv1
-// hand-added in the node-orch bootstrap era) has NO ownership record -> ownership_of returns Absent
-// -> OwnershipUnknown -> the spine REFUSES to tear it down (fail-closed; we never delete a key we
-// did not place). ROTATION EXTENSION (dissolution trigger, not built here): when a fleet key
-// rotates, its retired material must be appended to a retired-owned list so the Removed old key
-// resolves Owned -> teardown-eligible; until that lands, a rotated-out fleet key drops out of this
-// derived registry and is REFUSED rather than removed — a safe leak, not a silent delete. That
-// extension is what makes the Owned teardown arm non-degenerate; today every teardown-refusal is
-// OwnershipUnknown by construction, which is honest for the srv3 case (zero teardowns needed).
-
 fn fleet_owned_key_materials() -> List<NonEmptyStr> {
   map(fleet_authorized_keys, k => k.material)
 }
@@ -100,20 +73,11 @@ fn authorized_key_ownership(k: SshPublicKey) -> Ownership? {
   }
 }
 
-// THE KEY POPULATION IS A SET OF KEY IDENTITIES. Login is admitted by the key material, so the population
-// matches exactly when every expected identity is observed and every observed identity is expected; a
-// comment difference is not a population difference (the reconcile plan above reports it as a Modified
-// line to re-write, which is a different question with a different remedy).
 fn authorized_key_population_matches(expected: List<SshPublicKey>, observed: List<SshPublicKey>) -> Bool {
   all(expected, e => any(observed, o => authorized_key_identity_eq(a: authorized_key_identity(k: o), b: authorized_key_identity(k: e))))
     && all(observed, o => any(expected, e => authorized_key_identity_eq(a: authorized_key_identity(k: e), b: authorized_key_identity(k: o))))
 }
 
-// The join that a serving deployment must consult. Note the ORDER is not cosmetic: an account that
-// is not grounded cannot have its key population meaningfully compared, and a host still admitting
-// password login is not subsumed however good its key population looks. The expected population is the
-// principal's own projection of the roster (authorized_keys_for_account), never a caller-supplied list,
-// so no caller can ground access against a set the roster does not grant.
 fn ground_host_access(
   intent: FleetPrincipalIntent,
   standing: PosixAccountAllocationStanding,
@@ -148,16 +112,6 @@ fn ground_host_access(
   }
 }
 
-// desired = fleet_authorized_keys (the model's declared key set); observed = a live read of the
-// host's authorized_keys (an OBSERVATION effect, staged — the fixtures below are point-in-time
-// reads, not the live provider). The apply-grain POLICY is deliberately NOT resolved in this
-// module: authorized_keys is an EVERYTHING-ON-HOST observed scope (foreign keys are normal, not
-// anomalies), which is exactly the scope where membership_reconcile's wholesale-refuse policy
-// (membership_effects) would be wrong — a foreign key's refusal would block our owned upsert. That
-// is the conscious wholesale-vs-siblings-continue call the spine reserves to a human
-// (membership_effects_wholesale_refuse_policy_note); this module produces the PLAN grain only and
-// leaves the apply projection to that decision.
-
 fn host_authorized_keys_reconcile(observed: List<SshPublicKey>) -> MembershipPlan<SshPublicKey, HostAuthorizedKeysMemberAt> {
   host_authorized_keys_reconcile_with_ownership(
     observed: observed,
@@ -171,10 +125,6 @@ fn host_authorized_keys_reconcile_with_ownership(
 ) -> MembershipPlan<SshPublicKey, HostAuthorizedKeysMemberAt> {
   membership_plan_admitting_outcome(
     outcome: membership_reconcile(
-      // The host's authorized_keys here is the HOST-ADMINISTRATOR account's file (the ubuntu account the
-      // install provisions). Its desired set is that account's projection -- exactly the keys of the
-      // principals granted to it (operator, node-orch, fleet-automation) -- not a flat fleet list. A key on
-      // this account that no principal is granted to is therefore not desired, and (being unowned) refused.
       desired: authorized_keys_for_account(account: FleetAccountHostAdministrator),
       observed: observed,
       key_of: authorized_key_identity,
@@ -184,13 +134,6 @@ fn host_authorized_keys_reconcile_with_ownership(
     )
   )
 }
-
-// OBSERVED, not intended: a point-in-time read of ubuntu@192.168.1.221 ~/.ssh/authorized_keys, run
-// by the operator from the macbook 2026-07-24 (the macbook key is the one credential that reaches
-// srv3 today). node-orch@srv2 and briansrls@srv1 are out-of-band keys the fleet does not own;
-// macbook-m4 is reused from fleet_ssh_access (single authority) since it is byte-identical to the
-// declared operator key. This is a fixture standing in for the staged live observation provider,
-// marked so it is never mistaken for a desired/intent row.
 
 data srv3_observed_node_orch_srv2_key: SshPublicKey = node_orch_ssh_key
 
@@ -206,66 +149,19 @@ data srv3_observed_authorized_keys: List<SshPublicKey> = [
   operator_macbook_ssh_key,
 ]
 
-// OBSERVED read of ubuntu@192.168.1.196 ~/.ssh/authorized_keys (operator, macbook, 2026-07-24).
-// srv4 was installed via #7027 with fleet_authorized_keys in the seed, so it carries EXACTLY the
-// two declared fleet keys and nothing foreign — the CONVERGED control: reconciling it against
-// desired yields an empty plan (0 upsert / 0 teardown / 0 refusal). Both keys reused from
-// fleet_ssh_access (single authority).
-
 data srv4_observed_authorized_keys: List<SshPublicKey> = [
   operator_macbook_ssh_key,
   fleet_automation_ssh_key,
 ]
 
-// ==================================================================================================
-// OBSERVED (not intended) node-orch operator-account authorized_keys on srv1/srv2 -- OUT-OF-BAND
-// residue. Verified live by gentle-crab-832 2026-11-20; each host's ~/.ssh/authorized_keys.bak-20261120
-// holds the pre-edit form. The briansrls operator account on each host carries a node-orch PEER key with
-// a per-host from= source-address and a forwarding posture, each admitted by a named consumer. gunbc.fleet
-// .fleet_ssh_access grants the node-orch principal only to FleetAccountHostAdministrator (never
-// FleetAccountOperator), so these operator-account lines are deliberately OUT OF BAND -- recorded here, in
-// the module that owns authorized_keys ownership, as their declared home. srv1's node-orch@srv1 key is NOT
-// in the roster; this is its only home in the model -- a hand-written OBSERVED fixture exactly like
-// srv3_observed_briansrls_srv1_key above (an observed read, never a desired/intent row). Tailscale SSH was
-// on for srv1/srv2 and admitted these by tailnet identity, so the LAN-only from= was never enforced; it is
-// now off (sibling tailscale-ssh-off record), so from= is load-bearing and recorded before it is modeled.
-//
-// CONSUMPTION and the no-silent-undo guarantee: node_orch_operator_out_of_band_preserved() runs each
-// recorded key through authorized_key_ownership -- the SAME route the reconcile spine uses to decide a
-// teardown. A key the fleet does not own resolves Absent (none) -> OwnershipUnknown -> the spine REFUSES to
-// remove it (membership_reconcile MemberRemovalRefused), so the srv2 account's node-orch@srv1 line (srv1's
-// own key, absent from the roster) can never be silently torn down. srv1's line is the fleet-owned
-// node-orch@srv2 (node_orch_ssh_key): the wall does not protect an OWNED key on an account it is not granted
-// to, so srv1's line persists only while no converge is pointed at the operator account -- exactly the
-// condition the typed retirement names on each entry. from='s tailnet sources are recorded as references to the
-// fleet's EXISTING address authorities (product.network_topology NetworkEndpoint rows in
-// gunbc.fleet.fleet_intent_network) and its LAN source as the host's observed segment, not as a hand-typed comma string and not as an extdeps
-// AuthorizedKeyOption arm (a capability no executing route reads is speculative,
-// gunbc.design_argument::consumption); it becomes a typed option when an operator-account converge (the
-// first retirement trigger) actually consumes it. The admitting consumer and on-host backup path are
-// recorded as // comments on each fixture: no generic typed systemd-unit carrier models an arbitrary user
-// unit such as srv1-docker-tunnel.service, nor the srv2 docker-over-ssh sessions, so carrying them as
-// String fields would be data whose only purpose is commentary (gunbc.design_argument::source_annotations).
-// ==================================================================================================
-
 type NodeOrchOperatorOutOfBandEntry {
   host: HostIdentity,
   key: SshPublicKey,
   current_options: List<AuthorizedKeyOption>,
-  // NO LAN SOURCE IS AUTHORED HERE (removed 2026-12-07). The field was from_source_lan: NetworkSegment, bound to
-  // gunbc.fleet.fleet_intent_network operator_lan_segment (192.168.1.0/24), and nothing read it; after the
-  // 2026-12-03 renumber it named a segment no fleet host is on (srv2's line, read 2026-12-07, still carries
-  // from="192.168.1.0/24,100.69.18.126", so its LAN arm admits no current peer and only the tailnet arm works). A
-  // from= LAN source is a fact of the segment the host is on NOW, which the host reports about itself: the
-  // converge that retires these entries (trigger (a) below) derives it from that host's observed LAN binding
-  // (the default-route device's single IPv4 interface address, masked by its prefix -- the reading
-  // gunbc.fleet.site_pxe_edge_converge site_pxe_edge_lan_binding_of folds), not from a remembered segment row.
   from_source_tailnets: List<NetworkEndpoint>,
   retirement: DissolutionCondition,
 }
 
-// srv1's node-orch public key (node-orch@srv1, srv1's ~/.node-orch id_ed25519). NOT in fleet_ssh_access;
-// this is its declared home, held as an observed out-of-band fixture.
 data srv2_operator_observed_node_orch_srv1_key: SshPublicKey = SshPublicKey {
   algorithm: Ed25519,
   material: "AAAAC3NzaC1lZDI1NTE5AAAAIMIzI+97T4CY1FsAqAcZce4quloDCNAxLXFCoq16G17i",
@@ -276,16 +172,6 @@ fn node_orch_operator_out_of_band_retirement() -> DissolutionCondition {
   unbound_dissolution(description: "Retires when EITHER trigger fires: (a) a modeled converge writes the briansrls operator account's authorized_keys on srv1/srv2 -- these entries then move into that converge's desired set and from=/forwarding become typed AuthorizedKeyOptions consumed over its executing route; or (b) gunbc.fleet.fleet_ssh_access grants the node-orch principal to FleetAccountOperator -- the lines then become roster-owned via authorized_keys_for_account(FleetAccountOperator) and this out-of-band record is redundant.")
 }
 
-// srv1 (LAN 192.168.1.203) operator account: the fleet-authorized node-orch@srv2 key (reused
-// single-authority from fleet_ssh_access), observed out-of-band. from= widened 2026-11-20 to add srv2's
-// tailnet address 100.73.169.40; no-port-forwarding REMOVED.
-// ADMITTING CONSUMER: srv1-docker-tunnel.service -- srv2 user unit
-// `ssh -N -L /run/user/1000/srv1-docker.sock:/home/briansrls/.run/docker.sock srv1` (a stream-local -L
-// forward -- permitopen/permitlisten do not apply); backs the dashboard's srv1 docker context. It was
-// broken ~19:13-19:20Z until no-port-forwarding was removed from this line.
-// ON-HOST BACKUP: srv1:~/.ssh/authorized_keys.bak-20261120 (verified live by gentle-crab-832 2026-11-20).
-// The from= tailnet source references the fleet's own authority: srv2's tailnet endpoint (the peer that
-// authenticates to srv1 with this key); the LAN source is the host's observed segment (see the type above).
 data srv1_operator_node_orch_out_of_band_entry: NodeOrchOperatorOutOfBandEntry = NodeOrchOperatorOutOfBandEntry {
   host: operator_host_srv1,
   key: node_orch_ssh_key,
@@ -294,13 +180,6 @@ data srv1_operator_node_orch_out_of_band_entry: NodeOrchOperatorOutOfBandEntry =
   retirement: node_orch_operator_out_of_band_retirement(),
 }
 
-// srv2 operator account: srv1's node-orch@srv1 key, observed out-of-band. from= widened 2026-11-20 to add
-// srv1's tailnet address 100.69.18.126; no-port-forwarding KEPT.
-// ADMITTING CONSUMER: sessions on srv1 reaching srv2 as srv2-lan -> srv2.tailecbe08.ts.net (ssh and
-// `docker -H ssh://srv2-lan`); no port forwarding is performed, so no-port-forwarding is kept.
-// ON-HOST BACKUP: srv2:~/.ssh/authorized_keys.bak-20261120 (verified live by gentle-crab-832 2026-11-20).
-// The from= tailnet source references the fleet's own authority: srv1's tailnet endpoint (the peer that
-// authenticates to srv2 with this key); the LAN source is the host's observed segment (see the type above).
 data srv2_operator_node_orch_out_of_band_entry: NodeOrchOperatorOutOfBandEntry = NodeOrchOperatorOutOfBandEntry {
   host: operator_host_srv2,
   key: srv2_operator_observed_node_orch_srv1_key,
@@ -313,12 +192,6 @@ fn node_orch_operator_out_of_band_entries() -> List<NodeOrchOperatorOutOfBandEnt
   [srv1_operator_node_orch_out_of_band_entry, srv2_operator_node_orch_out_of_band_entry]
 }
 
-// The consumer / no-silent-undo route. Runs each recorded out-of-band key through the reconcile's own
-// ownership decision (authorized_key_ownership -> the membership spine's teardown gate) and returns the
-// entries the fleet does NOT own: for those, OwnershipUnknown makes the spine REFUSE the removal, so they
-// are structurally preserved against any future converge. srv1's fleet-owned line (node-orch@srv2) is
-// excluded here -- its
-// protection is the absence of an operator-account converge, which the typed retirement names.
 fn node_orch_operator_out_of_band_preserved() -> List<NodeOrchOperatorOutOfBandEntry> {
   filter(
     node_orch_operator_out_of_band_entries(),

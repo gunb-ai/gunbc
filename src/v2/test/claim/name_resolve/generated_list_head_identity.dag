@@ -28,26 +28,16 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A COMPILER-GENERATED LIST HEAD CARRIES THE IDENTITY OF std.algebra.FreeMonoid FROM CONSTRUCTION, AND
-// IS NEVER REBOUND THROUGH SOURCE VISIBILITY, SPELLING OR AN AUTHORED IMPORT (v2-namespace-cutover N2).
-// Every module here goes through the real native front end and resolver (native_test_context_from_ingest
-// then native_module_resolve_verdict, the route the census reads); only the source texts are supplied.
-
 data glh_algebra: String = "module std.algebra\n\ntype FreeMonoid<T> = Empty | Cons { head: T, tail: FreeMonoid<T> }\n"
 
-// The canonical declaration exists but refuses: its tail names nothing.
 data glh_algebra_refused: String = "module std.algebra\n\ntype FreeMonoid<T> = Empty | Cons { head: T, tail: Missing }\n"
 
-// A same-spelled declaration in another module, the candidate a spelling lookup would capture.
 data glh_foreign: String = "module v2.test.glh.foreign\n\ntype FreeMonoid<T> = | Nope\n"
 
-// Two list literals, one empty, and no import of std.algebra.
 data glh_no_import: String = "module v2.test.glh.user\n\ntype T = | A\n\nfn f(x: T) -> T {\n  let ys = [x, x]\n  let e = []\n  x\n}\n"
 
-// The same body, importing the foreign same-spelled FreeMonoid.
 data glh_foreign_import: String = "module v2.test.glh.user\n\nimport v2.test.glh.foreign { FreeMonoid }\n\ntype T = | A\n\nfn f(x: T) -> T {\n  let ys = [x, x]\n  let e = []\n  x\n}\n"
 
-// An AUTHORED use of FreeMonoid with no import: still a source name, still bound by the namespace rules.
 data glh_authored_unimported: String = "module v2.test.glh.user\n\ntype T = | A\n\nfn f(x: FreeMonoid<T>) -> T {\n  A\n}\n"
 
 fn glh_read(text: String, id: Symbol, path: String, root: SourceRootRef) -> DagSourceReadWitness {
@@ -93,7 +83,6 @@ fn glh_reason(v: Optional<NativeModuleResolveVerdict>) -> Symbol {
   }
 }
 
-// How many marked declaration references in the resolved module name `path`.
 fn glh_marked_references_to(v: Optional<NativeModuleResolveVerdict>, path: QualifiedName) -> Int {
   match v {
     Present { value: NativeModuleResolveAccepted { resolved: tree } } =>
@@ -115,22 +104,16 @@ fn glh_foreign_path() -> QualifiedName {
   [^v2, ^test, ^glh, ^foreign, ^FreeMonoid]
 }
 
-// THREE GENERATED HEADS PER USER MODULE: the two list literals, and the parameter-order list f's arrow
-// signature carries (v2.std.arrow_signature lowers it through the same producer, lower_list_introduction).
 fn glh_heads_in_user() -> Int {
   3
 }
 
-// (1) NO IMPORT IS NEEDED: both list literals resolve, and every generated head keeps its marked
-// reference to the canonical declaration.
 test fn generated_list_heads_resolve_without_an_import_holds() -> Bool {
   let v = glh_verdict(ingest: [glh_algebra_read(text: glh_algebra), glh_user_read(text: glh_no_import)])
   glh_reason(v: v) == ^glh_accepted
     && glh_marked_references_to(v: v, path: list_introduction_head_path()) == glh_heads_in_user()
 }
 
-// (2) A SAME-SPELLED IMPORT CANNOT CAPTURE THE HEAD: with a foreign FreeMonoid imported, both heads
-// still name std.algebra.FreeMonoid and none names the foreign one.
 test fn generated_list_heads_are_not_captured_by_a_same_spelled_import_holds() -> Bool {
   let v = glh_verdict(ingest: [glh_algebra_read(text: glh_algebra), glh_foreign_read(), glh_user_read(text: glh_foreign_import)])
   glh_reason(v: v) == ^glh_accepted
@@ -138,34 +121,26 @@ test fn generated_list_heads_are_not_captured_by_a_same_spelled_import_holds() -
     && glh_marked_references_to(v: v, path: glh_foreign_path()) == 0
 }
 
-// (3) THE SAME, WITH THE CANONICAL DECLARATION ABSENT: the visible same-spelled FreeMonoid is still not
-// the answer; the head refuses as a generated reference whose declaration the closure lacks.
 test fn generated_list_head_without_its_declaration_refuses_and_is_not_captured_holds() -> Bool {
   glh_reason(v: glh_verdict(ingest: [glh_foreign_read(), glh_user_read(text: glh_foreign_import)]))
     == ^resolve_reason_generated_reference_declaration_absent
 }
 
-// (4) NOTHING VISIBLE AT ALL: the same typed refusal, never unbound -- nothing the author wrote is unbound.
 test fn generated_list_head_without_its_declaration_is_not_unbound_holds() -> Bool {
   glh_reason(v: glh_verdict(ingest: [glh_user_read(text: glh_no_import)]))
     == ^resolve_reason_generated_reference_declaration_absent
 }
 
-// (5) THE CANONICAL DECLARATION REFUSED: the head refuses with that declaration's chain.
 test fn generated_list_head_carries_its_refused_declarations_chain_holds() -> Bool {
   glh_reason(v: glh_verdict(ingest: [glh_algebra_read(text: glh_algebra_refused), glh_user_read(text: glh_no_import)]))
     == ^resolve_reason_declarer_refused
 }
 
-// (6) THE RULE IS FOR GENERATED REFERENCES ONLY: an authored FreeMonoid with no import is still unbound.
 test fn an_authored_free_monoid_without_an_import_still_refuses_holds() -> Bool {
   glh_reason(v: glh_verdict(ingest: [glh_algebra_read(text: glh_algebra), glh_user_read(text: glh_authored_unimported)]))
     == ^resolve_reason_unbound_symbol
 }
 
-// (7) AT THE v2.std.list_introduction INTERFACE: the producer writes the marked reference, on the list
-// expression's own occurrence, and the reader recognises that form and NOT a bare spine spelling the
-// same path -- reading the spine would be the fallback from identity to spelling.
 fn glh_source() -> Node {
   node_with_occurrence_id(kind: ComputationNode { behavior: Transform }, children: [], occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 7 } })
 }
@@ -200,10 +175,6 @@ test fn list_introduction_head_is_marked_and_a_bare_spine_is_not_a_list_holds() 
     && !glh_is_present(o: list_introduction_elements_optional(node: glh_bare_spine_list()))
 }
 
-// (8) PAST RESOLVE, A LIST INTRODUCTION IS STILL NOT A CALL. Every declared fn carries a parameter-order
-// list and a body may carry list literals; with their heads marked, type inference's caller admission
-// must not read either as an application of std.algebra.FreeMonoid (v2.compiler.infer
-// infer_caller_admission_application_diags). The real assembly and infer, two parameters and a literal.
 data glh_two_params_and_a_literal: String = "module p\n\ntype T = | A\n\nfn f(x: T, y: T) -> T {\n  let ys = [x, y]\n  x\n}\n"
 
 test fn a_fn_with_generated_list_heads_passes_type_inference_holds() -> Bool {
@@ -213,11 +184,6 @@ test fn a_fn_with_generated_list_heads_passes_type_inference_holds() -> Bool {
   )) == ^accepted
 }
 
-// (9) THE CLOSURE OWNERSHIP CHECK AGREES WITH RESOLVE ABOUT WHAT IS A REFERENCE (v2.compiler.reference_closure).
-// A fn's parameter-order list is labels resolve never walks, so a module holding only declarations is
-// owned by a closure of itself; a body list literal IS a resolved reference to std.algebra.FreeMonoid, so
-// a closure that lacks its provider is ownerless at that head -- the generated-dependency acquisition
-// obligation (N2b) stated as a red that stays red until acquisition supplies the provider.
 data glh_declarations_only: String = "module v2.test.glh.user\n\ntype T = | A\n\nfn f(x: T, y: T) -> T {\n  x\n}\n\ndata d: T = A\n"
 
 fn glh_owned_by_itself(v: Optional<NativeModuleResolveVerdict>) -> Optional<ReferenceOwnership> {

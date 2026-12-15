@@ -13,40 +13,12 @@ import std.durable_exclusive_hold {
   DurableHoldHolderLiveness, HolderObservedDead, HolderObservedLive, HolderLivenessUnobservable,
 }
 
-// ── USING A GRANT IS A TRANSITION, NOT A READ ────────────────────────────────────────────────
-//
-// A lease grant says a holder MAY use a unit of capacity. It does not say how many uses are running
-// on it: a check that the grant is held, performed once per use, admits any number of concurrent uses
-// of one grant, and a holder that releases the grant while a use is still running frees capacity the
-// use is still consuming. Both were real in the serving front door's first shape (operator ruling on
-// gunbc#13129, 2026-10-03).
-//
-// So a use of a grant is REDEEMED: the resource's own gate (the party that actually lets the use
-// reach the resource) appends a redemption to a chain beside the grant's partition, by the same
-// compare-and-set every pool event is appended with, and the chain answers per grant reference:
-//
-//   Unredeemed -> InFlight { request, holder } -> UseEnded { request, outcome }
-//
-// Exactly one redemption can be admitted per reference, because a redemption is proposed only from
-// Unredeemed and is appended against the head it was decided at: two gates that read the same head
-// both propose, one append wins, the other is stale, re-reads, and finds InFlight. While InFlight the
-// grant's release belongs to the gate, not the holder (redemption_release_owner), and only the gate's
-// end-of-use transition moves it on. A gate that dies after redeeming leaves InFlight standing: the
-// grant stays held, attributed to that request and holder, and it is ended only on OBSERVED quiescence
-// (redemption_recovery) -- never by a timer, which would free capacity behind a possibly running use.
-//
-// This is a second chain on the same fabric event log, keyed beside the grant's partition, not a
-// second ledger: the grant's own history stays in the pool partition, and the redemption chain
-// carries only the facts the pool does not -- which use is running on which grant.
-
 data redemption_event_schema: String = "capacity-redemption-event/v1"
 
 type RedemptionEvent
   = GrantRedeemed { reference: NonEmptyStr, request: NonEmptyStr, holder: NonEmptyStr }
   | GrantUseEnded { reference: NonEmptyStr, request: NonEmptyStr, outcome: NonEmptyStr }
 
-// THE CHAIN'S PARTITION IS DERIVED FROM THE GRANT'S, never authored: a gate holding a pool partition
-// can name exactly one redemption chain for it, and no pool partition has this prefix.
 fn redemption_partition_of(pool_partition: PartitionId) -> PartitionId {
   join(["redemption:", pool_partition as String], "") as PartitionId
 }
@@ -105,11 +77,6 @@ fn redemption_event_decode(text: String) -> EventDecode<RedemptionEvent> {
   chain_event_decode(text: text, schema: redemption_event_schema, kind_decode: fn(doc, word) { redemption_event_kind_decode(doc: doc, word: word) })
 }
 
-// ── The state of one grant's use ─────────────────────────────────────────────────────────────
-
-// A CHAIN THAT SAYS TWO CONTRADICTORY THINGS ABOUT ONE REFERENCE IS NOT A STATE. Every arm the fold
-// cannot reach from Unredeemed by the transitions above is reported as corrupt with the event that
-// broke it, never resolved in favour of either reading.
 type RedemptionState
   = Unredeemed
   | InFlight { request: NonEmptyStr, holder: NonEmptyStr, redeemed_at: EpochSecs, by: EventId }
@@ -162,8 +129,6 @@ fn redemption_state_of(walk: ChainWalk<RedemptionEvent>, reference: NonEmptyStr)
   }
 }
 
-// ── Proposals: what may be appended, decided against one head ────────────────────────────────
-
 type RedemptionRefusal
   = GrantAlreadyRedeemed { request: NonEmptyStr, holder: NonEmptyStr }
   | GrantUseAlreadyEnded { request: NonEmptyStr }
@@ -197,8 +162,6 @@ fn redemption_state_refusal(state: RedemptionState) -> RedemptionRefusal? {
   }
 }
 
-// REDEEM ONLY FROM UNREDEEMED. A replayed or concurrent redemption of one grant finds it in flight
-// (or ended) and refuses naming the use that holds it; it never starts a second use.
 fn propose_redemption(state: RedemptionState, head: HeadExpectation, partition: PartitionId, at: EpochSecs, actor: NonEmptyStr, reference: NonEmptyStr, request: NonEmptyStr, holder: NonEmptyStr) -> RedemptionProposal {
   match redemption_state_refusal(state: state) {
     Present { value: why } => RedemptionRefused { cause: why }
@@ -210,8 +173,6 @@ fn propose_redemption(state: RedemptionState, head: HeadExpectation, partition: 
   }
 }
 
-// END ONLY THE USE THAT IS RUNNING. A second end, or an end naming another request, refuses -- which
-// is what makes the release that follows an end happen once.
 fn propose_use_end(state: RedemptionState, head: HeadExpectation, partition: PartitionId, at: EpochSecs, actor: NonEmptyStr, reference: NonEmptyStr, request: NonEmptyStr, outcome: NonEmptyStr) -> RedemptionProposal {
   match state {
     InFlight { request: running, holder: _, redeemed_at: _, by: _ } =>
@@ -241,12 +202,6 @@ fn redemption_refusal_wire(r: RedemptionRefusal) -> String {
   }
 }
 
-// ── Who may release the grant ────────────────────────────────────────────────────────────────
-
-// WHILE A USE IS IN FLIGHT THE HOLDER MAY NOT RELEASE. The gate that redeemed it owns the release and
-// performs it after the use's end is recorded. An unreadable or contradictory chain refuses the
-// release too: releasing behind a use that may be running is the oversubscription this exists to
-// prevent, and a held seat is the fail-closed direction.
 type RedemptionReleaseOwner
   = ReleaseOpen
   | ReleaseOwnedByGate { request: NonEmptyStr, holder: NonEmptyStr }
@@ -262,18 +217,6 @@ fn redemption_release_owner(state: RedemptionState) -> RedemptionReleaseOwner {
   }
 }
 
-// ── Recovery after the gate dies ─────────────────────────────────────────────────────────────
-
-// A USE WHOSE GATE DIED STAYS IN FLIGHT, HELD AND CHARGED, UNTIL ITS QUIESCENCE IS OBSERVED. The
-// redemption record is the attribution -- which request, through which holder, since when -- so the
-// held capacity is charged to that use rather than becoming nobody's. Only an observation that the use
-// is quiescent lets recovery end it, after which the ordinary release follows.
-//
-// NEVER-REDEEMED AND ALREADY-ENDED ARE DIFFERENT STATES AND RECOVERY KEEPS THEM APART (ruling on
-// gunbc#13129 at e544220f602). An Unredeemed grant has had no use: it still belongs to its holder,
-// who may present it or release it, and recovery has nothing to do with it -- releasing it would
-// revoke an untouched grant. Only UseEnded owes a release: its use is over and the gate's release may
-// not have landed.
 type RedemptionRecovery
   = RecoveryNoUseToRecover
   | RecoveryReleaseOwed { request: NonEmptyStr }

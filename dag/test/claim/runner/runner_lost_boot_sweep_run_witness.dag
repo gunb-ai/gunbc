@@ -57,8 +57,6 @@ data org: GitHubOrganizationRef = GitHubOrganizationRef { login: "gunb-ai" }
 
 fn the_host() -> ManagedHost? { first(managed_hosts()) }
 
-// A boot identity exists only through host_boot_id_of_capture_run over a KernelBootId, so every fixture takes
-// the real route; an unconstructible id reads as the empty name, which no assertion below accepts.
 fn kernel_boot(id: String) -> HostCaptureRunIdentity {
   match uuid_of(text: id) {
     Present { value: u } => KernelBootId { boot_id: u }
@@ -83,9 +81,6 @@ fn listing(names: List<String>) -> RestResult<OrganizationRunnerListWire> {
   } }
 }
 
-// THE SUPPLIED SEALED POPULATION: a width of 2 and the supplied labels, because the host's offer is not
-// yet in the fleet catalog. It supplies a width to a restricted constructor, so it is itself a boundary:
-// admit_callers-restricted to run_sweep, which is restricted to the terminal claims that sweep over it.
 fn supplied_population(host: HostControlStanding, id: String) -> SuppliedPopulation admit_callers: [
   decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "run_sweep"),
   decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "plan_over"),
@@ -97,8 +92,6 @@ fn supplied_population(host: HostControlStanding, id: String) -> SuppliedPopulat
   }
 }
 
-// THE CAUSE OF EACH NON-SWEEP OUTCOME IS ITS OWN ARM: a malformed current id, an unmanaged host and a
-// refused population are three different facts, and none borrows another's refusal.
 type SuppliedPopulation
   = SuppliedPopulationBuilt { standing: CurrentServicePopulationStanding }
   | SuppliedPopulationMalformedBoot
@@ -109,9 +102,6 @@ type SuppliedSweep
   | SuppliedHostNotManaged
   | SuppliedPopulationNotDerived { refusal: CurrentServicePopulationRefusal }
 
-// THE SWEEP UNDER THE RUN'S OWN AUTHORITY, over a SUPPLIED listing (a witness discriminates at one
-// interface): sweep_host_standing is the run's own host derivation, the labels are supplied because the
-// host has no fleet offer today.
 fn run_sweep(m: ManagedHost, authority: GitHubCredentialAuthority, current: String, names: List<String>) -> SuppliedSweep admit_callers: [
   decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_run_sweeps_stale_registrations_under_the_declared_installation"),
   decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "one_receipt_line_per_runner_and_any_refusal_fails_the_run"),
@@ -134,8 +124,6 @@ fn run_sweep(m: ManagedHost, authority: GitHubCredentialAuthority, current: Stri
 
 data capture_boot_id: String = "aaaaaaaa-0000-4000-8000-000000000001"
 
-// A FIXTURE THAT SUPPLIES A READING IS A BOUNDARY: observed_on names the host's boot by assertion, so it is
-// admit_callers-restricted to the terminal claims below and its one mint is admitted to it by name.
 fn observed_on(host: String, id: String) -> CurrentBootObservation admit_callers: [
   decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_admitted_envelope_on_the_observed_boot_yields_exactly_that_boot"),
   decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_authentic_capture_of_an_earlier_boot_refuses"),
@@ -153,9 +141,6 @@ fn observed_on(host: String, id: String) -> CurrentBootObservation admit_callers
   }
 }
 
-// THE CAPTURE RECORDS A BOOT AND THE HOST'S OWN OBSERVATION ESTABLISHES THE CURRENT ONE (review 82195,
-// then the HOLD at 82eaac6e). Positive control: a closed envelope bound to the swept host, joined to an
-// observation of the same host and boot, yields exactly the boot it carries, and not new_boot_id.
 test fn an_admitted_envelope_on_the_observed_boot_yields_exactly_that_boot() -> Bool {
   match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
     LostBootCurrentPresent { host: h, boot: b } => (h as String) == "mtcollins1" && (b.boot_id as String) == capture_boot_id && (b.boot_id as String) != new_boot_id
@@ -163,8 +148,6 @@ test fn an_admitted_envelope_on_the_observed_boot_yields_exactly_that_boot() -> 
   }
 }
 
-// RED: an authentic closed capture of boot A, the host now on boot B. The capture is not the current
-// boot, so the sweep refuses and the live B registrations never become deletion subjects.
 test fn an_authentic_capture_of_an_earlier_boot_refuses() -> Bool {
   match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: new_boot_id)) {
     LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "now on boot") && string_contains(s: c, pattern: new_boot_id)
@@ -172,8 +155,6 @@ test fn an_authentic_capture_of_an_earlier_boot_refuses() -> Bool {
   }
 }
 
-// REDS: an observation of another host, an unobserved boot and the production observer (which has no
-// route in a fleet-converge run) each refuse, even over an envelope that is otherwise admitted.
 test fn a_missing_or_foreign_current_boot_observation_refuses() -> Bool {
   (match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtjade1", id: capture_boot_id)) {
     LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "not mtcollins1")
@@ -187,8 +168,6 @@ test fn a_missing_or_foreign_current_boot_observation_refuses() -> Bool {
   })
 }
 
-// REDS: an open envelope, a failed install, an envelope bound to another machine and an empty capture
-// each refuse with their own cause before any credential is read, over an observation that matches.
 test fn an_envelope_that_does_not_establish_runner_host_up_refuses() -> Bool {
   (match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: begin_line, observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
     LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "not a closed envelope")
@@ -205,7 +184,6 @@ test fn an_envelope_that_does_not_establish_runner_host_up_refuses() -> Bool {
   })
 }
 
-// A missing or unreadable envelope, and a blank host or path, refuse; none is defaulted.
 test fn a_missing_envelope_or_blank_input_refuses() -> Bool {
   (match lost_boot_current_input(host: "mtcollins1", capture_path: "/tmp/gunbc_no_such_capture_dir/capture.txt", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
     LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "unreadable")
@@ -219,9 +197,6 @@ test fn a_missing_envelope_or_blank_input_refuses() -> Bool {
   })
 }
 
-// THE PAIRING CLAIM: a SUCCESSFUL file read reaches the admission consumer. The capture is written to a
-// real file and lost_boot_current_input reads it back, so deleting the read-to-admission route makes
-// this fail where the supplied-text claims above would stay green.
 test fn a_capture_read_from_a_file_reaches_the_admission() -> Bool {
   let path = "/tmp/gunbc_lbs_capture_pairing.txt"
   let wrote = Filesystem.Write(path: path, content: closed(install_exit: "0", machine: "aarch64"))
@@ -234,8 +209,6 @@ test fn a_capture_read_from_a_file_reaches_the_admission() -> Bool {
   })
 }
 
-// THE HOST ENTERS ONLY THROUGH ITS managed_host ROW: a managed host binds, a name no row carries is
-// not managed rather than defaulted into a standing.
 test fn the_host_enters_only_through_its_managed_row() -> Bool {
   (match the_host() {
     Absent => false
@@ -249,10 +222,6 @@ test fn the_host_enters_only_through_its_managed_row() -> Bool {
   })
 }
 
-// STALE SELECTED, CURRENT UNTOUCHED, over the run's own authority, and the selected registration
-// carries the boot id that made it stale (the SlotLostBoot payload) and the DECLARED installation --
-// condition (4): an authority for another installation yields a registration for that installation,
-// which ensure_jit_runner_deregistered refuses, so the declared pair is what the run must supply.
 test fn the_run_sweeps_stale_registrations_under_the_declared_installation() -> Bool {
   match the_host() {
     Absent => false
@@ -298,9 +267,6 @@ fn other_installation_authority() -> GitHubCredentialAuthority {
   }
 }
 
-// PER-RUNNER AGGREGATION: a refusal is a refused line naming its runner and fails the run; no
-// selection (every listed name current or foreign) is a passing run whose untouched names still get
-// one line each.
 test fn one_receipt_line_per_runner_and_any_refusal_fails_the_run() -> Bool {
   match the_host() {
     Absent => false
@@ -338,12 +304,6 @@ SuppliedPopulationNotDerived { refusal: _ } => false
   }
 }
 
-// PAIRING OBLIGATION (gunbc.design_argument::witness_one_interface): the witnesses above SUPPLY a population; this claim is the last execution
-// of the mode's REAL route -- sweep_host_standing -> current_service_population (the host's committed
-// width). The sealed population is refused at construction when the width cannot be derived, so a sweep
-// cannot be called at all; the claim asserts the route's standing equals the independent
-// gunbc_runner_committed_width reading, whichever arm the host is in today. RED: a route that yields a
-// population while the width is unresolved (or refuses a derived one) fails this.
 test fn the_real_route_population_follows_the_committed_width() -> Bool {
   match the_host() {
     Absent => false
@@ -371,9 +331,6 @@ test fn the_real_route_population_follows_the_committed_width() -> Bool {
   }
 }
 
-// A WRONG CAUSE MUST NOT PASS AS "REFUSED". A malformed current boot id is SuppliedBootMalformed -- not a
-// host-control refusal, not an unmanaged host; a well-formed one over a controlled host yields a sweep.
-// RED: any borrowed arm for the malformed id fails the first conjunct.
 test fn each_non_sweep_outcome_names_its_own_cause() -> Bool {
   match the_host() {
     Absent => false
@@ -392,9 +349,6 @@ test fn each_non_sweep_outcome_names_its_own_cause() -> Bool {
   }
 }
 
-// THE SWEEP'S LISTING IS THE SHARED ROSTER READ'S, AND ONLY AN OBSERVED ROSTER SERVES IT. RED: a partial
-// roster passed through as a listing lets a runner on an unread page read as absent. Positive control: an
-// observed roster becomes the listing, ids and names intact.
 fn roster_report(e: OrganizationRunnerRosterEvidence) -> OrganizationRunnerRosterReport {
   OrganizationRunnerRosterReport { evidence: e, pages: [], pages_read: 0, disputed_ids: [], note: "n" }
 }
@@ -420,11 +374,6 @@ test fn a_selection_above_the_step_ceiling_refuses_before_any_deletion() -> Bool
     && string_contains(s: sweep_ceiling_refusal_text(selected: 41), pattern: "nothing was deregistered")
 }
 
-// THE PLAN CONTROLS: sweep_plan is the production call (sweep_and_deregister's only route to a
-// SweepSelection), run here over a SUPPLIED roster report for the host named EXPLICITLY as mtcollins1,
-// never first(managed_hosts()). Zero deletion requests on partial coverage, an unavailable roster or an
-// over-ceiling selection is established at this PLAN boundary: the refusal arm carries no selection, and
-// the only deletion entry takes one. It is not observed at the effect (lost_boot_sweep_effect_pairing_frontier).
 fn mtcollins1_host() -> ManagedHost? { first(filter(managed_hosts(), h => (h.host as String) == (operator_host_mtcollins1 as String))) }
 
 type SuppliedPlan
@@ -452,9 +401,6 @@ fn plan_over(m: ManagedHost, report: OrganizationRunnerRosterReport) -> Supplied
   }
 }
 
-// THE ADMITTED BOOT TRAVELS FROM THE JOIN INTO THE POPULATION: the production order (lost_boot_sweep_wet)
-// is admission, then host standing, then the sealed population over the ADMITTED boot, then sweep_plan.
-// No fixture boot is substituted after the join; a refused admission produces no plan at all.
 fn plan_after_admission(m: ManagedHost, capture: String, observed: CurrentBootObservation, report: OrganizationRunnerRosterReport) -> SuppliedPlan admit_callers: [
   decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_earlier_boot_capture_admits_no_plan_over_a_live_registration"),
   decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_observed_boot_capture_plans_exactly_the_stale_registration"),
@@ -520,8 +466,6 @@ test fn an_over_ceiling_selection_plans_no_deletion() -> Bool {
   }
 }
 
-// THE REVIEWED COMPOSITION, through the production order. Capture A, the host now on B, A and B both
-// listed: admission refuses and no plan exists, so the live B registration cannot become a subject.
 test fn an_earlier_boot_capture_admits_no_plan_over_a_live_registration() -> Bool {
   match mtcollins1_host() {
     Absent => false
@@ -534,8 +478,6 @@ test fn an_earlier_boot_capture_admits_no_plan_over_a_live_registration() -> Boo
   }
 }
 
-// POSITIVE CONTROL: capture and observation agree on one boot, and that boot (not a fixture value) is the
-// population's. The stale registration is the selected subject; the exact live one is untouched.
 test fn an_observed_boot_capture_plans_exactly_the_stale_registration() -> Bool {
   match mtcollins1_host() {
     Absent => false
@@ -550,8 +492,6 @@ test fn an_observed_boot_capture_plans_exactly_the_stale_registration() -> Bool 
   }
 }
 
-// ── F3: the host-read current-boot observer ─────────────────────────────────────────────────────
-
 fn verdict_cause(v: BootIdReadVerdict) -> String {
   match v {
     BootIdReadUnreadable { cause: c } => c
@@ -563,7 +503,6 @@ fn read_out(stdout: String, success: Bool) -> BootIdReadVerdict {
   boot_id_read_verdict(host: "mtcollins1", read: HostOperationObserved { stdout: stdout, success: success, stderr: none })
 }
 
-// The host's answer, newline included, is the boot it names; the id is the one it printed.
 test fn a_host_boot_id_read_establishes_that_boot() -> Bool {
   match read_out(stdout: concat(new_boot_id, "\n"), success: true) {
     BootIdReadEstablished { boot: b } => (b.boot_id as String) == new_boot_id
@@ -571,8 +510,6 @@ test fn a_host_boot_id_read_establishes_that_boot() -> Bool {
   }
 }
 
-// REDS: a failed exit, a refused operation, empty stdout and a non-uuid each leave the boot unobserved with its
-// own cause; none becomes a boot.
 test fn a_failed_refused_or_malformed_boot_id_read_establishes_no_boot() -> Bool {
   string_contains(s: verdict_cause(v: read_out(stdout: new_boot_id, success: false)), pattern: "exited unsuccessfully")
     && string_contains(s: verdict_cause(v: read_out(stdout: "", success: true)), pattern: "not a uuid")
@@ -580,7 +517,6 @@ test fn a_failed_refused_or_malformed_boot_id_read_establishes_no_boot() -> Bool
     && string_contains(s: verdict_cause(v: boot_id_read_verdict(host: "mtcollins1", read: HostOperationRefused { operation: "ProcfsReadBootId", reason: "no transport" })), pattern: "was refused")
 }
 
-// No transport is no observation: the production wet entry holds none today, so the sweep stays gated.
 test fn no_transport_leaves_the_current_boot_unobserved() -> Bool {
   match lost_boot_observe_current_boot(transport: none) {
     CurrentBootUnobserved { cause: c } => string_contains(s: c, pattern: "no host-bound transport")
@@ -588,14 +524,6 @@ test fn no_transport_leaves_the_current_boot_unobserved() -> Bool {
   }
 }
 
-// THE PAIRING CLAIM: the real observer's continuation runs over the REAL host-bound transport to
-// mtcollins1 and its own mint produces the evidence the join consumes. Host-bound transport replaces the
-// old bare LocalShell (which named no managed host -- the defect #14738 closed): the evidence's host is
-// read from the bound transport, so the only way to mint mtcollins1's evidence is to hold a transport to
-// mtcollins1. The read outcome is the supplied boundary of the hermetic witnesses (the production route is
-// lost_boot_observe_current_boot, whose only continuation this is); deleting the dispatch in
-// lost_boot_observed_over makes this fail, and the full production dispatch over the bound transport is
-// the claim below.
 test fn the_real_observer_route_mints_evidence_the_join_consumes() -> Bool {
   match mtcollins1_bound_transport() {
     Absent => false
@@ -612,11 +540,6 @@ test fn the_real_observer_route_mints_evidence_the_join_consumes() -> Bool {
   }
 }
 
-// THE PAIRING CLAIM (host-bound, #14738): the real observer runs the real operation over a host-bound
-// transport and names the bound host in what it reads. The hermetic FleetSsh context has no reachable
-// mtcollins1, so the real read is unsuccessful and its cause names the bound host; only the dispatch over
-// the bound transport can produce that cause (the no-transport arm names no host), so deleting the
-// dispatch makes this fail. The mint over a successful read is the claim above.
 test fn the_real_observer_route_reads_over_the_bound_transport_as_its_host() -> Bool {
   match mtcollins1_bound_transport() {
     Absent => false
@@ -628,8 +551,6 @@ test fn the_real_observer_route_reads_over_the_bound_transport_as_its_host() -> 
   }
 }
 
-// The host-bound transport to mtcollins1, built the way production builds the target (fleet_locus_ssh_target)
-// over the hermetic sealed context, then joined to its managed host by host_bound_transport_of.
 fn mtcollins1_bound_transport() -> HostBoundTransport? admit_callers: [
   decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_real_observer_route_reads_over_the_bound_transport_as_its_host"),
   decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_real_observer_route_mints_evidence_the_join_consumes"),
@@ -648,12 +569,6 @@ fn mtcollins1_bound_transport() -> HostBoundTransport? admit_callers: [
   }
 }
 
-// ── F4: the read-only arm, and the gate on the deleting arm ─────────────────────────────────────
-
-// THE DRY RUN'S RECEIPT IS THE DELETING ARM'S OWN PLAN, RECORDED. Through the production order -- the capture joined to
-// the observation, the host's managed row, the population over the ADMITTED boot, sweep_plan -- the receipt names the
-// admitted boot first, the stale registration as the one the deleting arm would deregister, the live one as untouched,
-// and ends stating that no deletion was requested.
 test fn the_dry_run_receipt_records_the_admitted_boot_the_plan_and_no_deletion() -> Bool {
   match mtcollins1_host() {
     Absent => false
@@ -691,8 +606,6 @@ test fn a_refused_dry_run_plan_still_records_the_admitted_boot() -> Bool {
   }
 }
 
-// THE DELETING ARM IS GATED BY ITS DECLARED STANDING, and the gate's refusal says so; admitting it is a change to the
-// row, which turns this claim red.
 test fn the_deleting_arm_is_gated_until_the_go() -> Bool {
   match lost_boot_sweep_apply_standing {
     SweepApplyGated { reason: r } => string_contains(s: r as String, pattern: "GATED") && string_contains(s: r as String, pattern: "nothing was read or deleted")
@@ -700,9 +613,6 @@ test fn the_deleting_arm_is_gated_until_the_go() -> Bool {
   }
 }
 
-// WITHOUT A HOST, OR WITHOUT THE TOKEN THAT READS THE HOST'S RUNNING-OS RECEIPT (its per-boot pin), THE LIVE
-// OBSERVATION IS UNOBSERVED AND MINTS NOTHING; the join then refuses. This run holds neither, so nothing is read or
-// contacted.
 test fn the_live_observation_without_its_inputs_is_unobserved() -> Bool {
   (match lost_boot_live_observation(host: "", token: none) {
     CurrentBootUnobserved { cause: c } => string_contains(s: c, pattern: "is unset")

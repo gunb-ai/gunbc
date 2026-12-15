@@ -1,0 +1,17 @@
+module gunbc.planning.piece.vm_service
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece.dedicated_kernel_dependency_build_in_the_vm { dedicated_kernel_dependency_build_in_the_vm }
+import gunbc.planning.piece.failure_billing_outcomes { failure_billing_outcomes }
+import gunbc.planning.piece.guest_workspace_root_supplied_at_spawn { guest_workspace_root_supplied_at_spawn }
+import gunbc.planning.piece.isolation_profile_is_a_canonical_set { isolation_profile_is_a_canonical_set }
+import gunbc.planning.piece.service_evidence_capture { service_evidence_capture }
+import gunbc.planning.piece.serving_liveness_route_withdrawal { serving_liveness_route_withdrawal }
+
+data vm_service: Piece = Piece {
+  id: pid(s: "vm-service"),
+  name: "The VM service runs on our own fleet",
+  produces: [creates(module_path: "test.claim.closing.vm_service")],
+  needs: [dedicated_kernel_dependency_build_in_the_vm.id, failure_billing_outcomes.id, guest_workspace_root_supplied_at_spawn.id, isolation_profile_is_a_canonical_set.id, service_evidence_capture.id, serving_liveness_route_withdrawal.id],
+  checks: [owed_tests(module_path: "test.claim.closing.vm_service")],
+}

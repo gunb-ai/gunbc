@@ -34,40 +34,6 @@ import gunbc.cloudflare.r2_staged_transfer {
 }
 import gunbc.fabric.fabric_storage_wire { reading_words, decode_reading }
 
-// A std.fabric_storage HEAD WHOSE STORE IS ONE R2 OBJECT (docs/plans/fabric-storage.md (deleted 2026-11-08) step 4B). One head
-// is one R2 object; its body is the head reading in the fabric wire's own words
-// (gunbc.fabric.fabric_storage_wire reading_words), so the R2 head and the served file store spell a head one
-// way. The compare-and-set is R2's conditional PutObject (extdeps.cloudflare.r2
-// r2_put_object_conditional_standing): a writer reads the head and its entity tag, compares the object
-// it built on (fabric_head_admits), and puts the successor generation with If-Match on that tag -- or
-// If-None-Match: * when it expects the head absent. A 412 is the lost race, never a fault.
-//
-// FOUR BOUNDARIES THIS MODULE HOLDS BY CONSTRUCTION:
-//   * ONE HEAD, ONE LOCATOR. R2HeadBinding is sole_constructor and carries a single locator (endpoint,
-//     bucket, key) with separate read and write credentials; every transfer target is derived from it
-//     inside the operation, so a head cannot be read from one object and written to another.
-//   * AN AMBIGUOUS PUT IS NOT "UNREACHABLE". A put with no verdict (5xx, no status) may have committed,
-//     so it is Uncertain{R2HeadUnanswered} carrying the attempted successor, reconciled only by a
-//     readback of the same bound head: the attempted successor is an advance; another object at the
-//     successor's own generation is a move; anything else, a later generation included, stays unknown
-//     (the OriginPutOutcomeUnknown precedent). A store that answered and refused, on a put or a get, is
-//     store-refused, kept apart from no answer (gunbc.cloudflare.r2_staged_transfer R2Fetch).
-//   * THE LINEARIZABILITY GROUND GATES THE PROJECTION. The raw outcome is this module's own type. It
-//     becomes a std.fabric_storage FabricHeadAdvance only through r2_head_fabric_advance, which
-//     requires a sealed R2HeadCasAdmitted -- minted only when the concurrent If-Match guarantee is
-//     grounded -- cited upstream or observed by this repository's race probe receipt
-//     (gunbc.cloudflare.r2_conditional_put_race_probe r2_conditional_put_linearizability_ground). So no
-//     consumer can treat an R2 head as a linearization point on the strength of a bet.
-//   * STAGING IS CLEANED UP AND ITS RESIDUE IS A FACT. The transport discharges every directory it does
-//     not hand over; this module releases the ones it is handed and the put's own. Custody
-//     (r2_staged_transfer R2StagingCustody) is reported beside every outcome and every standalone read,
-//     and never erases a commit that happened.
-//
-// WHAT THIS IS NOT: an object store. A head names an object some realization holds; never publishing a
-// head over a missing object is owed by the composed R2 realization (objects and heads behind one
-// binding), the named next change, before it projects through r2_head_fabric_advance.
-
-// ── THE CAS GROUND, AND THE SEALED ADMISSION ───────────────────────────────────────────────────
 type R2HeadCasGround sole_constructor {
   conditional_headers: CitedFigureStanding
   linearizability: CitedFigureStanding
@@ -88,8 +54,6 @@ type R2HeadCasAdmission
   = R2HeadCasAdmittedArm { admitted: R2HeadCasAdmitted }
   | R2HeadCasNotGrounded { read_obligation: NonEmptyStr }
 
-// A HALF IS GROUNDED WHEN IT OWES NO READ: cited to an external authority or observed by a receipt
-// (extdeps.external_authority cited_figure_read_obligation answers that for every arm).
 fn r2_head_cas_admission(ground: R2HeadCasGround) -> R2HeadCasAdmission {
   match cited_figure_read_obligation(standing: ground.conditional_headers) {
     Present { value: o } => R2HeadCasNotGrounded { read_obligation: o }
@@ -101,7 +65,6 @@ fn r2_head_cas_admission(ground: R2HeadCasGround) -> R2HeadCasAdmission {
   }
 }
 
-// ── THE BINDING: ONE LOCATOR, TWO CREDENTIALS ──────────────────────────────────────────────────
 type R2HeadCredential {
   access_key_id: NonEmptyStr
   token_value: SecretRef
@@ -141,8 +104,6 @@ fn r2_head_body_reading(text: String) -> FabricHeadReading? {
   }
 }
 
-// What one read of the head object established: the reading, and the tag the next put must match.
-// An absent object is FabricHeadAbsent with no tag; the next put is create-only.
 type R2HeadObserved
   = R2HeadObservedAbsent
   | R2HeadObservedAt { reading: FabricHeadReading, tag: ObjectEntityTag }
@@ -156,9 +117,6 @@ fn r2_head_observed_reading(observed: R2HeadObserved) -> FabricHeadRead {
   }
 }
 
-// THE FETCHED BODY AND TAG, CLASSIFIED. Pure, so every arm is reachable from a fixture. A present head
-// object with no entity tag cannot be compared-and-set, and a body that is not a head reading is not
-// this protocol; both refuse, never default.
 fn r2_head_observed_of(fetch: R2Fetch, body: String?) -> R2HeadObserved {
   match fetch {
     R2FetchObjectAbsent { staging: _ } => R2HeadObservedAbsent
@@ -182,14 +140,11 @@ fn r2_head_observed_of(fetch: R2Fetch, body: String?) -> R2HeadObserved {
   }
 }
 
-// ── THE RAW OUTCOME, THIS MODULE'S OWN TYPE ────────────────────────────────────────────────────
 type R2HeadSettled
   = R2HeadAdvancedTo { object: FabricObjectRef, generation: CasGeneration }
   | R2HeadMovedFrom { expected: FabricHeadExpectation, observed: FabricHeadReading }
   | R2HeadStoreRefused { fault: FabricStorageFault }
 
-// THE ADVANCE PLAN, PURE: from what was observed and what the writer expects, either a settled
-// outcome with nothing written, or the successor reading to put under its precondition.
 type R2HeadAdvancePlan
   = R2HeadAdvanceSettledUnwritten { settled: R2HeadSettled }
   | R2HeadAdvancePut { successor: FabricHeadReading, precondition: ObjectPutPrecondition }
@@ -220,9 +175,6 @@ fn r2_head_advance_plan(expected: FabricHeadExpectation, observed: R2HeadObserve
   }
 }
 
-// THE ADVANCE'S STAGING CUSTODY: one advance may clean up as many as three directories (the first
-// observe, the staged successor body, the readback), so its custody is the list of every directory
-// left behind, composed by concatenation -- a later residue is never shadowed by an earlier one.
 type R2HeadStagingCustody {
   residue_paths: List<NonEmptyStr>
 }
@@ -239,25 +191,6 @@ fn r2_head_staging_join(a: R2HeadStagingCustody, b: R2HeadStagingCustody) -> R2H
   R2HeadStagingCustody { residue_paths: concat(a.residue_paths, b.residue_paths) }
 }
 
-// THE HEAD ADVANCE IS ONE DELIVERY (node execution-uncertainty-one-carrier). A known advance (advanced
-// to the successor, moved-from, or a refusal the store itself answered) is Answered{R2HeadSettled,
-// Finished}; an advance the put may have committed but no readback established is Uncertain, carrying its
-// reconciliation context (the expected head and the attempted successor, both known BEFORE the send) as
-// the carrier's typed N R2HeadUnanswered; the transport that proves the request never left is
-// ProvenNotSent{R2HeadUnanswered}. Uncertainty is reconciled only by a readback of the same bound head
-// (r2_head_result_of), never by a blind re-advance, and never by a lease running out. The write-credential
-// and staging custody ride BESIDE the carrier on the record, because every arm owes them. The old
-// Known|OutcomeUnknown coproduct and its classifier are gone; consumers read the carrier.
-// THE ADVANCE IS A PROCESS, NOT ONE DELIVERY (node execution-uncertainty-one-carrier; manager ruling). A
-// LOCAL precondition can refuse before anything is sent -- no private directory could be minted, the
-// staging write failed -- and that is a PRECONDITION step BESIDE the carrier, never a delivery state.
-// Claiming such a refusal was the store answering (an earlier shape used settled R2HeadStoreRefused for a
-// mktemp failure) is the defect this removes: no PUT was attempted, so the store never answered.
-// Likewise r2_head_advance_plan can decide an outcome from the OBSERVED head without any PUT: a refused
-// initial read, a locally exhausted generation space, or an observed head the expectation does not admit
-// (a legitimate move). Each establishes a domain outcome, but nothing was sent, so it is an UNWRITTEN step
-// BESIDE the carrier carrying the typed outcome (R2HeadStoreRefused / R2HeadMovedFrom) -- not a delivery.
-// Only r2_head_result_of, which runs after a PUT was attempted, puts an outcome ON the carrier.
 type R2HeadAdvanceVerdict
   = R2HeadPreconditionRefused { cause: NonEmptyStr }
   | R2HeadAdvanceUnwritten { settled: R2HeadSettled }
@@ -269,8 +202,6 @@ type R2HeadAdvance {
   staging: R2HeadStagingCustody
 }
 
-// The ways to build an advance: an attempted effect riding the carrier, a plan outcome with nothing sent,
-// or a local precondition refusal.
 fn r2_head_advance_step(delivery: Delivery<R2HeadSettled, R2HeadUnanswered>, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
   R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: delivery }, credential: credential, staging: staging }
 }
@@ -283,29 +214,14 @@ fn r2_head_advance_precondition(cause: NonEmptyStr, credential: WriteCredentialC
   R2HeadAdvance { verdict: r2_head_verdict_of_staging_failure(cause: cause), credential: credential, staging: staging }
 }
 
-// ONE HOME FOR THE PLAN-UNWRITTEN CLASSIFICATION. When r2_head_advance_plan decides a settled outcome
-// WITHOUT any PUT -- a refused initial read, a locally exhausted generation space, or an observed head the
-// expectation does not admit -- nothing was sent, so the typed outcome rides BESIDE the carrier as
-// R2HeadAdvanceUnwritten, NOT as an Answered delivery (settled_by_answer at that arm claimed a PUT the
-// store never saw). r2_head_advance routes its SettleUnwritten plan arm through here, and the witness drives
-// the same function, so a red that restores settled_by_answer there is caught at the consumer's reading
-// (r2_head_advance_delivered must find no delivery while the typed exhaustion/move/refusal is kept).
 fn r2_head_verdict_of_unwritten(settled: R2HeadSettled) -> R2HeadAdvanceVerdict {
   R2HeadAdvanceUnwritten { settled: settled }
 }
 
-// ONE HOME FOR THE STAGING-FAILURE CLASSIFICATION. When the private staging directory could not be minted
-// or the head body could not be written, NOTHING was put, so the outcome is a precondition refused BESIDE
-// the carrier -- never the store answering (settled R2HeadStoreRefused claims a PUT the store never saw,
-// the earlier defect) and never a send. r2_head_advance routes both of its staging guards through here via
-// r2_head_advance_precondition, and the witness drives the same function, so a red that turns a staging
-// failure into a store answer or a delivery is caught at the consumer's reading (r2_head_advance_delivered).
 fn r2_head_verdict_of_staging_failure(cause: NonEmptyStr) -> R2HeadAdvanceVerdict {
   R2HeadPreconditionRefused { cause: cause }
 }
 
-// THE CARRIER, WHEN THERE IS ONE. A plan-unwritten outcome or a local head-store refusal (mktemp / staging
-// write) has no delivery to ask.
 fn r2_head_advance_delivered(verdict: R2HeadAdvanceVerdict) -> Delivery<R2HeadSettled, R2HeadUnanswered>? {
   match verdict {
     R2HeadAdvanceStep { delivery: delivery } => Present { value: delivery }
@@ -314,9 +230,6 @@ fn r2_head_advance_delivered(verdict: R2HeadAdvanceVerdict) -> Delivery<R2HeadSe
   }
 }
 
-// THE NOT-ANSWERED DETAIL. The expected head and the attempted successor are known before the send, so
-// they ride exactly where they are meaningful -- the states that have not been answered -- and never
-// burden a settled construction, which builds only an Answered{R2HeadSettled, Finished}.
 type R2HeadUnanswered {
   cause: NonEmptyStr
   expected: FabricHeadExpectation
@@ -333,12 +246,6 @@ fn r2_head_reading_eq(a: FabricHeadReading, b: FabricHeadReading) -> Bool {
   }
 }
 
-// THE PUT'S VERDICT AS THE HEAD'S OUTCOME, PURE. Stored is advanced to the successor; a 412 under
-// either precondition is the lost race, whose observed side is the readback; a store that answered and
-// refused is store-refused. An outcome-unknown put is reconciled by the readback of the same head:
-// the attempted successor read back is the commit; another reading that the expectation no longer
-// admits is a move (the tag the put carried is gone, so it cannot commit later); anything else -- the
-// head still admitting the expectation, or no readback -- stays unknown.
 fn r2_head_result_of(expected: FabricHeadExpectation, successor: FabricHeadReading, verdict: R2PutVerdict, readback: FabricHeadRead?, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
   match verdict {
     Answered { answer: R2ObjectStored { tag: _ }, running: _ } =>
@@ -359,11 +266,6 @@ fn r2_head_result_of(expected: FabricHeadExpectation, successor: FabricHeadReadi
   }
 }
 
-// THE HEAD'S READBACK, CLASSIFIED LOCALLY AS A Readback; the transition itself belongs to std.delivery.
-// A head seen at the successor is ObservedFinished{advanced-to}, a head seen at some other object at the
-// successor's generation is ObservedFinished{moved-from}, and anything that did not observe -- a refused
-// read, or no readback -- is ReadbackUnavailable and keeps the effect Uncertain. settle_by_readback is the
-// only thing that closes the Uncertain (S4a: the transition law lives in the carrier, not per consumer).
 fn r2_head_readback_of(expected: FabricHeadExpectation, successor: FabricHeadReading, observed: FabricHeadRead?, cause: NonEmptyStr) -> Readback<R2HeadSettled, R2HeadUnanswered> {
   match observed {
     Present { value: FabricHeadObserved { reading: r } } =>
@@ -404,11 +306,6 @@ fn r2_head_successor_known(successor: FabricHeadReading, credential: WriteCreden
   }
 }
 
-// ONLY ANOTHER OBJECT AT THE SUCCESSOR'S OWN GENERATION SETTLES AN AMBIGUOUS PUT AS MOVED: some other
-// writer took that generation, so this put did not. A LATER generation settles nothing -- this put may
-// have advanced and been built upon (A/g4 -> B/g5 committed, then B -> C/g6) -- and stays unknown, as
-// does the head still at the expected generation and any reading that cannot be compared. (Moved here
-// is the raw outcome; it reaches a std.fabric_storage consumer only through the sealed admission.)
 fn r2_head_other_object_at_successor_generation(observed: FabricHeadReading, successor: FabricHeadReading) -> Bool {
   match observed {
     FabricHeadAbsent => false
@@ -420,8 +317,6 @@ fn r2_head_other_object_at_successor_generation(observed: FabricHeadReading, suc
   }
 }
 
-// THE PROJECTION TO THE INTERFACE, GATED BY THE SEALED ADMISSION. Only a known outcome projects; an
-// unknown one has no FabricHeadAdvance to become. A local precondition refused is not an outcome at all.
 fn r2_head_settled_fabric_advance(settled: R2HeadSettled) -> FabricHeadAdvance? {
   match settled {
     R2HeadAdvancedTo { object: o, generation: g } => Present { value: FabricHeadAdvanced { object: o, generation: g } }
@@ -433,8 +328,6 @@ fn r2_head_settled_fabric_advance(settled: R2HeadSettled) -> FabricHeadAdvance? 
 fn r2_head_fabric_advance(admitted: R2HeadCasAdmitted, result: R2HeadAdvance) -> FabricHeadAdvance? {
   match result.verdict {
     R2HeadPreconditionRefused { cause: _ } => none
-    // A plan-decided outcome with nothing sent still projects its typed result (a move, a refusal) to the
-    // consumer -- the projection is kept, not dropped; only the DELIVERY claim is removed.
     R2HeadAdvanceUnwritten { settled: s } => r2_head_settled_fabric_advance(settled: s)
     R2HeadAdvanceStep { delivery: _delivery } =>
       match _delivery {
@@ -444,8 +337,6 @@ fn r2_head_fabric_advance(admitted: R2HeadCasAdmitted, result: R2HeadAdvance) ->
     }
   }
 }
-
-// ── EFFECTS ────────────────────────────────────────────────────────────────────────────────────
 
 type R2HeadObservation {
   observed: R2HeadObserved
@@ -467,7 +358,6 @@ fn r2_head_observe(binding: R2HeadBinding, token_source: AccessTokenSource) -> R
   }
 }
 
-// A STANDALONE READ KEEPS ITS CUSTODY: the reading and what became of the staging directory.
 type R2HeadReadResult {
   read: FabricHeadRead
   staging: R2StagingCustody
