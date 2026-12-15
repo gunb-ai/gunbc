@@ -83,7 +83,7 @@ data reader_nameclash: String = "module ncfx_nameclash\n\nimport ncfx_a { marker
 
 // (b) an UNIMPORTED sibling data declaration must not defeat the refusal: the occurrence population
 // is the one the reader listed, and the fallback over borrowed census candidates must still refuse.
-data reader_unimported: String = "module ncfx_unimported\n\nimport ncfx_home { data_name }\n\nfn hidden_call() -> String {\n  local_data()\n}\n"
+data reader_unimported: String = "module ncfx_unimported\n\ndata local_data: List<String> = [\"alpha\", \"beta\"]\n\nfn probe_case() -> List<String> {\n  local_data()\n}\n"
 
 // (c) alias-typed data stays callable: callability is judged on the RESOLVED type via the positive
 // ModuleItemDataValue stamp (item_kind() misfiles projected data as OtherItem -- cross-checked: this
@@ -129,8 +129,11 @@ fn run_solo(content: String) -> RunnerFixtureManifest {
 data sibling_mod: String = "module ncfx_sibling\n\ndata local_data: Int = 7\n\nfn use_sibling() -> Int {\n  local_data\n}\n"
 
 fn run_reader_sibling(reader: String) -> RunnerFixtureManifest {
+  // Handover #18063 control (b) verbatim in shape: the ENTRY module declares local_data itself
+  // (the same-module self-ambiguity of #18071), the sibling declares the same spelling with a
+  // different shape, the entry imports NOTHING from the sibling, and the sibling is still
+  // compiled -- it lands in the bare-name population. The refusal must survive it.
   manifest_fixture(modules: [
-    inline_fixture_module_at(path: "ncfx_home.dag", content: subject_home),
     inline_fixture_module_at(path: "ncfx_sibling.dag", content: sibling_mod),
     inline_fixture_module_at(path: "ncfx_unimported.dag", content: reader)],
     entry: "ncfx_unimported.dag")
