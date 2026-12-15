@@ -171,10 +171,9 @@ test fn the_aggregate_regroups_by_file_counts_the_overlap_and_names_the_incomple
     && report.reconciliation.detail == text
 }
 
-test fn source_prose_blocks_an_otherwise_approved_change() -> Bool {
-  let p = plan()
-  let evidence = map(p.calls, c => if c.id == "source-prose" {
-    obs(plan: p, key: c.id, text: changes_text(path: "dag/example.dag", reason: "unread String row"))
+fn criterion_blocks(p: ReviewPlan, key: String, reason: String) -> Bool {
+  let evidence = map(p.calls, c => if c.id == key {
+    obs(plan: p, key: c.id, text: changes_text(path: "dag/example.dag", reason: reason))
   } else {
     approve_observation(plan: p, key: c.id)
   })
@@ -183,6 +182,16 @@ test fn source_prose_blocks_an_otherwise_approved_change() -> Bool {
     && count(report.feedback.must_fix) == 1
     && any(report.feedback.must_fix, g => g.path == "dag/example.dag")
     && review_report_approved(report: review_aggregate(plan: p, observations: all_approved(plan: p)))
+}
+
+test fn source_prose_blocks_an_otherwise_approved_change() -> Bool {
+  criterion_blocks(p: plan(), key: "source-prose", reason: "unread String row")
+}
+
+test fn a_check_that_already_passes_blocks_acceptance() -> Bool {
+  let p = plan()
+  any(p.calls, c => c.id == "consumption" && string_contains(s: c.brief, pattern: "Would the test pass on that route without the work?"))
+    && criterion_blocks(p: p, key: "consumption", reason: "test passed on the required route before work started")
 }
 
 fn stated_departure_text(reason: String) -> String {

@@ -945,6 +945,8 @@ data conformance: DesignRow = design_row(
   review: ReviewableOnChange { parts: map(conformance_domains, d => conformance_review_part(d: d)) },
 )
 
+data plan_check_guidance: String = "For every test a plan piece cites, identify the required execution route. Would the test pass on that route without the work? Reject checks that already pass on that route before work starts."
+
 data consumption: DesignRow = design_row(
   name: "consumption",
   title: "Consumption",
@@ -952,7 +954,7 @@ data consumption: DesignRow = design_row(
   premises: ["minimize_redundancy", "fail_closed"],
   review: ReviewableOnChange { parts: [yes_no_review(
       part: "consumption",
-      question: "Does the change add a declaration -- a type, function, data row, module or witness -- that nothing consumes by execution, or whose only consumer is a typecheck, a grep, or a witness asserting it exists? For each added declaration name the consumer and the route by which it is reached at execution, or the later change that will consume it with its trigger; a declaration with neither is dangling. Request changes for a String data row with no executing reader. A promised reader cannot justify commentary. Does the change enable, install or keep on a dependency -- a package, service, port, kernel module, firmware behaviour or device -- without naming what uses it?",
+      question: concat("Does the change add a declaration -- a type, function, data row, module or witness -- that nothing consumes by execution, or whose only consumer is a typecheck, a grep, or a witness asserting it exists? For each added declaration name the consumer and the route by which it is reached at execution, or the later change that will consume it with its trigger; a declaration with neither is dangling. Request changes for a String data row with no executing reader. A promised reader cannot justify commentary. Does the change enable, install or keep on a dependency -- a package, service, port, kernel module, firmware behaviour or device -- without naming what uses it? ", plan_check_guidance),
       tells: [
         "a change that enables or installs a dependency without naming the consumer that needs it, or that masks a dependency's errors where switching it off was available",
         "a pub declaration with no call site anywhere in the closure the change compiles",
