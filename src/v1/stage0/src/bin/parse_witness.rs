@@ -1320,6 +1320,21 @@ fn source_chars_ingest_converts_once() {
     }
 
     for (position, fixture) in fixtures.iter().enumerate() {
+        // The standalone module reader also indexes the lexer's characters.
+        // Count each file separately so a skipped parse cannot mask a double conversion.
+        reset_host_text_chars_conversions();
+        let read = v1_compiler::module_path_index::parsed_dag_file::parse_dag_content_checked(
+            fixture.source,
+            fixture.file,
+        );
+        let count = take_host_text_chars_conversions();
+        if count != 1 || read.is_ok() != fixture.expected_parse {
+            refused.push(format!(
+                "{}: standalone parse converted the source {count} times, expected one. Expected success {}, got {:?}",
+                fixture.file, fixture.expected_parse, read.err()
+            ));
+        }
+
         let parsed = &accum.parse_results[position];
         let parsed_ok = parsed.error.is_none() && parsed.module.is_some();
         if parsed_ok != fixture.expected_parse {

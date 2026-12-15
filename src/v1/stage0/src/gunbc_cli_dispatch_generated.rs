@@ -66,6 +66,18 @@ pub enum Commands {
         #[arg(long = "arg")]
         args: Vec<String>,
     },
+    /// Print the whole-source-subject compiler identity for a submitted tree and an observed toolchain.
+    /// The single derivation remote-compile-reuses-the-compiler-build keys NativeCompilerArtifactRequest on;
+    /// its body is the one shared fold. derive-never-pass-in: it takes only the tree to observe and the
+    /// observed toolchain, never a caller-chosen identity.
+    CompilerIdentity {
+        /// Path to the submitted source tree whose whole src/v1 subject is observed
+        #[arg(long)]
+        subject_root: String,
+        /// The observed toolchain identity that built the compiler
+        #[arg(long)]
+        toolchain: String,
+    },
     /// Run a seed build or verification operation.
     Stage0 {
         /// Operation followed by its path operands.
@@ -202,6 +214,7 @@ pub trait CliDispatchHost {
         entry: Option<String>,
         args: Vec<String>,
     ) -> !;
+    fn compiler_identity_verb(&self, subject_root: String, toolchain: String) -> !;
     fn stage0_verb(
         &self,
         operation_and_paths: Vec<String>,
@@ -257,6 +270,13 @@ pub fn dispatch<H: CliDispatchHost>(
             },
             _,
         ) => __gunbc_dispatch_executor_0.run_verb(source_roots, functions, entry, args),
+        (
+            Commands::CompilerIdentity {
+                subject_root,
+                toolchain,
+            },
+            _,
+        ) => __gunbc_dispatch_executor_0.compiler_identity_verb(subject_root, toolchain),
         (
             Commands::Stage0 {
                 operation_and_paths,

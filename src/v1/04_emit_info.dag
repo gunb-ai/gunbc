@@ -4,7 +4,7 @@ import std.dissolution { DissolutionCondition, dissolution_description, unbound_
 
 import v1.std.core {
   Node,
-  authored_name_at, NewlineIndex, find_child_named, has_child_named,
+  authored_name_at, NewlineIndex, find_child_named,
   InferredNode, Resolved, TypeVariable,
   FieldAccessStyle, StoredField, EnumAccessor, TupleFirst, TupleSecond,
   FieldValueShape, PlainValue, OptionalValue,
@@ -202,11 +202,26 @@ type TypeSurfaceOccurrence {
 // body rendered the marker type (E0573). The authored node still reaches its resolved form through inferred_names,
 // so one walk covers both, with no second descent. Non-argument children (a product's fields) keep child_type_node,
 // so a field key is never read as a type name.
+//
+// THE WALK STOPS AT A DECLARATION'S OWN EXPANSION. Resolve hands every use of a declared record or
+// coproduct the ONE expansion v1.compiler.infer topo_resolve_types made for it, by reference, and that
+// expansion holds each field's declaration the same way -- so beneath an occurrence lies the declaration's
+// whole transitive closure. An occurrence is rendered by its declaration's name; what the declaration's
+// fields need is that declaration's own fact, established once per declaration (TypeSummary
+// field_import_surface_names, and the declaring module's own emission). Descending re-derived it at every
+// expression, parameter and summary field of that type. The boundary is read from the parse constructor's
+// positive authority directly -- module_item_kind, beside the connective -- the same conjunction
+// v1.compiler.emit_core_support is_type_def_item states downstream (this module cannot import it: the
+// emitter sits below infer_items, which sits below here). An anonymous structural type or a generic
+// application's instantiated expansion is not a declaration item and is still walked. Measured on #17995
+// by a perf capture attached to the seed's in-process compile of the self-host entry: this walk carried
+// the emit growth once v1.compiler.infer_cycle stopped misclassifying types recursive, which had cut it.
 fn collect_type_node_import_surface_occurrences(n: Node, applied_argument: Bool, source_indices: Map<String, NewlineIndex>) -> List<TypeSurfaceOccurrence> {
   let peeled = normalize_access_type_node(n: n)
   let name = authored_name_at(source_indices: source_indices, node: peeled)
   let is_tv = if peeled.inferred != none { is_type_variable(inferred: peeled.inferred.value) } else { false }
   let own = if name != "" && name != "Dynamic" && !is_tv { [TypeSurfaceOccurrence { name: name, applied_argument: applied_argument }] } else { [] }
+  if peeled.module_item_kind == ModuleItemTypeDeclaration && peeled.connective != NoConnective && name != "" { return own }
   let children_are_applied_arguments = name != "" && peeled.connective == NoConnective && peeled.children |> count > 0
   let child_names = peeled.children |> flat_map(ch =>
     let walked = if children_are_applied_arguments { ch } else { child_type_node(ch: ch) }
@@ -604,7 +619,7 @@ fn type_decl_routed_resolution_label(routed: TypeDeclRoutedResolution) -> String
 
 // THE SHARED/Rc POPULATION, AS ONE CARRIER. build_shared_types computes this ONCE, keyed two ways:
 // `identity_shared` holds the declaration identity keys (type_decl_identity) of every declaration the
-// one marking rule (maybe_mark_shared_type) marks shared -- so a reference that carries a resolved
+// one marking rule (type_summary_is_marked_shared) marks shared -- so a reference that carries a resolved
 // declaration is answered by ITS OWN declaration, and a full-path head and the bare spelling of the
 // same declaration agree; a foreign homonym is answered by the foreign declaration, not std's.
 // `leaf_shared` is the residual spelling-keyed set (shared_by_every_declarer population + container
@@ -637,10 +652,19 @@ type SharedTypes {
   // gt_zero` alias beside v2.std.refinement's record PositiveInt is not a disagreement (gate d7e2d39eca7:
   // that pair is corpus truth, the alias was being refused as an unmarked declarer).
   representation_keys: Set<String>
+  // Leaves whose OWN declarers SPLIT on the one marking rule: at least one declarer marked shared
+  // and at least one not. The agreement-gated residual population (shared_by_every_declarer) will
+  // not call such a spelling shared OR bare, so leaf_shared answers an absent (bare) QUESTION that
+  // is really "no answer" -- a pattern occurrence whose declaration inference could not read
+  // (Unrecovered/BeforeInference) would silently render bare over an Rc carrier (the E0308 at
+  // fx_unrec_marked.rs:46:5, gunbc#17945 round 3 P1). The pattern route consults THIS set and
+  // refuses those occurrences located; no-declarer and unanimous leaves keep the legitimate
+  // residual answer. Population and consumption are one carrier so they cannot diverge.
+  disagreeing_leaves: Set<String>
 }
 
 fn empty_shared_types() -> SharedTypes {
-  SharedTypes { leaf_shared: empty_set(), identity_shared: empty_set(), type_decl_items: empty_type_decl_index(), inconsistent_leaves: [], representation_keys: empty_set() }
+  SharedTypes { leaf_shared: empty_set(), identity_shared: empty_set(), type_decl_items: empty_type_decl_index(), inconsistent_leaves: [], representation_keys: empty_set(), disagreeing_leaves: empty_set() }
 }
 
 type EmitGraphInfo {
@@ -1065,75 +1089,80 @@ fn is_tuple_type(n: Node) -> Bool {
   n.connective == Conj && n.ident_span == none && n.children |> count == 2
 }
 
+fn struct_field_summary_at(is_pair: Bool, index: Int, child: Node) -> FieldSummary {
+  let style = if is_pair { if index == 0 { TupleFirst } else { TupleSecond } } else { StoredField }
+  FieldSummary {
+    access_style: style,
+    value_shape: field_value_shape_from_type_node(type_node: child_type_node(ch: child))
+  }
+}
+
+// A field read needs one summary. As in the complete map below, the last
+// inferred child of that name wins and the tuple index is the original one.
+fn struct_field_summary(parent: Node, field_name: String, source_indices: Map<String, NewlineIndex>) -> FieldSummary? {
+  let is_pair = is_tuple_type(n: parent)
+  parent.children |> enumerate |> fold(init: none, f: (acc, pair) =>
+    let child = pair.second
+    if child.inferred != none && authored_name_at(source_indices: source_indices, node: child) == field_name {
+      Present { value: struct_field_summary_at(is_pair: is_pair, index: pair.first, child: child) }
+    } else { acc }
+  )
+}
+
 fn build_struct_field_summaries(parent: Node, source_indices: Map<String, NewlineIndex>) -> Map<String, FieldSummary> {
   let is_pair = is_tuple_type(n: parent)
   fold(parent.children |> enumerate, init: empty_map(), f: (acc, pair) =>
-    let idx = pair.first
     let child = pair.second
     if child.inferred == none {
       acc
     } else {
-      let style = if is_pair { if idx == 0 { TupleFirst } else { TupleSecond } } else { StoredField }
       let key = authored_name_at(source_indices: source_indices, node: child)
-      map_insert(acc, key, FieldSummary {
-        access_style: style,
-        value_shape: field_value_shape_from_type_node(type_node: child_type_node(ch: child))
-      })
+      map_insert(acc, key, struct_field_summary_at(is_pair: is_pair, index: pair.first, child: child))
     }
   )
 }
 
-fn find_first_enum_field_node(variants: List<Node>, field_name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
-  match variants |> first {
-    Present { value: variant } =>
-      match find_child_named(n: variant, name: field_name, source_indices: source_indices) {
-        Present { value: field_child } => Present { value: field_child }
-        Absent => none
-      }
+// A common accessor needs both presence and agreement. A missing field
+// fails the same check as a field with a different type.
+fn enum_field_summary(variants: List<Node>, field_name: String, source_indices: Map<String, NewlineIndex>) -> FieldSummary? {
+  let first_field = match variants |> first {
+    Present { value: variant } => find_child_named(n: variant, name: field_name, source_indices: source_indices)
     Absent => none
   }
-}
-
-fn enum_field_present_in_all_variants(variants: List<Node>, field_name: String, source_indices: Map<String, NewlineIndex>) -> Bool {
-  variants |> all(variant =>
-    has_child_named(n: variant, name: field_name, source_indices: source_indices)
-  )
-}
-
-fn enum_field_type_consistent(variants: List<Node>, field_name: String, expected: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  variants |> all(variant =>
-    match find_child_named(n: variant, name: field_name, source_indices: source_indices) {
-      Present { value: field_child } => node_type_equals(left: child_type_node(ch:field_child), right: expected, source_indices: source_indices, text: TextNotAsked { reason: TextNotAskedInVariantFieldSummary })
-      Absent => false
-    }
-  )
+  match first_field {
+    Absent => none
+    Present { value: field } =>
+      let expected = child_type_node(ch: field)
+      let consistent = variants |> all(variant =>
+        match find_child_named(n: variant, name: field_name, source_indices: source_indices) {
+          Present { value: found } => node_type_equals(
+            left: child_type_node(ch: found), right: expected, source_indices: source_indices,
+            text: TextNotAsked { reason: TextNotAskedInVariantFieldSummary }
+          )
+          Absent => false
+        }
+      )
+      if consistent {
+        Present { value: FieldSummary {
+          access_style: EnumAccessor,
+          value_shape: field_value_shape_from_type_node(type_node: expected)
+        } }
+      } else { none }
+  }
 }
 
 fn build_enum_field_summaries(variants: List<Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, FieldSummary> {
-  let first_field_names = match variants |> first {
-    Present { value: first_variant } => first_variant.children |> map(f => authored_name_at(source_indices: source_indices, node: f))
-    Absent => []
+  match variants |> first {
+    Absent => empty_map()
+    Present { value: first_variant } =>
+      fold(first_variant.children, init: empty_map(), f: (acc, child) =>
+        let name = authored_name_at(source_indices: source_indices, node: child)
+        match enum_field_summary(variants: variants, field_name: name, source_indices: source_indices) {
+          Present { value: summary } => map_insert(acc, name, summary)
+          Absent => acc
+        }
+      )
   }
-  let shared = first_field_names |> filter(field_name =>
-    enum_field_present_in_all_variants(variants: variants, field_name: field_name, source_indices: source_indices)
-  )
-  let consistent = shared |> filter(field_name =>
-    match find_first_enum_field_node(variants: variants, field_name: field_name, source_indices: source_indices) {
-      Present { value: first_field } =>
-        enum_field_type_consistent(variants: variants, field_name: field_name, expected: child_type_node(ch:first_field), source_indices: source_indices)
-      Absent => false
-    }
-  )
-  fold(consistent, init: empty_map(), f: (acc, field_name) =>
-    match find_first_enum_field_node(variants: variants, field_name: field_name, source_indices: source_indices) {
-      Present { value: first_field } =>
-        map_insert(acc, field_name, FieldSummary {
-          access_style: EnumAccessor,
-          value_shape: field_value_shape_from_type_node(type_node: child_type_node(ch:first_field))
-        })
-      Absent => acc
-    }
-  )
 }
 
 fn build_field_type_map(children: List<Node>, source_indices: Map<String, NewlineIndex>) -> FieldTypeMapBuild {

@@ -1,0 +1,21 @@
+module test.claim.fleet.reach_admission_fixture
+
+import std.decl_ref { decl_ref }
+import extdeps.github.workflow_runs { GitHubWorkflowRunId }
+import gunbc.fleet.fleet_enrollment { HostReachPolicy, HostKeyLoginAdmitted, AdmittedByFleetRead, AdministratorAccessReadReceipt }
+
+// THE ADMISSION A SYNTHETIC ENROLLMENT ROW CARRIES when the claim over it is about something other than reach (its
+// phase program, its control route, its machine binding). Every new admission takes the receipt arm
+// (gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13), so a supplied row takes it
+// too, with a receipt that is plainly a fixture: run 1 and an all-zero digest name no real run and no real artifact.
+fn fixture_fleet_read_admission() -> HostReachPolicy {
+  HostKeyLoginAdmitted {
+    evidence: AdmittedByFleetRead {
+      receipt: AdministratorAccessReadReceipt {
+        control: decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_from_legs"),
+        run: GitHubWorkflowRunId { value: 1 },
+        artifact_sha256: "0000000000000000000000000000000000000000000000000000000000000000",
+      },
+    },
+  }
+}

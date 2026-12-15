@@ -105,36 +105,6 @@ fn nfr_observing_layer_home_exception(host: &str) -> bool {
     host == NFR_OBSERVING_LAYER_HOST
 }
 
-type NfrParsedModule = (
-    std::rc::Rc<crate::v1_compiler_parse::ParseResult>,
-    std::rc::Rc<HashMap<String, std::rc::Rc<crate::v1_std_core::NewlineIndex>>>,
-);
-
-fn nfr_parse_module_from_source(
-    module_rel_path: &str,
-    content: &str,
-) -> Result<NfrParsedModule, String> {
-    let filename = module_rel_path.to_string();
-    let tokens = crate::v1_compiler_tokenize::tokenize(
-        content.to_string(),
-        filename.clone(),
-        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
-    );
-    let source_index =
-        crate::v1_std_core::build_newline_index(filename.clone(), content.to_string());
-    let mut source_indices = HashMap::new();
-    source_indices.insert(filename.clone(), source_index);
-    let source_indices = std::rc::Rc::new(source_indices);
-    let result = crate::v1_compiler_parse::parse(tokens, source_indices.clone());
-    if let Some(err) = result.error.as_ref() {
-        return Err(format!(
-            "nfr frontier reader: parse error in {module_rel_path}: {}",
-            crate::v1_std_core::diagnostic_to_message(err.diagnostic.clone())
-        ));
-    }
-    Ok((result, source_indices))
-}
-
 fn nfr_join_site_key(module_rel_path: &str, authored_path: &str) -> String {
     if authored_path.contains("::") {
         authored_path.to_string()
@@ -213,14 +183,11 @@ fn non_fold_residue_units_from_parse_source(
 ) -> Result<Vec<NfrFrontierTriple>, String> {
     use crate::v1_std_core::{ExprData, LiteralValue};
 
-    let (result, source_indices) = nfr_parse_module_from_source(module_rel_path, content)?;
-    let module = result
-        .module
-        .as_ref()
-        .ok_or_else(|| format!("nfr frontier reader: {module_rel_path} parsed to no module"))?;
+    let parsed = parse_data_module("nfr frontier reader", module_rel_path, content)?;
+    let source_indices = parsed.source_indices;
     let data_name = NON_FOLD_RESIDUE_FRONTIER_DATA_NAME;
     let mut found = None;
-    for item in module.children.iter() {
+    for item in parsed.items.iter() {
         if item.module_item_kind != crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue {
             continue;
         }

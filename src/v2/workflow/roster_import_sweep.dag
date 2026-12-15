@@ -505,6 +505,7 @@ fn roster_head_rows() -> List<RosterHeadRow> {
     RosterHeadRow { call: "sha256_hex_of_text", key: "sha256_hex_of_text", import_name: "sha256_hex_of_text", home: qualified_name_from_dotted_string(dotted: "std.content_hash"), labels: [], head: KeepHead },
     // compile_dag_diagnostic_census is the census builtin's one declared home (root-coordinator decision, sleek-owl-397).
     RosterHeadRow { call: "compile_dag_diagnostic_census", key: "compile_dag_diagnostic_census", import_name: "compile_dag_diagnostic_census", home: qualified_name_from_dotted_string(dotted: "gunbc.compile_diagnostic_census"), labels: [], head: KeepHead },
+    roster_discriminant_head_row(),
     // NAMESPACE-XL wave 1 (tidy-ant-251's H2/H4 rulings, #14233): chars has one declared home.
     RosterHeadRow {
       call: "chars",
@@ -5974,6 +5975,25 @@ fn roster_rename_controls_ran(verdicts: List<RosterControlVerdict>) -> String {
     + roster_control_fails(verdicts: verdicts) + roster_rename_control_count_check(verdicts: verdicts)
 }
 
+// THE DISCRIMINANT REWRITE CONTRACT (node native-seven-names-homed, stage-2 family): the builtin free call (value)
+// answering the active variant tag of a coproduct value as a String is the contract of std.reflection discriminant(v),
+// the closure's sole declaration of this spelling (dag/std/reflection.dag; its body is the builtin seam, not a
+// redeclaration -- #17323 declares builtins in their homes). Every in-closure bare site already writes the declared
+// v: slot, so the qualification is a pure head rewrite: no label renames, no appended argument, exact arity one.
+// The model_core.dag sites were qualified by #17565 (import-cut series); the bare sites this row serves are
+// languages/python, languages/typescript, std/bounded_lattice_completeness, std/coercion, std/compilers/target_model
+// and std/grounding. Reuse rule honored: no existing row covers a one-slot tag read (fold and list_push do not fit).
+fn roster_discriminant_head_row() -> RosterHeadRow {
+  RosterHeadRow {
+    call: "discriminant",
+    key: "discriminant",
+    import_name: "discriminant",
+    home: qualified_name_from_dotted_string(dotted: "std.reflection"),
+    labels: [],
+    head: QualifyHead { to: "std.reflection.discriminant", positional: ["v"], appended: [] }
+  }
+}
+
 // === QUALIFIED-REFERENCE CONTROLS (gunbc.design_ruling::declaration_references_are_fully_qualified) ===
 // A QualifyHead row rewrites a resolved bare reference to its declaration's fully qualified path and adds NOTHING: no import
 // line, no companion import, no new declaration to match the spelling. These controls measure one such row (map_get ->
@@ -5993,6 +6013,58 @@ fn roster_qualify_control_row() -> RosterHeadRow {
 
 fn roster_qualify_control_rows() -> List<RosterHeadRow> {
   [roster_qualify_control_row()]
+}
+
+// The same qualify machinery against an explicit candidate-row set, so a control can exercise a PRODUCTION row
+// (the discriminant row below) rather than only the map_get fixture row.
+fn roster_qualify_outcome_rows(rows: List<RosterHeadRow>, text: String, sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> RosterOutcome {
+  roster_sweep_text_rows(sides: sides, companions: [], path: "control/qualify.dag", text: text, prepared: prepared, lex: lex, candidates: rows, closures: roster_control_closures())
+}
+
+fn roster_qualify_converge_rows(rows: List<RosterHeadRow>, text: String, sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> RosterConverged {
+  fold_list(xs: [0, 1, 2, 3], empty: ConvergedText { text: text }, cons: fn(acc, _i) {
+    match acc {
+      ConvergedRefused { cause: c } => ConvergedRefused { cause: c }
+      ConvergedText { text: t } =>
+        match roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, prepared: prepared, lex: lex) {
+          RosterClean => acc
+          RosterRefused { reason: r } => ConvergedRefused { cause: roster_refusal_text(reason: r) }
+          outcome =>
+            match roster_applied(before: t, outcome: outcome) {
+              RosterApplyRefused { reason: r } => ConvergedRefused { cause: "splice " + roster_refusal_text(reason: r) }
+              RosterApplyWritten { content: c } => ConvergedText { text: c }
+            }
+        }
+    }
+  })
+}
+
+fn roster_qualify_expect_text_in(name: String, rows: List<RosterHeadRow>, before: String, after: String, sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+  match roster_qualify_converge_rows(rows: rows, text: before, sides: sides, prepared: prepared, lex: lex) {
+    ConvergedRefused { cause: c } => "CONTROL-FAIL " + name + ": refused " + c + "\n"
+    ConvergedText { text: t } =>
+      if t != after {
+        "CONTROL-FAIL " + name + ": converged to unexpected text: " + t + "\n"
+      } else {
+        match roster_qualify_outcome_rows(rows: rows, text: t, sides: sides, prepared: prepared, lex: lex) {
+          RosterClean => ""
+          other => "CONTROL-FAIL " + name + ": not a fixed point: " + roster_render_outcome(path: "control/qualify.dag", outcome: other)
+        }
+      }
+  }
+}
+
+fn roster_qualify_expect_refusal_in_rows(name: String, rows: List<RosterHeadRow>, before: String, needle: String, sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+  match roster_qualify_converge_rows(rows: rows, text: before, sides: sides, prepared: prepared, lex: lex) {
+    ConvergedRefused { cause: c } =>
+      if string_contains(s: c, pattern: needle) { "" } else { "CONTROL-FAIL " + name + ": refused with " + c + ", expected " + needle + "\n" }
+    ConvergedText { text: t } =>
+      if t != before {
+        "CONTROL-FAIL " + name + ": rewrote instead of refusing: " + t + "\n"
+      } else {
+        "CONTROL-FAIL " + name + ": neither refused nor edited (silent no-op on a row that must refuse)\n"
+      }
+  }
 }
 
 fn roster_qualify_outcome(text: String, sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> RosterOutcome {
@@ -6065,7 +6137,10 @@ fn roster_qualify_control_names() -> List<String> {
     "qualify-refuses-changed-binding-arity",
     "qualify-imported-member-not-free",
     "qualify-same-module-fn-not-free",
-    "qualify-unbound-head-still-reported"
+    "qualify-unbound-head-still-reported",
+    "qualify-discriminant-free-head",
+    "qualify-discriminant-labelled-slot-retained",
+    "qualify-discriminant-arity-refuses"
   ]
 }
 
@@ -6092,7 +6167,13 @@ fn roster_qualify_control_verdicts(sides: List<RosterHomeSide>, prepared: Prepar
     roster_control_verdict(name: "qualify-same-module-fn-not-free", fail: roster_qualify_head_list_control(name: "qualify-same-module-fn-not-free", text: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn helper(x: Int) -> Int {\n  x\n}\n\nfn g() -> Int {\n  helper(1)\n}\n", spelling: "helper", want_free: false, prepared: prepared, lex: lex)),
     // The exclusion must never swallow the unbound set: a spelling neither declared by the module nor imported by it stays
     // reported free -- this is the population stage 1's contract sentences are cut against.
-    roster_control_verdict(name: "qualify-unbound-head-still-reported", fail: roster_qualify_head_list_control(name: "qualify-unbound-head-still-reported", text: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn g(xs: List<String>) -> Int {\n  fold(xs, 0)\n}\n", spelling: "fold", want_free: true, prepared: prepared, lex: lex))
+    roster_control_verdict(name: "qualify-unbound-head-still-reported", fail: roster_qualify_head_list_control(name: "qualify-unbound-head-still-reported", text: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn g(xs: List<String>) -> Int {\n  fold(xs, 0)\n}\n", spelling: "fold", want_free: true, prepared: prepared, lex: lex)),
+    // THE DISCRIMINANT PRODUCTION ROW (stage-2 rewrite contract): the bare tag read rewrites to the declared path in
+    // its single declared slot, the labelled form is retained slot-for-slot, and a second argument refuses rather
+    // than binding a different contract. These run the PRODUCTION row (candidates override), not the map_get fixture.
+    roster_control_verdict(name: "qualify-discriminant-free-head", fail: roster_qualify_expect_text_in(name: "qualify-discriminant-free-head", rows: [roster_discriminant_head_row()], before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String) -> Bool {\n  discriminant(x) == \"Encoding\"\n}\n", after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String) -> Bool {\n  std.reflection.discriminant(v: x) == \"Encoding\"\n}\n", sides: sides, prepared: prepared, lex: lex)),
+    roster_control_verdict(name: "qualify-discriminant-labelled-slot-retained", fail: roster_qualify_expect_text_in(name: "qualify-discriminant-labelled-slot-retained", rows: [roster_discriminant_head_row()], before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String) -> Bool {\n  discriminant(v: x) == \"Width\"\n}\n", after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String) -> Bool {\n  std.reflection.discriminant(v: x) == \"Width\"\n}\n", sides: sides, prepared: prepared, lex: lex)),
+    roster_control_verdict(name: "qualify-discriminant-arity-refuses", fail: roster_qualify_expect_refusal_in_rows(name: "qualify-discriminant-arity-refuses", rows: [roster_discriminant_head_row()], before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String, y: String) -> Bool {\n  discriminant(x, y) == \"Width\"\n}\n", needle: "rename-call-arity call=discriminant", sides: sides, prepared: prepared, lex: lex))
   ]
 }
 

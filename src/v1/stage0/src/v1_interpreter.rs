@@ -28839,6 +28839,49 @@ macro_rules! v1_builtin_arms {
                 )))
             },
 
+
+            arm "free_call.dependency_resolution_facts_accounted" { "dependency_resolution_facts_accounted" } => {
+                let pool_roots =
+                    expect_str_list($positional.first().copied(), "dependency_resolution_facts_accounted")?;
+                let importer_roots =
+                    expect_str_list($positional.get(1).copied(), "dependency_resolution_facts_accounted")?;
+                let exclude_substrings =
+                    expect_str_list($positional.get(2).copied(), "dependency_resolution_facts_accounted")?;
+                refuse_roots_that_are_not_walkable_directories(
+                    "dependency_resolution_facts_accounted",
+                    &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
+                )?;
+                // The same union as `dependency_resolution_facts`, as ONE accounted outcome. Rows:
+                //   ["outcome=complete", "<path>\t<module>\t<1|0>", ...] -- only when the whole
+                //     acquisition ran; the line is EXACTLY the relation's edge record, so the
+                //     consumer's decode is the same law for a fresh acquisition and a hit.
+                //   ["outcome=refused", <stage>, <location>, <cause>] -- contained, never an exit.
+                // A row is never line-split downstream, so a field may keep any bytes; tabs are
+                // normalized only in the refusal strings, whose location/cause ride into verdicts.
+                let rows: Vec<String> = match crate::cli_run::dependency_resolution_facts_accounted(
+                    &pool_roots,
+                    &importer_roots,
+                    &exclude_substrings,
+                ) {
+                    crate::cli_run::DependencyAcquisition::Complete(facts) => {
+                        let mut rows = vec!["outcome=complete".to_string()];
+                        for f in facts {
+                            rows.push(format!(
+                                "{}\t{}\t{}",
+                                f.path,
+                                f.import_module,
+                                if f.target_declared { "1" } else { "0" }
+                            ));
+                        }
+                        rows
+                    }
+                    crate::cli_run::DependencyAcquisition::Refused { stage, location, cause } => {
+                        let flat = |s: String| s.replace('\t', " ").replace('\n', " ");
+                        vec!["outcome=refused".to_string(), stage, flat(location), flat(cause)]
+                    }
+                };
+                Ok(Some(list_value(rows.into_iter().map(|r| str_value(r)).collect::<Vec<_>>())))
+            },
             arm "free_call.contiguous_loop_elementwise_float_kernel" { "contiguous_loop_elementwise_float_kernel" } => {
                 let op_codes = expect_int_list_flex($positional.first().copied(), $name)?;
                 let fma_policy = expect_fma_contraction_policy_wire($positional.get(1).copied(), $name)?;
@@ -28932,11 +28975,10 @@ macro_rules! v1_builtin_arms {
             arm "free_call.parsed_import_statements" { "parsed_import_statements" } => {
                 let file = expect_str($positional.first().copied(), $name)?;
                 let source = expect_str($positional.get(1).copied(), $name)?;
-                let tokens = crate::cli_run::pool_acquire::tokens_for(&file, &source);
-                let source_index = crate::cli_run::pool_acquire::newline_index_for(&file, &source);
+                let (artifact, source_index) = crate::cli_run::pool_acquire::artifact_for(&file, &source);
                 let observed =
                     crate::v1_gunbc_parsed_import_statements::parsed_import_statements(
-                        file, tokens, source_index.clone(),
+                        file, artifact.tokens.clone(), source_index.clone(),
                     );
                 Ok(Some(Value::Record {
                     type_name: $ctx.sym("ParsedImportObservation"),
