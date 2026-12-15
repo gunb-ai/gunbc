@@ -157,6 +157,14 @@ fn reference_walk_counted(walk: ReferenceWalk) -> ReferenceWalk {
 // an EXACT substring pre-filter -- never a pattern, never a regex, never a heuristic
 // (v2.compiler::the_cost_of_a_grammars_lexical_rulesets_bound_binds_its_lexers_admission): a module
 // none of them hits contains nothing to extract.
+//
+// The two prefilter halves settle DIFFERENT questions and each is used for only its own. has_target is the SOURCE-text
+// spelling of any enrolled constructor; the token scan in reference_walk_target_sites asks the SAME question of the
+// artifact's semantic tokens -- and a token's lexeme is a substring of the source, so text-absence (has_target false)
+// already settles token-absence: reference_walk_target_sites can only append nothing. So a candidate admitted for a
+// MARKER alone (has_marker true, has_target false) returns its annotation walk directly and never pays for that token
+// scan; only a module whose text could spell a constructor goes on to the token and AST checks, which use the existing
+// roster. The split is behaviour-preserving: the skipped call was a proof no-op on that input.
 fn reference_walk_read(env: AcquisitionEnv, caller: String, file: String, content: String, walk: ReferenceWalk) -> ReferenceWalk {
   let has_marker = string_contains(s: content, pattern: annotation_reference_marker) && string_contains(s: content, pattern: "::")
   let has_target = run_step_target_text_contains_constructor(text: content)
@@ -166,7 +174,8 @@ fn reference_walk_read(env: AcquisitionEnv, caller: String, file: String, conten
       match tokenize_artifact_prepared(text: content, file: symbol_intern_lexeme(lexeme: file), prepared: env.lex) {
         Rejected { diagnostics: _ } => reference_walk_unread(walk: walk, line: concat(file, ": not lexed, so its annotations and run-step targets were not observed"))
         Accepted { value: artifact, diagnostics: _ } =>
-          reference_walk_target_sites(walk: reference_walk_annotations(walk: walk, file: file, annotations: if has_marker { lex_artifact_annotations(artifact: artifact) } else { [] }), file: file, caller: caller, artifact: artifact)
+          let annotated = reference_walk_annotations(walk: walk, file: file, annotations: if has_marker { lex_artifact_annotations(artifact: artifact) } else { [] })
+          if has_target { reference_walk_target_sites(walk: annotated, file: file, caller: caller, artifact: artifact) } else { annotated }
       }
   }
 }
