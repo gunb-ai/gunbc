@@ -38389,8 +38389,11 @@ pub fn analyze_item(item: Rc<Node>, env: Rc<TypeEnv>, module_name: String) -> Rc
             module_name.clone(),
         );
         let ritem = resolved.item.clone();
-        let is_func = ((ritem.params.clone().len() as i64) > 0);
-        let is_zero_arg_func = ((((ritem.params.clone().len() as i64) == 0)
+        let is_data_value =
+            (ritem.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue);
+        let is_func = (!is_data_value.clone() && ((ritem.params.clone().len() as i64) > 0));
+        let is_zero_arg_func = (((!is_data_value.clone()
+            && ((ritem.params.clone().len() as i64) == 0))
             && (ritem.inferred.clone() != std::option::Option::None))
             && (ritem.body.clone() != std::option::Option::None));
         let func_sig = if (is_func.clone() || is_zero_arg_func.clone()) {
