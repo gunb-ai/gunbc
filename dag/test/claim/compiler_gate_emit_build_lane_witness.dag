@@ -8,7 +8,7 @@ import extdeps.github.actions { Step, RunStep, UsesStep, WorkflowPermissions, Jo
 import extdeps.languages.yaml.types { YamlString }
 import gunbc.ci.repository_ci_profile { gunbc_required_context_name }
 import gunbc.witness.compiler_gate_workflow { compiler_gate_workflow, compiler_gate_required_job, compiler_gate_fleet_job_condition, compiler_gate_emit_build_bound_steps, compiler_gate_emit_build_capability_closure_holds, compiler_gate_emit_build_notice_step, compiler_gate_emit_build_notice_lines, compiler_gate_emit_build_step, compiler_gate_v1_unit_test_compile_step, compiler_gate_v1_unit_test_step_id, compiler_gate_v1_unit_test_step_name, compiler_gate_parse_verdict_audit_job, parse_verdict_audit_job_id, compiler_gate_parse_verdict_audit_bound_steps, compiler_gate_parse_verdict_audit_notice_step, compiler_gate_parse_verdict_audit_notice_lines, CompilerGateBoundStep }
-import gunbc.parse_verdict_publish { materialization_audit_publish_if, parse_verdict_publish_walk_step_guarded, parse_verdict_publish_save_step_guarded, parse_verdict_publish_step_name, parse_verdict_save_step_name, parse_verdict_publish_cache_key, parse_verdict_publish_command, parse_verdict_compiler_output, parse_verdict_generation_one_basename }
+import gunbc.parse_verdict_publish { materialization_audit_publish_if, parse_verdict_publish_walk_step_guarded, parse_verdict_publish_save_step_guarded, parse_verdict_publish_step_name, parse_verdict_save_step_name, parse_verdict_publish_cache_key, parse_verdict_publish_command, parse_verdict_compiler_output, parse_verdict_generation_one_basename, parse_verdict_digest_step_name, parse_verdict_digest_step_id, parse_verdict_population_digest_output }
 import gunbc.parse_verdict_schema { parse_verdict_request_family }
 import gunbc.required_ci_contract_epoch { required_ci_context_name, required_ci_emitted_subject_obligations }
 import gunbc.emitted_subject_build_gate { NativeEmitBuildStanding, EmitBuildExpectedGreen, EmitBuildExpectedRed, EmittedBuildSignature, emit_build_standing_notice_for, emitted_subject_build_rows, emitted_subject_build_label_text, emitted_subject_build_command, emitted_subject_build_step_name, native_fault_experiment_env_name, native_fault_experiment_skip_value, native_product_reuse_env_name, native_product_reuse_env_value, native_product_reuse_fresh_value, native_step_memory_bind_env_name, native_step_memory_trip_text, native_step_memory_trip, native_step_memory_envelope_env_name, native_step_memory_envelope_slot_value, NativeStepMemoryInput, native_step_memory_inputs, emitted_subject_self_host_step_id, emitted_subject_v2_native_cli_step_id, emit_build_memory_envelope_lines }
@@ -555,12 +555,18 @@ fn publisher_save_is_cache_save_only(step: Step) -> Bool {
   }
 }
 
-fn publisher_walk_then_saves(walk: Step, receipts: Step) -> Bool {
+// THE PUBLISHER IS A TRIPLE, NOT A PAIR, SINCE gunbc#18007 (content-keyed parse reuse, cc9d9a901e8):
+// the walk, then "Digest the walked population", then the cache save. The digest sits between because
+// the save's content key includes the walked population's digest -- saving before the digest would
+// key a receipt on a population nobody summarized. A walk not immediately followed by the digest, or a
+// digest not immediately followed by a save that is ONLY a cache save (no restore-keys), fails here.
+fn publisher_walk_then_digest_then_save(walk: Step, digest: Step, receipts: Step) -> Bool {
   (step_name_text(step: walk) == parse_verdict_publish_step_name)
     && match walk {
       RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => true
       UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
     }
+    && (step_name_text(step: digest) == parse_verdict_digest_step_name)
     && publisher_save_is_cache_save_only(step: receipts)
 }
 
@@ -570,9 +576,13 @@ fn publisher_order_holds(steps: List<Step>) -> Bool {
     Present { value: walk } =>
       match list_head(xs: skip(xs: steps, n: 1)) {
         Absent => false
-        Present { value: receipts } =>
-          publisher_walk_then_saves(walk: walk, receipts: receipts)
-            || publisher_order_holds(steps: skip(xs: steps, n: 1))
+        Present { value: digest } =>
+          match list_head(xs: skip(xs: steps, n: 2)) {
+            Absent => false
+            Present { value: receipts } =>
+              publisher_walk_then_digest_then_save(walk: walk, digest: digest, receipts: receipts)
+                || publisher_order_holds(steps: skip(xs: steps, n: 1))
+          }
       }
   }
 }
@@ -587,9 +597,10 @@ test fn w_RED_the_required_job_binds_no_parse_verdict_publisher() -> Bool {
     && (length(xs: filter(xs: names, predicate: fn(n) { n == parse_verdict_save_step_name() })) == 0)
 }
 
-// AND IT BINDS IT, GUARDED AND ORDERED, IN THE AUDIT: the walk immediately followed by the cache
-// save, save-is-cache-save-only, both under the schedule guard -- the same shape the required tail
-// carried, read from the job that carries it now.
+// AND IT BINDS IT, GUARDED AND ORDERED, IN THE AUDIT: the walk, then the population digest, then the
+// cache save (the triple publisher_walk_then_digest_then_save records, since gunbc#18007 made the
+// save's key content-keyed on that digest), save-is-cache-save-only, both under the schedule guard --
+// the same shape the required tail carried, read from the job that carries it now.
 test fn the_audit_job_binds_the_parse_verdict_publisher() -> Bool {
   publisher_order_holds(steps: cg_audit_job_steps())
 }
@@ -693,11 +704,18 @@ test fn the_seed_keep_uses_the_publisher_basename() -> Bool {
   string_contains(s: runner, pattern: parse_verdict_generation_one_basename)
 }
 
-test fn the_gha_object_key_carries_compiler_identity_and_sha() -> Bool {
+// THE KEY IS CONTENT-KEYED, NOT RUN-KEYED (gunbc#18007, content-keyed parse reuse, cc9d9a901e8): the
+// compiler identity AND the walked-population digest, and NO github.sha. A sha in the key would defeat
+// the point -- content-keyed reuse means a later run over the same compiler output and the same walked
+// population restores the same receipts whatever commit carried them. Both arms discriminate: a key
+// that dropped the identity, or dropped the digest, fails here.
+test fn the_gha_object_key_carries_compiler_identity_and_population_digest() -> Bool {
   let k = parse_verdict_publish_cache_key()
   string_contains(s: k, pattern: join(["gunbc-materialization-", parse_verdict_request_family, "-"], ""))
     && string_contains(s: k, pattern: join(["steps.", emitted_subject_v2_native_cli_step_id, ".outputs.", parse_verdict_compiler_output], ""))
-    && string_contains(s: k, pattern: "github.sha")
+    && string_contains(s: k, pattern: join(["steps.", parse_verdict_digest_step_id, "."], ""))
+    && string_contains(s: k, pattern: parse_verdict_population_digest_output)
+    && (string_contains(s: k, pattern: "github.sha") == false)
 }
 
 // THE BUILD STEP'S RUN BLOCK IS THE FOLDED SEED PREAMBLE, NOT A REFUSAL MARKER. The required job
