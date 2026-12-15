@@ -52,9 +52,18 @@ test fn a_variant_declared_by_two_visible_coproducts_is_refused_as_ambiguous() -
   row_count(fixture: single_module_fixture(source: inline_fixture_module(content: "module probe_two_parents\nimport std.types { Int }\nimport test.fixture.unit_variant_binding.marker_provider { Marker, Holder }\nimport test.fixture.unit_variant_binding.second_provider { Other }\nfn f(h: Holder<Alpha>) -> Int { 0 }\n")), selector: selector_located(diagnostic_class: "UnresolvedType", subject_name: "Alpha", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-// One coproduct declares the same unit arm twice: two contributions from one parent, refused.
+// A repeated arm cannot contribute a binding. Reject it in the declaration
+// before measuring any use. Keep the malformed source inside the fixture.
 test fn a_variant_declared_twice_by_one_coproduct_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: "module probe_duplicate_arm\nimport std.types { Int }\nimport test.fixture.unit_variant_binding.marker_provider { Holder }\nimport test.fixture.unit_variant_binding.duplicate_arm_provider { Twice }\nfn f(h: Holder<Delta>) -> Int { 0 }\n")), selector: selector_located(diagnostic_class: "UnresolvedType", subject_name: "Delta", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: "module probe_duplicate_arm\n\ntype Twice = Delta | Delta\n")),
+    selector: selector_located(
+      diagnostic_class: "ParseError",
+      subject_name: "duplicate variant 'Delta' in declaration: first at 3:14, again at 3:22",
+      severity: severity_blocking()
+    ),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences()
+  )
 }
 
 // A local declaration shadows the imported coproduct, so its contribution is removed and Alpha's outer
