@@ -716,6 +716,28 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-clock-age-only-differs".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "clock-age-only-differs",
+                case: "parity",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-clock-age-other-route".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-clock-age-other-route",
+                case: "parity",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "interpreted-serve-parity-red-instance-other-member".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
