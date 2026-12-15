@@ -1,0 +1,95 @@
+module gunbc.native_hit_evidence_seed_growth
+
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.seed_growth { SeedGrowthJustification }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+
+// FORWARD-FREEZE RECEIPT for the hand Rust that decides, inside the seed, whether a restored native
+// product is a USABLE hit for a required entry or must fall to fresh production (node ci-native-hit-evidence,
+// under gunbc.plans.pipeline_runs_in_seconds).
+//
+// INDEPENDENT .DAG AUTHORITY. This row states the seed-debt obligation for the usable-hit decision at
+// item grain, beside the precedent rows for the surrounding native machinery
+// (gunbc.native_product_cache_seed_growth keys/stores the product; gunbc.parse_compiler_identity_seed_growth
+// derives the CLI's parse-compiler identity). It is independent of both: this rule decides, per required
+// entry, whether the artefacts a preparation holds are VERIFIED evidence (a binding record over the binary's
+// CONTENT, a calibration record over the produced workspace) or whether the entry must request fresh
+// production. Deleting the product cache or the identity fold retires neither row here, and vice versa.
+//
+// HOST NECESSITY. The seed is the bootstrap compiler; it cannot call a v2-emitted function at run time
+// (chicken-and-egg), and adding an emitted module to the seed closure is the two-generation regenerated-seed
+// / behavioral-transport path. So the usable-hit rule is authored once, in the seed's
+// cli_run/native_lane_runner.rs, as the single host-side authority both required entries reach through
+// exactly one surface (native_hit_consumer_refusal). The decision reads CONTENT — it verifies a recorded
+// digest against the bytes actually on disk — so it cannot be reduced to a presence flag a value could carry.
+//
+// ON-DISK RECORD, named reader and writer. WRITER: write_native_hit_binding_record and
+// write_native_hit_calibration_inputs_record, both called from the production build in
+// prepare_emitted_compiler_for_entry immediately after the binary is built and the parse identity derived,
+// and after the calibration workspace is produced; a restored HIT writes neither. READER:
+// native_hit_product_from_evidence, reached only through native_hit_consumer_refusal. The binding record
+// carries the SHA-256 of the binary's CONTENT and the parse identity bound to it; the calibration record
+// carries a digest of the produced workspace's file population. Verification re-derives both against the
+// artefacts on disk, so a foreign identity, a binary replaced under a kept record, or a calibration source
+// removed from the produced workspace each break an equality and are refused.
+data native_hit_evidence_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
+  hand_authored_declarations: [
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "NativeProductConsumer", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "NativeHitProduct", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "NativeHitVerdict", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "word", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "refusal_cause", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "NATIVE_HIT_MISSING_BINARY", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "NATIVE_HIT_MISSING_PARSE_IDENTITY", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "NATIVE_HIT_MISSING_IDENTITY_UNBOUND", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "NATIVE_HIT_MISSING_CALIBRATION_WORKSPACE", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "NATIVE_HIT_MISSING_CALIBRATION_INPUT", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "NATIVE_HIT_LIVE_CHECK_CLI", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "NATIVE_HIT_LIVE_CHECK_SELF_HOST", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "NATIVE_HIT_BINDING_RECORD_SUFFIX", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "NATIVE_HIT_CALIBRATION_RECORD_SUFFIX", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_missing_evidence", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_verdict", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_live_check_remains", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_fresh_production_refusal", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_consumer_refusal", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_inputs_digest", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_workspace_files", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_binding_record_path", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_calibration_record_path", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "write_native_hit_binding_record", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "write_native_hit_calibration_inputs_record", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_product_from_evidence", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_binary_digest", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_read_binding_record", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_read_calibration_record", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "native_hit_product_from_preparation", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "temp_fixture", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "write_file", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "produced_binary", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "produced_workspace", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "refusal_on_evidence", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "intact", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "refusal_for", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "a_matching_product_reaches_its_live_checks_for_both_consumers", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "a_swapped_identity_is_refused_by_the_cli", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "a_replaced_binary_is_refused_by_the_cli", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "a_removed_calibration_source_is_refused_by_self_host", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "an_absent_binary_is_refused_by_the_cli", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "a_restored_hit_shape_is_cold_for_both_consumers", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "the_cold_fallback_names_the_real_fallback_not_the_bound_fresh_contradiction", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "an_intact_hit_takes_no_guard_branch_for_either_consumer", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "a_hit_without_the_original_identity_refuses_the_cli", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "a_missing_cli_identity_leaves_self_host_usable", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "a_hit_without_a_workspace_refuses_self_host", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "a_removed_calibration_input_is_refused_by_self_host", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "a_swapped_identity_is_refused_by_the_cli_handbuilt", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "a_product_with_no_binary_names_the_binary_first", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "the_cli_guard_is_discriminating_each_evidence_bit_flips_a_usable_hit_red", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.native_lane_runner.native_hit_evidence_tests", decl_name: "the_self_host_guard_is_discriminating_each_evidence_bit_flips_a_usable_hit_red", field: WholeDeclaration }
+  ],
+  reason: "A restored native product carries the executable but not the evidence either required entry owes, and a late hit has already paid for the preparation it stands in for; the CLI product owes the original parse-compiler identity, self-host calibration an emitted workspace it can run the calibration suite against. This host rule decides, per entry, USABLE versus FRESH-PRODUCTION-REQUIRED by verifying CONTENT: the binding record (digest of the binary's bytes plus the identity bound to them) and the calibration record (digest of the produced workspace's file population) are written by the build and re-derived by the guard against the artefacts on disk. Executed red and green are the seed's own cargo tests (native_hit_evidence_tests) that build two binaries with two binding records and a calibration workspace, and drive native_hit_consumer_refusal — the surface the guards call — for a swapped identity, a binary replaced under a kept record, a removed calibration source, an absent binary and a binary-only hit; each verification also has an implementation-mutation witness (weaken it, its witness goes red) recorded on the PR. gunbc.design_argument::witness_one_interface: the controls and production share native_hit_consumer_refusal.",
+  owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
+  trigger: "Delete these items when std.materialization_provider provider_serve serves the only producer of the native compiler artifact and, on read, verifies the served bytes against a recorded digest over the same content (a request_key plus a read-back digest) — at which point the usable-hit decision belongs to the provider's read-back, not to a seed-side record reader. WHAT DOES NOT RETIRE THEM: a provider that keys but does not verify the executable on read (a corrupted store entry would still be served); moving the reader to another seed file; or deriving a parse identity from the binary (out of the ticket's scope).",
+  current_boundary: "src/v1/stage0/src/cli_run/native_lane_runner.rs. Reachable only from the guards in run_v2_native_cli (CliProduct, before the live CLI door) and run_runtime_calibration (SelfHostCalibration, before the suite), which reach the decision only through native_hit_consumer_refusal. The records are WRITTEN only on the built path in prepare_emitted_compiler_for_entry and READ only by native_hit_product_from_evidence; a restored HIT writes neither and stays cold. The whole optional native product path is behind GUNBC_NATIVE_CACHE_ROOT; with it unset no product is restored, so both guards see a fresh preparation and return None (the byte-unchanged required-lane fresh path). The executed tests run LOCALLY in the seed cargo suite; the required lane does not run seed cargo tests (declared drop gunbc.rung_drop v1_required_lanes_withdrawn) — a mitigation-rung control, not a gate."
+}
