@@ -26,29 +26,6 @@ import gunbc.fleet.fleet_converge_plan {
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.runner.runner_slot_retirement { SlotRetirementEvidenceAbsent }
 
-// THE LAUNCH-SCOPE NON-INTERFERENCE WALL AFTER ITS RUNG CLIMB.
-//
-// The compiler once admitted full-host observation families as excess fields on a
-// LaunchEnvironmentConverge literal. The runtime probe in this module consequently constructed a
-// request with a production-shaped runner-slot population and proved that the launch projection
-// discarded it. That was a rung-2 guarantee: the invalid state remained writable and safety
-// depended on the projection continuing to ignore it.
-//
-// gunbc.fleet.fleet_converge_plan now gives LaunchEnvironmentConverge exactly two positions -- host and
-// observed_timers. Runner slots have a position on FullHostConverge, not on the launch constructor,
-// so the invalid state is structurally impossible in an Accepted program. gunbc.design_argument::guarantee_ladder (dissolution on climb) requires the
-// discriminating RED and its positive control to remain enrolled after that climb. They therefore
-// live here as source handed to the compiler: clean constructors must be accepted, while the same
-// constructors carrying the five relocated fields or an arbitrary sentinel must receive their
-// exact FieldNotFound refusals.
-//
-// This is intentionally production-specific rather than another general payload-arm fixture. The
-// generic field wall is independently exercised by test.claim.infer_record_lit_variant_field_witness;
-// this pair establishes that the canonical LaunchEnvironmentConverge constructor actually has the
-// narrow shape on the live tree. Its subject is the field boundary, not the downstream projection,
-// so the retired runtime equality and its fabricated request do not survive beside the stronger
-// construction wall.
-
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 fn launch_environment_probe_source(
@@ -129,8 +106,6 @@ fn diagnostic_identities(census: CompileDiagnosticCensus) -> List<String> {
   map(census_rows_or_empty(census: census), row => row_identity(row: row))
 }
 
-// Every identity on either side is compared. This prevents a +1 FieldNotFound from concealing an
-// unrelated diagnostic that disappeared between the two otherwise-identical fixture sources.
 fn only_expected_identity_differs(
   clean: CompileDiagnosticCensus,
   refused: CompileDiagnosticCensus,
@@ -160,9 +135,6 @@ data observed_caps_field_not_found: String = "FieldNotFound|observed_caps|true"
 data observed_fabric_cells_field_not_found: String = "FieldNotFound|observed_fabric_cells|true"
 data launch_sentinel_field_not_found: String = "FieldNotFound|__launch_excess_field_probe|true"
 
-// Callable diagnostic companion for the single expensive witness below. Keeping the observations
-// in one witness avoids recompiling both fixture closures once per assertion; this report exposes
-// the observed totals when an expected value needs investigation.
 fn launch_environment_census_report() -> String {
   join([
     "clean_blocking=", to_string(blocking_count(census: clean_census)),
@@ -176,9 +148,6 @@ fn launch_environment_census_report() -> String {
   ], "")
 }
 
-// Memoization is witness-local, so keep the two expensive fixture compilations in one claim. The
-// clean side is scoped to the six identities under test: the imported closure may carry unrelated
-// blocking diagnostics, and requiring global cleanliness would not measure this constructor wall.
 test fn the_eight_excess_field_constructors_are_refused_at_all_twenty_one_fields() -> Bool {
   census_ran(census: clean_census)
     && census_ran(census: foreign_axis_census)
@@ -206,11 +175,6 @@ test fn the_eight_excess_field_constructors_are_refused_at_all_twenty_one_fields
       expected_f: launch_sentinel_field_not_found,
     )
 }
-
-// THE OWNING-SCOPE CONTROLS REMAIN RUNTIME CLAIMS. The construction wall proves that foreign axes
-// cannot enter LaunchEnvironmentConverge; these four independently prove that the same populations
-// remain live where FullHostConverge owns them. Without this half, a planner that stopped reading an
-// axis everywhere would be observationally indistinguishable from launch-scope non-interference.
 
 data host_srv1: NonEmptyStr = "srv1" as NonEmptyStr
 

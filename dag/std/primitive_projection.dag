@@ -3,16 +3,6 @@ module std.primitive_projection
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
 import std.types { List, NonEmptyStr, String }
 
-// The declaration-to-primitive projection is a seed-consumed substrate authority, so its import
-// closure stops at std.decl_ref/std.types and never reaches a target roster or v2 module. This
-// module is a strict relocation of the projection identity, fidelity, roster, and exact-declaration
-// query formerly declared inside std.primitive_identity. std.primitive_identity consumes this
-// authority for its census and total disposed/undisposed answer; the stage0 resolver consumes the
-// same exact-declaration query. Required regen is the mechanical wall: src/v1 importing the former
-// home reached gunbc.v1.v1_interpreter_primitive_surface and then v2.std.qualified_name, which the
-// src/v1 + dag bootstrap closure correctly refuses. The refusal is the seed-safety boundary
-// working, not build friction.
-
 data primitive_identity_slug_prefix: String = "primitive."
 
 type PrimitiveIdentity { slug: NonEmptyStr }
@@ -21,43 +11,10 @@ fn primitive_identity_slug(name: String) -> PrimitiveIdentity {
   PrimitiveIdentity { slug: concat(primitive_identity_slug_prefix, name) as NonEmptyStr }
 }
 
-// The slug is the authority for a primitive's identity, so the runtime name a bridge is spelled
-// with is DERIVED from it rather than stored beside it. Storing the bare name as a second field
-// would let the two disagree; the prefix is one row and this is its exact inverse.
 fn primitive_identity_runtime_name(identity: PrimitiveIdentity) -> String {
   let slug = identity.slug as String
   substring(s: slug, start: std.integer.nat_to_int(std.host_text.string_length(text: primitive_identity_slug_prefix)), end: std.integer.nat_to_int(std.host_text.string_length(text: slug)))
 }
-
-// The projection is keyed on std.decl_ref DeclarationRef, which is the namespace layer's own
-// identity for a declaration (gunbc.design_argument::single_authority: namespace supplies declaration identity, this
-// carrier supplies semantic primitive identity). No new identity type is minted here. The
-// alternative shape considered and refused was a per-declaration marker row beside each fn: it is a
-// second representation scattered across modules rather than one authority, it keys on a bare name
-// inside a module scope so two same-named declarations collapse into one, and it has no room for a
-// fidelity distinction. Module qualification answers the second; this single carrier answers the
-// first; ProjectionFidelity answers the third.
-//
-// EVALUATION CONSUMES THE SAME DECISION AS EMISSION. Resolve the callable declaration before
-// consulting this relation; a closure-wide entry with the same spelling is not that declaration.
-// HostRealizedSeam requires a realization and cannot fall through to its self-call body.
-// ModeledProjection permits its own declared body when no host realization exists.
-// DivergentProjection and an absent row preserve the selected source declaration. A lexical
-// function value keeps its selected declaration even when its local binder has another name.
-// v1.compiler.infer_lookup::resolved_declaration_call_target already realizes these three cases;
-// the seed evaluator consumes that result rather than maintaining a second semantic roster.
-
-// HostRealizedSeam and ModeledProjection agree at the resolver -- both mean the declaration and the
-// primitive are ONE authority, so a candidate collector must not report them as two. They are kept
-// apart because they are different facts with different futures, and averaging them into one flag
-// would erase the difference. A HostRealizedSeam body is a SELF-CALL (std.bytes bytes_octets
-// calls bytes_octets): it is correct by construction, because a body that could
-// never survive being reached is exactly what a declared host seam should look like -- reaching it
-// recurses to the evaluation-budget refusal. A ModeledProjection body is REAL CODE that the builtin
-// arm intercepts ahead of user-fn dispatch (std.algebra length has a genuine fold_list body no
-// bare call reaches): it is dead code that looks live, and someone will eventually edit it
-// believing it runs. This carrier makes that observable rather than folklore. Repairing the
-// dead-code half is NOT this carrier's job and is not claimed here.
 
 type ProjectionFidelity
   = HostRealizedSeam
@@ -92,35 +49,14 @@ data primitive_utf8_decode_bytes: PrimitiveIdentity = primitive_identity_slug(na
 data primitive_octets_bytes: PrimitiveIdentity = primitive_identity_slug(name: "octets_bytes")
 data primitive_pure_dag_seam_unreachable: PrimitiveIdentity = primitive_identity_slug(name: "pure_dag_seam_unreachable")
 data primitive_to_string: PrimitiveIdentity = primitive_identity_slug(name: "to_string")
-// THE SIX HOST-BOUNDARY OPERATION SEAMS (M2V two-keyings / D16 part 1; relocated from
-// v2.compiler.primitive_execution_semantics's slug roster, which keyed by the bare primitive name and so
-// never joined a module-qualified declaration path). Their declarations are the self-call fns at
-// v2.std.live_read filesystem_read; the four v2.lens.module_graph census seams (module_declaration_facts,
-// import_resolution_facts, reference_resolution_facts, dependency_resolution_facts) were DELETED with
-// gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated layer 1 -- their rows went
-// with the carriers; the keyed reads (module_declaration_facts_at, dependency_resolution_facts_at) went too,
-// deleted from the INTERPRETER SURFACE by the same node (manager ruling msg_30e84b1f): what survives is the
-// host loader's keyed_module_lookup -- the compiler loading the program, not a .dag-reachable builtin.
-// Each remaining row pairs to the interpreter builtin arm src/v1/stage0/src/v1_interpreter_dispatch_generated.rs carries for
-// the name, exactly the decl_facts pattern. The row is what says they are host-realized: never a seam without
-// one (the symbol_lexeme note records what the silence emitted).
 data primitive_filesystem_read: PrimitiveIdentity = primitive_identity_slug(name: "filesystem_read")
 
-// THE DECLARATION IDENTITY of std.error_primitives Never / absurd. Emit, v1 exhaustiveness and
-// v2 match coproduct-read consume these refs; they do not restate the module or name as string
-// helpers. Never has no producer.
 data never_type_declaration: DeclarationRef = decl_ref(module_path: "std.error_primitives", decl_name: "Never")
 data never_eliminator_declaration: DeclarationRef = decl_ref(module_path: "std.error_primitives", decl_name: "absurd")
-// THE PER-RESULT-TYPE ELIMINATIONS OF THE ONE DIVERGENT SEAM (std.error_primitives
-// pure_dag_seam_unreachable_int / _float / _string, each absurd over the Never-typed seam). Rust emission
-// gives exactly these items, and absurd, an item-level allow(unreachable_code): rustc refuses a call with
-// an uninhabited argument at the caller, so the elimination lives in these items and no caller allows.
 data never_projection_declarations: List<DeclarationRef> = [
   decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_int"),
   decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_float"),
   decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_string"),
-  // string_split_on's empty-delimiter arm: the same Never seam eliminated into FreeMonoid<String>. The emitter's
-  // rust_uninhabited_elim_allow_attr keys on this row to grant the std.host_text item its allow(unreachable_code).
   decl_ref(module_path: "std.host_text", decl_name: "string_split_on_empty_delimiter")
 ]
 
@@ -128,8 +64,6 @@ fn never_type_qualified_path() -> String {
   concat(never_type_declaration.module_path as String, ".", never_type_declaration.decl_name as String)
 }
 data primitive_list_push: PrimitiveIdentity = primitive_identity_slug(name: "list_push")
-// The accounted sibling seam the review census acquires through: the same union, as an outcome,
-// with refusals contained before the module index's process boundary.
 data primitive_dependency_resolution_facts_accounted: PrimitiveIdentity = primitive_identity_slug(name: "dependency_resolution_facts_accounted")
 data primitive_shell_materialize_operation_argv: PrimitiveIdentity = primitive_identity_slug(name: "shell_materialize_operation_argv")
 data primitive_string_contains: PrimitiveIdentity = primitive_identity_slug(name: "string_contains")
@@ -137,31 +71,15 @@ data primitive_chars: PrimitiveIdentity = primitive_identity_slug(name: "chars")
 data primitive_text_of_chars: PrimitiveIdentity = primitive_identity_slug(name: "text_of_chars")
 data primitive_string_length: PrimitiveIdentity = primitive_identity_slug(name: "string_length")
 data primitive_starts_with: PrimitiveIdentity = primitive_identity_slug(name: "starts_with")
-// The declared separator join (std.host_text concat_separated). Its realization is the runtime's one
-// separator join, so the seam is keyed by THIS declaration's identity, not by the ambient `join`
-// spelling (whose builtin surfaces -- contract row, algebra template, interpreter arm -- stay as they are).
 data primitive_concat_separated: PrimitiveIdentity = primitive_identity_slug(name: "concat_separated")
 
-// Binary concatenation of two host texts (std.host_text text_concat). Its realization is the runtime's
-// own concat over impl V2Concat for String -- the bridge the bare spelling already reaches, kept under the
-// symbol it has -- so the declaration's identity, not a name, is what selects it.
 data primitive_text_concat: PrimitiveIdentity = primitive_identity_slug(name: "text_concat")
 data primitive_char_at: PrimitiveIdentity = primitive_identity_slug(name: "char_at")
-// std.host_text.char_at returns Optional<HostText>: a DIFFERENT contract from the ambient
-// builtin char_at (spelling char_at, primitive_char_at, whose bridge v1_rt::char_at answers the
-// projection row's primitive runtime name, so char_at must project to its OWN identity to reach
-// the Optional-returning v1_rt::char_at_optional bridge instead of the String leaf. The ambient
-// char_at keeps primitive_char_at (spelling char_at) on the String arm.
 data primitive_char_at_optional: PrimitiveIdentity = primitive_identity_slug(name: "char_at_optional")
 
 data primitive_trim: PrimitiveIdentity = primitive_identity_slug(name: "trim")
 data primitive_substring: PrimitiveIdentity = primitive_identity_slug(name: "substring")
 data primitive_sha256_hex_of_text: PrimitiveIdentity = primitive_identity_slug(name: "sha256_hex_of_text")
-// atom_identity_hash is homed as a std.content_hash host seam (operator-approved scaffold, escalation
-// msg_dec3810c 2026-12-04): the .dag declaration gives the resolver a bindable authority and this
-// HostRealizedSeam row routes the realization to the existing compiled-in host primitive
-// v1_rt::atom_identity_hash (the emit bridge already exists at dag/extdeps/languages/rust/emit.dag:380).
-// Dissolution trigger gunbc#11637 (modeled fnv1a64 kernel at Width64).
 data primitive_atom_identity_hash: PrimitiveIdentity = primitive_identity_slug(name: "atom_identity_hash")
 data primitive_machine_word_native_operate: PrimitiveIdentity = primitive_identity_slug(name: "machine_word_native_operate")
 data primitive_compile_dag_diagnostic_census: PrimitiveIdentity = primitive_identity_slug(name: "compile_dag_diagnostic_census")
@@ -189,16 +107,6 @@ WHAT MAKES THE RUST REALIZATION HONEST RATHER THAN A SHIM: extdeps.languages.rus
 
 THE RESIDUE IS NAMED, NOT CLOSED: a self-call body is a DECIDABLE structural marker of a host seam, so the compiler could refuse an unrealized one instead of emitting it. It does not yet, and until it does this roster is the only thing standing between a new v4_bridge declaration and another silently nonterminating emission. That check is this class's next-rung trigger."
 
-// One row per declaration that is the modeled surface of a declared primitive. Every row was
-// established by READING THE DECLARATION, not by matching its name: the HostRealizedSeam rows are
-// declarations whose whole body is a self-call, and the ModeledProjection rows are declarations
-// with a real body that the builtin arm intercepts ahead of. The single DivergentProjection row is
-// v2.std.collection map_get, whose declared return type is Outcome<Optional<V>> against the
-// primitive's Optional<V>; it is carried rather than omitted because omission and divergence are
-// different answers -- omission means nobody has looked, divergence means someone looked and found
-// two authorities. A consumer collecting call candidates must suppress the builtin co-candidate for
-// the first two fidelities and must keep refusing on the third.
-
 fn primitive_projection_row(primitive: PrimitiveIdentity, module_path: String, decl_name: String, fidelity: ProjectionFidelity) -> PrimitiveProjection {
   PrimitiveProjection { primitive: primitive, declaration: decl_ref(module_path: module_path, decl_name: decl_name), fidelity: fidelity }
 }
@@ -213,21 +121,6 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
     primitive_projection_row(primitive: primitive_symbol_intern_lexeme, module_path: "v2.std.node", decl_name: "symbol_intern_lexeme", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_bytes_octets, module_path: "std.bytes", decl_name: "bytes_octets", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_utf8_encode_bytes, module_path: "std.bytes", decl_name: "utf8_encode_bytes", fidelity: HostRealizedSeam),
-    // A HOST SEAM THAT IS ALSO AN AUTHORED `fn` NEEDS ITS ROW, OR A BOUND CALL EVALUATES THE PLACEHOLDER.
-    // std.encoding::utf8_decode_bytes carries the placeholder a host seam declaration has
-    // ({ pure_dag_seam_unreachable_string() }), and its realization already exists in
-    // v1_rt::utf8_decode_bytes. The interpreter answers an EXPLICITLY BOUND call -- one from a module
-    // that lists the import -- out of the declaration index, and consults the builtin tier only when
-    // nothing declared the name (v1_interpreter's eval_call). So the row, not the spelling, is what
-    // lowers such a call to the runtime primitive, through resolved_declaration_call_target's
-    // HostRealizedSeam arm. Without it the placeholder is evaluated: every successful Secret Manager
-    // access died in secret_manager's utf8_secret_from_access_payload, which imports std.encoding, with
-    // TypeError pure_dag_seam_unreachable -- fleet-converge arrival-converge run 45059586538, step 7. The
-    // identical call from a module without the import reached the builtin, which is why no witness
-    // covering the decode leg could see it: the three decode claims in
-    // test.claim.secret_manager_access_version_witness were red on main, and the failure side redacts an
-    // undecodable payload into an empty body. This is the rule #16761 (b88745ec6e2) applied to
-    // std.algebra::trim, carried to its sibling.
     primitive_projection_row(primitive: primitive_utf8_decode_bytes, module_path: "std.encoding", decl_name: "utf8_decode_bytes", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_octets_bytes, module_path: "std.bytes", decl_name: "octets_bytes", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_pure_dag_seam_unreachable, module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable", fidelity: HostRealizedSeam),
@@ -241,9 +134,6 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
     primitive_projection_row(primitive: primitive_text_of_chars, module_path: "std.host_text", decl_name: "text_of_chars", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_char_at_optional, module_path: "std.host_text", decl_name: "char_at", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_substring, module_path: "std.host_text", decl_name: "substring", fidelity: HostRealizedSeam),
-    // std.content_hash::sha256_hex_of_text is the one declaration of this seam (a self-call body);
-    // emitted code realizes it through its rust_host_bridge_shapes row and v1_rt body, the
-    // interpreter through its free_call arm, which answers through the same body.
     primitive_projection_row(primitive: primitive_sha256_hex_of_text, module_path: "std.content_hash", decl_name: "sha256_hex_of_text", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_atom_identity_hash, module_path: "std.content_hash", decl_name: "atom_identity_hash", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_machine_word_native_operate, module_path: "std.machine_word", decl_name: "machine_word_native_operate", fidelity: HostRealizedSeam),
@@ -279,18 +169,6 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
   ]
 }
 
-// THE PRIMITIVE-KEYED PROJECTION LOOKUP: the ONE place the declaration identity of a runtime primitive
-// (e.g. std.reflection::discriminant, keyed by primitive_discriminant) is READ, by PrimitiveIdentity.
-// This is the single authority for "which declaration does this primitive project onto" -- both the seed
-// (v1.std.core eligibility, 02_parse caret lowering) and v2 (caret_application lowering) read module_path
-// and decl_name through it, by full path, so no tree keeps a private copy of the fact. Returns Absent when
-// the primitive has no projection row; the caller refuses with a location rather than guessing a spelling.
-// SINGULAR LOOKUP REQUIRES UNIQUENESS. The roster legitimately carries SHARED primitive keys
-// (empty_map, map_insert, lookup, get and trim each carry two rows); many-to-one is a property of the
-// roster, not a defect, and the roster is left as it is. But a caller that asks for THE one declaration
-// behind a primitive identity is asserting that exactly one exists, so zero or two-or-more matching rows
-// answer Absent -- the caller refuses at its own locus (its own location) rather than receiving an
-// arbitrary first match. This is the consumer's uniqueness obligation, not a roster constraint.
 fn primitive_projection_row_for_primitive(primitive: PrimitiveIdentity) -> PrimitiveProjection? {
   let matching = primitive_projection_roster()
     |> fold(init: 0, f: fn(acc, row) {

@@ -11,8 +11,6 @@ import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_
 import gunbc.fleet.fleet_host_budget { HostAllocationVerdict, HostAllocationConserves, HostAllocationOversubscribed, HostAllocationUnchargeable }
 import product.fabric.sanitation { CellId, CellReady, CellQuarantined, SanitationObservation, SlotScopedNetwork, cell_readiness_from_observations, cell_readiness_line }
 
-// This is administrator commissioning intent bound to an existing convergence artifact. It is
-// not inferred from a missing directory or a failed unit. No current observation mints authorization; the effect may select WIF or app approval.
 type WorkspaceCommissioningAuthority
   = WorkspaceCommissioningUnapproved
   | WorkspaceCommissioningAuthorizedPlan { slot: RunnerSlotIdentity, plan_hash: NonEmptyStr }
@@ -22,8 +20,6 @@ type WorkspacePriorPurpose
   | WorkspacePriorPurposeActive
   | WorkspacePriorPurposeUnknown
 
-// Missing stores cannot supply this census. Existing obligations must be recovered, and their
-// generations retained, before a new initial-cell record can be published.
 type WorkspaceObligationCensus
   = WorkspaceNoPriorObligations { settled_generation: Int }
   | WorkspacePriorObligationsRemain { reason: String }
@@ -42,8 +38,6 @@ type WorkspaceCommissioningAdmission
   = WorkspaceCommissioningReady { commissioned: WorkspaceCommissionedSlot }
   | WorkspaceCommissioningRefused { reason: String }
 
-// The fixed demo envelope is a capacity commitment, not a projection from the submitted guest.
-// Host conservation must already account for this entire envelope plus the separate controller.
 fn workspace_commissioning_admit(
   slot: RunnerSlotIdentity, authority: WorkspaceCommissioningAuthority,
   budget: HostAllocationVerdict, cpu_budget: HardwareThreadCount, attempt_envelope: ByteSize,
@@ -87,8 +81,6 @@ fn workspace_commissioning_admit(
   }
 }
 
-// Reconstruct the original commissioning basis only from the protected store's prepared/committed readback.
-// Current readiness remains separately observed; this does not write or reset any cell generation.
 fn workspace_commissioning_restore_recorded(slot: RunnerSlotIdentity, plan_hash: NonEmptyStr,
   cpu_budget: HardwareThreadCount, attempt_envelope: ByteSize) -> WorkspaceCommissionedSlot
   admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_store", decl_name: "workspace_commissioning_current_supply"), decl_ref(module_path: "gunbc.workspace_commissioning_store", decl_name: "workspace_commissioning_store_restore_admission")]
@@ -99,8 +91,6 @@ fn workspace_commissioning_restore_recorded(slot: RunnerSlotIdentity, plan_hash:
 }
 
 
-// Workspace provenance projects the same finite CPU boundary that fleet convergence installs.
-// An unbounded runner boundary supplies no finite workspace grant and cannot mint one from a credential.
 fn workspace_commissioning_cpu_matches_boundary(slot: RunnerSlotIdentity, cpu_budget: HardwareThreadCount) -> Bool {
   match gunbc_runner_slot_desired_for(slot: slot).cpu_quota {
     CpuQuotaResolved { threads } => threads == cpu_budget

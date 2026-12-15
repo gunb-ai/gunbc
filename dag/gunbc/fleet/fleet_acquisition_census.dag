@@ -54,16 +54,6 @@ import extdeps.tax.new_york_city_sales_and_use {
   nyc_combined_sales_tax,
 }
 
-// ONE JOIN of procurement lots the operator owns. Spark lots stay in
-// gunbc.fleet.fleet_physical_inventory; this module continues that allocator and adds the
-// remaining completed purchases plus tax standing. Completeness is this list, not a count.
-//
-// THIS POPULATION IS A FLOOR. Closing it requires: (1) dredged component receipts for
-// srv1-srv4 assemblies, (2) acquisition records for switch/printers/AMS/PDU/pi/coolers,
-// (3) a tax line for the eBay Spark pair and the DIMM lot, (4) unit identities for the
-// Mt. Collins twenty and the Q80 sixty-two once serials are read. Until then a tax review
-// over this join is still a floor in gunbc.design_argument::fail_closed's sense.
-
 type AcquisitionCensusStanding
   = CensusClosed
   | CensusFloor { close_by: NonEmptyStr }
@@ -250,9 +240,6 @@ data cooler_srv4_lot: ProcurementLot = private_received_lot(
   quantity_acquired: 1,
 )
 
-// srv1's power supply (operator, 2026-11-07: an ASRock PG-1600G ordered 2026-10-23, received and
-// installed in srv1). The order and its price are held privately. Which assembled component this lot
-// supplies is gunbc.fleet.fleet_host_assembly's answer (srv_assembly_components).
 data psu_srv1_catalog_ref: DeclarationRef = DeclarationRef {
   module_path: "extdeps.power.asrock_phantom_gaming",
   decl_name: "asrock_pg_1600g_catalog",
@@ -304,18 +291,6 @@ data dimm_lot_tax: LotTaxEvidence = LotTaxEvidence {
   },
 }
 
-// THE RATE IS DERIVED, AND IT DOES NOT EQUAL THE STATUTORY FIGURE. This read
-// statutory_rate_value(nj_uez_reduced_sales_tax), which made an OBSERVATION report the statute
-// - so amending the statute row would have silently changed what this claims the vendor
-// charged. Dividing the receipt's own tax line by its own base gives 33100 parts per million,
-// while N.J.S.A. 52:27H-80's Urban Enterprise Zone rate is 33125. A 25 ppm gap, and it was
-// INVISIBLE while the field read the statute.
-//
-// The arm also changed. RateTranscribedFromNamedReceiptLine claims the receipt states a RATE;
-// this receipt states a named tax LINE and an AMOUNT, so the rate is derived from base and
-// tax even though the line is named. Transcribed would have asserted more than the document
-// says. What the discrepancy means - a differently treated line, seller rounding, or a stale
-// rate - is unread, and is not resolved by preferring the statute.
 data spark_micro_center_lot_tax: LotTaxEvidence = LotTaxEvidence {
   lot: dgx_spark_micro_center_lot.identity,
   standing: SalesTaxCollected {
@@ -334,17 +309,6 @@ data spark_ebay_lot_tax: LotTaxEvidence = LotTaxEvidence {
   },
 }
 
-// DERIVED FROM THIS RECEIPT, AND IT HAPPENS TO EQUAL THE STATUTORY FIGURE. That agreement is
-// CORROBORATION and must not be expressed by reading the statute: the new New Jersey module
-// states the rule in its own header - "a derived receipt rate matching this figure is still a
-// derived rate, not a statute read". Wired to the statute, amending that row would have
-// changed this observation's value while it still claimed to be a receipt reading, and the
-// join could not tell the two apart.
-//
-// Dividing this receipt's tax line by its base gives 66250 parts per million exactly, which is
-// N.J.S.A. 54:32B-3's statewide rate. The Micro Center lot above derives 33100 against a
-// statutory 33125, so the two lots disagree with the statute differently - which is only
-// visible because each now carries what its own receipt says.
 data mt_collins_lot_tax: LotTaxEvidence = LotTaxEvidence {
   lot: mt_collins_lot_identity,
   standing: SalesTaxCollected {

@@ -31,10 +31,6 @@ test fn witness_apns_unlisted_status_is_not_misclassified() -> Bool {
   }
 }
 
-// ── Framing ──────────────────────────────────────────────────────────────────────────────────
-// THE NON-INJECTIVITY A SEPARATOR JOIN HAD: ["a,b", "c"] and ["a", "b,c"] (and any pair that moves
-// a separator across a boundary) must render differently. With framing they do, whatever the
-// fields contain.
 test fn witness_framing_is_injective_across_a_moved_boundary() -> Bool {
   framed(fields: ["a:1,b", "c"]) != framed(fields: ["a", "1,b:c"])
     && framed(fields: ["ab", ""]) != framed(fields: ["a", "b"])
@@ -44,8 +40,6 @@ test fn witness_framing_counts_code_points() -> Bool {
   framed(fields: ["été"]) as String == "3:été,"
 }
 
-// ── Signature seam ───────────────────────────────────────────────────────────────────────────
-// The size refusals are the suite facts alone, asked before any verdict exists (signature_carrier_refusal).
 test fn witness_malformed_signature_refuses_despite_a_true_verdict() -> Bool {
   match signature_carrier_refusal(key: key_a, key_size: byte_size(count: 65), signature: sig, signature_size: byte_size(count: 71)) {
     Present { value: SignatureMalformed { declared: _, expected: _ } } => true
@@ -68,7 +62,6 @@ test fn witness_false_verdict_is_invalid() -> Bool {
 }
 
 
-// ── Signing input: every field an attacker would swap changes the bytes ──────────────────────
 fn redemption_input(approve: Bool, enrollment: NonEmptyStr, nonce: NonEmptyStr, request_text: NonEmptyStr, tag: NonEmptyStr) -> NonEmptyStr {
   device_redemption_signing_input(i: DeviceRedemptionSigningInput {
     audience: approval_device_audience,
@@ -110,8 +103,6 @@ test fn witness_enrolment_transcript_binds_key_and_platform() -> Bool {
     && google_enrolment_transcript(attest_key_id: "k1" as AttestKeyId, decision_key: key_a, platform: MobileIos) != google_enrolment_transcript(attest_key_id: "k1" as AttestKeyId, decision_key: key_a, platform: MobileAndroid)
 }
 
-// The read transcript binds the path and the enrolment: an assertion for one GET or one device
-// cannot authenticate another.
 test fn witness_read_transcript_binds_path_enrollment_and_time() -> Bool {
   let base = device_read_client_data(path: "/approve/device/pending", enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:30Z")
   base != device_read_client_data(path: "/approve/device/requests/esc-1", enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:30Z")
@@ -119,7 +110,6 @@ test fn witness_read_transcript_binds_path_enrollment_and_time() -> Bool {
     && base != device_read_client_data(path: "/approve/device/pending", enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:31Z")
 }
 
-// ── The HTTP wire ────────────────────────────────────────────────────────────────────────────
 data fx_push: PushRegistration = ApnsRegistration { environment: ApnsProduction, topic: "ai.gunb.approve", token: "a1b2c3" }
 
 fn fx_enrolment() -> GoogleEnrolmentRequest {
@@ -141,7 +131,6 @@ fn fx_redemption() -> SignedRedemption {
   }
 }
 
-// ROUND TRIPS: decoding an encoded body and encoding it again yields the same bytes.
 test fn witness_enrolment_request_round_trips() -> Bool {
   match decode_google_enrolment_request(text: google_enrolment_request_json(r: fx_enrolment())) {
     WireDecoded { value: r } => google_enrolment_request_json(r: r) == google_enrolment_request_json(r: fx_enrolment())
@@ -165,8 +154,6 @@ test fn witness_push_update_round_trips() -> Bool {
 
 data fx_read_auth: ReadAuthentication = ReadAuthentication { enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z", assertion_b64: "omlzaWduYXR1cmU" }
 
-// THE READ AUTHENTICATION BODY (every device operation is a POST; the assertion rides here, never
-// in a header) round-trips, and the push-update envelope { auth, push } round-trips with it.
 test fn witness_read_authentication_round_trips() -> Bool {
   match decode_read_request(text: read_authentication_json(a: fx_read_auth)) {
     WireDecoded { value: a } => a.enrollment_id == fx_read_auth.enrollment_id && a.requested_at == fx_read_auth.requested_at && a.assertion_b64 == fx_read_auth.assertion_b64
@@ -182,8 +169,6 @@ test fn witness_push_update_request_round_trips() -> Bool {
   }
 }
 
-// A read body with an unknown member refuses at "auth"; an empty assertion refuses at its key; a
-// push-update envelope missing "push" refuses at "push".
 test fn witness_read_authentication_refuses_strictly() -> Bool {
   match decode_read_request(text: "{\"enrollment_id\":\"e\",\"requested_at\":\"t\",\"assertion_b64\":\"a\",\"extra\":1}") {
     WireRefused { at: a, cause: _ } =>
@@ -200,7 +185,6 @@ test fn witness_read_authentication_refuses_strictly() -> Bool {
   }
 }
 
-// STRICTNESS: each refusal names where it failed.
 test fn witness_decoder_refuses_an_unknown_member() -> Bool {
   match decode_push_update(text: "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"x\",\"extra\":\"y\"}") {
     WireRefused { at: a, cause: _ } => a as String == "push"
@@ -230,8 +214,6 @@ test fn witness_decoder_refuses_an_android_push_until_realized() -> Bool {
   }
 }
 
-// The refusal vectors the app's XCTest is joined to: each is refused, the fcm kind with the provider
-// cause at push.kind, and the missing member located under push.
 test fn witness_refusal_vectors_are_refused_with_the_provider_cause_and_push_rooted_member() -> Bool {
   all(refusal_vectors, v => match decode_push_update(text: v.body) { WireRefused { at: _, cause: _ } => true  WireDecoded { value: _ } => false })
     && match decode_push_update(text: "{\"kind\":\"fcm\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"x\"}") {
@@ -244,9 +226,6 @@ test fn witness_refusal_vectors_are_refused_with_the_provider_cause_and_push_roo
     }
 }
 
-// PATHS: every identity has a route, "id-" + base64url(UTF-8). The expected strings were computed
-// independently; the output never contains "%" and never begins with ".", and distinct identities
-// (including "a/b" and the literal text "a%2Fb") get distinct paths.
 test fn witness_path_segment_encodes_every_identity_injectively() -> Bool {
   true
     && path_segment(s: "esc-mtc1_boot~1") as String == "id-ZXNjLW10YzFfYm9vdH4x"
@@ -260,13 +239,11 @@ test fn witness_path_segment_encodes_every_identity_injectively() -> Bool {
     && device_request_path(escalation_id: "a/../b") as String == "/approve/device/requests/id-YS8uLi9i"
 }
 
-// The push-update assertion covers the token: a different token is different client data.
 test fn witness_push_update_client_data_binds_the_token() -> Bool {
   device_push_update_client_data(enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:30Z", push: fx_push)
     != device_push_update_client_data(enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:30Z", push: ApnsRegistration { environment: ApnsProduction, topic: "ai.gunb.approve", token: "zzz" })
 }
 
-// PER-ARM STRICTNESS: a member that belongs to ANOTHER arm of the same sum is refused, not dropped.
 test fn witness_decoder_refuses_another_arms_member() -> Bool {
   match decode_push_update(text: "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"x\",\"project\":\"p\"}") {
     WireRefused { at: a, cause: _ } => a as String == "push"
@@ -282,7 +259,6 @@ test fn witness_enrolment_decoder_refuses_a_retired_member() -> Bool {
   }
 }
 
-// THE SERVER'S INVERSE ROUND-TRIPS EVERY SPECIMEN AND ADMITS ONLY THE CANONICAL SPELLING.
 test fn witness_decode_path_segment_is_the_canonical_inverse() -> Bool {
   all(["esc-mtc1_boot~1", "482?913", "a%2Fb", "a#b", "a/b", "..", "café", "🔒"], x =>
     match decode_path_segment(presented: path_segment(s: x as NonEmptyStr) as String) { PathSegmentDecoded { identity: d } => d as String == x  _ => false })

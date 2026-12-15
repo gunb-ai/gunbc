@@ -50,12 +50,6 @@ type LinuxFilesystemKind
   | LinuxMemoryOnlyFs { filesystem: LinuxMemoryOnlyFilesystem }
   | OtherLinuxFilesystem { mount_type: NonEmptyStr }
 
-// THE KERNEL FILESYSTEMS WHOSE CONTENT EXISTS ONLY IN MEMORY: tmpfs and ramfs (and the initramfs rootfs, one of them)
-// hold pages and nothing else, and the rest are kernel interfaces with no backing store, so a mount of one keeps
-// nothing across a power cycle. Each arm's wire name and the authority that says so are linux_memory_only_filesystem_row.
-// Deliberately NOT here: efivarfs and pstore (interfaces to firmware NVRAM, which persists), overlay (its persistence
-// is its upper layer's), squashfs and jffs2 (images on a device). A type that is not an arm stays OtherLinuxFilesystem,
-// which may persist: absence from this type is never evidence of volatility.
 type LinuxMemoryOnlyFilesystem
   = LinuxTmpfs
   | LinuxRamfs
@@ -76,7 +70,6 @@ type LinuxMemoryOnlyFilesystem
   | LinuxHugetlbfs
   | LinuxBinfmtMisc
 
-// LinuxFilesystemKind is the upstream /proc/mounts filesystem-type wire axis needed to distinguish an overlay mount from squashfs/JFFS2 backing storage. It is not std.os.types.FileSystemSemantics, whose Posix/Ntfs/Apfs/WslPathTranslation arms describe cross-platform path and process semantics. Linux mount-type names are an open kernel/userspace vocabulary, so OtherLinuxFilesystem preserves the exact unrecognized wire value and cannot be mistaken for any persistence-relevant known arm.
 type LinuxMountObservation {
   source: NonEmptyStr
   target: NonEmptyStr
@@ -184,8 +177,6 @@ fn linux_memory_only_filesystem_row(filesystem: LinuxMemoryOnlyFilesystem) -> Li
   }
 }
 
-// THE PARSER'S ROSTER OF THE ARMS ABOVE. An arm missing here parses as OtherLinuxFilesystem, which may persist, so the
-// omission refuses rather than admits; the witness round-trips every arm through the parser.
 data linux_memory_only_filesystems: List<LinuxMemoryOnlyFilesystem> = [
   LinuxTmpfs, LinuxRamfs, LinuxRootfs, LinuxProcFs, LinuxSysfs, LinuxDevtmpfs, LinuxDevpts, LinuxCgroupV1, LinuxCgroupV2,
   LinuxMqueue, LinuxSecurityfs, LinuxDebugfs, LinuxTracefs, LinuxConfigfs, LinuxFusectl, LinuxBpfFs, LinuxHugetlbfs,
@@ -202,8 +193,6 @@ fn linux_filesystem_mount_type(kind: LinuxFilesystemKind) -> NonEmptyStr {
   }
 }
 
-// WHETHER A MOUNT OF THIS KIND CAN KEEP ANYTHING ACROSS A POWER CYCLE, a property of the kind. A memory-only kind
-// keeps nothing only while its row is cited: an uncited row is a bet (gunbc.design_argument::epistemic_humility) and refuses with its read obligation.
 type LinuxFilesystemPersistence
   = LinuxFilesystemKeepsNothing { filesystem: LinuxMemoryOnlyFilesystem }
   | LinuxFilesystemMayPersist
@@ -268,16 +257,6 @@ fn linux_proc_mount_unescape(field: String) -> String {
   )
 }
 
-// THE ELIMINATION `first()` OWES. `first` answers `NonEmptyStr?` because a list may be empty, and
-// the six sites below reached the value with `as String`, which does NOT eliminate the absence --
-// it re-types the wrapper, so a short row would have rendered `Present { value: /dev/sda }` (or the
-// bare word `Absent`) INTO the parsed mount row. The compiler now refuses that cast outright
-// (`OptionalCastNotEliminated`), and this is the elimination it demands. The Absent arm is the
-// empty string rather than a fresh refusal variant: every consumer of a field already refuses on
-// it -- source/target/mount_type through `LinuxProcMountEmptyRequiredField`, the two numeric
-// fields through `parse_int` returning Absent -- so absence routes into an existing refusal
-// instead of minting a second. It is unreachable in any case: the caller has already refused a
-// row whose field count is not six.
 fn linux_proc_mount_field(fields: List<NonEmptyStr>, index: Int) -> String {
   match fields.skip(n: index).first() {
     Present { value: field } => field as String
@@ -408,7 +387,6 @@ fn linux_proc_mounts_parse(proc_mounts: String) -> LinuxProcMountsParse {
   folded.parse
 }
 
-// proc_mounts(5) / fstab(5): the fourth field is the comma-separated mount options, and `ro` is the read-only one.
 fn linux_proc_mount_is_read_only(row: LinuxProcMountRow) -> Bool {
   row.options |> any(option => trim(option) == "ro")
 }
@@ -632,14 +610,5 @@ fn linux_overlay_observation_is_flash_backed(
       directory: observation.upper_directory,
     )
 }
-
-// Literal mechanism facts precede any durability judgment. Linux rename replacement is atomic when
-// replacing an existing pathname on the same filesystem; Linux sync writes pending filesystem
-// metadata and cached file data to the underlying filesystems and waits for I/O completion.
-// OverlayFS names the writable upper directory separately from the lower directory. Synchronized
-// durability commit is admitted only through the LinuxSynchronizedRenameReplacePublication unit
-// variant; partial protocol records remain explicitly unsynchronized. This module records those
-// operations and observed mount relationships; it does not itself claim survival across a lifecycle
-// boundary.
 
 data linux_proc_mounts_parser_dissolve_on: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: a cited proc_mounts grammar row set lands in the shared grammar substrate with forward ingest and escape decoding. linux_proc_mount_row_from_line then becomes that grammar forward fold, and the same rows own any later serialization; until then this parser is the declared six-field Linux wire scaffold, fail-closed through LinuxProcMountLineRefusal rather than a second typed represent")

@@ -1,14 +1,5 @@
 module test.claim.roadmap.belt_receipt_store_wet_witness
 
-// THE SIX SEALED BELT STORES OVER A REAL DIRECTORY TREE, with the realization broken and restored.
-// Each store is sealed in place with NO format change (ruling stern-ram-763 2026-10-24), so every claim that a
-// record "reads back" plants the file at the literal path the pre-seal code wrote -- the bytes an old record
-// carries -- and reads it through the store; and every write is read back from that same literal path with a
-// raw Filesystem.Read. The BROKEN world removes the directory the mint lists: the mint must answer its Unready
-// arm, and the claim names that arm; the paired GREEN world creates it and the mint must answer Ready. No claim
-// maps a refusal to an empty value and asserts over it.
-// On the local-repo wet lane with the exclusion row in gunbc.ci.ci_layer_roots naming the temp-directory write.
-
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { String, FilePath, NonEmptyStr, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -91,7 +82,6 @@ fn entry_is(reading: BeltAttemptEntryReading, want: String) -> Bool {
   }
 }
 
-// ── the tick receipt ───────────────────────────────────────────────────────────────────────────────
 test fn an_old_tick_receipt_reads_through_the_store_and_a_write_lands_at_the_old_path() -> Bool {
   let i = fresh_instance(tag: "tick")
   let literal = join([receipts_dir(instance: i), "/belt-last-tick.json"], "")
@@ -119,7 +109,6 @@ test fn the_tick_mint_is_unready_with_the_receipts_directory_unlisted_and_ready_
   broken && restored
 }
 
-// ── the obligation receipt ─────────────────────────────────────────────────────────────────────────
 test fn an_old_obligation_receipt_reads_through_the_store_and_a_write_lands_at_the_old_path() -> Bool {
   let i = fresh_instance(tag: "oblig")
   let literal = join([receipts_dir(instance: i), "/obligations-", wit_node, "-", wit_attempt, ".json"], "")
@@ -147,7 +136,6 @@ test fn the_obligation_mint_is_unready_with_the_receipts_directory_unlisted_and_
   broken && restored
 }
 
-// ── the publication receipt ────────────────────────────────────────────────────────────────────────
 test fn a_publication_receipt_write_lands_at_the_old_path_under_the_projects_directory() -> Bool {
   let i = fresh_instance(tag: "pub")
   let projects = belt_projects_slots_path(instance: i) as String
@@ -175,7 +163,6 @@ test fn the_publication_mint_is_unready_with_the_projects_directory_unlisted_and
   broken && restored
 }
 
-// ── the attempt-scoped stores ──────────────────────────────────────────────────────────────────────
 fn member_dir(instance: HostDashboardInstance, member: NonEmptyStr) -> String {
   belt_attempt_member_path(instance: instance, node_id: wit_node as RoadmapNodeId, attempt_key: wit_attempt, member: member)
 }

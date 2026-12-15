@@ -1,0 +1,12 @@
+module gunbc.planning.piece.converge_plan_lists_the_withholds_the_obligation_and_actuation_gates_emit
+
+import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece.fleet_converge_receipt_counts_owed_work { fleet_converge_receipt_counts_owed_work }
+
+data converge_plan_lists_the_withholds_the_obligation_and_actuation_gates_emit: Piece = Piece {
+  id: pid(s: "converge-plan-lists-the-withholds-the-obligation-and-actuation-gates-emit"),
+  name: "A convergence plan lists every withheld obligation or actuation unit",
+  produces: [changes(module_path: "gunbc.runner.runner_slot_provision", decl_name: "obligation_withheld_line")],
+  needs: [fleet_converge_receipt_counts_owed_work.id],
+  checks: [seed_tests(module_path: "test.claim.fleet.fleet_converge_plan_witness", anchor: "plan_body_names_subject_host_and_generation"), seed_tests(module_path: "test.claim.runner.runner_slot_provision_witness", anchor: "an_unobserved_required_retiree_outside_membership_is_named_as_withheld")],
+}

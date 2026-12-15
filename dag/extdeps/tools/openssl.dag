@@ -19,27 +19,12 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 
 fn openssl_program() -> ProgramIdentity = cataloged_program(invocation: "openssl")
 
-// ENROLLED THE WAY extdeps.tools.sshpass IS: the binary this module execs and the binary
-// gunbc.host.host_cli_dependency probes for are one declaration, so a probe cannot pass while the exec
-// fails. min_version is none: `dgst -sign -hex` is present in every OpenSSL this fleet runs (1.1 and
-// 3.x), and a floor nothing measured would be an invented constraint.
 data openssl_cli_tool: CliTool = CliTool {
   program: openssl_program(),
   min_version: none,
   installable_via: [SourceApt { package: package_openssl, bin_dir: apt_bin_dir }],
 }
 
-// `openssl dgst -sha256 -sign KEY -hex` SIGNS SHA-256 WITH WHATEVER KEY THE FILE HOLDS: an RSA key
-// gives RSASSA-PKCS1-v1_5 -- RS256 as RFC 7518 section 3.3 defines it, exactly what the fleet's live
-// mint executes today -- and an EC key gives ECDSA, printed as the DER ECDSA-Sig-Value (SEC 1
-// section 4.1.3 / RFC 3279 section 2.2.3), which is NOT the R || S a JWS carries; converting it is
-// the consumer's step, because the encoding a JWS wants is JWA's fact, not openssl's.
-//
-// WHY THE ARGV CARRIES A PATH AND NEVER A SECRET. The private key is read by openssl from a file
-// the argv names; the data to sign arrives on stdin; the signature leaves on stdout. Nothing another
-// process can read from /proc/<pid>/cmdline is secret -- the class gunbc.credential_argv_exposure
-// measures. -hex rather than -binary because a transport stdout is text, and an octet stream
-// through a String is a lossy decode the caller could not detect; hex round-trips exactly.
 service openssl.Dgst {
   operation SignSha256Hex {
     requires none
@@ -61,9 +46,6 @@ service openssl.Dgst {
   }
 }
 
-// THE -hex RENDERING IS `<label>= <lowercase hex>`, whose label differs by version ("(stdin)= " in
-// 1.1, "RSA-SHA2-256(stdin)= " in 3.x). The digits after the LAST "= " are the signature in both;
-// anything else -- no separator, empty digits, a non-hex character -- is a refusal, never a guess.
 type OpensslSignature
   = OpensslSigned { octets: List<Int> }
   | OpensslSignRefused { exit_code: Int, detail: String }
@@ -117,13 +99,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// `openssl enc -aes-256-ctr` ENCRYPTS ONE FILE INTO ANOTHER UNDER AES-256 IN COUNTER MODE (openssl-enc,
-// docs.openssl.org/3.0/man1/openssl-enc/). CTR is a stream mode, so the output is exactly as long as
-// the input -- no padding, and -nosalt drops the "Salted__" header -- and is the input XOR the AES
-// keystream. -pass pass:<p> derives the key and IV from the passphrase; -md sha256 pins that
-// derivation's digest, which is the default from OpenSSL 1.1.0 on, so 1.1 and 3.x hosts agree. The
-// passphrase is in argv and is therefore NOT a secret: this operation is for keyed, reproducible
-// streams whose key anyone may know (extdeps.crypto.seeded_filler), never for confidentiality.
 service openssl.Enc {
   operation Aes256CtrPassphrase {
     requires none
@@ -142,10 +117,6 @@ service openssl.Enc {
   }
 }
 
-// `openssl x509 -noout -fingerprint -sha256` PRINTS THE SHA-256 OF A CERTIFICATE'S DER ENCODING as
-// colon-separated hex (docs.openssl.org/3.0/man1/openssl-x509/), the form a certificate is pinned by.
-// `openssl x509 -noout -pubkey` WRITES ITS PUBLIC KEY as PEM, the form curl --pinnedpubkey reads. Both
-// read a certificate FILE and carry no secret; the certificate is public.
 service openssl.X509 {
   operation Sha256Fingerprint {
     requires none
@@ -184,8 +155,6 @@ service openssl.X509 {
   }
 }
 
-// `openssl x509 -noout -fingerprint -sha256` prints `<label> Fingerprint=<AA:BB:...>` (label `sha256` in 3.x,
-// `SHA256` in 1.1). The text after the LAST `=` is the fingerprint; no `=` is no reading.
 fn openssl_fingerprint_from_stdout(stdout: String) -> String? {
   let line = trim(s: stdout)
   match split(s: line, delimiter: "=").last() {

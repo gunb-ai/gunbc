@@ -1,12 +1,5 @@
 module test.claim.scm.scm_object_shard_witness
 
-// THE SHARDED PERSISTENCE FORMAT (2026-09-23 ruling), proven on planted inputs: a shard round-trips
-// its object; a shard whose name lies about its content is refused (the mis-bind wall); the shard
-// address derives from the envelope name and the content identity; and the v7 index rosters exactly
-// the store's content identities, so an operation answering from the roster can never silently omit
-// or invent one. The effectful save/load shell is exercised by the production rehearsal; everything
-// decidable is decided here.
-
 import std.types { Bool, String, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
@@ -100,10 +93,6 @@ test fn a_shard_naming_another_identity_is_refused() -> Bool {
   }
 }
 
-// A v1 SHARD (one object per document, the first grain of the same day) is read, not retired: a
-// running belt may already persist v1 shards, and the v2 partition skips sealed shards by name,
-// so v1 bytes survive until something rewrites them. The v1 name law is the content-addressed law
-// one level finer: the name derives from the single member's own content identity.
 test fn a_v1_shard_is_still_read_not_retired() -> Bool {
   match store_of_texts(texts: ["legacy single-object shard member"]) {
     Absent => false
@@ -156,9 +145,6 @@ fn shard_rostered(digests: List<String>, digest: String) -> Bool {
   fold(digests, init: false, f: fn(found, d) { found || d == digest })
 }
 
-// The roster names SHARDS over the store's own order, and each shard's identity derives from its
-// members' content identities: the roster and the partition agree by construction, and a member
-// change moves exactly its shard's roster entry.
 test fn the_v7_index_rosters_derives_from_shard_member_content() -> Bool {
   match fixture_envelope() {
     Absent => false
@@ -182,11 +168,6 @@ test fn the_v7_index_rosters_derives_from_shard_member_content() -> Bool {
       }
   }
 }
-
-// THE FULL CIRCLE: index out, shards out, shards in, store assembled in one pass, the shared body
-// finishes -- and the envelope that comes out is the one that went in (same commits, same
-// selection, same store population), which is the property the save/load rehearsal then exercises
-// against the real envelope.
 
 fn encode_shard_value(object: ScmObject) -> JsonValue {
   encode_object(
@@ -256,9 +237,6 @@ test fn a_v7_envelope_survives_the_full_shard_circle() -> Bool {
   }
 }
 
-// THE BATCH GRAIN: the partition seals at the declared size and the tail stays open, and the
-// roster is derived from member identities -- change one member's content and exactly one shard's
-// identity moves.
 test fn the_partition_seals_at_the_declared_batch_size() -> Bool {
   let texts = five_texts()
   match store_of_texts(texts: texts) {
@@ -291,10 +269,6 @@ fn five_texts() -> List<String> {
   ["file-1", "file-2", "file-3", "file-4", "file-5"]
 }
 
-// THE FLATTEN IS THE LOAD'S ORDER AUTHORITY: prepending flat object lists and reversing once also
-// reverses inside each shard (measured 2026-09-23: a four-object store loaded back exactly
-// backwards, and every sealed shard identity moved at the next save). The flatten restores block
-// order and member order together.
 test fn shard_blocks_flatten_preserves_block_and_member_order() -> Bool {
   match store_of_texts(texts: ["a", "b"]) {
     Absent => false
@@ -327,11 +301,6 @@ test fn shard_blocks_flatten_preserves_block_and_member_order() -> Bool {
   }
 }
 
-// THE SAVE-DELTA PROPERTY, AT PURE GRAIN: extending a store touches only the open tail shard --
-// every sealed shard's identity is unchanged, so the writer's skip-by-name rewrites nothing but
-// the tail and the index. This is the property "a save after one candidate's change rewrites only
-// its shard" stands on.
-// Second case: 3 objects, batch 512: one shard either way, and its identity moves
 test fn extending_the_store_moves_only_the_open_tail_shard() -> Bool {
   match store_of_texts(texts: ["a", "b"]) {
     Absent => false

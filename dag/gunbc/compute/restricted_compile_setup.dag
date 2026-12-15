@@ -74,58 +74,6 @@ import extdeps.tools.util_linux_setpriv { setpriv_reuid_regid_argv }
 import std.measure { second_count }
 import std.nat { nat_to_decimal_string }
 
-// THE RESTRICTED COMPILE ROUTE'S SETUP AND CHECK MODES. Neither turns the route on.
-//
-// SETUP has two modes over ONE plan (restricted_compile_setup_plan): `print` renders every step root takes
-// at the approved cutover, as text to review; `apply` runs the same steps, in the same order, as root on
-// the host itself. The plan is everything the host needs for the route to serve: the service account,
-// its group and its ledger-group membership; the capacity ledger home, owned by that account; the
-// account's instance directories, its private result store, its consumption records and its request
-// scratch; the forced-command authorized_keys line; the serve binary -- built on the host with its approved
-// bundle where the host's architecture has no other producer (restricted_compile_serve_binary_producers) -- and
-// its identity file; linger and the
-// capped user-work slice; the root-owned install, approved and empty-root directories; the three unit
-// files; the approved copies the start checks and this check mode compare against; and the reloads.
-// Apply does not enable or start a unit: the socket has no [Install] section, and root starts it by hand
-// only for the approved checks. It never adopts anything: a directory another account owns, a group at
-// another gid or an account with other ids refuses, with what was found.
-//
-// WHY ROOT, ON THE HOST. A restricted host holds no checkout toolchain, no microVM and no old account state,
-// and is set up by root on the host with its SSH door still closed, so the steps run locally. They read the
-// row authorities (the forced command and the declared modes below, the ledger home, the slice file, the
-// identity document) and add only the route's own pieces. The shared route's peer-run serving converge left
-// with the old route (gunbc.design_ruling
-// remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04).
-//
-// THE OLD ACCOUNT'S LEDGER IS NOT CARRIED OVER. On a host that served the shared route, the ledger
-// directories belong to the remote-build account; the restricted route's ledger is its own account's
-// (gunbc.roadmap.roadmap_dashboard_instance capacity_ledger_owner_for_membership), so apply refuses those
-// directories rather than adopting them. Root removes the old, empty ones at cutover and apply creates
-// fresh empty ones; no old state is copied.
-//
-// CHECK is read-only. It reads the installed unit files back against the rendered ones, requires that no
-// drop-in directory exists beside them, that the manager has no reload pending for any of them, and that
-// the running systemd is the one setup saved, and reports each finding. It changes nothing.
-//
-// ALL THREE REFUSE UNTIL THE ROUTE IS APPROVED FOR THE HOST: the host's architecture must have an approved bundle
-// (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles) and the final limits must be approved
-// (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits); the serving entry's
-// restricted_compile_standing_for_host (gunbc.compute.restricted_compile_serve) refuses while either is absent.
-
-// ── THE PER-BUILD START, AS A PRIVILEGED EFFECT ────────────────────────────────────────────────────
-//
-// Each request the route serves starts one unit under a temporary account: the compile service account
-// opens the root-owned socket (gunbc.compute.restricted_compile_serve restricted_compile_transfer), and
-// the socket starts the fixed unit. That start crosses accounts on every request, so it is a privileged
-// effect, and which authorization pattern performs it is the selection's to answer, never this file's:
-// restricted_compile_start_authorization runs gunbc.auth.authorization_pattern_selection
-// select_authorization_pattern over the characteristics below and returns whatever it derives. The
-// characteristics are the plan's B1 inputs: every request (EveryProvision), undone by stopping the unit
-// (ReversibleByReapply), no human-only step, no federated identity for a host-local start, no credential
-// minted, nothing billed. Its consent is the operator's approval of the unit it starts word for word -- the start
-// rule, widened by the hermetic claim run (gunbc.design_ruling
-// restricted_compile_hermetic_claims_operator_approved_2026_12_07) -- which gunbc.auth.approved_rule transcribes
-// as an approved rule; the subject is that row's, so the two cannot name different effects.
 fn restricted_compile_start_privileged_effect() -> PrivilegedEffect {
   PrivilegedEffect {
     subject: restricted_compile_start_approved_rule.effect_subject,
@@ -143,21 +91,14 @@ fn restricted_compile_start_authorization() -> AuthorizationPatternSelection {
   select_authorization_pattern(e: restricted_compile_start_privileged_effect())
 }
 
-// ── THE PLAN ────────────────────────────────────────────────────────────────────────────────────────
-
 data restricted_compile_unit_install_directory: String = "/etc/systemd/system"
 data restricted_compile_root_owner: PosixOwnerNames = PosixOwnerNames { user: "root", group: "root" }
 
-// THE APPROVED COPIES, each read from the host at apply: the kernel release; /proc/net/dev as a unit with
-// its own network namespace sees it (the start check compares the build unit's view against this one);
-// and the running systemd's version, which the sandbox was measured on.
 type RestrictedCompileApprovedCopy
   = ApprovedKernelRelease
   | ApprovedNetDev
   | ApprovedSystemdVersion
 
-// ONE STEP ROOT TAKES, IN ORDER. Each is observed before it acts where an observation decides it, and a
-// step that cannot be shown to hold stops the apply there.
 type RestrictedCompileSetupStep
   = SetupGroup { name: NonEmptyStr, gid: Int }
   | SetupAccount { user: PosixUser, shell: NonEmptyStr, home: String }
@@ -177,16 +118,6 @@ type RestrictedCompileSetupPlan
   = RestrictedCompileSetupPlanned { steps: List<RestrictedCompileSetupStep> }
   | RestrictedCompileSetupUnplannable { reason: String }
 
-// ── THE SERVE BINARY'S ONE PRODUCER, PER ARCHITECTURE ──────────────────────────────────────────────
-//
-// A HOST SERVES WITH A gunbc BUILT FROM ITS SERVICE CHECKOUT, and each architecture has exactly one producer of
-// that binary (gunbc.design_ruling remote_build_x86_serve_binary_built_with_the_bundle_operator_accepted_2026_12_11):
-//   - aarch64: built off the host -- srv2 builds the reviewed revision -- and named by root at apply with
-//     serve_binary=, as butch, srv4 and srv3 were set up;
-//   - x86_64: no other host builds it (srv2 has no x86 toolchain, and a cross toolchain there would be a second
-//     producer of x86 Rust), so the host builds it itself, as the service account, with its own approved bundle --
-//     the same toolchain that builds every request there (restricted_compile_serve_binary_build).
-// No row, or two rows, for an architecture is a refusal, never a pick.
 type RestrictedCompileServeBinaryProducer
   = ServeBinaryNamedAtApply
   | ServeBinaryBuiltWithTheBundle
@@ -214,18 +145,10 @@ fn restricted_compile_serve_binary_producer_in(table: List<RestrictedCompileServ
   }
 }
 
-// WHERE THE INSTALLED BINARY COMES FROM: the apply's serve_binary= argument, or the build step's output.
 type RestrictedCompileServeBinarySource
   = ServeBinaryFromApplyArgument
   | ServeBinaryFromTheBuild { path: String }
 
-// THE BUILD, WHEN THE HOST IS ITS ARCHITECTURE'S PRODUCER. It is one request's build run once by root's manager as
-// the service account: the same invocation (gunbc.compute.restricted_compile_units restricted_compile_bundle_cargo_build
-// -- the bundle's cargo and config, locked and offline, at the approved CPU bound), the same environment over a
-// scratch the account owns (restricted_compile_build_environment), and the same bounds -- the approved memory with
-// no swap, CPU and task limits, and the per-command time the setup renders into the units. What differs is only
-// whose tree it builds: the account's own service checkout at the reviewed revision, not a submitted tree, so it
-// needs no empty root. A build that exceeds a bound, exits nonzero or leaves no binary stops the apply.
 type RestrictedCompileServeBinaryBuild
   = ServeBinaryNotBuiltHere
   | ServeBinaryBuildPlanned { scratch: String, command: List<String>, built: String }
@@ -289,8 +212,6 @@ fn rcs_root_directory(member: NonEmptyStr, path: String) -> RestrictedCompileSet
   } }
 }
 
-// The groups setup creates: the account's own (its gid), and every supplementary group the fleet owns.
-// A group the host owns is only joined, never created.
 fn rcs_groups(account: RemoteBuildServingAccount) -> List<RestrictedCompileSetupStep> {
   concat(
     [SetupGroup { name: account.user.name, gid: account.user.gid }],
@@ -301,10 +222,6 @@ fn rcs_groups(account: RemoteBuildServingAccount) -> List<RestrictedCompileSetup
   )
 }
 
-// THE ACCOUNT'S OWN DIRECTORIES, parents first: its ssh directory, the instance tree down to the instance
-// root, and under it the serve binary's directory, the resolved-program store beside the serve binary
-// (gunbc.resolved_program_store_root), the private result store, the consumption records and the request
-// scratch -- each owner-only, because the account is their only reader.
 fn rcs_account_directories(account: RemoteBuildServingAccount, instance: HostDashboardInstance, store_root: String) -> List<RestrictedCompileSetupStep> {
   let home = account.home
   [
@@ -342,9 +259,6 @@ fn rcs_approved_files(mode: FileMode) -> List<RestrictedCompileSetupStep> {
 
 data restricted_compile_root_file_mode_text: String = "0644"
 
-// THE PLAN FOR ONE HOST. It is derivable only on a host the restricted row names: off the row, the host's
-// serving account, instance and ledger owner are still the remote-build account's, and a plan built from
-// them would set up the wrong account.
 fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, units: List<RestrictedCompileUnitText>, times: RemoteBuildRenderedTimes) -> RestrictedCompileSetupPlan {
   if !remote_build_host_is_restricted_compile(host: host) {
     RestrictedCompileSetupUnplannable { reason: concat("the host is not on the restricted compile row, so its serving account is not the restricted one yet: ", host as String) }
@@ -365,9 +279,6 @@ fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBu
   }
 }
 
-// THE BUILD FOR THE BUNDLE'S OWN ARCHITECTURE: the producer row's answer for it, then that producer's build. The
-// bundle is the host's (gunbc.compute.restricted_compile_units restricted_compile_bundle_for over the host's
-// architecture), so its triple is the host's.
 fn restricted_compile_serve_binary_build_for(account: PosixUser, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
   match restricted_compile_serve_binary_producer_in(table: restricted_compile_serve_binary_producers, architecture: bundle.triple.arch) {
     ServeBinaryProducerUndeclared { architecture } => ServeBinaryBuildRefused { reason: join(["no serve binary producer is declared for ", architecture_diagnostic_name(arch: architecture) as String, " (gunbc.compute.restricted_compile_setup restricted_compile_serve_binary_producers)"], "") }
@@ -376,13 +287,6 @@ fn restricted_compile_serve_binary_build_for(account: PosixUser, instance: HostD
   }
 }
 
-// THE RUNS THAT PRODUCE THE ACCOUNT'S RESOLVED PROGRAMS BEFORE CUTOVER (roadmap node
-// demand-serve-program-image): the front door exactly as the forced command runs it
-// (gunbc.compute.remote_build_serve remote_build_forced_command_words), and the serving child exactly as the
-// door hands off to it (gunbc.compute.remote_build_wire remote_build_serve_hand_off). The stored program is keyed
-// by the binary, the closure it reads and its scope -- the roots, the entry and the function, never the
-// argument values -- so these are the programs the first real request reuses. The accept instant is the
-// door's per-request word; the child's program does not depend on it.
 fn restricted_compile_resolved_program_runs(host: HostIdentity, instance: HostDashboardInstance, times: RemoteBuildRenderedTimes) -> List<List<String>> {
   let hand_off = remote_build_serve_hand_off(
     serve_binary: instance.serve_binary as NonEmptyStr,
@@ -398,12 +302,6 @@ fn restricted_compile_resolved_program_runs(host: HostIdentity, instance: HostDa
   ]
 }
 
-// THE PLAN FROM THE HOST'S ROWS, each supplied: the account, its serving instance, the ledger home, the
-// forced-command authorized_keys content and the user-work slice file. Every row that cannot be read
-// refuses the whole plan; none is defaulted. Groups come first, then the account and its memberships,
-// then directories parents-first, then files into them, then the reads and reloads that need them, and
-// last the runs that store the account's resolved programs, which need the installed binary, the store
-// directory beside it and the account's user manager.
 fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance: HostDashboardInstance, ledger: List<OwnedDirectoryTarget>, keys: String?, slice: UserWorkSliceUnitFile, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, resolved_program_runs: List<List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild) -> RestrictedCompileSetupPlan {
   match serve_binary_build {
     ServeBinaryBuildRefused { reason } => RestrictedCompileSetupUnplannable { reason: concat("the serve binary build: ", reason) }
@@ -411,8 +309,6 @@ fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance
   }
 }
 
-// THE SERVE BINARY'S STEPS: on a host that builds it, its scratch directory among the account's, then the build,
-// then the install from the build's output; on any other host, the install from the apply's argument alone.
 fn rcs_serve_binary_directories(account: PosixUser, build: RestrictedCompileServeBinaryBuild) -> List<RestrictedCompileSetupStep> {
   match build {
     ServeBinaryBuildPlanned { scratch, command: _, built: _ } => [rcs_account_directory(account: account, member: restricted_compile_serve_build_member, path: scratch)]
@@ -476,8 +372,6 @@ fn restricted_compile_setup_plan_with(account: RemoteBuildServingAccount, instan
   }
 }
 
-// ── PRINT ───────────────────────────────────────────────────────────────────────────────────────────
-
 fn rcs_approved_copy_text(c: RestrictedCompileApprovedCopy) -> String {
   match c {
     ApprovedKernelRelease => "the running kernel release (/proc/sys/kernel/osrelease)"
@@ -514,7 +408,6 @@ fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> Strin
   }
 }
 
-// HOW MANY BUILDS AT ONCE, AND WHY: the count, then each fit and what it divides.
 fn restricted_compile_concurrency_line(host: HostIdentity) -> String {
   match restricted_compile_concurrency_for_host(host: host) {
     Absent => "builds at once: none -- no limits are approved, or the fleet census has not read this host's CPU threads"
@@ -547,11 +440,6 @@ fn restricted_compile_setup_text(host: HostIdentity, bundle: RestrictedCompileBu
   )), "\n")
 }
 
-// ── APPLY ───────────────────────────────────────────────────────────────────────────────────────────
-//
-// Root runs each step on this host through env, so a bare program name resolves on root's PATH and an
-// absolute one is run as given. A step either holds afterwards or stops the apply with what failed.
-
 type RestrictedCompileStepOutcome
   = SetupStepHeld { detail: String }
   | SetupStepFailed { detail: String }
@@ -575,12 +463,10 @@ fn rcs_field(line: String, i: Int) -> String {
   rcs_field_at(parts: split(s: trim(s: line), delimiter: ":"), i: i)
 }
 
-// PURE: what one getent group line says about a declared group: present at the declared gid, or not.
 fn restricted_compile_group_line_holds(line: String, gid: Int) -> Bool {
   rcs_field(line: line, i: 2) == to_string(value: gid)
 }
 
-// PURE: what one getent passwd line says about the declared account: every id, the home and the shell.
 fn restricted_compile_passwd_line_holds(line: String, user: PosixUser, shell: NonEmptyStr, home: String) -> Bool {
   rcs_field(line: line, i: 2) == to_string(value: user.uid) && rcs_field(line: line, i: 3) == to_string(value: user.gid)
     && rcs_field(line: line, i: 5) == home && rcs_field(line: line, i: 6) == (shell as String)
@@ -643,8 +529,6 @@ fn rcs_directory(target: OwnedDirectoryTarget) -> RestrictedCompileStepOutcome {
   else { SetupStepFailed { detail: owned_directory_outcome_detail(o: outcome) } }
 }
 
-// A FILE IS STAGED IN ROOT'S OWN PRIVATE DIRECTORY AND INSTALLED FROM THERE with its owner and mode, so
-// root never writes through a path the account controls; then it is read back.
 fn rcs_file(stage: String, path: String, owner: PosixOwnerNames, mode: FileMode, content: String) -> RestrictedCompileStepOutcome {
   let staged = concat(stage, "/file")
   let w = Filesystem.Write(path: staged, content: content)
@@ -669,10 +553,6 @@ fn rcs_sha256(path: String) -> String? {
   }
 }
 
-// THE SERVE BINARY: copied from the apply's argument with its owner and mode, its installed bytes digested
-// and compared with the source's, and its identity file written from that digest and the revision the
-// service checkout is at. Root reads the account's checkout, so git is told this one directory is safe;
-// nothing else of git's configuration is changed.
 fn rcs_serve_binary(stage: String, source: String, install_path: String, owner: PosixOwnerNames, mode: FileMode, repo_root: String) -> RestrictedCompileStepOutcome {
   match rcs_sha256(path: source) {
     Absent => SetupStepFailed { detail: concat("the serve binary to install could not be digested: ", source) }
@@ -700,12 +580,6 @@ fn rcs_serve_binary(stage: String, source: String, install_path: String, owner: 
   }
 }
 
-// THE APPROVED COPIES ARE THE EXACT BYTES THE START CHECKS COMPARE AGAINST, so none passes through a
-// captured stdout, which drops the trailing newline the unit's own read keeps (a byte comparison then
-// fails at end of file). The kernel release is read as a file; /proc/net/dev is written by the manager
-// itself: the transient unit's standard output is a file in root's staging directory, opened by the
-// manager before the unit runs, and that file is read back. The systemd version is not byte-compared by
-// any start check; the check mode reads the running version through the same capture, so the two agree.
 fn rcs_approved_content(stage: String, copy: RestrictedCompileApprovedCopy) -> String? {
   match copy {
     ApprovedKernelRelease => {
@@ -753,10 +627,6 @@ fn rcs_user_manager(uid: Int) -> RestrictedCompileStepOutcome {
   }
 }
 
-// WHAT A RUN SAID ABOUT ITS RESOLVED PROGRAM, read from the seed's own store lines
-// (v1_compiler.cli_run load_entry_for_functions): stored now, reused, or published by a concurrent writer.
-// A run that printed none of them stored nothing -- no store beside the binary, a refused commit, or a
-// resolve that failed -- and the step fails with what the run printed.
 fn restricted_compile_run_stored_a_program(stderr: String) -> Bool {
   (string_contains(s: stderr, pattern: "[resolved-program] committed entry ")
     || string_contains(s: stderr, pattern: "[resolved-program] reuse key=")
@@ -764,10 +634,6 @@ fn restricted_compile_run_stored_a_program(stderr: String) -> Bool {
     && !string_contains(s: stderr, pattern: "[resolved-program] commit refused")
 }
 
-// ONE RUN AS THE ACCOUNT, in the service checkout, as sshd would start it for a connection with no request:
-// the account's ids and groups (setpriv), its home, its user manager's runtime directory -- through which the
-// run enters the account's user-work slice -- and no SSH_ORIGINAL_COMMAND, so the door answers that there is
-// no request and the child finds nothing staged. The answer is not this step's subject; the store line is.
 fn rcs_resolved_program_run(account: PosixUser, home: String, workdir: String, words: List<String>) -> RestrictedCompileStepOutcome {
   let env = env_absolute_program().invocation as String
   let as_account = concat([env, "-u", "SSH_ORIGINAL_COMMAND", concat("HOME=", home), concat("XDG_RUNTIME_DIR=/run/user/", to_string(value: account.uid))], words)
@@ -825,8 +691,6 @@ type RestrictedCompileApplyFold {
   failed: Bool
 }
 
-// THE STEPS RUN IN ORDER AND THE FIRST THAT FAILS STOPS THE APPLY; every step after it is reported as not
-// run, so the receipt names exactly how far the host got.
 fn restricted_compile_apply_steps(stage: String, serve_binary_source: String, steps: List<RestrictedCompileSetupStep>) -> RestrictedCompileApplyFold {
   fold(steps, init: RestrictedCompileApplyFold { lines: [], failed: false }, f: (acc, st) =>
     if acc.failed {
@@ -840,9 +704,6 @@ fn restricted_compile_apply_steps(stage: String, serve_binary_source: String, st
   )
 }
 
-// THE APPLY'S serve_binary= ARGUMENT FOLLOWS THE PLAN: required, by absolute path, where the install takes the binary
-// from it; refused where the plan builds the binary itself, because a named binary beside the built one would be a
-// second producer of the one installed file.
 fn restricted_compile_apply_serve_binary_refusal(steps: List<RestrictedCompileSetupStep>, serve_binary_source: String) -> String? {
   let named = any(steps, st => match st {
     SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source { ServeBinaryFromApplyArgument => true  ServeBinaryFromTheBuild { path: _ } => false }
@@ -882,8 +743,6 @@ fn restricted_compile_apply_admitted(steps: List<RestrictedCompileSetupStep>, se
   }
 }
 
-// ── THE MODE ────────────────────────────────────────────────────────────────────────────────────────
-
 type RestrictedCompileSetupMode
   = RestrictedCompileSetupPrint
   | RestrictedCompileSetupApply
@@ -904,16 +763,12 @@ fn restricted_compile_setup_cli(host: String, mode: String = "print", serve_bina
     match restricted_compile_times_for_host(host: host as HostIdentity) {
       RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the time rule does not derive the limits: ", reason))
       RestrictedCompileTimesDerived { times } => restricted_compile_setup_standing(host: host, mode: mode, serve_binary: serve_binary, times: times)
-      // THE MEASURING STANDING IS SAID, NOT ONLY RENDERED: the units carry the outer bound so the launch check can
-      // run, and the first line of setup's answer names the standing and what would end it.
       RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
         restricted_compile_with_first_line(response: restricted_compile_setup_standing(host: host, mode: mode, serve_binary: serve_binary, times: times), line: restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation))
     }
   }
 }
 
-// THE SETUP WITH THE TIME RULE'S TIMES (gunbc.compute.restricted_compile_time_rule), rendered into the units and
-// the forced command, so both follow a clock change at the next setup.
 fn restricted_compile_setup_standing(host: String, mode: String, serve_binary: String, times: RemoteBuildRenderedTimes) -> CliWireResponse {
   match restricted_compile_standing_for_host(host: host as HostIdentity) {
     RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the route is not approved: ", reason))
@@ -936,15 +791,12 @@ fn restricted_compile_setup_standing(host: String, mode: String, serve_binary: S
   }
 }
 
-// ── CHECK ───────────────────────────────────────────────────────────────────────────────────────────
-
 type RestrictedCompileFinding {
   subject: String
   holds: Bool
   detail: String
 }
 
-// PURE: each installed unit against its rendered text, and each drop-in directory's absence.
 fn restricted_compile_unit_findings(units: List<RestrictedCompileUnitText>, installed: List<String?>, dropins_present: List<Bool>) -> List<RestrictedCompileFinding> {
   concat(
     zip_map(a: units, b: installed, f: (u, i) => match i {
@@ -955,9 +807,6 @@ fn restricted_compile_unit_findings(units: List<RestrictedCompileUnitText>, inst
   )
 }
 
-// PURE: the manager's NeedDaemonReload for each unit, as `systemctl show` printed it. Only `no` holds: a
-// `yes` means the manager still runs an older copy of the file than the one installed, and an unread
-// value is not evidence that it does not.
 fn restricted_compile_reload_findings(units: List<RestrictedCompileUnitText>, need_reload: List<String?>) -> List<RestrictedCompileFinding> {
   zip_map(a: units, b: need_reload, f: (u, n) => match n {
     Absent => RestrictedCompileFinding { subject: concat(u.name as String, " reload"), holds: false, detail: "NeedDaemonReload could not be read" }
@@ -965,8 +814,6 @@ fn restricted_compile_reload_findings(units: List<RestrictedCompileUnitText>, ne
   })
 }
 
-// PURE: the running systemd against the version setup saved. The sandbox was measured on one systemd,
-// so another version -- or either side unread -- does not hold.
 fn restricted_compile_systemd_finding(running: String?, approved: String?) -> RestrictedCompileFinding {
   match approved {
     Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "no approved systemd version was saved by setup" }
@@ -987,19 +834,11 @@ fn restricted_compile_read_optional(path: String) -> String? {
   if r.success { Present { value: r.content } } else { none }
 }
 
-// A drop-in directory is absent only when listing it says not found; any other answer counts as present.
 fn restricted_compile_dropin_present(path: String) -> Bool {
   let l = Filesystem.List(path: path)
   !(!l.success && l.error_kind == "not_found")
 }
 
-// WHICH NAME THE MANAGER IS ASKED ABOUT. A unit the manager holds (the started socket, the slice) answers
-// for the copy it holds. A template cannot be shown at all -- systemctl refuses the bare `name@.service` --
-// so the check asks for one instance of it, which the manager loads from the installed template: its
-// answer is the file the next per-connection instance would run. Measured on systemd 255.4: a unit the
-// manager does not hold is loaded fresh when shown, so it answers `no` even after its file changed; a
-// pending reload is visible only for a unit the manager holds, which is why the check runs with the
-// socket started.
 fn restricted_compile_reload_subject(name: NonEmptyStr) -> NonEmptyStr {
   let parts = split(s: name as String, delimiter: "@.")
   if count(parts) == 2 {
@@ -1041,16 +880,12 @@ fn restricted_compile_check_cli(host: String) -> CliWireResponse {
     match restricted_compile_times_for_host(host: host as HostIdentity) {
       RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the time rule does not derive the limits: ", reason))
       RestrictedCompileTimesDerived { times } => restricted_compile_check_standing(host: host, times: times, standing: [])
-      // A HOST IN ITS MEASURING STANDING DOES NOT PASS ITS LAUNCH CHECK: every other finding is read as usual, and
-      // this one does not hold until the architecture's work is read and committed.
       RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
         restricted_compile_check_standing(host: host, times: times, standing: [RestrictedCompileFinding { subject: "time rule", holds: false, detail: restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation) }])
     }
   }
 }
 
-// THE CHECK WITH THE TIME RULE'S TIMES (gunbc.compute.restricted_compile_time_rule): the installed units must equal
-// the ones rendered with them.
 fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTimes, standing: List<RestrictedCompileFinding>) -> CliWireResponse {
   match restricted_compile_standing_for_host(host: host as HostIdentity) {
     RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the route is not approved: ", reason))
@@ -1075,16 +910,6 @@ fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTim
   }
 }
 
-// ── THE AUTHORIZED_KEYS LINE AND THE DECLARED MODES ─────────────────────────────────────────────────
-//
-// These moved here from the old route's serving setup module when the old route's serving converge left
-// (2026-12-06); this setup is their one consumer.
-
-// Render the serving account's authorized_keys content for the host: every admitted client key rendered
-// through the restrict + forced-command entry, joined as a multi-line string. Returns none when the host is
-// not a serving candidate or the render itself refuses. The candidate is constructed from the host's serving
-// instance directly, NOT via the roster-gated remote_build_candidates(), so a not-yet-rostered candidate still
-// renders, and a host outside the candidate row is refused (never silently Met).
 fn serving_forced_command_line(host: HostIdentity, times: RemoteBuildRenderedTimes) -> String? {
   match remote_build_host_is_serving_candidate(host: host) {
     false => Absent
@@ -1095,8 +920,6 @@ fn serving_forced_command_line(host: HostIdentity, times: RemoteBuildRenderedTim
   }
 }
 
-// The declared modes, read back through file_mode_of_octal_text (the one octal grammar): a spelling that does
-// not parse is a refusal, surfaced as the mode being absent, never a zero mode.
 fn serving_authorized_keys_declared_mode() -> FileMode? {
   file_mode_of_octal_text(text: "0600")
 }

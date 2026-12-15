@@ -222,47 +222,11 @@ import gunbc.host.boot_attempt {
   StandingFinding, TerminalObserved,
   TerminalMarker, TerminalNotObserved, terminal_text, DiagnosticRef, DiagnosticRetained,
   DiagnosticNotRetained, DiagnosticUnavailable, diagnostic_ref_text, BootRunRecord,
-  // The neutral record does not answer "what went wrong" itself: run_record_findings (imported by
-  // whoever asks, not re-exported through here) reads the answer out of the fields this mapping fills.
-  // Importing it here and never calling it would suggest the adapter produced the findings.
 
 }
 import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 import gunbc.machine_intake.bmc_firmware_hpm_read { bmc_hpm_check_transport, HpmCheckTransportOk, HpmCheckTransportFailed, HpmCheckRetentionFailed }
 
-// THE DIAGNOSTIC BUNDLE OF ONE mtcollins1 BOOT ATTEMPT: what the BMC and the pre-OS console
-// said about the machine around the attempt, recorded on every terminal arm so that a remote
-// operator can diagnose a failed or degraded boot from the run's artifact alone (operator,
-// 2026-09-23: run 35793279839 came up with socket 1 absent and nothing in its receipts said why).
-//
-// gunbc.design_argument::conformance, observability row, and the four responsibilities it names. The owning
-// domains establish the facts: the SEL record formats are extdeps.bmc.ipmi_sel and their
-// before/after reading is gunbc.machine_intake.sel_stimulus_listener; the per-slot and
-// per-socket inventory is extdeps.bmc.redfish_memory_inventory; the firmware's pre-OS statement
-// is gunbc.machine_intake.pre_os_bringup_verdict firmware_console_report. This module is the
-// observation model of ONE attempt (BootDiagnosticBundle), and megarac_boot_bundle_text
-// renders it. It does not decode anything those authorities do not.
-//
-// THE BUNDLE NEVER DECIDES THE VERDICT (brief, and gunbc.design_argument::fail_closed's separation of observation
-// from judgment). megarac_boot_outcome_with_findings only appends what was found to a refusal
-// reason. WHAT WAS FOUND IS TYPED, TWO WAYS: what the MACHINE did is the power-on fold's
-// PowerOnAccount (gunbc.machine_intake.mtcollins1_power_on_account; docs/plans/power-on-sequence-model.md),
-// and what OUR HARNESS did -- media, handoff, override, power after, the BMC's reachability, the
-// credential -- is a HarnessFinding. Neither is a list of strings. It never turns a success into a failure or a failure into a success, and the witness
-// asserts both directions.
-//
-// A READ THAT FAILS IS A TYPED, LOCATED READING IN THE BUNDLE, NEVER A MISSING SECTION (
-// gunbc.design_argument::fail_closed). Every section has an arm for "read", one for "the read failed, and why, at which
-// endpoint, at what instant", and one for "the attempt ended before this could be read, and
-// why". A BMC that does not answer (operator, 2026-09-23: 192.168.1.228 unreachable after a DIMM
-// reseat) is itself a diagnosis, so it has its own arm.
-// WHY A BMC READ FAILED. Every arm carries the endpoint it addressed and the instant of the
-// attempt. The transport's own exit code and stderr are the evidence: curl 6/7 (name not
-// resolved, connection refused or host unreachable), curl 28 (timeout), curl 22 with an HTTP
-// 401/403 on stderr (authentication refused). ipmitool's lanplus session setup CANNOT tell an
-// unreachable controller from one that refused the credential: both render "Unable to establish
-// IPMI v2 / RMCP+ session". So that reading is BmcSessionUnestablished and is not split into
-// either, which would be a guess (gunbc.design_argument::epistemic_humility).
 type BmcReadCause
   = BmcUnreachable { endpoint: NonEmptyStr, at: NonEmptyStr, detail: String }
   | BmcTimeout { endpoint: NonEmptyStr, at: NonEmptyStr, detail: String }
@@ -292,10 +256,6 @@ fn bmc_read_cause_text(cause: BmcReadCause) -> String {
   }
 }
 
-// A CAUSE THAT DEFINITIVELY SAYS THE BMC DID NOT ANSWER: the transport established that nothing
-// answered at all or in time. BmcSessionUnestablished is NOT one: ipmitool renders an unreachable
-// controller and a refused credential identically. Nor is any cause that carries an answer (an
-// HTTP status, a malformed body, an incomplete collection) or that no read was made for.
 fn bmc_read_cause_is_definitive_no_answer(cause: BmcReadCause) -> Bool {
   match cause {
     BmcUnreachable { endpoint: _, at: _, detail: _ } => true
@@ -328,9 +288,6 @@ fn bmc_read_cause_kind(cause: BmcReadCause) -> String {
   }
 }
 
-// THE AGGREGATE OVER BMC READS THAT ALL FAILED. "The BMC did not answer" is said only when EVERY
-// cause is a definitive no-answer; otherwise each distinct kind is named, so an ambiguous IPMI
-// session failure beside a Redfish timeout reads as exactly that and not as a verdict on the BMC.
 fn bmc_all_failed_text(failed: FreeSemigroup<BmcChannelRead>) -> String {
   let failed_list = non_empty_to_list(xs: failed)
   let causes = flat_map(failed_list, r => match channel_cause(r: r) { Present { value: c } => [c] Absent => [] })
@@ -367,11 +324,6 @@ fn bmc_curl_read_cause(endpoint: NonEmptyStr, at: NonEmptyStr, exit_code: Int, s
   }
 }
 
-// The session/auth half of this reading is classified ONCE in extdeps.bmc.ipmi_session
-// ipmi_session_failure -- a credential refusal vs. a session that never came up -- and this maps that
-// verdict to the read-cause types and adds the timeout case. The vendor lines themselves ("RAKP 2 HMAC is
-// invalid" / "Unauthorized name" rejecting the credential, "Insufficient privilege level" completion code
-// D4h, and "Unable to establish IPMI v2" for a session that never came up) are declared there, not here.
 fn bmc_ipmitool_read_cause(endpoint: NonEmptyStr, at: NonEmptyStr, exit_code: Int, stderr: String) -> BmcReadCause {
   let detail = first_line(s: stderr)
   match ipmitool_read_failure(exit_code: exit_code, stderr: stderr) {
@@ -385,8 +337,6 @@ fn bmc_ipmitool_read_cause(endpoint: NonEmptyStr, at: NonEmptyStr, exit_code: In
   }
 }
 
-// The session-setup half of that reading, which needs no exit code: a backgrounded collector
-// (gunbc.machine_intake.sol_hold) has no exit status the workflow can read, only the lines it wrote.
 fn bmc_ipmitool_session_cause(endpoint: NonEmptyStr, at: NonEmptyStr, stderr: String) -> BmcReadCause? {
   match ipmi_session_failure(output: stderr) {
     Present { value: f } => bmc_ipmi_session_failure_cause(endpoint: endpoint, at: at, failure: f, detail: first_line(s: stderr))
@@ -394,12 +344,6 @@ fn bmc_ipmitool_session_cause(endpoint: NonEmptyStr, at: NonEmptyStr, stderr: St
   }
 }
 
-// THE ONE MAPPING from the session-failure classification to a read cause, exhaustive over
-// IpmiSessionFailure (no wildcard: a fourth kind of failure must be placed here before anything compiles).
-// IpmiCommandNotServed maps to NO session cause, as #16357 mapped it: the session came up and the
-// credential was accepted, so there is nothing about the session to attribute; a read that failed that
-// way is BmcReadFailed with its exit code (bmc_ipmitool_read_cause), and a backgrounded collector
-// records no session cause (bmc_ipmitool_session_cause).
 fn bmc_ipmi_session_failure_cause(endpoint: NonEmptyStr, at: NonEmptyStr, failure: IpmiSessionFailure, detail: String) -> BmcReadCause? {
   match failure {
     IpmiSessionAuthRefused => Present { value: BmcAuthRefused { endpoint: endpoint, at: at, detail: detail } }
@@ -408,39 +352,19 @@ fn bmc_ipmi_session_failure_cause(endpoint: NonEmptyStr, at: NonEmptyStr, failur
   }
 }
 
-// ONE SEL SNAPSHOT: the raw `sel elist` rows as the controller rendered them, or why there are none.
 type SelSnapshotReading
   = SelSnapshotRead { raw: String, at: NonEmptyStr }
   | SelSnapshotUnread { cause: BmcReadCause }
   | SelSnapshotNotTaken { reason: NonEmptyStr }
 
-// THE LOCAL SDR CACHE BOTH SEL SNAPSHOTS READ THROUGH (extdeps.bmc.ipmi SdrDumpAuthenticated): it
-// is dumped once, before the boot, so the post-boot `sel elist` does not re-read the whole SDR
-// repository from a controller that has just been power-cycled. A dump that failed is recorded with
-// its cause and both snapshots then read uncached; it is a slower read, never a missing section.
 type SdrCacheReading
   = SdrCacheDumped { path: NonEmptyStr, at: NonEmptyStr }
   | SdrCacheUnread { cause: BmcReadCause }
   | SdrCacheNotTaken { reason: NonEmptyStr }
 
-// ── THE CONTROLLER READ POLICY, AND THE ROW THAT SUPPLIES IT ────────────────────────
-//
-// The bounds below are MEGA-RAC READ POLICY -- how long one transport call may run, how many pages a
-// collection may walk, how many reads the attempt's budget may pay for. They arrive as parameters so a
-// second MegaRAC board can answer with its own numbers. What the numbers ARE on one machine is that
-// machine's RECEIPT: they live on its row (gunbc.machine_intake.mtcollins1_boot_row), never as a
-// constant in this module. A row that passes a bound nobody measured on it is claiming a number it
-// does not have.
-//
-// THE ROW IS THE HOST SEAM. `controller` is the observed BMC endpoint every transport call is addressed
-// to; it comes through the managed host binding, so a row whose secured endpoint and observed endpoint
-// disagree is refused before a single read is made. The read functions below have no other way to name
-// a host -- there is no host constant left in this module to reach for.
 type MegaRacIpmiReadPolicy {
   deadline: Second,
   kill_after: Second,
-  // How many IPMI reads the attempt will make. The row knows because it knows its own SMpro site's
-  // probe bound; this module does not ask which registers a board has.
   planned_reads: Int,
 }
 
@@ -452,71 +376,32 @@ type MegaRacRedfishReadPolicy {
   service_root_path: NonEmptyStr,
 }
 
-// WHAT A ROW OWNS: the endpoint, the host the operator tools run on, the read bounds, the population
-// its own census recorded, and where it keeps retained evidence.
 type MegaRacBootRow {
   controller: BmcControllerEndpoint,
   operator_host: NonEmptyStr,
-  // What this machine calls itself in the text of a bundle it produced. The adapter prints whatever the
-  // row says; it has no name of its own to print, which is the whole point -- a bundle that names a
-  // machine the row did not name is naming a machine it did not read.
   label: NonEmptyStr,
   ipmi: MegaRacIpmiReadPolicy,
-  // The lanplus cipher suite this controller's IPMI reads use (extdeps.bmc.ipmi ipmi_cipher_suite_argv): the
-  // unit's observed IPMI route's own, never a default here.
   ipmi_cipher_suite: IpmiCipherSuite?,
   redfish: MegaRacRedfishReadPolicy,
-  // How long the bundle write may take before the attempt stops waiting on it.
   publish_allowance: Second,
-  // The sockets this row's own census recorded. A sensor table missing a socket's rails is a finding
-  // only against a row that claims that socket; a row that records no population gets no population
-  // finding.
   sensor_sockets: List<Int>,
   retained_artifact_prefix: String,
   diagnostics_path: String,
   console_reference: MegaRacConsoleReference,
 }
 
-// THE CONSOLE REFERENCE THIS ROW'S CAPTURES ARE COMPARED AGAINST. What a capture matches or fails to
-// match is evidence only under the firmware and population the reference run was taken WITH, so both
-// scopes and the reference artifact are the row's claim about its own reference; the neutral module
-// compares captures against whatever the row names and never against a stored run.
 type MegaRacConsoleReference {
   census_sol_artifact_path: NonEmptyStr,
   reference_firmware_scope: NonEmptyStr,
   reference_configuration_scope: NonEmptyStr,
 }
 
-// WHAT THE ROW SAYS ABOUT ITS OWN POWER-ON ACCOUNT. Which account a machine boots under, and what its
-// receipt says about it, is the row's classification; this module carries the rendered answer into the
-// bundle text and the harness notes and does not decide it. A row that cannot classify its evidence
-// says so with an unread account -- it does not inherit another machine's answer.
 type MegaRacAccountReceipt {
-  // The row's classification of its own evidence, or nothing when the row cannot classify it. Nothing
-  // is a real answer here: it means the row read no account, and it is not the same as another row's
-  // answer.
   account: PowerOnAccount?,
   text: String,
   notes: List<String>,
 }
 
-// ── THE RAW RECORDS, CLASSIFIED NEUTRALLY ───────────────────────────────────────────
-//
-// The bundle stores the RAW MegaRAC records once (run: MegaRacRunRecord). It does NOT also store a
-// neutral BootRunRecord: a neutral record beside its raw source would be two representations of one
-// boot that can disagree. The neutral record is a CLASSIFICATION of the raw records, produced here
-// whenever a neutral consumer needs one -- a consumer of gunbc.host.boot_attempt that must not name
-// a BMC protocol gets its BootRunRecord from these functions and never touches the raw arms.
-//
-// Each mapping drops what the neutral vocabulary cannot carry: the transport's own detail strings
-// become the neutral reason, and a raw arm with no neutral arm (a session held on a refused release,
-// an override still pending after the census boot) becomes the neutral arm for what the boot OBSERVED,
-// not a re-wording of the protocol's response. The witness
-// test.claim.host.megarac_boot_record_mapping_witness pins that every raw arm classifies into the
-// matching neutral arm -- a new raw arm must arrive with its neutral case, or that witness fails.
-
-// THE POWER STATE, read off the transport's chassis reading. `PowerUnread` carries the transport's own
-// words, so a read that failed says why in the protocol's voice rather than being reported as off.
 fn megarac_host_power(o: ChassisPowerObservation) -> HostPowerState {
   match o {
     ChassisPowerRead { power_on: true } => PowerOn
@@ -526,22 +411,6 @@ fn megarac_host_power(o: ChassisPowerObservation) -> HostPowerState {
   }
 }
 
-// THE ONE CLASSIFIER THAT MAY READ AN ATTACH RESULT. An attach is an action, so its outcome says
-// whether the action reached a bound presentation, and separately whether the session it opened was
-// released. A session the BMC refused to release is NOT "presented": the medium is being served only
-// while our session holds it, which is the neutral PresentationSessionHeld -- another session's view is
-// unknown, and the boot will not have our session.
-//
-// DO NOT USE THIS ON A READ-ONLY LOOK (use megarac_look_presentation). A look is by construction not
-// an attach: its outcome arm is MegaRacPresentationObserved, which this function must answer as "the
-// observation reached an attach decision" -- so classifying a look here reports every healthy look as
-// not-served (media_attach_outcome_reason answers that arm with a Present reason, so the classifier
-// never even looks at the share, the readiness row or the cd_error the read did return). main never hit
-// this: it stored the look RAW and classified it with presentation_still_served at render time. This
-// cut introduced it by routing every presentation site through one classifier when it created the
-// neutral BootPresentation, and review 81154's demand that the findings be DERIVED from these values is
-// what surfaced it -- a derived finding inherits whatever the field says, so a field mistranslated on
-// every handoff would silently invent or drop a finding on every attempt that handed off.
 fn megarac_presentation(r: MegaRacAttachResult) -> BootPresentation {
   match media_attach_outcome_reason(outcome: r.outcome) {
     Absent => match r.session_release {
@@ -554,21 +423,13 @@ fn megarac_presentation(r: MegaRacAttachResult) -> BootPresentation {
   }
 }
 
-// THE ONE CLASSIFIER THAT MAY READ A READ-ONLY LOOK (the handoff's after-look, the end-of-attempt look).
-// A look has no attach outcome to consult and no session of its own to release, so it is classified by
-// presentation_still_served -- the same function the harness conditions on, which is what lets
-// run_record_findings derive the presentation findings from this value and agree with the harness
-// arm-for-arm rather than by luck.
 fn megarac_look_presentation(r: MegaRacAttachResult) -> BootPresentation {
   match presentation_still_served(result: r) {
     PresentationStillReady => Presented
     PresentationReadyButSessionHeld { held: h } =>
       PresentationSessionHeld { detail: session_release_text(standing: h) as NonEmptyStr }
-    // The presentation was served; the residue is a separate fact, reported by csrf_header_file_harness.
     PresentationReadyButSecretFileLeft => Presented
     PresentationNoLongerReady { reason: why } => PresentationNotServed { reason: why as NonEmptyStr }
-    // The controller answered, and under the serving law its answer is not a served presentation; the
-    // reason says the condition failed and names the code, never that the medium was withdrawn.
     PresentationServingConditionUnsatisfied { cd_error: cd } => PresentationNotServed { reason: serving_condition_text(cd: cd) as NonEmptyStr }
     PresentationUnobserved { reason: why } => PresentationUnread { reason: why as NonEmptyStr }
   }
@@ -608,12 +469,6 @@ fn megarac_media_attach_record(r: MegaRacMediaAttach) -> MediaAttachRecord {
   }
 }
 
-// THE HANDOFF, raw call result to neutral: two arms both ways, and they are not synonyms. "Attempted
-// but not confirmed" is what a failed handoff COMMAND says -- the transport gave no answer to confirm
-// either way -- and must not be softened into a refusal or hardened into a confirmation. The third arm
-// an earlier revision had here ("the controller refused the handoff") was deleted: the raw arm is
-// chosen by the command's exit code, which cannot express a refusal, so it was an arm no observation
-// could ever fill.
 fn megarac_handoff_call_result(h: MegaRacHandoffCallResult) -> HandoffCallResult {
   match h {
     MegaRacHandoffConfirmed => HandoffConfirmed
@@ -640,22 +495,6 @@ fn megarac_end_media_record(e: MegaRacEndMedia) -> EndMedia {
 }
 
 
-//
-// The harness raises nine kinds of finding. SEVEN of them are classifications of a raw record that the
-// neutral record already carries classified (an attach that was not ready, a withheld handoff, an
-// unconsumed override, a powered-off run with no terminal marker, a still-served after-look, a session
-// held by our closing attach, an unconfirmed handoff): the neutral record's own fields say those, and
-// `run_record_findings` derives them there. They map to NOTHING here. Storing them would be a second
-// home for one fact, which is what review 81154 was about, and it would let the two disagree.
-//
-// TWO of them are facts observed BESIDE the attempt, which no field of the record can state: which BMC
-// channels all failed, and whether the per-attempt credential was removed. Those are the only arms with
-// a `StandingFinding` to become, and they are the only ones a caller can supply to
-// megarac_boot_run_record. A derived arm cannot be written into the record at all -- its type has no arm
-// for it -- so the agreement between the harness and the derivation is checked by the witness against
-// `run_record_findings` itself, not by a second translation of the same list.
-// The channel names are mapped across the nonempty carrier as a nonempty carrier: the head is already
-// there, so this cannot produce the empty value the List version allowed.
 fn non_empty_failed_names(failed: FreeSemigroup<BmcChannelRead>) -> FreeSemigroup<NonEmptyStr> {
   FreeSemigroup { head: failed.head.channel, tail: map(failed.tail, c => c.channel) }
 }
@@ -674,9 +513,6 @@ fn megarac_standing_findings(raw: List<HarnessFinding>) -> List<StandingFinding>
   })
 }
 
-// The console as the neutral diagnostic reference: retained evidence is named by its path and digest,
-// never by the raw capture, so a neutral consumer can carry "the console is at this path with these
-// findings" without a capture in hand.
 fn megarac_console_diagnostic_ref(c: ConsoleReading) -> DiagnosticRef {
   match c {
     ConsoleRetained { path: p, capture_digest: dg, lines: _, firmware: _, firmware_error_lines: _,
@@ -691,14 +527,6 @@ fn megarac_console_diagnostic_ref(c: ConsoleReading) -> DiagnosticRef {
   }
 }
 
-// THE CLASSIFICATION OF ONE RAW RUN RECORD. This is the function a neutral consumer calls. It reads
-// nothing, waits for nothing and holds no identity of its own: it says, from the raw records the
-// attempt already recorded, what the boot did.
-// THE ONE PLACE this row's raw terminal fact becomes a neutral TerminalObserved. census_ended is the
-// raw fact that this row's watch saw its END marker; the record's terminal field, the power
-// classification and the harness all read THIS function's answer, so they cannot disagree. The boot
-// does not decide what counts as terminal -- it reports the marker its own watch saw -- and no power
-// arm encodes it a second time.
 fn megarac_run_terminal(raw: MegaRacRunRecord) -> TerminalObserved {
   if raw.census_ended { TerminalMarker { marker: "the diagnostic census ended" } } else { TerminalNotObserved }
 }
@@ -712,10 +540,6 @@ fn megarac_boot_run_record(raw: MegaRacRunRecord, console: ConsoleReading, ident
     end_media: megarac_end_media_record(e: raw.end_media),
     handoff_media: megarac_handoff_media_record(h: raw.handoff_media),
     media: megarac_media_attach_record(r: raw.media),
-    // BOTH DECISIONS ARE THE CORE'S, so both are taken from what the raw record already holds: the
-    // consumption was decided by boot_override_consumption when this row built its record, and the
-    // after-the-attempt power is the core pairing this row's READING with this row's terminal. There is
-    // no megarac_override_consumption / megarac_power_after_attempt 1:1 mapping to call any more.
     override: raw.override,
     override_stale: raw.override_clears.stale,
     override_release: raw.override_clears.released,
@@ -728,84 +552,18 @@ fn megarac_boot_run_record(raw: MegaRacRunRecord, console: ConsoleReading, ident
 }
 
 
-// THE BMC'S SENSOR TABLE, read once after the boot through the same SDR cache the SEL snapshots
-// use (extdeps.bmc.ipmi SdrElistAuthenticatedCached). THIS IS THE IPMI-ONLY PER-SOCKET CHANNEL:
-// gunbc.machine_intake.mtcollins1_access_observation records that this MegaRAC answers 404 at the
-// Redfish service root itself, so the inventory section may legitimately come back refused on
-// every attempt, and a socket's rails and temperatures must still be readable. Each line is kept
-// decoded or unstructured (extdeps.bmc.ipmi_sdr), never dropped. Without a dumped cache the read
-// is not made, and the reading says why: an uncached `sdr elist` re-reads the whole repository
-// from a controller that has just been power-cycled, the cost the cache exists to avoid.
 type SensorReading
   = SensorsRead { lines: List<SdrLineResult>, at: NonEmptyStr, naming: MegaRacSdrSocketNamingRule }
   | SensorsUnread { cause: BmcReadCause }
   | SensorsNotTaken { reason: NonEmptyStr }
 
-// THE SMpro BOOT-STAGE PASS (gunbc.machine_intake.ampere_smpro_observation, read through the managed
-// host's subject). The bundle's own pass is taken after the attempt; the run record below carries the
-// two passes taken while power was established on. Its probes are kept whole, every one with its raw
-// observation, including when none of them was answered: the dossier is rendered for any outcome list.
-// The SmproReading type itself is an AMPERE PLATFORM CAPABILITY, owned by
-// gunbc.host.smpro_platform_capability (SMpro is an Ampere SoC register interface, present on the
-// Ampere platform and ABSENT on a non-Ampere one, not a MegaRAC reading): this bundle consumes it,
-// and mtcollins1's boot row imports it from the same owner.
 
 
-
-// ── THE ATTEMPT'S OWN RUN RECORD ─────────────────────────────────────────────────────────────
-//
-// WHAT THIS ATTEMPT DID TO THE UNIT'S POWER AND ITS ONE-SHOT OVERRIDE, AND WHAT THE SOCKETS SAID
-// WHILE THEY WERE POWERED. Three facts that the post-attempt reads above cannot establish:
-//
-// SOCKET-LOCAL READS NEED POWER. The census image ends with `poweroff -f`
-// (gunbc.machine_intake.mtcollins1_census_image mtcollins1_census_halt_command), so by the time the
-// bundle's own reads run the SMpro may be unpowered and every probe answers nothing. The run takes a
-// pass right after the handoff observed power on (gunbc.machine_intake.oob_boot_handoff
-// BootControlIssued now carries an observed transition, not an exit code) and a second the first
-// time a poll saw the census envelope open. Both are read-only and fold-sequenced exactly as the
-// post-attempt pass (gunbc.machine_intake.ampere_smpro_observation smpro_pass_sequenced).
-//
-// WHETHER THE OVERRIDE WAS CONSUMED BY THIS ATTEMPT. The IPMI boot override is one-shot: the
-// controller clears boot parameter 5's valid flag when a boot consumes it, and on its own timeout.
-// The handoff verifies the override was set; parameter 5 is read again before the set and after the
-// attempt, so an override still pending (the host never booted through it) and one ALREADY pending
-// before this attempt set it are told apart from one no longer pending -- and "consumed" is claimed
-// only beside the census END marker (megarac_boot_override_consumption).
-//
-// A POWER-OFF AFTER THE CENSUS END MARKER IS THE IMAGE WORKING. Chassis power is read after the
-// attempt; off after the END marker is recorded as expected, and the post-attempt SMpro pass is not
-// sent at a socket the census deliberately powered down.
-// ONE READING SHAPE FOR ANY BOOT OPTION PARAMETER: the readback with its instant, or why it did not answer.
-// Parameter 5 (boot flags) is read before, after, and back from each clear; parameter 3 (boot flag valid bit
-// clearing) is read just before each clear, so a flag the controller re-asserts has the controller's own
-// clearing configuration recorded beside it. The read is the same `chassis bootparam get <n>`, so the reading
-// is one type, not one per parameter.
 type BootParamReading
   = BootParamRead { readback: String, at: NonEmptyStr }
   | BootParamUnread { cause: BmcReadCause }
   | BootParamNotTaken { reason: NonEmptyStr }
 
-// THE ARMS ANSWER ONLY THE CHASSIS QUESTION: on, off, or no answer. They used to key on the census
-// END marker while MegaRacRunRecord separately
-// carried `census_ended` -- two representations of one fact that could disagree, because the finding
-// was read off the power arm's NAME, so flipping census_ended changed nothing. Now the neutral
-// classifier pairs this carrier with the record's own terminal field, which is the single home of the
-// terminal fact: "powered off" and "no terminal" can combine, and "off after a terminal" together with
-// "no terminal" cannot be written (gunbc.design_argument::single_authority one fact one home; gunbc.design_argument::fail_closed construction over validation).
-// ─── THE MEDIA ATTACH, AS THIS ATTEMPT'S RECORD ─────────────────────────────────────────────────
-//
-// THE HANDOFF IS GATED ON THIS RECORD, AND THE BUNDLE CARRIES THE SAME RECORD (side chat on
-// gunbc#12425). What the boot was gated on — which firmware, which intended medium and its verified
-// digest, which route, the three indices kept apart, the redirection wire, when, and after how many
-// looks — reaches the actuation, the attempt and this bundle as a value, including the refusal and
-// timeout arms, never as a bare exit. The power reading the detach admission was taken from is kept
-// beside it.
-// WITHHELD BEFORE THE ATTACH: the read-only look taken to decide a stale power-off failed its own cleanup, so
-// the attempt stops there -- no second session is opened and no media write is made, because a gate after
-// the attach cannot revoke a StartMedia it already sent (side chat on gunbc#16247). The record keeps the
-// decision and its evidence: the power reading that made the look owed, the cause, and the look itself.
-// An attach that ran under a withheld power-off has no constructor: the Attempted arm's stale power-off is
-// a MegaRacStalePowerOff, which has no withheld arm.
 type MegaRacMediaAttach
   = MegaRacMediaAttachNotAttempted { reason: NonEmptyStr }
   | MegaRacMediaAttachWithheld {
@@ -825,16 +583,6 @@ type MegaRacMediaAttach
       result: MegaRacAttachResult
     }
 
-// THE POWER-OFF TAKEN SO A STALE CENSUS MEDIUM CAN BE REPLACED, as its own record (run 36683309058:
-// a re-run after a repin found the previous boot's image presented and the host on, and the detach
-// admission correctly refused). `power` above is then the FRESH reading taken after this power-off,
-// the one the admission was given; the reading before it is `before` here. Not needed carries why,
-// so an attempt that did not power off says which fact made it unnecessary.
-// WHY A STALE POWER-OFF WAS WITHHELD rather than found unneeded: the read-only look failed its own
-// cleanup, which says nothing about whether the medium is stale, so the line stops instead of
-// guessing (side chat on gunbc#16247). A session the look never opened is not here: nothing was owed.
-// The cause is the PRIMARY reason only; whether the look also left its CSRF header file is read off the
-// look itself, which the withheld record carries, so a leaked session never hides a residue.
 type StalePowerOffWithheldCause
   = LookSessionNotReleased { detail: String }
   | LookSecretFileLeft
@@ -893,9 +641,6 @@ fn write_answer_text(a: MegaRacWriteAnswer) -> String {
   }
 }
 
-// THE ROUTE IS RENDERED ON EVERY ARM THAT CARRIES ONE, so an executed stop (with its 1411) and the
-// StartMedia answer reach the published artifact whatever refused afterwards (side-chat review
-// 5331991982).
 fn attach_route_text(route: MegaRacAttachRoute) -> String {
   match route {
     RouteAlreadyPresented => "already presented (no listing consulted, no write)"
@@ -904,7 +649,6 @@ fn attach_route_text(route: MegaRacAttachRoute) -> String {
   }
 }
 
-// The stopped row's provenance: a row this attempt presented itself to re-enumerate the share, or a row it found.
 fn detach_stopped_row_text(detach: MegaRacDetachEvidence) -> String {
   match detach.share_cycle_start {
     Present { value: st } => join(["presented '", detach.stale_image, "' to re-enumerate the share (start-media ", write_answer_text(a: st), "), then "], "")
@@ -939,9 +683,6 @@ fn presentation_evidence_text(e: MegaRacPresentationEvidence) -> String {
     " cd_error_code before any write=", cd_reading_text(r: e.cd_before_any_write),
     " at ready=", cd_reading_text(r: e.cd_at_ready),
     " general settings at ready ", raw_read_text(r: e.general_at_ready),
-    // THE IN-INTERVAL LOOK IS PRINTED, because the wait's ready path prints no look anywhere else: the
-    // document between the StartMedia write and the started reading exists in the corpus only if this line
-    // carries it.
     " in-interval look ", readiness_look_text(l: e.in_interval),
   ], "")
 }
@@ -967,9 +708,6 @@ fn readiness_look_text(l: ReadinessLook) -> String {
   concat("at ", concat(to_string(l.observed_at), concat(": ", readiness_reading_text(r: l.reading))))
 }
 
-// THE ONE AUTHORITY FOR WHAT EACH ATTACH OUTCOME MEANS TO AN OPERATOR; absent only for the ready
-// presentation. The gate and this bundle both read it, so the reason a handoff was withheld and
-// the reason the bundle records are the same sentence.
 fn media_attach_outcome_reason(outcome: MegaRacAttachOutcome) -> String? {
   match outcome {
     MegaRacPresentationReady { route: _, evidence: _ } => none
@@ -1084,14 +822,6 @@ fn megarac_media_attach_text(record: MegaRacMediaAttach) -> String {
   }
 }
 
-// WHAT OUR HARNESS DID THAT A READER OF THIS ATTEMPT MUST KNOW, as typed values carrying the record
-// they were decided from. These are facts about the observation, not about the machine: the
-// machine's side is the power-on account (gunbc.machine_intake.mtcollins1_power_on_account). Each is decided by
-// the *_harness function beside its record and rendered once, by harness_finding_text.
-// The failed reads are a FreeSemigroup, not a List: an "every read failed" finding that names no read is
-// not a fact, and the producer below decides nonemptiness by CONSTRUCTION (it builds the arm only when a
-// head exists) instead of guarding on count(failed) == 0. The standing arm in gunbc.host.boot_attempt
-// carries the channel names for the same reason; this is the raw record the mapping reads from.
 type HarnessFinding
   = MegaRacEveryReadFailed { failed: FreeSemigroup<BmcChannelRead> }
   | MegaRacMediaAttachNotReady { record: MegaRacMediaAttach }
@@ -1100,16 +830,11 @@ type HarnessFinding
   | MegaRacHandoffUnconfirmed { handoff: MegaRacHandoff }
   | MegaRacPresentationAfterHandoff { look: MegaRacAttachResult }
   | MegaRacCredentialMayRemain
-  // THE CSRF HEADER FILE OF ONE OR MORE MEGARAC SESSIONS WAS LEFT ON THE RUNNER, named by the session that
-  // left it. The same standing as the netrc's (CredentialMayRemain): per-attempt bearer material that may
-  // still be on disk is a fact beside the attempt, not one its fields carry.
   | MegaRacCsrfHeaderFileLeft { sessions: FreeSemigroup<NonEmptyStr> }
 
 fn media_attach_harness(record: MegaRacMediaAttach) -> List<HarnessFinding> {
   match record {
     MegaRacMediaAttachNotAttempted { reason: _ } => []
-    // No presentation was produced, and the reason is the withheld cause; a residue the look left is its
-    // own finding (csrf_header_file_harness), read off the same look.
     MegaRacMediaAttachWithheld { attempt: _, medium_image_name: _, medium_image_sha256: _, power: _, cause: _, look: _ } => [MegaRacMediaAttachNotReady { record: record }]
     MegaRacMediaAttachAttempted { attempt: _, medium_image_name: _, medium_image_sha256: _, power: _, stale_power_off: _, result: res } =>
       match media_attach_outcome_reason(outcome: res.outcome) {
@@ -1125,14 +850,6 @@ fn media_attach_harness(record: MegaRacMediaAttach) -> List<HarnessFinding> {
   }
 }
 
-// THE HANDOFF'S OWN VIEW OF THE MEDIUM: the look just before the boot-device and power writes, and
-// the look just after. A re-read narrows the window between readiness and handoff; it cannot close
-// it, so the loss AT or AFTER the handoff is an observed, recorded outcome rather than an assumption
-// that a ready medium stays ready.
-// THE HANDOFF CALL IS RECORDED AS WHAT IT ESTABLISHED, NOT AS "HANDED OFF" (side-chat review
-// 5332343434). gunbc.machine_intake.oob_boot_handoff returns success only after a chassis read-back
-// observed the power transition, so success is a confirmed handoff; any other return is a handoff
-// that was attempted and did not confirm, kept with its reason.
 type MegaRacHandoffCallResult
   = MegaRacHandoffConfirmed
   | MegaRacHandoffAttemptedUnconfirmed { reason: String }
@@ -1141,7 +858,6 @@ type MegaRacHandoff
   = MegaRacHandoffNotReached { reason: NonEmptyStr }
   | MegaRacHandoffWithheldAtRecheck { before: MegaRacAttachResult }
   | MegaRacHandoffAttempted { before: MegaRacAttachResult, handoff: MegaRacHandoffCallResult, after: MegaRacAttachResult }
-  // THE NETWORK ARM: the writes drove the controller with no virtual medium presented, so there is no look before or after to carry.
   | MegaRacHandoffNetworkAttempted { handoff: MegaRacHandoffCallResult }
 
 fn observation_text(r: MegaRacAttachResult) -> String {
@@ -1170,8 +886,6 @@ fn megarac_handoff_media_text(h: MegaRacHandoff) -> String {
   }
 }
 
-// THE ONE WORDING of the serving law failing on a look: the row is still Started and bound, so this is
-// not a withdrawal; what failed is the condition an already-presented row was admitted under.
 fn serving_condition_text(cd: CdErrorReading) -> String {
   concat("the serving condition is no longer satisfied: the presentation was admitted on the already-presented route, which holds it to cd_error_code 0, and general settings now read cd_error_code ", cd_reading_text(r: cd))
 }
@@ -1187,9 +901,6 @@ fn recheck_text(v: PresentationStillServed) -> String {
   }
 }
 
-// AFFIRMED LOSS AND AN UNOBSERVED LOOK ARE DIFFERENT EVIDENCE (side-chat review 5331738657). Both
-// withhold before the handoff, but the bundle says which it was: "LOST" only when a look was taken
-// and showed the medium not served; a failed look is indeterminate and is reported as such.
 fn handoff_media_harness(h: MegaRacHandoff) -> List<HarnessFinding> {
   match h {
     MegaRacHandoffNotReached { reason: _ } => []
@@ -1208,23 +919,10 @@ fn handoff_media_harness(h: MegaRacHandoff) -> List<HarnessFinding> {
   }
 }
 
-// THE MEDIUM AT THE END OF THE ATTEMPT: one read-only look, still under the hold, taken whenever the
-// media attach was attempted -- whether or not the handoff was made -- so an experiment that stopped
-// and restarted media and was then withheld still records its final state (side-chat review
-// 5332343434). No power action is taken to obtain it. The census markers are the watch's own
-// evidence of what the host did; neither they nor this look independently verify that the full
-// image was delivered, and a persisting nonzero code does not by itself prove an active fault or a
-// historical-only one.
 type MegaRacEndMedia
   = MegaRacEndMediaNotTaken { reason: NonEmptyStr }
   | MegaRacEndMediaObserved { look: MegaRacAttachResult, end_release: EndMediaRelease }
 
-// WHAT THE ATTEMPT DID WITH ITS OWN SESSION AFTER THE END LOOK, decided by the power after the attempt
-// (end_release_gate). A host observed ON keeps its medium: a diskless host that stays up runs from it.
-// A host observed OFF has its session stopped (gunbc.machine_intake.megarac_boot_media_attach
-// megarac_release_boot_session), established only by the read-back. A power that was not observed
-// admits no stop. Boot run 39868779331 is the defect this closes: it ended OFF with its census row still
-// Started, and the next two attempts met that row at redirection_status 19.
 type EndMediaRelease
   = EndReleaseKeptHostOn
   | EndReleaseWithheld { reason: NonEmptyStr }
@@ -1235,8 +933,6 @@ type EndReleaseGate
   | EndReleaseGateWithhold { reason: NonEmptyStr }
   | EndReleaseGateAdmit { power: ChassisPowerObservation }
 
-// PURE. The two OFF arms are minted by power_after_attempt only from a ChassisPowerRead that read off,
-// so the reading handed on is the one the poll took, not a reconstruction of it.
 fn end_release_gate(power_after: PowerAfterAttempt) -> EndReleaseGate {
   match power_after {
     PoweredOffAfterTerminal => EndReleaseGateAdmit { power: ChassisPowerRead { power_on: false } }
@@ -1247,10 +943,6 @@ fn end_release_gate(power_after: PowerAfterAttempt) -> EndReleaseGate {
   }
 }
 
-// WHAT THE ATTEMPT LEFT ON THE CONTROLLER THAT IT DID NOT MEAN TO, absent only when nothing was left or
-// the host was kept on deliberately. Every other arm is residue the next attempt meets, so it is loud:
-// a stop the read-back did not establish, a row the release could not read or would not stop, a release
-// whose own login session was not released, and a power that could not say whether a stop was owed.
 fn end_release_residue(end_release: EndMediaRelease) -> NonEmptyStr? {
   match end_release {
     EndReleaseKeptHostOn => none
@@ -1288,8 +980,6 @@ fn end_release_text(end_release: EndMediaRelease) -> String {
   }
 }
 
-// THE RESIDUE IS PART OF THE VERDICT. A success that left its session behind is a failure naming it; a
-// failure keeps its own cause first and carries the residue beside it.
 fn outcome_with_end_release(outcome: ProcessExit, end: MegaRacEndMedia) -> ProcessExit {
   match end {
     MegaRacEndMediaNotTaken { reason: _ } => outcome
@@ -1305,13 +995,10 @@ fn outcome_with_end_release(outcome: ProcessExit, end: MegaRacEndMedia) -> Proce
   }
 }
 
-// PURE: the end look is owed exactly when the media attach was attempted -- a session was opened
-// against the controller, so any stop, start or presentation it reached is this attempt's to observe.
 fn end_media_is_owed(media: MegaRacMediaAttach) -> Bool {
   match media {
     MegaRacMediaAttachAttempted { attempt: _, medium_image_name: _, medium_image_sha256: _, power: _, stale_power_off: _, result: _ } => true
     MegaRacMediaAttachNotAttempted { reason: _ } => false
-    // Only the read-only look ran, and it released or failed on its own: nothing was started to observe.
     MegaRacMediaAttachWithheld { attempt: _, medium_image_name: _, medium_image_sha256: _, power: _, cause: _, look: _ } => false
   }
 }
@@ -1323,15 +1010,6 @@ fn megarac_end_media_text(e: MegaRacEndMedia) -> String {
   }
 }
 
-// A PRESENTATION AFFIRMED LOST AFTER THE HANDOFF IS A CAUSE, NOT ONLY A FINDING (gunbc#12533
-// finding 4). The after-handoff and end-of-attempt looks are taken for this attempt's own subject,
-// under the hold, after the boot override and the power action were made. When either AFFIRMS the
-// medium is no longer served, the host was booting from a medium the controller had stopped
-// serving, and a failure the attempt reports afterwards -- a watch that reaches its deadline -- is
-// that loss seen from downstream. So the attempt's verdict consumes the looks it took rather than
-// leaving them to the bundle. Only an affirmed loss attributes: an unobserved or unestablished look
-// says nothing about the medium and is never promoted to a cause. The earliest affirming look is
-// named, because the phase is what the operator acts on.
 type MegaRacMediaLossPhase
   = MediaLostAtAfterHandoff
   | MediaLostAtEndOfAttempt
@@ -1354,9 +1032,6 @@ fn media_loss_of_look(look: MegaRacAttachResult, phase: MegaRacMediaLossPhase) -
   }
 }
 
-// PURE, over the two looks only a CONFIRMED handoff makes causal: a handoff that was withheld or
-// never reached made no boot write, and one attempted but unconfirmed already carries its own cause
-// (the handoff's), so neither is re-attributed to the medium.
 fn media_loss_after_handoff(handoff: MegaRacHandoff, end: MegaRacEndMedia) -> MegaRacMediaLossAfterHandoff {
   match handoff {
     MegaRacHandoffAttempted { before: _, handoff: MegaRacHandoffConfirmed, after: a } =>
@@ -1371,14 +1046,10 @@ fn media_loss_after_handoff(handoff: MegaRacHandoff, end: MegaRacEndMedia) -> Me
     MegaRacHandoffAttempted { before: _, handoff: MegaRacHandoffAttemptedUnconfirmed { reason: _ }, after: _ } => MediaLossNotAffirmed
     MegaRacHandoffNotReached { reason: _ } => MediaLossNotAffirmed
         MegaRacHandoffWithheldAtRecheck { before: _ } => MediaLossNotAffirmed
-    // No medium was presented, so no loss of one can be affirmed.
     MegaRacHandoffNetworkAttempted { handoff: _ } => MediaLossNotAffirmed
   }
 }
 
-// THE ATTEMPT'S TERMINAL CAUSE. A success stands -- the host reported its census, so whatever the
-// controller did afterwards did not stop it (the finding still records the loss) -- and a failure is
-// re-attributed to the loss, keeping the downstream symptom beside it rather than discarding it.
 fn outcome_attributing_media_loss(row: MegaRacBootRow, outcome: ProcessExit, loss: MegaRacMediaLossAfterHandoff) -> ProcessExit {
   match outcome {
     ExitSuccess => ExitSuccess
@@ -1400,22 +1071,11 @@ type MegaRacRunRecord {
   smpro_census: SmproReading
   override_before: BootParamReading
   override_after: BootParamReading
-  // THE CONSUMPTION AND THE POST-ATTEMPT POWER, stored as the core's OWN types. This module used to
-  // keep a MegaRacOverride sum and a MegaRacPowerAfter sum beside these fields and map them 1:1 into
-  // the neutral ones -- two decisions, two renderers, and production called this module's copy (review
-  // 81601). What is raw here is the READINGS above (override_before / override_after / the chassis
-  // observation folded into power_after); what is decided is the core's, and only the core's.
   override: BootOverrideConsumption
-  // WHAT THE ROUTE DID ABOUT THE TWO CLEARS IT OWES -- the override it found pending before its own set,
-  // and the one it set itself. The standings are the core's; the readings they were reduced from ride
-  // beside them (see BootOverrideClears), because a classification that cannot be re-checked against its
-  // bytes is what let boot 5 read param5 identical before AND after its set and still be reported as a
-  // refusal about the override rather than about the clear that never ran.
   override_clears: BootOverrideClears
   power_after: HostPowerReading
   timing: BootPhaseTiming
   fan_gate: PostPowerFanGateReading
-  // THE NETWORK-BOOT DELIVERY THE RUN HELD OR ENDED ON (gunbc.host.pxe_boot_delivery): decided by the one record fold from the actuation stage, never a second stage.
   delivery: PxeDeliveryRunRecord
 }
 
@@ -1438,25 +1098,10 @@ fn megarac_run_record_not_taken(reason: NonEmptyStr) -> MegaRacRunRecord {
   }
 }
 
-// WHAT ONE CLEAR OF BOOT PARAMETER 5 CAME TO: the write, and the read-back that alone decides whether it
-// worked. Two calls, therefore two facts held apart -- a write that answered and a read that never did is
-// NOT a clear, and it is not the same failure as a write that was refused. `NotIssued` is the arm for a
-// clear nobody owed: no override was pending (pre-power), or this attempt never set one (release).
-//
-// THREE FACTS FOR AN ISSUED CLEAR: `policy`, parameter 3 read just before the write (read-only); `write`, what
-// the Set itself answered; `readback`, parameter 5 read after it -- the only one that says whether the flag
-// is gone. The write's answer is kept because when the readback says the flag is still in force, a write the
-// controller REFUSED (boot run 42663208460's clear sent six data bytes for a five-byte parameter) and a write
-// it TOOK are different defects, and a Bool that nothing read could not tell them apart.
 type BootParam5Clear
   = BootParam5ClearIssued { policy: BootParamReading, write: StaleOverrideClearWrite, readback: BootParamReading }
   | BootParam5ClearNotIssued { reason: NonEmptyStr }
 
-// WHAT THE SET SYSTEM BOOT OPTIONS WRITE ANSWERED, read into the core's one sum for it
-// (gunbc.host.boot_attempt StaleOverrideClearWrite) as ipmitool reports it: exit 0 is the controller's completion
-// code 00h; a nonzero exit with "rsp=0x.." on stderr is the controller declining with that completion code
-// (extdeps.bmc.ipmitool_raw_reply ipmitool_raw_stderr_completion); a nonzero exit without one is no answer from
-// the controller at all.
 fn boot_param5_clear_write_of(success: Bool, exit_code: Int, stderr: String) -> StaleOverrideClearWrite {
   if success {
     ClearWriteAccepted
@@ -1468,7 +1113,6 @@ fn boot_param5_clear_write_of(success: Bool, exit_code: Int, stderr: String) -> 
   }
 }
 
-// THE PARAMETER-5 READBACK OF A CLEAR, or why there is none.
 fn boot_param5_clear_readback(clear: BootParam5Clear) -> BootParamReading {
   match clear {
     BootParam5ClearIssued { policy: _, write: _, readback: rb } => rb
@@ -1476,13 +1120,6 @@ fn boot_param5_clear_readback(clear: BootParam5Clear) -> BootParamReading {
   }
 }
 
-// WHAT THE ROUTE'S TWO CLEARS SAID, each standing kept beside the reading it was reduced from. The
-// standings are the core's (one decision, one home); the readings ride beside them because a standing
-// nobody can re-check is exactly how the boot-5 pair became dead information: parameter 5 read
-// 'Boot parameter data: a014000000' before AND after the set, and the classification returned on the first
-// without ever looking at the second. And there is no echo to believe either: the clear is a raw Set System
-// Boot Options, which prints nothing (extdeps.bmc.ipmi ChassisBootOptionsClear), so a write's own words
-// cannot become a verdict here even by accident.
 type BootOverrideClears {
   stale: StaleOverrideClearance
   stale_clear: BootParam5Clear
@@ -1490,10 +1127,6 @@ type BootOverrideClears {
   release_clear: BootParam5Clear
 }
 
-// THE CLEARANCES FOR A RUN THAT owed NEITHER, and never stood at the controller to find out otherwise:
-// nothing was read, so nothing was learned. This is the arm a run record taken before the attempt began
-// carries; claiming 'none found' for a read that never happened would be the same kind of claim as
-// reporting an override consumed because nobody looked.
 fn boot_override_clears_not_required(reason: NonEmptyStr) -> BootOverrideClears {
   BootOverrideClears {
     stale: StaleOverrideUnread { reason: reason },
@@ -1503,9 +1136,6 @@ fn boot_override_clears_not_required(reason: NonEmptyStr) -> BootOverrideClears 
   }
 }
 
-// THE CLEARANCES OF A RUN THAT LOOKED AND FOUND NOTHING PENDING -- the neutral element of the
-// consumption fold (boot_override_standing_after_clear returns the before-read unchanged for this arm), so
-// a classification test that is not about the clear passes this and gets exactly the reading it supplied.
 fn boot_override_clears_none_found(reason: NonEmptyStr) -> BootOverrideClears {
   BootOverrideClears {
     stale: StaleOverrideNoneFound,
@@ -1515,17 +1145,6 @@ fn boot_override_clears_none_found(reason: NonEmptyStr) -> BootOverrideClears {
   }
 }
 
-// THE TWO PENDING QUESTIONS ARE DIFFERENT QUESTIONS, and one predicate cannot answer both (review 87528).
-// 'Is THIS attempt's override in force?' is the consumption question -- device, EFI-ness and one-shot-ness
-// all have to match, and `boot_override_pending` below answers it through the handoff's own verdict.
-// 'Is ANY override in force?' is the CLEAR's question: a pxe override an earlier run left, or an operator's
-// persistent setting, is not pending for a cdrom/EFI/next-boot attempt, and a route that asked only its own
-// question would report 'none found' while the controller held a valid flag -- a fabricated output (
-// gunbc.design_argument::fail_closed), and the bytes a set would silently write over. This asks the flag-valid bit, at the byte grain
-// (extdeps.bmc.ipmi_boot_selection ipmi_boot_flags_reading_of_bootparam_get: data-1 bit 7), because that is
-// the bit that means 'a boot override is in force' whatever device it names. Unreadable bytes are not
-// evidence that nothing is pending: no reading is answered as pending, so a clear is issued for it and its
-// own readback, if it cannot be read either, leaves the attempt unable to claim it cleared.
 fn boot_param5_override_is_pending(readback: String) -> Bool {
   match ipmi_boot_flags_reading_of_bootparam_get(stdout: readback) {
     Absent => true
@@ -1533,11 +1152,6 @@ fn boot_param5_override_is_pending(readback: String) -> Bool {
   }
 }
 
-// THE RELEASE'S STANDING, REDUCED FROM ITS OWN READBACK. The release exists so the NEXT attempt inherits a
-// controller with nothing in force, so what it asks of the readback is the anything-pending question above
-// -- not whether this attempt's own bytes are gone. A foreign override the release found still valid is
-// reported as left pending rather than cleared: the route may not claim a clean controller it did not
-// observe, even when the flag standing there is not the one it set.
 fn megarac_override_release(clear: BootParam5Clear) -> BootOverrideClear {
   match clear {
     BootParam5ClearNotIssued { reason: r } => OverrideClearNotRequired { reason: r }
@@ -1550,20 +1164,8 @@ fn megarac_override_release(clear: BootParam5Clear) -> BootOverrideClear {
   }
 }
 
-// WHAT THE ROUTE DID ABOUT AN OVERRIDE THAT WAS ALREADY PENDING BEFORE ITS OWN SET -- asked of the
-// controller, not of this attempt's selection (review 87528). Both halves use the anything-pending question:
-// the trigger, because whatever device it names is a flag whose bytes the set is about to overwrite, and the
-// verdict, because 'cleared' may only be said when nothing is in force. An override named 'none found' is
-// therefore one the controller itself said was not in force -- never a foreign flag the route failed to ask
-// about. There is no Noop arm on purpose: 'the pending bytes already match this attempt's' is the lockout
-// (run 40258937016), not a saving. An UNREAD clearance is its own arm because it is its own exposure -- the
-// attempt proceeds, or refuses, without ever learning what stood, and the receipt has to say so rather than
-// claim a clear.
 fn megarac_stale_override_clearance(before: BootParamReading, clear: BootParam5Clear) -> StaleOverrideClearance {
   match clear {
-    // A clear was owed and none was issued -- for a standing the controller described as pending, or for one
-    // nobody ever read. Either way the attempt may not proceed: 'none found' is reserved for the controller
-    // itself saying nothing is in force.
     BootParam5ClearNotIssued { reason: r } =>
       if boot_param5_owes_clear(read: before) {
         StaleOverrideUnread { reason: stale_clear_not_issued_reason(before: before, why: r) }
@@ -1578,9 +1180,6 @@ fn megarac_stale_override_clearance(before: BootParamReading, clear: BootParam5C
   }
 }
 
-// PENDING MEANS THIS ATTEMPT'S OVERRIDE, READ THROUGH THE HANDOFF'S OWN VERDICT. The same
-// boot_readback_verdict that confirmed the set decides "still pending" here, so the two can never
-// disagree about what the controller's rendering means.
 fn boot_override_pending(readback: String, selection: IpmiBootSelection) -> Bool {
   match boot_readback_verdict(readback: readback, selection: selection) {
     BootReadbackConfirmed => true
@@ -1599,28 +1198,6 @@ fn boot_param5_unread_reason(r: BootParamReading, which: String) -> NonEmptyStr?
   }
 }
 
-// ORDER IS THE ARGUMENT, AND "CONSUMED" NEEDS A DISCRIMINATOR (gunbc.design_argument::epistemic_humility; review 71115). An
-// override already pending before this attempt set it cannot be attributed; one still pending after
-// was not consumed. One NO LONGER pending is only that: the BMC also clears the valid bit on its own
-// (the IPMI boot-flag valid-bit timeout), a power-off or another writer can clear it, and a changed
-// rendering can stop matching. So consumption by this attempt is minted only beside an observation
-// that only a boot through the override's device produces: the census END marker, which only the
-// census image on the attached virtual CD prints, for this machine and this run. Without it the
-// verdict records what was observed and says consumption is not established.
-// WHAT THIS ROW'S PARAMETER-5 READS SAY, expressed in the core's own input vocabulary. Two facts are
-// this row's and no one else's, and both live here: WHICH rendering counts as "this attempt's override
-// is pending" (boot_override_pending, the same boot_readback_verdict that confirmed the set -- so the
-// set and the readback can never disagree about what the controller's text means), and what the row
-// accepts as the discriminator that consumption by THIS attempt is established (the caller passes
-// booted_through_override_device, which for this row means the census END marker: the IPMI boot-flag
-// valid bit times out on its own, a power-off or another writer clears it, and a changed rendering can
-// stop matching, so ORDER IS THE ARGUMENT -- gunbc.design_argument::epistemic_humility, review 71115).
-//
-// Everything after that -- already-pending before, still pending after, consumed, no longer pending,
-// unread -- is the core's decision: boot_override_consumption. This module no longer makes it, holds a
-// sum for it, or words it (review 81601; the six-arm MegaRacOverride sum and its 1:1 map to the core's
-// six arms are deleted, and the core function that used to be dead outside witnesses is now what
-// production calls).
 fn megarac_override_standing(read: BootParamReading, which: String, selection: IpmiBootSelection) -> BootOverrideStanding {
   match read {
     BootParamRead { readback: b, at: _ } =>
@@ -1634,12 +1211,6 @@ fn megarac_override_standing(read: BootParamReading, which: String, selection: I
   }
 }
 
-// THE CONSUMPTION, FOLDED FROM THE THREE READS THE ROUTE TOOK -- the before-read, the clear's readback
-// riding inside `clears`, and the after-read. The before-standing goes through the core's correction for
-// the clear that ran: a stale override the route CLEARED is not pending when the set goes in, and leaving
-// that correction out is what turned every attempt after the first into 'already pending before it was
-// set' -- a verdict that returns before the after-read is looked at, which is how the second read became
-// dead information (clever-bat-328; boot 5 run 40258937016, boot 6 run 40264233543).
 fn megarac_boot_override_consumption(before: BootParamReading, after: BootParamReading, clears: BootOverrideClears,
                                      selection: IpmiBootSelection, booted_through_override_device: Bool) -> BootOverrideConsumption {
   boot_override_consumption(
@@ -1650,9 +1221,6 @@ fn megarac_boot_override_consumption(before: BootParamReading, after: BootParamR
     booted_through_override_device: booted_through_override_device)
 }
 
-// DID THE HANDOFF DRIVE THE CONTROLLER? An attempted handoff -- confirmed or not -- means the set went
-// out, and an unconfirmed one may still have landed: this is the test the release is owed by. Withheld at
-// the recheck, or never reached, and this attempt owns no override to clear.
 fn megarac_handoff_issued_set(h: MegaRacHandoff) -> Bool {
   match h {
     MegaRacHandoffNotReached { reason: _ } => false
@@ -1662,10 +1230,6 @@ fn megarac_handoff_issued_set(h: MegaRacHandoff) -> Bool {
   }
 }
 
-// WHY NO CLEAR WAS ISSUED, in the words the receipt prints -- read off the SAME reading the decision came
-// from, so the receipt can never say 'nothing was pending' about bytes nobody read. Only the Read arm is
-// reachable: an unread or un-taken standing OWES the clear (boot_param5_owes_clear), so the two defensive
-// arms below say what they would mean rather than flattering the route.
 fn boot_param5_clear_not_required_reason(read: BootParamReading) -> NonEmptyStr {
   match read {
     BootParamRead { readback: _, at: _ } => "the controller's own reading said no boot override was in force"
@@ -1674,7 +1238,6 @@ fn boot_param5_clear_not_required_reason(read: BootParamReading) -> NonEmptyStr 
   }
 }
 
-// WHY THE BEFORE-READ ESTABLISHES NOTHING, for the receipt and for the finding that says so.
 fn boot_param5_standing_not_established(read: BootParamReading) -> NonEmptyStr {
   match read {
     BootParamRead { readback: _, at: _ } => "the controller read back, which establishes a standing"
@@ -1683,12 +1246,6 @@ fn boot_param5_standing_not_established(read: BootParamReading) -> NonEmptyStr {
   }
 }
 
-// THE VERDICT WHEN THE CLEAR DID READ BACK -- asked of BOTH readings, because each half of the receipt's
-// claim comes from a different one. What the clear left is judged from the clear's own readback: a flag
-// still in force there is WouldNotClear whatever the before-read said (the route did not leave a clear
-// controller, and must not report one). What was there to clear is judged from the BEFORE-read: 'cleared'
-// is said only when the controller had reported a flag in force, 'none found' only when it reported none,
-// and the blind case -- where nobody ever read what stood -- is StaleOverrideClearedUnread, which is neither.
 fn stale_clear_verdict(before: BootParamReading, write: StaleOverrideClearWrite, readback: String) -> StaleOverrideClearance {
   if boot_param5_override_is_pending(readback: readback) {
     StaleOverrideWouldNotClear { write: write }
@@ -1706,8 +1263,6 @@ fn stale_clear_verdict_of_unchanged_standings(before: BootParamReading, readback
   }
 }
 
-// WHAT THE RECEIPT SAYS WHEN A CLEAR THAT WAS OWED NEVER HAPPENED -- worded differently for the two ways to
-// get there, because 'it was there and we left it' and 'we never looked' are different things to fix.
 fn stale_clear_not_issued_reason(before: BootParamReading, why: NonEmptyStr) -> NonEmptyStr {
   if boot_param5_standing_established(read: before) {
     concat("the pending override's clear was not issued: ", why as String) as NonEmptyStr
@@ -1716,8 +1271,6 @@ fn stale_clear_not_issued_reason(before: BootParamReading, why: NonEmptyStr) -> 
   }
 }
 
-// DID THIS READING ESTABLISH A STANDING AT ALL? An answer nobody could read is not a standing: the route may
-// not treat 'we failed to look' as 'we looked and it was clear'.
 fn boot_param5_standing_established(read: BootParamReading) -> Bool {
   match read {
     BootParamRead { readback: _, at: _ } => true
@@ -1726,15 +1279,6 @@ fn boot_param5_standing_established(read: BootParamReading) -> Bool {
   }
 }
 
-// DOES THIS BEFORE-READ OWE A CLEAR? Asked BEFORE any write is issued, and fail-closed on all three arms
-// (side-chat REQUEST_CHANGES at 3a890b02, gunbc.design_argument::fail_closed): a clear is owed when the read says a flag is in force for ANY
-// device (review 87528), AND when the read never established a standing at all -- answering 'no clear owed'
-// there is how an unreadable initial parameter 5 lets a set go in over an unknown controller, which is the
-// same defect the pending-override check exists to close. The route's invariant is not 'clear what is
-// pending' but 'the state the set goes in over is POSITIVELY READ AS CLEARED': a clear plus a readback that
-// says so, or the attempt refuses before any set. So an unread or un-taken standing owes the clear, and if
-// the clear's own readback cannot be read either, megarac_stale_override_clearance answers StaleOverrideUnread
-// and mtcollins1_boot_stale_clear_refusal refuses the set.
 fn boot_param5_owes_clear(read: BootParamReading) -> Bool {
   match read {
     BootParamRead { readback: rb, at: _ } => boot_param5_override_is_pending(readback: rb)
@@ -1743,36 +1287,14 @@ fn boot_param5_owes_clear(read: BootParamReading) -> Bool {
   }
 }
 
-// THE POST-ATTEMPT POWER, REDUCED TO A READING. This module answers only "what did the chassis read
-// say" -- the pairing with the terminal that produces an after-the-attempt state is the core's
-// power_after_attempt, and this module keeps no sum for it (review 81601). A read that did not answer
-// keeps the decoder's cause; the row never fabricates a power it did not read.
 fn megarac_power_after_from_observation(observation: ChassisPowerObservation) -> HostPowerReading {
   HostPowerRead { state: megarac_host_power(o: observation) }
 }
 
-// THE READ THAT WAS NEVER MADE (no account was modeled to read with, or the budget closed first). A
-// caller that did not attempt the read must not be able to hand back a power, and must not have to
-// invent a chassis cause for a read that never happened.
 fn megarac_power_reading_not_taken(reason: NonEmptyStr) -> HostPowerReading {
   HostPowerNotTaken { reason: reason }
 }
 
-// WHAT THE HARNESS CAN ADD THAT THE RECORD'S FIELDS CANNOT. Only the five arms below, and all five
-// are read from a RAW section of this row's own bundle: which BMC channel failed, what the attach's own
-// result line said, what the recheck saw, what the handoff attempt's confirmation looked like, what the
-// post-handoff look looked like. The two arms that used to sit here for the override and the post-attempt
-// power are DELETED (review 81601): the record's own override and power_after fields already state those
-// facts, gunbc.host.boot_attempt derives them in run_record_derived_findings, and the core renders them
-// -- a third copy of the decision in a harness list was how the two versions drifted. What the record's
-// fields cannot express stays here; what they already say is the core's finding, in the core's words.
-
-// THE RAW RUN RECORD, RENDERED. The override line and the power line are the CORE'S words: the stored
-// override is already the core's BootOverrideConsumption (override_consumption_text) and the power line
-// pairs the core's reading with the record's terminal through the core's power_after_attempt
-// (power_after_text). This module has no vocabulary for either decision (review 81601) -- what it keeps
-// below are the sections whose detail exists only in this row's raw record.
-// WHAT A PARAMETER-5 READ LOOKS LIKE IN THE RAW RECORD: the readback itself, or why it did not answer.
 fn boot_param5_text(label: String, r: BootParamReading) -> String {
   boot_param_text(parameter: "5", label: label, r: r)
 }
@@ -1785,8 +1307,6 @@ fn boot_param_text(parameter: String, label: String, r: BootParamReading) -> Str
   }
 }
 
-// ONE CLEAR IN THE RAW RECORD: parameter 3 as it stood before the write, what the write answered, and the
-// parameter-5 readback -- or, when no clear was issued, why.
 fn boot_param5_clear_text(label: String, c: BootParam5Clear) -> String {
   match c {
     BootParam5ClearIssued { policy: p, write: w, readback: rb } => join([
@@ -1822,18 +1342,11 @@ fn megarac_run_record_text(row: MegaRacBootRow, r: MegaRacRunRecord) -> String {
   ], "\n")
 }
 
-// `screen` is the attempt's KVM screen: the held observer's establishment, its journal of boundary
-// and lifecycle events, every still with its instant and sha256 (or why it is not hash-bound), the
-// gaps between stills, and the separately timestamped teardown. Evidence only: no finding and no
-// verdict reads it (gunbc.machine_intake.megarac_kvm_still).
 type MembersReading<T>
   = MembersRead { members: List<T> }
   | MembersUnread { cause: BmcReadCause }
   | MembersNotTaken { reason: NonEmptyStr }
 
-// THE BMC'S OWN INVENTORY. `credential_removed` is carried because the per-attempt netrc that
-// authenticated the reads must be shredded, and a shred that failed is a standing exposure this
-// attempt created, which the bundle states rather than hides.
 type InventoryReading {
   system_id: String
   memory: MembersReading<RedfishMemoryMember>
@@ -1860,7 +1373,6 @@ fn inventory_not_taken(reason: NonEmptyStr) -> InventoryReading {
   InventoryReading { system_id: "", memory: MembersNotTaken { reason: reason }, processors: MembersNotTaken { reason: reason }, credential_removed: true }
 }
 
-// ── THE SEL DELTA ────────────────────────────────────────────────────────────────────────────
 type SelDeltaReading
   = SelDeltaDecoded { delta: SelDelta }
   | SelDeltaRefused { cause: NonEmptyStr }
@@ -1908,10 +1420,6 @@ fn sel_event_text(event: SelWindowEvent) -> String {
   concat("record ", to_string(event.record_id), " at ", event.bmc_clock_rendering as String, ": ", sel_event_kind_text(event: event))
 }
 
-// A STANDARD EVENT WHOSE SENSOR TYPE IS Memory (0Ch) OR Processor (07h). ipmitool renders the
-// section 42.2 sensor-type name as the leading word of the sensor column, so the type is read
-// from that column. A sensor NAME that merely mentions a CPU ("Voltage CPU0_0V75_PCP") is a
-// voltage sensor and is not selected.
 fn sel_event_is_memory_or_processor(event: SelWindowEvent) -> Bool {
   match event.kind {
     OtherStandardEvent { rendering: r } => {
@@ -1924,8 +1432,6 @@ fn sel_event_is_memory_or_processor(event: SelWindowEvent) -> Bool {
   }
 }
 
-// ── DECISIVE FINDINGS ────────────────────────────────────────────────────────────────────────
-// THE SOCKETS THE CENSUS OBSERVED, derived from its slot rows rather than restated.
 fn distinct_ints(xs: List<Int>) -> List<Int> {
   let empty: List<Int> = []
   fold(xs, init: empty, f: (acc, k) => if any(acc, j => j == k) { acc } else { concat(acc, [k]) })
@@ -1989,7 +1495,6 @@ fn memory_socket(m: RedfishMemoryMember) -> Int? {
   }
 }
 
-// -1 is never a socket index, so it stands for "the member reports no socket" in the grouping.
 fn memory_socket_key(m: RedfishMemoryMember) -> Int {
   match memory_socket(m: m) { Absent => -1 Present { value: s } => s }
 }
@@ -2027,7 +1532,6 @@ fn expected_socket_list(receipt: AttemptConfigurationReceipt) -> List<Int>? {
   match receipt.expected { ExpectedSockets { sockets: ks, source: _ } => Present { value: ks } ExpectedTopologyNotRecorded { reason: _ } => none }
 }
 
-// "CPU 1", "Socket 1": the trailing number of the BMC's own socket rendering, or none.
 fn processor_socket_number(p: RedfishProcessorMember) -> Int? {
   match p.socket {
     Absent => none
@@ -2046,10 +1550,6 @@ fn processor_socket_suffix(p: RedfishProcessorMember) -> String {
   match p.socket { Present { value: s } => concat(" (Socket ", s, ")") Absent => "" }
 }
 
-// COMPLETENESS IS JUDGED PER EXPECTED SOCKET, never by a count: for each socket the receipt expects,
-// exactly one Processor member names it (none is Missing, two or more is Duplicated); a member whose
-// socket the BMC renders unreadably is its own anomaly. With no recorded topology none of these is
-// judged (law 6). What the BMC states about a member's health stays unconditional.
 fn processor_anomalies(processors: MembersReading<RedfishProcessorMember>, receipt: AttemptConfigurationReceipt) -> List<BmcAnomaly> {
   match processors {
     MembersRead { members: ps } => {
@@ -2072,10 +1572,6 @@ fn processor_anomalies(processors: MembersReading<RedfishProcessorMember>, recei
   }
 }
 
-// PER SOCKET, OVER THE UNION OF THE SOCKETS THE RECEIPT RECORDS POPULATED AND THE SOCKETS THE BMC
-// LISTS: a socket whose present members are fewer than the receipt's populated slots on it is an
-// anomaly, including a socket the collection never mentions. With no recorded population nothing is
-// judged (law 6). What the BMC states about a member's health stays unconditional.
 fn memory_anomalies(memory: MembersReading<RedfishMemoryMember>, receipt: AttemptConfigurationReceipt) -> List<BmcAnomaly> {
   match memory {
     MembersRead { members: ms } => {
@@ -2106,10 +1602,6 @@ fn sel_hardware_anomalies(delta: SelDeltaReading) -> List<BmcAnomaly> {
   }
 }
 
-// WHAT EACH BMC CHANNEL DID ON THIS ATTEMPT, one standing per read, derived from the sections
-// themselves so no channel can be left out of the aggregate by omission. A read that answered on
-// ANY channel means the BMC answered; a read not attempted (the attempt ended first, or the sensor
-// read had no SDR cache to read through) is neither.
 type BmcChannelStanding
   = BmcChannelAnswered
   | BmcChannelFailed { cause: BmcReadCause }
@@ -2136,11 +1628,6 @@ fn members_channel<T>(channel: NonEmptyStr, m: MembersReading<T>) -> BmcChannelR
   } }
 }
 
-// A PROBE THE BMC ANSWERED IS AN ANSWER, whatever it said: a word, a completion code (a NAK on the
-// SMpro's address says the BMC is up and the device did not acknowledge), or an exit-zero response
-// whose bytes did not parse, which is still the BMC replying; its malformed standing stays on the
-// probe in the dossier. Only a probe with no completion code (the session or
-// the deadline) is this channel failing, and it carries the first such probe's transport cause.
 fn smpro_channel(row: MegaRacBootRow, s: SmproReading) -> BmcChannelRead {
   BmcChannelRead { channel: "ipmi master write-read (smpro)", standing: match s {
     SmproNotTaken { reason: _ } => BmcChannelNotAttempted
@@ -2187,13 +1674,6 @@ fn channel_cause(r: BmcChannelRead) -> BmcReadCause? {
   match r.standing { BmcChannelFailed { cause: c } => Present { value: c } BmcChannelAnswered => none BmcChannelNotAttempted => none }
 }
 
-// EVERY BMC READ THAT WAS ATTEMPTED FAILED, AND NONE ANSWERED: the failed channels, in read order.
-// Empty when any channel answered, and empty when nothing was attempted (an attempt that refused
-// before reading the credential says so in every section separately).
-// THE CARRIER IS THE DECISION: none of the channel reads answered -> the failed reads, as a
-// FreeSemigroup, which cannot be empty. When some channel did answer, or when nothing answered but no
-// read carries a cause either, this is `none` and no finding is raised -- the absence of a head is what
-// "there is nothing to report" means, so no separate count check can disagree with it.
 fn bmc_all_reads_failed(row: MegaRacBootRow, bundle: BootDiagnosticBundle) -> FreeSemigroup<BmcChannelRead>? {
   let reads = bmc_channel_reads(row: row, bundle: bundle)
   if any(reads, r => channel_answered(r: r)) {
@@ -2203,9 +1683,6 @@ fn bmc_all_reads_failed(row: MegaRacBootRow, bundle: BootDiagnosticBundle) -> Fr
   }
 }
 
-// A List to a FreeSemigroup, total only where a head exists.
-// Kept local rather than minted in std.algebra because std.algebra already has the constructors
-// (non_empty_singleton, non_empty_to_list) and this is the only place in the tree needing this direction.
 fn non_empty_failed_reads(failed: List<BmcChannelRead>) -> FreeSemigroup<BmcChannelRead>? {
   match first(failed) {
     Absent => none
@@ -2213,9 +1690,6 @@ fn non_empty_failed_reads(failed: List<BmcChannelRead>) -> FreeSemigroup<BmcChan
   }
 }
 
-// ── WHAT THE BUNDLE ESTABLISHES ────────────────────────────────────────────────────────────────
-// THE EVIDENCE THE POWER-ON ACCOUNT READS, assembled from this bundle's own sections. Nothing is
-// re-read: each field is a section already taken, or a standing derived from one.
 fn smpro_pass(row: MegaRacBootRow, label: NonEmptyStr, s: SmproReading) -> List<SmproPassEvidence> {
   match s {
     SmproProbed { observation: o } => [SmproPassEvidence { label: label, observation: o }]
@@ -2257,7 +1731,6 @@ fn sel_evidence(delta: SelDeltaReading) -> SelEvidence {
   }
 }
 
-// ── COVERAGE: one standing per carrier, never a host statement ─────────────────────────────────
 fn console_coverage(c: ConsoleReading) -> CarrierStanding {
   match c {
     ConsoleRetained { path: _, size: _, lines: n, firmware: _, firmware_error_lines: _, capture_digest: _, dram: _, checkpoints: _, checkpoint_relations: _, milestones: _, sockets: _, against_reference: _, loader: _, linux: _, modules: _, nvparam: _, span_readings: _ } =>
@@ -2286,8 +1759,6 @@ fn smpro_coverage(row: MegaRacBootRow, readings: List<SmproReading>) -> CarrierS
   else { CarrierNotTaken { reason: "no SMpro pass was taken" } }
 }
 
-// THE ERROR-RECORD REGISTERS, covered apart from the boot-stage pair (#13058): a pass whose CUR and
-// BOOTSTAGE read while GPI_RAS_ERR or a record word refused is a gap in THIS carrier, not in progress.
 fn record_gaps(os: List<SmproProbeOutcome>, socket: Int) -> List<String> {
   let r = smpro_socket_records(outcomes: os, socket: socket)
   let gpi = match smpro_socket_word(outcomes: os, socket: socket, register: smpro_gpi_ras_err_reg.name) {
@@ -2393,16 +1864,9 @@ fn megarac_boot_evidence(row: MegaRacBootRow, bundle: BootDiagnosticBundle) -> P
   }
 }
 
-// WHAT THE BUNDLE FOUND: the power-on account (the host and our coverage of it) and, beside it, what
-// our harness did. The two are composed here because the harness records are this module's.
 type MegaRacBootFindings {
   account: MegaRacAccountReceipt
-  // WHAT THIS ROW'S HARNESS ADDED, from the raw sections the record's fields cannot express.
   harness: List<HarnessFinding>
-  // WHAT THE ATTEMPT'S OWN RECORD STATES, derived by gunbc.host.boot_attempt from its fields. Kept
-  // beside the harness list rather than merged into it: the two answer different questions and one
-  // must not be able to carry the other's facts (the same reason the core keeps standing and derived
-  // apart). Rendered as its own section, in the core's words -- this module has none for them.
   derived: List<DerivedFinding>
 }
 
@@ -2415,8 +1879,6 @@ fn megarac_boot_harness(row: MegaRacBootRow, bundle: BootDiagnosticBundle) -> Li
       if bundle.inventory.credential_removed { [] } else { [MegaRacCredentialMayRemain] }))))
 }
 
-// EVERY MEGARAC SESSION THE RUN RECORD KEEPS THAT LEFT ITS CSRF HEADER FILE, BY NAME. One finding naming
-// every such session, built only when there is one, so its list is nonempty by construction.
 fn csrf_left_by(name: NonEmptyStr, result: MegaRacAttachResult) -> List<NonEmptyStr> {
   if megarac_secret_file_left(result: result) { [name] } else { [] }
 }
@@ -2424,7 +1886,6 @@ fn csrf_left_by(name: NonEmptyStr, result: MegaRacAttachResult) -> List<NonEmpty
 fn megarac_run_csrf_left(run: MegaRacRunRecord) -> List<NonEmptyStr> {
   concat(match run.media {
       MegaRacMediaAttachNotAttempted { reason: _ } => []
-      // Read off the look whatever the withheld cause was: a leaked session does not hide a residue.
       MegaRacMediaAttachWithheld { attempt: _, medium_image_name: _, medium_image_sha256: _, power: _, cause: _, look: l } => csrf_left_by(name: "the pre-power look", result: l)
       MegaRacMediaAttachAttempted { attempt: _, medium_image_name: _, medium_image_sha256: _, power: _, stale_power_off: _, result: res } => csrf_left_by(name: "the media attach", result: res)
     },
@@ -2453,10 +1914,6 @@ fn csrf_header_file_harness(run: MegaRacRunRecord) -> List<HarnessFinding> {
 }
 
 fn megarac_boot_findings(row: MegaRacBootRow, bundle: BootDiagnosticBundle, account: MegaRacAccountReceipt) -> MegaRacBootFindings {
-  // ONE HARNESS PASS, feeding both lists: the harness findings are this row's raw-section report, and
-  // they are also the standing list of the neutral record the core derives FROM. Deriving over the raw
-  // record instead would ask the core's questions of this row's fields, which is how the two versions
-  // of the override and power decisions drifted apart in the first place (review 81601).
   let harness = megarac_boot_harness(row: row, bundle: bundle)
   MegaRacBootFindings {
     account: account,
@@ -2514,9 +1971,6 @@ fn harness_finding_text(f: HarnessFinding) -> String {
   }
 }
 
-// THE ONE-LINE CONSEQUENCE ON THE RUN'S OUTCOME: the account's notes (its ending, every stated error,
-// degradation and anomaly) and every harness finding are appended to a refusal reason, and a success
-// stays a success. This is the whole of the bundle's reach into the verdict.
 fn megarac_boot_outcome_with_findings(row: MegaRacBootRow, outcome: ProcessExit, findings: MegaRacBootFindings) -> ProcessExit {
   match outcome {
     ExitSuccess => ExitSuccess
@@ -2526,7 +1980,6 @@ fn megarac_boot_outcome_with_findings(row: MegaRacBootRow, outcome: ProcessExit,
   }
 }
 
-// ── RENDER ───────────────────────────────────────────────────────────────────────────────────
 fn sel_snapshot_text(label: String, s: SelSnapshotReading) -> String {
   match s {
     SelSnapshotRead { raw: r, at: a } => concat(label, ": read at ", a as String, ", ", to_string(count(filter(split(s: r, delimiter: "\n"), l => trim(l) != ""))), " record(s)")
@@ -2621,9 +2074,6 @@ fn megarac_boot_bundle_text(row: MegaRacBootRow, bundle: BootDiagnosticBundle, a
     "== what our harness did ==",
     if count(findings.harness) == 0 { "nothing to report" } else { join(map(findings.harness, f => harness_finding_text(f: f)), "\n") },
     "== what the attempt's own record states went wrong (derived by the neutral core) ==",
-    // The two findings this row used to word itself -- the un-consumed override and the powered-off
-    // without a terminal -- are in this list, in the core's words. Deleting this section would hide a
-    // fact the record states; re-wording it here would put a second vocabulary on one sum.
     if count(findings.derived) == 0 { "nothing to report" } else { join(map(findings.derived, d => derived_finding_text(f: d)), "\n") },
     "== bmc system event log ==",
     sel_snapshot_text(label: "before", s: bundle.sel_before),
@@ -2672,7 +2122,6 @@ fn megarac_diagnostics_allowance(row: MegaRacBootRow) -> Second {
   second(count: sel + redfish + (second_count(s: row.publish_allowance) as Int))
 }
 
-// ── READS (effects) ──────────────────────────────────────────────────────────────────────────
 fn megarac_ipmi_endpoint(row: MegaRacBootRow) -> NonEmptyStr {
   concat("ipmi lanplus ", row.controller.host as String) as NonEmptyStr
 }
@@ -2700,11 +2149,6 @@ fn megarac_boot_sdr_cache(row: MegaRacBootRow, username: NonEmptyStr, password_f
   }
 }
 
-// THE SDR READ IS A MEGARAC SOCKET-NAMING OPERATION ON THE MANAGED HOST: the controller's endpoint and
-// account come off its binding, and the read is made only for a host admitted for SDR socket naming
-// (gunbc.host.megarac_managed_host), so a reading always carries the naming its build was read to use and a
-// controller whose naming is unread is not read at all. The endpoint and the account are read through
-// the bound control route (gunbc.host.bmc_control_binding), never stored beside the admission.
 fn megarac_boot_sensors(row: MegaRacBootRow, password_file: NonEmptyStr, sdr: SdrCacheReading) -> SensorReading
 {
   match sdr {
@@ -2741,20 +2185,6 @@ fn megarac_boot_sensors(row: MegaRacBootRow, password_file: NonEmptyStr, sdr: Sd
   }
 }
 
-// CLEAR BOOT PARAMETER 5'S OVERRIDE AND READ IT BACK. The write is Set System Boot Options, parameter 5,
-// with the valid bit clear -- `ipmitool raw 0x00 0x08 0x05 0x00 0x00 0x00 0x00 0x00`, extdeps.bmc.ipmi
-// Tool.ChassisBootOptionsClear, whose data bytes are the model's own (extdeps.bmc.ipmi_boot_selection
-// ipmi_boot_flag_data_*_clear, cited to the IPMI v2.0 rev 1.1 boot option parameter 5 table; the dry world
-// gunbc.bmc_dry_realization bmc_boot_options_clear_reply refuses any other). It REPLACES `chassis bootdev
-// none`: that command clears the SELECTOR and leaves the VALID bit set, and boot run 41573858366 read
-// precisely that state back -- 'Boot parameter data: 8000000000' beside 'Boot Device Selector : No override'
-// (extdeps.bmc.ipmitool_observed_output ipmitool_bootparam5_valid_after_bootdev_none) -- so the override a
-// previous attempt left stayed pending and the handoff was withheld for it. The read is the SAME
-// parameter-5 read every other override standing in this module comes from, so the clear is judged by
-// exactly the bytes the set was; `ipmitool raw` echoes nothing, so the write's stdout is carried for the log
-// and believed for nothing, and the only thing that says a clear landed is that readback. Both calls go out
-// on every arm, including a refused write -- an attempt that leaves without knowing what parameter 5 now
-// says is precisely the exposure the release exists to close.
 fn megarac_boot_param5_clear(row: MegaRacBootRow, username: NonEmptyStr, password_file: NonEmptyStr) -> BootParam5Clear
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_param5_clear_under_hold"),
@@ -2783,16 +2213,12 @@ fn megarac_boot_param5_clear(row: MegaRacBootRow, username: NonEmptyStr, passwor
 fn megarac_boot_param5(row: MegaRacBootRow, username: NonEmptyStr, password_file: NonEmptyStr) -> BootParamReading
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_param5_under_hold"),
-    // The clear reads its own write back with THIS read, so the read that judges a clear is the same read
-    // that judges a set -- enumerated here by name because this primitive admits its callers by name.
     decl_ref(module_path: "gunbc.machine_intake.megarac_boot_diagnostic_bundle", decl_name: "megarac_boot_param5_clear"),
   ]
 {
   megarac_boot_param(row: row, username: username, password_file: password_file, parameter: "5")
 }
 
-// PARAMETER 3, BOOT FLAG VALID BIT CLEARING: which events this controller is configured to clear the valid bit on.
-// Read-only, just before each clear, so a flag the controller re-asserts has its clearing configuration beside it.
 fn megarac_boot_param3(row: MegaRacBootRow, username: NonEmptyStr, password_file: NonEmptyStr) -> BootParamReading
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.megarac_boot_diagnostic_bundle", decl_name: "megarac_boot_param5_clear"),
@@ -2842,12 +2268,6 @@ fn megarac_boot_chassis_power(row: MegaRacBootRow, username: NonEmptyStr, passwo
   chassis_observation(success: r.success, stdout: r.stdout)
 }
 
-// WHETHER AN `mc info` READ SUCCEEDED, AS ITS OWN FRESH OBSERVATION. A lost SOL channel says nothing
-// about the BMC or the chassis by itself. A read that did not succeed is NOT a statement that the
-// controller gave no answer: a local tool failure, an authentication refusal or a session that could
-// not be set up all fail the read while the controller may be answering. So the failed arm carries
-// the typed BmcReadCause and nothing stronger; only its BmcTimeout arm says no answer arrived within
-// the deadline.
 type BmcReachability
   = BmcAnswered { at: NonEmptyStr }
   | BmcReadNotSucceeded { cause: BmcReadCause }
@@ -2914,14 +2334,6 @@ fn megarac_boot_sel_snapshot(row: MegaRacBootRow, username: NonEmptyStr, passwor
   }
 }
 
-// ── COLLECTION COMPLETENESS (pure) ───────────────────────────────────────────────────────────
-//
-// A COLLECTION IS COMPLETE ONLY WHEN ITS PAGES ACCOUNT FOR ITS COUNT. The pages are the ones the
-// reader followed through Members@odata.nextLink; the first page's Members@odata.count is the
-// total DSP0266 says every page reports. No count, a last page that still names a next page, a
-// member total different from the count, a count over the member bound, or a member link that is
-// not a same-origin path: each refuses as incomplete, and no member is read. A short inventory is
-// therefore never inferred from a first page alone.
 type CollectionAssembly
   = CollectionComplete { links: List<NonEmptyStr> }
   | CollectionRefused { detail: NonEmptyStr }
@@ -2970,13 +2382,6 @@ fn first_duplicate(xs: List<String>) -> String? {
 
 type MembersSeen { seen: List<String>, duplicate: String? }
 
-// ── MEMBER IDENTITY (pure) ───────────────────────────────────────────────────────────────────
-//
-// A COLLECTION IS IDENTITY-COMPLETE, NOT ONLY COUNT-COMPLETE: every member answered at the link that
-// named it (its returned `@odata.id` is that link) and no two members returned one `Id`. A member
-// that answers as another resource, or two links that resolve to one DIMM, would otherwise make a
-// full count out of fewer slots. Any mismatch leaves the section unread, so no inventory-count
-// finding can be minted from it.
 type MemberBody { link: NonEmptyStr, body: String }
 
 fn member_link_mismatch(m: MemberBody) -> String? {
@@ -3048,9 +2453,6 @@ fn assemble_processor_members(row: MegaRacBootRow, collection: NonEmptyStr, at: 
   }
 }
 
-// ── REDFISH READS UNDER THE BUDGET ───────────────────────────────────────────────────────────
-// THE BUDGET DECISION IS PURE: a read the budget cannot pay for is refused before any request is
-// made, and the refusal names what the transaction did not reach.
 fn redfish_budget_refusal(url: NonEmptyStr, at: NonEmptyStr, left: Int, not_reached: String) -> BmcReadCause? {
   if left <= 0 { Present { value: BmcDeadlineReached { endpoint: url, at: at, not_reached: not_reached } } } else { none }
 }
@@ -3204,10 +2606,6 @@ fn read_memory(row: MegaRacBootRow, netrc: NonEmptyStr, system: NonEmptyStr, lin
   }
 }
 
-// THE SELECTED SYSTEM IS IDENTITY-JOINED BEFORE ITS LINKS ARE FOLLOWED: the ComputerSystem that
-// answered must return, as its own @odata.id, the link the Systems collection named. A system that
-// answers as another resource would otherwise hand this attempt some other system's Memory and
-// Processors, and every count finding after it would be about the wrong machine.
 fn megarac_system_inventory_links(requested: NonEmptyStr, body: String) -> ObservationAttempt<RedfishSystemInventoryLinks, NonEmptyStr> {
   match redfish_resource_odata_id(body: body) {
     ObservationRefused { cause: c } => ObservationRefused { cause: c }
@@ -3225,7 +2623,6 @@ fn inventory_unread(cause: BmcReadCause) -> InventoryReading {
 }
 
 
-// The service root's Systems link: a typed absence when unpublished, a refusal when not same-origin.
 fn megarac_systems_link(row: MegaRacBootRow, root_body: String, at: NonEmptyStr) -> ObservationAttempt<NonEmptyStr, BmcReadCause> {
   let root = megarac_redfish_url(row: row, path: row.redfish.service_root_path as String)
   match redfish_service_root_systems_link_of(body: root_body) {
@@ -3239,9 +2636,6 @@ fn megarac_systems_link(row: MegaRacBootRow, root_body: String, at: NonEmptyStr)
   }
 }
 
-// THE SYSTEM IS READ, NOT ASSUMED: the Systems collection must name exactly one member, whose own
-// Memory and Processors links name the collections read next. Zero or several systems is a typed
-// reading, since picking one would be a guess about which system the attempt booted.
 fn read_inventory_with_netrc(row: MegaRacBootRow, netrc: NonEmptyStr) -> InventoryReading
 {
   let at = clock_now_probed_at_or_unknown()
@@ -3308,9 +2702,6 @@ fn megarac_boot_inventory(row: MegaRacBootRow, username: NonEmptyStr, password: 
 
 
 
-// THE BUNDLE IS WRITTEN, AND WHETHER IT WAS IS ITSELF A LINE IN THE RECEIPT. A failed write on a
-// refused attempt is also appended to the refusal reason. On an accepted attempt the receipt line
-// is the only place it can go, because the bundle may not flip the verdict.
 type BundleWrite = BundleWritten | BundleWriteFailed { error: String }
 
 fn bundle_write_receipt_line(row: MegaRacBootRow, w: BundleWrite) -> String {
@@ -3343,14 +2734,7 @@ fn megarac_boot_outcome_after_bundle(row: MegaRacBootRow, outcome: ProcessExit, 
   }
 }
 
-// ── THE PRE-POWER READS (gunbc.host.host_boot_attempt_admission attempt_configuration_with_pre_power) ──
-// Taken by the boot run after admission and before actuation. hpm check's table is parsed by
-// extdeps.bmc.ipmitool_hpm_check; a failed read carries the controller's own cause.
 fn megarac_boot_hpm_check(row: MegaRacBootRow, username: NonEmptyStr, password_file: NonEmptyStr, clearance: BootAttemptClearance, run_attempt: NonEmptyStr) -> PrePowerFirmware {
-  // THE READ IS THE SHARED UNIT-PARAMETERIZED FUNCTION (gunbc.machine_intake.bmc_firmware_hpm_read);
-  // this lane supplies its row's endpoint, wall bounds, cipher suite and artifact prefix, and renders
-  // the transport's own facts into this lane's carrier -- identical bytes and refusal text to the
-  // pre-lift implementation.
   match bmc_hpm_check_transport(
     controller_host: row.controller.host,
     username: username,
@@ -3364,49 +2748,23 @@ fn megarac_boot_hpm_check(row: MegaRacBootRow, username: NonEmptyStr, password_f
       pre_power_firmware_observed(clearance: clearance, run_attempt: run_attempt, table: table, source: megarac_boot_hpm_check_source(row: row, at: at))
     HpmCheckTransportFailed { exit_code: exit_code, transport_stderr: transport_stderr, at: at } =>
       PrePowerFirmwareUnread { reason: megarac_boot_hpm_check_refusal(row: row, at: at, exit_code: exit_code, transport_stderr: transport_stderr) }
-    // Review 96635: the controller answered; only the local retention failed. This is its own typed,
-    // located cause -- it never passes through the ipmitool cause classifier, so a full disk cannot be
-    // reported as a controller failure "exit 0". The boot is refused because the evidence chain needs
-    // the retained file; without it no build reading can be established.
     HpmCheckRetentionFailed { retained_path: retained_path, write_error: write_error, at: at } =>
       PrePowerFirmwareUnread { reason: megarac_boot_hpm_retention_refusal(at: at, retained_path: retained_path, write_error: write_error) }
   }
 }
 
-// The read's source line: what was run, against which controller, at which probed instant. Pure, so
-// the witness corpus asserts its shape without a live controller.
 fn megarac_boot_hpm_check_source(row: MegaRacBootRow, at: NonEmptyStr) -> NonEmptyStr {
   join(["ipmitool hpm check on ", row.controller.host as String, " at ", at as String], "") as NonEmptyStr
 }
 
-// The read's refusal line: the lane prefix plus the transport cause rendered from the endpoint, the
-// instant and ipmitool's own exit facts. Pure, and it names NO credential: the password reached the
-// tool only as a file path, and that path appears nowhere in this text.
 fn megarac_boot_hpm_check_refusal(row: MegaRacBootRow, at: NonEmptyStr, exit_code: Int, transport_stderr: String) -> NonEmptyStr {
   concat("hpm check was not read: ", bmc_read_cause_text(cause: bmc_ipmitool_read_cause(endpoint: megarac_ipmi_endpoint(row: row), at: at, exit_code: exit_code, stderr: transport_stderr))) as NonEmptyStr
 }
 
-// The boot lane's own wording for the retention arm (review 96635). Deliberately NOT run through the
-// ipmitool cause classifier: the controller answered, so the only fault to name is the local write;
-// no controller exit code is claimed and the endpoint is not blamed.
 fn megarac_boot_hpm_retention_refusal(at: NonEmptyStr, retained_path: NonEmptyStr, write_error: String) -> NonEmptyStr {
   join(["hpm check answered but its evidence could not be retained at ", retained_path as String, " (", at as String, "): ", write_error, " -- the controller answered; the boot is refused until the evidence file can be written"], "") as NonEmptyStr
 }
 
-// THE BUILD READING, FROM THE RETAINED BYTES. The pre-power read above keeps the controller's own hpm check
-// output as a boot artifact, verbatim, so the file the run uploads is the file a later change commits to
-// artifacts/bmc/ and names in a MegaRacVersionFromFirmwareRead standing. This reads that file BACK and runs
-// the catalogue's one derivation over it (gunbc.host.bmc_release_capability_catalog
-// megarac_version_establishment, component APP), so what the receipt reports is what those bytes establish,
-// not a second reading of the tool. It was the evidence for the restoration trigger of
-// gunbc.rung_drop.megarac_operations_admitted_through_a_superseded_build_observation, and it changes no
-// admission by itself: the readback grounds the build the ledger names, and the transition that switched
-// production onto it is the cutover in gunbc#15591, which moved the observation and every caller together.
-// THE FILE IS NAMED BY THE RUN THAT READ IT. The runner's work tree outlives a run, so a fixed name could
-// hand this run's readback a previous run's bytes after a failed read; keyed by GITHUB_RUN_ID (the
-// run_attempt the boot passes, and the attempt identity the conclusion reads), a run reads back only what
-// it wrote. The name is built from the ROW's retained-artifact prefix, so it lands inside the artifact
-// glob that uploads the row's other retained evidence.
 fn megarac_boot_hpm_check_path(row: MegaRacBootRow, run_attempt: NonEmptyStr) -> NonEmptyStr {
   join([row.retained_artifact_prefix, "hpm-check-", run_attempt as String, ".txt"], "") as NonEmptyStr
 }
@@ -3447,21 +2805,6 @@ fn megarac_build_reading_receipt_line(r: MegaRacRetainedBuildReading) -> String 
   })
 }
 
-// ── THE PRE-POWER READ-ONLY RETENTIONS: mc info AND fru print 0 ──────────────────────────────────
-// The same retention the hpm check got (#14982's shape), extended to the two other READ-ONLY controller
-// questions the boot asks before it touches power: `ipmitool mc info` (what BMC the endpoint says it is,
-// the channel's own account) and `ipmitool fru print 0` (the board/chassis inventory the identity claims
-// are made from). Both are declared `readonly` on extdeps.bmc.ipmi, both run in the pre-power phase
-// beside the hpm check BEFORE any write, and both are kept VERBATIM per run id -- the same
-// GITHUB_RUN_ID keying that makes a retained hpm check unforgeable across runs applies here: a run can
-// only ever overwrite its own files, and the run uploads them (they sit inside the mtcollins1-boot-* glob).
-// The reads answer no question the boot decides on -- the boot still resolves its build, admits, and
-// actuates exactly as before; these two artifacts exist so the run's OWN words about who it talked to
-// survive it, byte-for-byte, in the receipt and the uploaded bundle.
-// THE NAME IS THE ROW'S, NOT THE MACHINE'S: like megarac_boot_hpm_check_path above, each retained path
-// is built from the ROW's retained_artifact_prefix (one read, gunbc.machine_intake.mtcollins1_boot_row),
-// so any row derives its own files inside its own upload glob -- the mtcollins1 row's prefix keeps the
-// paths byte-identical to the ones this cut retained before.
 fn mtcollins1_boot_mc_info_path(row: MegaRacBootRow, run_attempt: NonEmptyStr) -> NonEmptyStr {
   join([row.retained_artifact_prefix, "mc-info-", run_attempt as String, ".txt"], "") as NonEmptyStr
 }
@@ -3474,15 +2817,6 @@ type MtCollins1PrePowerRetention
   = PrePowerRetained { path: NonEmptyStr, bytes: ByteSize }
   | PrePowerNotRetained { reason: NonEmptyStr }
 
-// THE FOLD BOTH WAYS OF ASKING PASS THROUGH. The pre-power phase writes the bytes the tool answered; the
-// conclusion reads the file back by the run's own identity. Either way the SAME fold decides what counts
-// as retained: the answer must have come, the bytes must be more than nothing, and what is kept carries
-// the size of the VERBATIM content -- a ByteSize derived from the bytes themselves through this file's
-// ONE size authority (std.measure, the same ByteSize the console bounds use; review 86396), so a
-// retention whose number does not match its content cannot be written here. The failure arms carry the
-// cause WITH THE STAGE VERB THE CALLER NAMES (review 86381 finding 1: "could not be written: <write
-// error>" and "could not be read back: <file error>" are DIFFERENT failures and must not share a
-// message); an empty answer is not a retention (a zero-byte file would be kept and say nothing).
 fn mtcollins1_pre_power_retention_of(path: NonEmptyStr, read_ok: Bool, content: String, stage: NonEmptyStr, error: String) -> MtCollins1PrePowerRetention {
   if !read_ok {
     PrePowerNotRetained { reason: concat("could not be ", stage as String, ": ", error) as NonEmptyStr }
@@ -3493,12 +2827,6 @@ fn mtcollins1_pre_power_retention_of(path: NonEmptyStr, read_ok: Bool, content: 
   }
 }
 
-// WHY A PRE-POWER READ DID NOT ANSWER, in the transport's OWN words. exit_code and stderr are
-// exactly what the tool reported, run through the SAME typed-cause builder the firmware check and
-// every other BMC read use — so a failed read names its failure (the exit status, and the tool's
-// first stderr line) instead of a fixed shrug that could only ever mean "not read" (manager HOLD
-// on review 86433 round). Pure: it composes the cause from what the caller observed and WHEN it
-// was observed; the caller is the only thing that talks to the BMC or the clock.
 fn pre_power_read_failure_reason(row: MegaRacBootRow, capture: NonEmptyStr, at: NonEmptyStr, exit_code: Int, stderr: String) -> NonEmptyStr {
   let cause = bmc_ipmitool_read_cause(
     endpoint: megarac_ipmi_endpoint(row: row),
@@ -3509,10 +2837,6 @@ fn pre_power_read_failure_reason(row: MegaRacBootRow, capture: NonEmptyStr, at: 
   concat(capture as String, " failed: ", bmc_read_cause_text(cause: cause)) as NonEmptyStr
 }
 
-// THE PRE-POWER WRITE OF `mc info`. Read-only by its operation declaration. A failed read keeps
-// the tool's OWN cause (exit status + stderr through the shared BMC typed-cause builder), never a
-// stand-in; the receipt line then reports that executed cause first and re-reads the file from
-// disk as a second, independent witness.
 fn mtcollins1_boot_mc_info_retain(row: MegaRacBootRow, username: NonEmptyStr, password_file: NonEmptyStr, run_attempt: NonEmptyStr) -> MtCollins1PrePowerRetention {
   let r = diagnostic.ipmi.Tool.McInfo(
     bmc_host: row.controller.host,
@@ -3533,11 +2857,6 @@ fn mtcollins1_boot_mc_info_retain(row: MegaRacBootRow, username: NonEmptyStr, pa
   }
 }
 
-// THE PRE-POWER WRITE OF `fru print 0`. The id is fixed to 0 -- the board FRU the identity rows are read
-// from, the same board whose fields the current-build identity takes (gunbc.machine_intake
-// .mtcollins1_access_observation mtcollins1_current_build_identity): the boot keeps the controller's own
-// inventory answer for every run, so a later identity claim can be checked against the run's capture
-// rather than against a re-ask the controller may answer differently after a reflash.
 fn mtcollins1_boot_fru_print_retain(row: MegaRacBootRow, username: NonEmptyStr, password_file: NonEmptyStr, run_attempt: NonEmptyStr) -> MtCollins1PrePowerRetention {
   let r = diagnostic.ipmi.Tool.FruPrint(
     bmc_host: row.controller.host,
@@ -3557,11 +2876,6 @@ fn mtcollins1_boot_fru_print_retain(row: MegaRacBootRow, username: NonEmptyStr, 
   }
 }
 
-// THE READ-BACK, BY THE RUN'S OWN IDENTITY -- the file this run wrote or nothing. Same keying as the
-// retained hpm check: without a run identity no file belongs to this attempt, so no file is read at all.
-// ONE fn for both artifacts (review 86381 finding 2): the artifact is a parameter -- its path is built
-// from the run id by the caller's own path function -- and the identity gate runs BEFORE any path is
-// chosen, so neither artifact can grow a fixed-path fallback that the other would have to forget.
 fn mtcollins1_boot_pre_power_retained(attempt: AttemptIdentityReading, path_of: fn(NonEmptyStr) -> NonEmptyStr) -> MtCollins1PrePowerRetention {
   match attempt {
     AttemptIdentityUnavailable { variable: v, detail: _ } => PrePowerNotRetained { reason: concat("the run identity is unavailable, so no retained file is this run's: ", v as String) as NonEmptyStr }
@@ -3573,16 +2887,6 @@ fn mtcollins1_boot_pre_power_retained(attempt: AttemptIdentityReading, path_of: 
   }
 }
 
-// THE RECEIPT LINE FOR ONE PRE-POWER CAPTURE -- the ORIGINAL cause, then the disk's own verdict
-// (review 86381 finding 1). The line leads with what the WRITE side reported, carried in the attempt
-// record from the pre-power phase that executed it: an ipmitool that refused says "not read: <cause>",
-// a write that failed says "could not be written: <write error>", and neither is laundered into the
-// read-back's file-not-found message. Only when the write side retained does the conclusion read the
-// file back -- a retained-then-lost file (emptied, shrunk, removed between write and conclusion) is
-// named as that, not reported as if nothing had been written. The Absent arm is the attempt that ENDED
-// BEFORE the pre-power phase ran: honest silence about a phase that never happened, never a read of
-// someone else's file. One fn for both artifacts; `prefix` (mc-info= / fru=) is the only difference,
-// so the pairs of this PR's first cut collapse to this (review 86381 finding 2).
 fn pre_power_retention_receipt_line(prefix: NonEmptyStr, executed: MtCollins1PrePowerRetention?, run: AttemptIdentityReading, path_of: fn(NonEmptyStr) -> NonEmptyStr) -> String {
   concat(prefix, "=", match executed {
     Absent => "not retained: the attempt ended before the pre-power phase ran"

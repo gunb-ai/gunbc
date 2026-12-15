@@ -40,28 +40,6 @@ import gunbc.site.element.build_meter {
   build_meter_kind_key, build_meter_evidence_key, build_meter_pose_key, failure_kind_key,
 }
 
-// THE COMPACT WORK SUMMARY OF AN ISSUE, derived here and only drawn by the BuildMeter element
-// (gunbc.site.element.build_meter). Every field is read from one attempt's progress projection
-// (gunbc.roadmap.roadmap_workflow_progress WorkflowAttemptProgress) through the authority that owns it:
-// stage kinds and states from gunbc.roadmap.roadmap_workflow_stage, the changed-path rule from
-// gunbc.harness.harness_throughput, the handoff state from gunbc.roadmap.roadmap_submission, the
-// failure identity from gunbc.workflow_reconcile, the Work tab destination from
-// gunbc.roadmap.roadmap_issue_location. Nothing is classified by reading text, and no word is chosen here:
-// the element says the words.
-//
-// WHAT A ROUND'S MARKS ARE, TODAY. The ledger records, per round, how many tool calls the model
-// made and how many paths the worktree reported changed afterwards. So a round yields at most two
-// marks, each labelled with its evidence: tool calls of unrecorded kind, drawn in the run lane, and
-// the rise of the changed-path count, drawn in the write lane. Both are legacy inferences; when the
-// producer that dispatches tools stamps their kinds, those arrive as typed operations and replace
-// them, and the element already draws them.
-
-// ONE ATTEMPT'S FAILURE EVENTS, in stage order. An event is a stage obligation of the attempt
-// that ended without completing, identified by its workflow obligation key (the same key the
-// reconciliation reads), classified by its stage and state, with its recorded detail. A provider
-// that stopped while no stage records the stop is the agent obligation's event; a blocked handoff
-// that no stage records is the submission obligation's event. The Work tab lists these rows and
-// the meter's digest names the first, so the link and its target are one list.
 type FailureEvent {
   key: WorkflowFactKey
   kind: FailureKind
@@ -180,10 +158,6 @@ fn attempt_failure_events(progress: WorkflowAttemptProgress) -> List<FailureEven
   attempt_failure_events_of(node_id: progress.node_id, attempt_key: progress.attempt_key, segments: progress.segments, provider: progress.provider, handoff: progress.handoff)
 }
 
-// The digest names the first event and counts them all. No authority ties a stage failure to a
-// round today (a verification judges the candidate the whole run produced; a refusal belongs to a
-// stage, not a round), so the round is absent and the element draws the failure at the working
-// edge; a producer that records the round an operation was refused in supplies it here.
 fn failure_digest_of(node_id: String, events: List<FailureEvent>) -> FailureDigest? {
   match events.first() {
     Absent => none
@@ -202,13 +176,6 @@ type BuildMeterRoundFold {
   rounds: List<BuildMeterRound>
 }
 
-// TYPED OPERATIONS, BY ROUND. The producer that dispatches the harness's tools knows which tool it
-// called (gunbc.harness.harness_tool HarnessTool, the one closed vocabulary), so a round whose
-// operations it recorded carries one count per tool. Today's ledger does not carry them: the real
-// path supplies none, and the dispatcher that stamps the kind on each tool event (the
-// harness/typed-tool-event-kind change) is the named producer that will. A round with typed
-// operations draws those and nothing else: its tool-call count and changed-path rise are proxies
-// for the same operations, so drawing them too would count the round twice.
 type BuildMeterToolCount {
   tool: HarnessTool
   count: Int
@@ -274,8 +241,6 @@ fn build_meter_round_step(acc: BuildMeterRoundFold, r: RoundObservation, typed: 
   }
 }
 
-// Coverage from the ledger: rounds with the last round's own recorded clock; a read ledger that
-// holds none; or a ledger this instrumentation did not observe, with its reason.
 fn build_meter_coverage(ledger: HarnessRoundLedger, typed: List<BuildMeterRoundOperations> = []) -> BuildMeterCoverage {
   match ledger {
     RoundsUnobserved { reason } => BuildMeterRoundsNotRecorded { reason: reason as String }
@@ -306,9 +271,6 @@ fn build_meter_is_published(handoff: CandidateHandoffState) -> Bool {
   }
 }
 
-// The pose comes from the outcome and observed activity, never from the marks. A failure stops
-// the worker; a published candidate rests; otherwise the provider's observed state decides, and a
-// provider that is neither running nor waiting leaves the worker idle.
 fn build_meter_pose(failed: Bool, provider: ProviderExecutionState, handoff: CandidateHandoffState) -> BuildMeterPose {
   if failed {
     BuildMeterStopped
@@ -339,8 +301,6 @@ fn build_meter_segment_is_complete(state: WorkflowSegmentState) -> Bool {
   }
 }
 
-// The current stage is the first one that has not completed; when every stage has, it is the
-// last.
 fn build_meter_current_segment(segments: List<WorkflowSegment>) -> WorkflowSegment? {
   match fold(segments, init: none, f: (acc, s) => match acc {
     Present { value: found } => Present { value: found }
@@ -351,10 +311,6 @@ fn build_meter_current_segment(segments: List<WorkflowSegment>) -> WorkflowSegme
   }
 }
 
-// THE ONE DERIVATION of the view. It takes the facts of an attempt the meter shows, so a claim
-// about it supplies them directly; build_meter_view below is the same call on a real projection.
-// Staleness is the presentation's revision comparison (gunbc.roadmap.roadmap_presentation
-// stale_attempt_nodes), passed in by the caller that made it.
 fn build_meter_view_of(
   node_id: String,
   attempt_key: String,
@@ -393,9 +349,6 @@ fn build_meter_view(progress: WorkflowAttemptProgress, stale: Bool) -> BuildMete
   )
 }
 
-// THE REVISION'S PREIMAGE: the whole view and its subject, one member per field, so a value that
-// can change what the element draws or says changes the revision. It is the canonical JSON of
-// the view, hashed through the content-hash authority under this projection's own tag.
 fn build_meter_mark_json(m: BuildMeterMark) -> JsonValue {
   json_object(members: [
     json_kv(key: "kind", value: json_string(s: build_meter_kind_key(kind: m.kind))),
@@ -497,10 +450,6 @@ fn compact_work_summary_of(progress: WorkflowAttemptProgress, stale: Bool) -> Co
   compact_work_summary_of_view(subject: progress.node_id, view: build_meter_view(progress: progress, stale: stale))
 }
 
-// WHETHER AN ISSUE HAS A COMPACT WORK SUMMARY AT ALL is decided here, not by the page: an issue
-// held by the Fabric workflow with an attempt has one, over its latest attempt (the caller's list
-// is newest first); held by anyone else, unassigned, or with no attempt, it has none and nothing
-// is placed.
 fn compact_work_summary(holder: EventPrincipal?, attempts: List<WorkflowAttemptProgress>, stale: Bool) -> CompactWorkSummary? {
   match holder {
     Absent => none
@@ -514,10 +463,6 @@ fn compact_work_summary(holder: EventPrincipal?, attempts: List<WorkflowAttemptP
   }
 }
 
-// THE REVISION ON THE WORKFLOW WIRE. Every observation carries every attempt's revision; a page
-// that shows a meter whose drawn revision differs asks its issue page for the rendering, so the
-// browser never draws a meter itself. The wire and the page compute it with the same function
-// from the same projection and the same staleness, so an unchanged attempt never asks.
 fn attempt_view_revision(progress: WorkflowAttemptProgress, stale: Bool) -> String {
   compact_work_summary_of(progress: progress, stale: stale).revision
 }

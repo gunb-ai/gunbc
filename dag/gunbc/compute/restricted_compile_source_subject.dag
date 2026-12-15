@@ -16,23 +16,12 @@ import gunbc.compute.work_provider_local {
   compute_store_unavailable_detail, compute_store_lookup_refusal_detail, compute_store_commit_refusal_detail,
 }
 
-// ── WHAT A SUBMITTED TREE DERIVES TO ───────────────────────────────────────────────────────────────
-//
-// THE DECLARED SOURCE OF ONE TREE, ONCE DERIVED: the admitted files narrowed to the declared composition, in
-// the listing order the archive keeps (gunbc.compute.restricted_compile_source restricted_compile_archive_members),
-// and the two manifest digests computed over their checked-out bytes (gunbc.compute.work_provider_local
-// compute_subject_manifests). Deriving it lists and decodes the whole tree, admits every entry and digests
-// every declared file, which is most of what a request costs before any build; the record keeps the answer
-// under std.materialization_provider SourceSubjectRequest, so a tree already derived under the same program
-// and environment is not derived again.
 type RestrictedCompileSourceSubject {
   manifest: Sha256Digest
   build_manifest: Sha256Digest
   paths: List<String>
 }
 
-// THE REQUEST, FROM THE TREE AND THE READINGS THE ROUTE KEYS ON. The restricted route always observes its
-// environment; an identity without one names no record, so there is no request rather than one with a hole.
 fn restricted_compile_source_subject_request(tree: GitObjectId, observed: WorkToolchainIdentity) -> ArtifactRequest? {
   match observed.environment {
     Absent => none
@@ -40,12 +29,6 @@ fn restricted_compile_source_subject_request(tree: GitObjectId, observed: WorkTo
   }
 }
 
-// ── THE RECORD'S ONE PART ───────────────────────────────────────────────────────────────────────────
-//
-// LINES, BECAUSE THE PATH SET ADMITS NO NEWLINE (restricted_compile_source refuses one at admission): the
-// manifest line, the build manifest line, then one declared path per line, every line ending in a newline.
-// The decoder accepts exactly the encoder's image: the two headed lines first, each 64 lowercase hex digits,
-// then at least one path, none empty, and a final newline. Anything else refuses, never reads as a miss.
 data restricted_compile_source_subject_manifest_head: String = "manifest "
 data restricted_compile_source_subject_build_head: String = "build_manifest "
 
@@ -90,12 +73,6 @@ fn restricted_compile_source_subject_decode(text: String) -> RestrictedCompileSo
   }
 }
 
-// ── READ AND COMMIT, THROUGH THE LADDER ─────────────────────────────────────────────────────────────
-//
-// THE LADDER DECIDES WHETHER THE STORE MAY ANSWER (std.materialization_ladder, judged against the provider
-// the store's own catalog declares, gunbc.compute.work_provider_local compute_materialization_plan). A store
-// whose catalog does not declare the family has no provider, and the ladder refuses: the record is read and
-// written only where its catalog says it lives. A refusal or an undecodable record refuses; neither is a miss.
 type RestrictedCompileSourceSubjectRead
   = RestrictedCompileSourceSubjectFound { subject: RestrictedCompileSourceSubject }
   | RestrictedCompileSourceSubjectAbsent

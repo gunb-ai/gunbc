@@ -15,40 +15,12 @@ import extdeps.vendor { Vendor }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_6ce85c }
 
-// FOUR STRATA RUNS ON host-6ce85c's ONE RADEON AI PRO R9700, 2026-11-12: what the committed files say, typed.
-//
-// THE FILES ARE THE AUTHORITY, this module transcribes them: artifacts/host-observations/h11-r9700-2026-11-12/,
-// every file pinned in its SHA256SUMS, each run's rows by the digest carried on its row below. The producer is
-// strata_bench.py (NOT committed: the repository's .gitignore excludes *.py; identified by
-// sha256 36f3e6b4... at h11-a16:~/strata-test/strata_bench.py, as the directory's README records) in --mode multiwarm: 4 agents, a 32000-token
-// context, a 64-token first turn per agent, then two concurrent follow-up turns of 512 tokens each per agent.
-// Strata is the HIP build (backend hip, TheRock gfx120X wheels) serving IQ3_S with the config in
-// strata-iq3_s.json. The exact bench command line was not recorded.
-//
-// WHY NOT gunbc.serving.serving_benchmark_run_receipt. That receipt admits gpu-bench request/v4 rows only
-// (extdeps.gpu_bench.request_v4), and these are strata_bench.py summary rows, one per agent or per turn, with no
-// per-request timestamps or engine counters. They cannot inhabit serving-benchmark/1, so this is a separate
-// observation (stated divergence, gunbc.design_argument::conformance), not a second run-receipt carrier.
-//
-// WHAT THE ROWS DO NOT SUPPORT. Every row reads cached_med 0: no follow-up turn reused a cached prefix. Turns 2
-// and 3 are full re-prefills of about 31.5k and 33.9k tokens per agent, so they are NOT warm-turn evidence, and
-// no row here is a warm-performance reading. The bench's own GPU sampler called nvidia-smi and crashed on this
-// AMD-only host in every run (strata_bench.err.log), so GPU telemetry exists only where pwr_sampler.sh ran beside
-// it (two runs).
-//
-// RUN-TO-RUN SPREAD. Two runs at the 300 W default (r9700-20261112, r9700-300w-measured) differ by more than the
-// 210 W run differs from either, so the throughput effect of the 210 W cap is not resolved at n=1 per arm. The
-// POWER effect is resolved: busy mean 266 W at the 300 W cap, 204 W at 210 W.
-
 type R9700PowerSampling {
-  // Which hwmon attribute the sampler read for power. pwr_sampler.sh reads power1_average.
   attribute: AmdgpuHwmonPowerAttribute
   samples: Nat
   sample_interval: Second
-  // Samples whose power reading is above the cap in force, and the largest reading.
   samples_above_cap: Nat
   power_max: Watt
-  // Mean power over samples with gpu_busy_percent >= 50 (truncated to a whole watt) and their count.
   busy_samples: Nat
   busy_power_mean: Watt
   edge_max: Celsius
@@ -56,15 +28,6 @@ type R9700PowerSampling {
   memory_max: Celsius
 }
 
-// THE POWER PROBE'S OUTCOME, typed. An instrument that cannot read reports a refusal, never an empty column
-// (gunbc.design_argument::fail_closed). The two refusal arms are distinguished by WHAT WAS OBSERVED, not by a
-// story about why (gunbc.design_argument::epistemic_humility): ProbeFailed is the arm for a probe that was
-// INVOKED AND THREW -- its evidence is the tool's own exit and stderr (gunbc.design_argument::external_upstreams).
-// ProbeAbsentOnVendor is the arm for a probe that was never invoked because it does not apply to this host's
-// vendor -- the fleet is NVIDIA AND AMD (gunbc.recurring_failure_mode::failed_value_read_scored_as_value_absent:
-// "for a probe, a host where the probe does not apply is its OWN arm, distinct from both a reading and a
-// failure"). Do not put a run that crashed into ProbeAbsentOnVendor: a failed read reported as not-applicable is
-// the same class as a failed read reported as absent, and the two arms exist to keep them apart.
 type R9700PowerOutcome
   = ReadingPresent { value: R9700PowerSampling }
   | ProbeAbsentOnVendor { probe: NonEmptyStr, host_vendor: Vendor<Hardware> }
@@ -79,21 +42,16 @@ type R9700BenchRun {
   rows_sha256: NonEmptyStr
   cap: R9700CapInForce
   conversation_cache: Bool
-  // Turn 1: each agent alone (concurrency 1). Agents that returned tokens, of the four.
   first_turn_agents_answered: Nat
   first_turn_ttft_min: Millisecond
   first_turn_ttft_max: Millisecond
   first_turn_decode_min: MilliTokensPerSecond
   first_turn_decode_max: MilliTokensPerSecond
-  // Turns 2 and 3: all four agents at once, 512 tokens requested each (2048 per turn).
   second_turn_tokens: TokenCount
   second_turn_aggregate: MilliTokensPerSecond
   third_turn_tokens: TokenCount
   third_turn_aggregate: MilliTokensPerSecond
-  // The largest cached_med on any row: 0 everywhere, so no turn reused a prefix.
   cached_tokens_max: TokenCount
-  // The bench's GPU sampler outcome: present (pwr_sampler.sh ran), or a typed refusal naming why
-  // the reading is absent. A silent absence is unrepresentable (gunbc.design_argument::fail_closed).
   power: R9700PowerOutcome
 }
 
@@ -115,19 +73,11 @@ data h11_r9700_bench_runs: List<R9700BenchRun> = [
     third_turn_tokens: token_count(count: 2048),
     third_turn_aggregate: milli_tokens_per_second(count: 12010),
     cached_tokens_max: token_count(count: 0),
-    // The bench's GPU sampler INVOKED nvidia-smi and it THREW, per sample, inside the sampler's background
-    // thread: strata_bench.err.log records the per-sample crash in every run. That is a failed read, so it is
-    // ProbeFailed (gunbc.design_argument::external_upstreams -- the observed fact is the tool's own crash, not
-    // a verdict about the hardware). That nvidia-smi cannot read an AMD card explains the crash; it does not
-    // move this row into ProbeAbsentOnVendor, which is the arm for a probe that was never invoked at all.
     power: ProbeFailed {
       probe: "nvidia-smi" as NonEmptyStr,
       cause: "strata_bench.err.log records a per-sample crash in every run; the throw was inside the sampler's background thread and killed the thread, not the run" as NonEmptyStr,
     },
   },
-  // THE CONVERSATION-CACHE RUN WAS WORSE, AND ONE REQUEST FAILED. Agent 3's first turn returned no tokens after
-  // 153 s; the third turn delivered 1536 of 2048 tokens. Its engine flags were reverted afterwards and not kept,
-  // and cached_med still reads 0, so this run does not show the cache reusing anything.
   R9700BenchRun {
     run: "r9700-convcache" as NonEmptyStr,
     rows_sha256: "ea7487c447497a318af723ba2f728dd9369e735010c72320c1c3c3b929b3fc6f" as NonEmptyStr,
@@ -143,8 +93,6 @@ data h11_r9700_bench_runs: List<R9700BenchRun> = [
     third_turn_tokens: token_count(count: 1536),
     third_turn_aggregate: milli_tokens_per_second(count: 4770),
     cached_tokens_max: token_count(count: 0),
-    // Same observation as r9700-20261112: the sampler invoked nvidia-smi and it threw per sample in every
-    // run (strata_bench.err.log), so this is the failed-read arm, not the never-invoked arm.
     power: ProbeFailed {
       probe: "nvidia-smi" as NonEmptyStr,
       cause: "strata_bench.err.log records a per-sample crash in every run; the throw was inside the sampler's background thread and killed the thread, not the run" as NonEmptyStr,
@@ -165,8 +113,6 @@ data h11_r9700_bench_runs: List<R9700BenchRun> = [
     third_turn_tokens: token_count(count: 2048),
     third_turn_aggregate: milli_tokens_per_second(count: 12270),
     cached_tokens_max: token_count(count: 0),
-    // r9700-210w.power.csv, sha256 b9de3333... pwr_sampler.sh ran beside the bench, reading the
-    // amdgpu hwmon interface -- the correct probe for this vendor.
     power: ReadingPresent { value: R9700PowerSampling {
       attribute: Power1Average,
       samples: 224,
@@ -195,9 +141,6 @@ data h11_r9700_bench_runs: List<R9700BenchRun> = [
     third_turn_tokens: token_count(count: 2048),
     third_turn_aggregate: milli_tokens_per_second(count: 15010),
     cached_tokens_max: token_count(count: 0),
-    // r9700-300w-measured.power.csv, sha256 768f4b51... THE JUNCTION, NOT THE MEMORY, IS THE HOTTEST SENSOR:
-    // junction 100 C against a 110 C critical, memory 94 C against 108 C. No throttle status was read, so
-    // neither is known to have throttled. pwr_sampler.sh ran beside the bench.
     power: ReadingPresent { value: R9700PowerSampling {
       attribute: Power1Average,
       samples: 194,
@@ -213,9 +156,6 @@ data h11_r9700_bench_runs: List<R9700BenchRun> = [
   },
 ]
 
-// A CAP THE AVERAGE EXCEEDS IS NOT A PEAK BOUND. True for a sampled run when the sampler read an AVERAGE draw
-// (so an excursion is not a single-instant spike the attribute could not see), the cap in force was read, and some
-// sample is above it. gunbc.serving.gpu_power_state_policy CappedPowerQuantity rests on this reading.
 fn r9700_run_shows_cap_is_not_a_peak_bound(r: R9700BenchRun) -> Bool {
   match r.power {
     ProbeAbsentOnVendor { probe: _, host_vendor: _ } => false
@@ -229,7 +169,6 @@ fn r9700_run_shows_cap_is_not_a_peak_bound(r: R9700BenchRun) -> Bool {
   }
 }
 
-// THE BUSY MEAN STAYS WITHIN THE CAP: what a sustained cap promises, on this one run.
 fn r9700_run_busy_mean_within_cap(r: R9700BenchRun) -> Bool {
   match r.power {
     ProbeAbsentOnVendor { probe: _, host_vendor: _ } => false

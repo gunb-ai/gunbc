@@ -18,12 +18,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE DECL ROUTE KEEPS A NESTED BLOCK AND ITS UNIT (gunbc.design_argument::fail_closed: a declared grammar fact is never dropped). The
-// items are SUPPLIED at the serializer boundary over the Swift decl target's own lex rows, with the profile this
-// claim states: the unit ^dnl_indent spelled as four spaces, a line break before the colon and rbrace token
-// classes. The profile is the claim's, so the goldens do not depend on the Swift rows' layout choices; the
-// Swift routing claims pair this with the real producer.
-
 fn dnl_tok(class: Symbol) -> ConcreteSyntaxLayoutItem { LayoutToken { token: FixedToken { token_class: class } } }
 
 fn dnl_line() -> List<ConcreteSyntaxLayoutItem> { [ dnl_tok(class: ^swift_token_colon) ] }
@@ -74,7 +68,6 @@ test fn a_nested_block_inside_a_nested_block_indents_two_levels() -> Bool {
   dnl_text(items: dnl_depth_two(unit: ^dnl_indent)) == " {\n    : \n        : \n}"
 }
 
-// RED: the same tokens with the nest removed print flush left, so the goldens above discriminate the nest.
 test fn the_same_tokens_without_a_nest_print_flush_left() -> Bool {
   dnl_text(items: dnl_flat()) == " {\n: \n}"
 }
@@ -82,11 +75,6 @@ test fn the_same_tokens_without_a_nest_print_flush_left() -> Bool {
 test fn a_nest_whose_unit_the_target_does_not_spell_refuses() -> Bool {
   dnl_text(items: dnl_depth_one(unit: ^dnl_no_such_unit)) == "translate_layout_unit_unspelled"
 }
-
-// THE REAL PRODUCER ROUTE. The rules are a grammar whose declaration production holds a NESTED occurrence;
-// the row is selected by the reverse parse of an emitted node and its tokens are read by
-// concrete_syntax_layout_items_from_node inside emit_decl_surface, then serialized with this claim's profile.
-// Nothing here builds a LayoutNest: a nest-dropping items fold would print flush left and fail the golden.
 
 fn dnl_rules() -> Node {
   Node {

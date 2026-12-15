@@ -13,12 +13,8 @@ import gunbc.auth.access_token_source {AccessTokenSource}
 import gunbc.fleet.printer_start_evidence_store {StartEvidenceStore,start_evidence_record}
 import gunbc.durable_create_once { CreateOnceRecorded, CreateOnceAlreadyRecorded, CreateOnceRefused }
 
-// Observing activity is not proof of application-level exactly-once delivery. The
-// pre-start idle check and retained durable claim remain the actuation boundary.
 type StartObservation = ExpectedProjectRunning | ExpectedProjectBlocked | StartUnresolved
 
-// Never merge partial deltas into a synthetic confirmation or trust a display name.
-// State, digest-derived remote filename and error must coexist in one fresh report.
 fn observe_start(text:String,remote:String) -> StartObservation {
  match observe_job(text:text,remote:remote) {
   JobRunning=>ExpectedProjectRunning
@@ -31,7 +27,6 @@ fn observe_start(text:String,remote:String) -> StartObservation {
 
 type ReconcileStep = ConfirmRunning | StopBlocked | StopUncertain | ReadAgain {remaining:Int}
 
-// Bounded retry is for read-only observations only. No branch can request a publish.
 fn reconcile_step(observation:StartObservation,remaining:Int) -> ReconcileStep {
  match observation {
   ExpectedProjectRunning=>ConfirmRunning
@@ -40,9 +35,6 @@ fn reconcile_step(observation:StartObservation,remaining:Int) -> ReconcileStep {
  }
 }
 
-// Persist every response beside the durable start claim. Eight single MQTT reads
-// (15 s each) and at most seven 5 s delays bound the MQTT observation budget; CA and
-// filesystem operations add their own runtime. Cleanup faults never become success.
 fn reconcile_start(session:PrinterCredentialSession,remote:NonEmptyStr,version:String,digest:String,credential_source:PrinterCredentialSource,evidence_prefix:String,evidence_store:StartEvidenceStore,claim_key:NonEmptyStr,publish_standing:String,cleanup_issue:String) -> ProcessExit {
  reconcile_reads(session:session,remote:remote,version:version,digest:digest,credential_source:credential_source,evidence_prefix:evidence_prefix,evidence_store:evidence_store,claim_key:claim_key,publish_standing:publish_standing,cleanup_issue:cleanup_issue,remaining:8)
 }

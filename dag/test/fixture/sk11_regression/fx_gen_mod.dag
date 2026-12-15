@@ -1,8 +1,5 @@
 module test.fixture.sk11_regression.fx_gen_mod
 
-// Generic coproduct in another module, returned by a cross-module call. Shape of the manager's
-// repro (v2.std.diagnostic.Outcome / v2.lens.module_graph.source_refs_from_declared), minimized.
-
 type Outcome<T>
   = Accepted { value: T }
   | Rejected { reason: String }
@@ -15,20 +12,10 @@ fn compute(k: Int) -> Outcome<Int> {
   }
 }
 
-// Callable-returning door for the P1-a negative (fx_gen_fn_use): the FIELD form (algebra.dag
-// style) avoids the nullary-callable wall; the door hands the callable back un-applied.
-
 type Holder { go: fn(Int) -> Outcome<Int> }
 
 fn get_fn(h: Holder) -> fn(Int) -> Outcome<Int> { h.go }
 
-// ARROW-DECLARATION CONTROL door (fx_arrow_result): an arrow-TYPED parameter position. A
-// full-path call to get_fn must bind its ARROW result type here (declared-type match against
-// this parameter). Kept additive and constant-bodied: the control judges the result-type
-// BINDING only, never an application (applied callable results hit the documented earlier
-// walls in fx_gen_fn_use).
 fn boundary_door(f: fn(Int) -> Outcome<Int>) -> Int { 0 }
 
-// P2 CONTROL door (added for #17701 side-chat round): a qualified NON-callable declaration
-// (a record TYPE with compatible actuals) for the callable-boundary control.
 type Sk11Box { v: Int }

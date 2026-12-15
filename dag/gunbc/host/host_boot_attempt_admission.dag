@@ -49,40 +49,10 @@ import gunbc.machine_intake.mtcollins1_power_on_account {
 import extdeps.bmc.ipmitool_hpm_check { HpmCheckTable, HpmCheckRead, HpmCheckUpgradeVariant, HpmCheckUnreadable, hpm_version_cell_text }
 import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
 
-// THE ADMISSION OF ONE BOOT ATTEMPT'S CONFIGURATION RECEIPT, host-generic over a gunbc.host.managed_host
-// BmcControlBoundRoute (docs/plans/power-on-sequence-model.md section 12; Q5 decided by eager-gull-22
-// 2026-10-03; Q6 decided by the operator, escalation msg_1b57e749 approved by default after 15
-// minutes without an answer). It sits BEHIND the boot's existing refusals -- boot admission, boot
-// authorization and the unit hold -- because it consumes the unit hold's store-host executor, and
-// before any pre-power read or actuation: the boot entry holds a BootAttemptClearance or does not run.
-//
-// A REQUEST IS NOT EVIDENCE THAT A PHYSICAL CHANGE HAPPENED. The plan (what this attempt expects and
-// asks for) and the inspection (what a person then saw on the machine) are committed JSON under
-// artifacts/receipts/, reviewed like any change; the dispatch names the file. A workflow-authored
-// value is never read as either.
-//
-// THE ATTEMPT IDENTITY IS THE DISPATCH'S, NOT THE FILE'S. The fleet-converge transaction_nonce is
-// minted by the operator outside the artifact; admission joins the receipt's attempt to it and then
-// consumes it in a create-once slot, so a valid receipt for attempt A can neither be selected by a
-// dispatch of attempt B nor replayed after it. EVERY CHECK ON THE FILE COMPLETES BEFORE THE SLOT IS
-// TOUCHED, so a malformed or mismatched receipt cannot burn a valid attempt.
-//
-// ABSENT IS NOT REFUSED. A dispatch that names no receipt proceeds with the configuration NotRecorded
-// and no topology judgement (slice A's semantics); a NAMED receipt that fails any check refuses the
-// boot before actuation with its typed cause.
-//
-// ── THE PER-HOST ROUTE ──────────────────────────────────────────────────────────────────────────
-// THE VARIABLES A DISPATCH NAMES ITS RECEIPT AND NONCE THROUGH ARE POLICY, beside the operation they
-// feed (the gunbc.host.host_maintenance_hold_reason pattern). A host with no row has no receipt route and
-// refuses rather than deriving variable names from its label.
 data boot_attempt_receipt_env_name: NonEmptyStr = "GUNBC_BOOT_ATTEMPT_RECEIPT"
 
 data boot_attempt_nonce_env_name: NonEmptyStr = "GUNBC_BOOT_ATTEMPT_NONCE"
 
-// THE HOST'S STATIC SLOT ROSTER: every DIMM slot the board has, by the label an inspection names it
-// with and the socket it belongs to. An inspection's DIMM rows are joined to it exactly -- known
-// label, that label's socket, every slot once -- so a partial or mislabelled list never becomes an
-// attested population.
 type RosterSlot {
   label: NonEmptyStr
   socket: Int
@@ -94,10 +64,6 @@ type AttemptReceiptRoute {
   slots: List<RosterSlot>
 }
 
-// Mt. Collins: the 32 memory connectors of the Getting Started Guide's Figure 9
-// (extdeps.ampere.mt_collins_getting_started_guide.dimm_layout dimm_figure_banks), labelled as the guide
-// labels them -- its connector prefix (dimm_figure_connector_label_prefix, "J") and the connector number,
-// the same derivation gunbc.mt_collins_dimm_physical_identity uses -- on the socket of their bank.
 fn mt_collins_slot_roster(banks: List<MtCollinsDimmFigureBank>) -> List<RosterSlot> {
   flat_map(banks, b => map(b.connectors_left_to_right, c => RosterSlot { label: concat(dimm_figure_connector_label_prefix as String, to_string(c as Int)) as NonEmptyStr, socket: b.processor_socket as Int }))
 }
@@ -110,9 +76,6 @@ fn attempt_receipt_route(host: ManagedHost) -> AttemptReceiptRoute? {
   }
 }
 
-// ── THE OPERATOR-ATTESTED STEP ──────────────────────────────────────────────────────────────────
-// A physical change has no API, so the inspection is a human step. Its discharge cites the producer
-// that turns the committed file into a receipt, never a flag beside it (std.human_intervention).
 data boot_attempt_inspection_step: HumanIntervention = HumanIntervention {
   identity: "boot_attempt_configuration_inspection",
   frequency: EveryProvision,
@@ -123,27 +86,17 @@ data boot_attempt_inspection_step: HumanIntervention = HumanIntervention {
   },
 }
 
-// ── THE RECORDS ─────────────────────────────────────────────────────────────────────────────────
-// A TIME A PERSON WROTE, NEVER AN OBSERVER CLOCK READING. It is ordered only against another attested
-// time; "before the power write" is structural (admission completes before actuation), never a
-// comparison with a clock. The rendering is admitted only as a canonical UTC instant
-// (gunbc.auth.approval_capability utc_instant_is_canonical: YYYY-MM-DDTHH:MM:SSZ with calendar-valid
-// fields), and ordered only by that module's utc_instant_before.
 type OperatorAttestedTime {
   rendering: NonEmptyStr
   attested_by: NonEmptyStr
 }
 
-// THE BLOB THE RUN READ: the regular file tracked at `path` in the bound revision (the boot run's own
-// execution revision), and the SHA-256 of exactly those bytes. A worktree file, an untracked file or a
-// symlink is not this, so none can mint one.
 type ReceiptEvidence {
   path: NonEmptyStr
   digest: Sha256FileDigest
   commit: NonEmptyStr
 }
 
-// expected and requested are stated ONCE, here.
 type AttemptConfigurationPlan sole_constructor {
   subject: HostIdentity
   attempt: NonEmptyStr
@@ -162,7 +115,6 @@ type AttemptInspectionReceipt sole_constructor {
   witnessed_by: NonEmptyStr
 }
 
-// ── THE REFUSALS ────────────────────────────────────────────────────────────────────────────────
 type AttemptReceiptRefusal
   = ReceiptHostHasNoRoute { host: HostIdentity }
   | ReceiptExecutorForAnotherHost { executor_host: HostIdentity, bound: HostIdentity }
@@ -194,7 +146,6 @@ type AttemptReceiptRefusal
   | AttemptSlotStoreRefused { slot: NonEmptyStr, cause: CasStoreFailure }
   | ReceiptAttemptStoreUnready { detail: NonEmptyStr }
 
-// ── THE CLEARANCE THE BOOT ENTRY MUST HOLD ──────────────────────────────────────────────────────
 type AttemptConfigurationSource
   = ConfigurationReceiptNotNamed
   | ConfigurationReceiptAdmitted { receipt: AttemptInspectionReceipt, slot: NonEmptyStr }
@@ -208,7 +159,6 @@ type BootAttemptAdmission
   = BootAttemptCleared { clearance: BootAttemptClearance }
   | BootAttemptRefused { cause: AttemptReceiptRefusal }
 
-// ── THE PURE VALIDATION (the inspection step's discharge producer) ──────────────────────────────
 data boot_attempt_receipt_schema: NonEmptyStr = "gunbc.boot_attempt_receipt.v1"
 
 data boot_attempt_receipt_dir: NonEmptyStr = "artifacts/receipts/"
@@ -217,8 +167,6 @@ type ReceiptValidation
   = ReceiptValidated { receipt: AttemptInspectionReceipt }
   | ReceiptRefused { cause: AttemptReceiptRefusal }
 
-// A PATH IS ADMITTED ONLY AS A FILE UNDER artifacts/receipts/ IN THE CHECKOUT: relative, no parent
-// step, ending .json. The dispatch names it; it never names where the reader looks outside the tree.
 fn receipt_path_admitted(path: String) -> Bool {
   starts_with(s: path, prefix: boot_attempt_receipt_dir as String)
     && ends_with(s: path, suffix: ".json")
@@ -237,9 +185,6 @@ fn validate_attempt_receipt(subject: HostIdentity, nonce: NonEmptyStr, path: Non
   }
 }
 
-// THE TREE ENTRY AT `path` IN THE REVISION, decoded by the step0 collector's ls-tree reader: no entry
-// is an untracked path, and an entry that is not a regular blob (a symlink, a gitlink, a directory) is
-// not a receipt.
 fn tracked_entry_refusal(path: NonEmptyStr, commit: NonEmptyStr, entries_nul: String) -> AttemptReceiptRefusal? {
   let records: List<String> = step0_subject_entries_at(entries_nul: entries_nul)
   match records.first() {
@@ -379,9 +324,6 @@ fn inspection_body(plan: AttemptConfigurationPlan, evidence: ReceiptEvidence, sl
   }
 }
 
-// ── THE POPULATION JOINS ─────────────────────────────────────────────────────────────────────────
-// CPU rows name exactly the plan's expected sockets, once each. DIMM rows name exactly the host's
-// roster: every label known, on its roster socket, and every slot present.
 fn population_join_refusal(expected: List<Int>, cpus: List<SocketCpuRow>, slots: List<RosterSlot>, dimms: List<SlotRow>) -> AttemptReceiptRefusal? {
   let recorded = map(cpus, r => r.socket)
   let wrong_socket: List<AttemptReceiptRefusal> = flat_map(dimms, d => flat_map(slots, sl => if (sl.label as String) == (d.label as String) && sl.socket != d.socket { [ReceiptDimmOnWrongSocket { label: d.label, recorded: d.socket, roster: sl.socket }] } else { [] }))
@@ -403,7 +345,6 @@ fn population_join_refusal(expected: List<Int>, cpus: List<SocketCpuRow>, slots:
   }
 }
 
-// ── FIELD READERS: a missing, null, empty or mistyped field refuses by name ─────────────────────
 type TextOf
   = TextRead { value: String }
   | TextRefused { cause: AttemptReceiptRefusal }
@@ -441,8 +382,6 @@ fn required_object(obj: JsonValue, key: String) -> ValueOf {
   }
 }
 
-// THE REQUEST DISTINGUISHES "SAID NOTHING" FROM "ASKED FOR NOTHING": a missing member refuses, an
-// explicit null is NoStimulusRequested, a string is the request.
 type RequestOf
   = RequestRead { request: StimulusRequest }
   | RequestRefused { cause: AttemptReceiptRefusal }
@@ -659,18 +598,6 @@ fn dimm_rows(obj: JsonValue) -> DimmsOf {
   }
 }
 
-// ── THE CREATE-ONCE ATTEMPT SLOT ────────────────────────────────────────────────────────────────
-// ITS OWN NAMESPACE: a store member beside, not inside, the unit hold store under the ONE host-state
-// tree (gunbc.host_state_root), so no hold release, recovery or cleanup reaches it. Absent -> Consumed
-// is the only successful transition (the CAS expects the slot absent), and nothing in this repository
-// writes a later generation or deletes one.
-//
-// THE ONE DECLARATION: the member the store lives under in the tree, and the mode its directory is
-// created with. The mint, the provisioning target and the path all derive from THIS data -- no second
-// literal. THE MODE IS THE OBSERVED FACT: provisioning/srv1/gunbc-ghrunner.sudoers creates the directory
-// `install -d -m 00755 -o ghrunner -g ghrunner`, and the executor row that creates it
-// (gunbc.runner.runner_host_grants boot_attempt_slot_operations) uses the executor's managed mode, 0755
-// (DirectoryOwnerAllEveryoneTraverse).
 type BootAttemptSlotsDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
 
 data boot_attempt_slots: BootAttemptSlotsDeclaration = BootAttemptSlotsDeclaration {
@@ -678,17 +605,10 @@ data boot_attempt_slots: BootAttemptSlotsDeclaration = BootAttemptSlotsDeclarati
   mode: DirectoryOwnerAllEveryoneTraverse,
 }
 
-// THE ROOT, DERIVED: the tree's path plus this store's member. Never a literal; only the mint and the
-// provisioning target read it.
 fn boot_attempt_slot_path(tree: HostStateTree) -> NonEmptyStr {
   join([host_state_tree_path(tree: tree) as String, "/", boot_attempt_slots.member as String], "") as NonEmptyStr
 }
 
-// THE SEALED SLOT STORE (the operator's sealed-store shape): data only -- it carries the SlotStore the
-// slot operations take -- sole_constructor, non-generic, never a variant arm. Construction is sealed to
-// boot_attempt_store; a holder may READ the field (declared residual, gunbc.recurring_failure_mode
-// a_slot_store_is_built_over_a_literal_path_by_any_module), so the rung claimed here is construction
-// only: no forged or wrong-root attempt store.
 type BootAttemptSlotStore sole_constructor {
   slots: SlotStore
 }
@@ -697,9 +617,6 @@ type BootAttemptStoreReading
   = BootAttemptStoreReady { store: BootAttemptSlotStore }
   | BootAttemptStoreUnready { detail: String }
 
-// THE ONE MINT, AND IT TAKES NO PATH: the sealed tree value plus nothing else. It observes the derived
-// directory (lists it, the reference mint's route) and refuses when it cannot be listed -- an attempt
-// store that cannot be read is not an empty one, and booting into it would re-admit a consumed attempt.
 fn boot_attempt_store(tree: HostStateTree) -> BootAttemptStoreReading {
   let root = boot_attempt_slot_path(tree: tree)
   let listing = Filesystem.List(path: root as String)
@@ -710,28 +627,16 @@ fn boot_attempt_store(tree: HostStateTree) -> BootAttemptStoreReading {
   }
 }
 
-// THE STORE ROOT IS A DEMANDED DIRECTORY, derived from the same declaration as the path above and
-// enrolled where the tree's children are (gunbc.runner.runner_host_grants boot_attempt_slot_operations).
-// The mint refuses a root it cannot list rather than reading it as empty, so a root nothing creates
-// refuses every admission -- the creator the corpus names for a store root
-// (gunbc.dispatch_credential_acquisition credential_acquisition_slots_directory).
 fn boot_attempt_slot_directory(tree: HostStateTree, owner: PosixOwnerNames) -> OwnedDirectoryTarget {
   OwnedDirectoryDeclared {
     member: boot_attempt_slots.member,
     path: boot_attempt_slot_path(tree: tree) as String as FilePath,
     owner: owner,
     mode: boot_attempt_slots.mode,
-    // An attempt slot is the proof that a boot was spent; a directory another principal left is a
-    // foreign subtree and is refused outright -- ownership of an interlock store is never adopted.
     group_adoption: ForeignOwnershipRefuses,
   }
 }
 
-// THE KEY IS INJECTIVE BY CONSTRUCTION, NOT BY A HASH. The stable host identity is length-prefixed,
-// and both it and the nonce are admitted only over [A-Za-z0-9_-], so the encoding parses back
-// uniquely, carries no path separator or dot (the CAS store's generation delimiter), and never
-// embeds a serialized ManagedHost. A nonce or host outside that set refuses; nothing is escaped or
-// rewritten into it.
 fn slot_safe_char(c: String) -> Bool {
   (c >= "0" && c <= "9") || (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || c == "-" || c == "_"
 }
@@ -756,9 +661,6 @@ fn slot_consumption_payload(receipt: AttemptInspectionReceipt) -> NonEmptyStr {
   join(["consumed by ", receipt_label(e: receipt.evidence) as String], "") as NonEmptyStr
 }
 
-// THE ONLY WRITE, reachable only from admit_named_receipt (itself reachable only from
-// admit_boot_attempt, which holds the store-host executor) and from the wet witness that exercises it
-// against an isolated tree. The root is the sealed store's own -- the write cannot be pointed elsewhere.
 fn consume_attempt_slot(store: BootAttemptSlotStore, key: NonEmptyStr, payload: NonEmptyStr) -> SlotConsumption
   admit_callers: [
     decl_ref(module_path: "gunbc.host.host_boot_attempt_admission", decl_name: "admit_named_receipt"),
@@ -780,12 +682,6 @@ fn consume_attempt_slot(store: BootAttemptSlotStore, key: NonEmptyStr, payload: 
   }
 }
 
-// ── THE ADMISSION ───────────────────────────────────────────────────────────────────────────────
-// TAKEN UNDER THE UNIT HOLD, FROM ITS PROOF: the host is the hold's admitted subject, never a label,
-// and the store-host executor is minted from that subject by gunbc.host.managed_host_unit_hold's own read
-// of this process's hostname. THE ORDER IS THE CONTRACT: route, receipt variable (absent clears as
-// NotNamed and touches nothing), executor, binding, nonce, slot-safety, path, read, every check on the
-// file, and only then the slot.
 fn admit_boot_attempt(proof: UnitHoldProof, revision: NonEmptyStr, tree: HostStateTree) -> BootAttemptAdmission {
   let host = proof.subject.host
   match attempt_receipt_route(host: host) {
@@ -821,7 +717,6 @@ fn admit_boot_attempt(proof: UnitHoldProof, revision: NonEmptyStr, tree: HostSta
   }
 }
 
-// REACHABLE ONLY FROM admit_boot_attempt, which established the store-host executor for this host.
 fn admit_named_receipt(host: HostIdentity, nonce: String, path: String, revision: NonEmptyStr, slots: List<RosterSlot>, store: BootAttemptSlotStore) -> BootAttemptAdmission
   admit_callers: [decl_ref(module_path: "gunbc.host.host_boot_attempt_admission", decl_name: "admit_boot_attempt")]
 {
@@ -835,8 +730,6 @@ fn admit_named_receipt(host: HostIdentity, nonce: String, path: String, revision
   }
 }
 
-// EVERYTHING BEFORE THE SLOT: the named values, then the tracked blob at the bound revision and its
-// SHA-256, then the document.
 fn named_receipt_validation(host: HostIdentity, nonce: String, path: String, revision: NonEmptyStr, slots: List<RosterSlot>) -> ReceiptValidation {
   if !slot_safe(s: host as String) {
     ReceiptRefused { cause: ReceiptHostNotSlotSafe { host: host } }
@@ -867,8 +760,6 @@ fn named_receipt_validation(host: HostIdentity, nonce: String, path: String, rev
   }
 }
 
-// ── THE PROJECTION THE POWER-ON ACCOUNT READS ───────────────────────────────────────────────────
-// THE REASON NAMES THE HUMAN STEP THAT WOULD HAVE RECORDED IT, read off the step itself.
 fn boot_attempt_receipt_not_named_reason() -> NonEmptyStr {
   join([
     "the dispatch named no attempt receipt, so this attempt's configuration was not recorded; the human step ",
@@ -876,7 +767,6 @@ fn boot_attempt_receipt_not_named_reason() -> NonEmptyStr {
   ], "") as NonEmptyStr
 }
 
-// BEFORE THE PRE-POWER READS ARE JOINED (attempt_configuration_with_pre_power), firmware is not recorded.
 data boot_attempt_firmware_frontier: NonEmptyStr = "the pre-power-on firmware readback is joined after admission and was not taken for this attempt"
 
 fn receipt_label(e: ReceiptEvidence) -> NonEmptyStr {
@@ -887,7 +777,6 @@ fn attempt_configuration_receipt(clearance: BootAttemptClearance, attempt: NonEm
   attempt_configuration_receipt_of(host: clearance.host, source: clearance.source, attempt: attempt)
 }
 
-// THE PROJECTION OVER ITS SOURCE, so a claim can supply the source a clearance would carry.
 fn attempt_configuration_receipt_of(host: HostIdentity, source: AttemptConfigurationSource, attempt: NonEmptyStr) -> AttemptConfigurationReceipt {
   match source {
     ConfigurationReceiptNotNamed =>
@@ -915,8 +804,6 @@ fn attempt_configuration_receipt_of(host: HostIdentity, source: AttemptConfigura
   }
 }
 
-// THE CONFIGURATION OF AN ATTEMPT THAT NEVER REACHED ADMISSION, or whose named receipt was refused:
-// nothing was recorded, and the reason says which.
 fn attempt_configuration_not_recorded(host: NonEmptyStr, attempt: NonEmptyStr, reason: NonEmptyStr) -> AttemptConfigurationReceipt {
   AttemptConfigurationReceipt {
     subject: host,
@@ -976,13 +863,6 @@ fn cas_store_failure_text(cause: CasStoreFailure) -> String {
   }
 }
 
-// ── THE PRE-POWER READ, bound to its attempt where it is taken ───────────────────────────────────
-// A reading is the attempt's only if the read was taken FOR that attempt: the production read mints a
-// PrePowerFirmwareReading from the attempt's BootAttemptClearance, and the join keeps that identity and
-// refuses a configuration of any other attempt or host. Nothing re-labels a reading.
-
-// THE TABLE'S ACTIVE CELLS, AS RENDERED (the auxiliary bytes have no public decode here). A pure
-// classifier: it carries no attempt and no observed standing, so it cannot enter a configuration.
 type HpmFirmwareProjection
   = HpmFirmwareRows { rows: List<FirmwareReadbackRow> }
   | HpmFirmwareUnreadable { reason: NonEmptyStr }
@@ -1006,8 +886,6 @@ type PrePowerFirmware
   = PrePowerFirmwareRead { reading: PrePowerFirmwareReading }
   | PrePowerFirmwareUnread { reason: NonEmptyStr }
 
-// THE ATTEMPT A CLEARANCE ADMITTED: the receipt's attempt (the dispatch nonce) when one was admitted,
-// otherwise the run's own identity. attempt_configuration_receipt labels the configuration the same way.
 fn cleared_attempt(clearance: BootAttemptClearance, run_attempt: NonEmptyStr) -> NonEmptyStr {
   match clearance.source {
     ConfigurationReceiptNotNamed => run_attempt
@@ -1015,7 +893,6 @@ fn cleared_attempt(clearance: BootAttemptClearance, run_attempt: NonEmptyStr) ->
   }
 }
 
-// THE PRODUCTION READ'S BINDING: the reading belongs to the host and attempt the clearance admitted.
 fn pre_power_firmware_observed(clearance: BootAttemptClearance, run_attempt: NonEmptyStr, table: HpmCheckTable, source: NonEmptyStr) -> PrePowerFirmware
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.megarac_boot_diagnostic_bundle", decl_name: "megarac_boot_hpm_check"),
@@ -1024,8 +901,6 @@ fn pre_power_firmware_observed(clearance: BootAttemptClearance, run_attempt: Non
   pre_power_firmware_minted(host: clearance.host, attempt: cleared_attempt(clearance: clearance, run_attempt: run_attempt), table: table, source: source)
 }
 
-// THE ONE MINT OF A READING, reachable only from the production binding above and from the witness
-// that exercises the join's cross-attempt refusal.
 fn pre_power_firmware_minted(host: HostIdentity, attempt: NonEmptyStr, table: HpmCheckTable, source: NonEmptyStr) -> PrePowerFirmware
   admit_callers: [
     decl_ref(module_path: "gunbc.host.host_boot_attempt_admission", decl_name: "pre_power_firmware_observed"),

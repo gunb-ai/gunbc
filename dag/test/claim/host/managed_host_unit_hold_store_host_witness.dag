@@ -27,13 +27,6 @@ import gunbc.host_state_root { host_state_tree, host_state_tree_path }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE OPERATOR'S TAKE AND RELEASE, EXECUTED ON A MACHINE THAT IS AND IS NOT THE STORE HOST. The
-// subjects are the production entries, called with the real managed host's label; the model answers
-// only what a machine has around the process: its short hostname, its process environment, and its
-// filesystem, where the hold store is an ordinary modeled directory. The claims assert the ROUTE --
-// which operations the entry dispatched -- so "refused before the reason lookup or any store
-// operation" and "reached the store effect" are read from what ran, not from the exit text alone.
-// Nothing here touches a real store: every operation is answered by this realization.
 type HoldHostWorld {
   hostname: String
   environment: List<ModeledVariable>
@@ -48,7 +41,6 @@ data os_hostname_read_short_operation: OperationRef = OperationRef {
   operation: "ReadShort",
 }
 
-// `hostname -s` on the modeled machine: the short name and one newline, exit 0.
 fn hostname_handler(w: HoldHostWorld, call: OperationCall) -> OperationStep<HoldHostWorld> {
   OperationObserved {
     observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: concat(w.hostname, "\n"), stderr: "" } },
@@ -99,7 +91,6 @@ fn empty_store() -> ModeledFilesystem {
   ModeledFilesystem { directories: ["/", "/var", "/var/lib", "/var/lib/gunbc", unit_hold_store_path(tree: host_state_tree()) as String], files: [], refused_reads: [], stats: [] }
 }
 
-// A machine with the given short hostname, the operator's reason exported, and the given store.
 fn machine(hostname: String, fs: ModeledFilesystem) -> HoldHostWorld {
   HoldHostWorld {
     hostname: hostname,
@@ -140,8 +131,6 @@ fn succeeded(e: ProcessExit) -> Bool {
   }
 }
 
-// ONLY THE HOSTNAME WAS READ: one dispatch, to os.Hostname, and nothing to the environment or the
-// filesystem -- so neither the reason lookup nor any store operation ran.
 fn only_the_hostname_was_read(route: List<DispatchRecord>) -> Bool {
   count(route) == 1
     && dispatched(route: route, service: "os.Hostname") == 1
@@ -149,15 +138,12 @@ fn only_the_hostname_was_read(route: List<DispatchRecord>) -> Bool {
     && dispatched(route: route, service: "Filesystem") == 0
 }
 
-// THE STORE EFFECT WAS REACHED, IN ORDER: the hostname read comes first, the reason was looked up, and
-// the store was written.
 fn reached_the_store_after_the_hostname(route: List<DispatchRecord>) -> Bool {
   (match services_of(route: route).first() { Present { value: s } => s == "os.Hostname"  Absent => false })
     && dispatched(route: route, service: "os.Hostname") == 1
     && store_writes(route: route) >= 1
 }
 
-// THE HELD STORE the release claims start from: the state the take leaves behind on the store host.
 fn store_after_take_on_the_store_host() -> ModeledFilesystem? {
   match evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: empty_store())), subject: fn(_scope) { maintenance_hold_take(host: "mtcollins1") }) {
     WitnessReturned { value, route, state } =>
@@ -170,8 +156,6 @@ fn store_after_take_on_the_store_host() -> ModeledFilesystem? {
   }
 }
 
-// TAKE, OBSERVED ON srv2: refused naming what the process observed, with the hostname read as the
-// only dispatch and the store left empty.
 test fn w_take_observed_off_the_store_host_refuses_before_the_reason_lookup_or_any_store_operation() -> Bool {
   match evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv2", fs: empty_store())), subject: fn(_scope) { maintenance_hold_take(host: "mtcollins1") }) {
     WitnessReturned { value, route, state } =>
@@ -183,8 +167,6 @@ test fn w_take_observed_off_the_store_host_refuses_before_the_reason_lookup_or_a
   }
 }
 
-// TAKE, OBSERVED ON srv1: the same entry on the store host reads the reason and commits the hold; the
-// store holds a slot afterwards.
 test fn w_take_observed_on_the_store_host_reaches_the_store_effect() -> Bool {
   match evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: empty_store())), subject: fn(_scope) { maintenance_hold_take(host: "mtcollins1") }) {
     WitnessReturned { value, route, state } =>
@@ -197,8 +179,6 @@ test fn w_take_observed_on_the_store_host_reaches_the_store_effect() -> Bool {
   }
 }
 
-// RELEASE, OBSERVED ON srv2, OVER A STORE THAT HOLDS THE OPERATOR'S HOLD: refused, the hostname read
-// is the only dispatch, and every store file is byte-for-byte what it was.
 test fn w_release_observed_off_the_store_host_refuses_before_any_store_operation() -> Bool {
   match store_after_take_on_the_store_host() {
     Absent => false
@@ -215,8 +195,6 @@ test fn w_release_observed_off_the_store_host_refuses_before_any_store_operation
   }
 }
 
-// RELEASE, OBSERVED ON srv1, OVER THE SAME HELD STORE: the entry reads the slot and commits the
-// release, and a second take on the store host then succeeds -- the slot is free again.
 test fn w_release_observed_on_the_store_host_reaches_the_store_effect() -> Bool {
   match store_after_take_on_the_store_host() {
     Absent => false
@@ -240,8 +218,6 @@ test fn w_release_observed_on_the_store_host_reaches_the_store_effect() -> Bool 
   }
 }
 
-// CONTROL FOR THE HELD-STORE PREMISE: a second take on the store host over the held store is refused
-// as already held, so the two release claims above start from a store that really holds a hold.
 test fn w_a_second_take_on_the_store_host_is_refused_as_already_held() -> Bool {
   match store_after_take_on_the_store_host() {
     Absent => false

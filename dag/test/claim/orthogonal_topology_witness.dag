@@ -28,8 +28,6 @@ import std.spatial_frame {
 }
 
 
-// The rooms this witness builds are millimetre-framed, which is what makes reading their heights
-// as millimetres true rather than assumed.
 fn mm_registry() -> SpatialFrameRegistry {
   match register_frame(r: empty_frame_registry(), identity: room(), length_scale: Milli) {
     FrameRegistered { frame: f } => registry_with(r: empty_frame_registry(), f: f)
@@ -45,11 +43,6 @@ fn building() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence:
 fn p2(x: Int, y: Int) -> Point2 { point2(frame: room(), x: x, y: y) }
 fn p3(x: Int, y: Int, z: Int) -> Point3 { point3(frame: room(), x: x, y: y, z: z) }
 
-// FIXTURES ARE THREADED AS CONSTRUCTIONS, never unwrapped through a fallback. An unwrap helper
-// needs something to return when the mint refuses, and every candidate is a fabrication: a
-// sentinel space would make a claim pass or fail for a reason unrelated to what it tests, and a
-// recursive retry would hang. So the constructions travel and every claim matches them - a fixture
-// that stops minting reds the witness at the fixture, which is the honest failure.
 fn space_ctor(vertices: List<Point2>, low: Int, high: Int) -> OrthogonalConstruction<EnclosedSpace> {
   match orthogonal_loop2(vertices: vertices) {
     OrthogonalRefused { cause: c } => OrthogonalRefused { cause: c }
@@ -77,9 +70,6 @@ fn sequence_spaces(cs: List<OrthogonalConstruction<EnclosedSpace>>) -> Orthogona
   }
 }
 
-// An L-shaped footprint: a 4000x3000 rectangle with a 2000x1000 bite taken out of the far corner.
-// Every claim below uses this rather than a rectangle deliberately - a rectangle's area agrees with
-// its bounding box, so it cannot tell a derived area from an authored width-times-depth.
 fn l_shape() -> List<Point2> {
   [p2(x: 0, y: 0), p2(x: 4000, y: 0), p2(x: 4000, y: 2000), p2(x: 2000, y: 2000), p2(x: 2000, y: 3000), p2(x: 0, y: 3000)]
 }
@@ -90,8 +80,6 @@ fn rect_ctor(x0: Int, y0: Int, x1: Int, y1: Int, low: Int, high: Int) -> Orthogo
   space_ctor(vertices: [p2(x: x0, y: y0), p2(x: x1, y: y0), p2(x: x1, y: y1), p2(x: x0, y: y1)], low: low, high: high)
 }
 
-// Every projection below answers -1 on a refusal rather than a plausible number, so a claim can
-// never pass because a fixture or an operation refused - the two outcomes are distinguishable.
 fn area_of(c: OrthogonalConstruction<EnclosedSpace>) -> Int {
   match c {
     OrthogonalRefused { cause: _ } => 0 - 1
@@ -114,9 +102,6 @@ fn volume_of(c: OrthogonalConstruction<EnclosedSpace>) -> Int {
   }
 }
 
-// THE HEIGHT NOW ARRIVES IN A FRAME, so reading it as a millimetre count is a projection that can
-// refuse: an unregistered frame has no quantum and yields no length at all. The sentinel keeps its
-// meaning - a height nobody can state is as much a failure as a space that would not construct.
 fn height_of(c: OrthogonalConstruction<EnclosedSpace>) -> Int {
   match c {
     OrthogonalRefused { cause: _ } => 0 - 1
@@ -185,8 +170,6 @@ fn adjacent(ca: OrthogonalConstruction<EnclosedSpace>, cb: OrthogonalConstructio
   pairwise(ca: ca, cb: cb, want_adjacency: true)
 }
 
-// 4000x2000 + 2000x1000 = 10,000,000 mm^2. The bounding box is 4000x3000 = 12,000,000, so a
-// bounding-box area would be 20% high - that gap is what makes this discriminating.
 test fn area_is_derived_from_the_boundary_not_the_extents() -> Bool {
   area_of(c: l_space()) == 10000000 && area_of(c: l_space()) != 4000 * 3000
 }
@@ -195,9 +178,6 @@ test fn volume_is_area_times_height_and_agrees_with_the_footprint() -> Bool {
   height_of(c: l_space()) == 2400 && volume_of(c: l_space()) == 10000000 * 2400
 }
 
-// Two spaces with the SAME bounding box and the same height whose volumes differ. Nothing authored
-// as width x depth x height can tell these apart; the derived volume does, which is the band's
-// claim stated as an executable difference rather than as a property of a type name.
 test fn same_extents_different_boundaries_have_different_volumes() -> Bool {
   let rect = rect_ctor(x0: 0, y0: 0, x1: 4000, y1: 3000, low: 0, high: 2400)
   volume_of(c: rect) == 12000000 * 2400 && volume_of(c: l_space()) < volume_of(c: rect)
@@ -209,13 +189,6 @@ test fn face_count_is_walls_plus_floor_and_ceiling() -> Bool {
     && face_count(c: rect_ctor(x0: 0, y0: 0, x1: 1, y1: 1, low: 0, high: 1)) == 6
 }
 
-// The notch point is inside the BOUNDING BOX and outside the space. A containment test using the
-// extents would answer inside, so this is the control that says the crossing count is real.
-//
-// The last two send the ray through a VERTEX (y = 2000 is the height of the notch corner), which
-// is the only case the half-open span rule exists for: under a closed rule the edges meeting there
-// are counted twice and the parity flips. An earlier revision of this witness omitted them and a
-// mutation to the rule stayed green, so the rule was untested while looking tested.
 test fn containment_distinguishes_inside_boundary_and_the_notch() -> Bool {
   located(c: l_space(), p: p3(x: 1000, y: 1000, z: 1200)) == 1
     && located(c: l_space(), p: p3(x: 3000, y: 2500, z: 1200)) == 3
@@ -238,10 +211,6 @@ test fn containment_refuses_across_frames() -> Bool {
   }
 }
 
-// Two shapes whose BOUNDING BOXES overlap heavily but whose areas do not meet at all: the second
-// occupies exactly the notch the L-shape excludes. A bounding-box test would report an overlap and
-// refuse a legal pair of rooms - the widen gunbc.design_argument::fail_closed rules fail-open even though it never
-// misses a real overlap.
 test fn interlocking_shapes_do_not_interpenetrate() -> Bool {
   overlaps(ca: l_space(), cb: rect_ctor(x0: 2000, y0: 2000, x1: 4000, y1: 3000, low: 0, high: 2400)) == 0
 }
@@ -250,17 +219,10 @@ test fn genuinely_overlapping_spaces_interpenetrate() -> Bool {
   overlaps(ca: l_space(), cb: rect_ctor(x0: 1000, y0: 1000, x1: 3000, y1: 1500, low: 1000, high: 2000)) == 1
 }
 
-// Stacked floors share a slab plane and must not count as interpenetrating: the vertical ranges
-// touch at one coordinate, and touching is adjacency, not overlap.
 test fn stacked_floors_touch_without_interpenetrating() -> Bool {
   overlaps(ca: l_space(), cb: space_ctor(vertices: l_shape(), low: 2400, high: 4800)) == 0
 }
 
-// TWO SPACES AT THE SAME PLACE. The case the first overlap predicate got wrong: with coincident
-// boundaries no vertex of either is STRICTLY inside the other and no pair of edges crosses
-// transversally, so a vertex-and-crossing test answers "disjoint" for two rooms occupying one
-// volume. It reached review-quality green because nothing exercised it; the mutation that should
-// have flipped stacked_floors did not, which exposed it.
 test fn identical_spaces_interpenetrate() -> Bool {
   overlaps(ca: l_space(), cb: l_space()) == 1
     && match sequence_spaces(cs: [l_space(), l_space()]) {
@@ -273,9 +235,6 @@ test fn identical_spaces_interpenetrate() -> Bool {
        }
 }
 
-// One space wholly inside another, again with no crossing edges. The inner one's vertices ARE
-// strictly inside here, so the refuted predicate happened to get this right - it is kept because
-// containment and coincidence are different geometric situations and only one of them was broken.
 test fn a_space_contained_in_another_interpenetrates() -> Bool {
   overlaps(
     ca: rect_ctor(x0: 0, y0: 0, x1: 6000, y1: 6000, low: 0, high: 3000),
@@ -290,8 +249,6 @@ test fn adjacency_is_a_shared_wall_not_a_shared_corner() -> Bool {
     && adjacent(ca: a, cb: rect_ctor(x0: 9000, y0: 0, x1: 12000, y1: 3000, low: 0, high: 2400)) == 0
 }
 
-// A wall shared in plan but at disjoint heights is not adjacency: you cannot put a door between a
-// ground-floor room and a first-floor room that merely sit beside one another vertically.
 test fn adjacency_requires_a_shared_vertical_span() -> Bool {
   adjacent(
     ca: rect_ctor(x0: 0, y0: 0, x1: 3000, y1: 3000, low: 0, high: 2400),
@@ -351,12 +308,6 @@ test fn complex_refuses_members_in_different_frames() -> Bool {
   }
 }
 
-// THE METRIC FOLDS REFUSE A FRAME THEY CANNOT LABEL, which is the wall the extents did not need.
-// A rectangle's width answers IN the frame and is true at any quantum; an area and a volume are
-// still spelled in square and cubic millimetres, so on a micrometre-registered frame they would
-// multiply micrometre counts and call the product square millimetres - wrong by a factor of a
-// million, from arithmetic that is right. The millimetre frame is the positive control on the
-// same space, so the frame decides the outcome rather than the fold refusing everything.
 fn micro_registry() -> SpatialFrameRegistry {
   match register_frame(r: empty_frame_registry(), identity: room(), length_scale: Micro) {
     FrameRegistered { frame: f } => registry_with(r: empty_frame_registry(), f: f)
@@ -364,13 +315,6 @@ fn micro_registry() -> SpatialFrameRegistry {
   }
 }
 
-// THE VOLUME PATH REFUSES TOO - and it reaches that refusal through the AREA guard, not the height
-// projection. The first version of this comment claimed the second, and mutating both height arms
-// to fabricate a zero left this witness green, which caught the claim: space_volume consults the
-// area fold first and it refuses on exactly the frames that would break the height projection. So
-// this establishes that a volume over an unlabelable frame refuses rather than returning zero. It
-// does NOT establish that the height projection refuses; the module records those arms as
-// defensive.
 test fn w_metric_folds_refuse_a_frame_they_cannot_label() -> Bool {
   match l_space() {
     OrthogonalRefused { cause: _ } => false

@@ -12,16 +12,6 @@ import std.types { NonEmptyStr, Timestamp }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE BEARER REDEMPTION'S CLAIMS LEFT WITH IT. gunbc.auth.approval_broker redeem_capability and its
-// method, identity and header-attribution arms were deleted in the device cutover; the one redemption
-// fold is gunbc.auth.approval_device_redemption redeem_device_over_store, witnessed by
-// test.claim.approval_device_redemption_witness. What the broker still owns -- submission admission
-// and takeover fencing -- is witnessed here.
-
-// ── Submission is not approval ───────────────────────────────────────────────────────────────
-// A refusal nominating a request establishes that a capability is MISSING, never that the
-// requester may hold it. Without this check, a worker that can provoke a refusal can put any
-// capability it names in front of the operator, whose only defence is noticing.
 test fn an_unenrolled_requester_cannot_put_a_request_to_the_operator() -> Bool {
   match admit_submission(
     requester: "some-worker" as NonEmptyStr,
@@ -58,10 +48,6 @@ test fn a_permitted_requester_and_authority_is_admitted() -> Bool {
   }
 }
 
-// ── Lease expiry is not fencing ──────────────────────────────────────────────────────────────
-// An expired lease means the holder stopped REPORTING, not that it stopped executing. Without a
-// fence the external effect itself checks, takeover may run the effect twice, so the unfenced arm
-// refuses rather than proceeding.
 test fn an_unfenced_takeover_is_refused_and_a_fenced_one_is_not() -> Bool {
   !takeover_is_admissible(
     t: TakeoverUnfencedAndRefused {

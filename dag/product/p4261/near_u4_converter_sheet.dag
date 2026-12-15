@@ -84,33 +84,6 @@ import product.p4261.k1_a {
   k1_u100_lead_resistances,
 }
 
-// THE NEAR-U4 CONVERTER SITE (U10_P2) AS A PARTIAL SCHEMATIC SHEET, AND ITS DRAWING. The vocabulary, the
-// rules a sheet is held to and the drawing are product.p4261.sheet's; these are the site's rows. The sheet names the
-// E1-b's own component and terminal identities -- including parts with no designator read, which keep a
-// stable photo-anchored identity (product.p4261.e1_b e1_photo_part) -- and keeps four things apart: what
-// the copper is proposed to join and on what evidence, what the datasheet alone predicts, what forced-
-// current millivolts suggest, and what has been done to the E1-b and is wrong with it. sheet_svg draws it;
-// the drawing is regenerated from these rows whenever they change, incomplete nodes and all.
-//
-// NOTHING HERE IS YET A JOIN, AND THE DATA SAYS SO. A connection's terminals become members of a node only
-// when its evidence joins them at the shorted-probe baseline (product.electrical.bench_session: "a zero the
-// operator reports with no such baseline recorded ... joins nothing"), each sheet terminal's
-// correspondence to the observed one is established, AND the path between them is claimed to be copper on
-// evidence other than the ohmmeter: a baseline reading cannot tell copper from an inductor, a fuse, a shunt
-// or a zero-ohm link in series, so on its own it shows a low-impedance path, never one node. Today every connection rests on the K1-a -- revision
-// K, rail not shorted -- with zeros reported without a baseline, and each E1-b terminal's correspondence to
-// the K1-a's is proposed by placement. So every connection is drawn as proposed, its grade and its
-// correspondence shown, and every node's only member is its anchor. On the E1-b itself, every point on SW,
-// OUT or the return reads about 0 ohm to every other since the 2026-10-21 short, so no E1-b resistance
-// reading there is admitted as support at all.
-//
-// WHERE THIS GOES NEXT. Board wiring is NVIDIA's design fact (extdeps.nvidia.p4261.netlist). A connection
-// moves there when a board of the E revision reads it at baseline and a frame or document shows no part in
-// series; a missing silkscreen designator does not block it, because a position can be named by its
-// anonymous body as this sheet names it.
-
-// ── THE ROWS ───────────────────────────────────────────────────────────────────────────────────────
-
 data l_out_pad: ElectricalTerminalRef = e1_terminal(c: e1_l_4r7_near, name: inductor_pad_near_u4)
 
 data l_converter_pad: ElectricalTerminalRef = e1_terminal(c: e1_l_4r7_near, name: inductor_pad_far_u4)
@@ -139,8 +112,6 @@ data gnd_pin_connection: ProposedConnection = ProposedConnection {
   observed: observed_between(os: k1_near_converter_lead_resistances, a: k1_terminal(c: k1_converter_near, name: "pin 4 (GND)"), b: k1_return),
 }
 
-// One connection per U100 dot-side lead, each with its own reading: four leads read to the return are
-// four supported terminals, never one terminal carrying four readings.
 fn u100_dot_connection(lead: NonEmptyStr) -> ProposedConnection {
   ProposedConnection {
     key: join(["u100-", lead as String, "-to-return"], "") as NonEmptyStr,
@@ -318,7 +289,6 @@ fn label_alias(label: NonEmptyStr, pointed_at: NonEmptyStr) -> SheetAlias {
   SheetAlias { label: label, part: e1_photo_part(label: label), frame: e1_rail_photograph, pointed_at: pointed_at }
 }
 
-// The leaders' ends, from the session's overlay on the stored frame, in that frame's own pixels.
 data sheet_aliases: List<SheetAlias> = [
   label_alias(label: "1", pointed_at: "label 1's leader ends near (311, 997)"),
   label_alias(label: "2", pointed_at: "label 2's leader ends near (440, 1083)"),
@@ -352,9 +322,6 @@ fn u100_pin(lead: NonEmptyStr, short: String, x: Nat, y: Nat) -> PinPlace {
   PinPlace { terminal: e1_terminal(c: e1_u100, name: lead), label: short, x: x, y: y }
 }
 
-// The U10_P2 footprint centre-left with its eight pads, the inductor above it, the photo-numbered parts in
-// a row to the right (each part's OUT-class end on top where it has one; parts 4 to 6 and the removed
-// part 2 at the right), U100 and J20's return below.
 data near_u4_layout: SheetLayout = SheetLayout {
   width: 2000,
   height: 800,
@@ -408,9 +375,6 @@ data near_u4_layout: SheetLayout = SheetLayout {
   ],
 }
 
-// The sheet is drawn in the K1-a's intact state, module unrecorded: every K1-a reading it cites was taken
-// before that board's U10_P2 lift. The E1-b has no declared state here -- every point on its SW, OUT or
-// return reads about 0 ohm to every other since the 2026-10-21 short -- so its readings place nothing.
 data near_u4_states: List<BoardState> = [board_intact(b: k1_measured, module: ModuleUnrecorded)]
 
 data near_u4_converter_sheet: PartialSheet = PartialSheet {

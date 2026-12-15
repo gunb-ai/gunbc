@@ -13,13 +13,6 @@ import gunbc.runner.runner_qemu_toolchain {
 import gunbc.runner.runner_qemu_host_standing { observe_qemu_host_standing_wet }
 import gunbc.machine_intake.mtcollins1_census_qemu_host_observe { census_qemu_install_dir, census_qemu_host_verdict_wet }
 
-// THE MtCollins1CensusQemuToolchainConverge MODE: place the pinned QEMU toolchain under the job
-// user's root on the executor the dispatch selected, then read it back through the SAME executor-host
-// reading the read-only mode runs -- kvm, the binary's digest and exact banner, ldd under the declared
-// environment, both AAVMF images -- and refuse unless it reads ready. The host binding is sealed
-// first (gunbc.runner.runner_microvm_host_ready microvm_host_binding_wet): a run on a machine other than the
-// one selected fetches and writes nothing, and the readback is KEYED BY THAT BOUND HOST, not by a
-// second read of the machine's name. No administrator, no apt, nothing under /usr.
 fn mtcollins1_census_qemu_toolchain_converge_wet() -> ProcessExit {
   match microvm_host_binding_wet() {
     MicrovmHostBindingRefused { cause: c } =>

@@ -13,20 +13,10 @@ import v2.compiler.parse { parse_module, ParseArtifact }
 import v2.compiler.normalize { normalize }
 import v2.extdeps.languages.dag { dag_lex_rules, dag_grammar }
 
-// Empty flatten with surviving top-level-item alternatives reconstructs a declaration forest
-// (operator ruling msg_d18a55de). Type-only and type+fn source must ACCEPT through tokenize/parse/
-// normalize and must not carry namespace_graft_body_dissolved_refused. Header-only still accepts.
-// Lost forest (top_level_item wrapper, no unit) still refuses — that RED is the synthetic in
-// graft_shape_test, because source cannot author a unit-less wrapper.
-
 fn artifact_tree(artifact: ParseArtifact) -> ParseTree {
   artifact.tree
 }
 
-// The graft rejection flows through rejected_with_pending, which PREPENDS the pending
-// accepted-carrier diagnostics (wrapper-retained bodies) to the rejection, so the head can be a
-// carrier rather than the cause. The assertion is therefore containment: the
-// refusal CARRIES the guard's typed reason, wherever the pending carriers put it.
 fn rejection_reasons(source: String) -> List<Symbol> {
   match lex_walk_artifact(source: source, file: ^graft_guard_probe, rules: dag_lex_rules()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => no_reasons()

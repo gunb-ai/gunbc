@@ -24,9 +24,6 @@ import gunbc.ensure {
   EnsureObservation,
 }
 
-// One shape for the three Apply controls: the BEFORE report is a dissatisfied observation under
-// EnsureMayApply with a plan, which is the input that makes ensure_decide derive Apply. Only the
-// application arm and the after report vary, so each control varies exactly one axis.
 fn reconcile_case(
   application: Application,
   after: EnsureObservation<String>,
@@ -45,7 +42,6 @@ fn reconcile_case(
   )
 }
 
-// The Noop arm needs a SATISFIED before report, which is what makes ensure_decide derive Noop.
 fn reconcile_noop_case() -> ReconciledEffect<String, String> {
   ensure_reconcile(
     policy: EnsureMayApply,
@@ -60,10 +56,6 @@ fn reconcile_noop_case() -> ReconciledEffect<String, String> {
   )
 }
 
-// Test-local, deliberately. std no longer exports a Bool predicate over the outcome coproduct -- the
-// canonical surface is classify_reconciled / ReconciledOutcome -- but a witness asserting a verdict
-// wants a Bool. Folding it here keeps the predicate out of the authority module while leaving these
-// assertions readable.
 fn converged(r: ReconciledEffect<String, String>) -> Bool {
   match classify_reconciled(r: r) {
     EffectConverged { converged: _ } => true
@@ -123,10 +115,6 @@ test fn ensure_inaccessible_never_mutates() -> Bool {
   }
 }
 
-// FIVE DIRECT CONTROLS OVER ensure_reconcile, replacing the deleted ensure_readback witness rather
-// than merely dropping it. The generic witnesses in reconciled_effect_witness_test establish the
-// classifier's truth table; these establish that ensure_reconcile CONSTRUCTS and FEEDS that table
-// correctly -- that the decision it derives and the reports it forwards land on the arm they should.
 test fn ensure_reconcile_apply_applied_over_a_grounding_after_report_converges() -> Bool {
   converged(r: reconcile_case(
     application: Applied,
@@ -155,17 +143,6 @@ test fn ensure_reconcile_noop_not_applied_over_a_grounding_report_converges() ->
   converged(r: reconcile_noop_case())
 }
 
-// THE EXACT REASON THE CLASSIFIER PRODUCED REACHES THE OUTCOME, not one reconstructed downstream
-// from the decision. gunbc.roadmap.roadmap_dispatch_environment used to route both receipt arms
-// through a helper that re-branched on the UpsertDecision, so an Apply substituted a literal and a
-// Refuse re-read its own policy reason -- meaning the classifier's reason survived for Noop alone.
-// That is invisible at a Boolean verdict, so this control asserts the STRING.
-//
-// The after mismatch reason here is deliberately distinct from the before mismatch reason: an
-// implementation that carried mismatch_reason forward, or that rebuilt a reason from the Apply arm,
-// fails this and passes every verdict witness above. This is the site the reviewer named as the one
-// where distinct before and after reports are expressible -- the capability receipt cannot express
-// it, because it passes one observation as both.
 test fn ensure_reconcile_carries_the_exact_after_mismatch_reason_onto_the_outcome() -> Bool {
   match classify_reconciled(
     r: ensure_reconcile(

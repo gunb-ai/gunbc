@@ -5,19 +5,6 @@ import std.nat { Nat }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 
-// THE SHAPE OF AN UPSTREAM'S PUBLISHED REQUEST LIMIT, agnostic of which upstream: a scope the
-// upstream names, a request count, and the fixed period it lapses on. Each upstream declares its
-// own rows in its own module (gunbc.design_argument::external_upstreams, external upstream decomposition); this hub carries
-// no product row. The period is a closed set because every published limit in the corpus is one of
-// these three, and a fourth arrives as a variant, not a string.
-//
-// WHAT THIS REPLACES. Every annotated service used to carry `rate_limit: { requests, per, scope }`
-// in its config block, seventeen times across eight GitHub modules, five GCP, two eBay, one
-// Anthropic and one OpenAI. The compiler parsed and deferred that field and nothing read it -- the
-// eight GitHub rows were eight spellings of one fact, the core limit. The typed rows are now the
-// single authority and the annotations are gone; a pool (product.capacity.quota) is derived from a
-// row, never typed beside it.
-
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https

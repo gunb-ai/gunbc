@@ -158,32 +158,6 @@ type Admission {
   imports: FreeMonoid<Import>
 }
 
-// Shared by every subject admitted against the same language and root collection.
-// The Outcome stays with the caller so validation diagnostics retain their original
-// per-subject refusal boundary when the context is constructed before admission.
-// `test_code` is every root's test-marker channel keyed by the paths resolution binds to, built in
-// the same pass that names the roots, so no root can be resolvable while its markers are unread.
-// `blocked_members` names the members this ingest READ AND THEN REFUSED before a root existed -- a
-// member blocked at the front end -- carried once from acquisition into what admission reads (gunbc.design_argument::earliest_unjustified_boundary:
-// the earliest boundary where the wrong thing is turned into a missing root). A blocked member is neither
-// a root nor absent: it was read, its content was in hand, and something refused it. Without this field
-// the ONLY fact admission can state about a requester's import of it is `resolve_module_not_found`, which
-// is false about a module whose bytes were read; the requester is handed a module-IDENTITY refusal for a
-// module-REFUSAL. `validated_module_root_for_name` reads this field at the arm that refuses an import
-// target, and mints the typed dependency refusal naming the blocked member instead (its cause stays on
-// the blocked member's OWN refusal row -- this is the join identity, not a copy of the refusal).
-// ONE PRODUCER: v2.compiler.source_root_eval native_test_context_absorb, which mints a BlockedMember from
-// the front end's own refusal at the arm that refuses the file (finished by native_test_context_finish).
-// An earlier comment here named census acquisition as the producer; that was stale. Census acquisition's
-// own `blocked_members` (v2.compiler.module_acquisition CensusAcquisitionState) is a census-internal
-// ordinal map, and a census-blocked member never enters a census ingest, so it never reaches this field.
-// A caller that has no blocks passes Empty, which is the pre-existing behaviour.
-//
-// EACH ROW CARRIES THE REFUSAL, NOT ONLY THE NAME. closure_declarations_demand publishes it as the member's
-// ModuleUnavailable row (a front-end refusal is module-wide: "ModuleUnavailable is ingest or admission"),
-// so the member is unavailable because a typed refusal was published for it, not because no row exists.
-// The positioned report (NativeTestFileRefusal) and this row are two projections of the one refusal the
-// front end returned; neither is derived from the other.
 type ValidatedModuleRoots {
   roots: FreeMonoid<NormalizedTree>
   by_name: Map<QualifiedName, NormalizedTree>
@@ -191,16 +165,11 @@ type ValidatedModuleRoots {
   blocked_members: FreeMonoid<BlockedMember>
 }
 
-// A member the ingest read and then refused before a root existed, with the refusal that refused it.
-// The type admits only a refusal (NonEmptyDiagnostics), so a blocked member without a cause is unwritable.
 type BlockedMember {
   module: QualifiedName
   refusal: NonEmptyDiagnostics
 }
 
-// THE ONE ENRICHMENT OF VALIDATED ROOTS. Validation derives the root population and cannot know what
-// acquisition blocked -- a blocked member never became a root to be validated -- so the block locality
-// is attached here, by the caller that owns the acquisition, and read only at the import refusal.
 fn validated_module_roots_with_blocked_members(
   roots: ValidatedModuleRoots,
   blocked_members: FreeMonoid<BlockedMember>
@@ -213,10 +182,6 @@ fn validated_module_roots_with_blocked_members(
   }
 }
 
-// Is this name a member the ingest read and then blocked? The FIRST such row, in acquisition order.
-// A membership test, so it is `list_find_first` and not a fold written out again. std.algebra promoted that
-// helper precisely because re-expressing this shape as a non-short-circuiting fold grows the concept count by
-// re-invention (DESIGN s2) -- and a fold here is also wrong on its merits: it keeps walking after the hit.
 fn validated_module_roots_blocked_member(
   roots: ValidatedModuleRoots,
   name: QualifiedName
@@ -224,29 +189,6 @@ fn validated_module_roots_blocked_member(
   list_find_first(xs: roots.blocked_members, predicate: fn(blocked) { blocked.module == name })
 }
 
-// ONE PER INGEST (gunbc#11401 R1), AND THE HOME OF WHAT THAT INGEST'S RESOLUTION PRODUCES ONCE.
-// The fields above `namespaces` are fixed when the context is built: the language, the validated roots,
-// the corpus index, and the three admission inputs every subject of this ingest is admitted under
-// (the source-root index, the active roots, the name-resolution policy). Binding them here is what makes
-// a module's QualifiedName a COMPLETE key for its namespace: nothing a namespace depends on varies per
-// demand except the admission's imports, and those are stored beside the value and compared.
-//
-// `namespaces` IS THE MODULE NAMESPACE PROVIDER (docs/plans/declaration-body-resolution-provider.md,
-// P1). A module's admitted namespace is produced AT MOST ONCE PER INGEST, on first demand, by
-// resolution_context_namespace -- the only caller of the builder namespace_for_subject_root -- and
-// every later demand reads the stored value. Until this cut every resolve rebuilt its subject's
-// namespace from scratch and carried it nowhere, so no second consumer could read the one the first
-// built. A pure substrate has no mutable cache, so the provider is THREADED: every resolve returns the
-// context it ended with (ContextResolved, ContextWalk), and a caller holding one context across
-// subjects binds the returned one. A caller that drops it does not get a stale answer -- it pays the
-// build again -- and `namespaces_built` is what makes that countable: it increments on every miss, so
-// a context that resolved N distinct subjects and reports more than N builds rebuilt one
-// (v2.test.claim.name_resolve.admission_fail_closed
-// namespace_provider_builds_each_module_at_most_once_per_context).
-//
-// SCOPE: the modules this ingest read. A demand for a module outside `roots` refuses at the provider
-// (resolve_module_not_found, located at the requested name), is recorded like any other outcome, and
-// is never rebuilt from anywhere else.
 type ResolutionContext {
   lm: LanguageModel
   roots: ValidatedModuleRoots
@@ -260,20 +202,12 @@ type ResolutionContext {
   type_declaration_modifiers: TypeDeclarationModifierChannel
 }
 
-// THE CLOSURE'S RESOLVED DECLARATIONS AND THE MODULE-OUTCOME ROSTER. Both are the one demand's
-// product (closure_declarations_demand) and are memoized together. module_outcomes is every
-// observed module, including DeclarationAvailable rows; ClosureProviderRefusal is the derived
-// lookup that reads unavailability from that roster.
 type ClosureIndex {
   declarations: SymbolIndex
   module_outcomes: List<ModuleOutcome>
-  // The roster grouped by module and declaration path, built once with the roster; each subject walk
-  // reads it with its own module excluded (v2.compiler.resolve unavailable_provider_for_path).
   outcome_index: ModuleOutcomeIndex
 }
 
-// One stored production: the admission it was produced under, and its outcome -- a refusal is
-// produced once too, so a subject whose admission refused is not re-admitted by a second demand.
 type NamespaceProviderEntry {
   admission: Admission
   admitted: Outcome<AdmittedSubject>
@@ -296,11 +230,6 @@ fn resolution_context(
   )
 }
 
-// The context over the same root population, PLUS the members this ingest read and then refused before a
-// root existed. `validated_module_roots_for_name` reads that locality at the arm that refuses an import
-// target, so a requester of a blocked member is told which member blocked it instead of being told the
-// module does not exist. Empty is exactly the pre-existing behaviour, which is why every caller that owns
-// no blocks keeps calling `resolution_context`.
 fn resolution_context_with_blocked_members(
   lm: LanguageModel,
   roots: FreeMonoid<NormalizedTree>,
@@ -329,7 +258,6 @@ fn resolution_context_with_blocked_members(
   }
 }
 
-// The context over roots a caller has already validated and indexed, with an empty provider.
 fn resolution_context_of_validated(
   lm: LanguageModel,
   roots: ValidatedModuleRoots,
@@ -352,37 +280,6 @@ fn resolution_context_of_validated(
   }
 }
 
-// THE BOUNDED CONTEXT: THE FULL FOLD FOR THE CLOSURE SIDE, SIGNATURE-ONLY FOR THE NAME-TABLE SIDE.
-// A caller that resolves subjects inside a compiled closure but answers declaration questions about
-// modules OUTSIDE it today pays for the whole non-closure corpus as full syntax: the same
-// `symbol_index_fill_module_roots` fold, one `entries` row per declaration holding its complete
-// declaration Node (v2.std.symbol_index `entries: Map<QualifiedName, Node>`), even though resolution
-// of a non-member reads that row's path, kind and Arrow domain and never a body -- the census mode
-// header names exactly this audience (v2.compiler.normalize, 'CENSUS MODE: A MODULE OUTSIDE THE
-// COMPILED CLOSURE, NORMALIZED TO WHAT RESOLUTION READS OF IT': a fn becomes its signature-only
-// Arrow, 'so the domain a closure member resolves against is the one whole-root ingest builds').
-// This door is that design made invokable: the closure side arrives as full NormalizedTrees and
-// enters the index through `normalized_tree_roots_to_binding_sources` exactly as it always did; the
-// name-table side arrives as CensusTrees (produced by the ONE census door,
-// v2.compiler.module_file_read `home_module_census_text_read` -- this constructor lowers nothing
-// itself and calls no lowering) and enters through `census_tree_binding_source`. ONE fill route
-// over ONE carrier shape, the projection pair the blueprint already prescribes
-// (v2.compiler.normalized_tree, 'members and non-members enter one index by one route').
-// MEMBERSHIP IS THE CALLER'S, NOT THIS DOOR'S. It takes the two sides as given and asks no
-// question about which module is in which: the existing authority at each call site decides, e.g.
-// the reference-derived pool's own split `pool_roots` vs `importer_roots`
-// (v2.lens.module_graph `reference_derived_pool_from_located_roots`). No membership predicate, no
-// spelling test lives here; a caller that mis-splits pays the same residency bill it pays today,
-// and the residency readings, not this door, are what make that visible.
-// WHY BODIES ARE NOT LOST TO RESOLUTION: a non-closure module has nothing to compile -- emission,
-// body-resolution and TestCodeIndex consumers read closure members only (normalize.dag census
-// header: a non-member contributes NO TestCodeIndex rows, 'by design, since a module outside the
-// closure has no tests run') -- and the census fold folds params and return types exactly as the
-// full fold folds them, so every judgment the consumer map of the compiler-core leaf enumerated
-// (infer derived types, receiver payloads, empty-product and variant-arm shapes, the member walk,
-// declared type params) reads the same type structure it reads today. A demand to RESOLVE a subject
-// on the name-table side refuses at the provider (`resolve_module_not_found`, the standing SCOPE
-// clause of this carrier): this door narrows what is retained, never what can be demanded.
 fn resolution_context_of_importer_roots_and_census_roots(
   lm: LanguageModel,
   importer_roots: FreeMonoid<NormalizedTree>,
@@ -447,33 +344,12 @@ fn resolve_diagnostics(reason: Symbol) -> NonEmptyDiagnostics {
   diagnostics_singleton(d: resolve_diagnostic(reason: reason))
 }
 
-// module_root_find refuses with the exact QualifiedName sought — rendered as a dotted string on the Textual diagnostic file locus (gunbc.design_argument::single_authority: structural QN is identity; dotted form is projection for display). ModuleRootLookup is the structural authority; diagnostics project from ModuleRootMissing rather than parsing display text back.
 type ModuleRootLookup
   = ModuleRootFound { root: NormalizedTree }
   | ModuleRootMissing { requested: QualifiedName }
   | ModuleRootAmbiguous { requested: QualifiedName }
   | ModuleRootLookupRejected { diagnostics: NonEmptyDiagnostics }
 
-// WHY DeclarationLocus AND NOT A FILE NAME. The lookup already knows exactly which name is missing, as a
-// `ModuleRootLookup::ModuleRootMissing { requested: QualifiedName }`. This mint used to render that name
-// with `qualified_name_to_dotted_string` and hand the text to `textual_whole_file_diagnostic`, whose `at`
-// slot is a FILE -- so the refusal cited a module name where a file belongs, and any reader that wanted the
-// name back had to parse display text (std.diagnostic's DeclarationLocus comment names this papering-over
-// precisely, and `Locus::DeclarationLocus` is the sanctioned citation for a qualified name). The requested
-// name now travels as the typed value the lookup carries, and no consumer re-folds roots or imports to
-// recover it -- which is what let the self-host frontier probe's second derivation be deleted.
-// `ModuleRootLookupRejected` mints its own diagnostics untouched: a rejected fold is a different fact from
-// an absent name and the two are never collapsed here.
-// THE NAME IS CARRIED TWICE FROM ONE ARGUMENT, ON PURPOSE. `at` cites the refused name as a declaration
-// (WHY DeclarationLocus AND NOT A FILE NAME, above); `correction` carries the SAME value, because `at` is a
-// POSITION and a located caller legitimately owns it: `admit_imported_module_existence` re-stamps the
-// requester's refusal with the import's authored locus -- the only position the requester can be pointed at,
-// which the census reads (native_census_locate_fatal) -- and in doing so drops whatever `at` cited. A reader
-// that wanted the name back from that route would get nothing, so the probe used to re-fold the whole ingest
-// to rediscover it (a second authority, deleted in v2.compiler.self_host.frontier_probe). Carrying the name
-// in the correction is what makes the deletion safe. Both slots come from this function's single `requested`
-// parameter, so they cannot disagree; the name has one producer, and it is the projection of
-// `ModuleRootLookup::ModuleRootMissing` above, named the same way.
 fn resolve_module_not_found_diagnostic_from_missing(
   requested: QualifiedName
 ) -> NonEmptyDiagnostics {
@@ -583,12 +459,6 @@ fn validate_module_roots(roots: FreeMonoid<NormalizedTree>) -> Outcome<Validated
   }
 }
 
-// Typed lookup result beside module_root_find diagnostics. ModuleRootMissing and
-// ModuleRootAmbiguous preserve the exact QualifiedName sought; diagnostics are projections of these
-// results for consumers that still read the Outcome directly. FOR UNVALIDATED ROOTS ONLY: it derives
-// every root's module name on every call, so a consumer that holds ValidatedModuleRoots reads
-// validated_module_root_for_name instead (one map read).
-
 fn module_root_lookup(
   roots: FreeMonoid<NormalizedTree>,
   name: QualifiedName
@@ -659,9 +529,6 @@ fn module_root_find(
   }
 }
 
-// Parse-projection edges (identity / captured projections, sequence spines) are
-// machinery, not exports -- the same rule symbol_index_fill_containment_edge
-// applies. The body's identity projection reaches this fold as a direct child.
 fn try_admitted_export_binding(e: Edge) -> DeclaredBinding? {
   match try_edge_declared_binding(e: e) {
     Present { value: b } =>
@@ -681,19 +548,10 @@ type AdmitExportsFold {
   scope: ExportAdmissionScope
 }
 
-// WHOSE NAMES AN ADMISSION READS. The subject's OWN body is the scope the operator's nesting ban governs:
-// a service namespace it declares is a path segment, never a bare binding, so its members are reached
-// qualified. An IMPORTED module's exports are the sanctioned route by which a service's name enters a
-// module bare: `import t` admits t's service `s`, and `s.F.Run` then resolves in the importer (XL-2
-// manager ruling, 2026-10-02).
 type ExportAdmissionScope
   = OwnModuleBody
   | ImportedModuleExports
 
-// A SERVICE NAMESPACE OF THE SUBJECT'S OWN BODY IS NOT ADMITTED AS A BARE NAME (v2.compiler.lexical_scope
-// module_binding_edge_is_namespace_body). This is the multi-root route's counterpart of the single-tree
-// module-root harvest, so both resolution entries agree on the subject's own names; an imported module's
-// service namespaces are admitted as any export is.
 fn admit_named_export_edge(
   edge: Edge,
   origin: QualifiedName,
@@ -825,13 +683,6 @@ fn admit_import_visible_entry(
   )
 }
 
-// AN IMPORT-ADMISSION REFUSAL IS LOCATED AT THE IMPORT THAT CAUSED IT, when the caller holds that
-// import's authored locus: NamespaceOnlyY's captured module targets carry the import declaration's own
-// span (v2.std.namespace_alias CapturedImportTarget), exactly the locus the module-not-found arm
-// already reports (admit_imported_module_existence). A caller that carries no locus -- ImportScoped's
-// caller-supplied Import, a captured alias row (v2.std.namespace_alias AliasBindingRow carries none) --
-// passes Absent, and the refusal keeps the port's typed invariant locus: an absence the census
-// reports as FileRefusalAtInvariant, never a position borrowed from another occurrence.
 fn import_admission_diagnostics(reason: Symbol, at: Optional<Locus>) -> NonEmptyDiagnostics {
   match at {
     Present { value: locus } =>
@@ -844,9 +695,6 @@ fn import_admission_diagnostics(reason: Symbol, at: Optional<Locus>) -> NonEmpty
   }
 }
 
-// THE ONE CROSS-TREE GATE. ImportScoped then merges named exports (admit_import_entry);
-// NamespaceOnlyY records listed-name origins from captured rows (admit_captured_import_rows)
-// without a second cross_tree_edge_decision.
 fn admit_import_cross_tree_gate(
   import_edge: Import,
   at: Optional<Locus>,
@@ -953,10 +801,6 @@ fn import_edge_from_binding_row(row: AliasBindingRow) -> Import {
   }
 }
 
-// AN IMPORT NAMES A DEPENDENCY WHETHER OR NOT ANY NAME FROM IT IS DEMANDED. NamespaceOnlyY
-// previously admitted only captured alias rows, so a missing module whose listed names were unused
-// (or whose block was empty) never reached module_root_find. Existence is judged here without
-// merging the imported module's exports (that merge is ImportScoped / admit_import_visible_entry).
 fn admit_imported_module_existence(
   roots: ValidatedModuleRoots,
   located: CapturedImportTarget,
@@ -1044,27 +888,6 @@ fn admit_captured_import_rows(
   )
 }
 
-// THE ONE POST-VALIDATION READ OF A MODULE'S ROOT BY NAME. validate_module_roots derives every root's
-// module name exactly once and keeps the result as ValidatedModuleRoots.by_name, refusing a duplicate
-// name or a root whose name cannot be read for the whole context; so after validation a name names at
-// most one root and the lookup is one map read. Every consumer holding validated roots -- the
-// subject's own root and each import's target (admit_import_visible_entry,
-// admit_imported_module_existence) -- reads here. module_root_lookup's scan, which re-derives every
-// root's name per call, is only for roots nobody has validated.
-// A blocked member is a name the ingest READ AND THEN REFUSED before a root existed, so it is exactly the
-// name that is neither in `by_name` nor absent. Stating `resolve_module_not_found` for it is false (DESIGN
-// 5), so this arm reads the acquisition's block locality and mints the typed dependency refusal naming the
-// blocked member. The blocked member's OWN refusal row keeps its cause; `DeclarerRefused { declarer }` is
-// the identity a census joins on (std.diagnostic), not a second copy of that cause. `at` cites the
-// requested name as a declaration, exactly as the sibling `resolve_module_not_found_diagnostic_from_missing`
-// arm does -- the two arms of ONE lookup differ only in which fact they state, so they must not differ in
-// how they cite (gunbc.design_argument::root_generalization: a fork between sibling leaves is the same defect as a fork between routes).
-// This function knows only the names; the located caller, `admit_imported_module_existence`, re-stamps
-// head.reason and head.correction onto the import's own authored locus, which is where the span comes from.
-// The requester's refusal names the blocked member by identity (DeclarerRefused { declarer }) and does NOT
-// copy its cause: the cause is the member's own ModuleUnavailable row (closure_blocked_member_outcomes), and
-// a reader reaches it by joining the declarer against outcome_index. A copied head would be a second
-// authority for that refusal (v2.test.claim.native_census.blocked_member_dependency_refusal, DESIGN s3).
 fn resolve_imported_module_refused_diagnostic(
   requested: QualifiedName,
   blocked: BlockedMember
@@ -1092,9 +915,6 @@ fn validated_module_root_for_name(
   }
 }
 
-// The subject root's member-kind channel, read from the validated roots by the subject's own name. A subject
-// with no root there has no provenance to give, which is Unavailable and not a refusal here: the module-not-found
-// refusal already belongs to admission.
 fn subject_member_kind_channel(roots: ValidatedModuleRoots, name: QualifiedName) -> Outcome<MemberKindChannel> {
   match map_lookup(m: roots.by_name, key: name) {
     Present { value: root } => member_kind_channel_of_tree(tree: root)
@@ -1149,11 +969,6 @@ fn admitted_subject_from_bindings(
   }
 }
 
-// THE NAMESPACE PROVIDER'S ONE DOOR: the stored namespace of the admission's subject, or -- on the
-// first demand in this ingest -- the one namespace_for_subject_root produces, stored before it is
-// returned. A demand whose imports differ from the stored admission's REFUSES rather than being
-// served a namespace produced from different inputs, and rather than overwriting the stored one
-// (resolve_reason_namespace_provider_admission_conflict, located at the subject's name).
 type NamespaceDemand {
   admitted: Outcome<AdmittedSubject>
   context: ResolutionContext
@@ -1208,7 +1023,6 @@ fn namespace_provider_admission_conflict_diagnostic(name: QualifiedName) -> NonE
   )
 }
 
-// The provider's miss arm and nothing else: the subject's root, located, then its admission.
 fn namespace_for_subject_produced(
   shared: ResolutionContext,
   validate_diag: Diagnostics,
@@ -1230,7 +1044,6 @@ fn namespace_for_subject_produced(
   }
 }
 
-// Subject-local namespace work is observed separately from root lookup and traversal.
 fn namespace_for_subject_root(
   shared: ResolutionContext,
   validate_diag: Diagnostics,
@@ -1335,9 +1148,6 @@ fn namespace_for_subject_root(
   }
 }
 
-// ONE SUBJECT IN A FRESH CONTEXT: the context is built here and dropped here, so its provider serves
-// exactly this resolution. A caller resolving more than one subject over one ingest holds a context
-// and goes through resolve_in_context instead.
 fn resolve_with_admission_policy(
   lm: LanguageModel,
   roots: FreeMonoid<NormalizedTree>,
@@ -1352,7 +1162,6 @@ fn resolve_with_admission_policy(
   ).resolved
 }
 
-// A resolution over a held context, and the context it ends with.
 type ContextResolved {
   resolved: Outcome<ResolvedTree>
   context: Outcome<ResolutionContext>
@@ -1363,23 +1172,12 @@ type ContextWalk {
   context: Outcome<ResolutionContext>
 }
 
-// The admitted namespace is built over the context's own index, so that index is the one this
-// resolution consulted. A refused context resolved nothing.
-// Member lookup during the walk is kind-aware: v2.compiler.resolve
-// lookup_symbol_index_atom_identity filters the lexical population with
-// std.occurrence_binding_resolve occurrence_category_binding_verdict before
-// symbol_index_lexical_selection (none/one/many). This door only admits the
-// subject; it does not pick among same-spelling kinds.
 fn resolve_in_context(context: Outcome<ResolutionContext>, admission: Admission) -> ContextResolved {
   match context {
     Rejected { diagnostics: r } =>
       ContextResolved { resolved: Rejected { diagnostics: r }, context: context }
     Accepted { value: shared, diagnostics: d } =>
       let closure = closure_declarations_demand(shared: shared)
-      // THE CLOSURE'S NAMESPACES ARE ITS OWN KEYSPACE. closure_phase1_walk_module admits every module under
-      // imports: [], an admission that is no caller's; the provider keys a module by name alone, so
-      // merging those entries would refuse each subject's own admission (namespace provider admission
-      // conflict). The walk reads the caller's provider plus the closure index, and returns that context.
       let walk_context = ResolutionContext {
         lm: shared.lm,
         roots: shared.roots,
@@ -1419,36 +1217,6 @@ fn resolve_in_context(context: Outcome<ResolutionContext>, admission: Admission)
   }
 }
 
-// EVERY ROOT IN THE CLOSURE, RESOLVED ONCE PER CONTEXT, so inference can retrieve a declaration an imported
-// provider owns. v2.compiler.resolve resolved_declarations_of walks ONE root, so the subject's index held only
-// the subject's declarations and every cross-module field read refused -- measured as
-// fps_a_cross_module_record_projection_infers against a passing same-module control.
-//
-// ONCE PER CONTEXT, NOT ONCE PER SUBJECT. Every subject a context resolves demands the same closure index,
-// and the shared ResolutionContext is their least common ancestor (gunbc.design_argument::minimize_redundancy), so the index is
-// produced on the first demand and carried on the context like the namespace provider beside it; a later
-// subject reads it. Recomputing it per subject made a lane of N modules do N x (N + 1) resolves, and folding
-// the roots per subject was a second quadratic term (review 74212). The per-root resolves thread the context
-// they are given, so the namespaces they admit are kept as well.
-//
-// THE RECURSION IS CUT BY THE PER-ROOT RESOLVES NOT ASKING FOR A CLOSURE: each provider is walked by
-// resolve_walk_in_context exactly as any subject is, and only resolved_tree_of reads the collected index. A
-// provider does not need the closure index to produce the declarations this fold reads from it.
-//
-// A REFUSED ROOT CONTRIBUTES NO DECLARATIONS AND DOES NOT FAIL THE FOLD, AND ITS REFUSAL IS KEPT. It does not
-// widen an answer or substitute a reading -- but contributing nothing SILENTLY was the absorbing fallback's
-// other half: a consumer's miss could not say the provider never resolved, so the provider's defect never
-// ranked. Its module and its first refusal chain are recorded (ClosureProviderRefusal) and reach every
-// lookup miss through v2.compiler.resolve resolved_tree_unavailable_provider. A provider that cannot resolve has no
-// resolved declarations to offer, and every declaration that mentions one of them -- through any declaration
-// it sits in, a refused coproduct's variant included (closure_callee_blocking_refusal) -- is blocked too, so a
-// subject naming any of them refuses at RESOLVE, resolve_reason_declarer_refused carrying the provider's chain
-// (v2.compiler.resolve unavailable_provider_for_path), the located refusal that names the missing evidence.
-//
-// THIS IS THE ONE-SEAT FORM OF A DEPENDENCY THE DEMAND ENGINE OWNS. Infer(module) depends on
-// Resolve(module) AND Resolve(each provider it consumes); here that is discharged by resolving the whole
-// SELECTED closure, which is broader than the import closure. Narrowing it to the exact provider set changes
-// WHICH roots are folded and not the inference rule.
 type ClosureDeclarations {
   declarations: SymbolIndex
   module_outcomes: List<ModuleOutcome>
@@ -1475,18 +1243,6 @@ type ClosurePhase1Acc {
   context: ResolutionContext
 }
 
-// THE PHASE1 CALLEE SOURCE: the declaration-dependency carrier the resolve walk minted for this
-// declaration's own references (v2.compiler.resolve::declaration_dependency_entries, manager
-// msg_37249a8d P1 / GO msg_b3538d3a). ONE PATH: what a reference RESOLVED TO is the dependency; a
-// mark read over the resolved node is not (a PROJECTED carrier on the graft forest's identity /
-// captured node projections marks std.algebra.FreeMonoid on EVERY declaration, list literal or not
-// -- the artifact edge measured 2026-12-10, manager msg_682ad8a7: the scaffold PROJECTED ids are
-// shared between the depth-2 authored walk and the depth-7 graft projection, while real dependencies
-// -- an authored call, a list literal's FreeMonoid head -- appear in the walk's records too). The
-// keep/drop classification lives ONCE, in resolve.dag (manager msg_b3538d3a (a)); this arm reads
-// only the carrier. A REFUSED declaration's dependencies are the ones the walk accumulated before
-// AND BESIDE its refusals (ResolveWalkRefused.partial_dependencies, manager msg_b3538d3a P3) --
-// same accumulation discipline as the binding census's binding_partial rows.
 fn phase1_callees_from_dependencies(ds: List<QualifiedName>) -> List<QualifiedName> {
   fold_list(
     xs: ds,
@@ -1508,9 +1264,6 @@ fn closure_unavailable_by_module(
   })
 }
 
-// THE CALLEE'S OWNING MODULE IS THE FILL-TIME ONE (v2.std.symbol_index symbol_index_owning_module_of),
-// never the path less its last segment: that is the module only for a module-root declaration, and for a
-// variant (`v2.b.T.V`) it is the coproduct.
 fn closure_unavailable_owner_refusal(
   index: SymbolIndex,
   unavailable: Map<QualifiedName, NonEmptyDiagnostics>,
@@ -1522,10 +1275,6 @@ fn closure_unavailable_owner_refusal(
   }
 }
 
-// A CALLEE IS BLOCKED WHEN THE ROW IT SITS IN IS: availability is recorded per module-root declaration,
-// so a variant of a blocked coproduct is read through the coproduct's row
-// (v2.std.symbol_index symbol_index_enclosing_declaration_paths, the reader resolve's provider lookup
-// shares), never by its own exact path, which no row carries.
 fn closure_callee_blocking_refusal(
   index: SymbolIndex,
   blocked: Map<QualifiedName, NonEmptyDiagnostics>,
@@ -1543,10 +1292,6 @@ fn closure_callee_blocking_refusal(
   }
 }
 
-// THE PUBLISHED ROOT KEEPS ITS MODULE SHELL AND SPINE WHOLE. Only the marked module body's members are
-// declarations: the shell's grammar_production_* edges and each spine segment are Authored edges too, but
-// they name the module, not a declaration, and dropping them leaves a root whose name
-// qualified_name_from_module_node cannot read -- the fill then indexes nothing for the module.
 fn closure_filter_root_published(root: Node, published: Map<Symbol, Node>) -> Node {
   if namespace_graft_node_is_module_body(node: root) {
     Node {
@@ -1844,20 +1589,6 @@ fn closure_phase1_walk_module(
   }
 }
 
-// THE DECLARED-PAYLOAD KIND RIDES THE CARRIER CAPTURED AT NORMALIZE (symbol_index_fill_module_declarations): a
-// fill handed Empty marks no record, so symbol_index_declared_payload_at answered Absent for every
-// record in resolved_declarations and v2.compiler.infer read each construct as not a record.
-//
-// TWO PHASES (N7). Phase 1 resolves each declaration against the published index plus this module's
-// own declared names as provisional candidates (the ingest SymbolIndex already holds those names).
-// ONE ResolutionContext / admitted namespace per module is reused across its declarations. Phase 2
-// condenses those edges, decides availability, and publishes only then. Nothing provisional is
-// published.
-// A member refused at the front end is module-wide unavailable, published with the front end's refusal.
-// It is never a root, so phase 1 never walks it; seeding it here is what puts it in module_outcomes and
-// outcome_index, and phase 2 already reads `unavailable` as authoritative for its declarers.
-// A refused file whose header names no module has no BlockedMember and so no row: nothing can import it
-// by name, and it stays a file refusal only (NativeTestFileRefusal with module Absent).
 fn closure_blocked_member_outcomes(blocked: FreeMonoid<BlockedMember>) -> List<ModuleOutcome> {
   fold_list(xs: blocked, empty: [], cons: fn(acc, b) {
     list_snoc_item(xs: acc, item: ModuleUnavailable { module: b.module, refusal: b.refusal })
@@ -1918,10 +1649,6 @@ fn closure_declarations_demand(shared: ResolutionContext) -> ClosureDeclarations
   }
 }
 
-// THE SUBJECT'S WHOLE RESOLUTION OBSERVATION, every independent failure chain in walk order.
-// resolve_in_context is its projection. A context or namespace refusal means the walk was never
-// entered, so none of the subject's sites were observed: that is recorded as ObservationIncomplete,
-// never as a complete observation holding one refusal.
 fn resolve_walk_in_context(context: Outcome<ResolutionContext>, admission: Admission) -> ContextWalk {
   match context {
     Rejected { diagnostics: r } =>

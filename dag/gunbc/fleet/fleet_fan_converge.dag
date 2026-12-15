@@ -13,42 +13,6 @@ import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.machine_intake.fan_observe { FanObserveHost }
 import product.fleet_fan_policy { FirmwareAutomatic, FleetFanControl, FleetFanPolicy, HeldAtDutyFloor }
 
-// THE FLEET FAN CONVERGENCE FOLD: desired (product.fleet_fan_policy) against observed, deciding
-// Noop / Refuse, then a standing read from an INDEPENDENT second observation.
-//
-// SELECTION PRECEDES CONVERGENCE (gunbc.design_argument::selection_precedes_convergence): this fold takes ONE host's family and ONE
-// observation. Which hosts exist comes from the managed-host registry, not from here.
-//
-// BOOT IS A CONSUMER AND NEVER A WRITER. Nothing here is imported by a boot path in this change; the
-// admission gate that reads FleetFanConvergenceStanding is a separate change that waits on the
-// post-power-on fan read.
-//
-// NO WRITE EXISTS HERE, SO THERE IS NO APPLY ARM. A divergence refuses with a typed cause read from
-// the family's own converge route (fleet_fan_no_projection): the route's read_obligation for the
-// unbound MegaRAC route, and a "no projection from FleetFanControl to the family writer target" text
-// for the bound OpenBMC route. The write change
-// derives the OpenBMC config (OpenBmcFanConfigDesired) and the MegaRAC plan from FleetFanPolicy
-// and, in that same change, retires megarac_fan_boot_phase_desire (the boot change deletes it).
-//
-// THE ALTRAD8UD OPENBMC PROGRAM IS NOT DERIVED FROM FleetFanPolicy YET. On 2026-12-05 the operator chose
-// one curve for every ALTRAD8UD board ("match srv4/srv3"), and gunbc.bmc.altrad8ud_fan_program declares,
-// checks and writes it; gunbc.bmc.bmc_fan_converge, gunbc.bmc.bmc_intent (fleet_bmc_valid_state and its
-// 5-step curve) and the alignment/projection modules were deleted in that change. FleetFanPolicy says
-// FirmwareAutomatic, which the ALTRAD8UD boards no longer run, so the two disagree until the write change
-// derives the per-family program from one fleet policy; the OpenBMC route in
-// gunbc.fleet.fleet_fan_converge_routes already names altrad8ud_fan_program as its write and readback.
-//
-// ADMISSION PRECEDES EVERYTHING: the desired control is admitted for the family first, so an
-// inexpressible target can never be Noop or Converged by happening to equal an observation.
-// SUBJECT IDENTITY IS THE BOUND HOST, NOT A CALLER STRING: an observation is sealed and carries the
-// gunbc.machine_intake.fan_observe FanObserveHost (host identity, controller endpoint, observed firmware
-// family, account) plus a read receipt (attempt ordinal and the raw response hash). The family comes off
-// the subject, never a separate argument. A decision is sealed and carries its subject, desired control
-// and outcome, and Noop alone carries the deciding receipt; the standing CONSUMES the decision, so no
-// separately authored deciding id exists. Every standing arm names its host. Remaining frontier: the adapter that mints the receipt
-// from a wire read; until it lands the observation mint is sealed to named terminal fixtures (see
-// fleet_fan_observed), so standings here are over SUPPLIED evidence.
-
 type FleetFanReadReceipt {
   attempt: Int
   raw_response: ContentHash
@@ -64,10 +28,6 @@ type FleetFanObserved sole_constructor {
   reading: FleetFanReading
 }
 
-// THE ONLY MINT OF AN OBSERVATION. It is sealed to NAMED callers: the named terminal fixtures. There is
-// no production mint yet: gunbc.fleet.fleet_fan_wire_read is a pure decoder over supplied bodies and
-// mints nothing; the mint is the future reader of the actual operation observations
-// (fleet_fan_wire_read_adapter_frontier), which joins this roster when it exists.
 fn fleet_fan_observed(subject: FanObserveHost, receipt: FleetFanReadReceipt, reading: FleetFanReading) -> FleetFanObserved
   admit_callers: [
     decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "read"),
@@ -76,8 +36,6 @@ fn fleet_fan_observed(subject: FanObserveHost, receipt: FleetFanReadReceipt, rea
   FleetFanObserved { subject: subject, receipt: receipt, reading: reading }
 }
 
-// THE DECIDING RECEIPT EXISTS ONLY ON NOOP, which is minted only for an observation of the SAME
-// subject, so a foreign or refused observation's receipt can never be a decision's deciding read.
 type FleetFanOutcome
   = FleetFanNoop { deciding: FleetFanReadReceipt }
   | FleetFanRefuse { cause: NonEmptyStr }
@@ -88,7 +46,6 @@ type FleetFanDecision sole_constructor {
   outcome: FleetFanOutcome
 }
 
-// THE SUCCESSFUL ARM IS SEALED: Converged carries evidence minted only by fleet_fan_standing.
 type FleetFanConvergedEvidence sole_constructor {
   host: HostIdentity
   control: FleetFanControl
@@ -113,10 +70,6 @@ fn fleet_fan_family_of(subject: FanObserveHost) -> BmcFirmwareFamily {
   subject.observation.identity.firmware.family
 }
 
-// WHAT A FAMILY'S UPSTREAM CAN EXPRESS. Automatic is the firmware default and every family has it.
-// A held floor is refused unless the family's upstream is read to express it: MegaRAC by its closed
-// admitted-wire set, OpenBMC until its phosphor zone-floor expressibility is read (a typed bet,
-// gunbc.design_argument::epistemic_humility, so the answer is a refusal and not a guess).
 fn fleet_fan_family_refusal(family: BmcFirmwareFamily, control: FleetFanControl) -> NonEmptyStr? {
   match control {
     FirmwareAutomatic => Absent
@@ -134,17 +87,12 @@ fn fleet_fan_family_refusal(family: BmcFirmwareFamily, control: FleetFanControl)
   }
 }
 
-// SAME SUBJECT = same host identity, same controller endpoint, same observed family.
 fn fleet_fan_same_subject(a: FanObserveHost, b: FanObserveHost) -> Bool {
   host_identity_eq(a: a.host, b: b.host)
     && a.observation.endpoint == b.observation.endpoint
     && fleet_fan_family_of(subject: a) == fleet_fan_family_of(subject: b)
 }
 
-// A DIVERGENCE CAN ONLY BE CLOSED BY THE FAMILY'S CONVERGE ROUTE, so the refusal names what that route
-// lacks: the family's own read obligation when the route is unbound (MegaRAC today), and the missing
-// FleetFanControl projection when it is bound (OpenBMC). The route per family is the single authority
-// of gunbc.fleet.fleet_fan_converge_routes; nothing here restates it.
 fn fleet_fan_no_projection(family: BmcFirmwareFamily) -> NonEmptyStr {
   match fan_converge_route_for_family(family: family) {
     ConvergeRouteUnbound { authority: _, read_obligation: o } => o
@@ -185,14 +133,6 @@ fn fleet_fan_refusal_standing(decision: FleetFanDecision, cause: NonEmptyStr) ->
   FleetFanRefused { host: decision.subject.host, cause: cause }
 }
 
-// THE STANDING IS DECISION-GATED AND CONSUMES THE DECISION AND A READBACK. A Refuse decision can
-// never become Converged: it is a Refused standing carrying the decision's own cause. Only a Noop
-// decision (same subject, its own deciding receipt) lets a readback be judged, and independence is
-// that readback's attempt ordinal strictly after the deciding receipt, for the same subject. There
-// is no parameter an apply result could be passed in. This is CONTROL-STATE standing: it speaks of
-// FleetFanControl, not of the whole FleetFanPolicy revision (guard), so a
-// consumer re-reads the current policy authority afresh and does not take this as proof that a
-// policy revision was admitted.
 fn fleet_fan_standing(decision: FleetFanDecision, readback: FleetFanObserved) -> FleetFanConvergenceStanding {
   match decision.outcome {
     FleetFanRefuse { cause: why } => fleet_fan_refusal_standing(decision: decision, cause: why)
@@ -217,14 +157,6 @@ fn fleet_fan_standing(decision: FleetFanDecision, readback: FleetFanObserved) ->
   }
 }
 
-// THE FIRST CONSUMER IS TWO TRIGGERS, SO TWO ROWS, each bound to the exact declaration whose appearance
-// retires it. Until then fleet_fan_decide and fleet_fan_standing execute only in
-// test.claim.fleet_fan_converge_witness, over supplied evidence. A host merely appearing in the
-// managed-host registry retires neither row.
-// (1) the boot admission gate reads FleetFanConvergenceStanding as a CONSUMER, never a writer, after the
-// post-power-on fan read lands;
-// (2) a wire-read adapter mints FleetFanObserved from a real BMC response, retiring the sole-constructor
-// admission to the witness.
 data fleet_fan_boot_gate_ref: DeclarationRef = decl_ref(module_path: "gunbc.fleet.fleet_fan_boot_gate", decl_name: "fleet_fan_boot_admission")
 
 data fleet_fan_wire_read_ref: DeclarationRef = decl_ref(module_path: "gunbc.fleet.fleet_fan_megarac_reader", decl_name: "megarac_fan_observation_read")

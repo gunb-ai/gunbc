@@ -19,8 +19,6 @@ import extdeps.bmc.access_profile { RedfishRoute }
 import gunbc.machine_intake.access { BootDeliveryTarget, ControllerAddressedTarget, same_boot_delivery_target }
 import gunbc.boot_artifact_delivery { BootControlTarget, BootFromRemovableMedia, BootControlRouteBasis, BootControlRouteOnController }
 
-// The transport binds the PATCH and its subsequent GET to the same controller
-// and ComputerSystem. The response belongs to one invocation of that pair.
 type NbdPostSetReading sole_constructor {
   recipient: BootDeliveryTarget
   system_locator: NonEmptyStr
@@ -87,8 +85,6 @@ fn nbd_boot_system_readback(system_locator: NonEmptyStr, body: String) -> NbdBoo
   }
 }
 
-// Accept one same-origin Systems member. Percent escapes, dot segments, query,
-// fragment and a second path component are not controller locators.
 fn nbd_system_locator_admitted(locator: NonEmptyStr) -> Bool {
   let parts = split(s: locator as String, delimiter: "/")
   match list_head(xs: skip(xs: parts, n: 4)) {

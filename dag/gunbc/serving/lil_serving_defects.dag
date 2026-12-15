@@ -4,37 +4,6 @@ import std.types { Bool, List, NonEmptyStr }
 import std.list { first_where }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-// WHAT THE local-inference-lab (lil) vLLM IMAGE ACTUALLY DOES ON srv1 WHEN IT IS ASKED FOR THREE
-// CONFIGURATIONS IT HAS NEVER BEEN QUALIFIED FOR — a first-party read of the running image.
-//
-// WHY IT SITS IN gunbc.serving AND NOT IN extdeps. gunbc.design_argument::external_upstreams is explicit:
-// "observations this repository makes are receipts in the observing layer, never facts of the upstream,"
-// and a generic hub "may not ... store consumer coverage state." These four rows are exactly such
-// observations — readings THIS repository took at srv1 on 2026-11-08 (the exact error strings were read from
-// the container's own log and from the launcher and replica-proxy source inside the running lil-flash-next
-// container, not relayed), keyed to one host and its image build. That is a receipt in the observing layer,
-// which is where this module lives, alongside the sibling srv1 serving observations
-// (gunbc.serving.flash_next_image_capability_observation). It is deliberately NOT in extdeps: the fact that
-// the launcher, the b12x kernels, LMCache and vLLM are upstream code makes these an OBSERVATION of an
-// external artifact taken by us, not a version-scoped FACT of the upstream, and extdeps.<upstream> may carry
-// only the latter. The build/certification contract stays in extdeps.vllm.local_inference_lab_build; the
-// arch-keyed capability matrix stays in gunbc.serving.flash_next_image_capability_observation. `standing`
-// names where this repository read each row, rather than a transcribed obligation.
-//
-// WHY EACH ROW CARRIES ITS EXACT ERROR STRING RATHER THAN A PARAPHRASE. The operator's item list
-// arrived with cells truncated; the whole point of these rows is that a gap was filled by READING srv1,
-// never by guessing. A witness (test.claim.serving.lil_serving_defects_witness) asserts each row still
-// carries the verbatim substring that was read, so a later edit that softens or invents the wording is
-// refused. The strings are quoted descriptions of an external artifact (like the capability module's
-// `b12x_sm120_only` and `ple_needs_b12x` data), naming vLLM/b12x/LMCache source paths — external
-// symbols, not repository symbols — which is exactly the kind of report a `data ... : NonEmptyStr` carries.
-//
-// WHAT IS NOT CLAIMED. These are single-occurrence reads at one host on one image build, not a claim
-// that the config is broken on every host. They are also NOT filed under gunbc.recurring_failure_mode:
-// that ledger's `RecurringFailureMode` carries a `rung: RungReading` over the compiler's guarantee
-// ladder — it enumerates THIS compiler's own defect classes, not fleet serving failures — so a vLLM
-// runtime hang has no home there and forcing one would misrepresent the ladder.
-
 type LilServeComponent
   = B12xPcieAllReduce
   | LilLauncher
@@ -42,8 +11,6 @@ type LilServeComponent
   | LmCacheRecurrentConnector
   | LilReplicaProxy
 
-// Where a fix is owed and where it would be reported. The report is NOT opened from this repository:
-// filing it is outward-facing and is handed back to the operator/parent as a draft.
 type LilServingDefect {
   identity: NonEmptyStr
   component: LilServeComponent
@@ -56,23 +23,8 @@ type LilServingDefect {
   receipt: NonEmptyStr
 }
 
-// THE RECEIPT, named once. Every row points at this read: the srv1 containers' own log and the source
-// read inside the running container, on the 2026-11-03-19-54-02 lil image (vLLM build string
-// 0.1.dev22105+g5009fa56b, present verbatim in each defect log).
 data srv1_lil_defect_receipt: NonEmptyStr = "srv1 (nvjet1), 2026-11-08: read from ~/lil/serve/serve.log and from /opt/lil/runtime/*.py inside the running lil-flash-next container, image docker.iot-bots.li:5555/local-inference-lab:2026-11-03-19-54-02 (vLLM 0.1.dev22105+g5009fa56b), two RTX PRO 6000 Blackwell SM120 with no GPU P2P" as NonEmptyStr
 
-// EACH ROW IS A NAMED DECLARATION, and the launch guard binds its defects BY NAME (review 92374):
-// srv1_serving_replica_layout.srv1_launch_admission references these rows as declarations, so renaming or
-// deleting one is a COMPILE ERROR at the guard — never a silently-missed string lookup that lets an unsafe
-// launch through. Retiring a defect after its fix lands is a deliberate act — remove the row AND its
-// consuming check together, enforced by the compiler — not a lookup that quietly answers Absent.
-
-// F24 — b12x PCIe all-reduce hangs TP=2 init on srv1, which has no GPU P2P. Both ranks logged the
-// all-reduce init failure (each retaining CUDA IPC ownership), the custom all-reduce was then
-// disabled for the missing P2P, and the surviving rank waited on a ONE-ELEMENT NCCL broadcast in
-// b12x's own failure-exchange path until the 600 s NCCL watchdog fired. The lil launcher sets the
-// off-switch only when --disable-custom-all-reduce is passed, so the rtx-pro-6000-pcie profile on a
-// P2P-less host has to be told by hand; the profile does not do it.
 data srv1_f24_b12x_tp2_hang_defect: LilServingDefect = LilServingDefect {
       identity: "srv1-f24-b12x-pcie-allreduce-tp2-hang" as NonEmptyStr,
       component: B12xPcieAllReduce,
@@ -85,10 +37,6 @@ data srv1_f24_b12x_tp2_hang_defect: LilServingDefect = LilServingDefect {
       receipt: srv1_lil_defect_receipt,
 }
 
-// F25 — NVFP4 main KV cache is not a target for qwen38-flash-next on this image. The launcher's
-// supported-KV allow-list is the literal set {fp8, fp8_e4m3}, so nvfp4 KV is refused before the
-// engine starts; pushed past the allow-list, vLLM itself refuses because the QSA attention path
-// only builds a BF16 or FP8 E4M3 main KV cache. FP8 is the floor, not a preference.
 data srv1_f25_nvfp4_kv_defect: LilServingDefect = LilServingDefect {
       identity: "srv1-f25-nvfp4-main-kv-unsupported" as NonEmptyStr,
       component: LilLauncher,
@@ -101,10 +49,6 @@ data srv1_f25_nvfp4_kv_defect: LilServingDefect = LilServingDefect {
       receipt: srv1_lil_defect_receipt,
 }
 
-// F26a — lil's own REPLICAS=2 mode (one container, two single-GPU servers) crashes the SECOND
-// engine: LMCache's recurrent-checkpoint connector asks the transfer context for checkpoint slot
-// views over a shared-memory region that the second process never registered. The first engine
-// brings up; the replica never does.
 data srv1_f26a_lmcache_replica_crash_defect: LilServingDefect = LilServingDefect {
       identity: "srv1-f26a-lmcache-replica-checkpoint-dma-crash" as NonEmptyStr,
       component: LmCacheRecurrentConnector,
@@ -117,12 +61,6 @@ data srv1_f26a_lmcache_replica_crash_defect: LilServingDefect = LilServingDefect
       receipt: srv1_lil_defect_receipt,
 }
 
-// F26b — the proxy lil puts in front of the replicas always dials them over plain HTTP. main()
-// accepts only --host/--port/--replica (no TLS material), and build_app hard-codes the http://
-// scheme for every upstream. When the replicas are given --ssl-keyfile/--ssl-certfile (as srv1
-// requires for its serving endpoints) the proxy speaks HTTP to a TLS listener and every forwarded
-// request fails; the proxy's own failure branch renders it as a 502 naming the client-side
-// 'Server disconnected' error.
 data srv1_f26b_replica_proxy_tls_defect: LilServingDefect = LilServingDefect {
       identity: "srv1-f26b-replica-proxy-plain-http-to-tls-replicas" as NonEmptyStr,
       component: LilReplicaProxy,
@@ -135,9 +73,6 @@ data srv1_f26b_replica_proxy_tls_defect: LilServingDefect = LilServingDefect {
       receipt: srv1_lil_defect_receipt,
 }
 
-// The roster of standing receipts, assembled from the named declarations above. Consumers that must be
-// tie-by-name to a SPECIFIC defect (the launch guard) reference the named rows directly; this list is for
-// enumeration (the witness over every row, the frontier's coverage count).
 fn srv1_lil_serving_defect_rows() -> List<LilServingDefect> {
   [
     srv1_f24_b12x_tp2_hang_defect,
@@ -162,12 +97,6 @@ fn defect_by_identity(rows: List<LilServingDefect>, identity: NonEmptyStr) -> Li
     r.identity == identity
   })
 }
-
-// THE ONE FACT THAT MAKES REPAIR WORTH FILING, stated once and typed. Whether a repaired REPLICAS=2 would
-// recover the second replica's host-RAM PLE table is a host-budget question, not prose here: it is carried as
-// the ByteSize srv1_replica_host_budget ple_pinned in gunbc.serving.srv1_serving_replica_layout, whose comment
-// records that this image lacks VLLM_PLE_SHARED_TABLE_DIR so the saving is NOT budgeted (one PLE copy per
-// replica). This module keeps only the defect rows and their receipts.
 
 
 data lil_serving_defects_frontier: DissolutionCondition = unbound_dissolution(

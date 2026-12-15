@@ -20,19 +20,10 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// netplan was entirely unmodeled before this — zero occurrences corpus-wide — and its absence is
-// why the fleet model can RECORD an address without saying whether a host holds it.
-// gunbc.fleet.fleet_intent_network carries srv1..srv4's addresses as NetworkEndpoint rows, topology
-// facts: what the address IS, not that the host has it. netplan decides the latter, so the ensure
-// side of host networking has nowhere to live until this module exists. This is the applier half
-// of the writer/applier pair whose fusion produced a wrong diagnosis on srv4 (see
-// extdeps.cloud_init.cloud_init).
 data netplan_config_dir: NonEmptyStr = "/etc/netplan"
 
 type NetplanRenderer = SystemdNetworkd | NetworkManager
 
-// netplan-yaml "Properties for all device types", `renderer`: "Instructs the backend ... Use
-// networkd or NetworkManager". These two words are the whole domain.
 fn netplan_renderer_wire(r: NetplanRenderer) -> NonEmptyStr {
   match r {
     SystemdNetworkd => "networkd" as NonEmptyStr
@@ -40,12 +31,6 @@ fn netplan_renderer_wire(r: NetplanRenderer) -> NonEmptyStr {
   }
 }
 
-// THE applier fact, the counterpart to cloud-init's writer fact. netplan reads EVERY *.yaml under
-// /etc/netplan at boot, merges them in lexical order, and renders the result to its backend — with
-// no knowledge of or dependency on which process wrote any of them. A file whose generator has been
-// uninstalled, disabled, or deleted is applied exactly as a hand-written one is. That is the whole
-// content of the inference the srv4 diagnosis got wrong, stated positively so it can be consumed
-// rather than merely warned about.
 type NetplanConfigWriter
   = WrittenByCloudInit
   | WrittenByInstaller
@@ -60,23 +45,6 @@ type NetplanConfigFile {
 fn netplan_file_is_applied(f: NetplanConfigFile) -> Bool {
   true
 }
-
-// Deliberately total, and deliberately ignoring its argument's writer field. It is the exact
-// proposition the srv4 misdiagnosis denied: presence in /etc/netplan is sufficient for application,
-// and the writer is irrelevant. Writing it as a total function makes the writer-dependent version
-// unwritable in any consumer routing through here, and gives the RED control in
-// gunbc.host.host_network_diagnosis something concrete to contradict. If netplan ever gains a genuine
-// non-application case — a malformed file the renderer rejects, say — this becomes a real fold with
-// a typed refusal, a change to THIS module rather than to every consumer with its own rule.
-
-// Link state is the axis netplan CANNOT influence, and separating it lets a diagnosis point at the
-// right layer. An interface netplan has configured is administratively UP with a real qdisc;
-// whether it has CARRIER is a fact about the cable, the switch port and the PHY. The two are
-// independently observable and were observed to disagree on srv4 (2026-07-25): enP3p3s0f1 read
-// <NO-CARRIER,BROADCAST,MULTICAST,UP> with qdisc mq — configured and applied, no link partner —
-// while its unused siblings read <BROADCAST,MULTICAST> with qdisc noop, the look of an interface
-// no configuration mentions. The two shapes are easy to confuse by eye and mean opposite things
-// about whether the model did its job, hence separate variants rather than one 'down' flag.
 
 type InterfaceAdminState
   = AdminUpConfigured
@@ -109,27 +77,12 @@ fn interface_has_link(o: InterfaceObservation) -> Bool {
   }
 }
 
-// ── THE NETWORKMANAGER YAML BACKEND: WHICH LAYER PERSISTS A PROFILE ────────────────────────────
-//
-// netplan.readthedocs.io/en/stable/netplan-everywhere/ ("NetworkManager YAML settings back end"):
-// on Ubuntu, NetworkManager stores a connection profile it creates or modifies as netplan YAML,
-// /etc/netplan/90-NM-<uuid>.yaml, carrying every keyfile setting netplan has no native key for under
-// `networkmanager: passthrough:`; `netplan generate` renders that YAML into a keyfile under
-// /run/NetworkManager/system-connections/netplan-NM-<uuid>-<name>.nmconnection, which is what
-// NetworkManager loads. The /run keyfile is a PROJECTION regenerated from the YAML: an edit made to it
-// directly is lost on the next generate, while an edit through NetworkManager (nmcli connection
-// modify) is written back to the YAML. Read on spark-2196 (srv12) 2026-10-05 ~16:55Z by
-// valiant-crab-775: the Wi-Fi profile's FILENAME is that /run keyfile, /etc/NetworkManager/
-// system-connections is empty, the YAML carries `wifi.powersave` '2' and the /run keyfile powersave=2.
 data netplan_nm_generated_profile_prefix: NonEmptyStr = "/run/NetworkManager/system-connections/netplan-" as NonEmptyStr
 
 fn netplan_nm_profile_yaml_path(uuid: NonEmptyStr) -> NonEmptyStr {
   join([netplan_config_dir as String, "/90-NM-", uuid as String, ".yaml"], "") as NonEmptyStr
 }
 
-// WHERE A PROFILE'S SETTINGS PERSIST, decided from the file NetworkManager loaded it from. A /run
-// profile that netplan did not generate is runtime-only: nothing regenerates it and it is gone at
-// reboot, so a setting converged there is not persisted anywhere.
 type NmProfilePersistence
   = PersistedByNetplanYaml { yaml: NonEmptyStr, definition: NonEmptyStr }
   | PersistedByKeyfile { path: NonEmptyStr }
@@ -142,28 +95,6 @@ fn nm_profile_persistence(uuid: NonEmptyStr, filename: NonEmptyStr) -> NmProfile
   else { PersistedNowhere { path: filename } }
 }
 
-// THE 90-NM FILE IS ONE INPUT, NOT THE AUTHORITY. netplan-yaml (netplan.readthedocs.io/en/stable/
-// netplan-yaml/, "General structure"): netplan reads every *.yaml under /lib/netplan, /etc/netplan and
-// /run/netplan; a file in /run shadows a same-named file in /etc, which shadows /lib; the surviving
-// files are applied in lexicographic order of name, a later file's keys overriding an earlier file's.
-// So what the next `netplan generate` renders for the profile is the MERGED value, and a later file
-// (say 99-override.yaml) can override 90-NM-<uuid>.yaml or supply a key that file omits. The 90-NM
-// path is kept as PROVENANCE (which file NetworkManager wrote), never as the verdict.
-//
-// netplan get (netplan.readthedocs.io/en/stable/netplan-get/): "Get a setting by specifying a nested
-// key like 'ethernets.eth0.addresses', or 'all'", answered from netplan's parse of the merged
-// configuration and printed as YAML. Read on spark-2196 (srv12, netplan.io 1.1.2-8ubuntu1~24.04.2) as
-// root 2026-10-05 by valiant-crab-775:
-//   - the profile's definition is `NM-<uuid>` under `wifis`, and its passthrough is PER ACCESS POINT:
-//     `wifis.NM-<uuid>.access-points.<ssid>.networkmanager.passthrough` printed one key per line,
-//     quoted (`wifi.powersave: "2"`, `connection.auth-retries: "0"`, ...), while
-//     `wifis.NM-<uuid>.networkmanager.passthrough` printed `null` and `...networkmanager` only uuid/name;
-//   - the key path splits on '.', so a dotted leaf (`...passthrough.wifi.powersave`) prints `null`:
-//     the whole passthrough map is asked for and the key looked up here;
-//   - ANY missing path prints `null` with exit 0, so `null` cannot distinguish a wrong path from an
-//     absent setting. A consumer must refuse `null` as unread, never read it as defaults; and since the
-//     path is built from the definition id and the SSID, both come from the active profile, and an SSID
-//     the dotted path cannot address (one containing '.') is refused rather than mis-addressed.
 fn netplan_nm_definition_id(uuid: NonEmptyStr) -> NonEmptyStr {
   join(["NM-", uuid as String], "") as NonEmptyStr
 }
@@ -178,15 +109,10 @@ fn netplan_get_wifi_access_point_passthrough_argv(definition: NonEmptyStr, ssid:
   ["netplan", "get", join(["wifis.", definition as String, ".access-points.", ssid as String, ".networkmanager.passthrough"], "")]
 }
 
-// A passthrough key in the MERGED passthrough subtree, as the word netplan prints (quotes stripped).
-// The key absent from the merged subtree is its own reading: no layer supplies it, so the generated
-// keyfile omits it and NetworkManager applies its default. Absent from one FILE is not this reading.
 type NetplanPassthroughRead
   = PassthroughValue { word: String }
   | PassthroughKeyAbsent
 
-// Top-level keys only: the answer is the passthrough MAP, printed one key per line at column 0
-// (srv12, 2026-10-05), so an indented line belongs to some nested value and never names a key here.
 fn netplan_passthrough_value(yaml: String, key: NonEmptyStr) -> NetplanPassthroughRead {
   let pattern = join([key as String, ":"], "")
   let hits: List<String> = filter(split(s: yaml, delimiter: "\n"), l => starts_with(s: l, prefix: pattern))
@@ -199,19 +125,6 @@ fn netplan_passthrough_value(yaml: String, key: NonEmptyStr) -> NetplanPassthrou
   }
 }
 
-// ── A NETPLAN DOCUMENT AS A VALUE ───────────────────────────────────────────────────────────────
-//
-// The subset of netplan-yaml (netplan.readthedocs.io/en/stable/netplan-yaml/) the fleet writes, as
-// one value with one renderer, so every consumer that writes a netplan file spells the keys once.
-// `match`: "This selects a subset of available physical devices by various hardware properties ...
-// name ... macaddress: Device's 6-byte permanent MAC address in the form 'XX:XX:XX:XX:XX:XX'". A
-// definition with a match is a physical device whose kernel name is whatever enumeration gave it,
-// which is why a MAC match is the stable selector on a board whose enumeration moves (see
-// gunbc.host.host_primary_network_observed). `dhcp4-overrides: route-metric`, `mtu`, `link-local`
-// ("Configure the link-local addresses to bring up. Valid options are 'ipv4' and 'ipv6'"; an empty
-// list brings up none) and `optional` ("the system will not wait for it to come online at boot")
-// are the device properties of the same page. Keys are emitted in one fixed order, and a key whose
-// value is netplan's default is omitted, so one value has one document.
 type NetplanMatch
   = MatchByName { name: NonEmptyStr }
   | MatchByMacAddress { mac: Eui48Address }
@@ -247,10 +160,6 @@ fn netplan_link_local_wire(l: NetplanLinkLocal) -> String {
   }
 }
 
-// THE DOCUMENT IS A YamlValue AND THE YAML IS extdeps.languages.yaml's TO WRITE. The keys and their
-// order are netplan's; the encoding -- indentation, quoting, flow or block -- is the emitter's, which
-// writes a value only in a form its own reader reads back as that value and refuses the rest with a
-// path, so no netplan consumer spells YAML syntax.
 fn netplan_match_value(m: NetplanMatch) -> YamlValue {
   match m {
     MatchByName { name: n } => yaml_mapping(entries: [kv(key: "name", value: yaml_string(s: n as String))])
@@ -317,41 +226,14 @@ fn netplan_document_rendering_wire(r: NetplanDocumentRendering) -> String {
   }
 }
 
-// ── netplan try, AS THE INSTALLED SOURCE BEHAVES ────────────────────────────────────────────────
-//
-// netplan-try(8): "takes a netplan(5) configuration, applies it, and automatically rolls it back if
-// the user does not confirm the configuration within a time limit ... A configuration can be
-// confirmed or rejected interactively or by sending the SIGUSR1 or SIGINT signals", default
-// timeout 120 seconds. The facts below go past the manual and were read from netplan.io
-// 1.1.2-8ubuntu1~24.04.1's own source on srv1 (2026-10-25: netplan_cli/cli/commands/try_command.py,
-// netplan_cli/configmanager.py, netplan_cli/terminal.py). They were read, not executed.
-//
-// WHAT A REVERT RESTORES. ConfigManager.revert copies back only the RENDERED backend directories,
-// /run/systemd/network and /run/NetworkManager/system-connections, and unlinks a --config-file copy.
-// It never restores the YAML it read, even though backup() copies /etc/netplan, so a try that times
-// out leaves whatever YAML it applied in place for the next generate or boot. A caller must keep
-// the tried YAML somewhere a revert does not depend on (a /run/netplan shadow, wiped at boot) and
-// remove it itself.
 data netplan_try_revert_restores: List<NonEmptyStr> = ["/run/systemd/network" as NonEmptyStr, "/run/NetworkManager/system-connections" as NonEmptyStr]
 
 data netplan_try_default_timeout: Second = second(count: 120)
 
-// The ready stamp is touched after the apply and before the wait, as the signal that a confirmation
-// will be heard (try_command.py touch_ready_stamp, for netplan-dbus).
 data netplan_try_ready_stamp_path: NonEmptyStr = "/run/netplan/netplan-try.ready" as NonEmptyStr
 
-// CONFIRMATION IS A LINE ON STDIN, AND STDIN MUST BLOCK. Terminal.get_confirmation_input loops on
-// select([stdin], 1s) and a non-blocking read, counting one second per pass, and accepts when the
-// read returns exactly "\n". A stdin at end-of-file (/dev/null, a unit's default, a non-terminal ssh
-// leg) is always readable and reads "", so every pass returns at once: the timeout passes in
-// milliseconds and the try reverts before anyone can confirm. A FIFO with a writer held open blocks
-// select until a line arrives.
 data netplan_try_confirmation_line: String = "\n"
 
-// THE OUTCOME IS ON STDOUT ONLY: command_try prints "\nConfiguration accepted." on InputAccepted and
-// "\nReverting." on rejection, timeout or an error during apply, and exits 0 either way. A
-// configuration it cannot revert (a non-trivial bridge or bond) is refused before any apply with
-// "Please carefully review the configuration and use 'netplan apply' directly." and exit EX_CONFIG.
 data netplan_try_accepted_text: String = "Configuration accepted."
 data netplan_try_reverting_text: String = "Reverting."
 data netplan_try_not_revertable_text: String = "use 'netplan apply' directly"
@@ -373,9 +255,6 @@ fn netplan_try_argv(timeout: Second) -> List<String> {
   ["netplan", "try", "--timeout", to_string(second_count(s: timeout))]
 }
 
-// A /run/netplan file shadows a same-named /etc/netplan file (netplan-yaml "General structure"), so
-// a document holding only the version key removes another file's definitions from the merge without
-// touching it.
 fn netplan_empty_document_rendering() -> NetplanDocumentRendering {
   render_netplan_value(v: yaml_mapping(entries: [kv(key: "network", value: yaml_mapping(entries: [kv(key: "version", value: yaml_int(n: netplan_version))]))]))
 }

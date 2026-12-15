@@ -13,9 +13,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// Reading: ECMA-262 owns the expression forms below (StringLiteral, ArrayLiteral, ObjectLiteral,
-// CallExpression, the comma-separated ArgumentList). Only the forms an emitter needs to write data are
-// rows here; a form not listed is not yet modelled, never approximated.
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef { declaration: DeclarationRef {
     module_path: "extdeps.languages.ecmascript.emit", decl_name: "EsExpr", field: WholeDeclaration
@@ -39,9 +36,6 @@ type EsExpr
   | EsArray { elements: List<EsExpr> }
   | EsObject { members: List<EsMember> }
 
-// A StringLiteral is a JSON string for every code point an emitter writes: JSON is a subset of ECMAScript
-// string literals since ES2019 (tc39 proposal-json-superset), so the escaping authority stays
-// extdeps.languages.json.emit and is not restated.
 fn es_string_literal(s: String) -> String {
   join(["\"", escape_json_string(s: s), "\""], "")
 }
@@ -63,8 +57,6 @@ fn es_text(e: EsExpr) -> String {
   }
 }
 
-// Punctuators of the forms above, for text whose members continue on following lines and so cannot be one
-// inline EsExpr. The deck's line layout is whitespace around these; the tokens are the grammar's.
 data es_lbrace: String = "{"
 data es_rbrace: String = "}"
 data es_lbracket: String = "["
@@ -84,7 +76,6 @@ fn es_property_key(key: String) -> String {
   concat(key, ":")
 }
 
-// An ArgumentList element, ArrayLiteral element or PropertyDefinition followed by its separator.
 fn es_separated(e: EsExpr) -> String {
   concat(es_text(e: e), ",")
 }

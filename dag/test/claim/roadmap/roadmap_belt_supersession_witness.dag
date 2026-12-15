@@ -1,20 +1,5 @@
 module test.claim.roadmap.roadmap_belt_supersession_witness
 
-// THE LEGACY CONVERSION AND THE CORRECTIVE SUPERSESSION (parent ruling on gunbc#13402: no re-seed;
-// the corrective squash goes into head 2 and records the correction). The scene is srv2's
-// shell-typed-invocation built by the production verbs and aged through a real v8 document
-// (test.fixture.legacy_intake_scene). Claims, at the interfaces they are about:
-//   * the conversion types the pre-intake line in place and the stale standings are then TYPED --
-//     IntegratesStale for head 2 with no spawn origin read; an unobservable base refuses the whole
-//     conversion; a second run is the no-op;
-//   * the positive, over the NO-LAND ruling's upstream-added/worker-deleted path: the recapture of
-//     the stale work, superseding head 2, yields a CORRECTED MANIFEST -- src/new.dag absent (the
-//     worker deleted it on R1), src/other.dag the worker's -- and only then a clean line publishing
-//     from the R0..R1 advance;
-//   * one red per guard: an unrelated fresh capture (the ruling's silent-clean case), a commit that
-//     integrated nothing, an integration that is not stale, an integration already superseded, a
-//     source that is itself stale.
-
 import std.types { Bool, String, List, Int }
 import std.minted_identity { minted_id_ordinal }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -55,8 +40,6 @@ fn standing_text(repository: RepositoryEnvelope, head: Int) -> String {
   }
 }
 
-// BEFORE CONVERSION THE LINE IS UNDERIVABLE, NEVER CLEAN; AFTER IT, head 2 IS IntegratesStale --
-// from typed members alone, so no attempt is observed when a belt reads it.
 test fn the_conversion_types_the_stale_line_in_place() -> Bool {
   let before = match legacy_unconverted() {
     Absent => false
@@ -70,7 +53,6 @@ test fn the_conversion_types_the_stale_line_in_place() -> Bool {
   before && after
 }
 
-// A CANDIDATE WHOSE ATTEMPT BRANCHED FROM THE LINE'S OWN BASE CONVERTS ON BASE: the line is clean.
 test fn a_candidate_captured_on_its_lines_base_converts_clean() -> Bool {
   match legacy_converted(observed: legacy_observed(c1: legacy_r0_hex, c3: legacy_r0_hex)) {
     Absent => false
@@ -78,8 +60,6 @@ test fn a_candidate_captured_on_its_lines_base_converts_clean() -> Bool {
   }
 }
 
-// AN UNOBSERVABLE CAPTURE BASE REFUSES THE WHOLE CONVERSION -- a half-typed line no reader could
-// stand on -- and a converted repository converts to nothing the second time.
 test fn the_conversion_refuses_unread_evidence_and_is_idempotent() -> Bool {
   let refused = match legacy_unconverted() {
     Absent => false
@@ -104,11 +84,6 @@ test fn the_conversion_refuses_unread_evidence_and_is_idempotent() -> Bool {
   refused && idempotent
 }
 
-// THE POSITIVE: stale -> superseded -> publishable, ASSERTED ON THE TREE. The corrective commit c7 is
-// head 2's child; its manifest is the recapture merged into c0 (the line before the stale
-// integration), so the path the worker deleted on R1 is absent although R1 added it, the path the
-// worker modified carries the worker's bytes, and the path upstream changed carries R1's bytes -- the
-// change the stale tree lacked. Only after that does the line read clean.
 fn corrected_paths(repository: RepositoryEnvelope, head: RepositoryCommitRef) -> List<String> {
   match commit_at_reference(commits: repository.commits, reference: head) {
     Absent => []
@@ -180,10 +155,6 @@ fn supersession_refusal(scene: RepositoryEnvelope, source: Int, supersedes: Int)
   }
 }
 
-// THE RULING'S SILENT-CLEAN CASE REFUSES: c6 is fresh, on the right line, and leaves src/new.dag present
-// -- an ordinary merge would take it without conflict -- but it is not a capture of the stale work.
-// And a source that is not a capture at all (c4, the intake advance) is refused as one: supersession
-// reads work only through an admitted capture.
 test fn an_unrelated_fresh_source_cannot_supersede_the_stale_integration() -> Bool {
   match legacy_corrective_scene() {
     Absent => false
@@ -201,7 +172,6 @@ test fn a_supersession_from_a_stale_source_refuses() -> Bool {
   }
 }
 
-// A FRESH INTEGRATION IS NOT STALE, AND A SUPERSEDED ONE IS NOT SUPERSEDED TWICE.
 test fn a_supersession_of_a_fresh_or_already_superseded_integration_refuses() -> Bool {
   match legacy_corrective_scene() {
     Absent => false
@@ -271,8 +241,6 @@ fn fanin_route(scene: RepositoryEnvelope, source: Int, supersedes: Int) -> Strin
   }
 }
 
-// THE RECAPTURE OF THE STALE ATTEMPT IS THE SOURCE fanin_correct_integration ADMITS -- the route,
-// not only the corrected tree. c5 captures work {n, 1}, the same unit the stale capture c1 recorded.
 test fn a_recapture_of_the_stale_attempts_work_is_admitted_as_the_corrective_source() -> Bool {
   match legacy_corrective_scene() {
     Absent => false
@@ -280,7 +248,6 @@ test fn a_recapture_of_the_stale_attempts_work_is_admitted_as_the_corrective_sou
   }
 }
 
-// A FRESH CAPTURE OF A DIFFERENT ATTEMPT IS REFUSED AS THE SOURCE: same admission, named cause.
 test fn a_recapture_of_a_different_attempt_is_refused_as_work_mismatch() -> Bool {
   match legacy_corrective_scene() {
     Absent => false

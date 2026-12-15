@@ -80,13 +80,6 @@ import v2.test.claim.body_lowering.arrow_body_form_semantic_helpers {
   arrow_body_form_eval_int_type_node
 }
 
-// ArrowBodyForm contract witnesses: classification matrix, structural admission,
-// eval-entry population, eval dispatch through call, and RED mirrors that delete
-// one classifier arm each. Per-PR value oracle: arrow_body_form_eval_value_vertical_holds
-// (fixture + resolve path; no tokenize→parse→normalize module crossing). Batched
-// ingested-module value rows live in stern-wren-884's atom_body_discriminator receipt
-// (#8248) — extended here only after that PR merges to main.
-
 fn arrow_body_form_fixture_atom(identity: Symbol) -> Node {
   node_synthetic(
     kind: TypeNode { connective: Atom { identity: identity } },
@@ -94,8 +87,6 @@ fn arrow_body_form_fixture_atom(identity: Symbol) -> Node {
   )
 }
 
-// A nullary declared Arrow: the body form is the subject, and the nullary eval call below reaches it
-// with no arity question in the way.
 fn arrow_body_form_fixture_arrow_with_body(body: Node) -> Node {
   let signature = declared_signature(params: [], source: arrow_body_form_fixture_atom(identity: ^arrow_body_form_domain))
   node_synthetic(
@@ -143,12 +134,6 @@ fn arrow_body_form_zero_arrow_fixture() -> Optional<Node> {
   }
 }
 
-// The add-arrow fixture reaches `resolve` through the admission door, never as a raw
-// `Node`. `resolve` declares `tree: NormalizedTree`, and BL-1 sealed that carrier so the
-// only way in is `admit_normalized_tree`; a fixture that reached past it would plant the
-// wrapper-payload conflation this witness population exists to keep out. The `Rejected`
-// arm FAILS the witness rather than skipping it — an unadmittable fixture is a defect in
-// the fixture, not a reason to report green.
 fn abf_admitted_add_arrow_tree() -> Outcome<NormalizedTree> {
   admit_normalized_tree(import_bindings: no_import_bindings(), imported_modules: no_imported_modules(), type_declaration_kinds: no_type_declaration_kinds(), type_declaration_modifiers: no_type_declaration_modifiers(), test_markers: test_marker_channel_empty(), root: dag_add_arrow_with_body_node(), diagnostics: None)
 }
@@ -217,9 +202,6 @@ test fn arrow_body_form_classify_computation_transform_holds() -> Bool {
   }
 }
 
-// A BODY THAT IS ITSELF AN ARROW IS A FUNCTION VALUE: it classifies FunctionValueBody, the outer
-// Arrow is well-formed exactly when the inner one is (its own Arrow arm is the only check), and eval
-// refuses it by the eval-entry population rather than dispatching into it.
 fn arrow_body_form_fixture_function_value_body() -> Node {
   arrow_body_form_fixture_arrow_with_body(
     body: arrow_body_form_fixture_atom(identity: ^arrow_body_form_atom_body)
@@ -256,8 +238,6 @@ test fn arrow_body_form_function_value_refused_eval_entry_holds() -> Bool {
   !arrow_body_admits_eval_entry(form: FunctionValueBody)
 }
 
-// THE MUTATION CONTROL: production admits a function-value body; the mirror with the
-// FunctionValueBody arm deleted refuses the same body.
 test fn arrow_body_form_function_value_body_admitted_structurally_holds() -> Bool {
   arrow_body_form_admits_body_with_mirror(
     target: arrow_body_form_fixture_function_value_body(),
@@ -416,18 +396,10 @@ test fn arrow_body_form_match_body_refused_eval_entry_holds() -> Bool {
   }
 }
 
-// ── a resolved declaration reference is an arrow body in its own right ─────────────────────────
-// `data d: D = A` lowers to a nullary Arrow whose body is the initializer, and resolve mints the
-// reference A as v2.std.qualified_name declaration_reference_node. Before DeclarationReferenceBody the
-// classifier read that Conj as a record construct whose first field did not target an Atom, so every
-// module holding such a declaration failed well_formed and eval refused all of its tests -- the
-// native lane canary v2.test.native_lane_smoke, refused eval_rejected_invalid_node (2026-09-26).
-
 fn abf_declaration_reference() -> Node {
   declaration_reference_node(qn: [^abf_module, ^abf_constructor], occurrence_id: OccurrenceSynthetic)
 }
 
-// The same shape under an authored label: a one-field record whose value is itself a record.
 fn abf_reference_shaped_record() -> Node {
   node_synthetic(
     kind: TypeNode { connective: Conj },
@@ -453,8 +425,6 @@ test fn arrow_body_form_declaration_reference_arrow_well_formed_holds() -> Bool 
   well_formed(n: arrow)
 }
 
-// THE MUTATION: the classifier with the arm deleted reads the reference as a record construct and
-// refuses it -- the fault the canary observed.
 test fn arrow_body_form_RED_no_declaration_reference_refuses_reference_body_holds() -> Bool {
   arrow_body_form_admits_body_with_mirror(
     target: abf_declaration_reference(),
@@ -466,10 +436,6 @@ test fn arrow_body_form_RED_no_declaration_reference_refuses_reference_body_hold
     )
 }
 
-// The marker, not the shape, makes a reference. The same one-edge Conj under an authored label is
-// a record construct whose first field does not target an Atom, and v2.std.node well_formed refuses
-// it itself -- so every gate that admits by well_formed refuses it, not only eval's (gunbc#12377
-// review 71638: with the label checked beside eval alone, the other gates admitted it).
 test fn arrow_body_form_reference_shape_without_marker_refused_holds() -> Bool {
   let arrow = arrow_body_form_fixture_arrow_with_body(body: abf_reference_shaped_record())
   (match classify_arrow_body_form(target: abf_reference_shaped_record()) {
@@ -479,8 +445,6 @@ test fn arrow_body_form_reference_shape_without_marker_refused_holds() -> Bool {
     && !well_formed(n: arrow)
 }
 
-// ...and it reaches a gate that is not eval: resolve admits a normalized tree only if it is well
-// formed, so the unmarked shape is refused there before any evaluator runs.
 fn abf_admitted_unmarked_reference_tree() -> Outcome<NormalizedTree> {
   admit_normalized_tree(import_bindings: no_import_bindings(), imported_modules: no_imported_modules(), type_declaration_kinds: no_type_declaration_kinds(), type_declaration_modifiers: no_type_declaration_modifiers(), test_markers: test_marker_channel_empty(), root: arrow_body_form_fixture_arrow_with_body(body: abf_reference_shaped_record()), diagnostics: None)
 }
@@ -496,21 +460,10 @@ test fn arrow_body_form_reference_shape_without_marker_refused_at_resolve_holds(
   }
 }
 
-// FLIPPED (v2.std.node arrow_body_admits_eval_entry): a declaration-reference body enters eval, and the
-// reference refuses or evaluates at its USE -- a `data` constant evaluates to its value
-// (v2.test.claim.compiler.data_reference_value drv_a_data_reference_is_typed_at_its_declared_type_and_evaluates_to_its_value), any other
-// declaration reference refuses with the binding-miss reason. The body's FORM is no longer the refusal.
 test fn arrow_body_form_declaration_reference_is_an_eval_entry_holds() -> Bool {
   arrow_body_admits_eval_entry(form: DeclarationReferenceBody)
 }
 
-// ---- D2: arrow_body_form_eval_runtime_int_equals totalization (non_fold_residue dissolve) ----
-// The hand fold used `_ => false` for every non-primitive RuntimeValue. It is now a total
-// match over the five inhabited carriers (the wildcard arm deleted with the fold), behaviour
-// identical. These fixtures + claims pin the swap: the RED cases assert the wildcard's old
-// false-result is preserved for a non-primitive (RuntimeUnit) and for a primitive that
-// encodes a DIFFERENT integer; the positive control asserts the primitive that encodes n
-// still gives true.
 fn arrow_body_fixture_primitive_encoding(n: Int) -> RuntimeValue {
   RuntimePrimitive {
     value: RuntimePrimitiveValue {
@@ -528,21 +481,15 @@ fn arrow_body_fixture_runtime_unit() -> RuntimeValue {
   }
 }
 
-// RED (discriminating): a NON-primitive RuntimeValue — one the old `_ => false` wildcard
-// absorbed — must still give false. If the totalized match mishandled a named arm (e.g. an
-// off-variant arm returned true, or the match regressed to a non-exhaustive form) this fails.
 test fn arrow_body_eval_runtime_int_non_primitive_is_false() -> Bool {
   arrow_body_form_eval_runtime_int_equals(value: arrow_body_fixture_runtime_unit(), n: 0) == false
     && arrow_body_form_eval_runtime_int_equals(value: arrow_body_fixture_runtime_unit(), n: 7) == false
 }
 
-// RED (discriminating): a primitive encoding a DIFFERENT integer than the one asked for
-// must give false (the magnitude mismatch branch). If `==` / decoding regressed this fails.
 test fn arrow_body_eval_runtime_int_different_integer_is_false() -> Bool {
   arrow_body_form_eval_runtime_int_equals(value: arrow_body_fixture_primitive_encoding(5), n: 7) == false
 }
 
-// Positive control: a primitive that encodes exactly n gives true (reflexive, on-branch).
 test fn arrow_body_eval_runtime_int_equal_integer_is_true() -> Bool {
   arrow_body_form_eval_runtime_int_equals(value: arrow_body_fixture_primitive_encoding(42), n: 42) == true
     && arrow_body_form_eval_runtime_int_equals(value: arrow_body_fixture_primitive_encoding(-3), n: -3) == true

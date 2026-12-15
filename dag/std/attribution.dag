@@ -29,23 +29,6 @@ import std.measure {
 }
 import std.observation { AttemptOccurrenceId }
 
-// TIME NOT ACCOUNTED FOR IS A SET COMPLEMENT, NEVER A SUBTRACTION. The tempting reduction is
-// parent_total minus the sum of the children, which produces a number under every input and is
-// wrong under most of them: children that overlap are counted twice so the remainder understates or
-// goes negative, children measured on a different clock are summed into a total that describes no
-// single timeline, and a child extending past its parent silently steals from a sibling. None of
-// those failures are visible in the answer — a subtraction always yields a plausible figure. So
-// unattributed time is computed as the complement of the UNION of the children within the parent's
-// extent, which forces every one of those conditions to be decided rather than absorbed: overlaps
-// merge into the union, a foreign clock refuses, and a child outside the parent refuses.
-//
-// The measured specimen this exists for: a floor batch reporting 2801s elapsed against 2076s of
-// summed per-row terms. Those are different universes — summed thread-time at adaptive width versus
-// elapsed wall — and their difference is not idle time. Subtracting them yields 725s of nothing.
-
-// A clock frame is carried ONCE for a whole attribution rather than per span, so a set of spans
-// mixing clocks has no representation. Comparing instants pairwise would let a mixed set exist and
-// be caught late; carrying one frame means the mixed set cannot be assembled.
 type ClockFrame {
   domain: ClockDomain
   basis: ClockBasis
@@ -68,9 +51,6 @@ fn nanosecond_le(a: Nanosecond, b: Nanosecond) -> Bool {
   nanosecond_count(n: a) <= nanosecond_count(n: b)
 }
 
-// An extent is built from the two instants actually recorded, so a caller cannot assemble one from
-// a begin and an end that never belonged to the same clock: incomparable endpoints refuse here
-// rather than producing a width.
 fn occurrence_extent(
   occurrence: AttemptOccurrenceId,
   begin: ObservationInstant,
@@ -101,9 +81,6 @@ fn extent_from_ordered(
   }
 }
 
-// Attributed spans MAY OVERLAP — concurrent children are a fact about the run, not a defect — while
-// Unattributed is the complement of their union, so no instant is ever unattributed and attributed
-// at once.
 type AttributionSpan
   = Attributed { occurrence: AttemptOccurrenceId, interval: OrderedClosedInterval<Nanosecond> }
   | Unattributed { parent: AttemptOccurrenceId, interval: OrderedClosedInterval<Nanosecond> }
@@ -133,12 +110,6 @@ type AttributionScan {
   refusal: AttributionResult?
 }
 
-// Every interval in this module is minted by std.interval, never written as a literal — that
-// carrier is sole_constructor precisely so a reversed pair has no representation, and the wall
-// applies to this module like any other. The refusal arm is unreachable under the from < to guard
-// and is PROPAGATED rather than swallowed: an arm returning [] on refusal would report a silence as
-// full coverage, which is the one wrong answer this whole module exists to prevent. (A first draft
-// of this file did exactly that, in the function immediately below a comment saying it must not.)
 type GapConstruction
   = GapEmpty
   | GapReady { span: AttributionSpan }
@@ -214,10 +185,6 @@ fn attribution_step(
   }
 }
 
-// Four steps, in this order and no other: reject a foreign clock, reject a child outside its
-// parent, merge overlaps by carrying a cursor over the union, then emit the exact remaining gaps.
-// Sorting is by start, so a caller cannot change the answer by changing the order it read the files
-// in.
 fn attribute_within(
   parent: ExtentInFrame,
   children: List<ExtentInFrame>,
@@ -244,11 +211,6 @@ fn attribute_within(
 }
 
 
-// A SPAN IS A START PLUS A WIDTH, which is how a producer records one and why it is the caller's
-// input shape: a Nat width cannot be negative, so the ordered-pair refusal that OrderedClosedInterval
-// exists to catch is already impossible at this door. The refusal arm below is therefore unreachable
-// under Nat arithmetic and is still carried, because "cannot happen" is a claim about today's
-// carrier and not a licence to fabricate a span if it ever does.
 type ExtentSpec {
   occurrence: AttemptOccurrenceId
   frame: ClockFrame

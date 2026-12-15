@@ -15,8 +15,6 @@ import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_se
 import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
 import gunbc.roadmap.roadmap_allocation_location { allocation_page_path, allocation_release_route }
 
-// JSON is the allocation wire contract. Identity, image, keys and lease are server policy.
-// Duplicate fields and extra authority-bearing fields refuse before any storage operation.
 fn workspace_http_json(status: Int, value: JsonValue) -> ServeHttpResponse {
   ServeHttpResponse { status: status, content_type: application_json_utf8, body: serialize_json(v: value), headers: [ServeResponseHeaderNoStore] }
 }
@@ -33,7 +31,6 @@ fn workspace_http_write(result: WorkspaceStoreWrite, observed_at: Timestamp) -> 
   }
 }
 
-// Provisioning supplies the fabric binding and pinned image; this adapter never selects a host.
 fn workspace_http_create_over(
   request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, store: FabricStorageBinding,
   policy: WorkspaceAuthorizationPolicy, deployment_policy: DeploymentAccessPolicy,
@@ -80,7 +77,6 @@ fn workspace_http_create_over(
   }
 }
 
-// Owner admission precedes loading the ledger. GET only reads persisted observations.
 fn workspace_http_list_over(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, store: FabricStorageBinding, policy: WorkspaceAuthorizationPolicy, observed_at: Timestamp) -> ServeHttpResponse {
   match request.security.authentication {
     GoogleOidcSession { session } => match workspace_owner_admission(security: request.security, owner: session.principal, policy: policy, observed_at: observed_at, route_path: allocation_page_path, action: ServeActionCreateAllocation) {
@@ -97,7 +93,6 @@ fn workspace_http_list_over(request: ServeHttpRequest<RequestAccessPath, Request
   }
 }
 
-// Release is intent only; generation zero names an as-yet unreserved request.
 fn workspace_http_release_over(
   request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, store: FabricStorageBinding,
   policy: WorkspaceAuthorizationPolicy, deployment_policy: DeploymentAccessPolicy,
@@ -121,8 +116,6 @@ fn workspace_http_release_over(
   }
 }
 
-// Five-second controller observations expire for display after thirty seconds. Stale readiness
-// never advertises a connection, and does not change desired state or free a reservation.
 fn workspace_http_snapshot(allocation: WorkspaceAllocation, now: Timestamp) -> JsonValue {
   let valid_clock = utc_instant_is_canonical(t: now) && utc_instant_is_canonical(t: allocation.observed_at)
   let age = if valid_clock { utc_instant_seconds_after(later: now, earlier: allocation.observed_at) } else { -1 }
@@ -146,7 +139,6 @@ fn workspace_http_snapshot(allocation: WorkspaceAllocation, now: Timestamp) -> J
   ])
 }
 
-// Identity is looked up only inside the admitted owner's ledger; another owner's ID discloses nothing.
 fn workspace_http_get_over(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>, store: FabricStorageBinding,
   policy: WorkspaceAuthorizationPolicy, observed_at: Timestamp, allocation_id: NonEmptyStr) -> ServeHttpResponse {
   match request.security.authentication {
@@ -167,8 +159,6 @@ fn workspace_http_get_over(request: ServeHttpRequest<RequestAccessPath, RequestA
   }
 }
 
-// Two identical browser requests can derive different server clocks before one wins the CAS.
-// Re-read the committed intent on a losing write; never extend its original lease on retry.
 fn workspace_http_create_result(store: FabricStorageBinding, admitted: WorkspaceRequest, observed_at: Timestamp, result: WorkspaceStoreWrite) -> ServeHttpResponse {
   match result {
     WorkspaceStoreWritten { allocation: _ } => workspace_http_write(result: result, observed_at: observed_at)
@@ -177,8 +167,6 @@ fn workspace_http_create_result(store: FabricStorageBinding, admitted: Workspace
   }
 }
 
-// An unwritten create answers from the committed intent under the same idempotency key, or
-// reports the write's own outcome when no such intent exists.
 fn workspace_http_create_committed(store: FabricStorageBinding, admitted: WorkspaceRequest, observed_at: Timestamp, result: WorkspaceStoreWrite) -> ServeHttpResponse {
   match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: admitted.owner) {
     WorkspaceStoreUnreadable { reason } => workspace_http_reason(status: 503, reason: reason)

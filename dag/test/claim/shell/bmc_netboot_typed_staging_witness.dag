@@ -30,14 +30,6 @@ import gunbc.bmc.bmc_netboot_serve {
   bmc_netboot_local_staging_path,
 }
 
-// THE DOMAIN SIDE of the bmc-netboot witness split (the shell-typed-invocation shape, applied to
-// this lane). THIS module gates the typed staging and its refusals: the fold that refuses the
-// WHOLE staging at the first op that does not prepare, the relative-path verdict the prepared
-// remote paths are derived behind, and the cross-module probe proving the sealed staged value is
-// not hand-authorable. It imports NO argv type -- what a prepared operation lowers to is the
-// tool-realization side's subject (dag/test/claim/bmc/bmc_netboot_serve_witness.dag), and no
-// domain gate here learns what an operation means from anything rendered.
-
 fn staging_ready(staging: BmcNetbootStaging) -> Bool {
   match staging {
     BmcNetbootStagingReady { operations: _ } => true
@@ -86,8 +78,6 @@ fn is_launch_serve(d: BmcNetbootPreparedDisposition) -> Bool {
   }
 }
 
-// The field readers, modeled once: a prepared op's disposition is read by matching, and a fold
-// finds the one op of a shape -- no indexing into the staged list.
 fn prepared_make_dir_path(ops: List<BmcNetbootPreparedOp>) -> String {
   fold(ops, init: "", f: (acc, op) => match op.disposition {
     BmcNetbootPreparedMakeDir { remote_path: p } => p as String
@@ -123,10 +113,6 @@ fn prepared_launch_fields(ops: List<BmcNetbootPreparedOp>) -> LaunchFields {
     })
 }
 
-// THE WHOLE PROVISION STAGES READY: one mkdir, seven puts, one serve launch, in the order they
-// must act -- and the serve launch carries every field FROM THE PLAN, so a serve from somewhere
-// else or on another port is not authorable, and the busybox it runs is the busybox the puts
-// stage (both derive from the same plan record, so they cannot diverge).
 test fn whole_provision_stages_ready_with_the_serve_launch_derived_from_the_plan() -> Bool {
   let plan = srv4_bmc_netboot_serve_plan
   let staged = bmc_netboot_provision_staging(plan: plan)
@@ -142,9 +128,6 @@ test fn whole_provision_stages_ready_with_the_serve_launch_derived_from_the_plan
     && launch.busybox_path == (bmc_netboot_staged_path(plan: plan, name: "busybox") as String)
 }
 
-// THE REMOTE PATH IS DERIVED, NOT AUTHORED: a staged name lands under the plan's serve root by
-// construction -- the op carries a relative name, staging joins it under the plan's netboot_dir,
-// and the subdirectory form (`nocloud/user-data`) stages exactly as a flat one.
 test fn staged_names_derive_the_remote_path_from_the_plan() -> Bool {
   let plan = srv4_bmc_netboot_serve_plan
   let dir = bmc_netboot_op_prepared(plan: plan, op: BmcNetbootMakeDir { name: "nocloud" })
@@ -160,10 +143,6 @@ test fn staged_names_derive_the_remote_path_from_the_plan() -> Bool {
       == (bmc_netboot_staged_path(plan: plan, name: "nocloud/user-data") as String)
 }
 
-// A NAME THAT IS NOT RELATIVE REFUSES THE WHOLE STAGING: absolute spellings, empty segments, and
-// dot segments all refuse, and the refusal is a STOP -- the good ops prepared before the bad one
-// never become observable, because a refused staging carries no operation list at all (the type
-// has no state in which a refused op sits beside prepared ones).
 test fn staged_names_that_are_not_relative_refuse_the_whole_staging() -> Bool {
   let plan = srv4_bmc_netboot_serve_plan
   let good_put = BmcNetbootPutText { name: "grub.cfg", text: "set timeout=1" }
@@ -179,8 +158,6 @@ test fn staged_names_that_are_not_relative_refuse_the_whole_staging() -> Bool {
     && string_contains(s: staging_reason(staging: absolute), pattern: "relative path under the serve root")
 }
 
-// THE VERDICT IS THE ONE PLACE THE LAW LIVES: it answers for every path-carrying op, and the
-// positive side is the estate's own manifest names -- relative, well-formed, staging READY.
 test fn the_relative_path_verdict_answers_well_formed_for_the_estates_names() -> Bool {
   match bmc_netboot_staged_path_verdict(name: "busybox") {
     BmcNetbootStagedPathNotRelative { name: _ } => false
@@ -196,10 +173,6 @@ test fn the_relative_path_verdict_answers_well_formed_for_the_estates_names() ->
     }
 }
 
-// THE UNREALIZABLE SOURCE REFUSES AT STAGING, NOT MID-FOLD: the old provision ran its mkdir and
-// every earlier scp before discovering the put-from-uri had no realized transport; now the
-// refusal is a staging verdict and NOTHING runs -- and a good op prepared before it does not
-// rescue the staging.
 test fn put_from_uri_refuses_the_staging_before_anything_prepares() -> Bool {
   let plan = srv4_bmc_netboot_serve_plan
   let mixed = bmc_netboot_staging_of(plan: plan, ops: [
@@ -211,9 +184,6 @@ test fn put_from_uri_refuses_the_staging_before_anything_prepares() -> Bool {
     && string_contains(s: staging_reason(staging: mixed), pattern: "no realized transport")
 }
 
-// THE STAGED TEXT PUTS CARRY THE RENDERED PAYLOADS, AND THEIR LOCAL STAGING NAMES ARE DERIVED
-// FROM THE REMOTE PATH each will land at -- so two staged texts cannot overwrite one another's
-// local file, and the write-then-transfer pair cannot disagree about which file they mean.
 test fn staged_text_puts_derive_distinct_local_staging_paths() -> Bool {
   let grub_local = bmc_netboot_local_staging_path(remote_path: "/tmp/netboot/grub.cfg" as NonEmptyStr)
   let user_local = bmc_netboot_local_staging_path(remote_path: "/tmp/netboot/nocloud/user-data" as NonEmptyStr)
@@ -224,18 +194,6 @@ test fn staged_text_puts_derive_distinct_local_staging_paths() -> Bool {
     && (user_local as String) != (meta_local as String)
 }
 
-// ---- CROSS-MODULE NEGATIVE CONTROL (the seal is the enforcement, so the seal is what is probed) ----
-
-// The typed tests above prove the honest route works; they do not prove the bypass is
-// unwritable. This probe compiles a FOREIGN module source through the guarantee probe corpus --
-// the same harness dag/test/claim/shell/shell_typed_invocation_witness.dag uses -- and
-// asserts the compiler refuses the hand-authored construction. The source is compiled as DATA,
-// not as a module of this tree: a bypass that resolved would refuse inside the probe's own
-// compilation, never in this file. The exact spelling a bypass author would reach for: a
-// prepared put with a remote path the author chose, handed to the world as if staging had
-// minted it. The wrapper is a sole_constructor declared in gunbc.bmc.bmc_netboot_serve, so the
-// foreign record literal is a SoleConstructorViolation -- a staged fact stays something only
-// staging can mint, which is the whole enforcement surface the seal claims.
 data prepared_op_bypass_probe_source: String = "module probe.bmc_netboot_prepared_op_bypass\nimport gunbc.bmc.bmc_netboot_serve { BmcNetbootPreparedOp, BmcNetbootPreparedPutText }\n\ndata probe_bypass_prepared: BmcNetbootPreparedOp = BmcNetbootPreparedOp {\n  disposition: BmcNetbootPreparedPutText {\n    remote_path: \"/etc/somewhere-else/payload\",\n    text: \"authored outside staging\",\n  },\n}\n"
 
 test fn foreign_module_cannot_hand_author_a_prepared_op() -> ProcessExit {

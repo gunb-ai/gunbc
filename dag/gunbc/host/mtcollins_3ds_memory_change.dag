@@ -26,7 +26,6 @@ import gunbc.host.mtcollins_memory_change {
 import gunbc.host.memory_change_evaluation { MemoryChangeAssessment, evaluate_memory_change, memory_change_admission_refusal, ProductionMemoryPurchase }
 import gunbc.host.memory_change_report { explain_memory_change }
 
-// PR #11189 / 4f9f6e7c305. Observed tokens are not a Samsung catalog guarantee.
 data mtcollins_3ds_capture_path: NonEmptyStr = "artifacts/bmc/mtcollins1-sol-3ds-mixture-refusal-2026-09-12.txt"
 data mtcollins_3ds_capture_sha256: NonEmptyStr = "de1af941fee140e0280b77722b68c338111441c567fff570ce9065f6a72258d8"
 data mtcollins_3ds_capture_source: DeclarationRef = decl_ref(module_path: "gunbc.host.mtcollins_3ds_memory_change", decl_name: "mtcollins_3ds_capture_path")
@@ -37,8 +36,6 @@ data mtcollins_samsung_observed_identity: MemoryModuleIdentity = ObservedMemoryM
 }
 data mtcollins_samsung_observed_part: DeclarationRef = decl_ref(module_path: "gunbc.host.mtcollins_3ds_memory_change", decl_name: "mtcollins_samsung_observed_identity")
 
-// The inventory's 64GB is the firmware's DRAM-capacity notation (64 GiB).
-// Expected b2 is group-level diagnostic evidence, not an individual SPD dump.
 fn mtcollins_3ds_configuration(roles: List<MtCollinsChannelPopulationRole>) -> MemoryConfiguration {
   let first = mtcollins_witnessed_configuration(roles: roles)
   MemoryConfiguration { platform: first.platform, population: map(first.population, dimm =>
@@ -51,8 +48,6 @@ fn mtcollins_3ds_configuration(roles: List<MtCollinsChannelPopulationRole>) -> M
   ) }
 }
 
-// Coverage is two complete captured boot cycles, not continuous attachment or
-// a duration inferred from the script wrapper. No SEL clock correlation is used.
 fn mtcollins_3ds_printed_parts() -> List<MemoryPrintedPartBinding> {
   [
       MemoryPrintedPartBinding { part: mtcollins_samsung_observed_part, printed: "M393A8G40D40-CRB", required_descriptors: ["3DS 64GB 2133 ECC 8R x4"] },
@@ -79,7 +74,6 @@ fn mtcollins_3ds_collector(configuration: MemoryConfiguration, payload: String) 
   }
 }
 
-// Collection order never replaces or overrides an earlier observation.
 fn mtcollins_two_capture_evidence(
   first_configuration: MemoryConfiguration, second_configuration: MemoryConfiguration,
   first_capture: ObservationAttempt<String, NonEmptyStr>, second_capture: ObservationAttempt<String, NonEmptyStr>,
@@ -115,8 +109,6 @@ fn replay_mtcollins_two_configurations() -> ObservationAttempt<List<MemoryChange
   }
 }
 
-// Read-only report; failure is withheld production admission, not a newly
-// executed physical trial. Each explanation retains its own proposal/evidence.
 fn assess_mtcollins_two_configurations() -> ProcessExit {
   match replay_mtcollins_two_configurations() {
     ObservationRefused { cause } => exit_failure(reason: concat("UNEVALUATED: population-role authority refused: ", to_string(cause)))

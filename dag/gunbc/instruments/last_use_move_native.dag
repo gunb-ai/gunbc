@@ -4,26 +4,6 @@ import std.types { Int, List, String, Bool }
 import std.algebra { fold_list, list_push }
 import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
 
-// THE MOVE-AT-LAST-USE FIXTURES, ON THE EMITTED PATH. v1.compiler.ownership moves a binding at a
-// by-value call argument only when that argument is the binding's one use, and authorizes the move at
-// that one OCCURRENCE (its std.occurrence_identity authored occurrence), never for the spelling. Each fixture below is
-// emitted by the seed, compiled by rustc and run, so a move the rule should not have made is a rustc
-// refusal (use of a moved value) before any case prints, and a case is held when the emitted function
-// returns the value an independently written reference computes. Which occurrences moved is read from
-// the emitted crate, not asserted here: the label's job is that every shape compiles and agrees.
-//
-//   single_use      the binding's one use is the argument: moved there.
-//   read_after      the binding is read again after the call: cloned at the call.
-//   shadow_inner    a lambda parameter `xs` whose one use is an argument, inside a function whose own
-//                   `xs` is read after the call: the lambda's occurrence moves, the outer stays cloned.
-//   shadow_outer    the reverse: the outer `xs` has one by-value use and a same-named lambda parameter
-//                   is read twice inside; the lambda's uses surface as captures under the same name,
-//                   so the outer is cloned too (conservative, never a move of the other binding).
-//   projected_after a by-value use followed by a field read of the same binding: cloned.
-//
-// NOT ON THE REQUIRED PATH: this label runs when invoked
-// (gunbc.recurring_failure_mode a_last_use_argument_is_cloned_into_a_by_value_parameter).
-
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 
 type Holder {
@@ -61,7 +41,6 @@ fn projected_after(p: Holder) -> Int {
   holder_size(h: p) * 1000 + p.tag
 }
 
-// References: the same values, written with no shared or shadowed names.
 fn doubled_reference(items: List<Int>) -> List<Int> {
   fold_list(xs: items, empty: [], cons: fn(built, item) { list_push(xs: built, item: item * 2) })
 }

@@ -37,11 +37,6 @@ import gunbc.compute.work_provider_local {
   NoPathVirtualization, compute_failed_unit_outcome, compute_launching_user_runtime_dir,
 }
 
-// THE LEASE AT THE HOST BOUNDARY, ON THIS MACHINE'S USER MANAGER (review of 3b341e8b6ec, acceptance witnesses).
-// Each claim launches real transient units through the provider's own submission (compute_run_unit and
-// compute_run_unit_submit), each under a fresh root it removes. What each establishes, and what it does not, is
-// stated beside it; the pure arithmetic is witnessed in test.claim.compute.compute_seat_term_witness.
-
 fn instance_at(root: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "compute-seat-lease-wet" as NonEmptyStr),
@@ -95,9 +90,6 @@ fn marker_exists(root: String, name: String) -> Bool {
 
 data lease_op: WorkOperation = CompileEntry { entry: "lease-wet" }
 
-// SUBMIT A UNIT CARRYING A SUPPLIED LEASE BOUND through the provider's submission, and classify its ending through
-// the provider's own fold. Supplying the bound is what lets a claim stand in for a launcher that rendered it and was
-// then paused: the render instant is an input, and the unit's own start check still reads the real clock.
 type LeasedRun
   = LeasedRunEnded { outcome: WorkOutcome?, ran_ok: Bool }
   | LeasedRunNotSubmitted { why: String }
@@ -138,13 +130,6 @@ fn submit_with_bound_granted(root: String, identity: String, bound: ComputeUnitL
 
 fn unit_identity(stem: String, now: EpochSecs) -> String { join([stem, to_string(value: now)], "") }
 
-// (1) A IS PAUSED BEFORE SUBMISSION, B ACQUIRES, A RESUMES: A NEVER STARTS. On a real ledger, A takes the whole build
-// pool to expire at E. One second before E a second seat (B) is refused -- the pool is A's; at E, B is granted, with no
-// release by A. A then resumes and reaches the real launch (compute_run_unit) holding E: the work deadline E - margin
-// has passed on the host clock, so the launch refuses with ComputeUnitLeaseSpentAtLaunch and its command (touch a
-// marker) never runs. The ledger instants are supplied; the launch reads the real clock.
-// RED (mutation, run against this head): compute_unit_lease_reading_at answering Launchable for a spent term submits
-// the unit and the marker exists. At 3b341e8b6ec there is no lease bound at compute_run_unit to refuse with.
 test fn a_paused_attempt_never_starts_after_its_seat_is_retaken() -> Bool {
   let root = fresh_root()
   let ok = paused_attempt_cell(root: root)
@@ -159,7 +144,6 @@ fn paused_attempt_cell(root: String) -> Bool {
       let instance = instance_at(root: root)
       let subject = host_capacity_subject_in(requesting: instance, host_home: host_capacity_carrier_of(instance: instance), pool: ComputeBuildPool).subject
       let whole = kibibyte(count: 1048576)
-      // A's work deadline is now, so its lease expires now + margin; it acquired ten seconds earlier.
       let e = now + compute_unit_lease_margin_of(start_timeout: second(count: 30), stop_timeout: second(count: 90))
       match compute_capacity_store(subject: subject) {
         ComputeCapacityStoreUnready { area: _, detail: _ } => false
@@ -192,13 +176,6 @@ fn paused_attempt_cell(root: String) -> Bool {
   }
 }
 
-// (2) A UNIT RENDERED BEFORE A PAUSE DOES NOT START PAST ITS START DEADLINE. The launcher rendered A's bound 100 s ago
-// (its start deadline was 70 s ago) and was paused before submitting; the unit is submitted now. Its own start check
-// reads the host clock at activation, the manager skips the start (result exec-condition), the command never runs,
-// and the provider's fold reports WorkLeaseExpired before_start. The positive control renders the same bound now, and
-// the command runs. This closes the check-to-activation window the launch refusal alone leaves open.
-// RED (mutation, run against this head): drop the ExecCondition= setting from compute_unit_lease_properties and the
-// late unit runs its command. At 3b341e8b6ec the unit carried no start check.
 test fn a_unit_submitted_after_its_start_deadline_never_runs_its_command() -> Bool {
   let root = fresh_root()
   let ok = match now_epoch_seconds() {
@@ -228,13 +205,6 @@ test fn a_unit_submitted_after_its_start_deadline_never_runs_its_command() -> Bo
   ok && removed.success
 }
 
-// (3) A SLOW-STOPPING CHILD: WHEN CAN B BEGIN? A unit whose processes ignore SIGTERM is given a 2 s runtime, a 5 s start
-// timeout and a 2 s stop timeout. The manager stops it at RuntimeMaxSec=, waits the stop timeout, SIGKILLs the cgroup,
-// and the provider's fold reports WorkLeaseExpired while_running. The launcher's wait returns no earlier than runtime
-// plus stop timeout -- SIGTERM was ignored and the kill was escalated -- and no later than the ledger expiry those
-// timeouts give (work deadline + 2 start + 2 stop): B's seat is grantable from that expiry and not before, and by then
-// the manager has finished with A. What this cannot show is a process that survives SIGKILL; that residue is bounded
-// by the unit's MemoryMax= and by the live MemAvailable read at B's admission (gunbc.compute.unit_bounds).
 test fn a_unit_that_ignores_sigterm_is_gone_by_the_ledger_expiry_its_timeouts_give() -> Bool {
   let root = fresh_root()
   let ok = match now_epoch_seconds() {
@@ -267,49 +237,6 @@ test fn a_unit_that_ignores_sigterm_is_gone_by_the_ledger_expiry_its_timeouts_gi
   ok && removed.success
 }
 
-// (4) A TREE ON THE THREADS-ONLY KILL PATH IS GONE FROM ITS CGROUP BY THE LEDGER EXPIRY. The fence the build pool's
-// FencedResource law rests on (gunbc.compute.host_capacity compute_build_release_law) is read here on the resource,
-// the unit's own cgroup, at the instant the ledger frees the charge -- not from the manager's account of the stop.
-//
-// THE PATH. On systemd 255.4 (Ubuntu noble; srv2 and srv4 at 2026-11-30) the manager's SIGKILL pass reads
-// cgroup.threads after cgroup.procs and pidfd_open() refuses a non-leader thread ID with EINVAL (Linux < 6.9), so the
-// unit is declared failed while tasks are still exiting in its cgroup (gunbc.compute.unit_bounds, the stop-sequence
-// annotation). The pass meets that state when cgroup.procs is empty but cgroup.threads is not: every process of the
-// unit has all its threads exiting, and a non-leader thread is still in exit teardown. The tree is built to be in
-// exactly that state when the manager's final passes run: the main process (cargo-shaped) dies on SIGTERM at once,
-// and each of its two children has already exited its thread-group leader (pthread_exit) and keeps a worker thread
-// holding a large touched heap, so on SIGTERM the child leaves cgroup.procs immediately and its worker stays in
-// cgroup.threads for the whole heap teardown.
-//
-// THE PATH IS FORCED BY A TIMING RATIO, NOT BY CONSTRUCTION, AND THE CLAIM SAYS SO RATHER THAN HIDING IT. The
-// children's teardown (two 640 MiB heaps; 120-430 ms in the srv2 reproduction for smaller and larger heaps) must
-// outlast the manager's reaction to the main process's exit (under a millisecond in the same runs). No unprivileged
-// construction holds a task in exit for a bounded, guaranteed time, so the route is ASSERTED, not assumed: the claim
-// requires the manager's own record of this unit's threads-pass refusal ("Failed to kill control group ...
-// Invalid argument") in the user journal. A run that misses the path is NO OBSERVATION (UNOBSERVED, exit 2): it
-// exercised a different stop and says nothing about this one, so it is neither a pass nor a red. On a systemd carrying 8783355fd984 (v256, v255.8, or an Ubuntu backport) the line disappears and this claim
-// goes red: that is the next-rung trigger of
-// gunbc.recurring_failure_mode.an_eviction_fence_is_asserted_from_the_managers_report_and_not_checked_on_the_resource
-// firing, and the claim is then rewritten to the ordinary stop, not deleted.
-//
-// THE THREE ANSWERS, so that a red means the fence broke and a miss reads as a miss:
-// - DID-NOT-HOLD (exit 1): the cgroup the tree recorded is still populated at the ledger expiry the unit's timeouts
-//   give. That is the fence broken on whatever route the stop took, so it is a red without asking which route.
-// - UNOBSERVED (exit 2): the fixture could not be set up (program write, clock, bound, the tree's cgroup record),
-//   or the cgroup was empty at the expiry but the run did not reach the subject -- the tree's shape was not built,
-//   the stop's reason was not expiry while running, or the manager's EINVAL record for this unit is absent.
-// - HELD (exit 0): the shape was built, the stop was the expiry while running, the manager took the threads-only
-//   path, and the cgroup was empty or removed at the expiry.
-// The fixture root's removal failing is also UNOBSERVED unless the fence already broke, which it does not mask.
-// The children's standard streams are /dev/null so that a child the stop leaves alive does not hold the launcher's
-// output open: with them inherited, a run under the RED below never returns from the launcher's wait and reaches no
-// verdict at all, which was observed and is a hang rather than a red.
-// RED (mutation, run against this head): gunbc.compute.unit_bounds compute_kill_mode_value answering
-// KillModeProcess -- the stop signals the main process alone, the children are never signalled, no kill pass runs
-// over the cgroup, and the cgroup is still populated at the expiry, which is DID-NOT-HOLD with no route asked
-// (the threads-only path cannot occur under that kill mode). A red run kills what it left with SIGKILL to each
-// PID in cgroup.procs: a write to cgroup.kill was observed on srv2 (Linux 6.8) to leave a python process whose leader
-// thread had exited still alive, while kill(2) to the same PID ended it; the cause is not established.
 data threads_only_tree_program: String = join([
   "import ctypes, os, sys, threading, time, subprocess",
   "root = sys.argv[1]",
@@ -327,15 +254,11 @@ data threads_only_tree_program: String = join([
   "",
 ], "\n")
 
-// The grant the tree runs under: the two heaps plus three interpreters, with room.
 data threads_only_tree_grant: Kibibyte = kibibyte(count: 2097152)
 
-// The manager's own words for the threads-pass refusal, from systemd 255 src/core/unit.c unit_kill_context.
 data threads_only_kill_refusal_line: String = "Failed to kill control group"
 data threads_only_kill_refusal_errno: String = "Invalid argument"
 
-// The cgroup the tree recorded, as its path under the v2 mount: `0::<path>` is the unified-hierarchy line of
-// /proc/self/cgroup. Anything else is no recording.
 fn recorded_cgroup_dir(root: String) -> String? {
   let read = Filesystem.Read(path: join([root, "/cgroup.txt"], ""))
   let line = trim(s: read.content)
@@ -344,7 +267,6 @@ fn recorded_cgroup_dir(root: String) -> String? {
   } else { none }
 }
 
-// Empty means the kernel answers populated 0, or the directory is gone (the manager removes it only once empty).
 fn cgroup_dir_empty(dir: String) -> Bool {
   let events = linux.CgroupV2.ReadEvents(events_path: cgroup_v2_events_path(cgroup_path: dir as NonEmptyStr))
   if events.success {
@@ -355,7 +277,6 @@ fn cgroup_dir_empty(dir: String) -> Bool {
   } else { !Filesystem.List(path: dir).success }
 }
 
-// A red run's sweep: SIGKILL to every PID the cgroup lists. Answers whether the kill could be sent.
 fn sweep_cgroup(root: String, dir: String) -> Bool {
   let listed = Filesystem.Read(path: join([dir, "/cgroup.procs"], ""))
   let pids = filter(split(s: trim(s: listed.content), delimiter: "\n"), p => p != "")
@@ -377,8 +298,6 @@ fn sleep_until(root: String, instant: EpochSecs) -> Bool {
   }
 }
 
-// THE ROUTE, READ FROM THE MANAGER THAT TOOK IT: this unit's user-journal entries under this uid
-// (extdeps.systemd.journalctl journalctl_user_unit_tail_argv) carry the threads-pass refusal.
 fn unit_took_the_threads_only_path(root: String, identity: String) -> Bool {
   match compute_exec(program: "/usr/bin/id", workdir: root, args: ["-u"]) {
     ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
@@ -403,7 +322,6 @@ fn threads_only_unobserved(reason: String) -> ProcessExit {
   ExitFailure { code: claim_route_verdict_exit(v: ClaimUnobserved), reason: reason }
 }
 
-// The verdict once the tree ran: the fence first (a populated cgroup is a red on any route), then the route.
 fn threads_only_verdict(root: String, identity: String, ledger_expiry: EpochSecs, expired_while_running: Bool) -> ProcessExit {
   let shaped = marker_exists(root: root, name: "ready-0") && marker_exists(root: root, name: "ready-1")
   match recorded_cgroup_dir(root: root) {

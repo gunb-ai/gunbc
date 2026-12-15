@@ -4,14 +4,6 @@ import v1.compiler.emit_core_support { escape_json_string }
 import std.unicode.scalar { from_code_point }
 import std.error_primitives { Ok, Err }
 
-// The seed's copy of escape_json_string (v1.compiler.emit_core_support) must spell every control
-// code point as RFC 8259 section 7 requires: \b \t \n \f \r for 8, 9, 10, 12, 13 and \u00xx
-// (UPPERCASE hex, the authority's spelling; RFC 8259 admits either case) for the rest of 0..31. The oracle is the RFC, not the authority module: this
-// claim lives in the v1 tree, and importing the JSON emit authority from here would add that
-// module, its grammar and its hex module to the stage0 crate partition. The authority is held
-// to the SAME oracle by the JSON emit witness (its RFC 8259 control-code-point claim),
-// so the two copies agree by transitivity on one external referent.
-
 data vej_hex: String = "0123456789ABCDEF"
 
 fn vej_expected(cp: Int) -> String {

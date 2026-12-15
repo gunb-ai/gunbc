@@ -20,17 +20,6 @@ import gunbc.auth.approval_broker_endpoint {
 }
 import product.host_identity { HostIdentity }
 
-// WHERE THE APPROVAL BROKER IS INSTALLED, for readers OUTSIDE the broker process: the GCP IAM
-// converge job that must run beside it (gunbc.fleet.fleet_converge_workflow) and the approvals app's build
-// config (gunbc.approve_ios_project). It is the host of the prod-role holder -- the same token
-// (gunbc.roadmap.roadmap_dashboard_instance ProdRoleHolder) from which gunbc.live_deploy.spec builds the
-// broker's unit, so the job and the app name the host the unit is actually on. Under a refused
-// realization there is no such host and each reader refuses through its own arm.
-//
-// This module is deliberately NOT imported by any broker-side module (gunbc.auth.approval_broker_endpoint,
-// approval_decision_store, approval_request_submission): the broker
-// receives its own host at serve time (approval_broker_serving_base_url) and never reaches the
-// instance roster, which keeps the native broker's closure as #13132 narrowed it.
 type ApprovalBrokerHost
   = ApprovalBrokerHostResolved { host: NonEmptyStr }
   | ApprovalBrokerHostRefused { cause: ProdRoleRealizationRefusal }
@@ -42,8 +31,6 @@ fn approval_broker_host_under(realization: ProdRoleRealization) -> ApprovalBroke
   }
 }
 
-// THE ONE PRODUCTION AUTHORITY FOR WHERE THE BROKER LIVES: the host of the actuated holder, so a selected
-// holder with no desired deployment row refuses instead of resolving a host nothing installs on.
 fn approval_broker_host() -> ApprovalBrokerHost {
   approval_broker_host_under(realization: prod_role_actuated_realization())
 }
@@ -56,9 +43,6 @@ fn approval_broker_public_host_under(realization: ProdRoleRealization) -> Approv
   }
 }
 
-// THE BASE URL THE BROKER IS GIVEN, from the holder token itself: the emitter binds it into the unit
-// and the enrolment verb's environment (gunbc.auth.approval_broker_endpoint
-// approval_broker_base_url_env_name), so the serving broker never resolves its own host.
 fn approval_broker_base_url_of_holder(holder: ProdRoleHolder) -> ApprovalBrokerAddress {
   approval_broker_base_url_on(machine: holder.instance.host_identity as HostIdentity)
 }

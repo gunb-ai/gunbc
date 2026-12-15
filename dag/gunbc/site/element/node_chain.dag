@@ -18,22 +18,8 @@ import extdeps.languages.css.properties {
   MinHeight, MinWidth, Outline, Padding, TextDecoration, WhiteSpace, RawProperty,
 }
 
-// NodeChain: where a node sits, as one chip. It takes the membership lineage the hierarchy view
-// derived (gunbc.roadmap.roadmap_hierarchy_view NodeChain) and lists every level's slug from the
-// root to the node itself (owner ruling R1: the chain shows slugs). Each ancestor is a link to
-// its route that carries its title, as a tooltip and in its accessible name, so the title does
-// not depend on hovering; the last level is the node itself and is marked as the current page.
-//
-// A long chain keeps its first level and its last two and puts the middle behind a control that
-// states how many levels it holds and opens them in place. The omitted levels stay in the
-// document inside that control, so nothing is dropped, only folded. A lineage the view refused
-// renders the view's own reason and no levels: a prefix of a chain is not a chain.
-
-// The most levels shown without folding. At this many or fewer every level is shown.
 data node_chain_unfolded_levels: Int = 4
 
-// How a chain is laid out. `Folded` holds at least two middle levels by construction of
-// node_chain_layout: a control that hid one level would take as much room as the level.
 type NodeChainLayout
   = NodeChainUnfolded { ancestors: List<NodePresentation> }
   | NodeChainFolded { first: NodePresentation, middle: List<NodePresentation>, last: NodePresentation }
@@ -77,7 +63,6 @@ fn node_chain_separator() -> Fragment {
   el_attrs("span", [attr(name: "class", value: node_chain_separator_class), attr(name: "aria-hidden", value: "true")], [txt(node_chain_separator_text)])
 }
 
-// A level is preceded by a separator unless it opens the chain.
 fn node_chain_level(opens: Bool, content: Fragment) -> Fragment {
   el_attrs("li", [attr(name: "class", value: node_chain_level_class)], if opens { [content] } else { [node_chain_separator(), content] })
 }
@@ -108,11 +93,6 @@ fn node_chain_fold_label(n: Int) -> String {
   join([to_string(n), " more levels"], "")
 }
 
-// The folded middle: a disclosure whose summary states the count and whose body is the levels
-// themselves, each still a link. It opens without script. The shared shell styles every
-// disclosure summary (gunbc.site.document: a control-height row with an open/closed chevron); the
-// chevron is kept as this control's open state, and the rule below restates the geometry a chip
-// needs.
 fn node_chain_fold(middle: List<NodePresentation>) -> Fragment {
   el_attrs("details", [attr(name: "class", value: node_chain_fold_class)], [
     el_attrs("summary", [

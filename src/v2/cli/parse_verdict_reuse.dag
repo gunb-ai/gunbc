@@ -31,20 +31,6 @@ import gunbc.parse_verdict_schema {
   parse_verdict_reuse_counts_prefix,
 }
 
-// THE PULL-REQUEST SIDE OF THE PARSE-VERDICT CACHE (gunbc.parse_verdict_schema owns the standing;
-// this module owns reading what the workflow restored). The restored base-sha entries are read
-// here and nowhere else, so the one kernel-String to Unicode-scalar crossing lives in
-// `parse_verdict_receipt_lines` (ruling `gunbc.design_ruling text_crossings_go_through_the_unfold`).
-//
-// A READ THAT DID NOT SUCCEED IS A MISS, NEVER A PASS. A restore that found no entry (evicted,
-// released after idle, or never published) leaves no file; a file that exists and cannot be read is
-// also not usable. Both refuse reuse and re-parse, which is the safe direction: the failure arm
-// narrows to the walk and cannot mint an Accepted. `receipt_lines` carries the read state and the
-// decoded integrity as the authority's OWN accepted-payload sum: a blob the restore never put back is
-// `DigestAcceptsAbsent` (the cache miss, never corrupt), a blob that came back and decoded cleanly is
-// `DigestAcceptsRecorded` (module path -> sealed source digest, compiler-bound), and a blob whose
-// contents are malformed or self-conflicting is `DigestAcceptsUnreadable` naming the offending line --
-// a corrupt recording is never silently narrowed into a valid one (fail-closed).
 type ParseVerdictBase {
   source: Optional<String>
   i_base: Optional<String>
@@ -55,34 +41,19 @@ data parse_verdict_line_delimiter: Char = 10
 
 data parse_verdict_field_delimiter: Char = 9
 
-// One accepted receipt line of this family, carrying its OWN provenance: the module's stable PATH (field 1), the
-// source digest it sealed (field 2), and the COMPILER identity that stamped it (field 3). A receipt may enter the
-// digest recording only when its compiler matches the compiler performing the reuse (section 2.1's generator-identity
-// condition applied PER RECEIPT: a restored identity file vouches for the blob's generator as a whole but cannot
-// substitute for verification of an individual receipt's own provenance).
 type ParseVerdictReceiptEntry {
   path: String
   digest: String
   compiler: String
 }
 
-// A receipts line decoded against this family. NotReceipt: a blank line, a line of another family, or a
-// well-formed line whose status is not Accepted -- skipped, it is not an accepted receipt of this recording.
-// Malformed: a line that CLAIMS this family's Accepted status but lacks a path, source digest, or compiler -- an
-// integrity violation that corrupts the whole recording (fail-closed), never a silent skip.
 type ReceiptLineParse
   = Entry { entry: ParseVerdictReceiptEntry }
   | NotReceipt
   | Malformed
 
-// The fold state carries the compiler we are reusing under (so no closure capture is needed) plus a sticky corrupt
-// marker: once any same-family line is malformed, or two accepted records disagree on one path's sealed digest, the
-// whole recording is corrupt and STAYS corrupt; the accepted map is built alongside so a clean blob decodes to
-// DigestAcceptsRecorded.
 type ReceiptFoldState { corrupt: Optional<String>, accepts: Map<String, String>, current_compiler: String }
 
-// The receipts text unfolds to scalars and splits on the newline scalar; each line is then folded back to the
-// kernel text the digests are keyed in (ruling `gunbc.design_ruling text_crossings_go_through_the_unfold`).
 fn parse_verdict_line_scalars(text: String) -> FreeMonoid<FreeMonoid<Char>> {
   string_split(
     source: unicode_scalar_unfold(s: text),
@@ -90,14 +61,6 @@ fn parse_verdict_line_scalars(text: String) -> FreeMonoid<FreeMonoid<Char>> {
   )
 }
 
-// THE RECEIPTS RECORDING: read a restored receipts blob into the authority's accepted-payload sum, binding each
-// accepted record to the compiler that stamped it and REFUSING to mint a valid recording from a malformed or
-// self-conflicting blob. ONE CROSSING (text_crossings_go_through_the_unfold): the text unfolds to scalars, splits on
-// the newline scalar, each line folds back to kernel text and splits on the tab field delimiter. A line enters the
-// recording (module path -> sealed source digest) only if it is an Accepted line of this family STAMPED BY
-// `current_compiler`; a line claiming this family's Accepted status but malformed, or two records disagreeing on one
-// path's digest, makes the WHOLE blob DigestAcceptsUnreadable (naming the line) -- never a silently narrowed valid
-// recording (gunbc.design_argument::fail_closed). Nothing here enumerates the map; every read is a keyed lookup.
 fn parse_verdict_receipt_lines(text: String, current_compiler: String) -> ReadSetDigestAccepts {
   let final = fold_list(
     xs: parse_verdict_line_scalars(text: text),
@@ -115,9 +78,6 @@ fn parse_verdict_receipt_lines(text: String, current_compiler: String) -> ReadSe
   }
 }
 
-// Fold one already-folded-to-kernel receipts line into the state: sticky-corrupt once set; skip non-receipts; a
-// malformed accepted claim corrupts; an accepted record stamped by another compiler is foreign (never admitted, so
-// its module re-parses); an accepted record whose path already sealed a DIFFERENT digest is a conflict (corrupt).
 fn parse_verdict_receipt_consume(state: ReceiptFoldState, line: String) -> ReceiptFoldState {
   match parse_verdict_receipt_line(line: line) {
     NotReceipt => state
@@ -135,10 +95,6 @@ fn parse_verdict_receipt_consume(state: ReceiptFoldState, line: String) -> Recei
   }
 }
 
-// Decode one receipts line against this family. Blank and other-family lines are NotReceipt (skipped); a well-formed
-// line of this family whose status is not Accepted is NotReceipt; a line claiming this family's Accepted status but
-// missing (or empty in) a path, source digest, or compiler is Malformed (an integrity violation). Field order
-// matches parse_verdict_stored_accepted_line: family, module path, source digest, compiler, status.
 fn parse_verdict_receipt_line(line: String) -> ReceiptLineParse {
   if line == "" { NotReceipt }
   else {
@@ -156,15 +112,9 @@ fn parse_verdict_receipt_line(line: String) -> ReceiptLineParse {
                       Present { value: digest } =>
                         match parse_verdict_field(line: line, index: 3) {
                           Present { value: compiler } =>
-                            // Exactly five fields: an Accepted claim with a sixth field is not this wire format, and
-                            // silently ignoring the tail would let a hand-mangled record authorize reuse.
                             match parse_verdict_field(line: line, index: 5) {
                               Present { value: _ } => Malformed
                               Absent =>
-                                // The authority's member rule (v2.std.read_set::read_set_path_is_normal) is the
-                                // admission rule for EVERY recorded member, applied here before insertion -- not
-                                // only to the requested member at validation time -- so one malformed non-normal
-                                // member corrupts the blob rather than hiding inside an otherwise-valid recording.
                                 if path == "" || digest == "" || compiler == "" || read_set_path_is_normal(path: path) == false { Malformed }
                                 else { Entry { entry: ParseVerdictReceiptEntry { path: path, digest: digest, compiler: compiler } } }
                             }
@@ -185,16 +135,10 @@ fn parse_verdict_receipt_line(line: String) -> ReceiptLineParse {
 
 type ParseVerdictFieldCursor { position: Int, found: Optional<String> }
 
-// ONE CROSSING: the kernel receipt field list is split through the unfold (text_crossings_go_through_the_unfold);
-// each field is a scalar list, folded back to kernel text by `parse_verdict_field` (mirrors parse_verdict_line_scalars).
 fn parse_verdict_field_scalars(line: String) -> FreeMonoid<FreeMonoid<Char>> {
   string_split(source: unicode_scalar_unfold(s: line), delimiter: FreeSemigroup { head: parse_verdict_field_delimiter, tail: Empty })
 }
 
-// Extracts field `index` from a tab-delimited kernel line. This uses `fold_list` (not `skip`/`list_head`) because
-// `string_split` emits a kernel vector whose Rust representation is not the generic `FreeMonoid` carrier that
-// `skip`/`list_head` take; `fold_list` over the scalar split is the composition the v2-native codegen admits (the
-// same shape parse_verdict_line_scalars feeds the receipts reader).
 fn parse_verdict_field(line: String, index: Int) -> Optional<String> {
   let cursor = fold_list(
     xs: parse_verdict_field_scalars(line: line),
@@ -222,9 +166,6 @@ fn parse_verdict_base_from(
       FilesystemReadSucceeded { content: c } => Present { value: c }
       FilesystemReadRefused { error: _ } => Absent
     },
-    // A receipts blob the restore never put back is a MISSING recording (DigestAcceptsAbsent), never corrupt; a
-    // blob that came back is decoded under the compiler we are reusing under, so a foreign-compiler or malformed
-    // blob can only ever narrow reuse, never mint it.
     receipt_lines: match receipts {
       FilesystemReadSucceeded { content: c } => parse_verdict_receipt_lines(text: c, current_compiler: current_compiler)
       FilesystemReadRefused { error: _ } => DigestAcceptsAbsent
@@ -234,8 +175,6 @@ fn parse_verdict_base_from(
 
 fn parse_verdict_restored_path(dir: String, basename: String) -> String { join([dir, "/", basename], "") }
 
-// The sha the restore chain recorded: the first line of the record (a head read, no list built), Absent when the record is missing
-// or empty. An entry restored without a named source is still reused only on exact identity.
 fn parse_verdict_restored_source_from(record: FilesystemReadOutcome) -> Optional<String> {
   match record {
     FilesystemReadSucceeded { content: c } =>
@@ -247,9 +186,6 @@ fn parse_verdict_restored_source_from(record: FilesystemReadOutcome) -> Optional
   }
 }
 
-// THE RESTORE CHAIN ALREADY CHOSE THE ANCESTOR (first published identity wins, gated in the
-// workflow), so there is exactly one pair of blobs here and nothing to select between: a mismatch
-// refuses reuse in the standing, and no other publication is ever consulted.
 fn parse_verdict_base_read(dir: String, current_compiler: String) -> ParseVerdictBase {
   let record = Filesystem.Read(path: parse_verdict_restored_path(dir: dir, basename: parse_verdict_restore_cache_key_basename))
   let identity = Filesystem.Read(path: parse_verdict_restored_path(dir: dir, basename: parse_verdict_restore_identity_basename))
@@ -348,25 +284,11 @@ fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: Par
   }
 }
 
-// -------------------------------------------------------------------------------- THE COUNTS LINE, PRINTED ONCE
-//
-// THE FIELD SEQUENCE IS DECLARED HERE AND NOWHERE ELSE. The seven labels were also written as a list in
-// gunbc.parse_verdict_schema, and the contract stamp hashed THAT list -- so what the stamp certified was
-// a transcription of the print rather than the print. Renaming or dropping a field here could leave the
-// stamped contract looking whole, which is a silent-green of the kind
-// gunbc.recurring_failure_mode.instruction_and_subject_resolved_from_different_revisions records: the
-// recorded runs printed an OLD counts shape under a NEW workflow and exited green, because nothing
-// compared the shape the walk was believed to produce with the shape it produced. So the rows are the
-// formatter's own, the print renders from them, and the stamp reads the same rows. There is no second
-// list to drift, and a field added here is stamped automatically.
 type ParseVerdictReuseCountsField {
   label: String
   value: String
 }
 
-// THE FIELDS IN PRINT ORDER. The label half is what the contract covers; the value half is here because
-// only the verb holds it. Order is contract: the guard's readers key on the labels, and the stamp moves
-// if the order moves.
 fn parse_verdict_reuse_counts_fields(counts: ParseVerdictReuseCounts) -> List<ParseVerdictReuseCountsField> {
   [
     ParseVerdictReuseCountsField { label: "source", value: counts.source },
@@ -379,27 +301,14 @@ fn parse_verdict_reuse_counts_fields(counts: ParseVerdictReuseCounts) -> List<Pa
   ]
 }
 
-// THE FIELD NAMES AS DATA, read from the rows the formatter prints. This is what the contract stamp
-// covers, so "the output fields are bound to the actual formatter" is literally true: the names come out
-// of the same declaration that produces the line, not from a list maintained beside it.
 fn parse_verdict_reuse_counts_field_names() -> List<String> {
   list_map(xs: parse_verdict_reuse_counts_probe_fields(), f: fn(field) { field.label })
 }
 
-// THE ROWS FOR VALUES THAT ONLY EXIST TO MAKE THE ROWS TOTAL. The names are read without walking
-// anything, so generation can ask what the verb prints; these zeros are never printed and never reach a
-// runner. Same device parse_verdict_invocation_verb_args uses for the option sequence.
 fn parse_verdict_reuse_counts_probe_fields() -> List<ParseVerdictReuseCountsField> {
   parse_verdict_reuse_counts_fields(counts: parse_verdict_reuse_counts_zero(source: Absent))
 }
 
-// THE PRINTED LINE FOR THE PROBE, AND THE FIELD TEXTS IT IS BUILT FROM. Two different productions over
-// the same declaration: this one goes through the RENDERER, the rows go through the row builders. The
-// contract-stamp gate compares them, so the gate is asking "does the renderer honour the rows?" -- which
-// is a question that can be answered falsely. If counts_text were ever re-hardcoded to print six fields
-// while seven are declared, the rows would say seven, the line would carry six, and the gate goes false.
-// That is the recorded silent-green itself (four runs printed the six-field shape under a seven-field
-// contract and exited green), checked at the point where an artifact can still be refused.
 fn parse_verdict_reuse_counts_probe_text() -> String {
   parse_verdict_reuse_counts_text(counts: parse_verdict_reuse_counts_zero(source: Absent))
 }
@@ -408,10 +317,6 @@ fn parse_verdict_reuse_counts_probe_field_texts() -> List<String> {
   parse_verdict_reuse_counts_field_texts(counts: parse_verdict_reuse_counts_zero(source: Absent))
 }
 
-// THE PRINTED LINE: the schema's prefix, one space, then every declared field joined by one space. The
-// rendering is byte-identical to the line this verb has always printed -- the seven labels, in order,
-// each after its separator -- which src/v2/test/claim/cli/population_verbs.dag binds byte-wise, so
-// moving the rows here could not silently change what the walk prints.
 fn parse_verdict_reuse_counts_text(counts: ParseVerdictReuseCounts) -> String {
   join(
     [

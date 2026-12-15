@@ -5,17 +5,9 @@ import product.printed_chassis.component_mass {MassLedger,MassIncomplete,MassCom
 import product.printed_chassis.stack_mechanics {standard_gravity}
 import std.affine_space {Point3,signed_frame_component_count}
 
-// Rigid-body statics for a DECLARED mass/position scenario, not FEA or admission.
-// At each interface pass the components above it, translated into that interface's
-// frame. A bottom power cassette shifts every node's y; its own mass stays at base.
-// Units: mass g, position um, moment g.um; gravity is stack_mechanics.standard_gravity.
 type PlacedMass {id:String,mass:Gram,at:Point3}
 type SupportRectangle {half_x_um:Micrometer,half_z_um:Micrometer}
 type LoadScenario {components:List<PlacedMass>,support:SupportRectangle,push_height_um:Micrometer}
-// feature:signed-length-carrier — dissolve-on: std.measure gains a signed length (affine) carrier; cg_* are signed
-// feature:missing-torque-carrier — dissolve-on: std.measure has no force×length product; restoring_*_mn_mm stays Int
-// feature:signed-force-carrier — dissolve-on: Millinewton inhabits Nat; tip_push_mn and corner_reactions_mn are signed (outside_support_has_no_positive_tip_margin is f<0 and any corner <0)
-// feature:signed-acceleration-carrier — dissolve-on: MicrometrePerSecondSquared inhabits Nat; tip_base_acceleration_um_s2 is signed (same RED requires a<0)
 type LoadScreen
  = InvalidLoadScenario {reason:NonEmptyStr}
  | RigidBodyScreen {mass_g:Gram,cg_x_um:Int,cg_y_um:Int,cg_z_um:Int,
@@ -26,10 +18,6 @@ type LoadScreen
 
 fn minimum(a:Int,b:Int) -> Int {if a<b {a} else {b}}
 fn magnitude(n:Int) -> Int {if n<0 {0-n} else {n}}
-// Four equal vertical springs under a rigid platform: reaction W/4*(1 +/- x/a +/- z/b).
-// This differs from the bilinear load split. Negative reactions require a contact
-// re-solve (one foot lifts); they must not be clamped to zero or called a pass.
-// Compute milligram reactions first to avoid overflowing g.um^2 products; <0.01 mN quantization.
 fn placed_load_screen(case:LoadScenario) -> LoadScreen {
  let m=fold(case.components,init:0,f:(n,c)=>n+gram_count(g:c.mass))
  let sx=fold(case.components,init:0,f:(n,c)=>n+gram_count(g:c.mass)*signed_frame_component_count(c:c.at.x))
@@ -61,8 +49,6 @@ fn placed_load_screen(case:LoadScenario) -> LoadScreen {
  }
 }
 
-// Endpoint sweeps are explicitly declared scenarios, not an interval proof: the
-// adverse combination for tipping need not put every component at its upper mass.
 type MassEndpoint = LowerMassEndpoint | UpperMassEndpoint
 fn load_from_ledger(ledger:MassLedger,endpoint:MassEndpoint,support:SupportRectangle,push_height_um:Micrometer) -> LoadScreen {
  match ledger {

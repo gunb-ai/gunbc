@@ -1,0 +1,192 @@
+module gunbc.planning.piece
+
+import std.types { Map, String, Int, Bool, List, NonEmptyStr, Set }
+import std.algebra { empty_map, map_lookup, map_insert, string_contains }
+import std.decl_ref { DeclarationRef, decl_ref }
+
+type PieceId = NonEmptyStr where brand("PieceId")
+
+type CheckRoute = SeedClaims | NativeTyped
+
+type CheckSubject
+  = TestsThatExist { anchor: DeclarationRef }
+  | TestsOwed { module_path: NonEmptyStr }
+
+type Check
+  = Tests { route: CheckRoute, subject: CheckSubject }
+  | Approval { principal: DeclarationRef }
+
+type Produced
+  = Creates { module_path: NonEmptyStr }
+  | Changes { declaration: DeclarationRef }
+
+type Piece {
+  id: PieceId
+  name: String
+  produces: List<Produced>
+  needs: List<PieceId>
+  checks: List<Check>
+}
+
+type Plan { pieces: List<Piece> }
+
+type PlanRefusal
+  = NameTooLong { piece: PieceId, length: Int }
+  | NameMissing { piece: PieceId }
+  | NameHasLineBreak { piece: PieceId }
+  | NoChecks { piece: PieceId }
+  | NeedsUnknownPiece { piece: PieceId, needed: PieceId }
+  | DuplicatePiece { piece: PieceId }
+  | OwedTestsHaveNoProducer { piece: PieceId, module_path: NonEmptyStr }
+  | NeedsCycle { piece: PieceId }
+
+data piece_name_limit: Int = 80
+
+fn pid(s: String) -> PieceId { s as PieceId }
+
+fn seed_tests(module_path: String, anchor: String) -> Check {
+  Tests { route: SeedClaims, subject: TestsThatExist { anchor: decl_ref(module_path: module_path, decl_name: anchor) } }
+}
+
+fn native_tests(module_path: String, anchor: String) -> Check {
+  Tests { route: NativeTyped, subject: TestsThatExist { anchor: decl_ref(module_path: module_path, decl_name: anchor) } }
+}
+
+fn owed_tests(module_path: String) -> Check {
+  Tests { route: if starts_with(module_path, "v2.test.") { NativeTyped } else { SeedClaims }, subject: TestsOwed { module_path: module_path as NonEmptyStr } }
+}
+
+fn approval(module_path: String, decl_name: String) -> Check { Approval { principal: decl_ref(module_path: module_path, decl_name: decl_name) } }
+
+fn creates(module_path: String) -> Produced { Creates { module_path: module_path as NonEmptyStr } }
+
+fn changes(module_path: String, decl_name: String) -> Produced { Changes { declaration: decl_ref(module_path: module_path, decl_name: decl_name) } }
+
+fn id_in(ids: List<PieceId>, id: PieceId) -> Bool {
+  count(filter(ids, x => (x as String) == (id as String))) > 0
+}
+
+fn piece_ids(plan: Plan) -> List<PieceId> { plan.pieces |> map(p => p.id) }
+
+fn created_modules(plan: Plan) -> List<String> {
+  fold(plan.pieces, init: [], f: (acc, p) => concat(acc, fold(p.produces, init: [], f: (inner, made) => match made {
+    Creates { module_path } => concat(inner, [module_path as String])
+    Changes { declaration: _ } => inner
+  })))
+}
+
+fn name_refusals(plan: Plan) -> List<PlanRefusal> {
+  fold(plan.pieces, init: [], f: (acc, p) => {
+    if p.name == "" {
+      concat(acc, [NameMissing { piece: p.id }])
+    } else if string_contains(s: p.name, pattern: "\n") || string_contains(s: p.name, pattern: "\r") {
+      concat(acc, [NameHasLineBreak { piece: p.id }])
+    } else {
+      if string_length(s: p.name) > piece_name_limit {
+        concat(acc, [NameTooLong { piece: p.id, length: string_length(s: p.name) }])
+      } else {
+        acc
+      }
+    }
+  })
+}
+
+fn check_refusals(plan: Plan) -> List<PlanRefusal> {
+  let made = created_modules(plan: plan)
+  fold(plan.pieces, init: [], f: (acc, p) => {
+    let missing = if count(p.checks) == 0 { [NoChecks { piece: p.id }] } else { [] }
+    let unowed = fold(p.checks, init: [], f: (inner, c) => match c {
+      Approval { principal: _ } => inner
+      Tests { route: _, subject: TestsThatExist { anchor: _ } } => inner
+      Tests { route: _, subject: TestsOwed { module_path } } => if count(filter(made, m => m == (module_path as String))) > 0 { inner } else { concat(inner, [OwedTestsHaveNoProducer { piece: p.id, module_path: module_path }]) }
+    })
+    concat(acc, concat(missing, unowed))
+  })
+}
+
+fn needs_refusals(plan: Plan) -> List<PlanRefusal> {
+  let ids = piece_ids(plan: plan)
+  fold(plan.pieces, init: [], f: (acc, p) => concat(acc, fold(p.needs, init: [], f: (inner, needed) => {
+    if id_in(ids: ids, id: needed) { inner } else { concat(inner, [NeedsUnknownPiece { piece: p.id, needed: needed }]) }
+  })))
+}
+
+fn duplicate_refusals(plan: Plan) -> List<PlanRefusal> {
+  let ids = piece_ids(plan: plan)
+  fold(plan.pieces, init: [], f: (acc, p) => {
+    if count(filter(ids, x => (x as String) == (p.id as String))) > 1 { concat(acc, [DuplicatePiece { piece: p.id }]) } else { acc }
+  })
+}
+
+fn plan_roots(plan: Plan) -> List<PieceId> {
+  let needed = fold(plan.pieces, init: [], f: (acc, p) => concat(acc, p.needs))
+  fold(plan.pieces, init: [], f: (acc, p) => if id_in(ids: needed, id: p.id) { acc } else { concat(acc, [p.id]) })
+}
+
+fn settle_round(pending: List<Piece>, known: Set<PieceId>, settled: Set<PieceId>) -> Set<PieceId> {
+  fold(pending, init: settled, f: (acc, p) =>
+    if all(p.needs, needed => !set_contains(known, needed) || set_contains(acc, needed)) {
+      set_insert(acc, p.id)
+    } else { acc })
+}
+
+fn unsettled_pieces(pending: List<Piece>, known: Set<PieceId>, settled: Set<PieceId>) -> List<Piece> {
+  let next = settle_round(pending: pending, known: known, settled: settled)
+  let left = filter(pending, p => !set_contains(next, p.id))
+  if count(left) == 0 || count(left) == count(pending) { left }
+  else { unsettled_pieces(pending: left, known: known, settled: next) }
+}
+
+fn cycle_refusals(plan: Plan) -> List<PlanRefusal> {
+  let known = fold(plan.pieces, init: empty_set(), f: (acc, p) => set_insert(acc, p.id))
+  map(unsettled_pieces(pending: plan.pieces, known: known, settled: empty_set()), p => NeedsCycle { piece: p.id })
+}
+
+fn plan_refusals(plan: Plan) -> List<PlanRefusal> {
+  concat(name_refusals(plan: plan), concat(check_refusals(plan: plan), concat(needs_refusals(plan: plan), concat(duplicate_refusals(plan: plan), cycle_refusals(plan: plan)))))
+}
+
+fn plan_is_admitted(plan: Plan) -> Bool { count(plan_refusals(plan: plan)) == 0 }
+
+fn plan_index(given: Plan) -> Map<String, Piece> {
+  fold(given.pieces, init: empty_map(), f: (acc, p) => map_insert(m: acc, key: p.id as String, value: p))
+}
+
+type NeedWalk { reached: Set<PieceId>, pending: List<PieceId> }
+
+fn add_needs(walk: NeedWalk, needs: List<PieceId>) -> NeedWalk {
+  fold(needs, init: walk, f: (acc, id) => if set_contains(acc.reached, id) { acc } else {
+    NeedWalk { reached: set_insert(acc.reached, id), pending: concat(acc.pending, [id]) }
+  })
+}
+
+fn need_closure(index: Map<String, Piece>, walk: NeedWalk) -> Set<PieceId> {
+  if count(walk.pending) == 0 { walk.reached } else {
+    let next = fold(walk.pending, init: NeedWalk { reached: walk.reached, pending: [] }, f: (acc, id) =>
+      match map_lookup(m: index, key: id as String) {
+        Absent => acc
+        Present { value: p } => add_needs(walk: acc, needs: p.needs)
+      })
+    need_closure(index: index, walk: next)
+  }
+}
+
+fn reached_from(index: Map<String, Piece>, piece: PieceId) -> Set<PieceId> {
+  need_closure(index: index, walk: NeedWalk { reached: set_insert(empty_set(), piece), pending: [piece] })
+}
+
+fn pieces_needed_by(plan: Plan, piece: PieceId) -> List<PieceId> {
+  let reached = reached_from(index: plan_index(given: plan), piece: piece)
+  map(filter(plan.pieces, p => set_contains(reached, p.id)), p => p.id)
+}
+
+fn pieces_left(plan: Plan, piece: PieceId, done: List<PieceId>) -> List<PieceId> {
+  filter(pieces_needed_by(plan: plan, piece: piece), id => !id_in(ids: done, id: id))
+}
+
+fn pieces_ready(plan: Plan, piece: PieceId, done: List<PieceId>) -> List<PieceId> {
+  let left = pieces_left(plan: plan, piece: piece, done: done)
+  fold(plan.pieces, init: [], f: (acc, p) => {
+    if count(p.checks) > 0 && id_in(ids: left, id: p.id) && all(p.needs, needed => id_in(ids: done, id: needed)) { concat(acc, [p.id]) } else { acc }
+  })
+}

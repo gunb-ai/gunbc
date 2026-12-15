@@ -10,9 +10,6 @@ import extdeps.google.workspace {
   workspace_admin_control, workspace_admin_value_control, workspace_admin_read_surface, ConsoleReadbackRequired, PolicyApiReadSupported,
 }
 
-// A manual action is an outstanding obligation. It is never an API mutation or a completed
-// convergence merely because a login or a profile fetch succeeded. Values and receipts contain
-// no client secret; provisioning that secret uses the existing deployment/Secret Manager path.
 type WorkspaceIdentityBinding {
   customer: NonEmptyStr
   project: NonEmptyStr
@@ -76,9 +73,6 @@ type WorkspaceAdminObservation
 type WorkspaceAdminEvidence { desired_revision: NonEmptyStr, receipt: WorkspaceAdminReadback }
 type WorkspaceAdminDifference { expected: WorkspaceAdminValue, observed: WorkspaceAdminValue }
 
-// Receipt admission is subject-bound and freshness-bound. The approver/reader is an existing
-// stable principal. A console receipt cannot stand in for the supported Policy API observation.
-// A whole-customer claim cannot be derived from a top-OU value with unread child overrides.
 fn workspace_admin_inspect(goal: WorkspaceAdminObligation, observation: WorkspaceAdminObservation,
   admitted_admins: List<PrincipalRef>, now_epoch: Int) -> GoalInspection<WorkspaceAdminSubject, WorkspaceAdminObligation, WorkspaceAdminReadSurface, WorkspaceAdminReadback, WorkspaceAdminEvidence, WorkspaceAdminDifference, String, String, String> {
   let request = workspace_admin_read_surface(control: workspace_admin_control(subject: goal.subject))
@@ -114,7 +108,6 @@ fn workspace_admin_assess(goal: WorkspaceAdminObligation, receipt: WorkspaceAdmi
       } }
 }
 
-// URI and scope lists are sets in the external policy, not a presentation-order contract.
 fn workspace_admin_values_equal(a: WorkspaceAdminValue, b: WorkspaceAdminValue) -> Bool {
   match a {
     RegisteredWebClient { redirect_uris: left } => match b {

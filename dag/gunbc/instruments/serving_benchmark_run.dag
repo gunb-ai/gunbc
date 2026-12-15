@@ -39,31 +39,9 @@ import gunbc.fleet.fleet_job_principal { job_principal_reading, JobPrincipalAdmi
 import gunbc.serving.strata_ada_pair_cell { srv3_strata_ada_pair_plan }
 import extdeps.http.client { http_client_probe_status_arguments }
 
-// ONE RUN OF serving-benchmark/1 ON ONE SERVING CELL (work item node://adhoc-ffb4b5c7-4a5).
-// `gunbc test //gunbc/instruments:serving-benchmark-run` emits this closure, builds it and runs it on a
-// runner that carries the GPU-container capability for the cell's host. Every process is started through
-// extdeps.docker.cli_service DockerCli, the one process-spawn effect the native claim route admits
-// (ruling gunbc.design_ruling native_claim_route_admits_the_docker_cli); nothing is hand-run.
-//
-// THE WORLD, all on the host network: the engine (the plan's image, weights mounted read-only); the
-// gpu-bench v4 kit, with the engine's cgroup mounted read-only so every request row carries the engine's
-// CPU time and memory.current; and two nvidia-smi samplers on their own clocks (the GPU query every 500 ms,
-// dmon's PCIe throughput every second), pinned to TZ=UTC so their timestamps share the kit's clock.
-//
-// NO CAPABILITY IS NO OBSERVATION, never a skip or a green: no docker daemon, the wrong host, no GPU
-// container, no visible GPU, a GPU some other process holds, an engine cgroup that cannot be read --
-// each answers exit 2 with its reason. Once the world is up, a run that does not yield an admitted receipt
-// is NOT HELD, with every gap named.
-//
-// THE EVIDENCE IS THE OUTPUT. stdout carries, in labelled sections, the producers' own bytes: the kit's
-// request/v4 lines, the nvidia-smi identity rows, samples and dmon rows, and the host's /proc/cpuinfo and
-// /proc/meminfo. The receipt is admit(serving-benchmark/1, those bytes), so it can be re-derived from the
-// committed evidence by test.claim.serving.serving_benchmark_srv3_receipt, never transcribed.
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 
 data serving_benchmark_run_plan: ServingBenchmarkCellPlan = srv3_strata_ada_pair_plan
-// The operator's short run (2026-10-25): one concurrency point, 4 sessions, a warm-up round and two
-// measured rounds. Its receipt is a serving-benchmark/short-n4/1 receipt and is never read as the full curve.
 data serving_benchmark_run_version: ServingBenchmarkVersion = serving_benchmark_short_n4
 
 fn sb_docker() -> NonEmptyStr { "docker" as NonEmptyStr }
@@ -75,8 +53,6 @@ fn sb_pcie_sampler_name() -> NonEmptyStr { "gunbc-sb-pcie" as NonEmptyStr }
 fn sb_kit_name() -> NonEmptyStr { "gunbc-sb-kit" as NonEmptyStr }
 fn sb_engine_cgroup_mount() -> String { "/engine-cgroup" }
 fn sb_run_id() -> String { "serving-benchmark-short-n4-srv3" }
-// How long `docker stop` waits before SIGKILLing a sampler. A duration, not a string: the
-// DockerCli.Stop operation takes a std.measure Second and renders docker's -t word itself.
 data sb_sampler_stop_grace: Second = second(count: 10)
 
 fn sb_engine_url() -> String { concat("http://127.0.0.1:", to_string(serving_benchmark_run_plan.engine_port)) }
@@ -102,7 +78,6 @@ type Ran {
   stderr: String
 }
 
-// One container run to completion, attached, then removed.
 fn run_once(name: NonEmptyStr, s: DockerCreateSpec) -> Ran {
   let created = create(s: s)
   let ran = DockerCli.StartAttached(docker: sb_docker(), name: name)
@@ -185,7 +160,6 @@ fn level_line(l: ServingLevelResult) -> String {
   ], "")
 }
 
-// The engine's own cgroup directory on the host: /proc/<pid>/cgroup's unified line, under the v2 mount.
 fn sb_engine_cgroup_dir() -> String? {
   let pid = DockerCli.InspectFormat(docker: sb_docker(), name: sb_engine_name(), format: "{{.State.Pid}}" as NonEmptyStr)
   if pid.exit_code != 0 { none } else {
@@ -202,8 +176,6 @@ fn sb_engine_cgroup_dir() -> String? {
   }
 }
 
-// The run itself, once every capability has answered: engine up, samplers started, kit run to its end,
-// samplers stopped, evidence copied out. Returns the four evidence texts, or the step that failed.
 type RunEvidence
   = RunEvidenceRead { requests: String, samples: String, pcie: String }
   | RunEvidenceFailed { step: String }
@@ -250,7 +222,6 @@ fn engine_spec(inputs: PinnedInputs) -> DockerCreateSpec {
   spec(name: sb_engine_name(), image: inputs.engine_reference, gpus: true, mounts: serving_benchmark_run_plan.engine_mounts, env: [], command: concat(inputs.engine_command, strata_serve_flag_words(flags: serving_benchmark_run_plan.engine_flags)))
 }
 
-// THE PLAN'S IMAGES, once both are pinned. A pending one is no observation, with what it awaits.
 type PinnedInputs {
   engine_reference: NonEmptyStr
   engine_command: List<String>
@@ -273,8 +244,6 @@ fn sb_pinned_inputs() -> PinnedRead {
   }
 }
 
-// THE JOB PRINCIPAL, judged by gunbc.fleet.fleet_job_principal against the fleet's closed list of
-// root-equivalent groups; its facts are recorded in the evidence either way.
 type PrincipalRead
   = PrincipalAdmitted { facts: String }
   | PrincipalRefused { reason: String }
@@ -293,8 +262,6 @@ fn sb_principal() -> PrincipalRead {
   }
 }
 
-// GPU memory in use on every GPU, against the plan's idle bound: what any other holder of the GPUs leaves
-// behind, whichever PID namespace it runs in.
 type GpuSnapshot
   = GpuSnapshotIdle { text: String }
   | GpuSnapshotHeld { text: String }
@@ -313,12 +280,7 @@ fn sb_gpu_snapshot() -> GpuSnapshot {
   }
 }
 
-// The engine answers /v1/models once its weights are loaded: curl retries until it does, bounded.
 fn sb_engine_ready() -> Bool {
-  // The probe arguments come from extdeps.http.client, rendered from the cell plan's carriers: the
-  // retry count, retry delay and per-request bound are policy the plan pins, not argv literals.
-  // Readiness is an EXACT status: -w prints only %{http_code}, so stdout is the status itself and a
-  // substring match would let a 2000 or a 42000 answer the question (review 86842; gunbc.design_argument::fail_closed fail-closed).
   let r = DockerCli.RunRemoved(docker: sb_docker(), network: sb_host_network(), image: curlimages_curl_8_11_1_image,
     arguments: http_client_probe_status_arguments(url: concat(sb_engine_url(), "/v1/models"), attempts: serving_benchmark_run_plan.readiness_attempts, delay: serving_benchmark_run_plan.readiness_delay, max_time: serving_benchmark_run_plan.readiness_max_time))
   r.exit_code == 0 && trim(s: r.stdout) == "200"

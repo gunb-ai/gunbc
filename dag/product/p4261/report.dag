@@ -429,9 +429,6 @@ import product.p4261.readings {
   translator_of,
 }
 
-// THE RENDERED REPORT (diagnostics only): text over the records and their derivations, and the
-// narrow findings for consumers that cite one fact.
-
 fn state_text(s: BoardState) -> String {
   match s.state.after.first() {
     Absent => "the intact board"
@@ -473,10 +470,6 @@ fn input_draw_text(d: InputDrawStanding) -> String {
 }
 
 
-// WHAT U4 IS, AND WHERE WHETHER IT IS DOING ANYTHING IS READ. An identified programmable-logic row says
-// how its configuration arrives and what its pins do until it is configured; the text names the signal
-// that reports configuration, because a volatile device whose pins are weak pull-ups until then drives
-// nothing on the board, Q300's gate included, before that signal goes high.
 fn u4_configuration_text(layout: CarrierLayoutObservation) -> String {
   match installed(layout: layout, c: e1_u4) {
     Absent => join([component_text(c: e1_u4), " is not a component of this carrier's observation"], "")
@@ -498,12 +491,6 @@ fn u4_configuration_text(layout: CarrierLayoutObservation) -> String {
     }
   }
 }
-
-// J24 AS THE RECORD HAS IT: its positions, the photographic pitch, its readings to the return by kind,
-// and what they say of the return (product.p4261.readings j24_reading).
-
-// J68 BY ITS UNPOWERED SHAPE: which positions read as the return, which are open, and whether two
-// positions of the other row read alike, the facts a JTAG header's layout predicts.
 
 fn jtag_standing_text(s: JtagHeaderStanding) -> String {
   match s {
@@ -541,8 +528,6 @@ fn alterations_text(layout: CarrierLayoutObservation) -> String {
   }
 }
 
-// THE FLASHES BESIDE U5_2, BY CAPACITY. Which image each holds is unread; the text gives the sizes the
-// record identifies so that a later reading of the bus can be set against them.
 fn island_flash_text(layout: CarrierLayoutObservation) -> String {
   let parts = [e1_u3_2, e1_u2_2, e1_rw251_bga]
   let texts = map(parts, c => match installed(layout: layout, c: c) {
@@ -555,11 +540,6 @@ fn island_flash_text(layout: CarrierLayoutObservation) -> String {
   join(["Serial flashes beside U5_2: ", join(texts, "; "), "; which image each holds is unread"], "")
 }
 
-// WHAT MAY STAND BETWEEN U4 AND ITS FLASH. An identified root-of-trust row with secure boot among its
-// protections says what U5_2 can do: authenticate a flash before the part it guards runs. Whether it
-// guards U4, and which of the three flashes beside it belongs to U4, to U5_2 or to another consumer, is
-// unread; the text says so, and the relation stays a candidate until a bus capture, a traced release
-// line or a configuration-status read decides it.
 fn u5_2_root_of_trust_text(layout: CarrierLayoutObservation) -> String {
   match installed(layout: layout, c: e1_u5_2) {
     Absent => join([component_text(c: e1_u5_2), " is not a component of this carrier's observation"], "")
@@ -577,8 +557,6 @@ fn u5_2_root_of_trust_text(layout: CarrierLayoutObservation) -> String {
 }
 
 
-// Which way a net meeting one of a shift register's pins runs, from the pin's datasheet role; a part not
-// identified as one has no pin roles to read.
 fn register_pin_direction_text(layout: CarrierLayoutObservation, c: ComponentInstanceIdentity, number: Nat) -> String {
   match installed(layout: layout, c: c) {
     Absent => join([component_text(c: c), " is not a component of this carrier's observation"], "")
@@ -800,8 +778,6 @@ fn phases_reading(layout: CarrierLayoutObservation) -> String {
   }
 }
 
-// ── RENDERING (diagnostics only) ──────────────────────────────────────────────────────────────
-
 fn component_text(c: ComponentInstanceIdentity) -> String {
   component_local_label(c: c) as String
 }
@@ -878,8 +854,6 @@ fn bound_text(b: InputBoundStanding) -> String {
   }
 }
 
-// The J20 positions the board's census establishes, from its observed inventory (product.p4261.carrier
-// observed_inventory): a count only where the census gives one; a partial or refused mapping gives none.
 fn j20_position_count(layout: CarrierLayoutObservation) -> Nat? {
   match observed_inventory(census: layout.j20) {
     InventoryByRow { latch_row, away_row } => Present { value: latch_row + away_row }
@@ -890,8 +864,6 @@ fn j20_position_count(layout: CarrierLayoutObservation) -> Nat? {
   }
 }
 
-
-// Whether every caliper span is consistent with a pitch, given bounds on the cavity width.
 
 fn fit_word(b: Bool) -> String {
   if b { "fit" } else { "do not fit" }
@@ -922,7 +894,6 @@ fn j20_text(layout: CarrierLayoutObservation) -> String {
   j20_text_of(ctx: j20_context(layout: layout))
 }
 
-// What the board's census says of its revision's reconstructed J20 inventory (product.p4261.evidence).
 fn j20_agreement_text(a: InventoryAssessment?) -> String {
   match a {
     Absent => "no reconstructed J20 inventory for this revision"
@@ -943,11 +914,6 @@ fn j20_agreement_text(a: InventoryAssessment?) -> String {
   }
 }
 
-// ── NARROW FINDINGS, RENDERED ────────────────────────────────────────────────────────────────
-//
-// A finding is judged in product.p4261.findings (judge_finding, finding_established); here it is only
-// worded. The arm of the rendered result is chosen by finding_established and nothing else, and the
-// words come from the judgment handed in, never from another look at the board.
 type FindingStanding
   = FindingEstablished { text: String }
   | FindingNotEstablished { reason: String }
@@ -958,7 +924,6 @@ type FindingStanding
 
 
 
-// The input switches and controllers this observation identifies, rendered from their standings.
 fn input_stage_text(layout: CarrierLayoutObservation) -> String {
   let switches = filter(layout.components, c => match mosfet_of(c: c) {
     Present { value: _ } => true
@@ -983,9 +948,6 @@ fn input_stage_text(layout: CarrierLayoutObservation) -> String {
     if bench == "" { "" } else { join([". ", bench], "") },
   ], "")
 }
-
-// Q300'S LEAD B TOWARD U51: what the pair reads across ranges, derived from the record, never from the
-// trace followed by eye. Rendered only where U51 is a component of the observation.
 
 fn carrier_input_reading(layout: CarrierLayoutObservation) -> String {
   join([
@@ -1054,7 +1016,6 @@ fn sensor_pins_text(c: InstalledComponent, row: ElectronicComponentRow, marking:
   }
 }
 
-// A part identified as a temperature sensor renders its bus pins as trace targets, from its typed roles.
 fn sensor_trace_text(c: InstalledComponent) -> List<String> {
   match c.identification {
     IdentifiedByMarking { row, observation } => sensor_pins_text(c: c, row: row, marking: observation_relied_on(o: observation))
@@ -1207,16 +1168,11 @@ fn edge_connector_text(layout: CarrierLayoutObservation) -> String {
       " (", obligation as String, ")",
       match family_candidate {
         Absent => ""
-        // fc.marking is a CensusPartial text (carrier.dag:250), not a MarkingReading: this candidate carries
-        // what was written, not a reading with content, so it renders as it stands.
         Present { value: fc } => join(["; family candidate ", fc.row.ordering_code as String, family_spec_text(row: fc.row), ", marking '", fc.marking as String, "' read on ", read_on_text(r: fc.read_on)], "")
       },
     ], "")
   }
 }
-
-// ── THE E1 AGAINST THE K1 (product.p4261.comparison), RENDERED ──────────────────────────────────
-// Rendering only: every word below is read off the comparison's typed result, and no finding reads it.
 
 fn comparison_rows_text(rows: List<ElectronicComponentRow>) -> String {
   join(map(rows, r => join([r.vendor.legal_name as String, " ", r.ordering_code as String], "")), " or ")
@@ -1269,8 +1225,6 @@ fn population_comparison_text(c: P4261Comparison) -> String {
     " have no admitted designator reading, and ", to_string(count(c.e1.refused) + count(c.k1.refused)), " readings were refused",
   ], "")
 }
-
-// ── FORMATTERS OF READINGS THE REPORT USED TO INTERPRET ITSELF (product.p4261.readings, Stage B4) ──
 
 fn caliper_text(fits: List<PitchFit>) -> String {
   match fits.first() {
@@ -1374,8 +1328,6 @@ fn identification_said(x: InstalledComponent) -> String {
   }
 }
 
-// The words of one judgment: what an established finding says, or why it is not established. Which of
-// the two it is, the caller takes from finding_established.
 fn judgment_words(j: FindingJudgment, established: Bool) -> String {
   match j {
     J20InventoryJudged { recount, agreement, context } => match recount {
@@ -1404,31 +1356,15 @@ fn judgment_words(j: FindingJudgment, established: Bool) -> String {
       Present { value: x } => protected_bus_text(s: x)
     }
     NotAComponent { component } => join([component_text(c: component), " is not a component of this carrier's observation"], "")
-    // The census, in the sheet's own words: how many readings the carrier carries, how many can be
-    // re-read from bytes the store holds, and what is owed. Broken rows are NAMED, because each is a defect
-    // with a designator on it and a reader has to be able to go fix it; the rows awaiting bytes are counted
-    // here and named by product.p4261.evidence's `gap_groundings`, which is the worklist. Naming 94
-    // designators inside a dossier sentence would bury the one number the reader needs.
     ImageReadingsJudged { grounding } => match grounding {
-      // The census in the sheet's own words. Broken rows are NAMED, each with the reason
-      // product.electrical.photograph's `citation_explanation` gives for it -- a row can be broken because
-      // the store holds nothing under its digest OR because the frame is our own drawing, and saying "names
-      // bytes the store does not hold" about the second would be a false report about our own file. The rows
-      // awaiting bytes are counted here and listed by product.p4261.evidence's `gap_groundings`, which is
-      // the worklist. Naming every designator inside a dossier sentence would bury the one number the
-      // reader needs.
       FromStore { read, checkable, broken, gaps } => join([
         to_string(read), " image-readings on this carrier: ", to_string(checkable), " rest on frames we hold for it; ",
         to_string(count(broken)), " cannot carry a reading", grounding_row_names(gs: broken), "; ",
         to_string(count(gaps)), " were read off frames whose bytes never reached the store",
         if count(gaps) == 0 { "" } else { "; they are listed by product.p4261.evidence.gap_groundings" }], "")
-      // A different absence, said plainly: this carrier has never been photographed into a store, so no
-      // reading on it is image-checkable and no number would say so. The obligation travels with it.
       NoPhotographStore { board, obligation } => join([
         "no photograph store is held for '", (board as String), "': no image-reading on this carrier is checkable. ",
         (obligation as String)], "")
-      // Named, not filtered: the store row disagrees with itself about which board it pictures, so nothing
-      // in it grounds this carrier. The foreign digests are printed because the fix is to correct those rows.
       StoreHoldsAnotherBoardsFrames { board, foreign } => join([
         "the photograph store held for '", (board as String), "' carries ", to_string(count(foreign)),
         " frame(s) attributed to another board (", foreign_frame_digests(rows: foreign),
@@ -1441,12 +1377,6 @@ fn judgment_words(j: FindingJudgment, established: Bool) -> String {
   }
 }
 
-// The designators behind broken rows, each with why its citation cannot carry the reading -- the digest to
-// go look up, or the fact that the frame is our own drawing. product.electrical.photograph's
-// `citation_explanation` writes that reason so that no consumer reaches into a standing for it. Empty when
-// there are none, so a clean census reads as a sentence and not as a sentence with an empty bracket on it.
-// The digests of frames a store row carries that belong to no board it names, so the sheet can point at the
-// exact rows to fix rather than at a count.
 fn foreign_frame_digests(rows: List<Photograph>) -> String {
   join(map(rows, f => f.content.hex as String), ", ")
 }
@@ -1463,7 +1393,6 @@ fn carrier_finding(layout: CarrierLayoutObservation, f: CarrierFinding) -> Findi
   render_finding(j: judge_finding(layout: layout, f: f))
 }
 
-// Public compositions of a typed reading and its formatter, for consumers that hold a layout.
 fn gate_pin_text(layout: CarrierLayoutObservation, c: ComponentInstanceIdentity, number: Nat) -> String {
   gate_pin_text_of(c: c, number: number, r: gate_pin_reading(layout: layout, c: c, number: number))
 }
@@ -1475,8 +1404,6 @@ fn translator_pin_text(layout: CarrierLayoutObservation, c: ComponentInstanceIde
 fn j68_shape_from(all: List<ResistanceObservation>) -> String {
   j68_shape_text_of(shape: j68_shape(all: all))
 }
-
-// ── WIRING PROPOSITIONS ON THIS BOARD (product.p4261.evidence assess_net_proposition), RENDERED ─────
 
 fn across_gap_text(g: AcrossGap) -> String {
   match g {
@@ -1536,8 +1463,6 @@ fn no_net_assessments() -> List<NetPropositionAssessment> {
   []
 }
 
-// OUR HYPOTHESES (product.p4261.investigation), each with what it is about and the typed wiring
-// propositions it argues about. They are hypotheses, not derivations; nothing reads their prose.
 fn hypothesis_class_text(c: HypothesisClass) -> String {
   match c {
     DesignRelationRemainder { positions } => if count(positions) == 0 { "about the board's design, not yet modeled" } else { join(["about the board's design at ", join(map(positions, p => designator_text(designator: p.designator) as String), ", "), ", not yet modeled"], "") }

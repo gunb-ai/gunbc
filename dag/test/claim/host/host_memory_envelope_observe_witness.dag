@@ -58,13 +58,6 @@ fn hermetic_slice_pair() -> List<SliceMemoryReading> {
   ]
 }
 
-// PEER-EXECUTOR MEMORY READ witnesses (option (a), 2026-11-23). The self path keeps all its claims above
-// untouched (host = subject is byte-for-byte today's behaviour); these cover the new subject branch.
-
-// FAIL-CLOSED (gunbc.design_argument::fail_closed): a subject the anchor does not name -- an unreachable
-// host -- REFUSES. It never yields a zero or an absent memory figure, because reporting the memory of a host
-// it could not connect to would be a fabricated number on the CI budget. srv9 has no known-hosts anchor row,
-// so the read refuses at the anchor gate; an anchored host would resolve and reach the ssh leg.
 test fn an_unreachable_subject_refuses_and_never_reports_memory() -> Bool {
   match host_memory_quiescent_read_for_subject(hi: operator_host_srv9) {
     HostMemQuiescentReadRefused { host: _, reason: _ } => true
@@ -72,8 +65,6 @@ test fn an_unreachable_subject_refuses_and_never_reports_memory() -> Bool {
   }
 }
 
-// THE SHAPE the srv14 memory-charge frontier names: the quiescent receipt carries host_total and
-// mem_available (the pair trigger (2) requires), so the row authored from the receipt is grounded in the read.
 test fn the_quiescent_receipt_carries_host_total_and_mem_available() -> Bool {
   let read = HostMemAvailableQuiescentRead {
     host: operator_host_srv1,
@@ -202,12 +193,6 @@ test fn witness_sleek_owl_397_first_receipt_carries_the_sanctioned_srv1_values()
     && standing_is_sleek_owl_first(s: obs.standing)
 }
 
-// THE MEMORY.EVENTS INSTRUMENT (the srv3 serving-child OOM class: two proof runs died in the slice
-// with no surviving account because nothing read the counters). These claims hold the read path
-// honest: every counter typed, a refusal that names its missing key rather than a zero, the receipt
-// rendering that distinguishes "zero deaths" from "did not look", and the slice block riding both
-// receipts the observe lane writes.
-
 test fn memory_events_parses_all_five_counters() -> Bool {
   match parse_cgroup_memory_events_systemd_property(raw: "oom=521 oom_kill=40 low=0 high=932657525 max=6007630") {
     CgroupMemoryEventsObserved { counters: c } =>
@@ -216,8 +201,6 @@ test fn memory_events_parses_all_five_counters() -> Bool {
   }
 }
 
-// FAIL-CLOSED: a line missing one counter is Unreadable naming THAT counter -- never a partial
-// reading with a fabricated zero for the gap.
 test fn memory_events_refuses_naming_the_missing_counter() -> Bool {
   match parse_cgroup_memory_events_systemd_property(raw: "low=0 high=7 max=2 oom=1") {
     CgroupMemoryEventsUnreadable { detail: d } => string_contains(s: d, pattern: "oom_kill=")
@@ -233,16 +216,11 @@ test fn memory_events_refuses_naming_the_missing_counter() -> Bool {
     }
 }
 
-// THE RECEIPT DISTINGUISHES A QUIET SLICE FROM A BLIND ONE: zeros render as zeros, a refusal
-// renders as the word unreadable with its cause -- the two blind proof runs would each have left a
-// different receipt, and only one of them can be read as "no evidence".
 test fn the_events_wire_renders_zeros_and_refusals_apart() -> Bool {
   string_contains(s: cgroup_memory_events_wire(reading: CgroupMemoryEventsObserved { counters: CgroupMemoryEventCounters { low: 0, high: 0, max: 0, oom: 0, oom_kill: 0 } }), pattern: "oom_kill=0")
     && string_contains(s: cgroup_memory_events_wire(reading: CgroupMemoryEventsUnreadable { detail: "the manager refused the MemoryEvents read" }), pattern: "unreadable(")
 }
 
-// THE ENVELOPE RECEIPT CARRIES THE SLICE BLOCK, not just a count: memory.max and the events per
-// slice -- the figures the job's name always promised and the printed receipt never carried.
 test fn the_envelope_receipt_prints_slice_limits_and_events() -> Bool {
   let obs = match host_memory_envelope_from_meminfo_text(
     host: operator_host_srv1,
@@ -263,8 +241,6 @@ test fn the_envelope_receipt_prints_slice_limits_and_events() -> Bool {
     && string_contains(s: text, pattern: "memory_events=unreadable(no readable oom_kill=)")
 }
 
-// THE QUIESCENT RECEIPT CARRIES THE SAME BLOCK, and its unreadable arm says so rather than going
-// silent about the slice entirely.
 test fn the_quiescent_receipt_carries_the_slice_block_both_ways() -> Bool {
   let read = HostMemAvailableQuiescentRead {
     host: operator_host_srv1,
@@ -290,9 +266,6 @@ test fn the_quiescent_receipt_carries_the_slice_block_both_ways() -> Bool {
     && string_contains(s: unreadable, pattern: "memory_events=unreadable(systemctl show exited 1)")
 }
 
-// THE systemctl-show FIELD READER: a keyed line yields its value, an absent key yields absence --
-// never the neighbouring key's value (the prefix join is exact through the "=" that systemd always
-// prints after the key).
 test fn peer_show_field_reads_the_keyed_line_and_nothing_else() -> Bool {
   let lines = ["MemoryMax=26843545600", "MemoryCurrent=264192", "MemoryEvents=low=0 oom_kill=40"]
   match peer_show_field(lines: lines, key: "MemoryMax" as NonEmptyStr) {
@@ -309,22 +282,12 @@ test fn peer_show_field_reads_the_keyed_line_and_nothing_else() -> Bool {
     }
 }
 
-// THE LIMIT WIRES render the three standings distinctly -- an unbounded slice, a priced slice, and
-// a limit the manager would not answer -- because a receipt that prints "0" for the third would
-// read as a slice with no memory at all.
 test fn the_limit_wires_render_the_three_standings_apart() -> Bool {
   host_memory_envelope_limit_label(limit: MemoryLimitUnbounded) == "infinity"
     && host_memory_envelope_limit_label(limit: MemoryLimitBytes { bytes: kibibyte_to_byte_size(k: kibibyte(count: 26214400)) }) == "26843545600"
     && host_memory_envelope_limit_label(limit: MemoryLimitAbsent) == "(absent)"
 }
 
-// ── THE DOOR ────────────────────────────────────────────────────────────────────────────────────────
-//
-// A single ProcessExit entry so the posted manual receipt is ONE command (gunbc run --entry <this file> --function run_host_memory_envelope_observe_witness). Every claim in
-// this module is hermetic, so hermetic discovery remains the authority on WHICH claims exist and
-// runs each of them independently of this list -- which is why this call list can stay a plain
-// roster without a second enumeration of the module's declarations: completeness is owned by the
-// discovery lane (single authority), and this door only aggregates verdicts for one receipt.
 fn check_or_name(name: String, held: Bool) -> String {
   if held { return "" }
   return concat(name, "\n")

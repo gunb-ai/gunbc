@@ -47,44 +47,7 @@ data command_runner_scaffold: Disposition = Scaffold {
 
 data command_runner_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: run_shell_command / run_shell_command_capture -- BOTH ARMS ARE NOW DONE, not just the local one. CORRECTED (this row previously said only the local arm routed straight at shell.Exec.RunArgv and that the SSH arm's nested command-string target was owned by another lane; that target landed in extdeps.exec.command command_over_transport (RFC 4254 fold, cited IEEE 1003.1-2017 section 2.2.2), which makes SshExec produce a plain, directly-executable outer ArgvCommand exactly as LocalExec's identity arm always did). With both arms yielding one plain ArgvCommand, re-deciding transport at this run site was re-answering a question command_over_transport already answered (gunbc.design_argument::single_authority: dispatch belongs at one seam). The per-transport match is deleted; both run_shell_command and run_shell_command_capture ask command_over_transport once, then hand the resulting argv straight to shell.Exec.RunArgv -- no TransportScript, no shell, no shell_command_render/shell_exec_via_bash/retained_runtime hop, for either transport. Measured before rewriting: command_runner remains the ONLY module that turns an ArgvCommand into a local process; the other ArgvCommand consumers reach shell_command_render for TEXT emission (githooks), a different destination. DISSOLVES WHEN host_effect_apply binds ArgvCommand execution as a typed transport handler and this module retires run_shell_command / run_shell_command_capture in its favor -- host_effect_apply exists (gunbc.host.host_effect_realize) but reaches zero ArgvCommand occurrences today, so that binding is still unbuilt.")
 
-// RUNG: mitigatable. ssh overloads exit code 255 for its own transport failures (unreachable
-// host, auth failure, connection reset), which classify_process_observation (extdeps.shell.exec)
-// cannot distinguish by exit code alone from a remote command that legitimately exits 255 on its
-// own terms -- both fold into one ProcessRefused { exit_code: 255, .. }. This collapse makes that
-// the direct, un-mediated SshExec path (no intervening bash heredoc hop remains to obscure it);
-// it does not introduce the collision, which was already latent in classify_process_observation.
-// Harm is contained -- ProcessRefused is a typed, located refusal either way, never a silent wrong
-// answer -- so the class does not fall below the floor; it simply cannot yet tell the two causes
-// apart. ACCEPTED, NOT FIXED: disambiguating via ssh's stderr text is rejected, not deferred --
-// stderr is prose from an external process, and matching on it is exactly the heuristic
-// gunbc.design_argument::closed_grounded_substrate/5 rules out where a richer source exists in principle but is unbuilt.
 data ssh_exit_255_conflation_dissolution: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: run_shell_command_capture over SshExec -- transport is KNOWN at command_over_transport's call site, so an SshExec-transported ProcessRefused { exit_code: 255 } is distinguishable IN PRINCIPLE from a LocalExec one, and wants its own typed ProcessOutcome variant (a policy parallel to ExitZeroSucceeds) rather than sharing ProcessRefused with every other nonzero exit. The richer source is in-band remote status -- the remote side reporting its own exit through stdout instead of this caller trusting ssh's own process exit code -- not stderr-sniffing, which stays rejected as a heuristic. NOT BUILT HERE: this row names the trigger, it does not build the variant. DISSOLVES WHEN a real caller of run_shell_command_capture retries on SshExec -- retrying an unreachable host and retrying a command that actually ran and exited 255 are opposite, non-idempotent-risk-bearing decisions, so building the structural arm before a consumer exists to prove the distinction against would be speculative modeling, not grounded modeling (gunbc.design_argument::closed_grounded_substrate: a heuristic is never necessary in a closed system, but neither is a structural arm with nothing to hold it accountable).")
-
-// WHAT GUARDS THIS, AND WHAT DOES NOT -- read before assuming the property below is enforced.
-//
-// The property "the local path reaches no shell" is established by execution, wet, against a real
-// process: test/manual/command_runner_local_argv_receipt.dag runs printf against an operand
-// containing a space and asserts the one-argument reading arrives while the shell-split reading
-// does not. It passes. It is also EXCLUDED FROM THE FLOOR, so CI does not run it, and after this
-// lands someone reintroducing a render-and-bash hop on this arm gets NO SIGNAL from CI.
-//
-// The exclusion is structural rather than convenient: hermetic evaluation replays an operation's
-// declared mock_response and never constructs an argv, so how the words reach the process is not
-// observable hermetically at all. A hermetic version of that receipt could only assert the mock,
-// which is specification-without-execution -- it would look like coverage while proving nothing.
-//
-// RUNG: mitigatable. The invalid state (argv re-split by a shell) is writable, and the mechanism
-// that detects it does not execute in CI. NEXT-RUNG TRIGGER: a wet lane that executes
-// floor-excluded receipts, at which point this row's evidence enrolls and the class climbs to
-// mechanically preventable. Stated here rather than left to be inferred from a passing receipt,
-// because a green test that nothing runs is exactly the inert evidence DESIGN calls a lie.
-
-// Renders RemoteExecCommandRefusalCause (gunbc.remote_shell_command) into a diagnostic String --
-// the only refusal this generic runner can hit today is RemoteExecInterpretationUnknown, since
-// every SshExec constructed in-tree names a determined interpretation
-// (openssh_login_shell_interpretation / openbmc_dropbear_interpretation); the cause stays a match
-// over the full type rather than a partial one so a newly added cause fails to compile here instead
-// of falling through silently (gunbc.design_argument::guarantee_ladder: no untracked stall).
 
 fn command_over_transport_refusal_reason(cause: RemoteExecCommandRefusalCause) -> String {
   match cause {
@@ -95,55 +58,6 @@ fn command_over_transport_refusal_reason(cause: RemoteExecCommandRefusalCause) -
   }
 }
 
-// THE RUN SITE NO LONGER MATCHES ON TRANSPORT.
-//
-// command_over_transport is transport-agnostic AT ITS OUTPUT: LocalExec is the identity, and
-// SshExec folds the inner command through remote_exec_command_string into ONE RFC-4254-conformant
-// command string carried as the final word of an outer sshpass/ssh argv
-// (extdeps.exec.command command_over_transport_composition_note). Either way the result is one
-// plain ArgvCommand of local-machine words. Re-deciding which transport built it here would be
-// re-answering a question command_over_transport already answered (gunbc.design_argument::single_authority: dispatch
-// belongs at one seam, never duplicated at its consumer).
-//
-// So there is exactly one execution path: ask command_over_transport once, decompose the
-// resulting argv into program + operand words, and hand them straight to shell.Exec.RunArgv --
-// no shell, no quoting, no re-parse on this machine. For LocalExec the words go directly to the
-// named binary; for SshExec they go directly to sshpass/ssh, whose own single final argument
-// already carries the correctly composed and quoted remote command string. Nothing about that
-// composition depends on running it through a local shell first, which is why the former
-// SSH-only shell_command_render / shell_exec_via_bash / retained_runtime heredoc hop is gone.
-//
-// THE EMPTY-ARGV REFUSAL IS GONE BECAUSE THE STATE IS GONE, which is a climb and not a relaxation
-// (gunbc.design_argument::guarantee_ladder: structurally impossible beats mechanically preventable). Both run sites used
-// to match list_head on the argv and refuse Absent with "empty argv: a command with no words
-// names no program to execute". extdeps.exec.command ArgvCommand now carries `program: NonEmptyStr`
-// beside `arguments`, so a command with no program has no representation to arrive here in -- the
-// arm was not deleted for convenience, it became unreachable and an unreachable refusal arm is
-// exactly the dead vocabulary this repository removes. What it protected against is now refused one
-// layer earlier, by the type.
-//
-// THE BUILT/REFUSED DISTINCTION SURVIVES THE COLLAPSE, on purpose, as its own match arm rather
-// than being folded into the exit-code decision below. A command that command_over_transport could
-// not even BUILD (today, only RemoteExecInterpretationUnknown -- an SshExec whose remote shell
-// dialect this runner refuses to assume) is NOT the same state as a command that reached a real
-// process and exited nonzero: nothing ran in the first case, and treating it as though something
-// ran and failed would erase that distinction. CommandOverTransportRefused therefore short-circuits
-// to exit_failure directly and never reaches shell.Exec.RunArgv or the exit-code check at all.
-//
-// THE LocalExec ARM'S SHAPE BELOW IS THIS COLLAPSE'S OWN, not a preserved inheritance. Nothing
-// about #8593's earlier LocalExec-only cut constrained what this run site had to look like once
-// SshExec joined it through the same seam.
-// THE STDIN SIBLING OF run_shell_command, LOCAL LEG ONLY. Same admitted shape -- a caller-named
-// program and word list -- plus a payload that reaches the child as STDIN, never as an argv
-// element, so data carrying spaces, quotes or metacharacters cannot change the command's meaning
-// whatever it contains. Built for the typed append (tee -a) whose whole point is that the payload
-// is data. There is NO transport parameter to misread: the name says local, and the ssh leg would
-// forward the payload to a remote shell session -- admitting that is its own change with its own
-// analysis, and until it exists a caller wanting that gets a compile error, not a runtime refusal.
-// THE GIT ROUTE WALL GATE (gunbc.design_argument::fail_closed). ProcessExit is this operation's own
-// outcome, so a refusal is the module's typed ProcessExit refusal -- exit_failure with a reason (a
-// ProcessExit carrying WHY nothing ran), NOT an observed child exit code. The gate runs before
-// command_over_transport so it classifies the INNER ArgvCommand, not the transport-wrapped one.
 fn run_shell_command_stdin_local(command: ArgvCommand, stdin_payload: String) -> ProcessExit
 {
   if !git_route_wall_admits(command: command) {
@@ -170,12 +84,6 @@ fn run_shell_command_stdin_local(command: ArgvCommand, stdin_payload: String) ->
   }
 }
 
-// THE GIT ROUTE WALL GATE (gunbc.design_argument::fail_closed), BOTH arms. ProcessExit is this
-// operation's own outcome, so a refusal is the module's typed ProcessExit refusal -- exit_failure with a
-// reason (a ProcessExit carrying WHY nothing ran), NOT an observed child exit code. The gate runs before
-// command_over_transport so it classifies the INNER ArgvCommand and refuses a bare mutating git on the
-// LOCAL and the SSH arm alike (a remote `git commit` with no in-repo dressing would run in the SSH
-// session's ambient CWD, the same hazard the wall guards, since the caller does not control that CWD).
 fn run_shell_command(command: ArgvCommand, transport: CommandTransport) -> ProcessExit
 {
   if !git_route_wall_admits(command: command) {
@@ -202,100 +110,6 @@ fn run_shell_command(command: ArgvCommand, transport: CommandTransport) -> Proce
   }
 }
 
-// argv_operands IS DELETED, not moved: it existed to recover the operands by dropping the head of a
-// flat word list, and the carrier now carries them as their own field. A helper that re-derives a
-// fact the type states is the second representation gunbc.design_argument::minimize_redundancy removes.
-
-// Capture variant (CONVERGE acceptance, host-key enrollment): same admitted transport,
-// but the caller receives the process observation instead of a collapsed ProcessExit —
-// for wet observations whose PRODUCT is the stdout (ssh-keyscan, ssh-keygen -lf).
-// Success/stdout/stderr travel together so a refusal cannot be read as empty output.
-
-// SPAWN FAILURE IS ALREADY FAIL-CLOSED, and this is the transport fact that decides what the
-// capture surface can and cannot say. Measured wet against the real local path: a command whose
-// program does not exist does NOT come back as a failed result. It REFUSES the evaluation with a
-// typed diagnostic naming the program and the OS error --
-//   failed to execute 'no_such_binary': No such file or directory (os error 2)
-// -- so no result record is produced at all.
-//
-// TWO CONSEQUENCES, and the second is the useful one.
-//
-// There is no unspawnable-versus-ran distinction for this surface to model. A fourth "not spawned"
-// variant would be an uninhabited arm that every consumer must handle and none can ever reach, so
-// it is deliberately absent.
-//
-// AND A CALLER CANNOT PROBE FOR A BINARY'S EXISTENCE BY TRYING TO RUN IT. The attempt does not
-// return an answer; it stops the line. Presence must be asked of something that exists -- spawn a
-// shell and let `command -v` report -- rather than spawning the candidate and interpreting the
-// wreckage. That is why a separate presence probe has to exist, and it is a boundary fact about
-// the transport rather than a limitation of this module.
-//
-// THE BUILT/REFUSED DISTINCTION SURVIVES HERE TOO, and stays distinguishable from an ordinary
-// failed run even though both terminate in the same ProcessRefused variant: a build refusal
-// carries the sentinel exit_code: 0 - 1, which no real process exit code is, while a command that
-// reached shell.Exec.RunArgv and exited nonzero carries that process's own exit_code. A caller
-// matching on exit_code, not just the variant, can still tell "never ran" from "ran and failed".
-//
-// THE SPAWN-REFUSAL ASYMMETRY SURVIVES THE COLLAPSE, and it survives because the collapse never
-// touched what program each arm names -- only how the resulting argv reaches the process. LocalExec
-// names a CALLER-SUPPLIED program, so the spawn-failure arm above is reachable on it: a typo'd or
-// missing binary refuses the evaluation, as described. SshExec's local-machine program is always
-// sshpass/ssh (extdeps.exec.command ssh_exec_prefix) -- present by construction wherever an SshExec
-// value exists at all -- so that arm cannot hit an unspawnable-local-program refusal the same way.
-// Both facts are real properties of the two transports, not an accident of the old per-transport
-// match; collapsing the run site onto one path must not read as making the arms symmetric where
-// they are not.
-//
-// THE SSH EXIT-255 COLLISION IS ACCEPTED, NOT RESOLVED, and stays that way here: ssh overloads
-// exit 255 for its own transport failures, indistinguishable by exit code alone from a remote
-// command that legitimately exits 255 on its own terms, so both arrive here as one
-// ProcessRefused { exit_code: 255, .. }. ProcessRefused.stderr carries ssh's message as prose
-// ONLY -- readable by a human debugging a failure, never matched on by a caller, since a retry
-// policy branching on unparsed prose would treat "host unreachable" and "command ran and exited
-// 255" as the same case when they demand OPPOSITE responses. Full disposition, rung, and
-// dissolution trigger: ssh_exit_255_conflation_dissolution, above.
-//
-// WHAT THE CAPTURE SURFACE RETURNS, and why it is a coproduct rather than a record.
-// ShellCaptureResult carried success: Bool beside stdout: String, which made two states that a
-// caller cannot tell apart: a program that RAN AND FAILED printing nothing, and one that RAN AND
-// SUCCEEDED printing nothing. Both are stdout == "". Correlating them was the caller's duty, and
-// measured across the live sites, EIGHT of them did not perform it -- they read stdout and acted
-// on the empty string as though it were an answer. That is the empty-observation narrow: not a
-// widen, its mirror, and it was live in production at eight sites.
-//
-// The coproduct makes the failure unignorable: output is reachable ONLY through the variant that
-// carries it, so a caller cannot read text without having confronted the arm where there is none.
-// THE RAW OBSERVATION, FOR CALLERS WHOSE PRODUCT IS THE OUTPUT **EVEN WHEN THE PROCESS FAILED**.
-//
-// run_shell_command_capture below answers "what did this print IF it succeeded": classify_process_
-// observation returns ProcessRefused { exit_code, stderr } on a non-admitted exit and DISCARDS
-// stdout. That is right for a caller reading a value out of a command, where output from a failed
-// run is not a value.
-//
-// It is exactly wrong for a caller whose evidence IS the stdout of a run that failed. A Firecracker
-// guest's serial console arrives on the VMM's stdout, so a guest that panics and is then killed by
-// its deadline produces its most important output on the stream the classifier throws away -- and a
-// receipt that then reported stderr as "the console" would be a fabricated label on missing
-// evidence, which gunbc.design_argument::fail_closed forbids by name.
-//
-// So this returns the triple and lets the caller decide, rather than widening ProcessOutcome for
-// every consumer in the fleet. Two different questions, two functions; the classifier is untouched
-// and no existing caller changes.
-// DECLARED-UNCHECKED RESIDUAL for git (gunbc.design_argument::guarantee_ladder / fail_closed), stated at
-// its true rung. The wall gate runs in observe_outcome, run_shell_command and run_shell_command_stdin_local;
-// THIS entry (and run_shell_command_capture, which delegates to it) is left ungated for a TRUE reason, NOT
-// "a refusal cannot ride": the only refusal arm ProcessObservation offers is process_observation(exit_code:
-// 0 - 1, ...) -- the command_over_transport-refused arm below -- and ProcessObservation is the OBSERVED
-// child result, so that -1 is a FABRICATED observed exit code. That sentinel is a pre-existing fail_closed
-// defect (a plausible exit fabricated where none was observed); capture turns it into ProcessRefused{exit_code:
-// -1}. Routing the wall through it would SPREAD the fabrication, so the wall does NOT ride it here. The
-// repair (and the TRIGGER to gate this entry) is a typed not-spawned result -- migrate these
-// callers/signatures to ProcessRunOutcome, which carries ProcessNotSpawned. Its one git caller,
-// worker_git_subtree_apply_spawn_wet_witness wre3_gate_observation (read-only `rev-parse --absolute-git-dir`),
-// sits here and is never inspected by the wall; its verb `rev-parse` IS on the wall's read-only allowlist, so
-// if it were gated (post-migration) it would be admitted via the read-only verb -- the leading-subcommand
-// walk skips the `-c`/`--git-dir` operands and lands on `rev-parse`, no `-C`-first reordering needed. Counted
-// here, not concealed.
 fn run_shell_command_observe(command: ArgvCommand, transport: CommandTransport) -> ProcessObservation
 {
   match command_over_transport(command: command, transport: transport) {
@@ -318,27 +132,6 @@ fn run_shell_command_observe(command: ArgvCommand, transport: CommandTransport) 
   }
 }
 
-// THE SAME RUN, with the spawn a value: a caller that must refuse typed when no process ran (a
-// missing sudo, a missing binary) gets ProcessNotSpawned instead of an aborted evaluation.
-// THE GIT ROUTE WALL GATE. Before any transport wrapping, classify whether the inner ArgvCommand's
-// program is git (by basename, not exact spelling) and if so, consult the route wall.
-// SCOPE OF THE GUARANTEE, stated at its real rung (gunbc.design_argument::guarantee_ladder): this gate
-// (git_route_wall_admits + refusal surfaces git_route_wall_refusal / git_route_wall_refusal_exit) is
-// compulsory for RECOGNIZED DIRECT-GIT argvs routed through run_shell_command_observe_outcome,
-// run_shell_command and run_shell_command_stdin_local. Two entries that reach a spawn --
-// run_shell_command_observe and run_shell_command_capture -- do NOT consult the wall; each carries its own
-// declared-unchecked-residual comment naming its TRUE reason (their only refusal arm is the fabricated
-// exit_code: 0 - 1 sentinel, whose repair is a typed not-spawned ProcessRunOutcome result -- the trigger),
-// so the residual is counted, not concealed (gunbc.design_argument::fail_closed). A recognized bare mutating
-// git argv handed to a gated entry is refused on BOTH arms (local AND SSH): command_runner is the only
-// module turning an ArgvCommand into a local process, and the gate runs before command_over_transport, so a
-// remote `git commit -m x` without in-repo dressing -- which would run in the SSH session's ambient CWD, the
-// same hazard the wall guards since the caller does not control that CWD -- is refused just as the local one is.
-// COVERAGE LIMITATION, counted: a git invocation wrapped by extdeps.git::env_prefixed_command (the
-// config writers and maintenance helpers) has program `env`, so is_git_program does not classify it and
-// the wall never inspects the git tail inside it. Those builders are `-C`-dressed at their tail today,
-// and the belt path that uses them (roadmap_belt_actuate) dispatches via host_exec_argv, not this gate;
-// the limitation is stated rather than hidden (gunbc.design_argument::fail_closed).
 fn git_route_wall_admits(command: ArgvCommand) -> Bool {
   if !is_git_program(invocation: command.program.invocation) {
     true
@@ -350,8 +143,6 @@ fn git_route_wall_admits(command: ArgvCommand) -> Bool {
   }
 }
 
-// THE TYPED REFUSAL SURFACE: ProcessRunOutcome already carries ProcessNotSpawned { program, cause },
-// which is the wall's answer without fabricating an exit code (gunbc.design_argument::fail_closed).
 fn git_route_wall_refusal(command: ArgvCommand) -> ProcessRunOutcome {
   ProcessNotSpawned {
     program: command.program.invocation,
@@ -359,18 +150,10 @@ fn git_route_wall_refusal(command: ArgvCommand) -> ProcessRunOutcome {
   }
 }
 
-// THE TYPED REFUSAL FOR A ProcessExit-RETURNING ENTRY (run_shell_command, run_shell_command_stdin_local).
-// ProcessExit IS the operation's own outcome, so the honest refusal is the module's existing typed
-// ProcessExit refusal -- exit_failure with a reason (a ProcessExit carrying WHY nothing ran). Its code is
-// the general-error sentinel, NOT an observed child exit, so no observation is fabricated
-// (gunbc.design_argument::fail_closed); the reason is what a caller/red control reads back.
 fn git_route_wall_refusal_exit(command: ArgvCommand) -> ProcessExit {
   exit_failure(reason: concat("git route wall: bare mutating argv refused at workdir-free route for program ", concat(command.program.invocation, "; use gunbc.git_workdir_free_route")))
 }
 
-// THE TYPED REFUSAL SURFACE: ProcessRunOutcome is the one meaning of "nothing ran". A transport that
-// refuses to build the command spawned nothing either, so it is the same arm, never an exit code:
-// no process ran, and a sentinel exit status would be a fabricated observation (gunbc.design_argument::fail_closed).
 fn run_shell_command_observe_outcome(command: ArgvCommand, transport: CommandTransport) -> ProcessRunOutcome
   uses net: Network
 {
@@ -400,20 +183,6 @@ fn run_shell_command_observe_outcome(command: ArgvCommand, transport: CommandTra
   }
 }
 
-// THE UNCHECKED ROUTE, declared. Capture's product is stdout, so it returns ProcessOutcome (the three
-// output arms) via run_shell_command_observe (the ProcessObservation record path). The wall gate runs in
-// observe_outcome, run_shell_command and run_shell_command_stdin_local; capture is left ungated for the SAME
-// TRUE reason as run_shell_command_observe (which it delegates to), NOT "a refusal cannot ride": the only
-// refusal its ProcessOutcome can express today is ProcessRefused{exit_code: -1}, reached from observe's
-// process_observation(exit_code: 0 - 1, ...) sentinel -- a FABRICATED observed exit code, a pre-existing
-// fail_closed defect that routing the wall would spread. It also cannot redeclare ProcessNotSpawned (the
-// compiler rejects a second same-named variant in this module, where it already lives on ProcessRunOutcome).
-// The repair (and the TRIGGER to gate capture) is migrating its callers/signature to a typed not-spawned
-// ProcessRunOutcome result. ONE live git caller remains here, named precisely:
-//   gunbc.runner.runner_revision_job_guest::revision_job_tree_steps (git init / add / snapshot commit /
-//   diff-tree, L100-110) is executed through capture by test/claim/runner/runner_revision_job_guest_
-//   wet_witness::run_all. Its commands are all `-C`-dressed (the shipped builders), so the wall would ADMIT
-//   them -- leaving it on the unchecked capture route is a counted gap, not a concealed one.
 fn run_shell_command_capture(command: ArgvCommand, transport: CommandTransport) -> ProcessOutcome
 {
   classify_process_observation(
@@ -422,10 +191,6 @@ fn run_shell_command_capture(command: ArgvCommand, transport: CommandTransport) 
   )
 }
 
-// Did the process do its job? Callers whose product is the EXIT STATUS rather than the output ask
-// this instead of matching all three arms -- `test -f` has no stdout anyone wants, and forcing it
-// through an output-bearing variant would add a field it cannot answer. This is not a flattening
-// helper for output-consuming callers: it deliberately cannot reach the text.
 fn process_outcome_admitted(outcome: ProcessOutcome) -> Bool {
   match outcome {
     ProcessOutputPresent { text: _ } => true
@@ -434,11 +199,6 @@ fn process_outcome_admitted(outcome: ProcessOutcome) -> Bool {
   }
 }
 
-// A receipt line's text, and it is NOT a flattening back to the conflated shape. The three arms
-// render to three DISTINGUISHABLE strings: a refusal can never be mistaken for empty output, which
-// is the exact property the old record lacked. Use it only where the value is being written into
-// human-readable text; a caller that uses the value AS DATA -- a path, a hostname -- must match the
-// arms itself, because "(refused: ...)" is a fine thing to print and a catastrophic thing to open.
 fn process_outcome_receipt_text(outcome: ProcessOutcome) -> String {
   match outcome {
     ProcessOutputPresent { text: t } => trim(s: t)
@@ -447,8 +207,6 @@ fn process_outcome_receipt_text(outcome: ProcessOutcome) -> String {
   }
 }
 
-// Receipt owner probe — admitted under command_runner_scaffold until
-// extdeps.filesystem.filesystem_io carries typed owner observation.
 fn stat_owner_name_capture(path: String) -> ProcessOutcome {
   run_shell_command_capture(
     command: stat_owner_user_name_command(path: path),

@@ -13,10 +13,6 @@ import gunbc.serving.flash_next_image_capability_observation { ImageGpuArch, Sm9
 import gunbc.serving.gpu_observed_memory_receipt { ObservedGpuMemory, observed_memory_bytes, max_q_observed_memory, h200_nvl_observed_memory, b200_observed_memory }
 import gunbc.serving.flash_next_roofline { RooflineCard, CeilingRatio, maxq_kv_bytes_per_token, kv_bytes_per_token_at_width, kv_capacity_tokens, sessions_resident, p5_composed_permille }
 
-// THE PRE-REGISTERED PREDICTIONS, as rows. Registered 2026-10-21 ~23:55Z, before any H200 or B200 serving
-// measurement, by the operator; the intervals are the ~80 percent bets, quoted as registered and never
-// restated after the fact (a finding is reported against them, not by editing them). Units are fixed per
-// quantity: tokens, sessions, permille of the Max-Q (1000 = parity), requests per hour, basis points.
 type PredictionCard = H200Nvl | B200
 
 type PredictionId = P1KvCapacity | P2Sessions | P3DecodeSpeedup | P4PrefillSpeedup | P5SaturatedRequestRate | P6GpuPrefixShare
@@ -51,12 +47,6 @@ data flash_next_registered_predictions: List<PredictionRow> = [
   prediction_row(id: P6GpuPrefixShare, card: B200, unit: ShareBasisPoints, low: 5500, high: 7500, registered_basis: "share of prompt tokens served from GPU prefix cache (not LMCache), from 29 percent; 3.7-6x resident KV" as NonEmptyStr),
 ]
 
-// CARDS AS THE PREDICTOR SEES THEM. Memory, bandwidth and tensor rate come from the extdeps.gpu.nvidia rows
-// (their standing travels with them); weights, overhead, utilization and math path are the registered
-// run configuration. The B200 bandwidth is an operator figure because the catalog row carries none.
-// Weights: the Max-Q's observed 71.86 GiB; H200 and B200 the registered ~76 GiB (non-CSF scales).
-// Overhead: the registered 6-8 GiB, taken at its midpoint 7 GiB. Main-KV width comes from the image
-// observation of that arch, not from the Max-Q.
 fn flash_next_card(catalog: GpuDeviceCatalogRow, observed: ObservedGpuMemory, bandwidth_override: GpuBandwidthFigure?, weights_bytes: ByteSize, arch: ImageGpuArch, math: TensorDatatype) -> RooflineCard? {
   match image_main_kv_element_bytes(rows: flash_next_image_observations, arch: arch) {
     Present { value: w } => Present {
@@ -77,18 +67,12 @@ fn flash_next_card(catalog: GpuDeviceCatalogRow, observed: ObservedGpuMemory, ba
 
 data flash_next_other_card_weights_bytes: ByteSize = gibibyte_to_byte_size(g: gibibyte(count: 76))
 
-// The Max-Q row carries its own bandwidth, so no override is supplied. Declared as data with its
-// type spelled, because a bare `none` at call-argument position loses the Measure payload's type.
 data no_bandwidth_override: GpuBandwidthFigure? = none
 
 data flash_next_maxq_card: RooflineCard? = flash_next_card(catalog: nvidia_rtx_pro_6000_max_q_catalog, observed: max_q_observed_memory, bandwidth_override: no_bandwidth_override, weights_bytes: flash_next_maxq_run_2026_10_21.weights_bytes, arch: Sm120, math: TensorFp4)
 
 data flash_next_h200_card: RooflineCard? = flash_next_card(catalog: nvidia_h200_nvl_catalog, observed: h200_nvl_observed_memory, bandwidth_override: no_bandwidth_override, weights_bytes: flash_next_other_card_weights_bytes, arch: Sm90, math: TensorBf16)
 
-// The B200's 8 TB/s HBM3e rate, the operator figure the catalog row does not carry; its rate is
-// std.measure Bandwidth (bytes per second, review 84774) and it carries its own standing, which every
-// bandwidth floor on the B200 card reports (review 5641830716): no page this repository read states it.
-// As a PEAK ("up to") it is the right figure for a floor, since a floor divides by the fastest rate.
 data flash_next_b200_bandwidth_obligation: NonEmptyStr = "Read the B200 SXM HBM3e memory bandwidth from an NVIDIA B200 datasheet. The 8 TB/s used here is an operator figure (2026-10-21); the catalog row extdeps.gpu.nvidia nvidia_b200_sxm_catalog carries no memory_bandwidth because no page read states an exact rate." as NonEmptyStr
 
 data flash_next_b200_bandwidth_operator_figure: GpuBandwidthFigure = GpuBandwidthFigure {
@@ -100,12 +84,6 @@ data flash_next_b200_fp4_card: RooflineCard? = flash_next_card(catalog: nvidia_b
 
 data flash_next_b200_marlin_card: RooflineCard? = flash_next_card(catalog: nvidia_b200_sxm_catalog, observed: b200_observed_memory, bandwidth_override: Present { value: flash_next_b200_bandwidth_operator_figure }, weights_bytes: flash_next_other_card_weights_bytes, arch: Sm100, math: TensorBf16)
 
-// P1/P2 TWO WAYS. The registered basis holds the Max-Q's per-token KV bytes (FP8 main KV, element width
-// 1); the image path moves the QSA K+V bytes to the width the image allows on that card. Both are
-// reported so the registered interval is scored against the registered arithmetic AND against the path
-// the image can run -- a gap between them is the finding, not a reason to move the interval.
-// (review 84955: the element width rides std.measure's ByteSize — it is a byte quantity (bytes per element),
-// not a plain count. The return stays Nat: it counts tokens, which the 84774 verdict leaves plain.)
 fn p1_tokens_at_width(card: RooflineCard, element_bytes: ByteSize) -> Nat? {
   match maxq_kv_bytes_per_token(receipt: flash_next_maxq_run_2026_10_21) {
     Present { value: calibration } => kv_capacity_tokens(card: card, kv_bytes_per_token: kv_bytes_per_token_at_width(arch: qwen3_8_flash_next_architecture, calibration_bytes_per_token: calibration, element_bytes: element_bytes))
@@ -134,12 +112,6 @@ fn interval_position(row: PredictionRow, value: Nat) -> IntervalPosition {
   if value < row.low { BelowInterval } else { if value > row.high { AboveInterval } else { InsideInterval } }
 }
 
-// CEILING VERSUS REGISTERED INTERVAL for the speedup rows (P3, P4): a roofline ceiling below the interval's
-// LOW end means the interval needs the Max-Q to be running below its own floor by at least that gap,
-// which the registered figures neither state nor refute -- reported as `IntervalAboveCeiling`, a finding
-// about the transcribed specs or the Max-Q's efficiency. The deduction holds because both ends of the
-// ratio are floors over mandatory work (gunbc.serving.flash_next_roofline); the verdict carries the
-// CeilingRatio whole, so every standing the ratio stood on travels with it.
 type CeilingVerdict
   = CeilingNotScored
   | IntervalAboveCeiling { ceiling: CeilingRatio }
@@ -156,9 +128,6 @@ fn ceiling_verdict(row: PredictionRow, ceiling: CeilingRatio?) -> CeilingVerdict
   }
 }
 
-// A MEASURED ROW, to be joined to a prediction by (id, card). The calibration and measurement rows for
-// H200 and B200 are the operator's, supplied later: this list is a declared frontier, empty, and an empty
-// join is NotMeasured, never a pass.
 type MeasuredReading {
   id: PredictionId
   card: PredictionCard
@@ -207,8 +176,6 @@ fn prediction_verdict(row: PredictionRow, readings: List<MeasuredReading>) -> Pr
   }
 }
 
-// P5 interval composed from the registered P3 and P4 ends, in requests per hour at the receipt's
-// 727 req/h, for the consistency reading "does P5 follow from P3 and P4".
 fn p5_composed_interval_ends(receipt_requests_per_hour: Nat, p3: Permille, p4: Permille) -> Nat? {
   match p5_composed_permille(receipt: flash_next_maxq_run_2026_10_21, r3: p3, r4: p4) {
     Present { value: r } => Present { value: receipt_requests_per_hour * permille_count(p: r) / 1000 }

@@ -16,12 +16,6 @@ import gunbc.runner.runner_host_image_placeability {
   PlaceabilityRefused, HostShellAndBootImageAccessRefused,
 }
 
-// ONE ATTEMPT, OBSERVED FROM BOTH SIDES, JOINED BY ASSIGNMENT RATHER THAN BY A SHARED STRING.
-//
-// gunbc.runner.runner_qualification_receipt records why this receipt exists: its predecessor joined
-// a successful job to a capture of a different boot, because both printed the same build label. The
-// repair is not a better label -- it is a label that only one registration can carry.
-
 data receipt_subject_build: NonEmptyStr = "runner-canary-8"
 data receipt_subject_host_attempt: NonEmptyStr = "runner-canary-8-1b3b5aea"
 data receipt_subject_run: NonEmptyStr = "actions run 34108061111, conclusion success"
@@ -33,12 +27,6 @@ data host_capture_artifact: NonEmptyStr = "docs/probes/mtcollins_bound_attempt_h
 data host_capture_full_digest: NonEmptyStr = "9f5fca6af0ff0d3d2f3e45c03409afe7d233f1dbd62ecc3dc49ecaa1ff7354b2"
 data host_capture_extract_digest: NonEmptyStr = "b0f18c0fae6cdb516debefd3d0473753e1416bcd12f6c5ce49944b88fcb45c0b"
 
-// ── the binding ────────────────────────────────────────────────────────────────────────────────
-
-// EACH LINK IS A CONSTRAINT RATHER THAN A COINCIDENCE. The label was minted into exactly one
-// registration; the workflow REQUIRED that label, so no other registration could take the job; and
-// GitHub records which runner did. The chain closes without either side having to be trusted about
-// what it intended.
 type AttemptBinding {
   attempt_label: NonEmptyStr
   minted_into: NonEmptyStr
@@ -55,22 +43,8 @@ data bound_attempt: AttemptBinding = AttemptBinding {
   host_attempt: "runner-canary-8-1b3b5aea, the attempt id in the host capture",
 }
 
-// WHAT THIS DOES AND DOES NOT ESTABLISH. It settles WHICH registration served the job, which is
-// exactly what the false receipt got wrong. It does not authenticate anything: the label is chosen
-// by the operator and the endpoint that mints it is still unauthenticated in both directions, so an
-// attacker on the segment who took the credential would also take the label with it.
 data binding_is_not_authentication: NonEmptyStr = "the label makes the join decidable; it does not make the credential path authenticated, and a peer that stole the one-shot envelope would carry the label too"
 
-// ── admission, proven by a discriminating RED and this positive control ────────────────────────
-
-// THE RED CAME FIRST AND ON THE SAME CODE PATH. Build runner-canary-7 booted with no JIT server
-// listening and refused before spending: jitconfig-bytes=0, jit-admission=no,
-// firecracker-launches=0, no guest-boot-begin, no credential drive, no workspace. That is the arm
-// the previous build failed -- it had launched a VM on a zero-byte credential and let the GUEST
-// refuse afterwards.
-//
-// THIS RUN IS THE POSITIVE CONTROL: the same admission accepted a 4076-byte envelope and the
-// attempt proceeded. A check that only ever refuses is not evidence of a working check.
 type AdmissionEvidence {
   discriminating_red: NonEmptyStr
   positive_control: NonEmptyStr
@@ -81,16 +55,7 @@ data jit_admission_evidence: AdmissionEvidence = AdmissionEvidence {
   positive_control: "runner-canary-8: jitconfig-bytes=4076, jit-admission=yes, and the attempt ran to a successful job",
 }
 
-// THE HOST PRINTED SIX ADMISSION NAMES AS UNCHECKED. Standing for each lives in
-// gunbc.runner.runner_jit_admission; this receipt does not restate that roster.
-
-// AND ONE RESIDUAL IN THE ORDERING. The refusal precedes every LAUNCH, which is the safety property,
-// but the jail tmpfs and the guest artifact copy still happen before it -- the fetch sits later in
-// the host's init than the jail block. That is wasted work on a refused attempt rather than a wider
-// surface, and moving the network bring-up and fetch above the jail is the fix.
 data admission_ordering_residual: NonEmptyStr = "zero Firecracker launches, no credential drive and no workspace on a refused envelope; the jail chroot and artifact copy still precede admission because the fetch is sequenced after them in the host init"
-
-// ── the chain, with both observers present this time ───────────────────────────────────────────
 
 data execution_chain: List<NonEmptyStr> = [
   "host: image-build=runner-canary-8, attempt=runner-canary-8-1b3b5aea",
@@ -103,11 +68,6 @@ data execution_chain: List<NonEmptyStr> = [
   "guest: runner-exit=0",
 ]
 
-// ── retirement, after an attempt that actually did work ────────────────────────────────────────
-
-// THE PREVIOUS RETIREMENT OBSERVATION WAS TAKEN AFTER A GUEST THAT REFUSED IMMEDIATELY, which is a
-// weaker test because there was less to clean up. This one follows an attempt that held a
-// registration, mounted a workspace, wrote to it and ran a job.
 data retirement_after_real_work: List<NonEmptyStr> = [
   "jail-removed=yes",
   "post-jit-device-present=no -- the credential carrier does not outlive the attempt that used it",
@@ -118,15 +78,6 @@ data retirement_after_real_work: List<NonEmptyStr> = [
   "surviving-firecracker=0, surviving-jailer=0",
 ]
 
-// ── the harness, which no longer power-cycles on an unresolved reading ─────────────────────────
-
-// THE PREVIOUS HARNESS DESTROYED THE RUN IT WAS OBSERVING. A console closed by the BMC read as a
-// failed boot, so it power-cycled a host that was mid-job. Only a firmware error on a LIVE console
-// now authorises another cycle; a dropped console or any other ambiguous reading stops and tells the
-// operator to look before touching power.
-//
-// THIS RUN REACHED THE LOADER ON ITS FIRST ATTEMPT, so the refusal arm did not fire here. It is
-// recorded as unexercised rather than counted as working.
 data harness_refusal_arm_standing: NonEmptyStr = "the ambiguous-reading refusal is written and was NOT exercised by this run, which booted on its first attempt; only the firmware-error retry path has been observed since the change"
 
 fn placeability_standing_open_item(outcome: HostImagePlaceability) -> NonEmptyStr {
@@ -143,8 +94,6 @@ fn placeability_standing_open_item(outcome: HostImagePlaceability) -> NonEmptySt
 fn placeability_no_longer_access_refused() -> NonEmptyStr {
   "item 2 standing is no longer the typed access refusal"
 }
-
-// ── still open ─────────────────────────────────────────────────────────────────────────────────
 
 fn still_open_from_live_census(census: MintSurfaceLiveCensus) -> List<NonEmptyStr> {
   match census {

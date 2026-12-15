@@ -5,11 +5,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Uri, Https }
 
-// THE PUBLISHED OPENBMC EMITTER LAYOUT IS SENSOR 0xEB (235), TYPE NIBBLE 4 (BOOT_SYNDROME_DATA).
-// It does not cover sensor 0xDE (222) records. Manufacturer ID 3A CD 00 / IANA PEN 52538 is
-// Ampere's; that identity does not license reading a 0xDE payload through this layout. MegaRAC
-// answering 'unknown' is a fact about THAT CONTROLLER (extdeps.bmc.megarac).
-
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -89,16 +84,6 @@ data ampere_oem_sel_producer_layout: AmpereOemSelProducerLayout = AmpereOemSelPr
   ],
 }
 
-// Deferred consumer: the raw-record SEL layout-applicability ingestion change in
-// gunbc.machine_intake.pre_os_replay. Its trigger is a reader that obtains the
-// sensor number and manufacturer octets from the same independently read raw
-// record, calls ampere_oem_sel_record_match, and retains the resulting layout
-// applicability beside that record in replay. The current rendered SEL reader
-// does not expose those fields; the capabilities module's existence does not
-// discharge this frontier. The witness exercises the matcher only.
-// Layout applicability is not payload decoding: this matcher cannot establish
-// OemDecodeAvailable or assign a meaning to the opaque 0xDE payloads. Such a
-// decode still requires its own manufacturer-cited authority and consumer.
 type AmpereOemSelRecordMatch
   = AmpereBootSyndromeOemSel
   | AmpereOemSelSensorOutsideLayout { sensor: Int }

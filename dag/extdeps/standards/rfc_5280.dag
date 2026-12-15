@@ -19,19 +19,6 @@ import extdeps.standards.x690_der {
   DerBooleanMalformed, DerBitStringUnusedBitsRefused, DerTruncated,
 }
 
-// RFC 5280, Internet X.509 PKI Certificate and CRL Profile, §4.1 (the Certificate, TBSCertificate,
-// AlgorithmIdentifier, Validity, SubjectPublicKeyInfo and Extension structures) and §4.1.2.5 (Time
-// as UTCTime or GeneralizedTime); RFC 5480 §2 for the EC SubjectPublicKeyInfo (id-ecPublicKey with
-// a namedCurve parameter) and RFC 5758 §3.2 for the ECDSA signature algorithm identifiers. The
-// signature value is ECDSA-Sig-Value (RFC 5480 §2 / SEC 1): SEQUENCE { r INTEGER, s INTEGER }.
-//
-// This reader decodes the structure and hands out its facts; it does not validate a path. Chain
-// verification (issuer/subject join, validity against a clock, signature under the issuer's key)
-// is the consumer's fold, because which anchors are trusted and which clock is authoritative are
-// the consumer's facts, not the profile's. What the PROFILE owns here is narrower than path
-// validation: the RFC 5280 CA-authority checks modeled here (§6.1.4 (k), (l)/(m), (n):
-// basicConstraints cA, pathLenConstraint, keyUsage keyCertSign) are x509_ca_authority, which a
-// consumer's chain fold applies to every intermediate it accepts.
 data rfc_5280_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -41,7 +28,6 @@ data rfc_5280_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 
 data extdeps_external_authority_anchor: ExternalAuthority = rfc_5280_external_authority_anchor
 
-// Object identifiers, dotted as the registries spell them.
 data oid_id_ec_public_key: String = "1.2.840.10045.2.1"
 data oid_prime256v1: String = "1.2.840.10045.3.1.7"
 data oid_secp384r1: String = "1.3.132.0.34"
@@ -54,14 +40,6 @@ type X509Extension {
   value: List<Int>
 }
 
-// Names are kept as their DER (the whole Name TLV): the profile's issuer/subject join is byte
-// equality of encoded Names under DER (§7.1 permits comparison by exact encoding match first),
-// and no consumer here reads a Name's attributes.
-//
-// THE TBS IS ITS OWN CARRIER, NESTED ONCE: read_tbs returns what the signed part establishes and
-// nothing about the signature, so a certificate whose signature fields are unread has no
-// constructor (review 69626 of gunbc#11975), and X509Certificate carries that record rather than
-// re-declaring its fields (review 69648: two declarations of one field set drift).
 type X509TbsFields {
   tbs_octets: List<Int>
   serial: List<Int>
@@ -98,7 +76,6 @@ fn x509_der(c: DerRefusal) -> X509Decode {
   X509Refused { cause: X509DerRefused { cause: c } }
 }
 
-// AlgorithmIdentifier ::= SEQUENCE { algorithm OID, parameters ANY OPTIONAL }.
 type AlgorithmIdentifier
   = AlgorithmIdentifierRead { algorithm: String, parameters_oid: String? }
   | AlgorithmIdentifierRefused { cause: DerRefusal }
@@ -133,13 +110,6 @@ fn read_algorithm_identifier(octets: List<Int>, e: DerElement) -> AlgorithmIdent
 }
 
 
-// Time ::= CHOICE { utcTime UTCTime, generalTime GeneralizedTime }: THE CHOICE IS CARRIED (review
-// 69660 of gunbc#11975 -- a bare String lost the arm, and the two arms read their year differently:
-// UTCTime's YY is 1950..2049 by §4.1.2.5.1, GeneralizedTime is four-digit). The contents stay the
-// ASCII the certificate carries ("210122121335Z", "20300313000000Z"). This module carries the arm
-// and does not interpret it; the conversion to an instant and the validity check at an observed
-// instant land with the verifier that needs them (gunbc#11989, this module's validity fold), a
-// consumer named here rather than a function this diff does not contain (review 69723).
 type X509Time
   = UtcTime { text: String }
   | GeneralizedTime { text: String }
@@ -148,11 +118,6 @@ type X509TimeRead
   = X509TimeOk { time: X509Time }
   | X509TimeRefused { cause: X509Refusal }
 
-// UTCTime and GeneralizedTime are VisibleString subsets (X.680 sections 46-47; RFC 5280 section
-// 4.1.2.5), so their contents are ASCII. They cross to text through the declared std.encoding
-// ascii_decode_octets route; a non-ASCII octet REFUSES (X509TimeNotAscii, at the octet's offset in
-// the value) rather than being spelled as a Latin-1 character. (Before: a total octet-as-char
-// fold admitted any octet silently.)
 fn read_time_text(octets: List<Int>, e: DerElement, utc: Bool) -> X509TimeRead {
   match ascii_decode_octets(octets: der_value(octets: octets, e: e)) {
     AsciiNonAscii { at, octet } => X509TimeRefused { cause: X509TimeNotAscii { at: at, octet: octet } }
@@ -205,10 +170,6 @@ fn read_validity(octets: List<Int>, e: DerElement) -> X509Validity {
   }
 }
 
-// Extension ::= SEQUENCE { extnID OID, critical BOOLEAN DEFAULT FALSE, extnValue OCTET STRING }.
-// A present `critical` must be TRUE: X.690 §11.5 forbids DER from encoding a component equal to
-// its default, so an explicit FALSE is a second encoding of one structure and refuses (review
-// 69648 of gunbc#11975).
 type X509ExtensionRead
   = X509ExtensionOk { extension: X509Extension }
   | X509ExtensionRefused { cause: X509Refusal }
@@ -269,7 +230,6 @@ fn read_extensions_list(octets: List<Int>, kids: List<DerElement>, i: Int, acc: 
   }
 }
 
-// extensions [3] EXPLICIT Extensions: the context tag wraps one SEQUENCE OF Extension.
 fn read_tbs_extensions(octets: List<Int>, wrapper: DerElement) -> X509Extensions {
   match der_expect_sequence(octets: octets, at: wrapper.value_at) {
     DerRefused { cause: c } => X509ExtensionsRefused { cause: X509DerRefused { cause: c } }
@@ -281,8 +241,6 @@ fn read_tbs_extensions(octets: List<Int>, wrapper: DerElement) -> X509Extensions
   }
 }
 
-// The TBSCertificate fields after the optional [0] version: the index of serialNumber depends on
-// whether version is present.
 fn tbs_first_index(kids: List<DerElement>) -> Int {
   match kids |> get(0) {
     null => 0
@@ -295,10 +253,6 @@ fn tbs_first_index(kids: List<DerElement>) -> Int {
   }
 }
 
-// WHAT MAY FOLLOW subjectPublicKeyInfo: [1] issuerUniqueID, [2] subjectUniqueID and [3] extensions,
-// each at most once, in that order, and nothing else (§4.1). Anything else after index `from` is
-// refused rather than skipped (review 69660 of gunbc#11975): a reader that ignores a child it did
-// not expect accepts a second encoding of the structure.
 type TbsTail
   = TbsTailRead { extensions: DerElement? }
   | TbsTailRefused { cause: DerRefusal }
@@ -359,8 +313,6 @@ fn read_spki(octets: List<Int>, e: DerElement) -> SubjectPublicKeyInfo {
   }
 }
 
-// EVERY POSITIONAL READ ASSERTS THE ASN.1 TYPE the profile gives that position (review 69616 of
-// gunbc#11975: a positional read alone hands the issuer's TLV to whatever sits at the index).
 fn typed_child(kids: List<DerElement>, i: Int, at: Int, tag_number: Int, constructed: Bool) -> DerRead {
   match der_child_at(children: kids, i: i, at: at) {
     DerRefused { cause: c } => DerRefused { cause: c }
@@ -448,9 +400,6 @@ fn read_tbs(octets: List<Int>, tbs: DerElement) -> TbsRead {
   }
 }
 
-// Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signatureValue BIT STRING }. The
-// outer signatureAlgorithm must equal the TBS's (§4.1.1.2), which is what keeps an attacker from
-// naming a weaker algorithm outside the signed bytes.
 fn decode_certificate(octets: List<Int>) -> X509Decode {
   match der_read_document(octets: octets) {
     DerDocumentRefused { cause: c } => x509_der(c: c)
@@ -495,9 +444,6 @@ fn decode_certificate(octets: List<Int>) -> X509Decode {
   }
 }
 
-// ── Reading a certificate ────────────────────────────────────────────────────────────────────
-// An extension by OID, unique: §4.2 says a certificate MUST NOT include more than one instance of
-// a particular extension, so two is refused rather than first-wins.
 type X509ExtensionLookup
   = X509ExtensionFound { extension: X509Extension }
   | X509ExtensionAbsent { oid: String }
@@ -515,26 +461,15 @@ fn x509_extension(cert: X509Certificate, oid: String) -> X509ExtensionLookup {
   }
 }
 
-// ── Authority to act as a CA (§4.2.1.3, §4.2.1.9, §6.1.4) ────────────────────────────────────
 data oid_basic_constraints: String = "2.5.29.19"
 data oid_key_usage: String = "2.5.29.15"
 
-// keyCertSign is KeyUsage bit 5 (§4.2.1.3); named bits count from the high bit of the first
-// contents octet after the unused-bits count, so bit 5 is 0x04 of that octet.
 data key_usage_key_cert_sign_bit: Int = 5
 
-// pathLenConstraint is INTEGER (0..MAX) (§4.2.1.9): the profile sets no upper bound, so the reader
-// may not invent one. A value the Int carrier represents is PathLengthRepresentable; a larger one
-// is PathLengthAboveCarrier, which exceeds every Int and so can never be exceeded by a count of
-// intermediates.
 type X509PathLength
   = PathLengthRepresentable { value: Int }
   | PathLengthAboveCarrier
 
-// Why a certificate may not sign certificates below it. §6.1.4 (k): basicConstraints must be
-// PRESENT with cA TRUE; (l)/(m): a pathLenConstraint bounds the non-self-issued intermediates that
-// may follow; (n): IF keyUsage is present, keyCertSign must be set -- an ABSENT keyUsage does not
-// refuse, because the validation algorithm does not require one.
 type X509CaRefusal
   = X509BasicConstraintsAbsent
   | X509BasicConstraintsDuplicated
@@ -554,8 +489,6 @@ type X509BasicConstraintsRead
   = X509BasicConstraintsOk { ca: Bool, path_len_constraint: X509PathLength? }
   | X509BasicConstraintsRefused { cause: X509CaRefusal }
 
-// BasicConstraints ::= SEQUENCE { cA BOOLEAN DEFAULT FALSE, pathLenConstraint INTEGER (0..MAX)
-// OPTIONAL }. Under DER a DEFAULT value is omitted (X.690 §11.5), so an encoded FALSE refuses.
 fn read_basic_constraints(octets: List<Int>) -> X509BasicConstraintsRead {
   match der_read_document(octets: octets) {
     DerDocumentRefused { cause: c } => X509BasicConstraintsRefused { cause: X509BasicConstraintsMalformed { cause: c } }
@@ -609,8 +542,6 @@ fn basic_constraints_path_len(octets: List<Int>, e: DerElement, ca: Bool) -> X50
   }
 }
 
-// The carrier is a signed 64-bit Int: a magnitude of at most 8 octets whose top bit is clear
-// fits it; anything wider is above it.
 fn path_length_of_magnitude(m: List<Int>) -> X509PathLength {
   let top = match m |> get(0) {
     null => 0
@@ -624,12 +555,6 @@ type X509KeyUsageRead
   = X509KeyUsageBits { meaningful: Int, bits: List<Int> }
   | X509KeyUsageRefused { cause: DerRefusal }
 
-// KeyUsage ::= BIT STRING. Unlike a key or a signature, a named-bit list legitimately carries
-// unused trailing bits, so this reads the unused count (0..7, X.690 §8.6.2.2) rather than refusing
-// it the way der_bit_string_octets does -- and then holds the rest of DER to it: the unused bits
-// are zero (X.690 §11.2.1), and a named-bit list ends at its last asserted bit with no trailing
-// zero octet (X.690 §11.2.2), so the lowest meaningful bit of the last octet is set. What it hands
-// out is the MEANINGFUL bit count, so a padding bit can never be read as a named bit.
 fn read_key_usage(octets: List<Int>) -> X509KeyUsageRead {
   match der_read_document(octets: octets) {
     DerDocumentRefused { cause: c } => X509KeyUsageRefused { cause: c }
@@ -658,13 +583,10 @@ fn read_key_usage(octets: List<Int>) -> X509KeyUsageRead {
   }
 }
 
-// 2^position for a bit position 0..7 counted from the LOW end of an octet.
 fn key_usage_bit_weight(position: Int) -> Int {
   if position == 0 { 1 } else if position == 1 { 2 } else if position == 2 { 4 } else if position == 3 { 8 } else if position == 4 { 16 } else if position == 5 { 32 } else if position == 6 { 64 } else { 128 }
 }
 
-// Named bit `bit` counts from the HIGH bit of the first octet; a bit at or beyond the meaningful
-// count is not asserted, whatever the padding holds.
 fn key_usage_bit_set(meaningful: Int, bits: List<Int>, bit: Int) -> Bool {
   if bit < 0 || bit >= meaningful { false }
   else {
@@ -675,10 +597,6 @@ fn key_usage_bit_set(meaningful: Int, bits: List<Int>, bit: Int) -> Bool {
   }
 }
 
-// §6.1.4 (k), (m), (n) for one intermediate, with `intermediates_below` the number of
-// non-self-issued intermediate certificates that follow it in the path (0 when it issued the
-// end-entity directly). The trust anchor is not a subject of this check (§6.1: its information is
-// an input to the algorithm, not a certificate the path validates).
 fn x509_ca_authority(cert: X509Certificate, intermediates_below: Int) -> X509CaStanding {
   if intermediates_below < 0 { X509CaRefused { cause: X509IntermediatesBelowNegative { intermediates_below: intermediates_below } } }
   else { x509_ca_authority_counted(cert: cert, intermediates_below: intermediates_below) }
@@ -719,16 +637,11 @@ fn x509_ca_authority_counted(cert: X509Certificate, intermediates_below: Int) ->
   }
 }
 
-// ECDSA-Sig-Value ::= SEQUENCE { r INTEGER, s INTEGER }, rendered as the fixed-width r || s the
-// curve verifiers take (P1363), each coordinate left-padded to `width` octets. A magnitude wider
-// than the coordinate refuses: it is not an element of the order.
 type EcdsaSigValue
   = EcdsaSigValueRead { r_s_fixed: List<Int> }
   | EcdsaSigValueRefused { cause: DerRefusal }
   | EcdsaSigValueTooWide { component_octets: Int, width: Int }
 
-// Left-padding is std.bignat's bignat_pad_front, the one zero-fill the corpus already owns
-// (review 69626 of gunbc#11975: a private copy here was a re-mint).
 fn left_pad(m: List<Int>, width: Int) -> List<Int> {
   bignat_pad_front(octets: m, zeros: width - count(m))
 }
@@ -766,12 +679,6 @@ fn ecdsa_sig_value(octets: List<Int>, width: Int) -> EcdsaSigValue {
   }
 }
 
-// ── Time (§4.1.2.5) ──────────────────────────────────────────────────────────────────────────
-// UTCTime is YYMMDDHHMMSSZ with YY in 50..99 read as 1950..1999 and 00..49 as 2000..2049
-// (§4.1.2.5.1); GeneralizedTime is YYYYMMDDHHMMSSZ (§4.1.2.5.2). Both are rendered as the RFC 3339
-// UTC instant std.types Timestamp carries ("YYYY-MM-DDTHH:MM:SSZ"), which compares lexicographically,
-// so validity is decided with the same comparison every other expiry in the corpus uses. A time
-// whose text is not exactly its arm's form refuses; nothing is guessed from a partial one.
 fn x509_rfc3339_of_full(yyyymmddhhmmss: String) -> Timestamp? {
   if string_length(s: yyyymmddhhmmss) != 14 || !decimal_digits_only(s: yyyymmddhhmmss) { none } else {
     let t = yyyymmddhhmmss
@@ -786,8 +693,6 @@ fn x509_time_text(t: X509Time) -> String {
   }
 }
 
-// The conversion reads the CHOICE arm, never the length: UTCTime's YY is 1950..2049 (§4.1.2.5.1),
-// GeneralizedTime carries four digits (§4.1.2.5.2).
 fn x509_time_rfc3339(t: X509Time) -> Timestamp? {
   match t {
     UtcTime { text: text } =>
@@ -805,11 +710,6 @@ fn x509_time_rfc3339(t: X509Time) -> Timestamp? {
   }
 }
 
-// Valid at an instant when notBefore <= observed <= notAfter: RFC 5280 §4.1.2.5's interval,
-// inclusive at both ends, answered as the profile states it (review 69725 of gunbc#11989: an
-// earlier cut applied the corpus's strict-upper-bound expiry rule here, which is a consumer's
-// policy and not the specification's -- a consumer that wants the boundary instant to refuse
-// tightens it at its own layer). `X509ValidityUndecodable` when either time does not decode.
 type X509ValidityStanding
   = X509ValidAt
   | X509NotYetValid { not_before: Timestamp, observed_at: Timestamp }

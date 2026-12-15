@@ -9,15 +9,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A STORED COPRODUCT IS ITSELF THE DECLARATION, even when one of its variants is named like it.
-// The specimen is the real shape of extdeps.rust.cargo_diagnostic
-//   type RustcSpanRead = RustcSpanRead { location: RustcDiagnosticLocation } | RustcSpanUnreadable
-// whose variant tags are authored edges on the Disj. v2.std.node_query named_child_lookup reads authored
-// edges on every node kind, so v2.compiler.infer infer_type_decl_identity_node, asked for the leaf
-// `RustcSpanRead` of that declaration, would hand back the VARIANT's payload instead of the declaration
-// unless its own node_is_coproduct guard stops it. The claim goes red when that guard is removed.
-// The control: a non-coproduct stored node that carries the leaf as an authored member still descends.
-
 fn tdi_atom(s: Symbol) -> Node {
   Node { kind: TypeNode { connective: Atom { identity: s } }, children: [], occurrence_id: OccurrenceSynthetic }
 }
@@ -54,8 +45,6 @@ test fn infer_type_decl_identity_returns_a_coproduct_not_its_same_named_variant_
   node_is_coproduct(node: got) && node_same_occurrence(a: got, b: tdi_rustc_span_read_declaration())
 }
 
-// CONTROL: a stored node that is not a coproduct and carries the leaf as an authored member descends to it,
-// so the guard above is not a blanket "never descend".
 fn tdi_wrapper() -> Node {
   Node {
     kind: TypeNode { connective: Conj },

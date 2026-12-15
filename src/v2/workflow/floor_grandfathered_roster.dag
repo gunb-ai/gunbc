@@ -10,123 +10,11 @@ import std.algebra { Cons, Empty, list_flat_map, length, contains }
 import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 import std.content_hash { Sha256DigestHex }
 
-// THE CLOSED ROSTER OF WITNESS IDENTITIES GRANDFATHERED AT THE CUT COMMIT (operator ruling via
-// fierce-lark-661, 2026-09-13). It exists so the required floor can carry TWO ceilings without
-// either of them being a heuristic: an identity in this roster is judged against the 500ms-
-// equivalent budget it was living under, and an identity NOT in it is judged against the
-// 100ms-equivalent budget for new work.
-//
-// IT IS A MONOTONE DEBT CONTRACT IN THE SENSE DESIGN gunbc.design_argument::fail_closed REQUIRES, AND ALL THREE OF ITS
-// CONDITIONS ARE MET RATHER THAN ASSERTED. (i) The subject universe is INDEPENDENTLY DISCOVERED
-// AND CLOSED: it is not authored, it is the required floor's own discovery producer output at the
-// cut commit -- every identity the floor PLANNED, read from the run's `required_floor_disposition`
-// artifact (dispositions `planned` and `planned_as_changed_witness`). (ii) Membership is checked
-// AT IDENTITY GRAIN, never by count -- `floor_grandfathered_holds` compares whole qualified
-// identities, and the size below is a producer rather than a literal precisely so no count can
-// stand in for the join. (iii) ROWS MAY ONLY LEAVE -- AND THE TWO HALVES OF THAT SIT AT DIFFERENT
-// RUNGS, which an earlier revision of this sentence flattened into one claim (review 65720).
-//
-//   REMOVALS CARRY A TYPED DISPOSITION AND THEY SUBTRACT: `floor_grandfathered_removals` is a
-//   declared list of `GrandfatheredRemoval` arms, and `floor_grandfathered_holds` is the frozen cut
-//   MINUS that list, so a declared removal actually shrinks the universe. The fold
-//   `every_declared_removal_names_a_cut_row_and_has_left_the_roster` asserts both halves on the
-//   acceptance path: each removal names a row the CUT held (so it is not a typo) and each removal
-//   no longer holds (so the subtraction happened). Until review 65986 that fold asserted the
-//   REMOVED rows were still members, which described a contract with no downward direction.
-//
-//   AN ADDITION IS REFUSED BY `roster_change_verdict`, AND THE FOLD NOW RUNS AGAINST THIS ROSTER.
-//   Four claims in `test.claim.floor_eval_step_budget_witness` call it with the live cut (3,795
-//   rows) and the live disposition rows (449): a live identity the cut has never held refuses as an
-//   addition, a live cut row does not, and a live departure whose disposition row is gone refuses
-//   as an undisposed removal. What stays a DECLARED FRONTIER is the corpus-wide disposition arm --
-//   the whole roster as `current`, which pays more eval steps than the ceiling this lane declares
-//   (72,300 for an identity the roster does not exempt) -- and the frontier and its trigger are
-//   stated where the verdict is declared, further down this file.
-//
-// THAT DISTINCTION IS NOT PEDANTIC, AND THIS CHANGE IS THE PROOF. Three witnesses THIS LANE ADDED
-// were enrolled as grandfathered by the cut and left the roster only because a human review
-// caught them -- not because any wall fired. Asserting the refusal as established would have been
-// the rung inflation gunbc.design_argument::guarantee_ladder (rung honesty) names: the reported rung must equal the rung executed
-// evidence establishes, and a modeled verdict with no acceptance-path caller establishes nothing
-// at corpus scale. The class is filed at `gunbc.recurring_failure_mode`
-// `prose_repealed_by_the_change_that_wrote_it`.
-//
-// WHY A GROWING ROSTER WOULD DESTROY THE MECHANISM, stated because it is the whole point: the new
-// tier only bites if new work cannot join the old tier. A roster that admitted rows would let every
-// expensive new witness be grandfathered on the day it landed, which is the escape hatch
-// gunbc.design_argument::fail_closed forbids -- a toggle whose only effect is "proceed as if the refusal had not fired".
-//
-// A RENAME IS A DELETION PLUS AN ADDITION, so a renamed witness is NEW. That is a consequence of
-// identity-grain membership rather than a rule layered on top of it, and it is deliberate: it
-// removes the one move that would otherwise launder an expensive grandfathered witness into a
-// fresh identity while keeping its tier.
-//
-// NOTHING HERE IS HAND-TYPED. The rows are generated once, from the producer named above, at the
-// commit this lane lands on. A later edit that wants to change the population must change what the
-// floor discovers, not this file.
-
-// THE TYPED DISPOSITION A REMOVAL CARRIES. gunbc.design_argument::fail_closed: a monotone debt contract is legitimate
-// only when "every removal carries a typed disposition" -- an untyped shrink is indistinguishable
-// from a row quietly going missing, which is the state the contract exists to make impossible.
-//
-// THERE IS NO `RemovedForConvenience` ARM AND THERE MAY NOT BE. Each arm names a fact that is
-// checkable against the tree or against a run: the witness is gone, its identity changed, or it was
-// measured inside the new-witness budget and no longer needs the older ceiling.
 type GrandfatheredRemoval =
     WitnessDeleted { identity: NonEmptyStr, deleted_in: NonEmptyStr }
   | WitnessRenamed { previous_identity: NonEmptyStr, new_identity: NonEmptyStr, renamed_in: NonEmptyStr }
   | WitnessNowInsideNewTier { identity: NonEmptyStr, observed_eval_steps: EvalStepCount, measured_by: NonEmptyStr }
 
-// THREE ROWS WERE STRUCK BECAUSE THE CUT CAPTURED THIS LANE'S OWN NEW WITNESSES (review 65549, and
-// the finding was correct and serious). The generating floor run was taken PART-WAY THROUGH this
-// lane, so three claims that this very change ADDS were discovered as population and enrolled as
-// grandfathered on the day they were written:
-//
-//   test.claim.floor_eval_step_budget_witness.the_cpu_observation_is_still_carried_when_another_limit_fires
-//   test.claim.floor_eval_step_budget_witness.the_eval_step_standing_carries_both_figures_in_its_refusing_arm
-//   test.claim.floor_eval_step_calibration_specimen.calibration_specimen_performs_its_declared_work
-//
-// THAT IS THE ESCAPE HATCH THIS FILE'S OWN HEADER FORBIDS -- "a roster that admitted rows would let
-// every expensive new witness be grandfathered on the day it landed" -- and the sibling calibration
-// module states the same rule about the third of them by name, recording that the specimen was
-// REDUCED so it would sit under the new-witness ceiling because "grandfathering would have granted
-// exactly that exemption". It was granted anyway. Two paragraphs asserting the rule did not stop
-// the mechanism from breaking it, which is the whole reason gunbc.design_argument::fail_closed prefers construction
-// over prose.
-//
-// STRIKING THEM IS A CORRECTION TO THE ROSTER'S CONSTRUCTION AND NOT A REMOVAL UNDER THE MONOTONE
-// CONTRACT, and the distinction is load-bearing rather than bookkeeping. A removal below is a typed
-// disposition for a row that was LEGITIMATELY a member at the cut and whose identity later died;
-// the removal witness requires exactly that -- present in the CUT, absent from the roster after
-// subtraction. These three are the opposite case: their identities are LIVE, and they were never
-// eligible, because the population they were drawn from post-dates the cut this roster claims to
-// be. A removal row for them would both fail that witness and misdescribe what happened.
-//
-// NOTHING IS HIDDEN BY THE STRIKE, AND IT IS MEASURED RATHER THAN ASSERTED. All three face the
-// new-witness tier now, and all three pass it: at required floor run 34759050978, artifact
-// required-floor-claim-cost, they read 111, 87 and 55,011 eval_steps against a new-witness budget
-// of 100ms of work through the pinned calibration. The specimen is the interesting one -- it is
-// deliberately the largest, and it is still comfortably inside the tier it helps derive, which is
-// what its own module's reduction was for.
-//
-// FOUR REMOVALS, DECLARED, AND THEY ARE THIS CHANGE'S OWN.
-//
-// The roster was cut from a floor run taken part-way through this lane. Between that cut and the
-// landing head, four of this module's consumer witnesses were RENAMED or DELETED as the two-tier
-// model replaced the single-budget one -- so four roster rows have no live identity at the head
-// that ships. That is exactly a removal, and the contract above says a removal carries a typed
-// disposition. An earlier revision of this file left this list EMPTY and called that "the honest
-// state at the cut", which it was on the day it was written and stopped being the moment the
-// witnesses were renamed.
-//
-// IT WAS FOUND BY THE IDENTITY JOIN, NOT BY REVIEW OR BY THIS FILE'S PROSE. `G \ L` over the frozen
-// roster and the live measured population of floor run 34733276548 is exactly these four. A
-// contract whose only demonstration is a fixture is a contract nobody has run against real data;
-// this list is the production instance, and the join is what produced it.
-//
-// EACH ARM IS CHECKABLE AGAINST THE TREE. Three are renames -- the new identity is present and the
-// old one is not -- and one is a deletion, because the band-grounding check it named was replaced
-// by the floored-ratio grounding rather than renamed into it.
 data floor_grandfathered_removals: List<GrandfatheredRemoval> = [
   WitnessDeleted {
     identity: "v2.test.claim.interface_summary.interface_summary_firewall.export_signature_facts_host_scaffold_receipt_cites_dissolution_authorities" as NonEmptyStr,
@@ -2618,16 +2506,6 @@ data floor_grandfathered_removals: List<GrandfatheredRemoval> = [
     new_identity: "test.claim.dag_comment_wall_executing_witness.dag_annotation_inside_a_body_compiles_and_is_not_emitted" as NonEmptyStr,
     renamed_in: "the fixture-row move (gunbc#17579, gunbc.plans.interpreter_back_doors emit-check-fixtures-are-compiled-by-the-test-runner, layer 1): the row was declared in a src/v2 claim module, and the native lane has no consumer for a row -- it accepts arrow declarations and adjudicates Bool results, so a row there reads as a test and never is one. It now sits in the test.claim module the fixture-row route runs (src/v1/stage0/src/cli_run/fixture_row_route.rs), which is what compiles its fixture and compares. As a new identity it is judged against the new-witness tier rather than inheriting the cut row's grandfathered one" as NonEmptyStr,
   },
-//
-// EIGHTEEN MORE, AND THEY ARE THE INERT-LENS DELETION'S OWN (hand-authored-computation-demand-facts-deleted,
-// gunbc#17844). Fourteen named claims of v2.test.claim.duplicate_computation.* exercised the lens that judged
-// hand-authored ComputationDemandFact rows; four named claims of
-// v2.test.claim.materialize.materialize_witness exercised materialize_redundant_computation_count and
-// materialize_has_duplicate_computation. Both subjects are deleted, not renamed: the lens is inert (AuditOnly,
-// NoConsumerWitness, enrolled nowhere that evaluates it) and a content-hash count over an emitted product is
-// identity-of-product where the sharing question is identity-of-demand. They are removals under THIS contract
-// rather than edits to the chunks above because the chunks are the frozen cut: a row leaves by carrying a
-// typed disposition, which is what makes a shrink distinguishable from a row quietly going missing.
   WitnessDeleted {
     identity: "v2.test.claim.duplicate_computation.duplicate_computation.duplicate_declared_oracle_is_admissible" as NonEmptyStr,
     deleted_in: "hand-authored-computation-demand-facts-deleted (gunbc#17844): the inert lens v2.lens.duplicate_computation and the hand-authored ComputationDemandFact rows it judged are deleted, so this claim has no subject left; the sharing question is decided by the demand key tree the compiler derives (gunbc.plans.demand_engine_program section 2.3.1)" as NonEmptyStr
@@ -3316,83 +3194,10 @@ fn floor_grandfathered_chunks() -> List<List<String>> {
 }
 
 
-// THE CUT AS A FLAT LIST, AND IT IS NAMED FOR THE CUT RATHER THAN FOR THE ROSTER (review 65986).
-// Before removals subtracted, "roster" and "cut" were the same population and one name served both.
-// They are now different: the roster is the cut MINUS the declared removals. Leaving this producer
-// called `floor_grandfathered_roster` would have left two surfaces named for the roster answering
-// differently about membership, which is the meaning fork gunbc.design_argument::single_authority forbids.
 fn floor_grandfathered_cut() -> List<String> {
   list_flat_map(xs: floor_grandfathered_chunks(), f: fn(c) { c })
 }
 
-// MEMBERSHIP AT IDENTITY GRAIN. Whole-identity equality, never a prefix and never a count: a prefix
-// test would grandfather every future witness in an already-enrolled module, which is the addition
-// this contract forbids wearing a different shape.
-//
-// THREE SPELLINGS WERE MEASURED. The one standing here is a STATED INTERIM, not the design.
-//
-// All three answer the same question over the same 3,795 rows; the numbers are from this
-// repository's own `[witness]` line on the authoring host.
-//
-//   (1) `any(xs: floor_grandfathered_cut(), ...)` -- flattens first, so every membership
-//       question MATERIALISES A SECOND COPY of all 3,795 rows before comparing the first one.
-//       92,490 eval steps, ~148ms. Above this file's own new-witness ceiling: the roster's evidence
-//       would have been refused by the tier the roster exists to serve.
-//
-//   (2) MAP-BACKED, via `v2.std.collection` `empty_map` / `map_insert` / `map_lookup`. 39,940 eval
-//       steps -- the FEWEST of the three, and symmetric between hit and miss -- AND 36,000ms of CPU.
-//       `map_insert` returns a new map, so folding n rows in is O(n^2) host work, and NONE OF IT IS
-//       AN EVAL STEP because it happens inside a primitive. It would pass the eval-step ceiling
-//       comfortably and breach the 8,000ms wall deadline.
-//
-//   (3) STANDING: a short-circuiting descent over the chunks that never flattens them. 8,066 eval
-//       steps and 19ms on a hit, 43,583 and 76ms on a miss -- the cheapest form on BOTH clocks, and
-//       the only one under the new-witness ceiling on both.
-//
-// SPELLING (2) IS A REALIZATION DEFECT AND IS FILED AS ONE, NOT ROUTED AROUND HERE. The map-backed
-// join is the correct shape for an identity join; what is wrong is the map's realization, which has
-// no bulk constructor, so the idiom is expressed as an insert fold. The repair is a bulk
-// construct -- `map_from_list` / `map_from_pairs` as one primitive call, or a persistent structure
-// with structural sharing so insert is O(log n) -- and it belongs to the primitive's lane
-// (clever-fox-89, gunbc#11121), not to every author who writes a join. The class is at
-// `gunbc.recurring_failure_mode` `nested_membership_scan_where_a_map_primitive_exists`.
-//
-// SO THIS IS AN INTERIM WITH A NAMED END (fierce-lark-661, 2026-09-13): until the bulk constructor
-// lands, the roster build uses whichever measured form is cheapest on both clocks, with the
-// measurement cited. When it lands, this descent is replaced by the map-backed join and the numbers
-// above are the baseline it must beat. An earlier revision of this comment presented the descent as
-// the considered design and offered authors an n-dependent rule for choosing between the two; both
-// were refused, because pricing a per-site exception around a cost-shape defect is the move
-// gunbc.design_argument::how_to_work forbids by name.
-//
-// MEMBERSHIP IS AT IDENTITY GRAIN in every spelling: whole-identity equality, never a prefix and
-// never a count. A prefix test would grandfather every future witness in an already-enrolled
-// module, which is the addition this contract forbids wearing a different shape.
-// MEMBERSHIP IS THE FROZEN CUT MINUS THE DECLARED REMOVALS, AND THAT SUBTRACTION IS THE WHOLE
-// MONOTONE CONTRACT (review 65986). An earlier revision read the chunks alone, so a declared
-// removal DOCUMENTED a departure without causing one: the universe could never shrink, and the
-// fold cited as executing the removal half asserted the removed row was STILL A MEMBER.
-// gunbc.design_argument::fail_closed is explicit that a disposition list which cannot shrink the subject universe is not a
-// removal mechanism, and claiming that half executed while the only acceptance-path fold asserted
-// the opposite is the rung inflation gunbc.design_argument::guarantee_ladder (rung honesty) forbids.
-//
-// THE CUT STAYS FROZEN AND THE REMOVALS SUBTRACT, WHICH IS WHY THE CHUNK ROWS ARE NOT DELETED
-// INSTEAD. The chunks are what the floor's discovery producer OBSERVED at the cut commit; editing
-// them to express a later departure would destroy the only record that the row was ever a
-// legitimate member, and with it the ability to check that a removal names a real one rather than a
-// typo. Keeping the cut and subtracting a typed list preserves both: the universe shrinks
-// monotonically, and every subtraction stays checkable against what was observed.
-//
-// THIS IS ALSO WHAT KEEPS THE STRIKE AND THE REMOVAL FROM BECOMING TWO NAMES FOR ONE THING. A
-// STRIKE edits the chunks because THE CUT ITSELF WAS WRONG -- the row was never eligible, so the
-// observation is corrected at its source. A REMOVAL leaves the cut alone because the cut was RIGHT
-// and the member later left. Different facts, different surfaces, and neither can stand in for the
-// other.
-//
-// THE COST ORDER IS DELIBERATE. The cut scan short-circuits on a hit and the removal scan runs only
-// after one, so a MISS -- the worst case this module's own consumer measures -- pays nothing for the
-// subtraction, and a hit pays a walk over a list whose length is the number of rows that have ever
-// left (`floor_grandfathered_removals`, whose length is not transcribed here).
 fn floor_grandfathered_holds(name: String) -> Bool {
   if grandfathered_cut_holds(name: name) {
     removal_withdraws(name: name, removals: floor_grandfathered_removals) == false
@@ -3401,9 +3206,6 @@ fn floor_grandfathered_holds(name: String) -> Bool {
   }
 }
 
-// THE CUT AS OBSERVED, BEFORE ANY SUBTRACTION. Separately named because the removal witness must
-// ask "was this a member at the cut" -- the anti-typo half -- which `floor_grandfathered_holds` can
-// no longer answer now that it subtracts.
 fn grandfathered_cut_holds(name: String) -> Bool {
   grandfathered_in_chunks(name: name, chunks: floor_grandfathered_chunks())
 }
@@ -3432,29 +3234,6 @@ fn grandfathered_in_chunks(name: String, chunks: List<List<String>>) -> Bool {
   }
 }
 
-// THE HOT SCAN KEEPS ITS OWN DESCENT, AND THAT IS DECLARED RATHER THAN LEFT TO BE NOTICED
-// (review 65778). `std.algebra` `contains` is the canonical membership surface and the two COLD
-// membership tests in this module now consume it. This one does not, and the reason is a defect in
-// the primitive rather than a preference here: `contains` delegates to the collection-roster `any`
-// (`std.algebra.collection_any_shape`), which does NOT short-circuit, so it visits every row even
-// after the answer is known.
-// This descent stops at the hit -- measured on this roster at 8,066 eval steps for a member and
-// 43,583 for a non-member, against a per-claim ceiling this module's own consumer declares.
-//
-// THE DISPOSITION IS THE ONE THIS LANE ARGUES FOR ELSEWHERE, WHICH IS WHY IT IS STATED AND NOT
-// USED AS A LICENCE. `gunbc.recurring_failure_mode` `nested_membership_scan_where_a_map_primitive_exists`
-// says in terms that the repair is ONE REPAIR IN THE PRIMITIVE RATHER THAN A RULE IN EVERY
-// CONSUMER, and gunbc.design_argument::how_to_work says to root-cause to the language layer because a local
-// subsystem patch is the forked-logic trap. A hand-rolled descent in every hot consumer IS that
-// trap; retaining exactly one, with its cost measured and its exit named, is the bounded form.
-//
-// NEXT-RUNG TRIGGER, NAMING THE CAPABILITY: the collection-roster `any`
-// (`std.algebra.collection_any_shape`, CallbackAnyByOr) stops traversing once a predicate has
-// answered true -- at which point `contains` short-circuits, this function is DELETED, and
-// `grandfathered_in_chunks` calls the canonical surface directly (gunbc.design_argument::guarantee_ladder (dissolution on climb), dissolution
-// on climb). A trigger naming a faster chunk size, a memoised roster, or a second short-circuiting
-// helper beside this one does NOT discharge it: each keeps a second membership spelling, which is
-// the condition being retired.
 data grandfathered_membership_descent_dissolve_on: DissolutionCondition = unbound_dissolution(
   description: "dissolve-on: the collection-roster any (std.algebra.collection_any_shape, CallbackAnyByOr) short-circuits its traversal, so std.algebra contains answers without visiting every element and this module deletes grandfathered_in_chunk in favour of it. BLOCKED ON A PRIMITIVE REALIZATION DEFECT, NOT ON PLUMBING: roster any's step is acc || B and visits the whole list after the answer is known, which on this 3,795-row roster is the difference between 8,066 and 43,583 eval steps per claim against a ceiling this lane declares. The two cold membership tests in this module already consume contains; this is the single retained exception and it exists so the corpus carries ONE hand-rolled descent rather than one per hot consumer. Owner of the primitive defect: whoever owns the collection-roster any realization; owner of this row: the required-floor ceiling lane, currently smart-heron-867. Related realization defect in the sibling primitive: gunbc.recurring_failure_mode nested_membership_scan_where_a_map_primitive_exists." as NonEmptyStr,
 )
@@ -3471,21 +3250,6 @@ fn grandfathered_in_chunk(name: String, rows: List<String>) -> Bool {
   }
 }
 
-// THE SIZE, AS A PRODUCER RATHER THAN A LITERAL. `v2.workflow.floor_cost_debt` records what a
-// transcribed roster count costs: its prose carried three different figures, no two agreeing, none
-// of them the roster's length, while the roster itself was correct throughout. This folds the same
-// chunks the roster folds, so it cannot disagree with what the floor consults.
-// THE EFFECTIVE ROSTER AS A LIST -- THE CUT WITH THE REMOVALS ACTUALLY TAKEN OUT. This exists
-// because the SEED READS THE ROSTER AS A LIST, once per run, to build the membership set its tier
-// mirror tests against; it does not call `floor_grandfathered_holds` per claim (that would re-fold
-// a 3,795-row roster once per claim). Before removals subtracted, the cut and the roster were the
-// same population and one producer served both readers. They are now different, so a host reading
-// the CUT would disagree with the model on exactly the removed identities -- the mirror and its
-// authority would be joined on different sets while claiming to read "the SAME roster".
-//
-// THIS IS THE LIST FORM OF `floor_grandfathered_holds` AND NOT A SECOND MEMBERSHIP RULE. Both
-// subtract the same declared removals from the same cut; if they could disagree this would be the
-// gunbc.design_argument::single_authority fork, which is why the predicate is not re-implemented here.
 fn floor_grandfathered_members() -> List<String> {
   filter(
     xs: floor_grandfathered_cut(),
@@ -3495,42 +3259,10 @@ fn floor_grandfathered_members() -> List<String> {
   )
 }
 
-// THE SIZE OF THE CUT, WHICH IS NOT THE SIZE OF THE ROSTER. Named for the cut deliberately: it
-// counts what was observed, before subtraction.
 fn floor_grandfathered_cut_size() -> Int {
   length(xs: floor_grandfathered_cut())
 }
 
-// ── THE MONOTONE CONTRACT, AS AN EXECUTING VERDICT RATHER THAN AS THE PROSE ABOVE ──────────
-//
-// gunbc.design_argument::fail_closed admits a monotone debt contract only when the subject universe is independently
-// discovered and closed, membership is checked at identity grain, and EVERY REMOVAL CARRIES A TYPED
-// DISPOSITION. The first two are properties of how this file was generated; the third is a property
-// of how it CHANGES, and a property of change cannot be established by a file that only describes
-// its current state. This fold is where that third condition is decidable.
-//
-// IT TAKES BOTH ROSTERS AS PARAMETERS rather than reading the live one, for two reasons that point
-// the same way. It makes the contract testable at fixture scale -- the witnesses plant three-row
-// rosters and get the same answers the 3,795-row one would give -- and it keeps the fold free of
-// the quadratic cost a live self-comparison would carry.
-//
-// THE ADDITION ARM IS THE ONE THAT MATTERS. A roster that can grow is not a debt contract; it is a
-// list, and every expensive new witness would join it on the day it landed, which is precisely the
-// exemption the new-witness tier exists to deny. So an addition REFUSES -- it is not reported, not
-// warned about, and not admitted with a note.
-//
-// DECLARED FRONTIER (gunbc.design_argument::consumption): the executing consumer is
-// `test.claim.floor_eval_step_budget_witness`, and since debt-grandfathered-fold-enrolled it calls
-// this verdict ON THE ROSTER'S OWN ROWS: the live cut at whole-roster scale for the addition arm
-// (22,700 eval steps for the three struck identities, 60,902 on a cold corpus), eight live chunks for the disposition arm (8,618); the counts are `claim_batch` measurements, run linked at gunbc#16610.
-// What no claim executes is the corpus-wide disposition arm -- `current` as the whole 3,795-row
-// roster pays a cut scan per row, which is not a number under the ceiling this lane declares. The
-// consumer that lands next is the roster's own regeneration gate, which must run this verdict
-// against the discovery producer's current output before writing the file -- so that a regen which
-// would ADD a row refuses instead of silently resetting the baseline. Trigger: the first change
-// that re-derives this roster. Neither consumer is CI: the required lane
-// (`.github/workflows/witnesses.yml`) fires on pull_request, merge_group and main push and invokes
-// no `claim_batch` on any of them, so it parses and typechecks these claims and executes none.
 type RosterChangeVerdict =
     RosterChangeAdmitted
   | RosterAdditionRefused { added: String }
@@ -3551,9 +3283,6 @@ fn roster_change_verdict(
   }
 }
 
-// A PROPOSED ROW THAT IS NOT IN THE CURRENT ROSTER IS AN ADDITION. Returns the FIRST one rather
-// than a Bool: the identity is the whole finding, and a caller told only that "something was added"
-// cannot name it in a refusal.
 fn first_addition(current: List<String>, proposed: List<String>) -> Optional<String> {
   match proposed {
     Empty {} => optional_absent()
@@ -3566,9 +3295,6 @@ fn first_addition(current: List<String>, proposed: List<String>) -> Optional<Str
   }
 }
 
-// A CURRENT ROW ABSENT FROM THE PROPOSED ROSTER MUST BE NAMED BY A TYPED DISPOSITION. Absent from
-// both the proposal and the disposition list is a row that went quietly missing, which is the state
-// the contract exists to make impossible.
 fn first_undisposed_removal(
   current: List<String>,
   proposed: List<String>,
@@ -3589,9 +3315,6 @@ fn first_undisposed_removal(
   }
 }
 
-// WHICH ARM OF THE DISPOSITION NAMES THIS IDENTITY. A rename names the PREVIOUS identity, because
-// that is the row leaving the roster; the new identity is not a roster member and must not be
-// admitted by the same row.
 fn removal_names(identity: String, removals: List<GrandfatheredRemoval>) -> Bool {
   match removals {
     Empty {} => false
@@ -3621,84 +3344,16 @@ fn roster_change_admitted(verdict: RosterChangeVerdict) -> Bool {
 }
 
 
-// ═══ THE POPULATION THE LIST WAS DRAWN FROM, STATED BESIDE THE LIST ════════════════════════
-//
-// (roadmap node floor-ceiling-roster-cut-completeness, identity rn_3PM7CFJ2XQ8VZ5KDR4HB9TNW6L.)
-//
-// WHY THIS SECTION EXISTS. The chunk rows above were taken from ONE PULL REQUEST RUN of the floor
-// -- run 34733276548, the run the tiering lane was carrying -- and a pull request run reaches the
-// claims that run routed, not the claims the floor routes over the whole corpus. The gap is now
-// measured rather than argued: the disposition policy in v2.workflow.required_floor, replayed over
-// every module declaration and every test fn / test data under the floor's OWN roots
-// (dag/ and src/v2/) at the cut commit named below, plans 4,153 identities; the list above held
-// 1,423 of the ones still present in the corpus at the head this change was cut against, and 135
-// identities that the floor PLANNED at the cut, that still exist in the tree, and that no typed
-// removal named were simply absent. Absence is what this section closes -- and it closes it by
-// stating the population beside the list, because a list with no stated population cannot be
-// found incomplete by anything.
-//
-// ONE AUTHORITY, NOT TWO LISTS. The record below is the single statement of the population, and
-// it is the record the completeness witnesses read: the 135 rows were generated from the producer
-// run this record names, and the witnesses refuse unless the list holds them. A second copy of the
-// population kept off to one side by a test is the gunbc.design_argument::single_authority fork -- it can
-// go green while the roster is wrong. Here the population is the thing the roster is measured
-// AGAINST, so drift in either direction is a red claim, not a green one.
-//
-// WHAT MAKES THE REFUSAL REAL AND NOT A TOGGLE (gunbc.design_argument::fail_closed: a toggle that
-// proceeds as if a refusal had not fired is an escape hatch). The source and the reach are declared,
-// and neither is the check -- both are CONSTRUCTORS, so a report that skipped them cannot be written.
-// Before any number is read, a report whose source is PullRequestRun is refused on that ground alone.
-// Then the producer's own arithmetic must close in both directions:
-// the four declined arms plus the planned total must equal the site census it counted, and the
-// per-prefix rows must sum to the planned total. Then every identity the witnesses name is looked
-// up at identity grain. A list that could ride through on the flag alone would be the escape hatch
-// with a label on it, and each of the four arms is witnessed in BOTH directions in
-// dag/test/claim/floor_grandfathered_roster_completeness_witness.dag -- planted to refuse, and
-// planted to admit -- so no arm is a constant refusal.
-//
-// WHAT THIS SECTION DOES NOT CLAIM. The population is the routed population AT THE CUT. The floor
-// routes 659 identities today (its required_gate_prefixes list has been cut from 31 rows to 14),
-// so none of the 135 is measured against either ceiling at this head: the missing exemptions were
-// latent, not live, and the tier authority -- claim_ceiling_tier, which consults nothing but
-// membership -- is where they were misclassified. The opposite sign, rows that did not exist at
-// the cut sitting in the older allowance, is a separate defect with its own node and is NOT
-// repaired here.
-
-// THE SOURCE AND THE REACH ARE CONSTRUCTORS, NOT A STRING AND A FLAG (review 98219).
-//
-// An earlier shape of this record carried `source_kind: NonEmptyStr` plus
-// `reached_full_population: Bool`, and the verdict refused on an exact string match --
-// `population_source_kind(report: report) == "pull_request"`. That FAILS OPEN: a producer that wrote
-// "pull-request", "pr" or "merge_group" skipped the refusal arm, and if its arithmetic happened to
-// close it was ADMITTED. A Bool is the same defect one level up -- the run declares its own
-// completeness. gunbc.design_argument::fail_closed asks for more than a better check: "stronger than
-// catching a wrong state is making it unwritable". gunbc.design_argument::guarantee_ladder names the
-// rung: "structurally impossible -- the invalid state has no constructor in the canonical model". So
-// there are exactly two sources and two reaches below, and a list drawn from a pull request run is
-// refused because a constructor was matched, not because a word was spelled right.
 type PopulationSource =
     FullRoutedPopulationRun { roots: NonEmptyStr }
   | PullRequestRun { pr_number: Int }
 
-// THE REACH IS A CONSTRUCTOR TOO. A run that stopped early must say where it stopped, and the arm it
-// chose is what the verdict reads. "Reached the whole routed population" is not a field an optimistic
-// producer can set; it is the absence of the other arm.
 type PopulationReach =
     ReachedWholeRoutedPopulation
   | ReachedLessThanWholeRoutedPopulation { reached_sites: Int }
 
 type GrandfatheredPopulationReport = GrandfatheredPopulationReport {
   producer: NonEmptyStr,
-  // THE RUN REFERENCE IS A TYPED DIGEST, NOT PROSE (review 98263). The record used to carry a free-form
-  // sentence naming the machine, the boot id, the limiter holder and a host-local path: unclassified text
-  // standing in as provenance (gunbc.design_argument::source_annotations -- "An invariant, receipt,
-  // event, ruling, citation, status, count or dissolution condition belongs in a typed carrier"), and a
-  // path no one else can check (gunbc.design_argument::grounding_is_intersubjective -- point at "a
-  // shared, time-stable framework"). What is left is the content address of the binary that printed the
-  // figures, in std.content_hash's refined carrier: `String where lower_hex_64`, so a malformed or
-  // upper-case digest is not a value this field can hold. Where the run happened, under whose limiter
-  // slot, on which boot -- that is the run link's business, and the run link is a PR comment, not a
-  // record in the substrate.
   instrument_sha256: Sha256DigestHex,
   at_sha: NonEmptyStr,
   source: PopulationSource,
@@ -3712,9 +3367,6 @@ type GrandfatheredPopulationReport = GrandfatheredPopulationReport {
   declined_outside_required_gate: Int,
 }
 
-// THE POPULATION, AS THE PRODUCER REPORTED IT. Every number here is a number the run printed, not
-// a number transcribed from a later summary of it: sites_total 19,211 is every test fn and test
-// data under the floor's roots at the cut sha, and the five disposition arms sum to exactly that.
 data floor_grandfathered_population: GrandfatheredPopulationReport = GrandfatheredPopulationReport {
   producer: "replay of v2.workflow.required_floor required_floor_site_disposition over every module declaration and every test fn / test data under the floor roots, at the cut sha named below" as NonEmptyStr,
   instrument_sha256: "fab6957cb4e614d42efb8e4ad00832c0a585ad7f37f10e6c874a3f6920d463fe" as Sha256DigestHex,
@@ -3730,13 +3382,6 @@ data floor_grandfathered_population: GrandfatheredPopulationReport = Grandfather
   declined_outside_required_gate: 14485,
 }
 
-// THE PLANNED POPULATION BY GATE PREFIX, ROW BY ROW, FROM THE SAME RUN. These rows are the
-// anti-truncation half of the report: a run that stopped early reported a self-consistent
-// planned total more than once in this lane's history, and a per-prefix breakdown that sums to
-// the total is what a partial run cannot fake without also faking every row of it. Sum:
-// 3,250 under v2.test. plus 903 under the 30 test.claim.* prefixes named below = 4,153.
-// (The cut's required_gate_prefixes list held 31 rows; test.claim.discovery_census_witness_test
-// matched nothing at the cut and so has no row here -- the zero is reported, not dropped.)
 type GrandfatheredPopulationPrefixRow = GrandfatheredPopulationPrefixRow {
   prefix: NonEmptyStr,
   planned: Int,
@@ -3776,8 +3421,6 @@ data floor_grandfathered_population_prefixes: List<GrandfatheredPopulationPrefix
 ]
 
 
-// THE REPORT READS ITSELF. Field destructuring rather than a transcription: a constant copied out
-// of the record is a second place the population can be wrong.
 fn population_sites_total(report: GrandfatheredPopulationReport) -> Int {
   match report {
     GrandfatheredPopulationReport {
@@ -3808,8 +3451,6 @@ fn population_declined_total(report: GrandfatheredPopulationReport) -> Int {
   }
 }
 
-// THE RUN REFERENCE READ BACK OUT OF THE RECORD, so the witness asserts what the record holds rather
-// than restating a constant the record could have quietly dropped.
 fn population_instrument_sha256(report: GrandfatheredPopulationReport) -> Sha256DigestHex {
   match report {
     GrandfatheredPopulationReport {
@@ -3840,14 +3481,6 @@ fn population_reach(report: GrandfatheredPopulationReport) -> PopulationReach {
   }
 }
 
-// THE HONESTY ARM OF THE FIGURES (review 98219). These numbers were OBSERVED by a run of this
-// repository, and the strongest arm of extdeps.external_authority -- ObservedByReceipt -- is the one
-// that would say so. It is not taken, and the reason is a fact rather than a shortcut: `observed_receipt`
-// is sealed behind an admit_callers list in dag/extdeps/external_authority.dag and this module is not in
-// it, so minting the receipt would mean editing another owner's sealed allowlist. The figures therefore
-// stand where the corpus puts a reading that is real but not re-derivable in-tree: TranscribedUncited,
-// carrying the obligation that would close it. The witness reads the obligation back out of the record
-// rather than restating it, so swapping in a citation this repository has not earned is a red claim.
 fn population_standing(report: GrandfatheredPopulationReport) -> CitedFigureStanding {
   match report {
     GrandfatheredPopulationReport {
@@ -3864,19 +3497,10 @@ fn population_prefix_planned(row: GrandfatheredPopulationPrefixRow) -> Int {
   }
 }
 
-// THE PER-PREFIX SUM, FOLDED FROM THE ROWS AND NEVER TRANSSCRIBED. Compared against planned_total
-// by the adoption verdict below: a report whose rows do not sum to its own total did not reach the
-// population it says it reached.
 fn floor_grandfathered_population_prefix_total() -> Int {
   population_prefix_total_of(rows: floor_grandfathered_population_prefixes)
 }
 
-// THE FOLD IS SPELLED AS RECURSION ON PURPOSE. `fold_left` does not exist anywhere in the .dag
-// corpus -- not in std.algebra, not anywhere -- and importing a name a module does not declare is a
-// closure diagnostic that fails every claim in the module, which is exactly what the first executed
-// run of this module said: "src/v2/workflow/floor_grandfathered_roster.dag:9:68: error: name
-// 'fold_left' not found in module 'std.algebra'". Recursion over the cons list is the spelling the
-// corpus already uses for the same job.
 fn population_prefix_total_of(rows: List<GrandfatheredPopulationPrefixRow>) -> Int {
   match rows {
     Empty {} => 0
@@ -3886,27 +3510,6 @@ fn population_prefix_total_of(rows: List<GrandfatheredPopulationPrefixRow>) -> I
 }
 
 
-// ── THE ADOPTION VERDICT: HOW A LIST BECOMES THE ROSTER, AND HOW IT REFUSES TO ──────────────
-//
-// THE FOUR ARMS, each one the ticket's red_control, each witnessed in both directions in
-// dag/test/claim/floor_grandfathered_roster_completeness_witness.dag.
-//
-//   RefusedPullRequestRun            a list drawn from a pull request run refuses on that ground
-//                                    ALONE -- before a single count is read, so a pull request run
-//                                    that happened to route everything still cannot be adopted.
-//   RefusedIncompleteRun             a list drawn from a run that reached less than the whole
-//                                    routed population refuses rather than being adopted: either
-//                                    the run says it did not reach it, or its own arithmetic fails
-//                                    to close (arms not summing to the site census, or per-prefix
-//                                    rows not summing to the planned total).
-//   RefusedCheckMissingFromRoster    a check the floor planned at the cut and the list does not
-//                                    hold is A FINDING, named by identity. It is never silently
-//                                    reclassified into the tighter tier, which is what happens
-//                                    today to any check the list forgets: membership is the only
-//                                    thing the tier authority consults, so forgetting IS tiering.
-//   RefusedRosterCoversWholeCorpus   the two allowances stay distinct. A list with a row for every
-//                                    site in the corpus is not a grandfathered tier, it is the
-//                                    absence of tiering wearing the roster's clothes.
 type RosterPopulationAdoption =
     RosterPopulationAdmitted
   | RefusedPullRequestRun { pr_number: Int }
@@ -3914,25 +3517,15 @@ type RosterPopulationAdoption =
   | RefusedCheckMissingFromRoster { identity: String }
   | RefusedRosterCoversWholeCorpus { roster_rows: Int, sites_total: Int }
 
-// IT TAKES THE REPORT, THE PREFIX SUM, THE ROW COUNT AND THE FIRST MISSING IDENTITY AS PARAMETERS,
-// exactly as roster_change_verdict takes both rosters: the verdict stays testable at fixture scale,
-// and no arm can quietly read a global that the test also controls.
 fn roster_population_adoption_verdict(
   report: GrandfatheredPopulationReport,
   prefix_total: Int,
   roster_rows: Int,
   first_missing: Optional<String>,
 ) -> RosterPopulationAdoption {
-  // THE SOURCE IS MATCHED BEFORE ANY NUMBER IS READ, so a pull request run cannot be rescued by
-  // arithmetic that happens to close -- and it is MATCHED, not string-compared: there is no value a
-  // producer can write into `source` that skips this arm. An earlier shape compared
-  // `population_source_kind(report) == "pull_request"`, and a producer that wrote "pull-request",
-  // "pr" or "merge_group" walked straight past it (review 98219).
   match population_source(report: report) {
     PullRequestRun { pr_number: n } => RefusedPullRequestRun { pr_number: n }
     FullRoutedPopulationRun { roots: _ } => match population_reach(report: report) {
-      // THE RUN SAYS WHERE IT STOPPED, and saying it is a constructor, not a Bool an optimistic
-      // producer can leave out.
       ReachedLessThanWholeRoutedPopulation { reached_sites: _ } => RefusedIncompleteRun {
         sites_total: population_sites_total(report: report),
         planned_total: population_planned_total(report: report),
@@ -3940,10 +3533,6 @@ fn roster_population_adoption_verdict(
         arm_total: int_add(a: population_planned_total(report: report), b: population_declined_total(report: report)),
       }
       ReachedWholeRoutedPopulation =>
-        // THE PRODUCER'S OWN ARITHMETIC, IN BOTH DIRECTIONS. A run that stopped early has reported a
-        // self-consistent planned total before; per-prefix rows that sum to the planned total, and
-        // declined arms that sum to the site census, are what a partial run cannot fake without
-        // faking every row of it.
         if prefix_total != population_planned_total(report: report) {
           RefusedIncompleteRun {
             sites_total: population_sites_total(report: report),
@@ -3961,15 +3550,9 @@ fn roster_population_adoption_verdict(
               arm_total: int_add(a: population_planned_total(report: report), b: population_declined_total(report: report)),
             }
           } else {
-            // A CHECK THE FLOOR PLANNED AT THE CUT AND THE LIST DOES NOT HOLD IS A FINDING, named by
-            // identity. It is never silently reclassified into the tighter tier -- which is what
-            // happens to any check the list forgets, because membership is the only thing the tier
-            // authority consults, so forgetting IS the tiering.
             match first_missing {
               Present { value: v } => RefusedCheckMissingFromRoster { identity: v }
               Absent {} =>
-                // THE TWO ALLOWANCES STAY DISTINCT. A list with a row for every site in the corpus is
-                // not a grandfathered tier; it is the absence of tiering wearing the roster's clothes.
                 if int_eq(a: roster_rows, b: population_sites_total(report: report)) {
                   RefusedRosterCoversWholeCorpus {
                     roster_rows: roster_rows,
@@ -4004,26 +3587,6 @@ fn first_check_missing_from_roster(rows: List<String>, chunks: List<List<String>
   }
 }
 
-// THE COMPLETENESS SAMPLE, HELD IN THE LIST ITSELF. These are six of the 135, chosen as the
-// alphabetically first row of each of the five largest declaring modules among the 135 plus the
-// identity the tier handback moves. They live in the chunk list like any other row -- they are
-// roster rows, produced by the same generator -- and they are ALSO named here so the witnesses can
-// look them up without folding 4,150 rows six times over. A probe that is in this list and not in
-// the chunks is a red claim; a probe in the chunks and not in this list costs nothing, because the
-// list is a sample and not an authority. THE 135 ARE NOT LEFT TO A HARNESS: they are carried as
-// floor_grandfathered_at_cut_group_00 .. _08 below and joined against the roster row for row, in nine
-// claims of fifteen rows each. The grain of the split is a MEASURED cost, not a preference, and the
-// numbers are the runner's own per-claim eval_steps lines (printed in the run link on the PR for this
-// module, released claim_batch, head da12866f): the nine fifteen-row membership claims cost 9,732 to
-// 26,580 steps and stay inside the tighter allowance, while a single claim that joined all 135 against
-// all 3,916 rows inside itself measured 96,910 steps, and the adoption fold wrapping that join measured
-// 110,099 -- both past the 72,300-step allowance the tier authority gives new work (millisecond(100) at
-// required_floor.dag times eval_steps_per_millisecond(723) at floor_eval_step_calibration.dag). A claim
-// that spends past its allowance is refused on the routed route -- the same refusal that blocked fourteen
-// passing checks hours after the tiering landed, which is the harm this node exists to stop -- so the
-// whole-list membership join lives NINE claims deep and never inside one fold. The positional join in
-// first_recovered_row_divergence is the cheap whole-population arm (2,724 steps observed for its claim)
-// and it is what makes deleting any one of the 135 a red claim inside the fold as well as outside it.
 data floor_grandfathered_completeness_probes: List<String> = [
 
   "test.claim.bare_name_ambiguity_wall_witness.a_field_label_sharing_an_ambiguous_name_does_not_refuse",
@@ -4034,87 +3597,34 @@ data floor_grandfathered_completeness_probes: List<String> = [
   "v2.test.floor_enrolment_margin.a_bound_with_no_ceiling_blocks_under_a_cause_distinct_from_both_neighbours",
 ]
 
-// THE SAMPLE, AS CHUNK ROWS. First in the chunk list on purpose: a lookup of a completeness
-// probe should pay the head of the list, not the cut, and the 135 rows this change adds are
-// appended at the TAIL so no existing lookup pays for them.
 fn floor_grandfathered_chunk_158() -> List<String> {
   Cons { head: "test.claim.bare_name_ambiguity_wall_witness.a_field_label_sharing_an_ambiguous_name_does_not_refuse", tail: Cons { head: "test.claim.bare_name_ambiguity_wall_witness.bare_value_read_of_an_ambiguous_name_refuses", tail: Cons { head: "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_corpus_roster_nonempty", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_corpus_roster_dedupes_decl_facts", tail: Cons { head: "v2.test.claim.fold_lowering.algebra_carrying_fold_is_step_form_unresolved", tail: Cons { head: "v2.test.floor_enrolment_margin.a_bound_with_no_ceiling_blocks_under_a_cause_distinct_from_both_neighbours", tail: Empty {} } } } } } }
 }
 
-// TEN IDENTITIES PLANNED AT THE CUT ARE NOT ADDED HERE, AND THE REASON IS MEASURED. The extractor's
-// set was "planned by the required-floor gate at the cut sha 6dd2206d1258 and still in the corpus at
-// main", which is 145 identities; ten of them are ALREADY exempted in main's roster -- measured at
-// origin/main 5611ac47e730 and again at d508254b0667 over chunks 000..151: 152 chunk functions, 3,781
-// rows, 3,781 distinct, 0 duplicates, and one occurrence of each of the ten, in chunk 029 (four of
-// them), 040 (three), 056, 062 and 145. Adding them a second time would put 10 duplicate rows in the
-// roster, which is the multiplicity defect this lane is planning separately, and a duplicate buys nothing:
-// membership is a boolean. They are test.claim.self_host_regen_affected_set_witness
-// .w_RED_an_edit_with_no_dependents_bounds_to_itself and .w_RED_an_unlocatable_edited_path_refuses_without
-// _widening, test.claim.self_host_regen_round_cost_witness.w_RED_an_emit_sub_mark_is_unattributed_not
-// _folded_into_emit and .w_RED_one_unreadable_cpu_row_makes_the_cpu_total_unreadable, v2.test.claim
-// .body_lowering.arrow_body_form_witness.arrow_body_form_RED_no_computation_admits_atom_body_holds,
-// .arrow_body_form_RED_no_computation_refuses_transform_body_holds, .arrow_body_form_RED_no_direct_atom
-// _refuses_atom_body_holds, v2.test.claim.grounding_lens.witness_decide_clears_clean_RED, v2.test.claim
-// .normalized_tree_admission.plural_admission_does_not_duplicate_shared_diagnostics_RED, and v2.test.std
-// .reducible.reducible_reduce_verdicts_located_RED. So the population this list is drawn from is stated
-// as 4,153 Planned at the cut, 145 of them absent from the roster AS THE CUT DREW IT, and 135 of those
-// still absent as main draws it -- the latter is what this change adds. None of the 135 is withdrawn by a
-// record in floor_grandfathered_removals (measured: 0 of 135 against 476 distinct removal identities).
-
-// GENERATED: completeness rows 1-25 of the 129 appended (the other 6 are the named probes
-// in floor_grandfathered_chunk_158). Producer run named in floor_grandfathered_population.
 fn floor_grandfathered_chunk_152() -> List<String> {
   Cons { head: "test.claim.bare_name_ambiguity_wall_witness.a_local_parameter_sharing_an_ambiguous_name_does_not_refuse", tail: Cons { head: "test.claim.bare_name_ambiguity_wall_witness.a_singly_declared_variant_arm_read_does_not_refuse", tail: Cons { head: "test.claim.bare_name_ambiguity_wall_witness.an_arm_declared_by_two_visible_coproducts_is_refused_by_the_compile", tail: Cons { head: "test.claim.bare_name_ambiguity_wall_witness.an_arm_of_the_sites_own_coproduct_does_not_refuse", tail: Cons { head: "test.claim.bare_name_ambiguity_wall_witness.the_refusal_carries_a_pasteable_import_line", tail: Cons { head: "test.claim.bare_name_ambiguity_wall_witness.the_refusal_names_a_declaring_module", tail: Cons { head: "test.claim.compiler_frontend_program_status_witness.seed_retirement_awaits_an_instrument_rather_than_only_its_prerequisites", tail: Cons { head: "test.claim.compiler_frontend_program_status_witness.the_native_route_fold_answers_both_ways", tail: Cons { head: "test.claim.compiler_frontend_program_status_witness.the_native_route_milestone_is_wired_to_its_drop_row", tail: Cons { head: "test.claim.self_host_generation_identity_witness.perturbing_one_axis_leaves_the_others_agreeing", tail: Cons { head: "test.claim.self_host_promotion_admission_witness.a_contract_stale_build_receipt_refuses_naming_that_axis", tail: Cons { head: "test.claim.self_host_promotion_admission_witness.a_contract_stale_equivalence_receipt_refuses_naming_that_axis", tail: Cons { head: "test.claim.self_host_promotion_admission_witness.a_contract_stale_provenance_receipt_refuses_naming_that_axis", tail: Cons { head: "test.claim.self_host_promotion_admission_witness.the_same_bundle_with_no_axis_moved_promotes", tail: Cons { head: "v2.test.claim.body_lowering.data_initializer_fn_value.data_record_arrow_lambda_field_is_not_retained_holds", tail: Cons { head: "v2.test.claim.body_lowering.data_initializer_fn_value.data_record_fn_literal_field_is_not_retained_holds", tail: Cons { head: "v2.test.claim.body_lowering.data_initializer_fn_value.lambda_in_fn_body_control_holds", tail: Cons { head: "v2.test.claim.body_lowering.declaration_structure_preserved.coproduct_declaration_interior_is_not_retained_holds", tail: Cons { head: "v2.test.claim.body_lowering.declaration_structure_preserved.fn_type_alias_interior_is_not_retained_holds", tail: Cons { head: "v2.test.claim.body_lowering.declaration_structure_preserved.record_literal_field_init_is_not_retained_holds", tail: Cons { head: "v2.test.claim.body_lowering.declaration_structure_preserved.where_refinement_clause_interior_is_not_retained_holds", tail: Cons { head: "v2.test.claim.body_lowering.match_as_field_name.field_named_loop_control_holds", tail: Cons { head: "v2.test.claim.body_lowering.match_as_field_name.field_named_match_normalizes_holds", tail: Cons { head: "v2.test.claim.body_lowering.match_as_field_name.field_named_type_control_holds", tail: Cons { head: "v2.test.claim.body_lowering.match_as_field_name.field_renamed_other_control_holds", tail: Empty {} } } } } } } } } } } } } } } } } } } } } } } } } }
 }
 
-// GENERATED: completeness rows 26-50 of the 129 appended (the other 6 are the named probes
-// in floor_grandfathered_chunk_158). Producer run named in floor_grandfathered_population.
 fn floor_grandfathered_chunk_153() -> List<String> {
   Cons { head: "v2.test.claim.body_lowering.match_as_field_name.infix_field_named_match_normalizes_holds", tail: Cons { head: "v2.test.claim.body_lowering.single_arm_match.one_arm_constructor_pattern_normalizes_holds", tail: Cons { head: "v2.test.claim.body_lowering.single_arm_match.one_arm_shorthand_field_pattern_normalizes_holds", tail: Cons { head: "v2.test.claim.body_lowering.single_arm_match.single_arm_wildcard_match_normalizes_holds", tail: Cons { head: "v2.test.claim.body_lowering.single_arm_match.two_arm_match_still_accepts_holds", tail: Cons { head: "v2.test.claim.body_lowering.statement_let_bind.single_statement_body_unchanged_holds", tail: Cons { head: "v2.test.claim.body_lowering.statement_let_bind.statement_let_chain_lowers_holds", tail: Cons { head: "v2.test.claim.body_lowering.statement_let_bind.statement_let_then_reference_lowers_holds", tail: Cons { head: "v2.test.claim.body_lowering.statement_let_bind.unbound_statement_prefix_refuses_holds", tail: Cons { head: "v2.test.claim.complexity.accumulator_copy_roster_gate.a_readable_clean_subject_is_established_clean", tail: Cons { head: "v2.test.claim.complexity.accumulator_copy_roster_gate.an_unreadable_subject_is_not_established_rather_than_clean", tail: Cons { head: "v2.test.claim.complexity.accumulator_copy_roster_gate.red_control_planted_copy_still_alarms", tail: Cons { head: "v2.test.claim.complexity.accumulator_copy_roster_gate.roster_lens_cost_model_zero_suspects_within_ratchet", tail: Cons { head: "v2.test.claim.complexity.accumulator_copy_roster_gate.roster_machine_code_zero_suspects_within_ratchet", tail: Cons { head: "v2.test.claim.complexity.accumulator_copy_roster_gate.roster_std_algebra_zero_suspects_within_ratchet", tail: Cons { head: "v2.test.claim.complexity.accumulator_copy_roster_gate_std.roster_std_change_dag_zero_suspects_within_ratchet", tail: Cons { head: "v2.test.claim.complexity.accumulator_copy_roster_standing.malformed_source_reports_tokenization_rejection", tail: Cons { head: "v2.test.claim.dag_acceptance.acceptance_accounts_for_a_stage_the_contract_never_asked_for", tail: Cons { head: "v2.test.claim.dag_acceptance.acceptance_blocks_infer_behind_a_failed_resolve", tail: Cons { head: "v2.test.claim.dag_acceptance.acceptance_infer_row_for_a_resolvable_candidate_is_determinate", tail: Cons { head: "v2.test.claim.dag_acceptance.acceptance_locates_a_resolve_death_at_resolve", tail: Cons { head: "v2.test.claim.dag_acceptance.acceptance_resolve_contract_accepts_a_resolvable_candidate", tail: Cons { head: "v2.test.claim.dag_acceptance.acceptance_translate_row_is_determinate", tail: Cons { head: "v2.test.claim.emit.trait_derive_supplemental_generic_bound_contract.rust_btree_set_debug_contract_requires_ord_from_im_ord_set_authority", tail: Cons { head: "v2.test.claim.emit.trait_derive_supplemental_generic_bound_contract.rust_btree_set_partial_eq_contract_requires_ord_from_im_ord_set_authority", tail: Empty {} } } } } } } } } } } } } } } } } } } } } } } } } }
 }
 
-// GENERATED: completeness rows 51-75 of the 129 appended (the other 6 are the named probes
-// in floor_grandfathered_chunk_158). Producer run named in floor_grandfathered_population.
 fn floor_grandfathered_chunk_154() -> List<String> {
   Cons { head: "v2.test.claim.emit.trait_derive_supplemental_generic_bound_contract.rust_btree_set_serialize_contract_requires_ord_and_clone_from_im_ord_set_authority", tail: Cons { head: "v2.test.claim.emit.trait_derive_supplemental_generic_bound_contract.rust_hash_set_unrepresentable_hash_contracts_refuse_with_typed_blockers", tail: Cons { head: "v2.test.claim.emit.trait_derive_supplemental_generic_bound_contract.rust_set_target_bundle_round_trip_preserves_both_production_policies", tail: Cons { head: "v2.test.claim.emit.trait_derive_supplemental_generic_bound_contract.rust_vec_serialize_contract_requires_clone_from_im_vector_authority", tail: Cons { head: "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_dag_logic_has_three_fn_bodies", tail: Cons { head: "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_dag_tree_receipt_by_execution", tail: Cons { head: "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_decl_facts_roster_smoke_totality_holds", tail: Cons { head: "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_file_row_totality_holds_on_smoke", tail: Cons { head: "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_reject_is_typed_not_silent", tail: Cons { head: "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_smoke_recomputed_by_execution_holds", tail: Cons { head: "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_smoke_totality_holds", tail: Cons { head: "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_v2_ingested_body_is_not_decl_facts_skeleton", tail: Cons { head: "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_v2_tree_receipt_by_execution", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_dag_tree_receipt_by_execution", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_dag_tree_totality_holds", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_decl_facts_roster_smoke_totality_holds", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_parse_fraction_is_derived", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_reject_is_typed_not_silent", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_smoke_recomputed_by_execution_holds", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_smoke_totality_holds", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_take_n_fixed_roster_saturates_by_execution", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_take_n_live_dag_subset10_work_units_by_execution", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_take_n_live_dag_subset5_work_units_by_execution", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_v1_tree_receipt_by_execution", tail: Cons { head: "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_v2_tree_receipt_by_execution", tail: Empty {} } } } } } } } } } } } } } } } } } } } } } } } } }
 }
 
-// GENERATED: completeness rows 76-100 of the 129 appended (the other 6 are the named probes
-// in floor_grandfathered_chunk_158). Producer run named in floor_grandfathered_population.
 fn floor_grandfathered_chunk_155() -> List<String> {
   Cons { head: "v2.test.claim.enforcement.lens_module_gate_witness.lens_closure_question_zero_holds_live", tail: Cons { head: "v2.test.claim.enforcement.lens_module_gate_witness.lens_closure_question_zero_live_matches_gate", tail: Cons { head: "v2.test.claim.enforcement.lens_module_gate_witness.lens_module_gate_holds_live", tail: Cons { head: "v2.test.claim.enforcement_inventory_witness.enforcement_inventory_global_receipt_holds", tail: Cons { head: "v2.test.claim.enforcement_live_witness.bound_contracts_derive_live_receipts", tail: Cons { head: "v2.test.claim.enforcement_live_witness.complexity_repo_wide_verdict_matches_roadmap", tail: Cons { head: "v2.test.claim.enforcement_live_witness.enforcement_consistency_gate_holds", tail: Cons { head: "v2.test.claim.enforcement_live_witness.live_corpus_is_currently_all_body_unavailable", tail: Cons { head: "v2.test.claim.enforcement_live_witness.per_root_sentinels_hold_in_one_walk", tail: Cons { head: "v2.test.claim.enforcement_live_witness.unbound_contracts_omit_semantic_receipts", tail: Cons { head: "v2.test.claim.fold_lowering.bodyless_fold_call_refuses_no_loop_fabricated", tail: Cons { head: "v2.test.claim.fold_lowering.bodyless_fold_is_step_form_unresolved", tail: Cons { head: "v2.test.claim.fold_lowering.duplicate_carrier_edge_is_malformed", tail: Cons { head: "v2.test.claim.fold_lowering.fold_call_lowers_to_terminating_loop", tail: Cons { head: "v2.test.claim.fold_lowering.fold_callee_name_survives_parse", tail: Cons { head: "v2.test.claim.fold_lowering.fold_collection_name_survives_parse", tail: Cons { head: "v2.test.claim.fold_lowering.fold_probe_ingest_is_accepted", tail: Cons { head: "v2.test.claim.fold_lowering.named_step_fold_is_step_form_unresolved", tail: Cons { head: "v2.test.claim.fold_lowering.non_fold_call_is_not_a_fold_disposition", tail: Cons { head: "v2.test.claim.fold_lowering.non_fold_call_refuses", tail: Cons { head: "v2.test.claim.fold_lowering.paramless_step_fold_is_step_shape_invalid", tail: Cons { head: "v2.test.claim.fold_lowering.paramless_step_fold_refuses_no_loop_fabricated", tail: Cons { head: "v2.test.claim.fold_lowering.well_formed_fold_still_lowers_through_the_split", tail: Cons { head: "v2.test.claim.generated_conformance_floor.generated_coproduct_exhaustiveness_covers_every_coproduct", tail: Cons { head: "v2.test.claim.generated_conformance_floor.generated_coproduct_exhaustiveness_roster_covers_testclaim", tail: Empty {} } } } } } } } } } } } } } } } } } } } } } } } } }
 }
 
-// GENERATED: completeness rows 101-125 of the 129 appended (the other 6 are the named probes
-// in floor_grandfathered_chunk_158). Producer run named in floor_grandfathered_population.
 fn floor_grandfathered_chunk_156() -> List<String> {
   Cons { head: "v2.test.claim.provenance.loaded_carrier_receipts.a_real_loaded_compilation_is_reachable_without_reading_the_live_tree_holds", tail: Cons { head: "v2.test.claim.rust_crate_partition_witness.witness_partition_perturbation_member_coverage_holds", tail: Cons { head: "v2.test.claim.rust_crate_partition_witness.witness_partition_r4_valid_on_interim_holds", tail: Cons { head: "v2.test.claim.staged_front_end.staged_front_end_accepts_a_well_formed_module", tail: Cons { head: "v2.test.claim.staged_front_end.staged_front_end_bound_stops_before_the_stages_it_was_not_asked_for", tail: Cons { head: "v2.test.claim.staged_front_end.staged_front_end_bounded_run_refuses_the_whole_front_end_question", tail: Cons { head: "v2.test.claim.staged_front_end.staged_front_end_parse_and_resolve_deaths_land_on_different_stages", tail: Cons { head: "v2.test.claim.staged_front_end.staged_front_end_projection_agrees_with_the_staged_steps", tail: Cons { head: "v2.test.claim.staged_front_end.staged_front_end_resolve_death_still_passes_parse", tail: Cons { head: "v2.test.claim.staged_front_end.staged_front_end_unbound_value_name_refuses_with_its_own_reason", tail: Cons { head: "v2.test.claim.translate_underived_refusal.translate_derived_emit_byte_identical_to_before_holds", tail: Cons { head: "v2.test.compiler.pipeline.lower_stage.pipeline_lower_add_fixture_relationship_green", tail: Cons { head: "v2.test.compiler.pipeline.tokenize_stage.pipeline_tokenize_pick_relationship_green", tail: Cons { head: "v2.test.floor_enrolment_margin.a_declared_identity_censored_at_the_ceiling_does_not_block_at_enrolment", tail: Cons { head: "v2.test.floor_enrolment_margin.a_declared_identity_measured_over_the_margin_does_not_block_here", tail: Cons { head: "v2.test.floor_enrolment_margin.a_declared_identity_the_runner_withheld_stays_outside_this_runs_execution", tail: Cons { head: "v2.test.floor_enrolment_margin.a_declared_identity_with_no_measurement_does_not_block_at_enrolment", tail: Cons { head: "v2.test.floor_enrolment_margin.a_long_home_declares_at_enrolment_even_when_a_string_roster_line_exists", tail: Cons { head: "v2.test.floor_enrolment_margin.a_string_roster_hold_does_not_declare_at_enrolment", tail: Cons { head: "v2.test.floor_enrolment_margin.the_pairing_hole_is_exhaustive_over_standing", tail: Cons { head: "v2.test.floor_enrolment_margin.typed_admission_is_the_only_roster_ground_at_enrolment", tail: Cons { head: "v2.test.lens_registry.sg_claims.lens_registry_required_ids_resolve_holds", tail: Cons { head: "v2.test.lens_testgen.generator_provenance.lens_testgen_scheduled_generators_carry_provenance_holds", tail: Cons { head: "v2.test.lens_testgen.shadow_ci_receipt.lens_testgen_shadow_ci_run_receipt_holds", tail: Cons { head: "v2.test.manual.ownership_movable.witness_double_consume_is_not_movable", tail: Empty {} } } } } } } } } } } } } } } } } } } } } } } } } }
 }
 
-// GENERATED: completeness rows 126-129 of the 129 appended (the other 6 are the named probes
-// in floor_grandfathered_chunk_158). Producer run named in floor_grandfathered_population.
 fn floor_grandfathered_chunk_157() -> List<String> {
   Cons { head: "v2.test.manual.ownership_movable.witness_read_then_consume_param_is_movable", tail: Cons { head: "v2.test.manual.ownership_movable.witness_threaded_then_consume_is_not_movable", tail: Cons { head: "v2.test.manual.ownership_movable.witness_whole_read_then_consume_is_not_movable", tail: Cons { head: "v2.test.manual.ownership_movable.witness_zero_consume_is_not_movable", tail: Empty {} } } } }
 }
 
-// ── THE POPULATION CARRIED IN THE TREE, NOT IN A HARNESS (review 98219) ────────────────────────
-//
-// THE COMPLAINT THIS SECTION ANSWERS. The 135 rows the roster gained were joined inside the tree
-// against only six named probes; the other 129 were carried nowhere, so deleting any of them left every
-// witness green and the completeness argument was handed to an off-tree run on srv1 that nothing in the
-// repository reads. gunbc.design_argument::fail_closed: "Completeness is an identity join, not a count
-// equality", and "Done means a real consumer green by execution plus a discriminating input that goes
-// red when the behavior is wrong". So the expected set is declared HERE, at identity grain, and joined
-// HERE.
-//
-// TWO SIDES, ONE AUTHORITY EACH. The groups below are the authority for what the floor PLANNED at the
-// cut -- the set the roster is measured AGAINST. The recovered region further down is the authority for
-// what the LIST HOLDS. They are emitted by the same producer run, in the same order, and the claims are
-// what keep them in step: delete a row from either side and a claim goes red naming that identity. A
-// test holding its own copy of the expected set is the gunbc.design_argument::single_authority fork this
-// refuses; there is exactly one expected-set declaration in the tree and the witnesses read it.
-// GENERATED: at-cut population group 00, rows 1-15 of the 135. Producer run named in
-// floor_grandfathered_population.
 data floor_grandfathered_at_cut_group_00: List<String> = [
   "test.claim.bare_name_ambiguity_wall_witness.a_field_label_sharing_an_ambiguous_name_does_not_refuse",
   "test.claim.bare_name_ambiguity_wall_witness.bare_value_read_of_an_ambiguous_name_refuses",
@@ -4133,8 +3643,6 @@ data floor_grandfathered_at_cut_group_00: List<String> = [
   "test.claim.compiler_frontend_program_status_witness.the_native_route_milestone_is_wired_to_its_drop_row",
 ]
 
-// GENERATED: at-cut population group 01, rows 16-30 of the 135. Producer run named in
-// floor_grandfathered_population.
 data floor_grandfathered_at_cut_group_01: List<String> = [
   "test.claim.self_host_generation_identity_witness.perturbing_one_axis_leaves_the_others_agreeing",
   "test.claim.self_host_promotion_admission_witness.a_contract_stale_build_receipt_refuses_naming_that_axis",
@@ -4153,8 +3661,6 @@ data floor_grandfathered_at_cut_group_01: List<String> = [
   "v2.test.claim.body_lowering.match_as_field_name.field_named_type_control_holds",
 ]
 
-// GENERATED: at-cut population group 02, rows 31-45 of the 135. Producer run named in
-// floor_grandfathered_population.
 data floor_grandfathered_at_cut_group_02: List<String> = [
   "v2.test.claim.body_lowering.match_as_field_name.field_renamed_other_control_holds",
   "v2.test.claim.body_lowering.match_as_field_name.infix_field_named_match_normalizes_holds",
@@ -4173,8 +3679,6 @@ data floor_grandfathered_at_cut_group_02: List<String> = [
   "v2.test.claim.complexity.accumulator_copy_roster_gate.roster_machine_code_zero_suspects_within_ratchet",
 ]
 
-// GENERATED: at-cut population group 03, rows 46-60 of the 135. Producer run named in
-// floor_grandfathered_population.
 data floor_grandfathered_at_cut_group_03: List<String> = [
   "v2.test.claim.complexity.accumulator_copy_roster_gate.roster_std_algebra_zero_suspects_within_ratchet",
   "v2.test.claim.complexity.accumulator_copy_roster_gate_std.roster_std_change_dag_zero_suspects_within_ratchet",
@@ -4193,8 +3697,6 @@ data floor_grandfathered_at_cut_group_03: List<String> = [
   "v2.test.claim.emit.trait_derive_supplemental_generic_bound_contract.rust_vec_serialize_contract_requires_clone_from_im_vector_authority",
 ]
 
-// GENERATED: at-cut population group 04, rows 61-75 of the 135. Producer run named in
-// floor_grandfathered_population.
 data floor_grandfathered_at_cut_group_04: List<String> = [
   "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_dag_logic_has_three_fn_bodies",
   "v2.test.claim.enforcement.cost_coverage_witness.cost_coverage_dag_tree_receipt_by_execution",
@@ -4213,8 +3715,6 @@ data floor_grandfathered_at_cut_group_04: List<String> = [
   "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_smoke_recomputed_by_execution_holds",
 ]
 
-// GENERATED: at-cut population group 05, rows 76-90 of the 135. Producer run named in
-// floor_grandfathered_population.
 data floor_grandfathered_at_cut_group_05: List<String> = [
   "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_smoke_totality_holds",
   "v2.test.claim.enforcement.grammar_coverage_witness.grammar_coverage_take_n_fixed_roster_saturates_by_execution",
@@ -4233,8 +3733,6 @@ data floor_grandfathered_at_cut_group_05: List<String> = [
   "v2.test.claim.enforcement_live_witness.per_root_sentinels_hold_in_one_walk",
 ]
 
-// GENERATED: at-cut population group 06, rows 91-105 of the 135. Producer run named in
-// floor_grandfathered_population.
 data floor_grandfathered_at_cut_group_06: List<String> = [
   "v2.test.claim.enforcement_live_witness.unbound_contracts_omit_semantic_receipts",
   "v2.test.claim.fold_lowering.bodyless_fold_call_refuses_no_loop_fabricated",
@@ -4253,8 +3751,6 @@ data floor_grandfathered_at_cut_group_06: List<String> = [
   "v2.test.claim.generated_conformance_floor.generated_coproduct_exhaustiveness_covers_every_coproduct",
 ]
 
-// GENERATED: at-cut population group 07, rows 106-120 of the 135. Producer run named in
-// floor_grandfathered_population.
 data floor_grandfathered_at_cut_group_07: List<String> = [
   "v2.test.claim.generated_conformance_floor.generated_coproduct_exhaustiveness_roster_covers_testclaim",
   "v2.test.claim.provenance.loaded_carrier_receipts.a_real_loaded_compilation_is_reachable_without_reading_the_live_tree_holds",
@@ -4273,8 +3769,6 @@ data floor_grandfathered_at_cut_group_07: List<String> = [
   "v2.test.floor_enrolment_margin.a_declared_identity_censored_at_the_ceiling_does_not_block_at_enrolment",
 ]
 
-// GENERATED: at-cut population group 08, rows 121-135 of the 135. Producer run named in
-// floor_grandfathered_population.
 data floor_grandfathered_at_cut_group_08: List<String> = [
   "v2.test.floor_enrolment_margin.a_declared_identity_measured_over_the_margin_does_not_block_here",
   "v2.test.floor_enrolment_margin.a_declared_identity_the_runner_withheld_stays_outside_this_runs_execution",
@@ -4297,15 +3791,6 @@ fn floor_grandfathered_at_cut_groups() -> List<List<String>> {
   Cons { head: floor_grandfathered_at_cut_group_00, tail: Cons { head: floor_grandfathered_at_cut_group_01, tail: Cons { head: floor_grandfathered_at_cut_group_02, tail: Cons { head: floor_grandfathered_at_cut_group_03, tail: Cons { head: floor_grandfathered_at_cut_group_04, tail: Cons { head: floor_grandfathered_at_cut_group_05, tail: Cons { head: floor_grandfathered_at_cut_group_06, tail: Cons { head: floor_grandfathered_at_cut_group_07, tail: Cons { head: floor_grandfathered_at_cut_group_08, tail: Empty {} } } } } } } } } }
 }
 
-// THE ROSTER SIDE OF THE SAME 135: the chunks the generator appended at the cut, and nothing else.
-// Reading the region rather than all 159 chunks is not a weakening -- these identities live only in
-// these seven chunks -- and it is what keeps the whole-population join inside the ceiling this node
-// governs. The full-roster path is still walked, at identity grain, by the nine fifteen-row membership
-// claims in dag/test/claim/floor_grandfathered_roster_completeness_witness.dag -- each one inside the
-// allowance, 9,732 to 26,580 eval steps as the runner printed them -- and by the six named probes. A
-// single claim walking the full roster with all 135 at once measured 96,910 steps, past the 72,300 the
-// tier authority gives new work, so it was removed rather than shipped (review 98392; the numbers are
-// in the comment above floor_grandfathered_completeness_probes).
 fn floor_grandfathered_recovered_region() -> List<List<String>> {
   Cons { head: floor_grandfathered_chunk_158(), tail: Cons { head: floor_grandfathered_chunk_152(), tail: Cons { head: floor_grandfathered_chunk_153(), tail: Cons { head: floor_grandfathered_chunk_154(), tail: Cons { head: floor_grandfathered_chunk_155(), tail: Cons { head: floor_grandfathered_chunk_156(), tail: Cons { head: floor_grandfathered_chunk_157(), tail: Empty {} } } } } } } }
 }
@@ -4326,11 +3811,6 @@ fn floor_grandfathered_recovered_row_total() -> Int {
   length(xs: floor_grandfathered_recovered_rows())
 }
 
-// THE POSITIONAL JOIN, OVER ALL 135 AT ONCE. Both sides are emitted sorted by the same producer run, so
-// the descent is one pass and the cost is O(135) rather than 135 descents of 3,916 rows -- which is the
-// only reason a whole-population claim fits under the ceiling at all. A row deleted from either side
-// misaligns the pass from that row on, and the identity returned is the population row that lost its
-// partner: a FINDING, named, never a silent reclassification.
 fn first_recovered_row_divergence(rows: List<String>, region: List<String>) -> Optional<String> {
   match rows {
     Empty {} => Absent {}
@@ -4346,36 +3826,6 @@ fn first_recovered_row_divergence(rows: List<String>, region: List<String>) -> O
   }
 }
 
-// THE LIVE-DATA FOLD THE CLAIMS EXECUTE -- AND WHAT IT DOES NOT GATE (review 98256).
-//
-// It takes NO parameters: it reads the live population record, the live per-prefix rows, the live roster
-// size and the live positional join over the recovered region of the live chunks, so the witnesses execute
-// one fold over the data instead of re-assembling its arguments. WHY THE POSITIONAL ARM AND NOT THE
-// MEMBERSHIP JOIN: the whole-list membership join -- every one of the 135, against all 3,916 frozen chunk
-// rows -- measured 96,910 eval steps inside a claim and 110,099 inside this fold, past the 72,300-step
-// allowance the tier authority gives new work; a fold cannot hold a computation its own claim would be
-// refused for running, so that arm lives NINE claims deep instead (the nine fifteen-row membership claims
-// in the witness, 9,732 to 26,580 steps each) and this fold carries the O(135) positional arm, which
-// misaligns and NAMES the lost identity if any one of the 135 is deleted. Both arms must be green for the
-// list to be whole; neither is redundant with the other -- the positional arm trusts the region, the
-// nine membership claims do not. It is NOT a gate, and saying so plainly is why this handback can be read:
-// its only callers today live in dag/test/claim/floor_grandfathered_roster_completeness_witness.dag, and
-// DESIGN.md (Reference: building and checks, "What a green `v2-bootstrap` does not say") states "Nothing
-// on the required path evaluates a witness". The witness corpus runs on pull requests under changed-witness
-// selection; the required gate does not read it. A generator could therefore still emit a pull-request
-// -sourced list, or one missing an at-cut check, and nothing on a production route would refuse it. The
-// refusal is specified and witnessed, and it is not yet load-bearing. An earlier cut of this comment
-// claimed required-path execution for the witness corpus; that was false, and it is the record of the drop
-// that replaces it (the drop is declared upstream as gunbc.rung_drop `v1_required_lanes_withdrawn`).
-//
-// THE CONSUMER TO COME, AND ITS TRIGGER -- the remedy review 98256 names. The consumer this fold is shaped
-// for is the route that ADOPTS a roster: a generator, or a floor phase, that calls it and refuses the list
-// before the rows land, so a pull-request-sourced population cannot reach the tier authority. Its trigger
-// is a ruling that enrols this module on the floor: `required_gate_authored_modules` in
-// v2.workflow.required_floor is grown one exact module name at a time, on a ruling (the same DESIGN.md
-// section), and a worker adding its own module name to the gate is the self-authorisation that section
-// refuses. gunbc.design_argument::guarantee_ladder -- "A type name, diagnostic variant, inert lens or plan
-// establishes nothing" -- is why the wording here says what is WITNESSED rather than what is GATED.
 fn floor_grandfathered_roster_adoption() -> RosterPopulationAdoption {
   roster_population_adoption_verdict(
     report: floor_grandfathered_population,

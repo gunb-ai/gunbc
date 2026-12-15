@@ -35,45 +35,12 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE MEGARAC FAN POLICY AUTHORITY, SEPARATE FROM extdeps.bmc.phosphor_fan_control BECAUSE THE TWO
-// FAMILIES ARE TWO UPSTREAMS. This module and that one answer the same QUESTION - under what
-// condition does a controller stop tracking host thermals and hold a fixed duty - and they must
-// never answer it through one shared enum. A single FanControlFamily variant would make a MegaRAC
-// change editable only by touching OpenBMC's row, which is the fusion gunbc.design_argument::external_upstreams 'External upstream
-// decomposition' forbids. What is shared is the consuming vocabulary in product.fan_policy_standing,
-// which takes the family's authority as a REFERENCE rather than enumerating families.
-//
-// IT IS A SEPARATE FILE FROM extdeps.bmc.megarac for the reason that module's own header gives:
-// megarac_api_operations is the SP-X REST shape this repository has executed (session, media).
-// Fan policy is a different subject: the two fan GETs are cited from the served UI and were run only by an
-// operator session's curl, so megarac_fan_mode_surface is ReadsCited, not executed; AMI's failsafe
-// document is still uncited; UI-cited fan POSTs stay off that executed list until a wet
-// caller exists. Mixing those standings in the operation-shape module is how an uncited
-// failsafe or an unexecuted write gets read as an executed one.
-//
-// This is the gunbc.design_argument::epistemic_humility instrument used for exactly its purpose. It would be easy to write a plausible
-// family row here - 'MegaRAC runs a vendor thermal loop that reaches full duty when host sensors are
-// absent' - and it might even be true. It is not CITED, and the receipt gunbc.design_argument::epistemic_humility records
-// (node_power_envelope's altra_two_dpc_ceilings) is precisely a transcribed figure that a consumer
-// then read as a wall. So the family's policy is carried as a bet with a named discriminator, and
-// the consumer that reads it refuses rather than concluding.
-//
-// WHAT WOULD GROUND IT, stated so a later reader knows what to go and get: AMI's MegaRAC fan/thermal
-// control documentation for the build under test, naming (a) whether the controller has a failsafe
-// state at all, (b) what enters and leaves it, and (c) the duty it holds. Until one of those is
-// read, the answer to 'why does Mt. Collins not sit at failsafe' may not be sourced from this
-// module - it comes from the observation producer in the observing layer.
 data megarac_fan_policy_standing: CitedFigureStanding = TranscribedUncited { read_obligation: "AMI MegaRAC fan/thermal control documentation for the build under test: whether a failsafe state exists, what enters and leaves it, and the duty held in it. The REST fan-mode surface is a separate cited-but-not-executed bind (MegaRacFanModeSurfaceReadsCited) and does not discharge this obligation." }
 
 fn megarac_fan_policy_read_obligation() -> NonEmptyStr? {
   cited_figure_read_obligation(standing: megarac_fan_policy_standing)
 }
 
-// THE FAN-MODE SURFACE. ReadsCited is not WritesBound: holding Bound for GETs discharged
-// the write obligation that Bound used to mean. Fan writes are SP-X REST, not IPMI and not
-// Redfish. BmcProtocol has no REST arm, so that family coproduct is not this field: stuffing
-// Ipmi here would type a false protocol. SDR tach still uses the family IPMI floor
-// (megarac_fan_sdr_protocol_floor).
 type MegaRacFanControlTransport
   = MegaRacSpxRest {}
 
@@ -95,10 +62,6 @@ data megarac_fan_mode_surface: MegaRacFanModeSurface = MegaRacFanModeSurfaceRead
   contract_note: "Foxconn Mt. Collins MegaRAC 0.32, served UI source.min.js gzip sha256 prefix ee9b14cbf7141b78 (AMI copyright, off-tree). GET /api/fan_control/get_manager_status manager_disabled 0 or 1, and GET /api/fan_control/get_fan_info rows id, fan_number, fan_speed, fan_pwm (UI labels speed as PWM percentage). Instance values of those GETs live in gunbc.machine_intake.megarac_fan_mode_observation.",
 }
 
-// A REST FAN_INFO ROW IS NOT A ROTOR. get_fan_info still lists a slot at pwm 0 after the
-// operator removes the fans; the SDR reports presence-absent and 0 rpm on those headers. Folding
-// pwm 0 into "controller holding zero duty" would treat missing socket-1 fans as a thermal
-// policy and hide that the remaining pairs are the ones the Cooling Manager is actually driving.
 type MegaRacFanManagerStanding
   = CoolingManagerAutomatic
   | CoolingManagerDisabledManual

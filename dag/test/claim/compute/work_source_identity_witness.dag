@@ -1,10 +1,5 @@
 module test.claim.compute.work_source_identity_witness
 
-// CANONICAL WORK AND SOURCE IDENTITY (remote-build PR 2). Each claim has a RED control inside it.
-// Files enter the identity by digest (ruling B); the digests here are supplied. What these supply: file sets and toolchain fixtures at the pure boundary. What they do NOT show: that
-// the provider's git listing (ls-files --cached --others --exclude-standard) yields the file set; that
-// route is the provider's wet run. The pure half is the identity rule both adapters share.
-
 import extdeps.crypto.hash { sha256_digest, sha512_digest }
 import std.algebra { string_contains }
 import std.types { String, Bool, NonEmptyStr, List }
@@ -27,8 +22,6 @@ import gunbc.compute.work_provider_local { SourceDigested, SourceDigestRefused, 
 import gunbc.fabric.fabric_source_snapshot { DeclaredRootsComposition, SnapshotSourceFile, SourceComposition }
 import test.claim.compute.work_request_witness { key_with, tc_default, tc }
 
-// A file is its digest: the 64-hex digest is supplied, standing for the sha256 of the file's bytes.
-// "d" repeated stands for distinct byte contents; `empty` and a binary digest are ordinary members.
 fn file(directory: String, name: String, content: String) -> SnapshotSourceFile {
   SnapshotSourceFile { directory: directory as NonEmptyStr, name: name as NonEmptyStr, digest: sha256_digest(hex: digest_of(content: content) as NonEmptyStr) }
 }
@@ -69,7 +62,6 @@ fn manifest_of(files: List<SnapshotSourceFile>) -> String {
   manifest_under(composition: work_declared_source, files: files)
 }
 
-// The key of the default build over a file list, or "refused" when the list has no digest.
 fn identity_key(files: List<SnapshotSourceFile>, provenance: SourceProvenance, rustc: String) -> String {
   match source_digest_under(composition: work_declared_source, files: files) {
     Present { value: d } => key_with(subject: WorkSubject { manifest: d, provenance: provenance }, op: work_default_build(), toolchain: tc_default(rustc: rustc))
@@ -85,8 +77,6 @@ fn worktree_key(files: List<SnapshotSourceFile>) -> String {
   identity_key(files: files, provenance: WorktreeProvenance { path: "/work/dirty" }, rustc: "rustc 1.93.0")
 }
 
-// (1) Equal bytes, different representation (listing order; clean tree vs dirty worktree provenance) are
-// ONE identity. RED control: a one-byte content change is a different manifest and key.
 test fn clean_and_dirty_representations_of_equal_bytes_share_one_identity() -> Bool {
   let files = clean_files()
   let reordered = [file(directory: ".", name: "Cargo.toml", content: "[package]"), file(directory: "src", name: "main.rs", content: "fn main() {}"), file(directory: "dag", name: "a.dag", content: "module a")]
@@ -97,7 +87,6 @@ test fn clean_and_dirty_representations_of_equal_bytes_share_one_identity() -> B
     && m != manifest_of(files: changed) && git_key(files: files) != git_key(files: changed)
 }
 
-// (2) A changed declared input changes the identity: operation, and a declared root.
 test fn a_changed_declared_input_changes_the_identity() -> Bool {
   let base = git_key(files: clean_files())
   base != "refused"
@@ -117,7 +106,6 @@ fn x86_host_observed(rustc: String) -> WorkToolchainIdentity {
   tc(rustc: rustc, triple: "x86_64-unknown-linux-gnu", cargo: "cargo 1.93.0", cache: "sccache 0.15.0", provider: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").observed
 }
 
-// (3) An observed toolchain that differs from the declared requirement refuses; the matching one is admitted.
 test fn an_observed_toolchain_mismatch_refuses() -> Bool {
   let file = "[toolchain]\nchannel = \"1.93.0\"\ncomponents = [\"clippy\"]\n"
   let observed = x86_host_observed(rustc: "rustc 1.93.0 (abc)")
@@ -135,9 +123,6 @@ test fn an_observed_toolchain_mismatch_refuses() -> Bool {
   }
 }
 
-// (3b) The declared target is the REQUEST'S, not a constant: an aarch64-declared requirement admits an
-// aarch64 observation and refuses an x86_64 one; TargetIsExecutingHost takes the observed host's own
-// triple (so the same file admits on either architecture) while the release is still checked.
 test fn the_declared_target_is_the_requests_own() -> Bool {
   let file = Present { value: "[toolchain]\nchannel = \"1.93.0\"\n" }
   let arm_observed = tc_default(rustc: "rustc 1.93.0 (abc)").observed
@@ -156,7 +141,6 @@ test fn the_declared_target_is_the_requests_own() -> Bool {
   }
 }
 
-// (4) A new untracked file under a declared root is in the identity; one outside the roots refuses typed.
 test fn a_new_untracked_file_is_in_the_identity() -> Bool {
   let base = manifest_of(files: clean_files())
   let with_new = manifest_of(files: concat(clean_files(), [file(directory: "dag", name: "new_untracked.dag", content: "module n")]))
@@ -164,8 +148,6 @@ test fn a_new_untracked_file_is_in_the_identity() -> Bool {
   with_new != "refused" && with_new != base && outside == "refused"
 }
 
-// (5) RULING B: a binary file and the empty file are ordinary members, identical under both adapters
-// (provenance only differs), and one flipped byte (a different digest) is a different identity.
 test fn binary_and_empty_files_are_digest_members_of_the_identity() -> Bool {
   let with_binary = concat(clean_files(), [file(directory: "dag", name: "blob.bin", content: "binary"), file(directory: "dag", name: "empty.dag", content: "empty")])
   let flipped = concat(clean_files(), [file(directory: "dag", name: "blob.bin", content: "binary flipped"), file(directory: "dag", name: "empty.dag", content: "empty")])
@@ -187,8 +169,6 @@ fn toolchain_file_names_requirement(t: String) -> Bool {
   match work_toolchain_requirement(toolchain_file: Present { value: t }, target_triple: x86_triple()) { ToolchainRequired { requirement: _ } => true  ToolchainRequirementRefused { cause: _ } => false }
 }
 
-// (6) The toolchain-file channel reader (extdeps.rust.rustup): exact key, [toolchain] table, both quote
-// styles. RED controls: a prefix key, a channel outside the table and an unquoted value name no channel.
 test fn the_toolchain_file_channel_is_read_by_exact_key_in_its_table() -> Bool {
   toolchain_file_names_requirement("[toolchain]\nchannel = \"1.93.0\"\n") && toolchain_file_names_requirement("[toolchain]\nchannel = '1.93.0'\n")
     && !toolchain_file_names_requirement("[toolchain]\nchannel_override = \"1.93.0\"\n")
@@ -212,16 +192,10 @@ fn small_files() -> List<SnapshotSourceFile> {
   [file(directory: "dag", name: "a.dag", content: "module a"), file(directory: ".", name: "Cargo.toml", content: "[package]")]
 }
 
-// (7) THE ENCODING, AGAINST A SUPPLIED ANSWER. The expected digest was computed outside this program, from
-// the encoding written at compute_source_digest over this fixed composition and these two files: each field
-// as <length>#<field>, files in path order. The files are supplied out of path order.
 test fn the_source_digest_is_the_sha256_of_the_documented_encoding() -> Bool {
   manifest_under(composition: small_source(directory_roots: ["dag" as NonEmptyStr]), files: small_files()) == "sha256:f517bbfbc63c8232d4e78de6e8f50af60b9b31852b9fd3512a81d8d979b23bae"
 }
 
-// (8) EACH FIELD OF THE LIST MOVES THE DIGEST AND THE KEY, and listing order moves neither: a file's path (its
-// name and its directory), its hash, its hash algorithm, the set of files, and the composition's own name over
-// an unchanged file list. A path listed twice, or outside the composition, has no digest.
 test fn every_field_of_the_source_list_moves_the_digest_and_order_does_not() -> Bool {
   let dag_only = small_source(directory_roots: ["dag" as NonEmptyStr])
   let cargo = file(directory: ".", name: "Cargo.toml", content: "[package]")
@@ -264,9 +238,6 @@ fn subject_component_refused_as_fingerprint(component: IdentityComponent) -> Boo
   }
 }
 
-// (9) A COMPUTE REQUEST CARRIES ITS SOURCE AS A TYPED SHA-256 DIGEST, and the store's digest check admits it.
-// RED controls: a subject component of any other form fails the first conjunct, and the check refuses a
-// structural fingerprint in the subject's position by that cause.
 test fn a_compute_requests_subject_is_a_sha256_digest_component() -> Bool {
   match source_digest_under(composition: work_declared_source, files: clean_files()) {
     Absent => false
@@ -282,8 +253,6 @@ test fn a_compute_requests_subject_is_a_sha256_digest_component() -> Bool {
   }
 }
 
-// (10) AN OUTCOME DOCUMENT NAMES ITS SUBJECT BY THE DIGEST'S WIRE TEXT, AGAINST A SUPPLIED ANSWER: the expected
-// text is written out here, not rendered. A missing, repeated or non-string member fails.
 test fn an_outcome_documents_subject_manifest_is_the_digests_wire_text() -> Bool {
   match sha256_hex_digest(hex: "0123456789abcdeffedcba98765432100f1e2d3c4b5a69788796a5b4c3d2e1f0") {
     Absent => false
@@ -298,12 +267,6 @@ test fn an_outcome_documents_subject_manifest_is_the_digests_wire_text() -> Bool
   }
 }
 
-// THE LIST RULE IS THE WHOLE ADMISSION THE SOURCE DIGEST HAS (gunbc.fabric.fabric_source_snapshot
-// snapshot_manifest_identity, which no longer derives the per-file fabric refs its one consumer discarded).
-// A clean list is digested and counted; a path listed twice, a path outside the composition and a path that
-// is not an admitted relative path each refuse, naming why. RED CONTROL: digest the list without the rule
-// and the three refusal arms go red -- the duplicate would be hashed twice into one identity, the outside
-// path keyed into the declared source, and the escaping path accepted as a member.
 test fn the_source_digest_refuses_what_the_list_rule_refuses_and_counts_what_it_admits() -> Bool {
   let duplicated = concat(clean_files(), [file(directory: "dag", name: "a.dag", content: "module a")])
   let outside = concat(clean_files(), [file(directory: "docs", name: "n.md", content: "x")])

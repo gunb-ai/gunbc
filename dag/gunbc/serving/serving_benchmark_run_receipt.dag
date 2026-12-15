@@ -21,31 +21,6 @@ import extdeps.gpu_bench.request_v2 { GpuBenchPhasePrime, GpuBenchPhaseWarm, Gpu
 import extdeps.gpu_bench.request_v4 { GpuBenchRequestV4 }
 import gunbc.serving.serving_benchmark { ServingBenchmarkVersion }
 
-// THE RUN-LEVEL RECEIPT OF ONE SERVING-BENCHMARK RUN: row E0 of plan gunbc.plans.serving_fleet_program (deleted 2026-11-08)
-// (#14953). A per-request row cannot carry what the tiers need (the throughput curve over active levels,
-// the power cap in force, wall power, the cell that produced it), so this receipt is one observation per
-// run, admitted against ONE gunbc.serving.serving_benchmark version and built from the gpu-bench
-// request/v4 rows it aggregates (extdeps.gpu_bench.request_v4, the kit's own schema; no second
-// per-request carrier). v4 and not v2: the v2 kit has no tool delta and a fixed 512-token warm output,
-// so no v2 run can inhabit serving-benchmark/1; and v4 rows carry the engine cgroup's CPU time and
-// memory.current at each request's start and end, so the engine telemetry of a level is folded from the
-// same rows as its quantities instead of supplied beside them.
-//
-// WHY THE CELL IS NOT A ServingVariant. gunbc.serving.flash_next_experiment_identity ServingVariant is a
-// closed enumeration of the Flash-Next vLLM paths and its ServingRunReceipt carries that stack's fields
-// (image digest, kernel backend per layer class). A Strata cell is none of those variants, so it is
-// identified here by what any serving cell has: host, CPU, RAM, GPUs as observed, the engine build and
-// its flags, the weights, and the topology. ServingRunReceipt stays the vLLM run's carrier (divergence
-// accepted by the work item's owner, 2026-10-25).
-//
-// INCOMPLETENESS IS UNWRITABLE WHERE THE TYPE CAN SAY IT, AND REFUSED WHERE IT CANNOT. Every identity
-// field below is required, so a cell with no CPU model or no power cap has no constructor; what a type
-// cannot state (the GPU list is non-empty, topology covers it, pool workers are pinned, every level the
-// version names was run, every request completed with its timestamps, telemetry covers every level) is
-// a located ServingBenchmarkGap at admission, and a run with any gap is not a receipt.
-
-// ── THE SERVING CELL ────────────────────────────────────────────────────────────────────────────
-
 type ServingEnginePatch {
   location: NonEmptyStr
   digest: Sha256Digest
@@ -58,13 +33,9 @@ type ServingEngineBuild {
   binary: Sha256Digest
 }
 
-// The engine and the flags it was started with. KV format, KV residency and pool workers are facts of
-// the flags and are read from them, never restated beside them.
 type ServingEngineCell
   = StrataEngineCell { build: ServingEngineBuild, flags: StrataServeFlags }
 
-// The weights as files: a GGUF artifact may be split into shards, and each shard is identified by its own
-// digest, so one digest per artifact could not say which bytes the engine served.
 type ServingArtifactFile {
   name: NonEmptyStr
   digest: Sha256Digest
@@ -76,18 +47,11 @@ type ServingArtifact {
   files: List<ServingArtifactFile>
 }
 
-// What the host says its CPU is, as /proc/cpuinfo says it (extdeps.linux.proc_cpuinfo CpuModelReading):
-// a model name on x86, the MIDR fields on arm64.
-// The logical CPUs the kernel lists (/proc/cpuinfo processor entries). Cores and sockets are not read:
-// arm64 /proc/cpuinfo carries neither, and a field no producer can fill would be a fabricated default.
 type ObservedCpu {
   model: CpuModelReading
   logical_cpus: HardwareThreadCount
 }
 
-// One GPU as the driver reports it at the start of the run. power_limit is the cap in force for the
-// run; link_max is the link the device and slot can train to, the link observed under load is
-// telemetry.
 type ObservedGpu {
   name: NonEmptyStr
   uuid: NonEmptyStr
@@ -113,8 +77,6 @@ type ServingCellIdentity {
   topology: ServingTopology
 }
 
-// ── TELEMETRY, ONE ENTRY PER ACTIVE LEVEL ───────────────────────────────────────────────────────
-
 type GpuLevelTelemetry {
   uuid: NonEmptyStr
   power_mean: Milliwatt
@@ -137,8 +99,6 @@ type LevelTelemetry {
   gpus: List<GpuLevelTelemetry>
   wall_power: WallPowerReading
 }
-
-// ── THE OBSERVATION, THE GAPS, THE RECEIPT ──────────────────────────────────────────────────────
 
 type ServingBenchmarkRunObservation {
   cell: ServingCellIdentity
@@ -172,8 +132,6 @@ type ServingBenchmarkGap
   | GapEngineCountersUnread { round: Nat, session: Nat }
   | GapEngineCountersCoverOneEngine { engines: Nat }
 
-// The three quantities of a level, each in its own field (gunbc.serving.serving_benchmark
-// ServingBenchmarkQuantity).
 type ServingLevelResult {
   active: Nat
   rounds: Nat
@@ -187,12 +145,6 @@ type ServingLevelResult {
   engine_memory_current_max: ByteSize
 }
 
-// THE ENGINE OF A LEVEL, from the rows. CPU busy threads are the engine cgroup's CPU time over the level's
-// rounds / the level's windows, a round's CPU time running from its earliest request's start counter to
-// its latest request's end counter. memory.current max is the largest reading at any request boundary of
-// the level, not a continuous peak: the kit samples at t_start and t_end. memory.current is the cgroup's
-// charge, page cache included; summed process RSS double-counts the mmap-shared experts and is not read.
-
 type ServingBenchmarkRunReceipt {
   version: ServingBenchmarkVersion
   cell: ServingCellIdentity
@@ -203,12 +155,6 @@ type ServingBenchmarkRunReceipt {
 type ServingBenchmarkRunAdmission
   = ServingBenchmarkRunAdmitted { receipt: ServingBenchmarkRunReceipt, levels: List<ServingLevelResult> }
   | ServingBenchmarkRunRefused { gaps: List<ServingBenchmarkGap> }
-
-// ── TIME: ONE ORIGIN PER RUN ────────────────────────────────────────────────────────────────────
-//
-// request/v4 timestamps are wall-clock epoch seconds from one client process, so they are differenced
-// against the run's earliest t_start and carried as std.measure Microsecond (floor). Only those differences
-// are read.
 
 fn micro_scale(fraction_digits: Nat) -> Nat {
   if fraction_digits == 0 { 1 } else { 10 * micro_scale(fraction_digits: fraction_digits - 1) }
@@ -244,7 +190,6 @@ fn earliest_start(requests: List<GpuBenchRequestV4>) -> ExactDecimal? {
   }
 }
 
-// A completed request on the run's clock. prime is true for the cold priming request of a session.
 type TimedRequest {
   round: Nat
   n_active: Nat
@@ -269,8 +214,6 @@ type EngineCounters {
   memory_end: ByteSize
 }
 
-// All four counters or none: a row the kit could not sample has no engine reading, and a level is never
-// folded from part of its rows.
 fn engine_counters(r: GpuBenchRequestV4) -> EngineCounters? {
   match r.engine.cpu_usage_start {
     Absent => none
@@ -365,23 +308,17 @@ fn timed_requests(requests: List<GpuBenchRequestV4>) -> TimedFold {
   }
 }
 
-// ── THE THREE QUANTITIES ────────────────────────────────────────────────────────────────────────
-
 type DistinctScan {
   values: List<Nat>
   last: Nat
   seen: Bool
 }
 
-// The distinct values of a list, ascending: one sort and one pass that pushes a value when it differs
-// from the one before it.
 fn distinct_ascending(xs: List<Nat>) -> List<Nat> {
   fold(sort_by(xs, x => x), init: DistinctScan { values: [], last: 0, seen: false }, f: (acc, x) =>
     if acc.seen && acc.last == x { acc } else { DistinctScan { values: acc.values |> list_push(x), last: x, seen: true } }).values
 }
 
-// The rounds a level's quantities are read from: its rounds in order, less the first `warmup`, which ran
-// and are checked like every round but measure a cache still filling.
 fn measured_round_numbers(requests: List<TimedRequest>, active: Nat, warmup: Nat) -> List<Nat> {
   round_numbers(requests: requests, active: active) |> skip(n: warmup)
 }
@@ -406,13 +343,10 @@ fn round_last_completion(rs: List<TimedRequest>) -> Microsecond {
   microsecond(count: fold(rs, init: 0, f: (acc, r) => nat_max(a: acc, b: us(t: r.completed))))
 }
 
-// The round's common submission: the earliest t_start of its requests.
 fn round_submission(rs: List<TimedRequest>) -> Microsecond {
   microsecond(count: fold(rs, init: us(t: round_last_start(rs: rs)), f: (acc, r) => nat_min(a: acc, b: us(t: r.started))))
 }
 
-// The window of one round, from its common submission (the earliest t_start of the round) to its last
-// completion.
 fn round_window(rs: List<TimedRequest>) -> Microsecond {
   microsecond(count: us(t: round_last_completion(rs: rs)) - us(t: round_submission(rs: rs)))
 }
@@ -421,8 +355,6 @@ fn round_spread(rs: List<TimedRequest>) -> Microsecond {
   microsecond(count: us(t: round_last_start(rs: rs)) - us(t: round_submission(rs: rs)))
 }
 
-// The engine CPU time of one round: from the earliest start counter to the latest end counter of its
-// requests. The counter is the cgroup's cumulative usage_usec, so it only grows.
 fn round_engine_cpu(rs: List<TimedRequest>) -> Microsecond {
   let last = fold(rs, init: 0, f: (acc, r) => nat_max(a: acc, b: us(t: r.engine_cpu_end)))
   let first = fold(rs, init: last, f: (acc, r) => nat_min(a: acc, b: us(t: r.engine_cpu_start)))
@@ -447,9 +379,6 @@ fn nth_or_zero(xs: List<Nat>, i: Nat) -> Nat {
   fold(xs, init: NthScan { index: 0, value: 0 }, f: (acc, x) => NthScan { index: acc.index + 1, value: if acc.index == i { x } else { acc.value } }).value
 }
 
-// The median of the request decode rates: the middle value, or the floor of the mean of the two middle
-// values when the count is even (zero for no values, which admission never reaches: a level with no
-// completed request refuses first).
 fn median_of(values: List<Nat>) -> Nat {
   let sorted = sort_by(values, v => v)
   let n = count(sorted)
@@ -460,8 +389,6 @@ type LevelRead
   = LevelRead { result: ServingLevelResult }
   | LevelRefused { gaps: List<ServingBenchmarkGap> }
 
-// One level's quantities over the rows supplied. It reads no version: a level is computed from what
-// the rows say, and whether the rows inhabit a version is admission's question.
 fn serving_level_result(requests: List<TimedRequest>, active: Nat, warmup: Nat) -> LevelRead {
   let rounds = measured_round_numbers(requests: requests, active: active, warmup: warmup)
   let size_gaps = flat_map(rounds, n =>
@@ -503,8 +430,6 @@ fn observed_levels(requests: List<TimedRequest>) -> List<Nat> {
   distinct_ascending(xs: map(requests |> filter(r => !r.prime), r => r.n_active))
 }
 
-// ── ADMISSION AGAINST A VERSION ─────────────────────────────────────────────────────────────────
-
 fn identity_gaps(cell: ServingCellIdentity) -> List<ServingBenchmarkGap> {
   let gpus = count(cell.gpus)
   let no_gpu = if gpus == 0 { [GapNoGpu] } else { [] }
@@ -525,9 +450,6 @@ fn digest_eq(a: Sha256Digest, b: Sha256Digest) -> Bool {
   (a.hex as String) == (b.hex as String)
 }
 
-// DISTINCT SESSION TEXTS are read from the prime rows: each carries the sha256 of every message it
-// sent, so two primes with one digest sent one text. request/v4 makes this a reading, not an inference
-// from prompt lengths.
 fn session_text_gaps(requests: List<GpuBenchRequestV4>) -> List<ServingBenchmarkGap> {
   let primes = requests |> filter(r => is_prime(r: r))
   if any(primes, p => count(primes |> filter(q => digest_eq(a: p.messages_sha256, b: q.messages_sha256))) > 1) { [GapSessionTextsNotDistinct] } else { [] }
@@ -569,13 +491,6 @@ fn workload_gaps(version: ServingBenchmarkVersion, requests: List<GpuBenchReques
   concat(concat(concat(concat(concat(concat(concat(retained, prime_count), band), max_tokens), levels), rounds), spread), tool_delta_gaps(version: version, timed: timed))
 }
 
-// THE TOOL DELTA IS READ FROM THE ROWS, NOT TRUSTED FROM THE CLIENT'S SETTING. A warm request's prompt
-// is its session's previous prompt plus the previous reply as re-sent plus one tool output plus a short
-// question and the template's tokens. The kit re-sends only the reply's content, which tokenizes shorter
-// than completion_tokens when the reply reasoned, so the reply is bounded above by completion_tokens and
-// below by nothing: growth over the previous prompt must lie in
-// [tool_delta, tool_delta + previous completion + tool_delta_template_allowance]. request/v4's
-// delta_tokens is the kit's setting in its own unit and is not read here.
 fn previous_in_session(timed: List<TimedRequest>, r: TimedRequest) -> TimedRequest? {
   let warm_before = timed |> filter(e => e.session == r.session && !e.prime && e.round < r.round)
   match get(xs: reverse(sort_by(warm_before, e => e.round)), index: 0) {

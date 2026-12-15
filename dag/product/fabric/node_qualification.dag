@@ -19,26 +19,6 @@ import gunbc.spark.serving_rank_observe {
 }
 import gunbc.runner.runner_throughput_qualification { RunnerThroughputAssessment, ThroughputRefusal, assessment_holds }
 
-// A NODE QUALIFICATION RECEIPT BINDS WHAT THE FABRIC WAS TOLD TO WHAT WAS READ ON THE NODE.
-//
-// product.fabric.selection ranks SupplierOffer on ADVERTISED shape, and product.capacity leases
-// seats against those offers. Neither fold observes delivery. A Spark that advertises four GB10s
-// on a 100GBASE-CR2 rail can sit on a 50GBASE-CR2 breakout leg with a Gen5 x4 NIC attachment and
-// no GPUDirect RDMA; selection still takes it, the collective waits on the slowest rank, and the
-// shortfall is blamed on the model. That is gunbc#11540's serving-arm law one layer down:
-// configuration agreement is not qualification.
-//
-// EACH AXIS IS THREE-VALUED: agrees, falls short with the shortfall named, or unread. Unread is
-// not agreement. There is no Bool that answers false for unread -- that is the fail-open
-// gunbc#11560 had to retract. A node that cannot be qualified is not qualified.
-//
-// MEASUREMENTS ARE SUPPLIED READINGS. This module does not run lspci, ethtool, mstlink,
-// cudaDeviceGetAttribute or nccl-tests. Inferring a reading from a product brief is the
-// failure the type exists to prevent: a catalog PcieLink is not LnkSta, and a CUDA module
-// being present is not GPUDirect RDMA.
-
-// ── INSTRUMENTS. Named so a later reader can tell a live query from a catalog row. ─────────────
-
 type RailLinkInstrument = EthtoolLinkModes | MstlinkStatus
 
 type NicPcieInstrument = LspciLnkSta | SysfsCurrentLinkWidth
@@ -76,8 +56,6 @@ type HostRegisteredIbFallbackStanding
       serving_revisions_not_censused: ServingNcclIdentity,
     }
 
-// ── PER-AXIS READINGS. Failure and unread cannot construct a measured value. ───────────────────
-
 type CountReading
   = CountRead { count: Nat }
   | CountUnread { because: NonEmptyStr }
@@ -101,9 +79,6 @@ type CollectiveSample {
   out_of_place_latency: Nanosecond
 }
 
-// nccl-tests prints busbw in decimal GB/s (10^9 bytes/s). Bandwidth is bits/s
-// (DataRate: transfers × bus width). Passing the printed figure through bandwidth()
-// unscaled is a meaning fork: the same type as lane_rate_25g, short by bits_per_byte.
 fn nccl_tests_busbw_from_printed_gbs(printed_times_1e9: Nat) -> Bandwidth {
   bandwidth(count: printed_times_1e9 * bits_per_byte())
 }
@@ -125,9 +100,6 @@ type CollectiveWindowStanding
   = WindowIsolated
   | WindowSharedWithDeclaredTraffic
   | WindowStandingUnread { because: NonEmptyStr }
-
-// GPUDirect standing is the GpuDirectRdmaCapability that rank_gpu_direct_capability derives
-// from a RankGpuDirectCapabilityReceipt. This module does not redeclare that capability type.
 
 type RankCurveProducer
   = RankLocalCollectiveCurve
@@ -178,10 +150,6 @@ type RankCollectiveReading {
   producer: RankCurveProducer
 }
 
-// ── ADVERTISED OFFER, THE THING SELECTION ALREADY BELIEVES. ────────────────────────────────────
-
-// A DISCRETE-ADAPTER SKU IS NOT A SPARK ATTACHMENT. The Spark constructor carries no caller-written
-// link: Gen5 x4 is derived. x16 plus a Spark provenance tag is unwritable.
 type AdvertisedPcie
   = AdvertisedSparkConnectX7PerPort
   | AdvertisedDiscreteAdapterSku { sku: NonEmptyStr, link: PcieLink }
@@ -251,10 +219,6 @@ fn size_semantics_rank_count_holds(protocol: CollectiveProtocol) -> Bool {
   }
 }
 
-// ONE HOST. Accelerator count and memory here are that host's, not the serving group's.
-// gpu_direct_platform is caller-owned: rank_gpu_direct_capability attaches that name to
-// GpuDirectRdmaDeviceUnsupported. A HostIdentity is not a platform; Group B supplies
-// gunbc.spark.spark_gpu_direct_capability spark_gb10_platform.
 type HostAdvertisedDelivery {
   accelerator_count: Nat
   usable_memory: ByteSize
@@ -275,7 +239,6 @@ type HostMeasuredDelivery {
   gpu_direct: GpuDirectCapabilityReading
 }
 
-// THE SERVING GROUP / COLLECTIVE SUBJECT. A four-rank curve does not inhabit a HostIdentity.
 type CollectiveGroupAdvertised {
   expected_ranks: List<HostIdentity>
   latency_ceiling: Nanosecond
@@ -294,8 +257,6 @@ type CollectiveGroupMeasured {
   host_registered_ib_fallback: HostRegisteredIbFallbackStanding
   ranks: List<RankCollectiveReading>
 }
-
-// ── THREE-VALUED STANDINGS. No constructor maps unread onto agreement. ─────────────────────────
 
 type AcceleratorCountStanding
   = AcceleratorCountAgrees { count: Nat }
@@ -330,12 +291,6 @@ type GpuDirectStanding
     }
   | GpuDirectUnread { because: NonEmptyStr }
 
-// Group-curve latency and bandwidth stay unread until CollectiveObservationReceipt is minted
-// from nccl-tests output and the launch population. There is no Agrees or FallsShort
-// constructor: a supplied historical curve and an AwaitingLiveProducerMint tag are not that
-// producer. Discriminating reds are the unread reasons (protocol, roster, provenance).
-// TRIGGER: mint CollectiveObservationReceipt from the live producer.
-// SUFFICIENT FOR: Agrees/FallsShort at an advertised message size become reachable.
 type CollectiveLatencyStanding
   = CollectiveLatencyUnread { ceiling: Nanosecond, because: NonEmptyStr }
 
@@ -344,10 +299,6 @@ type CollectiveBandwidthStanding
 
 data collective_curve_unread_awaits_live_producer: NonEmptyStr = "group curve scoring is unread until CollectiveObservationReceipt is minted from nccl-tests output and the launch population; a supplied historical curve is not that producer" as NonEmptyStr
 
-// Rank-local symmetry is unread until RankLocalCollectiveReceipt exists. There is no Agrees or
-// FallsShort constructor: a RankLocalCollectiveCurve tag is not that producer. Discriminating
-// reds are the unread reasons. TRIGGER: mint RankLocalCollectiveReceipt from rank-local output.
-// SUFFICIENT FOR: Agrees/FallsShort and an advertised latency multiple become reachable.
 type RankSymmetryStanding
   = RankSymmetryUnread { because: NonEmptyStr }
 
@@ -1068,18 +1019,6 @@ fn admit_qualified_group<P>(receipt: CollectiveGroupReceipt<P>) -> GroupQualific
   }
 }
 
-// THE QUALIFIED PROJECTION OF AN EXISTING OFFER. Delivery floors that a VM catalog never claimed
-// are OfferDoesNotClaimNodeDelivery. A Spark/rail offer that claims group delivery must carry the
-// group admission; assemble_candidate_field excludes GroupNotQualified by name. Wiring a live Spark
-// SupplierOffer is a declared frontier (review 5246424986 item 6); Group B in this change is a
-// historical demonstration of the vocabulary.
-// A RUNNER OFFER CLAIMS DELIVERY THROUGH THE SAME CARRIER (gunbc.design_argument::conformance, stated departure
-// admitted by the parent lane on 2026-09-20 after the operator's hold on gunbc#11722): the
-// subject is a fleet host's runner throughput rather than an accelerator group, so the
-// admission it carries is gunbc.runner.runner_throughput_qualification's sealed assessment, and its
-// refusals surface as RunnerThroughputDidNotHold. One delivery-claim authority and one admission
-// fold (product.fabric.capacity_admission admit_delivered_offer) rather than a parallel runner
-// claim beside this one; the accelerator axes are untouched.
 type OfferDeliveryClaim<P>
   = OfferDoesNotClaimNodeDelivery
   | OfferClaimsNodeDelivery {

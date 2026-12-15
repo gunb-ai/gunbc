@@ -68,15 +68,6 @@ fn digest_shell_verify_line(digest: Digest, file_path: NonEmptyStr) -> String {
   }
 }
 
-// THE BRIDGE from extdeps.crypto.hash.Digest to std.content_hash.ContentHash for artifact pins —
-// NOT a merge with std.content_hash's fnv1a64 structural fingerprint (dag/std/content_hash.dag,
-// dag/extdeps/provisioning/ubuntu_install_media_fetch.dag
-// install_media_fetch_hash_convergence_note). Digest is a cited cryptographic SHA-256 authority
-// value; ContentHash is the family-grounded coproduct carrier (Sha256Hash arm for this bridge).
-// sha256_digest_content_hash validates hex via sha256_hex_digest then mints through
-// as_content_hash_cryptographic — construction-walled, refuses invalid hex. Wire serialization
-// (sha256:<hex>) is std.content_hash.serialize_content_hash, not a second rendering rule here.
-
 fn sha256_digest_content_hash(digest: Digest) -> ContentHash? {
   match digest.algorithm {
     Sha256 =>
@@ -99,13 +90,6 @@ fn sha512_digest_content_hash(digest: Digest) -> ContentHash? {
   }
 }
 
-// coreutils sha256sum over one file: `<hex>  <path>` on stdout, exit 0. The operation is the LOCAL
-// realization; sha256sum_argv is the same invocation spelled for a remote typed-argv transport, and
-// sha256sum_file_command is that argv as ArgvCommand (program plus skip(1) operands), so a remote
-// digest does not mint a second word list. sha256sum_line_digest reads the one output line for both
-// arms. The File transport argv and sha256sum_argv remain the extdeps op-plus-builder seam
-// (extdeps.systemd systemd_parse_label_derivation_debt records the same debt); they fold when the
-// transport row can be read from the operation itself.
 service crypto.Sha256Sum {
   operation File {
     requires none
@@ -137,8 +121,6 @@ fn sha256sum_file_command(path: String) -> ArgvCommand {
   argv_command(program: sha256sum_program(), arguments: skip(xs: sha256sum_argv(path: path), n: 1))
 }
 
-// The first field of the output line, admitted only as std.content_hash Sha256DigestHex (lower_hex_64:
-// exact width AND the lowercase-hex alphabet), the carrier Digest.hex stands for.
 fn sha256sum_line_digest(line: String) -> Digest? {
   let field = fold(split(s: trim(s: line), delimiter: " "), init: "", f: (acc, w) => if acc == "" { w } else { acc })
   if lower_hex_64(value: field) { Present { value: sha256_digest(hex: field as NonEmptyStr) } } else { none }

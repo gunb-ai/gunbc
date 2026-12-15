@@ -27,30 +27,11 @@ import product.fabric.flex_serving_image { flex_serving_host_resident_floor }
 import extdeps.gpu.nvidia { nvidia_rtx_pro_6000_server_catalog }
 import extdeps.gpu.types { GpuDeviceCatalogRow }
 
-// THE AWS EC2 SUPPLIER ROW OF THE FLEX PASS, PLAN MODE ONLY (gunbc.plans.flex_supplier_generalization
-// section 3c, 4b). It OBSERVES (regions, g7e offerings per zone, instance types, the current spot price
-// per zone, the applied G and VT quotas, the owned roster by owner tag), SCREENS every
-// (region, zone, size, spot | on-demand) candidate against the recipe's hard constraints, and REPORTS each
-// candidate with every wall in front of it. It chooses nothing: selection over both rows is the shared
-// frontier product.fabric.flex_vast_loop flex_select_supply_consumer_frontier, closed for Vast and AWS at
-// once. It writes nothing: no RunInstances, no tag, no parameter.
-
 data flex_aws_type_pattern: NonEmptyStr = "g7e.*" as NonEmptyStr
 data flex_aws_owner_tag_key: NonEmptyStr = "gunbc-flex-owner" as NonEmptyStr
-// The owner VALUE every card this loop launches carries, and the only value the IAM conditions of
-// gunbc.flex_aws_iam admit; the roster reads by the same pair, so a card not launched here is never ours.
 data flex_aws_owner_tag_value: NonEmptyStr = "gunbc-flex" as NonEmptyStr
-// DescribeRegions is answered by any region; this one is only the endpoint the region list is asked from.
 data flex_aws_region_list_endpoint: NonEmptyStr = "us-east-1" as NonEmptyStr
 
-// THE HOST RAM FLOOR is the model's resident host memory, owned by the image it is a fact of
-// (product.fabric.flex_serving_image flex_serving_host_resident_floor); no g7e size is near it.
-
-// THE GPU NAME DescribeInstanceTypes reports, mapped to the catalog row it names. The name is AWS's own
-// spelling and is an observation, never guessed: g7e.2xlarge in us-east-1 answered GpuInfo.Gpus[0].Name
-// "RTX PRO Server 6000", Manufacturer NVIDIA, MemoryInfo.SizeInMiB 98304 (read 2026-11-25 through
-// DescribeInstanceTypes). The catalog row is the card it is (96 GiB, Blackwell, Server edition), so the
-// mapping is a row to the catalog's declaration, not a second name for it carried as a string.
 type FlexAwsGpuNameRow {
   aws_gpu_name: NonEmptyStr
   catalog: GpuDeviceCatalogRow
@@ -105,10 +86,6 @@ type FlexAwsPassObservation
   = FlexAwsRegionsRefused { cause: String }
   | FlexAwsRegionsObserved { regions: List<FlexAwsRegionObservation> }
 
-// ---- RUN ONE CLI OPERATION AND READ ITS PROJECTION. A process refusal and an unreadable answer are
-// both refusals, named, never an empty list read as no supply. The program spawned is `env` (the
-// credential environment of extdeps.cloud.aws_cli), so a host without the AWS CLI answers an ordinary
-// non-zero exit here, a typed refusal of this row, and never aborts the pass the Vast row shares.
 fn flex_aws_outcome_text(outcome: ProcessOutcome) -> AwsCliRead<String> {
   match outcome {
     ProcessOutputPresent { text: t } => AwsCliReadOk { value: t }
@@ -117,14 +94,10 @@ fn flex_aws_outcome_text(outcome: ProcessOutcome) -> AwsCliRead<String> {
   }
 }
 
-// A refusal's text on ONE receipt line: the CLI writes its error after a blank line, and a cause that
-// lands on the next line falls out of any per-line reading of the receipt (2026-11-25: a launch refused
-// MaxSpotInstanceCountExceeded read as an empty cause).
 fn flex_aws_one_line(text: String) -> String {
   join(map(split(s: text, delimiter: "\n") |> filter(l => trim(l) != ""), l => trim(l)), " | ")
 }
 
-// The integer floor of a quota value (vCPUs), so a fractional quota never admits more than it grants.
 fn flex_aws_drop_digits(units: Int, digits: Int) -> Int {
   if digits <= 0 { units } else { flex_aws_drop_digits(units: units / 10, digits: digits - 1) }
 }
@@ -213,8 +186,6 @@ fn flex_aws_observe(credentials: FilePath, now_epoch_seconds: Int) -> FlexAwsPas
   }
 }
 
-// ---- THE SCREEN. Pure: one region's observation and the recipe give every candidate and its walls.
-
 fn flex_aws_gpus(info: AwsEc2InstanceTypeInfo) -> List<AwsEc2GpuDeviceInfo> {
   match info.gpu_info {
     Present { value: g } => g.gpus
@@ -257,8 +228,6 @@ fn flex_aws_type_walls(info: AwsEc2InstanceTypeInfo, recipe: ServingRecipe, name
       if any(info.supported_usage_classes, c => (c as String) == class) { [] } else { [FlexAwsUsageClassNotOffered] }))
 }
 
-// Rounded UP, so a per-GPU price never reads cheaper than the instance price divided. A type with no
-// GPU has no per-GPU price; its TP wall already stands in front of it.
 fn flex_aws_per_gpu_micros(rate: MoneyPerHour, gpus: Int) -> Int? {
   if gpus < 1 { none } else { Present { value: ((money_per_hour_micros(q: rate) as Int) + (gpus - 1)) / gpus } }
 }
@@ -287,8 +256,6 @@ fn flex_aws_candidate(region: NonEmptyStr, o: AwsEc2InstanceTypeOffering, infos:
   }
 }
 
-// Every offered (zone, size) twice: once as spot against the spot quota, once as on-demand against the
-// on-demand quota. Two separately priced candidates, never a fallback inside one.
 fn flex_aws_candidates(observation: FlexAwsRegionObservation, recipe: ServingRecipe, names: List<FlexAwsGpuNameRow>) -> List<FlexAwsCandidate> {
   match observation {
     FlexAwsRegionObserved { region: r, offerings: os, types: ts, prices: ps, spot_quota_vcpus: sq, on_demand_quota_vcpus: oq, owned: _ } =>
@@ -299,9 +266,6 @@ fn flex_aws_candidates(observation: FlexAwsRegionObservation, recipe: ServingRec
     _ => []
   }
 }
-
-// ---- THE RECEIPT. Each line names what was decided and every wall, never a secret, never a price
-// tied to buying (the rates printed are the public spot prices the API answered).
 
 fn flex_aws_wall_wire(w: FlexAwsWall) -> String {
   match w {
