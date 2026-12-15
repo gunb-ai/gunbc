@@ -24425,6 +24425,25 @@ pub fn infer_record_fields_lambdas_last(
                 }
             },
         );
+        let operand_owner_subst = Rc::new(v1_rt::map_keys(&settled.owner_subst.clone()))
+            .iter()
+            .cloned()
+            .fold(
+                v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                |acc: Rc<HashMap<String, Rc<Node>>>, k: String| match v1_rt::map_get(
+                    &settled.owner_subst.clone(),
+                    k.clone(),
+                ) {
+                    Some(v) => {
+                        if caller_binding_is_an_answer(v.clone(), si.clone()) {
+                            v1_rt::rc_map_insert(acc.clone(), k.clone(), v.clone())
+                        } else {
+                            acc.clone()
+                        }
+                    }
+                    std::option::Option::None => acc.clone(),
+                },
+            );
         let unanswered_owner_params = Rc::new({
             let mut __result = Vec::new();
             for name in owner_param_names.iter().cloned() {
@@ -24450,7 +24469,7 @@ pub fn infer_record_fields_lambdas_last(
                 Some(owner) => {
                     let inst = Rc::new(RecordLitExpectedInstantiation {
                         template_fields: owner_fields.clone(),
-                        owner_subst: settled.owner_subst.clone(),
+                        owner_subst: operand_owner_subst.clone(),
                         owner_decl:
                             crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
                                 owner.clone(),
@@ -24553,8 +24572,8 @@ pub fn infer_record_fields_lambdas_last(
                 }
                 __result
             }),
-            operand_owner_subst: settled.owner_subst.clone(),
-            has_unanswered_owner_param: ((unanswered_owner_params.clone().len() as i64) > 0),
+            operand_owner_subst: operand_owner_subst.clone(),
+            has_unanswered_owner_param: ((operand_owner_subst.clone().len() as i64) > 0),
         })
     }
 }

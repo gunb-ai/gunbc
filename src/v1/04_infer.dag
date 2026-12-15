@@ -14995,6 +14995,21 @@ fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInf
   // it, the operand fold binds `T` from h and rest, and the judgment must follow the operands rather
   // than the free `A`. The typing view is unchanged (record_field_type_operand uses today's expected);
   // only the judgment follows the operand-derived instantiation. One solver, first-wins, never refuses.
+  // NO FABRICATED BINDING. The operand fold's owner_subst may carry a binding whose actual is not a
+  // settled type -- an owner parameter unified against an operand that carries no element type (the
+  // `[]` in `KeyedScan { kept_reversed: [] }` binds T to the empty list's unresolved element). Substituting
+  // such a binding into the produced type lowers `KeyedScan<T>` as `KeyedScan<compile_error!(...)>` and the
+  // v2 native build fails. The caller path already drops these through caller_binding_is_an_answer; the
+  // operand-derived view (this fold's judgment AND the produced type) uses the SAME predicate, so an owner
+  // parameter with no real operand answer is left as the owner parameter (matching main) rather than
+  // fabricated. A concrete operand answer still flows through. Ordering is handled by unify_generics
+  // refining an unresolved binding with a later concrete one, so filtering after the fold is sound.
+  let operand_owner_subst = fold(map_keys(settled.owner_subst), init: empty_map(), f: (acc, k) =>
+    match map_get(settled.owner_subst, k) {
+      Present { value: v } => if caller_binding_is_an_answer(n: v, source_indices: si) { map_insert(acc, k, v) } else { acc }
+      Absent => acc
+    }
+  )
   let unanswered_owner_params = owner_param_names |> filter(name =>
     match map_get(caller_owner_subst, name) {
       Present { value: _ } => false
@@ -15007,7 +15022,7 @@ fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInf
     match lookup_type_by_name(env: ctx.scope.type_env, name: ctx.tn_str) {
       Absent => empty_map()
       Present { value: owner } =>
-        let inst = RecordLitExpectedInstantiation { template_fields: owner_fields, owner_subst: settled.owner_subst, owner_decl: declaration_ref_of_declaration_node(decl: owner, source_indices: si, env: ctx.scope.type_env) }
+        let inst = RecordLitExpectedInstantiation { template_fields: owner_fields, owner_subst: operand_owner_subst, owner_decl: declaration_ref_of_declaration_node(decl: owner, source_indices: si, env: ctx.scope.type_env) }
         fold(record_lit_fields_under_instantiation(inst: inst, scope: ctx.scope), init: empty_map(), f: (acc, sf) =>
           match sf.inferred {
             Present { value: Resolved { node: rt } } => map_insert(acc, authored_name_at(source_indices: si, node: sf), rt)
@@ -15030,7 +15045,7 @@ fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInf
         }
         record_field_assemble(fi: slot.fi, sibling_bound_expected: sibling_bound_expected, ar: record_field_type_operand(fi: slot.fi, sibling_bound_expected: sibling_bound_expected, ctx: ctx_j), ctx: ctx_j)
     }
-  ), operand_owner_subst: settled.owner_subst, has_unanswered_owner_param: (unanswered_owner_params |> count) > 0 }
+  ), operand_owner_subst: operand_owner_subst, has_unanswered_owner_param: (operand_owner_subst |> count) > 0 }
 }
 
 // A field's formal is its resolved declared type where the record's declaration carries one, as
