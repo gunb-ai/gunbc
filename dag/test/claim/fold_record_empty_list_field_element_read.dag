@@ -1,0 +1,17 @@
+module test.claim.fold_record_empty_list_field_element_read
+
+import std.types { String }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  CompileFixtureRow,
+  row_count,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_all_blocking,
+  cmp_eq,
+}
+
+data fold_record_field_read_source: String = "module test.claim.fold_record_field_read_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list }\nimport std.optional { Absent, Present }\ntype Row { v: Int }\nfn probe(xs: List<Row>) -> Int {\n  let acc = fold_list(xs: xs, empty: { total: 0, buf: [] }, cons: fn(a, r) { { total: a.total, buf: concat(a.buf, [r]) } })\n  match acc.buf |> first {\n    Present { value: e } => e.v\n    Absent => 0\n  }\n}\n"
+
+test fn a_record_empty_list_field_reads_its_grown_element_as_the_element() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: fold_record_field_read_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+}

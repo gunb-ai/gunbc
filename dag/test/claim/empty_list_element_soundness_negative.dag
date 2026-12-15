@@ -1,0 +1,18 @@
+module test.claim.empty_list_element_soundness_negative
+
+import std.types { String }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  CompileFixtureRow,
+  row_count,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_classes,
+  severity_blocking,
+  cmp_at_least,
+}
+
+data empty_no_grow_source: String = "module test.claim.empty_no_grow_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list }\nimport std.optional { Absent, Present }\ntype Row { v: Int }\nfn probe(xs: List<Row>) -> Int {\n  let acc = fold_list(xs: xs, empty: [], cons: fn(a, r) { a })\n  match acc |> first {\n    Present { value: e } => e.v\n    Absent => 0\n  }\n}\n"
+
+test fn an_empty_list_accumulator_never_grown_fails_closed_on_element_read() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: empty_no_grow_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+}

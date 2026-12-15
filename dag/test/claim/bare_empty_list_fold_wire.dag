@@ -1,0 +1,17 @@
+module test.claim.bare_empty_list_fold_wire
+
+import std.types { String }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  CompileFixtureRow,
+  row_count,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_all_blocking,
+  cmp_eq,
+}
+
+data bare_empty_fold_wire_source: String = "module test.claim.bare_empty_fold_wire_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list }\nimport std.optional { Absent, Present }\ntype Row { v: Int }\nfn probe(xs: List<Row>) -> Int {\n  let acc = fold_list(xs: xs, empty: [], cons: fn(a, r) { concat(a, [r]) })\n  match acc |> first {\n    Present { value: e } => e.v\n    Absent => 0\n  }\n}\n"
+
+test fn a_bare_empty_fold_accumulator_reads_its_grown_element_as_the_element() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bare_empty_fold_wire_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+}
