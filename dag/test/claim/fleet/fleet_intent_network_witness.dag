@@ -9,7 +9,7 @@ import gunbc.fleet.fleet_host_identity {
 import gunbc.fleet.fleet_host_key_enrollment { fleet_host_key_enrollments, known_host_row_field }
 import gunbc.fleet.fleet_known_hosts_anchor { first_contact_known_host_rows, fleet_known_hosts_rows, known_hosts_file_rows, anchored_host_key_row }
 import gunbc.fleet.fleet_intent_network {
-  fleet_intent_network, host_lan_address, ken_host_lan_endpoint, operator_lan_gateway_endpoint, printer_01_lan_endpoint, printer_02_lan_endpoint, srv14_host_lan_endpoint, srv1_bmc_endpoint, srv1_host_lan_endpoint, srv1_tailscale_endpoint, srv2_bmc_endpoint, srv2_host_lan_endpoint, srv2_tailscale_endpoint, srv3_bmc_endpoint, srv3_host_lan_endpoint, srv4_bmc_endpoint,
+  fleet_intent_network, host_lan_address, operator_lan_gateway_endpoint, printer_01_lan_endpoint, printer_02_lan_endpoint, srv14_host_lan_endpoint, srv1_bmc_endpoint, srv1_host_lan_endpoint, srv1_tailscale_endpoint, srv2_bmc_endpoint, srv2_host_lan_endpoint, srv2_tailscale_endpoint, srv3_bmc_endpoint, srv3_host_lan_endpoint, srv4_bmc_endpoint,
 }
 import product.network_topology {
   BmcManagement,
@@ -84,7 +84,6 @@ data declared_topology_endpoints: List<NetworkEndpoint> = [
   srv2_host_lan_endpoint,
   srv3_host_lan_endpoint,
   srv14_host_lan_endpoint,
-  ken_host_lan_endpoint,
   srv1_bmc_endpoint,
   srv2_bmc_endpoint,
   srv3_bmc_endpoint,
@@ -222,25 +221,19 @@ test fn fleet_intent_network_no_two_endpoint_rows_hold_one_address() -> Bool {
   }
 }
 
-// THE RETIREMENT, MADE CHECKABLE. srv9 keeps its identity row -- retiring an endpoint is not deleting a host
-// from the register, and this pins that the two did not move together -- while its LAN address answer is gone
-// and the only topology row naming 192.168.1.236 belongs to ken, host-e2d4b7. A model that re-added a sold
-// cage at that address, or that left both hosts claiming it, reds here. The claim also pins ken's row's shape
-// (host-attached, LAN-locality, host-OS role), because a row filed under some other role would answer
-// host_lan_address differently and is exactly the kind of slip a fixture edit introduces.
-test fn fleet_intent_network_sold_srv9_holds_no_lan_address_and_ken_holds_it_once() -> Bool {
+// THE RETIREMENTS, MADE CHECKABLE. srv9 keeps its identity row -- retiring an endpoint is not deleting a host from
+// the register, and this pins that the two did not move together -- while its LAN address answer is gone. Ken,
+// host-e2d4b7, held the same address afterwards as a dated lease observation; operator decision D4 (2026-12-11)
+// superseded that by his tailnet name plus pinned host key, so his row is deleted too and NO topology row names
+// 192.168.1.236. A model that re-adds a sold cage at that address, or re-authors a lease row for ken instead of
+// reaching him by his anchor, reds here. The GREEN half is the anchor that replaced the lease: ken holds exactly
+// one row in fleet_host_key_enrollments, so the deletion left him reachable rather than unaddressed.
+test fn fleet_intent_network_sold_srv9_and_ken_hold_no_lan_address_and_ken_reaches_by_his_anchor() -> Bool {
   host_lan_address(host: operator_host_srv9) == none
-    && host_lan_address(host: operator_host_e2d4b7) == Present { value: "192.168.1.236" }
-    && ken_host_lan_endpoint.role == HostOperatingSystem
-    && ken_host_lan_endpoint.locality == Lan
-    && ken_host_lan_endpoint.subject == EndpointHost { host: operator_host_e2d4b7 }
-    && ken_host_lan_endpoint.address == "192.168.1.236"
-    && length(filter(fleet_intent_network.endpoints, e => e.address == "192.168.1.236")) == 1
+    && host_lan_address(host: operator_host_e2d4b7) == none
+    && length(filter(fleet_intent_network.endpoints, e => e.address == "192.168.1.236")) == 0
+    && length(filter(fleet_host_key_enrollments, r => r.host == operator_host_e2d4b7)) == 1
 }
-
-// THE OBSERVATION-VS-INTENT DISTINCTION for ken_host_lan_endpoint is witnessed where the standing lives:
-// dag/test/claim/machine_intake/supermicro_h11ssl_unit3_intake_witness.dag, which pins that the row this
-// address points at keeps its read_obligation and that the claimant is a dated observation, not a reservation.
 
 // THE BINDING review 59815 REQUIRED, MADE EXECUTABLE. Before the repair the printer endpoint and the
 // printer asset were joined only by the label string "printer-01-lan", so the two could drift with

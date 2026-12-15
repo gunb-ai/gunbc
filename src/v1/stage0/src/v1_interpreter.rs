@@ -28567,11 +28567,10 @@ macro_rules! v1_builtin_arms {
             arm "free_call.parsed_import_statements" { "parsed_import_statements" } => {
                 let file = expect_str($positional.first().copied(), $name)?;
                 let source = expect_str($positional.get(1).copied(), $name)?;
-                let tokens = crate::cli_run::pool_acquire::tokens_for(&file, &source);
-                let source_index = crate::cli_run::pool_acquire::newline_index_for(&file, &source);
+                let (artifact, source_index) = crate::cli_run::pool_acquire::artifact_for(&file, &source);
                 let observed =
                     crate::v1_gunbc_parsed_import_statements::parsed_import_statements(
-                        file, tokens, source_index.clone(),
+                        file, artifact.tokens.clone(), source_index.clone(),
                     );
                 Ok(Some(Value::Record {
                     type_name: $ctx.sym("ParsedImportObservation"),
