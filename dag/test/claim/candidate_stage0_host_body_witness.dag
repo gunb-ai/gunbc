@@ -114,16 +114,6 @@ test data w_candidate_kernel_exits_via_the_invocation_receipt_test: CompileFixtu
     excludes: []
   )
 
-// ITEM (2) (the free run_verb host machinery). The run-verb METHOD (finding 3) delegates to a free
-// `run_verb(...)`, but the emitter never rendered that free function -- so the emitted candidate main.rs
-// carried an unresolved `run_verb` call (one more reason it did not standalone-compile). The emitter now
-// renders the seed's five free run functions -- decode_run_args, functions_to_run, run_verb,
-// run_one_function, exit_status_for -- reaching their machinery through the SAME fully-qualified crate
-// paths the seed uses (cli_run::load_entry_for_functions, v1_compiler::v1_interpreter::InterpContext,
-// cli_run::run_named_function). run_one_function drives the v1 interpreter for 'gunbc run' -- the seed's
-// retained behaviour being rendered faithfully, NOT a native test verdict (the ruling
-// gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12 covers the
-// native TEST route only). Red on base (no free functions emitted), green on head (the delegation resolves).
 test data w_candidate_renders_the_free_run_verb_machinery_test: CompileFixtureRow =
   row_with_emitted_text(
     fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
