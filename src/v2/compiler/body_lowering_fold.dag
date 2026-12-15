@@ -2001,10 +2001,12 @@ fn body_lower_caret_application(shell: Node) -> Outcome<Node> {
                     // population #17643 retires. The caret occurrence stays on the enclosing call
                     // (body_lower_primary_call_node(source: shell) below) and the operand keeps its own
                     // identity (lowered_inner is untouched).
+                    // The name is minted FROM THE DECLARATION REFERENCE through the one authority
+                    // (leaf 'generated references carry it'): no concat-then-split re-spelling at the
+                    // mint site, so a declaration whose name contains the delimiter keeps its own
+                    // path and cannot fuse with a differently segmented homonym.
                     let callee = v2.std.qualified_name.canonical_introduction_reference(
-                      t: v2.std.qualified_name.qualified_name_from_dotted_string(
-                        dotted: concat(projection_row.declaration.module_path as String, ".", projection_row.declaration.decl_name as String)
-                      )
+                      t: v2.std.qualified_name.qualified_name_from_decl_ref(ref: projection_row.declaration)
                     )
                     outcome_with_diagnostics(
                       value: body_lower_primary_call_node(
