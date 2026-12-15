@@ -352,6 +352,12 @@ pub fn collect_type_node_import_surface_occurrences(
         } else {
             Rc::new(vec![])
         };
+        if (((peeled.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemTypeDeclaration)
+            && (peeled.connective.clone() != Connective::NoConnective))
+            && (name.clone() != "".to_string()))
+        {
+            return own.clone();
+        }
         let children_are_applied_arguments = (((name.clone() != "".to_string())
             && (peeled.connective.clone() == Connective::NoConnective))
             && ((peeled.children.clone().len() as i64) > 0));
@@ -1015,6 +1021,7 @@ pub struct SharedTypes {
     pub type_decl_items: Rc<TypeDeclIndex>,
     pub inconsistent_leaves: Rc<Vec<String>>,
     pub representation_keys: Rc<BTreeSet<String>>,
+    pub disagreeing_leaves: Rc<BTreeSet<String>>,
 }
 
 pub fn empty_shared_types() -> Rc<SharedTypes> {
@@ -1024,6 +1031,7 @@ pub fn empty_shared_types() -> Rc<SharedTypes> {
         type_decl_items: empty_type_decl_index(),
         inconsistent_leaves: Rc::new(vec![]),
         representation_keys: v1_rt::rc_empty_set::<String>(),
+        disagreeing_leaves: v1_rt::rc_empty_set::<String>(),
     })
 }
 

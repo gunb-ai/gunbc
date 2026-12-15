@@ -1965,6 +1965,41 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "the owed set derived from escalation and decision events, and the readiness predicate refusing a node while it or any ancestor owes a replan", days: 3),
     ],
   ]),
+  decomposition(node: "merged-unaccepted-work-bounds-new-starts", waits_on: [
+    waits(item: "acceptance-is-a-stage-of-every-dispatched-node", from_stage: 1, into_stage: 0),
+    waits(item: "owed-replan-refuses-dispatch", from_stage: 0, into_stage: 1),
+  ], stages: [
+    [
+      leaf(label: "the merged-but-unaccepted set per project derived from the event log, counting only work dispatched after the arm lands, and the readiness predicate refusing a start in a project holding two such nodes with both named", days: 3),
+    ],
+    [
+      leaf(label: "a refused predecessor acceptance recorded as an owed replan on each dependent through the owed-replan arm, and a merged-but-unaccepted node past its acceptance deadline reported as an escalation", days: 3),
+    ],
+  ]),
+  decomposition(node: "automatic-dispatch-admitted-by-a-lab-rehearsal", waits_on: [
+    waits(item: "dispatched-claims-close-with-one-terminal-entry", from_stage: 2, into_stage: 0),
+    waits(item: "acceptance-is-a-stage-of-every-dispatched-node", from_stage: 1, into_stage: 0),
+    waits(item: "owed-replan-refuses-dispatch", from_stage: 0, into_stage: 0),
+    waits(item: "escalations-route-to-the-replan", from_stage: 0, into_stage: 0),
+    waits(item: "dispatch-brief-asks-for-the-finding", from_stage: 0, into_stage: 0),
+    waits(item: "merged-unaccepted-work-bounds-new-starts", from_stage: 1, into_stage: 0),
+  ], stages: [
+    [
+      leaf(label: "the rehearsal record written before dispatch, and an accepted node and a false-premise node dispatched automatically on the lab, the first closed by the acceptance review and the second returned as an owed replan and refused re-dispatch", days: 3),
+    ],
+    [
+      leaf(label: "a node whose red control cannot go red at its base refused at audit with its cause, a node left past its claim deadline escalated, a two-level chain reaching the parent's owner as one owed replan, and the comparison against the lab event log with each miss classified", days: 3),
+    ],
+  ]),
+  decomposition(node: "planning-carriers-are-one-file-per-row", waits_on: [], stages: [
+    [
+      leaf(label: "design rulings one file per ruling, design_rulings() derived from the directory and its list literal deleted, with the consumer census and the identity-join control", days: 2),
+    ],
+    [
+      leaf(label: "roadmap nodes one file per node with their edges, declared_roadmap_nodes() derived and its list literal deleted, with the consumer census and the identity-join control", days: 3),
+      leaf(label: "decompositions one file per node, the decomposition list derived and its literal deleted, with the consumer census and the identity-join control", days: 2),
+    ],
+  ]),
   decomposition(node: "escalations-route-to-the-replan", waits_on: [
     waits(item: "disproved-premise-is-a-submission-outcome", from_stage: 0, into_stage: 0),
     waits(item: "owed-replan-refuses-dispatch", from_stage: 0, into_stage: 0),

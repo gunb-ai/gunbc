@@ -12,20 +12,24 @@ import std.types { Bool, List, NonEmptyStr }
 import std.algebra { FreeSemigroup, fold_list, length, string_contains }
 import std.decl_ref { DeclarationRef }
 import extdeps.network.mac { Eui48Address, render_mac_address }
-import extdeps.network.ipv4 { ipv4_address, ipv4_address_eq, render_ipv4_address }
+import extdeps.network.ipv4 { ipv4_address, ipv4_address_eq }
 import extdeps.external_authority { CitedToAuthority, ObservedByReceipt, TranscribedUncited }
 import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7 }
 import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
 import product.host_identity { host_identity_eq }
-import gunbc.fleet.fleet_enrollment { fleet_enrollments, HostEnrollmentIntent, HostKeyLoginAdmitted, HostKeyLoginRefused, HostReachPolicy }
+import gunbc.fleet.fleet_enrollment { fleet_enrollments, AdmittedBeforeReceipts, AdmittedByFleetRead, HostEnrollmentIntent, HostKeyLoginAdmitted, HostKeyLoginRefused, HostReachPolicy }
 import gunbc.runner.runner_connectivity_recovery { host_reach_admission_for_fleet_host }
 import gunbc.runner.runner_broker_progress_watchdog { HostReachAdmitted, HostReachRefused }
 import gunbc.fleet.fleet_fan_tach_expectation { fleet_fan_tach_expectations, HostFanTachExpectation }
 import gunbc.fleet.fleet_intent { fleet_intent_known_hosts, supermicro_h11ssl_unit3_host, ComputeHost }
-import gunbc.fleet.fleet_intent_network { ken_host_lan_endpoint }
+import gunbc.fleet.fleet_intent_network { host_lan_address }
+import gunbc.fleet.fleet_host_key_enrollment { fleet_host_key_enrollments }
 import gunbc.integration_concern {
   ConcernDisposition,
   ConcernKind,
+  CitesArtifact,
+  CitesDeclaration,
+  CitesHistorical,
   ConcernSighting,
   Distinct,
   Integrated,
@@ -34,6 +38,7 @@ import gunbc.integration_concern {
   RequirementEstablished,
   RequirementUnestablished,
   SuspectedCapabilityGap,
+  SightingEvidence,
   SuspectedFork,
   Triaged,
   Withdrawn,
@@ -57,7 +62,7 @@ import gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation {
   H11sslBoardPortLabel, h11ssl_board_port_label_text,
   RotationRouteNotYetRunnable, RotationRouteStandingCommitted,
   AddressConfirmed,
-  AddressSeenOnlyInStaleNeighbourEntry,
+  AddressSupersededByTailnetAnchor,
   BasisObservedDhcp,
   BasisObservedStatic,
   BasisUnobserved,
@@ -143,22 +148,20 @@ test fn witness_bmc_address_is_not_the_install_nic_address() -> Bool {
   )
 }
 
-// THE INSTALL NIC CLAIMS NO NETWORK ENDPOINT ROW OF ITS OWN. Its address stands only as a stale neighbour
-// pairing, and the standing must name the row that holds that address -- otherwise a later reader (or a
-// later row) treats the pairing as a lease. As of 2026-11-18 the named row is
-// gunbc.fleet.fleet_intent_network::ken_host_lan_endpoint, a dated OBSERVATION of this unit; before that it
-// was srv9's endpoint row, and the pairing was a collision between two hosts. Either way the standing is the
-// unconfirmed arm and the obligation stays non-empty, which is what this claim actually holds.
-test fn witness_install_nic_address_is_unconfirmed_and_names_the_row_that_holds_it() -> Bool {
+// THE INSTALL NIC'S ADDRESS IS SUPERSEDED, NOT CONFIRMED (operator decision D4). The standing keeps the address
+// srv1's neighbour table paired with the install NIC and names, as a declaration, the authority that superseded it:
+// ken's tailnet anchor in fleet_host_key_enrollments. Three things must hold together, and each half reds on its
+// own slip: the anchor really carries a row for this unit (so the supersession is not a claim about a row that
+// does not exist), and no topology row gives the unit a LAN address any more (so a re-authored lease row, the
+// shape D4 retired, cannot come back beside the anchor). Mark the standing confirmed and this reds too: a
+// confirmation needs the reads the supersession made unnecessary, and none were taken.
+test fn witness_install_nic_address_is_superseded_by_the_tailnet_anchor() -> Bool {
   match supermicro_h11ssl_unit3_install_nic_address_standing {
-    AddressSeenOnlyInStaleNeighbourEntry {
-      address: seen,
-      claimed_by_authority: claimed_by,
-      read_obligation: owed,
-    } =>
+    AddressSupersededByTailnetAnchor { address: seen, superseded_by: anchor, account: _ } =>
       ipv4_address_eq(a: seen, b: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 236))
-        && decl_ref_names(ref: claimed_by, module_path: "gunbc.fleet.fleet_intent_network", decl_name: "ken_host_lan_endpoint")
-        && (text(owed) != "")
+        && decl_ref_names(ref: anchor, module_path: "gunbc.fleet.fleet_host_key_enrollment", decl_name: "fleet_host_key_enrollments")
+        && length(filter(fleet_host_key_enrollments, r => host_identity_eq(a: r.host, b: operator_host_e2d4b7))) == 1
+        && host_lan_address(host: operator_host_e2d4b7) == none
     AddressConfirmed { address: _, confirmed_at: _ } => false
   }
 }
@@ -413,14 +416,13 @@ test fn witness_the_disk_capture_gap_names_the_install_admission_it_cannot_satis
   }
 }
 
-// THE NAME SIGHTING AND THE ADDRESS STANDING AGREE, and both point at the address the model now holds as
-// ken_host_lan_endpoint. Two rows about one address that disagree would be exactly the fork the register
-// exists to catch, so the agreement is asserted rather than assumed.
+// THE NAME SIGHTING AND THE ADDRESS STANDING AGREE on the one address both sightings carried. Two rows about one
+// address that disagree would be exactly the fork the register exists to catch, so the agreement is asserted rather
+// than assumed -- the supersession retired the address as a reach fact, not the sightings as history.
 test fn witness_the_lan_name_sighting_and_the_address_standing_name_one_address() -> Bool {
   match supermicro_h11ssl_unit3_install_nic_address_standing {
-    AddressSeenOnlyInStaleNeighbourEntry { address: seen, claimed_by_authority: claimed_by, read_obligation: _ } =>
+    AddressSupersededByTailnetAnchor { address: seen, superseded_by: _, account: _ } =>
       ipv4_address_eq(a: supermicro_h11ssl_unit3_lan_name_sighting.answered_with, b: seen)
-        && decl_ref_names(ref: claimed_by, module_path: "gunbc.fleet.fleet_intent_network", decl_name: "ken_host_lan_endpoint")
     AddressConfirmed { address: _, confirmed_at: _ } => false
   }
 }
@@ -605,19 +607,17 @@ test fn witness_the_edge_residue_row_splits_three_artifacts_by_state() -> Bool {
     && string_contains(s: text(row.read_obligation), pattern: "the operator's to authorize")
 }
 
-// ── THE OPERATOR'S REPORT DOES NOT OPEN THE GATE ───────────────────────────────────────────────
+// ── THE GATE OPENS ON THE FLEET'S READ, NOT ON THE OPERATOR'S REPORT ────────────────────────────
 //
 // gunbc.fleet.fleet_enrollment holds this unit's reach policy, and that arm is an EFFECT GATE: it is what
 // lets the fleet dispatch at a host (gunbc.runner.runner_connectivity_recovery::
-// host_reach_admission_for_fleet_host). The operator reported on 2026-11-16 that the three fleet access
-// principals' keys sit on this unit's ubuntu account with passwordless sudo -- and the same report puts
-// the unit's ssh answer at an address the model held as srv9's endpoint row (now retired as sold) and
-// holds now only as the dated observation gunbc.fleet.fleet_intent_network::ken_host_lan_endpoint. Nothing
-// read says WHICH machine answers there, so an effect admitted on the report could still be applied at a
-// different machine than the row names.
-// The claims here hold the line the rework drew: this host's row is refused, the transport gate is shut,
-// and the report stands in the register as an open row that names the read which would ground it. None of
-// this says the report is false; it says the model has not repeated it.
+// host_reach_admission_for_fleet_host). The operator's 2026-11-16 report put the fleet principals' keys on this
+// unit's ubuntu account, and the gate stayed shut on it, because a report is not a read. What opened it is the
+// read the register row named from its first sighting: an administrator-access read dispatched as the
+// fleet-automation principal over the unit's tailnet anchor, whose receipt the enrollment row now carries on
+// the receipt arm (gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13). These
+// claims hold that the gate is open on THAT evidence and no other: the row is on the receipt arm, not the
+// pre-receipt arm, and the receipt it carries is the very artifact the closed register row cites.
 
 fn this_unit_is_enrolled() -> Bool {
   fleet_enrollments.any(e => host_identity_eq(a: e.host, b: operator_host_e2d4b7))
@@ -628,7 +628,7 @@ fn this_unit_reaches_as_refused() -> Bool {
     host_identity_eq(a: e.host, b: operator_host_e2d4b7)
       && match e.reach_policy {
            HostKeyLoginRefused { reason: _ } => true
-           HostKeyLoginAdmitted => false
+           HostKeyLoginAdmitted { evidence: _ } => false
          })
 }
 
@@ -646,11 +646,49 @@ fn the_no_read_row_stands_open() -> Bool {
   }
 }
 
-test fn keys_reported_in_place_leave_this_unit_refused_and_the_gate_shut() -> Bool {
+fn the_no_read_row_is_integrated() -> Bool {
+  match h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat.disposition {
+    Integrated { evidence: _ } => true
+    _ => false
+  }
+}
+
+fn evidence_cites_digest(e: SightingEvidence, hex: String) -> Bool {
+  match e {
+    CitesArtifact { label: _, sha256: d } => (d.hex as String) == hex
+    CitesDeclaration { declaration: _ } => false
+    CitesHistorical { declaration: _ } => false
+  }
+}
+
+fn sighting_cites_digest(s: ConcernSighting, hex: String) -> Bool {
+  evidence_cites_digest(e: s.evidence.head, hex: hex) || s.evidence.tail.any(e => evidence_cites_digest(e: e, hex: hex))
+}
+
+// The digest the enrollment row's receipt names is cited as an artifact by the register row's sightings. A
+// receipt the register never saw, or a register closure citing a different artifact, is the drift this reds on.
+fn register_cites_receipt_digest(hex: String) -> Bool {
+  let concern = h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat
+  sighting_cites_digest(s: concern.sightings.head, hex: hex) || concern.sightings.tail.any(s => sighting_cites_digest(s: s, hex: hex))
+}
+
+fn this_unit_is_on_the_receipt_arm_the_register_cites() -> Bool {
+  fleet_enrollments.any(e =>
+    host_identity_eq(a: e.host, b: operator_host_e2d4b7)
+      && match e.reach_policy {
+           HostKeyLoginRefused { reason: _ } => false
+           HostKeyLoginAdmitted { evidence: ev } => match ev {
+             AdmittedByFleetRead { receipt: r } => register_cites_receipt_digest(hex: r.artifact_sha256 as String)
+             AdmittedBeforeReceipts { row: _ } => false
+           }
+         })
+}
+
+test fn the_fleet_read_admits_this_unit_on_its_receipt_and_closes_the_no_read_row() -> Bool {
   this_unit_is_enrolled()
-    && this_unit_reaches_as_refused()
-    && reach_gate_is_open_for_this_unit() == false
-    && the_no_read_row_stands_open()
+    && this_unit_is_on_the_receipt_arm_the_register_cites()
+    && reach_gate_is_open_for_this_unit()
+    && the_no_read_row_is_integrated()
 }
 
 // The pair cannot drift in EITHER direction. If the gate is opened -- which only a read returning
@@ -662,44 +700,6 @@ test fn an_opened_gate_dissolves_the_no_read_row_or_reds() -> Bool {
   match reach_gate_is_open_for_this_unit() {
     true => the_no_read_row_stands_open() == false && this_unit_reaches_as_refused() == false
     false => the_no_read_row_stands_open()
-  }
-}
-
-// The unit is REPORTED to answer ssh at an address the model holds only as a dated observation. The link
-// between those facts is a citation, not a paragraph: the standing must name, as a declaration, the row that
-// holds the address. It used to name srv9's endpoint row -- a claim for ANOTHER host, which made this a
-// collision; that row was retired when srv9 (spark-0c75) was sold, and the row named now is
-// ken_host_lan_endpoint, which reserves nothing. The address VALUE is not re-stated here --
-// witness_the_lan_name_sighting_and_the_address_standing_name_one_address already binds the two sightings of
-// it -- so this claim checks only the link, and retires when the lease read lands.
-test fn the_address_standing_names_the_row_that_holds_the_address() -> Bool {
-  match supermicro_h11ssl_unit3_install_nic_address_standing {
-    AddressSeenOnlyInStaleNeighbourEntry { address: _, claimed_by_authority: conflict, read_obligation: _ } =>
-      (conflict.module_path as String) == "gunbc.fleet.fleet_intent_network"
-        && (conflict.decl_name as String) == "ken_host_lan_endpoint"
-    // Once the lease/ARP read lands the standing moves to its confirmed variant and there is no
-    // competing authority left to name: the claim retires with the collision it was guarding.
-    AddressConfirmed { address: _, confirmed_at: _ } => true
-  }
-}
-
-// OBSERVATION, NOT INTENT -- the distinction the 2026-11-18 retirement rests on, stated instead of tolerated
-// as a duplicate row on one address. gunbc.fleet.fleet_intent_network::ken_host_lan_endpoint holds
-// 192.168.1.236 as a DATED LEASE OBSERVATION of this unit. Three things must stay true while that is so, and
-// this claim binds them together so a future edit cannot promote the observation by accident: the address the
-// observation carries is the SAME address this unit's standing calls unconfirmed; the standing keeps a
-// non-empty read obligation (the lease table, the in-band address read, the console-confirmed host key); and
-// the effect gate for this host is still the refusal, so the extra row buys no reach. Mark the standing
-// confirmed without doing the reads, or open the gate on the strength of this row, and this reds.
-test fn the_held_address_is_an_observation_while_the_standing_and_the_effect_gate_stay_shut() -> Bool {
-  match supermicro_h11ssl_unit3_install_nic_address_standing {
-    AddressSeenOnlyInStaleNeighbourEntry { address: seen, claimed_by_authority: held_by, read_obligation: owed } =>
-      render_ipv4_address(addr: seen) == ken_host_lan_endpoint.address
-        && decl_ref_names(ref: held_by, module_path: "gunbc.fleet.fleet_intent_network", decl_name: "ken_host_lan_endpoint")
-        && (text(owed) != "")
-        && this_unit_is_enrolled()
-        && this_unit_reaches_as_refused()
-    AddressConfirmed { address: _, confirmed_at: _ } => false
   }
 }
 
