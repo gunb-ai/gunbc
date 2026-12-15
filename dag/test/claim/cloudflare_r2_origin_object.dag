@@ -114,10 +114,6 @@ import gunbc.fabric.fabric_m0_commit {
 }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-// READS THE LIVE TREE for one reason only: the staged arm of manifest_read_of_origin_fetch needs an
-// OriginReading, and the only way to obtain one is to digest a file through the sole mint. The
-// fixture is the one every other fabric-M0 witness digests, and under the hermetic envelope its
-// digest is the canned constant -- enough for the fold's arm selection, which is what is tested.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data fixture_staged_manifest: NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/staged_manifest.txt"
@@ -130,7 +126,6 @@ fn fixture_locator(key: NonEmptyStr) -> R2ObjectLocator {
   R2ObjectLocator { endpoint: fixture_endpoint(), bucket_name: "a-bucket", key: key }
 }
 
-// THE OBJECT ADDRESS IS PATH-STYLE UNDER THE ENDPOINT HOST, AND THE JURISDICTION MOVES THE HOST.
 test fn r2_object_url_is_path_style_under_the_jurisdiction_host() -> Bool {
   r2_object_url(locator: fixture_locator(key: "fabric-m0/v1/commit/attempt-1"))
     == "https://4793d734c0b8e484dfc37ec392b5fa8a.r2.cloudflarestorage.com/a-bucket/fabric-m0/v1/commit/attempt-1"
@@ -177,9 +172,6 @@ fn last_word(words: List<String>) -> String {
   fold(words, init: "", f: (acc, w) => w)
 }
 
-// THE CREDENTIAL IS NOT AN ARGV WORD AND THE NETRC PATH IS. The builder has no parameter that could
-// carry a secret, so this asserts the positive half -- the netrc file and the SigV4 provider are
-// on the line -- and the negative half that --user, the documented argv form, is never emitted.
 test fn curl_sigv4_upload_signs_through_the_netrc_and_never_through_argv() -> Bool {
   let words = words_of_upload(precondition: PutIfAbsent)
   has_word(words: words, word: "--netrc-file")
@@ -198,9 +190,6 @@ fn first_word(words: List<String>) -> String {
   fold(words, init: "", f: (acc, w) => if acc == "" { w } else { acc })
 }
 
-// THE SIGV4 BUILDERS NAME THE 7.75 REQUIREMENT, NOT THE 7.68 FLEET PIN. curl_cli_tool still admits
-// 7.68 for download/FTPS; a host that satisfies that pin and lacks --aws-sigv4 must fail the
-// SigV4 path at the requirement, not as an opaque curl usage error.
 test fn curl_sigv4_builders_require_the_sigv4_curl_pin() -> Bool {
   match curl_aws_sigv4_cli_tool.min_version {
     Present { value: v } =>
@@ -215,9 +204,6 @@ test fn curl_sigv4_builders_require_the_sigv4_curl_pin() -> Bool {
   }
 }
 
-// THE PRECONDITION IS ONE CLOSED VALUE: create-only sends If-None-Match: *, replace-matching sends
-// If-Match with the tag verbatim (quotes included), unconditional sends neither -- and no value sends
-// both, because the two are arms of one type rather than two flags.
 test fn curl_sigv4_upload_emits_exactly_the_precondition_asked_for() -> Bool {
   let tagged = words_of_upload(precondition: PutIfMatch { tag: ObjectEntityTag { value: "\"abc\"" } })
   has_word(words: words_of_upload(precondition: PutIfAbsent), word: "If-None-Match: *")
@@ -227,8 +213,6 @@ test fn curl_sigv4_upload_emits_exactly_the_precondition_asked_for() -> Bool {
     && !has_word(words: tagged, word: "If-None-Match: *")
 }
 
-// THE TAG-REPORTING FORM ASKS curl FOR THE ETag HEADER ON A SECOND LINE AND NAMES THE 7.84 PIN; the
-// status-only form every existing consumer reads is unchanged.
 test fn the_entity_tag_report_is_a_second_write_out_line_on_its_own_pin() -> Bool {
   let tagged = argv_words(command: curl_sigv4_s3_upload_command(
     url: "https://h/b/k", local_path: "/work/obj", netrc_path: "/private/netrc" as FilePath,
@@ -247,7 +231,6 @@ fn tag_read(stdout: String) -> String {
   }
 }
 
-// THE TAG IS THE SECOND LINE; NO SECOND LINE OR AN EMPTY ONE IS NO TAG, NEVER AN EMPTY TAG.
 test fn the_entity_tag_is_read_from_the_second_line_or_is_absent() -> Bool {
   tag_read(stdout: "200\n\"abc\"\n") == "\"abc\""
     && tag_read(stdout: "200\n") == "<none>"
@@ -255,8 +238,6 @@ test fn the_entity_tag_is_read_from_the_second_line_or_is_absent() -> Bool {
     && tag_read(stdout: "412\n\n") == "<none>"
 }
 
-// WHAT A 412 MEANS IS THE PRECONDITION'S: present under If-None-Match, moved under If-Match, and not
-// this protocol at all under no precondition. The If-Match arm is the compare-and-set's lost race.
 test fn a_412_is_classified_by_the_precondition_that_was_sent() -> Bool {
   let p412 = S3Answered { status: 412, tag: none }
   (match classify_r2_put(precondition: PutIfAbsent, answer: p412, stderr: "") { Answered { answer: R2ObjectAlreadyPresent, running: _ } => true  other => false })
@@ -268,10 +249,6 @@ test fn a_412_is_classified_by_the_precondition_that_was_sent() -> Bool {
         })
 }
 
-// A 5xx on a mutation does not establish that the PUT did not commit: the store may have taken the
-// bytes before it failed to answer cleanly. So the classifier carries it as Uncertain -- open, and
-// never a licence to re-send a non-idempotent PUT (a duplicate or a lost write is the risk). Treating
-// it as ProvenNotSent would license a re-send and turn an unobserved outcome into a second write.
 test fn a_commit_ambiguous_answer_is_carried_and_is_never_a_resend_licence() -> Bool {
   let carried = classify_r2_put(precondition: PutUnconditional, answer: S3Answered { status: 502, tag: none }, stderr: "bad gateway")
   match carried {
@@ -312,8 +289,6 @@ fn not_answered(stdout: String) -> Bool {
   }
 }
 
-// THE STATUS IS READ FROM STDOUT, NOT FROM THE EXIT CODE: exit 22 with 404 on stdout is an ANSWER.
-// 000 is curl's no-status word, and anything that is not a status in range is not an answer.
 test fn s3_transfer_status_is_read_from_stdout_and_000_is_not_an_answer() -> Bool {
   answered(status: 200) && answered(status: 404) && answered(status: 412) && answered(status: 500)
     && not_answered(stdout: "000")
@@ -327,10 +302,6 @@ fn put_of(answer: S3TransferAnswer) -> Delivery<OriginPutAnswer, OriginPutUnansw
   classify_origin_put(key: "k", answer: answer, stderr: "")
 }
 
-// FOUR DELIVERY STATES, EACH REACHED FROM A FIXTURE: 2xx stored (Answered), 412 present (Answered),
-// 4xx a target refusal (Answered with a refused answer -- not a re-send licence), 5xx and no-status
-// Uncertain. The 5xx-is-uncertain arm is the discriminating one -- an earlier shape of the token mint
-// mapped every non-2xx to refused and classified a possibly-committed write as safely retryable.
 test fn origin_put_classifies_stored_present_refused_and_unknown() -> Bool {
   match put_of(answer: S3Answered { status: 200, tag: none }) {
        Answered { answer: OriginObjectStored { key: k }, running: _ } => k == "k"
@@ -358,10 +329,6 @@ test fn origin_put_classifies_stored_present_refused_and_unknown() -> Bool {
        }
 }
 
-// A CREDENTIAL THAT COULD NOT BE SHREDDED IS NEVER CLEAN, WHATEVER THE STORE SAID -- and the
-// store's verdict is not demoted to say so. The earlier shape folded the residue into the verdict's
-// cause string; a consumer that then confirmed the object by fetch published success over a leaked
-// token (gunbc#11157 review 64512). Custody is its own field, and a stored verdict stays stored.
 test fn origin_put_with_credential_residue_is_never_clean_and_keeps_its_verdict() -> Bool {
   let leaked = OriginPut { verdict: OriginPutStep { delivery: settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr }) }, credential: WriteCredentialResidueRemains { cause: "left on disk" } }
   let clean = OriginPut { verdict: OriginPutStep { delivery: settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr }) }, credential: WriteCredentialShredded }
@@ -373,14 +340,7 @@ test fn origin_put_with_credential_residue_is_never_clean_and_keeps_its_verdict(
        })
 }
 
-// RED (P1-a): an unallocated origin target is a LOCAL precondition refusal decided by the target
-// resolution -- NOT a ProvenNotSent delivery. There is no delivery to ask, so it is neither settled
-// nor open nor a re-send licence; origin_put_delivered finds nothing.
 test fn an_unallocated_origin_target_is_a_precondition_not_a_delivery() -> Bool {
-  // Drive the SAME classification put_origin_object uses for its refused arm, then read it the way the
-  // consumer does: a local refusal yields no carrier to ask, so nothing can be re-sent and the store is
-  // never credited with an answer. A red that routes the refusal into a delivery (ProvenNotSent, the old
-  // bug, or a settled Answered) makes origin_put_delivered hand back a Present and flips this claim.
   let verdict = origin_put_verdict_of_refused_target(key: "k" as NonEmptyStr, cause: "NO BUCKET ALLOCATED" as NonEmptyStr)
   match origin_put_delivered(verdict: verdict) {
     none => true
@@ -392,8 +352,6 @@ fn fetch_of(answer: S3TransferAnswer) -> OriginFetchVerdict {
   classify_origin_fetch(answer: answer, staged_path: "/staged/object", stderr: "")
 }
 
-// THE FETCH'S THREE ARMS, AND 404 IS ABSENCE ONLY BECAUSE THE ORIGIN SAID SO: a refused 403 and a
-// transport that never answered are both UNAVAILABLE, never absent.
 test fn origin_fetch_classifies_staged_absent_and_refused() -> Bool {
   match fetch_of(answer: S3Answered { status: 200, tag: none }) {
        OriginFetchStagedAt { staged_path: p } => p == "/staged/object"
@@ -417,8 +375,6 @@ test fn origin_fetch_classifies_staged_absent_and_refused() -> Bool {
        }
 }
 
-// THE COMMIT FOLD OVER A SELF-STAGING FETCH: absence reaches ManifestNotFound (which manifest_read_of
-// cannot reach), unavailability stays unknown, and a staged reading confirms.
 test fn manifest_read_of_origin_fetch_maps_each_arm() -> Bool {
   match manifest_read_of_origin_fetch(fetch: OriginObjectAbsent { key: "k" }) {
        ManifestNotFound => true
@@ -445,8 +401,6 @@ fn declared_bucket_name() -> String {
   }
 }
 
-// THE READ TARGET RESOLVES FROM THE DECLARATIONS -- account, bucket, pinned read credential -- and
-// the locator's URL is the declared bucket under the declared account, with the key as given.
 test fn origin_read_target_resolves_to_the_declared_bucket_and_read_credential() -> Bool {
   match resolve_origin_target(direction: OriginRead, key: "fabric-m0/v1/commit/attempt-1") {
     OriginTargetRefused { cause: _ } => false
@@ -463,9 +417,6 @@ test fn origin_read_target_resolves_to_the_declared_bucket_and_read_credential()
   }
 }
 
-// THE WRITE TARGET RESOLVES FROM THE DECLARATIONS -- the write twin of the read test above, which
-// the unminted-write test was retired into when run_object_write executed and its version was
-// pinned (2026-09-19). It must carry the WRITE credential, never the read one.
 test fn origin_write_target_resolves_to_the_declared_bucket_and_write_credential() -> Bool {
   match resolve_origin_target(direction: OriginWrite, key: "fabric-m0/v1/commit/attempt-1") {
     OriginTargetRefused { cause: _ } => false
@@ -478,9 +429,6 @@ test fn origin_write_target_resolves_to_the_declared_bucket_and_write_credential
   }
 }
 
-// THE UNMINTED-WRITE REFUSAL STAYS ENROLLED ON A SUPPLIED ORIGIN (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The
-// declarations no longer inhabit this arm, so the origin is a constructed value: an allocated bucket
-// whose write credential is unminted must refuse, naming the entry that mints it, and never resolve.
 test fn origin_write_target_refuses_while_the_write_credential_is_unminted() -> Bool {
   let origin = R2OriginAllocated {
     bucket: R2OriginBucket {
@@ -506,8 +454,6 @@ test fn origin_write_target_refuses_while_the_write_credential_is_unminted() -> 
   }
 }
 
-// THE WRITE GRANT CARRIES THE OBSERVED GROUP, NOT THE PINNED READ ONE, and it is the observation
-// module's id that arrives -- the builder took it as a parameter and did not author one.
 test fn r2_object_write_request_carries_the_observed_write_group_only() -> Bool {
   let request = r2_object_write_create_request(
     name: "n",
@@ -538,9 +484,6 @@ fn frontier_row_names_decl(row: FrontierRow, ref: DeclarationRef) -> Bool {
   }
 }
 
-// THE FRONTIER MOVED AND SAYS WHERE IT STANDS: the S3 endpoint row is retired (r2_object_url reaches
-// it on the executing entries), and the write-mint admission row and the observed-write-id row both
-// retired when run_object_write executed and the write credential was pinned (2026-09-19).
 test fn r2_origin_object_frontier_rows_reflect_the_executed_evidence() -> Bool {
   frontier_rows_well_formed(rows: cloudflare_r2_frontier_rows)
     && frontier_rows_well_formed(rows: cloudflare_r2_supplier_frontier_rows)
@@ -555,9 +498,6 @@ test fn r2_origin_object_frontier_rows_reflect_the_executed_evidence() -> Bool {
          row: row, ref: decl_ref(module_path: "gunbc.cloudflare.r2_permission_group_observe", decl_name: "cloudflare_r2_bucket_item_write_observed_permission_group_id")))
 }
 
-// A STAGING RESIDUE IS CARRIED OUT OF THE FETCH beside a confirmed reading and beside an unreadable
-// staged file alike, and neither arm's outcome absorbs it: the reading still confirms, the
-// unavailable cause still names the read, and the residue names the directory that was not removed.
 test fn a_staging_residue_is_carried_out_of_the_fetch_on_both_staged_arms() -> Bool {
   match read_origin_staged_file(staged_path: fixture_staged_manifest) {
     OriginReadingUnavailable { staged_path: _, cause: _ } => false
@@ -588,8 +528,6 @@ test fn a_staging_residue_is_carried_out_of_the_fetch_on_both_staged_arms() -> B
   }
 }
 
-// THE DISCRIMINATING CONTROL: a removed directory is carried out as Removed, not as a residue, so
-// the residue above is the release's answer and not a constant of the fold.
 test fn a_released_staging_directory_is_carried_out_as_removed() -> Bool {
   match origin_fetch_of_staged(key: "k", read: OriginReadingUnavailable { staged_path: "/tmp/stage.X/object", cause: "unreadable" }, released: R2StagingRemoved).staging {
     R2StagingRemoved => true

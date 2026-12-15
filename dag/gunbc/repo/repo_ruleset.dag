@@ -110,57 +110,9 @@ import std.goal_assessment {
   inspect_goal,
 }
 
-// WHAT THIS MODULE IS FOR, AND WHY IT IS NOT A DOCUMENTATION FIX.
-//
-// gunbc.design_document::ci_contract_blocks states, as the fact the whole two-lane split turns on, that
-// this repository's `passing CI` ruleset is active, carries no bypass actors, and names exactly one
-// required status check -- gunbc.required_ci_contract_epoch required_ci_context_name. Until this
-// module, that sentence was the ONLY place the fact lived on our side of the boundary. The setting
-// itself was a hand-maintained web form: no authority declared it, nothing read it back, and
-// nothing in the tree went red if it changed. The required job in
-// gunbc.witness.compiler_gate_workflow exists precisely because a required context is produced by a
-// JOB and a second job's check is not required -- which means the safety of that whole design rests
-// on a value nobody in this repository could observe.
-//
-// That is the specification-without-execution failure gunbc.design_argument::fail_closed names, at the outermost
-// boundary the project has: a claim about the world, typed nowhere, checked by nothing. A prose
-// sentence is not a consumer. If someone adds a second required context, removes the one that
-// gates, flips enforcement to `evaluate`, or grants a bypass role, every gate inside this
-// repository stays green while nothing it produces can block a merge any more.
-//
-// This module binds the repository subject to std.goal_assessment `inspect_goal`: DESIRED state is
-// declared, the live state is OBSERVED without reference to it, and the two are ASSESSED. `verify`
-// remains inspect-only. `converge` is the operator ceremony that may Apply a whole-ruleset PUT
-// when the bypass-actor roster was OBSERVED, then read back; an unobservable roster is Refuse,
-// never an assumed empty list. The first live Apply is the operator's -- workers do not actuate.
-//
-// DISSOLVE-ON for #10204, still a capability not a PR number: GitHub's ruleset PUT is
-// whole-document and takes `bypass_actors` as a replacement list. `converge` Applies that PUT
-// only when the roster was OBSERVED, then reads back; an unobservable roster is Refuse.
-// What this still does not discharge: a write that can change rules without supplying a
-// replacement roster (so an unread grant cannot be destroyed as a side effect of a timeout
-// bump). A PUT that preserves the roster but cannot read it back afterwards also fails the
-// trigger. #10204 merging is not the trigger.
-//
-// THE ONE FACT THAT STOPS BEING A NICKNAME. The required context's name is
-// gunbc.required_ci_contract_epoch required_ci_context_name -- the same row the emitted required job
-// uses as its id (compiler_gate_required_job_id / witness_floor_workflow_job_id). Before this
-// module those were two strings that happened to agree; now they are one fact read in two
-// directions, so renaming the job cannot leave the ruleset naming a context nothing publishes
-// (gunbc.design_argument::single_authority). That failure mode is specifically quiet: a required context that no job
-// publishes leaves the check permanently pending rather than red.
-
-// WHY THE RULESET IS ADDRESSED BY ID RATHER THAN BY NAME. GitHub's update endpoint is
-// PUT /repos/{owner}/{repo}/rulesets/{ruleset_id}; the name is a mutable label and two rulesets may
-// carry the same one. The id is the identity the API itself uses, so addressing by it is what makes
-// "the ruleset we assess" and "the ruleset GitHub serves" the same subject rather than two
-// lookups that happen to agree. The name is still declared and still verified -- a live ruleset at
-// this id under a different name is drift this module reports, not a subject it silently accepts.
 data gunbc_passing_ci_ruleset_id: Int = 16178731
 data gunbc_passing_ci_ruleset_name: String = "passing CI"
 
-// THE ONE REQUIRED CONTEXT, DERIVED. See the module annotation: this is the required job's id,
-// not a second spelling of it.
 fn witness_floor_required_check_identities() -> List<String> {
   append(
     [witness_floor_workflow_job_id],
@@ -183,27 +135,11 @@ fn desired_required_contexts() -> List<String> {
 data desired_ruleset_enforcement: RulesetEnforcement = RulesetActive
 data desired_ruleset_target: RulesetTarget = BranchTarget
 
-// STRICT IS FALSE AND THAT IS A DECLARED POSITION, NOT AN OMISSION. A strict policy requires every
-// branch to be up to date with the base before merging, which re-runs the ~30-minute floor for
-// every pull request behind a merge. The merge queue is MergeQueueSignedOff and projected; that is
-// the construction that establishes the same invariant without that cost. Declaring false here
-// states the current position so that turning it on is a visible edit to this row rather than a
-// web-form change nobody sees.
 data desired_strict_required_status_checks_policy: Bool = false
 data desired_do_not_enforce_on_create: Bool = false
 
 data desired_ruleset_bypass_standing: ReaderBypassStanding = ThisReaderCannotBypass
 
-// THE PUT IS WHOLE-RULESET. deletion and non_fast_forward protect history; required_status_checks
-// gates; merge_queue is projected only from MergeQueueSignedOff. Sending a subset would DELETE
-// the rest (extdeps.github.rulesets Update), which is the read-modify-write hazard a desired-state
-// authority exists to remove.
-// THE TYPE ROSTER IS DERIVED FROM THE RULES AND IS NO LONGER A SECOND LIST BESIDE THEM. It was
-// authored as a literal `[DeletionRule, NonFastForwardRule, RequiredStatusChecksRule]` that a human
-// kept in agreement with `desired_ruleset_rules` -- one fact with two authorities, agreeing by
-// diligence. Anything reading the roster to reason about what converge SENDS was therefore reading
-// a proxy that coincided with its subject rather than being derived from it, and a rule added to
-// the projection without a matching hand-edit here would have been invisible to every such reader.
 fn desired_ruleset_rule_types() -> List<RulesetRuleType> {
   ruleset_rule_types(rules: desired_ruleset_rules())
 }
@@ -213,21 +149,6 @@ fn desired_required_status_checks() -> List<RequiredStatusCheckWire> {
     required_status_check_row(context: c, integration_id: github_actions_app_integration_id))
 }
 
-// CREATION AND LINEAR HISTORY JOIN THE PROJECTION (operator direction 2026-09-17), AND `update` IS
-// DELIBERATELY NOT AMONG THEM. Restrict-creations matches ~DEFAULT_BRANCH, so it forbids re-creating
-// main rather than making a branch; require-linear-history states at the ref's own grain the shape
-// squash-through-the-queue already produces.
-//
-// RESTRICT-UPDATES IS THE ONE THAT WAS ASKED FOR AND REFUSED, and the reason is a mechanism rather
-// than a preference: the merge queue lands by UPDATING this ref -- it builds gh-readonly-queue/*
-// compositions and then advances main to one -- and neither GitHub's available-rules page nor its
-// merge-queue page says the queue is exempt from a rule that limits updates to bypass actors. Adding
-// it could therefore stop every landing in the repository, and it would buy almost nothing: a direct
-// push to main must already satisfy the required context (gunbc.required_ci_contract_epoch
-// required_ci_context_name) and the merge_queue rule. The
-// operator ruled on 2026-09-17 to leave it off until that interaction is established, not to forbid
-// it; establishing it is a live observation of one queue landing under the rule, which is a change
-// with a receipt rather than a paragraph.
 fn desired_ruleset_rules_without_queue() -> List<RulesetRuleWire> {
   [
     parameterless_rule(t: CreationRule),
@@ -266,19 +187,6 @@ fn desired_ruleset_conditions() -> RulesetConditionsWire {
   ref_name_conditions(include: [default_branch_ref_alias], exclude: [])
 }
 
-// THE MERGE QUEUE IS SIGNED DESIRED STATE; THE SIGN-OFF IS THE TYPE, NOT A COMMENT.
-//
-// Strict is false BECAUSE the merge queue is the construction that establishes the same
-// invariant without re-running the floor for every pull request behind a merge. That used to
-// name a remedy no declaration carried. The queue is now MergeQueueSignedOff;
-// `desired_ruleset_rules` projects `merge_queue_rule_from_policy` from the SignedOff policy,
-// and only then. `converge` may PUT that projection. Flipping back to Unsigned drops the rule
-// from the projection rather than leaving a web-form queue as desired-by-omission.
-// EVERY PARAMETER GITHUB REQUIRES, NOT A BOOLEAN. A `merge_queue_required: Bool` would say "queue
-// on" while seven unmodeled parameters decided what the queue DOES -- provider defaults standing as
-// a second authority beside our own declaration, which is the fork gunbc.design_argument::single_authority forbids. So the
-// policy is the complete documented parameter set of the merge_queue rule; there is no field left
-// to a default.
 type MergeQueuePolicy {
   grouping_strategy: MergeQueueGroupingStrategy
   merge_method: MergeQueueMergeMethod
@@ -301,79 +209,12 @@ type BypassRosterDesire
       restoration: DissolutionCondition,
     }
 
-// THE PROPOSED SETTINGS, EACH DERIVED RATHER THAN PICKED.
-//
-// grouping_strategy ALLGREEN: HEADGREEN admits an entry on the head entry's result alone, which
-// re-opens the joint-failure class the queue is being proposed to close -- two changes each green
-// against a base the other never existed on. ALLGREEN is the only strategy that makes the queue's
-// guarantee the one this repository needs.
-//
-// merge_method SQUASH: the repository allows squash only (read live 2026-09-03: allow_squash_merge
-// true, allow_merge_commit and allow_rebase_merge both false), and the queue merges as the app, so
-// a queue configured to MERGE would compose merge commits past a repository setting that forbids
-// them. SQUASH is what keeps the queue's publication the same shape as the one this repository
-// already documents.
-//
-// check_response_timeout IS DERIVED FROM THE FLOOR'S OWN ENVELOPE AND IS NOT A CONSTANT HERE. It
-// reads gunbc.witness.witness_floor_workflow witness_floor_lane_timeout and adds a declared margin, both as Minute.
-// A queue whose response timeout is BELOW the repository's execution envelope manufactures queue
-// failures out of runs that were going to pass: it dequeues green work for being slow, and the
-// author of the next timeout bump would have no way to know a second number tracked the first.
-// Transcribing 180 here would have been exactly that second authority, so the number is read from
-// the row that owns it -- and the witness asserts the ordering rather than the value, so raising
-// the floor's timeout cannot silently invert it.
-//
-// THE ENTRY COUNTS ARE THE OPERATOR'S CHOICE, and they moved twice: the commissioning 1s, then
-// build 3 / merge 1 / wait 1 on 2026-09-13, then batching on 2026-09-17 -- build 5, merge groups of
-// 2 to 8, wait 10 minutes for the minimum. What batching buys is throughput per composed run; what
-// it costs is attribution, because a red group names up to eight pull requests rather than one. That
-// cost is bounded by the grouping strategy above rather than by the counts: under ALLGREEN every
-// entry's own checks must pass, so a group that lands vouches for each member, and a group that
-// fails is re-split by the queue rather than landing a member nothing judged.
-//
-// Re-derive live parameters with github.Rulesets.Get / `verify`, not a transcribed GET snapshot: the
-// declared values are what `converge` will PUT, and the live ones are whatever the web form last
-// held.
-// The margin covers queue-side scheduling either side of the check itself -- the composition being
-// built and the result being reported -- which is time the floor's own job timeout does not bound.
 data merge_queue_response_margin: Minute = minute(count: 30)
 
 fn merge_queue_check_response_timeout() -> Minute {
   measure_add(a: witness_floor_lane_timeout, b: merge_queue_response_margin)
 }
 
-// THE CONTENTION THIS PROPOSAL TARGETS IS MEASURED, NOT ARGUED FROM FIRST PRINCIPLES, AND THE
-// INSTRUMENT IS NAMED RATHER THAN ITS OUTPUT TRANSCRIBED. Re-derive over any window with:
-//
-//   git log origin/main --since='12 hours ago' --oneline | wc -l
-//   git log origin/main --since='12 hours ago' --oneline -- docs/design-failure-modes.md | wc -l
-//   git log origin/main --since='12 hours ago' --format='%h %ad' --date=format:'%H:%M' -- docs/design-failure-modes.md
-//
-// Run on 2026-09-04 against origin/main it reported 48 landings, of which 14 touched
-// `docs/design-failure-modes.md` -- a generated projection whose merge driver REFUSES whenever both
-// sides changed it since the base. THE REFUSAL IS CERTAIN ONLY WHEN BOTH SIDES MOVED, and that is a
-// conditional rather than a universal: a branch that touched the projection collides only once main
-// also touches it, which the same command puts at 14 of 48 landings rather than at certainty. A
-// branch that lands quickly may never collide, and one was open beside this measurement that never
-// did. What the rate governs is EXPOSURE: the probability of a collision grows with how long a
-// branch stays open against that churn, so the cost falls on exactly the branches that wait --
-// which is every branch waiting on a queue position. The last three intervals from that same
-// command were 06:44, 08:08, 08:17.
-//
-// THE NUMBER THAT DECIDES IT IS NOT THE RATE BUT ITS RELATION TO THE VALIDATION TIME. When the
-// interval between collisions falls below the time to get a resolved head through the required
-// aggregate, resolving promptly CANNOT WIN: every resolution is obsolete before the run that would
-// validate it finishes, and resolving faster makes it worse, because each attempt is a new head, a
-// fresh queue position, and a fresh set of voided approvals. Three lanes were in that state
-// simultaneously on the date above, and one branch ran six regenerate-then-remerge cycles and
-// converged zero times.
-//
-// A QUEUE IS EXACTLY THE MECHANISM THAT DISSOLVES THAT, and this is the argument for the proposal
-// rather than a complaint about the file: serialised landing resolves each conflict ONCE, against a
-// base that cannot move underneath the resolution while it is being validated. The alternative
-// available without a queue -- resolve once, at the moment of landing, and let the branch sit behind
-// its base until then -- is the same discipline enforced by hand, which is why it works and why it
-// does not scale past the lanes willing to observe it.
 fn merge_queue_timeout_below_floor(policy: MergeQueuePolicy) -> Bool {
   minute_count(policy.check_response_timeout) <= minute_count(witness_floor_lane_timeout)
 }
@@ -414,11 +255,6 @@ fn desired_bypass_actors() -> List<RulesetBypassActor> {
   }
 }
 
-// THE DECLARED GOAL AS ONE VALUE. The desired side used to be reached by nullary calls from inside
-// the comparison folds, which is how a goal travels without being a parameter: the fold and its
-// caller could not disagree only because they both called the same function, and nothing in the
-// shape said the assessment was ABOUT this goal. std.goal_assessment hands the goal to the assessor
-// now, so the value it compares against is the value its result reports.
 type RepositoryRulesetGoal sole_constructor {
   policy: MergeQueuePolicy?
   rules: List<RulesetRuleWire>
@@ -453,14 +289,6 @@ fn desired_merge_queue_standing() -> MergeQueueStanding {
   }
 }
 
-// THE READ IS AN OBSERVATION WITH FOUR OUTCOMES, NOT A RULESET OR NOTHING. A ruleset that could not
-// be read is not a ruleset with no rules, and the three ways a read fails do not share a remedy: a
-// status refusal means a remote authority answered and its body usually says why; a transport
-// refusal means nothing was answered at all, so nothing about the ruleset has been learned; an
-// undecodable body means an answer arrived that this module could not read, which is a contract
-// fault rather than an access one. Collapsing any of them into an empty observation would report
-// "no required context" for "we could not look", and this module's whole verdict turns on that
-// distinction -- the empty-observation narrow DESIGN names.
 type RulesetReadRefusal
   = RulesetReadStatusRefused { status: HttpStatus, body: String }
   | RulesetReadTransportRefused { cause: NonEmptyStr }
@@ -536,11 +364,6 @@ fn observe_repo_ruleset(owner: String, repo: String, ruleset_id: Int) -> Ruleset
   }
 }
 
-// EVERY WAY THE LIVE RULESET CAN DISAGREE WITH DESIRED, AS A VALUE. A Bool verdict here would be
-// the collapse DESIGN keeps recording: "the ruleset is wrong" carries no remedy, and the remedies
-// differ completely -- a missing context is fixed by a write, a granted bypass role is fixed by a
-// person, and an unrecognized enforcement string means GitHub's vocabulary moved and this module's
-// reading is no longer established.
 type RulesetDivergence
   = RulesetNameDrift { observed: String }
   | RulesetEnforcementDrift { observed: String }
@@ -585,24 +408,6 @@ fn target_divergences(observed: RulesetTarget) -> List<RulesetDivergence> {
   }
 }
 
-// BYPASS IS READ THROUGH current_user_can_bypass AND THAT IS READER-RELATIVE, WHICH IS STATED
-// RATHER THAN GLOSSED. GitHub answers this field for the identity that made the request, so a
-// `never` here establishes that THIS reader cannot walk past the rule, not that no actor anywhere
-// can. It is still the strongest signal the read returns -- an administrator token reading `never`
-// means no bypass role covers an administrator -- and it is strictly better than the previous state
-// of no observation at all. The honest bound: a bypass role granted to an actor this module never
-// authenticates as would not be seen here, and closing that needs the bypass_actors roster, which
-// GitHub omits from the response entirely when it is empty rather than sending [].
-//
-// AND THE NON-`never` ARMS ARE NAMED RATHER THAN WILDCARDED, which review 56496 caught this
-// function getting wrong. A single `_` arm emitting one static sentence was total over the type
-// and blind one level down -- exactly the pattern the rest of this module is written to avoid.
-// Three facts sat under it with three different remedies: `pull_requests_only` and `always` are
-// real, DIFFERENT bypass grants (revoke the role -- and which role differs), while an
-// unrecognized standing means GitHub's vocabulary moved and this module's reading is no longer
-// established, whose remedy is to extend the parser and re-establish the read. Collapsing the
-// third into the first two would report a granted bypass for an unread one, and the `raw` GitHub
-// actually sent -- the only thing that says what to extend the parser WITH -- was discarded.
 fn bypass_divergences(observed: ReaderBypassStanding) -> List<RulesetDivergence> {
   match observed {
     ThisReaderCannotBypass => []
@@ -625,15 +430,6 @@ fn rule_presence_divergences(observed: List<RulesetRuleType>) -> List<RulesetDiv
   })
 }
 
-// THE UNEXPECTED DIRECTION, WHICH WAS MISSING AND IS NOT COSMETIC. The fold above answers "is
-// every rule we declared present". Nothing answered "is every rule present one we declared", and
-// a WHOLE-RULESET REPLACE is what such a projection is for: under any writer consuming it, a rule
-// that exists live and is absent from desired_ruleset_rules is DELETED, with no divergence
-// reported before or after, because the read-back compares against the same desired that dropped
-// it. That is the
-// read-modify-write hazard the module annotation says a desired-state authority exists to remove,
-// left open in the one direction nobody had a live example of -- until the merge queue became a
-// rule this repository might carry.
 fn rule_unexpected_divergences(observed: List<RulesetRuleType>) -> List<RulesetDivergence> {
   fold(observed, init: [], f: fn(acc, got) {
     let label = ruleset_rule_type_wire_label(t: got)
@@ -645,21 +441,6 @@ fn rule_unexpected_divergences(observed: List<RulesetRuleType>) -> List<RulesetD
   })
 }
 
-// THE REPORTING HALF FOR ACTORS, WHICH verify HAD NO WAY TO SEE. `observation_divergences` bound
-// the roster to `_`, so an undeclared bypass actor was invisible to verify even after converge
-// learned to refuse on it -- the refusal stops the write, and nothing told anyone the grant was
-// there. The rule side has both halves (`RulesetRuleUnexpected` reported, actuation refused) and
-// this is that pair completed for actors.
-//
-// AN UNOBSERVED ROSTER IS NOT SILENT AND IS NOT A DIVERGENCE EITHER, and the second half of that
-// sentence is what changed when this module moved onto std.goal_assessment. "We could not see
-// whether a bypass exists" and "no bypass exists" are the distinction this module's
-// reader-versus-roster split was built to keep -- but the earlier repair kept it by adding a
-// RulesetBypassRosterUnobserved arm to the DIVERGENCE coproduct, which kept the fact visible by
-// misfiling it: an unread fact reported as a proved mismatch. It is now an unknown
-// (`ruleset_unknowns`), it reaches GoalIndeterminate rather than GoalDiverged, and the arm it used
-// to occupy no longer exists, so the misfiling has no spelling. This function answers only the
-// half it can prove.
 fn bypass_actor_identity(a: RulesetBypassActor) -> String {
   concat(concat(concat(a.actor_type, "/"), to_string(a.actor_id)), concat(" mode=", a.bypass_mode))
 }
@@ -691,43 +472,12 @@ fn bypass_actor_unexpected_divergences(roster: BypassActorRosterObservation) -> 
   }
 }
 
-// A LIVE RULE THIS PROJECTION CANNOT EXPRESS IS REPORTED, AND `converge` REFUSES APPLY.
-// Applying desired DESTROYS it. `merge_queue_put_plan` is not reached while
-// `RulesetRuleUnexpected` (or an undeclared bypass actor) is in the observation.
-// THE WALL READS THE PROJECTED RULES THEMSELVES, NOT A ROSTER THAT TRACKS THEM.
-//
-// Its first form asked whether `desired_ruleset_rule_types()` contained a merge_queue entry. That
-// question was answerable without ever touching what the projection carries: the roster was a second
-// hand-maintained list, so the check passed or failed on the agreement between two authorities
-// rather than on the projection. Even with the roster now derived, a rule TYPE says nothing about
-// the seven parameters that decide what the queue actually does -- a merge_queue rule projected
-// with the wrong strategy, or with a parameter missing, carries the right type and the wrong queue.
-//
-// So the subject is the rule list, and it is read with `merge_queue_standing` -- THE SAME READER
-// THAT INTERPRETS THE LIVE GET. That is gunbc.design_argument::closed_grounded_substrate's one-grammar-both-directions applied to
-// this module: the projection is judged by the identical procedure that judges the live ruleset, so
-// "the signed policy is in force" and "the signed policy will be sent" cannot drift into two
-// different questions with two different answers. Every arm of the reader becomes a located
-// refusal, and per-field drift is reported as the field, the declared value and the projected one.
 type SignedProjectionRefusal
   = NoQueueRuleProjected
   | ProjectedQueueParametersIncomplete { missing: List<String> }
   | ProjectedQueueAmbiguous { count: Int }
   | ProjectedQueueSettingDrift { field: String, declared: String, projected: String }
 
-// THE COMPARISON IS AGAINST THE RAW WIRE FIELDS OF THE PROJECTED RULE, NOT AGAINST A VALUE LIFTED
-// OUT OF IT. `merge_queue_standing` exists to interpret a ruleset READ, and reusing its output here
-// would compare the policy to the result of a parse rather than to what the PUT carries -- a second
-// representation between the guard and its subject, which is the same defect as the roster one
-// layer down. So this walks the projected `RulesetRuleWire` list itself and compares each declared
-// setting, rendered to the spelling GitHub is sent, against the exact optional the serializer will
-// receive. The policy side goes THROUGH the wire labels for the same reason: a declared
-// `AllGreenGrouping` and a projected "ALLGREEN" are only comparable in one vocabulary, and the
-// upstream's own spelling is the one that lands in the body.
-//
-// ITS STRUCTURE MIRRORS `merge_queue_standing` DELIBERATELY -- absent, ambiguous, incomplete, then
-// the field walk -- because the two must agree about what a well-formed projection is even though
-// they answer different questions. Where they would disagree, the disagreement is the finding.
 fn projected_queue_drift(policy: MergeQueuePolicy, rules: List<RulesetRuleWire>) -> List<SignedProjectionRefusal> {
   let matched = filter(rules, r => rule_is_merge_queue(rule: r))
   if length(matched) == 0 {
@@ -845,22 +595,6 @@ fn signed_desire_projection_refusal_for(
   }
 }
 
-// THE DELETE HAZARD, KEPT AS THE STANDING IT IS RATHER THAN AS TWO FUNCTIONS NOTHING CALLS.
-//
-// Two helpers stood here -- bypass_roster_projection_refusal and merge_queue_projection_refusal --
-// each answering "may converge actuate at all" with one refusal. Both already recorded, in their
-// own annotations, that no production path called them: their consumer was the whole-ruleset
-// actuate root, and world convergence had already replaced it. They were kept alive by the claims
-// that read them, which is the unconsumed-declaration state gunbc.design_argument::consumption reds, and this
-// migration deletes the last thing that could be mistaken for their consumer.
-//
-// THE FACT THEY CARRIED IS NOT DELETED WITH THEM. `desired_ruleset_rules` still does not
-// project undeclared rules; a whole-ruleset PUT of that list would DELETE them. `converge`
-// sends `desired_bypass_actors` as a replacement list when the roster was OBSERVED, and
-// Refuses when it was not -- treating unavailable as empty would let an empty observation
-// decide a destructive write. What #10204 still names: a write that can change rules without
-// replacing an unread roster.
-
 fn ref_name_divergences(include: List<String>, exclude: List<String>) -> List<RulesetDivergence> {
   let want = [default_branch_ref_alias]
   let include_ok = length(include) == length(want)
@@ -976,10 +710,6 @@ fn merge_queue_setting_drifts(
   )
 }
 
-// THE UNSIGNED ARM IS NOT SILENT ABOUT A LIVE QUEUE. Unsigned + absent is no divergence.
-// Unsigned + PRESENT means a web-form queue while the desire is still a proposal, so it is
-// reported. This repository's desire row is MergeQueueSignedOff; the arm remains so that
-// coproduct stays closed.
 fn merge_queue_divergences(policy: MergeQueuePolicy?, observed: MergeQueueStanding) -> List<RulesetDivergence> {
   match observed {
     MultipleMergeQueueRules { count: n } => [MergeQueueRuleAmbiguous { count: n }]
@@ -1128,11 +858,6 @@ fn observation_divergences(goal: RepositoryRulesetGoal, observation: RulesetObse
   }
 }
 
-// THE RECONCILE PLAN IS COMPUTED FROM THE OBSERVED CONTEXT ROSTER AND IS WHAT DECIDES WHETHER TO
-// WRITE. It is not a second opinion beside the divergence list: the divergences answer "is the live
-// ruleset what we declared", across every field; the plan answers "does the context roster need an
-// apply", which is the only part of the subject this module can actuate. A bypass role is a real
-// divergence with no apply.
 fn observed_required_checks(standing: RequiredStatusCheckStanding) -> List<RequiredStatusCheckWire> {
   match standing {
     NoRequiredStatusChecksRule => []
@@ -1188,60 +913,10 @@ fn converged_evidence_of(
   }
 }
 
-// THE SUBJECT IS THE REPOSITORY; THE REQUEST IS WHICH RULESET TO READ. These were one fused record
-// until the recut, and fusing them is what let the first version of this binding pass the SAME value
-// as both subject and request -- a "request" that repeated the subject verbatim, carrying nothing
-// about the read and making std.goal_assessment's claim (a refusal says which read was attempted)
-// vacuous for this binding while the receipt still reported one. Split, each argument answers its
-// own question and neither can stand in for the other.
 type RulesetReadRequest sole_constructor {
   ruleset_id: Int
 }
 
-// WHAT REPLACED THE FIVE HELD STANDINGS, AND WHY THE REPLACEMENT IS SMALLER RATHER THAN RICHER.
-//
-// This module used to answer through gunbc.world_converge, whose handler had an `apply` stage. It
-// had no writer and never will have one at this rung, so the binding supplied an actuator whose
-// every arm was a refusal, and the refusal vocabulary grew to carry the reasons that actuator
-// declined: an unbound realization, a live rule a PUT would delete, a bypass roster a PUT would
-// overwrite. Those are facts about a WRITE THAT DOES NOT EXIST. Modelling read-only policy as an
-// actuator that always refuses is the parallel-authority tell gunbc.design_argument::how_to_work names, and it cost
-// a real distinction: because the hold arms were ordered above the drift, an unreadable bypass
-// roster SUPPRESSED the drift list, so an operator was told the roster could not be read and never
-// told the enforcement had also changed.
-//
-// The replacement asks the only question a reader can answer -- does the live ruleset satisfy the
-// declared goal -- through std.goal_assessment `inspect_goal`, and the five held standings
-// redistribute onto the three facts they always were:
-//
-//   the read failed entirely            -> the observation layer (RulesetReadRefusal)
-//   the desire disagrees with itself    -> RulesetUnknown on THAT dimension only: the goal states
-//                                          the merge queue twice and the two disagree, so which one
-//                                          is the desire is undetermined -- and every OTHER
-//                                          dimension is still compared
-//   the roster could not be read        -> RulesetUnknown: reached, unread, and now carried
-//                                          ALONGSIDE the proved drift instead of hiding it
-//   the live state differs              -> deviations, each already located by render_divergence
-//
-// TWO CAUSES ARE DELETED RATHER THAN MOVED, which is the point of a replacement migration.
-// RepositoryRulesetActuationRealizationUnbound said "no admitted writer exists" -- that was
-// true of `verify` and is false of `converge`. RepositoryRulesetUnexpectedLiveRule said a live
-// rule this projection cannot express blocks the write; that is `RulesetRuleUnexpected`, and
-// `converge` Refuses Apply rather than PUTting a document that would delete it.
-//
-// WHAT IS PRESERVED: every state that made `verify` exit non-zero still does. `converge` adds
-// Apply (whole-ruleset PUT + readback) and Refuse (unobservable roster, below-floor timeout,
-// undeclared live rule or bypass actor, unreadable readback).
-//
-// #10204: `verify` is inspect-only. `converge` writes when the roster was observed. The
-// remaining capability is a write that can change rules without supplying a replacement
-// bypass list, plus readback that the unread roster survived. The trigger is that capability,
-// not the merge of this change.
-
-// THE ONE UNKNOWN THIS ASSESSMENT CAN REACH. It is a property of the CREDENTIAL rather than of the
-// moment -- under the token this repository holds, a live ruleset GET omits bypass_actors on every
-// read, and GitHub omits that field both when the roster is empty and when the reader may not see
-// it -- so a retry cannot discharge it and it must never be read as "no actors".
 type RulesetUnknown
   = RulesetBypassRosterUnobservable { reader: NonEmptyStr, detail: NonEmptyStr }
   | RulesetMergeQueueDesireSelfInconsistent { detail: NonEmptyStr }
@@ -1272,34 +947,6 @@ fn observation_unknowns(observation: RulesetObservation) -> List<RulesetUnknown>
   }
 }
 
-// THE ASSESSOR, AND THE ONLY PLACE THE GOAL IS READ.
-//
-// IT HAS NO SHORT-CIRCUIT, AND THAT IS THE SECOND HALF OF THIS MIGRATION RATHER THAN A DETAIL.
-// An earlier revision answered `signed_desire_projection_refusal` FIRST and returned a whole-
-// assessment refusal, so a defect in ONE dimension of the desire suppressed the comparison of
-// every other -- a live enforcement, target, name or required-context drift went unreported
-// because of a merge-queue projection gap that has nothing to do with any of them. That is the
-// exact ordering harm this branch deleted the actuation holds to fix, reproduced one layer down
-// on the arm that was left, and it is the class rostered as
-// gunbc.recurring_failure_mode.read_only_policy_bound_as_an_actuator_that_only_refuses. The helper
-// it called still carried actuation prose -- "Refusing rather than actuating" -- which is what it
-// was written for; that sentence is gone with the actuation. Review 62287 found it.
-//
-// SO THE PROJECTION GAP IS AN UNKNOWN ON ONE DIMENSION, and it is genuinely unknown rather than
-// merely awkward: the goal states the merge-queue desire TWICE -- once as the signed policy, once
-// as the rules wire the projection carries -- and when those two disagree, WHICH ONE IS THE GOAL is
-// undetermined. `merge_queue_divergences` can still compare the live queue against the signed
-// policy, so the dimension is not unassessable for want of a comparison; it is unassessable for
-// want of an unambiguous goal. Every other dimension is unaffected and is still compared.
-//
-// THERE IS THEREFORE NO WHOLE-ASSESSMENT REFUSAL LEFT FOR THIS SUBJECT, and the type says so:
-// AssessRefusal is std.error_primitives Never, which has no constructor. That is not a placeholder --
-// it is the claim, checked, that no state of this subject leaves its inputs incomparable. The arm
-// stays in `verify`'s match because the coproduct is closed, and it is unreachable by
-// construction rather than by convention.
-//
-// Deviations and unknowns go to the mint together and the mint decides the arm: unknowns outrank
-// deviations, and the deviations survive into GoalIndeterminate rather than being dropped.
 fn ruleset_assess(
   goal: RepositoryRulesetGoal,
   observed: RulesetObservation,
@@ -1314,13 +961,6 @@ fn ruleset_assess(
   )
 }
 
-// The goal's own self-consistency on the merge-queue dimension, read from the two places the desire
-// states it. This is a fact about the DESIRE and not about the live ruleset, which is why it does
-// not come from the observation.
-//
-// IT TAKES THE POLICY AND THE RULES AS OPERANDS RATHER THAN READING THE DECLARED ROWS ITSELF.
-// The corpus is SignedOff with a projected merge_queue rule, so a nullary fold over those rows
-// would never reach the Present-vs-missing-rule arm. The RED is a fixture (review 62379).
 fn merge_queue_desire_unknowns(
   policy: MergeQueuePolicy?,
   rules: List<RulesetRuleWire>,
@@ -1332,8 +972,6 @@ fn merge_queue_desire_unknowns(
   }
 }
 
-// THE OBSERVER, WHICH DOES NOT RECEIVE THE GOAL. It takes the subject and reads; nothing about the
-// desired ruleset reaches it, so it cannot narrow what it looks at to what the desire mentions.
 fn observe_repo_ruleset_attempt(
   subject: Repository,
   request: RulesetReadRequest,
@@ -1384,21 +1022,6 @@ fn render_unknowns(us: List<RulesetUnknown>) -> String {
   join(map(us, u => render_unknown(u: u)), "; ")
 }
 
-// The repository binding. There is no mutating entry point beside it, and -- unlike the shape it
-// replaces -- there is no stage that could become one by having its refusal edited: this closure
-// carries an observer and an assessor and nothing else.
-//
-// EVERY NON-SATISFIED ARM EXITS FAILURE, and each renders the located facts it holds rather than a
-// summary. The indeterminate arm renders BOTH sides deliberately: the unknown says what could not
-// be read, and the drift beside it is what the previous shape suppressed.
-//
-// THE GoalAssessmentRefused ARM BELOW IS UNREACHABLE BY CONSTRUCTION, not by convention: this
-// assessment instantiates AssessRefusal at std.error_primitives Never, which has no constructor
-// anywhere, so no value can arrive there. It is written because the coproduct is CLOSED -- the
-// property that makes a fifth assessment arm a compile error rather than a silent fall-through --
-// and its reason is stated here rather than beside it because gunbc.design_argument::source_annotations models annotations
-// at module-item grain only. An annotation inside a body is a parse refusal, which is how this
-// note came to be here.
 fn verify() -> ProcessExit {
   match inspect_goal(
     subject: gunbc_repository,
@@ -1712,9 +1335,6 @@ fn apply_repo_ruleset_plan(plan: RepoRulesetApplyPlan) -> RulesetReadRefusal? {
   }
 }
 
-// Operator ceremony: GITHUB_TOKEN must hold admin:repo until a federated identity
-// can hold that scope. Workers do not actuate the live ruleset. The executing route
-// is this function via `gunbc run`; the namespace names it — no second path/string roster.
 fn converge() -> ProcessExit {
   let before = passing_ci_ruleset_observation()
   match repo_ruleset_ensure_decision(observed: before) {

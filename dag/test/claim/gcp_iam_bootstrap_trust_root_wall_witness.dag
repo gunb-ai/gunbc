@@ -21,14 +21,6 @@ import gunbc.auth.gcp_iam_bootstrap { BootstrapTrustRootTags, BootstrapDeny, Boo
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ── THE TRUST-ROOT WALL IN THE CREDENTIAL LAYER (the replacement gunbc.rung_drop
-// gcp_iam_bootstrap_trust_root_wall_in_code stages; the drop retires on its readback trigger, not here)
-// What the DECLARED deny policies, taken together, refuse iam-bootstrap on an account: the boundary's
-// unconditioned rules apply everywhere, and a rule conditioned on the trust-root tag applies exactly on
-// the accounts the tag stage binds it to. A rule with any other condition is not counted as denying
-// (fail-closed: this reading cannot evaluate it). Whether GCP enforces these policies is the live
-// readback the drop's trigger names; these claims pin what the declarations say.
-
 fn tagged(account: ServiceAccountEmail) -> Bool {
   any(iam_bootstrap_trust_root_tagged_accounts(), a => (a as String) == (account as String))
 }
@@ -52,7 +44,6 @@ data trust_roots: List<ServiceAccountEmail> = [iam_converge_service_account, iam
 
 data set_policy: String = "iam.googleapis.com/serviceAccounts.setIamPolicy"
 
-// EVERY WAY TO REWRITE A TRUST ROOT (the wall) AND TO BECOME ONE (the boundary), each named.
 data account_writes: List<String> = [
   "iam.googleapis.com/serviceAccounts.setIamPolicy", "iam.googleapis.com/serviceAccounts.update",
   "iam.googleapis.com/serviceAccounts.delete", "iam.googleapis.com/serviceAccounts.disable",
@@ -69,14 +60,10 @@ test fn iam_bootstrap_set_iam_policy_on_a_tagged_trust_root_account_is_denied() 
   all(trust_roots, a => declared_deny_refuses(principal: iam_bootstrap_delta_principal(), permission: set_policy, account: a))
 }
 
-// THE DROP'S TRIGGER PERMISSIONS AND THEIR SIBLINGS: iam-bootstrap can neither rewrite nor become a
-// trust root under the declared policies.
 test fn iam_bootstrap_can_neither_rewrite_nor_become_a_trust_root() -> Bool {
   all(trust_roots, a => all(account_writes + account_impersonation, p => declared_deny_refuses(principal: iam_bootstrap_delta_principal(), permission: p, account: a)))
 }
 
-// THE WALL'S CONDITION IS LOAD-BEARING: on a target account iam-bootstrap may still write the policy
-// (its delta does), while impersonating it stays refused everywhere.
 test fn the_wall_leaves_target_account_policies_writable_and_other_principals_alone() -> Bool {
   count(gcp_iam_converge_targets) > 0
     && all(gcp_iam_converge_targets, t => !declared_deny_refuses(principal: iam_bootstrap_delta_principal(), permission: set_policy, account: t.service_account)
@@ -100,9 +87,6 @@ test fn the_tags_exist_before_the_deny_that_names_them() -> Bool {
     && iam_bootstrap_stage_admitted(stage: BootstrapDeny, completed: [BootstrapIdentities, BootstrapTrustRootTags])
 }
 
-// ── BLOCKER 1 (side chat at db00846da5): the PRODUCTION deny matcher compares conditions exactly ──
-// A correctly created wall must read back; the wall stripped of its condition (which would refuse
-// target-account writes too) and a condition naming another tag value must not.
 fn wall_with_condition(c: IamCondition?) -> GcpDenyPolicyRule {
   match iam_bootstrap_trust_root_wall_rule().deny_rule {
     Absent => iam_bootstrap_trust_root_wall_rule()
@@ -148,7 +132,6 @@ test fn the_unconditioned_boundary_policies_still_read_back_and_refuse_a_conditi
     }
 }
 
-// ── BLOCKER 2: a tag binding is established only by an exact row of a complete-enough listing ──────
 data parent_a: String = "//iam.googleapis.com/projects/gunbai-secrets/serviceAccounts/a@gunbai-secrets.iam.gserviceaccount.com"
 data parent_b: String = "//iam.googleapis.com/projects/gunbai-secrets/serviceAccounts/b@gunbai-secrets.iam.gserviceaccount.com"
 data wanted_value: NonEmptyStr = "tagValues/281475000000001"
@@ -176,7 +159,6 @@ test fn an_unmatched_page_with_another_page_is_incomplete_never_absent() -> Bool
     TagBindingEstablished => false  TagBindingAbsent => true  TagBindingIncomplete => false })
 }
 
-// ── BLOCKER 3: iam-bootstrap's effective tag-detach authority is probed on every trust root ─────────
 test fn the_detach_probe_runs_as_iam_bootstrap_on_every_trust_root_before_workflow_trust() -> Bool {
   any(iam_bootstrap_probe_accounts, a => (a as String) == (iam_bootstrap_service_account as String))
     && all(iam_bootstrap_trust_root_tagged_accounts(), t => any(iam_bootstrap_probe_accounts, a => (a as String) == (t as String)))
@@ -185,9 +167,6 @@ test fn the_detach_probe_runs_as_iam_bootstrap_on_every_trust_root_before_workfl
     && !iam_bootstrap_stage_admitted(stage: BootstrapWorkflowTrust, completed: [BootstrapDeny, BootstrapAuthorityCleanup, BootstrapProbeCleanup, BootstrapTrustRootTags])
 }
 
-// ── THE TAG-VALUE AXIS (closes the UNMET half of the drop's detach obligation) ──────────────────────
-// One verdict serves both detach axes. A probe whose discriminating control (the operator's answer)
-// lacks the permission establishes nothing; iam-bootstrap holding any of it refuses.
 test fn the_detach_verdict_needs_the_control_and_refuses_a_holder() -> Bool {
   let p = iam_bootstrap_tag_value_detach_permissions
   (match tag_detach_probe_verdict(requested: p, control: p, subject: []) { TagDetachAbsent => true  TagDetachUndiscriminating => false  TagDetachHeld => false })
@@ -195,17 +174,11 @@ test fn the_detach_verdict_needs_the_control_and_refuses_a_holder() -> Bool {
     && (match tag_detach_probe_verdict(requested: p, control: p, subject: p) { TagDetachAbsent => false  TagDetachUndiscriminating => false  TagDetachHeld => true })
 }
 
-// INHABITANCE, not a literal: each axis probes exactly its half of the cited upstream fact, so a probe
-// of any other permission (tagValueBindings.create, say) has nowhere to land but the cited fact itself.
 test fn each_detach_axis_probes_its_half_of_the_cited_upstream_requirement() -> Bool {
   iam_bootstrap_tag_detach_permissions == [gcp_service_account_tag_detach_requirement.service_account_permission]
     && iam_bootstrap_tag_value_detach_permissions == [gcp_service_account_tag_detach_requirement.tag_value_permission]
 }
 
-// ── ONE IDENTITY FOLD FOR THE TRUST-ROOT TAG VALUE (side chat at 8cd119d93f) ──────────────────────
-// The tag stage and the detach probe admit the value through the SAME fold: short name root, the declared
-// namespaced name, the exact trust-root key as parent, and a tagValues/<id> name. A lookup answering
-// another valid TagValue is refused before either permission probe can count.
 data trust_root_key_name: String = "tagKeys/281479000000001"
 
 fn value_admitted(name: String, parent: String, short_name: String, namespaced: String?) -> Bool {
@@ -234,8 +207,6 @@ test fn only_a_tag_values_id_name_is_admitted() -> Bool {
     && !value_admitted(name: "tagValues/2/extra", parent: trust_root_key_name, short_name: "root", namespaced: Present { value: declared_value_namespaced })
 }
 
-// The binding listing answers rows under the project-number spelling of the account parent that was
-// requested by project id (receipt iam-ceremony-20261028T140050Z); both spellings name one resource.
 test fn a_binding_row_under_the_project_number_spelling_is_established() -> Bool {
   let wanted = "tagValues/281480188215009" as NonEmptyStr
   let by_id = "//iam.googleapis.com/projects/gunbai-secrets/serviceAccounts/114094559386085842174"
@@ -246,8 +217,6 @@ test fn a_binding_row_under_the_project_number_spelling_is_established() -> Bool
   }
 }
 
-// The wall as GCP answered it on 2026-10-28 (gcloud iam policies get, after receipt
-// iam-ceremony-20261028T142632Z refused "created deny policy differs").
 test fn the_wall_as_gcp_answered_it_matches_the_declared_rule() -> Bool {
   let observed = GcpDenyPolicyRule { deny_rule: Present { value: GcpDenyRule {
     denied_principals: ["principal://iam.googleapis.com/projects/-/serviceAccounts/iam-bootstrap@gunbai-secrets.iam.gserviceaccount.com"],

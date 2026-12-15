@@ -12,9 +12,6 @@ import extdeps.uri { Https, Uri }
 import extdeps.linux.kernel { LinuxKernelRelease }
 import std.optional { Present, Absent }
 
-// /proc/diskstats, Documentation/admin-guide/iostats.rst. The 14-field-after-name layout this
-// module reads has been stable since 2.6; later kernels APPEND discard (4.18) and flush (5.5)
-// fields, which is why fields are read by position from the front and never by line length.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -36,13 +33,8 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 data diskstats_positional_layout_since_release: LinuxKernelRelease = "2.6" as LinuxKernelRelease
 
-// iostats.rst: "sectors" in this file are ALWAYS 512 bytes, whatever the device's logical block
-// size is. Multiplying by the device's own sector size would be a wrong reading on 4Kn drives.
 data diskstats_sector_bytes: ByteSize = byte_size(count: 512)
 
-// The read-side fields, by their iostats.rst numbers (field 1 = first after the device name).
-// Write-side fields are not read here because the measurement that consumes this is read-only
-// against the Engram files; a later consumer adds them as fields, not as a second row type.
 type DiskstatsRow {
   device: NonEmptyStr
   reads_completed: Nat
@@ -66,7 +58,6 @@ fn diskstats_nat_at(words: List<String>, index: Nat) -> Nat? {
   }
 }
 
-// Word 2 is the device name; words 3, 5, 6 and 11 are iostats fields 1, 3, 4 and 9.
 fn diskstats_row_of_line(device: NonEmptyStr, line: String) -> DiskstatsReading? {
   let words = filter(split(s: trim(s: line), delimiter: " "), w => w != "")
   match list_at_optional(xs: words, index: 2) {
@@ -108,10 +99,6 @@ fn parse_diskstats(body: String, device: NonEmptyStr) -> DiskstatsReading {
   }
 }
 
-// A READ INTERVAL IS A DELTA OF TWO CUMULATIVE ROWS. iostats.rst warns the counters may wrap; a
-// field that went backwards is a wrap or a device re-registration, and the pair measures nothing.
-// The mean await is the kernel's own definition (read ticks spent per completed read), floored to
-// whole microseconds; with no completed reads there is no await, which is a distinct arm from zero.
 type DiskReadInterval
   = DiskReadMeasured { read_bytes: ByteSize, reads: Nat, mean_read_await: Microsecond? }
   | DiskReadUnmeasurable { cause: NonEmptyStr }

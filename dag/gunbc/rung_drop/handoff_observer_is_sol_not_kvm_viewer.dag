@@ -5,23 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-// DECLARED gunbc.design_argument::guarantee_ladder (no silent regression) DROP (2026-10-06; operator decision msg_bb46c20f, over gunbc#12492, following the
-// operator ruling msg_7627e67f). gunbc#12492 made an ESTABLISHED KVM observer a required precondition of
-// the mtcollins1 boot handoff. The only KVM client the observer ever drove was the controller vendor's
-// own served viewer, whose source carries a proprietary notice; everything derived from it moved out of
-// public gunbc under msg_7627e67f, so no public KVM client exists and megarac_kvm_observer_start answers
-// NotStarted. Keeping the requirement would make every public handoff refuse.
-//
-// WHAT IS LOST: the boot handoff no longer requires a screen witness. The required observer is the SOL
-// collector of this run: the handoff is admitted only over the SolHeldAt that mtcollins1_sol_supervised
-// returned for this attempt's collector (sol_handoff_admission in gunbc.machine_intake.mtcollins1_boot_run),
-// and with no such observation it refuses. The screen is recorded as not observed, never inferred.
-//
-// WHAT STAYS ENROLLED: kvm_handoff_admission still refuses an observer that is not started or not
-// established (test.claim.machine_intake.megarac_kvm_still_witness), now as this drop's control for
-// the day the capability returns; and the acceptance matrix holds a RED that the handoff refuses with no
-// SOL observation, with a mutant that opens the gate and must fail.
-
 data handoff_observer_is_sol_not_kvm_viewer: RungDrop = RungDrop {
   identity: "handoff_observer_is_sol_not_kvm_viewer" as NonEmptyStr,
 

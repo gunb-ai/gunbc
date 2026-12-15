@@ -12,29 +12,8 @@ import gunbc.site.gunb_ai_layout {
   scheme_dark_only, scheme_light_alt,
 }
 
-// Writes the LAYOUT ballot to an out-dir for the srv1 tailnet review site
-// (`python3 -m http.server <port> --bind <tailnet address>`), one file per option so
-// the operator can compare them side by side. Fail closed (gunbc.design_argument::fail_closed): an emit refusal
-// or an inadmissible choice exits non-zero and NOTHING is written — there is no path
-// where a refused render lands on disk or exits success.
-//
-// Invocation (either entry renders identical bytes from the same call):
-//   gunbc run --source-root dag --entry dag/gunbc/site/gunb_ai_layout_review.dag \
-//     --function v2_cli_main <out-dir>          (NativeCliDriver positional argv)
-//   gunbc run --source-root dag --entry dag/gunbc/site/gunb_ai_layout_review.dag \
-//     --function ballot_write_arg --arg dir=<out-dir>
-//
 data compiler_pipeline_entry: CompilerEntryDriver = NativeCliDriver
 
-// Consumers (gunbc.design_argument::consumption): the operator's browser on the review site, the srv1
-// headless-chromium screenshot pass that precedes showing the page, and
-// test.claim.site_gunb_ai_layout_witness (which re-renders these requests and checks
-// the artifact, so this list is not only a writer's wish list).
-
-// The ballot: three AXES, and the entries are the options within each axis held
-// against the same default on the other two. Options are independent by construction
-// (layout_rules takes the three choices), so any combination renders — the entries
-// below are what the operator is asked to choose between, not a product of axes.
 data ballot_entries: List<BallotRequest> = [
   BallotRequest {
     slug: "layout-grid-a-flow",
@@ -105,17 +84,6 @@ type BallotRun
   = BallotWritten { paths: List<String> }
   | BallotRefusedRun { reason: String }
 
-// TWO PHASES, because "nothing is written on refusal" has to mean nothing (gunbc.design_argument::fail_closed:
-// every path succeeds fully or fails with a typed, located diagnostic). Phase one renders
-// every entry and refuses at the first refusal; phase two writes only once the whole
-// ballot exists. Writing inside the fold, as an earlier draft did, left entries 0..k-1 on
-// disk when entry k was refused — a partial ballot published to the review site, while the
-// header claimed the opposite.
-// The entries are a parameter, not a captured constant, so a claim can drive this
-// function with an entry list it chooses — which is how
-// test.claim.site_gunb_ai_layout_witness.witness_refusal_leaves_nothing_on_disk makes a
-// refusal happen for real and then lists the directory. The entry points pass the modelled
-// ballot.
 fn ballot_write_entries(dir: String, entries: List<BallotRequest>) -> BallotRun {
   match render_all(entries: entries) {
     RenderRefused { reason: r } => BallotRefusedRun { reason: r }
@@ -123,16 +91,12 @@ fn ballot_write_entries(dir: String, entries: List<BallotRequest>) -> BallotRun 
   }
 }
 
-// The render phase reports WHICH entry refused, with the location ballot_render already
-// carries (the slug inside the layout layer's own refusal text). Collapsing this to a bare
-// Absent would make the failure true but useless to whoever has to fix the ballot.
 type RenderPhase
   = RenderedAll { pages: List<RenderedPage> }
   | RenderRefused { reason: String }
 
 type RenderedPage { slug: String, html: String }
 
-// Phase 1: render only. No Filesystem.Write is reachable from here.
 fn render_all(entries: List<BallotRequest>) -> RenderPhase {
   fold(entries, init: RenderedAll { pages: [] }, f: (acc, entry) => match acc {
     RenderRefused { reason: _ } => acc
@@ -144,7 +108,6 @@ fn render_all(entries: List<BallotRequest>) -> RenderPhase {
   })
 }
 
-// Phase 2: write bytes that already exist, keeping the first failure's cause.
 fn write_all(dir: String, pages: List<RenderedPage>) -> BallotRun {
   fold(pages, init: BallotWritten { paths: [] }, f: (run, page) => match run {
     BallotRefusedRun { reason: _ } => run
@@ -163,7 +126,6 @@ fn ballot_exit(run: BallotRun) -> ProcessExit {
   }
 }
 
-// Named-arg entry, for `gunbc run --function ballot_write_arg --arg dir=<out>`.
 fn ballot_write(dir: String) -> BallotRun {
   ballot_write_entries(dir: dir, entries: ballot_entries)
 }
@@ -172,7 +134,6 @@ fn ballot_write_arg(dir: String) -> ProcessExit {
   ballot_exit(run: ballot_write(dir: dir))
 }
 
-// Positional NativeCliDriver entry: renders identical bytes to the named-arg entry.
 fn v2_cli_main(argv: List<String>) -> ProcessExit {
   match get(argv, 0) {
     Present { value: dir } => ballot_exit(run: ballot_write(dir: dir))

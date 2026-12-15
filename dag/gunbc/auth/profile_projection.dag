@@ -19,22 +19,6 @@ import gunbc.auth.profile_store_root {
 }
 import gunbc.auth.session { AuthenticatedSession }
 
-// THE PROFILE PROJECTION (Cut 4 plan, docs/plans/google-workspace-identity-convergence.md
-// C4.2): a durable, revisioned per-principal profile record — name, email, picture — with one
-// declared producer today (a completed Google login, the moment the verified ID token's claims
-// are in hand) and the Directory source as the named later producer for principals who never
-// log in. THE PRINCIPAL STAYS THE ONLY IDENTITY: every member is presentation, and the
-// never-blocks law holds end to end — an absent, unreadable, or malformed profile never
-// refuses authentication, authorization, or rendering. What rendering RENDERS for a principal no
-// profile names is no longer a short form of the identifier: gunbc.design_ruling::
-// rendered_principals_are_never_raw retired that fallback, and the display projection of
-// gunbc.roadmap.roadmap_page carries the typed undisplayable arm instead. THE UPSERT IS A MERGE, never an overwrite: a login whose token
-// omitted a member RETAINS the previously observed value (PhotoNotReturned is not
-// AccountHasNoPhoto — omission is never stored as absence), present members supersede, and
-// updated_at always advances. THE RETENTION POLICY for revoked access is a named follow-up
-// (C4.4's directory refresh); today the projection keeps the last observed members and says
-// so.
-
 type ProfileSource
   = | ProfileSourceGoogleOidcLogin
 
@@ -55,9 +39,6 @@ fn profile_source_label(source: ProfileSource) -> String {
   }
 }
 
-// THE DURABLE SPELLING: the principal rides its ruling label; the three profile members ride
-// as OPTIONAL members under the session codec's law — absence is the member's ABSENCE, never
-// an empty string standing in for none.
 fn principal_profile_json(profile: PrincipalProfile) -> String {
   serialize_json(v: json_object(members: concat(concat([
     json_kv(key: "schema", value: json_string(s: profile_file_schema)),
@@ -92,10 +73,6 @@ type ProfileFileDecode
   = ProfileFileDecoded { profile: PrincipalProfile }
   | ProfileFileMalformed { detail: String }
 
-// THE DECODE: schema, principal (label-parsed), updated_at, and source are required; the three
-// profile members are three-valued OPTIONAL — absent decodes none, present-but-wrong-shape
-// refuses with the member named, so a hand-edited or future file refuses loudly rather than
-// minting a partial profile.
 fn principal_profile_of_json(text: String) -> ProfileFileDecode {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: g } =>
@@ -196,7 +173,6 @@ fn profile_optional_string_of(doc: JsonValue, key: String) -> ProfileOptional {
   }
 }
 
-// THE PICTURE MEMBER keeps the session codec's admission: only the http/https Uri spellings.
 type ProfileOptionalPicture
   = ProfileOptionalPictureRead { picture: Uri? }
   | ProfileOptionalPictureMalformed { detail: String }
@@ -220,17 +196,10 @@ fn profile_optional_picture_of(doc: JsonValue) -> ProfileOptionalPicture {
   }
 }
 
-// ── The store operations ───────────────────────────────────────────────────────────────────────
-
 type ProfileStoreUpsert
   = ProfileStoreUpserted { principal: PrincipalRef }
   | ProfileStoreUpsertRefused { step: String, reason: String }
 
-// THE UPSERT, merge-retain: the seated session's profile members contribute what they carry;
-// an absent member RETAINS the stored observation (omission is not absence); updated_at
-// advances to the session's authenticated_at. A prior file that exists but is unreadable or
-// malformed REFUSES the upsert with the step named — the projection never clobbers an
-// observation it cannot read — and the login that produced the session is never touched.
 fn profile_store_upsert_from_session(store: ProfileStore, session: AuthenticatedSession) -> ProfileStoreUpsert {
   let label = principal_ref_label(p: session.principal)
   match sha256sum_stdin_digest_via_shell(content: label) {
@@ -287,9 +256,6 @@ fn profile_store_upsert_write(store: ProfileStore, digest_hex: String, session: 
   }
 }
 
-// A SKIPPED ENTRY, NAMED: the never-blocks law still holds (one malformed file must not blank the
-// picker), but the skip is now carried as data with its reason instead of being erased -- a
-// missing-looking avatar must be distinguishable from a profile nobody published (review Cut B).
 type ProfileStoreSkipped {
   entry: String
   reason: String
@@ -299,10 +265,6 @@ type ProfileStoreReadAll
   = ProfileStoreRead { profiles: List<PrincipalProfile>, skipped: List<ProfileStoreSkipped> }
   | ProfileStoreUnread { step: String, reason: String }
 
-// THE READ-ALL, the picker roster's source: every decodable profile file in the store. A file
-// that will not decode is SKIPPED, not fatal — one hand-edited file must not blank the
-// assignee picker (the never-blocks law at the read side; the malformed file stays on disk for
-// inspection).
 fn profile_store_read_all(store: ProfileStore) -> ProfileStoreReadAll {
   match profile_store_list(store: store) {
     ProfileStoreEntriesRefused { reason: r } => ProfileStoreUnread { step: "list", reason: r }
@@ -316,8 +278,6 @@ fn profile_store_read_all(store: ProfileStore) -> ProfileStoreReadAll {
   }
 }
 
-// THE ROSTER OF A MINT'S READING: a store whose directory did not list reads as Unread, the same answer a
-// listing refused inside the read gives, so a consumer under the never-blocks law degrades once for both.
 fn profile_store_roster(reading: ProfileStoreReading) -> ProfileStoreReadAll {
   match reading {
     ProfileStoreUnready { detail: d } => ProfileStoreUnread { step: "list", reason: d }

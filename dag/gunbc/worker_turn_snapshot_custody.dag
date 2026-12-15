@@ -7,13 +7,6 @@ import gunbc.claude_code_credential { claude_code_oauth_harness_secret_ref, clau
 import gunbc.cursor_harness_credential { cursor_api_key_harness_secret_ref, cursor_worker_turn_api_key_host_path, cursor_worker_turn_custody_host }
 import gunbc.host_custody_export_receipt { SnapshotCustodyDeclaration }
 
-// ROOT-OWNED, OPERATOR GROUP. Cursor and Claude worker-turn custody files live in a directory the
-// operator can traverse and read, and cannot replace through directory permissions: the owner is
-// root (the publisher), the group is the operator account (the reader), and the directory mode is
-// owner-all group-traverse. The snapshot take observes that same ownership on the export receipt and
-// its directory. This is the host access model being claimed, not protection from privileges that
-// model does not constrain.
-
 data worker_turn_custody_root_owned_operator_group: PosixOwnerNames = PosixOwnerNames {
   user: fleet_posix_root_user.name,
   group: fleet_posix_operator_user.name,

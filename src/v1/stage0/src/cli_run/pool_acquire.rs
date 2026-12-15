@@ -285,7 +285,7 @@ pub fn heads_reading_for(file: &str, content: &str) -> Rc<HeadsReading> {
     let indices = im::hashmap! { file.to_owned() => lines.clone() };
     let heads_started = std::time::Instant::now();
     let parsed = crate::v1_compiler_parse::parse_heads_with_table(
-        artifact.tokens.clone(),
+        crate::v1_compiler_tokenize::module_tokens(artifact),
         Rc::new(indices),
         crate::v1_std_core::empty_intern_table(),
     );

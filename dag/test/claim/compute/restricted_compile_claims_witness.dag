@@ -15,15 +15,6 @@ import gunbc.compute.restricted_compile_serve {
   RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers, restricted_unit_ending_refusal,
 }
 
-// THE CLAIMS ANSWER, READ FROM SUPPLIED BODIES (gunbc.design_ruling
-// restricted_compile_hermetic_claims_operator_approved_2026_12_07). The subject is ONE interface,
-// gunbc.compute.restricted_compile_serve restricted_claim_run_outcomes: what a unit's body and ending decide. The
-// bodies are spelled as `gunbc test` prints them (target_invocation_host.rs claim_route_fold), after build output
-// that the reader must not mistake for a verdict. The real path -- root's unit running the real claim line -- is
-// the launch check's on each reinstalled host, which the ruling requires before the host serves claims; the
-// claim line's argv itself is run through the real xargs by
-// test.claim.compute.restricted_compile_operation_lines_wet_witness.
-
 fn w_member(entry: String, functions: List<String>, labels: List<String>, identity: String) -> RestrictedClaimRunMember {
   RestrictedClaimRunMember {
     entry: entry,
@@ -45,8 +36,6 @@ data w_af_held: String = "//test/claim/a_witness:f HELD outcome=Pass eval_steps=
 data w_ag_held: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits"
 data w_ag_failed: String = "//test/claim/a_witness:g DID-NOT-HOLD outcome=Fail eval_steps=3 cpu_ms=1"
 data w_bh_held: String = "//test/claim/b_witness:h HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits"
-// A HELD claim the build judged over its eval-step budget, and one the build did not judge: the first as the route
-// prints a blocking standing, the second as a route that was not asked to judge prints it.
 data w_ag_blocked: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=300 cpu_ms=1 eval_step_budget=100 eval_step_standing=blocks"
 data w_ag_unjudged: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_standing=unjudged"
 data w_ag_bare: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1"
@@ -56,8 +45,6 @@ fn w_body(lines: List<String>) -> String {
   join(concat([w_build_output], lines), "\n")
 }
 
-// The three end markers as the unit printed them, decoded by the serving side's own reader; Absent when they describe
-// no ending at all, which no claim below expects.
 fn w_outcomes(lines: List<String>, service_result: String, exit_code: String, exit_status: String) -> RestrictedClaimRunOutcomes? {
   match restricted_unit_ending_of_markers(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
     RestrictedUnitEndingUnread { reason: _ } => none
@@ -78,7 +65,6 @@ fn w_is_no_result(o: RestrictedClaimRunOutcomes?) -> Bool {
   }
 }
 
-// One module's outcome as a word: "stored", "failed:<exit>", or "other".
 fn w_outcome_word(o: WorkOutcome) -> String {
   match o {
     WorkSucceeded { identity: _, outputs: _, log_path: _ } => if restricted_claim_outcome_is_stored(o: o) { "stored" } else { "succeeded-not-stored" }
@@ -105,7 +91,6 @@ fn w_decided_words(o: RestrictedClaimRunOutcomes?) -> String {
   }
 }
 
-// Each decided module's claims' standings as words, modules separated by "; ".
 fn w_standing_word(s: ClaimRouteEvalStepStanding?) -> String {
   match s {
     Absent => "none"
@@ -127,15 +112,11 @@ fn w_standing_words(o: RestrictedClaimRunOutcomes?) -> String {
   }
 }
 
-// GREEN: a unit that ended successfully with every claim held decides each module as a stored success, with its own
-// claims; the build's output before the lines is not read as a verdict.
 test fn every_claim_held_under_success_stores_each_module() -> Bool {
   w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
     == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag stored 1"
 }
 
-// RED: one claim that did not hold, under xargs' 123, makes its module WorkFailed with the claim route's exit 1 and
-// leaves it unstored; the other module, whose claims all held, is still stored. An unobserved claim gives exit 2.
 test fn a_claim_that_did_not_hold_fails_its_module_and_is_not_stored() -> Bool {
   w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_bh_held], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
     == "dag/test/claim/a_witness.dag failed:1 2; dag/test/claim/b_witness.dag stored 1"
@@ -143,17 +124,12 @@ test fn a_claim_that_did_not_hold_fails_its_module_and_is_not_stored() -> Bool {
       == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag failed:2 1"
 }
 
-// RED: a HELD claim whose eval-step standing blocks makes its module WorkFailed with exit 2 -- a budget refusal, not a
-// verdict on the claim -- and leaves it unstored, though the route itself exited 0 because every claim held; the other
-// module is still stored. The claim keeps the verdict it gave, and its standing travels with it.
 test fn a_held_claim_whose_standing_blocks_fails_its_module_unstored() -> Bool {
   let decided = w_outcomes(lines: [w_af_held, w_ag_blocked, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0")
   w_decided_words(o: decided) == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
     && w_standing_words(o: decided) == "admits blocks; admits"
 }
 
-// RED: a HELD line the build did not judge -- with no standing word, as from a route not asked to judge, or with the
-// route's own `unjudged` -- is not admitted, so its module is not stored. Absence is never read as admitted.
 test fn a_held_claim_that_was_not_judged_is_not_stored() -> Bool {
   let bare = w_outcomes(lines: [w_af_held, w_ag_bare, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0")
   w_decided_words(o: bare) == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
@@ -162,21 +138,16 @@ test fn a_held_claim_that_was_not_judged_is_not_stored() -> Bool {
       == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
 }
 
-// A claim that did not hold carries no standing and is decided as before: the standing is asked only of held claims.
 test fn a_claim_that_did_not_hold_carries_no_standing() -> Bool {
   w_standing_words(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_bh_held], service_result: "exit-code", exit_code: "exited", exit_status: "123")) == "admits none; admits"
 }
 
-// RED: a label answered twice, a label not answered, and a located line for a label the request did not derive are
-// each no result -- never a verdict, so nothing is stored.
 test fn a_label_answered_twice_or_not_at_all_is_no_result() -> Bool {
   w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
     && w_is_no_result(o: w_outcomes(lines: [w_af_held, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
     && w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held, "//test/claim/c_witness:k HELD outcome=Pass eval_steps=1 cpu_ms=1"], service_result: "success", exit_code: "exited", exit_status: "0"))
 }
 
-// RED: a run killed by a signal or by the out-of-memory killer is no result even with every line present, and so
-// is xargs' own failure (124 to 127). CONTROL: the same lines under success decide.
 test fn a_killed_claim_run_is_no_result() -> Bool {
   let lines = [w_af_held, w_ag_held, w_bh_held]
   w_is_no_result(o: w_outcomes(lines: lines, service_result: "signal", exit_code: "killed", exit_status: "KILL"))
@@ -186,9 +157,6 @@ test fn a_killed_claim_run_is_no_result() -> Bool {
     && !w_is_no_result(o: w_outcomes(lines: lines, service_result: "success", exit_code: "exited", exit_status: "0"))
 }
 
-// THE ANSWER TO A RUN KILLED AT ITS MEMORY GRANT (the 2026-12-08 launch check: the manager reported oom-kill, the main
-// process killed by TERM). The refusal each module is answered with is the one the serving side builds from that ending
-// (restricted_unit_ending_refusal), rendered as the document's cause (work_refusal_detail).
 fn w_refusal_of(service_result: String, exit_code: String, exit_status: String) -> WorkInfrastructureRefusal? {
   match w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held], service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
     Present { value: o } => match o {
@@ -207,19 +175,12 @@ fn w_cause_of(r: WorkInfrastructureRefusal?) -> String {
   match r { Present { value: c } => work_refusal_detail(r: c)  Absent => "" }
 }
 
-// The discriminator the launch check's answer failed: the cause of a killed unit names the grant it exceeded and
-// reports no exit, because a killed process had none.
 fn w_cause_reports_the_kill(cause: String) -> Bool {
   string_contains(s: cause, pattern: "OOM-killed at its memory grant") && !string_contains(s: cause, pattern: "exited")
 }
 
-// The cause the launch check's answer carried for that unit, verbatim.
 data w_launch_check_cause: String = "the unit exited 0 and its ending could not be classified, so it is neither reported as failed nor as grant-exceeded: the unit ended oom-kill killed TERM, which is not a claim run that answered"
 
-// RED: an out-of-memory kill is the grant exceeded -- at the one grant this route gives, so there is nothing larger to
-// retry under -- and its cause reports no exit; the launch check's text fails the same discriminator. The module is
-// refused by infrastructure and not stored, so the client's exit stays 2. CONTROL: a timeout and a wrapper's own exit
-// are reported as their endings, the signal and the exit status each as itself, and neither as the grant exceeded.
 test fn a_run_killed_at_its_memory_grant_is_answered_as_the_grant_exceeded() -> Bool {
   let oom = w_refusal_of(service_result: "oom-kill", exit_code: "killed", exit_status: "TERM")
   let timeout = w_cause_of(r: w_refusal_of(service_result: "timeout", exit_code: "killed", exit_status: "TERM"))
@@ -233,15 +194,11 @@ test fn a_run_killed_at_its_memory_grant_is_answered_as_the_grant_exceeded() -> 
     && string_contains(s: wrapper, pattern: "exit(125)") && !w_cause_reports_the_kill(cause: wrapper)
 }
 
-// RED: an ending that disagrees with the lines -- success with a claim that did not hold, or 123 with every claim
-// held -- is no result.
 test fn an_ending_that_disagrees_with_the_lines_is_no_result() -> Bool {
   w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
     && w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
 }
 
-// GREEN: the attempt identity names the SET of module runs: the same identities in another order are one attempt,
-// and a changed member is another.
 test fn the_attempt_identity_is_the_set_of_member_identities() -> Bool {
   let ab = restricted_claim_attempt_identity(identities: ["identity-a", "identity-b"])
   ab == restricted_claim_attempt_identity(identities: ["identity-b", "identity-a"])
@@ -250,9 +207,6 @@ test fn the_attempt_identity_is_the_set_of_member_identities() -> Bool {
     && ab != restricted_claim_attempt_identity(identities: ["identity-aidentity-b"])
 }
 
-// THE DOOR'S SHAPE NOW ADMITS A CLAIMS REQUEST (gunbc.compute.remote_build_wire remote_build_restricted_words_refusal,
-// read by the door and by the client). GREEN: two modules with their functions. RED: a function before any module,
-// a module outside dag/, a module with nothing after it, a compile of eight words, and the gate verb.
 fn w_words(operation: List<String>) -> List<String> {
   concat(["remote-build-v2", "abc", "src1", "bundle", "shared-os"], operation)
 }
@@ -273,12 +227,6 @@ test fn the_restricted_shape_admits_a_claims_request_and_nothing_wider() -> Bool
     && !w_admitted(operation: ["compile", "dag/x.dag", "dag/y.dag"])
     && !w_admitted(operation: ["gate", "//test/claim:all"])
 }
-
-// ── A RUN CUT SHORT AT THE MEMORY LIMIT, READ MODULE BY MODULE (gunbc.design_ruling
-// restricted_compile_claims_packed_one_process_per_module_operator_approved_2026_12_08) ───────────────────────────
-//
-// Three modules, each its own `gunbc test` process; before each one the claim line's xargs writes that module's trace
-// line (restricted_compile_claim_trace_line), spelled here by the units' own function.
 
 fn w_three() -> List<RestrictedClaimRunMember> {
   concat(w_members(), [w_member(entry: "dag/test/claim/c_witness.dag", functions: ["k"], labels: ["//test/claim/c_witness:k"], identity: "identity-c")])
@@ -303,23 +251,17 @@ fn w_oom(lines: List<String>) -> RestrictedClaimRunOutcomes? {
   }
 }
 
-// THE CLAIMS FILE holds one line per module, its labels separated by one space, in request order.
 test fn the_claims_file_is_one_line_per_module() -> Bool {
   restricted_claim_members_claims_text(members: w_three())
     == "//test/claim/a_witness:f //test/claim/a_witness:g\n//test/claim/b_witness:h\n//test/claim/c_witness:k\n"
 }
 
-// GREEN: killed while its second module ran, the run keeps the first module's verdicts (stored: every claim held), names
-// the second as the killed one, and the third as never started. The killed module is never decided -- not from a partial
-// answer, and not even from a complete one, since its process did not exit.
 test fn a_run_killed_in_its_second_module_keeps_the_first_and_names_the_second() -> Bool {
   let expected = concat(concat("finished [", w_a), " stored 2] killed dag/test/claim/b_witness.dag not-run [dag/test/claim/c_witness.dag]")
   w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b)])) == expected
     && w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b), w_bh_held])) == expected
 }
 
-// GREEN: killed in the last module, every module before it is kept and none is left to run; killed in the first, nothing
-// is decided and the other two never started. A finished module whose claim did not hold is kept as failed, not stored.
 test fn the_killed_module_is_the_last_one_that_started() -> Bool {
   w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_failed, w_trace(entry: w_b), w_bh_held, w_trace(entry: w_c)]))
     == "finished [dag/test/claim/a_witness.dag failed:1 2; dag/test/claim/b_witness.dag stored 1] killed dag/test/claim/c_witness.dag not-run []"
@@ -327,26 +269,19 @@ test fn the_killed_module_is_the_last_one_that_started() -> Bool {
       == "finished [] killed dag/test/claim/a_witness.dag not-run [dag/test/claim/b_witness.dag; dag/test/claim/c_witness.dag]"
 }
 
-// RED: a module that ran to its end is decided only from a complete answer. One of its labels unanswered, or answered
-// twice, makes the whole answer unread -- no module is decided from it.
 test fn a_finished_module_with_an_incomplete_answer_makes_the_answer_unread() -> Bool {
   w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_trace(entry: w_b)]))
     && w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_ag_held, w_trace(entry: w_b)]))
     && string_contains(s: w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_trace(entry: w_b)])), pattern: "did not answer each of its labels once")
 }
 
-// RED: trace lines that are not the request's first modules in order, each once -- a later module traced without an
-// earlier one, or one traced twice -- and a verdict for a module that never started each make the answer unread.
 test fn trace_lines_out_of_order_or_an_answer_from_an_unstarted_module_is_unread() -> Bool {
   w_is_no_result(o: w_oom(lines: [w_trace(entry: w_b), w_bh_held]))
     && w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_a)]))
     && w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b), w_ck_held]))
-    // CONTROL: the same first module with its trace in place is read.
     && !w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b)]))
 }
 
-// RED: a kill before any module started -- the build's -- is the ending for every module, as before; and a run that ended
-// otherwise than by the memory limit is not read module by module, even with trace lines present.
 test fn a_kill_before_any_module_or_another_ending_is_not_read_by_module() -> Bool {
   (match w_oom(lines: []) { Present { value: o } => match o { RestrictedClaimRunEndedWithoutAnswer { ending: _ } => true  _ => false }  Absent => false })
     && match restricted_unit_ending_of_markers(service_result: "signal", exit_code: "killed", exit_status: "KILL") {

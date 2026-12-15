@@ -15,11 +15,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// dpkg_status_argv was DELETED here rather than kept beside this row. It respelled this
-// operation's own `transport shell { argv: [...] }` as a second List<String> authority, and its
-// last consumer (gunbc.live_deploy.emit's package-ensure predicate) now derives argv from this
-// declaration through std.operation_argv. A witness comparing the two spellings for equality
-// was all that held the fork together; equality is not single authority.
 service dpkg.Package {
   operation Status {
     requires none
@@ -35,17 +30,6 @@ service dpkg.Package {
   }
 }
 
-// THE INSTALLED STATE, NOT MERE KNOWLEDGE OF THE PACKAGE. `dpkg -s` above exits zero for any package
-// the database has a status record for -- including one REMOVED with its configuration files kept --
-// so its exit status cannot answer "is this package installed". The answer is the record's Status
-// field (dpkg-query(1), --status): "install ok installed" is installed; "deinstall ok config-files"
-// is removed with config remaining; "install ok unpacked", "half-configured" and the rest are not
-// installed. An unknown package makes dpkg-query exit 1.
-//
-// THE ARGV CARRIES NO FORMAT STRING, and that is measured rather than stylistic: the ${db:Status-Abbrev}
-// --showformat form was refused on the fleet SSH edge on every package (fleet-converge run
-// 36375956111, srv1: "remote words are not portable under the far-side shell re-parse"), because the
-// word carries shell metacharacters. The Status line of the plain record is the same fact.
 data dpkg_query_program: NonEmptyStr = "dpkg-query"
 fn dpkg_query_identity() -> ProgramIdentity = uncataloged_program(invocation: dpkg_query_program)
 
@@ -53,26 +37,10 @@ fn dpkg_query_status_argv(package: NonEmptyStr) -> List<String> {
   [dpkg_query_program as String, "-s", package as String]
 }
 
-// EVERY INSTALLED PACKAGE AND ITS VERSION, one "name=version" line each, in dpkg's own order
-// (dpkg-query(1), --show with --showformat; the ${Package} and ${Version} fields). The arguments only,
-// with no program: a caller that runs it with no shell between (an exec, not an SSH word list) is the one
-// the measured refusal above does not reach, because no far side re-parses the format word.
 fn dpkg_query_show_all_versions_args() -> List<String> {
   ["--show", join(["--showformat=", "$", "{", "Package", "}=", "$", "{", "Version", "}", "\n"], "")]
 }
 
-// THE QUERY'S WHOLE OUTCOME DECIDES, AND ONLY A UNIQUELY DECODED ANSWER MAY AUTHORIZE A MUTATION
-// (side-chat review 5334435195 of gunbc#12500). dpkg-query -s exits 0 with the package's record, or
-// exits 1 naming a package it has no information about. The record carries exactly one Status line of
-// three words -- desired action, error flag, status (dpkg-query(1), "Package status and state"). So:
-//   installed          exit 0, one Status line, want install|hold, flag ok, status installed
-//   not installed      exit 0, one decodable Status line in any other state (config-files, unpacked,
-//                      half-configured, ...), carried verbatim
-//   unknown to dpkg    exit 1 with dpkg-query's "no information is available" refusal
-//   undecidable        everything else: another exit, zero or several Status lines, an undecodable
-//                      Status line, a refusal in other words
-// Only the first three are answers. Undecidable is never read as absent, because absent authorizes an
-// install and nothing was established.
 data dpkg_query_unknown_package_marker: String = "no information is available"
 
 type DpkgInstalledState
@@ -94,8 +62,6 @@ fn dpkg_status_lines_of(record: String) -> List<String> {
     if starts_with(s: line, prefix: "Status:") { concat(acc, [trim(s: line)]) } else { acc })
 }
 
-// A status/cache stanza must name each identity field exactly once. Missing and duplicate
-// fields remain unreadable; the caller checks the expected package, version and architecture.
 fn dpkg_record_field(record: String, field: String) -> String? {
   let prefix = concat(field, ":")
   let rows = filter(split(s: record, delimiter: "\n"), line => starts_with(s: line, prefix: prefix))
@@ -140,19 +106,11 @@ fn dpkg_query_status_verdict_of(exit_code: Int, stdout: String, stderr: String) 
   }
 }
 
-// The same status query through the typed local command seam, preserving all three
-// process outputs for dpkg_query_status_verdict_of.
 fn dpkg_query_status_command(package:NonEmptyStr) -> ArgvCommand {
  argv_command(program:uncataloged_program(invocation:dpkg_query_program),arguments:dpkg_query_status_argv(package:package).skip(n:1))
 }
 
 
-// THE HOST'S OWN DEBIAN ARCHITECTURE. `dpkg --print-architecture` prints the dpkg architecture id
-// (amd64, arm64, ...) that apt keys the package index by. It is a read-only query -- no package manager
-// state is changed -- and it is the sanctioned way to learn a host's arch rather than pinning one: the
-// fleet is mixed (aarch64 and x86_64 hosts exist), so a repository row's architecture is supplied by the
-// host, read off the host itself (gunbc.tailscale_join_converge tailscale_join_install_leg),
-// never a constant that would silently bind the row to the one host it was written on.
 data dpkg_program: NonEmptyStr = "dpkg"
 
 fn dpkg_print_architecture_command() -> ArgvCommand {

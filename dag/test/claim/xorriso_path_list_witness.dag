@@ -14,11 +14,6 @@ import gunbc.machine_intake.mtcollins1_census_image { mtcollins1_census_image, C
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SILENT-DROP CLASS THIS TYPE CLOSES: xorriso's path-list commands run until `--`, so a pin
-// spelled without it swallows the rest of the argv, -commit included, and xorriso writes no image and
-// reports nothing (measured 2026-09-29). There is no way to spell a path-list command except
-// XorrisoPathListCommand, and its words always end with the terminator; these claims read the words.
-
 fn last_word(words: List<String>) -> String {
   match first(words.skip(n: count(words) - 1)) {
     Absent => ""
@@ -39,7 +34,6 @@ test fn every_path_list_verb_ends_with_the_terminator() -> Bool {
     && chmod == ["-chmod", "0644", "/a", "/b", "/c", "--"]
 }
 
-// THE REPLAY WITH PINS: each pin closed, the date commands after the pins, -commit last.
 test fn the_replay_with_pins_keeps_commit_last_and_closes_every_pin() -> Bool {
   let pins = [
     XorrisoPathListCommand { verb: XorrisoChownRecursive { uid: 0 }, first_path: "/seed", more_paths: ["/boot/grub/grub.cfg"] },
@@ -60,8 +54,6 @@ test fn the_long_listing_is_closed_too() -> Bool {
   last_word(words: argv_words(command: xorriso_list_long_command(iso_path: "/s.iso", first_path: "/gunbc-census", more_paths: ["/boot/grub/grub.cfg"]))) == "--"
 }
 
-// THE CENSUS PINS NAME THE MAPPED MEMBERS: owner and group over the seed dir and grub.cfg, 0644 on each
-// seed file and grub.cfg, 0755 on the seed dir.
 test fn the_census_pins_cover_every_mapped_member() -> Bool {
   match mtcollins1_census_image {
     CensusImageRefused { reason: _ } => false
@@ -77,8 +69,6 @@ test fn the_census_pins_cover_every_mapped_member() -> Bool {
   }
 }
 
-// A NESTED seed dir (srv3's nocloud/<host>): owner and group are pinned from the topmost level -map
-// creates (/nocloud, which would otherwise carry the build user), and every level gets a mode.
 test fn nested_seed_directories_pin_owner_from_the_top_and_mode_on_every_level() -> Bool {
   match mtcollins1_census_image {
     CensusImageRefused { reason: _ } => false

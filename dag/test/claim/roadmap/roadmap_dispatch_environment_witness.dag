@@ -95,11 +95,6 @@ fn grounded_receipt(
   )
 }
 
-// THROUGH THE PRODUCTION CLASSIFIER, not by writing the positive record. This fixture used to author
-// CapabilityEnsureReceipt { grounded: true } directly for seven platform capabilities, which meant the
-// witness corpus was itself the demonstration that any importer could manufacture the positive standing
-// the admission fold trusts. The positive arm is sealed now, so this shape is no longer authorable here
-// at all -- the fixture goes through capability_ensure_receipt, which runs the consistency table.
 fn grounded_capability(cap: ExecutionCapability) -> CapabilityEnsureReceipt
   admit_callers: [
     decl_ref(module_path: "test.claim.roadmap.roadmap_dispatch_environment_witness", decl_name: "platform_grounded_receipts"),
@@ -229,13 +224,6 @@ test fn admission_receipt_is_structured_and_located() -> Bool {
     )
     && string_contains(s: wire, pattern: "\"grounded\": true")
 }
-
-// review 44043 predicate dissolution. execution_contract_is_specified collapsed the
-// WorkItemExecutionContract coproduct to a Bool, and its two false cases carried ONE refusal
-// reason: an unspecified contract and a specified contract declaring zero validations are different
-// states with different remedies (declare a contract vs. fix the one you declared). The decision
-// now matches the coproduct directly and each state gets its own located diagnostic. This is the
-// arm that had no witness at all before, because the predicate hid it.
 
 test fn empty_validation_contract_refuses_with_its_own_reason() -> Bool {
   match dispatch_environment_admission_decision(

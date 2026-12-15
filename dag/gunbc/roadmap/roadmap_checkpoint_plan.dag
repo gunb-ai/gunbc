@@ -17,31 +17,11 @@ import gunbc.roadmap.roadmap_alignment {
   alignment_levels,
 }
 
-// ------------------------------------------------------------------------------------------------
-// The checkpoint-probe plan (review 5358022153, lane C): the PURE checkpoint-subject/probe-
-// obligation planner. This module makes NO model calls, NO filesystem or process effects, and NO
-// verdicts -- its output is the obligation population a durable scheduler executes later. One
-// checkpoint identity, one resolved chain, one cadence state in; the answer out is either the
-// derived obligations or a typed refusal, never a partial population and never a silent [].
-// ------------------------------------------------------------------------------------------------
-
-// THE PER-LEVEL PROBE SUBJECT, homogeneous across the ladder: the principles level, one project
-// intent level (carrying its chain link), or the task contract level (carrying its chain link).
-// ProbePrinciples carries no payload because its contract text IS the chain's root DeclarationRef
-// pointer; the obligation key preimage carries the ref's module and decl as strings, so the
-// subject stays a pointer answerable to the live authority instead of a copied excerpt.
 type AlignmentProbeLevel
   = ProbePrinciples
   | ProbeProject { link: AlignmentChainLink }
   | ProbeTask { link: AlignmentChainLink }
 
-// THE OBLIGATION, one per level of the chain under one checkpoint. obligation_key is a content
-// digest over (checkpoint identity digest + level identity), so re-deriving the plan after a
-// crash under the same checkpoint identity yields byte-identical keys and the scheduler can key
-// its durable records on them. outstanding_guidance carries the prior verdict's recorded payload
-// for the level -- the direction, reason, or conflict the cadence state holds -- so a probe
-// starts from what the last check actually found; an ALIGNED level, or one the state has not
-// reached, carries no guidance.
 type AlignmentProbeObligation {
   checkpoint: AlignmentCheckpointIdentity
   level: AlignmentProbeLevel
@@ -49,16 +29,10 @@ type AlignmentProbeObligation {
   outstanding_guidance: List<String>
 }
 
-// THE PREIMAGE FIELD ENCODING IS LENGTH-PREFIXED, never separator-joined (review 5358022153, the
-// same law as gunbc.harness.harness_prompt_context prompt_field_enc): a field containing the
-// separator cannot manufacture another field sequence's preimage, and every semantic field --
-// checkpoint digest, level kind, level subjects -- participates.
 fn probe_plan_field_enc(s: String) -> String {
   join([to_string(value: string_length(s: s)), ":", s], "")
 }
 
-// THE VERDICT'S RECORDED PAYLOAD, extracted for guidance: the named direction, the named reason,
-// or the named conflict -- "" for ALIGNED, which records that nothing is outstanding.
 fn probe_plan_verdict_detail(v: AlignmentVerdict) -> String {
   match v {
     Aligned => ""
@@ -69,10 +43,6 @@ fn probe_plan_verdict_detail(v: AlignmentVerdict) -> String {
   }
 }
 
-// THE STATE'S VERDICT AT ONE LEAF-DISTANCE INDEX, the convention alignment_state_interval and
-// alignment_levels_due already read: index 0 is the task contract (leaf distance 0), counting up
-// the ladder. A state authored before a level existed has no verdict there -- Absent reads as no
-// recorded guidance, never a fabricated verdict.
 fn probe_plan_verdict_at(items: List<AlignmentVerdict>, index: Int) -> AlignmentVerdict? {
   if index < 0 {
     none
@@ -98,10 +68,6 @@ fn probe_plan_verdict_at(items: List<AlignmentVerdict>, index: Int) -> Alignment
   }
 }
 
-// THE OUTSTANDING GUIDANCE for one level: the recorded verdict's payload when there is one and it
-// names something to answer; [] for ALIGNED (nothing outstanding) and for a level the state has
-// not reached. The empty list is the honest shape of "the last check found nothing": a probe that
-// starts clean starts from no standing readings, never from a fabricated concern.
 fn probe_plan_outstanding_guidance(verdict: AlignmentVerdict?) -> List<String> {
   match verdict {
     Absent => {
@@ -120,13 +86,6 @@ fn probe_plan_outstanding_guidance(verdict: AlignmentVerdict?) -> List<String> {
   }
 }
 
-// THE OBLIGATION KEY binds one obligation to its checkpoint identity and its level identity: the
-// checkpoint identity digest is the digest of the lineage/epoch/ordinal/fingerprint/tip/subject
-// preimage, and the level identity is the probe kind plus the level's named subject -- the link's
-// node_id for a project or task level, the root pointer's module and decl (the ref as strings,
-// per the ladder's pointer-not-excerpt law) for the principles level. The tag begins the preimage
-// and every field is length-prefixed, so the atom's NonEmptyStr input is grounded and no field's
-// content can collide with another field's.
 fn probe_plan_obligation_key(checkpoint_digest: String, level: AlignmentProbeLevel, root_module: String, root_decl: String) -> String {
   let kind = match level {
     ProbePrinciples => "principles"
@@ -152,25 +111,10 @@ fn probe_plan_obligation_key(checkpoint_digest: String, level: AlignmentProbeLev
   ], "") as NonEmptyStr).digest as String
 }
 
-// THE PLAN, typed because a moved chain must not derive obligations under a stale checkpoint:
-// Derived carries the checkpoint's identity digest -- the idempotency root the scheduler keys on
-// -- and the root-to-leaf obligation population; Refused carries the reason and NOTHING else.
-// There is no empty plan and no partial population a consumer could misread as "nothing to probe".
 type CheckpointProbePlan
   = ProbePlanDerived { checkpoint_digest: String, obligations: List<AlignmentProbeObligation> }
   | ProbePlanRefused { detail: String }
 
-// THE DERIVATION, pure and total over its three inputs. The fingerprint gate comes FIRST: the
-// checkpoint names the chain fingerprint it was minted under, and if the resolved chain's current
-// fingerprint has moved -- a rewired edge, a retitled row, any carried-field edit -- the plan
-// refuses rather than minting obligations a stale checkpoint would later execute. The gate
-// passing, every level of alignment_levels(chain), ROOT TO LEAF in the ladder's reading order,
-// becomes one obligation: RootPrinciplesLevel -> ProbePrinciples, ProjectIntentLevel ->
-// ProbeProject, TaskContractLevel -> ProbeTask, each keyed over the checkpoint digest and its
-// level identity, each carrying the cadence state's recorded verdict payload at the level's LEAF
-// DISTANCE ((count(levels) - 1) - position, the convention alignment_levels_due reads: index 0
-// is the task contract). The derivation is deterministic in (checkpoint, chain, state), which is
-// exactly what makes the keys re-derivable after a crash.
 fn checkpoint_probe_obligations(
   checkpoint: AlignmentCheckpointIdentity,
   chain: AlignmentResolvedChain,

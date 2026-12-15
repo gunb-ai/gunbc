@@ -12,18 +12,6 @@ import gunbc.instruments.seed_growth_change_population {
 }
 import std.algebra { length }
 
-// THE ARM A GREEN RUN OVER THIS BRANCH CANNOT REACH.
-//
-// The instrument's own population is entirely citable, so running it here exercises two of
-// item_declaration_ref's three outcomes and reports success from two lists. A first cut of the
-// verdict dropped the third -- ItemDeclarationRefUncitable is excluded by BOTH
-// projected_declaration_refs and projected_refused_keys -- so an added impl method exited SUCCESS
-// naming neither the item nor the limitation. These controls hand the decision a population no diff
-// on this branch produces, which is the only way that arm is reachable at all.
-//
-// They call roster_coverage_verdict, the same function main reaches. A control over a private
-// re-implementation of the decision would establish nothing about what the instrument decides.
-
 fn rostered_ref() -> DeclarationRef {
   DeclarationRef {
     module_path: "v1_compiler.v1_interpreter",
@@ -71,8 +59,6 @@ test fn a_fully_rostered_citable_population_is_covered() -> Bool {
   )
 }
 
-// THE BLOCKER'S DISCRIMINATING RED. Under the two-list verdict this population produced
-// ExitSuccess: the item is in neither the projected refs nor the refused keys.
 test fn an_uncitable_addition_alone_refuses_rather_than_reporting_coverage() -> Bool {
   let v = roster_coverage_verdict(projections: [an_uncitable_projection()])
   !verdict_is_complete(v: v)
@@ -83,8 +69,6 @@ test fn an_uncitable_addition_alone_refuses_rather_than_reporting_coverage() -> 
        )
 }
 
-// AND IT MUST NOT BE ABSORBED BY ITS COVERED SIBLINGS. This is the shape the omission actually
-// takes in practice: one uncitable item beside a fully rostered population that answers green.
 test fn an_uncitable_addition_beside_covered_ones_still_refuses() -> Bool {
   let v = roster_coverage_verdict(
     projections: [
@@ -124,8 +108,6 @@ test fn a_citable_addition_with_no_roster_row_refuses() -> Bool {
        )
 }
 
-// THE THREE CAUSES ARE NOT RANKED. An arm reporting the first non-empty list and stopping would
-// hide the other two behind it, so a population carrying all three must name all three.
 test fn all_three_causes_are_reported_together_rather_than_ranked() -> Bool {
   let reason = coverage_refusal_reason(
     verdict: roster_coverage_verdict(

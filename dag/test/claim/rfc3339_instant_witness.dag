@@ -15,10 +15,6 @@ import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_se
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE PARSE IS SUPPLIED TEXT AT ONE INTERFACE (gunbc.design_argument::witness_one_interface, a witness discriminates at one
-// interface): every input is a spelling a provider or protocol can emit, and every assertion names
-// the instant or the refusal arm, never a message.
-
 fn unix_of(text: String) -> Int {
   match rfc3339_parse_instant(text: text) {
     Rfc3339InstantParsed { instant: i, spelling: _ } => rfc3339_instant_unix_seconds(i: i)
@@ -55,15 +51,11 @@ fn same_instant(a: String, b: String) -> Bool {
   }
 }
 
-// The Unix epoch and a known instant: 2026-11-06T17:45:28Z is 1793987128 (17:40:28 + 300 s, the
-// incident's issued deadline).
 test fn the_epoch_and_a_known_instant_have_their_unix_seconds() -> Bool {
   unix_of(text: "1970-01-01T00:00:00Z") == 0
     && unix_of(text: "2026-11-06T17:45:28Z") == 1793987128
 }
 
-// Google's protobuf Timestamp output uses 0, 3, 6 or 9 fractional digits; all four spellings of one
-// instant are that instant, and the nanoseconds are scaled, not read as an integer.
 test fn every_google_fractional_precision_is_the_same_instant() -> Bool {
   same_instant(a: "2026-11-06T17:45:28Z", b: "2026-11-06T17:45:28.000Z")
     && same_instant(a: "2026-11-06T17:45:28.000Z", b: "2026-11-06T17:45:28.000000Z")
@@ -72,7 +64,6 @@ test fn every_google_fractional_precision_is_the_same_instant() -> Bool {
     && nanos_of(text: "2026-11-06T17:45:28.123456789Z") == 123456789
 }
 
-// An offset spelling is the same instant once the offset is subtracted (RFC 3339 section 4.2).
 test fn equivalent_offset_spellings_are_the_same_instant() -> Bool {
   same_instant(a: "2026-11-06T17:45:28Z", b: "2026-11-06T17:45:28+00:00")
     && same_instant(a: "2026-11-06T17:45:28Z", b: "2026-11-06T18:45:28+01:00")
@@ -80,7 +71,6 @@ test fn equivalent_offset_spellings_are_the_same_instant() -> Bool {
     && same_instant(a: "2026-11-06T17:45:28Z", b: "2026-11-06t17:45:28z")
 }
 
-// Lexical order is wrong across precisions (".1Z" sorts below "Z"); the parsed order is not.
 test fn parsed_order_survives_mixed_precision() -> Bool {
   match rfc3339_parse_instant(text: "2026-11-06T17:45:28.1Z") {
     Rfc3339InstantRefused { cause: _ } => false
@@ -123,8 +113,6 @@ test fn a_leap_second_and_a_sub_nanosecond_fraction_refuse_rather_than_round() -
   }
 }
 
-// CHECKED SPAN ARITHMETIC. Four-digit years span about 10,000 years; a nanosecond count of that span
-// does not fit 64 bits and must refuse, while the incident's 300 s span is exact.
 test fn spans_are_exact_and_overflow_refuses() -> Bool {
   match rfc3339_parse_instant(text: "0000-01-01T00:00:00Z") {
     Rfc3339InstantRefused { cause: _ } => false
@@ -152,9 +140,6 @@ test fn spans_are_exact_and_overflow_refuses() -> Bool {
   }
 }
 
-// ── DIFFERENTIAL: THE CAPABILITY PROTOCOL KEEPS ITS ONE SPELLING ─────────────────────────────
-// The shared parse accepts every spelling above; gunbc.auth.approval_capability admits only the
-// whole-second uppercase-Z form it signs. The same instant in another spelling stays refused there.
 test fn the_capability_protocol_still_refuses_equivalent_spellings() -> Bool {
   utc_instant_is_canonical(t: "2026-11-06T17:45:28Z")
     && !utc_instant_is_canonical(t: "2026-11-06T17:45:28.000Z")
@@ -165,7 +150,6 @@ test fn the_capability_protocol_still_refuses_equivalent_spellings() -> Bool {
     && parses(text: "2026-11-06T17:45:28+00:00")
 }
 
-// Seconds-after keeps its differences under the moved origin, across a leap day and a year boundary.
 test fn capability_seconds_after_differences_are_unchanged() -> Bool {
   utc_instant_seconds_after(later: "2026-11-06T17:45:28Z", earlier: "2026-11-06T17:40:28Z") == 300
     && utc_instant_seconds_after(later: "2024-03-01T00:00:00Z", earlier: "2024-02-28T00:00:00Z") == 172800

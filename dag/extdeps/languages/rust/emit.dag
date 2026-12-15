@@ -103,11 +103,6 @@ data rust_container_templates: Map<String, String> = {
   "boolean_algebra": "bool"
 }
 
-// A std.machine_word operation at a literal operator and width, expanded at EMIT time to the runtime's
-// width-generic operator row (`v1.compiler.emit_rust` `emit_machine_word_lowered_call`). The operator's
-// meaning and refusals live ONCE, in MACHINE_WORD_OPERATOR_ROWS (src/v1/runtime_rust.dag
-// rt_machine_word_ops). The operator's label and the width's bit count are NOT restated here or in the
-// runtime: the emitter folds them out of the two declarations that own them, which this row only NAMES.
 type MachineWordLowering {
   owner_module: String
   apply_fn: String
@@ -171,10 +166,6 @@ data rust_reserved_escape_suffix: String = "_"
 
 data rust_string_types: List<String> = ["String", "Secret"]
 
-// RUST VALUE-BINDING ALLOCATION FOR GENERATED DISPATCH. The CLI authority supplies the lexical
-// population; this target authority owns the legal Rust spelling and collision-free selection.
-// The sole current consumer is v1.compiler.emit_rust. Dissolves into a general Rust identifier
-// allocation authority when that capability exists.
 fn rust_value_binding_candidate(prefix: String, index: Int) -> String {
   concat(prefix, to_string(index))
 }
@@ -198,9 +189,6 @@ fn rust_value_binding_choose_unblocked(found: String?, candidate: String, blocke
   }
 }
 
-// Do not use terminal `first`: gunbc.cli_dispatch_surface
-// cli_dispatch_rung_classes enrolls the interpreter-algebra Optional substrate split that
-// makes its interpreted result disagree with emitted Rust.
 fn fresh_rust_value_binding_name(blocked: List<String>, prefix: String) -> String? {
   let first_n = enumerate(blocked) |> map(pair => rust_value_binding_candidate(prefix: prefix, index: pair.first))
   let candidates = concat(first_n, [rust_value_binding_candidate(prefix: prefix, index: count(blocked))])
@@ -266,8 +254,6 @@ data rust_import_from_keyword: String = ""
 
 data rust_lambda_template: String = "|{0}| {1}"
 
-// A DAG arrow-typed value realizes in Rust as Rc<dyn Fn(..) -> ..> (rust_callable_type_template),
-// so a closure produced where an arrow is DECLARED must be wrapped and must own its captures.
 data rust_callable_value_wrap_template: String = "Rc::new(move {0})"
 
 data rust_error_expr_template: String = "panic!({0})"
@@ -293,23 +279,6 @@ data rust_source_extension: String = ".rs"
 data rust_source_dir: String = "src/"
 data rust_visibility: String = "pub "
 
-// THE SUBSTRATE'S Int REFUSES ON OVERFLOW; RUST'S i64 OPERATORS DO NOT. The interpreter evaluates
-// `+ - * / %` and negation with checked arithmetic and refuses with IntegerOverflow or
-// DivisionByZero (v1.interpreter eval_int_binop, eval_unaryop). Rust's infix `+ - *` and prefix `-`
-// on i64 trap only under overflow-checks, and the EMITTED crate's release profile -- its own
-// manifest, independent of this workspace's, whose [profile.release] sets overflow-checks for the
-// seed and workspace members only -- leaves them off, so there they wrap in two's
-// complement: the fact extdeps.languages.rust.primitives records on the i64 row as
-// `overflow: TwoComplementWrap`. For those four the emitted program returns a fabricated value
-// where the interpreter refuses. `/` and `%` are a different partition: they were already terminal
-// in release on a zero divisor and on MIN / -1, MIN % -1, but under rustc's own text and
-// classification rather than the interpreter's DivisionByZero / IntegerOverflow split
-// (gunbc.recurring_failure_mode emitted_int_arithmetic_wraps_where_the_interpreter_refuses). Both
-// partitions route through the same rows:
-// one realization, and one refusal text, for every Int operator.
-//
-// A row answers only for the operand realization named by rust_refusing_int_target_type; the
-// helpers are realized by v1.compiler.runtime_rust rt_checked_int_ops.
 data rust_refusing_int_target_type: String = "i64"
 
 fn rust_refusing_int_operator_helper(op: BinOp) -> String? {
@@ -333,56 +302,6 @@ fn rust_refusing_int_operator_helper(op: BinOp) -> String? {
 
 data rust_refusing_int_negation_helper: String = "v1_rt::int_neg"
 
-// THE RUST TARGET'S BRIDGE INVENTORY, KEYED BY PRIMITIVE IDENTITY. This is the calling-shape half of
-// gunbc.plans.host_seam_realize_by_identity, split per gunbc.design_argument::interface_realization_policy:
-// `std.host_seam_realization` holds the target-agnostic fact -- which DECLARATION is a host-realized seam,
-// generated from its own `std.primitive_projection` row -- and this roster holds the fact about the Rust
-// bridges that answer those seams: which `v1_rt` function implements the primitive, whether it takes its
-// carrier by reference, and whether it answers a wrapped `Rc`. The evaluator consumes the std module and never
-// sees any of this; the emitter consumes both, joined by `PrimitiveIdentity` below, and generates the call.
-//
-// WHAT THIS DELETES, AND WHY THE SHAPE HERE IS NOT THE DEFECT. It replaces
-// `extdeps.languages.rust.emit::rt_function_registry` (type `RuntimeFunction` with the derived
-// `rt_functions`/`rt_ref_map_functions`/`rt_wraps_result`/`rt_bridge_function_names` maps, `is_rt_function`,
-// `rt_bridge_name`, `rt_passes_by_ref`) outright -- gunbc.design_argument::replacement_migration: no hand list is
-// kept beside this one. The defect was never that bridge facts were authored -- they are facts about hand-written
-// host functions, and only their author can know them -- it was that a SEAM's realization was selected by looking
-// the call site's SPELLING up in that list, so the list answered a question it does not own
-// (gunbc.recurring_failure_mode::host_seam_realization_is_keyed_by_primitive_spelling; the `std.algebra::list_push`
-// 2026-10-22 receipt and the `empty_map_primitive_delegate` refusal are its two measured forms). Selection now asks
-// `std.host_seam_realization` by `DeclarationRef`/`PrimitiveIdentity`, and a row here only ever completes a
-// realization a projection row already declared: the join below answers Present only when BOTH hold, so a shape row
-// cannot realize anything. A seam row whose identity carries NO shape row here is not realized either: it keeps the located RUNTIME
-// refusal this slice retains (the call renders `v1_rt::unrealized_host_seam`, the definition a `panic!` body), which is done-when (d)
-// recorded UNMET -- not a generation refusal. 'WHO REFUSES WHAT, AND WHERE' below states the vehicles precisely.
-//
-// WHY ROWS STAY AUTHORED HERE: a bridge's shape is a property of hand-written Rust in `v1.runtime_rust`, which
-// `.dag` types do not express (its carriers are host `RefMapParam`-shaped params and `Option`-shaped returns).
-// Deriving it is the deletion trigger for this roster: when `gunbc.rust_item_scan` captures bridge signatures,
-// `gunbc.primitive_runtime_body` already scans the same source and these rows become a fold over scanned items
-// keyed by the same identities. Until then this is the stated divergence of
-// gunbc.design_ruling::host_seam_realization_by_declaration_identity_is_its_own_plan_2026_12_06: authored, but keyed
-// by identity, and consulted for SHAPE only.
-//
-// THE SEVEN ROWS THE ROSTER DOES NOT CARRY. The predecessor held 73; the seven dropped were classified per the
-// staffing ruling and deleted as class (b), no caller: `clamp`, `count`, `empty_set`, `scan_to_eol`, `scan_while`,
-// `skip_horizontal_ws`, `str_eq`. `scan_to_eol`/`scan_while`/`skip_horizontal_ws`/`str_eq` have no production
-// `.dag` call site at all -- the first three are called only from inside the prelude's own Rust and by the
-// interpreter's free-call arms, which read `v1.runtime_rust`, not this roster; `str_eq` appears only in
-// test-fixture definitions of a local `fn str_eq`; `clamp` only in two comment lines. `count` and `empty_set` ARE
-// called (thousands of sites) but render through dedicated arms -- `empty_set` through its dedicated special-call
-// arm and the fold-init arms, `count` through the length renderings -- and the seed's emitted closure carries ZERO
-// `v1_rt::count(`/`v1_rt::rc_empty_set(`/`v1_rt::str_eq(`/`v1_rt::clamp(`/`v1_rt::scan_to_eol(`/`v1_rt::scan_while`/
-// `v1_rt::skip_horizontal_ws(` call sites, which is the stage0-mirror oracle the deletion was taken against. If a
-// closure this emitter writes ever does call one, the join answers Absent: no call is emitted keyed by a dead row, and the site
-// keeps the located RUNTIME refusal this slice retains rather than meeting a generation refusal -- the half of done-when (d) that is
-// UNMET here, whose owner is roadmap node host-seams-realized-or-refused-at-emission in dag/gunbc/roadmap/roadmap_authority.dag.
-//
-// CLASS (c), NAMED AND ROUTED: rows like `contains`, `append`, `reverse`, `set_contains`, `map_has`,
-// `map_contains_key`, `starts_with` are METHOD bridges as well as builtin lowerings -- the method-call arm resolves
-// `xs.contains(y)` to a `v1_rt` bridge, and a method has no declaration, so the key there legitimately IS the
-// method name. Those questions ask this inventory (existence and shape), never `std.host_seam_realization`: a
-// method-name hit here is not a seam realization, and a seam is never realized on a method-name hit alone.
 type RustHostBridgeShape {
   primitive: PrimitiveIdentity
   bridge_name: String
@@ -390,8 +309,6 @@ type RustHostBridgeShape {
   wraps_result: Bool
 }
 
-// The realization the join answers: a seam the projection row declared, completed by the bridge this inventory
-// carries for the SAME primitive identity.
 type RustHostSeamBridge {
   primitive: PrimitiveIdentity
   declaration: DeclarationRef
@@ -402,10 +319,6 @@ type RustHostSeamBridge {
 
 data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
   { primitive: primitive_identity_slug(name: "concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
-  // std.host_text.text_concat: the declaration is not named concat (std.host_text spells bare concat
-  // on the kernel carrier in concat_separated's fold and would fork its own carrier), but its realization
-  // IS this bridge. Keyed by the identity std.primitive_projection projects for that declaration, so the
-  // row rides the identity route rust_host_seam_bridge_by_primitive asks; no new bridge symbol is minted.
   { primitive: primitive_identity_slug(name: "text_concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
   { primitive: primitive_identity_slug(name: "char_at"), bridge_name: "char_at", passes_by_ref: true, wraps_result: false },
   { primitive: primitive_identity_slug(name: "char_at_optional"), bridge_name: "char_at_optional", passes_by_ref: true, wraps_result: false },
@@ -477,42 +390,6 @@ data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
   { primitive: primitive_identity_slug(name: "pure_dag_seam_unreachable"), bridge_name: "pure_dag_seam_unreachable", passes_by_ref: false, wraps_result: false },
 ]
 
-// THE ONE DECISION, AND THE ROSTER IS ITS PARAMETER. This is where a seam's realization is chosen, and it is
-// chosen from the declaration's OWN `std.primitive_projection` rows joined to this inventory by
-// `PrimitiveIdentity` -- never by a spelling, and never by taking a row at list order. The rows are a
-// THE ROSTER IS A PARAMETER because the same decision has to answer for a roster nobody can put in
-// `std.primitive_projection`: the conflict red supplies two rows for one declaration (a fixture in the product's
-// roster would mean the production table every emission reads carries a test fixture, which forks what the roster
-// means -- it is "the declarations the product realizes"), and per `gunbc.design_argument::witness_one_interface`
-// the values are supplied at the selector's boundary instead. Both selectors call this one function --
-// `rust_host_seam_bridge_selection` hands it the real roster, and the emitter's definition arm and call arm both
-// go through that -- so no two routes can disagree about whether a declaration is realized, and an ambiguous pair
-// is refused before any declaration can select or emit a bridge.
-//
-// THE PARAMETER IS THE FULL PROJECTION ROSTER, NOT THE FILTERED SEAM TABLE, AND THAT IS THE WHOLE POINT OF THE
-// AMBIGUITY ARM. `std.host_seam_realization::host_seam_realization_rows` drops non-`HostRealizedSeam` rows, which
-// is right for what a SELECTED row realizes on and wrong for what gets COUNTED: the resolver reads the first
-// matching row of any fidelity, and the definition-side join below is fidelity-agnostic on purpose, so a
-// declaration with one `ModeledProjection` row and one `HostRealizedSeam` row would have the call arm realize on
-// the seam row while the definition realized on the modeled row -- two bridges, one declaration, no refusal. The
-// decision therefore counts through #std.host_seam_realization::host_seam_select_declaration over the population
-// it is handed, and only AFTER the population is validated does it drop fidelity to select a bridge.
-//
-// THE FOUR ANSWERS, AND WHO CONSUMES EACH. `SeamRealized` is the only arm that emits a `v1_rt::` call.
-// `AmbiguousHostSeam` refuses on every route that reaches it, in the vehicle that route owns: on a CALL it is the
-// emitter's own located GENERATION refusal (`rust_host_seam_call_refusal`, a `compile_error!` -- done-when (iv)
-// and (d) of gunbc.plans.host_seams_realize_by_identity), and on a DEFINITION it is written as that declaration's
-// located `panic!` body, which compiles and refuses on contact. On both, the arm that would have realized the
-// seam is never reached: a call never falls through to the declaration's own body, because that body is the
-// seam's self-call -- a compiling, nonterminating sibling of the refusal (the class
-// gunbc.recurring_failure_mode::host_seam_self_call_diverges_when_its_arm_is_absent names).
-// `HostSeamRealizationAbsent` is NOT a refusal at the call in this slice: it answers `false` to bridge admission
-// and the call renders the located `v1_rt::unrealized_host_seam`, a RUNTIME refusal that compiles. Its population
-// and its owner are stated in the acceptance comment below and in the divergence section of
-// #gunbc.plans.host_seams_realize_by_identity; this decision neither widens nor weakens it.
-// `NotAHostSeam` is the only arm that lets a call reach the name-keyed method and builtin arms: those rows
-// carry no `HostRealizedSeam` projection at all, so there is no identity to key on, and they are the stated
-// divergence of this slice named in the inventory's header.
 type RustHostSeamBridgeDecision
   = SeamRealized { bridge: RustHostSeamBridge }
   | NotAHostSeam { declaration: DeclarationRef }
@@ -550,37 +427,14 @@ fn rust_host_seam_bridge_decision(
   }
 }
 
-// THE PRODUCTION ENTRY, WHICH SUPPLIES THE REAL ROSTER. Both emitter selectors ask THIS, so the roster is
-// read in exactly one place and a claim can substitute its own roster only by calling
-// `rust_host_seam_bridge_decision` directly -- which is what the conflict red and the valid control do.
 fn rust_host_seam_bridge_selection(declaration: DeclarationRef) -> RustHostSeamBridgeDecision {
   rust_host_seam_bridge_decision(declaration: declaration, projection_rows: primitive_projection_roster())
 }
 
-// THE CALL TARGET'S CARRIED DECLARATION, MIRRORED AS DATA THIS MODULE OWNS.
-// `v1.compiler.emit_rust`'s call arm maps its `CallTargetIdentity` onto this shape and asks
-// `rust_host_seam_call_decision`; the mirror exists because `CallTargetIdentity` is homed in `v1.std.core`,
-// which no executing claim can import (`src/v1` is not a `--source-root` in any workflow). Without it the
-// projected-call controls could only be written against the decision BELOW the arm, which is exactly the gap
-// that let an ordinary projected call walk past the decision: the resolver represents a declared
-// `HostRealizedSeam` as `RuntimePrimitiveCall { primitive_name: <the row's runtime name>, projected_from:
-// Present { value: <the declaration> } }` -- what v1.compiler.infer_lookup::resolved_declaration_call_target
-// records for a declared seam, cited by symbol because the line moves and the symbol does not -- and never leaves it as
-// `SourceDeclarationCall`, so an arm matching only `SourceDeclarationCall` handed the whole projected
-// population to the name-keyed path, where the first projection row realized its bridge past any conflicting
-// second row. `CarriesDeclaration` covers BOTH declaration-carrying arms, because the decision they must get
-// is the same one -- the arm cannot fork it, and it cannot select a bridge either: selecting is this module's
-// job. `CarriesNoDeclaration` is the registered-builtin tier name, the locally-bound callee and the
-// undetermined target: `Absent` from the entry below, which is where the name-keyed bridge arms still answer
-// (the stated divergence of this slice, named in the inventory's header).
 type RustHostSeamCallShape
   = CarriesDeclaration { declaration: DeclarationRef }
   | CarriesNoDeclaration
 
-// THE DECISION WITH A SUPPLIED ROSTER: the boundary a claim drives. One valid row for the carried declaration
-// selects that row's bridge; two individually realizable rows for one declaration refuse with no bridge at
-// all; a target carrying no declaration yields `Absent`. Reordering the two-row roster changes nothing --
-// refusal is not a list-order outcome -- which is what the displaced first-wins lookup got wrong.
 fn rust_host_seam_call_decision_with_rows(
   call_shape: RustHostSeamCallShape,
   projection_rows: List<PrimitiveProjection>,
@@ -592,9 +446,6 @@ fn rust_host_seam_call_decision_with_rows(
   }
 }
 
-// THE PRODUCTION CALL ARM'S ENTRY, WHICH SUPPLIES THE REAL ROSTER. The definition arm asks
-// `rust_host_seam_bridge_selection` above and the call arm asks THIS; both bottom out in
-// `rust_host_seam_bridge_decision`, so a declaration cannot be told two stories by its two sites.
 fn rust_host_seam_call_decision(call_shape: RustHostSeamCallShape) -> RustHostSeamBridgeDecision? {
   match call_shape {
     CarriesDeclaration { declaration: carried } =>
@@ -603,9 +454,6 @@ fn rust_host_seam_call_decision(call_shape: RustHostSeamCallShape) -> RustHostSe
   }
 }
 
-// THE JOIN, IDENTITY-KEYED, ANSWERED BY THE DECISION ABOVE. A seam's realization exists exactly when its
-// projection row (asked by the declaration's own `DeclarationRef`) says `HostRealizedSeam` AND this inventory
-// carries a bridge for the row's `PrimitiveIdentity`.
 fn rust_host_seam_bridge_by_declaration(declaration: DeclarationRef) -> RustHostSeamBridge? {
   match rust_host_seam_bridge_selection(declaration: declaration) {
     SeamRealized { bridge: bridge } => Present { value: bridge }
@@ -613,10 +461,6 @@ fn rust_host_seam_bridge_by_declaration(declaration: DeclarationRef) -> RustHost
   }
 }
 
-// THE TWO REFUSALS, RENDERED ONCE. A refusal is located by the declaration it refuses and by what the roster
-// actually carries, so the message names the row count or the missing bridge's primitive identity -- the
-// reader can find the row to delete or to add without re-deriving anything. Both the definition arm and the
-// call arm render through these, so the two cannot tell two stories about one declaration.
 fn rust_host_seam_ambiguity_refusal_message(
   declaration: DeclarationRef,
   row_count: Int,
@@ -639,14 +483,6 @@ fn rust_host_seam_missing_realization_refusal_message(declaration: DeclarationRe
       "realization."))
 }
 
-// WHO RENDERS WHAT. These reasons are the whole account of the refusal, and this module renders them, so the
-// two selectors cannot tell two stories about one declaration: the emitter calls the two functions below and
-// adds nothing. The definition keeps its declaration intact and fails only if called (`panic!`, so an uncalled
-// seam does not take the crate down -- rustc's denominator is the whole emitted crate while the demand
-// denominator is the entry-reachable closure, the correction
-// test.claim.self_host_emitted_call_target_realization_witness records); the call site refuses at generation
-// with `compile_error!`, because a call is the demand and there is nothing honest to call -- no `v1_rt::`
-// route, and never the declaration's self-call.
 fn rust_host_seam_definition_refusal(reason: String) -> String {
   concat(concat("panic!(\"", reason), "\")")
 }
@@ -655,14 +491,6 @@ fn rust_host_seam_call_refusal(scope_module: String, reason: String) -> String {
   concat(concat(concat("compile_error!(\"EMIT REFUSED: ", scope_module), ": "), concat(reason, "\")"))
 }
 
-// THE SAME DECISION, ANSWERED AS A STRING FOR AN ARM WITH NOTHING TO BIND. Both seam arms in
-// `v1.compiler.emit_rust` sit in statement position inside very long functions, and a statement `match` over
-// this coproduct whose fallthrough is empty is what rustfmt refuses to format in the regenerated mirror
-// (`error[internal]: left behind trailing whitespace`; heal_repair's `stage0 emit-generated` step exits 1 on
-// it, so the mirrors cannot be refreshed). So the arms ask these two instead: an empty answer means the
-// decision had nothing to refuse and the caller continues. Neither arm re-derives anything -- the ambiguity
-// verdict still comes from `rust_host_seam_bridge_decision`, the one decision the selectors share, so an arm
-// cannot disagree with the selector beside it.
 fn rust_host_seam_definition_refusal_reason(declaration: DeclarationRef) -> String {
   match rust_host_seam_bridge_selection(declaration: declaration) {
     AmbiguousHostSeam {
@@ -697,18 +525,6 @@ fn rust_host_seam_call_refusal_reason(selection: RustHostSeamBridgeDecision) -> 
   }
 }
 
-// THE JOIN THE EMITTER'S SEAM ARMS ASK, FIDELITY-AGNOSTIC ON PURPOSE, AND IT REQUIRES A ROW. The
-// displaced hand list answered "is this name realized" for a bare self-call by whether the call site
-// SPELLED a rostered name, and the emitter kept a name fallback for a declaration nobody had rostered
-// (`rust_seam_primitive_name`'s `Absent => name`), so an unrostered self-call whose spelling happened to
-// match a bridge emitted as that bridge's call -- the same-leaf collision this plan's failure mode
-// names. Here the declaration's OWN `std.primitive_projection` row is required: no row, no realization,
-// whatever the declaration or the primitive is called. Fidelity is not asked: a bare self-call whose row
-// projects onto a primitive that carries a bridge realizes through that bridge today (the modeled
-// collection rows, e.g. `std.algebra map_insert`), and whether those rows are seams at all is the
-// projection lane's question, recorded as a stated divergence on the pull request. The `HostRealizedSeam`
-// grain this plan owns is `rust_host_seam_bridge_by_declaration` above, and v2 evaluation will consume
-// THAT one through `std.host_seam_realization`, never a Rust shape.
 fn rust_seam_bridge_for_declaration(declaration: DeclarationRef) -> RustHostSeamBridge? {
   rust_seam_bridge_for_declaration_with_rows(
     declaration: declaration,
@@ -716,11 +532,6 @@ fn rust_seam_bridge_for_declaration(declaration: DeclarationRef) -> RustHostSeam
   )
 }
 
-// THE DEFINITION-SIDE JOIN WITH ITS ROSTER SUPPLIED, WHICH IS THE ONLY HONEST WAY TO TEST IT: the call arm's
-// decision and this route count through the same two functions in #std.host_seam_realization, so a control that
-// hands BOTH the same malformed pair sees the same verdict from each, and no fixture has to enter the product's
-// roster to prove it. `none` here is never "realize on the first row": a population of more than one matching row
-// selects no bridge at all, on this route or the call route.
 fn rust_seam_bridge_for_declaration_with_rows(
   declaration: DeclarationRef,
   projection_rows: List<PrimitiveProjection>
@@ -738,33 +549,6 @@ fn rust_seam_bridge_for_declaration_with_rows(
   }
 }
 
-// WHO REFUSES WHAT, AND WHERE -- done-when (d) read against this head, with the two refusal VEHICLES kept
-// apart, because they are not the same kind of answer and this comment used to claim they were.
-// THE CALL ROUTE REFUSES AT GENERATION. An ambiguous population reaches `rust_host_seam_call_refusal`, which
-// renders `compile_error!("EMIT REFUSED: <calling module>: ...")` into the emitted file: the emitted crate does
-// not compile, and the refusal is located by the module that made the call.
-// THE DEFINITION ROUTE DOES NOT REFUSE AT GENERATION. `rust_host_seam_definition_refusal_reason` and
-// `rust_host_seam_definition_refusal` write a COMPILABLE body whose single statement is
-// `panic!("unrealized host seam ...")` -- a located RUNTIME refusal on contact, honest about what it is, which
-// is the policy this slice keeps (the plan does not change it, and `w_unrealized_self_call_seam_refuses_instead_-
-// _of_emitting_recursion` reads exactly that text).
-// A MISSING REALIZATION refuses at NEITHER site: the definition carries the same located `panic!` and the call
-// renders the located `v1_rt::unrealized_host_seam`, both of which compile. That half of done-when (d) of
-// #gunbc.plans.host_seams_realize_by_identity is UNMET here; its owner is roadmap node
-// `host-seams-realized-or-refused-at-emission` in dag/gunbc/roadmap/roadmap_authority.dag.
-
-// THE ONE AMBIGUITY QUESTION EVERY CALL-SIDE RENDERER ASKS BEFORE IT EMITS ANYTHING, with the roster supplied.
-// Both plain-call renderers ask THIS function -- `v1.compiler.emit_rust::emit_typed_call_expr` at its top, and
-// `emit_typed_call` where the projected call is realized -- so a call cannot reach an early emission branch
-// without the roster being asked first. That mattered: `emit_typed_call_expr` renders the collection
-// constructors `empty_map` and `empty_set` itself and only falls through to `emit_typed_call` for everything
-// else, so an arm that existed only in `emit_typed_call` left those two spellings to the first row of the
-// roster, which is the first-wins lookup this plan exists to retire. Only the ambiguity answers a non-empty
-// string: `HostSeamRealizationAbsent` is the stated divergence of this slice (its callers answer with the
-// located RUNTIME refusal named in the comment above, and refusing it here would be a roster decision taken by
-// a call site), and a target the roster carries no row for is not a seam at all. A claim drives this function
-// with the roster it supplies; the emitter drives `rust_host_seam_call_ambiguity_refusal_reason_for_emission`
-// below, which supplies the real one.
 fn rust_host_seam_call_ambiguity_refusal_reason(
   call_shape: RustHostSeamCallShape,
   projection_rows: List<PrimitiveProjection>,
@@ -786,8 +570,6 @@ fn rust_host_seam_call_ambiguity_refusal_reason(
   }
 }
 
-// THE PRODUCTION FORM, WHICH SUPPLIES THE REAL ROSTER. The roster is read here and not in `src/v1`: one place
-// in the tree asks `std.primitive_projection` for the population this decision counts.
 fn rust_host_seam_call_ambiguity_refusal_reason_for_emission(call_shape: RustHostSeamCallShape) -> String {
   rust_host_seam_call_ambiguity_refusal_reason(
     call_shape: call_shape,
@@ -795,16 +577,6 @@ fn rust_host_seam_call_ambiguity_refusal_reason_for_emission(call_shape: RustHos
   )
 }
 
-// THE STRING-OP OVERRIDE ASKS THE DECISION, NOT THE FIRST ROW. `v1.compiler.emit_rust::emit_fn_def` renders
-// `string_contains` from this override and returns before its own definition-side arm can be reached, so while
-// this predicate read `primitive_projection_row_for_declaration` -- the FIRST row, fidelity-agnostic -- a
-// declaration carrying a second projection row of any fidelity still emitted the selected bridge, in either
-// roster order. It now asks the same selection every other route asks: the override fires exactly when the
-// population for this declaration is ONE row, that row is a `HostRealizedSeam`, and that row's
-// `PrimitiveIdentity` is the one this override realizes. An ambiguous declaration gets `false`, emission
-// continues, and the definition-side arm writes its located refusal -- the runtime-refusal policy is unchanged,
-// what changed is that an ambiguous declaration can no longer emit the realization. `trim` stays the name-keyed
-// residue of this class and is untouched (its owner records it as out of scope).
 fn rust_host_string_op_override_applies_with_rows(
   declaration: DeclarationRef,
   projection_rows: List<PrimitiveProjection>,
@@ -816,7 +588,6 @@ fn rust_host_string_op_override_applies_with_rows(
   }
 }
 
-// THE PRODUCTION FORM OF THAT OVERRIDE QUESTION, which supplies the real roster.
 fn rust_host_string_op_override_applies(declaration: DeclarationRef) -> Bool {
   rust_host_string_op_override_applies_with_rows(
     declaration: declaration,
@@ -848,13 +619,6 @@ fn rust_host_bridge_by_primitive(primitive: PrimitiveIdentity) -> RustHostBridge
     })
 }
 
-// THE INVENTORY KEY, DERIVED FROM THE IDENTITY, NEVER SUPPLIED AS A SPELLING. Call arms hold the runtime name
-// resolution derived from a projection row or the builtin tier (a `CallTargetIdentity` carries
-// `runtime_primitive_name` only on a `RuntimePrimitiveCall`; it is "" on every other arm) and a method arm holds
-// the method name. Asking this answers: does a bridge exist whose primitive identity's slug carries this name --
-// the slug inverse, so no leaf spelling can hit a row whose identity it does not match. This is a SHAPE question
-// (which bridge, by-ref, wrapped); the seam question is `std.host_seam_realization`, and the two are joined only
-// by the functions above.
 fn rust_host_bridge_by_runtime_name(runtime_name: String) -> RustHostBridgeShape? {
   rust_host_bridge_shapes
     |> fold(init: none, f: fn(acc, shape) {
@@ -899,11 +663,6 @@ fn rust_qualified_module_mod_filename(qualified_module: String) -> String {
   concat(rust_qualified_module_mod_basename(qualified_module: qualified_module), ".rs")
 }
 
-// Rust spellings for the target-agnostic pair-completion rows in std.trait_derive_shape. Terminals
-// only: trait paths, method names, where-bounds, carrier field syntax. The ARITHMETIC is not
-// spelled here — each impl body is rendered from the row's polynomial arms, so a change to the
-// Grothendieck construction is a row edit, never a string edit.
-
 type RustPairCompletionSpelling {
   capability_key: PairCompletionOp
   method: String
@@ -920,24 +679,6 @@ data rust_pair_completion_spellings: List<RustPairCompletionSpelling> = [
   { capability_key: PairCompletionOpMul, method: "mul", trait_path: "std::ops::Mul", where_bounds: "where M: std::ops::Add<Output = M> + std::ops::Mul<Output = M> + Clone," },
   { capability_key: PairCompletionOpDiv, method: "div", trait_path: "std::ops::Div", where_bounds: "where M: std::ops::Add<Output = M> + std::ops::Sub<Output = M> + std::ops::Div<Output = M> + Default," }
 ]
-
-// The spelling rows carry the TargetCapabilityKey they answer for, so the join to
-// std.trait_derive_shape pair_completion_op_rows is an identity match on the key itself. This
-// REPLACES a sixteen-arm rust_pair_completion_op_key that mapped every capability to a method-name
-// String purely to compare Strings -- a second, positional naming scheme for something the key
-// already names (gunbc.design_argument::single_authority). That function was total-with-no-wildcard, which was the right
-// repair for the coproduct it matched on; once the key became the open TargetCapabilityKey brand an
-// exhaustive match was no longer available, and reconstructing one would have meant re-closing the
-// brand. Joining on the key is the construction the totality argument was standing in for: a
-// capability with no pair-completion spelling still resolves to Absent and still surfaces through
-// the compile_error! arm. ONE THING GOT WEAKER AND IT IS NOT PAPERED OVER: the old arm printed the
-// missing op's own method name, which it could only do because op_key was total over a closed
-// coproduct. TargetCapabilityKey is an open Symbol brand and this corpus has no Symbol-to-String
-// projection, so the arm now prints the keys that ARE spelled and says one row is unmatched, rather
-// than naming the unmatched key. That is less precise and it is a real loss; it is not a silent one
-// -- the arm still refuses at Rust compile time, still identifies the drifted pair of tables, and
-// the reader can difference the printed list against pair_completion_op_rows in one step. NEXT-RUNG
-// TRIGGER: a Symbol-to-String projection in v2.std.node, at which point the key names itself again.
 
 fn rust_pair_completion_spelling_for(op: PairCompletionOp) -> RustPairCompletionSpelling? {
   rust_pair_completion_spellings

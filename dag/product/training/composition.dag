@@ -14,17 +14,6 @@ import product.training.resolution { TrainingRunDesired }
 import product.fabric.demand { ObservationReceiptRef }
 import std.types { NonEmptyStr, List, Bool }
 
-// A CUT THAT NAMES THE RIGHT SUBJECT STILL MAY NOT DESCRIBE THESE POPULATIONS. The cut establishes
-// that SOME sweep enumerated the axes in order; the readback carries populations each stamped with
-// the enumeration receipt that produced it. Nothing so far relates the two, so a well-formed cut
-// from a DIFFERENT sweep of the SAME run orders populations it never observed -- every half honest,
-// and the relation between them invented.
-//
-// That is the same independent-inputs defect this lane has now removed twice: a manifest accepted
-// beside evidence it could disagree with, and a contract accepted beside a manifest it could
-// disagree with. Here it would be three receipts and a cut that agree about an attempt identity and
-// are collectively about nothing. So the composition is admitted ONCE, per axis, by receipt
-// equality, and everything downstream consumes the composition rather than its parts.
 type TrainingRunEvidenceComposition<P> sole_constructor {
   desired: TrainingRunDesired<P>
   graph: TrainingRunAttemptGraph<P>
@@ -32,11 +21,6 @@ type TrainingRunEvidenceComposition<P> sole_constructor {
   cut: TrainingRunReadbackCut<P>
 }
 
-// EVERY WAY THE COMPOSITION CAN FAIL IS ITS OWN REFUSAL. A subject mismatch means someone filed the
-// wrong run's evidence; a receipt mismatch means the cut ordered a different sweep; an
-// un-attempted axis under a cut claiming to have swept it means the cut is describing a stage that
-// did not run, which is a stronger defect than either -- it is a producer reporting work it did
-// not do.
 type TrainingRunCompositionRefusal<P>
   = CompositionSubjectMismatch {
       what: NonEmptyStr,
@@ -73,14 +57,6 @@ fn composition_seal<P>(
       cut: cut,
     }
 
-// THE REFUSED ARM MAY BE NAMED BY THE CUT AND STAYS UNUSABLE FOR A POSITIVE CONCLUSION. An
-// observation that was attempted and could not produce a reading is a real event with a real
-// receipt, so the cut naming it is honest; what it must never do is license a conclusion, which is
-// why the axis is composed and the blocker survives downstream rather than being resolved here.
-//
-// A NOT-ATTEMPTED AXIS IS DIFFERENT IN KIND. The cut is a record of a sweep that ran; an axis
-// nobody enumerated cannot have been part of it, so a cut carrying that axis is describing work it
-// did not do, and no receipt comparison can repair that.
 fn axis_composition_refusals<P, T>(
   axis: TrainingReadbackAxis,
   cut_receipt: ObservationReceiptRef,

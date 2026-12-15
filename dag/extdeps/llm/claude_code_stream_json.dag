@@ -32,28 +32,6 @@ import extdeps.languages.json.emit {
 import extdeps.languages.json.number { read_json_number, JsonNumberExact, JsonNumberOutsideExactFragment }
 import extdeps.llm.claude_agent_sdk_stream { claude_stream_event_type_rate_limit_event }
 
-// THE CLAUDE CODE CLI's OWN stream-json WIRE, as `claude -p --output-format stream-json --verbose`
-// writes it to stdout: one JSON object per line. This is the CLI's surface, versioned with the CLI,
-// and it is a separate upstream from @anthropic-ai/claude-agent-sdk (extdeps.llm.claude_agent_sdk_stream),
-// whose parser consumes this wire and DROPS message types it does not know. The event-type spelling
-// for the rate-limit line is that module's row and is imported, not re-minted.
-//
-// WHAT IS MODELED IS WHAT A CAPTURED LINE CARRIED, NOT WHAT A LIMIT SHOULD LOOK LIKE. Receipt:
-// claude 2.1.289 on 2026-10-05, one `-p` turn, emitted
-//   {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1791190800,
-//    "rateLimitType":"five_hour","overageStatus":"rejected","overageDisabledReason":"org_level_disabled",
-//    "isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.01,"resetsAt":1791190800},
-//    "seven_day":{"utilization":0.45,"resetsAt":1791554400}}},"uuid":"…","session_id":"…"}
-// and a terminal {"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed",
-// "api_error_status":null,…}. A second receipt the same day, CLAUDE_CODE_OAUTH_TOKEN set to an invalid
-// token, ended {"type":"result","subtype":"success","is_error":true,"api_error_status":401,
-// "result":"Failed to authenticate. API Error: 401 OAuth access token is invalid."} -- so `subtype`
-// is NOT the outcome: is_error and the NUMERIC api_error_status are, and both are carried.
-// Subscription limits are ROLLING USAGE WINDOWS: the line names each
-// window, its utilization as a fraction of the window, and when it resets. No request count appears
-// anywhere and none is modeled. Window names and status words stay open NonEmptyStr native tokens;
-// projecting them onto dispatch vocabulary is the consumer's decision (gunbc.claude_code_limit_standing).
-
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -83,8 +61,6 @@ data claude_code_content_block_type_tool_use: String = "tool_use"
 data claude_code_content_block_type_tool_result: String = "tool_result"
 data claude_code_rate_limit_status_rejected: String = "rejected"
 
-// The argv words that make the CLI write this wire. --verbose is required by the CLI for
-// stream-json under -p; without it the CLI refuses the flag combination.
 data claude_code_stream_json_print_args: List<String> = ["-p", "--output-format", "stream-json", "--verbose"]
 
 type ClaudeCodeRateLimitWindow {
@@ -107,8 +83,6 @@ type ClaudeCodeTurnResult {
   api_error_status: Int?
 }
 
-// A line whose member could not be read is a TYPED refusal naming the member, never a default:
-// a missing utilization read as 0 would report the best possible standing on no evidence.
 type ClaudeCodeStreamLineGap
   = StreamLineNotJson
   | StreamLineMemberMissing { member: String }
@@ -172,9 +146,6 @@ fn claude_int_member(v: JsonValue, key: String) -> ClaudeIntMember {
   }
 }
 
-// A fraction of the window, read EXACTLY and scaled to basis points. Digits past the fourth
-// fractional place truncate toward zero, so a window at 0.99995 reads 9999 and is not mistaken
-// for exhausted; 1.0 reads unity (std.measure basis_point_unity_count). Negative fractions are not a utilization and refuse.
 fn claude_decimal_basis_points(d: ExactDecimal) -> Nat? {
   if d.fraction_digits <= 4 {
     checked_int_to_nat(n: d.units * decimal_pow10(exponent: 4 - d.fraction_digits))
@@ -183,7 +154,6 @@ fn claude_decimal_basis_points(d: ExactDecimal) -> Nat? {
   }
 }
 
-// An epoch second is a non-negative Int; a negative resetsAt is not an instant and reads as malformed.
 fn claude_epoch_secs(n: Int) -> EpochSecs? {
   if n < 0 {
     none
@@ -283,10 +253,6 @@ fn claude_rate_limit_windows(members: List<JsonKeyValue>) -> ClaudeWindowsFold {
   )
 }
 
-// AN OPTIONAL MEMBER HAS THREE READINGS, NOT TWO: present, absent (or null), and present but not
-// the declared kind. The third is a refusal naming the member, never folded into absent -- a
-// malformed api_error_status read as absent would erase the numeric cause of an authentication
-// failure (review 76293), and the per-window members already refuse this way.
 type ClaudeOptionalText
   = OptionalTextRead { value: String? }
   | OptionalTextMalformed

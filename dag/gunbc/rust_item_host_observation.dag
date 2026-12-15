@@ -40,46 +40,11 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.types { Bool, FilePath, GitRef, Int, List, NonEmptyStr, Set, String }
 import std.integer { int_to_decimal_string }
 
-// TWO POPULATIONS, TWO FUNCTIONS, AND THEY MAY NOT BE COLLAPSED.
-//
-// gunbc.seed_growth_admission's forward-freeze row states this as an enrolment condition:
-// seed_growth_join_declarations used ONE candidate set both to find unjustified additions and to
-// declare roster rows stale, so a changed-item population made every justification for an
-// untouched item look stale, while a live population no longer isolated what the change added.
-// The denominators differ -- "what did this change add" is over merge-base-to-HEAD, "which roster
-// rows still name something real" is over the current surface -- so this module answers them with
-// two observations that never substitute for one another.
-//
-// THE FAIL-CLOSED RULE THIS MODULE EXISTS TO HOLD: a changed hand-written Rust region that cannot
-// be attributed to an item REFUSES; it never reports an empty delta. An unattributed change
-// rendered as "nothing changed" is DESIGN's empty-observation narrow -- worse than the widen
-// gunbc.design_argument::fail_closed forbids, since a widen is merely expensive while a narrow is silently uncovered -- and
-// the one failure that would make the admission join read green while admitting what it exists to
-// refuse.
-// Supplies RustItemChangeObservation over merge-base-to-HEAD (added, modified and deleted hand
-// items plus generated-path changes) and LiveHandRustObservation over the current hand-Rust
-// surface. Item extraction is gunbc.rust_item_scan; generated-versus-hand classification derives
-// from gunbc.stage0.stage0_rust_source_lifecycle_scaffold's emitted population and
-// gunbc.generated_artifact, never hand-listed. Every arm that cannot attribute a changed hand-Rust
-// region is a typed, located refusal; none returns an empty delta.
-
-// THE NAMESPACE MAP IS A DECLARED TABLE BECAUSE THE CITATIONS IT MUST JOIN AGAINST ALREADY EXIST.
-// gunbc.seed_growth_admission's roster cites v1_compiler.cli_run, v1_compiler.tests.
-// declaration_index_integrity and v1_compiler_tests.anonymous_record_struct_resolution_test -- three
-// repository prefixes -- so the mapping is a fact about the authored corpus, written where it can be
-// read rather than inferred from path shape. A path matching no row REFUSES: a minted namespace
-// would produce a DeclarationRef that joins against nothing while looking like one that does.
 type RustSourceNamespaceRow {
   repo_prefix: String
   namespace_prefix: String
 }
 
-// THE HAND-RUST SOURCE PREFIXES LIVE HERE, BESIDE THE NAMESPACE TABLE THAT KEYS ON THEM. Authored
-// in gunbc.stage0.stage0_rust_source_lifecycle_scaffold as discovery hints; the tooling namespace row needs
-// the same prefix, importing it from the scaffold would close a cycle (scaffold ->
-// seed_growth_admission -> this module), and restating the literal is the second representation
-// gunbc.design_argument::single_authority forbids. So the four constants live in the layer that owns "where hand Rust
-// lives and what namespace it carries", and the scaffold imports them from here.
 data rust_source_prefix_test_harness: String = "src/v1/tests/"
 
 data rust_source_prefix_stage0_test: String = "src/v1/stage0/tests/"
@@ -88,19 +53,6 @@ data rust_source_prefix_stage0_example: String = "src/v1/stage0/examples/"
 
 data rust_source_prefix_tooling: String = "dag/gunbc/instruments/"
 
-// THE TOOLING ROW IS A CONSEQUENCE OF WHAT THE DIRECTORY IS, NOT A PATH EXCEPTION. The tree the
-// scaffold classifies as rust_source_prefix_tooling holds the self-host shim crates: hand Rust
-// standing in for primitive arms the emitted v2 closure does not yet realize, reaching v1_rt, and
-// assembled by gunbc.instruments.self_host_curated_seed_linked_harness into ONE Cargo package named
-// `v1_compiled` (gunbc.instruments.emitted_crate_harness_manifest harness_lib_target_table). The namespace root is the crate name, by
-// the rule that gives src/v1/stage0/src/ the `v1_compiler` root -- the package the path compiles
-// into, spelled as Rust spells it. It is deliberately NOT `tools.`, the root the .dag instruments
-// beside these files declare: the citation gate (v1_compiler.declaration_index
-// citation_is_outside_index) treats a root some .dag module declares as inside the index and refuses
-// an absent module under it, so a Rust namespace sharing a .dag root would make every Rust item
-// citation under it refuse. `v1_compiler` and `v1_compiled` sit outside the .dag index for that
-// reason. Before this row the four shim crates reaching v1_rt were consumers the (since retired)
-// v1 consumer census could see and the exact cut vocabulary could not spell.
 data rust_source_namespace_rows: List<RustSourceNamespaceRow> = [
   RustSourceNamespaceRow { repo_prefix: "src/v1/stage0/src/bin/", namespace_prefix: "v1_compiler.bin." },
   RustSourceNamespaceRow { repo_prefix: "src/v1/stage0/src/", namespace_prefix: "v1_compiler." },
@@ -126,17 +78,10 @@ fn strip_rs_suffix(s: String) -> String {
   }
 }
 
-// LONGEST PREFIX WINS, AND THE FOLD IS WHY THE ROWS ABOVE MAY BE AUTHORED IN ANY ORDER.
-// src/v1/stage0/src/bin/ is a subtree of src/v1/stage0/src/, so a first-match reader would give
-// every binary the library's namespace and the row order would silently be load-bearing.
 fn rust_namespace_row_for_path(repo_path: String) -> List<RustSourceNamespaceRow> {
   rust_namespace_row_for_path_in(rows: rust_source_namespace_rows, repo_path: repo_path)
 }
 
-// THE TABLE IS A PARAMETER OF THE FOLD, AND THE LIVE TABLE IS ONE CALLER. Reading only the declared
-// rows would make "what does this path project to WITHOUT row R" -- the falsifier for any row --
-// unaskable without editing the authority. The `_in` forms take the rows; the bare forms pass the
-// live ones.
 fn rust_namespace_row_for_path_in(rows: List<RustSourceNamespaceRow>, repo_path: String) -> List<RustSourceNamespaceRow> {
   fold_list(
     xs: rows,
@@ -188,13 +133,6 @@ fn rust_module_path_for_repo_path_in(rows: List<RustSourceNamespaceRow>, repo_pa
   )
 }
 
-// AN IMPL METHOD AND AN IMPL BLOCK ARE REAL ITEMS AND ARE NOT CITABLE, so they get their own arm
-// rather than being dropped or forced into a DeclarationRef they do not fit. std.decl_ref DeclField
-// offers WholeDeclaration or NamedField and a trait-impl method is neither -- the repository has
-// carried exactly one such item in prose since the Cargo-manifest bridge, and two earlier attempts
-// to spell it (an invented symbol, then a NamedField naming a nonexistent field) are recorded there
-// as the workaround class. The join reports this population separately, as
-// gunbc.seed_growth_admission already does for the prose-only item.
 type ItemDeclarationRefProjection
   = ItemDeclarationRefProjected { ref: DeclarationRef }
   | ItemDeclarationRefUncitable { item_key: String, detail: String }
@@ -283,10 +221,6 @@ fn ranges_line_numbers(ranges: List<LineRange>) -> List<Int> {
   )
 }
 
-// THE HUNK HEADER IS GIT'S OWN FORMAT AND IS READ AS SUCH. `@@ -a,b +c,d @@`, an elided count
-// meaning one -- the unified-diff format the operation's argv pins with -U0, cited to the transport.
-// A header this reader cannot decode REFUSES rather than becoming an empty range set: an undecoded
-// hunk is precisely a changed region nobody attributed.
 type HunkRangeParse
   = HunkRangeParsed { old_range: LineRange, new_range: LineRange }
   | HunkRangeRefused { header: String, detail: String }
@@ -364,9 +298,6 @@ fn parse_hunk_header(header: String) -> HunkRangeParse {
   }
 }
 
-// THE CURRENT FILE'S RANGES ACCUMULATE IN THE STATE AND ARE FLUSHED ONCE, not merged into the files
-// list per hunk: that form walked every collected file on every hunk, cost files times hunks -- the
-// copied-accumulator shape gunbc.design_argument::how_to_work says is always fixed regardless of realized n.
 type DiffRangeFoldState {
   files: List<RustFileChangedRanges>
   current_path: String
@@ -497,10 +428,6 @@ fn rust_changed_ranges(diff_text: String) -> RustDiffRangeObservation {
   }
 }
 
-// THE CHANGE OBSERVATION'S PURE CORE TAKES ITS FILES ALREADY READ, so every arm below is reachable
-// from a fixture. The wet half is one function at the bottom of this module that only fetches: git
-// decides which paths changed and their bytes at each end; every decision about what that MEANS is
-// made here, where a witness can plant it.
 type RustFileChangeInput {
   repo_path: String
   base_content: String
@@ -546,9 +473,6 @@ fn change_state_refuse(state: RustChangeFoldState, refusal: RustItemChangeObserv
   }
 }
 
-// MEMBERSHIP IS A SET LOOKUP AND NOT A LINEAR SCAN PER ITEM. Scan-per-item costs items squared, and
-// cli_run.rs alone carries thousands; gunbc.design_argument::how_to_work fixes a proven cost shape regardless of the
-// realized n, because n is not a time-stable fact.
 fn item_key_set(items: List<RustItemIdentity>) -> Set<String> {
   fold_list(
     xs: items,
@@ -557,18 +481,6 @@ fn item_key_set(items: List<RustItemIdentity>) -> Set<String> {
   )
 }
 
-// EVERY CHANGED LINE IS ATTRIBUTED, AND THE ATTRIBUTION IS CHECKED RATHER THAN ASSUMED. Attributing
-// to an item makes a modification visible; attributing to a file-level line keeps a `use` edit from
-// reading as a capability change. The third answer -- a line the scan cannot place -- is the refusal
-// this carrier exists to produce, asked for every changed line rather than inferred from file shape.
-// AN UNATTRIBUTED LINE CARRIES THE CAUSE THAT REFUSED IT, CAPTURED WHERE THE ATTRIBUTION WAS MADE.
-// A line inside a macro block the scanner delimited and a line beyond the file are different facts
-// with different remedies -- the first is the named macro-item ceiling of gunbc.rust_item_scan
-// RustMacroRegion, the second an inconsistency between the diff and the content it was read
-// against -- and one sentence for both sent gunbc#12886's census readers hunting for a scanner gap
-// in v1_interpreter.rs when the line was inside a thread_local! block the scanner had delimited
-// exactly. The refusal is matched ONCE, from the one attribution made, into a type with only the
-// two refusing arms, so the detail cannot be re-derived and cannot disagree with the record.
 type RustLineRefusal
   = LineInsideUnnamedMacroBlock { macro_name: String, line: Int }
   | LineBeyondTheFile { line: Int, line_count: Int }
@@ -811,10 +723,6 @@ fn observe_rust_item_change(
   }
 }
 
-// THE LIVE OBSERVATION IS A SECOND POPULATION AND NOT A PROJECTION OF THE FIRST. It answers "which
-// hand Rust items exist right now", which staleness needs and a change population cannot supply. A
-// file it cannot scan is REPORTED and counted with its refusal, never dropped: a live surface
-// silently missing the refusing files is a smaller population wearing the shape of a complete one.
 type LiveHandRustObservation
   = LiveHandRustObserved {
       items: List<RustItemIdentity>,
@@ -913,19 +821,8 @@ fn projected_refused_keys(projections: List<ItemDeclarationRefProjection>) -> Li
   )
 }
 
-// THE WET HALF, A FUNCTION RATHER THAN A TOP-LEVEL data for the reason
-// gunbc.stage0.stage0_rust_host_observation records: top-level data is EVALUATED WHEN A MODULE IMPORTS IT,
-// so a dead import alone would perform Git I/O under the hermetic envelope and fail a whole
-// discovery batch. As a function the effect is reachable only by calling it, and every type and fold
-// above may be imported and exercised without it.
 data rust_item_change_repository_path: String = "."
 
-// THE GENERATED POPULATION IS THE UNION OF TWO AUTHORITIES AND NEITHER MAY BE ASSUMED. The
-// generated-artifact registry owns the drift-gated artifacts; the emitted-population manifest owns
-// the stage0 mirrors the compiler writes. Consulting only the registry would classify every
-// regenerated mirror as hand-authored and report the whole emit as unjustified additions -- so an
-// UNOBSERVED emit population is a refusal here, not a smaller generated set, as
-// gunbc.stage0.stage0_rust_host_observation's own carrier requires of its consumers.
 type GeneratedPopulation
   = GeneratedPopulationObserved { repo_paths: List<String> }
   | GeneratedPopulationUnobserved { detail: String }
@@ -1036,24 +933,10 @@ fn rust_paths_from_nul(raw: String) -> List<String> {
   )
 }
 
-// THE LIVE POPULATION IS SCOPED TO THE TREES THE NAMESPACE MAP CLAIMS -- a declared scope, not a
-// silent narrowing. A hand Rust file under an unclaimed tree has no DeclarationRef, so a STALENESS
-// population including it would answer a question no roster row can ask. The ADDITION population is
-// not narrowed: the change observation scans whatever the diff names, and an added item under an
-// unclaimed tree REFUSES at the join rather than being skipped here.
 fn path_is_on_claimed_hand_rust_surface(path: String) -> Bool {
   length(xs: rust_namespace_row_for_path(repo_path: path)) > 0
 }
 
-// THE HEAD SOURCES, READ ONCE PER CALLER AND SELECTED BY A CALLER-SUPPLIED PREDICATE. Two live
-// producers below need the same plumbing -- HEAD, its tree, the generated population, one Show per
-// selected path -- and differ only in WHICH paths they select: the hand-Rust surface is scoped to
-// the namespace-claimed trees, the reference population is scoped to everything outside the
-// deletion set. Sharing the read keeps that difference a predicate rather than a second copy of the
-// git conversation.
-// WHAT WAS READ CARRIES WHERE IT WAS READ. A row derived from these sources is an observation of
-// one commit and one tree, and a consumer that stamps it with anything else labels a live reading
-// as an older one; so the revision and the tree object id travel with the sources.
 type RustObservedTree {
   revision: String
   tree: String
@@ -1119,14 +1002,6 @@ fn head_rust_sources(select: fn(String) -> Bool) -> HeadRustSources {
   }
 }
 
-// GENERATED PATHS ARE EXCLUDED BEFORE THE Show LOOP, not after: the generated population is
-// resolved above, and reading ~200 emitted mirrors only to drop them in the consumer is one
-// git.Core.Show per file spent on nothing. The consumers keep their own generated filter -- it is
-// what makes a planted fixture honest -- but the live read never pays for it twice.
-// A PATH THE TREE LISTS BUT Show CANNOT READ REFUSES THE WHOLE READ. Every path here came from
-// HEAD's own listing, so `present_at_head: false` can only mean the read failed -- and a consumer
-// that filtered on present_at_head would drop that file silently, making the population a lower
-// bound with nothing to say so. The refusal names the paths.
 fn head_rust_sources_complete(observed_at: RustObservedTree, sources: List<RustFileChangeInput>, generated_repo_paths: List<String>) -> HeadRustSources {
   let unread = filter(xs: sources, predicate: fn(s) { !s.present_at_head })
   if length(xs: unread) > 0 {
@@ -1149,28 +1024,6 @@ fn observe_current_live_hand_rust() -> LiveHandRustObservation {
   }
 }
 
-// THE REFERENCE POPULATION: EVERY HAND-RUST ITEM WHOSE TEXT NAMES ONE OF THE SUPPLIED TOKENS, EACH
-// PROJECTED TO A DeclarationRef THROUGH THE SAME TABLE THE OTHER PRODUCERS USE.
-//
-// The retired v1 consumer census needed "who in Rust reaches v1_rt / v1_interpreter" at consumer x
-// consumed-authority grain, and until this producer existed it answered with four hand-named crate
-// roots (v1_shim_items) -- a measurement copied from the tree, which gunbc.design_argument::fail_closed refuses as an
-// oracle. What was missing was not a new authority (the scan, the identity and the projection all
-// exist above) but the FOLD: take the live surface, keep the files whose text carries a token, scan
-// those, attribute every token-carrying line to the innermost item enclosing it, and project that
-// item. The tokens are a parameter because WHICH authorities are hunted is the census's fact, not
-// this module's; the deletion set is a parameter for the same reason -- a reference inside src/v1
-// is v1 consuming v1, which is the census's hole-two population and not a consumer.
-//
-// THE THREE ATTRIBUTION ARMS AND WHAT EACH BECOMES. A line inside an item projects that item. A
-// file-level line (`pub use v1_compiler::v1_rt;` at column zero, `pub mod v1_rt;`) belongs to the
-// file's own module -- the crate root for lib.rs -- which the scan does not mint as an item, so it
-// is constructed here as the RustModule item named for the file, exactly the shape the census used
-// to hand-author. A line inside an unnamed macro block or out of range is a located REFUSAL row:
-// the reference is real, an item cannot be named for it, and dropping it would be the empty-
-// observation narrow this module exists to refuse. Files whose text carries no token are not
-// scanned at all -- the containment test is a host string operation, the scan is an interpreted
-// fold, and scanning to learn what a substring test already answered is redundant work.
 type RustReferenceRow {
   item: RustItemIdentity
   token: String
@@ -1315,16 +1168,6 @@ fn rust_reference_fold_file(
   }
 }
 
-// A LEADING COMMENT IS NOT A REFERENCE. A line whose first text is `//` (or an attribute) naming a
-// token is prose about the token -- the receipt a deletion leaves behind, the doc comment above a
-// renderer that no longer renders -- and a population that counted it would report a consumer where
-// there is a sentence. The predicate is the scan's own (gunbc.rust_item_scan
-// line_is_attribute_or_comment), so this reader and the item reader skip the same lines. WHAT IT
-// DOES NOT COVER, stated because the earlier wording claimed more: a token in a TRAILING comment
-// after code, or inside a `/* */` block, is counted as a reference. That direction fails loudly --
-// the line attributes to its item and, in the census, becomes an undisposed site that blocks --
-// which is the fail-closed side of the two; a comment reader that stripped `//` from the end of a
-// line would silently drop a string literal carrying `//`.
 fn rust_line_references_token(text: String, token: String) -> Bool {
   !line_is_attribute_or_comment(text: text) && string_contains(s: text, pattern: token)
 }

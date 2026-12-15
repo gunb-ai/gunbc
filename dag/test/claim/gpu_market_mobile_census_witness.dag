@@ -1,10 +1,5 @@
 module test.claim.gpu_market_mobile_census_witness
 
-// THE MOBILE CENSUS CLAIMS EVERY MOBILE ROW THE SOURCE CENSUS PARTITIONS TO IT, ONCE, AT ITS ACQUISITION
-// TIER. The population is read off the real pinned pages; supplied rows exercise the arms; the catalogue's
-// laptop GPUs and MXM module are read for the grain they carry (a soldered GPU with a TGP range, a removable
-// module with a link).
-
 import std.types { Bool, List, NonEmptyStr, String }
 import std.optional { Present, Absent }
 import std.measure { byte_size_count, gibibyte, gibibyte_to_byte_size, bandwidth, milliwatt, watt, watt_count }
@@ -41,8 +36,6 @@ fn is_mobile_partition(d: CensusDisposition) -> Bool {
   }
 }
 
-// EVERY MOBILE OR MODULE ROW THE SOURCE CENSUS PARTITIONS IS CLAIMED HERE, AND NOTHING ELSE IS. The two
-// populations are counted from their own folds, so a row the mobile census drops or invents reddens this.
 test fn w_the_mobile_census_claims_every_mobile_partition_row() -> Bool {
   let entries = mobile_census_entries()
   count(entries) > 0 && count(entries) == count(census_dispositions() |> filter(d => is_mobile_partition(d: d)))
@@ -87,17 +80,12 @@ fn fixture_row(model: String) -> WikipediaGpuSpecRow {
   }
 }
 
-// A row in a mobile section is a whole-system GPU here; one in an IGP section belongs to the whole-system
-// census and is not claimed; a desktop card is not claimed.
 test fn w_arm_only_mobile_and_module_partitions_are_claimed() -> Bool {
   count(mobile_entry_of(src: fixture_source, table: 0, heading: "Mobile GPUs > GeForce 50 series", row: fixture_row(model: "Card"))) == 1
     && count(mobile_entry_of(src: fixture_source, table: 0, heading: "Desktop GPUs > IGP", row: fixture_row(model: "Card"))) == 0
     && count(mobile_entry_of(src: fixture_source, table: 0, heading: "Desktop GPUs", row: fixture_row(model: "Card"))) == 0
 }
 
-// ── THE CATALOGUE'S MOBILE GRAINS ───────────────────────────────────────────────────────────────
-
-// A laptop GPU is soldered, and its power is the vendor's TGP range, never one figure.
 test fn w_the_rtx_5000_ada_laptop_gpu_is_soldered_with_its_tgp_range() -> Bool {
   let f = gpu_board_admission_facts(admission: nvidia_rtx_5000_ada_laptop_board_catalog)
   (match f.attachment { SolderedBga => true  _ => false })
@@ -122,7 +110,6 @@ test fn w_a_tgp_range_that_is_inverted_has_no_row() -> Bool {
   }
 }
 
-// The P6 is a removable MXM 3.1 Type B module presenting PCIe Gen3 x16, 90 W by default and 70 W optional.
 test fn w_the_tesla_p6_is_an_mxm_module_with_its_link() -> Bool {
   let f = gpu_board_admission_facts(admission: nvidia_tesla_p6_board_catalog)
   (match f.attachment {

@@ -14,7 +14,7 @@ pub use crate::v1_compiler_annotation_bind::{
     bind_annotations, keyed_annotation_regions, keyed_annotation_rows, KeyedAnnotationRegion,
 };
 pub use crate::v1_compiler_parse::{parse_with_table, ParseWithTableResult};
-pub use crate::v1_compiler_tokenize::tokenize_artifact;
+pub use crate::v1_compiler_tokenize::{module_tokens, tokenize_artifact};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::NewlineIndex;
@@ -68,7 +68,7 @@ pub fn gap_parse(source: String) -> Rc<GapParse> {
             dag_parse_environment(),
         );
         let parsed = crate::v1_compiler_parse::parse_with_table(
-            artifact.tokens.clone(),
+            crate::v1_compiler_tokenize::module_tokens(artifact.clone()),
             v1_rt::rc_map_insert(
                 v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
                 gap_fixture_file(),

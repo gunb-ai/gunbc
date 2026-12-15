@@ -31,17 +31,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [journal_fields_authority]
 }
 
-// UnitLog reads the raw journal, unfiltered. Filtering for a specific marker line
-// (gunbc.host.host_hygiene_liveness_observe's "Listening for Jobs" scan) and computing
-// freshness are pure .dag folds over stdout, not a second grep/tail spliced into the
-// argv — the piped `journalctl -u X | grep -F ... | tail -1` shell body this operation
-// replaces did in one hand-written string what the typed model now does as two named,
-// independently testable functions over one typed read.
-// UnitInvocationLog READS ONE INVOCATION OF A UNIT, NOT EVERY INVOCATION THAT EVER CARRIED ITS NAME.
-// journalctl(1): a FIELD=VALUE match restricts output to entries carrying that field, and matches on
-// DIFFERENT fields are ANDed with -u. systemd.journal-fields(7): _SYSTEMD_INVOCATION_ID is "the
-// invocation ID for the runtime cycle of the unit the message was generated in", a trusted field the
-// journal daemon adds, not one the logging process can set. (man7.org, read 2026-09-23.)
 service systemd.Journalctl {
   operation UnitLog {
     requires none
@@ -86,40 +75,22 @@ service systemd.Journalctl {
   }
 }
 
-// THE KERNEL RING OF THE CURRENT BOOT, AS AN ARGV a remote leg can carry. journalctl(1): `-k`
-// (`--dmesg`) shows only kernel messages and implies `-b`; `-b` with no argument is the current
-// boot. `-b` is spelled anyway so the boot scope is read off the argv rather than an implication.
-// Filtering lines is a fold over stdout in the consumer, never a grep spliced in here.
 fn journalctl_kernel_current_boot_argv() -> List<String> {
   ["journalctl", "-k", "-b", "--no-pager", "-o", "short-unix"]
 }
 
-// ONE UNIT'S JOURNAL FOR THE CURRENT BOOT, AS AN ARGV. journalctl(1): `-u` (`--unit`) shows messages
-// for the named unit; `-b` the current boot. Same consumer-side filtering rule as above.
 fn journalctl_unit_current_boot_argv(unit: NonEmptyStr) -> List<String> {
   ["journalctl", "-u", unit as String, "-b", "--no-pager", "-o", "short-unix"]
 }
 
-// ONE UNIT'S JOURNAL OVER AN EXPLICIT TIME WINDOW, AS AN ARGV. journalctl(1): `--since` and `--until` bound the entries shown,
-// and systemd.time(7) accepts `@` followed by seconds since the epoch, so both bounds are spelled as the integers the caller holds, never
-// as a locale-dependent date. No `-n` and no `-b`: the window is the whole bound, so an entry inside it is never cut by a cap and a window
-// that spans a reboot is read whole.
 fn journalctl_unit_window_argv(unit: NonEmptyStr, since_epoch_seconds: Int, until_epoch_seconds: Int) -> List<String> {
   ["journalctl", "-u", unit as String, "--since", concat("@", to_string(since_epoch_seconds)), "--until", concat("@", to_string(until_epoch_seconds)), "--no-pager", "-o", "short-unix"]
 }
 
-// A USER MANAGER'S UNIT JOURNAL, READ BY ROOT. journalctl(1) -M names a local CONTAINER, not a
-// `UID@` user manager, so the systemctl `--machine=UID@` connector has no journalctl spelling. What
-// does select a user unit is `--user-unit=` (matches _SYSTEMD_USER_UNIT and USER_UNIT, per
-// systemd.journal-fields(7)) ANDed with the trusted `_UID=` field, so another account's unit of the same
-// name cannot be read as this one. `-n` bounds the tail; it is a parameter, not a literal.
 fn journalctl_user_unit_tail_argv(unit: NonEmptyStr, uid: Int, lines: Int) -> List<String> {
   ["journalctl", concat("--user-unit=", unit as String), concat("_UID=", to_string(uid)), "-n", to_string(lines), "--no-pager", "-o", "short-unix"]
 }
 
-// EVERYTHING THE JOURNAL HOLDS FOR ONE UID, NO UNIT MATCH. When a unit-keyed read is empty this separates
-// "the unit logged nothing" from "the journal holds nothing for this account": _UID is a trusted field,
-// and a user manager that stores no per-user journal leaves no entry under it at all.
 fn journalctl_uid_tail_argv(uid: Int, lines: Int) -> List<String> {
   ["journalctl", concat("_UID=", to_string(uid)), "-n", to_string(lines), "--no-pager", "-o", "short-unix"]
 }

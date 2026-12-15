@@ -99,70 +99,6 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv15,
 }
 
-// FROZEN X (gunbc.design_argument::replacement_migration, the frozen-X carve-out), 2026-12-07. The intent this
-// module implements was superseded by gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07: its
-// governing constraint (no shape breaches the second tier) and its allocation rule (equal acoustic power per fan
-// group, below) are the two things that ruling supersedes. The replacement is cut 1 of
-// gunbc.plans.host_thermal_operating_point: one std.decision selection of each host's operating envelope. Until
-// that cut lands this module stays exactly as it is, because the ALTRAD8UD boards run its duties
-// (gunbc.bmc.altrad8ud_fan_program host_fan_group_duties) and the fan observation reads its verdicts
-// (gunbc.machine_intake.fan_observe residence_duty_verdict); deleting it first would leave five live boards
-// with no declared program, which is the gap-intolerant boundary the carve-out exists for.
-//
-// WHAT FROZEN MEANS HERE: no new rows on its growth surfaces (fleet_fan_shapes, fleet_fan_policy_exclusions,
-// cpu_clock_floors), no new rule, and no new consumer of its exports. A defect that would make a running board
-// wrong is still fixed. Every consumer moves to the cut 1 selection in the change that lands it, and this
-// module's authority ends in that same change: what the selection still needs to price a candidate (a group's
-// level at a duty, the heat a cooler carries at a fan speed, the clock law) may be kept as a primitive the
-// selection calls, and the budget split and duty search are deleted. The consumers to carry are the two above and
-// host_selected_clock_cap's pending reader in gunb-ai/gunbc#17572. The tier figures stay where they are
-// (gunbc.fleet.fleet_acoustic_intent), as parameters the replacement reads.
-//
-// ONE DECLARED EXCEPTION TO THE FREEZE, 2026-12-08: operator_interim_fan_duty_holds below. Its duties were applied by
-// hand to srv1, srv3 and srv4 after the DIMM backstop fired at the derived duties, so applying this module's
-// derivation there would lower those boards' fans to the duties under which the backstop fired. That is the "defect
-// that would make a running board wrong" this freeze still admits a fix for, and the operator approved making the
-// hand duties the declared ones for now. It is a growth surface added to a frozen module, so it stands only as the
-// declared drop gunbc.rung_drop.altrad8ud_program_runs_operator_held_duties, and it ends in the change that lands
-// cut 1: that change deletes the holds together with the rest of this module's authority, and adds no hold of its own.
-//
-// THE FLEET'S FAN POLICY BY MACHINE SHAPE: what duty each fan group may run at so the machine stays in the site's
-// second tier (quiet across the room), and what clock the processor must be held to so its cooler carries the heat
-// at that duty (operator 2026-12-06: "bound heat with clock or power caps, not with ramp to 100 % when hot").
-//
-// The chain, each link owned elsewhere and consumed here:
-//   the site's tier-2 edge                        gunbc.fleet.fleet_acoustic_intent
-//   and the offset this policy was frozen at       fan_tier_policy_frozen_listening_offset (below; not the site's)
-//   -> the 1 m budget for the whole machine       product.acoustic_ceiling datasheet_budget_for_listening_ceiling
-//   -> one group's share of it                    the allocation rule below
-//   -> each fan's level at a duty                 product.fan_noise_prior (vendor table, lab series or size band)
-//   -> the group's summed level                   product.acoustic_ceiling levels_sum
-//   -> the highest duty within the share          the duty search below
-//   -> the cooler fan's speed at that duty        the fan's duty/speed points
-//   -> the heat the cooler carries there          product.cooler_heat_rejection heat_carried_at_fan_speed
-//   -> the highest clock whose heat fits          gunbc.fleet.fleet_cpu_heat_rejection cpu_heat_at_clock (the
-//                                                 clock law anchored on sustained power), selected on the
-//                                                 expected law with the bound reported beside it
-// The acoustic links lean loud where they have to guess: band highs, rounded-up sums, a zero listening offset. The
-// thermal side selects on the expected power law, and the processor's throttle backstop is what catches it when
-// that law runs low (see ClockUnderLaw). A refusal names the reading that would settle it.
-
-// ---- the allocation rule (FOR REVIEW) ---------------------------------------------------------------------------
-
-// EQUAL ACOUSTIC POWER PER FAN GROUP. A shape has two controllable groups, the processor cooler's fans and the
-// chassis fans, and each may spend the machine's whole 1 m budget minus 10 log10(2): two groups each exactly at
-// their share sum back to the budget. The share is read off the same level-addition table every sum here uses
-// (2 equal sources add 3.1 dB), so the allocation and the sum cannot disagree.
-//
-// Why this rule, and what it costs: it makes each group's ceiling independent of the other's -- the processor's
-// clock cap is derived even when the chassis fans are unread -- and it is simple to state and to tune. It is not
-// optimal: a quiet chassis group leaves budget the processor fan could spend. Moving budget between groups is a
-// policy choice for the operator, and this is the first stated rule, not a settled one.
-//
-// SUPERSEDED 2026-12-07 (gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07, its Joint choice item): a
-// cooling action is judged by its own benefit and disruption, not by a share fixed by how many groups a machine
-// has. The rule stays only as the frozen derivation the live boards run until cut 1 of
-// gunbc.plans.host_thermal_operating_point replaces it.
 data fan_groups_per_shape: Int = 2
 
 fn group_share_reduction_tenths() -> Int {
@@ -172,12 +108,6 @@ fn group_share_reduction_tenths() -> Int {
   }
 }
 
-// ---- a fan group's members --------------------------------------------------------------------------------------
-
-// WHERE A FAN'S DUTY-TO-SPEED POINTS COME FROM. A catalogued fan's own points, or the two ends of its published
-// speed range at its published stop threshold and at full duty; otherwise a curve someone assumed, which says so.
-// Between points the speed is interpolated and rounded up; below the first point the first point's speed holds
-// (under PWM a fan does not slow past its floor), and past the last the last holds.
 type FanDutySpeedCurve
   = DutySpeedFromCatalog { row: FanCatalogRow }
   | DutySpeedAssumed { points: List<FanPublishedOperatingPoint>, read_obligation: NonEmptyStr }
@@ -190,8 +120,6 @@ type FanGroupMember {
 
 type FanGroupMembers
   = FanGroupMembersDeclared { members: List<FanGroupMember> }
-  // Neither the model nor the count was read: the group is priced as generic fans of an assumed size and number
-  // (operator 2026-12-06, "assume generic of those sizes"), and a named fan replaces the row.
   | FanGroupMembersAssumed { members: List<FanGroupMember>, read_obligation: NonEmptyStr }
 
 fn catalog_duty_speed_points(row: FanCatalogRow) -> List<FanPublishedOperatingPoint> {
@@ -231,8 +159,6 @@ fn speed_at_duty(points: List<FanPublishedOperatingPoint>, duty: Nat) -> Revolut
   }
 }
 
-// `duty` is above previous.duty on every call, so a next point at or above `duty` is strictly above previous.duty
-// and the divisor below is at least one.
 fn speed_after(previous: FanPublishedOperatingPoint, rest: List<FanPublishedOperatingPoint>, duty: Nat) -> RevolutionsPerMinute? {
   match rest.first() {
     Absent => Present { value: previous.speed }
@@ -252,8 +178,6 @@ fn speed_after(previous: FanPublishedOperatingPoint, rest: List<FanPublishedOper
 fn catalog_member(row: FanCatalogRow, fan_count: Int) -> FanGroupMember {
   FanGroupMember { fan_count: fan_count, curve: DutySpeedFromCatalog { row: row }, evidence: fan_catalog_level_evidence(row: row) }
 }
-
-// ---- a group's level at a duty ----------------------------------------------------------------------------------
 
 type GroupLevelAt
   = GroupLevelPriced { level: AWeightedSoundPressureLevel }
@@ -306,12 +230,6 @@ fn group_level_at(members: List<FanGroupMember>, duty: Nat) -> GroupLevelAt {
   }
 }
 
-// ---- the duty ceiling -------------------------------------------------------------------------------------------
-
-// THE HIGHEST WHOLE-PERCENT DUTY WHOSE SUMMED 1 m LEVEL STAYS WITHIN THE GROUP'S SHARE: scanned up from 0, and the
-// ceiling is the last duty before the first breach, so a duty above it is never admitted on the strength of a
-// quieter band further up. A duty the table cannot price counts as a breach. A breach at 0 -- the quietest the
-// group can run -- refuses rather than answering 0.
 type FanGroupCeiling
   = FanGroupDutyCeiling { duty: Percent, level: AWeightedSoundPressureLevel, budget: AWeightedSoundPressureLevel }
   | FanGroupTierUnreachableAtQuietestDuty { level: AWeightedSoundPressureLevel, budget: AWeightedSoundPressureLevel }
@@ -353,8 +271,6 @@ fn group_ceiling_of(members: FanGroupMembers, budget: AWeightedSoundPressureLeve
   }
 }
 
-// A COOLER THAT IS ONE OF SEVERAL CANDIDATES gets the lowest of their ceilings, and the loudest of their levels at
-// that duty: the policy has to hold whichever cooler is actually there. One candidate that refuses refuses the set.
 fn candidate_group_ceiling(sources: List<CoolerLawSource>, budget: AWeightedSoundPressureLevel) -> FanGroupCeiling {
   let each = sources |> map(s => group_duty_ceiling(members: [cooler_source_member(source: s)], budget: budget))
   let lowest = fold(
@@ -388,8 +304,6 @@ fn lower_ceiling(a: FanGroupCeiling, b: FanGroupCeiling) -> FanGroupCeiling {
   }
 }
 
-// Every candidate is priced at the lowest ceiling (each was priced up to its own), so the unpriced arm is a
-// refusal kept for totality, never a fallback level.
 fn group_level_is_unpriced(g: GroupLevelAt) -> Bool {
   match g {
     GroupLevelUnpriced { cause: _ } => true
@@ -434,10 +348,6 @@ fn cooler_source_fan(source: CoolerLawSource) -> FanCatalogRow {
   }
 }
 
-// ---- the clock cap ----------------------------------------------------------------------------------------------
-
-// THE LOWEST CLOCK EACH PROCESSOR CAN BE HELD TO. The search below steps down from the nominal clock in 100 MHz
-// steps and stops here; a processor with no row refuses the cap rather than searching to zero.
 type ClockFloorStanding
   = ClockFloorObserved { observation: NonEmptyStr }
   | ClockFloorAssumed { read_obligation: NonEmptyStr }
@@ -470,18 +380,6 @@ fn clock_floor_for(cpu: CpuModelCatalogRow) -> CpuClockFloor? {
   filter(cpu_clock_floors, r => r.cpu.vendor == cpu.vendor && (r.cpu.model_number as String) == (cpu.model_number as String)).first()
 }
 
-// TWO LAWS, TWO ANSWERS (product.node_power_envelope): the bound (voltage held at nominal, the most a capped part
-// can draw) and the power expected in practice (voltage scaled with clock). THE POLICY SELECTS ON THE EXPECTED
-// LAW (operator 2026-12-06: "just take the conservative estimate for now", choosing it over leaving every host
-// uncapped under the bound or allowing tier 3 under sustained load). The bound's answer is kept beside the
-// selection as evidence, never as the selection.
-//
-// WHY THAT IS SAFE TO RUN: the expected law can run low -- a part whose voltage does not fall with clock draws
-// toward the bound. What catches that is the processor's own throttle, and the fan program's backstop at it
-// (gunbc.bmc.altrad8ud_fan_program: full duty at TM1). So the backstop firing is not only an incident; it is the
-// CALIBRATION SIGNAL that the expected law ran low for that host, and the remedy is a lower cap or a reading,
-// not a faster fan. Either law may refuse on its own: TierTwoUnreachableUnderLaw says that even the processor's
-// lowest clock draws more than the cooler carries at the quiet duty under that law.
 type ClockUnderLaw
   = ClockFitsUnderLaw { clock: Hertz, power: Watt }
   | TierTwoUnreachableUnderLaw { minimum_clock: Hertz, power_at_minimum: Watt }
@@ -533,11 +431,7 @@ type CpuClockCapRefusal
   | CapClockFloorUnread { cpu_model: NonEmptyStr }
 
 type CpuClockCap
-  // `selected` is the expected law's answer, and the cap the policy wants; `bound_evidence` is the bound law's
-  // answer at the same duty, reported so the distance between the two stays visible.
   = CpuClockCapDerived { duty: Percent, carried: Watt, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw }
-  // A reading on the host replaces both laws: it holds when the measured package power fits what the cooler
-  // carries at the quiet duty, at the ceiling the reading was taken under.
   | CpuClockCapMeasured { duty: Percent, carried: Watt, reading: CpuPackagePowerAtCeilingReading, holds: Bool }
   | CpuClockCapRefused { cause: CpuClockCapRefusal }
 
@@ -562,7 +456,6 @@ fn carried_by(source: CoolerLawSource, duty: Nat) -> CarriedFold {
   }
 }
 
-// THE LEAST HEAT ANY CANDIDATE COOLER CARRIES AT THE DUTY, or the first refusal.
 fn carried_over(sources: List<CoolerLawSource>, duty: Nat) -> CarriedFold {
   fold(
     sources,
@@ -618,30 +511,14 @@ fn clock_cap_for(subject: HostCpuCoolingSubject, cpu_ceiling: FanGroupCeiling) -
   }
 }
 
-// ---- the shapes -------------------------------------------------------------------------------------------------
-
-// A PASSIVE ACCELERATOR IN THE CHASSIS ZONE is cooled only by the chassis fans' airflow through it, and nothing in
-// the corpus yet prices that airflow against the card's power: the chassis group's acoustic ceiling is still
-// derived, but whether it cools the card is not (gunbc.recurring_failure_mode
-// a_passive_accelerator_sits_in_a_zone_that_does_not_follow_it). The card's own power cap is the knob that would
-// close it, by the same rule as the processor: bound heat at the source, not with fan duty.
 type ChassisZoneAccelerators
   = NoPassiveAcceleratorInZone
   | PassiveAcceleratorsInZone { cards: NonEmptyStr }
 
-// THE LEVEL A SHAPE IS HEARD AT, AS MEASURED, once someone measures it. The correction is the measured 1 m level
-// minus the level this policy predicts for the shape at its ceilings; a positive correction means the shape is
-// louder than predicted and every group's share shrinks by it. Uncalibrated shapes stand on the prior alone.
 type ShapeAcousticCalibration
   = ShapeUncalibrated
   | ShapeCalibrated { correction: AWeightedLevelDifference, instrument: NonEmptyStr, observed_on: NonEmptyStr }
 
-// ONE ROW PER MACHINE. The processor cooler's fans are NOT declared here: they come from the host's cooling
-// subject (gunbc.fleet.fleet_cpu_heat_rejection fleet_cpu_cooling_subjects), which carries the cooler's fan and
-// how many, so the cooler the clock cap is derived for and the fans the noise is priced for are one fact. The
-// headers name which controller outputs drive each group, where they are known; the ALTRAD8UD program
-// (gunbc.bmc.altrad8ud_fan_program) writes exactly these, so a header that carries no fan is left out (srv2's FAN1
-// reads no fan, 2026-12-05).
 type HostFanShape {
   host: HostIdentity
   cpu_headers: List<NonEmptyStr>
@@ -655,10 +532,6 @@ fn point(duty: Nat, speed: Nat) -> FanPublishedOperatingPoint {
   FanPublishedOperatingPoint { duty: percent(count: duty), speed: rpm(speed), sound_pressure: Absent }
 }
 
-// THE RSV-R4000U'S STOCK FANS (extdeps.chassis.rosewill rosewill_rsv_r4000u_catalog: two 120 mm front, two 80 mm
-// rear) are unbranded and their speeds unpublished. The operator: "assume the default fans that come with those
-// Rosewill -- or assume generic of those sizes". Generic sleeve-bearing case fans of those sizes run about 1200 and
-// 2000 rpm at full duty; held at 30 % of full below 30 % duty, linear above. Priced by frame size alone.
 data rosewill_stock_curve_obligation: NonEmptyStr = "generic case-fan speeds assumed (120 mm 1200 rpm, 80 mm 2000 rpm at full; 30 % of full at and below 30 % duty): read the fans' labels on srv1 or srv2, or their tach at 30 % and 100 % duty"
 
 data generic_120_mm_case_fan_points: List<FanPublishedOperatingPoint> = [point(duty: 30, speed: 360), point(duty: 100, speed: 1200)]
@@ -676,9 +549,6 @@ data rosewill_r4000u_stock_fans: FanGroupMembers = FanGroupMembersDeclared { mem
   },
 ] }
 
-// A CHASSIS WHOSE FANS NOBODY HAS NAMED is priced as three generic 120 mm case fans on the same assumed curve as
-// the Rosewill's 120 mm pair (operator 2026-12-06, the srv1/srv2 rule: "assume generic of those sizes"). Three is
-// the usual front fan wall of a 2U-4U case; the size and the count are both bets, and the row says so.
 fn generic_case_fans(read_obligation: NonEmptyStr) -> FanGroupMembers {
   FanGroupMembersAssumed {
     members: [
@@ -692,12 +562,8 @@ fn generic_case_fans(read_obligation: NonEmptyStr) -> FanGroupMembers {
   }
 }
 
-// srv3's and srv4's three chassis fans are ARCTIC P8 PWM PST (gunbc.fleet.fleet_fan_wiring chassis_bay_wiring_2u,
-// operator-declared), one per header.
 data arctic_p8_three_chassis_fans: FanGroupMembers = FanGroupMembersDeclared { members: [catalog_member(row: arctic_p8_pwm_pst_catalog, fan_count: 3)] }
 
-// dan's FANB drives three ARCTIC P12 Pro Reverse (gunbc.machine_intake.supermicro_h11ssl_unit1_platform_standing),
-// priced on the forward P12 Pro's lab curve -- the bet gunbc.fleet.fleet_fan_level_evidence names.
 data dan_fanb_chassis_fans: FanGroupMembers = FanGroupMembersDeclared { members: [
   FanGroupMember {
     fan_count: 3,
@@ -781,8 +647,6 @@ data fleet_fan_shapes: List<HostFanShape> = [
   },
 ]
 
-// HOSTS OUT OF THE POLICY, with why. A host here gets no ceiling and no cap; a host in neither list is outside the
-// policy altogether, and both say so rather than answering a default.
 type FanPolicyExclusion {
   host: HostIdentity
   reason: NonEmptyStr
@@ -793,8 +657,6 @@ data fleet_fan_policy_exclusions: List<FanPolicyExclusion> = [
   FanPolicyExclusion { host: operator_host_mtjade1, reason: "powered off (operator 2026-12-06): no shape is derived for a machine that is not running" },
 ]
 
-// ---- the fold ---------------------------------------------------------------------------------------------------
-
 type HostFanTierPolicy {
   host: HostIdentity
   group_budget: AWeightedSoundPressureLevel
@@ -803,38 +665,15 @@ type HostFanTierPolicy {
   chassis_headers: List<NonEmptyStr>
   chassis: FanGroupCeiling
   accelerators: ChassisZoneAccelerators
-  // The two groups summed at their ceilings: the 1 m level the shape is predicted at. Absent while either group
-  // has no ceiling.
   host_level: AWeightedSoundPressureLevel?
   clock_cap: CpuClockCap
 }
 
-// THE LISTENING OFFSET THIS FROZEN POLICY WAS BUILT AGAINST: 0 dB, the value gunbc.fleet.fleet_acoustic_intent
-// operator_site_listening_offset carried when the module was frozen on 2026-12-07 (top of this module), and the one
-// every duty the five ALTRAD8UD boards run was derived at. It is this module's OWN PINNED INPUT, not a second
-// authority for the site's offset: the site's offset is that row, which cut 1 reads, and nothing else may read this
-// one (the freeze admits no new consumer).
-//
-// IT DIVERGES FROM THE SITE'S OFFSET, WITH A STATED REASON (gunbc.design_argument::conformance). The site's offset was
-// calibrated to 20 dB on 2026-12-09, and the operator chose to keep this policy at its input (both in
-// gunbc.design_ruling::site_listening_offset_calibrated_from_the_operators_tier_report_2026_12_09).
-// This policy budgets each fan group alone against the tier-2 edge and never sums the room. Fed the calibrated
-// offset, every group's budget rises from 28.9 to 48.9 dB(A) at 1 m, the duties climb (srv2 CPU 47 -> 100 and chassis
-// 71 -> 100, the W1 CPU fans on srv3, srv4 and butch 22 -> 52, butch's chassis 79 -> 100) and the clock caps with them
-// (1.5 -> 2.4 GHz, butch 1.6 -> 2.5) -- and those duties sum to 54.4 dB(A) at 1 m, 34.4 at the listener: above tier 2,
-// which breaks the hard room cap (gunbc.design_ruling::disruption_is_hard_capped_at_the_tier_bands_2026_12_08). At 0 dB
-// it reaches no new duty.
-//
-// TRIGGER, stated as the CAPABILITY: a selection that admits each host's duties against the SUMMED room level at the
-// site's offset -- cut 1 of gunbc.plans.host_thermal_operating_point. The change that lands it deletes this pin with
-// the rest of this module's authority.
 data fan_tier_policy_frozen_listening_offset: ListeningOffset = ListeningOffset {
   attenuation: AWeightedLevelDifference { tenths_dba: 0 },
   basis: ListeningOffsetAssumed { statement: "the frozen fan tier policy's own input: the 0 dB the site's offset carried at the 2026-12-07 freeze, pinned 2026-12-09 when the site's offset was calibrated to 20 dB, because this policy never sums the room" },
 }
 
-// THE 1 m BUDGET ONE GROUP MAY SPEND: the site's tier-2 edge, moved to 1 m by the frozen policy's pinned listening
-// offset, less the group's equal share, less the shape's calibration correction.
 fn group_budget_for(calibration: ShapeAcousticCalibration) -> AWeightedSoundPressureLevel? {
   match acoustic_tier_ceiling(scale: operator_site_tier_scale, tier: AcrossRoomQuiet) {
     Absent => Absent
@@ -895,7 +734,6 @@ fn host_fan_shape(host: HostIdentity) -> HostFanShape? {
   filter(fleet_fan_shapes, s => host_identity_eq(a: s.host, b: host)).first()
 }
 
-// The policy for one host; none when the host has no shape, or when the site's tier scale has no second edge.
 fn host_fan_tier_policy(host: HostIdentity) -> HostFanTierPolicy? {
   match host_fan_shape(host: host) {
     Absent => Absent
@@ -914,12 +752,6 @@ fn fleet_fan_tier_policy() -> List<HostFanTierPolicy> {
   })
 }
 
-// ---- what the controllers run -----------------------------------------------------------------------------------
-
-// THE DUTIES A CONTROLLER IS GIVEN: each group's ceiling, or the operator's interim hold above it (below), as a
-// fixed duty rather than the bottom of a ramp. None
-// until both groups have one -- a program that held one group and left the other to a default would be choosing
-// for the group the policy could not. The ALTRAD8UD program (gunbc.bmc.altrad8ud_fan_program) consumes this.
 type FanGroupDuties {
   cpu_headers: List<NonEmptyStr>
   cpu: Percent
@@ -934,12 +766,6 @@ fn ceiling_duty(ceiling: FanGroupCeiling) -> Percent? {
   }
 }
 
-// THE OPERATOR'S INTERIM DUTY HOLDS (2026-12-08): the duties srv1, srv3 and srv4 run by hand, made the declared
-// ones. A hold replaces one group's derived duty and nothing else: the ceilings stay derived, so the residence
-// verdict (residence_duty_verdict) still reads a held group as over its quiet ceiling, which it is, and the clock
-// cap is still derived at the CPU group's ceiling. A group with no hold runs its ceiling. Why the holds exist, what
-// they cost and what ends them is the declared drop gunbc.rung_drop.altrad8ud_program_runs_operator_held_duties,
-// which carries the operator's approval; this list is the duty fact and nothing else.
 type FanGroupDutyHold {
   host: HostIdentity
   cpu: Percent?
@@ -952,10 +778,6 @@ data operator_interim_fan_duty_holds: List<FanGroupDutyHold> = [
   FanGroupDutyHold { host: operator_host_srv4, cpu: Absent, chassis: Present { value: percent(count: 100) } },
 ]
 
-// A HOLD MAY ONLY RAISE A GROUP ABOVE ITS CEILING. The clock cap is derived for the heat the CPU cooler carries at
-// its ceiling duty, so a CPU hold below that duty would leave the cap standing on a speed the fan no longer runs.
-// A hold below the ceiling therefore refuses the group, and with it the host's duties and program, rather than
-// writing either figure.
 fn held_group_duty(ceiling: Percent, hold: Percent?) -> Percent? {
   match hold {
     Absent => Present { value: ceiling }
@@ -967,7 +789,6 @@ fn duty_hold_for(host: HostIdentity, holds: List<FanGroupDutyHold>) -> FanGroupD
   filter(holds, h => host_identity_eq(a: h.host, b: host)).first()
 }
 
-// THE DUTIES FOR ONE HOST'S POLICY UNDER A LIST OF HOLDS: each group's ceiling, or its hold where one stands.
 fn fan_group_duties_under(p: HostFanTierPolicy, holds: List<FanGroupDutyHold>) -> FanGroupDuties? {
   let hold = duty_hold_for(host: p.host, holds: holds)
   let cpu_hold = match hold { Absent => Absent  Present { value: h } => h.cpu }
@@ -1002,8 +823,6 @@ fn host_fan_group_duties(host: HostIdentity) -> FanGroupDuties? {
   }
 }
 
-// THE CLOCK CAP THE POLICY WANTS FOR A HOST: the expected law's step, or none where the cap refused or a reading
-// replaced the law and does not hold.
 fn host_selected_clock_cap(host: HostIdentity) -> Hertz? {
   match host_fan_tier_policy(host: host) {
     Absent => Absent
@@ -1016,46 +835,12 @@ fn host_selected_clock_cap(host: HostIdentity) -> Hertz? {
   }
 }
 
-// THE SELECTED CAP HAS NO DESIRED-STATE ROUTE YET, AND gunbc.fleet.cpu_freq_cap_boot_state IS NOT ONE.
-//
-// That module's rows look like the natural home and are the wrong one. Each row records a ceiling the operator
-// APPLIED by hand and the standing a host READ showed afterwards (its own header: "a ceiling the operator applied
-// by hand is recorded, not reproduced"; a pusher "must push what `standing` answers, never what was merely
-// applied"). Deriving those rows from this policy would write a wanted figure into an observation record -- the
-// same row would then say both "what we want" and "what a host was read under", which is the meaning fork the
-// record exists to prevent. It would also close an import cycle: the heat-rejection fold reads those rows for a
-// host's current ceiling (gunbc.fleet.fleet_cpu_heat_rejection host_clock_ceiling), and this policy reads that
-// fold. So the rows stay what they are -- srv1/srv2 under the operator's 2.0 GHz ruling (their NH-D9 is unrated,
-// so this policy selects nothing for them) -- and the selected cap is desired state with no writer. On 2026-12-07
-// the operator's go-ahead had the policy's figures applied BY HAND (srv3/srv4 1.5 GHz, butch 1.6 GHz;
-// gunbc.design_ruling::operator_applied_fan_tier_clock_caps_2026_12_07), and the boot-state rows record that
-// application and its read the way they record the 2026-11-24 one: applied and read, not derived from here. A hand
-// application is not the writer this frontier waits for, so it stays open.
-//
-// TRIGGER, stated as the CAPABILITY: the CPU-scaling convergence leg that gunbc.plans.fleet_hardware_fact_consumption
-// names as unstarted -- a write of a host's ceiling with a readback that lands in a cpu_freq_cap_boot_state row --
-// reading the selected cap as its desired figure. Under the 2026-12-07 freeze (top of this module) that figure is
-// the cut 1 selection's, and the writer is cut 2 of gunbc.plans.host_thermal_operating_point; a writer that read
-// this module's host_selected_clock_cap would be a new consumer of a frozen authority.
 data cpu_clock_cap_desired_state_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when a CPU-scaling convergence leg writes a host's clock ceiling and reads it back into a gunbc.fleet.cpu_freq_cap_boot_state row, taking the host's selected clock cap as the desired figure -- since the 2026-12-07 freeze, the cap the cut 1 selection of gunbc.plans.host_thermal_operating_point chooses, not this frozen module's host_selected_clock_cap; deriving the boot-state rows themselves from the policy would fork an observation record into a desired one and is not the route")
 
-// THE H11 HOSTS HAVE NO DESIRED-STATE HOME TO WRITE THEIR DUTIES INTO. dan's, ken's and john's rows above are the
-// input the Supermicro H11 actuation needs -- per-zone duties, and the passive cards that make the chassis zone's
-// thermal side unmodeled -- and nothing here actuates them: the roadmap's supermicro-h11-fan-actuation item owns
-// the route, and its first slice asks for exactly this decision.
-//
-// TRIGGER, stated as the CAPABILITY: a modeled desired-state route for a Supermicro H11 board's fan zones (IPMI
-// raw zone duty, with readback) that reads its host's desired zone duties -- since the 2026-12-07 freeze, the
-// cut 1 selection's (gunbc.plans.host_thermal_operating_point), not this module's host_fan_group_duties.
 data h11_zone_duty_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when a modeled desired-state route for a Supermicro H11 board's fan zones -- write and readback -- reads the desired zone duties for dan, ken or john -- since the 2026-12-07 freeze, the duties the cut 1 selection of gunbc.plans.host_thermal_operating_point chooses, not this frozen module's host_fan_group_duties; until then those hosts' duties are policy data that nothing writes")
-
-// ---- the observed reading against the policy ---------------------------------------------------------------------
 
 type FanGroupRole = CpuCoolerFans | ChassisFans
 
-// A READING AT ONE HEADER, AGAINST THE CEILING OF THE GROUP THAT HEADER DRIVES. A host out of the policy, a header
-// the policy does not attribute to a group, or a group with no ceiling each answer their own arm rather than a
-// fallback ceiling: there is no site-wide duty any more (gunbc.fleet.fleet_acoustic_intent says why).
 type ResidenceDutyVerdict
   = ResidenceAgainstGroupCeiling { group: FanGroupRole, verdict: FanDutyCeilingVerdict }
   | ResidenceHostExcluded { reason: NonEmptyStr }

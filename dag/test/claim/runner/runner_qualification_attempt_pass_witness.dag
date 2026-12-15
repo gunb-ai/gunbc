@@ -1,21 +1,5 @@
 module test.claim.runner.runner_qualification_attempt_pass_witness
 
-// THE QUALIFICATION PASS'S ORDER, EXECUTED. qualification_attempt_pass_over is the one fold that decides
-// pin -> mint -> admit -> dispatch -> launch -> collect, and that every arm after the mint reaches the
-// deregistration and every arm after the pin reaches the branch removal. The effects are stand-ins that answer
-// from what they were handed, so the VALUE the pass returns shows which calls ran and what each saw: the
-// deregistration echoes the registration and exit it was given, the removal echoes the branch, and the launch
-// answers a status (77) no other arm produces, so a launch that ran where it must not shows in the exit.
-//
-// THE REAL-PATH CLAIM: the slot is host_unit_slot_for over the first real managed host, the mint dispatch is the
-// real dispatch_jit_mint for the pass's own binding, and the subject is the real qualification_dispatch_subject_over
-// over a supplied floor workflow; a refused dispatch is reachable only after that subject was admitted.
-//
-// PAIRING FRONTIER: the launched arm (AttemptRan) needs a DispatchedQualificationRun, which is sealed behind
-// dispatch_qualification_floor's REST exchange, and the Deregistered retirement needs the sealed readback receipt.
-// Both are reached only by the real producers on the live run
-// (gunbc.runner.runner_qualification_attempt_pass qualification_attempt_pass_production_frontier).
-
 import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
 import std.types { Bool, CommitSha, Int, NonEmptyStr, String }
 import std.optional { Absent, Present }
@@ -72,10 +56,7 @@ data pin_branch: NonEmptyStr = "qualification/q-1"
 data revision: CommitSha = "1111111111111111111111111111111111111111"
 data floor_job_id: NonEmptyStr = "qualification-floor"
 
-// The status only a launch produces: an exit carrying it means the pass launched.
 data launched_status: Int = 77
-
-// ── THE SLOT, OVER THE FIRST REAL MANAGED HOST ──────────────────────────────────────────────────
 
 fn first_host_slot() -> HostUnitSlot? {
   match first(managed_hosts()) {
@@ -99,10 +80,6 @@ fn expected_unit() -> String {
   }
 }
 
-// ── THE STAND-INS ───────────────────────────────────────────────────────────────────────────────
-
-// The pin, through the real sealed mint over a readback at the revision and the dedicated group restricted to the
-// slot's workflow.
 fn pin_ok(a: NonEmptyStr, r: CommitSha) -> QualificationRefPinStanding {
   match qualification_branch_name(attempt: a) {
     QualificationBranchNameRefused { attempt: _, cause: c } => QualificationRefPinRefused { attempt: a, refusal: PinBranchNameRefused { cause: c } }
@@ -116,7 +93,6 @@ fn pin_ok(a: NonEmptyStr, r: CommitSha) -> QualificationRefPinStanding {
   }
 }
 
-// A pin refused after its create was sent: the branch may exist, so the pass must still remove it.
 fn pin_refused_after_create(a: NonEmptyStr, r: CommitSha) -> QualificationRefPinStanding {
   QualificationRefPinRefused { attempt: a, refusal: PinBranchCreateAmbiguous { detail: "the create's answer was lost" as NonEmptyStr } }
 }
@@ -125,8 +101,6 @@ fn observe_stub(signer: JwsSigningKeyRef, reason: NonEmptyStr) -> GitHubAppContr
   observed_grant(perms: runner_grant)
 }
 
-// The delivered mint: the real dispatch for the pass's own binding (its subject, its group and workflow), then
-// upstream's 201 fold.
 fn delivering_mint(binding: JitMintBinding, state: GitHubAppControlPlaneState) -> JitBoundMint {
   match dispatch_jit_mint(
     subject: binding.subject,
@@ -157,8 +131,6 @@ fn floor_job() -> Job {
     environment: none,
     steps: concat(
       match outcome_accepted_value(qualification_floor_revision_guard_step(revision_input: qualification_revision_dispatch_input)) {
-        // The guard step is total for this well-formed pinned input, so Absent is unreachable; if it ever refuses,
-        // the fixture drops the guard and this witness's assertions that the floor is guarded go RED -- fail-closed.
         Present { value: guard } => [guard]
         Absent => []
       },
@@ -188,7 +160,6 @@ data floor_workflow: Workflow = Workflow {
   permissions: none,
 }
 
-// The real sealed subject mint over the supplied floor workflow.
 fn admit_real(dispatch: AuthorizedJitMintDispatch, slot: HostUnitSlot, delivery: JitCredentialDelivery, pin: QualificationRefPin) -> QualificationSubjectStanding {
   qualification_dispatch_subject_over(dispatch: dispatch, slot: slot, delivery: delivery, workflow: floor_workflow, floor_job_id: floor_job_id, pin: pin)
 }
@@ -213,7 +184,6 @@ fn collect_unread(run: DispatchedQualificationRun) -> QualificationRunCollection
   QualificationRunRefused { run_id: GitHubWorkflowRunId { value: 1 }, refusal: RunReadUnreadable { refusal: RestExchangeUnreached { cause: "stand-in" } } }
 }
 
-// The deregistration echoes the registration and exit it was handed.
 fn dereg_echo(binding: JitMintBinding, state: GitHubAppControlPlaneState, registration: JitRegistration, exit: JitSlotExit) -> JitBindingDeregistration {
   JitBindingDeregistrationRan { deregistration: JitDeregistrationRefused {
     subject: AuthorizedDispatchRegistration { registration: registration },
@@ -222,7 +192,6 @@ fn dereg_echo(binding: JitMintBinding, state: GitHubAppControlPlaneState, regist
   } }
 }
 
-// The removal echoes the branch it was handed; the refusing one leaves it.
 fn unpin_echo(name: QualificationBranchName) -> QualificationRefPinRemoval {
   QualificationBranchRemoved { name: name, deleted: true }
 }
@@ -230,8 +199,6 @@ fn unpin_echo(name: QualificationBranchName) -> QualificationRefPinRemoval {
 fn unpin_stays(name: QualificationBranchName) -> QualificationRefPinRemoval {
   QualificationBranchRemovalRefused { name: name, cause: BranchReadUnreadable { refusal: RestExchangeUnreached { cause: "stand-in" } } }
 }
-
-// ── THE PASS OVER THE STAND-INS ─────────────────────────────────────────────────────────────────
 
 fn pass_with(
   pin: fn(NonEmptyStr, CommitSha) -> QualificationRefPinStanding,
@@ -297,10 +264,6 @@ fn never_launched(e: JitSlotExit?) -> Bool {
   }
 }
 
-// ── THE CLAIMS ──────────────────────────────────────────────────────────────────────────────────
-
-// The real route: the real slot, the real mint dispatch and the real sealed subject admit the attempt, and only
-// an admitted subject reaches the dispatch, whose refusal is carried whole and launches nothing.
 test fn the_real_subject_is_admitted_and_a_refused_dispatch_launches_nothing_and_deregisters() -> Bool {
   let p = pass_with(pin: pin_ok, mint: delivering_mint, admit: admit_real, dispatch: dispatch_refused, unpin: unpin_echo)
   (match run_of(p: p) {
@@ -345,8 +308,6 @@ test fn a_refused_pin_mints_nothing_and_removes_the_branch_it_may_have_created()
   }) && removed_branch(p: p) == (pin_branch as String)
 }
 
-// THE GITHUB-SIDE REMOVAL needs both halves: a registration still listed, or a branch still present, fails it; with
-// nothing registered and the branch removed it holds. (The host-side teardown is not this predicate's.)
 fn removed_of(p: QualificationAttemptPass?) -> Bool? {
   match p {
     Absent => none

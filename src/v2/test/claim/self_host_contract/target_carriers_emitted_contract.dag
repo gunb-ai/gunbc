@@ -6,12 +6,6 @@ import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.node { Node, Edge, Authored, Positional, Atom, TypeNode, ComputationNode, Conj, Value, Symbol, node_synthetic, NotADeclaration }
 import std.optional { Present, Absent }
 
-// THE 07_target_carriers ROW'S CONTRACT, STATED ONCE AND REALIZED TWICE. Read off the authority:
-// v2.compiler.target_carriers fidelity_quotient_decode_fidelity folds a target's fidelity quotient
-// to Lossless when every disposition is the modeled kind, to Lossy when one declares a fail-closed
-// kind, and refuses a disposition it does not recognize -- it never defaults one to Lossless. And
-// bundle_fidelity_quotient_optional reads a bundle with no fidelity-quotient edge as Absent but
-// refuses one with two, rather than reading a self-contradicting target as declaring none.
 fn tcc_atom(identity: Symbol) -> Node {
   node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
 }
@@ -73,9 +67,6 @@ fn tcc_decode(quotient: Node) -> TccDecodeReading {
   }
 }
 
-// The planted fault asserts ONLY the wrong acceptance: the injected reading holds exactly when the
-// module accepts an unrecognized disposition or an ambiguous bundle, so a correct module does not
-// hold it.
 fn target_carriers_emitted_contract_holds(inject_fault: Bool) -> Bool {
   let unrecognized_refused = tcc_decode(quotient: tcc_unrecognized()) == TccDecodeRefused
   let ambiguous_refused = tcc_quotient_in(bundle: tcc_conj(children: [tcc_quotient_edge(), tcc_quotient_edge()])) == TccQuotientRefused

@@ -15,24 +15,6 @@ import product.compute_board.emission_entry {
   emit_truth_table,
 }
 
-// THE FOUR ARTIFACTS ONE BOARD ARTICLE PRODUCES, WRITTEN SIDE BY SIDE SO AN EDIT IS VISIBLE AS A
-// DIFF. This exists for the demonstration: the readout says the emissions hold, and this puts their
-// BYTES on disk so editing the article's equation and re-running shows exactly which files moved --
-// the Verilog changes and the SPICE circuit and pin file do not, because they do not depend on the
-// digital equation.
-//
-// PRODUCTION IS SEPARATED FROM DELIVERY, and that split is the review's finding rather than taste
-// (review 66759). An earlier revision had one function that emitted and wrote in the same fold, so
-// the only way to exercise any of it was to run the entry by hand and look at the filesystem -- a
-// declaration whose consumer was a human, which gunbc.design_argument::consumption calls dangling. The renderings
-// below are a pure fold a claim can evaluate and assert over; `write_artifacts` is the thin effect
-// wrapper that delivers them. gunbc.design_argument::conformance states the same boundary from the other side:
-// producing bytes is not delivery, and the two are different responsibilities.
-//
-// A REFUSED TARGET WRITES NO FILE AND FAILS THE RUN. A file containing a refusal reads as an
-// artifact, which is the fabricated plausible output section 5 forbids at exactly the seam where the
-// caller is furthest from the model.
-
 type BoardArtifactRendering
   = ArtifactRendered { path: String, source: String }
   | ArtifactRefusedByTarget { path: String }
@@ -46,8 +28,6 @@ fn rendering_of<R>(path: String, e: BoardEmission<R>) -> BoardArtifactRendering 
   }
 }
 
-// ONE ROW PER TARGET, AND THE PATHS LIVE HERE because a demo artifact's location is a fact about the
-// demonstration rather than about the board. Adding a target adds one row.
 fn board_artifact_renderings() -> List<BoardArtifactRendering> {
   [
     rendering_of(path: "target/demo/board_power_interlock.v", e: emit_verilog()),

@@ -45,17 +45,6 @@ fn rustup_component_eq(a: RustupComponent, b: RustupComponent) -> Bool {
   (rustup_component_name(c: a) as String) == (rustup_component_name(c: b) as String)
 }
 
-// RUSTUP_HOME IS RUSTUP'S FACT, NOT CARGO'S, and the split is the whole reason this sits here
-// rather than beside CARGO_HOME in extdeps.rust.cargo. The two are routinely set together at one call
-// site, which is what makes the merge tempting -- but they are governed by two independently
-// versioned upstream products (gunbc.design_argument::external_upstreams, external upstream decomposition), and a single
-// enumeration would mean a rustup release editing cargo's module.
-//
-// What the variable selects is the toolchain ROOT, which is why it is load-bearing for a build
-// service rather than cosmetic: it decides which toolchain directory the shims dispatch into, and
-// the component note above already records that a component is a property of a toolchain and not
-// of a machine. A build that inherits an ambient RUSTUP_HOME is built by whichever toolchain that
-// root happens to hold.
 data rustup_environment_variables_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -63,18 +52,8 @@ data rustup_environment_variables_authority: ExternalAuthority = ExternalAuthori
   }
 }
 
-// STATED AS ONE NAME RATHER THAN A COPRODUCT OF ONE. Cargo's variables next door are a closed
-// enumeration because cargo genuinely offers several that this repository sets; rustup offers one
-// that it does. An axis with a single inhabitant is a nickname for a fixed fact (gunbc.design_argument::single_authority)
-// and the .dag front end reads a one-arm coproduct as a type alias besides, so the fact is stated
-// directly. A second rustup variable arriving is what turns this into an enumeration.
 data rustup_home_env_name: NonEmptyStr = "RUSTUP_HOME"
 
-// rustup book, Overrides, "The toolchain file": rust-toolchain.toml holds a [toolchain] table whose
-// `channel` key names the toolchain. rustup_toolchain_file_channel below is a bounded reader of that
-// one field, not a TOML parser: the key must be exactly `channel` (channel_override does not match),
-// inside [toolchain] only, with a basic or literal string value; anything else names no channel and the
-// consumer refuses typed.
 data rustup_toolchain_file_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -82,14 +61,11 @@ data rustup_toolchain_file_authority: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// The reading is typed so an unread FORM refuses with its cause instead of reading as "no channel".
 type RustupChannelReading
   = RustupChannelNamed { channel: NonEmptyStr }
   | RustupChannelAbsent
   | RustupChannelUnsupportedForm { form: String }
 
-// Where the scan stands: a dotted `toolchain.channel` is the channel only before any table header, and a
-// bare `channel` only inside [toolchain]; under any other table the same keys name something else.
 type ToolchainTable
   = BeforeAnyTable
   | InToolchainTable
@@ -100,9 +76,6 @@ type ToolchainFileScan {
   reading: RustupChannelReading
 }
 
-// The `channel` of a rust-toolchain.toml, read from the [toolchain] table (or the dotted
-// `toolchain.channel` before any table). First match wins. Comments are stripped from table HEADERS only:
-// a `#` after a value's closing quote is ignored by the quote reader, and a `#` inside the quotes is kept.
 fn rustup_toolchain_file_channel(text: String) -> RustupChannelReading {
   fold(split(s: text, delimiter: "\n") |> map(l => trim(s: l)), init: ToolchainFileScan { table: BeforeAnyTable, reading: RustupChannelAbsent }, f: (acc, line) => rustup_toolchain_scan_step(acc: acc, line: line)).reading
 }
@@ -127,8 +100,6 @@ fn rustup_toolchain_scan_unread(acc: ToolchainFileScan, line: String) -> Toolcha
   }
 }
 
-// `channel = "x"` or `channel = 'x'`; the key must be exactly `key`, followed by `=`. Escapes and
-// multi-line strings are outside this reader and refuse with their form named.
 fn rustup_channel_value(line: String, key: String) -> RustupChannelReading {
   let parts = split(s: line, delimiter: "=")
   if count(parts) < 2 || trim(s: rustup_first_text(parts)) != key {

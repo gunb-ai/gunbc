@@ -18,7 +18,6 @@ import std.types { Bool, List, NonEmptyStr }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Use the installed NBD route so the selection alone decides this control.
 fn actuator_steps_fixture(arm: OsInstallActuatorArm) -> List<OsInstallActuatorStep> {
   os_install_actuator_steps(plan: nbd_plan_for(recipient: nbd_fixture_recipient), arm: arm, export: srv3_nbd_proxy_export_placeholder)
 }
@@ -57,21 +56,12 @@ test fn srv3_actuator_host_failover_fixture_selects_srv2() -> Bool {
     && srv3_os_install_actuator_host_is_derived_srv1()
 }
 
-// DISCRIMINATING RED CONTROL for the fabricated-default fail-open this lane closed. Before the
-// repair, srv3_os_install_actuator_host answered srv1_host on the ActuatorUnsatisfiable arm, so an
-// unsatisfiable selection actuated an OS install against a DIFFERENT machine with no diagnostic
-// (gunbc.design_argument::fail_closed, fabricated default). The declaration is deleted; these witnesses assert that
-// the two consumers which reach real hardware now refuse under an unsatisfiable selection rather
-// than naming any host at all.
 data unsatisfiable_actuator_selection_fixture: OsInstallActuatorSelection = ActuatorUnsatisfiable {
   reason: "fixture: no candidate host satisfies the srv3 actuator requirement conjunction",
 }
 
-// A SUPPLIED user-data body: the fixture needs the input's shape, not the renderer's output; the
-// real rendering route is exercised by test.claim.srv3.srv3_seeded_install_media_witness.
 data srv3_seeded_user_data_fixture: NonEmptyStr = "#cloud-config\nautoinstall:\n  identity:\n    hostname: srv3\n" as NonEmptyStr
 
-// A SUPPLIED resolved image, so the actuator selection is the only thing here that can refuse.
 data srv3_resolved_image_fixture: SeededImageResolution = SeededImageResolved {
   built: ubuntu_seeded_install_media_built(
     input: srv3_seeded_install_media_input_for(user_data_body: srv3_seeded_user_data_fixture),
@@ -110,8 +100,6 @@ test fn unsatisfiable_selection_yields_no_actuator_target() -> Bool {
   }
 }
 
-// POSITIVE CONTROL: the same two consumers still produce a target on the live, satisfiable fleet,
-// so the witnesses above discriminate the arm rather than reporting a universally refusing path.
 test fn satisfiable_selection_still_yields_the_selected_actuator_target() -> Bool {
   match srv3_actuator_target_under(selection: srv3_os_install_actuator_selection) {
     Srv3ActuatorTargetSelected { target: t } =>
@@ -123,10 +111,6 @@ test fn satisfiable_selection_still_yields_the_selected_actuator_target() -> Boo
   }
 }
 
-// The third consumer that reaches real hardware. Collapsing an unsatisfiable selection into an
-// Optional made this path answer "host absent from compute inventory", inventing a cause with a
-// different remedy for a failure it did not have; gunbc.design_argument::fail_closed asks for a typed and LOCATED
-// diagnostic, and a located one names the selection. This asserts the reason survives the reach.
 test fn unsatisfiable_selection_names_the_selection_not_the_inventory() -> Bool {
   match host_toolchain_ensure_reach_under(
     kind: OsInstallActuator,

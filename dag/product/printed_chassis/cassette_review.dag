@@ -27,9 +27,6 @@ fn vector(x:Int,y:Int,z:Int) -> JsonValue { json_array(elements:[json_int(n:x),j
 fn node(id:String,x:Int,y:Int) -> JsonValue { json_object(members:[json_kv(key:"id",value:text(s:id)),json_kv(key:"at_um",value:vector(x:x,y:y,z:0))]) }
 fn um(m:Micrometer) -> Int { micrometer_count(m: m) as Int }
 fn airflow(x:Int) -> JsonValue { json_object(members:[json_kv(key:"direction",value:vector(x:0,y:0,z:-1)),json_kv(key:"start_um",value:vector(x:x,y:105000,z:um(m: tray_d)/2+55000)),json_kv(key:"length_um",value:json_int(n:um(m: tray_d)+140000))]) }
-// THE ASSEMBLY STEPS: the tray's placement steps from its selected connections (tray tray_placement_steps,
-// one per piece that moves), then the board screwed to its posts as its board-support interface requires, then
-// the rear assembly. A one-piece tray has no placement steps; a root with no screwed board has no board step.
 fn assembly_steps(connections:List<Connection>,joints:List<MechanicalInterface>) -> List<String> {
  concat(tray_placement_steps(cs:connections),concat(map(filter(joints,j=>match j.fastener {ScrewIntoPrintedPilotHole=>true _=>false}),j=>j.requirement),
  ["Slide the two rear arms into the tray sockets and insert their two broad-grip retainers.",
@@ -37,10 +34,6 @@ fn assembly_steps(connections:List<Connection>,joints:List<MechanicalInterface>)
  "Seat the fan bank on the arms and insert the two rear retainers.",
  "Fit each fan and its guard over the locating pins; install two diagonal M4 bolts per fan."]))
 }
-// THE CASSETTE'S REVIEW-ONLY FIELDS. The common manifest facts (schema, quantum, release, export
-// tolerances, print envelope, desired inventory, parts, interfaces) are product.printed_chassis.
-// printable_assembly printable_manifest's; these sit beside them at the top level, where the review
-// site reads them.
 fn cassette_presentation_members(connections:List<Connection>,joints:List<MechanicalInterface>) -> List<JsonKeyValue> {
  [json_kv(key:"revision",value:text(s:cassette_revision)),
  json_kv(key:"axes",value:text(s:"X across rear I/O; Y up; +Z toward front handle")),
@@ -59,8 +52,6 @@ fn cassette_presentation_members(connections:List<Connection>,joints:List<Mechan
  json_kv(key:"power",value:json_object(members:[json_kv(key:"placement",value:text(s:"fixed-frame shared 12 V system per four-node block")),json_kv(key:"branches",value:json_int(n:4)),json_kv(key:"rated_watts",value:json_null()),json_kv(key:"live_hot_swap",value:json_bool(b:false)),json_kv(key:"redundancy",value:json_null())])),
  json_kv(key:"unresolved",value:json_array(elements:[text(s:"r10 screws the board to printed posts and opens a window under the CPU socket backplate; r06 carried neither (print_record). Post height, underside clearance and the backplate outline are estimates until the board is screwed to the first printed tray."),text(s:"Fastener lengths/engagement, support material, rail clearance and loaded joint performance."),text(s:"Cooler location/orientation and rear I/O/cable service access."),text(s:"Shared supply selection, branch circuitry, protective earth and thermal validation."),text(s:"Drives and expansion cards are unspecified, not silently omitted requirements.")]))]
 }
-// The cassette's combined assembly STEP has always held its Cassette-scope, non-clearance parts. That
-// is this root's declared membership, not a rule the adapter infers.
 fn cassette_scope_members(parts:List<AssemblyPart>) -> List<String> {
  map(filter(parts,p=>match p.scope {Cassette=>match p.kind {Clearance=>false Printed=>true Purchased=>true Metal=>true} FixedFrame=>false}),p=>p.id)
 }
@@ -68,14 +59,7 @@ data cassette_readme:String=join(["Cassette r",cassette_revision," review packag
 fn cassette_printable(root:PrintedAssemblyRoot,parts:List<AssemblyPart>,joints:List<MechanicalInterface>,connections:List<Connection>,keepouts:List<String>) -> PrintableAssembly {
  PrintableAssembly {root:root,parts:parts,interfaces:joints,required_keepouts:keepouts,assembly_members:cassette_scope_members(parts:parts),package:"cassette",schema:"gunbc.cassette-review.v1",readme:cassette_readme,presentation:cassette_presentation_members(connections:connections,joints:joints)}
 }
-// THE RACK REVIEW EXISTS ONLY BEHIND A READY SEAT. The rack's panels are the r07 panels, so there is no
-// unseated way to build it: the bare constructor was deleted, every emitter (this module's main, the
-// printable-root selector, review_realization's program and bundle) reads this selection, and a refused seat
-// refuses each of them with its cause instead of emitting a post-less tray labelled r07 (reviews 91282,
-// 5789766315, 5789986322).
 fn rack_review_selection_for(seat:BoardSeat) -> PrintableAssemblySelection {rack_review_selection_with(seat:seat,tray:tray_realization())}
-// The tray gates the rack as the seat does (r09): a tray that cannot be realized for the selected printer would
-// leave the rack without panels, so every emitter refuses with its reason.
 fn rack_review_selection_with(seat:BoardSeat,tray:TrayRealization) -> PrintableAssemblySelection {
  match seat {
   BoardSeatRefused {cause:c}=>PrintableAssemblyRefused {reason:concat("The board seat refused, so the cassette panels would carry no posts and no socket window: ",c as String)}

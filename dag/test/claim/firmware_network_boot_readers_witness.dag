@@ -22,7 +22,6 @@ import gunbc.firmware_network_boot_readers {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// DMTF-schema-shaped bodies, NOT captures: no MegaRAC or OpenBMC body for these axes is in the corpus.
 fn ok(body: String) -> RestExchangeObservation { RestResponseObserved { status: 200, body: RestBodyRead { body: body } } }
 fn status(code: Int) -> RestExchangeObservation { RestResponseObserved { status: code, body: RestBodyRead { body: "{}" } } }
 fn system_ok() -> RestExchangeObservation {
@@ -77,7 +76,6 @@ test fn a_well_formed_system_yields_five_replies_two_of_them_our_stated_gaps() -
   any_of(rs: rs, p: is_secure_on) && any_of(rs: rs, p: is_bios) && count_refusals(rs: rs) == 0
 }
 
-// EthernetInterfaces is not the firmware-bootable set, and no kind is invented for BootOptions.
 test fn nics_and_boot_options_are_never_minted_from_the_system_documents() -> Bool {
   let rs = redfish_axis_replies(reads: reads(system: system_ok(), secure: secure_on()))
   !any_of(rs: rs, p: is_nics) && !any_of(rs: rs, p: is_options)
@@ -112,7 +110,6 @@ test fn http_statuses_map_to_their_refusal_arms() -> Bool {
   any_of(rs: fb, p: is_denied) && !any_of(rs: fb, p: is_auth) && !any_of(rs: fb, p: is_unexpected) && any_of(rs: rj, p: is_unexpected)
 }
 
-// A non-2xx status with a readable JSON body is still a refusal by status, never decoded as the resource.
 test fn a_non_success_status_is_not_decoded_even_with_a_plausible_body() -> Bool {
   let rs = redfish_axis_replies(reads: reads(system: system_ok(), secure: RestResponseObserved { status: 503, body: RestBodyRead { body: "{\"SecureBootEnable\":true}" } }))
   !any_of(rs: rs, p: is_secure_on) && any_of(rs: rs, p: is_unexpected)
@@ -143,7 +140,6 @@ test fn a_missing_bios_version_is_refused() -> Bool {
 fn order_ok(o: FirmwareBootObservation) -> Bool {
   match o.boot_order { BootOrderObserved { devices: es } => references_of(es: es) == ["Boot0001", "Boot0002"] _ => false }
 }
-// Our gap is Unobserved with OUR reason (not the no-reply fallback), never a BMC refusal.
 fn options_gap(o: FirmwareBootObservation) -> Bool { match o.boot_options { BootOptionsUnobserved { reason: r } => r != no_reply_reason() _ => false } }
 fn nics_gap(o: FirmwareBootObservation) -> Bool { match o.nics { NicsUnobserved { reason: r } => r != no_reply_reason() _ => false } }
 fn secure_ok(o: FirmwareBootObservation) -> Bool { match o.secure_boot { SecureBootEnabled => true _ => false } }
@@ -166,7 +162,6 @@ fn reply_count(o: RedfishDecodeOutcome) -> Int {
   match o { RedfishDecoded { replies: r, unread: _ } => length(xs: r) RedfishRouteNotRedfish { route: _ } => 0 - 1 }
 }
 
-// The receipt join is the future observe_redfish_boot_axes's: the test plays it, to show the decoder's replies are what probe() consumes.
 test fn decoder_output_feeds_the_probe() -> Bool {
   match row_for(stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false
@@ -184,7 +179,6 @@ test fn decoder_output_feeds_the_probe() -> Bool {
   }
 }
 
-// All exchanges answered: five replies, nothing unread.
 test fn an_all_response_batch_reports_nothing_unread() -> Bool {
   match row_for(stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false
@@ -195,7 +189,6 @@ test fn an_all_response_batch_reports_nothing_unread() -> Bool {
   }
 }
 
-// One exchange refused by the transport: its axes get no reply and it is named unread; the other still decodes.
 test fn a_partial_batch_names_the_unread_exchange_and_decodes_the_rest() -> Bool {
   match row_for(stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false
@@ -206,8 +199,6 @@ test fn a_partial_batch_names_the_unread_exchange_and_decodes_the_rest() -> Bool
   }
 }
 
-// No exchange answered: no response-derived reply, both exchanges unread; the two replies left are exactly the NIC and BootOptions decoder gaps.
-// Nothing here is a responded contact.
 test fn a_no_response_batch_has_no_response_derived_replies_and_keeps_the_two_decoder_gaps() -> Bool {
   match row_for(stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false
@@ -218,7 +209,6 @@ test fn a_no_response_batch_has_no_response_derived_replies_and_keeps_the_two_de
   }
 }
 
-// A MegaRAC proprietary-route row is refused, whatever the reads.
 test fn a_megarac_proprietary_route_row_is_not_decoded_as_redfish() -> Bool {
   match row_for(stack: FirmwareFamilyStack { family: AmiMegaRac }) {
     Absent => false
@@ -245,7 +235,6 @@ fn body_unreadable_with(u: RedfishUnread, exchange: RedfishExchange, code: Int, 
   u.exchange == exchange && (match u.why { RedfishExchangeUnreached { cause: _ } => false RedfishResponseBodyUnreadable { status: s, cause: c } => s == code && c == cause })
 }
 
-// A transport refusal (no response) and a 2xx unreadable body are DIFFERENT causes, and the second keeps its status.
 fn unread_has_body(o: RedfishDecodeOutcome, exchange: RedfishExchange, code: Int, cause: NonEmptyStr) -> Bool {
   match o {
     RedfishDecoded { replies: _, unread: us } => fold(us, init: false, f: (a, u) => a || body_unreadable_with(u: u, exchange: exchange, code: code, cause: cause))
@@ -260,7 +249,6 @@ fn unread_has(o: RedfishDecodeOutcome, exchange: RedfishExchange, cause: NonEmpt
   }
 }
 
-// Each refused exchange is paired with its OWN cause: causes may not be swapped or collapsed.
 test fn a_secure_boot_refusal_keeps_its_exchange_and_cause() -> Bool {
   match row_for(stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false
@@ -291,8 +279,6 @@ test fn a_no_response_batch_keeps_both_distinct_causes_paired() -> Bool {
   }
 }
 
-// UNREAD BODY: a success status whose body could not be read is not a BMC answer about the resource. It mints
-// no reply (not a shape refusal) and is reported unread against its OWN exchange with its own cause.
 test fn a_success_status_with_an_unreadable_body_is_unread_for_that_exchange_only() -> Bool {
   match row_for(stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false
@@ -313,7 +299,6 @@ test fn an_unreadable_system_body_is_unread_for_the_system_exchange() -> Bool {
   }
 }
 
-// A non-success status with an unreadable body is still the BMC's answer by status: refused, not unread.
 test fn a_non_success_status_with_an_unreadable_body_is_a_status_refusal_not_unread() -> Bool {
   match row_for(stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false
@@ -331,8 +316,6 @@ data witness_authority: CitedFigureStanding = CitedToAuthority {
 
 data witness_epoch: EpochMs = 1765000000000
 
-// THE FULL DRY ROUTE, ONE CLAIM: RestResponseObserved(500) -> decode_redfish_boot_reads -> ReplyRefusedByBmc(UnexpectedHttpStatus)
-// -> probe -> standing, ending at FirmwareReadRefused with status 500 intact.
 test fn a_supplied_500_reaches_the_final_standing_refusal_with_its_status() -> Bool {
   match row_for(stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false
@@ -353,7 +336,6 @@ test fn a_supplied_500_reaches_the_final_standing_refusal_with_its_status() -> B
   }
 }
 
-// The unread cause keeps the BMC's own status: a 206 with an unreadable body is not recorded as a 200.
 test fn an_unreadable_body_keeps_its_own_success_status() -> Bool {
   match row_for(stack: FirmwareFamilyStack { family: OpenBmc }) {
     Absent => false

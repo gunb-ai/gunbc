@@ -14,19 +14,6 @@ import gunbc.auth.approval_decision_store {
   StoredApprovalRequest,
 }
 
-// THE LIVE RECEIPT FOR THE FILING HALF OF THE APPROVAL DECISION STORE, which the hermetic witness
-// cannot reach: a real slot filed, re-notified and refused. Run it as
-//
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/gunbc/instruments/approval_store_live_probe.dag --function approval_submission_live_probe \
-//     --arg root=<an existing EMPTY directory>
-//
-// ITS REDEMPTION HALF WAS THE BEARER ROUTE'S and was deleted with it in the device cutover: a
-// decision is now redeemed only under an enrolled device's signature
-// (gunbc.auth.approval_device_redemption redeem_device_over_store), whose live receipt is a real
-// phone approval reading back with decided_by naming the enrolled login.
-
-// The capability key the hermetic witness uses, here only so a request signed with it is refused.
 data probe_key_hex: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 data probe_escalation: NonEmptyStr = "esc-mtc1-boot-1"
 data probe_revision: NonEmptyStr = "sha256:abababababababababababababababababababababababababababababababab"
@@ -50,12 +37,6 @@ fn probe_request() -> StoredApprovalRequest {
   }
 }
 
-// THE FILING SIDE OVER A REAL STORE, push excepted: a run signs a request with the submission key,
-// the server admits it and files generation 1; the SAME bytes filed again re-notify (the retry path
-// for a failed push, so with no fixture device the answer is not-notified a second time), and
-// DIFFERENT bytes under the same escalation id report the slot occupied. The device list is empty
-// and the sender a fixture refusal, so no push leaves this probe. A request signed with the
-// CAPABILITY key is refused as not enrolled, over the same store.
 data probe_submission_key_hex: String = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 
 fn probe_submission_key() -> MacKey {
@@ -68,8 +49,6 @@ type ProbeSubmitStanding
   | ProbeAlreadyFiled
   | ProbeOther { reason: String }
 
-// A SECOND REQUEST UNDER THE SAME ESCALATION ID WITH DIFFERENT BYTES: the slot is occupied by the
-// first, and different bytes may not re-notify, so this is the input that reaches AlreadyFiled.
 fn probe_request_other_bytes() -> StoredApprovalRequest {
   StoredApprovalRequest {
     escalation_id: probe_escalation,

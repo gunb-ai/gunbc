@@ -91,17 +91,6 @@ import std.integer { int_to_decimal_string }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE INPUTS ARE SUPPLIED AT THE INTERFACE (gunbc.design_argument::single_authority, a witness discriminates at one
-// interface). The selection is a fixture the fleet would have made; the observed runs and the
-// fleet baseline are minted through `observed_run` and `observed_baseline` -- the one door each
-// sealed record has -- from SUBJECT READINGS DECODED FROM A RECORDED REQUIRED RUN
-// (test.fixture.recorded_v2_bootstrap_receipts: run 40509253563 on srv3). The baseline is that run as
-// recorded; the subject run is the same receipts re-bounded to the attempt's unit, so its walls and
-// peak are a real floor's, and every claim below varies one fact of it. No run executes here. The
-// pairing obligation is the producer frontier, asserted unbound below rather than faked with a fixture
-// run. A DIRECTLY AUTHORED ADMITTED DISPOSITION IS NOT WRITABLE: `RunnerThroughputAssessment` is
-// sole_constructor, so every assessment below reaches the fabric through `assess_runner_throughput`.
-
 data pin_revision: String = recorded_v2_bootstrap_head_sha
 data attempt: NonEmptyStr = "mtcollins1-qual-1" as NonEmptyStr
 data run_a: GitHubWorkflowRunId = GitHubWorkflowRunId { value: 35447067113 }
@@ -114,10 +103,6 @@ fn pin() -> FloorWorkloadPin {
   }
 }
 
-// THE HOST FIXTURE IS CONTROLLED; THE SLOT SHAPE IS LIVE. The selected plan is the fleet's own
-// fold over sound inputs (oomd verified, headroom at the oomd floor),
-// and every expected width below is derived through that plan and the live slot rather than
-// written as a number (reviews 68620, 68731).
 fn fixture_host_total() -> Int {
   268435456000
 }
@@ -162,8 +147,6 @@ fn owned_route() -> ProviderRoute {
   }
 }
 
-// THE SELECTED OFFER IS AN INPUT. Nothing here derives it from a measurement; it is what the fleet
-// selected to be assessed, and the assessment is bound to its identity.
 fn selected_offer(key: String) -> SupplierOffer<HostIdentity> {
   selected_offer_stating(key: key, architecture: Present { value: Aarch64 })
 }
@@ -201,17 +184,11 @@ fn control_plane_sanction() -> ExecutorSanction {
 }
 
 
-// THE SELECTION IS MADE BY THE FLEET'S SELECTION FOLD from the fleet's own authorities -- the live
-// slot shape, the plan fold, the conservation verdict -- never assembled by hand here.
-// THE SELECTED RUNTIME, and the observed run below reads the same row, so a join failure on either
-// runtime axis is the variation a claim introduced and never a spelling drift between two literals.
 data fixture_runtime: SelectedRunnerRuntime = SelectedRunnerRuntime {
   image_digest: "sha256:fixture-image" as NonEmptyStr,
   runtime_closure: "gunbc.toolchain.rust-1.93.0+clippy+rustfmt" as NonEmptyStr,
 }
 
-// THE WALL ALLOWANCE IS A POLICY INPUT THE SELECTION SUPPLIES, a ratio and never a wall: a subject step may take at
-// most 5/4 of the same step's wall on the baseline host.
 data fixture_wall_allowance: NonzeroNatFraction = NonzeroNatFraction { num: 5, denom_predecessor: 3 }
 
 fn inputs_with(sampling: SamplingPolicy, plan: FleetHostPlan, allocation: HostAllocationVerdict) -> RunnerQualificationInputs<HostIdentity> {
@@ -244,8 +221,6 @@ fn selection() -> SelectedRunnerQualification<HostIdentity> {
   selection_with(sampling: ConservativePerAxis { minimum_runs: 1 }, plan: sound_plan(), allocation: HostAllocationConserves)
 }
 
-// ── subject readings, decoded from the recorded run ───────────────────────────────────────────
-
 fn recorded_job() -> WorkflowJobRun {
   WorkflowJobRun {
     id: 122206492701, run_id: 40509253563, run_attempt: 1, name: "v2-bootstrap", status: Completed,
@@ -254,8 +229,6 @@ fn recorded_job() -> WorkflowJobRun {
   }
 }
 
-// A LOG THAT DOES NOT DECODE READS AS NO SUBJECT STEP, which the bound axis refuses by name, so a fixture that stopped
-// decoding turns the positive control red rather than passing vacuously.
 fn readings_of(log: String, unit: NonEmptyStr) -> List<SubjectStepReading> {
   match subject_readings_of(job: recorded_job(), log: log, slot_unit: unit, rows: emitted_subject_build_rows()) {
     SubjectReadingsRead { readings: rs } => rs
@@ -263,12 +236,6 @@ fn readings_of(log: String, unit: NonEmptyStr) -> List<SubjectStepReading> {
   }
 }
 
-// THE RECORDED RECEIPTS, RE-BOUNDED TO THE ATTEMPT'S SLOT: the unit at the tail of each cgroup path, and the two
-// limits each receipt prints, which become the selected slot's (gunbc.runner.runner_slot_desired). Nothing else is
-// edited, so every peak, delta and wall stays the recording's. The limits are re-bounded because an attempt runs
-// under the slot the selection binds, and the recording's slot (recorded_v2_bootstrap_limit_max / _high) is not it
-// since the 2026-11-04 ruling; without this the positive control would assess srv3's old slot against today's
-// selection and refuse on the bound axis, as it did after that ruling landed.
 fn attempt_log() -> String {
   let d = gunbc_runner_slot_desired()
   let on_unit = replace(s: recorded_v2_bootstrap_receipt_log, from: concat("/", recorded_v2_bootstrap_slot_unit), to: concat("/", slot_unit() as String))
@@ -307,7 +274,6 @@ fn first_label() -> String {
   }
 }
 
-// THE BASELINE: the recorded run itself, on srv3 at its own slot, at the pinned revision.
 fn baseline_at(host: HostIdentity, revision: String, subjects: List<SubjectStepReading>) -> FleetBaselineRun {
   observed_baseline(
     run: GitHubWorkflowRunId { value: 40509253563 }, host: host, revision: revision,
@@ -323,8 +289,6 @@ fn baseline() -> FleetBaselineRun {
   baseline_at(host: "srv3", revision: pin_revision, subjects: baseline_readings())
 }
 
-// ── observed runs, minted through the sealed record's one door ────────────────────────────────
-
 fn slot_high() -> ByteSize {
   gunbc_runner_slot_desired().memory_high
 }
@@ -339,9 +303,6 @@ fn effective_with_high(high: ByteSize) -> EffectiveSlotProperties {
   EffectiveSlotProperties { memory_max: d.memory_max, memory_high: high, tasks_max: d.tasks_max, cpu_quota_threads: slot_quota_threads(quota: d.cpu_quota) }
 }
 
-// THE PARAMETERS ARE THE AXES THE CLAIMS VARY, one at a time, from a run that joins on every axis
-// and meets every standing: the recorded floor's subject steps at the attempt's unit, the selected
-// unit's effective properties, tmpfs on the subject.
 fn run_with(
   id: GitHubWorkflowRunId,
   host: HostIdentity,
@@ -391,8 +352,6 @@ fn first_join_axis(refusals: List<ThroughputRefusal>) -> String {
   )
 }
 
-// COVERAGE IS AN IDENTITY JOIN, NOT A COUNT (gunbc.design_argument::fail_closed; review 68995): the assessed facts
-// must be exactly the named arms, each once.
 fn fact_is(a: AssessedFact, b: AssessedFact) -> Bool {
   match a {
     SlotMemoryEnvelope => match b { SlotMemoryEnvelope => true _ => false }
@@ -410,14 +369,6 @@ fn covers_memory_walls_and_cohort(facts: List<AssessedFact>) -> Bool {
     && has_fact_once(facts: facts, want: SubjectWallsAgainstFleetBaseline) && has_fact_once(facts: facts, want: ConcurrentCohortAtWidth)
 }
 
-// ── the concurrent cohort ─────────────────────────────────────────────────────────────────────
-//
-// A DELIVERING ASSESSMENT NEEDS A SEALED COHORT AT THE DERIVED WIDTH, so the delivering claims below
-// run through assess_at_width: the claim's own runs PLUS one good run per seat, and a cohort of exactly
-// expected_width() seats, all active over [20, 40], each seat one of those assessed runs. The seats are
-// good runs, so the memory and wall aggregates the claims read are the good run's either way.
-// Claims about a refusal on some other axis run through assess_unobserved, where the missing cohort is
-// one more refusal beside the one the claim reads.
 fn t(n: Nat) -> ObservationInstant { ObservationInstant { domain: SharedMonotonic { origin: "mtcollins1-boot" as NonEmptyStr }, basis: WallClock, since_origin: nanosecond(count: n) } }
 
 fn seat_ids(n: Int) -> List<GitHubWorkflowRunId> {
@@ -469,10 +420,6 @@ fn sampling_refused(a: RunnerThroughputAssessment<HostIdentity>) -> Bool {
   a.refusals |> any(r => match r { SamplingDidNotHold { policy: _, observed_runs: _ } => true _ => false })
 }
 
-// ── the fixtures are the recorded floor's ─────────────────────────────────────────────────────
-
-// THE FIXTURES ARE NOT VACUOUS: the subject run and the baseline each decode one reading per subject row of today's
-// gate, and the subject's are the baseline's at the attempt's unit -- the same walls (813 s, 870 s) and the same peak.
 test fn the_subject_and_baseline_readings_decode_from_the_recorded_run() -> Bool {
   let s = subject_readings()
   let b = baseline_readings()
@@ -480,8 +427,6 @@ test fn the_subject_and_baseline_readings_decode_from_the_recorded_run() -> Bool
     && join(map(s, r => nat_to_decimal_string(value: second_count(r.wall))), ",") == join(map(b, r => nat_to_decimal_string(value: second_count(r.wall))), ",")
     && (s |> all(r => string_contains(s: r.receipt.cgroup as String, pattern: slot_unit() as String)))
 }
-
-// ── the positive control ──────────────────────────────────────────────────────────────────────
 
 test fn a_joining_run_meeting_every_axis_makes_the_offer_deliver() -> Bool {
   let a = assess_at_width(selection: selection(), runs: [good_run(id: run_a)])
@@ -499,8 +444,6 @@ test fn a_joining_run_meeting_every_axis_makes_the_offer_deliver() -> Bool {
     && covers_memory_walls_and_cohort(facts: a.assessed_facts)
 }
 
-// ── the subject join REDs (operator hold, item 2) ─────────────────────────────────────────────
-
 test fn a_run_from_another_host_is_refused_on_the_host_axis() -> Bool {
   let r = run_with(id: run_a, host: "srv3", effective: effective_as_selected(), workspace: OnSubjectChargedToSlot, subjects: subject_readings())
   let a = assess_unobserved(selection: selection(), runs: [r])
@@ -509,7 +452,6 @@ test fn a_run_from_another_host_is_refused_on_the_host_axis() -> Bool {
     && a.assessed_facts.length() == 0
 }
 
-// THE GOOD RUN WITH ONLY ITS RUNTIME AND HOST FACTS REPLACED, so each claim below varies exactly one.
 fn good_run_in(image_digest: NonEmptyStr, runtime_closure: NonEmptyStr, host_threads: HardwareThreadCount, host_architecture: Architecture) -> ObservedRunnerQualificationRun {
   let g = good_run(id: run_a)
   observed_run(
@@ -527,8 +469,6 @@ fn refused_on(selection: SelectedRunnerQualification<HostIdentity>, run: Observe
   !assessment_holds(a: a) && first_join_axis(refusals: a.refusals) == axis && a.assessed_facts.length() == 0
 }
 
-// THE RUNTIME AND HOST FACTS EACH REFUSE ALONE. Every run below is the good run with one fact changed, and the good
-// run itself still joins, so a claim that passes here is about that axis and nothing else.
 test fn a_run_in_another_image_or_toolchain_is_refused_on_its_runtime_axis() -> Bool {
   let t = hardware_thread_count(count: 160)
   assessment_holds(a: assess_at_width(selection: selection(), runs: [good_run_in(image_digest: fixture_runtime.image_digest, runtime_closure: fixture_runtime.runtime_closure, host_threads: t, host_architecture: Aarch64)]))
@@ -541,7 +481,6 @@ test fn a_run_on_another_host_shape_is_refused_on_its_host_axis() -> Bool {
     && refused_on(selection: selection(), run: good_run_in(image_digest: fixture_runtime.image_digest, runtime_closure: fixture_runtime.runtime_closure, host_threads: hardware_thread_count(count: 160), host_architecture: X86_64), axis: "host architecture")
 }
 
-// AN OFFER THAT STATES NO ARCHITECTURE ADMITS NONE: the good run, unchanged, refuses on the axis.
 test fn an_offer_stating_no_architecture_refuses_the_architecture_join() -> Bool {
   let s = inputs_offered(
     offer: selected_offer_stating(key: "offer-mtcollins1-qual-1", architecture: Absent),
@@ -556,8 +495,6 @@ test fn a_unit_whose_effective_high_is_not_the_selected_high_is_refused() -> Boo
   refused_on(selection: selection(), run: r, axis: "effective MemoryHigh")
 }
 
-// A RECEIPT BOUNDED BY ANOTHER HIGH MEASURED ANOTHER ENVELOPE, and a run with no subject step read carries no receipt
-// at all: both refuse on the bound axis, never as a run with no memory.
 test fn a_receipt_under_another_high_or_no_receipt_is_refused_on_the_bound_axis() -> Bool {
   let want = nat_to_decimal_string(value: byte_size_count(b: slot_high()))
   let other = readings_of(log: attempt_log_with(from: concat("limit_high=", want), to: "limit_high=21474836480"), unit: slot_unit())
@@ -574,10 +511,6 @@ test fn a_workspace_read_off_the_subject_is_refused_on_the_workspace_axis() -> B
     && (match workspace_bytes_locus(backing: PeerScratchExport { peer: "srv2" }) { OffSubject { peer: p } => (p as String) == "srv2" _ => false })
 }
 
-// ── the memory envelope (operator decision A, condition 2) ────────────────────────────────────
-
-// RED: AN OOM KILL OR RESIDENT SWAP, PRINTED WITH ITS SENTENCE, REFUSES THE QUALIFICATION as a violated envelope naming
-// the subject and carrying the envelope verdict; the unmutated receipts (the positive control) hold.
 data violated_sentence: String = "gunbc test: MEMORY ENVELOPE VIOLATED cause=MemoryEnvelopeViolated -- see the receipt. gunbc test: MEMORY RECEIPT"
 
 fn assessed_with(log: String) -> RunnerThroughputAssessment<HostIdentity> {
@@ -599,9 +532,6 @@ test fn an_oom_kill_or_resident_swap_refuses_the_qualification() -> Bool {
     && violated_by(from: "swap_current_bytes=0", to: "swap_current_bytes=4096")
 }
 
-// A RECEIPT THAT DISAGREES WITH ITS OWN NUMBERS IS ITS OWN FINDING (review 86993), never folded into a violation: numbers
-// that violate with no sentence, and a sentence over clean numbers, each refuse as MemoryReceiptDisagreesAt with the
-// side that was printed.
 test fn a_receipt_disagreeing_with_its_numbers_refuses_as_its_own_finding() -> Bool {
   let unprinted = assessed_with(log: attempt_log_with(from: "oom_kills_delta=0", to: "oom_kills_delta=1"))
   let unfounded = assessed_with(log: replace(s: attempt_log(), from: "gunbc test: MEMORY RECEIPT", to: violated_sentence))
@@ -610,8 +540,6 @@ test fn a_receipt_disagreeing_with_its_numbers_refuses_as_its_own_finding() -> B
     && (match unfounded.memory { MemoryReceiptDisagreesAt { subject: _, printed_violated: p, verdict: _ } => p _ => false })
 }
 
-// RED: A SUBJECT WHOSE RECEIPT IS MISSING IS NEVER A RUN. The decoder refuses the job (the second step's window holds no receipt),
-// so no observed run is minted from it; a run carrying only one subject's reading refuses on the roster.
 test fn a_missing_receipt_refuses_the_qualification() -> Bool {
   let first_line = match split(s: attempt_log(), delimiter: "\n").first() { Present { value: l } => l Absent => "" }
   let decoded = subject_readings_of(job: recorded_job(), log: first_line, slot_unit: slot_unit(), rows: emitted_subject_build_rows())
@@ -629,10 +557,6 @@ test fn a_subject_read_twice_refuses_the_roster() -> Bool {
   !assessment_holds(a: a) && (match a.subject_roster { SubjectDuplicated { subject: s } => (s as String) == first_label() _ => false })
 }
 
-// ── aggregation REDs (operator hold, item 3) ──────────────────────────────────────────────────
-
-// RUN B'S PEAK REACHES memory.high; RUN A IS THE RECORDED CLEAN RUN. The host must not deliver: memory takes the
-// maximum peak over every subject step of every run, so the clean run cannot hide the pinned one.
 test fn a_run_that_pinned_the_high_line_is_not_hidden_by_a_clean_run() -> Bool {
   let high = nat_to_decimal_string(value: byte_size_count(b: slot_high()))
   let pinned = readings_of(log: attempt_log_with(from: "peak_bytes=14481920000", to: concat("peak_bytes=", high)), unit: slot_unit())
@@ -648,10 +572,6 @@ test fn the_sampling_policy_refuses_a_sample_of_the_wrong_size() -> Bool {
   sampling_refused(a: two) && sampling_refused(a: zero) && !assessment_holds(a: zero)
 }
 
-// ── subject walls against the fleet baseline (operator decision A, condition 1) ──────────────
-
-// THE ALLOWANCE IS A RATIO OVER TWO OBSERVED WALLS: the first subject's baseline wall is the recorded one, so the
-// subject may take at most 5/4 of it. At the bound it holds; one second over, it refuses and carries both walls.
 fn first_scaled(n: Int) -> List<SubjectStepReading> {
   subject_readings() |> map(r => if label_of(r: r) == first_label() { with_wall(r: r, seconds: n) } else { r })
 }
@@ -677,8 +597,6 @@ test fn a_subject_wall_over_the_baseline_allowance_refuses_and_at_the_bound_hold
     })
 }
 
-// A BASELINE THAT IS NOT ABOUT THE SAME WORK ON ANOTHER HOST IS NOT A BASELINE: one taken on the subject host itself,
-// at another revision, or missing a subject each refuses by name, though the subject run is the good run.
 test fn a_baseline_on_the_subject_host_at_another_revision_or_missing_a_subject_refuses() -> Bool {
   let on_subject = assess_against(baseline: baseline_at(host: "mtcollins1", revision: pin_revision, subjects: baseline_readings()), runs: [good_run(id: run_a)])
   let other_rev = assess_against(baseline: baseline_at(host: "srv3", revision: "43643bad4f0000000000000000000000000000ab", subjects: baseline_readings()), runs: [good_run(id: run_a)])
@@ -689,14 +607,10 @@ test fn a_baseline_on_the_subject_host_at_another_revision_or_missing_a_subject_
     && !assessment_holds(a: on_subject) && !assessment_holds(a: other_rev) && !assessment_holds(a: partial)
 }
 
-// ── the roster is joined in both directions, for the runs and the baseline (merry-fox side chat on e07e4205) ──
-
 fn first_only(rs: List<SubjectStepReading>) -> List<SubjectStepReading> {
   rs |> filter(r => label_of(r: r) == first_label())
 }
 
-// A ROSTER THAT DECLARES ONLY THE FIRST SUBJECT ROW, so the recorded second subject's reading is one the roster does not
-// declare. The rows are the gate's own, narrowed; no row is invented.
 fn first_row_only() -> List<EmittedSubjectBuildRow> {
   emitted_subject_build_rows() |> filter(row => emitted_subject_build_label_text(row: row) == first_label())
 }
@@ -712,8 +626,6 @@ fn second_label() -> String {
   }
 }
 
-// RED: {first} declared against a run that read {first, second} is NOT complete: the second subject is undeclared and
-// refuses by name. The control is the same roster against a run that read only the first, which joins.
 test fn a_run_reading_a_subject_the_roster_does_not_declare_refuses() -> Bool {
   let narrowed_baseline = baseline_at(host: "srv3", revision: pin_revision, subjects: first_only(rs: baseline_readings()))
   let extra = assess_over(rows: first_row_only(), baseline: narrowed_baseline, runs: [good_run(id: run_a)])
@@ -732,9 +644,6 @@ fn baseline_first_subject_duplicated(a: RunnerThroughputAssessment<HostIdentity>
   }
 }
 
-// RED: TWO BASELINE READINGS OF ONE SUBJECT refuse before any wall is compared, whichever comes first. The duplicate is
-// given a one-second wall, so a first-match lookup would compare against it when it leads and against the recorded
-// wall when it trails; both orders refuse the same way.
 test fn a_baseline_reading_one_subject_twice_refuses_before_comparing() -> Bool {
   let short = first_only(rs: baseline_readings()) |> map(r => with_wall(r: r, seconds: 1))
   let leads = assess_against(baseline: baseline_at(host: "srv3", revision: pin_revision, subjects: concat(short, baseline_readings())), runs: [good_run(id: run_a)])
@@ -742,8 +651,6 @@ test fn a_baseline_reading_one_subject_twice_refuses_before_comparing() -> Bool 
   baseline_first_subject_duplicated(a: leads) && baseline_first_subject_duplicated(a: trails) && !assessment_holds(a: leads) && !assessment_holds(a: trails)
 }
 
-// RED: A BASELINE READING A SUBJECT THE ROSTER DOES NOT DECLARE is not a baseline for that roster, though the run's own
-// roster joins.
 test fn a_baseline_reading_a_subject_the_roster_does_not_declare_refuses() -> Bool {
   let a = assess_over(rows: first_row_only(), baseline: baseline(), runs: [varied_run(id: run_a, subjects: first_only(rs: subject_readings()))])
   (match a.subject_roster { SubjectRosterComplete => true _ => false })
@@ -751,10 +658,6 @@ test fn a_baseline_reading_a_subject_the_roster_does_not_declare_refuses() -> Bo
     && !assessment_holds(a: a)
 }
 
-// THE WIDTH IS OBSERVED, NOT ONLY DIVIDED. Every run below is the good run; what varies is the cohort.
-// No cohort, a cohort one seat short of the width, a seat that failed, a seat that is not one of the
-// assessed runs, and a cohort whose seats were never all active each refuse delivery by name, while
-// assess_at_width -- the same runs and a full cohort -- delivers (the positive control above).
 test fn delivery_needs_a_sealed_concurrent_cohort_at_the_derived_width() -> Bool {
   let w = expected_width()
   let ids = seat_ids(n: w)
@@ -772,8 +675,6 @@ test fn delivery_needs_a_sealed_concurrent_cohort_at_the_derived_width() -> Bool
     && assessment_holds(a: assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline(), cohort: cohort_of(seats: map(ids, id => seat_reading(id: id, settlement: SeatSettledAs { settled: SeatSucceeded })))))
 }
 
-// THE WIDTH IS READ OFF THE SELECTED PLAN AND ALLOCATION (operator hold, item 4): an oversubscribed
-// allocation or a plan the fleet refused derives no width and no delivery.
 test fn a_refused_or_oversubscribed_selected_allocation_derives_no_width() -> Bool {
   let oversubscribed = selection_with(sampling: ConservativePerAxis { minimum_runs: 1 }, plan: sound_plan(), allocation: HostAllocationOversubscribed)
   let unsound = selection_with(sampling: ConservativePerAxis { minimum_runs: 1 }, plan: FleetHostPlanUnsound { reason: "oomd enforcement unverified" }, allocation: HostAllocationConserves)
@@ -787,11 +688,6 @@ test fn a_refused_or_oversubscribed_selected_allocation_derives_no_width() -> Bo
     })
 }
 
-// ── the join into the fabric (operator hold, item 1) ──────────────────────────────────────────
-
-// THE SANCTION IS AN INPUT THE FABRIC ADMITS ON, NEVER A CONCLUSION OF THIS MODULE: the same
-// delivering assessment beside a customer sanction is refused by admit_executor_capacity for
-// the floor, and nothing in the qualification module can mint a sanction from an assessment.
 test fn the_selected_sanction_not_the_assessment_decides_the_class() -> Bool {
   let inputs = inputs_with(sampling: ConservativePerAxis { minimum_runs: 1 }, plan: sound_plan(), allocation: HostAllocationConserves)
   let s = inputs.selection
@@ -807,9 +703,6 @@ test fn the_selected_sanction_not_the_assessment_decides_the_class() -> Bool {
     && (match unclassified { ExecutorNotClassified { executor: _ } => true _ => false })
 }
 
-// THE DELIVERY CLAIM IS THE FABRIC'S OWN CARRIER: claimed_delivery_check dispatches the runner arm,
-// holds for a delivering assessment bound to the claimed offer, refuses an assessment that does not
-// deliver with RunnerThroughputDidNotHold, and refuses a claim riding another offer.
 test fn the_fabric_delivery_claim_holds_refuses_and_catches_another_offer() -> Bool {
   let s = selection()
   let good = assess_at_width(selection: s, runs: [good_run(id: run_a)])
@@ -830,14 +723,10 @@ test fn the_fabric_delivery_claim_holds_refuses_and_catches_another_offer() -> B
   holds && refused && mismatch
 }
 
-// ── the route (operator hold, item 6) ─────────────────────────────────────────────────────────
-
 fn route() -> List<QualificationStage> {
   mtcollins1_qualification_route(attempt: attempt, workload: pin())
 }
 
-// FOUR EFFECTFUL STAGES AT TWO GRAINS: one BMC write under the approval gate, three GitHub
-// control-plane writes; the collect stage alone is observation.
 test fn the_route_classifies_every_mutation_at_its_grain() -> Bool {
   route_effectful_stage_count(route: route()) == 4
     && route_bmc_write_count(route: route()) == 1
@@ -859,14 +748,10 @@ test fn the_route_classifies_every_mutation_at_its_grain() -> Bool {
     ))
 }
 
-// THE ROUTE IS NOT EXECUTABLE TODAY, AND THE CLAIM SAYS SO: the registration, dispatch and deregistration
-// authorities are implemented but not wired. This flips to the regression control that the bindings stay when they land.
 test fn the_route_is_not_executable_while_any_effectful_leg_is_unbound() -> Bool {
   !route_is_executable(route: route()) && !leg_is_wired(leg: qualification_run_producer_frontier)
 }
 
-// THE IMAGE LEG IS WIRED TO ITS PUBLISH CALLER AND THE BOOT LEG TO THE BOOT RUN'S SELECTED MEDIUM. Pointing
-// either leg at another declaration (the census medium among them), or demoting it, turns this red.
 fn leg_wired_to(leg: RouteLegStanding, module_path: String, decl_name: String) -> Bool {
   leg_is_wired(leg: leg)
     && (match leg_authority(leg: leg) {
@@ -880,9 +765,6 @@ test fn the_image_leg_and_the_boot_leg_are_wired_to_their_production_callers() -
     && leg_wired_to(leg: mtcollins1_route_legs.boot, module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_medium")
 }
 
-// REGISTRATION, DISPATCH AND DEREGISTRATION HAVE IMPLEMENTED AUTHORITIES AND ARE NOT WIRED -- by
-// declaration identity, so pointing any leg at some other declaration, or promoting one to LegWired
-// while nothing on the route calls it, turns this red -- and the route stays unexecutable.
 fn leg_names(leg: RouteLegStanding, module_path: String, decl_name: String) -> Bool {
   match leg {
     LegAuthorityImplemented { authority: a, wiring_owed: _ } => (a.module_path as String) == module_path && (a.decl_name as String) == decl_name
@@ -929,9 +811,6 @@ test fn only_the_runner_stages_open_the_network_and_only_default_drop() -> Bool 
   )
 }
 
-// THE COHORT IS OWED BY THE ROUTE, NOT ONLY ASSESSED: the collect stage lists the concurrent-cohort seat
-// windows and cites product.capacity.cohort_observation seal_cohort as their producer, and the one
-// collect-stage frontier stays unbound until the stage that seals a real cohort lands.
 test fn the_collect_stage_owes_a_sealed_concurrent_cohort() -> Bool {
   !leg_is_wired(leg: qualification_run_producer_frontier)
     && (route() |> any(s =>
@@ -951,9 +830,6 @@ test fn the_collect_stage_owes_a_sealed_concurrent_cohort() -> Bool {
     ))
 }
 
-// THE COLLECT STAGE OWES TODAY'S FLOOR'S OWN READINGS: each subject step's memory receipt, read by the receipt
-// decoder, and each subject step's wall, denominated by the Jobs API step record -- and every instrument's wire names
-// its producer.
 test fn the_collect_stage_owes_the_subject_receipts_and_walls() -> Bool {
   route() |> any(s =>
     match s {
@@ -985,8 +861,6 @@ test fn the_collect_stage_owes_the_subject_receipts_and_walls() -> Bool {
   )
 }
 
-// THE EPHEMERAL SLOT CARRIES THE FLEET SLOT SHAPE, spelled through the systemd-run authority; under
-// SlotCpuQuotaUnbounded no CPUQuota word is emitted, which is the transient unit's own "no ceiling".
 test fn the_ephemeral_slot_argv_carries_the_fleet_memory_max() -> Bool {
   let reading = ephemeral_slot_command(unit: slot_unit(), desired: gunbc_runner_slot_desired(), command_argv: ["/mnt/runner/run.sh"])
   ephemeral_slot_words_carry_fleet_shape(reading: reading)
@@ -1008,9 +882,6 @@ fn ephemeral_slot_words_carry_fleet_shape(reading: SystemdRunCommandReading) -> 
   }
 }
 
-// THE CLASS LABEL IS READ OFF THE SLOT AUTHORITY, not written here (review 68972 -- the class this
-// PR's own failure-mode row names, caught a fourth time in this file). The host and attempt are
-// fixture inputs.
 test fn the_ephemeral_slot_labels_carry_class_host_and_attempt() -> Bool {
   let labels = ephemeral_slot_labels(host: "mtcollins1", attempt: attempt)
   let class_labels = gunbc_runner_slot_desired().labels.github_labels
@@ -1019,8 +890,6 @@ test fn the_ephemeral_slot_labels_carry_class_host_and_attempt() -> Bool {
     && (labels |> any(l => l == "mtcollins1")) && (labels |> any(l => l == (attempt as String)))
 }
 
-// THE INHABITANCE CLAIMS FOR THE SUPPLIED SELECTION: the fleet's plan fold derives a sound plan
-// for the fixture host, and the cores-per-slot policy is a positive width.
 test fn the_fixture_selection_is_derived_by_the_fleet_folds() -> Bool {
   (match sound_plan() { FleetHostPlanDerived { name: _, tree: _, runner_slice_cap: _, effective_runner_cpu_cap: _ } => true FleetHostPlanUnsound { reason: _ } => false })
     && hardware_thread_count_value(t: gunbc_runner_cores_per_slot()) >= 1

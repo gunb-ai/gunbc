@@ -59,38 +59,12 @@ import gunbc.stage0.stage0_crate_partition_generated {
   GeneratedFacadeCrate
 }
 
-// THE EMITTED COMPILER CLOSURE AS A CARGO WORKSPACE, DERIVED (Pkg7d render, Pkg7e build).
-//
-// Every fact here is derived from the EMISSION, and none is read from the committed stage0 rows or
-// from a corpus: the module graph is the emitted basenames with their source edges -- declared
-// imports and inline paths (emitted_workspace_merged_edges); the emitter's other edges
-// (gunbc.rust_emitted_edge, returned beside the text) are merged against them with the typed
-// reverse-edge refusal; the balanced policy
-// assigns modules to units; and each unit's dependency packages are the TRANSITIVE CLOSURE of the
-// unit dep edges the assignment induces (gunbc.crate_partition derived_dep_packages, the #12035
-// derivation). The rows produced here have the shape v1.compiler.stage0_crates renders, so the
-// manifests and lib.rs files come from the one partition renderer, not a second one. The plan is
-// pure over its arguments, which is what lets the seed call it compiled (v1.compiler.emitted_workspace)
-// rather than interpret it over a source tree on every emission.
-//
-// WHAT THE FACADE PROVES AND WHAT IT DOES NOT. A layered crate's lib.rs re-exports every package in
-// its transitive dependency closure as `pub use <ident>::*;`, which is how an emitted
-// `crate::<module>::` path resolves in a crate that does not own the module. That is an
-// OVER-APPROXIMATION of the direct edges: re-exporting only direct dependencies is the next rung
-// (gunbc.guarantee_stall emitted_inline_crate_path_edges_unreturned_stall). The plan reports
-// whether the facade degenerates to the whole closure (facade_is_whole_closure) so a green over that
-// degenerate case is never read as a partition.
-
 type EmittedWorkspaceRefusal
   = EmittedWorkspaceEdgeMergeRefused { cause: EmittedEdgeRefusal }
   | EmittedWorkspacePartitionRefused { cause: ResolvePartitionRefusalCause }
   | EmittedWorkspaceUnitHasNoRow { unit_id: CompilationUnitId }
   | EmittedWorkspaceNoDiscriminatingEdge
 
-// The one crate dependency the RED drops: a direct unit dep edge in the TRANSITIVE REDUCTION (no
-// other dependency of the source crate reaches the target, so no glob facade can re-export it by
-// another road) that the emitter also wrote as a use-line from a source-crate module into a
-// target-crate module, so rustc has a path that must stop resolving.
 type EmittedWorkspaceRedDrop {
   package: String
   dropped_package: String
@@ -98,9 +72,6 @@ type EmittedWorkspaceRedDrop {
   to_module: String
 }
 
-// The layout is the production fact; the RED is the instrument's discriminator over it. A closure
-// with one module-bearing crate has no cross-crate edge to drop, so `red` is Absent there and the
-// layout is still a valid workspace. Only `emitted_workspace_red_over` refuses that absence.
 type EmittedWorkspacePlan {
   rows: List<GeneratedPartitionCrateRow>
   red: Optional<EmittedWorkspaceRedDrop>
@@ -113,8 +84,6 @@ type EmittedWorkspaceRedOutcome
   = EmittedWorkspaceRedPlanned { red: EmittedWorkspaceRedDrop, red_rows: List<GeneratedPartitionCrateRow> }
   | EmittedWorkspaceRedRefused { cause: EmittedWorkspaceRefusal }
 
-// The instrument's RED: the layout with one irredundant crate dependency dropped. Refuses when the
-// layout has no cross-crate edge rustc must stop resolving.
 fn emitted_workspace_red_over(plan: EmittedWorkspacePlan) -> EmittedWorkspaceRedOutcome {
   match plan.red {
     Absent => EmittedWorkspaceRedRefused { cause: EmittedWorkspaceNoDiscriminatingEdge }
@@ -128,7 +97,6 @@ type EmittedWorkspaceOutcome
 
 data emitted_workspace_runtime_package: String = "v2-emitted-runtime"
 
-// The module graph an emission partitions over: its module basenames and source edges.
 type EmittedModuleGraph {
   modules: List<ModuleId>
   edges: List<ModuleDagEdge>
@@ -146,9 +114,6 @@ fn emitted_workspace_lookup(m: Map<String, String>, key: String) -> Optional<Str
   map_get(m, key)
 }
 
-// The runtime is a FIXED foundation crate every unit depends on, so the policy partitions the
-// closure without it: an edge into the runtime is a dependency on the runtime package, never a
-// reason to place a closure module beside it.
 fn emitted_workspace_without_runtime(graph: EmittedModuleGraph) -> EmittedModuleGraph {
   EmittedModuleGraph {
     modules: graph.modules |> filter(m => (m as String) != rust_runtime_prelude_module),
@@ -223,9 +188,6 @@ fn emitted_workspace_unit_of(assignment: Map<ModuleId, CompilationUnitId>, modul
   map_get(assignment, module as ModuleId)
 }
 
-// An edge (from_unit -> to_unit) of the unit graph is in the TRANSITIVE REDUCTION when no OTHER
-// direct dependency of from_unit reaches to_unit. Only such an edge can be dropped without another
-// crate's glob facade re-exporting the target by a second road.
 fn emitted_workspace_edge_is_irredundant(unit_edges: List<UnitDepEdge>, from_unit: CompilationUnitId, to_unit: CompilationUnitId) -> Bool {
   let others = unit_direct_deps(edges: unit_edges, unit_id: from_unit) |> filter(d => d != to_unit)
   !(unit_dep_closure(edges: unit_edges, acc: others, fuel: (unit_edges |> count) + 1) |> any(u => u == to_unit))
@@ -294,9 +256,6 @@ fn emitted_workspace_facade_is_whole_closure(rows: List<GeneratedPartitionCrateR
   layered |> all(r => (r.reexport_packages |> count) == (rows |> count) - 1)
 }
 
-// THE SOURCE EDGES OF AN EMISSION are its declared imports and the inline paths its renderers wrote
-// for resolved references (gunbc.rust_emitted_edge DeclaredImport, InlinePathReference); every
-// other returned edge is the emitter's.
 fn emitted_workspace_is_source_edge(edge: EmittedEdge) -> Bool {
   match edge.provenance {
     DeclaredImport => true
@@ -308,15 +267,10 @@ fn emitted_workspace_is_source_edge(edge: EmittedEdge) -> Bool {
   }
 }
 
-// The modules an emission partitions over are the basenames it wrote; its edges are merged in by
-// emitted_workspace_merged_edges.
 fn emitted_workspace_emission_graph(emitted_basenames: List<String>) -> EmittedModuleGraph {
   EmittedModuleGraph { modules: emitted_basenames |> map(b => b as ModuleId), edges: [] }
 }
 
-// THE PRODUCTION PLAN: the layout of ANY emission, read from the emission alone -- its module
-// basenames and its returned edges -- with no corpus scan, so a fixture's virtual closure and the
-// emitted compiler partition by one route.
 fn emitted_workspace_plan_from_emission(
   emitted_basenames: List<String>,
   edges: List<EmittedEdge>,
@@ -329,15 +283,6 @@ fn emitted_workspace_plan_from_emission(
   )
 }
 
-// THE BUILDABLE WORKSPACE OF AN EMISSION: its layout plus the TOP PACKAGE the emitted main paths
-// through. The emitter names that package (gunbc.rust_emitted_crate EmittedRustCrate crate_name)
-// and its main.rs reaches the library as `<crate_name>::<module>::`, so the top package is a
-// facade (v1.compiler.stage0_crates render_partition_facade_lib_outcome) over every module of the layout -- `pub mod m { pub use <owner>::m::*; }` --
-// and the binary is a target of that package, at the workspace root. The registry dependencies are not the plan's: they
-// are the emission's demand (v1.compiler.stage0_crates emitted_crate_dependencies), which the
-// renderer reads straight from the emission. The binary's name is the caller's (one target
-// directory serves several entries, so each names its own), and its source path is Cargo's
-// convention for that name (extdeps.rust.cargo cargo_target_source_path), never a path chosen here.
 type EmittedWorkspaceBuild {
   layout: EmittedWorkspacePlan
   rows: List<GeneratedPartitionCrateRow>
@@ -350,10 +295,6 @@ type EmittedWorkspaceBuildOutcome
   = EmittedWorkspaceBuildPlanned { build: EmittedWorkspaceBuild }
   | EmittedWorkspaceBuildRefused { cause: EmittedWorkspaceRefusal }
 
-// THE TOP PACKAGE IS THE WORKSPACE ROOT. A reader of an emitted workspace -- a harness appending its
-// own targets, a build reading the binary -- finds the package the emitted main paths through
-// where a single crate used to be: Cargo.toml, src/lib.rs and src/main.rs at the root, with the
-// partition crates beneath it under src/v1/.
 data emitted_workspace_root_crate_dir: String = "."
 
 fn emitted_workspace_top_row(crate_name: String, layout_rows: List<GeneratedPartitionCrateRow>) -> GeneratedPartitionCrateRow {
@@ -395,10 +336,6 @@ fn emitted_workspace_build_from_emission(
   }
 }
 
-// The source edges seed the graph through the same merge -- over no prior edges, so every endpoint
-// is still checked and a source edge to a module the emission did not write refuses -- and the
-// EMITTER's edges then merge against them, so a source SCC is never judged as a reversed emitter
-// edge against its own other half.
 fn emitted_workspace_merged_edges(graph: EmittedModuleGraph, edges: List<EmittedEdge>) -> EmittedEdgesMerge {
   match merge_emitted_edges(modules: graph.modules, edges: [], emitted: edges |> filter(e => emitted_workspace_is_source_edge(edge: e))) {
     EmittedEdgesRefused { cause: c } => EmittedEdgesRefused { cause: c }
@@ -444,8 +381,6 @@ fn emitted_workspace_plan_over_graph(
   }
 }
 
-// THE BUILD ENTRY every emitted-Rust route calls: an emission's workspace at the declared core
-// target. A closure smaller than the target packs into fewer crates; one module is one crate.
 fn emitted_workspace_build(
   emitted_basenames: List<String>,
   edges: List<EmittedEdge>,
@@ -461,8 +396,6 @@ fn emitted_workspace_build(
   )
 }
 
-// A refusal as the one line a writer reports. Each arm names its members, so the line says which
-// module or edge to look at; the nested admissibility cause is named by its own arm.
 fn emitted_workspace_edge_refusal_message(cause: EmittedEdgeRefusal) -> String {
   match cause {
     EmitterReverseEdge { from: f, to: t, provenance: _ } => concat("EmitterReverseEdge ", f as String, " -> ", t as String)

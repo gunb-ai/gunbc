@@ -79,26 +79,11 @@ import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.fleet.fleet_converge_plan { fleet_converge_plan_generation_path }
 
-// THE PLAN'S SERVE-ENTRY VERDICT, WITNESSED AT THE DISTINCTIONS IT EXISTS FOR. The rule the document
-// carries is: the swap consumes the plan's compile answer for ITS OWN ROW ONLY -- the row of the
-// document whose (subject_host, instance_id) is the picked deployment's address, inside a document
-// every row of which the roster knows -- and then ONLY under a four-way identity match (source
-// revision, entry, serve argv, release binary). Every other case refuses BY NAME with no cold resolve
-// behind it. Each witness flips exactly one thing.
-//
-// WHAT THIS FILE GREW FOR (deploy2 run 45749803682): the requirement used to be scoped by prod-role
-// identity, then by the admitted plan pointer, and a row outside the scope took a cold serve-entry
-// compile inside the swap. There is no scope any more: every swap consumes a verdict document, the
-// route supplies its directory, and the plan produces a row for every row it covers.
-
 data fixture_revision: String = "0123456789abcdef0123456789abcdef01234567"
 data fixture_entry: String = "dag/gunbc/roadmap/roadmap_serve.dag"
 data fixture_argv_digest: String = "argv-digest-aaa"
 data fixture_bin_hex: String = "bin-digest-bbb"
 
-// THE TWO ADDRESSES THE ROSTER ACTUALLY KNOWS, read from the roster itself rather than restated: a
-// fixture that invented a host would pass against a model whose roster had no such row, which is the
-// very confusion the row-absent and foreign-row refusals exist to prevent.
 fn prod_subject() -> String {
   srv1_production_desired_deployment().target.host.identity as String
 }
@@ -209,7 +194,6 @@ fn string_has_prefix(text: String, prefix: String) -> Bool {
   text.length() >= prefix.length() && text.substring(start: 0, end: prefix.length()) == prefix
 }
 
-// Flip one identity field of the admitted product, keeping the carried verdict and the address.
 fn admitted_with(field: String, value: String) -> ServeEntryVerdictRecord {
   if field == "source_revision" {
     ServeEntryVerdictRecord {
@@ -254,7 +238,6 @@ fn admitted_with(field: String, value: String) -> ServeEntryVerdictRecord {
   }
 }
 
-// Flip one identity field of the blocked product, keeping the carried diagnostics list.
 fn blocked_with_bin(bin_hex: String) -> ServeEntryVerdictRecord {
   ServeEntryVerdictRecord {
     subject_host: prod_subject(),
@@ -270,8 +253,6 @@ fn blocked_with_bin(bin_hex: String) -> ServeEntryVerdictRecord {
   }
 }
 
-// THE ADMISSION THE SWAP MAKES, over a document's rows: the swap's own row is the PROD row and the
-// roster is the real desired_deployment_roster -- both read from the model, never restated here.
 fn admit_rows(rows: List<ServeEntryVerdictRecord>) -> ServeEntryVerdictConsumption {
   admit_plan_serve_entry_verdict(
     rows: rows,
@@ -296,17 +277,12 @@ fn document_rows(raw: String) -> List<ServeEntryVerdictRecord> {
   }
 }
 
-// ───────────────────────── encode / decode round-trips (the v2 document) ─────────────────────────
-
 test fn witness_round_trip_admitted() -> Bool {
   let rows = document_rows(raw: serialize_json(v: serve_entry_verdict_document_json(rows: [fixture_admitted()])))
   rows.length() == 1
     && any(rows, r => record_tag(record: r) == "admitted" && r.subject_host == prod_subject() && r.instance_id == prod_instance())
 }
 
-// THE LOSS THE OLD FORK HID: the plan observed TWO diagnostics; the swap must see two, in order,
-// byte for byte -- not one joined text. This is the gunbc.design_argument::minimize_redundancy consolidation's executing proof,
-// now proven over the row set rather than a single record.
 test fn witness_round_trip_blocked_keeps_the_diagnostics_list() -> Bool {
   let rows = document_rows(raw: serialize_json(v: serve_entry_verdict_document_json(rows: [fixture_blocked(), fixture_lab_admitted()])))
   rows.length() == 2
@@ -331,8 +307,6 @@ test fn witness_round_trip_unobserved_keeps_detail() -> Bool {
     })
 }
 
-// THE ROW ITSELF IS A PRODUCT: an address, four identity fields and the carried verdict survive the
-// encode together, so no field can be dropped on the write side and invent itself on the read side.
 test fn witness_row_round_trip_keeps_address_and_identity() -> Bool {
   let encoded = serialize_json(v: serve_entry_verdict_row_json(record: fixture_admitted()))
   match serve_entry_verdict_document_decode(raw: join(["{\"schema\": \"live-deploy-serve-entry-verdict/v2\", \"rows\": [", encoded, "]}"], "")) {
@@ -348,8 +322,6 @@ test fn witness_row_round_trip_keeps_address_and_identity() -> Bool {
   }
 }
 
-// ───────────────────────────── decode refusals, named ─────────────────────────────
-
 fn raw_with_schema(schema: String) -> String {
   join([
     "{\"schema\": \"", schema, "\", \"rows\": [{\"subject_host\": \"", prod_subject(),
@@ -362,9 +334,6 @@ fn raw_with_schema(schema: String) -> String {
   ], "")
 }
 
-// THE SCHEMA CUT IS ONE MOTION (B amendment 3): a plan artifact written under v1 and read by this v2
-// consumer refuses with the TYPED schema mismatch -- not Undecoded, and with no dual-read and no v1
-// fallback behind it. The repair it names is re-run the plan.
 test fn witness_v1_document_refuses_typed_schema_mismatch() -> Bool {
   match serve_entry_verdict_document_decode(raw: raw_with_schema(schema: "live-deploy-serve-entry-verdict/v1")) {
     ServeEntryVerdictSchemaMismatch { expected, seen } =>
@@ -403,8 +372,6 @@ test fn witness_plain_admitted_document_decodes() -> Bool {
   }
 }
 
-// A row that omits its ADDRESS is unreadable, not an unaddressed verdict: without it the swap has no
-// row to select, and inventing one is how a verdict reaches a machine it was never about.
 test fn witness_row_missing_address_member_undecoded() -> Bool {
   match serve_entry_verdict_document_decode(raw: join([
     "{\"schema\": \"live-deploy-serve-entry-verdict/v2\", \"rows\": [{\"instance_id\": \"", prod_instance(),
@@ -416,8 +383,6 @@ test fn witness_row_missing_address_member_undecoded() -> Bool {
   }
 }
 
-// The blocked arm's diagnostics ARRAY is required: a blocked row without it is not a verdict with
-// zero diagnostics -- it is an unreadable verdict.
 test fn witness_blocked_missing_diagnostics_undecoded() -> Bool {
   match serve_entry_verdict_document_decode(raw: join([
     "{\"schema\": \"live-deploy-serve-entry-verdict/v2\", \"rows\": [{\"subject_host\": \"", prod_subject(),
@@ -430,7 +395,6 @@ test fn witness_blocked_missing_diagnostics_undecoded() -> Bool {
   }
 }
 
-// A diagnostics array of non-strings is unreadable, named.
 test fn witness_blocked_non_string_diagnostics_undecoded() -> Bool {
   match serve_entry_verdict_document_decode(raw: join([
     "{\"schema\": \"live-deploy-serve-entry-verdict/v2\", \"rows\": [{\"subject_host\": \"", prod_subject(),
@@ -444,12 +408,6 @@ test fn witness_blocked_non_string_diagnostics_undecoded() -> Bool {
   }
 }
 
-// ───────────────────── row selection: the swap reads ONLY its own row ─────────────────────
-
-// THE ROW-ABSENT REFUSAL IS A TYPED ARM WITH NO FALLBACK (B amendment 4): a document that carries no
-// row for the picked deployment refuses, NAMING THE SUBJECT AND THE INSTANCE. This is the leg the
-// red control runs: the same input (a document carrying ONLY the prod row) and the lab deployment as
-// the picked row take the cold compile at red_at and refuse typed at green_at.
 test fn witness_row_absent_names_subject_and_instance() -> Bool {
   let consumption = admit_plan_serve_entry_verdict(
     rows: [fixture_admitted()],
@@ -465,9 +423,6 @@ test fn witness_row_absent_names_subject_and_instance() -> Bool {
     && row_absent_text(consumption: consumption) == join([lab_subject(), ":", lab_instance()], "")
 }
 
-// THE REFUSAL PROJECTS ONTO THE SWAP AS AN UNOBSERVED VERDICT THAT NAMES THE MISSING ADDRESS AND
-// REFUSES A COLD RESOLVE -- the arm must not silently fall back to the cold compile it was exempted
-// from, which is how run 45749803682 spent its 60 minutes.
 test fn witness_row_absent_maps_to_named_unobserved_no_cold_resolve() -> Bool {
   let verdict = serve_entry_verdict_as_compile_verdict(
     consumption: ConsumedRowAbsent { subject_host: lab_subject(), instance_id: lab_instance() },
@@ -478,9 +433,6 @@ test fn witness_row_absent_maps_to_named_unobserved_no_cold_resolve() -> Bool {
     && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "no cold resolve fallback")
 }
 
-// A DOCUMENT CANNOT CARRY A ROW THE ROSTER DOES NOT KNOW (B amendment 4's added leg): a stranger row
-// refuses rather than being ignored -- and it refuses even when the swap's OWN row is present, which
-// is the case an "ignore what you do not need" implementation would let through.
 test fn witness_roster_foreign_row_refuses_even_with_the_swap_row_present() -> Bool {
   let consumption = admit_rows(rows: [fixture_admitted(), fixture_row(subject_host: "some-other-machine", instance_id: "some-other-instance", compile: ServeEntryCompileAdmitted)])
   consumption_tag(consumption: consumption) == "roster-foreign-row"
@@ -502,8 +454,6 @@ test fn witness_roster_foreign_row_maps_to_named_unobserved_no_fallback() -> Boo
     && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "desired_deployment_roster")
 }
 
-// THE SCHEMA MISMATCH PROJECTS TOO: the swap's compile answer is an unobserved verdict naming both
-// schema texts, so the operator's repair (re-run the plan) is in the refusal, not in a log search.
 test fn witness_schema_mismatch_maps_to_named_unobserved() -> Bool {
   let verdict = serve_entry_verdict_as_compile_verdict(
     consumption: ConsumedSchemaMismatch { expected: "live-deploy-serve-entry-verdict/v2", seen: "live-deploy-serve-entry-verdict/v1" },
@@ -513,9 +463,6 @@ test fn witness_schema_mismatch_maps_to_named_unobserved() -> Bool {
     && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "re-run the plan")
 }
 
-// THE ROSTER ADMISSION AND THE SELECTOR ARE SEPARABLE FACTS, both witnessed: a document whose rows the
-// roster knows selects its own row, and the same selector over a document of only the OTHER row says
-// the address is missing rather than picking the nearest match.
 test fn witness_selector_picks_the_addressed_row_not_the_first_row() -> Bool {
   match serve_entry_verdict_row_select(rows: [fixture_lab_admitted(), fixture_admitted()], subject_host: prod_subject(), instance_id: prod_instance()) {
     RowSelected { record } => record.subject_host == prod_subject() && record.instance_id == prod_instance()
@@ -544,19 +491,12 @@ test fn witness_roster_admission_names_the_foreign_row() -> Bool {
   }
 }
 
-// THE ADDRESS SPELLING IS ONE FUNCTION for both sides of the contract: the document's members and a
-// roster row go through the same join, so no second spelling can drift into a different key.
 test fn witness_the_row_address_is_one_spelling_on_both_sides() -> Bool {
   serve_entry_verdict_row_address(subject_host: prod_subject(), instance_id: prod_instance())
     == serve_entry_verdict_row_address_of(row: srv1_production_desired_deployment())
     && serve_entry_verdict_row_address(subject_host: lab_subject(), instance_id: lab_instance())
       == serve_entry_verdict_row_address_of(row: srv1_lab_desired_deployment())
 }
-
-// ───────────────────────── identity: one field flipped at a time ─────────────────────────
-// REBOUND TO THE ROW-SELECTED PATH (B item 7b): these now prove the identity check runs ON THE
-// SELECTED ROW -- the field that differs is named, and a verdict about other bytes is named as
-// foreign rather than laundered into this row's compile answer.
 
 test fn witness_identity_full_match_admits() -> Bool {
   consumption_tag(admit_with(record: fixture_admitted())) == "admitted"
@@ -578,14 +518,10 @@ test fn witness_foreign_binary_names_compiler_bin() -> Bool {
   mismatch_field(admit_with(record: admitted_with(field: "compiler_bin_sha256_hex", value: "bin-digest-other"))) == "compiler_bin_sha256_hex"
 }
 
-// A blocked verdict about DIFFERENT bytes is named as foreign, not laundered into a compile
-// answer: identity is checked first on every arm.
 test fn witness_blocked_foreign_binary_is_mismatch_not_blocked() -> Bool {
   consumption_tag(admit_with(record: blocked_with_bin(bin_hex: "bin-digest-other"))) == "mismatch"
 }
 
-// Identity-clean consumption CARRIES the observed list -- the same ServeEntryCompileVerdict the
-// plan's spawn observed, diagnostics and all.
 test fn witness_blocked_matching_identity_carries_diagnostics() -> Bool {
   match admit_with(record: fixture_blocked()) {
     Consumed { compile } =>
@@ -608,8 +544,6 @@ test fn witness_unobserved_matching_identity_names_detail() -> Bool {
   }
 }
 
-// THE ROW IS SELECTED BEFORE THE IDENTITY IS READ, so the identity refusal can only ever be about
-// THIS row's bytes: a document whose other row mismatches must not produce a mismatch for the swap.
 test fn witness_identity_is_read_on_the_selected_row_only() -> Bool {
   let foreign_lab = ServeEntryVerdictRecord {
     subject_host: lab_subject(),
@@ -622,8 +556,6 @@ test fn witness_identity_is_read_on_the_selected_row_only() -> Bool {
   }
   consumption_tag(admit_rows(rows: [foreign_lab, fixture_admitted()])) == "admitted"
 }
-
-// ─────────────────── the no-fallback surface, projected onto the swap ───────────────────
 
 test fn witness_absent_maps_to_named_unobserved_no_cold_resolve() -> Bool {
   let verdict = serve_entry_verdict_as_compile_verdict(consumption: ConsumedAbsent { detail: "could not read /tmp/x: no such file" })
@@ -649,8 +581,6 @@ test fn witness_admitted_projection_stays_admitted() -> Bool {
   compile_verdict_tag(verdict: serve_entry_verdict_as_compile_verdict(consumption: Consumed { compile: ServeEntryCompileAdmitted })) == "admitted"
 }
 
-// ─────────────────────────── the serve argv identity itself ───────────────────────────
-
 test fn witness_argv_identity_binds_the_real_serve_entry() -> Bool {
   let spec = selected_deployment_spec(row: srv1_production_desired_deployment())
   string_contains(s: serve_entry_argv_identity_text(spec: spec), pattern: spec.service.serve_entry as String)
@@ -672,22 +602,12 @@ test fn witness_argv_digest_is_deterministic_and_text_sensitive() -> Bool {
     && serve_entry_argv_digest_of_text(text: "serve --x 1") != serve_entry_argv_digest_of_text(text: "serve --x 2")
 }
 
-// THE TWO ROSTER ROWS HAVE DIFFERENT SERVE ARGV IDENTITIES. The lab row's row in the document must
-// carry ITS OWN entry and argv digest; if the roster's rows digested identically, a producer could
-// copy the prod row and no leg below could tell.
 test fn witness_the_lab_row_digests_an_argv_identity_of_its_own() -> Bool {
   let prod_spec = selected_deployment_spec(row: srv1_production_desired_deployment())
   let lab_spec = selected_deployment_spec(row: srv1_lab_desired_deployment())
   serve_entry_argv_digest(spec: lab_spec) != serve_entry_argv_digest(spec: prod_spec)
 }
 
-// ── THE SWAP HAS ONE ARM: THE VERDICT DOCUMENT IN THE SUPPLIED DIRECTORY (C2, C6) ─────────────
-// The cold serve-entry compile arm and the plan-pointer predicate that chose it are deleted. The swap
-// reads the verdict document under the directory its route hands it -- the CI plan artifact directory or
-// the local plan's instance receipt directory -- and a missing document refuses by name. RED: restoring a
-// cold compile on a missing document would spawn the served command (minutes) and answer Admitted or
-// Blocked, never this Unobserved; reading a fixed directory instead of the supplied one would name the
-// wrong path in the refusal.
 data absent_verdict_dir: String = "/nonexistent/gunbc-serve-entry-verdict-witness"
 
 test fn an_absent_verdict_document_in_the_supplied_directory_refuses_without_a_compile() -> Bool {
@@ -701,12 +621,6 @@ test fn an_absent_verdict_document_in_the_supplied_directory_refuses_without_a_c
       ServeEntryCompileBlocked { blocking: _, diagnostics: _ } => false
     }
 }
-
-// ── THE PLAN JOB'S ROW SET AND ITS DEDUPE ───────────────────────────────────────────────────
-// THE ROW SET HAS ONE AUTHORITY (B amendment 2): the covered set IS the roster intersected with the
-// CI apply selection the deploy job answers with. These legs check the covered set against that
-// selection row by row -- an added or dropped row must be explainable by the selection's own answer,
-// never by a list written beside it.
 
 test fn the_covered_rows_are_exactly_the_rows_the_ci_selection_accepts() -> Bool {
   let covered = plan_covered_roster_rows(access: ci_deploy_srv1_access)
@@ -736,20 +650,12 @@ test fn the_covered_rows_are_exactly_the_rows_the_ci_selection_accepts() -> Bool
   every_covered_row_is_selected && every_uncovered_row_is_refused_by_name
 }
 
-// The fleet's two roster rows -- the prod-role holder AND the lab row -- are both covered. This is
-// the producer gap closed: the lab row had NO verdict producer, which is why its swap had nothing to
-// consume and compiled cold.
 test fn both_fleet_roster_rows_are_covered_by_the_producer() -> Bool {
   let covered = plan_covered_roster_rows(access: ci_deploy_srv1_access)
   any(covered.rows, r => r.target.host.identity == srv1_production_desired_deployment().target.host.identity)
     && any(covered.rows, r => r.target.host.identity == srv1_lab_desired_deployment().target.host.identity)
 }
 
-// THE LAB ROW RECORDS ITS OWN ENTRY AND ARGV DIGEST (B item 7c), not a copy of the prod row. The
-// COMPILE is shared -- one key, one result -- but every identity member on the row is row-true: the
-// lab row carries the lab entry and the digest of the LAB spec's argv, different from the prod
-// row's digest. A producer that copied the prod row across would put the prod argv digest on the
-// lab row and this leg would fail; the shared compile answer on both rows is the (iv) shape.
 test fn the_lab_row_records_the_lab_entry_and_argv_digest_not_the_prod_row() -> Bool {
   let prod_row = srv1_production_desired_deployment()
   let lab_row = srv1_lab_desired_deployment()
@@ -782,11 +688,6 @@ test fn the_lab_row_records_the_lab_entry_and_argv_digest_not_the_prod_row() -> 
       })
 }
 
-// THE SAME COMPILE IS REFERENCED, NEVER RE-RUN (B amendment 1 + Manager B ruling msg_c41aa071):
-// one demand per DISTINCT COMPILE KEY (source_revision, compiler_bin_sha256_hex, entry). The prod
-// and lab rows have DIFFERENT argv digests and the SAME compile key, so four rows -- two distinct
-// rows handed over twice -- demand exactly ONE compile. A second compile for the lab row would be
-// ~30 minutes paid for authored duplication at the plan-job key.
 test fn the_compile_is_demanded_once_per_distinct_computation_identity() -> Bool {
   let prod_row = srv1_production_desired_deployment()
   let lab_row = srv1_lab_desired_deployment()
@@ -815,8 +716,6 @@ test fn rows_whose_identity_truly_differ_do_add_a_compile() -> Bool {
     ).length() == 1
 }
 
-// A ROW CANNOT BORROW ANOTHER KEY'S ANSWER: a COMPILE key no demand ran for fails closed into an
-// unobserved verdict naming its own key, rather than picking up the nearest result.
 test fn an_unanswered_identity_fails_closed_naming_its_own_identity() -> Bool {
   let foreign_key = ServeEntryCompileKey {
     source_revision: fixture_revision,
@@ -832,10 +731,6 @@ test fn an_unanswered_identity_fails_closed_naming_its_own_identity() -> Bool {
     && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: fixture_bin_hex)
 }
 
-// MORE THAN ONE DISTINCT COMPILE KEY REFUSES PRE-SPEND, NAMING EVERY KEY (Manager B ruling
-// msg_c41aa071, item 3): the approved step budget carries one compile, so a roster whose rows
-// truly differ must not silently split the step. The refusal is the step's own exit_failure text,
-// read from the same pure function the worker calls, and names each key tuple in full.
 test fn more_than_one_compile_key_refuses_pre_spend_naming_every_key() -> Bool {
   let prod_row = srv1_production_desired_deployment()
   let two_demands = [
@@ -868,8 +763,6 @@ test fn more_than_one_compile_key_refuses_pre_spend_naming_every_key() -> Bool {
     }
 }
 
-// THE WORKER PRINTS THE COST IT IS ABOUT TO PAY, from the real roster: every row's key tuple and the
-// distinct count, plus any row the selection refused. The PR's dedupe evidence is this text.
 test fn the_report_prints_every_row_key_tuple_and_the_distinct_count() -> Bool {
   let prod_row = srv1_production_desired_deployment()
   let lab_row = srv1_lab_desired_deployment()
@@ -885,11 +778,6 @@ test fn the_report_prints_every_row_key_tuple_and_the_distinct_count() -> Bool {
     && string_contains(s: text, pattern: "compiler_bin_sha256_hex=")
     && string_contains(s: text, pattern: "refused for a stated reason")
 }
-
-// ── THE VERDICT DIRECTORY IS ADMITTED BEFORE THE WITNESS RUNS (pull/16891#issuecomment-7103879443) ──
-// A person-owned run met "Permission denied" at the final write, after a 12-minute witness. The
-// probe outcome now decides first: an unwritable directory refuses by name, and a writable one
-// admits unchanged (so CI, which owns the directory, still passes).
 
 test fn an_unwritable_verdict_dir_refuses_naming_the_dir_and_the_reason() -> Bool {
   match serve_entry_verdict_dir_admission(dir: "/run/gunbc-test-verdict-dir", probe_success: false, probe_error: "Permission denied (os error 13)") {
@@ -909,13 +797,6 @@ test fn a_writable_verdict_dir_is_admitted() -> Bool {
     ServeEntryVerdictDirRefused { dir, reason } => false
   }
 }
-
-// ── THE PER-RUN PATH WITNESS: TWO CONCURRENT RUNS AT DISTINCT LOCATIONS ──────────────────────
-// RED (base route): both runs resolve to the one fixed dir, so every
-// derived path is the same for both, and the second write clobbers the first. This is the
-// collision that made a person-owned run fail after a 12-minute witness (pull/16891#issuecomment-7103879443).
-// GREEN (per-run): the artifact dir comes from the environment, so two runs with distinct env values
-// each write and read their own verdict and their own plan_generation.txt without clobbering the other.
 
 data per_run_dir_alpha: String = "/run/gunbc-fleet-test-alpha-9999"
 data per_run_dir_beta: String = "/run/gunbc-fleet-test-beta-8888"
@@ -940,10 +821,6 @@ test fn two_distinct_per_run_dirs_yield_distinct_plan_generation_paths() -> Bool
     && string_contains(s: gen_beta, pattern: "plan_generation.txt")
 }
 
-// THE FAIL-CLOSED PAIR. The base route resolved the location to the one fixed dir under /tmp and
-// never consulted the environment; against that route BOTH claims below are RED -- an absent or
-// empty reading returned a resolved /tmp path instead of a typed refusal. Each arm is spelled so a
-// resolver that falls back to /tmp lands on Resolved and fails, rather than passing by absence.
 test fn the_location_decision_refuses_when_the_env_row_is_absent() -> Bool {
   match fleet_converge_plan_artifact_dir_decision(env_value: Absent) {
     EnvAbsent { env_name } => env_name == (fleet_converge_plan_artifact_dir_env as String)
@@ -959,9 +836,3 @@ test fn the_location_decision_refuses_when_the_env_row_is_empty() -> Bool {
     Resolved { dir: _ } => false
   }
 }
-
-// The base-route RED control: with the one fixed dir, every derived path is the same for both runs.
-// The RED control: running the two_distinct_per_run_dirs claims above against a base route where
-// both dirs resolve to the SAME fixed path makes them FAIL (paths not distinct), quoting the raw
-// FAIL line. That is the discriminating witness: the distinct-dirs claims pass only because the
-// resolver supplies distinct locations per run.

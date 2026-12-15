@@ -18,27 +18,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = mt_collins_1u_brief_
 
 data mt_collins_1u_specifications_subject: MtCollins1UPublicProductBrief = mt_collins_1u_public_product_brief
 
-// THE NETWORKING FACT THIS MODULE EXISTS TO SETTLE, and it reverses a claim this repository
-// briefly held. ONBOARD NETWORKING ON MT. COLLINS IS ONE INTEL i350 DUAL 1 GbE CONTROLLER, plus
-// a Realtek RTL8211E port dedicated to BMC manageability. THERE IS NO ONBOARD 10 GIGABIT
-// INTERFACE. Ten-gigabit connectivity on this platform is reached only through the OCP 3.0
-// mezzanine slot, which the same page lists separately as "OCP 3.0 mezzanine card with
-// multi-host support" - a SLOT, not a populated card.
-//
-// The retracted claim, recorded because it was acted on: a session reading dual 10GbE from the
-// ASRock Rack ALTRAD8UD-1L2T row in the private mobo_x candidate concluded the held Foxconn
-// Mt. Collins already carried 10GbE onboard and that fitting NICs would be redundant. Those are
-// two different boards on two different procurement tracks; the ASRock part number's trailing
-// 2T denotes its two 10GBase-T ports and says nothing about this platform. The consequence of
-// the error was a recommendation NOT to buy NICs, which is backwards: a 10G fleet built on this
-// platform needs one OCP 3.0 card per node that requires 10G.
-//
-// WHAT THIS ROW STILL DOES NOT ESTABLISH: whether the HELD unit has a card in that slot. The
-// slot's presence is a platform fact from collateral; occupancy is a per-unit observation and
-// belongs in the private held-unit receipts, where BMC sensor names OCP_Temp, OCP_Zone_Temp,
-// OCP_OPT1_Temp and OCP_OPT2_Temp were read on 2026-09-06 - sensors that name a slot and an
-// optical zone, which is evidence the chassis is wired for one, not evidence a card is fitted.
-
 data mt_collins_1u_onboard_data_network: OnboardNetworkController = OnboardNetworkController {
   controller: NamedOnboardController { part: "Intel i350" },
   phy: OnboardPhyUnstated {
@@ -100,12 +79,6 @@ data mt_collins_1u_processors: MtCollins1UProcessorConfiguration = MtCollins1UPr
   max_core_clock: hertz(count: 3300000000),
 }
 
-// SEVENTY-TWO BITS IS SIXTY-FOUR PLUS EIGHT, and the carrier is what keeps that readable. The
-// brief states "8x 72-bit DDR4-3200 channels": a 72-bit channel is a 64-bit datapath plus 8 bits
-// of ECC, not a 72-bit datapath, so a consumer sizing bandwidth from this figure must divide by
-// 64 and not by 72. Carried as std.measure BitWidth rather than a bare Nat because a count of
-// bits is a unit-bearing quantity and the shared carrier already exists - minting a second
-// spelling for it at this field is the re-invention gunbc.design_argument::minimize_redundancy forbids.
 type MtCollins1UMemoryConfiguration {
   channels_per_socket: Nat
   channel_width: BitWidth
@@ -180,13 +153,6 @@ data mt_collins_1u_management: MtCollins1UManagement = MtCollins1UManagement {
   supported_operating_systems: "CentOS 8.2+",
 }
 
-// THE COLLATERAL SAYS REDFISH AND THE HELD UNIT REFUSES IT. This document lists Redfish among
-// the systems-management interfaces. The private held-unit receipt records that this unit's
-// firmware serves an SP-X-style REST API at /api/* and has NO endpoint at /redfish/v1. A
-// platform-level capability claim and a firmware-level observation are different facts and both
-// stand: the platform is specified for Redfish, the shipped firmware on the held unit does not
-// implement it. Anything planning to drive these machines over Redfish must treat the collateral
-// as a specification and the unit as the authority, and re-observe per firmware revision.
 type MtCollins1UChassisDimensions {
   length: Millimeter
   width: Millimeter
@@ -201,18 +167,6 @@ data mt_collins_1u_dimensions: MtCollins1UChassisDimensions = MtCollins1UChassis
   rack_units_from_height: rack_unit(count: 1),
 }
 
-// THE FORM-FACTOR DISCREPANCY IS RESOLVED AT THE COLLATERAL LEVEL, AND NOT IN THE DIRECTION THE
-// EARLIER ROW GUESSED. The 2U brief's platform note recorded a marketplace listing offering a 1U
-// Mt. Collins as contradicting "the 2U form factor every public document states", and treated
-// holding the unit as the only way to settle it. An official Ampere document titled "Mt. Collins
-// 1U Product Brief" now stands, so the 1U variant is vendor-documented rather than a listing
-// error.
-//
-// The sharper finding is that the two briefs state THE SAME DIMENSIONS - 33.36 in length,
-// 17.24 in width, 1.7 in height - and 1.7 inches IS ONE RACK UNIT. So the 2U-titled document
-// carries a height its own form-factor label contradicts, which means the discrepancy was never
-// listing-versus-specification: it is internal to the vendor's collateral. Depth is unaffected
-// and remains the load-bearing rack-planning figure at ~847 mm for both.
 data mt_collins_1u_specifications_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef {
     declaration: DeclarationRef {

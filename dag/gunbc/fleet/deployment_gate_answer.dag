@@ -1,42 +1,5 @@
 module gunbc.fleet.deployment_gate_answer
 
-// STAGE 2 OF gunbc.plans.ntfy_deployment_gate_approval (deleted 2026-11-08): THE ROUTE THAT ANSWERS THE PENDING GITHUB GATE.
-//
-// WHAT THIS MODULE IS. A chain of PHASES over the facts a transport hands it, one response per phase. It
-// performs no HTTP, signs no JWT and mints no token: the later actuator change owns transport (it reuses
-// gunbc.github_effect_perform, never a second HTTP path). Each phase takes ONE response, compares it with
-// the request the boundary says ought to have been sent, and yields either a typed stop (Waiting or
-// BrokerDeclined) or the NEXT typed request the transport may make:
-//   0. begin_phase         the claim must name the boundary's environment; yields the installation read.
-//   1. installation_phase  (A) observe_gate_installation, App-JWT read of GET /repos/{owner}/{repo}/installation.
-//   2. ownership_phase     (B) observe_rule_ownership, with the installation OBSERVED in 1, never claimed.
-//   3. broker_phase        (C) admit_broker_answer: the broker's decision, minted as a sealed BrokerAdmission.
-//   4. protection_phase    the protection read, taken LAST so it is the freshest fact before the POST.
-//                          clear_review turns the admission and the sealed protection observation into a
-//                          ReviewClearance, and review_request_of turns that into the ReviewRequest.
-//   5. review_phase        the recorded response to the POST; the only caller of mint_accepted_rule_review.
-//
-// THE ORDER IS CONSTRUCTED, NOT TRUSTED. Every authority-bearing token between phases is sealed
-// (gunbc.auth.deployment_gate_authorization, "THE ORDER OF THE ANSWER IS CONSTRUCTED"): sealed
-// authority from the previous phase cannot be obtained except through the admitted phase route (each
-// observation wrapper is confined to its one phase), so no module can enter the chain in the middle or
-// choose the decision a review carries.
-//
-// DARK. While the environment still lists RequiredReviewers, clear_review refuses, so NO ReviewRequest
-// VALUE EXISTS and no actuator built on this interface can POST a review, whatever responses it holds.
-// Installation and rule reads are read-only and may happen first; that is the whole of what a standing
-// reviewer allows. That is a typed arm (ReviewNotCleared{ProtectionStillRequiresReviewers}), not a toggle:
-// there is no input that skips it. Stage 4 of the plan lifts DARK for srv1-production WHILE the reviewer
-// stands (both rules must pass, so the App cannot release the gate alone); that is a later change to the
-// clearance in gunbc.auth.deployment_gate_authorization and needs the operator's yes. Stage 5 removes the
-// reviewer afterwards.
-//
-// WHAT IS NEVER RETURNED. Answered carries an AcceptedRuleReviewReceipt, which only the mint can build, so
-// "approved" cannot be reported without a 204 on the exact route carrying the exact body. Every other arm
-// is Waiting or BrokerDeclined.
-//
-// THE RUN ID IS THE CARRIER (extdeps.github.workflow_runs GitHubWorkflowRunId) at every position; the path
-// text crosses through github_workflow_run_id_wire_text inside the extdeps builder, never a cast.
 import std.types { String, List, NonEmptyStr, HttpStatus }
 import std.optional { Present, Absent }
 import extdeps.ietf.http_semantics { HttpMethod }
@@ -106,14 +69,11 @@ import gunbc.auth.deployment_gate_authorization {
   mint_accepted_rule_review,
 }
 
-// A READ AS THE TRANSPORT SAYS IT SENT IT. Method and path; a read carries no body.
 type SentRequest {
   method: HttpMethod,
   path: NonEmptyStr,
 }
 
-// THE REVIEW AS THE TRANSPORT SAYS IT SENT IT: method, path AND body. The body is part of what the response
-// answered, so the route can compare it with the request and the mint consumes THIS body, never a rebuilt one.
 type SentReview {
   method: HttpMethod,
   path: NonEmptyStr,
@@ -143,7 +103,6 @@ type ReviewResponse {
   status: HttpStatus,
 }
 
-// WHICH REQUEST A MISROUTED RESPONSE ANSWERED.
 type GateRoute
   = EnvironmentRoute
   | InstallationRoute
@@ -184,8 +143,6 @@ fn boundary_repo(boundary: DeploymentGateBoundary) -> NonEmptyStr {
   boundary.repository.name as NonEmptyStr
 }
 
-// THE REQUESTS THE BOUNDARY BUILDS. Each is a call and the path its template row builds for the boundary,
-// read together: the route never compares a response with a bare string.
 type RequestBuild
   = RequestBuilt { request: SentRequest }
   | RequestNotBuilt { reason: GateWaitReason }
@@ -227,7 +184,6 @@ fn protection_read_request(boundary: DeploymentGateBoundary) -> RequestBuild {
   )
 }
 
-// PHASE 0. A claim for another environment than the boundary's is refused ONCE and before any read.
 type BeginPhase
   = BeginStopped { outcome: GateAnswerOutcome }
   | Begun { next: SentRequest }
@@ -247,7 +203,6 @@ fn begin_phase(boundary: DeploymentGateBoundary, claim: GateRequestClaim) -> Beg
   }
 }
 
-// PHASE 1 (A). The only caller of observe_gate_installation (admit_callers names this module's wrapper).
 fn observe_gate_installation_for_route(
   boundary: DeploymentGateBoundary,
   response: InstallationReadResponse,
@@ -299,7 +254,6 @@ fn installation_phase(
   }
 }
 
-// PHASE 2 (B). The only caller of observe_rule_ownership; the installation is the OBSERVED one from phase 1.
 fn observe_rule_ownership_for_route(
   boundary: DeploymentGateBoundary,
   response: RuleReadResponse,
@@ -344,8 +298,6 @@ fn ownership_phase(
   }
 }
 
-// PHASE 3 (C). No I/O: the broker's decision over the wait, the run record, the claim, the tap and the
-// ownership, minted as a sealed BrokerAdmission. The only caller of admit_broker_answer.
 type BrokerPhase
   = BrokerStopped { outcome: GateAnswerOutcome }
   | BrokerAdmittedTo { admission: BrokerAdmission, next: SentRequest }
@@ -368,8 +320,6 @@ fn broker_phase(
   }
 }
 
-// PHASE 4. The only caller of observe_environment_protection (admit_callers names the wrapper below), of
-// clear_review and of review_request_of. The reviewer requirement is decided in ONE place, clear_review.
 fn observe_environment_protection_for_route(
   boundary: DeploymentGateBoundary,
   response: ProtectionReadResponse
@@ -427,7 +377,6 @@ fn protection_phase(
   }
 }
 
-// THE COMMENT OF A SENT REVIEW MUST BE WHAT THE REQUEST CARRIED (absent, today: see review_request_of).
 fn review_bodies_agree(expected: DeploymentProtectionRuleReview, sent: DeploymentProtectionRuleReview) -> Bool {
   expected.environment_name == sent.environment_name
     && expected.state == sent.state
@@ -443,9 +392,6 @@ fn review_bodies_agree(expected: DeploymentProtectionRuleReview, sent: Deploymen
        })
 }
 
-// PHASE 5, TERMINAL. The recorded response is bound to the request it answered: method, path AND body. The
-// mint receives the body that was SENT (response.sent.body), never a rebuilt one, and keeps its own
-// environment and intended-decision checks as the second line. The only caller of mint_accepted_rule_review.
 fn review_phase(
   request: ReviewRequest,
   response: ReviewResponse,

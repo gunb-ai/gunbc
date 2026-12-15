@@ -24,23 +24,6 @@ import v2.std.diagnostic {
 import v2.std.node { Node }
 import v2.std.runtime { RuntimeValue }
 
-// DISCHARGE IS THE ONE ROUTE FROM INFER'S OUTPUT TO AN InferredTree. Infer records a
-// RefinementObligation where it admitted `operand as R` conditionally; it does not decide R's
-// where-predicate, because deciding it is evaluation and v2.compiler.eval depends on
-// v2.compiler.infer (ruling: neat-boar-16, 2026-09-26). Discharge decides each obligation through
-// that ONE evaluator on the closed application `predicate(operand)` infer recorded -- there is no
-// second evaluator here -- and turns it into an admission or a located refusal. It runs in the compile pipeline before
-// emission, eval and the lens gates, so the refusal is still compile-time.
-//
-// THE THREE ARMS NEVER WIDEN. The predicate evaluates to the evaluator's own `true` value: admitted.
-// It evaluates to any other value: refinement_predicate_violated, located at the cast site. The
-// evaluator refuses the application -- an effect with no bound effect context, an unsupported callee,
-// a missing argument -- : refinement_obligation_undischargeable, located at the site, with the
-// evaluator's own diagnostics carried behind it. Deciding whether a predicate is effect-free is the
-// evaluator's refusal, not a second analysis here.
-//
-// ZERO OBLIGATIONS EVALUATE NOTHING: the tree is re-wrapped and returned.
-
 fn discharge_refinement_obligations(t: ObligatedInferredTree) -> Outcome<InferredTree> {
   let tree = InferredTree { root: t.root, facts: t.facts }
   discharge_each(tree: tree, remaining: t.obligations)
@@ -95,20 +78,12 @@ fn refinement_obligation_undischargeable_diagnostic(site: Node) -> Diagnostic {
   }
 }
 
-// THE PIPELINE COMPOSITION: infer, then discharge. A caller that hands infer's result on to emit,
-// eval or a lens gate takes this route; a caller that only reads infer's own verdict or facts calls
-// infer and reads the obligated form's fields, never holding an InferredTree.
 fn infer_and_discharge(tree: ResolvedTree) -> Outcome<InferredTree> {
   bind_outcome(
     o: infer(tree: tree),
     f: fn(obligated) {
       bind_outcome(
         o: discharge_refinement_obligations(t: obligated),
-        // THE CARRIER FILL RIDES THE ONE ROUTE (v2.compiler.inferred_tree ObligatedInferredTree): every
-        // InferredTree anyone consumes -- v2.compiler.compile's, v2.compiler.eval's, the structural
-        // lens's -- comes out of discharge_refinement_obligations, so filling here is what makes the
-        // evaluator's gate able to ask the carrier question at all. See v2.compiler.infer
-        // infer_record_refinement_carriers.
         f: fn(inferred) {
           outcome_accepted(
             value: infer_record_refinement_carriers(index: tree.resolved_declarations, tree: inferred)

@@ -32,13 +32,6 @@ import gunbc.machine_intake.mtcollins1_platform_observation {
 }
 import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable }
 
-// THE CONTROLS FOR THE MT. COLLINS OFF-HOST DEFECT (run 36023602469) AND FOR REVIEW 5310234917.
-// Each decides through the production folds the handoff calls: oob_power_action_selection picks the
-// action from the §28.2 read, power_readback_step judges each post-actuation sample, and
-// power_transition_progress names how far an exhausted read-back got. The effectful poll is those
-// steps with a ChassisStatus read and a sleep between them, so folding a supplied sample sequence
-// here exercises the same decision the poll makes, sample by sample.
-
 fn off() -> ChassisPowerObservation { chassis_observation(success: true, stdout: "System Power         : off\n") }
 
 fn on() -> ChassisPowerObservation { chassis_observation(success: true, stdout: "System Power         : on\n") }
@@ -91,8 +84,6 @@ test fn an_unread_or_undecodable_power_state_selects_nothing() -> Bool {
   unread && unknown
 }
 
-// A REPEATED System Power LINE IS NOT A POWER STATE (side chat on gunbc#12247): two lines, even
-// agreeing ones, select no action, so a write is never chosen from ambiguous output.
 test fn two_system_power_lines_select_nothing() -> Bool {
   (match oob_power_action_selection(observed: chassis_observation(success: true, stdout: "System Power         : on\nSystem Power         : on\n")) {
     PowerActionUnselectable { observed_state: _ } => true
@@ -103,8 +94,6 @@ test fn two_system_power_lines_select_nothing() -> Bool {
   })
 }
 
-// EXACTLY ONE KEY AND ONE VALUE (review 5326561042): a System Power line with trailing fields is
-// malformed, never the on or off it starts with, so no action is selected from it.
 test fn a_system_power_line_with_trailing_fields_selects_nothing() -> Bool {
   (match oob_power_action_selection(observed: chassis_observation(success: true, stdout: "System Power         : on : trailing\n")) {
     PowerActionUnselectable { observed_state: _ } => true
@@ -118,8 +107,6 @@ test fn a_system_power_line_with_trailing_fields_selects_nothing() -> Bool {
   })
 }
 
-// THE INCIDENT ITSELF: a cycle at an off host, exit 0, the chassis never moves. Every sample reads
-// off, so the off-then-on transition is never completed and the read-back refuses.
 test fn an_off_host_cycled_with_no_transition_is_not_observed() -> Bool {
   !observed_within(action: OobPowerCycle, samples: [off(), off(), off(), off()])
 }
@@ -131,8 +118,6 @@ test fn a_cycle_that_never_leaves_on_is_not_observed() -> Bool {
   }
 }
 
-// REVIEW 5310234917 ITEM 2: ON -> OFF -> unreadable established the OFF half, and exhaustion must
-// keep it rather than reporting the last (unreadable) sample as "no transition".
 test fn a_cycle_that_reached_off_and_exhausted_keeps_the_off_half() -> Bool {
   (match read_back(action: OobPowerCycle, samples: [on(), off(), ChassisUnreadable, ChassisUnreadable]) {
     ReadbackExhausted { progress: PowerReachedOffNotReturnedOn } => true
@@ -155,13 +140,6 @@ test fn a_power_up_observed_on_within_the_bound_passes() -> Bool {
     })
 }
 
-// REVIEW 5310234917 ITEM 1: POWER DOWN, HARD RESET AND A §28.3 POWER UP CANNOT ENTER THIS ROUTE.
-// The only action type the power write takes is OobPowerAction, and it is chosen by the selection
-// alone: power up only from an OFF read (an_on_host_selects_power_cycle_and_never_power_up), power
-// cycle only from an ON read. Each source below hands one broad §28.3 action to the route's action
-// type and must be refused by the compiler as DeclaredTypeNotInhabited (the value does not inhabit OobPowerAction). The control source hands it the
-// modeled OobPowerCycle and emits no such row, so a red below is the wrong action refused, not
-// background the harness emits for this import closure.
 fn action_source(arg_import: String, arg: String) -> String {
   join([
     "module probe_oob_power_action",

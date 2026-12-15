@@ -25,38 +25,13 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SUBJECT. v1.compiler.emit_core_support sanitize_service_name used to join a dotted service's
-// capitalized segments with nothing, so `type GitWorktree` and `service git.Worktree` rendered one
-// emitted type and rustc reported E0428; the wall below turned that into a typed refusal. The
-// projection now joins segments with `__`, so the live `extdeps.git` shape emits TWO structs,
-// `GitWorktree` and `Git__Worktree`, and compiles. The wall stays: it is what observes the
-// residue no spelling can prevent, and a type authored INTO the dotted-service space
-// (`type Git__Worktree` beside `service git.Worktree`) is the RED that keeps it executing.
-//
-// THE LIVE SPECIMEN is `extdeps.git`: type GitWorktree and service git.Worktree. The repair is the
-// projection, not a rename of that module. The fixture is isolated so the RED is attributable and
-// does not depend on emitting the live git closure.
-
-// NO `std.types` IMPORT IN EITHER FIXTURE SOURCE, AND THAT IS LOAD-BEARING RATHER THAN TERSENESS.
-// `compile_fixture` (now `manifest_fixture`, the same hermetic host fold with no corpus roots) names
-// a module the subject does not contain and refuses the WHOLE compile with `UnresolvedImport` --
-// which is interpreter-blocking, so `emittable_graph` answers none and emit never runs. Emit is where
-// `EmittedSymbolCollision` is produced, so with that import present the class-specific RED cannot
-// observe its subject and the positive control cannot reach its zero-diagnostics. `Int` and `Bool`
-// need no import: both are in the kernel type set and every module sees them. The same constraint is
-// recorded at `test.claim.bare_name_ambiguity_wall_witness` and asserted as a control by
-// `test.claim.multi_module_compile_fixture_witness` `no_default_corpus_roots_are_loaded`.
 data live_shape_source: String = "module esc.probe\n\ntype GitWorktree {\n  n: Int\n}\n\nservice git.Worktree {\n  operation Add {\n    input { n: Int }\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
 data collide_source: String = "module esc.probe\n\ntype Git__Worktree {\n  n: Int\n}\n\nservice git.Worktree {\n  operation Add {\n    input { n: Int }\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n"
 test data the_reserved_space_collision_is_refused_as_a_fixture: CompileFixtureRow =
   row_refused(single_module_fixture(inline_fixture_module(collide_source)), "src/esc_probe.rs")
 
 test data the_live_git_worktree_shape_emits_both_structs: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(live_shape_source)), "src/esc_probe.rs", ["pub struct GitWorktree ", "#[allow(non_camel_case_types)]\npub struct Git__Worktree "], [])// HERMETIC manifests: caller-authored, no corpus roots, entry names the one module. Acquisition is the
-// hermetic host fold the deleted seed `compile_fixture` drove (the same fold that reaches emit, where
-// `EmittedSymbolCollision` is produced), declared by `manifest_fixture` — NOT routed by module count
-// (a single-module hermetic fixture must not take the measure-armed render-nothing live fold). Both
-// fixtures are one module entered at its own path.
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(live_shape_source)), "src/esc_probe.rs", ["pub struct GitWorktree ", "#[allow(non_camel_case_types)]\npub struct Git__Worktree "], [])
 fn collide_manifest() -> RunnerFixtureManifest {
   manifest_fixture([inline_fixture_module_at("esc/probe.dag", collide_source)], "esc/probe.dag")
 }
@@ -65,20 +40,6 @@ fn live_manifest() -> RunnerFixtureManifest {
   manifest_fixture([inline_fixture_module_at("esc/probe.dag", live_shape_source)], "esc/probe.dag")
 }
 
-// THE RED: a type authored INTO the dotted-service space (`type Git__Worktree` beside
-// `service git.Worktree`) reproduces the collision and must be refused. The original
-// `refused_with_class` asserted, on a REFUSED compile, the conjunction
-// `fixture_has_class(rows, "EmittedSymbolCollision") && count(fixture_blocking_rows(rows)) > 0`:
-// a row of that class at ANY severity, AND at least one blocking row of ANY class. Reproduced as
-// two census rows over one hermetic operand: `row_count(selector_classes(["EmittedSymbolCollision"],
-// severity_either()), AtLeast, 1, measure: measure_occurrences())` is the original
-// `fixture_has_class(rows, "EmittedSymbolCollision")` -- class PRESENCE at any severity, one or
-// more occurrences (the seed's predicate was existence, not an exact count; the exact-count
-// obligation lives in the sibling exactly_one_collision claim), occurrence-measured as the seed
-// summed `r.count`; `row_count(selector_all_blocking(), AtLeast, 1, measure: measure_occurrences())` is
-// the some-blocking-row conjunct. A completed compile has no blocking row, so the second row fails
-// and the conjunction is not held — matching the original's `Completed => false`. A compile whose
-// census cannot be taken is the runner's typed `CensusNotRunnable`, never a held histogram.
 test fn a_type_spelled_into_the_dotted_service_space_refuses() -> CompileFixtureRow {
   rows_all(rows: [
     row_count(fixture: collide_manifest(), selector: selector_classes(["EmittedSymbolCollision"], severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
@@ -86,12 +47,6 @@ test fn a_type_spelled_into_the_dotted_service_space_refuses() -> CompileFixture
   ])
 }
 
-// THE GREEN: the live `extdeps.git` shape compiles CLEANLY — the original `completed_with_struct`
-// asserted `count(rows) == 0 && count(files) > 0 && n > 0`: zero diagnostics of ANY severity, at
-// least one emitted file, positive module count. `row_completed_emission` carries completed +
-// emitted >= 1 + positive module count + zero BLOCKING; `row_count(AllRows, Eq, 0)` adds the
-// zero-of-ANY-severity obligation the zero-BLOCKING alone does not cover (advisories). Two rows,
-// no added pins: the original named no class-specific negative, so none is asserted here.
 test fn the_live_git_worktree_shape_compiles_with_two_symbols() -> CompileFixtureRow {
   rows_all(rows: [
     row_completed_emission(live_manifest()),

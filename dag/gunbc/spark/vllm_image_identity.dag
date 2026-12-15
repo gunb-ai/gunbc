@@ -8,21 +8,8 @@ import extdeps.vllm.source_build {
 }
 import extdeps.flashinfer.flashinfer { flashinfer_0_7_0_dev20260910_wheels }
 
-// ── WHICH IMAGE A RECIPE NAMES, AS PURE FUNCTIONS OF THE RECIPE ───────────────────────────────
-//
-// THESE ARE SEPARATE FROM THE BUILD LANE BECAUSE THE SERVING ARM MUST READ THEM. The build lane
-// (retired gunbc.spark.vllm_runtime_image_build (deleted #13779)) realizes an image and imports the arm's ranked hosts to
-// place the build; the serving arm (gunbc.spark.serving_arm) pins the image the arm runs. With the
-// derivations inside the build lane, the arm could not import them without a cycle, so it carried the
-// derived tag as a copied literal -- a transcribed output of these functions that would silently
-// diverge from the build key when a wheel or the base recipe moved (review 67469, gunbc.design_argument::how_to_work).
-// Keys and tags are identity, not realization, so they live here and both sides import them.
-
 data vllm_image_repository: NonEmptyStr = "gunbc-vllm-dsv41-gb10" as NonEmptyStr
 
-// THE REPOSITORY IS A FUNCTION OF THE RECIPE, because one repository name per lane is what keeps
-// two image families from sharing a tag namespace. The GLM family gets its own name rather than
-// reusing the hand build's "nope" spelling: what the build IS is the recipe, and the name says so.
 data glm53_image_repository: NonEmptyStr = "gunbc-vllm-glm53-gb10" as NonEmptyStr
 
 fn vllm_image_repository_for(r: VllmContainerBuildRecipe) -> NonEmptyStr {
@@ -33,12 +20,6 @@ fn vllm_image_repository_for(r: VllmContainerBuildRecipe) -> NonEmptyStr {
   }
 }
 
-// THE DERIVED STAGE'S IDENTITY: the base image's build key plus the three wheel digests, folded by
-// the same artifact-store authority that keys the base. A nightly wheel that changes under its
-// version string changes the key, which is exactly what a digest pin is for. The pure functions take
-// the base's tag and key rather than its identity record: the derived stage depends on those two
-// facts, and taking them separately keeps the text and key renderers constructible by a witness
-// (VllmImageIdentity is sole_constructor, so only a real build leg can mint one).
 fn glm53_derived_key_inputs(base_key: ContentHash) -> List<ArtifactRealizationInput> {
   concat(
     [ArtifactRealizationInput { identity: "base_image_build_key" as NonEmptyStr, content_digest: content_hash_atom(value: serialize_content_hash(hash: base_key)) }],
@@ -74,12 +55,6 @@ fn vllm_image_build_key_inputs(r: VllmContainerBuildRecipe) -> List<ArtifactReal
   ]
 }
 
-// THE KEY IS MINTED BY std.artifact_store, NOT BY A FOLD WRITTEN HERE. An earlier revision combined
-// the input atoms with its own content_hash fold, which is a second spelling of
-// artifact_realization_digest -- the authority that already exists for "a list of named realization
-// inputs, folded into one content identity". Inhabiting it also buys the thing the hand fold did not
-// have: every input carries its NAME, so two recipes that differ only by which field holds a value
-// cannot collide, and a reader sees which inputs the key covers without counting positions.
 fn vllm_image_build_key(r: VllmContainerBuildRecipe) -> ContentHash {
   artifact_realization_digest(inputs: vllm_image_build_key_inputs(r: r))
 }
@@ -92,9 +67,6 @@ fn vllm_image_tag(r: VllmContainerBuildRecipe) -> NonEmptyStr {
   vllm_image_tag_for_key(r: r, key: vllm_image_build_key(r: r))
 }
 
-// THE KV-ALLOCATION-PLAN v2 LAYER OVER THE DERIVED IMAGE (gunbc.spark.glm53_kvplan_image): keyed by the
-// derived image's own key and the patch's bytes, so a different base or a different patch is a
-// different tag, and the tag a Group A build writes re-derives from what it was built from.
 fn glm53_kvplan_key(derived_key: ContentHash, patch_sha256_hex: NonEmptyStr) -> ContentHash {
   artifact_realization_digest(inputs: [
     ArtifactRealizationInput { identity: "derived_image_build_key" as NonEmptyStr, content_digest: content_hash_atom(value: serialize_content_hash(hash: derived_key)) },

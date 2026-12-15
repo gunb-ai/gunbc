@@ -1,14 +1,5 @@
 module test.claim.workspace_old_bytes_readback_witness
 
-// FOUR RECORDS WRITTEN BY THE PRE-SEAL CODE, READ BACK THROUGH THE SEALED STORES.
-//
-// The bytes below were produced by the tree at 1b98acddc75^ (before #15396 sealed these stores; byte-identical
-// to main's wires) by running that tree's own writers -- workspace_establish_actor_protocol,
-// workspace_record_first_ready, workspace_release_prepare, workspace_publish_gateway_evidence -- over the
-// launch fixture, into a file-backed fabric store. Each claim plants one head+object verbatim at the head name
-// the CURRENT store's key derivation gives (asserted equal to the old name), then reads it through the current
-// reader. Moved slot names, changed framing or a changed decoder would read absent/unreadable.
-
 import std.types { Bool, String, NonEmptyStr }
 import std.optional { Absent, Present }
 import extdeps.shell
@@ -69,7 +60,6 @@ fn old_plant(ops: FabricStorageOperations, head: NonEmptyStr, wire: NonEmptyStr,
   }
 }
 
-// The plan the old tree planted over: the launch fixture's reservation under the root the plant used.
 fn old_plan() -> WorkspaceReservationPlan? {
   match launch_fixture_allocation() {
     Absent => none
@@ -173,7 +163,6 @@ test fn the_pre_seal_gateway_evidence_reads_through_the_sealed_store() -> Bool {
       })
 }
 
-// THE PAIRED RED: a head naming the milestone object whose bytes are another record's must not read back as the recorded time.
 test fn a_milestone_head_over_another_records_bytes_does_not_read_back_as_the_recorded_time() -> Bool {
   match plain_fixture_reservation() {
     Absent => false
@@ -184,8 +173,6 @@ test fn a_milestone_head_over_another_records_bytes_does_not_read_back_as_the_re
       workspace_first_ready_at(store: store, reservation: reservation) != "2026-09-28T00:00:00Z")
   }
 }
-// A read inside the stored observation's freshness window succeeds above; the same bytes read after the window
-// must be Unavailable, so the claim above is the decoder accepting the old record and not a store that answers anything.
 test fn the_pre_seal_gateway_evidence_is_unavailable_past_its_freshness_window() -> Bool {
   let slot = srv1_microvm_shakedown_slot()
   old_bytes_scenario(template: "/tmp/gunbc_old_gwstale.XXXXXX" as NonEmptyStr, body: ops =>
@@ -197,10 +184,6 @@ test fn the_pre_seal_gateway_evidence_is_unavailable_past_its_freshness_window()
 }
 
 
-// THE PERSISTED MONEY EPOCH ROUND-TRIPS AND A NEGATIVE IS REFUSED. A fixture reservation holding
-// the initial generation serializes its money epoch to the 0-based wire (0), decodes back to the
-// initial generation unchanged, and a stored NEGATIVE money_generation refuses to decode -- the
-// single boundary codec (money_epoch_to_wire / money_epoch_from_wire) is the only authority.
 test fn a_stored_negative_money_generation_is_refused_by_the_decoder() -> Bool {
   match held_fixture_reservation() {
     Absent => false

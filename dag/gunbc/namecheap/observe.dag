@@ -26,8 +26,6 @@ fn namecheap_host_json(host: NamecheapObservedHost) -> JsonValue {
   json_object(members: map(host.fields, f => json_kv(key: f.name, value: json_string(s: f.value))))
 }
 
-// Discovery resolves latest once and records the exact returned identity. The
-// execution reader requires that numeric pin. The only provider command is getHosts.
 fn namecheap_observe_at(run_id: String, attempt: String, revision: String, observed_at: String) -> ProcessExit {
   let echo = http.Client.GetWithin(url: ipv4_echo_url, max_seconds: "15" as NonEmptyStr)
   let egress = trim(s: echo.body)

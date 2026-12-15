@@ -22280,7 +22280,7 @@ pub fn parse_extdeps_module_items(
     Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
 ) {
     use crate::v1_compiler_parse::parse;
-    use crate::v1_compiler_tokenize::tokenize;
+    use crate::v1_compiler_tokenize::tokenize_module;
     use crate::v1_std_core::build_newline_index;
     let resolved = resolve_extdeps_module_source_path(path);
     let path_str = resolved.to_string_lossy();
@@ -22300,7 +22300,7 @@ pub fn parse_extdeps_module_items(
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(path);
-    let tokens = tokenize(
+    let tokens = tokenize_module(
         content.clone(),
         filename.to_string(),
         crate::extdeps_languages_dag_syntax::dag_parse_environment(),

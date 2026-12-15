@@ -60,11 +60,6 @@ import gunbc.machine_intake.bmc_rotation_route_evidence {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// ── supplied values at the approval boundary ────────────────────────────────────────────────────
-// The operator's go is SUPPLIED (test.fixture.machine_intake.bmc_write_approval), built from the
-// production request so its intent hash is the one the gate joins. What these claims discriminate is
-// which purpose and which subject the route admissions read from the grant.
-
 fn standing_request(s: BmcRotationRouteStanding) -> BmcAccountWriteRequest {
   match s.grounding {
     RouteGroundedByExecutedRequest { request: r, request_receipt: _, response_receipt: _, effect: _ } => r
@@ -74,13 +69,10 @@ fn standing_request(s: BmcRotationRouteStanding) -> BmcAccountWriteRequest {
   }
 }
 
-// An operator approval of the ROTATION of this exact controller, build and request.
 fn rotation_approval_for(s: BmcRotationRouteStanding) -> ScopedAuthorization<BmcAccountWriteApproval> {
   approved_bmc_write(standing: s, request: standing_request(s: s), purpose: RotateCredential, attempt: "attempt-1" as NonEmptyStr)
 }
 
-// A synthetic MegaRAC controller pair and build for the qualification bootstrap. No unit row is made
-// from either, and no modeled run grounds anything: the modeled verdict carries no standing.
 data lab_endpoint: BmcControllerEndpoint = BmcControllerEndpoint { host: "198.51.100.7" }
 
 data lab_endpoint_b: BmcControllerEndpoint = BmcControllerEndpoint { host: "198.51.100.8" }
@@ -143,7 +135,6 @@ fn refusal_name(c: RouteQualificationRefusal) -> String {
   }
 }
 
-// The modeled verdict for a candidate, an approval and a modeled run against `answered`.
 fn modeled_verdict(candidate: BmcRotationRouteStanding, approval_value: ScopedAuthorization<BmcAccountWriteApproval>, world: BmcWorld, answered: RouteQualificationSubject) -> String {
   match classify_modeled_route_qualification(standing: candidate, approval: approval_value, response: dry_route_qualification_request(world: world, subject: answered, password: "new-Secret!1").response) {
     ModeledQualificationWouldQualify { subject: _, request_receipt: _, response_receipt: _, effect: _ } => "would-qualify"
@@ -181,16 +172,10 @@ fn grounding_kind(standing: BmcRotationRouteStanding) -> String {
   }
 }
 
-// The candidate a past read would justify, at the address it was read on. Supplied by the witness
-// only: no production code mints a standing from a historical observation.
 fn candidate_from_history(h: HistoricalRotationRouteObservation) -> BmcRotationRouteStanding {
   rotation_route_candidate(endpoint: h.observed_endpoint, firmware: h.firmware, request: h.request, evidence: h.evidence)
 }
 
-// ── rows from evidence ──────────────────────────────────────────────────────────────────────────
-
-// mtcollins1 is grounded by its executed IPMI Set User Password on user 3, bound to its own
-// controller and build, with both receipts naming the committed transcript at its digest.
 test fn mtcollins1_is_grounded_by_its_executed_ipmi_request() -> Bool {
   let s = mtcollins1_rotation_route_standing()
   (s.endpoint.host as String) == "192.168.1.228"
@@ -210,10 +195,6 @@ test fn mtcollins1_is_grounded_by_its_executed_ipmi_request() -> Bool {
     }
 }
 
-// mtjade1 has a HISTORICAL observation only (the real path: read, hashed, decoded, bound to the
-// unit's link, discriminated), at the factory address the capture was read on and the build it
-// reports, naming the observed Manager surface and the Redfish account write. Its type is not a
-// standing; the current standing is AccessDiscover's (O1c-1).
 test fn mtjade1_has_only_a_historical_observation_at_its_factory_address() -> Bool {
   match mtjade1_historical_rotation_route_observation() {
     Absent => false
@@ -228,9 +209,6 @@ test fn mtjade1_has_only_a_historical_observation_at_its_factory_address() -> Bo
   }
 }
 
-// CONTROL: two AmiMegaRac controllers with different observed and executed surfaces produce
-// different route standings. Same family: mtcollins1's executed request grounds its route; the most
-// mtjade1's Manager read can justify is a candidate. A family-keyed answer cannot pass.
 test fn two_megarac_controllers_with_different_surfaces_have_different_standings() -> Bool {
   match mtjade1_historical_rotation_route_observation() {
     Absent => false
@@ -245,10 +223,6 @@ test fn two_megarac_controllers_with_different_surfaces_have_different_standings
   }
 }
 
-// CONTROL: a Manager GET alone cannot construct an account-write route. The most the read justifies
-// is a candidate; the rotation Apply refuses it beside an exact approval of the rotation, and the
-// qualification classifier refuses it with an exact qualification approval because no live (or even
-// modeled) account write answered.
 test fn a_manager_get_alone_cannot_construct_an_account_write_route() -> Bool {
   match historical_route_observation_from_manager_read(read: read_mtjade1_recorded_manager_identity()) {
     Absent => false
@@ -264,17 +238,12 @@ test fn a_manager_get_alone_cannot_construct_an_account_write_route() -> Bool {
   }
 }
 
-// CONTROL: RouteUngrounded + operator approval of the rotation + an ordinary Apply -> refused, and
-// refused for the ROUTE. Positive control on the same fold, with the one real live-execution
-// carrier: mtcollins1's committed executed route with its exact approval is admitted.
 test fn an_ungrounded_route_with_rotation_approval_is_refused_and_a_grounded_one_is_admitted() -> Bool {
   let ungrounded = rotation_route_ungrounded(endpoint: mtcollins1_endpoint, firmware: mtcollins1_firmware)
   apply_verdict(standing: ungrounded, target: mtcollins1_endpoint, firmware: mtcollins1_firmware, approval_value: rotation_approval_for(s: ungrounded)) == "route-not-grounded"
     && apply_verdict(standing: mtcollins1_rotation_route_standing(), target: mtcollins1_endpoint, firmware: mtcollins1_firmware, approval_value: rotation_approval_for(s: mtcollins1_rotation_route_standing())) == "admitted"
 }
 
-// An IPMI route grounded on mtcollins1 does not authorize mtjade1 (at the address its capture names),
-// nor mtcollins1 at another build, nor a write approved under the route-qualification authority.
 test fn mtcollins1s_grounded_route_does_not_authorize_another_controller_build_or_authority() -> Bool {
   match mtjade1_historical_rotation_route_observation() {
     Absent => false
@@ -287,13 +256,6 @@ test fn mtcollins1s_grounded_route_does_not_authorize_another_controller_build_o
   }
 }
 
-// ── the qualification bootstrap, over the dry realization ───────────────────────────────────────
-
-// THE MODELED RUN CANNOT GROUND A PRODUCTION ROUTE (side-chat review of afcc512e9c, item 1). With a
-// candidate, the exact qualification approval and a completed, read-back modeled Set User Password,
-// the classifier says the run WOULD qualify -- and that verdict carries no standing. The candidate
-// stays a candidate, the ordinary rotation Apply still refuses it, and qualify_rotation_route, the
-// only construction of an executed grounding, has no live response to read and refuses.
 test fn a_modeled_run_would_qualify_but_grounds_nothing() -> Bool {
   let request = IpmiSetUserPassword { user: 3 }
   let candidate = lab_candidate(request: request)
@@ -310,9 +272,6 @@ test fn a_modeled_run_would_qualify_but_grounds_nothing() -> Bool {
     }
 }
 
-// THE RESPONSE IS BOUND TO ITS SUBJECT (item 2). A response made against controller A answers A: for
-// candidate B with the same request and B's exact approval it refuses; for candidate A it would
-// qualify.
 test fn a_response_for_another_controller_is_refused() -> Bool {
   let request = IpmiSetUserPassword { user: 3 }
   let b = candidate_at(endpoint: lab_endpoint_b, request: request)
@@ -321,9 +280,6 @@ test fn a_response_for_another_controller_is_refused() -> Bool {
     && modeled_verdict(candidate: a, approval_value: qualification_approval_for(standing: a, request: request), world: lab_world_with_user3(), answered: subject_at(endpoint: lab_endpoint, request: request)) == "would-qualify"
 }
 
-// REQUEST IDENTITY IS STRUCTURAL (item 3). Two Redfish account writes differing ONLY in the transport
-// operation's declaration field, or ONLY in the action shape, are different requests: unequal, with
-// different approval identities, and an approval for one does not entail the other.
 fn redfish_write(op_field: NonEmptyStr, action_field: NonEmptyStr) -> BmcAccountWriteRequest {
   RedfishAccountPasswordWrite {
     account: "root" as NonEmptyStr,
@@ -352,7 +308,6 @@ fn classify_names(candidate: BmcRotationRouteStanding, approval_value: ScopedAut
   }
 }
 
-// Every other way across refuses and keeps the candidate.
 test fn the_qualification_classifier_refuses_every_other_crossing() -> Bool {
   let ipmi = IpmiSetUserPassword { user: 3 }
   let right = qualification_approval_for(standing: lab_candidate(request: ipmi), request: ipmi)
@@ -364,8 +319,6 @@ test fn the_qualification_classifier_refuses_every_other_crossing() -> Bool {
     && modeled_verdict(candidate: lab_candidate(request: ipmi), approval_value: right, world: lab_world_with_user3(), answered: subject_at(endpoint: lab_endpoint, request: IpmiSetUserPassword { user: 4 })) == "response-for-another-subject"
 }
 
-// THE CITED ARM: a route grounded by a source cited for this build admits an Apply on that build and
-// refuses the same controller at another build.
 test fn a_cited_route_admits_apply_and_is_bound_to_its_build() -> Bool {
   let s = rotation_route_from_citation(
     endpoint: lab_endpoint,
@@ -378,11 +331,6 @@ test fn a_cited_route_admits_apply_and_is_bound_to_its_build() -> Bool {
     && apply_verdict(standing: s, target: lab_endpoint, firmware: bmc_firmware_release_identity_of_wire(family: AmiMegaRac, wire: "0.33" as NonEmptyStr), approval_value: rotation_approval_for(s: s)) == "another-build"
 }
 
-// ── the qualification effect's authorization, by executing the selection ────────────────────────
-
-// The census row for qualify_rotation_route is classified by EXECUTING select_authorization_pattern
-// over its stated characteristics: the selection returns the operator-approved capability, and the
-// row's realization (an operator grant read by read_bmc_write_approval) conforms to it.
 test fn the_qualification_effect_is_classified_operator_approved_and_conforms() -> Bool {
   let rows = filter(privileged_effect_registry, r => (r.site.module_path as String) == "gunbc.machine_intake.bmc_rotation_route" && (r.site.decl_name as String) == "admit_password_route_qualification")
   length(rows) == 1
@@ -394,10 +342,6 @@ test fn the_qualification_effect_is_classified_operator_approved_and_conforms() 
         && match site_verdict(row: r).conformance { Conforms => true  _ => false })
 }
 
-// AN APPROVAL IS BOUND TO ITS CONTROLLER, BUILD AND REQUEST (review 75181). mtcollins1's rotation
-// approval, reused for another controller's grounded route under the same authority, is a different
-// decision and refuses; the approval minted for that route's own identity is admitted; and a denial
-// is its own typed arm. Shown on a cited route, the grounded arm a witness may construct.
 test fn a_rotation_approval_for_one_controller_does_not_admit_another() -> Bool {
   let request = IpmiSetUserPassword { user: 3 }
   let lab = rotation_route_from_citation(
@@ -412,15 +356,10 @@ test fn a_rotation_approval_for_one_controller_does_not_admit_another() -> Bool 
     && apply_verdict(standing: lab, target: lab_endpoint, firmware: lab_firmware(), approval_value: denied) == "approval-denied"
 }
 
-// ── cut O1a-2: the channel-access request shape ─────────────────────────────────────────────────
-
 fn access_write(user: Int, channel: Int, privilege: IpmiChannelPrivilegeLimit) -> BmcAccountWriteRequest {
   IpmiSetUserPrivilegeLimit { access: ipmi_user_channel_access(channel: channel, user: user, privilege: privilege) }
 }
 
-// EVERY FIELD IS IN THE IDENTITY. Set User Access requests differing ONLY in the channel, ONLY in the
-// privilege limit, or ONLY in the user are different requests: unequal, and an approval for the base
-// request entails none of them.
 test fn channel_access_requests_differing_in_any_one_field_are_different_requests() -> Bool {
   let base = access_write(user: 2, channel: 2, privilege: IpmiPrivilegeNoAccess)
   let other_channel = access_write(user: 2, channel: 3, privilege: IpmiPrivilegeNoAccess)
@@ -438,10 +377,6 @@ test fn channel_access_requests_differing_in_any_one_field_are_different_request
     && classify_names(candidate: c_user, approval_value: qualification_approval_for(standing: c_user, request: base)) == "not-entailed"
 }
 
-// mtcollins1's channel-access route is a candidate on its CURRENT controller and build (0.45.3, not
-// the 0.32 its password route was executed on), naming the NON-DESTRUCTIVE qualifying request (the
-// managed account, user 3, re-asserted at ADMINISTRATOR on channel 1), with the public standard as its
-// only evidence. It is not grounded, and an Apply refuses it.
 test fn mtcollins1_channel_access_route_is_an_ungrounded_candidate_on_its_current_build() -> Bool {
   let s = mtcollins1_channel_access_route_standing()
   (s.endpoint.host as String) == "192.168.1.228"
@@ -458,9 +393,6 @@ test fn mtcollins1_channel_access_route_is_an_ungrounded_candidate_on_its_curren
     && apply_verdict(standing: s, target: s.endpoint, firmware: s.firmware, approval_value: rotation_approval_for(s: s)) == "route-not-grounded"
 }
 
-// THE MODELED CHANNEL-ACCESS RUN: the Set User Access transition sets exactly that (channel, user)
-// row, Get User Access reads it back, and the classifier says it would qualify -- with no standing.
-// A user the IPMI table does not hold is not completed.
 test fn a_modeled_channel_access_run_would_qualify_but_grounds_nothing() -> Bool {
   let request = access_write(user: 3, channel: 2, privilege: IpmiPrivilegeNoAccess)
   let candidate = lab_candidate(request: request)
@@ -475,9 +407,6 @@ test fn a_modeled_channel_access_run_would_qualify_but_grounds_nothing() -> Bool
     && refusal_of(world: lab_world_with_user3(), request: access_write(user: 9, channel: 2, privilege: IpmiPrivilegeNoAccess), approval_value: qualification_approval_for(standing: lab_candidate(request: access_write(user: 9, channel: 2, privilege: IpmiPrivilegeNoAccess)), request: access_write(user: 9, channel: 2, privilege: IpmiPrivilegeNoAccess))) == "not-completed"
 }
 
-// A GROUNDED ROUTE FOR ONE OPERATION DOES NOT ADMIT ANOTHER. mtcollins1's grounded Set User Password
-// route, on its own controller and build, with an exact approval of a Set User Access write, refuses
-// as another operation; the same route with an exact approval of a password write is admitted.
 test fn a_grounded_password_route_does_not_admit_a_channel_access_apply() -> Bool {
   let collins = mtcollins1_rotation_route_standing()
   let access = access_write(user: 2, channel: 2, privilege: IpmiPrivilegeNoAccess)
@@ -485,9 +414,6 @@ test fn a_grounded_password_route_does_not_admit_a_channel_access_apply() -> Boo
     && apply_verdict_for(standing: collins, target: mtcollins1_endpoint, firmware: mtcollins1_firmware, request: IpmiSetUserPassword { user: 3 }, approval_value: approved_bmc_write(standing: collins, request: IpmiSetUserPassword { user: 3 }, purpose: RotateCredential, attempt: "attempt-1" as NonEmptyStr)) == "admitted"
 }
 
-// The census row for qualifying the channel-access shape, classified by EXECUTING the selection over
-// its own characteristics (not the password row's): the selection returns the operator-approved
-// capability and the row's realization conforms.
 test fn the_channel_access_qualification_effect_is_classified_by_executing_the_selection() -> Bool {
   let rows = filter(privileged_effect_registry, r => (r.site.module_path as String) == "gunbc.machine_intake.bmc_rotation_route" && (r.site.decl_name as String) == "admit_privilege_limit_route_qualification")
   length(rows) == 1
@@ -499,12 +425,6 @@ test fn the_channel_access_qualification_effect_is_classified_by_executing_the_s
         && match site_verdict(row: r).conformance { Conforms => true  _ => false })
 }
 
-// THE LOCKOUT HAZARD IS UNPLANNABLE. On a grounded channel-access route (a cited one, the grounded
-// arm a witness may construct), closing user 2 on channel 2 with an exact approval of that write:
-// with no managed readback -> refused; with the managed account (user 3) read back at ADMINISTRATOR on
-// channel 2 in the approval's own attempt -> admitted; the same readback from another run, a readback
-// whose managed account IS the closed one, and a managed account at ADMINISTRATOR only on another
-// channel -> each refused with its own typed cause.
 fn lockout_verdict(readback: ManagedAdministratorReadback?) -> String {
   let request = access_write(user: 2, channel: 2, privilege: IpmiPrivilegeNoAccess)
   let route = rotation_route_from_citation(
@@ -539,8 +459,6 @@ fn lockout_verdict(readback: ManagedAdministratorReadback?) -> String {
   }
 }
 
-// Every readback below is minted by managed_administrator_readback_fixture IN THE CLAIM THAT CONSUMES IT:
-// the fixture admits exactly those claims, and no function here returns a readback or a standing.
 test fn a_channel_access_write_that_could_lock_out_every_administrator_is_unplannable() -> Bool {
   let admin_on_2 = [ipmi_user_channel_access(channel: 2, user: 3, privilege: IpmiPrivilegeAdministrator)]
   let admin_on_1 = [ipmi_user_channel_access(channel: 1, user: 3, privilege: IpmiPrivilegeAdministrator)]
@@ -551,9 +469,6 @@ test fn a_channel_access_write_that_could_lock_out_every_administrator_is_unplan
     && lockout_verdict(readback: Present { value: managed_administrator_readback_fixture(endpoint: lab_endpoint, firmware: lab_firmware(), attempt: "attempt-1" as AttemptIdentity, managed_user: 3, access: admin_on_1) }) == "not-administrator-on-channel"
 }
 
-// A READBACK FROM CONTROLLER A CANNOT UNLOCK A CLOSE ON CONTROLLER B, nor one from another build of the
-// same controller: the same readback that admits the close on its own controller and build refuses on
-// the route's controller B and on build 0.33.
 test fn a_readback_from_another_controller_or_build_does_not_unlock_a_close() -> Bool {
   let admin_on_2 = [ipmi_user_channel_access(channel: 2, user: 3, privilege: IpmiPrivilegeAdministrator)]
   lockout_verdict(readback: Present { value: managed_administrator_readback_fixture(endpoint: lab_endpoint_b, firmware: lab_firmware(), attempt: "attempt-1" as AttemptIdentity, managed_user: 3, access: admin_on_2) }) == "another-controller"
@@ -561,16 +476,12 @@ test fn a_readback_from_another_controller_or_build_does_not_unlock_a_close() ->
     && lockout_verdict(readback: Present { value: managed_administrator_readback_fixture(endpoint: lab_endpoint, firmware: lab_firmware(), attempt: "attempt-1" as AttemptIdentity, managed_user: 3, access: admin_on_2) }) == "admitted"
 }
 
-// A DUPLICATE (channel, user) RESULT REFUSES: an ADMINISTRATOR row beside a contradictory NO ACCESS row
-// for the same managed user and channel is not a unique reading.
 test fn a_duplicated_managed_readback_row_refuses() -> Bool {
   lockout_verdict(readback: Present { value: managed_administrator_readback_fixture(endpoint: lab_endpoint, firmware: lab_firmware(), attempt: "attempt-1" as AttemptIdentity, managed_user: 3, access: [
     ipmi_user_channel_access(channel: 2, user: 3, privilege: IpmiPrivilegeAdministrator),
     ipmi_user_channel_access(channel: 2, user: 3, privilege: IpmiPrivilegeNoAccess),
   ]) }) == "duplicate-row"
 }
-
-// ── THE PRE-WRITE QUALIFICATION ADMISSION (side-chat review of 7887d74ed2, item 1) ──────────────────
 
 fn prewrite_verdict(a: RouteQualificationRequestAdmission) -> String {
   match a {
@@ -591,10 +502,6 @@ fn prewrite_verdict(a: RouteQualificationRequestAdmission) -> String {
   }
 }
 
-// THE MTCOLLINS1 CANDIDATE CANNOT REACH A TRANSPORT CALL WITHOUT A CURRENT RECEIPT. With its exact
-// qualification approval and no managed-administrator readback, the privilege-limit entrypoint refuses
-// before any write: no AdmittedRouteQualificationRequest exists, and that sealed value is the only input
-// the live transport is permitted. The password entrypoint refuses the candidate as another operation.
 test fn the_mtcollins1_channel_access_candidate_cannot_issue_a_request_without_a_current_receipt() -> Bool {
   let s = mtcollins1_channel_access_route_standing()
   let exact = qualification_approval_for(standing: s, request: standing_request(s: s))
@@ -602,10 +509,6 @@ test fn the_mtcollins1_channel_access_candidate_cannot_issue_a_request_without_a
     && prewrite_verdict(a: admit_password_route_qualification(standing: s, approval: exact)) == "another-operation"
 }
 
-// THE POSITIVE, ON A LAB CANDIDATE WITH THE NON-DESTRUCTIVE SHAPE: re-asserting the managed account's
-// ADMINISTRATOR limit on channel 1, with the exact approval and a same-run readback showing it already
-// ADMINISTRATOR there, is admitted; the same with a readback from another controller refuses; and a
-// rotation approval refuses at the classifier.
 test fn the_prewrite_admission_admits_only_with_the_same_run_receipt() -> Bool {
   let request = access_write(user: 3, channel: 1, privilege: IpmiPrivilegeAdministrator)
   let c = lab_candidate(request: request)
@@ -615,8 +518,6 @@ test fn the_prewrite_admission_admits_only_with_the_same_run_receipt() -> Bool {
     && prewrite_verdict(a: admit_privilege_limit_route_qualification(standing: c, approval: exact, readback: Present { value: managed_administrator_readback_fixture(endpoint: lab_endpoint_b, firmware: lab_firmware(), attempt: "attempt-1" as AttemptIdentity, managed_user: 3, access: admin_on_1) })) == "another-controller"
     && prewrite_verdict(a: admit_privilege_limit_route_qualification(standing: c, approval: rotation_approval_for(s: c), readback: Present { value: managed_administrator_readback_fixture(endpoint: lab_endpoint, firmware: lab_firmware(), attempt: "attempt-1" as AttemptIdentity, managed_user: 3, access: admin_on_1) })) == "another-purpose"
 }
-
-// ── WHAT A QUALIFICATION GROUNDS: acceptance, and effect only when the run could tell ───────────────
 
 fn modeled_effect(candidate: BmcRotationRouteStanding, world: BmcWorld, request: BmcAccountWriteRequest) -> String {
   match classify_modeled_route_qualification(standing: candidate, approval: qualification_approval_for(standing: candidate, request: request), response: dry_route_qualification_request(world: world, subject: subject_at(endpoint: lab_endpoint, request: request), password: "unused").response) {
@@ -629,9 +530,6 @@ fn world_with_user3_admin_on_1() -> BmcWorld {
   bmc_ipmi_set_user_access(world: lab_world_with_user3(), access: ipmi_user_channel_access(channel: 1, user: 3, privilege: IpmiPrivilegeAdministrator)).world
 }
 
-// THE IDEMPOTENT QUALIFYING REQUEST GROUNDS ACCEPTANCE ONLY. Re-asserting a value already present reads
-// back identically whether applied or ignored: the modeled run reports accepted-only. The same request
-// against a world where the value differed beforehand reports the effect observed.
 test fn an_idempotent_qualifying_write_grounds_acceptance_only() -> Bool {
   let request = access_write(user: 3, channel: 1, privilege: IpmiPrivilegeAdministrator)
   let c = lab_candidate(request: request)
@@ -639,9 +537,6 @@ test fn an_idempotent_qualifying_write_grounds_acceptance_only() -> Bool {
     && modeled_effect(candidate: c, world: lab_world_with_user3(), request: request) == "observed"
 }
 
-// AN ACCEPT-ONLY GROUNDING DOES NOT ADMIT THE CLOSING WRITE. A grounded privilege-limit route whose
-// effect was unobserved, with an exact approval of closing user 2 on channel 2 and a valid same-run
-// managed-administrator readback, refuses as effect-unobserved; the same with EffectObserved is admitted.
 fn closing_verdict(route: BmcRotationRouteStanding, readback: ManagedAdministratorReadback?) -> String {
   let close = access_write(user: 2, channel: 2, privilege: IpmiPrivilegeNoAccess)
   match admit_rotation_apply(
@@ -665,11 +560,6 @@ test fn an_accept_only_grounding_does_not_admit_the_closing_write() -> Bool {
     && closing_verdict(route: rotation_route_executed_fixture(endpoint: lab_endpoint, firmware: lab_firmware(), request: qualifying, receipt: lab_surface_receipt, effect: EffectObserved), readback: readback) == "admitted"
 }
 
-// THE NON-DESTRUCTIVE QUALIFICATION RE-ASSERTS THE MANAGED ACCOUNT'S OWN CURRENT VALUE (side-chat review
-// of 6d277411fd, item 2). For the target (user 3, channel 1, ADMINISTRATOR): a receipt for managed user 4
-// -- ADMINISTRATOR on channel 1, and even carrying an ADMINISTRATOR row for user 3 -- issues no request,
-// refused only because the target is not the managed account; a receipt for user 3 whose channel-1 row
-// is OPERATOR issues none; user 3's exact current ADMINISTRATOR reading is admitted.
 test fn the_idempotent_qualification_requires_the_target_pair_to_already_hold_the_value() -> Bool {
   let request = access_write(user: 3, channel: 1, privilege: IpmiPrivilegeAdministrator)
   let c = lab_candidate(request: request)
@@ -678,8 +568,6 @@ test fn the_idempotent_qualification_requires_the_target_pair_to_already_hold_th
     && prewrite_verdict(a: admit_privilege_limit_route_qualification(standing: c, approval: exact, readback: Present { value: managed_administrator_readback_fixture(endpoint: lab_endpoint, firmware: lab_firmware(), attempt: "attempt-1" as AttemptIdentity, managed_user: 3, access: [ipmi_user_channel_access(channel: 1, user: 3, privilege: IpmiPrivilegeOperator)]) })) == "not-administrator-on-channel"
     && prewrite_verdict(a: admit_privilege_limit_route_qualification(standing: c, approval: exact, readback: Present { value: managed_administrator_readback_fixture(endpoint: lab_endpoint, firmware: lab_firmware(), attempt: "attempt-1" as AttemptIdentity, managed_user: 3, access: [ipmi_user_channel_access(channel: 1, user: 3, privilege: IpmiPrivilegeAdministrator)]) })) == "admitted"
 }
-
-// ── the operator's go is read once, from the grant (gunbc.auth.approval_gate route) ────────────────
 
 fn cited_password_route_at(endpoint: BmcControllerEndpoint) -> BmcRotationRouteStanding {
   rotation_route_from_citation(
@@ -694,10 +582,6 @@ fn password_go(standing: BmcRotationRouteStanding, purpose: BmcAccountWritePurpo
   approved_bmc_write(standing: standing, request: IpmiSetUserPassword { user: 3 }, purpose: purpose, attempt: "attempt-1" as NonEmptyStr)
 }
 
-// A GRANT IS ITS OWN SUBJECT'S GO. A grant decided for the lab controller whose subject was then
-// edited to name another controller -- its intent hash still the lab controller's -- is refused as a
-// grant whose intent is not its subject, not read as the other controller's go. The unedited grant,
-// presented against the other controller, is the subject refusal; against its own, it is admitted.
 test fn a_grant_whose_subject_was_edited_after_the_decision_is_refused() -> Bool {
   let request = IpmiSetUserPassword { user: 3 }
   let lab = cited_password_route_at(endpoint: lab_endpoint)
@@ -726,12 +610,6 @@ test fn a_grant_whose_subject_was_edited_after_the_decision_is_refused() -> Bool
     && apply_verdict(standing: lab, target: lab_endpoint, firmware: lab_firmware(), approval_value: decided) == "admitted"
 }
 
-// THE PURPOSE IS PART OF WHAT WAS APPROVED, AND EACH PURPOSE COVERS ONLY ITSELF. On one grounded route: a
-// RotateCredential go admits the rotation Apply; QualifyRoute and QualifyByRotation gos are refused as
-// another purpose. On one candidate: a QualifyRoute go admits the qualification request; RotateCredential
-// and QualifyByRotation gos are refused. QualifyByRotation is read only by admit_forced_first_rotation,
-// which also needs the forced-change state (test.claim.machine_intake
-// machine_intake_bmc_forced_first_rotation_witness). A pending request is not a go.
 test fn each_purpose_covers_exactly_what_it_names() -> Bool {
   let request = IpmiSetUserPassword { user: 3 }
   let grounded = cited_password_route_at(endpoint: lab_endpoint)
@@ -749,12 +627,6 @@ test fn each_purpose_covers_exactly_what_it_names() -> Bool {
     && prewrite_verdict(a: admit_password_route_qualification(standing: candidate, approval: password_go(standing: candidate, purpose: RotateCredential))) == "another-purpose"
 }
 
-// ── the approved scope is the write's own (review of gunbc#15317, P1) ─────────────────────────────────
-//
-// THE REAL ROUTE, END TO END: the production request (bmc_account_write_authorization_request), the
-// approval gate (gunbc.auth.approval_gate approval_gate_from_poll) over the operator's approved decision for
-// that request's revision, and the BMC admission (admit_rotation_apply) over the grant the gate derives.
-
 fn lab_password_request() -> AuthorizationRequest<BmcAccountWriteApproval>? {
   bmc_account_write_authorization_request(
     escalation_id: "attempt-1" as NonEmptyStr,
@@ -766,7 +638,6 @@ fn decision_for(r: AuthorizationRequest<BmcAccountWriteApproval>) -> PollApprove
   PollApproved { revision: request_revision_of(request: r), decided_by: "operator" as NonEmptyStr, decided_at: "2026-10-03T00:00:00Z", execute_by: "2026-10-03T00:15:00Z" }
 }
 
-// The verdict of the real gate over `decision` and `presented`, then of the BMC admission over its grant.
 fn gate_then_apply(decision: PollApproved, presented: AuthorizationRequest<BmcAccountWriteApproval>) -> String {
   match approval_gate_from_poll(poll: decision, request: presented, observed_at: "2026-10-03T00:01:00Z") {
     GateRefused { cause: _ } => "gate-refused"
@@ -775,8 +646,6 @@ fn gate_then_apply(decision: PollApproved, presented: AuthorizationRequest<BmcAc
   }
 }
 
-// The same request with other scopes; the intent hash is left as decided, or re-taken over the framed text
-// with the new scopes.
 fn with_scopes(r: AuthorizationRequest<BmcAccountWriteApproval>, scopes: List<AuthorizationScope>, reframe: Bool) -> AuthorizationRequest<BmcAccountWriteApproval> {
   let reframed = match intent_frame_head(schema: bmc_account_write_intent_schema, scopes: scopes) {
     Absent => r.intent_hash
@@ -801,8 +670,6 @@ fn lab_ipmi_scope(path: List<String>, verb_execute: Bool, action: String) -> Aut
   }
 }
 
-// POSITIVE CONTROL: the production request's own scopes are nonempty and are the write's; the operator's
-// decision for it passes the real gate and the BMC admission admits the grant.
 test fn the_real_gate_grant_for_the_production_request_is_admitted() -> Bool {
   match lab_password_request() {
     Absent => false
@@ -810,11 +677,6 @@ test fn the_real_gate_grant_for_the_production_request_is_admitted() -> Bool {
   }
 }
 
-// THE RED (P1): a request reconstructed with a broader resource (the parent of the account row), another
-// action, or another verb, under the decided revision, passes the gate -- whose grant takes the presented
-// request's scopes -- and the BMC admission refuses it, because its scopes are not the write's own. With
-// the hash re-taken over the changed scopes, the old decision does not even reach the admission: the gate
-// refuses it as another intent. A fresh approval of the original request is admitted (above).
 test fn a_decision_admits_no_request_with_other_scopes() -> Bool {
   let parent = lab_ipmi_scope(path: ["user"], verb_execute: false, action: "ipmi.user.password.set")
   let other_action = lab_ipmi_scope(path: ["user", "3", "password"], verb_execute: false, action: "ipmi.user.delete")
@@ -833,12 +695,6 @@ test fn a_decision_admits_no_request_with_other_scopes() -> Bool {
   }
 }
 
-// AN APPROVAL ENTAILS ONLY ITS EXACT WRITES (side-chat review of #15354). Entailment is
-// account_write_request_eq, which compares every argument (user; channel, user and privilege; account and
-// both declarations), NOT account_write_request_same_operation, the route's operation-shape relation. So
-// over a route that grounds the IPMI password operation, a go for user 3 admits user 3 and does not entail
-// user 4; and a qualification go for Redfish root's password write does not entail admin's, while root's own
-// candidate passes the approval under it (and stops only at the absent response: "unrealized").
 test fn an_approval_entails_only_its_exact_writes() -> Bool {
   let grounded = cited_password_route_at(endpoint: lab_endpoint)
   let go_user_3 = password_go(standing: grounded, purpose: RotateCredential)

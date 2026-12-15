@@ -6,32 +6,6 @@ import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdic
 import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
 import std.process { ProcessExit }
 
-// THE ATTEMPT STORES OF THE attempt_lifecycle FAMILY ARE MINTED FROM THEIR DECLARATIONS AND CANNOT BE SPELLED OR
-// MINTED FROM A PATH, as the claim store is (test.claim.slot_store_seal_witness).
-// gunbc.roadmap.roadmap_session_attempt_slots_root SessionAttemptSlotsStore, gunbc.dispatch_credential_acquisition
-// CredentialAcquisitionStore and gunbc.compute.compute_attempt_slots_root ComputeSeatStore are sole_constructor, each
-// built in one place from the instance (and, for a seat, the typed seat) alone, the root derived there from its own
-// declaration. For each store, every RED hands the compiler a module outside the defining file and asserts the
-// refusal on the real acceptance path:
-//   * a forged store literal, a forged cast, and a store built around a LITERAL PATH (file_slot_store over a root
-//     the fixture wrote) -- each EXACTLY ONE SoleConstructorViolation on the store's own subject;
-//   * the store's mint handed a path, and another family member's handle returned where this store is required --
-//     each at least one blocking diagnostic beyond a baseline importing the same closure
-//     (gunbc.compile_diagnostic_census cancels the shared closure).
-// One EXPECTING-RED probe per store records what is accepted today: a root read out of the store (`c.slots.root`),
-// because a sole_constructor record's field reads are not module-private. It is the second route of the declared
-// residual gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module, as
-// test.claim.slot_store_seal_witness a_root_is_readable_through_a_claim_store_today is for the claim store; each
-// goes red, and is then inverted into that wall's RED, in the change that makes a sealed record's fields readable
-// only by its declaring module.
-// The GREEN per store is the lawful route, the store's own mint into a consumer, which adds no blocking diagnostic
-// and draws no seal violation on the store or on SlotStore. NOT witnessed, because it is not expressible: a store
-// minted for instance A refused where B is required (one type for both). Seal residuals: variant construction
-// (test.claim.sole_constructor_completeness_audit_probe f13) and parameter defaults (f19), so no store record is
-// generic or a variant arm.
-// The credential store also binds the instance root of its Cursor runtime directory: recovery and the seal take
-// no root beside the store, and a store re-spelled over one store's slots and another root is a forged literal.
-
 fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
   blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
 }
@@ -164,10 +138,6 @@ test fn the_lawful_credential_store_mint_is_admitted() -> ProcessExit {
   ])
 }
 
-// THE CREDENTIAL STORE CARRIES THE INSTANCE ROOT ITS CURSOR RUNTIME ROOT IS DERIVED UNDER, so the records a
-// recovery reads and the directory it observes and removes cannot come from two instances: a store re-spelled
-// with store A's slots and another root B is a forged literal, and neither recovery nor the seal accepts a root
-// beside the store. The positive control is the same two calls through the store alone.
 test fn a_credential_store_pairing_one_stores_slots_with_another_root_is_refused_at_compile() -> ProcessExit {
   census_exit(census_verdict(census: seal_violations(source: credential_store_ab_source, subject: "CredentialAcquisitionStore"), holds: fn(n) { n == 1 }))
 }
@@ -218,14 +188,6 @@ test fn the_lawful_compute_store_mint_is_admitted() -> ProcessExit {
     census_verdict(census: seal_violations(source: compute_lawful_source, subject: "SlotStore"), holds: fn(n) { n == 0 }),
   ])
 }
-
-// THE THIRD ROUTE, ONE EXPECTING-RED PROBE PER STORE, as test.claim.slot_store_seal_witness
-// a_claim_store_over_a_chosen_instance_root_is_accepted_today is for the claim store: a foreign module builds a
-// HostDashboardInstance over a root it chose (gunbc.roadmap.roadmap_dashboard_instance isolated_dashboard_instance is
-// public and takes any path), mints the store from it and hands it to its consumer -- ACCEPTED, with no blocking
-// diagnostic beyond the same closure and no seal violation. Each seal fixes WHERE in an instance its store lives, not
-// WHICH instance. Route 3 of gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module;
-// each probe goes red, and is then inverted into that wall's RED, in the change that seals or admits the instance.
 
 test fn a_session_store_over_a_chosen_instance_root_is_accepted_today() -> ProcessExit {
   census_verdict_all(verdicts: [

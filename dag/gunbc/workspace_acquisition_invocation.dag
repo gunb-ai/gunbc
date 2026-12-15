@@ -27,8 +27,6 @@ import extdeps.linux.proc_stat { proc_stat_path }
 import extdeps.languages.json.emit { serialize_json, json_object, json_kv, json_string }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field_string, json_field_value }
 
-// THE ONE DECLARATION OF THE ACQUISITION JOURNAL SLOT FAMILIES: the actor election slot and the protocol marker
-// slot (see WorkspaceAllocationSlotsDeclaration for the shape). Both keys derive from it.
 type WorkspaceAcquisitionSlotsDeclaration { actor_member: NonEmptyStr, protocol_member: NonEmptyStr }
 
 data workspace_acquisition_slots: WorkspaceAcquisitionSlotsDeclaration = WorkspaceAcquisitionSlotsDeclaration {
@@ -36,16 +34,12 @@ data workspace_acquisition_slots: WorkspaceAcquisitionSlotsDeclaration = Workspa
   protocol_member: "workspace-acquisition-protocol" as NonEmptyStr,
 }
 
-// THE ACQUISITION JOURNAL STORE, SEALED: workspace_acquisition_store is the one mint (binding in, members from the declaration, no path).
 type WorkspaceAcquisitionStore sole_constructor { binding: FabricStorageBinding, actor_member: NonEmptyStr, protocol_member: NonEmptyStr }
 
 fn workspace_acquisition_store(binding: FabricStorageBinding) -> WorkspaceAcquisitionStore {
   WorkspaceAcquisitionStore { binding: binding, actor_member: workspace_acquisition_slots.actor_member, protocol_member: workspace_acquisition_slots.protocol_member }
 }
 
-// The environment identifier is accepted only when the manager identifies this interpreter as
-// the selected controller's MainPID. An inherited or caller-supplied identifier is insufficient.
-// The run it names is completed with the boot id and boot start read from the host, never supplied.
 fn workspace_current_acquisition_invocation(plan: WorkspaceReservationPlan) -> UnitRunIdentity?
   uses fs: Filesystem
 {
@@ -74,8 +68,6 @@ fn workspace_current_acquisition_invocation(plan: WorkspaceReservationPlan) -> U
   } }
 }
 
-// One immutable actor record per exact reservation plan precedes the hold effect. A restart
-// may observe the hold, but cannot impersonate the old actor or repeat a possibly queued CAS.
 fn workspace_acquisition_actor_admits(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan) -> Bool
   admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_apply_recorded_plan")]
 {
@@ -100,8 +92,6 @@ fn workspace_acquisition_actor_admits(store: WorkspaceAcquisitionStore, plan: Wo
   }
 }
 
-// Winning against actor election proves no admitted actor can ever issue this plan's hold effect.
-// An existing actor, unreadable journal, or any other value retains the acquisition obligation.
 fn workspace_cancel_unelected_actor(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan) -> Bool
   admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_settle_unelected_retirement")]
 {
@@ -125,8 +115,6 @@ fn workspace_acquisition_protocol_key(store: WorkspaceAcquisitionStore, plan: Wo
   concat(concat(store.protocol_member as String, "-"), serialize_content_hash(hash: content_hash_of_value(value: serialize_json(v: workspace_reservation_plan_json(plan: plan)) as NonEmptyStr)) as String) as NonEmptyStr
 }
 
-// Legacy Acquiring rows predate actor election. Only a new Recorded transition may install this
-// marker, before its owner CAS, so absence of a legacy journal never becomes proof of no effect.
 fn workspace_establish_actor_protocol(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan) -> Bool
   admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_begin_acquisition")]
 {
@@ -150,7 +138,6 @@ fn workspace_acquisition_actor_key(store: WorkspaceAcquisitionStore, plan: Works
   concat(concat(store.actor_member as String, "-"), serialize_content_hash(hash: content_hash_of_value(value: serialize_json(v: workspace_reservation_plan_json(plan: plan)) as NonEmptyStr)) as String) as NonEmptyStr
 }
 
-// The recorded actor slot, read as a value: the exact generation is what any replacement fences on.
 type WorkspaceRecordedActor
   = RecordedActorAbsent
   | RecordedActorInvocation { generation: CasGeneration, run: UnitRunIdentity }
@@ -188,15 +175,11 @@ fn workspace_recorded_actor_decode(generation: CasGeneration, wire: String) -> W
   }
 }
 
-// Whether the recorded actor's invocation can still issue a hold effect, as read from the slot.
 type WorkspacePriorActorStanding
   = PriorActorRunning
   | PriorActorTerminal
   | PriorActorUnobservable { reason: NonEmptyStr }
 
-// The slot unit's current run, read once by the effectful caller and supplied to the takeover so
-// the decision is a function of what was observed. If the unit now carries another run (or none),
-// the recorded actor's process has ended and can issue no further hold effect.
 fn workspace_slot_invocation_reading(plan: WorkspaceReservationPlan) -> UnitInvocationObservation
   uses fs: Filesystem
 {
@@ -211,8 +194,6 @@ fn workspace_slot_invocation_reading(plan: WorkspaceReservationPlan) -> UnitInvo
   }
 }
 
-// The unit the elected actor runs in: the slot's unit instance. An observation of any other unit, or of another
-// manager, is a foreign subject for this holder (unit_invocation_holder_liveness).
 fn workspace_slot_unit(plan: WorkspaceReservationPlan) -> NonEmptyStr {
   microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: workspace_reservation_plan_reservation(plan: plan).slot)) as NonEmptyStr
 }
@@ -225,8 +206,6 @@ fn workspace_prior_actor_standing(recorded: UnitRunIdentity, plan: WorkspaceRese
   }
 }
 
-// Replace a terminal actor with this invocation, fenced on the exact recorded generation: of two
-// concurrent replacements only one commits, so only one can go on to issue the hold CAS.
 fn workspace_rearm_actor(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan, generation: CasGeneration, invocation: UnitRunIdentity) -> Bool
   admit_callers: [
     decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_take_over_recorded"),
@@ -238,11 +217,6 @@ fn workspace_rearm_actor(store: WorkspaceAcquisitionStore, plan: WorkspaceReserv
   workspace_actor_slot_replace(store: store, plan: plan, generation: generation, wire: wire)
 }
 
-// Cancel a terminal actor of a retired acquisition, fenced the same way; the tombstone names the
-// invocation it ended so a late reader can attribute the cancellation.
-// Admitted caller: workspace_take_over_recorded holds the decision that selects this effect. TakeoverCancelActor
-// is reached only from PriorActorTerminal (an observed termination of the recorded holder's own unit run, with no hold)
-// under the Retire intent; an unobservable or legacy standing retains and never reaches here.
 fn workspace_cancel_elected_actor(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan, generation: CasGeneration, prior_wire: NonEmptyStr) -> Bool
   admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_take_over_recorded")]
 {

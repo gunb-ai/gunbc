@@ -46,13 +46,6 @@ import v1.compiler.infer_resolve {
   is_user_generic_use_site, resolve_generic_use_decl
 }
 
-// THE ONE SLOT AUTHORITY: the declaration's own parameter slots, in order, bound to the use
-// site's written type arguments. The declaration is PASSED IN by every caller -- each caller
-// obtained it from an existing identity authority (a recorded reference, a resolve, the
-// recorded link), never by re-deciding a name here: re-resolving the name at this point made
-// the binding silently empty when the use-site environment could not name the declaration
-// (an imported producer's bare head is not nameable at the client), and an empty binding left
-// every later reader on the declaration's own parameter.
 fn generic_use_slot_bindings(scrut_node: Node, decl: Node, env: TypeEnv) -> Map<String, Node> {
   fold(decl.params |> enumerate, init: empty_map(), f: (acc, pair) =>
     let slot = generic_param_name_at(n: pair.second, source_indices: env.source_indices)
@@ -63,14 +56,6 @@ fn generic_use_slot_bindings(scrut_node: Node, decl: Node, env: TypeEnv) -> Map<
   )
 }
 
-// The scrutinee of a pattern is the use site's type, so a generic coproduct use is expanded from its
-// declaration with the use site's type arguments bound to the declaration's own slots (the call the
-// qualified head and expand_scrut_from_type_name already make). The node reached through the use's
-// `inferred` link is the callee's DECLARED return type: its fields name the callee's type parameters,
-// which can share a spelling with the coproduct's own slot, so rewriting that node would bind twice.
-// A type argument arrives as a use-site node whose NAME is read off the span of the callee's declared
-// slot, so it is followed to the type it resolved to before it is bound: the bound node must name what
-// it is, because every later reader (field access, method lookup) asks the node's own name.
 fn instantiate_scrutinee_expansion(use_site: Node, expanded: Node, env: TypeEnv) -> Node {
   let is_generic_coproduct_use = use_site.connective == NoConnective && use_site.children |> count > 0 && expanded.connective == Disj
   if is_generic_coproduct_use {
@@ -174,12 +159,6 @@ fn expand_scrut_from_type_name(scrut_node: Node, env: TypeEnv) -> Node {
   }
 }
 
-// See the call site for the ruling. Reads the scrutinee's OWN recorded reference, requires the
-// resolved-shape parametric coproduct (Disj, params == written arity > 0, variants present),
-// follows each written argument through its resolved link (a recorded application carries the
-// declaration slot NAME with the resolved type behind `inferred`), and asks the instantiated
-// structural for this arm's child. Declines (none) everywhere the caller should keep the
-// declaration-form fallback.
 fn instantiate_qualified_arm_from_use_site(scrut_node: Node, variant_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Node? {
   if scrut_node.connective != NoConnective || (scrut_node.children |> count) == 0 { none }
   else {
@@ -214,14 +193,6 @@ fn expand_scrut_type_for_variant_lookup(scrut_node: Node, env: TypeEnv) -> Node 
   let is_witness = is_witness_type_name(name: name)
   let is_optional = scrut_node.return_cardinality == CardOptional
   if is_optional || is_disj || is_witness {
-    // THE EXPANSION KEEPS WRITTEN APPLICATIONS RAW BY CONTRACT. Its consumers depend on the raw
-    // form: the optional-cardinality fixtures match OWN arms over a stamped applied scrutinee, the
-    // fn-scrutinee arms bind their own coproduct, the witness selectors answer from the
-    // declaration -- instantiating here was measured to refuse them (2 blocking matrix rows and
-    // collateral container-arity refusals in the seed's own modules). Instantiation of the ONE
-    // shape that needs it -- a QUALIFIED arm whose identity gate passed and whose variant is not
-    // found in the scrutinee's own structural -- happens at that lookup's silent fallback, below,
-    // through the same authorities (recorded reference + the one slot authority).
     scrut_node
     } else {
     match scrut_node.inferred {
@@ -279,9 +250,6 @@ fn synthesize_witness_violates_variant(scrut: Node) -> Node {
   Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "Violates", span: scrut.span, ident_span: Present { value: kernel_span(name: "Violates") }, children: [diagnostic_field], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
 }
 
-// Binding consumes the nominal application; structural pattern lookup expands it
-// separately in resolve_pattern_subject. Peeling here discards generic arguments.
-// Inspect inferred links only to retain the existing blocked-error propagation.
 fn pattern_subject_from_node(n: Node) -> PatternSubject {
   let is_error = if n.inferred != none { is_compiler_error(inferred: n.inferred.value) } else { false }
   if is_error {
@@ -343,10 +311,6 @@ fn constructor_owner_is_std_optional(owner: Node, env: TypeEnv) -> Bool {
   }
 }
 
-// THE SCRUTINEE'S std.optional IDENTITY, CARRIER FIRST. An applied or aliased scrutinee can carry
-// Node.declaration where the span-matching derivation is blind (use-site span), so the carrier is
-// consulted before the declaring derivation; neither answering is NOT std.optional -- under the
-// series rule this question is identity, never the authored spelling.
 fn scrutinee_is_std_optional_identity(n: Node, env: TypeEnv) -> Bool {
   match n.declaration {
     Present { value: d } => declaration_is_std_optional(d: d)
@@ -376,30 +340,6 @@ fn variant_not_found_result(scrut: Node, variant_name: String, site: SourceSpan,
   )
 }
 
-// A qualified pattern head must bind what the bare spelling binds. The dotted
-// branch answers from the SYMBOL INDEX, which returns the coproduct's
-// DECLARATION -- uninstantiated -- while the bare branch answers from the
-// scrutinee, which carries the instantiation. So a bare `Ok { value: r }` bound
-// r to the scrutinee's type ARGUMENT and the qualified spelling of the same
-// pattern bound it to the declaration's type PARAMETER, so every field read off
-// r reported no such field on type 'T'. Measured on a two-function probe whose
-// only difference is the spelling of the head.
-//
-// The index lookup still runs first and still decides ADMISSION: a head naming
-// a variant of some other coproduct misses there exactly as before. What changes
-// is where the bound NODE comes from once admission succeeds -- the scrutinee
-// when it carries that variant; a coproduct or T? scrutinee that does not refuses,
-// and only a scrutinee the lookup did not expand takes the declaration.
-// A QUALIFIED CONSTRUCTOR HEAD MUST BIND THE SCRUTINEE'S OWN DECLARATION. The author of a full path
-// asked for identity, so neither a leaf match nor a missing identity is an answer: a head with no
-// declaring identity refuses, and a scrutinee with no declaring identity (a type parameter) facing a
-// qualified arm refuses too -- measured population 0 across the 5 std closures and the #17456 witness
-// roster (every qualified arm there sits on a concrete declaration: LiteralSourceKind, Signedness,
-// and the Optional-shaped arms below), so nothing legitimate reaches the refusal. The one admitted
-// disagreement is #17456's repaired sugar: canonical std.optional::Optional constructors (identity,
-// via constructor_owner_is_std_optional -- not the leaf spelling) at an optional-cardinality
-// scrutinee; that population binds as Present/Absent sugar, exactly as the branch below implements.
-// Bare arms keep today's leaf path; that population belongs to the later import-cut slices.
 fn qualified_head_identity_agrees(resolved: Node, scrut_node: Node, variant_name: String, env: TypeEnv) -> Bool {
   let expanded = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
   let leaf = qualified_last_segment(name: variant_name)
@@ -411,11 +351,6 @@ fn qualified_head_identity_agrees(resolved: Node, scrut_node: Node, variant_name
   } else {
     match declaration_ref_of_declaration_node(decl: resolved, source_indices: env.source_indices, env: env) {
       Present { value: head_ref } =>
-        // THE SCRUTINEE'S CARRIED IDENTITY FIRST. An applied generic record (Box<Int>) carries its
-        // declaration with the USE-SITE span, so the span-matching derivation cannot see it; the
-        // carrier is what resolution recorded. Only when no identity is carried does the declaring
-        // derivation run, and a scrutinee with neither refuses -- an absent identity is a refusal,
-        // never a fallback to leaf matching.
         match scrut_node.declaration {
           Present { value: scrut_ref } => declaration_ref_eq(a: head_ref, b: scrut_ref)
           Absent =>
@@ -440,8 +375,6 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
       if contains(variant_name, ".") {
         match symbol_index_lookup(index: env.symbol_index, qualified_name: variant_name) {
           Present { value: resolved } =>
-            // QUALIFIED CONSTRUCTOR HEADS BIND BY DECLARATION IDENTITY, not by spelling (helper below;
-            // gunbc.declaration-identity-switchover, manager rulings on (a)).
             if !qualified_head_identity_agrees(resolved: resolved, scrut_node: scrut_node, variant_name: variant_name, env: env) {
               variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
             } else if (resolved.connective == Disj) {
@@ -463,26 +396,6 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
                         if expanded_scrut.connective == Disj {
                           variant_not_found_result(scrut: expanded_scrut, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
                         } else {
-                          // THE SILENT FALLBACK BINDS THE ARM FROM THE USE SITE, NOT THE DECLARATION.
-                          // Returning `variant_child` here answers from the declaration's own
-                          // un-instantiated body: measured, a match over an imported producer's
-                          // `Witness<Bool>` bound the arm payload as the declaration's parameter C
-                          // (and the accepted twin shows the condition position then admits it). The
-                          // scrutinee is a written application whose recorded reference selects the
-                          // declaration (no lookup by name -- the head imported by the producer is
-                          // not nameable at the client); when that reference resolves to a
-                          // resolved-shape parametric coproduct of matching arity, the arm is read
-                          // from the declaration instantiated under the USE-SITE arguments, through
-                          // the same authorities the qualified-name path uses: the recorded reference
-                          // (`declaration_node_of_ref`), written arguments followed through their
-                          // resolved links, and the one expansion authority `expand_scrut_from_decl`
-                          // (slots via `generic_use_slot_bindings`, which now takes the declaration
-                          // from its caller instead of re-resolving a name and silently binding
-                          // nothing). Anything else -- unstamped, no reference, non-coproduct,
-                          // arity mismatch, or no instantiated child under this arm -- keeps the
-                          // `variant_child` fallback exactly as before: OWN arms over any scrutinee
-                          // still bind from their own declaration, which is what the optional-cardinality
-                          // and fn-scrutinee fixtures measure.
                           match instantiate_qualified_arm_from_use_site(scrut_node: scrut_node, variant_name: variant_name, env: env, source_indices: source_indices) {
                             Present { value: inst_child } => node_lookup_resolved(node: inst_child)
                             Absent => node_lookup_resolved(node: variant_child)
@@ -494,9 +407,6 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
                   variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
               }
             } else if field_binding_count == 0 {
-              // WRONG-KIND HEAD: a qualified arm whose head resolves to a non-variant declaration and
-              // carries no field bindings is not a record destructure; it is a constructor written
-              // under a kind that has no constructors. Refuse, where today it passed through.
               variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
             } else {
               node_lookup_resolved(node: resolved)
@@ -510,11 +420,6 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
       if scrut_node.connective == NoConnective && scrut_node.children |> count == 0 && scrut_opt == false {
         node_lookup_failed(diagnostics: [])
       } else {
-        // THE CANONICAL OPTIONAL IS IDENTIFIED BY DECLARATION IDENTITY (the kernel mint's own ref,
-        // read through the scrutinee's declaring declaration), never by the leaf spelling "Optional":
-        // a foreign declaration named Optional is not the canonical carrier and must be matched
-        // against its OWN constructors (manager ruling on (a), adjustment 2 -- this mirrors
-        // constructor_owner_is_std_optional, which already reads identity).
         let scrut_is_canonical_optional = match declaration_ref_of_declaration_node(decl: scrut_node, source_indices: source_indices, env: env) {
           Present { value: d } => declaration_is_std_optional(d: d)
           Absent => false
@@ -574,45 +479,11 @@ fn lookup_field_in_variant(variant: PatternSubject, field_name: String, module_n
   }
 }
 
-// THE KEY IS APPLIED TO BOTH SIDES OR IT IS NOT AN IDENTITY. This is the seed's incumbent
-// variant-name identity -- the same bare leaf that symbol_index.global_bare is keyed on and that
-// qualified_last_segment joins on throughout infer -- and it must key the DECLARED constructor
-// exactly as it keys the pattern. It was authored symmetrically; the nested-pattern matrix rewrite
-// kept the pattern-side application and dropped the two declaration-side ones, after which a
-// declared arm carrying a dotted authored name could be covered by no pattern spelling at all and
-// was reported missing under its dotted name. Every coverage comparison in the fold routes through
-// pattern_matches_constructor, so keying both operands there is the whole of the matching repair;
-// the absent-constructor witness cell carries the key separately because it names the gap.
-//
-// WHAT A LEAF-KEYED IDENTITY STILL LEAVES OPEN, so it does not stall untracked (gunbc.design_argument::guarantee_ladder (no untracked stall)):
-// two variants sharing a leaf name under different containment collide on one key. That is the
-// namespace program's class, not this one's, and it is not narrowed here. Its trigger is the
-// scope-carrying binding cutover answering by execution; this function is that cutover's consumer.
 fn variant_pattern_coverage_key(name: String) -> String {
   let segs = split(name, separator: ".")
   if segs |> count == 0 { name } else { fold(segs, init: "", f: (_, seg) => seg) }
 }
 
-// VARIANT LOOKUP IS THE SAME IDENTITY QUESTION AS COVERAGE, so it is keyed by the same function on
-// both sides. The three variant-lookup sites in lookup_variant_in_type each compared a name against
-// a child's RAW authored name: the qualified branch reduced only the pattern, and the bare branch
-// reduced neither, so a bare arm could not resolve against a child declared under a dotted authored
-// name and refused with VariantNotFound -- the coverage defect one function up, one layer down.
-// Unlike the coverage key that is a lost symmetry, this asymmetry is as old as the function.
-//
-// THIS IS DELIBERATELY NOT find_child_named. That helper also resolves FIELDS, at
-// lookup_field_in_variant; keying it would make field matching leaf-keyed, which widens what a
-// field name may match rather than repairing an identity, so it is left exactly as it is.
-//
-// AMBIGUITY REFUSES; IT DOES NOT PICK. Keying by leaf makes it possible for TWO declared children
-// to key equal -- `a.b.Alpha | c.d.Alpha` -- which exact-name matching could not produce, so this
-// function creates the collision and owes it an arm. Taking the first match would answer with a
-// variant the source did not name, inside the very function whose annotation declares that
-// collision unresolved: fail-open at the exact point the frontier is admitted. More than one match
-// therefore resolves to NO match, which the three call sites already carry into
-// variant_not_found_result -- a typed, located refusal in the existing vocabulary. No ambiguity
-// diagnostic is minted here: the frontier is the missing scope-carrying identity, and inventing a
-// spelling for it would be modeling the gap instead of refusing over it.
 fn find_variant_child_keyed(n: Node, variant_name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
   let key = variant_pattern_coverage_key(name: variant_name)
   let matches = n.children |> filter(c => variant_pattern_coverage_key(name: authored_name_at(source_indices: source_indices, node: c)) == key)
@@ -625,65 +496,6 @@ fn find_variant_child_keyed(n: Node, variant_name: String, source_indices: Map<S
     }
   }
 }
-
-// -- NESTED PATTERN EXHAUSTIVENESS: THE COLUMNS ARE CARRIED JOINTLY --
-//
-// The flat fold this replaces keyed coverage on the arm HEAD alone and discarded
-// `field_bindings`, so `A { i: P { v: v } }` marked the whole of `A` covered while the
-// emitted Rust restricted that arm to `Inner::P`. gunbc accepted with zero diagnostics and
-// rustc refused the emission it had just authorised -- an instance of
-// accepted_source_emits_uncompilable_target, measured on a two-coproduct probe.
-//
-// Per-column coverage taken INDEPENDENTLY would fail open in the same direction:
-// `A { x: P, y: Q }` beside `A { x: R, y: S }` reports x covered by {P,R} and y by {Q,S}
-// while `A { x: P, y: S }` matches nothing. An unsound checker IS this class, so the
-// recursion carries a MATRIX -- rows of patterns over a vector of column types -- and
-// specialises one constructor at a time, never one field at a time.
-//
-// TERMINATION: a column's constructors are expanded only when EVERY declared constructor
-// already appears at some row head, and specialisation replaces each such head with that row's
-// own authored sub-patterns, so the recursion is bounded by authored pattern DEPTH and not by
-// the type. A recursive type (`Cons { tail: List } | Nil`) does not diverge: under
-// `Cons { tail: _ }` the inner column's signature is incomplete, which takes the default arm
-// and stops.
-//
-// WHAT IS AND IS NOT CLOSED, CORRECTED AGAINST THE DECLARATION RATHER THAN ASSUMED. An earlier
-// version of this note claimed Bool was among the OPEN scalars. It is not: `std.types` declares
-// `type Bool = True | False`, an ordinary Disj, so a Bool column resolves to a two-arm roster and
-// a nested `{ gate_verdict: false }` arm that never covers `true` is refused -- correctly, since
-// the emitted `match` faces the same two arms. The claim was measured false by this change's own
-// census (gunbc.host.host_standup GreenPlaceFromGunbcGate), and it UNDERSTATED what the checker does,
-// which is still a rung-honesty defect: a scope sentence nobody can check against the code is
-// the same failure as an inflated one, pointing the other way.
-//
-// GENUINELY OPEN, and refused nowhere: Int and String columns, whose inhabitants are not a
-// declared roster. Rows covering such a column with literals alone are not refused. That is the
-// PRE-EXISTING top-level behaviour (a non-coproduct scrutinee was never checked at all) carried
-// unchanged to nested depth, not a new failure arm.
-//
-// AND THAT SENTENCE UNDERSTATED ITS OWN SCOPE, WHICH BY THE PARAGRAPH ABOVE IS THE SAME DEFECT
-// AGAIN, POINTING THE SAME WAY. `ConstructorsOpen` is an ELSE branch, so it is not the set {Int,
-// String}: it is EVERYTHING that is not optional, not a witness, and carries no Disj connective.
-// That is THREE states with three different correct answers, measured (gunbc#10028, review 59399):
-//   - a genuine open scalar -- a finite literal set cannot cover it, so a witness is owed;
-//   - a SINGLE-CONSTRUCTOR PRODUCT -- a record type, no `|`, hence no Disj -- which is CLOSED with
-//     exactly one constructor and whose total destructure is total. `v2.std.grammar`
-//     `derive_grammar_relation_token_edges_recursive_step` is the live specimen: it matches a
-//     `Witness` with both arms present and its nested `DeriveGrammarRelationTokensProgress` column
-//     is a three-field record;
-//   - a type whose lookup FAILED, where `resolve_scrutinee_type` returns the node unchanged. That
-//     is IGNORANCE, NOT AN ANSWER, and it is the reason the arm cannot simply be flipped to refuse.
-//
-// WHY THE ARM IS NOT FLIPPED HERE, MEASURED RATHER THAN ARGUED. Deleting the guard so the arm
-// yields a witness was implemented and reverted: the corpus reports NINETEEN sites, sampled rather
-// than counted, and they are false positives of the second kind. A widening arm and a
-// false-refusal arm can be THE SAME LINE READ IN TWO DIRECTIONS, and flipping it trades a
-// fail-open for a fail-closed-on-valid-input while the modelling deficit underneath is untouched.
-// NEXT-RUNG TRIGGER: split this roster into those three states, SUFFICIENT FOR a closed
-// single-constructor product to be adjudicated as closed and an unresolved type to refuse as
-// unresolved rather than either being answered as open. The nineteen sites are that trigger's
-// acceptance corpus, not its debt. Rostered as a third instance of
-// `accepted_source_emits_uncompilable_target` in `gunbc.recurring_failure_mode`.
 
 type ConstructorRoster
   = ConstructorsClosed { names: List<String> }
@@ -707,40 +519,6 @@ fn resolve_scrutinee_type(type_node: Node, env: TypeEnv) -> Node {
   if scrut_is_optional { with_optional_cardinality(n: resolved_raw) } else { resolved_raw }
 }
 
-// THE ROSTER FOLLOWS THE TYPE SYSTEM'S ANSWER, NOT THE AUTHORED SPELLING -- AND THAT IS AN OPEN
-// QUESTION HELD OPEN DELIBERATELY, not a settled one.
-//
-// A type position may name one VARIANT rather than its coproduct (`HostCliDependencyAbsent?`), and
-// `lookup_type_for` answers with the declaration owning the name, so the column resolves to the
-// PARENT. By inhabitance only that one variant can occur there, so the parent's other arms are
-// unreachable and requiring them looks like a phantom.
-//
-// A narrowing to the singleton was written and then REMOVED, because the .dag type system already
-// answers this question the other way and answers it out loud: on `Present { value: a } => a.tool`
-// it refuses `no field 'tool' on type 'VObs'` (still-swift-363, executed). The corpus sites survive
-// only because they destructure IN THE PATTERN, which works against a variant even when the column
-// is the parent -- so the same column gives two different answers depending on the spelling, and
-// only one of them makes the type system speak. A roster saying `singleton` while resolution says
-// `parent` would be one concept with two answers inside one compiler (section 3), and it would make
-// the checker STOP REPORTING a class rather than report it -- the silent widen section 5 forbids.
-// Under uncertainty the arm that refuses is the correct one, so the roster follows resolution.
-//
-// AND THE REFUSAL IS CORRECT, WITH THE DEFECT UPSTREAM IN THE SOURCE -- ruled by tidy-lynx-804
-// after reading the producer, and it inverts the repair rather than softening it. Adding a
-// `HostCliDependencyPresent` arm would answer for a state that cannot occur by inhabitance: a
-// fabricated plausible output at a site whose whole purpose is refusal, silencing the checker
-// without making anything exhaustive. The site is NOT a missing arm and must not be batched as one.
-//
-// The real repair is ordinary section 2 modeling, and it is cheaper than the substrate question
-// below: the concept `an absence carrying tool and hint` ALREADY EXISTS but is fused into a variant,
-// so it cannot be named in a type position. Give it its own type and let the observation be
-// `Present | Absent(that type)`; the signature then returns a real Optional of a real type and both
-// matches are exhaustive with one arm -- legitimately, not by silencing.
-//
-// WHAT REMAINS UNDECIDED, named so it does not stall untracked (gunbc.design_argument::guarantee_ladder (no untracked stall)): whether a variant
-// should be a FIRST-CLASS TYPE, making `HostCliDependencyAbsent?` a singleton Optional without
-// re-modeling. Rust cannot express that -- hence the emitter's variant_to_enum -- so it is a
-// substrate question, it is NOT what these two sites are waiting on, and it is not settled here.
 fn constructor_roster_for(type_node: Node, env: TypeEnv) -> ConstructorRoster {
   let resolved = resolve_scrutinee_type(type_node: type_node, env: env)
   let is_coproduct = resolved.connective == Disj
@@ -759,11 +537,6 @@ fn constructor_roster_for(type_node: Node, env: TypeEnv) -> ConstructorRoster {
   }
 }
 
-// An uninhabited SUM: a coproduct with zero arms, or Never keyed by DeclarationRef.
-// Never is recognised only when its canonical declaration is present in the symbol index,
-// keyed by DeclarationRef identity, never by spelling. Absence is not uninhabited: no index
-// row means no Never, and no local binding stands in for it. A different module's `type Never`
-// is not this ref.
 fn peel_never_identity_candidate(n: Node, env: TypeEnv) -> Node {
   match lookup_type_for(env: env, node: n) {
     Present { value: def } => def
@@ -779,11 +552,7 @@ fn never_identity_node(env: TypeEnv) -> Optional<Node> {
   symbol_index_lookup(index: env.symbol_index, qualified_name: never_type_qualified_path())
 }
 
-// IDENTITY, NOT SPELLING: Node.ident is the parser's interned NAME, so joining on it would admit
-// any local `type Never` whenever the index row exists. Only the indexed node's own occurrence
-// identity joins here; every other route goes through declaration_ref_eq.
 fn candidate_joins_never_identity(n: Node, identity: Node) -> Bool {
-  // A synthetic node means "no authored occurrence", so two of them are not the same declaration.
   match identity.occurrence_identity {
     OccurrenceSynthetic => false
     _ => n.occurrence_identity == identity.occurrence_identity
@@ -826,10 +595,6 @@ fn is_uninhabited_sum(resolved: Node, env: TypeEnv) -> Bool {
   }
 }
 
-// The variant's declared field order and field types come from the SAME lookup the binder
-// uses at inference time (`lookup_variant_in_type`), so a nested column is typed by the
-// authority that types the binding a nested pattern would introduce -- not a second reading
-// of the coproduct declaration.
 fn constructor_fields(type_node: Node, ctor: String, env: TypeEnv, module_name: String) -> List<ConstructorField> {
   let subject = pattern_subject_from_node(n: resolve_scrutinee_type(type_node: type_node, env: env))
   let lookup = lookup_variant_in_type(scrut: subject, variant_name: ctor, site: type_node.span, module_name: module_name, env: env, field_binding_count: 0)
@@ -869,11 +634,6 @@ fn pattern_matches_constructor(p: MatchPattern, ctor: String) -> Bool {
   }
 }
 
-// A field binding is matched BY NAME against the constructor's declared fields; a field the
-// pattern does not name is a wildcard column, which is what `A { i: _ }` and the omission
-// `A { }` both mean. A binding whose name matches no declared field -- the positional `"0"`
-// spelling -- contributes nothing, so the column stays a wildcard and the arm keeps the
-// coverage it has today rather than acquiring a refusal this change did not measure.
 fn field_binding_pattern_for(bindings: List<Node>, field_name: String, source_indices: Map<String, NewlineIndex>) -> MatchPattern {
   match bindings |> filter(b => field_binding_name_at(n: b, source_indices: source_indices) == field_name) |> first {
     Present { value: b } => field_binding_pattern(n: b)
@@ -916,14 +676,6 @@ fn default_pattern_rows(rows: List<List<MatchPattern>>) -> List<List<MatchPatter
   rows |> filter(r => pattern_row_is_irrefutable(row: r)) |> map(r => r |> skip(1))
 }
 
-// THE SIGNATURE-COMPLETENESS TEST IS WHAT DECIDES THE BRANCH, and reading it as "some row is
-// irrefutable" instead is the precision defect that costs valid programs. With
-// `A { x: P, y: _ }` beside `A { x: _, y: P }` and `A { x: Q, y: Q }`, the x column has an
-// irrefutable row, but keeping ONLY that row -- the default matrix -- drops the constructor rows
-// that also cover `x = P`, and the checker reports `A { x: _, y: Q }` missing when arm one
-// covers it. The default matrix is sound exactly when some constructor is ABSENT from every row
-// head: values carrying that constructor are then matched by the irrefutable rows and by nothing
-// else, so those rows alone decide the remaining columns.
 fn exhaustiveness_witnesses(rows: List<List<MatchPattern>>, columns: List<Node>, env: TypeEnv, module_name: String) -> List<PatternWitnessRow> {
   match columns |> first {
     Absent => if (rows |> count) > 0 { [] } else { [PatternWitnessRow { cells: [] }] }
@@ -965,14 +717,6 @@ fn exhaustiveness_witnesses(rows: List<List<MatchPattern>>, columns: List<Node>,
   }
 }
 
-// A WITNESS ROW AT TOP LEVEL CARRIES EXACTLY ONE CELL, and the residual arm says so instead of
-// naming a pattern. `exhaustiveness_witnesses` prepends one cell per column it consumes and the
-// entry below passes a single column, so a cell-less row means the recursion broke its own
-// invariant. Answering `_` there would print a WILDCARD -- a well-formed pattern a reader would
-// take for a real uncovered case -- which is the fabricated-plausible-output arm section 5
-// forbids, and the fact that the branch is unreachable today is what makes the fabrication
-// durable rather than harmless: nothing would ever contradict it. The refusal is still a
-// refusal in either arm, so what this protects is the NAME the diagnostic carries.
 fn witness_row_missing_name(w: PatternWitnessRow) -> String {
   match w.cells |> first {
     Present { value: c } => c

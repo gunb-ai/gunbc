@@ -28,38 +28,10 @@ import gunbc.live_deploy.deployed_tree_observation {
   DeployedTreeStandingUnobserved,
 }
 
-// READ-ONLY, ON PURPOSE AND FOR A REASON THAT IS NOT CAUTION. A tree-only publication is BLOCKED: it
-// moves the deployed HEAD to the admitted revision and thereby flips the launch admission's revision
-// gate (`roadmap_launch_admission` `launch_gate_revision`) from refusing to admitting while the installed binary is still the old
-// one, so the belt's next tick dispatches a mixed realization that was never admitted as a release.
-// The quiescence ORDERING relative to serve and the agent door -- the half of the deleted plan
-// `gunbc.plans.deploy_convergence_observed_side (deleted 2026-11-08)` that this entry had to leave open --
-// is settled at roadmap node deploy-converge-serve-quiesced: repository convergence does NOT stop serve,
-// and the transient event-snapshot worktrees serve opens and closes continuously are excluded from the
-// transition by the declared rule in
-// `gunbc.live_deploy.repository_convergence::convergence_first_worktree_fault`. What that ruling does NOT
-// reach is the binary-copy race above -- rewriting the installed binary under a running belt/door -- which
-// belongs to deploy actuation (out of scope: deploy-intent-owns-artifact-closure); until that lands this
-// entry OBSERVES and never actuates, so a tick that races the copy sees a refused report, never a false one.
-//
-// It exists now rather than after that ruling because the alternative is worse than waiting: a
-// standing with no production consumer is exactly the shape that let the spark durability verdict sit
-// complete and inert while its counter could not move. Observation is the half that is unblocked, and
-// it is the half that makes the drift visible at all -- today NOTHING reads a remote host's deployed
-// tree, because `fleet_revision_standing` is a local-only read by the declared transport of
-// `git.Core.RevParseInRepo`.
 data deployed_tree_report_attempt_raw: String = "deployed-tree-report-ci"
 
-// THE DEPLOYED HOST AND ITS REPO ROOT COME FROM host_layout, WHICH IS THE ONE AUTHORITY FOR THEM.
-// srv1_gunbc_repo_root is simultaneously the tree `gunbc serve` loads and the repo the belt runs
-// `git worktree add` from, which is precisely why its publication state is worth observing.
 data deployed_tree_report_host: HostIdentity = "srv1" as HostIdentity
 
-// THE VANTAGE FOR THE MAIN READ IS NOT THE SUBJECT OF IT. `observe_origin_main_revision` runs
-// `git ls-remote origin refs/heads/main`, so the answer is a fact about ORIGIN and not about the
-// local tree's contents -- any checkout that names the same origin returns the same revision. This is
-// the one place in the deploy path where reading from the ambient working directory is sound, and it
-// is sound for a stated reason rather than by luck.
 data deployed_tree_report_vantage: FilePath = "." as FilePath
 
 fn deployed_tree_standing_line(standing: DeployedTreeStanding) -> String {
@@ -83,9 +55,6 @@ fn deployed_tree_standing_line(standing: DeployedTreeStanding) -> String {
   }
 }
 
-// UNOBSERVED EXITS NONZERO ALONGSIDE THE DRIFTED ARMS. Could-not-look is not nothing-is-wrong, and an
-// observation entry that exited zero on its own blindness would be the empty-observation narrow in the
-// one place guaranteed to be read as a green.
 fn deployed_tree_standing_is_publication_converged(standing: DeployedTreeStanding) -> Bool {
   match standing {
     DeployedTreeConverged { revision: _ } => true
@@ -97,9 +66,6 @@ fn deployed_tree_standing_is_publication_converged(standing: DeployedTreeStandin
 
 data deployed_tree_report_receipt_path: String = "target/deployed-tree-standing-receipt.txt"
 
-// THE RECEIPT IS WRITTEN ON EVERY ARM, INCLUDING THE ONES THAT EXIT NONZERO. A report that only
-// persists its good news leaves the failing run with nothing to read afterwards, which is the state
-// that makes a red look like an infrastructure flake instead of a finding.
 fn deployed_tree_report_emit(
   context_receipt: String,
   standing: DeployedTreeStanding,

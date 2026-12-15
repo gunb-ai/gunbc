@@ -1,12 +1,5 @@
 module gunbc.integration_concern.presentation_witness_effect_join_callees
 
-// EFFECT-JOIN CALLEE IDENTITY IN THE PRESENTATION WITNESS (filed on operator direction, 2026-11-05).
-// Surfaced by the #15856 closure campaign and REPRODUCED ON MAIN: the entry
-// test.claim.roadmap.roadmap_presentation_witness refuses at emit with four hard
-// "effect summary incomplete" diagnostics — calls whose callee identity is never established, so
-// their effects cannot be joined. The fix owner is the effect-declaration wiring at those callees,
-// not a caller-side workaround; recorded here instead of remembered.
-
 import std.algebra { FreeSemigroup }
 import std.content_hash { Sha256Digest, Sha256DigestHex }
 import std.decl_ref { decl_ref }
@@ -17,9 +10,6 @@ data presentation_witness_effect_join_callees: IntegrationConcern = IntegrationC
   kind: SuspectedCapabilityGap {
     model: decl_ref(module_path: "gunbc.roadmap.roadmap_workflow_stage", decl_name: "workflow_segment_state_key"),
     requirement: "a test claim that compiles or renders through workflow_segment_state_key and try_serialize_html_source has those calls' effects joined, so the entry test.claim.roadmap.roadmap_presentation_witness compiles at emit without an effect-summary refusal",
-    // The gap is established, not open: the origin/main baseline compile (cited artifact) settled
-    // attribution with the identical four diagnostics. What remains open is the FIX, and that
-    // reading lives in `question` below.
     standing: RequirementEstablished {
       by: CitesArtifact {
         label: "origin/main baseline compile of the same entry (git archive of main, same gunbc binary): the identical 4 hard effect-summary diagnostics",

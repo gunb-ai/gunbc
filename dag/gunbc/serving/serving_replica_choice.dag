@@ -1,42 +1,3 @@
-// WHICH CONFIGURATION SHOULD THIS HOST RUN? THE CHOICE OVER THE ONE ROSTER, MADE WITH std.decision.
-//
-// THE QUESTION, in the operator's words: "maximum throughput and minimum host impact" at the fleet's
-// long-context operating point -- the pool's own cap, 229376 tokens (gunbc.serving.serving_context_cap), which
-// is what "about 200k" means here. The question is asked PER HOST, over the CONFIGURATIONS that host could
-// run: srv1 as two single-card replicas or as one replica across both cards; srv3 at batch 8 with its
-// conversations in RAM or at batch 1 with the slot-file disk tier; h11 on four A16 engines or on two. Those
-// are the candidates gunbc.serving.serving_replica_configuration states, and the subject of this decision is
-// one host at a time (std.decision's DecisionSubject), because "which host gets the next replica" is a
-// different question and not the one asked.
-//
-// WHY NOT A RATIO: throughput per unit of host cost is rendered the way product.fleet_operating_point and
-// gunbc.serving.serving_relocation render a two-sided question in this repo -- not as a quotient anyone
-// computes by hand (a hand-rolled quotient between incompatible units is exactly the invented scale
-// gunbc.design_argument::one_source_of_truth forbids), but as the axes the ratio decomposes into, each with
-// its own unit and its own reading. A candidate that wins every axis wins the ratio outright; one that wins an
-// axis and loses another is a trade the evidence has to carry, and when it cannot, std.pareto says so.
-//
-// HOST IMPACT, NOT A BILL. The brief's words are host IMPACT, and the axes below are the ones the profile
-// already CHARGES: host RAM (the configuration's warm RAM rung, its experts' host-RAM hold -- pinned by a lock
-// service, or its floor under a cgroup cap -- and the engine's anonymous base), host DISK (the warm disk
-// budget), and what a restart costs (bytes to save, milliseconds to bring the tier back). A monthly bill is
-// NOT in the funded axis set: srv1 is the operator's own card and no invoice is in the repo for the rented
-// hosts, so an axis that can never be read would leave this selector refusing forever, which is a stall and
-// not a constraint. The monthly axis stays declared and UNFUNDED (ax_host_cost_month, and host_monthly_cost
-// below), with its reading obligation named, so it can join the funded set the day a bill is transcribed.
-//
-// NO DEFAULT, EVER (gunbc.design_argument::fail_closed). Decode at the anchor window has never been measured
-// on any host or configuration -- srv1's pair and TP=2 readings are both at 150k, srv3's and srv4's at 100k --
-// so every candidate carries a gap there and the selection answers SelectionNeedsEvidence naming the reading
-// each candidate needs, never a fallback to the cheapest host, the biggest card, or "srv1 because it is home".
-// The witnesses pin both directions: the fleet's own state returns SelectionNeedsEvidence, and only a fixture
-// that READS every funded axis produces a survivor.
-//
-// FOLLOW-UP FRONTIER, named so it is not mistaken for an omission: which HOST should take the next replica is
-// the same axes compared ACROSS hosts, once each host's chosen configuration is known. That needs the host
-// impact of a configuration and the host's own capacity envelope side by side, and it is a second decision
-// over this module's field, not a widening of this one.
-
 module gunbc.serving.serving_replica_choice
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
@@ -68,27 +29,14 @@ import gunbc.serving.serving_replica_configuration {
   configuration_host_charges, host_configurations,
 }
 
-// ── THE AXES AND THE SUBJECTS, MINTED HERE ─────────────────────────────────────────────────────────
-//
-// The candidate field, the axes and the subjects are MINTED -- not declared -- under std.decision's rule that
-// a decision's identities come from the decision module itself (the shape gunbc.serving.serving_relocation
-// uses). A hand-declared identity with no witness would be the same defect that rule exists to stop.
-
-// THE FUNDED AXES: one benefit, four host-impact costs, all of them read from the profile's own charges.
 data ax_throughput_200k: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_throughput_200k")
 data ax_host_ram_bytes: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_host_ram_bytes")
 data ax_host_disk_bytes: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_host_disk_bytes")
 data ax_save_cost_bytes: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_save_cost_bytes")
 data ax_restart_cost_ms: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_restart_cost_ms")
 
-// THE UNFUNDED AXIS, declared so its absence is visible rather than silent: what the host bills per month.
-// It joins funded_axes() when a bill is transcribed onto the rows (ServingReplicaProfile.monthly_cost) with a
-// citation. Until then it never participates -- and because it is never fed to select_realization, a price
-// cannot leak into the comparison through the back door.
 data ax_host_cost_month: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_host_cost_month")
 
-// The per-host decision identity is minted from the host it decides, so two hosts' decisions cannot share a
-// field identity and a witness can pin which decision it is reading.
 fn rsc_subject_identity(host: HostIdentity) -> DeclarationRef {
   decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: concat("rsc-subject-", host as String) as String)
 }
@@ -117,10 +65,6 @@ data rsc_parameter: ContextParameter = ContextParameter { identity: id_parameter
 data rsc_region: DecisionRegion = DecisionRegion { identity: id_region }
 data rsc_domain: ChoiceDomain = ChoiceDomain { identity: id_domain, variables: [rsc_variable] }
 
-// The subject of ONE host's decision, over the ground its one objective term actually holds. One term:
-// throughput per unit of host impact -- a gain to maximise; the per-axis readings below are what the
-// comparison runs on, and a number the axes do not carry cannot enter the comparison through the subject (a
-// term not in the ground is dropped with its identity in term_drops, never silently zero).
 fn rsc_subject(host: HostIdentity, term_ground: CitedFigureStanding) -> DecisionSubject {
   DecisionSubject {
     identity: rsc_subject_identity(host: host),
@@ -134,10 +78,6 @@ fn rsc_subject(host: HostIdentity, term_ground: CitedFigureStanding) -> Decision
   }
 }
 
-// The ONLY assessment this module asserts (gunbc.design_argument::epistemic_humility): decode at the fleet's
-// context window has never been read for any configuration, and no host's monthly bill has been transcribed.
-// A caller that HAS readings builds its own DecisionAssessment over rsc_subject with the ground it holds --
-// the witnesses supply a fixture one at their boundary; nothing here promotes an unread claim to established.
 fn rsc_unread_assessment(host: HostIdentity) -> DecisionAssessment {
   DecisionAssessment {
     subject: rsc_subject(
@@ -151,8 +91,6 @@ fn rsc_unread_assessment(host: HostIdentity) -> DecisionAssessment {
   }
 }
 
-// The FUNDED axes. ax_host_cost_month is deliberately absent (its reading obligation is named on the entry
-// below); adding it without a bill would make every comparison refuse forever.
 fn funded_axes() -> List<SelectionAxis> {
   [
     SelectionAxis { identity: ax_throughput_200k, goal: HigherIsBetter },
@@ -170,17 +108,6 @@ fn gap(axis: DeclarationRef, cause: String) -> AxisGap {
   AxisGap { axis: axis, cause: cause as NonEmptyStr }
 }
 
-// ── THE AXES OF ONE CONFIGURATION ──────────────────────────────────────────────────────────────────
-//
-// Every figure comes from a row: the throughput through the profile module's run-keyed resolver, the host
-// impact through its charge rules, the save and restart through the ladder's own cost and restore rows. An
-// unread figure is a GAP naming the reading, never a zero and never a neighbour's number.
-
-// THE BENEFIT AXIS, at the window the decision is about. A reading taken at a SHORTER window than the pool's
-// cap cannot price this decision -- a 150k decode rate says nothing about a 229376-token request, and the
-// difference is the whole subject (KV bytes, eviction, and on srv1 the fork's rate at 128k is half its rate
-// at 16k). A reading at a LONGER window prices it: it covers the window asked about. Nothing in the fleet
-// has been measured at or above the cap yet, so this is the axis that answers NeedsEvidence today.
 fn configuration_decode_at_anchor(c: ReplicaConfiguration) -> Optional<Int> {
   match configuration_figures_resolved(c: c) {
     Absent => Absent,
@@ -197,10 +124,6 @@ fn configuration_decode_at_anchor(c: ReplicaConfiguration) -> Optional<Int> {
   }
 }
 
-// What to say when the benefit axis is empty: the candidate's own words and the reading it needs. A
-// mismatched run identity says so in the identity's own words (it refused a reading that EXISTS, which is a
-// different gap from one that does not); otherwise the gap names the measurement to take, at the window the
-// decision is about, for THIS configuration.
 fn decode_gap(c: ReplicaConfiguration) -> AxisGap {
   match configuration_figures_resolved(c: c) {
     Present { value: f } =>
@@ -224,16 +147,10 @@ fn decode_gap(c: ReplicaConfiguration) -> AxisGap {
   }
 }
 
-// A three-part message. Built with two nested concats rather than a three-argument one, which does not exist.
 fn gap3(axis: DeclarationRef, head: NonEmptyStr, tail: NonEmptyStr) -> AxisGap {
   gap(axis: axis, cause: concat(head, tail) as String)
 }
 
-// ── THE HOST-IMPACT AXES ───────────────────────────────────────────────────────────────────────────
-//
-// From the profile's charges: host RAM is the warm RAM rung plus the experts' host-RAM hold plus the engine's
-// anonymous base, host DISK is the warm disk budget. Both fail closed -- the sum of an unknown is unknown --
-// and the obligation the charge carries becomes the gap's cause, so the gap is a read obligation with a name.
 fn ram_axis(c: ReplicaConfiguration) -> Optional<Int> {
   match configuration_host_charges(c: c).ram {
     Absent => Absent,
@@ -260,11 +177,6 @@ fn charge_gap(c: ReplicaConfiguration, axis: DeclarationRef, what: String) -> Ax
   }
 }
 
-// WHAT A SAVE COSTS: the bytes one conversation writes, read through serving_host_memory's own formula over
-// the rung's cost row at the fleet's window -- never a re-derived one. The ladder is INCLUSIVE, not additive
-// (serving_host_memory states it for srv4's rungs): a conversation the router saved may still sit in the RAM
-// tier, so a full save pays the COLDEST rung's bytes, which is the max across rungs rather than their sum. A
-// rung that is absent or refused leaves the save unpriced for the configuration, which is a gap, not a zero.
 fn configuration_save_bytes(c: ReplicaConfiguration) -> Optional<Int> {
   fold(c.warm_ladder, init: Absent, f: (acc, r) => match r {
     WarmSwapRestores { cost: cost } =>
@@ -277,12 +189,6 @@ fn configuration_save_bytes(c: ReplicaConfiguration) -> Optional<Int> {
   })
 }
 
-// WHAT A RESTART COSTS, per held conversation: the ladder's durability decides, which is the branch
-// serving_capacity_anchor's FRONTIER note said must happen where a profile first reads mechanism and
-// durability. A rung that SurvivesProcessRestart brings its tier back in its own measured restore
-// milliseconds. If nothing survives, the whole window must be re-read at the configuration's cold-prefill
-// rate -- the same figure an anchor quotes for a store miss. Either input unread keeps the axis unread; it
-// is never zero, because "restarts are free" has to be a reading rather than an absence of data.
 fn configuration_restart_ms(c: ReplicaConfiguration) -> Optional<Int> {
   if configuration_survives_restart(c) {
     fold(c.warm_ladder, init: Absent, f: (acc, r) => match r {
@@ -323,13 +229,6 @@ fn configuration_cold_prefill(c: ReplicaConfiguration) -> Optional<Int> {
   }
 }
 
-// ── THE OPTIONAL MONTHLY AXIS, AND THE DISAGREEMENT RULE (review 92552) ────────────────────────────
-//
-// The host's billed monthly price, IF its rows state one AND AGREE on it. Two rows of one host carrying
-// DIFFERENT prices is a data bug, and the fold REFUSES rather than keep whichever it read first: the axis
-// resolves Absent so a disagreement can never slip into a comparison -- under UniqueSurvivorRequired a quiet
-// price would decide dominance and pick a survivor. The roster builds every row of a host from one host row,
-// so this cannot fire today; it is here because the selector must not depend on that.
 fn host_monthly_cost(rows: List<ServingReplicaProfile>) -> Optional<Int> {
   host_monthly_price_agreement(prices: fold(rows, init: [] as List<Int>, f: (acc, p) => match p.monthly_cost {
     Absent => acc,
@@ -337,8 +236,6 @@ fn host_monthly_cost(rows: List<ServingReplicaProfile>) -> Optional<Int> {
   }))
 }
 
-// The agreement rule on its own, so the witness can hand it two prices and watch it refuse. Kept separate
-// because the rule is the claim -- the fold above only collects what the rows state.
 fn host_monthly_price_agreement(prices: List<Int>) -> Optional<Int> {
   match prices.first() {
     Absent => Absent,
@@ -351,7 +248,6 @@ fn host_monthly_price_agreement(prices: List<Int>) -> Optional<Int> {
   }
 }
 
-// The monthly axis's reading obligation, spelled for whoever wonders why an axis sits unused.
 fn monthly_axis_obligation(host: HostIdentity) -> NonEmptyStr {
   concat(
     concat("no monthly price has been transcribed for ", host as NonEmptyStr),
@@ -359,10 +255,6 @@ fn monthly_axis_obligation(host: HostIdentity) -> NonEmptyStr {
   ) as NonEmptyStr
 }
 
-// ── THE CANDIDATE ENTRIES ──────────────────────────────────────────────────────────────────────────
-//
-// One ParetoEntry per CONFIGURATION, keyed by the configuration's own id so a witness can pin which candidate
-// survived and no two candidates of one host can collide.
 fn configuration_entry(c: ReplicaConfiguration) -> ParetoEntry {
   let decode = configuration_decode_at_anchor(c: c)
   let ram = ram_axis(c: c)
@@ -395,12 +287,9 @@ fn join_gaps(xss: List<List<AxisGap>>) -> List<AxisGap> {
   fold(xss, init: [] as List<AxisGap>, f: (a, xs) => concat(a, xs))
 }
 
-// The candidate field for ONE host: the configurations that host could run, from the configuration module.
 fn host_choice_field(host: HostIdentity) -> List<ParetoEntry> {
   map(host_configurations(host: host), c => configuration_entry(c: c))
 }
-
-// ── THE SELECTION, ONE HOST AT A TIME ──────────────────────────────────────────────────────────────
 
 fn host_configuration_choice(
   host: HostIdentity,
@@ -419,10 +308,6 @@ fn host_configuration_choice(
   )
 }
 
-// What the fleet asks today, with nothing read: the host's own candidates against the unread assessment. The
-// answer is SelectionNeedsEvidence naming the reading each candidate lacks -- for srv1, that TP=2 and the pair
-// are both measured only at 150k and neither has been measured at the fleet's window -- and it must never
-// answer with a configuration.
 fn host_configuration_choice_today(host: HostIdentity) -> RealizationSelectionResult<ParetoEntry> {
   host_configuration_choice(
     host: host,

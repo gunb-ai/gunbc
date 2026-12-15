@@ -1,0 +1,14 @@
+module gunbc.planning.piece.emitted_build_dependencies_are_pinned
+
+import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+
+data emitted_build_dependencies_are_pinned: Piece = Piece {
+  id: pid(s: "emitted-build-dependencies-are-pinned"),
+  name: "The emitted build resolves its dependencies from a lock",
+  produces: [creates(module_path: "test.claim.emitted_build_dependency_lock_witness")],
+  needs: [],
+  checks: [
+    owed_tests(module_path: "test.claim.emitted_build_dependency_lock_witness"),
+    seed_tests(module_path: "test.claim.emitted_crate_harness_manifest_witness", anchor: "the_harness_overlay_declares_no_registry_dependency"),
+  ],
+}

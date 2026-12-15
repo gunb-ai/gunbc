@@ -21,14 +21,6 @@ import std.optional { Absent, Optional, Present }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A CORE BIND EMITTED THROUGH THE dag TARGET PARSES BACK AS THE SAME BINDS, AT EXPRESSION POSITION.
-// dag declares no separator (v2.std.compilers.target_model TargetBindLetShape, in_token Absent), so a
-// Bind is emitted block-scoped: `{ let k = (v) { b } }`. The controls emit Binds with the real emitter
-// (bind_let_value_producing_tokens over dag_value_expression_projection) and parse the emitted TOKENS
-// with the dag grammar as an expression (the `expr` production, where a value is owed), carrying no
-// `in` token. Bodies that are a bare name, an empty brace literal and a `-`-led expression each read
-// back as one Bind; a nested Bind is covered by composition (see dbl_inner). The parses run once, in
-// dbl_verdicts (gunbc.design_argument::single_authority's witness rule).
 fn dbl_token(binding: Symbol) -> List<ConcreteSyntaxToken> {
   [BoundToken { token_class: ^dag_token_ident, binding: binding }]
 }
@@ -46,10 +38,6 @@ fn dbl_bind_body(value: List<ConcreteSyntaxToken>, body: List<ConcreteSyntaxToke
   )
 }
 
-// The emitted TOKENS are parsed as the expression they form (the dag grammar's `expr` production, over
-// the shared prepared grammar): the emitter's product is a token sequence, and rendering it to text
-// is a separate step (see a_single_bind_emits_block_scoped_tokens). So a claim pays for its own
-// tokens and no render, lexer or module around them.
 fn dbl_parse(concrete: List<ConcreteSyntaxToken>) -> Optional<Node> {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => Absent
@@ -70,7 +58,6 @@ fn dbl_parse(concrete: List<ConcreteSyntaxToken>) -> Optional<Node> {
   }
 }
 
-// The lexer's token for each emitted token: its class, and for a bound token its spelling.
 fn dbl_lexed(concrete: List<ConcreteSyntaxToken>) -> List<Token> {
   fold_list(xs: concrete, empty: [], cons: fn(acc, c) {
     list_snoc_item(xs: acc, item: dbl_lexed_one(token: c, at: length(xs: acc)))
@@ -114,12 +101,6 @@ fn dbl_count_lets(root: Node) -> Int {
   fold(root.children, init: here, f: fn(acc, e) { acc + dbl_count_lets(root: e.target) })
 }
 
-// A NESTED BIND IS PROVED BY COMPOSITION, NOT BY ONE LONG PARSE. The emitter puts a Bind's tokens
-// verbatim into the value group `( .. )` and into the body block `{ .. }` (the two composition claims);
-// a lone Bind parses as one whole expression (a_bare_identifier_body_round_trips); and a Bind parses
-// both inside a value group and as a body block's statement (the two slot claims). The grammar is
-// context-free in those slots, so the nested emission reads as nested Binds. Parsing the whole
-// nested text in one claim costs more than a claim may (gunbc.design_argument::single_authority's witness rule).
 fn dbl_inner() -> List<ConcreteSyntaxToken> {
   dbl_bind(value: dbl_token(binding: ^dag_binding_pick_lit_one))
 }
@@ -141,9 +122,6 @@ fn dbl_parses_to_one_let(concrete: List<ConcreteSyntaxToken>) -> Bool {
   }
 }
 
-// One Bind with the given body, at expression position: it parses, and it holds exactly `lets` let
-// nodes (the binding, plus any the body itself holds) -- the body is read as the body, never
-// absorbed into the value or into a literal.
 fn dbl_body_round_trips(body: List<ConcreteSyntaxToken>, lets: Int) -> Bool {
   match dbl_parse(concrete: dbl_bind_body(value: dbl_token(binding: ^dag_binding_pick_lit_one), body: body)) {
     Present { value: tree } => dbl_count_lets(root: tree) == lets
@@ -151,9 +129,6 @@ fn dbl_body_round_trips(body: List<ConcreteSyntaxToken>, lets: Int) -> Bool {
   }
 }
 
-// THE FIVE PARSE VERDICTS, ONE PARSE EACH. Nullary and pure, enrolled WARM in
-// v2.workflow.floor_pure_producer_share: each emitted token sequence is parsed once at preparation and
-// every claim reads its stored Bool, so no claim pays a parse.
 type DblVerdicts {
   bare_body: Bool
   empty_literal_body: Bool
@@ -225,11 +200,6 @@ test fn a_bind_parses_as_a_body_block_statement() -> Bool {
   dbl_verdicts().as_body_statement
 }
 
-// The token sequence the dag target writes for one Bind, exactly: `{ let k = ( v ) { b } }`. The claims
-// above parse emitted TOKENS; this pins what those tokens are. Text is not the grain here: the dag
-// target's rendering puts no separation between tokens (its lex is dag_lex, with no emit
-// transforms), so a keyword and the name after it render fused -- a defect of dag text rendering that
-// predates this change and is reported on its own, not something a text round trip could check.
 test fn a_single_bind_emits_block_scoped_tokens() -> Bool {
   map(dbl_bind(value: dbl_token(binding: ^dag_binding_pick_lit_one)), fn(c) { dbl_class(token: c) }) == [
     ^dag_token_lbrace, ^dag_token_kw_let, ^dag_token_ident, ^dag_token_eq, ^dag_token_lparen, ^dag_token_ident,

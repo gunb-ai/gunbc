@@ -17,17 +17,6 @@ import gunbc.machine_intake.bmc_first_contact_standing {
   FamilyUnobserved,
 }
 
-// THE ONE FUNCTION THAT MAY CONSTRUCT FamilyObserved, AND WHY IT COULD NOT LIVE BESIDE THE PROBE.
-//
-// bmc_first_contact_standing refuses any route from transport presence to a family, and
-// IntakeRedfishSurface carries no BmcFirmwareFamily in any arm, so the promotion is unconstructible
-// from a service-root read (gunbc.design_argument::guarantee_ladder rung 4). What discriminates is the Manager resource, where
-// the implementation names itself, and reading it requires credentials - which is the whole reason
-// the discriminator is a separate authenticated step rather than a flag on the intake probe.
-//
-// THE OBSERVATION IS A TYPED RECORD, NOT A BLOB THE FOLD SNIFFS. The caller decodes the Manager
-// response into these fields once; the discrimination below reads fields, so a change to the wire
-// shape breaks decoding rather than silently changing a family verdict.
 type ManagerIdentityObservation {
   manager_id: NonEmptyStr
   firmware_version: String
@@ -35,10 +24,6 @@ type ManagerIdentityObservation {
   oem_keys: List<String>
 }
 
-// EACH DISCRIMINATOR IS A CLAIM ABOUT AN UPSTREAM AND CARRIES ITS EVIDENTIARY STANDING. Neither is
-// cited yet: both are transcribed from how these stacks are known to present, and until someone
-// reads the specifications the honest arm is TranscribedUncited with the read that would close it
-// (gunbc.design_argument::epistemic_humility - do not assert as deduced what is only inferred).
 data openbmc_oem_key_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "OpenBMC's Redfish Manager Oem key. Read the phosphor-bmc-code-mgmt / bmcweb Redfish schema for the Oem member OpenBMC publishes on /redfish/v1/Managers/<id>, and cite the version that names it.",
 }
@@ -51,10 +36,6 @@ data openbmc_oem_key: NonEmptyStr = "OpenBmc"
 
 data megarac_oem_key: NonEmptyStr = "Ami"
 
-// THE DISCRIMINATOR IS A ROW PER FAMILY, NOT A BRANCH PER FAMILY (gunbc.design_argument::earliest_unjustified_boundary). The fold used to
-// test the OpenBMC and AMI keys pairwise; a third family would have meant a third branch and a new
-// pairwise ambiguity case. Each row binds one Oem key, with its standing, to one family, and the fold
-// counts the rows a Manager matches.
 type FamilyOemKeyRow { key: NonEmptyStr, family: BmcFirmwareFamily, standing: CitedFigureStanding }
 
 data family_oem_key_rows: List<FamilyOemKeyRow> = [
@@ -72,10 +53,6 @@ fn observation_names_oem(observation: ManagerIdentityObservation, key: NonEmptyS
   any(observation.oem_keys, k => k == (key as String))
 }
 
-// AMBIGUITY IS ITS OWN ARM AND DOES NOT COLLAPSE TO ANY FAMILY. A Manager advertising the Oem keys of two
-// families is a state this fold cannot resolve, and picking one would be the widening section 5 refuses;
-// an operator reading FamilyAmbiguous knows to go look, whereas a wrong FamilyDiscriminated would select
-// a rotation route against the wrong stack.
 fn discriminate_family(observation: ManagerIdentityObservation) -> FamilyDiscrimination {
   let matched = filter(family_oem_key_rows, row => observation_names_oem(observation: observation, key: row.key))
   if matched.length() > 1 {
@@ -95,9 +72,6 @@ fn discriminate_family(observation: ManagerIdentityObservation) -> FamilyDiscrim
   }
 }
 
-// ONLY A DISCRIMINATED FAMILY BECOMES FamilyObserved. Indeterminate and ambiguous both stay
-// unobserved and carry what would close them, so a downstream realizer selection sees the same
-// refusal it saw before any probe ran.
 fn family_standing_from_discrimination(discrimination: FamilyDiscrimination) -> BmcFirmwareFamilyStanding {
   match discrimination {
     FamilyDiscriminated { family: f, basis: _ } => FamilyObserved { family: f }
@@ -106,9 +80,6 @@ fn family_standing_from_discrimination(discrimination: FamilyDiscrimination) -> 
   }
 }
 
-// THE MANAGER RESOURCE, DECODED ONCE (DMTF Manager schema: Id, FirmwareVersion, Model, and the member
-// names of its Oem object). A body that is not a Manager document refuses rather than becoming an
-// observation with empty fields that would discriminate as Indeterminate.
 fn manager_identity_observation_of(body: String) -> ObservationAttempt<ManagerIdentityObservation, NonEmptyStr> {
   match parse_json_document(s: body) {
     JsonDocumentUnreadable { gap: g } => ObservationRefused { cause: concat("the Manager body is not a JSON document: ", json_document_gap_text(gap: g)) as NonEmptyStr }
