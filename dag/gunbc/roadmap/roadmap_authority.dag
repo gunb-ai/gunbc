@@ -8108,6 +8108,25 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       dispatch: dispatchable(),
       parent: in_project(project: "factory", contribution: "Automatic dispatch is switched on only after the lab shows each terminal outcome reached by the route it is supposed to take."),
     ),
+    // PLANNING CARRIERS ARE ONE FILE PER ROW (2026-12-14): the operator asked for this item after the lab session reported that
+    // planning changes from parallel sessions keep colliding in three shared files.
+    roadmap_node(
+      identity: "rn_NZWH6JX1WGCDFYYBH0YX56U7UU",
+      id: "planning-carriers-are-one-file-per-row",
+      owner: "planning",
+      carriers: concat(carrier(path: "dag/gunbc/roadmap/roadmap_authority.dag"), concat(carrier(path: "dag/gunbc/design_ruling.dag"), carrier(path: "dag/gunbc/roadmap/roadmap_decomposition.dag"))),
+      line: ticket(t: fields(
+        headline: "Each design ruling, roadmap node and decomposition is its own file and membership is the directory, so two planning changes conflict only when they edit the same row",
+        boundary: "Three carriers hold every planning row in one list each: gunbc.design_ruling design_rulings(), gunbc.roadmap.roadmap_authority declared_roadmap_nodes() with its edges, and gunbc.roadmap.roadmap_decomposition. Every planning change appends to the same list tail, so parallel sessions collide on lines neither changed. The precedent is gunbc.recurring_failure_mode: one row per file, the roster derived from the directory (gunbc.recurring_failure_mode.roster recurring_failure_mode_roster), which also made a duplicate row unwritable (two files cannot share a name) and made the rows a change adds a set difference over filenames. Each carrier is a replacement migration (gunbc.design_argument::replacement_migration): the list literal is the root and is deleted in the same change that derives the list from the directory, with its consumers enumerated by name first, because a consumer outside the required gate can stop resolving while every required lane stays green. A node's edges live in that node's file, keyed by the child. The file name is the row's identity: a ruling's declaration name, a node's id. Row text moves byte-for-byte; no row is re-worded in the cut.",
+        displaced_cost: "Measured on main from 2026-12-07 to 2026-12-14: 83 commits touched roadmap_authority.dag, 38 design_ruling.dag and 30 roadmap_decomposition.dag. PR #17967 conflicted with main within a day on the design_rulings() list alone, and the 2026-12-14 lab merge of main hit eight conflicting hunks in roadmap_authority.dag. Each conflict is a hand merge that can drop or duplicate a row, and the cost grows with the number of sessions writing plans in parallel, which the operator intends to raise.",
+        first_slice: "Design rulings: one file per ruling under a directory, design_rulings() derived from it, the list literal deleted in the same change, and the derived set shown equal to the old list by an identity join.",
+        red_control: "Two branches that each add a ruling (later a node, later a decomposition) merge with no conflict. A second file declaring an existing ruling name or node id refuses at resolution by name. The derived set equals the pre-cut list by identity join, not by count, and a row missing from it or added to it is named. A row file that does not parse refuses loudly rather than dropping out of the derived set.",
+        out_of_scope: "The citation form of carriers (gunbc.roadmap.roadmap_model Pointer path versus declared-module targets, #17858); re-wording or re-deciding any row; the lab branch's own carriers, which take the cut at their next merge of main; generated documents, which keep reading the same derived lists.",
+        handback: "The three directories with every row moved, the three derived lists, the deleted list literals, the identity-join control per carrier, the consumer census for each root before its deletion, and a two-branch merge receipt per carrier."
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "factory", contribution: "Many sessions write plans in parallel without hand-merging shared planning files."),
+    ),
     // FAILURE DISPOSITION IS POLICY (2026-12-10): gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10. The transactional element the
     // convergence row declares as its frontier: prior capture, commit point, and a disposition chosen by policy.
     roadmap_node(
@@ -12052,6 +12071,40 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       parent: in_project(project: "pipeline-runs-in-seconds", contribution: "Makes the tail of the full job attributable without speculative fleet changes."),
     ),
     roadmap_node(
+      identity: "rn_XPVS5NA44JCXCWWEWMWIQGPO4R",
+      id: "ci-parse-publication-guard",
+      owner: "ci-performance",
+      carriers: concat(carrier(path: "dag/gunbc/parse_verdict_publish.dag"), carrier(path: "dag/gunbc/witness/compiler_gate_workflow.dag")),
+      line: ticket(t: fields(
+        headline: "P0 · The parse-verdict save states the success of the walk and digest it publishes",
+        boundary: "Authorized by gunbc.design_ruling::parse_verdict_save_states_its_walk_and_digest_trust_2026_12_14, on the proof of ci-parse-publication-proof. The audit save is guarded only by materialization_audit_publish_if. A failed walk or digest skips it through the implicit success(), but a skipped walk does not, and the walk and save guards are supplied separately.",
+        displaced_cost: "A walk guard that diverges from the save guard publishes an unwalked unit that every later pull request restores and trusts.",
+        first_slice: "Give parse_verdict_publish_walk_step_guarded a stable id. AND the walk's and parse_population_digest's outcome == success into the save guard, mirroring fast_lane_publish_gate, and bind the id where the audit job assembles the pair.",
+        red_control: "Evaluate the typed guard expression, never its parsed text: schedule on main with both outcomes success authorizes; a skipped or failed walk, a failed digest, a pull request event or another ref refuses. A guard built without the outcome terms must fail the skipped-walk case.",
+        out_of_scope: "Moving the save onto the push lane, changing the store, the key or the complete audit, or the fast-lane publisher.",
+        handback: "Show the emitted workflow diff limited to the walk id and the save condition, the evaluated controls green and the outcome-free mutant red, and unchanged receipt bytes when both steps succeed.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "pipeline-runs-in-seconds", contribution: "The only parse publisher fails closed on a walk that did not run."),
+    ),
+    roadmap_node(
+      identity: "rn_JRJDMMLDN4NGSEORUMNT2QORAJ",
+      id: "ci-parse-audit-publishes-for-the-live-compiler",
+      owner: "ci-performance",
+      carriers: concat(concat(carrier(path: "dag/gunbc/parse_verdict_publish.dag"), carrier(path: "dag/gunbc/parse_verdict_restore.dag")), carrier(path: "dag/gunbc/witness/compiler_gate_workflow.dag")),
+      line: ticket(t: fields(
+        headline: "P0 · The scheduled audit publishes a parse unit for the compiler main is running",
+        boundary: "The only parse publisher, the scheduled audit, has not published since 2026-12-12: runs 49146386573 (2026-12-13) and 49378878744 (2026-12-14) were cancelled at the 90-minute job limit inside 'Walk parse-population on default-branch push', entered about 72 and 73 minutes in. The newest stored unit predates #18007's content key. So the live compiler identity f1b7f948... has no unit at all, and every pull request's walk restores nothing and parses about 10,900 modules cold (49393384489, 49395961672 and 49415912904 all carry that same identity with RESTORED_PUBLICATION empty). A pull request then fits the job only by margin: #18058 passed at 1h28m; #18047 and #18061 were cut. A timed-out job is broken (gunbc.design_ruling::timed_out_job_is_broken_not_a_budget_to_raise_2026_12_14). The proof of ci-parse-publication-proof names this hazard.",
+        displaced_cost: "No pull request can reuse a parse verdict, so each one pays a cold walk behind the full build prefix, and the publisher that would end that cannot finish.",
+        first_slice: "Derive what the audit's walk consumes: the native CLI binary, the population and the compiler identity. Establish which steps of the audit job's prefix produce nothing the walk, the digest or the save reads, and remove them from that job, or order the walk before them, so the walk and save complete. Each step removed or reordered is justified by its consumer, not by a timing. Keep the parser identity as it is (it already hashes the tokenize, parse and schema closures, their emitted Rust, runtime and rustc) unless a dependency analysis shows an input is redundant. The cold path itself must also fit, since the audit is always cold for a new identity.",
+        red_control: "An audit job assembled without a step the walk consumes must refuse. An audit run on main must save a unit under <live identity>-<digest>, and the next pull request on that identity must restore it and report reused > 0. A unit saved by a different compiler must never be reused.",
+        out_of_scope: "Raising any job limit, splitting the walk, skipping or weakening it, or changing the publisher's schedule or authority. The save condition belongs to ci-parse-publication-guard.",
+        handback: "Establish all three by execution, within the existing limit: a genuinely cold compiler change completes its required job; the scheduled audit completes and saves a unit for the live identity; and a later pull request on that identity restores it, reports reused > 0, and produces verdicts identical to a cold walk over the same tree. Show the consumer derivation behind each change.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "pipeline-runs-in-seconds", contribution: "Pull requests reuse main's parse verdicts again."),
+    ),
+    roadmap_node(
       identity: "rn_F4BOG8BST1T30CEEOUXKPRM58M",
       id: "main-is-clean",
       owner: "debt",
@@ -12826,6 +12879,7 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "ci-front-end-inputs", parent: "ci-reference-target-parse"),
     edge(child: "ci-native-entry-reuse", parent: "ci-native-hit-evidence"),
     edge(child: "ci-native-entry-reuse", parent: "native-artifact-reuse-through-request-key"),
+    edge(child: "ci-parse-publication-guard", parent: "ci-parse-publication-proof"),
     // #gunbc.plans.pipeline_runs_in_seconds::pipeline_runs_in_seconds_plan: the general cuts wait on the derivation map, the test-target
     // item waits on a clean main, and the CI redesign consumes every required-job member's answer.
     edge(child: "ci-required-run-cost", parent: "pipeline-derivation-map"),
