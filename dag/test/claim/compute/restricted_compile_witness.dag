@@ -161,7 +161,7 @@ test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool 
 }
 
 // THE CPU CEILING IS THE LEAST INTENDED HOST'S BUDGET: each host's own census less the reserved threads
-// (butch 80 - 8, srv3 and srv4 128 - 8), and the ceiling of the one unit text is the smallest of them. RED: a
+// (butch 80 - 8, srv3, srv4 and ken 128 - 8), and the ceiling of the one unit text is the smallest of them. RED: a
 // host with no budget, or no host at all, makes the ceiling zero, and zero fits no approved limit.
 fn w_budget_is(budget: HardwareThreadCount?, threads: Int) -> Bool {
   match budget { Present { value: t } => (hardware_thread_count_value(t: t) as Int) == threads  Absent => false }
@@ -174,6 +174,7 @@ test fn the_cpu_ceiling_is_the_least_intended_hosts_budget() -> Bool {
   w_budget_is(budget: b14, threads: 72)
     && w_budget_is(budget: b4, threads: 120)
     && w_budget_is(budget: b3, threads: 120)
+    && w_budget_is(budget: restricted_compile_cpu_budget_for(host: operator_host_e2d4b7), threads: 120)
     && match restricted_compile_cpu_budget_for(host: "not-a-fleet-host" as HostIdentity) { Absent => true  Present { value: _ } => false }
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b14, b3])) == 72
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b3])) == 120
