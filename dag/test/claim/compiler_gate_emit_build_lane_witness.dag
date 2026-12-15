@@ -11,7 +11,7 @@ import gunbc.witness.compiler_gate_workflow { compiler_gate_workflow, compiler_g
 import gunbc.parse_verdict_publish { materialization_audit_publish_if, parse_verdict_publish_walk_step_guarded, parse_verdict_publish_save_step_guarded, parse_verdict_publish_step_name, parse_verdict_save_step_name, parse_verdict_publish_cache_key, parse_verdict_publish_command, parse_verdict_compiler_output, parse_verdict_generation_one_basename }
 import gunbc.parse_verdict_schema { parse_verdict_request_family }
 import gunbc.required_ci_contract_epoch { required_ci_context_name, required_ci_emitted_subject_obligations }
-import gunbc.emitted_subject_build_gate { NativeEmitBuildStanding, EmitBuildExpectedGreen, EmitBuildExpectedRed, EmittedBuildSignature, emit_build_standing_notice_for, emitted_subject_build_rows, emitted_subject_build_label_text, emitted_subject_build_command, emitted_subject_build_step_name, native_fault_experiment_env_name, native_fault_experiment_skip_value, native_product_reuse_env_name, native_product_reuse_env_value, native_product_reuse_fresh_value, native_step_memory_bind_env_name, native_step_memory_trip_text, native_step_memory_trip, native_step_memory_envelope_env_name, native_step_memory_envelope_slot_value, NativeStepMemoryInput, native_step_memory_inputs, emitted_subject_v2_native_cli_step_id, emit_build_memory_envelope_lines }
+import gunbc.emitted_subject_build_gate { NativeEmitBuildStanding, EmitBuildExpectedGreen, EmitBuildExpectedRed, EmittedBuildSignature, emit_build_standing_notice_for, emitted_subject_build_rows, emitted_subject_build_label_text, emitted_subject_build_command, emitted_subject_build_step_name, native_fault_experiment_env_name, native_fault_experiment_skip_value, native_product_reuse_env_name, native_product_reuse_env_value, native_product_reuse_fresh_value, native_step_memory_bind_env_name, native_step_memory_trip_text, native_step_memory_trip, native_step_memory_envelope_env_name, native_step_memory_envelope_slot_value, NativeStepMemoryInput, native_step_memory_inputs, emitted_subject_self_host_step_id, emitted_subject_v2_native_cli_step_id, emit_build_memory_envelope_lines }
 import std.measure { byte_size_count }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, JobOwnsNoBoundedCgroup, JobOwnsBoundedCgroup, gunbc_runner_slot_job_cgroup_ownership }
 import extdeps.exec.command { shell_command_render }
@@ -204,6 +204,34 @@ test fn the_job_binds_one_step_per_subject() -> Bool {
   all(subject_names, s => length(xs: filter(xs: names, predicate: fn(n) { n == s })) == 1)
     && length(xs: filter(xs: names, predicate: fn(n) { string_contains(s: n, pattern: "emit and build ") }))
       == length(xs: subject_names)
+}
+
+// THE REQUIRED JOB STILL BINDS BOTH SUBJECTS; THE AUDIT BINDS ONLY THE SUBJECT ITS OWN STEPS READ.
+// The audit's walk and its cache save key off the v2-native-cli step's compiler identity (the restore
+// and save keys both name steps.emit_build_v2_native_cli.outputs.compiler_identity), and nothing in
+// the audit consumes the self-host step -- no if:, no key, no receipt the walk writes. The unused
+// self-host emit-and-build left the scheduled audit by the operator ruling of 2026-12-15 (escalation
+// msg_d6c6f4d5; it measured 26m of the 90-minute job on run 49378878744). The required job is
+// untouched: this claim is the one that says so, in the same breath as the audit's narrower roster --
+// a required job that lost a subject, or an audit that kept the dead one, reads red here.
+test fn the_required_job_binds_both_subjects_and_the_audit_binds_only_the_v2_native_cli() -> Bool {
+  let all_names = cg_emit_build_bound_steps() |> map(b => b.step_name)
+  let required_names = filter(xs: all_names, predicate: fn(n) { string_contains(s: n, pattern: "emit and build ") })
+  let job_names = cg_audit_job_steps() |> map(step_name_text)
+  let audit_names = filter(xs: job_names, predicate: fn(n) { string_contains(s: n, pattern: "emit and build ") })
+  let rows = emitted_subject_build_rows()
+  let self_host_rows = filter(xs: rows, predicate: fn(r) { r.step_id == emitted_subject_self_host_step_id })
+  let v2_cli_rows = filter(xs: rows, predicate: fn(r) { r.step_id == emitted_subject_v2_native_cli_step_id })
+  let self_host_names = self_host_rows |> map(r => emitted_subject_build_step_name(row: r))
+  let v2_cli_names = v2_cli_rows |> map(r => emitted_subject_build_step_name(row: r))
+  length(xs: self_host_names) == 1
+    && length(xs: v2_cli_names) == 1
+    && all(self_host_names, n => length(xs: filter(xs: required_names, predicate: fn(m) { m == n })) == 1)
+    && all(v2_cli_names, n => length(xs: filter(xs: required_names, predicate: fn(m) { m == n })) == 1)
+    && length(xs: required_names) == 2
+    && all(v2_cli_names, n => length(xs: filter(xs: audit_names, predicate: fn(m) { m == n })) == 1)
+    && all(self_host_names, n => length(xs: filter(xs: audit_names, predicate: fn(m) { m == n })) == 0)
+    && length(xs: audit_names) == 1
 }
 
 // THE CARGO CONSUMER HAS A PROVIDER ORDERED BEFORE IT.
