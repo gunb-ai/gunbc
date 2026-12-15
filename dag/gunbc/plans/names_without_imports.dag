@@ -101,10 +101,28 @@ fn names_without_imports_body() -> List<MarkdownBlock> {
   ]
 }
 
+// Keep the controls together so a change to one reader can be checked at
+// every other use of the same value without adding another roadmap item.
+fn v1_declared_position_controls() -> List<MarkdownBlock> {
+  [
+    h2(text: "Where v1 loses a type decision"),
+    p(text: "Run the following controls through `compile_to_resolved` and inspect the owner on the typed value, the declared type and the first diagnostic. Then run `emit_resolved_for_target` for Rust. The observations below are from `b8dfe0735f6`. A refusal during emission cannot establish that checking refused the program."),
+    p(text: "Use the same value in six places. Return it from a function, pass it to a parameter, initialize a record field, bind it in an annotated let, initialize a data declaration and supply a parameter default. Change only the fact under test. Keep the passing case beside the failing one."),
+    ol(items: [
+      li(text: "**Member uniqueness before lookup.** In `type Pair \{ x: Int, x: String }`, construction and projection used the first field. Reversing the declarations reversed which value passed. Omitting x produced two missing-field errors. Emitted Rust contained both fields. The same ambiguity appeared inside a variant. A repeated initializer already fails in the parser. For `declaration-identity-switchover`, check uniqueness within each owner before publishing its members, report both declarations and retain legal reuse of x under two different owners. Check duplicate variant names separately."),
+      li(text: "**Keep the qualified result independent of caller imports.** In module a declare `type UserId \{ number: Int }`. In supplier import a and declare `fn issue() -> a.UserId \{ a.UserId \{ number: 1 } }`. Require Int at each use of `supplier.issue()`. Importing issue from supplier made all six refuse. Without that import, the result had the spelling a.UserId but lacked the owner on its type node. Returns, arguments and fields refused. Lets, data and defaults passed. Importing a alone left this split intact. For `full-path-direct-read`, fix the producer once, then repeat with an actual Int result, which must pass throughout."),
+      li(text: "**Compare the owners after binding.** Add a module b with an identical UserId and a same-shaped OrderId. Import a, b and issue. Requiring a.UserId passed everywhere. Requiring b.OrderId failed everywhere. Requiring b.UserId passed in five places and yielded an unmodeled argument judgment in the sixth. Swapping a and b preserved the split. For `v1-one-type-checker`, require a definite mismatch in all six places. Keep transparent aliases as a positive control. Check emission separately because even the valid pair encountered ambiguity."),
+      li(text: "**Check callable components.** In one module define `type Key \{ v: Int }` and `fn key(x: Int) -> Key \{ Key \{ v: x } }`. Supplying `key(x: 1)` for Int failed everywhere. Supplying `key` or `x => key(x: x)` for `fn(Int) -> Int` passed everywhere. A lambda returning a string failed, and `x => x` passed. Trace `callable_component_ground_mismatch` through `conformance_ground_type`, which only recognizes kernel scalars. After substitution, check the result by the same directed rule as a direct return. Cover argument direction separately."),
+      li(text: "**Preserve the checked contract in output.** In the example without a supplier import, `data k: Int = supplier.issue()` retained Int on k but `emit_data_def` produced an accessor returning a.UserId. Adding an unrelated b.UserId caused an ambiguity instead. Check both layouts. The checker must stop the mismatch. On valid input the emitter must preserve the declared contract when choosing a Rust representation."),
+    ]),
+    p(text: "Start with member uniqueness and the qualified producer as independent changes. Recheck all six positions before dividing the remaining checker work. Separate a missing identity from a wrong comparison of two known identities. Give one repeated cause to one worker, including the readers it displaces. A field lookup cleanup can preserve existing recovery behavior without deciding which declarations the language should admit."),
+  ]
+}
+
 data names_without_imports_plan: Plan = Plan {
   projection: PlanIsAuthorityOnly,
   slug: "names-without-imports",
   title: "Names without imports: every name decided one way, and the import concept gone before v2 is accepted",
-  body: names_without_imports_body(),
+  body: concat(names_without_imports_body(), v1_declared_position_controls()),
   retirement: PlanRetiresWhen { condition: unbound_dissolution(description: "Section 1 is achieved: no import grammar, every reference carrying its declaration through the one kernel, the legacy mechanisms at zero, and native-production-admission consuming it.") },
 }
