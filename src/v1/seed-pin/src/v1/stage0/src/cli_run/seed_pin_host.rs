@@ -288,6 +288,19 @@ fn head_binary_path(target_dir: &Path) -> PathBuf {
     target_dir.join("release/gunbc")
 }
 
+/// Absolutize an operand BEFORE any spawn. Callers may pass `.` (the entry file does), and a
+/// cargo shim on PATH may resolve relative paths against its own notion of the workspace;
+/// absolutizing here makes every spawn's argv and cwd independent of ambient directory games.
+fn absolutize(dir: &Path) -> Result<PathBuf, String> {
+    if dir.is_absolute() {
+        Ok(dir.to_path_buf())
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(dir))
+            .map_err(|e| format!("resolve {}: {e}", dir.display()))
+    }
+}
+
 /// FLAG FORMS ARE BARE WORDS (`checkout <dir> target-dir <dir> revision <rev>`),
 /// not dashed: the stage0 verb's operand position in the generated CLI dispatch does not
 /// admit hyphen-leading tokens, and these are internal entry-command operands, not a
@@ -296,6 +309,16 @@ fn head_binary_path(target_dir: &Path) -> PathBuf {
 /// `seed build`: preflight, pinned stage, emit head, materialize, head build. Prints the head
 /// binary path as the last line.
 pub fn seed_build(checkout: &Path, target_dir: &Path) -> SeedOutcome {
+    let checkout_abs = match absolutize(checkout) {
+        Ok(p) => p,
+        Err(reason) => return refused(reason),
+    };
+    let checkout: &Path = &checkout_abs;
+    let target_dir_abs = match absolutize(target_dir) {
+        Ok(p) => p,
+        Err(reason) => return refused(reason),
+    };
+    let target_dir: &Path = &target_dir_abs;
     let pin = match pin_preflight(checkout) {
         Ok(pin) => pin,
         Err(reason) => return refused(reason),
@@ -379,6 +402,16 @@ pub fn seed_build(checkout: &Path, target_dir: &Path) -> SeedOutcome {
 /// untracked live mirror byte-for-byte. Any difference, or any mirror missing from the live
 /// directory, refuses with exit nonzero.
 pub fn seed_verify(checkout: &Path, target_dir: &Path) -> SeedOutcome {
+    let checkout_abs = match absolutize(checkout) {
+        Ok(p) => p,
+        Err(reason) => return refused(reason),
+    };
+    let checkout: &Path = &checkout_abs;
+    let target_dir_abs = match absolutize(target_dir) {
+        Ok(p) => p,
+        Err(reason) => return refused(reason),
+    };
+    let target_dir: &Path = &target_dir_abs;
     let pin = match pin_preflight(checkout) {
         Ok(pin) => pin,
         Err(reason) => return refused(reason),
@@ -453,6 +486,16 @@ pub fn seed_verify(checkout: &Path, target_dir: &Path) -> SeedOutcome {
 /// (tracked files of the revision under the pinned population = host Rust and scaffolding),
 /// self-verifies by building the NEW pin and re-emitting with it.
 pub fn seed_advance(checkout: &Path, revision: &str, target_dir: &Path) -> SeedOutcome {
+    let checkout_abs = match absolutize(checkout) {
+        Ok(p) => p,
+        Err(reason) => return refused(reason),
+    };
+    let checkout: &Path = &checkout_abs;
+    let target_dir_abs = match absolutize(target_dir) {
+        Ok(p) => p,
+        Err(reason) => return refused(reason),
+    };
+    let target_dir: &Path = &target_dir_abs;
     let pin = match pin_preflight(checkout) {
         Ok(pin) => pin,
         Err(reason) => return refused(reason),
