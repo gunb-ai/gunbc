@@ -18604,19 +18604,7 @@ pub fn map_key_retention_branch_from_frame(
     Some(binder) => Rc::new(MapWriteBridgeVerdict::BranchOnGenericKeyRetention {
     binder: binder.clone(),
 }),
-    std::option::Option::None => match (generic_retention.clone().len() as i64) {
-    0 => Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge),
-    1 => match generic_retention.clone().first().cloned() {
-    Some(binder) => Rc::new(MapWriteBridgeVerdict::BranchOnGenericKeyRetention {
-    binder: binder.clone(),
-}),
     std::option::Option::None => Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge),
-},
-    _ => Rc::new(MapWriteBridgeVerdict::RefuseMapWriteAt {
-    carrier: operand.name.clone(),
-    reason: "keyed write on an operand the site cannot bind: the frame's recorded demand names more than one binder, and no operand reading resolves this one".to_string(),
-}),
-},
 }
     }
 }
