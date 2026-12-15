@@ -2632,8 +2632,7 @@ fn ambiguous_leaf_value_ref_diagnostics(typed: ResolvedGraph, source_indices: Ma
   typed.modules |> flat_map(tm => ambiguous_leaf_value_ref_diagnostics_in_module(tm: tm, emit_info: emit_info, registry: typed.item_registry, source_indices: source_indices))
 }
 
-fn shared_type_consistency_diagnostics(typed: ResolvedGraph, shared_types: v1.compiler.infer_emit_info.SharedTypes, type_summaries: TypeSummaryIndex) -> List<ErrorNode> {
-  let source_indices = merged_module_source_indices(modules: typed.modules)
+fn shared_type_consistency_diagnostics(typed: ResolvedGraph, shared_types: v1.compiler.infer_emit_info.SharedTypes, type_summaries: TypeSummaryIndex, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
   concat(
     shared_types.inconsistent_leaves |> flat_map(leaf =>
       let declarers = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
@@ -2976,10 +2975,8 @@ fn rust_phantom_zst_marker_item(marker: PhantomZstMarker) -> String {
   }
 }
 
-fn emit_module_phantom_zst_markers(items: List<Node>, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
-  collect_phantom_zst_markers(items: items, env: env, emit_info: emit_info)
-    |> map(m => rust_phantom_zst_marker_item(marker: m))
-    |> join(separator: "\n")
+fn emit_module_phantom_zst_markers(markers: List<PhantomZstMarker>) -> String {
+  markers |> map(m => rust_phantom_zst_marker_item(marker: m)) |> join(separator: "\n")
 }
 
 fn has_complex_variants(item: Node) -> Bool {
@@ -3194,6 +3191,7 @@ type EmitRustContext {
   export_sets: Map<String, Map<String, Bool>>
   module_index: ModuleIndex
   unlisted_type_names_by_module: Map<String, List<String>>
+  closure_source_indices: Map<String, NewlineIndex>
 }
 
 fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
@@ -3291,7 +3289,8 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
     test_projections: test_projections,
     export_sets: export_sets,
     module_index: module_index,
-    unlisted_type_names_by_module: unlisted_type_names_by_module
+    unlisted_type_names_by_module: unlisted_type_names_by_module,
+    closure_source_indices: closure_source_indices
   }
 }
 
@@ -3334,7 +3333,7 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   if symbol_collisions |> count > 0 {
     return EmitResult { files: [], diagnostics: symbol_collisions, emitted_edges: [], rust_crates: [] }
   }
-  let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, shared_types: shared_types, type_summaries: emit_info.type_summaries)
+  let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, shared_types: shared_types, type_summaries: emit_info.type_summaries, source_indices: ctx.closure_source_indices)
   if shared_consistency_diags |> count > 0 {
     return EmitResult { files: [], diagnostics: shared_consistency_diags, emitted_edges: [], rust_crates: [] }
   }
@@ -3392,7 +3391,7 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   let compiler_tests_file = if has_pipeline { [emit_compiler_tests_module()] } else { [] }
   let shared_codec_impls_file = [emit_shared_codec_impls_module(
     type_decl_items: ctx.emit_info.type_decl_items,
-    source_indices: merged_module_source_indices(modules: typed.modules)
+    source_indices: ctx.closure_source_indices
   )]
   let dry_run_file = if has_services {
     [emit_dry_run_module()]
@@ -4769,9 +4768,11 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
     trmc_out: emit_info.trmc_out,
     dying_base_sites: emit_info.dying_base_sites
   }
+  let module_contract_imports = contracts_imports_for_module(module_name: authored_name(env: scope.type_env, node: m), typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index)
+  let phantom_zst_marker_list = collect_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: emit_info)
   let scoped_data_items = augment_scoped_data_item_index_with_imports(
     scoped: build_scoped_data_item_index(typed_module: typed_module, data_items: data_items),
-    imports: contracts_imports_for_module(module_name: authored_name(env: scope.type_env, node: m), typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index),
+    imports: module_contract_imports,
     source_indices: scope.type_env.source_indices,
     data_items: data_items
   )
@@ -4785,7 +4786,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
         || is_type_decl_item(item: item, source_indices: scope.type_env.source_indices)
       )
       |> map(item => authored_name(env: scope.type_env, node: item)),
-    phantom_zst_marker_owed_names(markers: collect_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: emit_info))
+    phantom_zst_marker_owed_names(markers: phantom_zst_marker_list)
   )
   let module_import_items = module_imports(n: m)
   let this_module_name = authored_name(env: scope.type_env, node: m)
@@ -4794,7 +4795,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
     |> filter(occurrence => occurrence.applied_argument)
     |> map(occurrence => occurrence.name))
   let wire_context_items = concat(typed_module.items, contracts_items_for_module(module_name: this_module_name, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index))
-  let wire_context_imports = concat(module_import_items, contracts_imports_for_module(module_name: this_module_name, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index))
+  let wire_context_imports = concat(module_import_items, module_contract_imports)
   let wire_contract_item = wire_context_items
     |> filter(i =>
       i.module_item_kind == ModuleItemDataValue
@@ -4868,7 +4869,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   let ctor_tag_refusal_owner = concat(" instantiated at ", authored_name(env: scope.type_env, node: m), ".")
   let ctor_tag_refusal_lines = emit_info.constructor_tag_impl_refusals |> filter(r => string_contains(s: r, pattern: ctor_tag_refusal_owner)) |> map(r => concat("compile_error!(\"", r, "\");"))
   let ctor_tag_refusal_section = if ctor_tag_refusal_lines |> count == 0 { "" } else { concat("\n\n", ctor_tag_refusal_lines |> join(separator: "\n")) }
-  let phantom_zst_markers = emit_module_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: emit_info)
+  let phantom_zst_markers = emit_module_phantom_zst_markers(markers: phantom_zst_marker_list)
   let phantom_section = if phantom_zst_markers == "" { "" } else { concat("\n\n", phantom_zst_markers) }
   let module_emit_path = rust_module_emit_path(module_name: authored_name(env: scope.type_env, node: m))
   let module_attrs = if authored_name(env: scope.type_env, node: m) == "std.error_primitives" {
