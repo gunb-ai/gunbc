@@ -202,36 +202,6 @@ fn parent_closure_callable_candidates(env: ResolvedFuncEnv, name: String) -> Lis
   )
 }
 
-fn owner_module_leaf_callable_candidates(env: ResolvedFuncEnv, owner: String, leaf: String) -> List<CallableCandidate> {
-  let self_owner = if owner == "" { env.name } else { owner }
-  let self_matches = env.name == owner || owner == ""
-  let self_hits = if self_matches {
-    match map_get(env.local, leaf) {
-      Present { value: sig } =>
-        [CallableCandidate {
-          identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: self_owner, decl_name: leaf } },
-          sig: sig
-        }]
-      Absent => []
-    }
-  } else {
-    []
-  }
-  fold(env.parents, init: self_hits, f: (acc, p) =>
-    if p.name == owner {
-      match map_get(p.local, leaf) {
-        Present { value: sig } =>
-          concat(acc, [CallableCandidate {
-            identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: owner, decl_name: leaf } },
-            sig: sig
-          }])
-        Absent => acc
-      }
-    } else {
-      acc
-    }
-  )
-}
 
 fn decide_callable_candidates(candidates: List<CallableCandidate>) -> FuncSigLookup {
   match module_path_owner_binding_decide(

@@ -765,12 +765,16 @@ fn variant_parent_identity_of(owner: Node?, scope: InferScope) -> VariantParentI
   match owner {
     Absent => VariantParentUnrecovered { cause: "no owning coproduct declaration was found for the variant" as NonEmptyStr }
     Present { value: o } =>
-      match type_reference_declaration(n: o, source_indices: scope.type_env.source_indices, env: scope.type_env) {
-        Present { value: od } => VariantParentIdentified { key: VariantParentDeclaration { declaration: od.declaration } }
+      match o.declaration {
+        Present { value: d } => VariantParentIdentified { key: VariantParentDeclaration { declaration: d } }
         Absent =>
-          match declaration_provenance_of(item: o) {
-            KernelMinted { minted_name: m } => kernel_mint_parent_identity(minted_name: m)
-            _ => VariantParentUnrecovered { cause: "the owning coproduct is neither an identified corpus declaration nor a kernel type (alias or unresolved)" as NonEmptyStr }
+          match type_reference_declaration(n: o, source_indices: scope.type_env.source_indices, env: scope.type_env) {
+            Present { value: od } => VariantParentIdentified { key: VariantParentDeclaration { declaration: od.declaration } }
+            Absent =>
+              match declaration_provenance_of(item: o) {
+                KernelMinted { minted_name: m } => kernel_mint_parent_identity(minted_name: m)
+                _ => VariantParentUnrecovered { cause: "the owning coproduct is neither an identified corpus declaration nor a kernel type (alias or unresolved)" as NonEmptyStr }
+              }
           }
       }
   }
@@ -7213,7 +7217,7 @@ fn annotate_pattern_parent_enums(pattern: MatchPattern, scrutinee_subject: Patte
         PatternResolved { node: resolved_scrut_node } =>
           let scrutinee_name = authored_name_at(source_indices: scope.type_env.source_indices, node: resolved_scrut_node)
           let optional_cardinality_subject = resolved_scrut_node.return_cardinality == CardOptional && scrutinee_name != "Optional"
-          let optional_coproduct_subject = scrutinee_name == "Optional" && (variant_name == "Present" || variant_name == "Absent")
+          let optional_coproduct_subject = (scrutinee_name == "Optional" || v1.compiler.infer_patterns.scrutinee_is_std_optional_identity(n: resolved_scrut_node, env: scope.type_env)) && (variant_name == "Present" || variant_name == "Absent")
           let witness_container_subject = is_witness_type_name(name: scrutinee_name) && (variant_name == "Holds" || variant_name == "Violates")
           let qualified_optional_constructor = optional_cardinality_subject && qualified_constructor_is_std_optional(variant_name: variant_name, env: scope.type_env)
           if ((optional_cardinality_subject || optional_coproduct_subject) && (variant_name == "Present" || variant_name == "Absent")) || qualified_optional_constructor {
@@ -9236,7 +9240,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           match infer_variant_constructor_call(occurrence_identity: texpr.occurrence_identity, func_name: func_name, call_args: call_args, span: span, name_span: node_name_span(n: texpr), scope: scope, expected: expected) {
             Present { value: ctor_result } => ctor_result
             Absent =>
-              let type_match = type_match_for_direct_call_target(type_env: scope.type_env, func_name: func_name, call_target: call_target)
+              let type_match = type_match_for_direct_call_target(type_env: scope.type_env, func_name: func_name, call_target: call_target, typed_arg_nodes: typed_arg_nodes, scope: scope)
               let global_bare_callable = match type_match {
                 Present { value: _ } => none
                 Absent => match call_target {
@@ -14813,11 +14817,35 @@ type SigParamSplit {
   generic_names: List<String>
 }
 
-fn type_match_for_direct_call_target(type_env: TypeEnv, func_name: String, call_target: CallTargetOutcome) -> Node? {
+fn type_match_for_direct_call_target(
+  type_env: TypeEnv,
+  func_name: String,
+  call_target: CallTargetOutcome,
+  typed_arg_nodes: List<Node>,
+  scope: InferScope
+) -> Node? {
   match call_target {
     DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: _ } => none
+    DeclaredCallableResolved { sig: s, declared: _ } =>
+      if declared_module_owner(index: type_env.symbol_index, name: func_name) != none {
+        Present { value: borrowed_callable_sig_call_type(s: s, typed_args: typed_arg_nodes, scope: scope) }
+      } else {
+        lookup_type_by_name(env: type_env, name: func_name)
+      }
     _ => lookup_type_by_name(env: type_env, name: func_name)
   }
+}
+
+fn borrowed_callable_sig_call_type(s: ResolvedFuncSig, typed_args: List<Node>, scope: InferScope) -> Node {
+  let carrier = Node {
+    ident: Absent,
+    occurrence_identity: OccurrenceSynthetic, name: s.name, span: no_span(), ident_span: Absent, children: [],
+    connective: NoConnective, params: s.params, inferred: Present { value: Resolved { node: s.inferred } },
+    return_cardinality: Required,
+    uses: [], body: none, transport: none, properties: [],
+    type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: ModuleItemTypeDeclaration, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
+  }
+  borrowed_callable_call_type(gnode: carrier, typed_args: typed_args, scope: scope)
 }
 
 fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTargetOutcome {
@@ -16077,9 +16105,22 @@ fn census_binding_is_borrowable_fn_sig(binding: TypeBinding, source_indices: Map
 fn census_qualify_sig_return_binding(binding: TypeBinding, module_path: String, census: SymbolIndex, source_indices: Map<String, NewlineIndex>) -> TypeBinding {
   let node = binding.resolved
   let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: [], source_indices: source_indices)
+  let qualified = qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: empty_map(), keep_existing_occurrence: false)
+  let branded = match qualified {
+    Present { value: Resolved { node: qn } } =>
+      if qn.declaration != none {
+        qualified
+      } else {
+        match declaration_ref_of_declaration_node(decl: qn, source_indices: source_indices, env: env) {
+          Present { value: d } => Present { value: Resolved { node: node_with_declaration(n: qn, declaration: d) } }
+          Absent => qualified
+        }
+      }
+    _ => qualified
+  }
   TypeBinding {
     name: binding.name,
-    resolved: node_with_inferred(n: node, inferred: qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: empty_map())),
+    resolved: node_with_inferred(n: node, inferred: branded),
     provenance: binding.provenance, alias_rhs: binding.alias_rhs
   }
 }
@@ -16093,9 +16134,17 @@ fn census_upgrade_sig_binding(binding: TypeBinding, module_path: String, census:
         let ret_result = resolve_node(n: raw_ret, env: env, module_name: module_path)
         if (ret_result.diagnostics |> count) == 0 {
           let preserved = preserve_nominal_brand_on_resolve(identity: raw_ret, structural: ret_result.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw_ret), source_indices: source_indices, env: env)
+          let branded = match preserved.declaration {
+            Present { value: _ } => preserved
+            Absent =>
+              match declaration_ref_of_declaration_node(decl: raw_ret, source_indices: source_indices, env: env) {
+                Present { value: d } => node_with_declaration(n: preserved, declaration: d)
+                Absent => preserved
+              }
+          }
           TypeBinding {
             name: binding.name,
-            resolved: node_with_inferred(n: node, inferred: Present { value: Resolved { node: preserved } }),
+            resolved: node_with_inferred(n: node, inferred: Present { value: Resolved { node: branded } }),
             provenance: binding.provenance, alias_rhs: binding.alias_rhs
           }
         } else { binding }
@@ -16147,7 +16196,7 @@ fn census_upgrade_type_decl_binding(binding: TypeBinding, module_path: String, c
   let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: param_names, source_indices: source_indices)
   TypeBinding {
     name: binding.name,
-    resolved: qualify_decl_reference_positions(n: node, owner_module_path: module_path, env: env, excluded: excluded),
+    resolved: qualify_decl_reference_positions(n: node, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: false),
     provenance: binding.provenance, alias_rhs: binding.alias_rhs
   }
 }
@@ -16160,9 +16209,22 @@ fn census_qualify_leaf_binding(binding: TypeBinding, module_path: String, census
     f: (acc, nm) => map_insert(acc, nm, true)
   )
   let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: [], source_indices: source_indices)
+  let qualified = qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: false)
+  let branded = match qualified {
+    Present { value: Resolved { node: qn } } =>
+      if qn.declaration != none {
+        qualified
+      } else {
+        match declaration_ref_of_declaration_node(decl: qn, source_indices: source_indices, env: env) {
+          Present { value: d } => Present { value: Resolved { node: node_with_declaration(n: qn, declaration: d) } }
+          Absent => qualified
+        }
+      }
+    _ => qualified
+  }
   TypeBinding {
     name: binding.name,
-    resolved: node_with_inferred(n: node, inferred: qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: excluded)),
+    resolved: node_with_inferred(n: node, inferred: branded),
     provenance: binding.provenance, alias_rhs: binding.alias_rhs
   }
 }
@@ -17110,7 +17172,7 @@ fn service_census_registry(env: TypeEnv) -> Map<String, List<OpEntry>> {
           OpEntry {
             name: authored_name_at(source_indices: env.source_indices, node: c),
             outputs: inferred_to_outputs(
-              inferred: qualify_borrowed_inferred(inferred: c.inferred, owner_module_path: sentry.module_path, env: env, excluded: empty_map()),
+              inferred: qualify_borrowed_inferred(inferred: c.inferred, owner_module_path: sentry.module_path, env: env, excluded: empty_map(), keep_existing_occurrence: false),
               span: c.span,
               source_indices: env.source_indices
             ),

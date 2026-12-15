@@ -1,13 +1,12 @@
 module v1.compiler.infer_patterns
 
-import v1.compiler.infer_env { node_with_children }
+import v1.compiler.infer_env { node_with_children, declaration_node_of_ref }
 import std.occurrence_identity { OccurrenceSynthetic }
 
 import std.types { SourceSpan }
 import std.primitive_projection { never_type_declaration, never_type_qualified_path }
 import std.decl_ref { declaration_ref_eq }
 
-import std.syntax { LiteralValue }
 
 import v1.std.core { Unmarked,
   match_pattern_is_irrefutable,
@@ -37,18 +36,17 @@ import v1.compiler.infer_types {
 
 import v1.compiler.infer_env {
   TypeEnv,
-  lookup_type, lookup_type_by_name, lookup_type_for,
+  lookup_type_by_name, lookup_type_for,
   symbol_index_lookup,
   declaration_ref_of_type_node, declaration_ref_of_declaration_node,
-  substitute_type_slots, substitute_type_slots_scoped
+  substitute_type_slots_scoped
 }
 
 import v1.compiler.infer_resolve {
   is_user_generic_use_site, resolve_generic_use_decl
 }
 
-fn generic_use_slot_bindings(scrut_node: Node, env: TypeEnv) -> Map<String, Node> {
-  let decl = resolve_generic_use_decl(env: env, n: scrut_node)
+fn generic_use_slot_bindings(scrut_node: Node, decl: Node, env: TypeEnv) -> Map<String, Node> {
   fold(decl.params |> enumerate, init: empty_map(), f: (acc, pair) =>
     let slot = generic_param_name_at(n: pair.second, source_indices: env.source_indices)
     match scrut_node.children |> skip(pair.first) |> first {
@@ -81,7 +79,7 @@ fn expand_scrut_from_decl(decl: Node, scrut_node: Node, name: String, env: TypeE
   let has_inferred_alias = decl.inferred != none && decl.connective == NoConnective && decl.children |> count == 0
   if decl_is_disj {
     if (decl.params |> count) > 0 && (scrut_node.children |> count) > 0 {
-      let subst = generic_use_slot_bindings(scrut_node: scrut_node, env: env)
+      let subst = generic_use_slot_bindings(scrut_node: scrut_node, decl: decl, env: env)
       substitute_type_slots_scoped(
         n: decl,
         slot_bindings: subst,
@@ -93,7 +91,7 @@ fn expand_scrut_from_decl(decl: Node, scrut_node: Node, name: String, env: TypeE
   } else if has_inferred_alias {
     match decl.inferred {
       Present { value: Resolved { node: target } } =>
-        let subst = generic_use_slot_bindings(scrut_node: scrut_node, env: env)
+        let subst = generic_use_slot_bindings(scrut_node: scrut_node, decl: decl, env: env)
         let substituted = substitute_type_slots_scoped(
           n: target,
           slot_bindings: subst,
@@ -106,7 +104,7 @@ fn expand_scrut_from_decl(decl: Node, scrut_node: Node, name: String, env: TypeE
     }
   } else {
     if decl.connective == Conj && (decl.params |> count) > 0 && (scrut_node.children |> count) > 0 {
-      let subst = generic_use_slot_bindings(scrut_node: scrut_node, env: env)
+      let subst = generic_use_slot_bindings(scrut_node: scrut_node, decl: decl, env: env)
       substitute_type_slots_scoped(
         n: decl,
         slot_bindings: subst,
@@ -141,7 +139,7 @@ fn expand_scrut_from_type_name(scrut_node: Node, env: TypeEnv) -> Node {
               if target_is_disj {
                 target
               } else if target_is_generic_use {
-                let subst = generic_use_slot_bindings(scrut_node: scrut_node, env: env)
+                let subst = generic_use_slot_bindings(scrut_node: scrut_node, decl: decl, env: env)
                 let substituted = substitute_type_slots_scoped(
                   n: target,
                   slot_bindings: subst,
@@ -161,6 +159,34 @@ fn expand_scrut_from_type_name(scrut_node: Node, env: TypeEnv) -> Node {
   }
 }
 
+fn instantiate_qualified_arm_from_use_site(scrut_node: Node, variant_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Node? {
+  if scrut_node.connective != NoConnective || (scrut_node.children |> count) == 0 { none }
+  else {
+    match scrut_node.declaration {
+      Present { value: d } =>
+        match declaration_node_of_ref(d: d, env: env) {
+          Present { value: decl } =>
+            if decl.connective == Disj
+              && (decl.params |> count) == (scrut_node.children |> count)
+              && (decl.params |> count) > 0
+              && (decl.children |> count) > 0 {
+              let resolved_args = scrut_node.children |> map(fn(arg) {
+                match arg.inferred {
+                  Present { value: Resolved { node: target } } =>
+                    if (arg.children |> count) == 0 && arg.connective == NoConnective { target } else { arg }
+                  _ => arg
+                }
+              })
+              let instantiated = expand_scrut_from_decl(decl: decl, scrut_node: node_with_children(n: scrut_node, children: resolved_args), name: authored_name_at(source_indices: source_indices, node: decl), env: env)
+              find_variant_child_keyed(n: instantiated, variant_name: variant_name, source_indices: source_indices)
+            } else { none }
+          Absent => none
+        }
+      Absent => none
+    }
+  }
+}
+
 fn expand_scrut_type_for_variant_lookup(scrut_node: Node, env: TypeEnv) -> Node {
   let name = authored_name_at(source_indices: env.source_indices, node: scrut_node)
   let is_disj = scrut_node.connective == Disj
@@ -168,7 +194,7 @@ fn expand_scrut_type_for_variant_lookup(scrut_node: Node, env: TypeEnv) -> Node 
   let is_optional = scrut_node.return_cardinality == CardOptional
   if is_optional || is_disj || is_witness {
     scrut_node
-  } else {
+    } else {
     match scrut_node.inferred {
       Present { value: Resolved { node: target } } =>
         expand_scrut_type_for_variant_lookup(scrut_node: target, env: env)
@@ -369,7 +395,12 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
                       Absent =>
                         if expanded_scrut.connective == Disj {
                           variant_not_found_result(scrut: expanded_scrut, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
-                        } else { node_lookup_resolved(node: variant_child) }
+                        } else {
+                          match instantiate_qualified_arm_from_use_site(scrut_node: scrut_node, variant_name: variant_name, env: env, source_indices: source_indices) {
+                            Present { value: inst_child } => node_lookup_resolved(node: inst_child)
+                            Absent => node_lookup_resolved(node: variant_child)
+                          }
+                        }
                     }
                   }
                 Absent =>

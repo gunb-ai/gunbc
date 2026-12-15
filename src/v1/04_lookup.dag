@@ -69,7 +69,7 @@ import v1.compiler.infer_sigs {
   DeclarationBoundFormals, KernelGroundedFormals,
   FuncSigLookup, FuncSigResolved, FuncSigUnresolved, FuncSigAmbiguous,
   CallableCandidate, CallableIdentity, DeclaredCallable, BuiltinCallable,
-  parent_closure_callable_candidates, owner_module_leaf_callable_candidates, decide_callable_candidates
+  parent_closure_callable_candidates, decide_callable_candidates
 }
 
 import v1.compiler.infer_service {
@@ -182,20 +182,30 @@ fn census_declaration_identity(type_env: TypeEnv, func_name: String) -> Borrowed
   } else {
   match borrowed_census_decl(type_env: type_env, name: func_name) {
     BorrowedCensusDeclFound { declaration: bd } =>
-      match item_kind(item: bd.node) {
-        TypeItem => Absent
-        ServiceItem => Absent
-        ResourceItem => Absent
-        DataItem => Absent
-        FnItem => Present { value: bd }
-        OtherItem => Present { value: bd }
-      }
+      if callable_kind_admits(node: bd.node, admit_data_values: false) { Present { value: bd } } else { Absent }
     BorrowedCensusDeclAmbiguous { candidates: _ } => Absent
     BorrowedCensusDeclNotFound => Absent
   }
   }
 }
 
+
+fn callable_kind_admits(node: Node, admit_data_values: Bool) -> Bool {
+  if node.connective == Disj {
+    false
+  } else if node.match_pattern != none {
+    false
+  } else {
+    match item_kind(item: node) {
+      TypeItem => false
+      ServiceItem => false
+      ResourceItem => false
+      DataItem => admit_data_values
+      FnItem => true
+      OtherItem => true
+    }
+  }
+}
 
 fn resolved_plain_call_target_for_outcome(outcome: CallTargetOutcome) -> CallTargetIdentity {
   match outcome {
@@ -279,12 +289,46 @@ fn lookup_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name: String) -
   }
 }
 
+fn qualified_owner_callable_candidates(
+  env: ResolvedFuncEnv,
+  type_env: TypeEnv,
+  owner: String,
+  leaf: String
+) -> List<CallableCandidate> {
+  if env.name == owner {
+    match map_get(env.local, leaf) {
+      Present { value: sig } =>
+        [CallableCandidate {
+          identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: owner, decl_name: leaf } },
+          sig: sig
+        }]
+      Absent => []
+    }
+  } else {
+    match symbol_index_lookup(index: type_env.symbol_index, qualified_name: concat(concat(owner, "."), leaf)) {
+      Present { value: node } =>
+        if callable_kind_admits(node: node, admit_data_values: true) && ((node.params |> count) > 0 || node.inferred != none) {
+          [callable_candidate_from_declaration(
+            type_env: type_env,
+            name: concat(concat(owner, "."), leaf),
+            owner_module_path: owner,
+            node: node
+          )]
+        } else {
+          []
+        }
+      Absent => []
+    }
+  }
+}
+
 fn func_env_declared_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name: String) -> FuncSigLookup {
   if listed_import_required_bare_call_blocked(env: type_env, name: name) {
     FuncSigUnresolved
   } else if declared_module_owner(index: type_env.symbol_index, name: name) != none {
-    decide_callable_candidates(candidates: owner_module_leaf_callable_candidates(
+    decide_callable_candidates(candidates: qualified_owner_callable_candidates(
       env: func_env,
+      type_env: type_env,
       owner: qualified_all_but_last(name: name),
       leaf: qualified_last_segment(name: name)
     ))
@@ -386,8 +430,42 @@ fn constructor_declaration_for_admission(
   }
 }
 
-fn borrowed_census_callable_candidate(type_env: TypeEnv, name: String, candidate: GlobalBareCandidate) -> CallableCandidate {
-  let node = candidate.binding.resolved
+fn census_qualified_return_type(type_env: TypeEnv, owner_module_path: String, node: Node, raw_return: Node) -> Node {
+  let tp_names = fn_type_param_names(item: node, source_indices: type_env.source_indices)
+  let env = census_declaration_type_env(
+    census: type_env.symbol_index,
+    module_path: owner_module_path,
+    tp_names: tp_names,
+    source_indices: type_env.source_indices
+  )
+  let r = v1.compiler.infer_resolve.resolve_node(n: raw_return, env: env, module_name: owner_module_path)
+  if (r.diagnostics |> count) == 0 {
+    let preserved = v1.compiler.infer_resolve.preserve_nominal_brand_on_resolve(
+      identity: raw_return,
+      structural: r.resolved,
+      brand_name: authored_name_at(source_indices: type_env.source_indices, node: raw_return),
+      source_indices: type_env.source_indices,
+      env: env
+    )
+    let typed = match preserved.declaration {
+      Present { value: _ } => preserved
+      Absent =>
+        match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: r.resolved, source_indices: type_env.source_indices, env: env) {
+          Present { value: d } => v1.compiler.infer_resolve.node_with_declaration(n: preserved, declaration: d)
+          Absent =>
+            match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: raw_return, source_indices: type_env.source_indices, env: env) {
+              Present { value: d } => v1.compiler.infer_resolve.node_with_declaration(n: preserved, declaration: d)
+              Absent => preserved
+            }
+        }
+    }
+    typed
+  } else {
+    raw_return
+  }
+}
+
+fn callable_candidate_from_declaration(type_env: TypeEnv, name: String, owner_module_path: String, node: Node) -> CallableCandidate {
   let excluded = borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
   let raw_return = match node.inferred {
     Present { value: Resolved { node: inferred } } => inferred
@@ -396,23 +474,27 @@ fn borrowed_census_callable_candidate(type_env: TypeEnv, name: String, candidate
       Absent => error_type
     }
   }
-  let return_type = qualify_borrowed_type_names(
-    n: raw_return,
-    owner_module_path: candidate.module_path,
-    env: type_env,
-    excluded: excluded
-  )
+  let return_type = census_qualified_return_type(type_env: type_env, owner_module_path: owner_module_path, node: node, raw_return: raw_return)
   CallableCandidate {
-    identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: candidate.module_path, decl_name: qualified_last_segment(name: name) } },
+    identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: owner_module_path, decl_name: qualified_last_segment(name: name) } },
     sig: ResolvedFuncSig {
       name: name,
       params: node.params,
-      resolved_formals: DeclarationBoundFormals { formals: census_declaration_bound_formals(type_env: type_env, owner_module_path: candidate.module_path, node: node) },
+      resolved_formals: DeclarationBoundFormals { formals: census_declaration_bound_formals(type_env: type_env, owner_module_path: owner_module_path, node: node) },
       inferred: return_type,
       output_provenance: [],
       variant_provenance: empty_map()
     }
   }
+}
+
+fn borrowed_census_callable_candidate(type_env: TypeEnv, name: String, candidate: GlobalBareCandidate) -> CallableCandidate {
+  callable_candidate_from_declaration(
+    type_env: type_env,
+    name: name,
+    owner_module_path: candidate.module_path,
+    node: candidate.binding.resolved
+  )
 }
 
 fn nullary_owner_import_stamp(n: Node, owner_module_path: String, census: SymbolIndex, source_indices: Map<String, NewlineIndex>) -> Node {
@@ -487,7 +569,7 @@ fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
   match borrowed {
     BorrowedCensusDeclFound { declaration: bd } =>
       let node = bd.node
-      match (node.params |> count) > 0 || node.inferred != none || node.type_annotation != none {
+      match callable_kind_admits(node: node, admit_data_values: false) && ((node.params |> count) > 0 || node.inferred != none || node.type_annotation != none) {
         false => FuncSigUnresolved
         true =>
         let excluded = borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
@@ -508,7 +590,7 @@ fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
             variant_provenance: empty_map()
           }, declared: DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: qualified_last_segment(name: name) } }
         } else {
-          let qualified_return = qualify_borrowed_type_names(n: raw_return, owner_module_path: bd.owner_module_path, env: type_env, excluded: excluded)
+          let qualified_return = qualify_borrowed_type_names(n: raw_return, owner_module_path: bd.owner_module_path, env: type_env, excluded: excluded, keep_existing_occurrence: false)
           FuncSigResolved { sig: ResolvedFuncSig {
             name: name,
             params: node.params,
