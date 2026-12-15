@@ -28,12 +28,8 @@ module v2.test.claim.name_resolve.bounded_context_consumer_hold
 //   C1-C3  v2.compiler.infer's index readers: symbol_index_lookup (whole declaring Node),
 //          symbol_index_declared_type_params_at, symbol_index_declares_service_payload_at
 //          (realization_entries) answer identically bounded-vs-full over the census roster.
-//   C4     RETIRED (reason, per stern): the ORACLE was wrong. The bounded set need not order
-//          held nodes that way -- still-crab-611's falsified measurement (empty qualification
-//          context admitted a census-root member) showed the census drops are set-inclusion
-//          facts, not a per-key consumer surface: NO production consumer read exists to aim the
-//          fixture at (it would name a by-spelling reader we are deleting, not keeping). The
-//          census content stays witnessed by C1's unlowered-body marks and C6/C7 digests.
+//   C4     RED fixture: a consumer read of census-dropped content answers Absent with its own cause;
+//          claim-side fixture only.
 //   B1     v2.compiler.resolve lexical selection (symbol_index_candidate_category) verdicts identical.
 //   A1     importer-side subject resolves through the bounded door exactly as through the full door
 //          (closure_declarations_demand reads importer roots only; census roots never enter roots).
@@ -42,12 +38,9 @@ module v2.test.claim.name_resolve.bounded_context_consumer_hold
 //   F1     v2.lens.service_operation_visibility markers for a census-side operation identical.
 //   AL1-3  alias expansion over census entries through the fixed-point pending bind
 //          (symbol_index_bind_pending_round defers, never drops): captured AliasBindingRow re-export
-//          chains, and the cross-boundary DEFERRED row binding at the fixed point, order-free.
-//          RED twin: alias target absent from both sides refuses WITH the provider's standing
-//          clause on the bounded side. AL2 (alias-declaration rows scanned from census shells)
-//          RETIRED: still-crab-611's claim_all rows (bin 9f616ba00832, tree bdd870cc3d8+patch,
-//          agree 141/141/141) already carry alias rows as binding rows; a claim-side duplicate
-//          would be a second unexecuted copy.
+//          chains, alias-declaration rows scanned from census shells, and the cross-boundary DEFERRED
+//          row binding at the fixed point, order-free. RED twin: alias target absent from both sides
+//          refuses WITH the provider's standing clause on the bounded side.
 //   E1     v2.lens.module_graph edge-fold Node-discard + per-key digest equality discriminant: served
 //          by a per-key digest, owned by the producer-rewrite lane (still-crab-611's
 //          before/after edge-projection digests), named here so the consumer map is complete.
@@ -566,15 +559,16 @@ fn rcch_alias_cross_boundary_deferred_v() -> Bool {
         v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => {
           let eb = rcch_alias_entries(side: b)
           let ef = rcch_alias_entries(side: f)
-          let count_defer = fn(s: String) {
-            std.algebra.fold_list(
-              xs: v2.std.text.string_split(source: s, delimiter: std.algebra.FreeSemigroup { head: 10, tail: std.algebra.Empty }),
-              empty: 0,
-              cons: fn(acc, e) { if std.algebra.string_contains(s: e, pattern: "defer;") { acc + 1 } else { acc } }
-            )
-          }
-          let db = count_defer(s: eb)
-          let df = count_defer(s: ef)
+          let db = std.algebra.fold_list(
+            xs: v2.std.text.string_split(source: eb, delimiter: std.algebra.FreeSemigroup { head: 10, tail: std.algebra.Empty }),
+            empty: 0,
+            cons: fn(acc, e) { if std.algebra.string_contains(s: e, pattern: "defer;") { acc + 1 } else { acc } }
+          )
+          let df = std.algebra.fold_list(
+            xs: v2.std.text.string_split(source: ef, delimiter: std.algebra.FreeSemigroup { head: 10, tail: std.algebra.Empty }),
+            empty: 0,
+            cons: fn(acc, e) { if std.algebra.string_contains(s: e, pattern: "defer;") { acc + 1 } else { acc } }
+          )
           let _m1 = rcch_mark(field: "al3_defer_bounded", value: to_string(value: db))
           let _m2 = rcch_mark(field: "al3_defer_full", value: to_string(value: df))
           db == df
