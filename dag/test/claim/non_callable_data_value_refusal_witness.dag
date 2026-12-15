@@ -191,15 +191,19 @@ test data the_enclosing_call_stays_out_of_the_blocking_census: CompileFixtureRow
   row_count(
     fixture: run_reader(reader_path: "ncfx_nested.dag", reader: reader_nested),
     selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "any", severity: severity_blocking()),
-    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
-// FORM 2, census completeness: with the inner refusal located it is the ONLY blocking row -- no
-// effect-join partner, no second not-found rides along.
-test data the_nested_refusal_is_the_whole_blocking_census: CompileFixtureRow =
+// FORM 2, census accounting: the blocking census of the nested fixture is exactly THREE rows --
+// the inner refusal (asserted located and named, FORM 2a) plus main's OWN enclosing rows, which
+// this node never touches: "function 'any' not found" and the effect-summary row for 'any'
+// (gunbc.plans.interpreter_back_doors::applying-a-non-callable-data-value-refuses-at-its-own-occurrence
+// via handover #18063: the enclosing not-found site stays untouched; the inner application carries
+// its own row; measured at head, verdicts/h8+h9).
+test data the_nested_blocking_census_is_the_inner_refusal_plus_main_enclosing_rows: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_nested.dag", reader: reader_nested),
     selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+    cmp: cmp_eq(), k: 3, measure: measure_occurrences())
 
 // FORM 3, admit: the method selector on a data value is admitted, zero blocking rows.
 test data a_method_selection_on_a_data_value_is_admitted: CompileFixtureRow =
@@ -257,12 +261,16 @@ test data an_incompatible_argument_to_a_stored_callable_is_not_named_by_this_cla
 // CONTROL C4 (probe, positive): a non-callable LOCAL shadows the imported callable data decl.
 // Observation decides the honest assertion: the refusal must be located at the occurrence, and the
 // census gate must respect the selected lexical binding rather than the module census.
-test data a_non_callable_local_shadow_is_refused_at_its_occurrence: CompileFixtureRow =
+test data a_non_callable_local_shadowing_a_data_spelling_is_not_named_by_this_class: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_shadow.dag", reader: reader_shadow_local),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
+// CONTROL C4 restated (manager msg_4be6512e discipline): a local let-binding that shadows an
+// imported data spelling resolves through the lexical binding on MAIN'S route; this node speaks of
+// DATA-DECLARATION occurrences, so the gate must NOT name that occurrence -- absence of this class's
+// row, byte-identical posture to main.
 // CONTROL C5: the complement of C4 -- a genuine LOCAL closure applies; the gate must not refuse
 // what the lexical route owns (the census gate is only reached when no local binding was selected).
 test data a_local_closure_applied_is_admitted: CompileFixtureRow =
@@ -314,8 +322,8 @@ test data a_genuine_nullary_under_a_shadowing_spelling_with_a_local_marker_is_ad
 test data a_same_module_data_application_refuses: CompileFixtureRow =
   row_count(
     fixture: run_solo(solo_data_applied),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "local_data", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
 // SOLO-2 (probe): same-module stored callable -- absence control; located class must hold zero.
 test data a_same_module_stored_callable_is_not_named_by_this_class: CompileFixtureRow =
@@ -328,8 +336,8 @@ test data a_same_module_stored_callable_is_not_named_by_this_class: CompileFixtu
 test data a_caller_env_alias_data_application_refuses: CompileFixtureRow =
   row_count(
     fixture: run_solo(solo_bad_alias),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 99, measure: measure_occurrences())
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "bad", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
 // P1-2 NEIGHBOUR (probe): two providers, one spelling -- the strict-ambiguity seam owns this,
 // no row of THIS class.
