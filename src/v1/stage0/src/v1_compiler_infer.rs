@@ -19638,7 +19638,16 @@ Rc::new(InferResult {
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { binding: b, .. } => if local_binding_callably_admitted(b.clone(), scope.clone()) {
                                                     std::option::Option::None
                                                 } else {
-                                                    Some(true)
+                                                    {
+                                                        let local_declared = data_declared_callability(scope.type_env.clone(), Rc::new(BorrowedCensusDecl {
+    owner_module_path: scope.module_name.clone(),
+    node: b.resolved.clone(),
+}));
+match local_declared.clone() {
+    Some(_) => std::option::Option::None,
+    std::option::Option::None => Some(true),
+}
+}
                                                 },
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
     _ => match crate::v1_compiler_infer_lookup::census_data_item_decl(scope.type_env.clone(), func_name.clone()) {
