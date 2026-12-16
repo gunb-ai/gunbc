@@ -24,15 +24,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-data accelerometer_note: String = "Cited upstream: W3C Accelerometer, Candidate Recommendation Draft, 14 May 2026. This is a SEPARATE specification from the Generic Sensor base and therefore a separate authority (gunbc.design_argument::single_authority): the base defines the Sensor framework and explicitly delegates concrete interfaces, feature tokens and semantics to extension specifications, and this is that extension. The three concrete interfaces a motion consumer can actually construct live here, not there.
-
-It contains no browser and no platform behavior. Whether an engine implements these interfaces, and whether a machine's hardware can serve them, are execution facts about that engine and that host."
-
 data spec_edition: String = "Candidate Recommendation Draft, 14 May 2026"
-
-data maintenance_posture_note: String = "THE UPSTREAM'S OWN GUIDANCE, RECORDED BECAUSE IT DECIDES WHICH ROUTE IS PRIMARY. The specification states: 'This specification is maintained for existing deployments. Multiple browser engines have expressed concerns about this specification. For new projects, developers should use Device Orientation and Motion, which has cross-engine support.'
-
-That is the upstream telling us the cross-engine route is Device Orientation and Motion, and it is why a consumer should probe BOTH rather than either: DeviceMotion as the primary route because it has the breadth, and LinearAccelerationSensor as a separately observed secondary route because it answers a question DeviceMotion cannot — a Generic Sensor lifecycle produces a NAMED error when it cannot connect, where a silent DeviceMotion stream names nothing. Dropping the secondary probe would give up the only route that can distinguish a missing backend from a missing permission from a missing sensor."
 
 data maintained_for_existing_deployments: Bool = true
 data upstream_recommends_device_orientation_for_new_projects: Bool = true
@@ -49,10 +41,6 @@ fn accelerometer_interface_name(i: AccelerometerInterface) -> String {
     GravitySensor => "GravitySensor"
   }
 }
-
-data gravity_semantics_note: String = "WHAT EACH INTERFACE MEASURES, QUOTED, because this is the fact that selects one. Accelerometer reports 'the acceleration applied to the X, Y and Z axis of a device that hosts the sensor', which includes gravity. LinearAccelerationSensor reports 'acceleration that is applied to the device that hosts the sensor, without the contribution of a gravity force'. GravitySensor reports 'the acceleration due to gravity about the corresponding axes'.
-
-A knock detector wants gravity gone: a constant one-gravity bias sits far above any plausible discriminating threshold and would swamp it. So LinearAccelerationSensor is the interface a tap discriminator should ask for, and that choice is DERIVED from the requirement's declared gravity handling rather than picked."
 
 type GravityContribution
   = GravityContributionIncluded
