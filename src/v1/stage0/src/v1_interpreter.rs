@@ -7028,6 +7028,11 @@ pub(crate) struct DemandShare {
     reach: std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
     // The primitives with evidence of purity, built on first use.
     pure_operations: Option<Rc<std::collections::HashSet<String>>>,
+    // The reach verdicts that follow data references, for data values kept past one entry.
+    data_reach: std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
+    // Data values produced inside the outermost open entry whose reach is not known pure.
+    entry_data: HashMap<usize, Value>,
+    entry_depth: u32,
     // Per root.
     root_open: bool,
     values: HashMap<Rc<str>, Value>,
@@ -7052,6 +7057,7 @@ struct DemandShareReach<'a> {
     pure_operations: &'a std::collections::HashSet<String>,
     memo: &'a std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
     visited: std::collections::HashSet<Rc<str>>,
+    follow_data: bool,
 }
 
 impl DemandShareReach<'_> {
@@ -7141,9 +7147,11 @@ impl DemandShareReach<'_> {
                 _ => return Some("a method with no algebra semantics".into()),
             },
             ExprData::ExprVar { binding_kind } => match binding_kind.as_deref() {
-                Some(VarBindingKind::FunctionValueBinding) => {
-                    return Some("a function referenced as a value".into());
-                }
+                Some(VarBindingKind::FunctionValueBinding) => match self.data_reference(node) {
+                    Some(None) => {}
+                    Some(Some(reason)) => return Some(reason),
+                    None => return Some("a function referenced as a value".into()),
+                },
                 Some(VarBindingKind::ServiceValueBinding) => {
                     return Some("a service referenced as a value".into());
                 }
@@ -7167,6 +7175,31 @@ impl DemandShareReach<'_> {
         }
         None
     }
+
+    fn data_reference(&mut self, node: &Node) -> Option<Option<Rc<str>>> {
+        if !self.follow_data {
+            return None;
+        }
+        let name = expr_var_name_at(Rc::new(node.clone()), self.ctx.si());
+        let declaration = self
+            .ctx
+            .lookup_fn_from(&name, node.span.file.as_str())?
+            .clone();
+        if !matches!(item_kind(declaration.clone()), ItemKind::DataItem) {
+            return None;
+        }
+        let identity: Rc<str> = format!("data@{}", Rc::as_ptr(&declaration) as usize).into();
+        if let Some(known) = self.memo.get(&identity) {
+            return Some(known.clone());
+        }
+        if !self.visited.insert(identity) {
+            return Some(None);
+        }
+        Some(match declaration.body.as_ref() {
+            Some(body) => self.node(body),
+            None => Some("a data declaration with no body".into()),
+        })
+    }
 }
 
 /// Whether every operation `identity` reaches is known pure (`None`), or the first that is not. A
@@ -7182,6 +7215,7 @@ fn demand_share_reach(
         pure_operations,
         memo,
         visited: std::collections::HashSet::new(),
+        follow_data: false,
     };
     let verdict = walk.declaration(identity);
     let visited = std::mem::take(&mut walk.visited);
@@ -7196,6 +7230,43 @@ fn demand_share_reach(
         }
     }
     verdict
+}
+
+/// Whether a data declaration's value may outlive the entry evaluation that produced it: every
+/// operation its body reaches, through the data it reads, is known pure.
+fn data_value_outlives_its_entry(ctx: &InterpContext, data: &Rc<Node>, body: &Node) -> bool {
+    let identity: Rc<str> = format!("data@{}", Rc::as_ptr(data) as usize).into();
+    let mut share = ctx.demand_share.borrow_mut();
+    if let Some(known) = share.data_reach.get(&identity) {
+        return known.is_none();
+    }
+    let pure_operations = share
+        .pure_operations
+        .get_or_insert_with(|| Rc::new(demand_share_pure_operations()))
+        .clone();
+    let mut memo = std::mem::take(&mut share.data_reach);
+    drop(share);
+    let mut walk = DemandShareReach {
+        ctx,
+        pure_operations: &pure_operations,
+        memo: &memo,
+        visited: std::collections::HashSet::from([identity.clone()]),
+        follow_data: true,
+    };
+    let verdict = walk.node(body);
+    let visited = std::mem::take(&mut walk.visited);
+    match &verdict {
+        None => {
+            for entered in visited {
+                memo.insert(entered, None);
+            }
+        }
+        Some(_) => {
+            memo.insert(identity, verdict.clone());
+        }
+    }
+    ctx.demand_share.borrow_mut().data_reach = memo;
+    verdict.is_none()
 }
 
 fn demand_share_trace() -> Option<String> {
@@ -9031,11 +9102,33 @@ pub fn run_in_context(ctx: &InterpContext, entry_fn: &str) -> InterpResult<Value
     run_in_context_with_args(ctx, entry_fn, &[])
 }
 
+struct EntryDataScope<'a>(&'a InterpContext);
+
+impl<'a> EntryDataScope<'a> {
+    fn enter(ctx: &'a InterpContext) -> Self {
+        ctx.demand_share.borrow_mut().entry_depth += 1;
+        EntryDataScope(ctx)
+    }
+}
+
+impl Drop for EntryDataScope<'_> {
+    fn drop(&mut self) {
+        let Ok(mut share) = self.0.demand_share.try_borrow_mut() else {
+            return;
+        };
+        share.entry_depth -= 1;
+        if share.entry_depth == 0 {
+            share.entry_data.clear();
+        }
+    }
+}
+
 pub fn run_in_context_with_args(
     ctx: &InterpContext,
     entry_fn: &str,
     args: &[(Option<String>, Value)],
 ) -> InterpResult<Value> {
+    let _data_scope = EntryDataScope::enter(ctx);
     with_active_ctx(ctx, || {
         let item_node = ctx
             .lookup_fn(entry_fn)
@@ -14089,10 +14182,17 @@ fn eval_data_declaration(
     if profile_on {
         DATA_EVAL_EVALS.with(|c| c.set(c.get() + 1));
     }
-    let observations_before = ctx.effect_observation_count.get();
+    if let Some(v) = ctx.demand_share.borrow().entry_data.get(&key).cloned() {
+        return Ok(v);
+    }
     let v = eval_expr(body, &Env::empty(), ctx)?;
-    if ctx.effect_observation_count.get() == observations_before {
+    if data_value_outlives_its_entry(ctx, fn_node, body) {
         ctx.data_cache.borrow_mut().insert(key, v.clone());
+    } else {
+        let mut share = ctx.demand_share.borrow_mut();
+        if share.entry_depth > 0 {
+            share.entry_data.insert(key, v.clone());
+        }
     }
     Ok(v)
 }
@@ -26249,6 +26349,7 @@ fn toolchain_probe_refused(ctx: &InterpContext, cause: &str, fields: Vec<(&str, 
 }
 
 fn eval_toolchain_home_interference_probe_builtin(ctx: &InterpContext) -> Value {
+    note_effect_observation(ctx);
     use std::path::Path;
     use std::process::Command;
     use std::sync::{Arc, Barrier};
@@ -35129,12 +35230,16 @@ mod demand_share_tests {
             assert_eq!(ints(&run_route(ctx, "share_run.twice")), vec![1, 1]);
             assert_eq!(
                 demand_share_producer_counts(ctx, "share_run.roster"),
-                shared
+                shared,
+                "run route"
             );
+        });
+        with_ctx(&[("share_run.dag", source)], move |ctx| {
             assert!(claim_route(ctx, "share_run.twice_holds"));
             assert_eq!(
                 demand_share_producer_counts(ctx, "share_run.roster"),
-                shared
+                shared,
+                "claim route"
             );
         });
     }
@@ -35162,7 +35267,14 @@ mod demand_share_tests {
         let source = "module observed_row\n\
             data stamp: Int = observed_monotonic_nanos(\"observed-row-control\")\n\
             data constant: List<Int> = [4]\n\
+            data derived: List<Int> = [stamp]\n\
+            data four: Int = 4\n\
+            data built: List<Int> = [four]\n\
+            data guarded: List<Int> = if true { [5] } else { [stamp] }\n\
             fn read() -> Int { stamp }\n\
+            fn read_derived() -> List<Int> { derived }\n\
+            fn read_built() -> List<Int> { built }\n\
+            fn read_guarded() -> List<Int> { guarded }\n\
             fn read_holds() -> Bool { stamp >= 0 }\n\
             fn read_constant() -> List<Int> { constant }\n";
         with_ctx(&[("observed_row.dag", source)], |ctx| {
@@ -35173,6 +35285,9 @@ mod demand_share_tests {
                 let before = effect_observations(ctx);
                 assert!(claim_route(ctx, "observed_row.read_holds"));
                 assert_eq!(effect_observations(ctx) - before, 1, "claim route");
+                let before = effect_observations(ctx);
+                run_route(ctx, "observed_row.read_derived");
+                assert_eq!(effect_observations(ctx) - before, 1, "a row reading it");
             }
             assert_eq!(ints(&run_route(ctx, "observed_row.read_constant")), vec![4]);
             let key = ctx
@@ -35183,7 +35298,62 @@ mod demand_share_tests {
                 ctx.data_cache.borrow().contains_key(&key),
                 "a constant row is kept"
             );
+            assert_eq!(ints(&run_route(ctx, "observed_row.read_built")), vec![4]);
+            let built = ctx
+                .lookup_fn("observed_row.built")
+                .map(|node| Rc::as_ptr(node) as usize)
+                .expect("built is declared");
+            assert!(
+                ctx.data_cache.borrow().contains_key(&built),
+                "a row built from constant rows is kept"
+            );
         });
+        with_ctx(&[("observed_row.dag", source)], |ctx| {
+            assert_eq!(ints(&run_route(ctx, "observed_row.read_guarded")), vec![5]);
+            let guarded = ctx
+                .lookup_fn("observed_row.guarded")
+                .map(|node| Rc::as_ptr(node) as usize)
+                .expect("guarded is declared");
+            assert!(
+                !ctx.data_cache.borrow().contains_key(&guarded),
+                "a row that can read an observed row is not kept"
+            );
+        });
+    }
+
+    #[test]
+    fn a_data_row_over_an_unaccounted_host_read_is_read_again_by_each_invocation() {
+        let source = "module v2.extdeps.toolchain_interference\n\
+            type ToolchainInterferenceProbeResult = ToolchainInterferenceDiscriminated | ToolchainInterferenceProbeRefused { detail: String }\n\
+            data probe_row: ToolchainInterferenceProbeResult = toolchain_home_interference_probe()\n\
+            fn read() -> ToolchainInterferenceProbeResult { probe_row }\n";
+        let expected = std::env::var("RUNNER_TEMP")
+            .map(|t| format!("{t}/cargo"))
+            .unwrap_or_default();
+        let first = format!("{expected}/home-a-{}", std::process::id());
+        let second = format!("{expected}/home-b-{}", std::process::id());
+        let saved = std::env::var_os("CARGO_HOME");
+        let answers = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let homes = [first.clone(), second.clone()];
+        let sink = answers.clone();
+        with_ctx(&[("toolchain_interference.dag", source)], move |ctx| {
+            for home in homes {
+                std::env::set_var("CARGO_HOME", home);
+                let answer = run_route(ctx, "v2.extdeps.toolchain_interference.read");
+                sink.lock().unwrap().push(format!("{answer:?}"));
+            }
+        });
+        match saved {
+            Some(value) => std::env::set_var("CARGO_HOME", value),
+            None => std::env::remove_var("CARGO_HOME"),
+        }
+        let answers = answers.lock().unwrap().clone();
+        assert!(answers[0].contains(&first), "{}", answers[0]);
+        assert!(
+            answers[1].contains(&second) && !answers[1].contains(&first),
+            "{}",
+            answers[1]
+        );
     }
 
     #[test]
