@@ -4,11 +4,11 @@ import std.types { Bool, Int, String }
 import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, CensusVerdict, census_exit}
 import std.process { ProcessExit }
 
-data probe_hdr: String = "module probe_begin_launch_arg\nimport gunbc.durable_cas_file_store { SlotStore }\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.compute.attempt_lifecycle { AttemptRecord, AttemptTransition, attempt_begin_launch }\n"
+data probe_hdr: String = "module probe_begin_launch_arg\nimport gunbc.durable_cas_file_store { SlotStore }\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.compute.attempt_lifecycle { AttemptRecord, AttemptTransition, attempt_begin_launch, attempt_record_reference }\n"
 
 data payload_resupply_source: String = probe_hdr + "fn resupply(store: SlotStore, rec: AttemptRecord, g: CasGeneration) -> AttemptTransition {\n  attempt_begin_launch(store: store, record: rec, expected: g)\n}\n"
 
-data lawful_begin_launch_source: String = probe_hdr + "fn resupply(store: SlotStore, rec: AttemptRecord, g: CasGeneration) -> AttemptTransition {\n  attempt_begin_launch(store: store, reference: rec.reference as NonEmptyStr, expected: g)\n}\n"
+data lawful_begin_launch_source: String = probe_hdr + "fn resupply(store: SlotStore, rec: AttemptRecord, g: CasGeneration) -> AttemptTransition {\n  attempt_begin_launch(store: store, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g)\n}\n"
 
 data commit_probe_imports: String = "module probe_commit_bytes_caller\nimport gunbc.durable_cas_file_store { SlotStore }\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasExpectation, ExpectSlotAbsent }\nimport gunbc.compute.attempt_lifecycle { AttemptState, AttemptReserved, AttemptTransition, attempt_commit_bytes, attempt_open, AttemptRecord }\n"
 
