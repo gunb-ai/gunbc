@@ -1310,12 +1310,28 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 summary.encode(enc);
                 span.encode(enc);
             }
+            Self::CallerDoesNotEstablishCalleeResource {
+                callee_module_path,
+                callee_decl_name,
+                resource_binding_name,
+                caller_module_path,
+                caller_decl_name,
+                span,
+            } => {
+                enc.byte(86);
+                callee_module_path.encode(enc);
+                callee_decl_name.encode(enc);
+                resource_binding_name.encode(enc);
+                caller_module_path.encode(enc);
+                caller_decl_name.encode(enc);
+                span.encode(enc);
+            }
         }
     }
     fn decode(
         dec: &mut crate::shared_codec::Decoder<'_>,
     ) -> Result<Self, crate::shared_codec::DecodeError> {
-        match dec.tag(86, "crate::v1_std_core::CompilerDiagnostic")? {
+        match dec.tag(87, "crate::v1_std_core::CompilerDiagnostic")? {
             0 => Ok(Self::UnresolvedImport {
                 module_path: crate::shared_codec::SharedCodec::decode(dec)?,
                 importing_module: crate::shared_codec::SharedCodec::decode(dec)?,
@@ -1756,6 +1772,14 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 declarations_realized: crate::shared_codec::SharedCodec::decode(dec)?,
                 gaps: crate::shared_codec::SharedCodec::decode(dec)?,
                 summary: crate::shared_codec::SharedCodec::decode(dec)?,
+                span: crate::shared_codec::SharedCodec::decode(dec)?,
+            }),
+            86 => Ok(Self::CallerDoesNotEstablishCalleeResource {
+                callee_module_path: crate::shared_codec::SharedCodec::decode(dec)?,
+                callee_decl_name: crate::shared_codec::SharedCodec::decode(dec)?,
+                resource_binding_name: crate::shared_codec::SharedCodec::decode(dec)?,
+                caller_module_path: crate::shared_codec::SharedCodec::decode(dec)?,
+                caller_decl_name: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
             t => Err(crate::shared_codec::DecodeError::UnknownTag {

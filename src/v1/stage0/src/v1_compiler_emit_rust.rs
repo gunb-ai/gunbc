@@ -31818,20 +31818,7 @@ pub fn emit_typed_call(
                                             ),
                                         ),
                                         std::option::Option::None => {
-                                            emit_rust_compile_error_expr(v1_rt::concat(
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        v1_rt::concat(
-                                                            "call to ".to_string(),
-                                                            func.clone(),
-                                                        ),
-                                                        " requires resource ".to_string(),
-                                                    ),
-                                                    rr.binding_name.clone(),
-                                                ),
-                                                " that the calling declaration does not establish"
-                                                    .to_string(),
-                                            ))
+                                            "v1_rt::pure_dag_seam_unreachable()".to_string()
                                         }
                                     },
                                 );

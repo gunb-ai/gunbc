@@ -1009,6 +1009,14 @@ pub enum CompilerDiagnostic {
         summary: String,
         span: Rc<SourceSpan>,
     },
+    CallerDoesNotEstablishCalleeResource {
+        callee_module_path: String,
+        callee_decl_name: String,
+        resource_binding_name: String,
+        caller_module_path: String,
+        caller_decl_name: String,
+        span: Rc<SourceSpan>,
+    },
 }
 
 #[derive(
@@ -1307,6 +1315,10 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
         crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationProfile {
             span: s, ..
         } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::CallerDoesNotEstablishCalleeResource {
+            span: s,
+            ..
+        } => s.clone(),
     }
 }
 
@@ -1398,6 +1410,7 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     crate::v1_std_core::CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { type_name: t, declared_variants: vs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("record literal names '".to_string(), t.clone()), "' which declares no record constructor: '".to_string()), t.clone()), "' is a union with variants [".to_string()), vs.clone().join(&", ".to_string())), "]; construct one of its variants instead (gunbc.design_argument::guarantee_ladder: a value inhabits its declared type)".to_string()),
     crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap { reader: r, target_module: m, name: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("read outside the realized set: reading check '".to_string(), r.clone()), "' asked for the row of declaration '".to_string()), n.clone()), "' in module '".to_string()), m.clone()), "', which no demanded declaration names; realization refused instead of reporting it absent (declare the edge from '".to_string()), r.clone()), "' to '".to_string()), n.clone()), "' in v1.compiler.infer realization_edges, or the read is a silent miss)".to_string()),
     crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationProfile { grain: g, summary: s, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("declaration-grain realization [".to_string(), g.clone()), "]: ".to_string()), s.clone()),
+    crate::v1_std_core::CompilerDiagnostic::CallerDoesNotEstablishCalleeResource { callee_module_path: cm, callee_decl_name: cn, resource_binding_name: rb, caller_module_path: km, caller_decl_name: kn, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("call to '".to_string(), cm.clone()), ".".to_string()), cn.clone()), "' requires resource '".to_string()), rb.clone()), "' that the calling declaration '".to_string()), km.clone()), ".".to_string()), kn.clone()), "' does not establish; declare the resource on the caller with a `uses ` clause (e.g. `uses ".to_string()), rb.clone()), ": <ResourceType>`) or call it from a declaration that establishes it".to_string()),
 }
 }
 
@@ -1792,6 +1805,10 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationProfile { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
+}),
+    crate::v1_std_core::CompilerDiagnostic::CallerDoesNotEstablishCalleeResource { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
 }
 }

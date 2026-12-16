@@ -71,7 +71,7 @@ import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, 
   ErrorNode, make_error_node, is_error_diagnostic, is_interpreter_blocking_diagnostic, diagnostic_to_span,
   AlgebraApplicationEvidenceUnavailable,
   FrontierOccurrenceKey, diagnostic_frontier_occurrence_key,
-  InternalError, TypeMismatch, UnresolvedType, UnresolvedQualifiedReference, TypeParameterInValuePosition, TextRepresentationUnidentifiedAtBoundary, VariantCollision, SoleConstructorViolation, OptionalCastNotEliminated, BareNoneNotAdmittedByFieldType, ConstructorCallAdmissionRefused, UnresolvedType, FieldNotFound, MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted, ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded, MissingField, AmbiguousReference, ServiceConfigReferenceJudgmentDeferred, UnlistedVariantValueUse, TextCrossingHasNoImplicitRoute, KernelMintShapeMismatch, RefinementCastRefused,
+  InternalError, TypeMismatch, UnresolvedType, UnresolvedQualifiedReference, TypeParameterInValuePosition, TextRepresentationUnidentifiedAtBoundary, VariantCollision, SoleConstructorViolation, OptionalCastNotEliminated, BareNoneNotAdmittedByFieldType, ConstructorCallAdmissionRefused, UnresolvedType, FieldNotFound, MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted, ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded, MissingField, AmbiguousReference, ServiceConfigReferenceJudgmentDeferred, UnlistedVariantValueUse, TextCrossingHasNoImplicitRoute, KernelMintShapeMismatch, RefinementCastRefused, CallerDoesNotEstablishCalleeResource,
   CallArgumentNameUnknown, CallPositionalSurplus, CallPositionalDeficit, CallNamedArgOnFunctionValue, CallArgumentDuplicate,
   EqualityOnFunctionMember, EqualityMemberUnjudgeable, EqualityOnInadmissibleType, EqualityOptionalityMismatch, EqualityInstantiationBlindGenericSite, CollectionKeyReachesEqualityRoute,
   TypeArgumentArityMismatch,
@@ -1242,6 +1242,52 @@ fn caller_resource_requirements(scope: InferScope) -> List<ResourceRequirement> 
   match map_get(scope.item_registry, callable_identity(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: scope.caller_decl_name })) {
     Present { value: info } => info.resource_requirements
     Absent => []
+  }
+}
+
+fn callee_item_for_outcome(outcome: CallTargetOutcome, scope: InferScope) -> ItemInfo? {
+  match outcome {
+    DeclaredCallableResolved { sig: _, declared: declared } => map_get(scope.item_registry, callable_identity(id: declared))
+    DeclaredCallableIdentityResolved { declared: declared, borrowed_declaration: _ } => map_get(scope.item_registry, callable_identity(id: declared))
+    _ => none
+  }
+}
+
+fn caller_resource_establishment_diags_for_outcome(outcome: CallTargetOutcome, scope: InferScope, span: SourceSpan) -> List<ErrorNode> {
+  match callee_item_for_outcome(outcome: outcome, scope: scope) {
+    Absent => []
+    Present { value: info } =>
+      if !item_is_effectful_callee(info: info) {
+        []
+      } else {
+        let established = caller_resource_requirements(scope: scope)
+        info.resource_requirements |> filter(rr => established_resource_binding(scope: scope, required: rr, established: established) == none) |> map(rr => make_error_node(
+          diagnostic: CallerDoesNotEstablishCalleeResource {
+            callee_module_path: info.module_name,
+            callee_decl_name: info.name,
+            resource_binding_name: rr.binding_name,
+            caller_module_path: scope.module_name,
+            caller_decl_name: scope.caller_decl_name,
+            span: span
+          },
+          module_name: scope.module_name
+        ))
+      }
+  }
+}
+
+fn caller_resource_establishment_for_outcome(outcome: CallTargetOutcome, scope: InferScope, span: SourceSpan) -> InferResult? {
+  let diags = caller_resource_establishment_diags_for_outcome(outcome: outcome, scope: scope, span: span)
+  match diags |> first {
+    Present { value: _ } =>
+      Present { value: InferResult {
+        typed: semantic_expr_error_node(
+          message: "caller does not establish a resource its effectful callee requires",
+          span: span
+        ),
+        emissions: infer_emissions_of_diagnostics(diagnostics: diags)
+      } }
+    Absent => Absent
   }
 }
 
@@ -8710,6 +8756,9 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let call_args = texpr.children
 
       let call_target = call_target_for_direct_call(scope: scope, func_name: func_name)
+      match caller_resource_establishment_for_outcome(outcome: call_target, scope: scope, span: span) {
+        Present { value: refusal } => refusal
+        Absent =>
       match call_target {
       CallableAmbiguous { candidates: ambiguous_fn_candidates } =>
         ambiguous_reference_refusal(name: func_name, candidates: callable_candidate_labels(candidates: ambiguous_fn_candidates), span: span, scope: scope)
@@ -9292,6 +9341,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           }
         }
         }
+      }
       }
       }
       }
