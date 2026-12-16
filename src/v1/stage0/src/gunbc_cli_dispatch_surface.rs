@@ -563,15 +563,6 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     doc: Rc::new(vec!["Source root directories (searched recursively for .dag files).".to_string(), "Module imports are resolved transitively from these roots.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
-    field: "source_dir".to_string(),
-    long: "source-dir".to_string(),
-    value: Rc::new(CliOptionValue::CliTextValue {
-    text_default: std::option::Option::None,
-}),
-    arity: CliOptionArity::CliAtMostOne,
-    doc: Rc::new(vec!["Legacy: single source directory (all .dag files loaded, no import resolution)".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
     field: "output_dir".to_string(),
     long: "output-dir".to_string(),
     value: Rc::new(CliOptionValue::CliTextValue {
