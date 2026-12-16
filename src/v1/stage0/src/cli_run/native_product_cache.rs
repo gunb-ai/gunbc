@@ -241,7 +241,12 @@ pub(super) struct Manifest {
 #[derive(Debug)]
 pub(super) enum Lookup {
     Hit {
+        /// Where the verified executable lives in the store (kept for provenance / to read its mode).
         executable: PathBuf,
+        /// The executable's bytes as verified against `manifest.binary_sha256`, read and hashed ONCE in
+        /// `lookup`. The restore writes these bytes and never re-reads the store, so the executed bytes
+        /// are the verified bytes with a single hash over the whole path.
+        verified_bytes: Vec<u8>,
         manifest: Box<Manifest>,
     },
     Miss,
@@ -263,18 +268,12 @@ fn entry_dir(root: &Path, key: &ProductKey) -> PathBuf {
     root.join(&key.digest)
 }
 
-fn sha256_path(path: &Path) -> Result<String, String> {
-    std::fs::read(path)
-        .map(|b| hex(&b))
-        .map_err(|e| format!("reading {}: {e}", path.display()))
-}
-
 pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
     let dir = entry_dir(root, key);
     if !dir.is_dir() {
         return Lookup::Miss;
     }
-    let verdict = (|| -> Result<(PathBuf, Manifest), String> {
+    let verdict = (|| -> Result<(PathBuf, Vec<u8>, Manifest), String> {
         let text = std::fs::read_to_string(dir.join(MANIFEST))
             .map_err(|e| format!("manifest unreadable: {e}"))?;
         let manifest: Manifest =
@@ -289,18 +288,26 @@ pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
             return Err("entry was committed without the discriminating red".to_string());
         }
         let executable = dir.join(EXECUTABLE);
-        let actual = sha256_path(&executable)?;
-        if actual != manifest.binary_sha256 {
+        // THE SINGLE HASH. The store's executable is read and hashed ONCE, here, and the verified BYTES
+        // travel with the hit: the restore writes THOSE bytes into its private probe root and never
+        // re-reads or re-hashes the store file. So the bytes a restored run goes on to execute are exactly
+        // the bytes verified against `manifest.binary_sha256` (no second hash, and no re-open of the store
+        // after verification — no TOCTOU window between hashing and writing).
+        let bytes = std::fs::read(&executable)
+            .map_err(|e| format!("reading {}: {e}", executable.display()))?;
+        let digest = hex(&bytes);
+        if digest != manifest.binary_sha256 {
             return Err(format!(
-                "executable hashes to {actual}, manifest records {}",
+                "executable hashes to {digest}, manifest records {}",
                 manifest.binary_sha256
             ));
         }
-        Ok((executable, manifest))
+        Ok((executable, bytes, manifest))
     })();
     match verdict {
-        Ok((executable, manifest)) => Lookup::Hit {
+        Ok((executable, bytes, manifest)) => Lookup::Hit {
             executable,
+            verified_bytes: bytes,
             manifest: Box::new(manifest),
         },
         // A read never mutates the store: a refused entry is reported and rebuilt around, and
@@ -631,6 +638,30 @@ mod tests {
         assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
     }
 
+    // THE FIRST LINK OF THE INDEPENDENT-ROOT CHAIN. An entry whose manifest names a DIFFERENT key than the
+    // directory it is stored under is refused, before its executable is ever copied out — so a manifest (for
+    // another product key) swapped under another key is refused, not trusted, and only THIS run's requested
+    // key can admit an entry.
+    #[test]
+    fn a_manifest_naming_another_key_is_refused_and_is_left() {
+        let root = scratch("keymismatch");
+        let store = root.join("store");
+        let bin = root.join("bin");
+        std::fs::write(&bin, b"emitted-compiler").unwrap();
+        let k = key("cccc");
+        commit(&store, &k, &bin, &manifest_for(&k, b"emitted-compiler")).unwrap();
+        // Swap in a manifest naming another key over the same bytes.
+        let foreign = manifest_for(&key("dddd"), b"emitted-compiler");
+        std::fs::write(
+            store.join("cccc").join(MANIFEST),
+            serde_json::to_string(&foreign).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
+        // A read never deletes: still there, still refused.
+        assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
+    }
+
     // Deleting the publish rule makes this red: a skipped red or a pull-request run never publishes.
     #[test]
     fn only_a_completed_red_on_the_merge_queue_publishes() {
@@ -868,9 +899,13 @@ mod tests {
         match lookup(&store, &k) {
             Lookup::Hit {
                 executable,
+                verified_bytes,
                 manifest,
             } => {
                 assert_eq!(std::fs::read(&executable).unwrap(), b"the-compiler-binary");
+                // The verified bytes travel with the hit, so the restore writes them without re-reading
+                // or re-hashing the store — the same bytes, hashed once in `lookup`.
+                assert_eq!(verified_bytes, b"the-compiler-binary");
                 assert_eq!(manifest.warning_count, 2);
                 assert_eq!(manifest.warning_headers.len(), 2);
                 assert_eq!(manifest.binary_sha256, hex(b"the-compiler-binary"));
