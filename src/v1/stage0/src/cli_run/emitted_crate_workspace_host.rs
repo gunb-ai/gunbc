@@ -329,6 +329,7 @@ struct EmittedManifest {
     registry_deps: Vec<String>,
 }
 
+#[derive(Clone)]
 struct CommittedPackage {
     name: String,
     version: String,
@@ -496,7 +497,8 @@ fn project_emitted_cargo_lock(
         by_name.entry(p.name.clone()).or_default().push(i);
     }
     for p in parse_committed_lock(committed_async) {
-        match by_name.get(&p.name) {
+        let existing = by_name.get(&p.name).cloned();
+        match existing {
             Some(idxs) => {
                 if !idxs.iter().any(|j| committed_pkgs[*j].version == p.version) {
                     return Err(refusal(
