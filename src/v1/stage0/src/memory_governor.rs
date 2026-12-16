@@ -578,10 +578,6 @@ pub fn whole_corpus_compile_refusal_diagnostic(
 }
 
 /// SEED MIRROR of `gunbc.host.memory_stall_refusal` `memory_stall_major_fault_rate_per_minute_threshold`.
-/// POLICY, like the AIMD thresholds above: two orders of magnitude over healthy background
-/// (a warm resolve sustains ~0 majflt/min), an order under the measured treadmill (a
-/// thrashing swapless VM refaults thousands per second — the 2026-08-30 default-VM
-/// specimens, `memory_stall_observed_receipt_note`).
 pub const MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD: u64 = 6000;
 
 /// SEED MIRROR of `gunbc.host.memory_stall_refusal` `memory_stall_verdict_window_minimum_wall_ms`.
