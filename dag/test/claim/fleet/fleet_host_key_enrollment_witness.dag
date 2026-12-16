@@ -21,7 +21,7 @@ import gunbc.fleet.fleet_host_key_enrollment {
   lan_endpoint_host_key_row,
   known_host_row_field, first_contact_lan_keys, srv14_first_contact_key,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_6ce85c }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_srv15, operator_host_6ce85c }
 import gunbc.fleet.fleet_known_hosts_anchor { anchored_ssh_target, ssh_target_wire, SshTargetResolved, SshTargetRefused }
 import gunbc.host.host_reach_identity_probe {
   classify_reach_probe_wire_with_expectation,
@@ -178,4 +178,19 @@ test fn dan_resolves_through_its_anchor_row_at_its_tailnet_name() -> Bool {
       (ssh_target_wire(target: t) as String) == "dan.tailecbe08.ts.net" && (t.principal as String) == "ubuntu"
     SshTargetRefused { endpoint: _, refusal: _ } => false
   }
+}
+
+test fn bobo_resolves_through_its_anchor_row_at_its_tailnet_name_with_its_console_key() -> Bool {
+  (match anchored_ssh_target(host: operator_host_srv15, principal: "ubuntu" as NonEmptyStr) {
+    SshTargetResolved { target: t } =>
+      (ssh_target_wire(target: t) as String) == "bobo.tailecbe08.ts.net" && (t.principal as String) == "ubuntu"
+    SshTargetRefused { endpoint: _, refusal: _ } => false
+  })
+    && (match enrolled_fingerprint_for(host: operator_host_srv15 as String) {
+      Present { value: f } => f == "SHA256:oej9SKH+v2AsEoWdEykkO54rEXMgLAd64APX7orPfkA"
+      Absent => false
+    })
+    && any(fleet_host_key_enrollments, k => (k.host as String) == (operator_host_srv15 as String)
+      && known_hosts_line(k: k) == "bobo.tailecbe08.ts.net ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINrYlt8Dik52mfyTKY3zGDs00W8T5nOvj5PxSuondVVD")
+    && fleet_host_key_public_halves_are_unique(rows: fleet_host_key_enrollments)
 }

@@ -41,6 +41,7 @@ import gunbc.compute.remote_build {
 }
 import gunbc.compute.remote_build_hosts {
   remote_build_serving_hosts,
+  remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile_intended,
 }
 import gunbc.fleet.fleet_enrollment { fleet_enrollments }
 import gunbc.compute.remote_build {
@@ -53,7 +54,7 @@ import gunbc.compute.remote_build_wire { remote_build_serve_answer, remote_build
 import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.remote_build { RemoteBuildHostAnswer, HostCannotServe, remote_build_answer_from_exit }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, remote_build_raw_payload_capability, remote_build_probe_accepts_raw_payload, RestrictedCompileShape, RestrictedShapeRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_srv15, operator_host_e2d4b7 }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work, restricted_compile_host_admitted_measuring }
 import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
 import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
@@ -898,6 +899,18 @@ test fn a_measuring_pin_waits_the_measuring_ceiling_and_the_roster_keeps_its_own
 test fn butch_is_not_a_remote_build_host_and_cannot_be_pinned() -> Bool {
   !(remote_build_pinned_candidates(pin: none) |> any(c => c.host == operator_host_srv14))
     && match remote_build_host_pin(text: operator_host_srv14 as String) {
+      Present { value: PinRostered { host: _ } } => false
+      _ => true
+    }
+}
+
+test fn bobo_is_on_no_remote_build_roster_and_cannot_be_pinned() -> Bool {
+  !remote_build_host_is_serving(host: operator_host_srv15)
+    && !remote_build_host_is_serving_candidate(host: operator_host_srv15)
+    && !remote_build_host_is_restricted_compile(host: operator_host_srv15)
+    && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv15)
+    && !(remote_build_pinned_candidates(pin: none) |> any(c => c.host == operator_host_srv15))
+    && match remote_build_host_pin(text: operator_host_srv15 as String) {
       Present { value: PinRostered { host: _ } } => false
       _ => true
     }

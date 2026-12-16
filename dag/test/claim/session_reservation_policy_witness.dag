@@ -6,7 +6,7 @@ import std.optional { Present, Absent }
 import gunbc.fleet.fleet_intent_network {
   HostIdentity,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_srv15, operator_host_e2d4b7 }
 import gunbc.session_reservation_policy {
   SessionReservationBytesResolution,
   ReservationBytes, ReservationBytesNotApplicable, ReservationBytesUnestablished,
@@ -20,7 +20,7 @@ import gunbc.session_reservation_policy {
   session_reservation_sizing_for, host_session_reservation_outcome, session_reservation_bytes,
   allowance_covers_its_evidence, evidence_floor_bytes,
   sizing_against_present_residency, sizing_against_absent_residency, sizing_against_known_present_residency,
-  srv14_session_aggregate_snapshot, session_slice_memory_high_for,
+  srv14_session_aggregate_snapshot, srv15_session_aggregate_snapshot, session_slice_memory_high_for,
   srv1_session_aggregate_epoch_peak, srv1_session_aggregate_citation,
   OperatorCgroupRead, CollectorRevision,
 }
@@ -36,7 +36,7 @@ import gunbc.host.host_converge {
 }
 
 data fleet: List<HostIdentity> = [
-  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14,
+  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_srv15,
 ]
 
 test fn the_sizing_table_answers_only_how_much() -> Bool {
@@ -264,5 +264,33 @@ test fn butch_is_charged_its_ruled_split_through_the_production_outcome() -> Boo
     && (match session_slice_memory_high_for(host: operator_host_srv14) {
       Present { value: h } => byte_size_count(b: h) == 213674622976
       Absent => false
+    })
+}
+
+test fn bobo_is_charged_its_ruled_split_through_the_production_outcome() -> Bool {
+  (match host_session_reservation_outcome(host: operator_host_srv15) {
+    SessionReservationCharged { bytes: b, evidence_floor: f } =>
+      byte_size_count(b: b) == 244813135872
+        && (match f {
+          SessionAggregateSnapshotObserved { current: c, citation: k } => byte_size_count(b: c) == 0 && (k.host as String) == "srv15"
+          _ => false
+        })
+    _ => false
+  })
+    && (match session_slice_memory_high_for(host: operator_host_srv15) {
+      Present { value: h } => byte_size_count(b: h) == 213674622976
+      Absent => false
+    })
+}
+
+test fn bobo_is_on_no_remote_build_row_so_its_sessions_charge_stands() -> Bool {
+  let bobo_allowance = ReservationAllowance { bytes: byte_size(244813135872), evidence_floor: srv15_session_aggregate_snapshot, operator_reason: "witness fixture: the bobo allowance supplied as a value" }
+  (match sizing_against_known_present_residency(host: operator_host_srv15, s: bobo_allowance) {
+    SessionReservationCharged { bytes: b, evidence_floor: _ } => byte_size_count(b: b) == 244813135872
+    _ => false
+  })
+    && (match sizing_against_known_present_residency(host: operator_host_srv4, s: bobo_allowance) {
+      SessionReservationAuthorityDisagreement { cause: _ } => true
+      _ => false
     })
 }

@@ -35,7 +35,7 @@ import gunbc.runner.runner_slot_allocation {
   RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
   runner_width_unresolved_cause_text,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_srv15 }
 import extdeps.network.endpoint { render_network_host }
 import gunbc.fleet.fleet_tailnet { fleet_tailnet_name }
 import gunbc.fleet.fleet_host_key_enrollment { fleet_name_at_ssh_port }
@@ -189,9 +189,9 @@ data srv4_runner_host_spec: RunnerHostSpec = RunnerHostSpec {
   app: gunbc_ci_github_app,
 }
 
-fn srv14_runner_host_spec() -> RunnerHostSpec? {
-  match runner_host_ssh_identity(host: operator_host_srv14) {
-    Present { value: identity } => Present { value: srv14_runner_spec(ssh_target_host: identity) }
+fn tailnet_ubuntu_runner_host_spec(host: HostIdentity) -> RunnerHostSpec? {
+  match runner_host_ssh_identity(host: host) {
+    Present { value: identity } => Present { value: tailnet_ubuntu_runner_spec(host: host, ssh_target_host: identity) }
     Absent => Absent
   }
 }
@@ -208,9 +208,9 @@ fn runner_host_ssh_identity(host: HostIdentity) -> String? {
   }
 }
 
-fn srv14_runner_spec(ssh_target_host: String) -> RunnerHostSpec {
+fn tailnet_ubuntu_runner_spec(host: HostIdentity, ssh_target_host: String) -> RunnerHostSpec {
   RunnerHostSpec {
-    host_label: "srv14",
+    host_label: host as NonEmptyStr,
     ssh_target: join(["ubuntu@", ssh_target_host], "") as NonEmptyStr,
     runner_user: "ubuntu",
     unit_user: gunbc_runner_listener_principal.unit_user,
@@ -264,10 +264,10 @@ fn runner_host_spec_rows() -> List<RunnerHostSpecRow> {
       RunnerHostSpecRow { host: operator_host_srv3, spec: srv3_runner_host_spec },
       RunnerHostSpecRow { host: operator_host_srv4, spec: srv4_runner_host_spec },
     ],
-    match srv14_runner_host_spec() {
-      Present { value: s } => [RunnerHostSpecRow { host: operator_host_srv14, spec: s }]
+    flat_map([operator_host_srv14, operator_host_srv15], h => match tailnet_ubuntu_runner_host_spec(host: h) {
+      Present { value: s } => [RunnerHostSpecRow { host: h, spec: s }]
       Absent => []
-    },
+    }),
   )
 }
 

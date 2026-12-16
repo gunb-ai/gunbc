@@ -1,7 +1,7 @@
 module gunbc.fleet.fleet_host_key_enrollment
 
 import std.types { String, Bool, List, NonEmptyStr }
-import gunbc.hostname_allocation { fleet_machine_srv1, fleet_machine_srv2, fleet_machine_srv3, fleet_machine_srv4, fleet_machine_ken, fleet_machine_butch, fleet_machine_dan }
+import gunbc.hostname_allocation { fleet_machine_srv1, fleet_machine_srv2, fleet_machine_srv3, fleet_machine_srv4, fleet_machine_ken, fleet_machine_butch, fleet_machine_bobo, fleet_machine_dan }
 import gunbc.fleet.fleet_tailnet { fleet_tailnet_name }
 import gunbc.host.host_name_resolution { fleet_lan_name }
 import gunbc.auth.fleet_convergence_federation { fleet_convergence_principal_set, fleet_convergence_provider_resource }
@@ -28,7 +28,7 @@ import product.host_identity { HostIdentity, host_identity_eq }
 import extdeps.network.mac { Eui48Address }
 import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for, fleet_reach_probe_targets }
 import gunbc.fleet.fleet_intent_network { host_lan_address }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_e2d4b7, operator_host_6ce85c }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_srv15, operator_host_e2d4b7, operator_host_6ce85c }
 import extdeps.network.endpoint { SocketAddress, socket_address, host_by_name, host_by_ipv4, render_network_host, parse_network_host, NetworkHostParsed, NetworkHostRefused }
 import extdeps.network.ipv4 { ipv4_address }
 import extdeps.ssh.known_hosts { known_hosts_host_field, openssh_standard_port }
@@ -131,6 +131,14 @@ data fleet_host_key_enrollments: List<KnownHostKeyRow> = list_append(
     public_key_base64: srv14_first_contact_key.public_key_base64,
     sha256_fingerprint: srv14_first_contact_key.sha256_fingerprint,
     provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 44955108058 (mode fleet_host_key_scan, executor srv1, --ref main, 2026-11-21): ssh-keyscan -t ed25519 of butch.tailecbe08.ts.net returned outcome=observed; the scanned key and fingerprint are byte-equal to srv14_first_contact_key (host keys are transport-independent; re-verified by the operator at the 192.168.1.238 lease 2026-11-17T22:36Z, msg_0ac59f6c); the tag:ci grant the scan reached port 22 through is the operator's 2026-11-21 Machines-list read ('butch is now tagged tag:ci and shows that tag in the Machines list; ... it's still online'); no cited reservation, procurement, or external key authority exists" as NonEmptyStr },
+  },
+  KnownHostKeyRow {
+    host: operator_host_srv15,
+    address: fleet_name_at_ssh_port(labels: fleet_tailnet_name(machine: fleet_machine_bobo)),
+    key_type: "ssh-ed25519",
+    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAINrYlt8Dik52mfyTKY3zGDs00W8T5nOvj5PxSuondVVD",
+    sha256_fingerprint: "SHA256:oej9SKH+v2AsEoWdEykkO54rEXMgLAd64APX7orPfkA",
+    provenance: ScannedFirstContact { scanned_from: "bobo (srv15) bring-up 2026-12-16, by hand, recorded in the bring-up hand-steps ledger (entries 50 and 51) and not by a modeled route: install #2 by network boot 14:45-15:02Z, first disk boot 15:05Z; the ed25519 host key cloud-init printed on the BMC serial console equals the key ssh-keyscan returned from the installed system at its LAN lease 192.168.0.53, which was found by sweeping the /24 for that printed key; after the hand tailnet join (bobo.tailecbe08.ts.net, tag:ci) the tailnet host key equals the LAN key. The console print is a second channel through the board's own BMC (board serial BR80S6102300049), so this is not trust on first contact alone, but no install record attests it (the install was not run by the modeled route), so it is not a ProvisionedInstall pin; no cited reservation, procurement, or external key authority exists" as NonEmptyStr },
   },
   ],
   right: lan_endpoint_host_key_rows(),

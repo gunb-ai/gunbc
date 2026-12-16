@@ -17,6 +17,7 @@ import gunbc.fleet.fleet_host_backing {
   backing_microvm_forbidding_offer,
   provisioning_over_bmc_via_virtual_media,
   provisioning_over_bmc_via_ram_image,
+  provisioning_over_bmc_via_network_boot,
 }
 import gunbc.fleet.fleet_machine_unit_binding { machine_unit_standing }
 import gunbc.fleet.hetzner_cloud_guest { hetzner_cloud_guest_entitlement }
@@ -27,6 +28,7 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv3,
   operator_host_srv4,
   operator_host_srv14,
+  operator_host_srv15,
   operator_host_mtcollins1,
   operator_host_e2d4b7,
   operator_host_6ce85c,
@@ -83,6 +85,8 @@ type PreReceiptAdmittedRow
   | PreReceiptRentedAllocation
 
 data host_key_login_unavailable_reason: NonEmptyStr = "host key login unavailable; located reach refusal while siblings continue"
+
+data srv15_reach_awaits_its_administrator_access_read: NonEmptyStr = "bobo (srv15) is enrolled sessions-only by operator ruling (gunbc.design_ruling bobo_is_sessions_only_beside_butch_operator_ruled_2026_12_16) and its host key is anchored (gunbc.fleet.fleet_host_key_enrollment srv15 row), but no administrator-access read receipt exists for it yet, and a new admission carries one (gunbc.design_ruling reach_admission_carries_its_evidence_operator_ruled_2026_12_13); located reach refusal while siblings continue"
 
 data dan_administrator_access_read_receipt: AdministratorAccessReadReceipt = AdministratorAccessReadReceipt {
   control: decl_ref(module_path: "gunbc.fleet.fleet_multi_principal_probe", decl_name: "administrator_access_read_from_legs"),
@@ -169,6 +173,8 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason }, run_scoped_federation: NoRunScopedFederation },
   HostEnrollmentIntent { host: operator_host_srv14, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv14) },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted { evidence: AdmittedBeforeReceipts { row: PreReceiptButch } }, run_scoped_federation: NoRunScopedFederation },
+  HostEnrollmentIntent { host: operator_host_srv15, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_network_boot(), unit: machine_unit_standing(machine: operator_host_srv15) },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginRefused { reason: srv15_reach_awaits_its_administrator_access_read }, run_scoped_federation: NoRunScopedFederation },
   HostEnrollmentIntent { host: operator_host_e2d4b7, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_e2d4b7) },
     apply_mode: ExistingHostQuiescentReload,
     reach_policy: HostKeyLoginAdmitted { evidence: AdmittedByFleetRead { receipt: ken_administrator_access_read_receipt } },
