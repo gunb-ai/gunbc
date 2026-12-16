@@ -56,20 +56,9 @@ import v2.std.qualified_name {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data probe_alias_leaf: Symbol = "alias_in_source"
-data probe_declared_name: Symbol = "declared_helper"
 data probe_emitting_module_path: String = "a.m"
 data probe_foreign_module_path: String = "a.other"
-data probe_arg_name: Symbol = "count"
-data probe_param_name: Symbol = "value"
-data probe_unbound_arg_name: Symbol = "nowhere_bound_argument"
-data probe_type_int: Symbol = "Int"
 
-data probe_reason_channel_absent: Symbol = "translate_reason_callable_callee_channel_absent"
-data probe_reason_unresolved: Symbol = "translate_reason_callable_callee_unresolved"
-data probe_reason_foreign: Symbol = "translate_reason_callable_callee_foreign_declaration"
-data probe_reason_shape_invalid: Symbol = "target_value_expr_reason_transform_shape_invalid"
-data probe_reason_scope_binding_invalid: Symbol = "target_value_expr_reason_body_scope_binding_invalid"
 
 data probe_reference_occurrence: Int = 7777
 data probe_other_occurrence: Int = 8888
@@ -98,8 +87,8 @@ fn probe_reference(occurrence: Int) -> Node {
   )
 }
 
-data probe_param_arg: Node = probe_atom(id: ^probe_param_name)
-data probe_unbound_arg: Node = probe_atom(id: ^probe_unbound_arg_name)
+data probe_param_arg: Node = probe_atom(id: ^value)
+data probe_unbound_arg: Node = probe_atom(id: ^nowhere_bound_argument)
 
 fn probe_call(callee: Node) -> Node {
   probe_call_with(callee: callee, arg: probe_param_arg)
@@ -119,21 +108,21 @@ fn probe_unmarked_path() -> Node {
   node_synthetic(
     kind: TypeNode { connective: Conj },
     children: [
-      probe_positional(target: probe_atom(id: ^probe_alias_leaf))
+      probe_positional(target: probe_atom(id: ^alias_in_source))
     ]
   )
 }
 
 fn probe_fn(param: Symbol, body: Node) -> Node {
   let signature = declared_signature(
-    params: [probe_named(name: param, target: probe_atom(id: ^probe_type_int))],
-    source: probe_atom(id: ^probe_type_int)
+    params: [probe_named(name: param, target: probe_atom(id: ^Int))],
+    source: probe_atom(id: ^Int)
   )
   node_synthetic(
     kind: TypeNode { connective: Arrow },
     children: [
       signature.domain,
-      probe_positional(target: probe_atom(id: ^probe_type_int)),
+      probe_positional(target: probe_atom(id: ^Int)),
       signature.order,
       core_edge(marker: ArrowBodyEdge, target: body)
     ]
@@ -167,7 +156,7 @@ fn probe_target_model() -> TargetModel {
 
 fn probe_run_without_channel(body: Node) -> Outcome<TargetValueExpression> {
   target_project_arrow_body_to_value_expression(
-    arrow: probe_fn(param: ^probe_param_name, body: body),
+    arrow: probe_fn(param: ^value, body: body),
     target: probe_target_model(),
     source_bool_form: dag_value_expression_projection().bool_literal_form,
     handle_transform: fn(a, b, t) {
@@ -183,7 +172,7 @@ fn probe_run_without_channel(body: Node) -> Outcome<TargetValueExpression> {
 
 fn probe_run(body: Node, channel: Optional<ResolvedDeclarationChannel>) -> Outcome<TargetValueExpression> {
   target_project_arrow_body_to_value_expression(
-    arrow: probe_fn(param: ^probe_param_name, body: body),
+    arrow: probe_fn(param: ^value, body: body),
     target: probe_target_model(),
     source_bool_form: dag_value_expression_projection().bool_literal_form,
     handle_transform: fn(a, b, t) {
@@ -257,7 +246,7 @@ fn probe_callee_of(result: Outcome<TargetValueExpression>) -> Optional<Symbol> {
 
 test fn an_unwired_route_refuses_the_declared_callee_typed_holds() -> Bool {
   let result = probe_run_without_channel(body: probe_call(callee: probe_reference(occurrence: probe_reference_occurrence)))
-  probe_reason_is(result: result, reason: ^probe_reason_channel_absent)
+  probe_reason_is(result: result, reason: ^translate_reason_callable_callee_channel_absent)
     && match probe_callee_of(result: result) { Absent => true, Present { value: _ } => false }
 }
 
@@ -268,10 +257,10 @@ test fn a_record_for_another_occurrence_refuses_typed_holds() -> Bool {
       emitting_module: probe_emitting_module_path,
       occurrence: probe_other_occurrence,
       module_path: probe_emitting_module_path,
-      declared_name: ^probe_declared_name
+      declared_name: ^declared_helper
     )
   )
-  probe_reason_is(result: result, reason: ^probe_reason_unresolved)
+  probe_reason_is(result: result, reason: ^translate_reason_callable_callee_unresolved)
 }
 
 test fn no_record_for_the_occurrence_refuses_typed_holds() -> Bool {
@@ -284,7 +273,7 @@ test fn no_record_for_the_occurrence_refuses_typed_holds() -> Bool {
       )
     )
   )
-  probe_reason_is(result: result, reason: ^probe_reason_unresolved)
+  probe_reason_is(result: result, reason: ^translate_reason_callable_callee_unresolved)
 }
 
 test fn a_foreign_declaration_refuses_at_the_call_typed_holds() -> Bool {
@@ -294,10 +283,10 @@ test fn a_foreign_declaration_refuses_at_the_call_typed_holds() -> Bool {
       emitting_module: probe_emitting_module_path,
       occurrence: probe_reference_occurrence,
       module_path: probe_foreign_module_path,
-      declared_name: ^probe_declared_name
+      declared_name: ^declared_helper
     )
   )
-  probe_reason_is(result: result, reason: ^probe_reason_foreign)
+  probe_reason_is(result: result, reason: ^translate_reason_callable_callee_foreign_declaration)
     && match probe_callee_of(result: result) { Absent => true, Present { value: _ } => false }
 }
 
@@ -308,11 +297,11 @@ test fn a_same_module_record_binds_the_declared_name_holds() -> Bool {
       emitting_module: probe_emitting_module_path,
       occurrence: probe_reference_occurrence,
       module_path: probe_emitting_module_path,
-      declared_name: ^probe_declared_name
+      declared_name: ^declared_helper
     )
   )
   match probe_callee_of(result: result) {
-    Present { value: callee } => callee == ^probe_declared_name && callee != ^probe_alias_leaf
+    Present { value: callee } => callee == ^declared_helper && callee != ^alias_in_source
     Absent => false
   }
 }
@@ -324,10 +313,10 @@ test fn an_unmarked_path_keeps_the_shape_refusal_holds() -> Bool {
       emitting_module: probe_emitting_module_path,
       occurrence: probe_reference_occurrence,
       module_path: probe_emitting_module_path,
-      declared_name: ^probe_declared_name
+      declared_name: ^declared_helper
     )
   )
-  probe_reason_is(result: result, reason: ^probe_reason_shape_invalid)
+  probe_reason_is(result: result, reason: ^target_value_expr_reason_transform_shape_invalid)
 }
 
 test fn a_call_argument_that_is_neither_parameter_nor_literal_refuses_at_the_argument_holds() -> Bool {
@@ -340,13 +329,13 @@ test fn a_call_argument_that_is_neither_parameter_nor_literal_refuses_at_the_arg
       emitting_module: probe_emitting_module_path,
       occurrence: probe_reference_occurrence,
       module_path: probe_emitting_module_path,
-      declared_name: ^probe_declared_name
+      declared_name: ^declared_helper
     )
   )
   match result {
     Accepted { value: _, diagnostics: _ } => false
     Rejected { diagnostics: d } =>
-      diagnostics_fatal(d: d).reason == ^probe_reason_scope_binding_invalid
+      diagnostics_fatal(d: d).reason == ^target_value_expr_reason_body_scope_binding_invalid
         && diagnostics_fatal(d: d).at == node_locus(node: probe_unbound_arg)
   }
 }
