@@ -125,6 +125,7 @@ type CompileExpectation
       includes: List<String>
       excludes: List<String>
     }
+  | EmittedPathsPresentExpected { paths: List<String> }
   | RefusalExpected {
       rendered_path: NonEmptyStr
       diagnostics: List<ExpectedBlockingDiagnostic>
@@ -252,6 +253,20 @@ fn row_with_emitted_text(
       includes: includes,
       excludes: excludes
     )
+  )
+}
+
+fn emitted_paths_present_expected(paths: List<String>) -> CompileExpectation {
+  EmittedPathsPresentExpected { paths: paths }
+}
+
+fn row_with_emitted_paths(
+  fixture: RunnerFixtureManifest,
+  paths: List<String>
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: emitted_paths_present_expected(paths: paths)
   )
 }
 
