@@ -165,7 +165,8 @@ import gunbc.live_deploy.deployment_execution_lease {
 }
 import extdeps.tools.mkdir { mkdir_parents_command }
 import gunbc.live_deploy.apply { live_deploy_prod_role_gate_verdict_exit, live_deploy_transaction_gate_verdict_exit, live_deploy_retraction_gate_verdict_exit, live_deploy_retraction_transaction_name, live_deploy_transaction_name, live_deploy_apply_prod_role_operator_wet, live_deploy_retract_prod_role_wet }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_sudo_grants }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_sudo_grants, fleet_ln_sudoers_argument_shape }
+import std.host_text { replace }
 import gunbc.live_deploy.apply_receipt {
   LiveDeployTransactionOuterFailed,
   RetainChildReceipts,
@@ -1875,34 +1876,40 @@ test fn witness_lease_adoption_capture_refuses_a_failing_newline_observation() -
 }
 
 test fn witness_lease_adoption_elevated_publish_judgment_matrix() -> Bool {
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
     PublishRefused { cause: why } => string_contains(s: why as String, pattern: "never started") &&
       string_contains(s: why as String, pattern: "nothing was installed")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: false, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: false, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+    PublishRefused { cause: why } =>
+      string_contains(s: why as String, pattern: "not exclusively established") &&
+        string_contains(s: why as String, pattern: "fail-closed")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: false, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
     PublishRefused { cause: why } => string_contains(s: why as String, pattern: "install -d")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
     PublishRefused { cause: why } => string_contains(s: why as String, pattern: "owner-and-mode") &&
       string_contains(s: why as String, pattern: "never adopted")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: false, cleanup_zero: true) {
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: false, cleanup_zero: true) {
     PublishAdmitted {} => true
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: true, cleanup_zero: true) {
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: true, cleanup_zero: true) {
     PublishRaceOccupied {} => true
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: true) {
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: true) {
     PublishRefused { cause: why } => string_contains(s: why as String, pattern: "fail-closed") &&
       !string_contains(s: why as String, pattern: "corpse")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: false) {
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: false) {
     PublishRefused { cause: why } => string_contains(s: why as String, pattern: "corpse")
     _ => false
   })
@@ -2184,7 +2191,21 @@ fn w_lease_adopt_owners() -> List<NonEmptyStr> {
   ]
 }
 
-data w_lease_adopt_sudo_roster: NonEmptyStr = "/usr/bin/apt-get|apt-get|/usr/bin/install|install|/usr/bin/visudo|visudo|/usr/bin/systemctl|systemctl|/usr/bin/tailscale|tailscale|/usr/bin/rm|rm|/usr/bin/useradd|useradd|/usr/bin/usermod|usermod|/usr/bin/cp|cp|/usr/bin/mv|mv|/usr/bin/ln|ln"
+data w_lease_adopt_sudo_roster: NonEmptyStr = fold_list(
+  xs: map(
+    xs: fleet_posix_ci_runner_sudo_grants(),
+    f: g =>
+      if string_contains(s: g.command_path as String, pattern: "/usr/sbin/") {
+        concat(concat(g.command_path as String, "|"), replace(s: g.command_path as String, from: "/usr/sbin/", to: "/usr/bin/"))
+      } else if string_contains(s: g.command_path as String, pattern: "/usr/bin/") {
+        concat(concat(g.command_path as String, "|"), replace(s: g.command_path as String, from: "/usr/bin/", to: ""))
+      } else {
+        concat(concat(g.command_path as String, "|"), g.command_path as String)
+      },
+  ),
+  empty: "",
+  cons: (acc, term) => if acc == "" { term as String } else { concat(concat(acc as String, "|"), term as String) },
+) as NonEmptyStr
 
 fn w_lease_adopt_stub_script(log: String, stub: String) -> String {
   let p0 = "printf '%s\\n' '#!/bin/sh'"
@@ -2195,8 +2216,10 @@ fn w_lease_adopt_stub_script(log: String, stub: String) -> String {
   let p5 = concat(p4, w_lease_adopt_sudo_roster as String)
   let p6 = concat(p5, ") : ;; *) echo \"REFUSED-UNROSTERED $c\" >> ")
   let p7 = concat(p6, log)
-  let p8 = concat(p7, "; exit 8 ;; esac' 'if [ \"$c\" = \"/usr/bin/ln\" ] || [ \"$c\" = \"ln\" ]; then if [ \"$1\" != \"-T\" ] || [ \"$2\" != \"--\" ]; then echo \"REFUSED-LN-WITHOUT-T $c $*\" >> ")
-  let p9 = concat(p8, log)
+  let p8 = concat(p7, "; exit 8 ;; esac' 'if [ \"$c\" = \"/usr/bin/ln\" ] || [ \"$c\" = \"ln\" ]; then ln_bad=0; ln_i=0; for want in ")
+  let p8a = concat(p8, fleet_ln_sudoers_argument_shape as String)
+  let p8b = concat(p8a, "; do ln_i=$((ln_i + 1)); eval ln_got=\\${$ln_i}; if [ \"$want\" = \"*\" ]; then case \"$ln_got\" in -*) ln_bad=1 ;; esac; elif [ \"$want\" != \"$ln_got\" ]; then ln_bad=1; fi; done; if [ \"$ln_i\" -ne \"$#\" ] || [ \"$ln_bad\" -ne 0 ]; then echo \"REFUSED-LN-SHAPE $c $*\" >> ")
+  let p9 = concat(p8b, log)
   let p10 = concat(p9, "; exit 8; fi; exec /usr/bin/ln -T -- \"$3\" \"$4\"; fi' 'exec \"$c\" \"$@\"' > ")
   concat(concat(concat(p10, stub), " && chmod 0755 "), stub)
 }
@@ -2504,7 +2527,7 @@ test fn witness_lease_adoption_create_only_link_leaves_an_occupied_directory_unt
     let stage_file = concat(stage_dir, "/row")
     if !w_exec_ok(w_argv(
       program: w_uncataloged(name: "sh"),
-      arguments: ["-c", "umask 077; mkdir -p \"$1\" && printf '%s\\n' staged > \"$1/row\" && chmod 0644 \"$1/row\" && mkdir \"$2\" && printf keep > \"$2/marker\"", "sh", stage_dir, lock as String],
+      arguments: ["-c", "umask 077; mkdir \"$2\"", "sh", stage_dir, lock as String],
     )) {
       false
     } else {
@@ -2535,6 +2558,47 @@ test fn witness_lease_adoption_create_only_link_leaves_an_occupied_directory_unt
   }
 }
 
+test fn witness_lease_adoption_occupied_stage_is_refused_and_preserved() -> Bool {
+  if !w_lease_adopt_setup(claim: "occupied-stage") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "occupied-stage") {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "9313") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock(claim: "occupied-stage")
+    let stage_dir = concat(lock as String, ".stage.9313")
+    let stage_file = concat(stage_dir, "/row")
+    let marker = concat(stage_dir, "/marker")
+    if !w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "umask 077; mkdir \"$1\" && printf keep > \"$1/marker\"", "sh", stage_dir],
+    )) {
+      false
+    } else {
+      let outcome = deployment_execution_lease_elevated_publish_sequence(
+        program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "occupied-stage")),
+        stage_dir: stage_dir as NonEmptyStr,
+        stage_file: stage_file as NonEmptyStr,
+        row_src: w_lease_adopt_row_src(token: "9313") as NonEmptyStr,
+        row: "host:dashboard:instance — occupied-stage control" as NonEmptyStr,
+        lock_path: lock,
+        owner_user: w_lease_adopt_principal_user() as NonEmptyStr,
+        owner_group: w_lease_adopt_principal_group() as NonEmptyStr,
+        mode_word: "0644" as NonEmptyStr,
+      )
+      (match outcome {
+        PublishRefused { cause: why } => string_contains(s: why as String, pattern: "not exclusively established")
+        _ => false
+      }) &&
+        w_exec_ok(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", marker])) &&
+        w_exec_ok(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", stage_dir])) &&
+        w_lease_adopt_path_absent(path: lock as String) &&
+        w_lease_adopt_path_absent(path: w_lease_adopt_row_src(token: "9313"))
+    }
+  }
+}
+
 test fn witness_lease_adoption_stand_in_refuses_every_unrostered_word() -> Bool {
   if !w_lease_adopt_setup(claim: "stub-controls") {
     false
@@ -2553,7 +2617,7 @@ test fn witness_lease_adoption_stand_in_refuses_every_unrostered_word() -> Bool 
       false
     } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/tee", marker], wanted: 8) {
       false
-    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/mkdir", "-p", dst], wanted: 8) {
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/touch", marker], wanted: 8) {
       false
     } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["/usr/bin/rm", "-f", marker], wanted: 9) {
       false
@@ -2570,9 +2634,9 @@ test fn witness_lease_adoption_stand_in_refuses_every_unrostered_word() -> Bool 
       ))
       string_contains(s: recorded, pattern: "REFUSED-UNROSTERED /usr/bin/chown") &&
         string_contains(s: recorded, pattern: "REFUSED-UNROSTERED /usr/bin/tee") &&
-        string_contains(s: recorded, pattern: "REFUSED-UNROSTERED /usr/bin/mkdir") &&
+        string_contains(s: recorded, pattern: "REFUSED-UNROSTERED /usr/bin/touch") &&
         string_contains(s: recorded, pattern: "REFUSED-NOT-SUDO-ROW") &&
-        string_contains(s: recorded, pattern: "REFUSED-LN-WITHOUT-T") &&
+        string_contains(s: recorded, pattern: "REFUSED-LN-SHAPE") &&
         w_exec_ok(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", dst]))
     }
   }
@@ -2588,7 +2652,7 @@ test fn witness_lease_adoption_stand_in_roster_is_the_declared_grants() -> Bool 
       program: w_uncataloged(name: "cat"),
       arguments: [w_lease_adopt_stub_path(claim: "stub-roster")],
     ))
-    let roster_ok = fold_list(
+    let forward = fold_list(
       xs: fleet_posix_ci_runner_sudo_grants(),
       empty: true,
       cons: (acc, g) =>
@@ -2598,12 +2662,31 @@ test fn witness_lease_adoption_stand_in_roster_is_the_declared_grants() -> Bool 
           string_contains(s: stub_text, pattern: g.command_path as String)
         },
     )
-    roster_ok &&
+    let declared = map(xs: fleet_posix_ci_runner_sudo_grants(), f: g => g.command_path as String)
+    let reverse = fold_list(
+      xs: ["/usr/bin/apt-get", "/usr/bin/install", "/usr/sbin/visudo", "/usr/bin/systemctl", "/usr/bin/tailscale", "/usr/bin/rm", "/usr/sbin/useradd", "/usr/sbin/usermod", "/usr/bin/cp", "/usr/bin/mv", "/usr/bin/ln", "/usr/bin/mkdir"],
+      empty: true,
+      cons: (acc, wanted) =>
+        if !acc {
+          false
+        } else {
+          fold_list(
+            xs: declared,
+            empty: false,
+            cons: (seen, path) => if seen { true } else { path as String == wanted as String },
+          )
+        },
+    )
+    forward &&
+      reverse &&
+      string_contains(s: stub_text, pattern: "/usr/sbin/visudo") &&
+      string_contains(s: stub_text, pattern: "/usr/sbin/useradd") &&
+      string_contains(s: stub_text, pattern: "/usr/sbin/usermod") &&
       string_contains(s: stub_text, pattern: "/usr/bin/ln") &&
       !string_contains(s: stub_text, pattern: "/usr/bin/chown") &&
       !string_contains(s: stub_text, pattern: "/usr/bin/tee") &&
-      !string_contains(s: stub_text, pattern: "/usr/bin/mkdir") &&
-      !string_contains(s: stub_text, pattern: "/usr/bin/chmod")
+      !string_contains(s: stub_text, pattern: "/usr/bin/chmod") &&
+      !string_contains(s: stub_text, pattern: "/usr/bin/touch")
   }
 }
 

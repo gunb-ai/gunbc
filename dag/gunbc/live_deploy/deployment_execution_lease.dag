@@ -395,6 +395,7 @@ fn deployment_execution_lease_row_cleanup_command(row_src: NonEmptyStr) -> ArgvC
 
 fn deployment_execution_lease_elevated_publish_judgment(
   row_stage_zero: Bool,
+  stage_made_zero: Bool,
   install_dir_zero: Bool,
   install_final_zero: Bool,
   link_zero: Bool,
@@ -403,8 +404,10 @@ fn deployment_execution_lease_elevated_publish_judgment(
 ) -> DeploymentExecutionLeasePublish {
   if !row_stage_zero {
     PublishRefused { cause: "the publishing entry could not stage the binding row create-only in its own namespace — the elevated sequence never started: nothing was installed and nothing was linked (fail-closed)" as NonEmptyStr }
+  } else if !stage_made_zero {
+    PublishRefused { cause: "the private elevated stage was not exclusively established — the rostered mkdir (no -p) refuses an existing path and a missing parent, and this route neither modifies nor recursively cleans a stage directory it did not create: the publication published nothing (fail-closed)" as NonEmptyStr }
   } else if !install_dir_zero {
-    PublishRefused { cause: "the private elevated stage directory already exists or could not be created by the rostered install -d — the publication refuses rather than adopt, truncate or reach through it" as NonEmptyStr }
+    PublishRefused { cause: "the exclusively created private elevated stage could not be normalized to owner, group and mode 0700 by the rostered install -d — the stage this run created is refused rather than published from (fail-closed)" as NonEmptyStr }
   } else if !install_final_zero {
     PublishRefused { cause: "the rostered install could not publish the staged row as the identity's final candidate — with no rostered chown or chmod, that install IS the owner-and-mode act: a LEASE IDENTITY may not be published with the wrong bytes, owner or mode, and a partial publication is never adopted" as NonEmptyStr }
   } else if link_zero {
@@ -431,18 +434,24 @@ fn deployment_execution_lease_elevated_publish_sequence(
 ) -> DeploymentExecutionLeasePublish {
   let row_stage = run_shell_command_capture(command: deployment_execution_lease_row_stage_command(row_src: row_src, row: row), transport: LocalExec)
   if !process_outcome_admitted(outcome: row_stage) {
-    deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: true)
+    deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: true)
   } else {
-    let install_dir = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["install", "-d", "-m", "0700", "-o", owner_user as String, "-g", owner_group as String, "--", stage_dir as String]), transport: LocalExec)
-    if !process_outcome_admitted(outcome: install_dir) {
+    let stage_make = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["mkdir", "--", stage_dir as String]), transport: LocalExec)
+    if !process_outcome_admitted(outcome: stage_make) {
       let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
-      deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_src))
+      deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_src))
     } else {
+      let install_dir = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["install", "-d", "-m", "0700", "-o", owner_user as String, "-g", owner_group as String, "--", stage_dir as String]), transport: LocalExec)
+      if !process_outcome_admitted(outcome: install_dir) {
+        let rm_stage = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: LocalExec)
+        let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src))
+      } else {
       let install_final = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["install", "-m", mode_word as String, "-o", owner_user as String, "-g", owner_group as String, "--", row_src as String, stage_file as String]), transport: LocalExec)
       if !process_outcome_admitted(outcome: install_final) {
         let rm_stage = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: LocalExec)
         let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
-        deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src))
+        deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src))
       } else {
         let link = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["ln", "-T", "--", stage_file as String, lock_path as String]), transport: LocalExec)
         let probe_now = deployment_execution_lease_path_probe(
@@ -452,12 +461,17 @@ fn deployment_execution_lease_elevated_publish_sequence(
         let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
         deployment_execution_lease_elevated_publish_judgment(
           row_stage_zero: true,
+          stage_made_zero: true,
           install_dir_zero: true,
           install_final_zero: true,
           link_zero: process_outcome_admitted(outcome: link),
-          destination_present_after_link: match probe_now { PathPresentObserved { inode_identity: _, kind: _ } => true _ => false },
+          destination_present_after_link: match probe_now {
+            PathPresentObserved { inode_identity: _, kind: _ } => true,
+            _ => false
+          },
           cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src),
         )
+        }
       }
     }
   }

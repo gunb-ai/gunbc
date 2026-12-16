@@ -20,6 +20,7 @@ import gunbc.fleet.fleet_posix_accounts {
   ci_runner_sudo_binaries,
   ci_runner_sudo_binary_path,
   ci_runner_sudo_binary_probe,
+  ci_runner_sudo_binary_sudoers_argument_shape,
   fleet_posix_principal,
   grounded_posix_principal_name,
   fleet_apt_get_binary_path,
@@ -83,6 +84,7 @@ fn deploy_access_apt_get_privileged_command() -> PrivilegedCommand {
     grant: PosixSudoGrant {
       command_path: deploy_access_apt_get_binary_path,
       probe: NopasswdExecuteCheck { check_argv: "--help" },
+      sudoers_argument_shape: "",
     }
   }
 }
@@ -98,6 +100,7 @@ fn live_deploy_spent_privileged_commands() -> List<PrivilegedCommand> {
       grant: PosixSudoGrant {
         command_path: ci_runner_sudo_binary_path(b: b),
         probe: ci_runner_sudo_binary_probe(b: b),
+        sudoers_argument_shape: ci_runner_sudo_binary_sudoers_argument_shape(b: b),
       }
     }
   )
@@ -114,6 +117,7 @@ fn deploy_access_sudoers_install_scope(access: DeployAccess) -> DeployAccess {
         grant: PosixSudoGrant {
           command_path: ci_runner_sudo_binary_path(b: b),
           probe: ci_runner_sudo_binary_probe(b: b),
+          sudoers_argument_shape: ci_runner_sudo_binary_sudoers_argument_shape(b: b),
         }
       }
     ),
@@ -161,8 +165,11 @@ data ci_deploy_srv1_operator_local_access: DeployAccess = ci_deploy_srv1_operato
 
 fn deploy_access_sudoers_line(access: DeployAccess, cmd: PrivilegedCommand) -> String {
   concat(
-    concat(grounded_posix_principal_name(p: access.principal) as String, " ALL=(ALL) NOPASSWD: "),
-    cmd.grant.command_path
+    concat(
+      concat(grounded_posix_principal_name(p: access.principal) as String, " ALL=(ALL) NOPASSWD: "),
+      cmd.grant.command_path as String,
+    ),
+    cmd.grant.sudoers_argument_shape as String,
   )
 }
 
