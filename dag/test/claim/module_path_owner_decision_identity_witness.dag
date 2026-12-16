@@ -13,13 +13,6 @@ import v1.compiler.infer_occurrence_binding {
   ModulePathBindingAmbiguous, ModulePathBindingHit, ModulePathBindingMiss, ModulePathOwnerBinding,
   module_path_owner_binding_decide, module_path_owner_bindings_are_one,
 }
-
-data boundary_note: String = "The owner decision counts declarations, not spellings and not labels. v1.compiler.infer_occurrence_binding::module_path_owner_binding_decide answers how many declarations stand behind one bare spelling. It takes ModulePathOwnerBinding values, each carrying the owner's module path and the declaration's own occurrence identity, and it answers one only when two copies carry the same minted identity (std.occurrence_identity::authored_occurrence_of with occurrence_id_eq). A module-path label alone says nothing: two copies of one declaration and two declarations of one name carry the same label. A synthetic identity is never an identity -- two OccurrenceSynthetic values never compare equal and a synthetic never equals a minted one -- so anything that has lost its identity stays a separate candidate, which is fail closed rather than a merge by name."
-
-data red_control_note: String = "On main the decision took a list of module-path labels and counted them, so two copies of one declaration collapsed to one owner while the roster itself was Ambiguous: the decision contradicted the state it reports, and a consumer trusting it saw a single owner where the index held two candidates. Rows are marked by what they show: the collapse row is what main answered wrongly; the control rows are what main already got right and the change must keep. Each identity comes off a COMPILED specimen, so no row can be satisfied by a hand-written node."
-
-data handback_note: String = "Identities are read off compiled specimens (v1.compiler.resolve::resolve_modules over inline sources); no node is fabricated with an invented identity, and no census builder is called."
-
 data one_declaration_source: String = "module probe.owner1\ndata local_data: Int = 42\nfn use_it() -> Int { local_data }\n"
 
 data repeated_declaration_source: String = "module probe.owner2\ndata local_data: Int = 42\ndata local_data: Int = 43\nfn use_it() -> Int { local_data }\n"

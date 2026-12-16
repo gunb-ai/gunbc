@@ -41894,15 +41894,6 @@ pub fn ground_kernel_views(
     }
 }
 
-pub fn realized_item_identity_carry_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "The realization producers rebuild a declaration's node (through v1.compiler.infer_env::qualify_borrowed_type_names / node_with_children, which stamp OccurrenceSynthetic). A rebuilt copy of ONE declared node must keep that node's own minted occurrence identity, or the roster fold (v1.compiler.infer_env::symbol_index_track_global_bare) cannot tell it apart from a second declaration and the single declaration is reported Ambiguous -- which is what made a same-module data application of a non-callable value answerable from the stale stripped projection instead of from the declaration. realized_item_carrying_declaration_identity carries the authored declaration's identity onto its realized projection; it never fabricates one. Fail closed, per gunbc.design_argument::fail_closed: a realized reference into another module, no authored node of that name, TWO authored nodes of that name (a genuine repeated declaration, which must stay two candidates and keep its own located refusal), or an authored node whose identity is not minted all leave the realized copy untouched, so it stays a separate candidate and is refused rather than merged by name.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
 pub fn realized_declaration_carrier_identity(
     authored: Rc<Vec<Rc<Node>>>,
     decl_name: String,

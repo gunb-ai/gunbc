@@ -2,18 +2,25 @@ module test.claim.symbol_index_declaration_identity_witness
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.algebra { string_contains }
+import std.induction { SubValueUnknown }
+import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
+import extdeps.languages.dag.syntax { dag_parse_environment }
+import v1.compiler.tokenize { tokenize_module }
+import v1.compiler.parse { parse_with_table, ParseWithTableResult }
+import v1.compiler.resolve { resolve_modules }
+import v1.std.core {
+  build_newline_index, empty_intern_table, module_items, NoConnective, NoExprData, Node,
+  NotAModuleItem, Required, Unmarked,
+}
+import v1.compiler.infer_env {
+  GlobalBareAmbiguousBinding, GlobalBareCandidate, GlobalBareLookupState, GlobalBareUniqueBinding,
+  TypeBinding, symbol_index_track_global_bare,
+}
 import gunbc.instruments.multi_module_compile_fixture {
   compile_fixture, fixture_source,
   FixtureCompileCompleted, FixtureCompileRefused,
   MultiModuleCompileFixture, MultiModuleCompileFixtureOutcome,
 }
-
-data boundary_note: String = "One declaration, one candidate, measured on the user-visible answer. v1.compiler.infer_env::symbol_index_track_global_bare folds a declaration's copies into the bare-name roster by DECLARATION IDENTITY, and v1.compiler.infer::typecheck_module_demanded is where that roster is handed to inference: it builds the env index, then folds the module's realized items into it (v1.compiler.infer::compiler_realized_synthesized_items through v1.compiler.infer::symbol_index_insert_item). One declaration reached twice -- once as the body-less projection the env pass writes and once as the body-bearing realized item -- must occupy one candidate, the realized one. Two genuine declarations of one name must stay two candidates and keep their own located refusals. Re-inserting a declaration the roster already holds is idempotent rather than a second candidate: one minted identity is one declaration no matter how many times the fold is handed it, and when both copies already carry bodies the fold keeps one of them instead of inventing a difference."
-
-data red_control_note: String = "On main the same-module application of a data value is admitted with no diagnostic at all. The realized copy arrives carrying OccurrenceSynthetic, because the realization producers rebuild the declaration's node through v1.compiler.infer_env::qualify_borrowed_type_names and node_with_children, which stamp it; identity therefore cannot decide one-declaration, the roster reports Ambiguous with two copies of one declaration, and the consumer that asks whether a bare name carries a callable declaration identity (v1.compiler.infer_lookup::census_declaration_identity at admit_data_values = false) reads the stale stripped projection -- whose module_item_kind is OtherItem, which admits -- instead of the realized DataItem, which refuses. Each row says which it is: RED ON MAIN (a behavioural refusal this change supplies, measured absent on main) or PIN (behaviour it must not disturb). The rows drive the same compile route the CLI drives, through gunbc.instruments.multi_module_compile_fixture, so what is asserted is the answer a caller sees, not an internal state."
-
-data handback_note: String = "Nothing here opens a new public entry, calls build_symbol_index_census, or suppresses a diagnostic: where an enclosing refusal exists, its presence is asserted rather than assumed. The diagnostic census the instrument returns keys by (class, subject, blocking), so these rows prove WHICH refusals the compile answers with and how many; the span that sits a row on its own occurrence is carried by the located CLI rows quoted in the PR body, which print file:line:column at the call."
-
 data read_source: String = "module probe.s1\ndata local_data: Int = 42\nfn read_it() -> Int { local_data }\n"
 
 data apply_source: String = "module probe.s2\ndata local_data: Int = 42\nfn use_it() -> Int { local_data() }\n"
@@ -154,4 +161,167 @@ test fn symbol_index_two_providers_refuse_the_discarded_import() -> Bool {
     consumer: two_provider_source,
   )
   (fold_rows(rows: rows_naming(o: o, needle: "local_data"))) >= 1
+}
+
+data fold_data_source: String = "module probe.fold1\ndata local_data: Int = 42\n"
+
+data fold_fn_source: String = "module probe.fold2\nfn local_fn(x: Int) -> Int { x + 1 }\n"
+
+data fold_repeat_source: String = "module probe.fold3\ndata local_data: Int = 42\ndata local_data: Int = 43\n"
+
+fn specimen_items(file: String, source: String) -> List<Node> {
+  let indices = map_insert(empty_map(), file, build_newline_index(file: file, source: source))
+  let parsed = parse_with_table(
+    input: tokenize_module(source: source, file: file, env: dag_parse_environment),
+    source_indices: indices,
+    intern_table: empty_intern_table(),
+  )
+  let modules = match parsed.result.module {
+    Present { value: module_node } => [module_node]
+    Absent => []
+  }
+  let graph = resolve_modules(modules: modules, source_indices: indices)
+  graph.modules |> flat_map(m => module_items(n: m.module))
+}
+
+fn nth_item(file: String, source: String, name: String, index: Int) -> Node? {
+  specimen_items(file: file, source: source)
+    |> filter(item => item.name == name)
+    |> skip(index)
+    |> first
+}
+
+fn projection_of(item: Node) -> Node {
+  Node {
+    ident: Absent,
+    occurrence_identity: item.occurrence_identity,
+    name: item.name,
+    span: item.span,
+    ident_span: item.ident_span,
+    children: [],
+    connective: NoConnective,
+    params: [],
+    inferred: none,
+    return_cardinality: Required,
+    uses: [],
+    body: none,
+    transport: none,
+    properties: [],
+    type_annotation: none,
+    is_self_recursive: false,
+    has_non_tail_self_call: false,
+    match_pattern: none,
+    module_item_kind: item.module_item_kind,
+    declaration_marker: Unmarked,
+    declaration: item.declaration,
+    expr_data: NoExprData,
+  }
+}
+
+fn binding_of(name: String, resolved: Node) -> TypeBinding {
+  TypeBinding { name: name, resolved: resolved, provenance: SubValueUnknown, alias_rhs: none }
+}
+
+fn bare_state_of(module_path: String, name: String, bindings: List<TypeBinding>) -> GlobalBareLookupState? {
+  let folded = fold(bindings, init: empty_map(), f: (acc, binding) =>
+    symbol_index_track_global_bare(global_bare: acc, module_path: module_path, binding: binding)
+  )
+  map_get(folded, name)
+}
+
+fn candidate_count(state: GlobalBareLookupState?) -> Int {
+  match state {
+    Present { value: GlobalBareAmbiguousBinding { candidates: candidates } } => candidates |> count
+    Present { value: GlobalBareUniqueBinding { module_path: _, binding: _ } } => 1
+    Absent => 0
+  }
+}
+
+fn kept_binding_has_body(state: GlobalBareLookupState?) -> Bool {
+  match state {
+    Present { value: GlobalBareUniqueBinding { module_path: _, binding: binding } } =>
+      match binding.resolved.body {
+        Present { value: _ } => true
+        Absent => false
+      }
+    _ => false
+  }
+}
+
+test fn symbol_index_one_data_declaration_folded_twice_is_one_candidate() -> Bool {
+  match nth_item(file: "probe/fold1.dag", source: fold_data_source, name: "local_data", index: 0) {
+    Present { value: item } =>
+      let projection = binding_of(name: item.name, resolved: projection_of(item: item))
+      let realized = binding_of(name: item.name, resolved: item)
+      let state = bare_state_of(module_path: "probe.fold1", name: "local_data", bindings: [projection, realized])
+      candidate_count(state: state) == 1 && kept_binding_has_body(state: state)
+    Absent => false
+  }
+}
+
+test fn symbol_index_one_fn_declaration_folded_twice_is_one_candidate() -> Bool {
+  match nth_item(file: "probe/fold2.dag", source: fold_fn_source, name: "local_fn", index: 0) {
+    Present { value: item } =>
+      let projection = binding_of(name: item.name, resolved: projection_of(item: item))
+      let realized = binding_of(name: item.name, resolved: item)
+      let state = bare_state_of(module_path: "probe.fold2", name: "local_fn", bindings: [projection, realized])
+      candidate_count(state: state) == 1 && kept_binding_has_body(state: state)
+    Absent => false
+  }
+}
+
+test fn symbol_index_two_genuine_declarations_stay_two_candidates() -> Bool {
+  let first = nth_item(file: "probe/fold3.dag", source: fold_repeat_source, name: "local_data", index: 0)
+  let second = nth_item(file: "probe/fold3.dag", source: fold_repeat_source, name: "local_data", index: 1)
+  match first {
+    Present { value: a } => match second {
+      Present { value: b } =>
+        a.occurrence_identity != b.occurrence_identity
+          && candidate_count(state: bare_state_of(
+               module_path: "probe.fold3",
+               name: "local_data",
+               bindings: [binding_of(name: a.name, resolved: a), binding_of(name: b.name, resolved: b)],
+             )) == 2
+      Absent => false
+    }
+    Absent => false
+  }
+}
+
+test fn symbol_index_a_copy_that_lost_its_identity_stays_two_candidates() -> Bool {
+  match nth_item(file: "probe/fold1.dag", source: fold_data_source, name: "local_data", index: 0) {
+    Present { value: item } =>
+      let projection = binding_of(name: item.name, resolved: projection_of(item: item))
+      let stripped = Node {
+        ident: Absent,
+        occurrence_identity: OccurrenceSynthetic,
+        name: item.name,
+        span: item.span,
+        ident_span: item.ident_span,
+        children: item.children,
+        connective: NoConnective,
+        params: item.params,
+        inferred: item.inferred,
+        return_cardinality: Required,
+        uses: [],
+        body: item.body,
+        transport: none,
+        properties: item.properties,
+        type_annotation: item.type_annotation,
+        is_self_recursive: false,
+        has_non_tail_self_call: false,
+        match_pattern: none,
+        module_item_kind: item.module_item_kind,
+        declaration_marker: Unmarked,
+        declaration: item.declaration,
+        expr_data: NoExprData,
+      }
+      let lost_identity = binding_of(name: item.name, resolved: stripped)
+      candidate_count(state: bare_state_of(
+        module_path: "probe.fold1",
+        name: "local_data",
+        bindings: [projection, lost_identity],
+      )) == 2
+    Absent => false
+  }
 }
