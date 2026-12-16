@@ -2,6 +2,8 @@ module gunbc.roadmap.roadmap_validation_oracle
 
 import std.types { String, NonEmptyStr, Bool, Int, List, FilePath }
 import std.algebra { trim }
+import std.list { first_duplicate_by_key }
+import gunbc.compute.test_selection { test_declaration_names }
 import std.content_hash {
   ContentHash,
   Fnv1a64Structural,
@@ -106,6 +108,7 @@ type OracleObservation
   = OracleFound {
       oracle: ValidationOracleRef,
       identity: Fnv1a64Structural,
+      members: List<NonEmptyStr>,
     }
   | OracleMissing {
       oracle: ValidationOracleRef,
@@ -164,7 +167,7 @@ fn validation_oracle_declaration_line_matches(
   line: String,
   function: NonEmptyStr,
 ) -> Bool {
-  any(
+  starts_with(s: line, prefix: join(["test data ", function as String, ":"], "")) || any(
     validation_oracle_declaration_keywords,
     keyword => starts_with(
       s: line,
@@ -205,10 +208,17 @@ fn validation_oracle_observe_from_source(
         ], ""),
       }
     FilesystemReadSucceeded { content: source } => {
-      let declarations = validation_oracle_declaration_count(
-        source: source,
-        function: oracle.function,
-      )
+      let whole = (oracle.function as String) == "all"
+      let names = if whole { test_declaration_names(content: source) } else { [] }
+      let declarations = if whole { count(names) } else {
+        validation_oracle_declaration_count(source: source, function: oracle.function)
+      }
+      let ambiguous = if whole {
+        match first_duplicate_by_key(xs: concat(["all"], names), key: name => name) {
+          Present { value: _ } => true
+          Absent => false
+        }
+      } else { declarations > 1 }
       if declarations == 0 {
         OracleMissing {
           oracle: oracle,
@@ -216,10 +226,10 @@ fn validation_oracle_observe_from_source(
             "validation oracle source at ",
             oracle.entry as String,
             " declares no ",
-            oracle.function as String,
+            if whole { "marked tests" } else { oracle.function as String },
           ], ""),
         }
-      } else if declarations > 1 {
+      } else if ambiguous {
         OracleAmbiguous {
           oracle: oracle,
           declaration_count: declarations,
@@ -235,6 +245,7 @@ fn validation_oracle_observe_from_source(
           OracleFound {
             oracle: oracle,
             identity: validation_oracle_source_identity(source: source),
+            members: map(names, name => name as NonEmptyStr),
           }
         }
       }
@@ -304,7 +315,7 @@ fn validation_oracle_observation_identity(
   observation: OracleObservation,
 ) -> Fnv1a64Structural? {
   match observation {
-    OracleFound { oracle: _, identity } => Present { value: identity }
+    OracleFound { oracle: _, identity, members: _ } => Present { value: identity }
     OracleMissing { oracle: _, detail: _ } => none
     OracleAmbiguous { oracle: _, declaration_count: _ } => none
     OracleDependsOnUnpinnedOracle { oracle: _, imports: _ } => none
@@ -315,7 +326,7 @@ fn validation_oracle_observation_ref(
   observation: OracleObservation,
 ) -> ValidationOracleRef {
   match observation {
-    OracleFound { oracle, identity: _ } => oracle
+    OracleFound { oracle, identity: _, members: _ } => oracle
     OracleMissing { oracle, detail: _ } => oracle
     OracleAmbiguous { oracle, declaration_count: _ } => oracle
     OracleDependsOnUnpinnedOracle { oracle, imports: _ } => oracle
@@ -326,6 +337,33 @@ fn validation_oracle_refs(
   observations: List<OracleObservation>,
 ) -> List<ValidationOracleRef> {
   map(observations, o => validation_oracle_observation_ref(observation: o))
+}
+
+fn validations_for_observed_modules(
+  validations: List<ValidationOperation>,
+  observations: List<OracleObservation>,
+) -> List<ValidationOperation>? {
+  fold(validations, init: Present { value: [] as List<ValidationOperation> }, f: (acc, op) => match acc {
+    Absent => none
+    Present { value: prior } => match op {
+      GunbcClaimValidation { entry, function } =>
+        if (function as String) != "all" { Present { value: concat(prior, [op]) } }
+        else {
+          let modules = filter(observations, row => match row {
+            OracleFound { oracle, members, identity: _ } =>
+              oracle.entry == entry && oracle.function == function && count(members) > 0
+            _ => false
+          })
+          match modules.first() {
+            Present { value: OracleFound { members, oracle: _, identity: _ } } =>
+              if count(modules) != 1 { none }
+              else { Present { value: concat(prior, map(members, name => GunbcClaimValidation { entry: entry, function: name })) } }
+            _ => none
+          }
+        }
+      _ => Present { value: concat(prior, [op]) }
+    }
+  })
 }
 
 fn validation_oracle_first_incomplete(
@@ -434,7 +472,7 @@ fn validation_oracle_incomplete_cause(
   observation: OracleObservation,
 ) -> ValidationRefusalCause {
   match observation {
-    OracleFound { oracle: _, identity: _ } =>
+    OracleFound { oracle: _, identity: _, members: _ } =>
       ValidationPinReceiptUnreadable {
         detail: "a found oracle is not an incomplete observation; this arm is unreachable by construction of validation_oracle_set_observe",
       }
@@ -1495,7 +1533,7 @@ fn validation_oracle_observation_json(
   observation: OracleObservation,
 ) -> JsonValue {
   match observation {
-    OracleFound { oracle, identity } =>
+    OracleFound { oracle, identity, members: _ } =>
       json_object(members: [
         json_kv(key: "entry", value: json_string(s: oracle.entry as String)),
         json_kv(key: "function", value: json_string(s: oracle.function as String)),

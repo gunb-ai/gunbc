@@ -3,7 +3,8 @@ module test.claim.compute.work_request_witness
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id, git_object_id_wire_hex }
 import std.materialization_store_grant { DurableHostVolume }
-import gunbc.compute.compute_producer_lease { compute_producer_leases_reading_label, ComputeProducerHold }
+import gunbc.compute.compute_producer_lease { compute_producer_leases_reading_label, ComputeProducerHold, ComputeProducerLeasesUnready }
+import gunbc.compute.compute_work_records { compute_work_records, compute_work_dir }
 import std.durable_compare_and_set { cas_generation_first }
 import gunbc.compute.work_provider_local {
   NoPathVirtualization, UnitTermination, UnitAttemptCompleted, UnitAbsentAuthoritatively, UnitPopulated, UnitTerminationUnavailable,
@@ -33,7 +34,9 @@ import gunbc.compute.attempt_lifecycle {
 import std.measure { kibibyte }
 import extdeps.systemd { systemd_unit_property_wire }
 import extdeps.systemd.systemd_run { SystemdRunProperty, systemd_run_property_assignment, SystemdRunPropertyAssignmentReady, SystemdRunPropertyAssignmentRefused }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  fleet_compute_hermetic_dashboard_instance_at, HostDashboardInstance, IsolatedJobToolchainHomes, srv1_live_dashboard_instance,
+}
 import std.content_hash { Sha256Digest, serialize_content_hash, content_hash_atom, content_hash_equal, sha256_hex_digest, as_content_hash_cryptographic }
 import std.cache_identity { compute_work_artifact_kind }
 import std.judgment_contract { ArtifactOutputId, output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs, output_compute_work_gunbc_binary }
@@ -632,10 +635,57 @@ test fn the_claim_window_keys_apart_and_binds_the_unit_environment() -> Bool {
     && count(compute_operation_env(op: work_default_build())) == 0
 }
 
+fn request_witness_instance() -> HostDashboardInstance {
+  fleet_compute_hermetic_dashboard_instance_at(
+    workspace: "/job-workspace" as FilePath,
+    frame: 7,
+    toolchain_homes: IsolatedJobToolchainHomes {
+      cargo_home: "/job-temp/cargo" as FilePath,
+      rustup_home: "/job-temp/rustup" as FilePath,
+    },
+  )
+}
+
+fn command_fixture_layout(instance: HostDashboardInstance) -> ComputeLayout {
+  let records = compute_work_records(instance: instance, identity: "command")
+  ComputeLayout {
+    root: "/job", work_dir: compute_work_dir(records: records), checkout: "/job/checkout",
+    out_dir: "/job/out", leases: ComputeProducerLeasesUnready { detail: "offline" },
+    producer_hold: none, identity_hex: "command", staging_dir: "/job/staging",
+    target_dir: "/job/target", records: records,
+  }
+}
+
+test fn compute_claim_arguments_respect_the_compiler_route() -> Bool {
+  let instance = request_witness_instance()
+  let layout = command_fixture_layout(instance: instance)
+  let seed = compute_command_argv(
+    instance: instance, layout: layout, dependency: NoComputeDependency,
+    op: RunClaims { entry: "dag/test/claim/example.dag" as FilePath, functions: "one,two" as NonEmptyStr, hermetic: false, window: none }
+  )
+  let native = compute_command_argv(
+    instance: instance, layout: layout, dependency: NoComputeDependency,
+    op: RunClaims { entry: "src/v2/test/claim/example.dag" as FilePath, functions: "one" as NonEmptyStr, hermetic: false, window: none }
+  )
+  let combined = compute_command_argv(
+    instance: instance, layout: layout, dependency: NoComputeDependency,
+    op: RunClaims { entry: "src/v2/test/claim/example.dag" as FilePath, functions: "one,two" as NonEmptyStr, hermetic: false, window: none }
+  )
+  let args = compute_command_argv_words_of(command: seed)
+  !is_compute_command_refused(command: seed)
+    && any(args, arg => arg == concat(layout.checkout, "/src/v1"))
+    && any(args, arg => arg == "--wet")
+    && any(args, arg => arg == "//test/claim/example:two")
+    && !is_compute_command_refused(command: native)
+    && compute_command_argv_words_of(command: native) == [compute_dependency_program(dependency: NoComputeDependency, bin: GunbcDriver), "test", "//v2/test/claim/example:one"]
+    && is_compute_command_refused(command: combined)
+}
+
 test fn a_claim_run_names_its_mode_in_both_directions() -> Bool {
-  let layout = compute_layout_in(instance: srv1_live_dashboard_instance(), store_root: DurableHostVolume, identity_hex: "claim-mode")
+  let instance = request_witness_instance()
+  let layout = command_fixture_layout(instance: instance)
   let wet = compute_command_argv(
-    instance: srv1_live_dashboard_instance(),
+    instance: instance,
     layout: layout,
     op: RunClaims {
       entry: "dag/test/claim/github_pull_request_decode_witness.dag" as FilePath,
@@ -646,7 +696,7 @@ test fn a_claim_run_names_its_mode_in_both_directions() -> Bool {
     dependency: NoComputeDependency
   )
   let hermetic = compute_command_argv(
-    instance: srv1_live_dashboard_instance(),
+    instance: instance,
     layout: layout,
     op: RunClaims {
       entry: "dag/test/claim/github_pull_request_decode_witness.dag" as FilePath,
@@ -665,9 +715,10 @@ test fn a_claim_run_names_its_mode_in_both_directions() -> Bool {
 }
 
 test fn a_compute_claim_request_refuses_a_subject_that_is_not_a_claim() -> Bool {
-  let layout = compute_layout_in(instance: srv1_live_dashboard_instance(), store_root: DurableHostVolume, identity_hex: "claim-refusal")
+  let instance = request_witness_instance()
+  let layout = command_fixture_layout(instance: instance)
   let not_a_claim = compute_command_argv(
-    instance: srv1_live_dashboard_instance(),
+    instance: instance,
     layout: layout,
     op: RunClaims {
       entry: "dag/gunbc/compute/work_request.dag" as FilePath,
@@ -678,7 +729,7 @@ test fn a_compute_claim_request_refuses_a_subject_that_is_not_a_claim() -> Bool 
     dependency: NoComputeDependency
   )
   let is_a_claim = compute_command_argv(
-    instance: srv1_live_dashboard_instance(),
+    instance: instance,
     layout: layout,
     op: RunClaims {
       entry: "dag/test/claim/github_pull_request_decode_witness.dag" as FilePath,

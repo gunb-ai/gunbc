@@ -56,7 +56,7 @@ import extdeps.process.posix_exit { exit_code_general_error }
 import gunbc.instruments.claim_operand {
   ClaimOperand,
   ClaimOperandUnnameable,
-  claim_identity_operand,
+  validation_identity_operand, validation_test_args,
 }
 
 type ClosingContractAuthoringVerdict
@@ -196,7 +196,7 @@ fn closing_contract_authoring_verdict_detail(
 
 fn closing_contract_oracle_detail(observation: OracleObservation) -> String {
   match observation {
-    OracleFound { oracle, identity: _ } =>
+    OracleFound { oracle, identity: _, members: _ } =>
       join([oracle.entry as String, " ", oracle.function as String, " resolves"], "")
     OracleMissing { oracle, detail } =>
       join([oracle.entry as String, " ", oracle.function as String, " is not declared there: ", detail], "")
@@ -279,9 +279,9 @@ fn closing_contract_witness_argv(
   oracle: ValidationOracleRef,
   source_root_args: List<String>,
 ) -> ClosingContractWitnessArgv {
-  match claim_identity_operand(entry: oracle.entry as String, function: oracle.function as String) {
+  match validation_identity_operand(entry: oracle.entry as String, function: oracle.function as String) {
     ClaimOperand { label: label } => ClosingContractWitnessArgvBuilt {
-      argv: concat(concat(["test"], source_root_args), [label]),
+      argv: validation_test_args(entry: oracle.entry as String, label: label, source_root_args: source_root_args),
     }
     ClaimOperandUnnameable { entry: entry, function: function, reason: reason } => ClosingContractWitnessArgvRefused {
       entry: entry as String,
