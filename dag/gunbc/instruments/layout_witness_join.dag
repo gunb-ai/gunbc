@@ -11,7 +11,7 @@ import v2.std.cross_tree.import_model { DagTree, SourceRootRef, V2Tree }
 import std.algebra { Cons, list_find_first, list_head, skip, empty_map, map_insert, map_lookup }
 import v2.cli.repository_layout { repository_tree_directory, repository_storage_layout }
 import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, AcquisitionMarkedDeclaration, AcquisitionMarkersRead, AcquisitionMarkersRefused, SourceRootBinding, acquisition_env, acquisition_test_markers }
-import v2.cli.population_verbs { parse_verdict_reuse_off, PopulationBegun, PopulationDeclarationDuplicated, DeclaredRoster, population_parse_begin, roster_declares }
+import v2.cli.population_verbs { parse_verdict_reuse_off, PopulationBegun, PopulationDeclarationDuplicated, DeclaredRoster, ReportCounts, population_parse_begin, roster_declares }
 import v2.compiler.source_authority { ModuleFileRef, module_file_key }
 import v2.workflow.floor_discovery_row { FloorDiscoveryRow, FloorMarkedSource }
 import v2.workflow.floor_discovery_producer { discover_floor_corpus_rows_from_host_facts }
@@ -19,81 +19,6 @@ import v2.workflow.floor_discovery_source_authority { FloorDiscoveryAccepted, Fl
 import std.integer { int_to_decimal_string }
 
 
-// THE WITNESS-SET IDENTITY JOIN (gunbc.plans.source_layout_authority (deleted 2026-11-08), C4 admission). A layout sweep
-// changes where witness files live and what their modules are called, and it must change nothing about
-// WHICH witnesses the floor discovers. A count cannot say that: a sweep that dropped a marker from a
-// thousand files and added a thousand elsewhere leaves the total where it was. So the admission is an
-// identity join. The set the discovery producer enrols before the sweep, carried through the sweep's own
-// rename map, must equal the set it enrols after, row by row on (entry, function) with the row's label
-// and live-tree disposition unchanged.
-//
-// THE SUBJECT IS THE TEST-MARKED DECLARATION. A test is a declaration carrying the authored `test`
-// marker and nothing else: no file name, no stem, no text scan identifies one. So the after-side
-// observation is built from the marker alone -- layout_witness_observe reads every governed file's
-// marked names from the v2 marker channel (the capture normalize runs beside lowering, read off the
-// parse tree by v2.compiler.module_acquisition acquisition_test_markers) and hands them to the real
-// producer as supplied values. The before-side is whatever the retired convention enrolled, which is what the floor
-// actually ran; a member the old convention enrolled that carries no marker is a ROW_LOST difference,
-// listed and never absorbed. A row the join does not list as preserved is either a claim the change deleted
-// or wrote, or a real claim that is owed its marker, and the join cannot tell which from the two
-// observations: the caller can, from the sources, and declares the rows the change deletes with their
-// declaration and the rows it writes. A declared row is still reported beside its difference; an undeclared
-// one is red.
-//
-// A ROW IS PAIRED BY CONTENT AS WELL AS BY NAME. A preserved (entry, function) says the claim is still
-// enrolled; it does not say the claim still says what it said. The observation therefore carries each
-// marked declaration's CONTENT beside its name -- the structural identity of its parse, which the marker
-// reader hands over with the names (v2.compiler.module_acquisition acquisition_test_markers) -- and a
-// preserved row whose content differs is ROW_BODY_CHANGED, red. A sweep that rewrites the names a body
-// cites changes its content, and the join does not know the rename map's effect on a body (a second
-// rewriter would be a second authority): the caller declares each changed row with the content it was and
-// the content it became (`entry<TAB>function<TAB>was<TAB>now`, the entry the old tree's path), reported
-// beside the row as ROW_BODY_CHANGED_DECLARED. A declaration binds both digests, so a body edited a second
-// time is red again, and a declaration that excuses no changed row is red (ROW_BODY_PIN_UNUSED): the
-// list can only shrink.
-//
-// EVERY EXPLANATION IS EXACT IN BOTH DIRECTIONS. A finding is excused only by a declaration that names it (a
-// path, an (entry, function) key, a pair of digests, a refusal's file under its exact cause), never by a
-// pattern, a directory, a count or a reason, so no declaration reaches a row or a file it does not name. The
-// converse holds as well: a declaration no finding used (it names a file still present, a file that held no
-// enrolled row, a row that was neither lost nor gained, a file the channel read) is red
-// (DECLARATION_UNUSED), as is one stated twice (DECLARATION_DUPLICATED). Every old row therefore ends
-// preserved, red, or attached to exactly one declared mechanism, and every declared mechanism is attached to
-// something the two trees actually show. The per-mechanism tallies a report quotes are the DISPOSITION lines
-// this instrument prints, counted from the findings and never typed beside them.
-//
-// WHAT IS NOT OBSERVED. The producer is given no owned-data records here, exactly as
-// v2.compiler.effect_demand_floor_join effect_demand_floor_join_live gives it none: a Bool-valued owned
-// data witness is enrolled by the host's own scan, which has no substrate producer yet. The join
-// therefore establishes the set of test-marked declarations and nothing over a data witness. What it
-// establishes is that the set the channel reports is unchanged across the sweep, both trees read through
-// that one channel; it is not a second, independent reading of what a person would mark.
-//
-// A FILE THE MARKER CHANNEL CANNOT READ IS A LOCATED OBSERVATION, NOT AN ABORT AND NOT AN EMPTY LIST. A
-// governed file the v2 grammar refuses has no marker fact, so the producer is not asked about it and the
-// observation records it as UNREAD with the cause the channel refused with. Its old rows are then neither
-// lost nor preserved but unobserved (RowUnread), and red unless gunbc.parse_population_refusals declares
-// that file under that exact cause: the same declaration that excuses the population parse excuses the
-// markers, so the loss is one drop and the capability that restores it (a grammar that parses the file)
-// restores both. A file the channel reads but the declaration still names is the population parse's red,
-// not this join's.
-//
-// THE RENAME MAP IS LAYOUT_MIGRATION'S OWN PLAN (layout_plan_report on the pre-sweep tree), not a second
-// mapping derived from the two trees: a derived mapping would agree with whatever the sweep did. A path
-// the plan does not name is carried through unchanged.
-//
-// A FILE REMOVED OR ADDED IS NOT A SWEEP EFFECT AND IS NEVER ABSORBED. A file holding rows with no
-// counterpart is red unless the run declares its removal, and a declared removal is a path the caller
-// names from the independent git record of the change. Rows in an added file are reported as introduced,
-// never as a pre-image-less match.
-
-// ---- the observation -------------------------------------------------------------------------------
-// One line per fact. `ROW<TAB>entry<TAB>function<TAB>label<TAB>live<TAB>body` is an enrolled witness and
-// the content of the declaration that enrols it;
-// `FILE<TAB>path` is a tracked source file, the population the file-grain check reads;
-// `UNREAD<TAB>path<TAB>cause` is a governed file the marker channel refused, located by the cause it
-// refused with. An unread file has no marker fact, so it is never walked and never read as an
-// unmarked one.
 type ObservedRow {
   entry: String
   function: String
@@ -227,9 +152,6 @@ fn path_present(index: Map<String, Bool>, path: String) -> Bool {
   }
 }
 
-// ---- the rename map ------------------------------------------------------------------------------
-// layout_migration_map plan_digest_line: `old_path<TAB>new_path<TAB>new_module<TAB>category`. The
-// summary lines the plan report leads with carry no tab and are not edges.
 type PlanEdges {
   forward: Map<String, String>
   paths: List<String>
@@ -261,8 +183,6 @@ fn carried(forward: Map<String, String>, path: String) -> String {
   }
 }
 
-// Each new path's pre-image, built over the old tracked files. A new path two old files reach is a
-// collision, reported once, so the carry-through stays a function in both directions.
 type Preimages {
   index: Map<String, String>
   collisions: List<String>
@@ -278,7 +198,6 @@ fn preimages_of(forward: Map<String, String>, old_files: List<String>) -> Preima
   })
 }
 
-// ---- the join -------------------------------------------------------------------------------------
 type JoinFinding
   = RowPreserved
   | RowLost { entry: String, function: String, declared: Bool }
@@ -318,8 +237,6 @@ fn finding_is_red(finding: JoinFinding) -> Bool {
   }
 }
 
-// The disposition a finding carries, as its report names it. One function, read by the rendered line and by
-// the disposition table, so the table counts what the report prints and not a second reading of it.
 fn finding_kind(finding: JoinFinding) -> String {
   match finding {
     RowPreserved => "PRESERVED"
@@ -341,7 +258,6 @@ fn finding_kind(finding: JoinFinding) -> String {
   }
 }
 
-// The fields a finding names after its disposition.
 fn finding_subject(finding: JoinFinding) -> List<String> {
   match finding {
     RowPreserved => []
@@ -370,9 +286,6 @@ fn finding_line(finding: JoinFinding) -> String {
   }
 }
 
-// An old row, carried through the plan, against the new observation. `unread` maps each new-side file the
-// marker channel refused to whether that refusal is declared: a row whose file the channel could not read
-// is neither lost nor preserved, it is unobserved, and it is red unless the refusal is a declared one.
 fn old_row_finding(
   forward: Map<String, String>,
   new_files: Map<String, Bool>,
@@ -404,8 +317,6 @@ fn old_row_finding(
   }
 }
 
-// A preserved row against the content it had. The new content is the one observed at the carried path; a
-// change is declared only by a pin that binds this row's old content to this row's new content.
 fn body_finding(new_bodies: Map<String, String>, changes: Map<String, String>, moved: String, row: ObservedRow) -> JoinFinding {
   let now = body_of(index: new_bodies, key: row_key(entry: moved, function: row.function))
   if now == row.body {
@@ -446,7 +357,6 @@ fn body_pin_index(pins: List<String>) -> Map<String, String> {
   fold(pins |> filter(l => line_is_body_pin(line: l)), init: empty_map(), f: (index, l) => map_insert(m: index, key: body_pin_key(line: l), value: body_pin_value(line: l)))
 }
 
-// The declared body changes that excused a row, by row key: the content pair each one bound.
 fn excused_body_changes(findings: List<JoinFinding>) -> Map<String, String> {
   fold(findings, init: empty_map(), f: fn(index, f) {
     match f {
@@ -464,7 +374,6 @@ fn body_pin_excused(excused: Map<String, String>, line: String) -> Bool {
   }
 }
 
-// A new row against the old observation through the pre-image.
 fn new_row_finding(
   preimage: Map<String, String>,
   old_rows: Map<String, String>,
@@ -496,16 +405,6 @@ fn new_file_finding(preimage: Map<String, String>, path: String) -> JoinFinding 
   }
 }
 
-// The full join. `declared_removals` are old-tree paths the caller names from the independent record of
-// the change; `declared_row_removals` are old-side rows (`entry<TAB>function`, the entry the old tree's
-// path) the change deletes with the declaration, and `declared_row_additions` are new-side rows the change
-// writes (entry the new tree's path). A declaration excuses a row only when the row is actually lost or
-// gained, and it is reported beside the row (ROW_LOST_DECLARED, ROW_GAINED_DECLARED), never absorbed; a
-// declaration that matches no such row is itself red (DECLARATION_UNUSED), as is one given twice
-// (DECLARATION_DUPLICATED), and a function the new file still declares without its marker is a lost marker,
-// which the caller does not declare. `declared_unread` are new-tree paths whose channel refusal the caller has found declared
-// (a supplied value, so the join judges the shape of the declaration and never reads the live one);
-// `plan` is the sweep's own digest of the old tree.
 fn witness_set_join(
   old: Observation,
   new: Observation,
@@ -573,15 +472,6 @@ fn witness_set_join(
   )))
 }
 
-// ---- every explanation is exact in both directions ---------------------------------------------------
-// A finding is excused only by a declaration that names it exactly (a path, an (entry, function) row key, a
-// content pair), and a declaration is accepted only if some finding used it. No explanation is a pattern, a
-// directory, a count or a reason: the lists hold keys, so a declaration cannot reach a row it does not name.
-// The other direction is here: a declaration that excused nothing (it names a file that was not removed or
-// held no enrolled row, a row that was neither lost nor gained, a name given twice) is red, so the lists can
-// only shrink and a stale line cannot stand as an explanation for a change that no longer happens.
-// An unread declaration is accepted only for a path the new observation itself lists as unread; a roster
-// entry whose file the channel reads is therefore red here as well as at the population parse.
 fn used_keys(findings: List<JoinFinding>, kind: String) -> Map<String, Bool> {
   fold(findings, init: empty_map(), f: fn(index, f) {
     match f {
@@ -602,7 +492,6 @@ type DuplicateScan {
   found: List<String>
 }
 
-// The lines a list names more than once, each reported once.
 fn duplicated_lines(lines: List<String>) -> List<String> {
   let scanned = fold(lines, init: DuplicateScan { seen: empty_map(), reported: empty_map(), found: [] }, f: fn(acc, l) {
     if path_present(index: acc.seen, path: l) && !path_present(index: acc.reported, path: l) {
@@ -673,10 +562,6 @@ fn join_summary_lines(old: Observation, new: Observation, findings: List<JoinFin
   ]
 }
 
-// THE DISPOSITION TABLE, DERIVED. One line per disposition a finding can carry that is not a preservation,
-// counted from the findings themselves: the figures a report quotes for what the change deleted, wrote,
-// rewrote or could not read are these, never a count typed beside the report. A disposition class with a
-// zero count still prints, so a class a reader expects and does not see is a printed zero.
 fn disposition_kinds() -> List<String> {
   [
     "ROW_LOST_DECLARED",
@@ -698,7 +583,6 @@ fn join_result_line(findings: List<JoinFinding>) -> String {
   if count(red_findings(findings: findings)) == 0 { "RESULT\tEQUAL" } else { "RESULT\tNOT_EQUAL" }
 }
 
-// ---- effects ---------------------------------------------------------------------------------------
 type TextRead
   = TextReadOk { text: String }
   | TextReadRefused { path: String, cause: String }
@@ -717,8 +601,6 @@ fn write_text(path: String, content: String) -> ProcessExit {
   else { exit_failure(reason: concat("layout witness join: write failed for ", path, ": ", w.error)) }
 }
 
-// THE GOVERNED `.dag` PATHS OF A TRACKED FILE LISTING: under a witness layer root and not excluded by the
-// floor's own path policy. These are the files the producer will walk, so each owes it a marker fact.
 fn governed_dag_paths(listing: String) -> List<String> {
   split(s: listing, delimiter: "\n")
     |> filter(p => p != "" && ends_with(s: p, suffix: ".dag"))
@@ -733,8 +615,6 @@ fn observed_bindings() -> List<SourceRootBinding> {
   ]
 }
 
-// A governed path as the module file it is: the tree whose directory it sits under, and the path
-// beneath that directory.
 fn observed_file_ref(path: String) -> Optional<ModuleFileRef> {
   match list_find_first(xs: observed_bindings(), predicate: fn(binding) { starts_with(s: path, prefix: concat(binding.host_directory, "/")) }) {
     Absent => optional_absent()
@@ -746,9 +626,6 @@ fn observed_file_ref(path: String) -> Optional<ModuleFileRef> {
   }
 }
 
-// A governed file the marker channel cannot read is a located observation (MarkedNamesUnread), not an
-// abort: the channel's refusal is a fact about the file, and the join reads it as one. A governed path
-// under no bound tree is a fault of the run itself (MarkedNamesUnbound) and stops it.
 type MarkedNames
   = MarkedNamesRead { declarations: List<AcquisitionMarkedDeclaration> }
   | MarkedNamesUnread { cause: String }
@@ -775,9 +652,6 @@ type MarkedSources
   = MarkedSourcesRead { sources: List<FloorMarkedSource>, contents: List<MarkedContent>, unread: List<UnreadFile> }
   | MarkedSourcesRefused { cause: String }
 
-// One governed file at a time: read it, take the marked declarations its own parse tree carries, keep the
-// facts (each declaration's name and content digest) and drop the text, so the memory is the facts and not
-// the population.
 fn marked_sources_go(
   env: AcquisitionEnv,
   pending: List<String>,
@@ -831,9 +705,6 @@ fn observed_report(listing: String, rows: List<FloorDiscoveryRow>, bodies: Map<S
   )
 }
 
-// The producer refuses a walked file it holds no marker fact for, so a file the channel could not read is
-// withheld from the walk by its own full path (a whole-file path policy, as the floor's exclusions are)
-// and reported as UNREAD: the producer is never handed an empty list for a file nobody read.
 fn observed_rows_of(sources: List<FloorMarkedSource>, contents: List<MarkedContent>, unread: List<UnreadFile>, listing: String, report: String) -> ProcessExit {
   match discover_floor_corpus_rows_from_host_facts(
     source_roots: witness_layer_roots,
@@ -846,9 +717,6 @@ fn observed_rows_of(sources: List<FloorMarkedSource>, contents: List<MarkedConte
   }
 }
 
-// Every enrolled row owes the observation the content of the declaration it enrols: a row the producer
-// enrols that the channel handed no content for would pair on nothing, so it stops the run rather than
-// reading as an empty body.
 fn observed_rows_written(rows: List<FloorDiscoveryRow>, bodies: Map<String, String>, unread: List<UnreadFile>, listing: String, report: String) -> ProcessExit {
   let bodiless = rows |> filter(r => !body_present(index: bodies, key: row_key(entry: r.entry, function: r.function)))
   match list_head(xs: bodiless) {
@@ -864,10 +732,6 @@ fn observed_marked(env: AcquisitionEnv, listing: String, report: String) -> Proc
   }
 }
 
-// OBSERVE THE TREE THE RUN STANDS IN. `files` is the tree's tracked file list (`git ls-files`), the
-// population the file-grain check reads; only its `.dag` paths are carried. Run from the tree's root so
-// the floor's own roots resolve there. The rows are the real producer's, enrolled from the markers the
-// channel captured and from nothing else.
 fn layout_witness_observe(files: String, report: String) -> ProcessExit {
   match read_text(path: files) {
     TextReadRefused { path: p, cause: c } => exit_failure(reason: concat("layout witness join: cannot read ", p, ": ", c))
@@ -879,7 +743,6 @@ fn layout_witness_observe(files: String, report: String) -> ProcessExit {
   }
 }
 
-// JOIN TWO OBSERVATIONS THROUGH THE SWEEP'S PLAN. Exits success only when no finding is red.
 fn layout_witness_join(
   old: String,
   new: String,
@@ -915,7 +778,6 @@ type JoinInputs
   = JoinInputsRead { texts: List<String> }
   | JoinInputsRefused { cause: String }
 
-// Every input file, in the order named; the first one that cannot be read refuses the run with its path.
 fn read_join_inputs(paths: List<String>) -> JoinInputs {
   let none_read: List<String> = []
   fold(paths, init: JoinInputsRead { texts: none_read }, f: fn(acc, path) {
@@ -930,9 +792,6 @@ fn read_join_inputs(paths: List<String>) -> JoinInputs {
   })
 }
 
-// A channel refusal is declared when gunbc.parse_population_refusals names that file under that exact
-// cause (the population parse's own judgment, v2.cli.population_verbs roster_declares), so one
-// declaration answers both for the parse and for the markers.
 fn unread_is_declared(roster: DeclaredRoster, unread: UnreadFile) -> Bool {
   match observed_file_ref(path: unread.path) {
     Absent => false
@@ -940,10 +799,8 @@ fn unread_is_declared(roster: DeclaredRoster, unread: UnreadFile) -> Bool {
   }
 }
 
-// The declaration is read once into its roster. A declaration that names a module twice has no single
-// answer for it, so it declares nothing: every unread file then stays a red finding.
 fn declared_unread_paths(classes: List<RefusalClass>, unread: List<UnreadFile>) -> List<String> {
-  match population_parse_begin(classes: classes, compiler: none, reuse: parse_verdict_reuse_off()) {
+  match population_parse_begin(classes: classes, receipts: ReportCounts, reuse: parse_verdict_reuse_off()) {
     PopulationDeclarationDuplicated { keys: _ } => []
     PopulationBegun { tally: tally } =>
       unread |> filter(u => unread_is_declared(roster: tally.roster, unread: u)) |> map(u => u.path)

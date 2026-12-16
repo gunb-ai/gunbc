@@ -1,8 +1,9 @@
 module test.claim.compute.compute_run_unit_cold_witness
 
 import std.types { Bool, FilePath, String }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  fleet_compute_hermetic_dashboard_instance_at, srv1_live_dashboard_instance, HostDashboardInstance,
+import gunbc.roadmap.roadmap_dashboard_instance { DeclaredStore, InheritStageStore
+  dashboard_instance_store_root, fleet_compute_hermetic_dashboard_instance_at,
+  srv1_live_dashboard_instance, HostDashboardInstance,
   IsolatedJobToolchainHomes, srv1_linux_toolchain,
   macbook_local_dashboard_instance, srv2_deploy_dashboard_instance,
   srv1_lab_dashboard_instance, srv2_preview_dashboard_instance, srv2_lab_dashboard_instance,
@@ -47,7 +48,6 @@ test fn the_hermetic_instance_is_not_srv1_live() -> Bool {
     && ((h.instance_root as String) != (live.instance_root as String))
 }
 
-// The hermetic instance reads its source from the job workspace and writes only under its frame.
 test fn the_hermetic_compute_root_is_the_frame_not_the_workspace_or_opt_gunbc() -> Bool {
   let h = witness_hermetic_instance()
   let root = compute_root(instance: h) as String
@@ -70,10 +70,10 @@ fn staging_is(instance: HostDashboardInstance, expected: String) -> Bool {
 test fn the_hermetic_store_root_is_the_instance_field_and_not_srv1_live() -> Bool {
   let h = witness_hermetic_instance()
   let live = srv1_live_dashboard_instance()
-  match h.materialization_store_root {
+  match dashboard_instance_store_root(instance: h) {
     Absent => false
     Present { value: hermetic_root } =>
-      match live.materialization_store_root {
+      match dashboard_instance_store_root(instance: live) {
         Absent => false
         Present { value: live_root } => {
           let hermetic_path = materialization_store_root_path(root: hermetic_root)
@@ -146,13 +146,10 @@ fn store_root_undeclared(root: MaterializationStoreRoot?) -> Bool {
   }
 }
 
-// Literal persistent roots pick their declared scope, srv1 the host volume, the hermetic instance its
-// frame; the isolated preview/lab instances declare NO store (nothing in this closure requests one for
-// them), so compute refuses there with MaterializationStoreUndeclared rather than inventing a root.
 test fn each_instance_declares_the_store_its_lifetime_admits() -> Bool {
-  store_root_is(root: macbook_local_dashboard_instance().materialization_store_root, persistent: true)
-    && store_root_is(root: srv2_deploy_dashboard_instance().materialization_store_root, persistent: true)
-    && match srv1_live_dashboard_instance().materialization_store_root {
+  store_root_is(root: dashboard_instance_store_root(instance: macbook_local_dashboard_instance()), persistent: true)
+    && store_root_is(root: dashboard_instance_store_root(instance: srv2_deploy_dashboard_instance()), persistent: true)
+    && match dashboard_instance_store_root(instance: srv1_live_dashboard_instance()) {
       Absent => false
       Present { value: r } =>
         match r {
@@ -162,10 +159,10 @@ test fn each_instance_declares_the_store_its_lifetime_admits() -> Bool {
           WitnessScratchRoot { root: _ } => false
         }
     }
-    && store_root_undeclared(root: srv1_lab_dashboard_instance().materialization_store_root)
-    && store_root_undeclared(root: srv2_preview_dashboard_instance().materialization_store_root)
-    && store_root_undeclared(root: srv2_lab_dashboard_instance().materialization_store_root)
-    && store_root_is(root: witness_hermetic_instance().materialization_store_root, persistent: false)
+    && store_root_is(root: dashboard_instance_store_root(instance: srv1_lab_dashboard_instance()), persistent: true)
+    && store_root_undeclared(root: dashboard_instance_store_root(instance: srv2_preview_dashboard_instance()))
+    && store_root_undeclared(root: dashboard_instance_store_root(instance: srv2_lab_dashboard_instance()))
+    && store_root_is(root: dashboard_instance_store_root(instance: witness_hermetic_instance()), persistent: false)
     && match compute_store(instance: srv2_preview_dashboard_instance()) {
       Absent => true
       Present { value: _ } => false

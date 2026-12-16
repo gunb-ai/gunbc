@@ -1,24 +1,19 @@
 module gunbc.persistent_instance_roots
 
-import std.types { String }
+import std.types { String, Int }
+import std.nat { Nat }
+import std.measure { Second, second, seconds_per_day }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_home }
 
-// THE INSTANCES WHOSE MATERIALIZATION STORE OUTLIVES A RUN, as a closed set. They are facts about
-// deployment instances (macbook_local, srv2_deploy, and each host's restricted compile serving instance), so
-// they live in the gunbc layer;
-// std.materialization_store_grant's PersistentInstanceWorkspace arm carries one of these and grants
-// exactly its root, and gunbc.roadmap.roadmap_dashboard_instance reads the same root as that
-// instance's instance_root. A third persistent host is a new arm here before either can name it.
 type PersistentInstanceScope
   = MacbookLocal
+  | Srv1Lab
   | Srv2Deploy
   | RestrictedCompileServing
 
 data materialization_store_persistent_macbook_scope: String = "/Users/briansrls/.local/share/gunbc-macbook-local"
+data materialization_store_persistent_srv1_lab_scope: String = "/opt/gunbc-lab/codex-provider-feedback-v0"
 data materialization_store_persistent_srv2_scope: String = "/home/briansrls/.local/share/gunbc-srv2-deploy"
-// The restricted compile account's own instance root, under ITS home: a restricted compile host's serving
-// checkout, binary and result store belong to that account and to nothing the remote-build account ever
-// held, so the store started empty and no old store is read (gunbc.compute.restricted_compile_serve).
 fn materialization_store_persistent_restricted_compile_scope() -> String {
   join([fleet_posix_restricted_compile_home(), "/.local/share/gunbc-compile"], "")
 }
@@ -26,7 +21,63 @@ fn materialization_store_persistent_restricted_compile_scope() -> String {
 fn persistent_instance_scope_root(scope: PersistentInstanceScope) -> String {
   match scope {
     MacbookLocal => materialization_store_persistent_macbook_scope
+    Srv1Lab => materialization_store_persistent_srv1_lab_scope
     Srv2Deploy => materialization_store_persistent_srv2_scope
     RestrictedCompileServing => materialization_store_persistent_restricted_compile_scope()
+  }
+}
+
+type HostHeldStateClass
+  = ExitSpoolDoneStage
+  | FailedAttemptUnit
+  | RoadmapEventSnapshotWorktree
+
+type HostHeldStateRetention {
+  class: HostHeldStateClass
+  retention: Second
+  max_entries_per_run: Int
+}
+
+data host_held_state_exit_spool_done_retention_days: Nat = 30
+
+data host_held_state_failed_attempt_unit_retention_days: Nat = 7
+
+data host_held_state_collection_max_entries_per_run: Int = 200
+
+data host_held_state_roadmap_event_snapshot_retention_days: Nat = 1
+
+fn host_held_state_retention(class: HostHeldStateClass) -> HostHeldStateRetention {
+  match class {
+    ExitSpoolDoneStage => HostHeldStateRetention {
+      class: class,
+      retention: second(count: host_held_state_exit_spool_done_retention_days * seconds_per_day()),
+      max_entries_per_run: host_held_state_collection_max_entries_per_run,
+    }
+    FailedAttemptUnit => HostHeldStateRetention {
+      class: class,
+      retention: second(count: host_held_state_failed_attempt_unit_retention_days * seconds_per_day()),
+      max_entries_per_run: host_held_state_collection_max_entries_per_run,
+    }
+    RoadmapEventSnapshotWorktree => HostHeldStateRetention {
+      class: class,
+      retention: second(count: host_held_state_roadmap_event_snapshot_retention_days * seconds_per_day()),
+      max_entries_per_run: host_held_state_collection_max_entries_per_run,
+    }
+  }
+}
+
+type HostHeldStateUncollectedClass
+  = ComputeSeatPartitionedExitSpoolDone
+  | ExitSpoolRefusedStage
+  | ExitSpoolWithheldStage
+
+fn host_held_state_uncollected_reason(class: HostHeldStateUncollectedClass) -> String {
+  match class {
+    ComputeSeatPartitionedExitSpoolDone =>
+      "the compute seat's uid-partitioned done directory: its records belong to the seat's own uid-partitioned store, which this instance's root does not own; its retention row grows on the compute seat's carrier"
+    ExitSpoolRefusedStage =>
+      "the exit spool's refused stage: a request the drain refused and already reported, kept for the operator who reads that report; its retention grows with the release that disposes of refusals"
+    ExitSpoolWithheldStage =>
+      "the exit spool's withheld stage: a record whose work the gate withheld, which is neither done nor refused and has no move out of it in the corpus; its release belongs to the reviewed release that decides what a withheld attempt becomes"
   }
 }

@@ -5,11 +5,6 @@ import std.algebra { trim }
 import std.optional { Present, Absent }
 import std.content_hash { sha256_hex_of_text }
 
-// THE PURE LINE DECODE of `ipmitool fru print` text: each field is read from exactly one line.
-// Shared by every consumer of a committed FRU capture (the Mt. Jade identity read and the board
-// authority read), so the line grammar has one home.
-// The two grains are two types: a field read can only be absent, repeated or empty, so the
-// capture-level failures are not representable in what `fru_field` returns.
 type FruFieldGapKind
   = FruFieldAbsent { field: NonEmptyStr }
   | FruFieldRepeated { field: NonEmptyStr }
@@ -23,8 +18,6 @@ type FruCaptureGap
   | FruSubjectLinkUnobserved
   | FruBoundToAnotherLink { board_extra: String }
 
-// THE ONE DIGEST CHECK of a committed capture against the sha256 a record was authored from.
-// Every reader of a committed FRU capture asks this; a mismatch is never decoded.
 type FruCaptureDigestCheck
   = FruCaptureDigestAgrees
   | FruCaptureDigestDiffers { gap: FruCaptureGap }

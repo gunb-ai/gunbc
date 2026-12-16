@@ -40,13 +40,6 @@ import std.types { Bool, List, String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE conjunct, and it is the srv4 outage of 2026-07-25 replayed on the readings taken live from
-// the host. cloud-init disabled by the Ubuntu live installer, netplan present and correct,
-// interface administratively up with no carrier. The fold must blame the PHYSICAL layer and name
-// the interface and MAC an engineer needs in order to look at the right cable — and it must NOT
-// blame configuration, which is the answer that was actually given at the time and that sent the
-// diagnosis down a false path.
-
 fn witness_srv4_diagnoses_physical_not_config() -> Bool {
   let d = diagnose_host_network(
     config: srv4_netplan_config,
@@ -81,7 +74,6 @@ fn witness_red_control_generator_state_inference_rejected() -> Bool {
     && diagnosis_gate_accepts(d: authority, observed: srv4_lan_interface)
 }
 
-// Installer-disabled cloud-init is stock Ubuntu, so it must be representable WITHOUT implying anything is wrong. The marker's own text is the citation. The second half is the fact the outage needed and nobody had: a disabled generator freezes its output rather than voiding it, so the netplan file is hand-authoritative from that point — useful before editing it, and irrelevant to why a link is down.
 fn witness_installer_disable_is_normal_and_freezes_not_voids() -> Bool {
   cloud_init_is_disabled(d: srv4_cloud_init_disposition)
     && netplan_file_is_applied(f: srv4_netplan_config)
@@ -95,7 +87,6 @@ fn witness_installer_disable_is_normal_and_freezes_not_voids() -> Bool {
     }
 }
 
-// The two down-looking shapes must not be confused, because they mean opposite things about whether the model did its job. srv4's unused sibling port is administratively down and unconfigured — netplan never mentioned it — which is a CONFIGURATION statement, while the cabled port is configured with no carrier, which is a PHYSICAL statement. Reading the unused ports first is exactly the mistake that produced the wrong causal story during the outage, so the distinction is pinned here.
 fn witness_unconfigured_port_blames_config_not_physical() -> Bool {
   let d = diagnose_host_network(
     config: srv4_netplan_config,
@@ -122,7 +113,6 @@ fn witness_healthy_host_diagnoses_healthy() -> Bool {
     && diagnosis_is_reboot_stable(config: srv4_netplan_config, observed: healthy)
 }
 
-// A fleet-level reader that cannot reach the host must refuse rather than pick either decisive answer. Carrier is only knowable from the host, so an unobserved link is neither a configuration verdict nor a physical one — collapsing it into either would let an unreachable host be reported as a definite diagnosis, which is the absorbing fallback this lane keeps refusing.
 fn witness_unobserved_carrier_refuses_both_blames() -> Bool {
   let unobserved = extdeps.netplan.netplan.InterfaceObservation {
     name: "enP3p3s0f1",
@@ -139,7 +129,6 @@ fn witness_unobserved_carrier_refuses_both_blames() -> Bool {
     && !diagnosis_is_reboot_stable(config: srv4_netplan_config, observed: unobserved)
 }
 
-// The dry proof of the subsumption bar: a host whose configuration is present and applied diagnoses identically across a restart, because no input to the fold is runtime state. That is the property 'the network survives a power cycle' reduces to at the model layer, and it is dry-provable here precisely because the applier reads the file at boot rather than inheriting anything from the previous run. A host with NO configuration must fail the same bar — otherwise the bar would pass vacuously on the very case it exists to catch.
 fn witness_persistence_bar_discriminates() -> Bool {
   let healthy = extdeps.netplan.netplan.InterfaceObservation {
     name: "enP3p3s0f1",
@@ -152,23 +141,6 @@ fn witness_persistence_bar_discriminates() -> Bool {
     && !diagnosis_is_reboot_stable(config: srv4_netplan_config, observed: srv4_lan_interface)
 }
 
-// The axis conjunct: the fold is reachable as a per-host status cell, and the cell REFUSES rather
-// than guessing while no producer exists. Every enrolled host answers UnknownRefused, and the
-// frontier is asserted as the SET of those hosts rather than as a tally — a deficit that is named,
-// and therefore rankable and diffable, instead of one whose frequency is zero by construction. The
-// set is joined against the enrolled host list rather than a literal, so enrolling a host moves it
-// without editing this witness, and a producer landing removes a NAMED host instead of decrementing
-// a number. The last two conjuncts are the non-vacuity: the verdict projection is not constant — a
-// healthy observation reaches Converged and a dead link reaches Drifted through the same projection
-// the cell uses — so the all-UnknownRefused tally above is the producer's absence and not a fold
-// that answers UnknownRefused to everything.
-
-// The frontier is asserted as a SET OF NAMED HOSTS rather than a count (gunbc.design_argument::fail_closed:
-// completeness is an identity join, not a count equality). The count this replaces could say six
-// hosts were unobserved but not WHICH, so a producer landing moved a number and the diff could not
-// name what acquired one. All six enrolled hosts are real machines, srv5 and srv6 included -- both
-// DGX Spark units are live on the operator LAN -- so the six was never wrong; what was wrong is that
-// a count cannot be checked against the prose beside it, having no members to disagree about.
 fn network_unobserved_hosts() -> List<HostIdentity> {
   filter(fleet_subsumption_hosts, h => host_network_verdict(host: h) == std.upsert_decision.UnknownRefused)
 }

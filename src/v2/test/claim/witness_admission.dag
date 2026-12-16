@@ -26,13 +26,6 @@ import v2.std.text { String }
 data normalize_entry: String = "dag/test/claim/self_host_03_normalize_behavioral_witness.dag"
 data normalize_fn: String = "self_host_03_normalize_behavioral_receipt_holds"
 
-// 2026-07-25 review #7199: SelfEmitted wet bindings that red on assemble are Wet expect_red
-// quarantine (falsifier_self_host_wet_known_red_entries). 03_normalize's behavioral receipt
-// consumer is QuarantineProbeExpectRed via the explicit roster (takes priority); the file-grain
-// exclusion stays OfflineLocalRecipe so sibling declared_source_refs_complete_holds is not orphaned
-// (english_emit_add pattern). Dissolve-on: local wet greens → known-red entry deletes →
-// SelfHostWetReceiptBinding restores.
-
 data synthetic_orphan_entry: String = "dag/test/claim/synthetic_orphan_admission_witness.dag"
 data synthetic_orphan_fn: String = "synthetic_orphan_no_consumer_holds"
 
@@ -69,10 +62,6 @@ test fn witness_synthetic_orphan_admission_red_holds() -> Bool {
   )
 }
 
-// The known-red roster is consumed as QuarantineProbeExpectRed for every member it carries, read from
-// the roster rather than pinned to one row: the pinned english_emit_add row left the roster with
-// gunbc#12651 (it passes), and a pin outlives its membership. The roster must be nonempty, or the
-// all-members arm is vacuous.
 test fn witness_known_red_probe_consumer_holds() -> Bool {
   let roster = known_red_probe_roster()
   (length(xs: roster) > 0)
@@ -84,8 +73,6 @@ test fn witness_known_red_probe_consumer_holds() -> Bool {
     })
 }
 
-// The discriminating side: a row that LEFT the roster (gunbc#12651) no longer classifies as an
-// expected-red probe, so the arm above is decided by roster membership and not by the entry path.
 test fn witness_dequarantined_row_is_not_an_expected_red_probe_holds() -> Bool {
   match witness_consumer_cadence_for_row(
     entry: "src/v2/test/claim/manual/english_emit_add.dag",
@@ -108,11 +95,6 @@ test fn witness_field_access_wet_falsifier_consumer_holds() -> Bool {
   }
 }
 
-// Rehomed from FalsifierSelfHostWet to LocalRepoWetLane as part of this PR's
-// rehoming of the self-host behavioral receipts off a dead cadence (falsifier.yml
-// deleted at 611fd02770/#8283). LocalRepoWetLane is scheduled and executing.
-// Authority: ci_layer_roots.dag exclusion row for
-// self_host_logic_behavioral_witness.dag.
 test fn witness_self_host_logic_local_repo_wet_consumer_holds() -> Bool {
   match witness_consumer_cadence_for_row(
     entry: "dag/test/claim/self_host_logic_behavioral_witness.dag",
@@ -145,15 +127,6 @@ test fn witness_dispatch_bijection_real_roster_falsifier_wet_consumer_holds() ->
     _ => false
   }
 }
-
-// POLARITY FLIPPED, not weakened or deleted (dashboard node adhoc-1eb1a9f9-ad9). Before
-// 611fd02770/#8283 deleted falsifier.yml, this identity's cadence (FalsifierSubstrateLongLane) had
-// a real scheduled route and witness_has_executing_consumer_for_row held. That route is gone with
-// no replacement executor, so witness_execution_standing_for_live_row now derives
-// DeclaredCadenceUnrealized for this exact identity rather than WitnessHasExecutingConsumer. The
-// identity is inside the derived population witness_cadence_has_scheduled_route names as
-// unrealized, not beside it: this test certifies the honest gap, not the coverage claim that
-// stopped being true at 611fd02770.
 
 test fn witness_infer_transform_add_vertical_substrate_long_consumer_holds() -> Bool {
   match witness_consumer_cadence_for_row(
@@ -238,4 +211,3 @@ test fn witness_substrate_long_lane_manifest_covers_holds() -> Bool {
 test fn witness_explicit_manifest_nonempty_holds() -> Bool {
   length(xs: witness_admission_explicit_consumer_manifest()) > 0
 }
-

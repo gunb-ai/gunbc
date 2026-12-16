@@ -1045,8 +1045,7 @@ pub(super) fn resolve_virtual_source_with_imports(
     let virtual_module = extract_module_path(content).unwrap_or_default();
     let mut names: BTreeSet<_> = extract_import_paths(content).into_iter().collect();
     let owns = |module: &str| !matches!(fixture_source(pool, module), Ok(None));
-    if let Ok(tree) = entry_resolve::parse_module_node_located(entry_path, content) {
-        let lines = super::pool_acquire::newline_index_for(entry_path, content);
+    if let Ok((tree, lines)) = entry_resolve::parse_module_node_located(entry_path, content) {
         if let Ok(refs) = entry_resolve::parsed_file_references_in_tree(
             &virtual_module,
             &mut |module| owns(module),
@@ -1292,12 +1291,16 @@ pub fn emit_resolved_for_target_counting(
     // A fixture instrument has no replacement partition in flight -- the corpus it compiles is the
     // fixture itself -- so it renders its crate roots against the seed's own compiled population.
     // The counters above observe the SELECTION, never the population; passing the compiled rows
-    // here keeps that separation visible at the one place the render is requested.
+    // here keeps that separation visible at the one place the render is requested. The output form
+    // is the standalone assembly: a fixture instrument reads the emitted files as a single-package
+    // population, so it keeps the crate root and the population manifest the workspace route
+    // supersedes.
     v1_compiler_compile::emit_resolved_for_target_selected(
         resolved,
         target,
         selection,
         crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
+        crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
     )
 }
 

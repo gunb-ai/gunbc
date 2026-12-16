@@ -12,7 +12,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   severity_blocking,
   cmp_eq,
   census_relation_differ_by_exactly_key,
-  CompileFixtureRow,
+  CompileFixtureRow, measure_occurrences,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -29,14 +29,6 @@ data canonical_optional_at_optional_source: String = "module pcs_canonical_optio
 
 data ordinary_coproduct_source: String = "module pcs_ordinary_coproduct\n\nfn probe(n: std.integer.Signedness) -> std.types.Bool {\n  match n {\n    std.integer.Signedness.Signed => true\n    std.integer.Signedness.Unsigned => false\n  }\n}\n"
 
-// Census-free row-route replacements for the seed census helpers (L1 floor port).
-// `census_differs_by_one_refusal` mirrored the seed `censuses_differ_by_exactly_the_target_key`
-// (red's blocking histogram == green's plus exactly one row at (VariantNotFound, subject)); the
-// runner's designed mirror is `row_census_pair` with the `DifferByExactlyKey` relation (red is the
-// fixture, green is source_b). `variant_not_found_is_clean` mirrored `variant_not_found_blocking_count`
-// == 0 == `census_count_at_key(VariantNotFound, subject, blocking: true)` == 0, so a blocking-severity
-// `selector_located` at eq 0 (the seed counted the BLOCKING instance only -- severity stays blocking,
-// so an unrunnable census is the typed non-run, never a HELD 0 == 0).
 fn census_differs_by_one_refusal(red: String, green: String, subject: String) -> CompileFixtureRow {
   row_census_pair(
     fixture: single_module_fixture(source: inline_fixture_module(content: red)),
@@ -50,8 +42,8 @@ fn variant_not_found_is_clean(source: String, subject: String) -> CompileFixture
     fixture: single_module_fixture(source: inline_fixture_module(content: source)),
     selector: selector_located(diagnostic_class: "VariantNotFound", subject_name: subject, severity: severity_blocking()),
     cmp: cmp_eq(),
-    k: 0
-  )
+    k: 0,
+  measure: measure_occurrences())
 }
 
 test fn a_constructor_of_another_coproduct_refuses_at_the_scrutinee() -> CompileFixtureRow {

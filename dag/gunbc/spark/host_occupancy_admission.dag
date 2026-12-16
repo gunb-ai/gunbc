@@ -20,24 +20,10 @@ import gunbc.spark.retired_serving_container_names {
   spark_pair_retired_head_unit, spark_pair_retired_worker_unit,
 }
 
-// ── A SPARK EFFECT WITH A MEMORY OR GPU NEED IS ADMITTED BY OCCUPANCY AS WELL AS BY OWNERSHIP ──
-//
-// gunbc.spark.host_commitment `admit_host_held_by_subject` stays the OWNERSHIP relation; this module
-// adds the second, independent one for Spark hosts -- gunbc.compute.host_occupancy read over the serving
-// units a Spark can carry. An effect is admitted only when BOTH hold, so a caller calls both and
-// neither answers for the other.
-//
-// THE UNITS ARE HISTORICAL NAMES, NOT A LIVE SERVING REALIZATION: gunbc.spark.retired_serving_container_names
-// holds the pair head/worker and retired unit strings a sold host may still have loaded. Occupancy
-// still reads them. Any other GPU user is caught by the compute-process read without being named here.
 fn spark_serving_units() -> List<NonEmptyStr> {
   [spark_pair_head_unit_name, spark_pair_worker_unit_name, spark_pair_retired_head_unit, spark_pair_retired_worker_unit]
 }
 
-// THE PRIVILEGED LEG THE V4.1 EFFECTS ALREADY HOLD, as an ArgvRun, through the one projection
-// (gunbc.spark.model_snapshot_materialize spark_argv_run_of_unreachable): a leg that sent nothing did
-// not run, a leg whose result never arrived may have run -- the reader turns both into Unread, never
-// into vacant.
 fn spark_ctx_argv_run(ctx: SparkMaterializeContext) -> fn(List<String>) -> ArgvRun {
   fn(argv) {
     match spark_remote_run(ctx: ctx, argv: argv) {
@@ -51,30 +37,10 @@ fn spark_host_occupancy_admission(run: fn(List<String>) -> ArgvRun, need: Kibiby
   admit_host_occupancy(reading: read_host_occupancy(run: run, units: spark_serving_units()), need: need)
 }
 
-// None admits; otherwise the refusal. The caller has already admitted the host by ownership.
 fn admit_spark_host_unoccupied(run: fn(List<String>) -> ArgvRun, host: HostIdentity, purpose: NonEmptyStr, need: Kibibyte) -> String? {
   host_occupancy_refusal(host: host as String, purpose: purpose as String, a: spark_host_occupancy_admission(run: run, need: need))
 }
 
-// ── VACATING A GROUP A HOST, AND PUTTING IT BACK ───────────────────────────────────────────────
-//
-// A HAND STOP IS THE THING THIS REPLACES. On 2026-09-26 the srv8 pair worker was stopped by hand (with
-// operator approval) so the host could be used; nothing records what was stopped or owes its restart.
-// The vacate is a BRACKET, so restoration is structural rather than remembered: it stops exactly the
-// serving units the occupancy reading found active (stop, never disable -- the units stay enabled and
-// come back at boot), re-reads, runs the body only when the re-read finds the host vacant, and then
-// starts exactly the units it stopped and reads each back.
-//
-// A VACATE ONLY STOPS WHAT IT CAN NAME. A GPU process no serving unit accounts for -- a stray container --
-// is not this bracket's to kill: the re-read still finds it, the bracket restores what it stopped and
-// refuses, and the refusal names the process.
-//
-// WHAT IT DOES NOT DECIDE. Stopping a Group A worker degrades the pair head on the peer host; whether
-// that is admissible at a given moment is the pair-serving authority's decision (gunbc.spark
-// pair_serving_authority), and that decision is not made here. DECLARED FRONTIER (gunbc.design_argument::consumption): the
-// first real-host consumer is the V4.1 cutover of the V4 pair on srv5-srv8 and the V4.1
-// capacity-measurement serve, and its door is what binds the bracket to that authority. This change
-// runs the bracket only in claims with a supplied leg, and never against a real host.
 type SparkPairVacateOutcome<T>
   = PairVacatedAndRestored { stopped: List<NonEmptyStr>, value: T }
   | PairRestoreIncomplete { stopped: List<NonEmptyStr>, value: T, cause: String }
@@ -94,10 +60,6 @@ fn unit_leg_failure(leg: HostOperationLeg) -> List<String> {
   }
 }
 
-// RESTORE: start each stopped unit, then read each back. A unit that does not read back as occupying
-// (active or activating) is not restored, and says so.
-// A RESTORE IS A DELIBERATE START (gunbc.spark.deliberate_unit_start): a bounded unit stopped by this
-// launch inside its StartLimitBurst window would otherwise be refused here (side-chat ruling, #13319 finding 4).
 fn restore_spark_serving_units(run: fn(List<String>) -> ArgvRun, units: List<NonEmptyStr>) -> String? {
   let start_failures = flat_map(units, u => match deliberate_unit_start_leg(run: run, unit: u) { Absent => [] as List<String>  Present { value: why } => [why] })
   let readback_failures = flat_map(units, u => match read_unit_activity(run: run, unit: u) {

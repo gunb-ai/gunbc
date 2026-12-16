@@ -1,39 +1,6 @@
 module test.claim.dispatch_attempt_report_surface_witness
 
-// THE ATTEMPT REPORT AT THE ROUTE THAT SERVES IT.
-//
-// WHAT THIS PROVES. gunbc.roadmap.roadmap_served_observation served_observation_attempts_surface_for_instance
-// is the function the attempts route answers with: it lists the attempt branches with git, then GATHERS each
-// listed attempt's records from the lab's per-attempt store and hands them to the projection. This module
-// drives THAT function over a real repository, a real branch and a real attempt-state directory, so the
-// gather inside it is load-bearing at the consumer: delete the gather (pass the projection []) and every
-// claim here goes red -- the four outcome standings fall to unreadable, "no per-attempt outcome records were
-// gathered for this attempt" -- while the report's own helpers still look healthy in isolation, which is
-// exactly the failure a helper-level test cannot see.
-//
-// THE STANDINGS, TOLD APART AT THE ROUTE. An attempt whose records are the lab's own reads recorded with the
-// words those records carry; an attempt that provisioned its directory and recorded nothing reads unrecorded
-// with the reason each absence was established; an attempt whose audit verdict is present but is not the
-// document the audit writes reads unreadable, NOT unrecorded -- a corrupt record never passes as a quiet
-// attempt, and the review lane beside it, which really does hold nothing, stays unrecorded. And the
-// publication lane is judged by what its RECEIPT SAYS, not by the name of the file it was written to: the
-// last two claims plant the publication module's own encoded receipts -- a bound pull request, a branch that
-// was never pushed, a refused observation, a half-written document, an empty file, and a receipt about
-// somebody else -- and assert the six standings the report must give them.
-//
-// WHY WET, AND WHY IT IS HEAVY. The route lists branches by running git in the instance's repository, and
-// it reads the lab's records through the attempt-state store, so the claim builds both for real in a
-// temporary root. Its dependency closure is the served route's own (the page, standings and authority
-// modules ride along), which is larger than the report reader's alone; see the receipt in the PR thread for
-// what the bounded container can build.
-//
-// LOCAL RECIPE.
-//   gunbc test --wet \
-//     --source-root dag --source-root src/v1 --source-root src/v2 \
-//     //test/claim/dispatch_attempt_report_surface_witness:all
-// Each claim makes its stage with mktemp -d, writes records only through attempt_state_write_at, and removes
-// the stage before it answers.
-
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { Bool, FilePath, Int, String }
 import std.optional { Present }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
@@ -75,11 +42,6 @@ data surface_pr_number: Int = 4321
 data surface_pr_url: String = "https://github.com/gunb-ai/gunbc/pull/4321"
 data surface_observation_refusal: String = "the open pull requests could not be read: no credential"
 
-// THE RECEIPTS, BUILT BY THE LANE THAT WRITES THEM. `publication_receipt_json` is the publication module's own
-// encoder, so the success fixture is a schema-v2 document with the six-field subject the matcher compares and a
-// typed outcome -- not a filename carrying a v1 stub, which is all an earlier cut of this witness planted and
-// which the decoder refuses outright. Which outcome each attempt's receipt carries is the difference between
-// the claims below; the fixtures write bytes and the served report decides what they mean.
 fn surface_publication_subject_at(node: String, key: String, head: String) -> RoadmapPublicationSubject {
   RoadmapPublicationSubject {
     node_id: node,
@@ -136,6 +98,7 @@ fn surface_instance(root: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "attempt-report-surface"),
     instance_id: srv1_dashboard_lab_id,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: root,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
@@ -204,10 +167,6 @@ fn surface_empty_attempt_made_at(instance: HostDashboardInstance, node: String, 
   ).success
 }
 
-// THE LAB'S OWN RECORDS, written through the store's own writes so the names, directories and bytes are
-// what a published attempt leaves behind: the commit step's outcome record at the head it settled, the
-// post-work goal audit verdict, two review verdicts of which one requested changes, and the publication
-// receipt.
 fn surface_records_written_at(instance: HostDashboardInstance, node: String, key: String) -> Bool {
   surface_records_written_with_publication(
     instance: instance, node: node, key: key,
@@ -272,9 +231,6 @@ data surface_unrecorded_key: String = "1122334455667788"
 data surface_unreadable_node: String = "attempt-surface-corrupt"
 data surface_unreadable_key: String = "99aabbccddeeff00"
 
-// git runs in the instance's own repo root, through the belt's own exec (the same authority the route
-// uses to list the branches). A bare repository with one empty commit is enough: the route only reads
-// ref names, and the attempt's records come from the attempt-state store, not the repository.
 fn report_git(instance: HostDashboardInstance, args: List<String>) -> Bool {
   match belt_exec(cmd: host_exec_argv(program: "git", args: args), workdir: instance.repo_root) {
     ExecOk { stdout: _ } => true
@@ -300,11 +256,6 @@ fn report_branch_made(instance: HostDashboardInstance, node: String, key: String
   )
 }
 
-// THE SURFACE, AT THE ROUTE. An attempt the branch listing can see and whose records are the lab's own:
-// the body the route serves names all four standings as recorded, with the words those records carry.
-// Remove the gather from served_observation_attempts_surface_for_instance and this goes RED -- the four
-// standings fall to unreadable ("no per-attempt outcome records were gathered"), because the report can
-// no longer tell anything about an attempt it was never shown the records of.
 test fn attempts_served_surface_carries_each_attempt_recorded_outcome() -> Bool {
   let stage = shell.Mktemp.Dir()
   let instance = surface_instance(root: stage.path as String)
@@ -348,10 +299,6 @@ test fn attempts_served_surface_carries_each_attempt_recorded_outcome() -> Bool 
   observed && cleaned.success
 }
 
-// THE SURFACE, NOTHING RECORDED. The route sees the branch and the attempt recorded nothing: the body
-// reads all four standings unrecorded, each with the reason its absence was established, and claims no
-// verdict, no change and no publication. Same route, same shape as the claim above -- the difference in
-// what the dashboard shows is entirely the records, which is what a constant cannot survive.
 test fn attempts_served_surface_reads_an_unrecorded_outcome_as_unrecorded() -> Bool {
   let stage = shell.Mktemp.Dir()
   let instance = surface_instance(root: stage.path as String)
@@ -385,12 +332,6 @@ test fn attempts_served_surface_reads_an_unrecorded_outcome_as_unrecorded() -> B
   observed && cleaned.success
 }
 
-// THE SURFACE, A RECORD THAT CANNOT BE READ. An unrecorded outcome and an unreadable one are different
-// facts and must never collapse: here the attempt's audit verdict member is present but is not the
-// document the audit writes, so the audit standing reads unreadable with the store's own reason in the
-// detail -- NOT unrecorded, which would let a corrupt record pass as a quiet attempt. The review lane,
-// which really does have no records, stays unrecorded beside it: the two words are chosen per lane, from
-// what that lane's records actually did.
 test fn attempts_served_surface_reads_an_unreadable_record_as_unreadable() -> Bool {
   let stage = shell.Mktemp.Dir()
   let instance = surface_instance(root: stage.path as String)
@@ -428,20 +369,6 @@ test fn attempts_served_surface_reads_an_unreadable_record_as_unreadable() -> Bo
   observed && cleaned.success
 }
 
-// ---------------------------------------------------------------------------
-// THE PUBLICATION LANE READS THE RECEIPT, NOT ITS FILENAME.
-//
-// WHY THESE CLAIMS EXIST. An earlier cut of the reader listed the attempt's publication directory, saw files
-// whose names decoded as receipts, and answered `published` for every one of them -- without opening any of
-// them. gunbc.roadmap.roadmap_publish distinguishes eight receipt outcomes, and four of them
-// (ReceiptBranchNotPublished, ReceiptHeadDiverged, ReceiptBindingAmbiguous, ReceiptObservationRefused) are
-// refusals: states where NOTHING was published. All four were served to the lab as a publication that
-// happened, and the witness that should have caught it planted a `roadmap-publication-receipt/v1` stub -- a
-// document the decoder rejects on its schema line -- as the proof of success, because a filename was enough
-// to turn the lamp green. These claims plant the lane's OWN encoded receipts, one outcome per attempt, and
-// assert what the served body says about each.
-// ---------------------------------------------------------------------------
-
 data surface_bound_node: String = "attempt-surface-bound"
 data surface_bound_key: String = "b0und00000000001"
 data surface_unpushed_node: String = "attempt-surface-unpushed"
@@ -454,15 +381,8 @@ data surface_empty_receipt_node: String = "attempt-surface-emptyreceipt"
 data surface_empty_receipt_key: String = "emptyr0000000001"
 data surface_mismatch_node: String = "attempt-surface-mismatch"
 data surface_mismatch_key: String = "mismat0000000001"
-// The impostor differs from the attempt whose directory holds the receipt in ONE subject field -- its
-// attempt_key, the field two attempts of the SAME node collide on more readily than a head does. The matcher
-// names the field it tripped on and prints the value it found, so the report is required to show a key that
-// is not this attempt's: that string appearing is the evidence the six-field comparison ran.
 data surface_impostor_key: String = "impost0000000001"
 
-// One attempt, one receipt of the caller's choosing, in its own stage: an instance per fixture, so each served
-// body describes exactly one attempt and every assertion below is about the receipt it was planted with --
-// never about a neighbour's row in a shared table.
 fn surface_publication_case_prepared(
   stage: String,
   node: String,
@@ -479,8 +399,6 @@ fn surface_publication_body(stage: String) -> String {
   served_observation_attempts_surface_for_instance(instance: surface_instance(root: stage)).body
 }
 
-// The only receipt that earns `published` is the one whose head is on offer: a bound pull request, with the
-// binding it recorded -- the pr number's URL -- carried into the report.
 fn surface_shows_publication(body: String) -> Bool {
   string_contains(s: body, pattern: "\"publication_standing\": \"recorded\"")
     && string_contains(s: body, pattern: "published")
@@ -491,9 +409,6 @@ fn surface_shows_publication(body: String) -> Bool {
     && !string_contains(s: body, pattern: "\"publication_standing\": \"refused\"")
 }
 
-// A refusal the receipt RECORDED: the standing is recorded, the word is the publication lane's own outcome
-// key, and the binding a publication would have carried is absent -- because there is no pull request to
-// carry it. Unrecorded would say nobody answered; somebody answered "no".
 fn surface_shows_receipt_standing(body: String, word: String) -> Bool {
   string_contains(s: body, pattern: "\"publication_standing\": \"recorded\"")
     && string_contains(s: body, pattern: word)
@@ -510,9 +425,6 @@ fn surface_shows_unreadable_receipt(body: String) -> Bool {
     && !string_contains(s: body, pattern: "\"publication_standing\": \"unrecorded\"")
 }
 
-// The arm that looks entirely healthy: a document that decodes cleanly and is about another attempt. It is
-// refused, and the reason names the field that differs -- the impostor's attempt key, which is NOT this
-// attempt's, appearing in the detail is the evidence the comparison ran.
 fn surface_shows_mismatched_receipt(body: String) -> Bool {
   string_contains(s: body, pattern: "\"publication_standing\": \"refused\"")
     && string_contains(s: body, pattern: "another subject")
@@ -523,7 +435,6 @@ fn surface_shows_mismatched_receipt(body: String) -> Bool {
     && !string_contains(s: body, pattern: "\"publication_standing\": \"unrecorded\"")
 }
 
-// THREE RECEIPTS THE LANE DISTINGUISHES, SERVED APART.
 test fn attempts_served_surface_reports_a_refusing_receipt_as_no_publication() -> Bool {
   let bound = shell.Mktemp.Dir()
   let unpushed = shell.Mktemp.Dir()
@@ -563,12 +474,6 @@ test fn attempts_served_surface_reports_a_refusing_receipt_as_no_publication() -
   observed && cleaned
 }
 
-// A RECEIPT THAT CANNOT BE READ, AND A RECEIPT ABOUT SOMEBODY ELSE. A half-written document and an empty one
-// are unreadable -- an empty file is not an absent one, and reading it as "nothing was published" is the
-// fail-open gunbc.roadmap.roadmap_publish records at its own ReceiptSource seam. A receipt that decodes
-// perfectly but names ANOTHER attempt is refused as mismatched evidence. The v1 stub this witness used to
-// plant as its success fixture is a special case of the first arm -- a schema the decoder refuses -- so the
-// reader that once called it published now reports it unreadable.
 test fn attempts_served_surface_refuses_a_receipt_it_cannot_read_or_that_names_another_subject() -> Bool {
   let malformed = shell.Mktemp.Dir()
   let emptied = shell.Mktemp.Dir()

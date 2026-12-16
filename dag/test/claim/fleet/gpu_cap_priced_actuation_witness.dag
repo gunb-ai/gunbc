@@ -1,19 +1,5 @@
 module test.claim.fleet.gpu_cap_priced_actuation_witness
 
-// THE ACTUATION PATH REFUSES AN UNPRICED CAP.
-//
-// WHAT THIS DISCRIMINATES. Every converge test here drives a ports fixture in which every write succeeds and
-// the readback matches, so a line that comes back refused can only be refused by the pricing gate -- delete
-// the gate call in gpu_cap_priced_admission_line and the RED lines below go green. The positive controls drive
-// the same fixture with the candidate beside the value, and pass. That is one interface, per DESIGN section 3:
-// the gate's answer at the moment a value would reach the card.
-//
-// THE TWO FIGURES THAT DECIDED THE CLASS, as the rows carry them. srv4's 30 W cap (the value the operator set
-// on 2026-11-24 late, on the strip that had opened twice) has a priced candidate only at the levels the sweep
-// measured; the morning's revert to 40 W has no candidate at the value that was written. The readings are
-// TranscribedUncited observations on gunbc.serving.gpu_power_cap_pricing, not deduced facts, and this witness
-// asserts only what the gate does with them.
-
 import std.types { Bool, List, NonEmptyStr, String }
 import std.nat { Nat }
 import std.optional { Optional, Present, Absent }
@@ -64,7 +50,6 @@ data live_uuid: NonEmptyStr = "GPU-30000000-0000-4000-8000-000000000004" as NonE
 
 fn mhz(m: Nat) -> Hertz { hertz(count: m * 1000000) }
 
-// A request as the converge would build it: the watt value it was handed, no -lgc line.
 fn srv4_request(w: Nat, ceiling: Optional<Hertz>) -> ActuationRequest {
   ActuationRequest {
     host: operator_host_srv4,
@@ -87,8 +72,6 @@ fn srv1_request(w: Nat) -> ActuationRequest {
 
 fn strip_ask() -> Optional<PowerAsk> { Present { value: strip_relief_ask_2026_11_24 } }
 
-// A card that accepts every write and reads back whatever it was asked to hold: the only reason a line can
-// refuse here is the gate.
 fn ports_always_succeeds(held_watts: Nat) -> GpuCapPorts {
   let no_error: Optional<String> = Absent
   GpuCapPorts {
@@ -99,8 +82,6 @@ fn ports_always_succeeds(held_watts: Nat) -> GpuCapPorts {
 }
 
 fn admitted(a: ActuationAdmission) -> Bool { actuation_admits(a: a) }
-
-// ── THE RED: the value that reached srv4's card on 2026-11-24, with nothing priced beside it ───────
 
 test fn the_unpriced_30_w_on_a_tripped_circuit_refuses() -> Bool {
   match price_the_actuation(request: srv4_request(w: 30, ceiling: Absent), candidate: Absent, ask: strip_ask()) {
@@ -116,8 +97,6 @@ test fn the_unpriced_30_w_on_a_tripped_circuit_refuses() -> Bool {
   }
 }
 
-// THE SAME MACHINE, THE SAME VALUE, WITH ITS CANDIDATE: admitted, at the cap the candidate priced, and still
-// printing what it owes. This is the control that keeps the RED from being a blanket refusal.
 test fn the_priced_cap_and_ceiling_is_admitted_at_the_priced_value() -> Bool {
   let a = price_the_actuation(
     request: srv4_request(w: 30, ceiling: Present { value: mhz(1500) }),
@@ -128,17 +107,12 @@ test fn the_priced_cap_and_ceiling_is_admitted_at_the_priced_value() -> Bool {
     ActuationPriced { actuation: p } =>
       admitted(a)
         && watt_count(w: candidate_cap(c: p.candidate)) == 30
-        // The receipt names the circuit the ASK served, by identity -- not whichever circuit the constraint
-        // list happened to put first.
         && declaration_ref_eq(a: circuit_identity(c: p.circuit), b: circuit_identity(c: surge_strip))
         && any(actuation_still_owed(a: a), o => contains(o as String, "card state"))
     _ => false
   }
 }
 
-// THE CLOCK CEILING IS PART OF THE PRICED VALUE, not decoration beside it. 30 W under a 1500 MHz ceiling is a
-// different operating point from 30 W unlocked, and the sweep measured them apart (869 MHz at 29.1 W against
-// 906 MHz at 27.0 W); the gate therefore refuses a ceiling it has no candidate for, and admits the one it has.
 test fn the_ceiling_is_part_of_the_priced_value() -> Bool {
   let wrong_ceiling = price_the_actuation(
     request: srv4_request(w: 30, ceiling: Present { value: mhz(1200) }),
@@ -157,8 +131,6 @@ test fn the_ceiling_is_part_of_the_priced_value() -> Bool {
   } && admitted(right_ceiling)
 }
 
-// THE MORNING REVERT, TYPED. The value that went onto the card was 40 W; the value that had been weighed was
-// 30 W. The gate refuses the pair rather than reporting a saving nobody compared.
 test fn a_value_that_is_not_the_priced_one_refuses() -> Bool {
   let a = price_the_actuation(
     request: srv4_request(w: 40, ceiling: Absent),
@@ -175,8 +147,6 @@ test fn a_value_that_is_not_the_priced_one_refuses() -> Bool {
   } && !admitted(a)
 }
 
-// A READING BORROWED FROM ANOTHER MACHINE IS NOT THIS MACHINE'S PRICE. srv3's 30 W/1500 MHz candidate is a
-// real row read off a different card, and it does not price srv4's actuation.
 test fn a_candidate_from_another_machine_does_not_price_this_one() -> Bool {
   let a = price_the_actuation(
     request: srv4_request(w: 30, ceiling: Present { value: mhz(1500) }),
@@ -190,9 +160,6 @@ test fn a_candidate_from_another_machine_does_not_price_this_one() -> Bool {
   } && !admitted(a)
 }
 
-// NOBODY SAID WHICH CIRCUIT THE WATTS WERE FOR. `AskUnstated` and "no ask at all" both refuse under a circuit
-// that has opened -- this is the arm the first half of 2026-11-24 lives in -- and the words that were said are
-// carried into the refusal rather than dropped.
 test fn a_value_with_no_ask_recorded_refuses_under_a_tripped_circuit() -> Bool {
   let no_ask = price_the_actuation(
     request: srv4_request(w: 30, ceiling: Present { value: mhz(1500) }),
@@ -213,10 +180,6 @@ test fn a_value_with_no_ask_recorded_refuses_under_a_tripped_circuit() -> Bool {
   } && !admitted(no_ask) && !admitted(unstated)
 }
 
-// AN ASK WRITTEN FOR ONE CIRCUIT DOES NOT PRICE A CAP AGAINST ANOTHER. srv4 sits on the strip; the breaker
-// carrying srv1 + ken is a different constraint, with its own identity and its own unread rating. An ask
-// naming it cannot admit an actuation on srv4 -- and it must not leave a receipt behind claiming the strip,
-// which is what a gate that recorded "the first demonstrated circuit" would do.
 test fn an_ask_for_another_circuit_does_not_price_this_actuation() -> Bool {
   let a = price_the_actuation(
     request: srv4_request(w: 30, ceiling: Present { value: mhz(1500) }),
@@ -235,11 +198,6 @@ test fn an_ask_for_another_circuit_does_not_price_this_actuation() -> Bool {
   } && !admitted(a) && actuation_still_owed(a: a).length() == 0
 }
 
-// THE ASK IS A ROW SOMEBODY WROTE DOWN, NOT A PROPERTY OF THE WIRING. h11 hangs off the same strip as srv3 and
-// srv4, sits under the same demonstrated constraint, and has no ask row: nobody recorded that any watts of
-// h11's were being saved for the strip. srv1 and ken, on a breaker that has never opened, have neither a row
-// nor a demonstrated constraint. So the ask arms are reachable from production data and the answer comes from
-// the rows alone.
 test fn the_ask_comes_from_a_row_and_a_strip_member_without_one_has_none() -> Bool {
   match recorded_ask_for_host(host: operator_host_srv4) {
     Present { value: CircuitRelief { circuit: c, asked_on: d } } =>
@@ -258,9 +216,6 @@ test fn the_ask_comes_from_a_row_and_a_strip_member_without_one_has_none() -> Bo
     && !under_demonstrated_constraint(host: operator_host_srv1)
 }
 
-// ...AND THE MISSING ROW IS ITSELF ENOUGH TO REFUSE. This is the gate called the way production calls it: the
-// ask is whatever `recorded_ask_for_host` returns for that machine, and on a strip member with no row that is
-// Absent, which refuses under the strip rather than defaulting to the strip's own ask.
 test fn a_strip_member_with_no_ask_row_refuses_on_the_production_lookup() -> Bool {
   let h11_request = ActuationRequest {
     host: operator_host_6ce85c,
@@ -281,9 +236,6 @@ test fn a_strip_member_with_no_ask_row_refuses_on_the_production_lookup() -> Boo
   } && !admitted(a)
 }
 
-// THE RIGHT OPERATING POINT, WITH ITS CONSEQUENCE UNREAD. srv3's 40 W candidate carries its decode windows and
-// no power.draw sample set at all; under the strip that opened twice, a cap nobody weighed does not go on the
-// card, and the refusal names the reading.
 test fn an_unread_consequence_does_not_admit() -> Bool {
   let a = price_the_actuation(
     request: ActuationRequest {
@@ -303,9 +255,6 @@ test fn an_unread_consequence_does_not_admit() -> Bool {
   } && !admitted(a)
 }
 
-// SRV1'S CAP IS NOT A POWER ASK TODAY, and the arm that admits it says so instead of pretending to a pass:
-// the breaker carrying it has never opened and states no per-member bound. `under_demonstrated_constraint` is
-// the derived predicate that decides this, and the warrant is printed with the admission.
 test fn srv1_actuates_under_a_warrant_not_a_pass() -> Bool {
   let a = price_the_actuation(request: srv1_request(w: 300), candidate: Absent, ask: Absent)
   match a {
@@ -318,9 +267,6 @@ test fn srv1_actuates_under_a_warrant_not_a_pass() -> Bool {
     && demonstrated_constraints_on(host: operator_host_srv4).length() == 1
 }
 
-// THE OBLIGATION RISES WHEN THE READING LANDS, which is what makes the arm above a rung position and not an
-// escape hatch. The same srv1 300 W with no candidate: refused the moment somebody states a per-member bound
-// on its breaker. The fixture circuit differs from the row only in that bound.
 test fn reading_a_bound_extends_the_obligation_to_srv1() -> Bool {
   let breaker_with_a_bound = SharedPowerCircuit {
     identity: decl_ref(module_path: "gunbc.fleet.fleet_power_circuit", decl_name: "breaker-srv1-ken-bounded-fixture"),
@@ -346,14 +292,10 @@ test fn reading_a_bound_extends_the_obligation_to_srv1() -> Bool {
   } && !admitted(unpriced)
 }
 
-// ── THE ACTUATION PATH ITSELF ───────────────────────────────────────────────────────────────────────
-
 fn srv4_admission(w: Nat) -> GpuCapAdmission {
   GpuCapAdmitted { host: operator_host_srv4, board: gpu_board_05, gpu_uuid: live_uuid, cap: watt(count: w) }
 }
 
-// THE CONVERGE, WITH EVERY WRITE SUCCEEDING AND THE READBACK MATCHING: the unpriced value still refuses, and
-// the priced one converges. This is the claim that the gate is on the path and not beside it.
 test fn the_converge_refuses_an_unpriced_cap_and_admits_the_priced_one() -> Bool {
   let ports = ports_always_succeeds(held_watts: 30)
   let unpriced = gpu_cap_priced_lines_over(
@@ -373,8 +315,6 @@ test fn the_converge_refuses_an_unpriced_cap_and_admits_the_priced_one() -> Bool
     && match priced.first() { Absent => false Present { value: l } => !l.refused && contains(l.text, "read back") && contains(l.text, "30 W") }
 }
 
-// A PENDING CARD IS NOT AN ACTUATION: it is reported and never refused, gated or not. Without this, the gate
-// would turn "nobody has read this device" into a unit failure, which is the wrong remedy.
 test fn a_pending_card_is_still_reported_and_never_refused() -> Bool {
   let lines = gpu_cap_priced_lines_over(
     admissions: [GpuCapDevicePending {
@@ -392,9 +332,6 @@ test fn a_pending_card_is_still_reported_and_never_refused() -> Bool {
   }
 }
 
-// THE BOOT UNIT IS ON THE SAME PATH. An installed unit re-writes its own watt value at every boot, so a unit
-// holding an unpriced cap is refused by name -- and the same unit with its candidate priced is admitted. This
-// is what stops the gate from being theatre: refusing the admission alone would let the reboot reinstate it.
 test fn an_installed_unit_holding_an_unpriced_cap_refuses_and_its_priced_twin_does_not() -> Bool {
   let unpriced_unit = srv4_unit_at(w: 30)
   let unpriced_admits = boot_unit_admits_every_command(unit: unpriced_unit, candidates: [], ask: strip_ask())
@@ -407,8 +344,6 @@ test fn an_installed_unit_holding_an_unpriced_cap_refuses_and_its_priced_twin_do
     && boot_unit_unpriced_commands(unit: unpriced_unit, candidates: [], ask: strip_ask()).length() == 1
 }
 
-// A fixture, not a host fact: no boot unit is modeled on srv4 (the rows this module holds are srv1's), and the
-// Part A host rows are not this witness's to author. Every field is what a unit of that shape says.
 fn srv4_unit_at(w: Nat) -> PowerCapBootUnit {
   PowerCapBootUnit {
     host: operator_host_srv4,
@@ -445,13 +380,6 @@ fn srv4_unit_at(w: Nat) -> PowerCapBootUnit {
   }
 }
 
-// ── THE CONSTRAINT THE ASK SERVES MUST ADD UP ──────────────────────────────────────────────────────
-//
-// The oversubscription predicate has one home -- oversubscription_defects in gunbc.serving.gpu_power_cap_pricing
-// -- and the gate CONSUMES it rather than restating the inequality, so the gate cannot admit what the fold
-// refuses (#gunbc.design_argument::single_authority). The two fixtures differ only in the member bound, so
-// whatever separates these outcomes is the inequality, not an accident of the fixture.
-
 data w_strip_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "gunb.ai/test/gpu-cap-priced-actuation-witness#fixture-evidence" },
 }
@@ -470,10 +398,6 @@ fn w_strip(bound_w: Nat, name: String, label: String) -> SharedPowerCircuit {
   }
 }
 
-// THE ASK SERVES A CIRCUIT THAT DOES NOT ADD UP. The fully-priced candidate, the matching ceiling, the ask
-// naming the circuit: every other check passes. And still the actuation refuses, because the constraint the
-// ask serves is cited to 200 W while its stated per-member bound x member count demands 300 W -- no cap value
-// serves that circuit as declared, so the gate that priced every other refusal must refuse this one too.
 test fn an_ask_served_by_an_oversubscribed_circuit_refuses() -> Bool {
   let oversub = w_strip(bound_w: 150, name: "w-gate-oversubscribed-strip", label: "fixture strip, rating 200 W cited, per-member bound 150 W, 2 members")
   let a = price_the_actuation_against(
@@ -492,8 +416,6 @@ test fn an_ask_served_by_an_oversubscribed_circuit_refuses() -> Bool {
   } && !admitted(a)
 }
 
-// THE SAME ACTUATION, UNDER A CIRCUIT THAT FITS. 2 x 80 W = 160 W on a strip cited to 200 W: every field
-// identical to the refused case but the bound, and the gate admits and names the served circuit by identity.
 test fn the_same_actuation_under_a_circuit_that_fits_is_admitted() -> Bool {
   let within = w_strip(bound_w: 80, name: "w-gate-within-strip", label: "fixture strip, rating 200 W cited, per-member bound 80 W, 2 members")
   let a = price_the_actuation_against(
@@ -508,14 +430,6 @@ test fn the_same_actuation_under_a_circuit_that_fits_is_admitted() -> Bool {
     _ => false
   }
 }
-
-// ── THE LOOKUP MATCHES THE WHOLE OPERATING POINT ───────────────────────────────────────────────────
-//
-// Several candidates share 30 W on srv4: unlocked, under six ceilings, on a 2.0 GHz cpu, on a released cpu.
-// A lookup that keyed on watts and took the first was a second selection -- list order decided what got
-// checked, a 1500 MHz request could be paired with the unlocked reading and refused as a mismatch, and a
-// watts-only actuation could be admitted on a candidate whose point includes a cpu cap it never writes.
-// The gate now matches every actuator the request states and refuses, typed, when the rows leave it a choice.
 
 test fn the_lookup_prices_the_whole_operating_point_not_just_the_watts() -> Bool {
   let point_list = [srv4_sweep_unlocked_candidate, srv4_sweep_1500_candidate, srv4_30w_20ghz_candidate]
@@ -535,27 +449,18 @@ test fn the_lookup_prices_the_whole_operating_point_not_just_the_watts() -> Bool
     ask: strip_ask(),
   )
   match unlocked {
-    // The only entry at 30 W, clock unlocked, cpu uncapped: not the 2.0 GHz row (cpu cap the actuation
-    // does not write), not the 1500 MHz row (a clock lock the actuation does not pin).
     ActuationPriced { actuation: p } => string_contains(s: p.candidate.label as String, pattern: "clock unlocked")
     _ => false
   } && match pinned {
-    // The 1500 MHz request finds the row that measured 1500 MHz -- list order no longer mispairs it with
-    // the unlocked reading and reports a mismatch that was really a lookup error.
     ActuationPriced { actuation: p } => string_contains(s: p.candidate.label as String, pattern: "1500 MHz")
     _ => false
   } && match missing {
-    // And where no row prices the point, the refusal is the unpriced one naming what to read -- never a
-    // mismatch against a candidate that was never this operating point.
     UnpricedActuationRefused { request: _, circuits: _, missing: ms } => ms.length() == 4
     _ => false
   }
 }
 
 test fn two_readings_of_one_point_refuse_as_ambiguous_not_by_list_order() -> Bool {
-  // The fleet's own rows: 30 W with the clock unlocked was measured twice, under a released cpu in the
-  // sweep and again as the CPU cap came off, with different figures beside them. The gate has no verdict
-  // from the fold, so it reports both claims and refuses; the fix is a reading or a verdict, never an order.
   let a = price_the_request(
     request: srv4_request(w: 30, ceiling: Absent),
     candidates: priced_candidates_all(),
@@ -572,9 +477,6 @@ test fn two_readings_of_one_point_refuse_as_ambiguous_not_by_list_order() -> Boo
 }
 
 test fn a_cpu_capped_point_never_prices_a_watts_only_actuation() -> Bool {
-  // srv3's only 40 W reading is the one taken with the cpu held at 2.0 GHz. An actuation that writes only
-  // -pl 40 does not hold the cpu there, so that reading cannot price it: the refusal is the unpriced one,
-  // naming what to read -- not an admission on watts the actuation never performed the controls for.
   let r = ActuationRequest {
     host: operator_host_srv3,
     board: Absent,

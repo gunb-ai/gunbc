@@ -9,44 +9,6 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_with_emitted_text,
   single_module_fixture
 }
-// PERMANENT REGRESSION EVIDENCE FOR REPRESENTATION-IDENTICAL REFINEMENT AND BRAND CASTS
-// (gunbc#10266). `type NonEmptyStr = String where string_non_empty` and `type PathSegment = NonEmptyStr
-// where brand("PathSegment")` are three .dag types over ONE host carrier -- all three emit as the
-// target's String -- so a cast between any two of them changes which accepted .dag type the value
-// inhabits and asks the target for NO operation at all. v1.compiler.emit
-// cast_representation_identical decides that from resolved carrier occurrence identity and emits
-// the operand unchanged.
-//
-// THIS FILE USED TO HOLD THE OPPOSITE ASSERTION, and the flip is the point rather than a rewrite.
-// Until this change nested_refinement_carrier_deficit_remains_observable was a KNOWN-RED RECEIPT
-// with inverted polarity: it PASSED while the emitter fabricated panic!("unsupported cast from
-// String to NonEmptyStr") into generated Rust, and its own note named the flip as the signal to
-// rewrite both poles. Its dissolve-on trigger, feature:emitter-nested-refinement-lowering, has
-// fired. Per gunbc.design_argument::guarantee_ladder (dissolution on climb) the receipt is not retired on the climb -- it is rewritten to
-// assert the repaired direction and kept enrolled, because a class whose evidence retires when it
-// starts passing has no way to report that it stopped.
-//
-// WHY THE SUBSTRING IS THE ABSENCE AND NOT A SPELLING OF THE FIX. These poles assert what must NOT
-// appear -- no unsupported-cast disposition anywhere in the emitted module -- because asserting the
-// PRESENCE of some emitted text would pin one rendering of "the operand unchanged" and go red on
-// any faithful change to it. The complementary question, whether what replaced the panic MEANS the
-// operand, is not answerable by a substring at all; it is posed to rustc through the
-// fixture-closure route by fixtures/fixture_closure_rustc/nested_refinement_cast_probe.dag.
-//
-// THE THREE-DIRECTION SHAPE IS THE COVERAGE. Widening into a refinement, widening across a nested
-// one, and projecting back out are separate emitter decisions: a repair handling only the widening
-// leaves every projection still fabricating a panic, which is exactly the state gunbc#10266
-// measured. single_refinement is the pre-existing positive control and is unchanged.
-//
-// THE THIRD ARM IS NO LONGER A FABRICATION. A cast that no carrier, grounded crossing or target cast
-// rule answers used to emit panic!("unsupported cast from ..") -- the fail-open recorded by
-// gunbc.recurring_failure_mode accepted_source_emits_uncompilable_target. It is now refused at
-// compile time, located at the cast, by v1.compiler.emit cast_realization_diagnostics, which
-// v1.compiler.compile emit_artifact runs before any artifact is written;
-// unrelated_carriers_refuse_the_cast_at_compile_time is its red. The casts moved OUT of that arm are
-// the alias of a refinement (alias_of_refinement_cast_emits_the_operand), and the empty list literal
-// and the generic call typed by their cast (empty_list_cast_emits_the_operand,
-// generic_call_cast_emits_the_operand). std.nat Nat as Int is test.claim.emitter_nat_int_cast_witness's.
 
 fn w_single_refinement_emits_no_unsupported_cast() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module emitnested_single\n\nimport std.types { Bool, String }\n\nfn encoded_ok(value: String) -> Bool {\n  !(value == \"\")\n}\n\ntype SingleCarrier = String where encoded_ok\n\nfn parse_single(raw: String) -> SingleCarrier {\n  raw as SingleCarrier\n}\n\nfn render_single(c: SingleCarrier) -> String {\n  c as String\n}\n"))
@@ -60,27 +22,10 @@ fn w_intermediate_refinement_casts_emit_no_unsupported_cast() -> RunnerFixtureMa
   single_module_fixture(inline_fixture_module("module emitnested_middle\n\nimport std.types { Bool, String }\n\nfn encoded_ok(value: String) -> Bool {\n  !(value == \"\")\n}\n\ntype SingleCarrier = String where encoded_ok\n\ntype NestedCarrier = SingleCarrier where encoded_ok\n\nfn widen(v: SingleCarrier) -> NestedCarrier {\n  v as NestedCarrier\n}\n\nfn project(c: NestedCarrier) -> SingleCarrier {\n  c as SingleCarrier\n}\n"))
 }
 
-// THE DISCRIMINATING RED FOR THE ERASURE ITSELF, and the reason the three poles above are evidence
-// rather than a check that cannot fail. Representation identity may only ever move a cast OUT of
-// the unsupported arm, so the failure this class must not have is the OPPOSITE one: two carriers
-// that are genuinely different erased to the operand. String and Int are different grounded
-// carriers with no Rust cast rule between them, so the unsupported disposition must still stand
-// here. If cast_representation_identical ever widens to answer true on absence of evidence -- a
-// synthetic occurrence read as a match, a string-like predicate, a name comparison -- this pole is
-// what goes red.
-// THE BRAND PREDICATE, EXERCISED RATHER THAN ASSERTED (codex review 59800). gunbc#10266 was
-// reported against `type PathSegment = NonEmptyStr where brand("PathSegment")`, and a brand is the
-// refinement an emitter could most plausibly treat as a NOMINAL distinction rather than a
-// transparent one -- so a fixture whose every refinement carries an ordinary predicate leaves the
-// named behaviour untested while staying green. This pole brands the outer refinement and nothing
-// else changes, which is what makes it evidence about the brand rather than about nesting.
 fn w_brand_refinement_casts_emit_no_unsupported_cast() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module emitnested_brand\n\nimport std.types { Bool, String }\n\nfn encoded_ok(value: String) -> Bool {\n  !(value == \"\")\n}\n\ntype SingleCarrier = String where encoded_ok\n\ntype BrandedCarrier = SingleCarrier where brand(\"BrandedCarrier\")\n\nfn brand_widen(v: SingleCarrier) -> BrandedCarrier {\n  v as BrandedCarrier\n}\n\nfn brand_project(c: BrandedCarrier) -> String {\n  c as String\n}\n"))
 }
 
-// THE RED IS READ AS A TYPED REFUSAL WITH ITS CAUSE, never as text in an artifact: the compile must
-// stop with a blocking CastRealizationRefused whose fact names the uncastable pair. A census that
-// could not run is a failure with its own cause, not the expected red.
 data unrelated_carriers_cast_source: String = "module emitnested_unrelated\n\nimport std.types \{ Int, String }\n\nfn coerce(raw: String) -> Int \{\n  raw as Int\n}\n"
 
 fn w_unrelated_carriers_refuse_the_cast_at_compile_time() -> Bool {
@@ -91,30 +36,18 @@ fn w_unrelated_carriers_refuse_the_cast_at_compile_time() -> Bool {
   }
 }
 
-// A GENERIC CALL WHOSE RETURN IS UNSOLVED IS INSTANTIATED BY ITS CAST, the call-shaped sibling of
-// the empty list literal: the specimen is gunbc.package_delivery's fold seed
-// `empty_set() as Set<String>`.
 fn w_generic_call_cast_emits_the_operand() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module emitnested_generic_call\n\nimport std.types \{ Set, String }\n\nfn seed() -> Set<String> \{\n  empty_set() as Set<String>\n}\n"))
 }
 
-// AN ALIAS OF A REFINEMENT IS ITS CARRIER TOO, read from the alias's declared right-hand side. The
-// specimen is extdeps.git git_remote_url_config_key (`name as String` for name: GitRemoteName, an
-// alias of NonEmptyStr), whose cast the walk used to stop at the alias declaration and emit as a
-// panic; the local alias is the same edge declared beside the cast.
 fn w_alias_of_refinement_cast_emits_the_operand() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module emitnested_alias_of_refinement\n\nimport std.types \{ NonEmptyStr, String }\nimport extdeps.git \{ GitRemoteName }\n\ntype LocalName = NonEmptyStr\n\nfn remote_text(name: GitRemoteName) -> String \{\n  name as String\n}\n\nfn local_text(name: LocalName) -> String \{\n  name as String\n}\n"))
 }
 
-// AN EMPTY LIST LITERAL CAST TO A LIST TYPE IS TYPED BY THE CAST, so it emits the empty vector and
-// neither a fabricated abort nor a refusal: the specimen is extdeps.linux.cgroup_v2's fold seed.
 fn w_empty_list_cast_emits_the_operand() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module emitnested_empty_list\n\nimport std.types \{ Int, List }\n\nfn seed() -> List<Int> \{\n  [] as List<Int>\n}\n"))
 }
 
-// A GENUINE HOST CONVERSION MUST STILL BE ONE. Int -> Float is a real Rust cast (`{expr} as
-// {type}`), so it must be selected from the target's CastSyntax and not erased to the operand by
-// the identity decision sitting in front of it.
 fn w_numeric_conversion_still_uses_cast_syntax() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module emitnested_numeric\n\nimport std.types { Int, Float }\n\nfn widen_numeric(i: Int) -> Float {\n  i as Float\n}\n"))
 }

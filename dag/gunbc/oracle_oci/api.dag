@@ -25,17 +25,6 @@ import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 import product.supplier.oracle_oci { oci_tenancy_home_region }
 import std.content_hash { sha256_hex_of_text }
 
-// THE OPERATOR'S OCI TENANCY AS AN API: credential, identity, one signed exchange, and the two reads
-// every converge over it is built from, a complete list and an admitted row.
-//
-// The key is a host file, never a value in the evaluator. gunbc.fleet.host_credential_custody_converge
-// delivers the Secret Manager secret below to that path on srv1, root-owned and owner-read, and the
-// openssl handler in gunbc.jws_signer_realize signs from the file. Until custody has delivered it,
-// openssl cannot open the path and every exchange refuses at the signer. Nothing falls back.
-//
-// The OCIDs and the fingerprint are identifiers, given by the operator on 2026-10-05. Possessing them
-// grants nothing without the private key.
-
 data oci_api_signing_key_secret_ref: SecretRef = SecretRef {
   project: fleet_secrets_gcp_project,
   secret: "oracle-oci-api-signing-key",
@@ -55,22 +44,11 @@ data oci_api_key_id: OciApiKeyId = OciApiKeyId {
   fingerprint: "00:46:05:c5:42:80:08:ec:48:3a:e1:7c:34:bc:e1:03",
 }
 
-// Hosts in the tenancy's home region (product.supplier.oracle_oci oci_tenancy_home_region), from the endpoint templates
-// in Oracle's SDK clients: identity.{region}.oci.{secondLevelDomain} and iaas.{region}.{secondLevelDomain}.
-// Identity calls must go to the home region.
 data oci_identity_host: NonEmptyStr = join(["identity.", oci_tenancy_home_region.identifier as String, ".oci.oraclecloud.com"], "") as NonEmptyStr
 
 data oci_iaas_host: NonEmptyStr = join(["iaas.", oci_tenancy_home_region.identifier as String, ".oraclecloud.com"], "") as NonEmptyStr
 
-// How long one OCI request may take before curl gives up. It is this tenancy's policy, not a fact
-// about curl or Oracle. A request that runs out of time ends as a curl exit and refuses.
 data oci_request_timeout: Second = second(count: 60)
-
-// ── ONE SIGNED EXCHANGE ───────────────────────────────────────────────────────────────────────
-//
-// The request shape decides both what is signed and what is sent: OciGetRequest goes out through
-// the signed GET, and OciPostJson through the signed POST with that exact text on stdin. There is no
-// separate method to disagree with it. next_page is the opc-next-page response header, or empty.
 
 type OciExchange
   = OciAnswered { status: Int, body: String, next_page: String }
@@ -87,14 +65,6 @@ fn oci_signature_base64(signature: List<Int>) -> String {
   }
 }
 
-// A CREATE IS IDEMPOTENT ON THE WIRE (review 76384 on gunbc#13351). Every POST carries Oracle's
-// opc-retry-token, which its SDK documents as "a token that uniquely identifies a request so it can be
-// retried in case of a timeout or server error without risk of executing that same action again". The
-// token is derived from the exact request, its path and its body, so a re-run that re-sends the same
-// create after a lost reply gets Oracle's original answer rather than a second resource, and a create
-// whose body changed (a newer image, say) is a different request with a different token. Tokens expire
-// after 24 hours. A re-run that late reads the earlier resource back through the list before deciding
-// to create, so the token is the guard for the window in which the list may not yet show it.
 fn oci_retry_token(path_and_query: String, body: String) -> NonEmptyStr {
   concat("gunbc-", substring(s: sha256_hex_of_text(text: join([path_and_query, body], "\n")), start: 0, end: 48)) as NonEmptyStr
 }
@@ -118,9 +88,6 @@ fn oci_send(shape: OciRequestShape, url: NonEmptyStr, path_and_query: NonEmptySt
   }
 }
 
-// Read the clock, build the signing plan, sign it with the custodied key, send it. Every step that
-// cannot complete refuses with its own cause. The date is read immediately before signing, because
-// Oracle rejects a date more than 5 minutes from its own clock.
 fn oci_signed_exchange(shape: OciRequestShape, host: NonEmptyStr, path_and_query: NonEmptyStr) -> OciExchange uses net: Network {
   match parse_int(s: trim(s: Clock.UnixSecs().unix_secs)) {
     Absent => oci_refused(cause: "the host clock did not print epoch seconds")
@@ -145,16 +112,6 @@ fn oci_signed_exchange(shape: OciRequestShape, host: NonEmptyStr, path_and_query
     }
   }
 }
-
-// ── A COMPLETE LIST ───────────────────────────────────────────────────────────────────────────
-//
-// ABSENCE NEEDS A COMPLETE OBSERVATION (review on gunbc#13335). Every OCI List call answers a bare
-// JSON array and continues through the opc-next-page header. Oracle documents that a page may be
-// EMPTY while more results remain, so neither an empty answer nor a short one says the listing is
-// done. Only the absence of the continuation header does. A list answered with a continuation
-// REFUSES, because this module does not traverse pages, and a converge that read "absent" from a
-// first page would create a duplicate of something on the second. A 401 or 404 is the API refusing
-// this identity, and Oracle's error body is kept because it names the reason.
 
 type OciListRead
   = OciListed { items: List<JsonValue> }
@@ -194,14 +151,6 @@ fn classify_oci_list(operation: String, exchange: OciExchange) -> OciListRead {
 fn oci_list(operation: String, host: NonEmptyStr, path_and_query: NonEmptyStr) -> OciListRead uses net: Network {
   classify_oci_list(operation: operation, exchange: oci_signed_exchange(shape: OciGetRequest, host: host, path_and_query: path_and_query))
 }
-
-// ── AN ADMITTED ROW ───────────────────────────────────────────────────────────────────────────
-//
-// AN OBSERVATION THAT CANNOT BE UNDERSTOOD IS NOT AN ABSENCE (review on gunbc#13335). A row whose
-// required field is missing, null, the wrong type or empty does not get read as a row with an empty
-// name, which a name filter would then drop and a converge would then read as "nothing here, create
-// it". It refuses the WHOLE list, naming the row and the field. Each consumer states the fields it
-// requires, and reads them only from an admitted row.
 
 type OciField
   = OciFieldText { value: NonEmptyStr }
@@ -271,7 +220,6 @@ fn oci_admit_rows(operation: String, rows: List<JsonValue>, keys: List<String>) 
   oci_admit_rows_from(operation: operation, rows: rows, keys: keys, index: 0, admitted: [])
 }
 
-// A field of an ADMITTED row: only call it with a key the row was admitted on.
 fn oci_admitted_text(row: JsonValue, key: String) -> String {
   oci_field_text(f: oci_required_text(row: row, key: key))
 }

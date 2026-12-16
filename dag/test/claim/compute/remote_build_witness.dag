@@ -31,11 +31,6 @@ import gunbc.compute.remote_build { RemoteBuildSourceRef, RemoteBuildRequestDeco
 }
 import gunbc.compute.work_request { WorkOperation, RunClaims, work_operation_canonical }
 
-// HERMETIC CONTROLS for the remote-build contract (gunbc.compute.remote_build). They establish the
-// wire codec, the source admission, the roster's store rule and the host order. They do NOT establish
-// that any host serves a request: the SSH transport and the serving entry are later changes, and
-// their wet controls are owed there.
-
 data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
 data w_other_commit_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
 
@@ -46,8 +41,6 @@ fn w_commit() -> GitObjectId {
   }
 }
 
-// The probe id is admitted, so every request below is Present; an Absent one reds the claim using it.
-// The run's snapshot is supplied: S is w_commit, and the tree and the parentless P are w_other_commit.
 fn w_request(op: RemoteBuildOperation) -> RemoteBuildRequest? {
   match remote_build_source_ref(id: "clever-raven-401.1") {
     Present { value: source } => Present { value: RemoteBuildRequest {
@@ -65,7 +58,6 @@ fn w_other_commit() -> GitObjectId {
   }
 }
 
-// ONE LEG'S WORK: the request projected onto the commit and delivery that leg names.
 fn w_work(req: RemoteBuildRequest) -> RemoteBuildWork {
   remote_build_request_work(r: req, commit: w_commit())
 }
@@ -78,8 +70,6 @@ fn w_refusal_of(text: String) -> RemoteBuildRequestRefusal? {
     RemoteBuildRequestRefused { cause } => Present { value: cause }
   }
 }
-
-// ── the codec ────────────────────────────────────────────────────────────────────────────────────────
 
 test fn a_compile_request_reads_back_as_itself() -> Bool {
   match w_request(op: w_compile_op) {
@@ -97,9 +87,6 @@ test fn a_compile_request_reads_back_as_itself() -> Bool {
   }
 }
 
-// The wall the forced command rests on: a shell metacharacter in any word refuses before anything is
-// read from it. Admitting ';' here would let a request smuggle a second command to any consumer that
-// ever handed the text to a shell.
 test fn a_shell_metacharacter_refuses_the_whole_request() -> Bool {
   match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag;reboot")) {
     Present { value: RequestWordNotPortable { word } } => word == "dag/x.dag;reboot"
@@ -165,21 +152,12 @@ test fn an_unknown_operation_refuses() -> Bool {
   }
 }
 
-// THE GATE OPERATION LEFT WITH THE OLD ROUTE: a request naming it is an unknown operation, refused by its verb,
-// never read as a compile of its operand (DISCRIMINATING RED: a decode that still knew the verb would decode it).
 test fn the_old_route_gate_verb_refuses_as_unknown() -> Bool {
   match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os gate //test/claim:all")) {
     Present { value: RequestOperationUnknown { word } } => word == "gate"
     _ => false
   }
 }
-
-// ── the claims operation ─────────────────────────────────────────────────────────────────────────────
-//
-// A HERMETIC CLAIM RUN OVER WITNESS MODULES (gunbc.design_ruling
-// restricted_compile_hermetic_claims_operator_approved_2026_12_07). Every refusal below is the request's own
-// fault, answered at decode, before anything is reserved; each RED was an unknown operation before the claims
-// verb was read.
 
 fn w_claims_text(operands: String) -> String {
   concat(concat("remote-build-v2 ", w_commit_hex), concat(" id bundle shared-os claims ", operands))
@@ -190,8 +168,6 @@ data w_claims_op: RemoteBuildOperation = RemoteRunClaims { modules: [
   RemoteClaimModule { entry: "dag/test/claim/nested/beta_witness.dag" as FilePath, functions: ["beta"] },
 ] }
 
-// GREEN: two modules read back as themselves, in the client's order, and each becomes ONE hermetic claim run of its
-// own functions with no diff window -- the local route's operation, so the stored result is the local route's key.
 test fn a_two_module_claims_request_reads_back_as_two_hermetic_claim_runs() -> Bool {
   match w_request(op: w_claims_op) {
     Absent => false
@@ -208,15 +184,12 @@ test fn a_two_module_claims_request_reads_back_as_two_hermetic_claim_runs() -> B
   }
 }
 
-// A CLAIM RUN'S KEY IS NEVER A COMPILE'S KEY: the same entry under the two operations has two canonical texts, so a
-// stored compile result can never answer a claims lookup or the reverse.
 test fn a_claim_run_and_a_compile_of_one_entry_key_apart() -> Bool {
   let entry = "dag/test/claim/nested/beta_witness.dag" as FilePath
   join(map(remote_build_work_operations(op: RemoteRunClaims { modules: [RemoteClaimModule { entry: entry, functions: ["beta"] }] }), op => work_operation_canonical(op: op)), "\n")
     != join(map(remote_build_work_operations(op: RemoteCompileEntry { entry: entry }), op => work_operation_canonical(op: op)), "\n")
 }
 
-// RED: a module outside the claim universe is not a claim module, even though it is a .dag file under dag/.
 test fn a_claims_module_outside_the_claim_universe_refuses() -> Bool {
   match w_refusal_of(text: w_claims_text(operands: "dag/gunbc/x.dag f")) {
     Present { value: RequestClaimsEntryNotAClaimModule { entry, reason: _ } } => entry == "dag/gunbc/x.dag"
@@ -224,7 +197,6 @@ test fn a_claims_module_outside_the_claim_universe_refuses() -> Bool {
   }
 }
 
-// RED: a module path that climbs out of the corpus is refused as an entry, wherever in the request it stands.
 test fn a_claims_module_that_climbs_out_of_the_corpus_refuses() -> Bool {
   match w_refusal_of(text: w_claims_text(operands: "dag/test/claim/a_witness.dag f dag/../etc/x.dag g")) {
     Present { value: RequestEntryOutsideCorpus { entry } } => entry == "dag/../etc/x.dag"
@@ -232,7 +204,6 @@ test fn a_claims_module_that_climbs_out_of_the_corpus_refuses() -> Bool {
   }
 }
 
-// RED: a function before any module has no module to belong to.
 test fn a_claims_function_before_any_module_refuses() -> Bool {
   match w_refusal_of(text: w_claims_text(operands: "f dag/test/claim/a_witness.dag g")) {
     Present { value: RequestEntryOutsideCorpus { entry } } => entry == "f"
@@ -261,8 +232,6 @@ test fn a_module_named_twice_refuses() -> Bool {
   }
 }
 
-// RED: a target PATTERN is a set of claims, not one; the label authority refuses it, so no request can widen
-// itself into every claim of a module.
 test fn a_claims_function_that_is_a_target_pattern_refuses() -> Bool {
   match w_refusal_of(text: w_claims_text(operands: "dag/test/claim/a_witness.dag all")) {
     Present { value: RequestClaimsFunctionUnnameable { entry, function, reason: _ } } => entry == "dag/test/claim/a_witness.dag" && function == "all"
@@ -272,14 +241,11 @@ test fn a_claims_function_that_is_a_target_pattern_refuses() -> Bool {
 
 data w_seventeen: List<String> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"]
 
-// Distinct function names, as many as asked for (at most 17 * 17).
 fn w_function_names(n: Int) -> List<String> {
   let none_yet: List<String> = []
   take_prefix(fold(w_seventeen, init: none_yet, f: fn(acc, x) { concat(acc, map(w_seventeen, y => concat(concat("f", x), y))) }), n)
 }
 
-// THE WIRE BOUND, AT ITS EDGE (gunbc.compute.remote_build_wire remote_build_claims_operand_limit), read from its
-// authority, not restated here. GREEN: one module whose words -- its entry and its functions -- reach the bound decodes.
 test fn a_claims_request_at_the_operand_bound_decodes() -> Bool {
   let names = w_function_names(n: remote_build_claims_operand_limit - 1)
   count(names) == remote_build_claims_operand_limit - 1
@@ -289,7 +255,6 @@ test fn a_claims_request_at_the_operand_bound_decodes() -> Bool {
     }
 }
 
-// RED: one operand more than the bound refuses by its count, before any module or label is judged.
 test fn a_claims_request_one_operand_over_the_bound_refuses() -> Bool {
   let names = w_function_names(n: remote_build_claims_operand_limit)
   count(names) == remote_build_claims_operand_limit

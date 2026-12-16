@@ -15,12 +15,6 @@ import extdeps.exec.command {LocalExec}
 import gunbc.command_runner {run_shell_command_capture}
 import extdeps.shell.exec {ProcessRefused}
 
-// The workflow executes the existing realization/check adapter, rather than only
-// emitting it and relying on a caller's Python script. Source checks, kernel solids,
-// mesh/STEP round trips, assembly intersections, the selected root's required
-// keep-outs and per-part bed fit are mandatory. Output is still an unqualified review
-// artifact, never thermal/load qualification. The selected root is written into the
-// checked manifest, so preparation reads it back from cad/assembly.json.
 fn check_printable_cad(cad:CadRuntimeReady,root:PrintedAssemblyRoot,output:String) -> ProcessExit {
  if output=="" {return exit_failure(reason:"CAD check output path is required")}
  match select_printable_assembly(root:root) {

@@ -16,13 +16,6 @@ import extdeps.cited_field { FromCitedFigure, NeedsReading }
 import extdeps.standards.pcie_cem { CemLowProfile, CemLowProfileBracket, CemFullHeightBracket }
 import extdeps.uri { Uri, Https }
 
-// NVIDIA A2 product page, specifications table, read 2026-10-28: 16GB GDDR6 at 200GB/s, PCIe Gen4 x8,
-// "1-slot, low-profile PCIe", "Max thermal design power (TDP) 40–60W (configurable)" with no default, and
-// "Inside the NVIDIA Ampere Architecture". No core count and no thermal solution are stated. Compute
-// capability 8.6 is the CUDA GPUs page's ("NVIDIA A2"). The driver lists "NVIDIA A2" as device 25b6,
-// subsystem 10de:157e -- the A16's device id with another subsystem, so the device id alone does not
-// tell the two boards apart and the driver-listed name does.
-
 data a2_product_page_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -59,17 +52,6 @@ data nvidia_a2_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
   dense_tensor_throughput: [],
 }
 
-// TWO DIFFERENT POWER QUANTITIES, kept apart on purpose. This `board_power` is NVIDIA's product-page
-// TDP ENVELOPE ("Max thermal design power (TDP) 40–60W (configurable)"): a thermal-design claim with no
-// default, cited to a2_product_page_authority. It is NOT the range of power limits the driver lets you set.
-// The SETTABLE power-limit range is per-device and per-driver: on srv14/butch the 595.91.07 driver reports
-// min 35 / default 60 / max 60 W (nvidia-smi -q -d POWER, 2026-11-10) -- the 35 W floor is BELOW this
-// catalog's 40 W TDP minimum because those are different measurements, so they do not contradict once
-// distinguished. The cap-admission check (gunbc.serving.gpu_power_state_policy admit_gpu_cap_against) reads
-// the DEVICE observation (gunbc.fleet.gpu_device_observation power_min/max/default/current_limit_watts), so a
-// 35 W cap is admitted by the observation, not by this envelope; the envelope only sizes cooling. Earlier
-// prose in this file and in product.printed_chassis.group_duct conflated the two ("lowest settable cap is
-// 40 W") and is corrected to say so.
 data nvidia_a2_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
   vendor: nvidia,
   model: "A2",
@@ -91,44 +73,14 @@ data nvidia_a2_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
 
 data nvidia_a2_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_a2_board_facts)
 
-// Every board this module declares, in declaration order: the roster test.claim.gpu_board_catalog_witness
-// requires to be admitted, and this module's model-scope subject.
 data nvidia_a2_board_catalogs: List<GpuBoardAdmission> = [nvidia_a2_board_catalog]
 
-// ═══ THE CARD'S MECHANICAL ROW (extdeps.gpu.passive_card_row CardRow) ═══
-//
-// The product page above states 40-60 W configurable with no default; the brief below is the finer
-// document and states the default (60 W), which is the figure a duct is sized for.
-// NVIDIA A2 Tensor Core GPU, product brief PB-10727-001_v02 (March 18, 2022), fetched 2026-10-29 from
-// NVIDIA's own server (the A2 product page links it), sha256
-// 17c7938109972cde09dc673a70e3e064555d848d4b241bece791a2138a688b78. The 2026-10-26 probe missed it
-// because it tried a different path. v02's change history touches only Secure Boot, the root of trust
-// and the environmental table; the figures below are unchanged from v01 (a distributor copy of v01,
-// sha256 9c80fef97fcf0595c50488391ba2f0cbb31aab2d8bfadfebc138ca9c0cfcb2d5, reads the same). Read from
-// the text layer and from Figures 3 and 4 rendered:
-//   Overview: "a half-height (low profile), half-length, single slot card ... a 60 W maximum power
-//     limit ... a passively cooled card ... that requires system airflow".
-//   Table 1: total board power 60 W default, 60 W maximum, 40 W minimum; thermal solution Passive;
-//     mechanical form factor HHHL-SS; physical x8 PCIe lanes. Full-height and half-height brackets are
-//     both listed by weight. (NVIDIA's 40 W "minimum" is a total-board-power / TDP floor, the same
-//     envelope as the product page's 40-60 W; it is NOT the driver's lowest SETTABLE power limit, which
-//     the 595.91.07 driver on srv14/butch reports as 35 W (nvidia-smi -q -d POWER, 2026-11-10) -- a lower
-//     settable limit than NVIDIA's quoted TDP floor, and the fact the cap-admission path reads. Do not
-//     read this 40 W as a settable floor; see the reconciling note above nvidia_a2_board_facts.)
-//   Airflow Direction Support: a bidirectional heat sink, left-to-right or right-to-left. No CFM.
-//   Figure 3 (full-height bracket) and Figure 4 (low-profile bracket): height 68.90; length (167.64),
-//     a reference dimension, from the bracket's inner mounting face; "nominal dimensions are shown".
-//   The brief has no power-connector section, Table 1 lists no auxiliary input, and neither figure
-//     draws one: the card is powered from the slot.
 data a2_product_brief_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "www.nvidia.com/content/dam/en-zz/solutions/data-center/a2/pdf/a2-product-brief.pdf" }
 }
 
 data a2_brief_standing: CitedFigureStanding = CitedToAuthority { authority: a2_product_brief_authority }
 
-// EVERY STANDING THIS MODULE DECLARES. HAND-MAINTAINED: add a standing here when you declare one, and
-// join this list into gunbc.fleet.gpu_declared_figures_standing::declared_gpu_standing_rows -- see that
-// function's comment for the two hand-maintained levels and the trigger (extdeps.gpu.amd is the worked example).
 data nvidia_a2_declared_figure_standings: List<CitedFigureStanding> = [
   a2_brief_standing,
 ]

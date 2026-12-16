@@ -55,11 +55,18 @@ pub fn observed_receipt_ref(observed: Rc<ObservedReceipt>) -> Rc<DeclarationRef>
 
 pub fn cited_figure_read_obligation(standing: Rc<CitedFigureStanding>) -> Option<String> {
     match (*standing.clone()).clone() {
-        CitedFigureStanding::CitedToAuthority { authority: _, .. } => std::option::Option::None,
-        CitedFigureStanding::TranscribedUncited {
-            read_obligation: o, ..
+        crate::extdeps_external_authority::CitedFigureStanding::CitedToAuthority {
+            authority: _,
+            ..
+        } => std::option::Option::None,
+        crate::extdeps_external_authority::CitedFigureStanding::TranscribedUncited {
+            read_obligation: o,
+            ..
         } => Some(o.clone()),
-        CitedFigureStanding::ObservedByReceipt { observed: _, .. } => std::option::Option::None,
+        crate::extdeps_external_authority::CitedFigureStanding::ObservedByReceipt {
+            observed: _,
+            ..
+        } => std::option::Option::None,
     }
 }
 
@@ -67,15 +74,6 @@ pub fn external_model_scope_law() -> String {
     thread_local! {
         static CACHED: String = {
             "gunbc.design_argument::external_upstreams 'External upstream decomposition' (operator verdicts on gunbc#7556 and gunbc#7571): 'one concept, one authority' unifies a shared interface or formal shape; it does not merge independently governed entities that inhabit that shape. Each independently versioned upstream product, implementation, engine, vendor, or specification has its own extdeps module authority, declared as one ExternalModelScope per module: ONE subject, one-or-more citations. A subject can have several citations; a module cannot silently have several independently governed subjects. A generic hub may define or re-export agnostic shapes but may not enumerate concrete products, dispatch among their authorities, carry product-specific version rows, or store consumer coverage state. Observations produced by this repository are receipts in the observing product/workflow layer (downstream), never 'Unobserved' properties authored inside an upstream module.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
-pub fn external_subject_symbolic_identity_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "Subject identity is SYMBOLIC, never a name string (operator verdict on gunbc#7571, 2026-08-01, closing the string-spelling fork an earlier revision opened: 'Chromium' / 'chromium' / 'The Chromium Projects' were distinct subjects, and a scope restated a legal name its own module already declared). ExternalSubjectRef carries a DeclarationRef to the subject's one declaration — e.g. extdeps.vendor.microsoft's scope points at its existing 'microsoft' Vendor declaration rather than repeating 'Microsoft Corporation'. The same gunbc.design_argument::single_authority cite-the-symbol rule that moved FactCitation.fact off prose applies to every identity this carrier holds.".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())

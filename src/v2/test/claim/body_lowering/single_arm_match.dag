@@ -14,14 +14,6 @@ import v2.test.claim.body_lowering.normalize_outcome_helpers {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Cause D: a match with exactly one arm was refused because the empty comma-list Repeat
-// tail was navigated as a missing arm. Two-or-more arms already accepted. Zero-arm match
-// now lowers (Never eliminator); inhabited empty match is refused at infer exhaustiveness.
-//
-// `match t { }` does not reach that red: the brace is taken as a record on the ident
-// scrutinee, so parse refuses before body-lowering. `match (t) { }` is the empty arm
-// list.
-
 fn normalize_outcome(src: String) -> String {
   body_lowering_normalize_outcome(src: src, file: ^single_arm_match_subject)
 }
@@ -68,8 +60,6 @@ test fn zero_arm_match_lowers_holds() -> Bool {
   }
 }
 
-// Nullary and pure, enrolled WARM in v2.workflow.floor_pure_producer_share: the parse and normalize
-// are paid once and the claim is charged only the admitted route it names.
 fn three_arm_subject() -> ReferenceConservationSubject {
   conservation_subject_of_text(path: "single_arm_match_subject", text: src_three_arm_accepts)
 }

@@ -36,11 +36,6 @@ import gunbc.auth.session {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE WITNESS for the session authority (lane A3): a session is minted only from a verified
-// Google verdict bound to a live login transaction, the session carries the verdict-sealed
-// principal (no caller seats a session on any other principal), the CSRF proof is separate from
-// the cookie facts, and the cookie attributes are the ruling's spelled set.
-
 fn witness_claims(nonce: NonEmptyStr?) -> OidcIdTokenClaims {
   OidcIdTokenClaims {
     issuer: JwtUriString { value: "https://accounts.google.com" as NonEmptyStr, scheme: "https" as NonEmptyStr },
@@ -59,8 +54,6 @@ fn witness_claims(nonce: NonEmptyStr?) -> OidcIdTokenClaims {
   }
 }
 
-// THE PICTURE-CARRYING CLAIMS, the avatar-lane control: the same verified identity with the
-// profile picture claim aboard (the shape Google's ID token carries under the profile scope).
 fn witness_claims_with_picture(nonce: NonEmptyStr?) -> OidcIdTokenClaims {
   OidcIdTokenClaims {
     issuer: JwtUriString { value: "https://accounts.google.com" as NonEmptyStr, scheme: "https" as NonEmptyStr },
@@ -98,9 +91,6 @@ fn witness_verdict(nonce: NonEmptyStr?) -> OidcIdTokenVerdict {
   )
 }
 
-// THE PICTURE-CARRYING VERDICT, the avatar lane's positive control: the same policy fold over
-// the picture-carrying claims — the picture is a standard-claims fact the verdict never gates
-// on, so the verified arm carries it through unchanged.
 fn witness_verdict_with_picture(nonce: NonEmptyStr?) -> OidcIdTokenVerdict {
   verify_oidc_id_token(
     claims: witness_claims_with_picture(nonce: nonce),
@@ -120,8 +110,6 @@ fn witness_verdict_with_picture(nonce: NonEmptyStr?) -> OidcIdTokenVerdict {
   )
 }
 
-// A REFUSED VERDICT, produced by the real fold: the hd claim is missing, so the verdict refuses
-// without any hand-built refusal value.
 fn witness_refused_verdict() -> OidcIdTokenVerdict {
   verify_oidc_id_token(
     claims: OidcIdTokenClaims {
@@ -166,7 +154,6 @@ fn witness_transaction(nonce: NonEmptyStr, expires_at: String) -> OidcLoginTrans
   }
 }
 
-// THE ADMITTED WRAPPER (the session mint's roster names this decl).
 fn witness_mint_session(
   verdict: OidcIdTokenVerdict,
   transaction: OidcLoginTransaction,
@@ -186,8 +173,6 @@ fn witness_mint_session(
   )
 }
 
-// THE POSITIVE CONTROL: a verified verdict bound to a live transaction mints a session on the
-// verdict-sealed principal, with the Google OIDC method, the client, and the CSRF token aboard.
 test fn a_verified_login_mints_a_session_on_the_verdict_principal() -> Bool {
   match witness_mint_session(
     verdict: witness_verdict(nonce: Present { value: "nonce-abc" as NonEmptyStr }),
@@ -212,7 +197,6 @@ test fn a_verified_login_mints_a_session_on_the_verdict_principal() -> Bool {
   }
 }
 
-// A REFUSED VERDICT MINTS NO SESSION.
 test fn a_refused_verdict_mints_no_session() -> Bool {
   match witness_mint_session(
     verdict: witness_refused_verdict(),
@@ -227,11 +211,6 @@ test fn a_refused_verdict_mints_no_session() -> Bool {
   }
 }
 
-// THE PROFILE PROJECTION RIDES THE MINT FROM THE VERIFIED CLAIMS: a token carrying a picture
-// seats a session whose profile projects it; a token without one seats a session whose profile
-// projects none — and the principal is byte-identical either way, because the picture is a
-// MUTABLE PROJECTION, never an identity input (the session mint reads it from the verified
-// claims inside the seal; there is no picture parameter anywhere).
 test fn the_minted_session_carries_the_picture_from_the_verified_claims() -> Bool {
   match witness_mint_session(
     verdict: witness_verdict_with_picture(nonce: Present { value: "nonce-abc" as NonEmptyStr }),
@@ -265,8 +244,6 @@ test fn the_minted_session_carries_the_picture_from_the_verified_claims() -> Boo
     }
 }
 
-// THE TRANSACTION ARMS: an expired transaction refuses before any session exists; a nonce the
-// token did not answer refuses with both sides named.
 test fn an_expired_transaction_refuses_before_any_session_exists() -> Bool {
   match witness_mint_session(
     verdict: witness_verdict(nonce: Present { value: "nonce-abc" as NonEmptyStr }),
@@ -296,7 +273,6 @@ test fn a_nonce_the_token_did_not_answer_refuses() -> Bool {
   }
 }
 
-// SESSION LIFETIME: the bounded expiry is a total fold over the model's clock string.
 test fn a_session_expires_at_its_bound() -> Bool {
   match witness_mint_session(
     verdict: witness_verdict(nonce: Present { value: "nonce-abc" as NonEmptyStr }),
@@ -312,8 +288,6 @@ test fn a_session_expires_at_its_bound() -> Bool {
   }
 }
 
-// THE CSRF PROOF IS SEPARATE FROM THE COOKIE FACTS: an exact presentation admits; absent and
-// mismatched refuse with different causes; an empty presentation is absent, never a match.
 test fn the_csrf_proof_admits_exactly_and_refuses_absent_and_mismatch() -> Bool {
   match witness_mint_session(
     verdict: witness_verdict(nonce: Present { value: "nonce-abc" as NonEmptyStr }),
@@ -337,7 +311,6 @@ test fn the_csrf_proof_admits_exactly_and_refuses_absent_and_mismatch() -> Bool 
   }
 }
 
-// THE COOKIE ATTRIBUTES are the ruling's spelled set, as data a realization must emit verbatim.
 test fn the_cookie_attributes_are_the_rulings_spelled_set() -> Bool {
   session_cookie_secure == true
     && session_cookie_http_only == true
@@ -345,16 +318,6 @@ test fn the_cookie_attributes_are_the_rulings_spelled_set() -> Bool {
     && (session_cookie_path as String) == "/"
 }
 
-// ── The cookie channel (lane A3 frontier 1) ────────────────────────────────────────────────────
-
-// THE WIRE COOKIE IS THE ONLY COOKIE FACT: the store holds sessions keyed by the opaque id, and
-// the id is what crosses the wire. These controls drive the parse (pure syntax) and the standing
-// fold (pure over the store's three-valued answer); the store's filesystem realization is
-// substrate, witnessed by the live seam rather than here.
-
-// THE INBOUND PARSE distinguishes a present id from an absent one and from malformed spellings:
-// an empty value, a character outside RFC 6265's cookie-octet set, and a duplicate session
-// cookie are three Malformed arms with their own causes — never silently NotPresent.
 test fn the_cookie_parse_admits_a_present_id_and_refuses_malformed_spellings() -> Bool {
   match session_cookie_id_of_header(cookie_header: "gunbc_session=abc-123") {
     SessionCookieIdParsed { session_id } => (session_id as String) == "abc-123"
@@ -380,12 +343,6 @@ test fn the_cookie_parse_admits_a_present_id_and_refuses_malformed_spellings() -
     }
 }
 
-// THE STANDING FOLD KEEPS EVERY NON-VALID ARM DISTINCT: unknown (the forged-cookie arm: the id
-// names no session the store holds), unread, malformed, and the valid/expired split each survive
-// the fold as their own constructor, because each names a different remedy. Absent is decided
-// before any store exists, by the cookie parse the test above drives (an empty header is
-// SessionCookieIdNotPresent); the header-taking fold that once answered it beside the seam had
-// no production consumer and is deleted.
 test fn the_standing_fold_keeps_absent_unknown_unread_and_expired_distinct() -> Bool {
   match session_cookie_standing_of_store_result(
       lookup: SessionStoreUnknown { session_id: "forged" as NonEmptyStr },
@@ -434,9 +391,6 @@ test fn the_standing_fold_keeps_absent_unknown_unread_and_expired_distinct() -> 
     }
 }
 
-// THE SESSION FILE CODEC round-trips the whole session record through its JSON spelling, so a
-// file written by one login decodes to the same session the next request decides over — and a
-// file missing a member refuses with the member named, never a fabricated partial session.
 test fn the_session_file_codec_round_trips_and_refuses_with_the_member_named() -> Bool {
   match witness_mint_session(
     verdict: witness_verdict(nonce: Present { value: "nonce-abc" as NonEmptyStr }),
@@ -473,23 +427,12 @@ test fn the_session_file_codec_round_trips_and_refuses_with_the_member_named() -
     }
 }
 
-// THE PRE-PROJECTION FILE, the backward-compatibility control: every member the session record
-// requires, spelled the v1 way, with NO picture member — the shape every live session file
-// carried before the avatar projection landed.
 data witness_session_file_without_picture: String = "{\"schema\":\"gunbc-auth-session/v1\",\"session_id\":\"old-session\",\"principal\":\"principal:google-oidc/accounts/sub-123\",\"authenticated_at\":\"2026-09-25T00:00:00Z\",\"expires_at\":\"2026-09-25T12:00:00Z\",\"auth_method\":\"google-oidc\",\"client\":\"tracker-web\",\"csrf\":\"csrf-old\"}"
 
-// THE MALFORMED-PICTURE FILE: the projection landed but the picture member is not an http/https
-// Uri spelling — a located refusal naming the member, never a silently dropped fact.
 data witness_session_file_with_malformed_picture: String = "{\"schema\":\"gunbc-auth-session/v1\",\"session_id\":\"old-session\",\"principal\":\"principal:google-oidc/accounts/sub-123\",\"authenticated_at\":\"2026-09-25T00:00:00Z\",\"expires_at\":\"2026-09-25T12:00:00Z\",\"auth_method\":\"google-oidc\",\"client\":\"tracker-web\",\"csrf\":\"csrf-old\",\"picture\":\"not-a-uri\"}"
 
-// THE EMPTY-NAME FILE: the projection landed but the name member is present and empty — a
-// spelling the mint never writes, so a located refusal naming the member.
 data witness_session_file_with_empty_name: String = "{\"schema\":\"gunbc-auth-session/v1\",\"session_id\":\"old-session\",\"principal\":\"principal:google-oidc/accounts/sub-123\",\"authenticated_at\":\"2026-09-25T00:00:00Z\",\"expires_at\":\"2026-09-25T12:00:00Z\",\"auth_method\":\"google-oidc\",\"client\":\"tracker-web\",\"csrf\":\"csrf-old\",\"name\":\"\"}"
 
-// THE PROFILE'S DURABLE SPELLING: the codec round-trips the OPTIONAL picture and name members;
-// a file written before the projection landed decodes to a projection-less profile rather
-// than a malformed file — the projection never forces a re-login; and a member of a spelling
-// the mint never writes refuses with the member named.
 test fn the_session_file_codec_round_trips_the_optional_picture_member() -> Bool {
   match witness_mint_session(
     verdict: witness_verdict_with_picture(nonce: Present { value: "nonce-abc" as NonEmptyStr }),
@@ -548,9 +491,6 @@ test fn the_session_file_codec_round_trips_the_optional_picture_member() -> Bool
     }
 }
 
-// THE OUTBOUND Set-Cookie LINE spells the ruling's attributes from the data rows — Secure,
-// HttpOnly, SameSite=Lax, path-bound, bounded lifetime — and the logout clearing line zeroes the
-// lifetime so the browser drops the cookie.
 test fn the_set_cookie_lines_spell_the_ruling_attributes() -> Bool {
   let line = set_cookie_value(cookie: session_cookie_set_cookie(session_id: "abc-123" as NonEmptyStr, max_age_seconds: 43200))
   let cleared = set_cookie_value(cookie: session_cookie_clear())

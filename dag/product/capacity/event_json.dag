@@ -10,20 +10,6 @@ import extdeps.languages.json.parse {
 }
 import product.capacity.event_chain { PartitionId, EventId, ChainEvent, EventDecode, EventDecoded, EventUndecodable }
 
-// ── THE ENVELOPE ON THE WIRE, ONCE, FOR EVERY PARTITION KIND ────────────────────────────────────
-//
-// A chain event is an envelope -- schema, partition, parent, recorded_at, actor -- around a
-// payload the partition kind owns. The pool events were the first kind and their codec spelled
-// the envelope inline; the pair-serving authority partition (gunbc.spark.pair_serving_authority_log)
-// is the second, and a second inline spelling would be the envelope written twice with nothing
-// keeping the two agreeing (gunbc.design_argument::minimize_redundancy). So the envelope is encoded and decoded HERE for any
-// payload, and a kind supplies only its schema word, its kind word and its members -- the three
-// things that are actually about it.
-//
-// THE WIRE IS THE EVENT'S CANONICAL TEXT AND NOTHING ELSE. The id is not inside it: the store's
-// content address of these bytes IS the id, so carrying it inside would make the bytes depend on
-// their own hash.
-
 fn chain_event_json<P>(schema: String, e: ChainEvent<P>, kind: String, members: List<JsonKeyValue>) -> JsonValue {
   json_object(members: concat([
     json_kv(key: "schema", value: json_string(s: schema)),
@@ -70,11 +56,6 @@ fn member_nat(doc: JsonValue, key: String) -> Nat? {
   }
 }
 
-// THE ENVELOPE IS READ ONCE. One walk over the members every event carries -- schema, partition,
-// parent (the empty string is "no parent"), recorded_at, actor, kind -- answers the envelope with
-// the kind word as its payload, the schema word beside it and the document for a payload decoder.
-// Both decoders below consume this and nothing else spells the envelope: a member added here is
-// added for every reader (gunbc.design_argument::minimize_redundancy).
 type EnvelopeRead
   = EnvelopeReadAt { schema: String, doc: JsonValue, event: ChainEvent<String> }
   | EnvelopeUnreadable { reason: String }
@@ -113,10 +94,6 @@ fn chain_envelope_read(text: String) -> EnvelopeRead {
   }
 }
 
-// THE DECODE, generic in the payload: the envelope is read once and the kind word and document are
-// handed to the payload's own decoder, which answers a payload or nothing. A schema that is not
-// this kind's, a missing envelope member, or a payload that did not decode are each a typed
-// refusal naming what was missing -- never a skipped event.
 fn chain_event_decode<P>(text: String, schema: String, kind_decode: fn(JsonValue, String) -> P?) -> EventDecode<P> {
   match chain_envelope_read(text: text) {
     EnvelopeUnreadable { reason: why } => EventUndecodable { reason: why }
@@ -133,11 +110,6 @@ fn chain_event_decode<P>(text: String, schema: String, kind_decode: fn(JsonValue
   }
 }
 
-// THE ENVELOPE ALONE, FOR ANY SCHEMA: the same read without the schema check and with the kind word
-// as the payload. A reader that only needs the chain's shape -- the parent links of a partition
-// whose payload family it does not select, as the event-ref backfill does over every live
-// partition -- reads envelopes and nothing else; it decides nothing from a payload it did not
-// decode.
 fn chain_envelope_decode(text: String) -> EventDecode<String> {
   match chain_envelope_read(text: text) {
     EnvelopeUnreadable { reason: why } => EventUndecodable { reason: why }

@@ -35,17 +35,6 @@ import std.fabric_blob {
 }
 import gunbc.fabric.fabric_blob_placement { fabric_cache_blob_key, fabric_cache_object_bound, fabric_workspace_chunk_key, fabric_workspace_object_bound }
 
-// THE FABRIC'S BLOBS OVER R2, IN PROCESS: std.fabric_blob's put and get bound to a bucket purpose's
-// placement (gunbc.cloudflare.r2_origin: FabricCacheBlobs for the cache, FabricWorkspace for workspace
-// chunks) and carried by gunbc.cloudflare.
-// r2_staged_transfer, the transfer the durable origin uses too. It adds what is the blob plane's:
-// the object key an address derives (gunbc.fabric.fabric_blob_placement), the direction's
-// credential, the size bound, and the reading every fetched byte is minted into. It never mints an
-// OriginReading -- that carrier is the durable origin's alone.
-//
-// THE PUT IS CREATE-ONLY BY THE PURPOSE'S ADMISSION. An occupied address answers Occupied, never
-// Stored: whether the occupant holds the same bytes is a READ, which the publisher performs.
-
 type FabricBlobDirection
   = FabricBlobReadDirection
   | FabricBlobWriteDirection
@@ -61,8 +50,6 @@ fn fabric_blob_credential(direction: FabricBlobDirection, read: OriginCredential
   }
 }
 
-// PURE OVER THE STANDING, so every refusal arm is reachable from a supplied value. The refusal names
-// the bucket purpose, so a cache refusal and a workspace refusal are told apart by what they say.
 fn resolve_fabric_blob_target_under(direction: FabricBlobDirection, key: NonEmptyStr, standing: R2OriginStanding) -> FabricBlobTarget {
   match fleet_cloudflare_account_standing() {
     CloudflareAccountUnallocated { company: _, intervention: intervention } =>
@@ -99,8 +86,6 @@ fn resolve_fabric_blob_target(direction: FabricBlobDirection, key: NonEmptyStr, 
   resolve_fabric_blob_target_under(direction: direction, key: key, standing: bucket_purpose_origin_standing(purpose: purpose))
 }
 
-// THE PUT'S WHOLE ANSWER: the blob plane's verdict (a coproduct -- a carrier step, or a local
-// precondition refusal beside it) and the write credential's custody, two facts.
 type FabricBlobPutResult {
   verdict: FabricBlobPutVerdict
   credential: WriteCredentialCustody
@@ -120,19 +105,13 @@ fn fabric_blob_put_result_of(address: FabricBlobAddress, put: R2Put) -> FabricBl
   }
 }
 
-// THE PUT: the plan first (an object over the bound never reaches the network), then the target.
 fn put_fabric_blob(address: FabricBlobAddress, reading: FabricBlobReading, key: NonEmptyStr, bound: ByteSize, purpose: BucketPurpose, token_source: AccessTokenSource) -> FabricBlobPutResult {
   match fabric_blob_put_plan(address: address, reading: reading, bound: bound) {
     FabricBlobPutTooLarge { address: a, size: size, bound: b } =>
-      // Over the bound is decided by the plan LOCAL to this call: the object never reaches the network,
-      // and re-sending the same bytes can only fail the same check. A local precondition, not a send.
       FabricBlobPutResult { verdict: fabric_blob_verdict_of_over_bound(address: a, size: size, bound: b), credential: WriteCredentialShredded }
     FabricBlobPutAdmitted { address: a, reading: r } =>
       match resolve_fabric_blob_target(direction: FabricBlobWriteDirection, key: key, purpose: purpose) {
         FabricBlobTargetRefused { cause: cause } =>
-          // The target resolution refused before any request was constructed: no request was sent, so
-          // this is NOT a ProvenNotSent delivery (which would license a re-send of a create that cannot
-          // be signed). It is a local precondition refused, beside the carrier.
           FabricBlobPutResult { verdict: fabric_blob_verdict_of_target_refused(address: a, cause: cause), credential: WriteCredentialShredded }
         FabricBlobTargetReady { target: target } =>
           fabric_blob_put_result_of(address: a, put: r2_put_staged_file(target: target, local_path: fabric_blob_reading_path(reading: r) as FilePath, token_source: token_source))
@@ -140,12 +119,6 @@ fn put_fabric_blob(address: FabricBlobAddress, reading: FabricBlobReading, key: 
   }
 }
 
-// THE GET'S WHOLE ANSWER: the blob plane's verdict and what became of the staging directory, two
-// facts, as FabricBlobPutResult carries the credential's custody beside its verdict. Every arm that
-// hands no bytes over has already discharged its directory (released by the transfer, or released
-// here when the staged bytes could not be read), and says how. A fetched blob's reading POINTS INTO
-// its directory, so that directory is held for the consumer, who discharges it with
-// release_fabric_blob_staging once it has used the bytes -- the obligation is carried, never dropped.
 type FabricBlobStaging
   = FabricBlobStagingDischarged { custody: R2StagingCustody }
   | FabricBlobStagingHeld { dir: NonEmptyStr }
@@ -162,12 +135,6 @@ fn release_fabric_blob_staging(staging: FabricBlobStaging) -> R2StagingCustody {
   }
 }
 
-// THE GET. The transfer stages the bytes in a directory it minted; they are read there and returned
-// with their reading. What the bytes MEAN is the consumer's to verify (a build pack's manifest, a
-// workspace chunk's own address). A store that answered and refused is FabricBlobStoreRefused; no
-// answer is FabricBlobStoreUnreachable; a local failure (no transport, no private directory, the
-// credential not placed or not shredded) is FabricBlobStagingFailed, so a local disk or staging
-// fault is never attributed to the store.
 fn get_fabric_blob(address: FabricBlobAddress, key: NonEmptyStr, purpose: BucketPurpose, token_source: AccessTokenSource) -> FabricBlobGetResult {
   match resolve_fabric_blob_target(direction: FabricBlobReadDirection, key: key, purpose: purpose) {
     FabricBlobTargetRefused { cause: cause } =>

@@ -213,10 +213,6 @@ fn bash_fold_word_compound_productions() -> List<FormalProduction> {
   ]
 }
 
-// The word kinds the grammar admits as words in their own right. A quoted
-// variable is not one of them: `"$X"` is `double_quoted_word` over one
-// `var_bare_word`, so it arrives through the double-quoted row and nothing here
-// has to know that variables exist.
 fn bash_fold_word_leaf_productions() -> List<FormalProduction> {
   [
     grammar_formal_production(
@@ -686,9 +682,6 @@ fn bash_fold_list_stmt_productions() -> List<FormalProduction> {
 fn bash_fold_formal_productions() -> List<FormalProduction> {
   list_append(
     bash_fold_base_formal_productions(),
-    // The srv1 boot-path constructs: function definition, case, array
-    // assignment / "${A[@]}", comment, for loop, brace group, and the four new
-    // word kinds. One grammar, read in both directions.
     bash_fold_new_construct_productions()
   )
 }
@@ -734,13 +727,6 @@ fn bash_fold_base_formal_productions() -> List<FormalProduction> {
   )
 }
 
-// THE FOLD'S GRAMMAR IS ONE VALUE, BUILT ONCE AND CARRIED TO EVERY LEAF. The production catalog,
-// its encoding as a catalog node, the lex rules and the emit transforms are the same for every word
-// and command this fold serializes; only the relation row depends on the emitted node. Rebuilding
-// them inside each leaf re-derived a constant once per command, so the cost of a script grew with
-// its command count rather than its bytes (re-derive with claim_batch eval_steps over
-// gunbc.live_deploy.emit approval_broker_dark_install_script). Declared once here, a leaf's own work
-// is the row and the serialization of its tokens.
 data bash_fold_formal_production_catalog: List<FormalProduction> = bash_fold_formal_productions()
 
 data bash_fold_formal_production_catalog_node: Node = formal_productions_catalog_to_node(
@@ -770,10 +756,6 @@ fn bash_fold_translation_rules_node_for_row(row: Node, rule_name: Symbol) -> Nod
   }
 }
 
-// THE SERIALIZER'S RECURSION BUDGET FOR ONE ROW'S RULES, from the carried catalog count. It is the
-// subtree count of bash_fold_translation_rules_node_for_row(row) -- the rules root, the catalog node
-// and the row -- which this module builds and so can count without walking the catalog per leaf;
-// test.claim.bash_command_fold_carried_catalog pins the two equal over real rows.
 data bash_fold_formal_production_catalog_subtree_count: Int = node_subtree_count(
   n: bash_fold_formal_production_catalog_node
 )
@@ -797,8 +779,6 @@ data bash_fold_stmt_kind_sentinel: String = "\u{0002}"
 data bash_fold_word_lit_sentinel: String = "\u{0000}"
 data bash_fold_word_concat_sentinel: String = "\u{0003}"
 data bash_fold_word_cmdsubst_sentinel: String = "\u{0004}"
-// The four word kinds this lane gained for the srv1 boot path, sentinelled the
-// same way: a kind marker that can never occur in emitted shell.
 data bash_fold_word_bare_sentinel: String = "\u{0005}"
 data bash_fold_word_array_expansion_sentinel: String = "\u{0006}"
 data bash_fold_word_param_error_sentinel: String = "\u{0007}"
@@ -809,19 +789,8 @@ data bash_fold_word_quoted_text_sentinel: String = "\u{000B}"
 data bash_fold_word_var_bare_sentinel: String = "\u{000C}"
 data bash_fold_word_test_operator_sentinel: String = "\u{000D}"
 
-// The exit-status parameter's kind token. Bash manual, node "Special Parameters":
-// `$?` expands to the exit status of the most recently executed foreground pipeline.
-// It gets its own kind because it is not a name: bash_build_is_name refuses `?`, and
-// the variable row must keep refusing it -- there is no variable called `?`, and a
-// `"$?"` spelled through the variable row would be a claim that there is.
 data bash_fold_word_exit_status_sentinel: String = "\u{000E}"
 
-// A single-quoted inert word. Unlike quoted_text (the double-quoted word's interior),
-// this word carries its OWN single quotes: the row spells the quotes as terminals and
-// the body through the free slot, so one declaration spells emit and ingest. The
-// constructor refuses every character single quoting would not pass through unchanged
-// (quote, backquote, backslash, newline, bang), which makes an embedded JSON program --
-// a jq filter, a JWT body, an HTTP header value with spaces -- provably inert.
 data bash_fold_word_single_quoted_sentinel: String = "\u{000F}"
 
 fn bash_fold_lex_rules() -> LexRuleSet {
@@ -865,10 +834,6 @@ fn bash_fold_lex_rules() -> LexRuleSet {
       bash_fold_lex_rule(token_class: ^bash_fold_redir_stderr_to_file, text: " 2> "),
       bash_fold_lex_rule(token_class: ^bash_fold_redir_append_to_file, text: " >> "),
       bash_fold_lex_rule(token_class: ^bash_fold_redir_from_file, text: " < "),
-      // The constructs this lane gained for the srv1 boot path. The case and
-      // loop keyword texts are the shared bash_kw_*_text rows of
-      // v2.extdeps.languages.bash — the same rows the ingest-only classes read,
-      // so there is one spelling of each in the tree.
       bash_fold_lex_rule(token_class: ^bash_token_func_paren_open, text: bash_kw_func_paren_open_text),
       bash_fold_lex_rule(token_class: ^bash_token_func_paren_close, text: bash_kw_func_paren_close_text),
       bash_fold_lex_rule(token_class: ^bash_token_brace_group_open, text: bash_kw_brace_group_open_text),
@@ -899,14 +864,6 @@ fn bash_fold_lex_rules() -> LexRuleSet {
 fn bash_fold_lex() -> LexRules {
   ModeledLexRules { root: bash_fold_lex_rules() }
 }
-
-// INGEST-direction lex view. gunbc.design_argument::closed_grounded_substrate asymmetry — ingest RECOGNIZES a superset of what emit PRODUCES.
-// Recognized-but-UNMODELED control keywords (no production); presence marks an incompletely-modeled
-// control form => AmbiguousParse, never Violation. Emit set (bash_fold_lex_rules) UNCHANGED so emit
-// stays byte-identical. Word boundaries ride the spelling (trailing/leading space; done/esac
-// terminal; do carries a REQUIRED leading space so at the d of done its spelling is never a prefix
-// candidate — do and done do not collide at one start position, so no maximal-munch arbitration is
-// needed). newline reuses existing separator class bash_token_orch_seq_newline (bash.dag:1184).
 
 fn bash_ingest_only_lex_rules() -> LexRuleSet {
   LexRuleSet {
@@ -963,9 +920,6 @@ fn bash_fold_binding_spellings() -> Map<Symbol, String> {
   map_insert(empty_map(), ^bash_fold_word_kind_lit, "")
 }
 
-// THE TARGET MODEL OF ONE ALREADY-DERIVED ROW. The serialize source and the translation rules are
-// both spelled from the row the caller holds, so the row is derived once per leaf rather than once
-// per consumer of it.
 fn bash_fold_target_model_for_row(
   row: Node,
   source_literal: Symbol,
@@ -1213,14 +1167,6 @@ fn bash_fold_pipe_wrong_target_model_witness() -> Witness<TargetModel> {
   )
 }
 
-// ───────────────────────────────────────────────────────────────────────────
-// The four srv1 boot-path constructs, as GRAMMAR ROWS. Each is one production
-// for its own lhs and one for ^bash_production_fold_operand, so a statement of
-// this shape is reachable wherever the fold accepts an operand. The rule texts
-// are the bash_kw_*_text rows of v2.extdeps.languages.bash — the same rows the
-// ingest-only lexical classes above read.
-// ───────────────────────────────────────────────────────────────────────────
-
 fn bash_fold_function_def_production() -> FormalProduction {
   grammar_formal_production(
     lhs: ^bash_production_fold_function_def,
@@ -1251,7 +1197,6 @@ fn bash_fold_operand_function_def_production() -> FormalProduction {
   )
 }
 
-// A statement that IS a list: kind tag, then the same stmt_list a brace group wraps.
 fn bash_fold_seq_production() -> FormalProduction {
   grammar_formal_production(
     lhs: ^bash_production_fold_seq,
@@ -1343,9 +1288,6 @@ fn bash_fold_operand_case_production() -> FormalProduction {
   )
 }
 
-// A case arm, block form: pattern on the 'case' line, body at its own indent,
-// ';;' closing the arm on its own line. Bash manual, node "Bash Conditional
-// Expressions": [ [(] pattern [| pattern] command-list ;; ].
 fn bash_fold_case_clause_block_production() -> FormalProduction {
   grammar_formal_production(
     lhs: ^bash_production_fold_case_clause_block,
@@ -1374,9 +1316,6 @@ fn bash_fold_case_clause_inline_production() -> FormalProduction {
   )
 }
 
-// The arm body is a command list. Bash manual, node "Lists": commands are
-// separated by ';' or a newline, which is why the block arm and the inline arm
-// are two spellings of one grammar shape rather than two constructs.
 fn bash_fold_case_clause_body_productions() -> List<FormalProduction> {
   [
     grammar_formal_production(
@@ -1438,8 +1377,6 @@ fn bash_fold_operand_for_production() -> FormalProduction {
   )
 }
 
-// Bash manual, node "Arrays": name=(word1 word2 …). Elements are words, so each
-// keeps its own quoting; the list shape is the same one a command's words use.
 fn bash_fold_array_assign_element_productions() -> List<FormalProduction> {
   [
     grammar_formal_production(
@@ -1469,8 +1406,6 @@ fn bash_fold_array_assign_element_productions() -> List<FormalProduction> {
   ]
 }
 
-// The four new word kinds. A leaf word is its kind sentinel plus its free text,
-// exactly as the lit and var kinds are declared above.
 fn bash_fold_bare_word_production() -> FormalProduction {
   grammar_formal_production(
     lhs: ^bash_production_fold_bare_word,
@@ -1509,9 +1444,6 @@ fn bash_fold_param_error_word_production() -> FormalProduction {
   )
 }
 
-// The numbered positional parameter: `$0` .. `$9`. Its own row, because it is not a
-// variable and not `$*`/`$@` -- three different things in the manual, and the lane
-// says so in three rows.
 fn bash_fold_positional_word_production() -> FormalProduction {
   grammar_formal_production(
     lhs: ^bash_production_fold_positional_word,
@@ -1540,16 +1472,6 @@ fn bash_fold_positional_all_word_production() -> FormalProduction {
   )
 }
 
-// THE EXIT-STATUS PARAMETER AS A WORD. Bash manual, node "Special Parameters": `$?` is
-// the status of the most recently executed foreground pipeline. The row owns the `$`
-// (the terminal below) and the node carries only the `?`, which the serializer
-// re-checks on the way out, so nothing can be spelled `$` plus arbitrary text. Its
-// reason for existing: the CI floor-attempt wrapper (dag/gunbc/ci/ci_failure_class.dag)
-// recorded the attempt's status with the VARIABLE row and the name `?`, which the checked
-// variable builder refuses -- the whole program then failed to serialize and the caller
-// silently swapped in its error-script fallback: a command never run, reporting a
-// failure. A construct the grammar cannot express must fail loudly, and it must have a
-// row to be added to.
 fn bash_fold_exit_status_word_production() -> FormalProduction {
   grammar_formal_production(
     lhs: ^bash_production_fold_exit_status_word,
@@ -1559,11 +1481,6 @@ fn bash_fold_exit_status_word_production() -> FormalProduction {
         binding: ^bash_fold_word_kind_exit_status
       ),
       grammar_formal_terminal(identity: ^bash_token_dollar),
-      // FREE, not a nonterminal occurrence: the `?` is the node's own carried text,
-      // spelled through the orchestrator's raw-token channel exactly as the positional
-      // kinds' text is (bash_fold_positional_all_word_production). Declaring it as a
-      // nonterminal makes the row unmatchable and the emitter then reports
-      // grammar_relation_production_not_found for a node that is perfectly well formed.
       grammar_formal_terminal_free(identity: ^bash_token_orch_raw)
     ]
   )
@@ -1584,9 +1501,6 @@ fn bash_fold_double_quoted_word_production() -> FormalProduction {
   )
 }
 
-// The inert text of a double-quoted word. Bash manual, node "Quotes": within
-// double quotes only '$', backquote, '"', '\' and '!' stay special, so those
-// are what the constructor refuses; the spelling itself is identity.
 fn bash_fold_quoted_text_word_production() -> FormalProduction {
   grammar_formal_production(
     lhs: ^bash_production_fold_quoted_text_word,
@@ -1600,8 +1514,6 @@ fn bash_fold_quoted_text_word_production() -> FormalProduction {
   )
 }
 
-// A JSON literal word: the same shape as the quoted-text word -- a kind token, then
-// the inert text through the free slot -- with the wider alphabet stated above.
 fn bash_fold_single_quoted_word_production() -> FormalProduction {
   grammar_formal_production(
     lhs: ^bash_production_fold_single_quoted_word,
@@ -1617,17 +1529,6 @@ fn bash_fold_single_quoted_word_production() -> FormalProduction {
   )
 }
 
-// THE BRACKET-TEST OPERATOR, AS A WORD OF ITS OWN. bash(1), node "Bash Conditional
-// Expressions", gives a conditional expression its meaning from operator tokens that are
-// NOT quoted: `[ a != b ]` tests inequality, `[ a "!=" b ]` compares the three strings and
-// is true of every pair. So the operator cannot be a quoted literal and cannot be a bare
-// word either -- the bare alphabet has no '!' at all, and widening it would let '!' into
-// every unquoted position in a script (history expansion there, and the closed set below
-// exists precisely so that does not happen). It gets its own production: a kind token,
-// then the operator text through the same free slot every other word kind uses, with the
-// text checked against the closed set by bash_build_word_test_operator on the way in and
-// by the serializer's arm on the way out. A word that is not one of the manual's operators
-// has no row and cannot be spelled by anything.
 fn bash_fold_test_operator_word_production() -> FormalProduction {
   grammar_formal_production(
     lhs: ^bash_production_fold_test_operator_word,
@@ -1671,17 +1572,10 @@ fn bash_fold_new_word_productions() -> List<FormalProduction> {
   ]
 }
 
-// The new word kinds are words: they may stand alone as a value and appear in a
-// command's word list, exactly like the lit and var kinds.
 fn bash_fold_new_word_leaf_productions() -> List<FormalProduction> {
   bash_fold_new_word_productions()
 }
 
-// A new-kind word must also stand ALONE in a command's word list, exactly as lit/var/concat/cmdsubst
-// do: the base of the left spine is 'command_words -> word'. 'new_word_leaf_productions' above is the
-// word's OWN production; these are the command_words membership leaves, the sibling of
-// bash_fold_command_words_leaf_productions. Without them a single new-kind word (and so any command or
-// function containing one) had a command_words node with no production.
 fn bash_fold_new_command_words_leaf_productions() -> List<FormalProduction> {
   [
     grammar_formal_production(
@@ -1806,8 +1700,6 @@ fn bash_fold_new_concat_parts_productions() -> List<FormalProduction> {
   ]
 }
 
-// Assignment accepts the parameter-error word as its value: IDX=${1:?usage…} is
-// an assignment whose value is a parameter expansion, not a literal.
 fn bash_fold_operand_assign_param_error_production() -> FormalProduction {
   grammar_formal_production(
     lhs: ^bash_production_fold_operand,

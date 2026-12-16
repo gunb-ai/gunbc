@@ -11,10 +11,6 @@ import extdeps.languages.json.parse {
   parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
   json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
 }
-// ONE calendar authority for the acceptance day: the day-in-month rule and the two-digit renderer used to
-// round-trip each field come from here, so the roadmap does not keep a second calendar that can disagree with the
-// one every other date in the tree reads. The day-count comparator the deleted dated rule used is NOT imported:
-// acceptances are no longer ordered against a date, they are admitted by the closed set below.
 import extdeps.units.iso8601_calendar { Iso8601CivilDate, iso8601_two_digits, iso8601_utc_instant_parts_are_valid }
 import gunbc.roadmap.roadmap_status { red_observation_holds, red_observation_validate, red_kind_parse, RedKind, RedKindOutcome, KindNamed, KindUnrecognized, RedObsBuilt, RedObsRefused, RedObservationCause, RedAtAbsent, GreenAtAbsent, RedAtMalformed, GreenAtMalformed, RedAtEqualsGreenAt, MainNamesBase, MainNamesRef, ProbeNoBase, ProbeNoRef, RedBaseMalformed, RedBaseEqualsRedAt, ProbeRefMalformed, RedObservation, RedObservedOnMain, RedProbe }
 import gunbc.roadmap.roadmap_model {
@@ -29,17 +25,8 @@ import gunbc.roadmap.roadmap_model {
 import gunbc.principal_projection {
   PrincipalRef, principal_ref_label, principal_ref_parse_label, principal_ref_eq, fabric_workflow_principal,
 }
-// THE REPLAN CRITERION CLASSIFIER reads these typed escalation sources. It matches each carrier on
-// its variant ALONE and never reads a String field to decide, so a typed plan defect is told from an
-// infrastructure-only refusal by the type (node replan-criterion-and-decision-modeled).
 import gunbc.roadmap.roadmap_submission { SubmissionReadiness, SubmissionReady, SubmissionBlocked, SubmissionNeedsContext }
 import gunbc.roadmap.roadmap_supervisor { SupervisorVerdict, VerdictContinue, VerdictSteer, VerdictPlanDefect, VerdictStuck }
-// The goal-audit source is decided from the TYPED standing (via criterion_standing / goal_audit_reconcile),
-// NOT the Bool goal_audit_approved returns -- that Bool is false for every non-approved standing, so a
-// crashed or absent audit would otherwise be read as a plan defect (the distinction this classifier exists
-// to make). Only an admitted CriterionChangesRequested meets; every no-verdict / infrastructure standing
-// (crashed, signaled, exited-without-verdict, unreadable, undecodable, running, unobserved, awaiting) and
-// a cannot-judge do NOT.
 import gunbc.roadmap.roadmap_review_role {
   CriterionStanding, CriterionApproved, CriterionChangesRequested, CriterionCannotJudge,
   CriterionUndecodable, CriterionUnreadable, CriterionReviewerRunning,
@@ -47,55 +34,15 @@ import gunbc.roadmap.roadmap_review_role {
   CriterionReviewerUnobserved, CriterionAwaitingReviewer,
 }
 
-// THE ROADMAP EVENT LOG: THE CARRIER FOR EVERYTHING ABOUT A NODE THAT HAS A PULSE. A node's contract
-// lives in the repository and changes by pull request; its judgments are receipts the belt writes;
-// but who holds it, what state it is in, what was tried and what blocked had NO carrier at all --
-// the ticket's update rows are authored in the roadmap authority, so a progress note was a merge to
-// main, and the belt's attempt state is per instance and invisible from any other host (operator,
-// 2026-09-05: "waiting for a main merge is too hard and clunky"; "make sure this is scaling in the
-// right direction, i'll be implementing this as a stateless service one day").
-//
-// WHAT SCALES, BY CONSTRUCTION RATHER THAN BY DISCIPLINE. Events are immutable values addressed by
-// the hash of their canonical bytes, so an append is idempotent: a retry, a replay or two hosts
-// recording the same fact converge on one event instead of two. Each event names the event it
-// follows, so order is CAUSAL, never wall-clock: two writers who never saw each other produce a fork,
-// and the fold reports the fork as a standing of its own rather than picking a winner by timestamp.
-// Status is a pure function of the event set, so any reader anywhere folds the same events to the
-// same answer, which is what makes a stateless service possible. Every operation is per node, so the
-// natural partition is the node id and nothing needs a global order. The transport that holds the
-// events -- a git ref today, a store or a stream later -- is a realization behind the two operations
-// gunbc.roadmap.roadmap_event_carrier names (append one event; read a node's events), never a fact
-// of the model, and nothing here knows which one is bound.
-//
-// THE HASH IS FOR IDENTITY, NOT FOR TRUST. Fnv1a64 is the structural family the substrate already
-// keys content on (std.content_hash); it makes two equal events one event. It does not make an event
-// unforgeable, and the author field is a claim the carrier's principal model must vouch for, which is
-// the carrier's obligation and is not asserted here.
-//
-// THE SCHEMA IS VERSIONED AND EVERY GENERATION READS (owner rulings 2026-09-25): v3 is the
-// current wire — authors, assignees and return_tos are EVENT PRINCIPALS (authenticated
-// principal:.../.../... spellings sealed by gunbc.principal_projection), and CommentCreated
-// carries its stable comment id and optional parent_comment. v2 (the assignment slice) and v1
-// (everything earlier) stay readable BY READ COMPATIBILITY, never a rewrite: their email strings
-// decode as LegacyEmailPrincipal — READABLE, never authorizing, NEVER auto-matched to a current
-// sub. Each event's id verifies against the canonical bytes OF THE GENERATION IT DECLARES; nothing
-// on disk is rewritten, and one fold reads all three.
+
 data roadmap_event_schema: String = "roadmap-event/v3"
 data roadmap_event_schema_v2: String = "roadmap-event/v2"
 data roadmap_event_schema_v1: String = "roadmap-event/v1"
 
-// THE EVENT PRINCIPAL, the sum a principal field actually holds (owner ruling 2026-09-25,
-// docs/plans/human-identity-authorization.md): an authenticated principal on new v3 writes, or
-// the legacy wrapper for history. Historical v1/v2 email strings decode as LegacyEmailPrincipal —
-// READABLE, never authorizing, NEVER auto-matched to a current sub: a legacy email is evidence
-// that someone wrote, not evidence of WHO in the principal sense. The wire form keeps history's
-// bytes: authenticated principals spell principal:.../.../...; legacy keeps the bare email.
 type EventPrincipal
   = EventPrincipalAuthenticated { ref: PrincipalRef }
   | LegacyEmailPrincipal { email: NonEmptyStr, authentication_unestablished: Bool }
 
-// Whether a principal is the Fabric workflow: the one test every surface uses to tell the
-// workflow's assignment from a person's.
 fn event_principal_is_fabric(p: EventPrincipal) -> Bool {
   match p {
     EventPrincipalAuthenticated { ref } => principal_ref_eq(a: ref, b: fabric_workflow_principal)
@@ -114,9 +61,6 @@ fn event_principal_authenticated(ref: PrincipalRef) -> EventPrincipal {
   EventPrincipalAuthenticated { ref: ref }
 }
 
-// THE PRINCIPAL DECODE per generation: v3 parses the principal: label and refuses malformed ones
-// (a corrupt event is unreadable, never mis-attributed); v1/v2 wrap every historical string as
-// legacy — a v1/v2 writer never had principal authentication, and the wrap says so honestly.
 fn event_principal_decode(schema: String, s: NonEmptyStr) -> EventPrincipal? {
   if schema == roadmap_event_schema {
     match principal_ref_parse_label(s: s as String) {
@@ -130,118 +74,23 @@ fn event_principal_decode(schema: String, s: NonEmptyStr) -> EventPrincipal? {
 
 type RoadmapEventId = NonEmptyStr where brand("RoadmapEventId")
 
-// THE VOCABULARY, ONE VARIANT PER FACT A SESSION CAN STATE. Claimed bounds who holds the node:
-// the kind carries the ASSIGNEE and the RETURN_TO principal the work comes back to (owner rulings
-// 2026-09-25: AssignIssue records requester, assignee and return_to/merge_owner explicitly,
-// defaulting return_to to the requester — never derived from whichever event was first; both are
-// authenticated principals in v3, LegacyEmailPrincipal in history). Released relinquishes the
-// hold; Progress carries a note; Blocked and HandedBack carry a reason and end the holder's work
-// without finishing it, which is what the roadmap's own hand-back conditions describe; Verified,
-// Reviewed and Audited are the belt's judgments, stated here by REFERENCE to their
-// receipts (an address the reader can resolve) so the log never becomes a second copy of a
-// receipt. COMMENTS ARE DURABLE EVENTS TOO (owner mandate 2026-09-25,
-// docs/plans/issue-page-architecture.md): CommentCreated / CommentEdited / CommentDeleted ride
-// the SAME chained, fork-refusing log — an edit or a delete APPENDS, never mutates. The comment's
-// stream identity is its creation ordinal in causal order (the stable deep link
-// /issue/<id>#comment-N survives edits and deletes); the v3 comment id is the client-minted
-// stable value (a retry converges on it), and parent_comment threads a reply to the comment it
-// answers (none = a root comment).
-// THE CLAIM GRAIN: what a Claimed binds. A claim can name the WHOLE item, or one LEAF of it.
-// The leaf is spelled by the carrier's own authority type, LeafPath (imported from
-// gunbc.roadmap.roadmap_model -- the module below both this record and roadmap_decomposition),
-// and its well-formedness is judged ONLY by decomposition_has_leaf_path at append; this record
-// never re-spells the check. PATHLESS is here so the RECORDED log can be read: every Claimed
-// recorded before claims named a leaf decodes as Pathless, and the log is never rewritten --
-// reading history is not a migration (gunbc.design_ruling single_authority: the log is the
-// authority). Whether a Pathless is ADMISSIBLE on a new append is the guard's judgment, not the
-// type's; on an item that HAS a decomposition a new Claimed must name a leaf (the operator's
-// ruling: a claim names its leaf from the first landing), so Pathless there refuses at append.
-// ClaimGrain is declared in roadmap_model (imported below).
-
 type RoadmapEventKind
   = Claimed { assignee: EventPrincipal, return_to: EventPrincipal, grain: ClaimGrain }
   | Released
   | Progress { note: NonEmptyStr }
   | Blocked { reason: NonEmptyStr }
   | HandedBack { reason: NonEmptyStr }
-  // THE OPERATOR'S RETIREMENT. Any node, any state, no PR and no lineage precondition: the
-  // author — the authenticated operator principal — ends the work item, and the record says
-  // exactly that ("retired by <principal>"). It is NOT acceptance: no receipt, no dependents
-  // satisfied. A retired node's lineage is terminal — the belt's obligation question
-  // (roadmap_belt_obligation) reads this standing and launches nothing further. The authority is
-  // gunbc.design_ruling.operator_may_arbitrarily_retire_any_work_item, and it carries no lineage
-  // precondition: no lineage shape is ever demanded of the operator here.
   | Retired { reason: NonEmptyStr }
-  // THE OPERATOR'S ACCEPTANCE, AS AN EVENT. The fact used to live in a fabric partition tail and a
-  // hand-committed JSONL seed; both are deleted, and this pair is the only home left (operator ruling
-  // gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08, step 2). The names carry the
-  // `Event` suffix because gunbc.roadmap.roadmap_model spells the OPERATOR'S LINE — the text the
-  // operator dictates, which the close route parses — with variants of the same shape, and the two are
-  // different things: the line is an input the route parses, this is the durable fact the log holds.
-  // The wire words stay `acceptance_recorded` / `acceptance_revoked`, and the members are written only
-  // under `roadmap_event_schema`, so a v1 or v2 decode that does not know this schema refuses them.
-  // An acceptance carries the WHOLE receipt — node, criteria digest, executed red control, delivered
-  // handback, accepted_by, accepted_on — because the fold must be able to answer "is this node's
-  // acceptance still the one its own criteria demand" without a second carrier to consult. The pull
-  // request it was earned by is ONE FACT of the event, named by its own type (AcceptancePrEvidence):
-  // either the acceptance was earned by a review thread, carrying that thread with its merge time and
-  // head, or there was no pull request at all. The second case is what the record actually is for the 18
-  // acceptances the operator recorded before this log became the authority (the hand-committed JSONL
-  // seed, whose latest day is 2026-10-11) — no such fact was ever recorded, and the migration that moves
-  // them here must not invent one to satisfy a field. Half a pull request is not a value of the type, so
-  // it cannot be built, written, folded or verified; and the no-pull-request door is a CLOSED SET —
-  // roadmap_migration_acceptance_identities, matched against the receipt's own canonical bytes — not a date
-  // the author of a receipt can choose, and not a date at all: the dated rule that used to admit it is deleted.
   | AcceptanceRecordedEvent { receipt: RoadmapAcceptanceReceipt, evidence: AcceptancePrEvidence }
-  // THE OPERATOR TAKING AN ACCEPTANCE BACK. `disposition` is the operator's own word for WHY the node
-  // stays off the plan (it is retired) or comes back (it reopens the frontier); the fold honours it and
-  // nothing else. What makes this an event and not an edit is the law next to it in
-  // roadmap_event_admitted_after: a revocation that names no live acceptance REFUSES.
   | AcceptanceRevokedEvent { receipt: RoadmapAcceptanceReceipt, disposition: AcceptanceRevocationDisposition, revoked_by: NonEmptyStr, revoked_on: NonEmptyStr, reason: NonEmptyStr }
   | ReceiptReferenced { obligation: NonEmptyStr, address: NonEmptyStr, verdict: NonEmptyStr }
-  // THE RED CONTROL'S TREE, APPENDED. An acceptance recorded before the 2026-11-23 ruling
-  // (gunbc.design_ruling::executed_red_control_names_its_failing_commit) carries a red control with no tree:
-  // RedControlTreeUnrecorded. This event states the pair afterwards, as DATA — red_at where the witness was
-  // observed failing, green_at where it passed — so the old receipt's standing upgrades
-  // (roadmap_receipt_effective_red_control) without being revoked, rewritten or re-accepted. It changes no
-  // node standing: "done" stays the receipt alone, and this event is evidence about that receipt, never a
-  // second acceptance. It is admitted only on a node whose live acceptance is tree-unrecorded and only with a
-  // pair that holds (roadmap_event_admitted_after).
   | RedTreeRecorded { observation: RedObservation }
-  // THE ACCEPTED HEAD, LANDED — operator ruling 2026-11-23
-  // (gunbc.design_ruling::acceptance_is_earned_on_a_head_and_the_merge_is_its_own_event). The acceptance is
-  // recorded on a head BEFORE the merge (that is what unblocks ctrl's merge gate); whoever sees that head
-  // merge appends THIS event, naming {pr_url, head_sha, merged_at, merge_sha}. It is appended to the node
-  // whose live acceptance earned the head; it never edits or backfills that acceptance, and it changes no
-  // node standing — "done" stays the receipt alone. The law that decides whether it may be written is
-  // roadmap_pull_request_merge_admission: it refuses with words when the node has no live acceptance, when
-  // that acceptance names no thread, when the thread or the head is not the one accepted, and when a merge
-  // has already landed. Append-only, no revocation: a head that never merged is simply a node whose log
-  // holds no merge event.
   | PullRequestMergedEvent { merge: PullRequestMergeEvidence }
   | CommentCreated { comment: NonEmptyStr, body: NonEmptyStr, visibility: NonEmptyStr, parent_comment: NonEmptyStr? }
   | CommentEdited { comment: NonEmptyStr, body: NonEmptyStr }
   | CommentDeleted { comment: NonEmptyStr }
   | ResultReturned { attempt: NonEmptyStr, claim: RoadmapEventId, outcome: AttemptResultOutcome }
 
-// THE RESULT A REQUESTER IS OWED, ONE ARM PER WAY AN ATTEMPT FINALLY ENDS (operator ruling
-// 2026-10-03, the dogfood vertical's result-returned stage). The requester who assigned the issue
-// used to learn the answer only by reading the dashboard; the belt now states it on the issue's own
-// history as ONE event per attempt: the attempt, the Claimed event the attempt was launched under
-// (the request's identity), and what the attempt came to. WHO THE RESULT RETURNS TO IS NOT ON THE
-// EVENT: it is the return_to of the claim the event names, read from that claim wherever it is
-// needed (roadmap_claim_return_to), so the recipient has one home and a result cannot name a
-// principal its claim does not. The arms are FINAL arms of gunbc.roadmap.roadmap_submission
-// CandidateHandoffState and no second classification: published carries the pull request and the
-// exact head it offers; a failed verification carries the head it judged and the verdict; handed
-// back carries the worker's own declaration that it ended without a candidate. A state the belt
-// may still move past -- evidence it could not read, an integration or publication that is blocked
-// -- is not an arm, because an event is an answer and that is not one yet.
-//
-// THIS KIND REPLACES PublicationObserved RATHER THAN SITTING BESIDE IT. That kind had a fold step
-// and a page row and no writer anywhere, so no publication was ever stated on a log; a published
-// result is the same fact with the attempt and the request it lacked, and two kinds for one fact
-// would be the fork.
 type AttemptResultOutcome
   = ResultPublished { pr: NonEmptyStr, head: NonEmptyStr }
   | ResultVerificationFailed { head: NonEmptyStr, cause: NonEmptyStr }
@@ -277,10 +126,6 @@ fn attempt_result_outcome_text(o: AttemptResultOutcome) -> String {
   }
 }
 
-// THE EVENT'S AUTHOR IS A PRINCIPAL, never an email and never a transport identity (owner ruling
-// 2026-09-25): v3 writes carry an authenticated PrincipalRef (a Google OIDC sub for humans,
-// principal:gunbc/workflows/fabric for the workflow endpoint); history decodes as
-// LegacyEmailPrincipal — readable, never authorizing.
 type RoadmapEvent {
   node: RoadmapNodeId
   author: EventPrincipal
@@ -314,11 +159,6 @@ fn roadmap_event_kind_word(k: RoadmapEventKind) -> String {
   }
 }
 
-// THE KIND'S OWN MEMBERS, per schema generation. Claimed: v1 wrote neither principal member; v2
-// wrote the email spellings; v3 writes the principal: labels — and each generation's canonical
-// bytes keep their own shape, so a stored event's id verifies against its own bytes, never
-// against a re-emission that would not match. CommentCreated: v2 named the stable id "key" and
-// carried no parent; v3 names it "comment" and threads parent_comment ("" = a root comment).
 fn roadmap_event_kind_members_for(k: RoadmapEventKind, schema: String) -> List<JsonKeyValue> {
   match k {
     Claimed { assignee, return_to, grain } =>
@@ -370,17 +210,6 @@ fn roadmap_event_kind_members_for(k: RoadmapEventKind, schema: String) -> List<J
       json_kv(key: "claim", value: json_string(s: claim as String)),
       json_kv(key: "outcome", value: json_string(s: attempt_result_outcome_word(o: outcome))),
     ], attempt_result_outcome_members(o: outcome))
-    // The acceptance members exist only in this schema generation: v1 and v2 predate the kind, and
-    // an event naming it under those schemas decodes as missing its members and is refused.
-    // THE ONE GRAMMAR. The receipt is written NESTED, under "receipt" / "exact_prior_receipt", with the
-    // member names and variant words the acceptance line has always used (see
-    // gunbc.roadmap.roadmap_operator_acceptance roadmap_operator_acceptance_receipt_line and the eighteen
-    // lines of the deleted seed, which the migration replays): a receipt is one fact, so it has one
-    // spelling in the log and on the line, and a line the operator dictates parses into the same bytes the
-    // fold reads back. The nesting is not style: the event object already carries "node", and
-    // json_object_unique_member REFUSES a duplicated member, so a flattened receipt -- whose first member is
-    // its own "node" -- could be written and never read. That was a real defect, and the wet driver caught
-    // it: the append succeeded and the very next read of the chain refused "event has no node".
     AcceptanceRecordedEvent { receipt, evidence } =>
       if schema == roadmap_event_schema {
         concat([json_kv(key: "receipt", value: json_object(members: roadmap_acceptance_receipt_members(r: receipt)))],
@@ -397,36 +226,6 @@ fn roadmap_event_kind_members_for(k: RoadmapEventKind, schema: String) -> List<J
   }
 }
 
-// THE CLOSED SET IS THE ONLY DOOR FOR AN ACCEPTANCE WITH NO PULL REQUEST. Every acceptance recorded
-// before this log became the sole authority names no pull request: the hand-committed JSONL seed never
-// recorded one. A law used to admit that by the receipt's OWN claimed day (a constant "2026-11-01" and
-// roadmap_acceptance_day_is_before): an acceptance typed today with accepted_on "2026-10-01" walked
-// through it, because a date the operator writes is not a credential and the model had nothing to
-// compare it to. That door is deleted rather than tightened (gunbc.design_argument::fail_closed:
-// "stronger than catching a wrong state is making it unwritable"). What remains is membership of one
-// closed set — roadmap_migration_acceptance_identities — tested against the receipt's own canonical
-// bytes, not against any date. The day a receipt states is still checked as a calendar day by
-// roadmap_acceptance_day (a receipt that states no day is refused, so no false text sits in the log),
-// and the law that enforces all of this lives where commands are admitted
-// (gunbc.roadmap.roadmap_issue_command issue_command_receipt_disagreement), because a missing field may
-// only ever mean "this fact never carried one", never "nobody looked".
-
-// AN ACCEPTANCE DAY IS A CALENDAR DAY, NOT A STRING THAT HAPPENS TO SORT. `accepted_on` is a NonEmptyStr on the
-// wire because the wire is JSON text; that is not a licence to compare texts. Compared as texts, "0", "1999" and
-// "2025-13-99" all sort before any real cutoff, so the door that admits an acceptance carrying no pull request
-// would open for anyone willing to write an earlier-LOOKING date — an escape hatch wearing a hard rule's clothes,
-// which fail_closed (gunbc.design_argument::fail_closed) refuses: "stronger than catching a wrong state is making
-// it unwritable". So a day is read through THIS checked constructor
-// (gunbc.design_ruling::where_refinements_retire_for_checked_constructors: a checked constructor returning
-// Optional, whose Absent every consumer must face), accepting exactly the fixed-width form `YYYY-MM-DD` with a
-// four-digit year, a month the ONE day-in-month rule admits, and a day inside that month. A malformed day is not a
-// day: the door refuses rather than guessing, and the reader refuses the whole event rather than folding an
-// acceptance whose date was never established. Form is checked this way on BOTH evidence arms, so a receipt cannot
-// reach the closed-set test carrying a date-shaped string that no calendar admits.
-// It does NOT trim. A day that is a day only after whitespace is stripped is a record whose stored field is
-// not a day — the writer of this field is the log itself, so a leading space is not author sloppiness being
-// tolerated, it is a malformed field being kept and re-emitted, hashed into the event id as written. The
-// reader therefore refuses it and the operator retypes it, which is the unwritable side of fail_closed.
 fn roadmap_acceptance_day(text: String) -> Iso8601CivilDate? {
   if string_length(s: text) != 10 { none }
   else if substring(s: text, start: 4, end: 5) != "-" || substring(s: text, start: 7, end: 8) != "-" { none }
@@ -434,23 +233,17 @@ fn roadmap_acceptance_day(text: String) -> Iso8601CivilDate? {
     match parse_int(s: substring(s: text, start: 0, end: 4)) {
       Absent => none
       Present { value: year } =>
-        // Four digits, no sign, no space: parse_int would happily read "+2026" or "-026" as a number, and a
-        // number is not this form.
         if year < 1000 || year > 9999 { none }
         else {
           match parse_int(s: substring(s: text, start: 5, end: 7)) {
             Absent => none
             Present { value: month } =>
-              // Round-tripped through the calendar authority's own renderer, so "1", "+1" and " 1" are not months:
-              // only the two digits that render that month back ARE the month.
               if iso8601_two_digits(n: month) != substring(s: text, start: 5, end: 7) { none }
               else {
                 match parse_int(s: substring(s: text, start: 8, end: 10)) {
                   Absent => none
                   Present { value: day } =>
                     if iso8601_two_digits(n: day) != substring(s: text, start: 8, end: 10) { none }
-                    // The ONE day-in-month rule, over a midnight clock face: 2026-02-30 and 2026-13-01 are refused
-                    // here exactly as the instant reader refuses them, so no second calendar is written beside it.
                     else if !iso8601_utc_instant_parts_are_valid(year: year, month: month, day: day, hour: 0, minute: 0, second: 0) { none }
                     else { Present { value: Iso8601CivilDate { year: year, month: month, day: day } } }
                 }
@@ -467,9 +260,6 @@ type OptionalMemberRead
   | OptionalMemberPresent { value: NonEmptyStr }
   | OptionalMemberRefused
 
-// AN OPTIONAL NON-EMPTY TEXT MEMBER. Absent means the fact never carried it. A member that IS there and
-// is null, the wrong type, duplicated, or the empty string REFUSES: an optional field is not a licence to
-// guess at a malformed one, and it is why an absence and an empty string cannot be confused here.
 fn event_member_optional_nonempty(doc: JsonValue, key: String) -> OptionalMemberRead {
   match json_object_unique_member(v: doc, key: key) {
     JsonMemberAbsent => OptionalMemberAbsent
@@ -481,37 +271,11 @@ fn event_member_optional_nonempty(doc: JsonValue, key: String) -> OptionalMember
   }
 }
 
-// WHAT THE ACCEPTANCE NAMES ABOUT THE PULL REQUEST IS ONE FACT, SO IT IS ONE TYPE — and since the
-// operator's ruling of 2026-11-23 (gunbc.design_ruling::
-// acceptance_is_earned_on_a_head_and_the_merge_is_its_own_event) it names ONE THING ONLY: the head the
-// acceptance was given. An acceptance is earned on a head, so the live arm is AcceptedOnPullRequestHead
-// { pr_url, head_sha }: the thread the work was accepted on, and the commit that was accepted. THERE IS NO
-// MERGE FIELD ON THE ACCEPTANCE AT ALL — not an absent merged_at, not an empty string, not a time guessed
-// at record time — because the event states no such fact: the merge is its own event
-// (PullRequestMergedEvent) and the merge time has exactly one home there (gunbc.design_argument::
-// single_authority). Before the ruling the acceptance carried merged_at as the author's assertion while the
-// fact lived on GitHub, and the recorder could only be run once the merge it was the gate for had already
-// happened. EarnedByPullRequest { pr_url, merged_at, head_sha } stays in the sum as the READ-ONLY shape of
-// the rows the recorder wrote before the ruling: the log still holds them, they must keep reading, and no
-// route rewrites them. It is therefore built by exactly one fn — roadmap_acceptance_pr_evidence_decode,
-// from bytes already durable — and by nothing that builds a command, so a new row cannot smuggle a merge
-// time back in. "A thread with no head" is not a value of this type: it cannot be built, written, folded or
-// verified, so no runtime check has to catch it later. The no-pull-request case exists because the record
-// the operator left says exactly that (the hand-committed seed names no pull request for any of its 18
-// rows); admitting it is gated by the closed set roadmap_migration_acceptance_identities, which names the
-// migrated receipts by their own canonical bytes, and reading it off a carrier is gated by the decode, which
-// refuses a partial spelling rather than choosing a variant for the data.
 type AcceptancePrEvidence
   = NoPullRequest
   | AcceptedOnPullRequestHead { pr_url: NonEmptyStr, head_sha: NonEmptyStr }
-  // READ-ONLY: written only by roadmap_acceptance_pr_evidence_decode, over bytes the log already holds.
-  // The command path cannot build this arm — a merge time is stated by PullRequestMergedEvent, once.
   | EarnedByPullRequest { pr_url: NonEmptyStr, merged_at: NonEmptyStr, head_sha: NonEmptyStr }
 
-// THE EVIDENCE'S MEMBERS, written as the fact it is: the thread and the accepted head together, the
-// historical row's three members together as they were written, or none. A row written after the
-// operator's ruling of 2026-11-23 never carries merged_at — the merge event owns that field — so the
-// members spell exactly the arm, and the decode reads them back as the same arm.
 fn roadmap_acceptance_pr_evidence_members(evidence: AcceptancePrEvidence) -> List<JsonKeyValue> {
   match evidence {
     NoPullRequest => [] as List<JsonKeyValue>
@@ -527,21 +291,11 @@ fn roadmap_acceptance_pr_evidence_members(evidence: AcceptancePrEvidence) -> Lis
   }
 }
 
-// THE EVIDENCE, READ AS ONE FACT OR NOT AT ALL. Three shapes decide it, and only these three spellings
-// are values of the type: all three members absent (the acceptance names no pull request), pr_url +
-// head_sha with no merged_at (the live arm — the acceptance is earned on a head, which is what the
-// operator's ruling of 2026-11-23 makes an acceptance BE), or all three present (a row the recorder
-// wrote before that ruling, which must keep reading). Everything else REFUSES rather than choosing a
-// variant for data the reader could not finish: a thread with no head, a head with no thread, a merge
-// time with nothing to merge, any member malformed. That refusal is the whole point of the type — an
-// absence is a fact the record states, never a fallback for a record that would not parse.
 fn roadmap_acceptance_pr_evidence_decode(doc: JsonValue) -> AcceptancePrEvidence? {
   let url = event_member_optional_nonempty(doc: doc, key: "pr_url")
   let at = event_member_optional_nonempty(doc: doc, key: "merged_at")
   let sha = event_member_optional_nonempty(doc: doc, key: "head_sha")
   match url {
-    // The thread is absent: the only admissible shape left is all three absent (the acceptance names no
-    // pull request); any other member present or malformed has no representation and refuses.
     OptionalMemberAbsent => match at {
       OptionalMemberAbsent => match sha {
         OptionalMemberAbsent => Present { value: NoPullRequest }
@@ -551,8 +305,6 @@ fn roadmap_acceptance_pr_evidence_decode(doc: JsonValue) -> AcceptancePrEvidence
       OptionalMemberPresent { value: _ } => none
       OptionalMemberRefused => none
     }
-    // The thread is present and carries its head directly: no phantom Optional to fall through, so the
-    // head-shape arms below cannot spell an Absent that the record never held.
     OptionalMemberPresent { value: u } => match sha {
       OptionalMemberPresent { value: h } => match at {
         OptionalMemberAbsent => Present { value: AcceptedOnPullRequestHead { pr_url: u, head_sha: h } }
@@ -560,7 +312,6 @@ fn roadmap_acceptance_pr_evidence_decode(doc: JsonValue) -> AcceptancePrEvidence
           pr_url: u, merged_at: t, head_sha: h } }
         OptionalMemberRefused => none
       }
-      // A thread with no head has no representation: the head is the join key the merge event needs.
       OptionalMemberAbsent => none
       OptionalMemberPresent { value: _ } => none
       OptionalMemberRefused => none
@@ -569,28 +320,11 @@ fn roadmap_acceptance_pr_evidence_decode(doc: JsonValue) -> AcceptancePrEvidence
   }
 }
 
-// THE COMMAND LINE IS THE UNTYPED EDGE, so this is where half a fact is refused. TWO arguments arrive —
-// the thread and the head — and they either spell the whole fact or spell its absence; anything between
-// is refused HERE, the only place a partial pull request can exist. There is no merged_at argument: the
-// recorder runs BEFORE the merge (operator ruling 2026-11-23), so a merge time is not available to it and
-// the arm it builds has no such member. The historical EarnedByPullRequest arm is built by the decode
-// alone, from bytes the log already holds, so no command line can produce it.
 fn roadmap_acceptance_pr_evidence_from_args(url: String, sha: String) -> AcceptancePrEvidence? {
-  // A BLANK IS NOT A FACT. NonEmptyStr forbids "", not " ", so counting the raw arguments would let a
-  // URL typed as three spaces on a terminal fold into a pull request and be written to the log as
-  // evidence. Each argument is measured on its trimmed spelling: whitespace-only arrives as the absence it
-  // means, so it either joins the ONE admissible absence (both blank) or leaves a partial fact, which has
-  // no representation and refuses here — where the arguments are read, not later at the write.
   let url_seen = trim(s: url)
   let sha_seen = trim(s: sha)
   let filled = count(filter([url_seen, sha_seen], v => v != ""))
   if filled == 2 {
-    // THE ACCEPTED HEAD IS A COMMIT, OR THE FACT IS NOT BUILT. The merge event is matched to its
-    // acceptance by this very head (roadmap_pull_request_merge_evidence_from_args holds to the same
-    // shape via std.types::commit_sha_text_holds), so an acceptance recorded with a short or non-hex
-    // head could NEVER have its merge recorded — the join key would name a commit no one can name back.
-    // Refuse it HERE, where the argument is read, exactly as --arg red_at=/--arg green_at=/--arg red_base= are held to
-    // the same shape; the CLI names the refusal so the operator learns which argument is wrong.
     if !commit_sha_text_holds(head: sha_seen) { Absent }
     else { Present { value: AcceptedOnPullRequestHead {
       pr_url: url_seen as NonEmptyStr, head_sha: sha_seen as NonEmptyStr } } }
@@ -599,11 +333,6 @@ fn roadmap_acceptance_pr_evidence_from_args(url: String, sha: String) -> Accepta
   else { Absent }
 }
 
-// THE ROW'S PULL-REQUEST FIELDS, each read from the one evidence fact. The empty string is the row's own
-// spelling of "this event states no such fact" — the same spelling a revocation row uses for a pull
-// request that does not exist — and it is a ROW spelling, never a value of the type: merged_at is "" for
-// every acceptance recorded after the ruling, because the acceptance states no merge time at all, and the
-// merge time a reader wants lives in the node's PullRequestMergedEvent.
 fn roadmap_acceptance_pr_evidence_url(evidence: AcceptancePrEvidence) -> String {
   match evidence {
     NoPullRequest => ""
@@ -628,22 +357,6 @@ fn roadmap_acceptance_pr_evidence_head_sha(evidence: AcceptancePrEvidence) -> St
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────────────────────────────
-// THE MERGE IS ITS OWN EVENT — operator ruling 2026-11-23
-// (gunbc.design_ruling::acceptance_is_earned_on_a_head_and_the_merge_is_its_own_event). An acceptance is
-// earned on a HEAD; the merge that lands that head is appended later, as an event of its own, by whoever
-// sees it land. Three things follow, and the three sections below are each one of them: the fact's TYPE,
-// the LAW that decides whether an append of it may be written, and the READERS that show it.
-// ─────────────────────────────────────────────────────────────────────────────────────────────────────
-
-// THE MERGE IS ITS OWN FACT, SO IT IS ITS OWN TYPE — and it is the ONLY place a merge time is written. Four
-// members, all four always: the thread that merged, the HEAD that merged, when it merged, and the sha of the
-// merge itself. The head is here for one reason — the law below compares it against the head the acceptance
-// accepted, and a merge of any other head is not the merge that was accepted. merged_at is the author's
-// assertion, as every time in this log is (an event's recorded_at is written by its author too): the ruling
-// gives the field one home, it does not make GitHub the verifier, and an online check of the merge against
-// the host is a separate claim, not this one. A partial spelling is not a value of the type, so it cannot be
-// built, written, folded or verified.
 type PullRequestMergeEvidence {
   pr_url: NonEmptyStr
   head_sha: NonEmptyStr
@@ -651,8 +364,6 @@ type PullRequestMergeEvidence {
   merge_sha: NonEmptyStr
 }
 
-// THE MERGE EVIDENCE'S MEMBERS, all four, always. A merge event that wrote three of them would state a
-// different fact, and the decode below would refuse it — so what is written and what is read are one shape.
 fn roadmap_pull_request_merge_evidence_members(merge: PullRequestMergeEvidence) -> List<JsonKeyValue> {
   [
     json_kv(key: "pr_url", value: json_string(s: merge.pr_url)),
@@ -662,12 +373,6 @@ fn roadmap_pull_request_merge_evidence_members(merge: PullRequestMergeEvidence) 
   ]
 }
 
-// THE MERGE EVIDENCE, READ AS ONE FACT OR NOT AT ALL: all four members present and non-empty, or the read
-// REFUSES. There is no absence arm here, unlike the acceptance's evidence: a merge event with no pull request
-// is not a merge of anything, so "all four absent" is not a fact worth a variant — it is a malformed event.
-// A sha that is not 40 hex digits is refused too, because the law this type exists for compares one head
-// against another, and a malformed head can only produce a nonsense answer
-// (std.types::commit_sha_text_holds is that shape's authority, as it is for the red observation's commits).
 fn roadmap_pull_request_merge_evidence_decode(doc: JsonValue) -> PullRequestMergeEvidence? {
   match event_member_nonempty(doc: doc, key: "pr_url") {
     Absent => none
@@ -691,15 +396,10 @@ fn roadmap_pull_request_merge_evidence_decode(doc: JsonValue) -> PullRequestMerg
   }
 }
 
-// A MERGE EVIDENCE HOLDS when it states a merge at all — the same test the decode makes, named separately
-// because the append law below asks it of an event it was handed, without re-encoding that event to bytes.
 fn roadmap_pull_request_merge_evidence_holds(merge: PullRequestMergeEvidence) -> Bool {
   commit_sha_text_holds(head: merge.head_sha as String) && commit_sha_text_holds(head: merge.merge_sha as String)
 }
 
-// THE COMMAND LINE IS THE UNTYPED EDGE, so this is where a merge that does not name all four things is
-// refused. All four are REQUIRED: a blank merged_at or merge_sha has no representation, and the ruling
-// forbids substituting one — never an empty string, never a guessed time.
 fn roadmap_pull_request_merge_evidence_from_args(
   url: String, head: String, at: String, merge_sha: String,
 ) -> Optional<PullRequestMergeEvidence> {
@@ -708,8 +408,6 @@ fn roadmap_pull_request_merge_evidence_from_args(
   let at_seen = trim(s: at)
   let merge_seen = trim(s: merge_sha)
   let blank = count(filter([url_seen, head_seen, at_seen, merge_seen], v => v == ""))
-  // Absent, not none: as the tail of an if-chain whose other arm builds a Present, a bare `none` resolves
-  // to Product(Unit) and the reader calls the branches incompatible. The constructor says what the arm is.
   if blank > 0 { Absent }
   else if !commit_sha_text_holds(head: head_seen) { Absent }
   else if !commit_sha_text_holds(head: merge_seen) { Absent }
@@ -720,12 +418,6 @@ fn roadmap_pull_request_merge_evidence_from_args(
   }
 }
 
-// WHETHER A MERGE EVENT MAY BE APPENDED TO A NODE'S HISTORY, said as the refusal it is. ONE fn decides it,
-// and both readers consult it — roadmap_event_admitted_after (the Bool the carrier and the append route ask)
-// and the CLI, which quotes the detail to the person who typed the command. The order is the order of what a
-// reader would ask first: is there an acceptance to merge against at all; does it name a thread; is it the
-// SAME thread; is it the SAME head; has this merge already landed. Each arm carries its own rule word so a
-// witness can plant exactly one refusal and see exactly that one fire.
 type PullRequestMergeAdmission
   = MergeAdmitted
   | MergeRefused { rule: NonEmptyStr, detail: NonEmptyStr }
@@ -737,16 +429,12 @@ fn roadmap_pull_request_merge_admission(
     MergeRefused { rule: "malformed-merge-evidence" as NonEmptyStr, detail: "a merge event names a pull request, the head that merged, the time it merged and the merge sha, and both shas are 40 hex digits" as NonEmptyStr }
   }
   else if roadmap_node_standing_key(s: roadmap_node_standing(envs: envs)) != "accepted" {
-    // The standing is the single authority for "is there a live acceptance" — it is what the fold decides and
-    // what ctrl's gate reads, so the merge law cannot quietly disagree with it about which acceptance is live.
     MergeRefused { rule: "no-live-acceptance" as NonEmptyStr, detail: "this node has no live acceptance to merge: the acceptance is recorded first, on the head that was accepted, and a merge event appends to it" as NonEmptyStr }
   }
   else {
     match roadmap_live_acceptance_evidence(envs: envs) {
       Absent => MergeRefused { rule: "no-live-acceptance" as NonEmptyStr, detail: "this node's standing says accepted but its history states no acceptance event to merge against" as NonEmptyStr }
       Present { value: evidence } => match evidence {
-        // A migration acceptance names no thread, so there is nothing for a merge event to name either. The
-        // rows written before the ruling carry a thread and stay mergeable through EarnedByPullRequest.
         NoPullRequest => MergeRefused { rule: "no-accepted-thread" as NonEmptyStr, detail: "the acceptance on this node names no pull request, so there is no thread whose merge can be recorded" as NonEmptyStr }
         AcceptedOnPullRequestHead { pr_url, head_sha } =>
           roadmap_merge_against_accepted_head(merge: merge, accepted_url: pr_url as String, accepted_head: head_sha as String, envs: envs)
@@ -757,11 +445,6 @@ fn roadmap_pull_request_merge_admission(
   }
 }
 
-// THE HEAD LAW, written once and reached from either arm that names an accepted head. This is the ruling's
-// centre: a merge event that names a head OTHER than the one the acceptance accepted is refused, because
-// what was accepted is not what landed — and the answer is not to edit the acceptance, it is to record a NEW
-// acceptance on the new head. A merge event lands once per node, so a second append is refused rather than
-// quietly agreeing with the first.
 fn roadmap_merge_against_accepted_head(
   merge: PullRequestMergeEvidence, accepted_url: String, accepted_head: String, envs: List<RoadmapEventEnvelope>,
 ) -> PullRequestMergeAdmission {
@@ -784,20 +467,12 @@ fn roadmap_merge_against_accepted_head(
   else { MergeAdmitted }
 }
 
-// THE LIVE ACCEPTANCE'S EVIDENCE — the evidence of the LAST acceptance event on the node's history. Called
-// only once the standing has said "accepted", which is what makes the last one the LIVE one: an acceptance
-// that was revoked leaves the fold in some other standing, and the standing is the authority on that, not
-// this scan. The scan is a reader of bytes; the fold is the decider (gunbc.design_argument::single_authority).
 fn roadmap_live_acceptance_evidence(
   envs: List<RoadmapEventEnvelope>,
 ) -> Optional<AcceptancePrEvidence> {
   roadmap_live_acceptance_evidence_step(envs: envs, acc: [] as List<AcceptancePrEvidence>).first()
 }
 
-// The accumulator is a LIST of one, not an Optional: the recursion below passes it through several calls,
-// and a value passed as an argument has no declared position to decide what an absent one means — which is
-// the same reason every scan in this file accumulates a List (roadmap_retired_node_ids_step) rather than an
-// option. `.first()` at the caller turns the one-element list back into the answer.
 fn roadmap_live_acceptance_evidence_step(
   envs: List<RoadmapEventEnvelope>, acc: List<AcceptancePrEvidence>,
 ) -> List<AcceptancePrEvidence> {
@@ -811,11 +486,6 @@ fn roadmap_live_acceptance_evidence_step(
   }
 }
 
-// THE NODE'S MERGE EVENT, if its history holds one, and the merge time it states. A merge lands once (the
-// admission law refuses a second), so there is at most one; the scan takes the last so a history that
-// somehow holds two still reads deterministically, and keeping them from being two is the admission's job,
-// not a reader's guess. "" from the reader is the row's own spelling of "no such fact is stated" — a node
-// accepted before its head merged states no merge time at all, which is the whole point of the ruling.
 fn roadmap_node_merge_event(envs: List<RoadmapEventEnvelope>) -> Optional<RoadmapEventEnvelope> {
   roadmap_node_merge_event_step(envs: envs, acc: [] as List<RoadmapEventEnvelope>).first()
 }
@@ -833,8 +503,6 @@ fn roadmap_node_merge_event_step(
   }
 }
 
-// HAS THIS MERGE ALREADY LANDED? The question the once-only law asks, said as a Bool so the law above reads
-// as the sentence it is.
 fn roadmap_node_has_merge_event(envs: List<RoadmapEventEnvelope>) -> Bool {
   match roadmap_node_merge_event(envs: envs) {
     Absent => false
@@ -842,14 +510,6 @@ fn roadmap_node_has_merge_event(envs: List<RoadmapEventEnvelope>) -> Bool {
   }
 }
 
-// HAS THIS HEAD'S OWN MERGE ALREADY LANDED? The once-only law (gunbc.design_ruling::
-// acceptance_is_earned_on_a_head_and_the_merge_is_its_own_event) is scoped to the LIVE acceptance, not to the
-// node's whole history: "a merge lands once" means a given head on a given thread merges once. A node may
-// legally carry a second AcceptanceRecordedEvent (the live one is the latest), so a prior merge belongs to an
-// EARLIER, superseded acceptance and must NOT block the new head's merge — checking the whole history would
-// refuse it forever with the wrong reason (a silent fabrication of a duplicate that is not one, which
-// gunbc.design_argument::fail_closed rules out). Existential scan: true iff some PullRequestMergedEvent names
-// this very (pr_url, head_sha).
 fn roadmap_node_merge_landed_for(envs: List<RoadmapEventEnvelope>, pr_url: String, head_sha: String) -> Bool {
   match envs.first() {
     Absent => false
@@ -865,19 +525,6 @@ fn roadmap_node_merge_landed_for(envs: List<RoadmapEventEnvelope>, pr_url: Strin
   }
 }
 
-// THE MERGE TIME THIS NODE'S LOG STATES, from whichever event states it — ONE reader, so no reader picks a
-// source and two readers disagree (gunbc.design_argument::single_authority). Three events can state it, in
-// the order a reader should trust them: the node's OWN merge event (the fact's home since the ruling, and
-// the only one that also names the merge sha); a live acceptance written before the ruling, which carried a
-// merge time inside its evidence; or a live acceptance the operator-close route recorded from GitHub-verified
-// pull-request facts (that route is the one other place a merge time is ever written, and it writes one only
-// where the host has verified the merge — see gunbc.roadmap.roadmap_operator_acceptance OperatorClosePrFacts).
-// An empty string is the row's own spelling of "no such fact is stated": a node accepted on a head that has
-// not merged states no merge time at all, and that is the point of the ruling.
-// THE MERGE EVENT FOR ONE EXACT IDENTITY — the same (pr_url, head_sha) key the admission law compares
-// (roadmap_merge_against_accepted_head), so the READ and the LAW cannot disagree about which merge is the
-// merge of the live acceptance. The scan takes the last such event so a history that somehow holds two
-// still reads deterministically; keeping them from being two is the admission's job, not a reader's guess.
 fn roadmap_merge_event_for(
   envs: List<RoadmapEventEnvelope>, pr_url: String, head_sha: String,
 ) -> Optional<RoadmapEventEnvelope> {
@@ -901,9 +548,6 @@ fn roadmap_merge_event_for_step(
   }
 }
 
-// THE RECEIPT'S OWN MEMBERS, in a fixed order, with the two nested evidences as objects. The digest
-// is written as its serialize_content_hash string, which is exactly how the fabric tail spelled it,
-// so a migrated receipt and a freshly recorded one name the same bytes.
 fn roadmap_acceptance_receipt_members(r: RoadmapAcceptanceReceipt) -> List<JsonKeyValue> {
   let red_members = match r.red_control {
     RedControlNotRun {} => [json_kv(key: "variant", value: json_string(s: "red_control_not_run"))]
@@ -938,11 +582,6 @@ fn roadmap_acceptance_receipt_members(r: RoadmapAcceptanceReceipt) -> List<JsonK
   ]
 }
 
-// THE CANONICAL BYTES ARE THE IDENTITY'S SUBJECT. Members in a fixed order, the kind as a word plus
-// its own members, the parent as its id or an explicit absent marker, so two writers serialising the
-// same event produce the same bytes and therefore the same id. The bytes are a function of the
-// schema version too: encoding always uses the current schema; decoding verifies an event against
-// the schema it declares for itself.
 fn roadmap_event_canonical_json_for(e: RoadmapEvent, schema: String) -> JsonValue {
   json_object(members: concat([
     json_kv(key: "schema", value: json_string(s: schema)),
@@ -978,8 +617,6 @@ fn roadmap_event_envelope(e: RoadmapEvent) -> RoadmapEventEnvelope {
   RoadmapEventEnvelope { id: roadmap_event_id(e: e), event: e }
 }
 
-// The wire form carries the id beside the event, so a reader can verify it against the bytes and a
-// decoded event whose id does not match its content is refused as tampered or corrupt, never trusted.
 fn roadmap_event_wire_text(env: RoadmapEventEnvelope) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "id", value: json_string(s: env.id as String)),
@@ -1012,13 +649,6 @@ fn event_member_nonempty(doc: JsonValue, key: String) -> NonEmptyStr? {
   }
 }
 
-// A member that must name a CALENDAR DAY. Present only when the text is a day the one calendar authority
-// admits; anything else reads as none, which the event decoder already turns into RoadmapEventUndecodable — so a
-// record whose accepted_on is "0" or "2025-13-99" refuses the log read instead of being skipped. Skipping would
-// fold the log as though the acceptance had never been made: a plausible answer manufactured from a malformed
-// record, which is exactly what gunbc.design_argument::fail_closed forbids ("a failure arm refuses, never
-// widens"). The distinction between "no such member" and "member, no such day" is deliberate here and visible
-// where it matters: roadmap_acceptance_day itself reports the malformed spellings, and its claims name them.
 fn event_member_calendar_day(doc: JsonValue, key: String) -> NonEmptyStr? {
   match event_member_nonempty(doc: doc, key: key) {
     Absent => none
@@ -1029,11 +659,6 @@ fn event_member_calendar_day(doc: JsonValue, key: String) -> NonEmptyStr? {
   }
 }
 
-// THE CLAIM GRAIN, on the wire. A Pathless writes NO member: a Claimed recorded before claims named a
-// leaf, and a Pathless appended today, therefore share one byte-identical canonical form, and every
-// historical event id still verifies against its bytes (the log is the authority; reading history is not
-// a migration, so it is never rewritten). An AtPath adds one "leaf" object -- the item and its three Nat
-// indexes, each index a JsonNumber lexeme crossed total-and-exact via nat_to_int.
 fn roadmap_claim_grain_members(grain: ClaimGrain) -> List<JsonKeyValue> {
   match grain {
     Pathless => []
@@ -1046,11 +671,6 @@ fn roadmap_claim_grain_members(grain: ClaimGrain) -> List<JsonKeyValue> {
   }
 }
 
-// THE ONE LEAF-INDEX PARSE: a decimal non-negative integer within Nat range, on success its Nat; on
-// failure a typed reason (not-a-decimal, negative, out-of-range) computed on the FIRST parse, never
-// re-derived. roadmap_claim_grain_parse calls this three times, one per index, and the decode side
-// (roadmap_leaf_nat_member) calls it on the recorded lexeme -- the check is spelled exactly here, once
-// (single_authority: a form value and a recorded number accept or reject the same lexemes).
 type LeafIndexParse
   = Index { value: Nat }
   | Rejected { why: String }
@@ -1069,10 +689,6 @@ fn roadmap_leaf_index_parse(value: String) -> LeafIndexParse {
   }
 }
 
-// Read one Nat index off the leaf object, FAIL-CLOSED: absent, not-a-number, a non-decimal lexeme, or a
-// negative value all yield none, which the caller turns into an undecodable event rather than a guessed
-// grain. The lexeme check is roadmap_leaf_index_parse -- the same one the form/CLI side runs, so the two
-// cannot drift.
 fn roadmap_leaf_nat_member(obj: JsonValue, key: String) -> Nat? {
   match json_object_unique_member(v: obj, key: key) {
     JsonMemberFound { value: JsonNumber { lexeme: lex } } => match roadmap_leaf_index_parse(value: lex as String) {
@@ -1090,10 +706,6 @@ fn roadmap_leaf_nat_member(obj: JsonValue, key: String) -> Nat? {
   }
 }
 
-// Decode the grain from the kind object. NO "leaf" member => Pathless (every pre-change line reads back
-// exactly as recorded). A malformed leaf -- a non-object, a missing item, any index that is not a Nat --
-// is undecodable (none), never defaulted: fail_closed, because a Claimed whose grain cannot be read cannot
-// be trusted to name, or to omit, a leaf.
 fn roadmap_claim_grain_decode(doc: JsonValue) -> ClaimGrain? {
   match json_object_unique_member(v: doc, key: "leaf") {
     JsonMemberFound { value: o } => match o {
@@ -1132,13 +744,6 @@ fn roadmap_claim_grain_decode(doc: JsonValue) -> ClaimGrain? {
   }
 }
 
-// THE SHARED GRAIN PARSER: a typed result, not an optional. Returns either a grain (AtPath or Pathless)
-// or a refusal naming which field is malformed and why. All Claimed producers -- the CLI, the served
-// route -- call this one parser; the return type makes the malformed case visible to the caller who
-// must name it in its own language (a CLI exit reason, an HTTP 400) without ever reaching the append.
-// All three fields blank: Pathless (for items with no decomposition; the guard refuses it on decomposed items).
-// All three set: parsed as three non-negative integers, minted as a Leaf.
-// A blank mixed with a number, a non-decimal, a negative, or an out-of-range value: Malformed.
 type ClaimGrainParse
   = Parsed { grain: ClaimGrain }
   | Malformed { field: String, why: String }
@@ -1166,10 +771,6 @@ fn roadmap_claim_grain_parse(node: RoadmapNodeId, leaf_stage: String, leaf_piece
   }
 }
 
-// THE KIND DECODE, per schema generation. v2/v3 require the Claimed assignee and return_to
-// members (v3 additionally requires them to parse as principals); v1's Claimed had neither: it
-// decodes as a self-claim (both = the author principal), the only assignment v1 could state, and
-// its id still verifies against its v1 canonical bytes by the caller.
 fn roadmap_event_kind_decode(doc: JsonValue, word: String, schema: String, author: EventPrincipal, node: RoadmapNodeId) -> RoadmapEventKind? {
   if word == "claimed" {
     if schema == roadmap_event_schema_v1 {
@@ -1278,9 +879,6 @@ fn roadmap_event_kind_decode(doc: JsonValue, word: String, schema: String, autho
         }
     }
   } else if word == "acceptance_recorded" {
-    // A pre-v3 event cannot carry an acceptance: the kind's members exist only in the current schema,
-    // and the members_for refuses to write them under v1/v2 -- so a stored v1/v2 event naming this
-    // word is refused here rather than decoded into a receipt it never carried.
     if schema != roadmap_event_schema { none }
     else {
       match roadmap_acceptance_receipt_decode(node: node, doc: doc, key: "receipt") {
@@ -1324,9 +922,6 @@ fn roadmap_event_kind_decode(doc: JsonValue, word: String, schema: String, autho
   } else { none }
 }
 
-// THE OUTCOME DECODE: the word selects the arm and every member the arm names must be present and
-// non-empty, so an outcome word this reader does not know, or a published result with no head, is
-// an undecodable event and never a result with a blank in it.
 fn attempt_result_outcome_decode(doc: JsonValue) -> AttemptResultOutcome? {
   match event_member_string(doc: doc, key: "outcome") {
     Absent => none
@@ -1355,8 +950,6 @@ fn attempt_result_outcome_decode(doc: JsonValue) -> AttemptResultOutcome? {
   }
 }
 
-// AN OBJECT MEMBER, or nothing when the member is absent or is not an object. The receipt's two
-// evidences are nested objects and a member of the wrong shape is a refusal, never a reading.
 fn event_member_object(doc: JsonValue, key: String) -> JsonValue? {
   match json_object_unique_member(v: doc, key: key) {
     JsonMemberFound { value: v } =>
@@ -1374,8 +967,6 @@ fn event_member_object(doc: JsonValue, key: String) -> JsonValue? {
   }
 }
 
-// A LIST OF STRINGS, or nothing when the member is not an array of strings. An empty array is a
-// well-shaped empty list; a mixed array is refused rather than half-read.
 fn event_member_string_list(doc: JsonValue, key: String) -> List<String>? {
   match json_object_unique_member(v: doc, key: key) {
     JsonMemberFound { value: JsonArray { elements: es } } => event_member_string_elements(es: es, acc: [])
@@ -1393,13 +984,6 @@ fn event_member_string_elements(es: List<JsonValue>, acc: List<String>) -> List<
   }
 }
 
-// THE RECEIPT DECODE. Every member the receipt law requires must be present, non-empty where the law
-// says non-empty, and of the right shape -- a digest that is not lowercase hex is refused, not
-// guessed -- because this is the fold reading a live acceptance back and a half-read receipt is a
-// fabricated acceptance waiting to happen. The receipt names the node its event is filed under.
-// The wrapper: the receipt is held NESTED under its own key -- "receipt" on an acceptance,
-// "exact_prior_receipt" on a revocation -- because the event object already names the node, and a JSON object
-// carrying two members of the same name is refused outright by the reader.
 fn roadmap_acceptance_receipt_decode(node: RoadmapNodeId, doc: JsonValue, key: String) -> RoadmapAcceptanceReceipt? {
   match event_member_object(doc: doc, key: key) {
     Absent => none
@@ -1461,8 +1045,6 @@ fn roadmap_acceptance_receipt_from_doc(node: RoadmapNodeId, doc: JsonValue) -> R
   }
 }
 
-// The disposition is read, never defaulted: an unrecognised word is a refusal, not a guess. The words are
-// the ones the acceptance line carries inside {"variant": …}, so one spelling serves the line and the log.
 fn roadmap_acceptance_revocation_disposition_word(d: AcceptanceRevocationDisposition) -> String {
   match d { AcceptanceNodeReopensActiveFrontier {} => "acceptance_node_reopens_active_frontier"  AcceptanceNodeRemainsSuperseded {} => "acceptance_node_remains_superseded" }
 }
@@ -1473,8 +1055,6 @@ fn roadmap_acceptance_revocation_disposition_decode(word: String) -> AcceptanceR
   else { none }
 }
 
-// THE KIND IS DATA ON THE WIRE: "red_kind" is "probe" or absent/"on_main"; a probe also carries red_base and
-// probe_ref, and a probe missing either is no observation at all.
 fn red_observation_members(o: RedObservation) -> List<JsonKeyValue> {
   match o {
     RedObservedOnMain { red_at, green_at } => [
@@ -1491,8 +1071,6 @@ fn red_observation_members(o: RedObservation) -> List<JsonKeyValue> {
   }
 }
 
-// A decoded observation must HOLD (well-formed shas, distinctness, probe ref spelling): a malformed or equal
-// pair is no observation, so the line is undecodable instead of reading as evidence.
 fn red_observation_decode(doc: JsonValue) -> RedObservation? {
   match red_observation_read(doc: doc) {
     ObservationRead { observation: ob } => Present { value: ob }
@@ -1501,17 +1079,6 @@ fn red_observation_decode(doc: JsonValue) -> RedObservation? {
   }
 }
 
-// THE OBSERVATION, READ WITH THE REASON IT REFUSES. One reader spells the members (this is the grammar the
-// operator's line and the durable row share); the outcome names WHICH standing the row holds rather than
-// flattening every refusal to `none`. This reader decides only WHICH ARM the row names and then asks the ONE
-// shape authority (red_observation_validate) to judge it — it re-checks no commit, no pair, no ref itself
-// (gunbc.design_argument::single_authority). The rules it does own: the pre-2026-11-23 row (neither member)
-// is the unrecorded standing; one member without the other was never a tree fact and is refused; the arm is
-// READ from red_kind and never inferred from which members are empty (the ruling). THE READ RULE TIGHTENED:
-// a row that names a probe member (red_base or probe_ref) but no red_kind is REFUSED, where the pre-ruling
-// reader would have read it as on_main. Proven safe — at refs/heads/roadmap-events tip
-// 05db3e6e8a2ae175b38b8e8131cedc9690b040f8, 0 of 109 rows carry red_base or probe_ref under no kind, so no
-// real row changes reading; a bare pair under no kind still reads as the on_main standing it always was.
 type RedObservationRead
   = ObservationUnrecordedStanding
   | ObservationRead { observation: RedObservation }
@@ -1529,8 +1096,6 @@ fn red_observation_read(doc: JsonValue) -> RedObservationRead {
         Absent => ObservationRefused { detail: "red_at names the commit the witness failed on; an observation names the commit it passed on too (green_at)" }
         Present { value: g } =>
           match event_member_string(doc: doc, key: "red_kind") {
-            // No kind named: a probe member under no kind is a half-spelled standing (the tightening above);
-            // a bare pair keeps its old reading as the on_main standing, judged by the one shape authority.
             Absent =>
               if red_observation_probe_members_named(doc: doc) { ObservationRefused { detail: "red_base and probe_ref belong to the probe arm; say red_kind=probe to name them" } }
               else { match red_observation_validate(kind: OnMain, red_at: r as String, green_at: g as String, red_base: "", probe_ref: "") {
@@ -1551,8 +1116,6 @@ fn red_observation_read(doc: JsonValue) -> RedObservationRead {
   }
 }
 
-// A probe's two members, asked of a row that never said it was a probe. The on_main arm reads NEITHER, so a
-// row carrying one of them under no kind is a half-spelled standing, not a main observation with spare text.
 fn red_observation_probe_members_named(doc: JsonValue) -> Bool {
   match event_member_nonempty(doc: doc, key: "red_base") {
     Present { value: _ } => true
@@ -1564,10 +1127,6 @@ fn red_observation_probe_members_named(doc: JsonValue) -> Bool {
   }
 }
 
-// THE EVENT-LOG READER'S OWN WORDS FOR A REFUSAL CAUSE. The validator (roadmap_status red_observation_validate)
-// decided WHY the named arm does not hold; this fn is the ONE place the reader turns that cause into a
-// sentence naming the ROW MEMBERS (red_at/green_at/red_base/probe_ref) — never the CLI's --flags, so a row
-// refused while folding the durable log reads as a row problem, not a command-line one (single_authority).
 fn reader_cause_words(cause: RedObservationCause) -> String {
   match cause {
     RedAtAbsent => "red_at names the commit the witness failed on; an observation names the commit it passed on too (green_at)"
@@ -1585,10 +1144,6 @@ fn reader_cause_words(cause: RedObservationCause) -> String {
   }
 }
 
-// THE RED CONTROL, READ WITH THE REASON IT REFUSES — the one reader the durable row and the operator's line
-// share. `roadmap_red_control_decode` below is this reader flattened for the log, which has always read an
-// unspellable control as no receipt at all and must go on doing so: what is written stays readable, and
-// only the route that gates a NEW record quotes the words.
 type RoadmapRedControlRead
   = RedControlReadValue { control: RedControlEvidence }
   | RedControlReadRefused { detail: NonEmptyStr }
@@ -1604,9 +1159,6 @@ fn roadmap_red_control_read(red: JsonValue, variant: String) -> RoadmapRedContro
           Present { value: witness_fn } =>
             match event_member_nonempty(doc: red, key: "executed_on") {
               Absent => RedControlReadRefused { detail: "an executed red control names no executed_on day" }
-              // THE TREE IS ONE FACT OR NONE. Both members present is the recorded pair; both absent is the
-              // pre-ruling wire form, read as its own standing (RedControlTreeUnrecorded), never as valid red
-              // evidence; one without the other is not a receipt at all, and is said so.
               Present { value: executed_on } =>
                 match red_observation_read(doc: red) {
                   ObservationUnrecordedStanding => RedControlReadValue { control: RedControlTreeUnrecorded {
@@ -1717,11 +1269,6 @@ fn roadmap_event_decode_body(ev: JsonValue, claimed_id: String) -> RoadmapEventD
   }
 }
 
-// THE FOLD. A node's events form a graph by parent; the standing is read from the chain's head. One
-// head is a linear history and the status is the last state-changing event; more than one head is a
-// fork -- two writers who never saw each other -- reported as its own standing with the heads named,
-// because choosing one by clock would be the fabricated answer this substrate refuses. An event whose
-// parent is not in the set is a dangling root: the history is incomplete and the standing says so.
 type RoadmapNodeStanding
   = NodeOpen
   | NodeClaimed { by: EventPrincipal, since: String }
@@ -1729,15 +1276,7 @@ type RoadmapNodeStanding
   | NodeBlocked { by: EventPrincipal, reason: NonEmptyStr }
   | NodeHandedBack { by: EventPrincipal, reason: NonEmptyStr }
   | NodeReadyForReview { by: EventPrincipal, pr: NonEmptyStr, head: NonEmptyStr }
-  // TERMINAL, the operator's own hand: recorded by the retiring principal, with the reason they
-  // gave. Not a state any later work moves on from — the route that would append past it refuses
-  // (already terminal), and the belt launches nothing further for the lineage.
   | NodeRetired { by: EventPrincipal, reason: NonEmptyStr }
-  // TERMINAL, the operator's other hand: the acceptance. Recorded by the authenticated principal who
-  // wrote the AcceptanceRecordedEvent event, carrying the day the operator accepted — which is the
-  // receipt's own day, not the record time, because the acceptance happened when the operator said
-  // it did. Like retirement, no later event moves it on: the fold's guard stops here, and a change
-  // that would restart the node goes through an AcceptanceRevokedEvent, never through a Claimed.
   | NodeAccepted { by: EventPrincipal, receipt: RoadmapAcceptanceReceipt }
   | NodeForked { heads: List<RoadmapEventId> }
   | NodeHistoryIncomplete { missing_parents: List<RoadmapEventId> }
@@ -1761,7 +1300,6 @@ fn roadmap_event_missing_parents(envs: List<RoadmapEventEnvelope>) -> List<Roadm
   })
 }
 
-// Walk from a head back to the root, oldest first, so state-changing events apply in causal order.
 fn roadmap_event_chain(envs: List<RoadmapEventEnvelope>, head: RoadmapEventEnvelope, budget: Int) -> List<RoadmapEventEnvelope> {
   if budget <= 0 {
     [head]
@@ -1777,17 +1315,6 @@ fn roadmap_event_chain(envs: List<RoadmapEventEnvelope>, head: RoadmapEventEnvel
   }
 }
 
-// THE FOLD'S CLAIM STEP NAMES THE HOLDER, NOT THE RECORDER. A Claimed event's author is the
-// authenticated identity who recorded it (kept on the event for the ledger); the standing's `by` is
-// the event's ASSIGNEE — who holds the node now. A self-claim names the same principal twice and
-// nothing changes; a reassignment is a newer Claimed, and because the chain folds oldest-first each
-// Claimed step replaces the holder, so the NEWEST Claimed wins by construction, never by clock.
-// THE FOLD'S ACC carries the return_to the handoff needs: the standing alone cannot answer
-// "who does the published work come back to" — that principal is recorded on the latest Claimed
-// and rides the acc; a published ResultReturned hands the issue to the return_to of the CLAIM it
-// names (read from that claim in the same history, so the step takes the history), and only that
-// outcome moves the holder -- a failed or handed-back attempt is an answer on the history, not a
-// reassignment.
 type RoadmapStandingAcc {
   standing: RoadmapNodeStanding
   assignment: IssueAssignmentProjection
@@ -1797,36 +1324,9 @@ fn roadmap_standing_acc_empty() -> RoadmapStandingAcc {
   RoadmapStandingAcc { standing: NodeOpen, assignment: roadmap_assignment_empty() }
 }
 
-// One transition authority produces progress and ownership together. Progress/blocked/handback
-// authors are actors, not implicit assignees. Only explicit assignment transitions change holder.
 fn roadmap_standing_step_acc(acc: RoadmapStandingAcc, env: RoadmapEventEnvelope, envs: List<RoadmapEventEnvelope>) -> RoadmapStandingAcc {
   let e = env.event
-  // A retired node is TERMINAL: no later event — not a claim, not a result — moves it on. The
-  // operator's retirement is the last word the history gets from the fold; the route that would
-  // append past it refuses already-terminal, and this guard makes the standing agree even if a
-  // pre-retirement event was recorded out of causal order.
-  // A TERMINAL standing absorbs the ORDINARY record of work: a claim, a progress note, a blocked, a
-  // handback, a returned result or a comment's effect cannot reopen what an acceptance closed
-  // (witness: a_terminal_standing_absorbs_later_work_events). But terminal is not shut to EVERY hand,
-  // and the two events that ARE authorized over an accepted node pass this gate on purpose, each under
-  // its own authority:
-  //   * the operator's RETIREMENT — gunbc.design_ruling.operator_may_arbitrarily_retire_any_work_item
-  //     says the operator may retire any work item in any state, so a closed node that later turns out
-  //     to be dead work retires like any other (witness:
-  //     a_retired_node_leaves_the_plan_the_way_an_accepted_one_does); and
-  //   * an ADMITTED REVOCATION — the one event authorized to end an acceptance. It is not authorized
-  //     here by the fold but at the append, where roadmap_revocation_names_live_acceptance refuses a
-  //     revocation whose receipt is not the live one (witness:
-  //     a_revocation_names_a_live_receipt_or_refuses). The fold only honours the disposition the
-  //     operator wrote: reopens-active-frontier returns the node to the frontier, remains-superseded
-  //     leaves it closed (witness: a_revocations_disposition_decides_whether_the_node_returns).
-  // A RETIREMENT is final for both of them: nothing un-retires a node from a fold, and the guard for
-  // the retired case stays the plain one — including for an out-of-order acceptance read after it.
   if roadmap_standing_is_retired(standing: acc.standing) { acc }
-  // The retired hand has already returned, so the only terminal hand this guard can admit is the
-  // operator's acceptance: one question of the sum, asked once, in the fold that owns the law — instead of
-  // a helper whose whole job was to answer "is this the acceptance variant" (review 93664 on
-  // gunb-ai/gunbc#16189; roadmap_standing_is_terminal below is now the single match over the sum).
   else if roadmap_standing_is_terminal(standing: acc.standing) {
     match e.kind {
       Retired { reason } => RoadmapStandingAcc { standing: NodeRetired { by: e.author, reason: reason }, assignment: acc.assignment }
@@ -1844,9 +1344,6 @@ fn roadmap_standing_step_acc(acc: RoadmapStandingAcc, env: RoadmapEventEnvelope,
     Progress { note } => RoadmapStandingAcc { standing: NodeInProgress { by: e.author, last_note: note }, assignment: acc.assignment }
     Blocked { reason } => RoadmapStandingAcc { standing: NodeBlocked { by: e.author, reason: reason }, assignment: acc.assignment }
     HandedBack { reason } => RoadmapStandingAcc { standing: NodeHandedBack { by: e.author, reason: reason }, assignment: acc.assignment }
-    // The operator's retirement, from ANY standing: any work item, any state (the accepted branch
-    // above admits it over a closed node too). The fold records it as stated — by the authenticated
-    // author, with the reason — and the retired guard above keeps it final.
     Retired { reason } => RoadmapStandingAcc { standing: NodeRetired { by: e.author, reason: reason }, assignment: acc.assignment }
     ResultReturned { attempt: _, claim, outcome } => match outcome {
       ResultPublished { pr, head } => match roadmap_claim_return_to(envs: envs, claim: claim) {
@@ -1857,18 +1354,9 @@ fn roadmap_standing_step_acc(acc: RoadmapStandingAcc, env: RoadmapEventEnvelope,
       ResultVerificationFailed { head: _, cause: _ } => acc
       ResultHandedBack { reason: _ } => acc
     }
-    // The operator's acceptance, from ANY standing short of a terminal one: the fold states it as
-    // recorded, and the guard above keeps it final. `by` is the authenticated recorder (the same
-    // hand that writes any event); `accepted_on` is the receipt's own day.
     AcceptanceRecordedEvent { receipt, evidence: _ } => RoadmapStandingAcc {
       standing: NodeAccepted { by: e.author, receipt: receipt },
       assignment: acc.assignment }
-    // THE SAME RECEIPT, UNDONE. The disposition is read, never defaulted: a revocation that reopens
-    // the active frontier returns the node to the unheld open standing exactly as a Release does, and
-    // one that leaves the node superseded leaves the standing alone — the node stays off the plan
-    // under its supersession either way. The route that appends it refuses unless the receipt named is
-    // a live acceptance (gunbc.roadmap.roadmap_operator_acceptance), so there is never a revocation
-    // of an acceptance the log does not hold.
     AcceptanceRevokedEvent { receipt: _, disposition, revoked_by: _, revoked_on: _, reason: _ } =>
       if revocation_reopens_active_frontier(disposition: disposition) { roadmap_standing_acc_empty() } else { acc }
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => acc
@@ -1881,11 +1369,7 @@ fn roadmap_standing_step_acc(acc: RoadmapStandingAcc, env: RoadmapEventEnvelope,
   }
 }
 
-// Is this standing the operator's retirement? The one question the belt's obligation rule and the
-// retire route's terminality refusal both ask; named once here so both ask the same thing.
 fn roadmap_standing_is_retired(standing: RoadmapNodeStanding) -> Bool {
-  // Every standing named: an arm added to RoadmapNodeStanding must be decided HERE, not swallowed
-  // by a wildcard into "open" — which would keep the belt spawning work for it in silence (gunbc.design_argument::fail_closed).
   match standing {
     NodeRetired { by: _, reason: _ } => true
     NodeAccepted { by: _, receipt: _ } => false
@@ -1900,15 +1384,6 @@ fn roadmap_standing_is_retired(standing: RoadmapNodeStanding) -> Bool {
   }
 }
 
-// NO LATER EVENT MOVES IT ON — and this ONE match over the sum is where that is decided. The fold's guard
-// (roadmap_issue_state), the belt's launch refusal, and the append route's terminality refusal all ask this
-// one question, so retirement and acceptance are terminal in the same way and no surface can forget one of
-// the two hands. It is a match over the coproduct rather than a pair of variant-test helpers (review 93664
-// on gunb-ai/gunbc#16189): a new hand added to RoadmapNodeStanding lands here as a false arm it must name,
-// not as a silent default. Where the ACCEPTANCE hand itself is named, it is named by matching — the fold
-// above (which reaches this question only after the retired hand has returned) and the fold's own
-// NodeAccepted arm, which carries the receipt and the operator out of the standing; the claims do the same
-// (dag/test/claim/roadmap/roadmap_event_log_witness.dag, an_acceptance_event_folds_the_node_to_accepted_and_terminal).
 fn roadmap_standing_is_terminal(standing: RoadmapNodeStanding) -> Bool {
   match standing {
     NodeAccepted { by: _, receipt: _ } => true
@@ -1944,10 +1419,6 @@ fn roadmap_issue_state(envs: List<RoadmapEventEnvelope>) -> RoadmapStandingAcc {
   }
 }
 
-// THE PRODUCTION READER OF AN APPENDED RED OBSERVATION: every consumer of a node's standing (the page, the
-// status, the closable and admission reads) sees the live receipt with its EFFECTIVE red control, so a
-// RedTreeRecorded appended on a tree-unrecorded receipt upgrades what they read. Done is unchanged: the
-// standing is NodeAccepted before and after.
 fn roadmap_standing_acc_with_effective_red_control(acc: RoadmapStandingAcc, envs: List<RoadmapEventEnvelope>) -> RoadmapStandingAcc {
   match acc.standing {
     NodeAccepted { by: by, receipt: r } => RoadmapStandingAcc {
@@ -1961,8 +1432,6 @@ fn roadmap_node_standing(envs: List<RoadmapEventEnvelope>) -> RoadmapNodeStandin
   roadmap_issue_state(envs: envs).standing
 }
 
-// ONE ROW PER NODE THAT HAS EVENTS, and the observation that wraps the roster: a reader that could not
-// reach the carrier says so once, never renders every node as untouched.
 type NodeStandingRow {
   node_id: String
   standing: RoadmapNodeStanding
@@ -1984,22 +1453,6 @@ fn standing_for_node(standings: RoadmapStandings, node_id: String) -> RoadmapNod
   }
 }
 
-// THE ONE SPELLING OF WHAT A STANDING IS CALLED. A match with no wildcard: adding a variant to
-// `RoadmapNodeStanding` makes this non-exhaustive and the compiler refuses until the word is
-// written, which is the rule #extdeps.ssh.client_options::serialize_ssh_config_file_flag states for
-// the same reason -- a wildcard would let a new variant answer as nothing.
-//
-// A consumer that needs the CLOSED LIST of words, not the word for one standing, does not write them
-// out again: `gunbc.roadmap.roadmap_authority_fixture::roadmap_node_standing_keys` is this fold
-// mapped over one sample per standing. It lives there because a sample of `NodeAccepted` needs an
-// acceptance receipt, and this module must not mint one: the fixture module imports this one, so the
-// samples cannot be built here without a cycle, and an inline one would be fabricated acceptance
-// evidence in a production module (#gunbc.design_argument::fail_closed: "no plausible output is
-// fabricated"). The consumer, named per #gunbc.design_argument::consumption, is the ctrl roadmap
-// bridge `scripts/session-dashboard/dag/roadmap_spawner_bridge.dag` in gunb-ai/ctrl#2495, which
-// refuses an unknown key rather than reading the node as absent; that bridge's own text names the
-// condition that deletes it. A consumer needing the SENTENCE a standing deserves uses
-// `roadmap_node_standing_text`, never the list: the list names the leaf, the sentence says which one.
 fn roadmap_node_standing_key(s: RoadmapNodeStanding) -> String {
   match s {
     NodeOpen => "open"
@@ -2019,10 +1472,6 @@ fn roadmap_node_standing_text(s: RoadmapNodeStanding) -> String {
   roadmap_node_standing_text_naming(s: s, name: fn(p) { event_principal_label(p: p) })
 }
 
-// THE ONE STANDING SENTENCE, with the principal's spelling supplied by the caller: the ledger
-// renders the canonical label (no profile roster exists at this layer), a presentation surface
-// renders the display name its profile projection resolved -- so the sentence is written once and
-// no surface prints principal:gunbc/workflows/fabric where the reader expects "Fabric".
 fn roadmap_node_standing_text_naming(s: RoadmapNodeStanding, name: fn(EventPrincipal) -> String) -> String {
   match s {
     NodeOpen => "open"
@@ -2038,13 +1487,6 @@ fn roadmap_node_standing_text_naming(s: RoadmapNodeStanding, name: fn(EventPrinc
   }
 }
 
-// RECENTLY USED ASSIGNEES, the feed of the assignment field's autocomplete (owner ruling
-// 2026-09-25: assignment "autocompletes to recently used emails"): every Claimed assignee across
-// the ledger, most-recent-first by recorded_at, each principal exactly once — a principal
-// reassigned many times lists at their newest turn. Events whose recorded_at is empty (an unprobed
-// clock at write) sort oldest, honestly — absence is not a timestamp. The seeds the field always
-// offers (the requester and the fabric endpoint) are the interface's rows, assembled downstream of
-// this fold.
 fn roadmap_recent_claimed_assignees(envs: List<RoadmapEventEnvelope>) -> List<EventPrincipal> {
   let claimed = filter(envs, e => match e.event.kind {
     Claimed { assignee: _, return_to: _ } => true
@@ -2082,16 +1524,10 @@ fn roadmap_recent_claimed_assignees(envs: List<RoadmapEventEnvelope>) -> List<Ev
   }))
 }
 
-// One principal exactly once, first occurrence kept — the newest, because the caller sorts first.
-// Identity is the LABEL spelling: a legacy email and an authenticated principal never collide, and
-// a legacy entry is never auto-matched to an authenticated one (the ruling's migration law).
 fn roadmap_event_principal_dedup(xs: List<EventPrincipal>) -> List<EventPrincipal> {
   fold(xs, init: [], f: (acc, x) => if any(acc, a => event_principal_label(p: a) == event_principal_label(p: x)) { acc } else { concat(acc, [x]) })
 }
 
-// Insertion sort by recorded_at, descending — the assignee population is small (the principals a
-// session ever assigned to), and the sort keeps the newest turn at the head without a general
-// ordering substrate.
 fn roadmap_events_newest_first(envs: List<RoadmapEventEnvelope>) -> List<RoadmapEventEnvelope> {
   fold(envs, init: [], f: (acc, env) => roadmap_event_insert_newest(sorted: acc, env: env))
 }
@@ -2108,13 +1544,6 @@ fn roadmap_event_insert_newest(sorted: List<RoadmapEventEnvelope>, env: RoadmapE
   }
 }
 
-// THE ASSIGNMENT PROJECTION — the metadata rail's assignee and return-to rows, one pure fold over
-// the node's chain (owner ruling 2026-09-25: record requester, assignee and return_to explicitly,
-// default return_to = the requester — never derived from whichever event was first). The newest
-// Claimed wins by the same oldest-first chain fold as the standing; Released clears the hold. A
-// forked or incomplete history names no holder rather than fabricating one — the standing reports
-// the fork, and the rail reads the standing for that. THE PUBLICATION HANDOFF (its own slice)
-// extends the step: a published result moves the holder to the return_to the result names.
 type IssueAssignmentProjection {
   holder: EventPrincipal?
   return_to: EventPrincipal?
@@ -2138,11 +1567,6 @@ fn assignment_for_node(standings: RoadmapStandings, node_id: String) -> IssueAss
   }
 }
 
-// THE COMMENT, as the stream renders it: the creation ordinal (the stable deep-link N — assigned
-// in causal order, retained across edits and deletes), the durable key (the client's idempotency
-// token), the author principal, the current body ("" once deleted), the visibility, the created
-// and last-edited times, and the tombstone flag. Nothing here is mutated in place: every field
-// is a fold over appended events.
 type IssueComment {
   ordinal: Int
   comment: NonEmptyStr
@@ -2155,12 +1579,6 @@ type IssueComment {
   deleted: Bool
 }
 
-// THE COMMENT FOLD over the node's causal chain: creations append in chain order, taking the next
-// ordinal; an edit rewrites the body and stamps edited_at on the comment whose key matches (an
-// edit whose key matches nothing is a no-op, honestly — it rewrites no one's words); a delete
-// tombstones (body cleared, deleted set, the ORDINAL RETAINED so the deep link and any reply
-// targeting #comment-N stay addressed). The fold needs the causal chain, not the arrival order —
-// two readers folding the same set read the same stream.
 fn roadmap_issue_comments_of_chain(chain: List<RoadmapEventEnvelope>) -> List<IssueComment> {
   fold(chain, init: [], f: (acc, env) => match env.event.kind {
     CommentCreated { comment, body, visibility, parent_comment } => concat(acc, [IssueComment {
@@ -2196,16 +1614,11 @@ fn roadmap_issue_comments_of_chain(chain: List<RoadmapEventEnvelope>) -> List<Is
     RedTreeRecorded { observation: _ } => acc
     PullRequestMergedEvent { merge: _ } => acc
     ResultReturned { attempt: _, claim: _, outcome: _ } => acc
-    // An acceptance is not a comment: it belongs to the standing and the closed set, never to the
-    // comment stream. It is absorbed here so the fold stays exhaustive on purpose.
     AcceptanceRecordedEvent { receipt: _, evidence: _ } => acc
     AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => acc
   })
 }
 
-// THE NODE'S COMMENTS: the single-head chain, like the standing. A forked or incomplete history
-// yields no comments rather than a half-built stream — the standing reports the fork; the page
-// renders the standing line.
 fn roadmap_issue_comments(envs: List<RoadmapEventEnvelope>) -> List<IssueComment> {
   let missing = roadmap_event_missing_parents(envs: envs)
   if count(missing) > 0 {
@@ -2224,10 +1637,6 @@ fn roadmap_issue_comments(envs: List<RoadmapEventEnvelope>) -> List<IssueComment
   }
 }
 
-// THE RETRY-IDEMPOTENCE PREDICATE: a CommentCreated already carries this key — the append the
-// client is retrying already happened, and re-appending would duplicate the comment. The route
-// reads this BEFORE appending, so a retry answers 200 with the existing comment's deep link and
-// writes nothing (the duplicate-append-refused half of control 7).
 fn roadmap_comment_created_key_present(envs: List<RoadmapEventEnvelope>, comment: NonEmptyStr) -> Bool {
   any(envs, e => match e.event.kind {
     CommentCreated { comment: c, body: _, visibility: _, parent_comment: _ } => (c as String) == (comment as String)
@@ -2248,9 +1657,6 @@ fn roadmap_comment_created_key_present(envs: List<RoadmapEventEnvelope>, comment
   })
 }
 
-// THE NO-KEY DEDUPE, the native-form path: the composer that minted no key still never duplicates
-// a retry on an unchanged history — an existing CommentCreated by the same author with the same
-// body chained on the same head IS the retry.
 fn roadmap_comment_retry_present(envs: List<RoadmapEventEnvelope>, author: EventPrincipal, body: NonEmptyStr, head: RoadmapEventId?) -> Bool {
   any(envs, e => match e.event.kind {
     CommentCreated { comment: _, body: b, visibility: _, parent_comment: _ } =>
@@ -2277,21 +1683,14 @@ fn roadmap_comment_retry_present(envs: List<RoadmapEventEnvelope>, author: Event
   })
 }
 
-// THE DEEP LINK'S ANCHOR: comment-N, the ordinal spelled the way the location bar carries it —
-// the page renders this as the row's id so /issue/<id>#comment-N lands on the comment.
 fn issue_comment_anchor(ordinal: Int) -> String {
   join(["comment-", to_string(value: ordinal)], "")
 }
 
-// THE RESULT EVENT, built from the binding and nothing else: the issue, attempt and claim are the
-// binding's, so a caller cannot offer a result addressed by any other identity. The bound append
-// (gunbc.roadmap.roadmap_event_carrier roadmap_bound_result_append) is its one production caller.
 fn roadmap_result_returned_event(binding: RoadmapResultBinding, outcome: AttemptResultOutcome, author: EventPrincipal, parent: RoadmapEventId?, recorded_at: String) -> RoadmapEvent {
   RoadmapEvent { node: binding.node, author: author, parent: parent, kind: roadmap_result_kind_for(binding: binding, outcome: outcome), recorded_at: recorded_at }
 }
 
-// THE RESULTS A HISTORY ALREADY CARRIES FOR ONE ATTEMPT, in the order given. An attempt has one
-// final result, so this is empty or a single event on any log the carrier admitted.
 fn roadmap_results_for_attempt(envs: List<RoadmapEventEnvelope>, attempt: String) -> List<RoadmapEventEnvelope> {
   filter(envs, e => match e.event.kind {
     ResultReturned { attempt: a, claim: _, outcome: _ } => (a as String) == attempt
@@ -2312,9 +1711,6 @@ fn roadmap_results_for_attempt(envs: List<RoadmapEventEnvelope>, attempt: String
   })
 }
 
-// THE PRINCIPAL A CLAIM RETURNS TO, read from the claim itself: the event with this id on this
-// history, if it is a Claimed. An id the history does not carry, or one that names another kind of
-// event, returns none -- there is no principal to read.
 fn roadmap_claim_return_to(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> EventPrincipal? {
   match filter(envs, e => (e.id as String) == (claim as String)).first() {
     Absent => none
@@ -2339,11 +1735,6 @@ fn roadmap_claim_return_to(envs: List<RoadmapEventEnvelope>, claim: RoadmapEvent
   }
 }
 
-// WHETHER A HISTORY CAN BE ORDERED, DECIDED ON THE STANDING'S OWN ARMS. A forked history and an
-// incomplete one have no single causal chain; every other standing is the fold of one. The answer
-// is the sentence that says why when it cannot, and none when it can. It is a match on
-// RoadmapNodeStanding, so a standing added later must be placed on one side or the other here
-// before anything that asks this question compiles.
 fn roadmap_history_unordered_reason(envs: List<RoadmapEventEnvelope>) -> String? {
   let standing = roadmap_node_standing(envs: envs)
   match standing {
@@ -2360,27 +1751,11 @@ fn roadmap_history_unordered_reason(envs: List<RoadmapEventEnvelope>) -> String?
   }
 }
 
-// A RESULT IS NEVER ADMITTED THROUGH THE GENERIC APPEND. Every other kind is judged by the
-// carrier's revision check alone; a ResultReturned is an answer to one request by one attempt, and
-// whether it may be written depends on the attempt's own binding, which the generic append does not
-// have. So the generic append refuses the kind outright, and the only way a result reaches the log
-// is the bound append (gunbc.roadmap.roadmap_event_carrier roadmap_bound_result_append), which
-// builds the event from the binding it is given and decides with roadmap_bound_result_admission.
-// THE IDENTITY OF AN ACCEPTANCE: the node it accepts and the digest of the criteria it accepted
-// against. Two receipts are the same acceptance when both parts match — the same law the fabric tail
-// keyed its double-acceptance refusal on, kept as one question here so a revocation and the
-// acceptance it withdraws can be compared exactly and nothing looser passes for it.
 fn roadmap_acceptance_receipt_is_the_same(a: RoadmapAcceptanceReceipt, b: RoadmapAcceptanceReceipt) -> Bool {
   (a.node as String) == (b.node as String)
     && serialize_content_hash(hash: Fnv1a64(a.criteria_digest)) == serialize_content_hash(hash: Fnv1a64(b.criteria_digest))
 }
 
-// THE CHAIN, IN THE ORDER IT HAPPENED, or nothing. The head is the event no other event names as its
-// parent; one head and a walk that reaches every event is a chain, and anything else — two heads (a
-// fork) or a parent the log does not hold (an incomplete history) — answers `none` rather than a reading
-// that quietly drops an event. Anything that folds a history to a verdict takes its order from here, so
-// no surface can fold a log in listing order and call the result a standing
-// (gunbc.design_argument::fail_closed).
 fn roadmap_event_causal_chain(envs: List<RoadmapEventEnvelope>) -> List<RoadmapEventEnvelope>? {
   let tips = roadmap_event_tips(envs: envs)
   if count(tips) == 0 {
@@ -2399,20 +1774,10 @@ fn roadmap_event_causal_chain(envs: List<RoadmapEventEnvelope>) -> List<RoadmapE
   }
 }
 
-// THE TIPS OF A HISTORY: the events no other event in it names as its parent. One tip is a chain; none
-// is an empty lane; two or more is a fork, which every writer must refuse to hang anything on and every
-// reader must refuse to fold into a verdict. Named once here because the fold, the append route and the
-// close route all ask the same question and must not answer it three different ways.
 fn roadmap_event_tips(envs: List<RoadmapEventEnvelope>) -> List<RoadmapEventEnvelope> {
   filter(envs, e => !any(envs, o => match o.event.parent { Present { value: p } => (p as String) == (e.id as String)  Absent => false }))
 }
 
-// THE ACCEPTANCE RECORDS A HISTORY CARRIES, in the order they happened: the event's own identity and
-// record time beside the operator's line and the review facts the acceptance rode in on. This is what the
-// close route reads to answer "was this very acceptance already recorded, and by which event" — the
-// idempotency question the fabric tail used to answer by walking its own partition. A history that will
-// not order yields nothing, so a caller refuses rather than concluding "not recorded" from a read that
-// could not see the record.
 type RoadmapAcceptanceEventRow {
   id: RoadmapEventId
   recorded_at: String
@@ -2433,16 +1798,9 @@ fn roadmap_acceptance_row_of_events(events: List<RoadmapEventEnvelope>, acc: Lis
   match events.first() {
     Absent => Present { value: acc }
     Present { value: hd } => match hd.event.kind {
-      // Every kind the log can hold is named: an acceptance becomes a row, an acceptance-shaped fact of
-      // any other kind does not exist, and everything else is not an acceptance record and passes
-      // through unseen. An arm added to the kinds is a compile error here, never a silently dropped
-      // acceptance.
       AcceptanceRecordedEvent { receipt, evidence } =>
         roadmap_acceptance_row_of_events(events: events.skip(n: 1), acc: concat(acc, [RoadmapAcceptanceEventRow {
           id: hd.id, recorded_at: hd.event.recorded_at, line: roadmap_acceptance_line_of_receipt(receipt: receipt),
-          // The row is a display carrier and already spells "no pull request" as the empty string (that is
-          // what a revocation row carries); an acceptance recorded with no pull request reads the same way
-          // — the absence is the fact, never a fabricated value.
           pr_url: roadmap_acceptance_pr_evidence_url(evidence: evidence),
           merged_at: roadmap_acceptance_pr_evidence_merged_at(evidence: evidence),
           head_sha: roadmap_acceptance_pr_evidence_head_sha(evidence: evidence)}]))
@@ -2470,10 +1828,6 @@ fn roadmap_acceptance_row_of_events(events: List<RoadmapEventEnvelope>, acc: Lis
   }
 }
 
-// THE NODES A LOAD SPEAKS OF, in first-appearance order: the ids whose events the read returned, each
-// named once. A caller folding acceptance facts across a log walks its nodes one at a time and refuses
-// the whole fold when any one of them will not order, so the list must be the read's own and never a
-// guess from an authored list.
 fn roadmap_event_node_ids(envs: List<RoadmapEventEnvelope>) -> List<RoadmapNodeId> {
   roadmap_event_node_ids_step(envs: envs, acc: [])
 }
@@ -2490,11 +1844,6 @@ fn roadmap_event_node_ids_step(envs: List<RoadmapEventEnvelope>, acc: List<Roadm
   }
 }
 
-// WHICH NODES THE LOG HAS RETIRED. A load's answer, never a guess: the nodes whose folded standing is
-// retirement, and a REFUSAL when any node's history cannot be ordered — because "not retired" read off a
-// history nobody could fold is how a retired node walks back onto the plan and gets worked on again
-// (gunbc.design_argument::fail_closed). The belt's launch refusal, the frontier's withheld set and the
-// page's retired display all ask this one question of the one log.
 type RoadmapRetiredNodeIds
   = RetiredNodeIdsLoaded { ids: List<RoadmapNodeId> }
   | RetiredNodeIdsRefused { detail: NonEmptyStr }
@@ -2528,11 +1877,6 @@ fn roadmap_retired_node_ids_step(
   }
 }
 
-// A REVOCATION NAMES A LIVE ACCEPTANCE, OR THE APPEND REFUSES IT. The node's current standing must BE
-// the acceptance being withdrawn — the same node under the same criteria digest. A revocation of an
-// acceptance the log does not hold would fold to nothing while claiming to undo something, and that
-// is a claim about an undo that undid nothing. Every standing is named so a future standing is a
-// compile error here rather than a silent refusal to withdraw (gunbc.design_argument::fail_closed).
 fn roadmap_revocation_names_live_acceptance(envs: List<RoadmapEventEnvelope>, receipt: RoadmapAcceptanceReceipt) -> Bool {
   match roadmap_node_standing(envs: envs) {
     NodeAccepted { by: _, receipt: live } => roadmap_acceptance_receipt_is_the_same(a: live, b: receipt)
@@ -2548,7 +1892,6 @@ fn roadmap_revocation_names_live_acceptance(envs: List<RoadmapEventEnvelope>, re
   }
 }
 
-// The standing the appended pair may upgrade: a live acceptance whose red control names no tree.
 fn roadmap_node_accepted_without_red_tree(envs: List<RoadmapEventEnvelope>) -> Bool {
   match roadmap_node_standing(envs: envs) {
     NodeAccepted { by: _, receipt: live } =>
@@ -2569,11 +1912,6 @@ fn roadmap_node_accepted_without_red_tree(envs: List<RoadmapEventEnvelope>) -> B
   }
 }
 
-// `envs` is the node's causal chain in order (roadmap_event_chain), so only a pair appended after the live
-// acceptance counts. THE EFFECTIVE RED CONTROL OF A NODE'S LIVE ACCEPTANCE: the receipt's own evidence, upgraded by the latest
-// appended RedTreeRecorded when (and only when) the receipt is tree-unrecorded. A receipt that already carries
-// its pair is never overridden by a later event, and an appended pair that does not hold upgrades nothing.
-// Reading, not writing: the receipt and the log are untouched.
 fn roadmap_receipt_effective_red_control(receipt: RoadmapAcceptanceReceipt, envs: List<RoadmapEventEnvelope>) -> RedControlEvidence {
   match receipt.red_control {
     RedControlNotRun => receipt.red_control
@@ -2588,8 +1926,6 @@ fn roadmap_red_control_upgraded(envs: List<RoadmapEventEnvelope>, base: RedContr
     Absent => current
     Present { value: hd } => {
       let next = match hd.event.kind {
-        // A new acceptance, or a revocation, ends whatever pair was appended before it: a pair is evidence
-        // about the acceptance it was appended after, never about a later one.
         AcceptanceRecordedEvent { receipt: _, evidence: _ } => base
         AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => base
         RedTreeRecorded { observation: ob } =>
@@ -2611,14 +1947,6 @@ fn roadmap_event_admitted_after(envs: List<RoadmapEventEnvelope>, event: Roadmap
     Progress { note: _ } => true
     Blocked { reason: _ } => true
     HandedBack { reason: _ } => true
-    // A RETIREMENT IS TERMINAL, SO A SECOND ONE NAMES NO CHANGE. The first moved the standing to
-    // NodeRetired and the fold never leaves it (roadmap_standing_step_acc answers nothing after a
-    // terminal standing). Admitting another Retired would let a later writer quietly rewrite the reason
-    // the plan shows for a node that cannot move — a second fact with no effect is a silent edit of the
-    // first, so this refuses — exercised by `issue_command_acceptance_wet` in
-    // test.manual.issue_command_wet, which replays the first retirement (answered by its own recording,
-    // because the operation identity in gunbc.roadmap.roadmap_event_cli makes the *same* command a replay
-    // rather than a second attempt) and then names a different reason, which is refused).
     Retired { reason: _ } => match roadmap_node_standing(envs: envs) {
       NodeRetired { by: _, reason: _ } => false
       _ => true
@@ -2638,9 +1966,6 @@ fn roadmap_event_admitted_after(envs: List<RoadmapEventEnvelope>, event: Roadmap
   }
 }
 
-// THE IDENTITY A RESULT ANSWERS UNDER: the issue, the attempt, and the claim the attempt was bound
-// to at launch. All three, together; an attempt key alone identifies nothing a result may be
-// addressed by.
 type RoadmapResultBinding {
   node: RoadmapNodeId
   attempt: NonEmptyStr
@@ -2651,13 +1976,6 @@ fn roadmap_result_kind_for(binding: RoadmapResultBinding, outcome: AttemptResult
   ResultReturned { attempt: binding.attempt, claim: binding.claim, outcome: outcome }
 }
 
-// WHETHER THE BOUND RESULT MAY BE WRITTEN, pure over EVERY issue's events as read in the append's
-// own snapshot. Admitted names the head to chain on. Already on the log is the identical result on
-// the binding's issue -- the same attempt, claim and outcome -- and names its event. Everything else
-// is not admitted and says which rule: the attempt already has a result on ANOTHER issue; it
-// already has a different result on this issue; the claim is not a Claimed on this issue's history;
-// the issue's history forks or is incomplete. One final result per (issue, attempt, claim), and no
-// result for the attempt anywhere else.
 type RoadmapResultAdmission
   = ResultAdmitted { parent: RoadmapEventId? }
   | ResultAlreadyOnLog { id: RoadmapEventId }
@@ -2692,9 +2010,243 @@ fn roadmap_bound_result_admission(envs: List<RoadmapEventEnvelope>, binding: Roa
   }
 }
 
-// A single issue's audit ordering is causal. Cross-issue recents retain their separate clock
-// ordering; they cannot define a shared causal chain. Invalid histories retain their raw events
-// for diagnosis, and the standing/route boundary refuses to advertise a current issue snapshot.
+type ClaimSettlement
+  = ClaimSettledByResult { by: RoadmapEventId }
+  | ClaimClosedByRelease { by: RoadmapEventId }
+  | ClaimClosedByRetirement { by: RoadmapEventId }
+  | ClaimClosedByAcceptance { by: RoadmapEventId }
+  | ClaimNotSettled
+  | ClaimHistoryUnestablished { reason: ClaimHistoryUnestablishedReason }
+
+type ClaimHistoryUnestablishedReason
+  = ClaimHistoryForked { heads: List<RoadmapEventId> }
+  | ClaimHistoryMissingAncestors { missing_parents: List<RoadmapEventId> }
+  | ClaimHistoryNoSuchEntry { entry: RoadmapEventId }
+  | ClaimHistoryEntryNotClaimed { entry: RoadmapEventId }
+  | ClaimHistoryUnorderable {}
+
+fn claim_history_admission(envs: List<RoadmapEventEnvelope>) -> ClaimHistoryUnestablishedReason? {
+  let standing = roadmap_node_standing(envs: envs)
+  match standing {
+    NodeForked { heads } => Present { value: ClaimHistoryForked { heads: heads } }
+    NodeHistoryIncomplete { missing_parents } => Present { value: ClaimHistoryMissingAncestors { missing_parents: missing_parents } }
+    NodeOpen => none
+    NodeClaimed { by: _, since: _ } => none
+    NodeInProgress { by: _, last_note: _ } => none
+    NodeBlocked { by: _, reason: _ } => none
+    NodeHandedBack { by: _, reason: _ } => none
+    NodeReadyForReview { by: _, pr: _, head: _ } => none
+    NodeRetired { by: _, reason: _ } => none
+    NodeAccepted { by: _, receipt: _ } => none
+  }
+}
+
+fn claim_settlement(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> ClaimSettlement {
+  match claim_history_admission(envs: envs) {
+    Present { value: why } => ClaimHistoryUnestablished { reason: why }
+    Absent => match roadmap_event_causal_chain(envs: envs) {
+      Absent => ClaimHistoryUnestablished { reason: ClaimHistoryUnorderable {} }
+      Present { value: chain } =>
+        match (filter(chain, e => (e.id as String) == (claim as String))).first() {
+          Absent => ClaimHistoryUnestablished { reason: ClaimHistoryNoSuchEntry { entry: claim } }
+          Present { value: entry } => match entry.event.kind {
+            Claimed { assignee: _, return_to: _, grain: _ } =>
+              match find_index(envs: chain, id: claim) {
+                Absent => ClaimHistoryUnestablished { reason: ClaimHistoryNoSuchEntry { entry: claim } }
+                Present { value: idx } => claim_answer_on_chain(chain: chain, after_idx: idx + 1, claim: claim)
+              }
+            Progress { note: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            Released => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            Blocked { reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            HandedBack { reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            Retired { reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            ResultReturned { attempt: _, claim: _, outcome: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            AcceptanceRecordedEvent { receipt: _, evidence: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            ReceiptReferenced { obligation: _, address: _, verdict: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            RedTreeRecorded { observation: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            PullRequestMergedEvent { merge: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            CommentEdited { comment: _, body: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+            CommentDeleted { comment: _ } => ClaimHistoryUnestablished { reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+          }
+        }
+    }
+  }
+}
+
+fn claim_answer_on_chain(chain: List<RoadmapEventEnvelope>, after_idx: Int, claim: RoadmapEventId) -> ClaimSettlement {
+  let after = chain.skip(n: after_idx)
+  match first_applicable_on_chain(envs: after, claim: claim, superseded: false) {
+    Present { value: e } =>
+      match e.event.kind {
+        ResultReturned { attempt: _, claim: _, outcome: _ } => ClaimSettledByResult { by: e.id }
+        Released => ClaimClosedByRelease { by: e.id }
+        Retired { reason: _ } => ClaimClosedByRetirement { by: e.id }
+        AcceptanceRecordedEvent { receipt: _, evidence: _ } => ClaimClosedByAcceptance { by: e.id }
+        Claimed { assignee: _, return_to: _, grain: _ } => ClaimNotSettled
+        Progress { note: _ } => ClaimNotSettled
+        Blocked { reason: _ } => ClaimNotSettled
+        HandedBack { reason: _ } => ClaimNotSettled
+        AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ClaimNotSettled
+        ReceiptReferenced { obligation: _, address: _, verdict: _ } => ClaimNotSettled
+        RedTreeRecorded { observation: _ } => ClaimNotSettled
+        PullRequestMergedEvent { merge: _ } => ClaimNotSettled
+        CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => ClaimNotSettled
+        CommentEdited { comment: _, body: _ } => ClaimNotSettled
+        CommentDeleted { comment: _ } => ClaimNotSettled
+      }
+    Absent => ClaimNotSettled
+  }
+}
+
+fn first_applicable_on_chain(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, superseded: Bool) -> RoadmapEventEnvelope? {
+  match envs.first() {
+    Absent => none
+    Present { value: e } =>
+      match e.event.kind {
+        ResultReturned { attempt: _, claim: c, outcome: _ } =>
+          if (c as String) == (claim as String) { Present { value: e } }
+          else { first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded) }
+        Released => if superseded { first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded) } else { Present { value: e } }
+        Retired { reason: _ } => if superseded { first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded) } else { Present { value: e } }
+        AcceptanceRecordedEvent { receipt: _, evidence: _ } => if superseded { first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded) } else { Present { value: e } }
+        Claimed { assignee: _, return_to: _, grain: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: true)
+        Progress { note: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
+        Blocked { reason: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
+        HandedBack { reason: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
+        AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
+        ReceiptReferenced { obligation: _, address: _, verdict: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
+        RedTreeRecorded { observation: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
+        PullRequestMergedEvent { merge: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
+        CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
+        CommentEdited { comment: _, body: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
+        CommentDeleted { comment: _ } => first_applicable_on_chain(envs: envs.skip(n: 1), claim: claim, superseded: superseded)
+      }
+  }
+}
+
+fn find_index(envs: List<RoadmapEventEnvelope>, id: RoadmapEventId) -> Int? {
+  find_index_from(envs: envs, id: id, idx: 0)
+}
+
+fn find_index_from(envs: List<RoadmapEventEnvelope>, id: RoadmapEventId, idx: Int) -> Int? {
+  match envs.first() {
+    Absent => none
+    Present { value: e } =>
+      if (e.id as String) == (id as String) { Present { value: idx } }
+      else { find_index_from(envs: envs.skip(n: 1), id: id, idx: idx + 1) }
+  }
+}
+
+fn claim_is_settled(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool? {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimSettledByResult { by: _ } => Present { value: true }
+    ClaimClosedByRelease { by: _ } => Present { value: true }
+    ClaimClosedByRetirement { by: _ } => Present { value: true }
+    ClaimClosedByAcceptance { by: _ } => Present { value: true }
+    ClaimNotSettled => Present { value: false }
+    ClaimHistoryUnestablished { reason: _ } => none
+  }
+}
+
+fn claim_is_open(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool? {
+  match claim_settlement(envs: envs, claim: claim) {
+    ClaimNotSettled => Present { value: true }
+    ClaimSettledByResult { by: _ } => Present { value: false }
+    ClaimClosedByRelease { by: _ } => Present { value: false }
+    ClaimClosedByRetirement { by: _ } => Present { value: false }
+    ClaimClosedByAcceptance { by: _ } => Present { value: false }
+    ClaimHistoryUnestablished { reason: _ } => none
+  }
+}
+
+
+type ReClaimAppendAdmission
+  = ReClaimAdmitted
+  | ReClaimRefusedOverOpen { latest: RoadmapEventId }
+  | ReClaimRefusedUnestablished { latest: RoadmapEventId?, reason: ClaimHistoryUnestablishedReason }
+
+fn roadmap_event_kind_is_claimed(kind: RoadmapEventKind) -> Bool {
+  match kind {
+    Claimed { assignee: _, return_to: _, grain: _ } => true
+    Released => false
+    Progress { note: _ } => false
+    Blocked { reason: _ } => false
+    HandedBack { reason: _ } => false
+    Retired { reason: _ } => false
+    AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
+    AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
+    ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
+    RedTreeRecorded { observation: _ } => false
+    PullRequestMergedEvent { merge: _ } => false
+    CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => false
+    CommentEdited { comment: _, body: _ } => false
+    CommentDeleted { comment: _ } => false
+    ResultReturned { attempt: _, claim: _, outcome: _ } => false
+  }
+}
+
+fn last_claimed_on_chain(chain: List<RoadmapEventEnvelope>) -> RoadmapEventEnvelope? {
+  match chain.first() {
+    Absent => none
+    Present { value: e } => match last_claimed_on_chain(chain: chain.skip(n: 1)) {
+      Present { value: later } => Present { value: later }
+      Absent => if roadmap_event_kind_is_claimed(kind: e.event.kind) { Present { value: e } } else { none }
+    }
+  }
+}
+
+fn claim_reclaim_append_admission(envs: List<RoadmapEventEnvelope>) -> ReClaimAppendAdmission {
+  match claim_history_admission(envs: envs) {
+    Present { value: why } => ReClaimRefusedUnestablished { latest: none, reason: why }
+    Absent => match roadmap_event_causal_chain(envs: envs) {
+      Absent => ReClaimRefusedUnestablished { latest: none, reason: ClaimHistoryUnorderable {} }
+      Present { value: chain } => match last_claimed_on_chain(chain: chain) {
+        Absent => ReClaimAdmitted
+        Present { value: latest } => match claim_settlement(envs: envs, claim: latest.id) {
+          ClaimNotSettled => ReClaimRefusedOverOpen { latest: latest.id }
+          ClaimHistoryUnestablished { reason } => ReClaimRefusedUnestablished {
+            latest: Present { value: latest.id }, reason: reason }
+          ClaimSettledByResult { by: _ } => ReClaimAdmitted
+          ClaimClosedByRelease { by: _ } => ReClaimAdmitted
+          ClaimClosedByRetirement { by: _ } => ReClaimAdmitted
+          ClaimClosedByAcceptance { by: _ } => ReClaimAdmitted
+        }
+      }
+    }
+  }
+}
+
+fn re_claim_append_step(admission: ReClaimAppendAdmission) -> String {
+  match admission {
+    ReClaimAdmitted => ""
+    ReClaimRefusedOverOpen { latest: _ } => "reclaim-over-open"
+    ReClaimRefusedUnestablished { latest: _, reason: _ } => "claim-history-unestablished"
+  }
+}
+
+fn claim_history_unestablished_reason_word(reason: ClaimHistoryUnestablishedReason) -> String {
+  match reason {
+    ClaimHistoryForked { heads: _ } => "forked"
+    ClaimHistoryMissingAncestors { missing_parents: _ } => "missing_ancestors"
+    ClaimHistoryNoSuchEntry { entry: _ } => "no_such_entry"
+    ClaimHistoryEntryNotClaimed { entry: _ } => "entry_not_claimed"
+    ClaimHistoryUnorderable {} => "unorderable"
+  }
+}
+
+fn re_claim_append_refusal_text(admission: ReClaimAppendAdmission) -> String {
+  match admission {
+    ReClaimAdmitted => ""
+    ReClaimRefusedOverOpen { latest } => join(["claim ", latest as String, " is still open on this issue's admitted history (no result, release, retirement or acceptance has closed it); a re-claim over an open claim is refused and nothing was written"], "")
+    ReClaimRefusedUnestablished { latest, reason } => join([
+      "the claim ledger cannot establish this issue's history, so the append cannot know whether a claim is open; refusing: ",
+      claim_history_unestablished_reason_word(reason: reason),
+      match latest { Present { value: id } => join([" (asked of claim ", id as String, ")"], "")  Absent => "" }], "")
+  }
+}
+
 fn roadmap_issue_history_newest_first(envs: List<RoadmapEventEnvelope>) -> List<RoadmapEventEnvelope> {
   let heads = roadmap_event_heads(envs: envs)
   if count(heads) != 1 || count(roadmap_event_missing_parents(envs: envs)) > 0 { envs }
@@ -2704,26 +2256,6 @@ fn roadmap_issue_history_newest_first(envs: List<RoadmapEventEnvelope>) -> List<
   } }
 }
 
-// ──────────────────────────────────────────────────────────────────────────────────────────────
-// THE MIGRATION COMPARISON LIVES HERE, NEXT TO THE MEMBER LAW THAT SPELLS ITS FACTS. The one-time
-// migration of the operator's recorded acceptances (gunbc.roadmap.roadmap_operator_acceptance
-// roadmap_acceptance_migration_verify) is its only caller, but the comparison is pure and belongs where
-// the canonical spelling of an acceptance fact is defined: ONE module decides what the complete fact IS,
-// and the verifier measures against that same law — there is no second grammar to drift. Keeping it here
-// also keeps the operator-close module's closure out of the claim module that witnesses it.
-// ──────────────────────────────────────────────────────────────────────────────────────────────
-// THE CANONICAL FACT, WHOLE. A migration is certified against the event's COMPLETE evidence, spelled by
-// the same member law that writes the event's canonical bytes (gunbc.roadmap.roadmap_event_log
-// roadmap_acceptance_receipt_members): the node, the criteria digest, the red-control variant with its
-// witness module, fn and executed day, the handback variant with its first and further artifacts, the
-// accepting principal and day — and for a revocation its disposition, its reason, its revoker and its
-// day too. Comparing node and criteria digest alone would certify a migrated acceptance whose
-// red-control witness, handback artifact, accepting principal or day had been swapped: the standing
-// still folds the same way, and the receipt is no longer the one the operator wrote. Witnessed facet by
-// facet — agreement, swapped evidence refusing on both sides, the multiset count, a lost acceptance with
-// its closedness, a closedness the manifest never accepted, a manifest that does not replay, and the
-// retired roster — by the seven `a_migration_verifier_*` claims in
-// test.claim.roadmap.roadmap_acceptance_evidence_witness.
 fn roadmap_acceptance_migration_identity(e: RoadmapAcceptanceEvent) -> String {
   match e {
     AcceptanceRecorded { receipt } =>
@@ -2736,10 +2268,6 @@ fn roadmap_acceptance_migration_identity(e: RoadmapAcceptanceEvent) -> String {
   }
 }
 
-// The node an acceptance event is about — the receipt's own field, never a second naming of it. It lives
-// here, beside the canonical fact that reads the same two variants, because the verifier below needs it to
-// scope a comparison and the operator-close module used to keep its own copy: two namings of one field is a
-// fork (gunbc.design_argument::single_authority), so that copy is deleted and this is the only one.
 fn roadmap_acceptance_migration_event_node(e: RoadmapAcceptanceEvent) -> String {
   match e {
     AcceptanceRecorded { receipt } => receipt.node as String
@@ -2748,49 +2276,10 @@ fn roadmap_acceptance_migration_event_node(e: RoadmapAcceptanceEvent) -> String 
   }
 }
 
-// Two lists agree when they are the same LENGTH and the same LINES IN THE SAME ORDER. This used to be
-// `count(left) == count(right)` plus a nested membership fold, which was quadratic and wrong in the same
-// breath: it accepted ["a","a"] against ["a","b"] — equal counts, the same two names, a duplicate on one
-// side and a missing node on the other — and it accepted a reorder, while the book retires in roster order
-// and the report is read line for line. Review 94530's second finding; sorting both sides would have kept
-// the cost linear and kept that answer, because order is not irrelevant here. `zip_eq` is positional and
-// fails when either list is left holding an item, so one pass covers length and order both.
-// Discriminated by test.claim.roadmap.roadmap_cutover_witness::roster_agreement_is_line_for_line.
-//
-// ITS HOME, and why it is not in `roadmap_cutover_cli` beside the rest of the migration's own declarations:
-// two callers ask this one question — the pre-write migration gate, and the step-5 verifier that checks the
-// roster FILE against the roster the MODEL holds — and `roadmap_cutover_cli` sits ABOVE
-// `roadmap_operator_acceptance` in the import graph (cutover_cli -> roadmap_event_cli ->
-// roadmap_operator_acceptance), so an import from that verifier back into cutover_cli closes a loop, against
-// the one structural law the import graph has (gunbc.design_argument::single_authority: acyclicity). It
-// lives here, beside the roster it agrees about (`roadmap_migration_retirement_ids`), which both callers
-// already reach. Still migration-time code: the dissolution deletes it exactly as it deletes the scaffold.
 fn roadmap_cutover_string_lists_agree(left: List<String>, right: List<String>) -> Bool {
   zip_eq(a: left, b: right, eq: fn(l, r) { l == r })
 }
 
-// THE COMPARISON, PURE: the verifier's refusal logic in one function nobody can skip, so every refusal
-// is witnessed directly over constructed lists rather than only through a live carrier. Four
-// independent decisions, each reported with the fact that failed:
-//   1. THE FACTS, AS A MULTISET — not by membership. `any` cannot see that a manifest naming one
-//      acceptance twice met a log holding it once, so each side's COUNT of each distinct fact must
-//      agree: a lost event, a duplicated event and an altered event all refuse, with both counts and the
-//      fact named.
-//   2. CLOSEDNESS, BOTH WAYS, OVER THE MIGRATION'S OWN NODES. An acceptance the manifest leaves closed on
-//      a live receipt that the log's own reader does not confirm refuses — and so does a node the log
-//      calls closed that the manifest never accepted, because the migration may not invent a closed node
-//      either. And a manifest that does not replay is itself a refusal: it is not evidence of nothing, and
-//      reading it as an empty expectation would certify whatever the log happened to hold.
-//   3. THE RETIRED ROSTER: a node the runbook claims retired that the log does not hold retired.
-//   4. THE SCOPE OF THE MANIFEST'S SPEECH. Both comparisons above run over the log RESTRICTED to the nodes
-//      the migration carried: the nodes its acceptance events name, plus the roster it retires. On every
-//      other node the manifest is SILENT, and silence is not a negation — the same rule this repo applies
-//      to what it cannot observe ("unobserved is not absent", gunbc.design_argument::fail_closed). Before
-//      this rule the verifier read its own silence as "no other node may be closed", so any event another
-//      lane appended afterwards through the very same modeled route refused a migration that had in fact
-//      arrived whole — which is what an append-only shared log exists to allow. A foreign event naming a
-//      node the migration DID carry still refuses on both counts: that is the case the direction was
-//      written for, and it stays witnessed.
 fn roadmap_acceptance_migration_problems(
   wanted: List<RoadmapAcceptanceEvent>,
   held: List<RoadmapAcceptanceEvent>,
@@ -2799,8 +2288,6 @@ fn roadmap_acceptance_migration_problems(
   migration_roster: List<String>,
 ) -> List<String> {
   let wanted_facts = map(wanted, e => roadmap_acceptance_migration_identity(e: e))
-  // The nodes the migration spoke about: named by one of its acceptance events, or named by the roster it
-  // retires. Everything else in the log belongs to another lane's planning and is out of this verdict.
   let spoken = fold(
     concat(map(wanted, e => roadmap_acceptance_migration_event_node(e: e)), migration_roster),
     init: [] as List<String>,
@@ -2825,36 +2312,18 @@ fn roadmap_acceptance_migration_problems(
   let replay_problems = match replay_acceptance_history(events: wanted) {
     Present { value: state } => {
       let expected_closed = map(state.live, r => r.node as String)
-      // `filter` is the two-argument list method; the sentence is a `map` over what it keeps. Written as
-      // one three-argument call it compiles and silently returns the bare node ids, so a runbook operator
-      // would read "node-multiset" with no sentence around it.
       concat(
         map(filter(expected_closed, n => !any(closed_nodes, cn => cn == n)),
           n => join(["the manifest leaves ", n, " closed on a live receipt; the log does not say so", ""], "")),
         map(filter(closed_in_scope, cn => !any(expected_closed, n => n == cn)),
           cn => join(["the log calls ", cn, " closed on a live receipt the exported manifest never accepted", ""], "")))
     }
-    // The manifest IS the evidence. An acceptance history that cannot be put in order — a revocation or
-    // an acceptance whose live receipt the events before it never established — is not evidence that
-    // nothing was closed; treating it as an empty expectation would certify whatever the log held.
     Absent => ["the exported manifest does not replay as an acceptance history; nothing can be certified from it"]
   }
   let retired_problems = map(not_retired, n => join(["the log does not hold ", n, " retired", ""], ""))
   concat(concat(count_problems, replay_problems), retired_problems)
 }
 
-// THE MIGRATION ROSTER — the one home for the nodes the 2026-11 planning cutover must retire through the
-// modeled route (gunbc.roadmap.roadmap_event_cli, kind "retire"). It exists because a plan row used to be able
-// to spell itself closed: the hand-editable SupersededLine arm of RoadmapItem said "this work is gone, by this
-// authority", and this line of work deletes that arm. A row rewritten as a PlainLine carries NO retirement —
-// gunbc.roadmap.roadmap_status item_is_done answers false for a plain line where it answered true for a
-// superseded one — so such a node is ACTIVE on the frontier and the page until the LOG says otherwise. That is
-// why dropping a retirement spelling without appending the event is a defect and not a cleanup, and why the
-// runbook's verify step refuses to finish while any id here lacks a Retired event
-// (docs/runbooks/roadmap-event-log-cutover.md, steps 4 and 5).
-// Declared scaffold, per gunbc.design_argument::self_hosting: reason above, trigger = every id here carries a
-// Retired event in the live log and the runbook's verify has read each one back; then this list, its authority
-// below, and the claims that pin them retire together.
 fn roadmap_migration_retirement_ids() -> List<String> {
   [
     "entry-graph-union-construction",
@@ -2865,9 +2334,6 @@ fn roadmap_migration_retirement_ids() -> List<String> {
   ]
 }
 
-// WHO retired it, which is the citation the Retired event must carry. An id missing here answers none rather
-// than a default, so the claim can name the roster bug instead of a fabricated authority
-// (gunbc.design_argument::fail_closed).
 fn roadmap_migration_retirement_authority(node: String) -> NonEmptyStr? {
   if node == "entry-graph-union-construction" {
     Present { value: "gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08" as NonEmptyStr }
@@ -2887,25 +2353,6 @@ fn roadmap_migration_retirement_authority(node: String) -> NonEmptyStr? {
   else { none }
 }
 
-// THE ONE-TIME MIGRATION'S CLOSED SET OF EVIDENCE-LESS ACCEPTANCES, and the only thing that admits one.
-// Seventeen receipts — every acceptance the hand-committed seed
-// (dag/gunbc/roadmap/roadmap_acceptance_event_history.jsonl, deleted by this PR) carried; its eighteenth
-// line is a revocation, which needs no pull request at all. Each entry is the receipt's canonical
-// identity, the same string roadmap_acceptance_migration_identity computes for the event the log stores,
-// so the test is over the receipt's own bytes: node, criteria digest, red control, handback, who
-// accepted and which day, all at once. Nothing an operator types at a command can join this set — that
-// is the whole point, and the reason a date was the wrong key. The seed line each entry came from is
-// pinned in the witness (roadmap_acceptance_evidence_witness), whose claims re-parse each line, check its
-// canonical identity against this set in both directions, and carry it through the operator law's own
-// writer and back — NOT byte-for-byte against the pinned text, which no longer proves anything: the seed is
-// compact JSON and predates that writer, which spells the same line with a space after every comma and
-// colon. So an entry that was copied wrong, dropped, invented, or duplicated goes red rather than quietly
-// admitting the wrong receipt, or refusing the migration.
-// KEPT FOR: the migration only, and no longer. RETIREMENT TRIGGER: runbook T6 step 2(c) — once the
-// migration's verification has been read back through the production reader, this set comes out — it is
-// the only remaining exception to the rule that an acceptance names the pull request it was earned by
-// (gunbc.design_argument::self_hosting: a retained module is a declared row with reason and migration
-// trigger; the dated rule this replaced is already deleted, not kept beside it).
 fn roadmap_migration_acceptance_identities() -> List<String> {
   [
     "acceptance|{\"node\": \"2-scm-git-upstream-model\", \"criteria_digest\": \"b3747b95baf099cc\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.manual.git_upstream_model_execution\", \"witness_fn\": \"witness_git_cli_fixture_hashes_projects_and_independently_reads_back\", \"executed_on\": \"2026-07-29\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"dag/extdeps/git/object_store.dag\", \"further_artifacts\": [\"dag/test/claim/git_upstream_model_witness.dag\", \"dag/test/manual/git_upstream_model_execution.dag\"]}, \"accepted_by\": \"operator\", \"accepted_on\": \"2026-07-29\"}",
@@ -2928,106 +2375,10 @@ fn roadmap_migration_acceptance_identities() -> List<String> {
   ]
 }
 
-// Is this receipt one of the migration's own? Absence is a REFUSAL at the law, never a default: the
-// caller sees the reason and the operator hears it from the command.
 fn roadmap_migration_acceptance_identity_is_seeded(identity: String) -> Bool {
   any(roadmap_migration_acceptance_identities(), id => (id as String) == identity)
 }
 
-// ================================================================================================
-// THE IN-FLIGHT LEAF SET (roadmap-leaf-in-flight-set): WHICH OF AN ITEM'S LEAVES ARE HELD RIGHT NOW.
-//
-// WHY THIS EXISTS. The daily workspace has to answer, per item, "which of its leaves does somebody
-// hold at this moment", so that — once roadmap-work-item-projection and then roadmap-timeline-page
-// land, both of them downstream of this node in the plan — the ctrl dashboard's Gantt can draw the
-// leaves that are being worked and the gaps that are not. The question is answered FROM THE LOG, by
-// replaying it. There is no
-// in-flight record, no in-flight file and no in-flight event, and none may be added: an
-// in-flight-bearing record would be a SECOND authority over the fact of who holds what
-// (#gunbc.design_argument::single_authority), and two authorities over a holding answer are exactly
-// the drift the log exists to remove. Everything below is a read — it takes the log's own wire lines
-// and returns what they say, so a reader can never be shown a hold that no event recorded.
-//
-// CONSUMED BY A NAMED LATER CHANGE — the classification #gunbc.design_argument::consumption asks for,
-// so the frontier is declared here rather than asserted in prose. Today the only thing that calls
-// roadmap_leaf_in_flight_set is its own witness module, which exercises the fold but is not a consumer.
-// The consumer is the node this one unblocks: roadmap-work-item-projection
-// (identity rn_01M7NPVR8ZNA89SDC0ZXCHA2DS, dag/gunbc/roadmap/roadmap_authority.dag, carrier
-// dag/gunbc/roadmap/roadmap_event_log.dag, module gunbc.roadmap.roadmap_work_item_projection), whose
-// declared row shape names THIS carrier field for field — "in_flight — the derived set, each entry with
-// its leaf path, its claim's assignee and its claim's return_to". Its TRIGGER is the plan's own edge,
-// edge(child: "roadmap-work-item-projection", parent: "roadmap-leaf-in-flight-set"); the same edge list
-// hangs roadmap-schedule-from-now off this node too, and the operator's Gantt is two edges further on at
-// roadmap-timeline-page (identity rn_01M7NPVR90N2HGC2XA1WMQFRFK, carrier dag/gunbc/roadmap/roadmap_page.dag),
-// which renders that projection row and nothing else. Until the projection lands, nothing renders this
-// set, and no comment here should be read as saying otherwise.
-//
-// WHICH LEAVES ARE IN FLIGHT. A leaf is in flight when the chain shows it a Claimed and NOTHING
-// after it: no Released, no HandedBack, no Retired, no acceptance. "After" is read in the ONE order
-// this module admits — roadmap_event_causal_chain, oldest first, a history that will not order is
-// REFUSED (InFlightHistoryUnordered), never folded in an arbitrary file order, because the answer
-// "which leaf does the newest claim name" is nothing without an order to answer it in. A leaf's
-// identity is its LeafPath (gunbc.roadmap.roadmap_model), so a re-claim of the same leaf REPLACES
-// its holder instead of adding a second entry for the same leaf: the newest Claimed wins, by
-// construction and never by clock, exactly as the node fold decides who holds a node.
-//
-// THE CLOSERS ARE NODE-GRAIN FACTS, AND THAT IS STATED RATHER THAN HIDDEN. A Released names no
-// leaf — the grain is what a CLAIM carries, and what a claim carries belongs to
-// roadmap-claim-names-leaf (gunbc.roadmap.roadmap_decomposition). So a close is read the way the
-// node fold already reads it: roadmap_standing_step_acc answers a Released by emptying the node's
-// assignment without asking which holder it was ending, and this read does the same thing one level
-// down. A Released, HandedBack, Retired or AcceptanceRecordedEvent on the item ends the holds the
-// chain shows, and EVERY leaf it ends is reported in `closed` beside the event that ended it. A
-// closure that left no trace would be a silent drop; why a leaf is out of the set is as visible as
-// the claim that put it in.
-//
-// WHAT A PATHLESS CLAIM DOES: NOTHING, COUNTED VISIBLY. A Claimed whose grain is Pathless names no
-// leaf. It is the whole-item claim the log held before claims named a leaf, and the form still
-// writes no leaf member today (roadmap_claim_grain_members), so a Pathless claim read from history
-// and one appended now are byte-identical. No leaf may be inferred from it: 0/0/0 is a guess, and a
-// guessed leaf in the in-flight set is worse than no answer — it hides the leaf a session is
-// actually holding from the offer. So a Pathless claim opens no leaf and closes nothing, and is
-// counted in `pathless_claims` so the reader can see that the log holds claims this set does not
-// show, rather than being told nothing happened.
-//
-// A CLAIMED WITH A MALFORMED GRAIN IS A TYPED REFUSAL, NOT A DROPPED LINE
-// (#gunbc.design_argument::fail_closed). Such a line cannot survive roadmap_event_decode, which is why this read takes the
-// log's WIRE LINES rather than decoded events: a read over decoded events alone would never see the
-// case at all, and would fold as though the claim had never happened — reporting as free a leaf some
-// session holds. So a line the decoder refuses is asked here whether it is a Claimed with a grain
-// that cannot be read (roadmap_claim_grain_defect, which reuses the grain authority
-// roadmap_claim_grain_decode and the module's own member readers to NAME the field; it decides
-// nothing — a grain is well-formed exactly when roadmap_claim_grain_decode says so). If it is, the
-// whole read refuses with the line and the field named. A line that is unreadable for any other
-// reason refuses too (InFlightLineUnreadable): skipping a line could skip the very release that ends
-// a hold, and a set missing a release is a set that lies about who holds what.
-//
-// WHY A CLAIM AFTER AN ACCEPTANCE OR A RETIREMENT DOES NOT RE-OPEN A LEAF — and why neither does a
-// RELEASE. Terminality is not this read's to decide; see the note on the fold below, which carries the
-// authority's own accumulator and asks the authority's own predicates. The consequence for LEAVES, which
-// is this read's business and the node fold's nowhere: while the standing the authority computed is
-// terminal, a Claimed is ABSORBED and counted (`absorbed_claims`), never dropped, and a Released or
-// HandedBack over it is absorbed too — the fold neither ends a hold nor records a closer for an event the
-// authority refused to move the node for, and above all it cannot un-terminalise the standing. An earlier
-// revision kept its own copy of that standing and the copy had drifted, putting a leaf in flight on an
-// accepted item (review on gunb-ai/gunbc#16703); the executed checks against `roadmap_node_standing` are
-// named on roadmap_leaf_in_flight_step. A revocation whose disposition
-// revocation_reopens_active_frontier admits returns the node to the frontier, and only then can a fresh
-// Claimed put a leaf back in flight — a revocation is not a re-claim.
-//
-// WHAT THIS READ IS NOT. It asks no question of a decomposition: which leaves an item HAS, and
-// whether a claim's leaf is one of them, are decomposition facts and belong to
-// roadmap-schedule-leaf-expansion; a leaf in flight that no decomposition lists is that node's
-// problem to refuse, not this read's to invent or to hide. It writes nothing, admits nothing (the
-// append guards are the append's), and schedules nothing (roadmap-list-scheduling owns "when").
-// ================================================================================================
-
-// ONE LEAF HELD RIGHT NOW, with the three facts its claim carried: who holds it, who the published
-// work comes back to, and when the claim landed. These are the fields
-// roadmap-work-item-projection's declared row shape names for its in_flight entries (see CONSUMED BY A
-// NAMED LATER CHANGE above), which is why they are carried here rather than re-looked-up from the log by
-// that consumer when it lands — a reader that re-derived them would be a second place deciding who holds
-// what. They are carried for that reader; nothing renders them today.
 type LeafInFlightEntry {
   leaf: LeafPath
   claim: RoadmapEventId
@@ -3036,37 +2387,12 @@ type LeafInFlightEntry {
   since: String
 }
 
-// ONE LEAF THE SET DOES NOT SHOW, and the event that ended its hold, named by id and kind word — the
-// audit that makes "not in flight" a stated answer instead of an absence.
 type LeafClosedByEntry {
   leaf: LeafPath
   closed_by: RoadmapEventId
   by_kind: String
 }
 
-// THE STANDING THIS FOLD CARRIES IS THE AUTHORITY'S OWN, not a copy of its law. The fold holds a
-// RoadmapStandingAcc — the node fold's accumulator, produced by nothing but roadmap_standing_step_acc
-// (roadmap_leaf_in_flight_step) and started from roadmap_standing_acc_empty() — and it never answers
-// the terminality question itself: it ASKS the module's own predicates, roadmap_standing_is_terminal
-// and roadmap_standing_is_retired, of the standing the authority computed (gunbc.design_argument::
-// single_authority: "a second place that independently decides it is a fork"). An earlier revision of
-// this read carried its own three-hand sum for that, and it had already drifted once — a release after
-// an acceptance reset the copy's terminality, which roadmap_node_standing would never do (review on
-// gunb-ai/gunbc#16703). The two folds now cannot disagree about a standing, because there is one
-// standing and one function that moves it; what this fold adds is the leaf dimension the node fold has
-// no notion of, and the only thing it decides locally is which kinds speak about leaves at all.
-//
-// The gates below are therefore each ONE call to the authority's predicate, which is also exactly when
-// the node fold honours that kind: a Claimed, a release, a handback and an acceptance move the node only
-// from a non-terminal standing; a retirement is admitted from any standing except the retired one, which
-// is final for every event the fold reads; and a revocation lifts the node only when
-// revocation_reopens_active_frontier says its disposition does — that predicate is the module's own, not
-// a restatement of it. An event the authority does not move the node for is ABSORBED here too: a Claimed
-// is counted in `absorbed_claims`, and a release, a handback, a progress note or a second acceptance
-// changes nothing at all — not even the closed record, because the event the authority refused to honour
-// cannot be the one that ended a hold.
-// WHY THERE IS NO ANSWER AT ALL. Every arm names a record on the log this read could not use; none
-// of them may be skipped, because each could change which leaves are held.
 type LeafInFlightRefusal
   = InFlightClaimGrainUnreadable { line: Int, field: String }
   | InFlightLineUnreadable { line: Int, reason: String }
@@ -3074,9 +2400,6 @@ type LeafInFlightRefusal
   | InFlightLeafOfAnotherItem { line: Int, leaf_item: RoadmapNodeId, asked: RoadmapNodeId }
   | InFlightHistoryUnordered {}
 
-// THE DERIVED SET, or the one typed reason there is none. `closed` is not a second answer: it is the
-// record of which event ended which hold, so a reader can tell "never claimed" from "claimed, then
-// released" without re-reading the log.
 type LeafInFlightRead
   = InFlightLeaves {
       leaves: List<LeafInFlightEntry>,
@@ -3086,10 +2409,6 @@ type LeafInFlightRead
     }
   | InFlightRefused { cause: LeafInFlightRefusal }
 
-// THE SET FOR ONE ITEM, over the wire lines of its own log (the lines roadmap_event_wire_text
-// writes). Pure: no filesystem, no clock, no write. The same lines always give the same set, so a
-// reader may re-derive it as often as it likes — which is the whole point of deriving rather than
-// storing.
 fn roadmap_leaf_in_flight_set(node: RoadmapNodeId, lines: List<String>) -> LeafInFlightRead {
   match roadmap_leaf_in_flight_lines(node: node, lines: lines, line: 0) {
     InFlightLinesRefused { cause } => InFlightRefused { cause: cause }
@@ -3108,19 +2427,6 @@ fn roadmap_leaf_in_flight_set(node: RoadmapNodeId, lines: List<String>) -> LeafI
   }
 }
 
-// THE SAME SET, OVER ALREADY-DECODED ENVELOPES. roadmap_leaf_in_flight_set parses the item's wire lines;
-// a surface that has already read and decoded the item's log (roadmap_events_read_all carries envelopes, not
-// the raw lines) re-derives the set here instead of opening the log a second time. The fold, the causal
-// ordering and the empty init are the ones authority's -- nothing is recomputed beside it, and an unordered
-// history refuses exactly as the lines entry does, so the two entries can never disagree.
-//
-// THE OWNERSHIP CHECK IS RUN HERE TOO, not skipped (gunb-ai/gunbc#16703 review): every envelope must be this
-// item's own event and every claimed leaf this item's own leaf, exactly the two refusals the lines entry
-// raises at its first pass. Both entries share the one judgment through roadmap_leaf_in_flight_decoded, so
-// "a foreign event" and "a foreign claimed leaf" mean the same thing on both paths (single_authority). An
-// envelope read from another item's log, or a claim naming another item's leaf, REFUSES the whole read --
-// never a silent drop, which would show an item that has held claims as one nobody claimed (fail_closed). The
-// `asked` node is the item whose log these envelopes were read from; the refusal names the foreign one.
 fn roadmap_leaf_in_flight_from_envs(node: RoadmapNodeId, envs: List<RoadmapEventEnvelope>) -> LeafInFlightRead {
   match roadmap_leaf_in_flight_envs_owned(node: node, envs: envs, index: 0) {
     InFlightLinesRefused { cause } => InFlightRefused { cause: cause }
@@ -3139,12 +2445,6 @@ fn roadmap_leaf_in_flight_from_envs(node: RoadmapNodeId, envs: List<RoadmapEvent
   }
 }
 
-// EVERY ENVELOPE JUDGED AGAINST THE ITEM WHOSE LOG IT WAS READ FROM, before any folding -- the envelope-side
-// mirror of roadmap_leaf_in_flight_lines, which makes the same two judgments as it decodes each text line.
-// It walks the already-decoded envelopes and runs each through roadmap_leaf_in_flight_decoded (the single
-// owner of both cross-item refusals, shared with the lines entry), refusing at the first envelope that is
-// not this item's own event or that claims a leaf belonging to another item. The index is the position in the
-// read list, so a refusal points at a real place the caller handed in.
 fn roadmap_leaf_in_flight_envs_owned(node: RoadmapNodeId, envs: List<RoadmapEventEnvelope>, index: Int) -> LeafInFlightLines {
   match envs.first() {
     Absent => InFlightLinesRead { envs: [] }
@@ -3158,9 +2458,6 @@ fn roadmap_leaf_in_flight_envs_owned(node: RoadmapNodeId, envs: List<RoadmapEven
   }
 }
 
-// EVERY LINE IS READ, OR THE READ REFUSES, AT THE FIRST LINE THAT CANNOT BE USED. Index-walked, so a
-// refusal can name which line of the log is the problem; an empty log is an empty set, which is the
-// honest answer for an item nobody has claimed.
 type LeafInFlightLines
   = InFlightLinesRead { envs: List<RoadmapEventEnvelope> }
   | InFlightLinesRefused { cause: LeafInFlightRefusal }
@@ -3182,24 +2479,6 @@ type LeafInFlightLine
   = InFlightLineRead { envelope: RoadmapEventEnvelope }
   | InFlightLineRefused { cause: LeafInFlightRefusal }
 
-// ONE LINE. It decodes through the module's ONE decoder — the id verified against its bytes, the
-// grain through roadmap_claim_grain_decode — and nothing here re-spells what a record must be. Two
-// things a decoder's refusal could mean are kept apart: a Claimed whose grain cannot be read (the
-// case fail_closed names) and any other unreadable line. Both refuse; only the first says so in the
-// grain's own words, because "this item's log carries a claim nobody can read the leaf of" is a
-// different fact from "this log carries a line that is not an event".
-//
-// THE LINE IS ALSO WHERE BOTH CROSS-ITEM FACTS ARE DECIDED, because this is the only place the
-// line's POSITION IN THE FILE is in hand. The fold downstream walks the CAUSAL chain, which the chain
-// authority may order differently from the file, so a chain step is not a line number and a refusal
-// raised there would name the wrong place (review on gunb-ai/gunbc#16703: an out-of-file-order log
-// reported the chain step, so every other refusal pointed at the log and this one pointed at
-// something else). Both refusals therefore fire here, at the first pass over the lines, before any
-// folding: an event that belongs to ANOTHER ITEM's log, and a Claimed whose leaf belongs to another
-// item while the record itself sits on this item's log. A chain built from two items' lines would
-// answer this item's question with the other item's holds, and guessing which item a leaf meant would
-// put in flight a leaf nobody claimed; the file layout (one log per node) makes either a corrupt read
-// rather than a merge anybody asked for.
 fn roadmap_leaf_in_flight_line(node: RoadmapNodeId, line: String, index: Int) -> LeafInFlightLine {
   match roadmap_event_decode(text: line) {
     RoadmapEventDecoded { envelope } => roadmap_leaf_in_flight_decoded(node: node, envelope: envelope, index: index)
@@ -3210,8 +2489,6 @@ fn roadmap_leaf_in_flight_line(node: RoadmapNodeId, line: String, index: Int) ->
   }
 }
 
-// A DECODED LINE, judged against the item whose log it was read from. Built in a function body rather
-// than inside a match arm, so the two refusals name their positions from one place.
 fn roadmap_leaf_in_flight_decoded(node: RoadmapNodeId, envelope: RoadmapEventEnvelope, index: Int) -> LeafInFlightLine {
   if (envelope.event.node as String) != (node as String) {
     InFlightLineRefused { cause: InFlightEventOfAnotherItem { line: index, event_node: envelope.event.node, asked: node } }
@@ -3223,9 +2500,6 @@ fn roadmap_leaf_in_flight_decoded(node: RoadmapNodeId, envelope: RoadmapEventEnv
   }
 }
 
-// THE LEAF A DECODED CLAIM NAMES, if it names one at all. Read off the DECODED kind — the grain the
-// module's one decoder produced, the same authority roadmap-claim-names-leaf installed — never
-// re-parsed from the bytes here. A Pathless claim, and every kind that is not a claim, name no leaf.
 fn roadmap_leaf_in_flight_claimed_leaf(kind: RoadmapEventKind) -> LeafPath? {
   match kind {
     Claimed { assignee: _, return_to: _, grain: grain } => match grain {
@@ -3236,8 +2510,6 @@ fn roadmap_leaf_in_flight_claimed_leaf(kind: RoadmapEventKind) -> LeafPath? {
   }
 }
 
-// A CLAIMED LEAF ON THE WRONG LOG REFUSES; on this item's own log it is the ordinary case and the
-// envelope is handed on to the fold unchanged.
 fn roadmap_leaf_in_flight_own_leaf(node: RoadmapNodeId, envelope: RoadmapEventEnvelope, index: Int, path: LeafPath) -> LeafInFlightLine {
   if (path.item as String) != (node as String) {
     InFlightLineRefused { cause: InFlightLeafOfAnotherItem { line: index, leaf_item: path.item, asked: node } }
@@ -3246,14 +2518,6 @@ fn roadmap_leaf_in_flight_own_leaf(node: RoadmapNodeId, envelope: RoadmapEventEn
   }
 }
 
-// WHICH FIELD OF A CLAIMED GRAIN COULD NOT BE READ, or none when the refused line is not a Claimed
-// with a grain at all. THIS DECIDES NOTHING: a grain is well-formed exactly when
-// roadmap_claim_grain_decode (the module's grain authority, shared with the CLI and the served route
-// by roadmap-claim-names-leaf) reads one, and this only walks the same members afterwards to NAME
-// what was missing — so a claim this read calls malformed is precisely a claim the decoder refused,
-// and the two can never drift apart. A Claimed with NO leaf member is not a defect: that is the
-// Pathless wire form, and the defect probe answers none so the line is refused for whatever other
-// reason the decoder gave, never as a malformed grain.
 fn roadmap_claim_grain_defect(line: String) -> String? {
   match parse_json_document(s: line) {
     JsonDocumentUnreadable { gap } => none
@@ -3269,8 +2533,6 @@ fn roadmap_claim_grain_defect(line: String) -> String? {
   }
 }
 
-// THE DEFECT, once the line is known to claim a kind. Only a "claimed" has a grain to be malformed;
-// any other word answers none and the decoder's own reason is what the reader hears.
 fn roadmap_claimed_event_grain_defect(ev: JsonValue, word: String) -> String? {
   if word != "claimed" {
     none
@@ -3284,10 +2546,6 @@ fn roadmap_claimed_event_grain_defect(ev: JsonValue, word: String) -> String? {
   }
 }
 
-// WHICH PART OF THE LEAF CANNOT BE READ, in the order the grain authority reads it: the item first,
-// then the three indexes. Each is asked through the authority's own readers (event_member_nonempty,
-// roadmap_leaf_nat_member, which is itself the one leaf-index parse from #16683), so the named field
-// is the field the decoder stopped on.
 fn roadmap_leaf_grain_defect(leaf: JsonValue) -> String? {
   match leaf {
     JsonObject { members: _ } => match event_member_nonempty(doc: leaf, key: "item") {
@@ -3311,14 +2569,6 @@ fn roadmap_leaf_grain_defect(leaf: JsonValue) -> String? {
   }
 }
 
-// THE FOLD, OLDEST FIRST OVER THE CAUSAL CHAIN, carrying what it knows: the leaves held now, the
-// leaves it has seen closed, the Pathless claims it declined to turn into leaves, the claims a terminal
-// standing absorbed, and — for the standing itself — THE AUTHORITY'S OWN ACCUMULATOR, advanced by
-// nothing but roadmap_standing_step_acc. Head-and-tail, the way every other fold in this module walks a
-// list. The fold carries NO line counter: every refusal is decided on the way in
-// (roadmap_leaf_in_flight_line), where a line's position in the FILE is in hand, so no refusal can here
-// mistake the chain's step for a line of the log — the chain authority may order the two differently,
-// and a refusal that named the chain step pointed at a place nobody can read.
 fn roadmap_leaf_in_flight_fold(
   chain: List<RoadmapEventEnvelope>,
   envs: List<RoadmapEventEnvelope>,
@@ -3348,12 +2598,6 @@ fn roadmap_leaf_in_flight_fold(
   }
 }
 
-// ONE EVENT OF THE CHAIN. The standing this fold must respect is computed HERE, by the node fold itself
-// — roadmap_standing_step_acc is the only thing that ever produces the accumulator this read carries, and
-// the module's own predicates are the only thing that answers "does this event move the node" (review on
-// gunb-ai/gunbc#16703: this read used to keep its own terminality, and the copy had drifted). What the
-// event means for a LEAF — a dimension the node fold has no notion of — is the only thing decided below,
-// and each arm builds its next state in a call to the fold rather than binding inside a match arm.
 fn roadmap_leaf_in_flight_step(
   event: RoadmapEventEnvelope,
   rest: List<RoadmapEventEnvelope>,
@@ -3368,11 +2612,7 @@ fn roadmap_leaf_in_flight_step(
   let terminal_now: Bool = roadmap_standing_is_terminal(standing: acc.standing)
   let retired_now: Bool = roadmap_standing_is_retired(standing: acc.standing)
   match event.event.kind {
-    // A CLAIM ENTRIES ITS LEAF, OR COUNTS ITSELF, OR IS ABSORBED — never more than one of those, and
-    // which one is the authority's answer to "was the node standing open for work here", not a rule
-    // this fold keeps. The leaf's own item was already checked on the way in.
     Claimed { assignee: holder, return_to: back_to, grain: grain } => match grain {
-      // The whole-item claim: no leaf is named, so no leaf moves, and the count says it happened.
       Pathless => roadmap_leaf_in_flight_fold(
         chain: rest,
         envs: envs,
@@ -3408,12 +2648,6 @@ fn roadmap_leaf_in_flight_step(
           )
         }
     }
-    // THE CLOSERS. Each ends the holds the chain shows on this item and says which event did it — where
-    // the authority moved the node for that event at all. A release and a handback are honoured only from
-    // a standing the node fold still reads as open for work; over a terminal one the node fold absorbs
-    // them, so this read absorbs them too: nothing is closed, and above all nothing is un-terminalised.
-    // Resetting the copy let the claim after such a release put its leaf in flight on an accepted item,
-    // which is two answers to one question.
     Released => roadmap_leaf_in_flight_closer(
       closing: event, rest: rest, envs: envs, held: held, closed: closed,
       pathless_claims: pathless_claims, absorbed_claims: absorbed_claims,
@@ -3424,32 +2658,22 @@ fn roadmap_leaf_in_flight_step(
       pathless_claims: pathless_claims, absorbed_claims: absorbed_claims,
       honoured: !terminal_now, acc: next,
     )
-    // A retirement is admitted from any standing the authority still reads except the retired one —
-    // which is final, because that is the guard the node fold puts before every other arm.
     Retired { reason: _ } => roadmap_leaf_in_flight_closer(
       closing: event, rest: rest, envs: envs, held: held, closed: closed,
       pathless_claims: pathless_claims, absorbed_claims: absorbed_claims,
       honoured: !retired_now, acc: next,
     )
-    // An acceptance the authority already stands under moved nothing, so the closed record gains nothing
-    // and the FIRST acceptance stays the one named as the closer.
     AcceptanceRecordedEvent { receipt: _, evidence: _ } => roadmap_leaf_in_flight_closer(
       closing: event, rest: rest, envs: envs, held: held, closed: closed,
       pathless_claims: pathless_claims, absorbed_claims: absorbed_claims,
       honoured: !terminal_now, acc: next,
     )
-    // THE ONE EVENT THAT CAN UNDO AN ACCEPTANCE, and it is not a re-claim: whatever the authority does
-    // with the disposition, no leaf comes back without a fresh Claimed. The disposition itself is read
-    // through the module's own predicate, and a retirement is final over it too.
     AcceptanceRevokedEvent { receipt: _, disposition: disposition, revoked_by: _, revoked_on: _, reason: _ } =>
       roadmap_leaf_in_flight_closer(
         closing: event, rest: rest, envs: envs, held: held, closed: closed,
         pathless_claims: pathless_claims, absorbed_claims: absorbed_claims,
         honoured: !retired_now && revocation_reopens_active_frontier(disposition: disposition), acc: next,
       )
-    // EVERY OTHER EVENT LEAVES THE LEAVES ALONE. Progress, Blocked, a ResultReturned, a receipt
-    // reference or a comment says nothing about who holds a leaf; the node's own standing moves, and this
-    // read does not answer that question — it only carries the answer the authority gave.
     _ => roadmap_leaf_in_flight_fold(
       chain: rest,
       envs: envs,
@@ -3462,9 +2686,6 @@ fn roadmap_leaf_in_flight_step(
   }
 }
 
-// CARRY ON, either having ended every hold under this event and recorded it as their closer, or having
-// left holds, closed record and standing exactly as they were because the authority did not move the node
-// for this event. The standing handed down is the authority's own, in both branches.
 fn roadmap_leaf_in_flight_closer(
   closing: RoadmapEventEnvelope,
   rest: List<RoadmapEventEnvelope>,
@@ -3499,7 +2720,6 @@ fn roadmap_leaf_in_flight_closer(
   }
 }
 
-// THE LEAVES A CLOSING EVENT ENDED, each beside the event and its kind word.
 fn roadmap_leaf_in_flight_closed_entries(held: List<LeafInFlightEntry>, closing: RoadmapEventEnvelope) -> List<LeafClosedByEntry> {
   map(held, h => LeafClosedByEntry {
     leaf: h.leaf,
@@ -3508,12 +2728,6 @@ fn roadmap_leaf_in_flight_closed_entries(held: List<LeafInFlightEntry>, closing:
   })
 }
 
-// THE ENTRY FOR A CLAIM: the leaf the claim named, the event that named it, and the holder, the
-// return-to and the time the claim carried — the three facts a Claimed records, taken from the kind
-// the fold has already matched. A consumer that holds only a claim ID asks the module's own lookup,
-// roadmap_claim_return_to; this fold has the event itself in hand, so it reads the field rather than
-// searching the log for the record it is standing on. Built in a function body, never inside a match
-// arm.
 fn roadmap_leaf_in_flight_entry(leaf: LeafPath, claim: RoadmapEventEnvelope, assignee: EventPrincipal, return_to: EventPrincipal) -> LeafInFlightEntry {
   LeafInFlightEntry {
     leaf: leaf,
@@ -3524,59 +2738,16 @@ fn roadmap_leaf_in_flight_entry(leaf: LeafPath, claim: RoadmapEventEnvelope, ass
   }
 }
 
-// THE LEAF KEY, applied: a leaf is held once. A newer Claimed for the leaf already in the set
-// REPLACES its holder — the same leaf must never appear twice, or the set would say two sessions
-// hold one leaf; and the newest claim wins, so a re-claim after a release, or a reassignment, reads
-// as the one hold it is.
 fn roadmap_leaf_in_flight_hold(held: List<LeafInFlightEntry>, entry: LeafInFlightEntry) -> List<LeafInFlightEntry> {
   concat(filter(held, h => !roadmap_leaf_paths_are_the_same(a: h.leaf, b: entry.leaf)), [entry])
 }
 
-// WHETHER TWO NAMES DENOTE THE SAME LEAF: the item and all three indexes, so two leaves of one item
-// that differ only in their member index are two leaves. The key is the LeafPath itself
-// (gunbc.roadmap.roadmap_model) — no text form is invented here, because a text form would be a
-// second way to say which leaf is which (roadmap-decomposition spells one only for an error message).
 fn roadmap_leaf_paths_are_the_same(a: LeafPath, b: LeafPath) -> Bool {
   (a.item as String) == (b.item as String) && a.stage == b.stage && a.piece == b.piece && a.member == b.member
 }
 
-// =========================== REPLAN CRITERION CLASSIFIER ===========================
-// Serves gunbc.plans.findings_reach_a_replan under
-// gunbc.design_ruling::escalation_meeting_a_replan_criterion_owes_a_replan_decision_2026_11_27.
-// ONE classifier, modeled before any route consumes it, says which escalations meet a replan
-// criterion so the continuation, supervisor, goal-audit and retry routes cannot each decide for
-// themselves and disagree (the node's displaced cost). The criterion is concrete evidence that the
-// node's premise, boundary, approach, red control or acceptance command is false or insufficient
-// for its intention. The decision is made from the TYPE of the escalation source alone: the
-// classifier reads each carrier's variant and never reads a String field, so a TYPED plan defect
-// (a supervisor VerdictPlanDefect) is told apart from an infrastructure-only refusal by its shape,
-// not by the prose a carrier happens to carry. The typed replan decision (stage 1) and every route
-// that would consume this classifier are OUT OF SCOPE here.
-//
-// THE SOURCES, each read from its existing typed carrier (never from rendered text):
-//   worker submission     gunbc.roadmap.roadmap_submission SubmissionReadiness
-//                         (SubmissionBlocked, SubmissionNeedsContext) -- produced by the worker's
-//                         capture declaration;
-//   supervisor verdict    gunbc.roadmap.roadmap_supervisor SupervisorVerdict (VerdictPlanDefect,
-//                         VerdictStuck), carried by gunbc.harness.harness_turn SupervisionStopVerdict
-//                         (StoppedBySupervisor) -- produced when the convened supervisor stops the
-//                         session with its typed cause;
-//   goal audit            gunbc.roadmap.roadmap_review_role CriterionStanding for the goal-audit
-//                         criterion (via criterion_standing / goal_audit_reconcile) -- produced when
-//                         the goal audit ADMITS a changes-requested finding on the goal-vs-acceptance
-//                         question; a crashed/absent/undecodable verdict is the SAME carrier read as a
-//                         no-verdict standing and does NOT meet (never goal_audit_approved's Bool);
-//   attempt budget        gunbc.roadmap.roadmap_attempt_continuation ContinuationPlan
-//                         (Refuse { cause: RetryExhausted }) -- produced when the belt's bound on
-//                         retrying an infrastructure-refused verification is spent.
-
-// WHY a source meets, does not, or is a declared frontier, carried as a typed reason so the decision
-// itself never rests on prose. Each name is the distinction the classifier drew from the type.
 type ReplanCriterionCause
   = TypedPlanDefectVerdict
-  // Goal audit, decided from the typed CriterionStanding. Only an admitted changes-requested finding
-  // meets; the audit approving does not, and every no-verdict / infrastructure standing is named here
-  // so a crashed or absent audit is reported as such, never as a plan defect.
   | GoalAuditFindingAdmitted
   | GoalAuditApproved
   | GoalAuditReviewerCannotJudge
@@ -3591,35 +2762,28 @@ type ReplanCriterionCause
   | SubmissionCauseCarriedOnlyAsProse
   | SupervisorVerdictNotAPlanDefect
   | AttemptBudgetIsInfrastructureRefusal
-  // The frontier trigger: the worker's disproved-premise declaration, whose carrier does not exist yet
-  // and is owned by the sibling node disproved-premise-is-a-submission-outcome. It is a TYPED trigger,
-  // never a string guessed from text.
   | FrontierTriggerDisprovedPremiseIsASubmissionOutcome
+  | SilentClaimPastDeclaredDeadline
+  | ClaimOpenWithinDeclaredDeadline
+  | ClaimAlreadySettledAtTheRead
+  | ClaimDeclaredDeadlineUndeclared
+  | ClaimHistoryUnestablishedIsNotAVerdict
+  | ClaimClockUnreadableIsNotAVerdict
+  | ClaimRecordedAfterTheRead
 
-// THE ONE ANSWER. A source either meets the criterion, does not, or is a declared frontier whose
-// decision another node owns -- never silently folded into either of the first two.
 type ReplanCriterion
   = MeetsReplanCriterion { cause: ReplanCriterionCause }
   | DoesNotMeetReplanCriterion { cause: ReplanCriterionCause }
   | ReplanCriterionUnhandled { trigger: ReplanCriterionCause }
 
-// AN ESCALATION, one belt attempt's typed source, as the classifier sees it. The payloads are the
-// TYPED CARRIERS themselves; the prose a carrier carries alongside them is deliberately absent from
-// every arm, which is what makes the classifier's "from the type alone" guarantee structural.
 type ReplanEscalation
   = FromWorkerSubmission { readiness: SubmissionReadiness }
   | FromSupervisorVerdict { verdict: SupervisorVerdict }
   | FromGoalAudit { standing: CriterionStanding }
   | FromAttemptBudget
   | FromDisprovedPremise
+  | FromClaimStanding { standing: ClaimStanding }
 
-// WORKER SUBMISSION, decided from SubmissionReadiness alone.
-// TRAP (the node's second): WorkerSubmission carries its cause only as `explanation: String` -- an
-// explanation, never a typed cause. So a blocked-because-infrastructure source cannot be told apart
-// from a blocked-because-the-plan-is-wrong without reading prose, and the classifier may not read
-// prose. Decided from the type alone, SubmissionBlocked and SubmissionNeedsContext therefore DO NOT
-// meet the criterion until a typed cause exists on the arm. The red control's infrastructure case is
-// exactly this arm.
 fn replan_criterion_for_worker_submission(readiness: SubmissionReadiness) -> ReplanCriterion {
   match readiness {
     SubmissionReady => DoesNotMeetReplanCriterion { cause: SubmissionDeclaresReady }
@@ -3628,11 +2792,6 @@ fn replan_criterion_for_worker_submission(readiness: SubmissionReadiness) -> Rep
   }
 }
 
-// SUPERVISOR VERDICT, decided from SupervisorVerdict alone. VerdictPlanDefect is a TYPED plan defect:
-// the supervisor decided, inside the paused session, that the plan itself is at fault, so the verdict
-// is exactly the criterion and it MEETS from its variant. VerdictStuck is typed but is not a plan
-// defect (a session that cannot progress is not yet evidence the plan is false), and Continue/Steer
-// are not stops at all: none of them meets.
 fn replan_criterion_for_supervisor_verdict(verdict: SupervisorVerdict) -> ReplanCriterion {
   match verdict {
     VerdictPlanDefect { defect: _ } => MeetsReplanCriterion { cause: TypedPlanDefectVerdict }
@@ -3642,24 +2801,6 @@ fn replan_criterion_for_supervisor_verdict(verdict: SupervisorVerdict) -> Replan
   }
 }
 
-// GOAL AUDIT, decided from the TYPED CriterionStanding (obtained from the goal audit's one criterion
-// via criterion_standing / goal_audit_reconcile), NEVER from goal_audit_approved: that Bool is
-// review_all_approved, false for EVERY non-approved standing, so an infrastructure failure (a reviewer
-// that crashed, was signaled, exited without a verdict, was unobserved, or is still running; an
-// unreadable or undecodable verdict file) would otherwise be read as "the acceptance command could pass
-// with the goal unmet" -- turning an infrastructure failure into a replan, exactly what this classifier
-// exists to prevent. Only an ADMITTED CriterionChangesRequested meets; the audit approving does not.
-// CannotJudge does NOT meet: it is the reviewer declining to judge (uncertainty), not an admitted
-// finding that the acceptance command is insufficient -- fail-closed, an unjudgeable goal is an audit
-// gap to retry, not concrete evidence the plan's acceptance is false.
-//
-// WHY ANY admitted goal-audit changes-requested meets, whatever the reason text: the classifier decides
-// from the type alone and NEVER reads the reason prose, so it cannot tell a changes-requested whose
-// reason is "the acceptance command could pass with the goal unmet" from one whose reason is "the change
-// does not discharge the goal." Both are the audit ADMITTING its goal-vs-acceptance question failed --
-// the acceptance the node is closed by cannot be trusted for its intention -- so both are the criterion,
-// and the cause is named for the admitted finding (GoalAuditFindingAdmitted) rather than the narrower
-// sub-finding, so it does not over-claim.
 fn replan_criterion_for_goal_audit(standing: CriterionStanding) -> ReplanCriterion {
   match standing {
     CriterionChangesRequested { key: _, reasons: _ } => MeetsReplanCriterion { cause: GoalAuditFindingAdmitted }
@@ -3675,30 +2816,14 @@ fn replan_criterion_for_goal_audit(standing: CriterionStanding) -> ReplanCriteri
   }
 }
 
-// ATTEMPT BUDGET (an exhausted retry), the belt's bound on retrying an INFRASTRUCTURE-refused
-// verification being spent (ruling infrastructure_refusal_is_retried_to_a_bound). The consumer derives
-// this arm by matching gunbc.roadmap.roadmap_attempt_continuation's ContinuationPlan for the TYPED
-// Refuse { cause: RetryExhausted }; the classifier itself stays decoupled from that module (which
-// depends on this one). The arm is typed but it is INFRASTRUCTURE, not evidence the plan is false, so
-// it does NOT meet -- the same discipline that keeps a worker's untyped blocked from meeting, applied
-// to a source that IS typed.
 fn replan_criterion_for_attempt_budget() -> ReplanCriterion {
   DoesNotMeetReplanCriterion { cause: AttemptBudgetIsInfrastructureRefusal }
 }
 
-// DISPROVED PREMISE -- the frontier arm (the node's first trap). The worker's disproved-premise
-// declaration has no carrier yet; it is owned by the sibling node
-// disproved-premise-is-a-submission-outcome, which declares its decode and its evidence requirement.
-// A declaration WITH evidence would meet the criterion (it is the clearest evidence the premise is
-// false), but that arm cannot be decided here without inventing the carrier or guessing from prose,
-// so the classifier DECLARES it unhandled with the owning node as its typed trigger. Nothing reads
-// text to guess it.
 fn replan_criterion_for_disproved_premise() -> ReplanCriterion {
   ReplanCriterionUnhandled { trigger: FrontierTriggerDisprovedPremiseIsASubmissionOutcome }
 }
 
-// THE CLASSIFIER: one source in, one answer out. Each source routes to the classifier that reads its
-// own typed carrier; nothing here matches on prose.
 fn meets_replan_criterion(source: ReplanEscalation) -> ReplanCriterion {
   match source {
     FromWorkerSubmission { readiness } => replan_criterion_for_worker_submission(readiness: readiness)
@@ -3706,12 +2831,29 @@ fn meets_replan_criterion(source: ReplanEscalation) -> ReplanCriterion {
     FromGoalAudit { standing } => replan_criterion_for_goal_audit(standing: standing)
     FromAttemptBudget => replan_criterion_for_attempt_budget()
     FromDisprovedPremise => replan_criterion_for_disproved_premise()
+    FromClaimStanding { standing } => replan_criterion_for_claim_standing(standing: standing)
   }
 }
 
-// WHETHER THE ANSWER MEETS, for a consumer. It is true only of MeetsReplanCriterion: a frontier arm
-// is reported as NOT meeting here, but that is not the same fact as DoesNotMeet -- the frontier arm
-// itself (matched, not folded) is what says another node owns the decision.
+fn replan_criterion_for_claim_standing(standing: ClaimStanding) -> ReplanCriterion {
+  match standing {
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } =>
+      MeetsReplanCriterion { cause: SilentClaimPastDeclaredDeadline }
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } =>
+      DoesNotMeetReplanCriterion { cause: ClaimOpenWithinDeclaredDeadline }
+    ClaimNotOpen { claim: _, settlement: _ } =>
+      DoesNotMeetReplanCriterion { cause: ClaimAlreadySettledAtTheRead }
+    ClaimDeadlineUndeclared { claim: _, cause: _ } =>
+      DoesNotMeetReplanCriterion { cause: ClaimDeclaredDeadlineUndeclared }
+    ClaimStandingUnestablished { claim: _, reason: _ } =>
+      DoesNotMeetReplanCriterion { cause: ClaimHistoryUnestablishedIsNotAVerdict }
+    ClaimClockUnreadable { claim: _, recorded_at: _ } =>
+      DoesNotMeetReplanCriterion { cause: ClaimClockUnreadableIsNotAVerdict }
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } =>
+      DoesNotMeetReplanCriterion { cause: ClaimRecordedAfterTheRead }
+  }
+}
+
 fn replan_criterion_meets(criterion: ReplanCriterion) -> Bool {
   match criterion {
     MeetsReplanCriterion { cause: _ } => true
@@ -3720,12 +2862,100 @@ fn replan_criterion_meets(criterion: ReplanCriterion) -> Bool {
   }
 }
 
-// WHETHER THE ANSWER IS A DECLARED FRONTIER, for a consumer that must not treat another node's
-// decision as a "does not meet".
+fn replan_criterion_key(criterion: ReplanCriterion) -> String {
+  match criterion {
+    MeetsReplanCriterion { cause: _ } => "meets_replan_criterion"
+    DoesNotMeetReplanCriterion { cause: _ } => "does_not_meet_replan_criterion"
+    ReplanCriterionUnhandled { trigger: _ } => "unhandled_replan_frontier"
+  }
+}
+
 fn replan_criterion_is_frontier(criterion: ReplanCriterion) -> Bool {
   match criterion {
     MeetsReplanCriterion { cause: _ } => false
     DoesNotMeetReplanCriterion { cause: _ } => false
     ReplanCriterionUnhandled { trigger: _ } => true
+  }
+}
+
+type ClaimDeadlineUndeclaredCause
+  = UndeclaredNoItemPlan { item: RoadmapNodeId, rows: Int }
+  | UndeclaredClaimedLeafPricesNoDays { leaf: LeafPath }
+  | UndeclaredItemPricesNoDays { item: RoadmapNodeId }
+
+type ClaimStanding
+  = ClaimSilentPastDeadline {
+      claim: RoadmapEventId,
+      claimed_on: Iso8601CivilDate,
+      read_on: Iso8601CivilDate,
+      declared_working_days: Int,
+      elapsed_working_days: Int,
+    }
+  | ClaimOpenWithinDeadline {
+      claim: RoadmapEventId,
+      claimed_on: Iso8601CivilDate,
+      read_on: Iso8601CivilDate,
+      declared_working_days: Int,
+      elapsed_working_days: Int,
+      remaining_working_days: Int,
+    }
+  | ClaimNotOpen { claim: RoadmapEventId, settlement: ClaimSettlement }
+  | ClaimDeadlineUndeclared { claim: RoadmapEventId, cause: ClaimDeadlineUndeclaredCause }
+  | ClaimStandingUnestablished { claim: RoadmapEventId, reason: ClaimHistoryUnestablishedReason }
+  | ClaimClockUnreadable { claim: RoadmapEventId, recorded_at: String }
+  | ClaimDayAfterRead { claim: RoadmapEventId, claimed_on: Iso8601CivilDate, read_on: Iso8601CivilDate }
+
+fn claim_standing_id(standing: ClaimStanding) -> RoadmapEventId {
+  match standing {
+    ClaimSilentPastDeadline { claim: claim, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => claim
+    ClaimOpenWithinDeadline { claim: claim, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => claim
+    ClaimNotOpen { claim: claim, settlement: _ } => claim
+    ClaimDeadlineUndeclared { claim: claim, cause: _ } => claim
+    ClaimStandingUnestablished { claim: claim, reason: _ } => claim
+    ClaimClockUnreadable { claim: claim, recorded_at: _ } => claim
+    ClaimDayAfterRead { claim: claim, claimed_on: _, read_on: _ } => claim
+  }
+}
+
+fn claim_standing_key(standing: ClaimStanding) -> String {
+  match standing {
+    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } =>
+      "silent_past_declared_deadline"
+    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } =>
+      "open_within_declared_deadline"
+    ClaimNotOpen { claim: _, settlement: _ } => "not_open"
+    ClaimDeadlineUndeclared { claim: _, cause: _ } => "declared_deadline_undeclared"
+    ClaimStandingUnestablished { claim: _, reason: _ } => "history_unestablished"
+    ClaimClockUnreadable { claim: _, recorded_at: _ } => "claim_clock_unreadable"
+    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => "claim_day_after_read"
+  }
+}
+
+fn claim_deadline_undeclared_cause_word(cause: ClaimDeadlineUndeclaredCause) -> String {
+  match cause {
+    UndeclaredNoItemPlan { item: _, rows: _ } => "no_item_plan_declared"
+    UndeclaredClaimedLeafPricesNoDays { leaf: _ } => "claimed_leaf_prices_no_days"
+    UndeclaredItemPricesNoDays { item: _ } => "item_prices_no_days"
+  }
+}
+
+fn claim_standing_closer_word(settlement: ClaimSettlement) -> String {
+  match settlement {
+    ClaimSettledByResult { by: _ } => "settled_by_result"
+    ClaimClosedByRelease { by: _ } => "closed_by_release"
+    ClaimClosedByRetirement { by: _ } => "closed_by_retirement"
+    ClaimClosedByAcceptance { by: _ } => "closed_by_acceptance"
+    ClaimNotSettled => "not_settled"
+    ClaimHistoryUnestablished { reason: _ } => "history_unestablished"
+  }
+}
+
+fn claim_standing_unestablished_word(reason: ClaimHistoryUnestablishedReason) -> String {
+  match reason {
+    ClaimHistoryForked { heads: _ } => "history_forked"
+    ClaimHistoryMissingAncestors { missing_parents: _ } => "missing_ancestors"
+    ClaimHistoryNoSuchEntry { entry: _ } => "no_such_entry"
+    ClaimHistoryEntryNotClaimed { entry: _ } => "entry_not_claimed"
+    ClaimHistoryUnorderable {} => "history_unorderable"
   }
 }

@@ -33,8 +33,6 @@ import gunbc.fleet.fleet_wireless_link {
 
 fn srv11_desired() -> WirelessLinkDesired { spark_wireless_link_desired(host: operator_host_srv11) }
 
-// ── upstream parses ──────────────────────────────────────────────────────────
-
 test fn witness_iw_power_save_getter_reads_on_off_and_refuses_garbage() -> Bool {
   let on = match iw_power_save_of_getter(stdout: "Power save: on\n") { IwPowerSaveReadValue { value: IwPowerSaveOn } => true  _ => false }
   let off = match iw_power_save_of_getter(stdout: "Power save: off") { IwPowerSaveReadValue { value: IwPowerSaveOff } => true  _ => false }
@@ -74,8 +72,6 @@ test fn witness_disconnect_count_matches_only_the_interface() -> Bool {
   kernel_disconnect_line_count(interface: "wlP9s9" as NonEmptyStr, kernel_log: log) == 2
 }
 
-// ── desired roster ───────────────────────────────────────────────────────────
-
 test fn witness_spark_rows_present_including_srv12() -> Bool {
   let srv11 = match wireless_link_desired_for(host: operator_host_srv11) {
     Present { value: d } => d.interface as String == "wlP9s9" && d.connection as String == "Verizon_39TTYV"
@@ -88,14 +84,9 @@ test fn witness_spark_rows_present_including_srv12() -> Bool {
   srv11 && srv12
 }
 
-// THE COVERAGE JOIN: every procured Spark identity has a wireless row. Removing srv12's row (the
-// state main held until 2026-10-04, which let spark-2196 keep NetworkManager's power-save default)
-// reds this claim.
 test fn witness_every_procured_spark_has_a_wireless_row() -> Bool {
   length(wireless_link_uncovered_spark_hosts()) == 0
 }
-
-// ── auth retries and the no-secrets standing ─────────────────────────────────
 
 test fn witness_auth_retries_getter_decodes_upstream_encoding() -> Bool {
   let dflt = match nm_retry_budget_of_getter(stdout: "-1\n") { NmRetryBudgetReadValue { value: NmRetryGlobalDefault } => true  _ => false }
@@ -112,7 +103,6 @@ test fn witness_auth_retries_modify_argv_is_zero_for_indefinitely() -> Bool {
     == join(["nmcli connection modify ", spark_2196_profile_uuid, " connection.autoconnect-retries 0"], "")
 }
 
-// spark-2196 read 2026-10-04: auth-retries -1 (global default, 3 attempts, the last one prompts).
 test fn witness_default_auth_retries_is_drift_planned_to_zero() -> Bool {
   match wireless_link_decide(desired: srv11_desired(), observed: obs_retries(auth: "-1", autoconnect: "0")) {
     Apply { plan: p } =>
@@ -124,8 +114,6 @@ test fn witness_default_auth_retries_is_drift_planned_to_zero() -> Bool {
   }
 }
 
-// spark-2196 read 2026-10-04: autoconnect-retries -1 (global default, 4 tries then blocked). Still
-// at the upstream default is drift, planned to 0 on the governing profile.
 test fn witness_default_autoconnect_retries_is_drift_planned_to_zero() -> Bool {
   match wireless_link_decide(desired: srv11_desired(), observed: obs_retries(auth: "0", autoconnect: "-1")) {
     Apply { plan: p } =>
@@ -134,8 +122,6 @@ test fn witness_default_autoconnect_retries_is_drift_planned_to_zero() -> Bool {
     _ => false
   }
 }
-
-// ── the governing profile is read from the device ────────────────────────────
 
 data spark_2196_profile_uuid: String = "a653b65d-3648-4382-9587-c6b417614626"
 data active_line_spark: String = "a653b65d-3648-4382-9587-c6b417614626:wlP9s9:Verizon_39TTYV"
@@ -163,9 +149,6 @@ test fn witness_no_active_profile_refuses() -> Bool {
   match wireless_link_decide(desired: srv11_desired(), observed: obs_with_active(active: "")) { Refuse { reason: _ } => true  _ => false }
 }
 
-// THE RED THE REVIEW OF gunbc#13199 ASKED FOR: the desired profile, looked up by NAME, is correct
-// (disable), while the profile actually active on wlP9s9, looked up by UUID, is drifting (enable).
-// An observe that reads by name reports converged; this one reads the governing profile.
 test fn witness_desired_profile_correct_active_profile_drifting_is_drift() -> Bool {
   match wireless_link_converge(desired: srv11_desired(), run: fake_run_split(name_persisted: "disable", uuid_persisted: "enable")) {
     WirelessLinkAlreadyConverged { observed: _ } => false
@@ -187,11 +170,6 @@ test fn witness_plain_disconnect_and_activated_are_not_no_secrets() -> Bool {
   plain && up
 }
 
-// ── decision over supplied observations ──────────────────────────────────────
-
-// The MERGED passthrough map as `netplan get wifis.NM-<uuid>.access-points.<ssid>.networkmanager.passthrough`
-// printed it on srv12 2026-10-05: one key per line, values quoted. Any other netplan path answers
-// `null` in the supplied runner, as netplan does for a missing path.
 fn merged_passthrough_with(powersave: String) -> String {
   join([powersave, "connection.auth-retries: \"0\"\nconnection.autoconnect-retries: \"0\"\n"], "")
 }
@@ -275,12 +253,6 @@ test fn witness_unreadable_is_refusal_not_absence() -> Bool {
   rt && ps
 }
 
-// ── the converge route, driven by a supplied runner ──────────────────────────
-//
-// A pure runner cannot change state between the apply and the readback, which is what makes the
-// readback route discriminating: a host that keeps reporting drift after every set exits 0 must
-// refuse, not report applied.
-
 fn fake_run_full(runtime: String, name_persisted: String, uuid_persisted: String, modify_exit: Int) -> fn(List<String>) -> ArgvRun {
   fake_run_merged(runtime: runtime, name_persisted: name_persisted, uuid_persisted: uuid_persisted, modify_exit: modify_exit, merged_answer: merged_passthrough_converged)
 }
@@ -346,11 +318,6 @@ test fn witness_converge_unreadable_refuses_at_observe() -> Bool {
 }
 
 
-// ── the persisted AUTHORITY: netplan's MERGED value, not the projection nmcli reads ─────
-//
-// On the Sparks the profile is netplan-generated (spark-2196, 2026-10-05): the /run keyfile nmcli
-// reads is regenerated from the merge of every netplan layer, of which 90-NM-<uuid>.yaml is one input.
-
 fn obs_with_authority(authority: PersistedAuthorityRead) -> WirelessLinkObservation {
   obs_authority(runtime: "Power save: off", persisted: "disable", auth: "0", autoconnect: "0", active: active_line_spark, device: "100 (connected)", journal: "", authority: authority)
 }
@@ -376,9 +343,6 @@ test fn witness_passthrough_reads_either_quote_and_absence() -> Bool {
   dq && sq && absent && nested
 }
 
-// A LATER LAYER OVERRIDES 90-NM: the profile's own file says 2 (and nmcli reads 'disable'), but a
-// 99-override.yaml sets 3, so the merge -- what the next generate renders -- says 3. Drift, planned
-// to the persisted setter. Reading only the 90-NM file would have returned Noop here.
 test fn witness_a_later_layer_overriding_the_profile_file_is_drift() -> Bool {
   match wireless_link_decide(desired: srv11_desired(), observed: obs_with_authority(authority: merged(passthrough: merged_passthrough_with(powersave: "wifi.powersave: '3'\n")))) {
     Apply { plan: p } => match p.persisted { Present { value: NmPowersaveDisable } => true  _ => false }
@@ -386,8 +350,6 @@ test fn witness_a_later_layer_overriding_the_profile_file_is_drift() -> Bool {
   }
 }
 
-// THE KEY ABSENT FROM 90-NM BUT SUPPLIED BY ANOTHER LAYER: the merge carries it, so the profile file's
-// omission is not read as the default.
 test fn witness_a_key_supplied_by_another_layer_is_read_from_the_merge() -> Bool {
   match wireless_link_decide(desired: srv11_desired(), observed: obs_with_authority(authority: authority_converged)) {
     Noop => true
@@ -395,8 +357,6 @@ test fn witness_a_key_supplied_by_another_layer_is_read_from_the_merge() -> Bool
   }
 }
 
-// No layer supplies the key: the merge omits it, the generated keyfile omits it, NetworkManager uses
-// its default, which is not 'disable'.
 test fn witness_a_key_no_layer_supplies_is_the_default_and_drift() -> Bool {
   match wireless_link_decide(desired: srv11_desired(), observed: obs_with_authority(authority: merged(passthrough: merged_passthrough_with(powersave: "")))) {
     Apply { plan: p } => match p.persisted { Present { value: NmPowersaveDisable } => true  _ => false }
@@ -413,8 +373,6 @@ test fn witness_merged_retry_drift_is_planned_even_when_nmcli_reads_zero() -> Bo
   }
 }
 
-// THE ACTIVE PROFILE AGREEING WHILE ITS KEYFILE ON DISK MAY NOT: that backend's file is not read, so
-// agreement is not minted from the in-memory profile; it refuses, like a runtime-only or unread one.
 test fn witness_keyfile_runtime_only_or_unread_persistence_refuses() -> Bool {
   let keyfile = match wireless_link_decide(desired: srv11_desired(), observed: obs_with_authority(authority: AuthorityKeyfileUnmodeled { path: "/etc/NetworkManager/system-connections/W.nmconnection" as NonEmptyStr })) { Refuse { reason: _ } => true  _ => false }
   let volatile = match wireless_link_decide(desired: srv11_desired(), observed: obs_with_authority(authority: AuthorityRuntimeOnly { path: "/run/NetworkManager/system-connections/W.nmconnection" as NonEmptyStr })) { Refuse { reason: _ } => true  _ => false }
@@ -422,9 +380,6 @@ test fn witness_keyfile_runtime_only_or_unread_persistence_refuses() -> Bool {
   keyfile && volatile && unread
 }
 
-// THE ROUTE: the real observe reads the FILENAME listing, classifies the netplan /run keyfile, asks
-// netplan for the merged passthrough of NM-<uuid>, and decides on it. An override in the merge reds a
-// converge that would otherwise be Noop; deleting the merged read reds both claims.
 test fn witness_observe_reads_the_merged_netplan_value_by_uuid() -> Bool {
   match wireless_link_converge(desired: srv11_desired(), run: fake_run(runtime: "Power save: off", persisted: "disable", modify_exit: 0)) {
     WirelessLinkAlreadyConverged { observed: o } => match o.persistence {
@@ -452,9 +407,6 @@ test fn witness_an_empty_merge_answer_refuses() -> Bool {
   }
 }
 
-// `null` IS NOT ABSENCE: netplan prints it, exit 0, for any missing path, so a wrong path and an absent
-// map read alike. The observe refuses it as unread; reading it as "every key at its default" would
-// plan a set against a map nobody read.
 test fn witness_a_null_passthrough_answer_refuses_not_defaults() -> Bool {
   let run = fake_run_merged(runtime: "Power save: off", name_persisted: "disable", uuid_persisted: "disable", modify_exit: 0, merged_answer: "null\n")
   match wireless_link_converge(desired: srv11_desired(), run: run) {
@@ -463,7 +415,6 @@ test fn witness_a_null_passthrough_answer_refuses_not_defaults() -> Bool {
   }
 }
 
-// The real srv12 answer shape, verbatim keys: the decision reads it as converged.
 test fn witness_the_srv12_passthrough_answer_is_converged() -> Bool {
   let srv12 = "connection.auth-retries: \"0\"\nconnection.autoconnect-retries: \"0\"\nconnection.timestamp: \"1791043398\"\nwifi.powersave: \"2\"\nwifi-security.auth-alg: \"open\"\nipv6.addr-gen-mode: \"default\"\nipv6.ip6-privacy: \"-1\"\nproxy._: \"\"\n"
   match wireless_link_decide(desired: srv11_desired(), observed: obs_with_authority(authority: merged(passthrough: srv12))) {

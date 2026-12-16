@@ -12,7 +12,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
 }
 import gunbc.roadmap.roadmap_serve { roadmap_serve_route_specs, ObservationJsonHandler }
 import gunbc.roadmap.roadmap_served_observation {
-  ServedObservationKind, DailyPage, AttemptsJson, WorkflowJson, SessionsJson,
+  ServedObservationKind, DailyPage, AttemptsJson, WorkflowJson, SessionsJson, ProjectionJson,
   ServedObservationSurface,
   ServedObservationSnapshot,
   ServedObservationEntry,
@@ -43,22 +43,52 @@ import gunbc.roadmap.roadmap_served_observation {
   served_observation_entry_for,
   served_observation_standing_json_value,
   served_observation_standing_http_status,
+  served_observation_projection_surface_for_instance,
+  ServedObservationAccount,
+  ServedObservationSource,
 }
+import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon, belt_standings_refresh_backstop, belt_tick_run_bound }
 import std.measure { Second, second_count }
 import gunbc.roadmap.roadmap_event_carrier {
   AllEventsRead, AllEventsReadRefused, CarrierClosed, SnapshotCloseFailed,
 }
+import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsUnobserved }
+import std.algebra { string_contains }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data fixture_daily_body: String = "<!doctype html><html><body>daily</body></html>"
 
+fn fixture_source() -> ServedObservationSource {
+  ServedObservationSource {
+    source_head: "0123456789abcdef0123456789abcdef01234567",
+    release_identity: "7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a",
+    acceptance_log_head: "9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f",
+    acceptance_log_refusal: "",
+  }
+}
+
+fn fixture_clock_at(secs: Int) -> ClockUnixMillisRead {
+  ClockUnixMillisObserved { millis: secs * 1000 }
+}
+
+fn fixture_source_wire_members() -> String {
+  let s = fixture_source()
+  join([
+    "\"source_head\":\"", s.source_head, "\",",
+    "\"release_identity\":\"", s.release_identity, "\",",
+    "\"acceptance_log_head\":\"", s.acceptance_log_head, "\",",
+    "\"acceptance_log_refusal\":\"", s.acceptance_log_refusal, "\",",
+  ], "")
+}
+
 fn fixture_snapshot() -> ServedObservationSnapshot {
   ServedObservationSnapshot {
     observed_at: "2026-09-04T18:00:00Z",
+    source: fixture_source(),
     surfaces: [
       ServedObservationSurface { kind: DailyPage, status: 200, body: fixture_daily_body },
       ServedObservationSurface { kind: AttemptsJson, status: 200, body: "{\"attempts\":[]}" },
@@ -90,9 +120,6 @@ fn entry_is_missing(lookup: ServedObservationEntryLookup) -> Bool {
   }
 }
 
-// Round trip through the index wire is the codec's positive control: the producer's bytes decode to
-// an index the reader accepts, with the same identity and every entry intact, and each entry's
-// digest is the digest of the body the producer wrote.
 test fn index_wire_round_trip_decodes_to_the_same_index() -> Bool {
   let index = fixture_index()
   match served_observation_decode(raw: served_observation_index_wire(index: index)) {
@@ -106,12 +133,12 @@ test fn index_wire_round_trip_decodes_to_the_same_index() -> Bool {
   }
 }
 
-// RED control: an entry edited after the identity was taken is refused, never served.
 test fn red_control_tampered_index_is_unreadable() -> Bool {
   let identity = served_observation_identity_hex(index: fixture_index())
   let tampered = join([
     "{\"schema\":\"", served_observation_schema, "\",",
     "\"observed_at\":\"2026-09-04T18:00:00Z\",",
+    fixture_source_wire_members(),
     "\"surfaces\":[{\"kind\":\"daily_page\",\"status\":\"200\",\"digest\":\"forged\"}],",
     "\"snapshot_identity\":\"", identity, "\"}",
   ], "")
@@ -126,6 +153,7 @@ test fn red_control_status_outside_the_closed_set_is_unreadable() -> Bool {
   let widened = join([
     "{\"schema\":\"", served_observation_schema, "\",",
     "\"observed_at\":\"2026-09-04T18:00:00Z\",",
+    fixture_source_wire_members(),
     "\"surfaces\":[{\"kind\":\"daily_page\",\"status\":\"418\",\"digest\":\"x\"}],",
     "\"snapshot_identity\":\"unused\"}",
   ], "")
@@ -144,9 +172,6 @@ test fn red_control_unknown_schema_is_unreadable() -> Bool {
   }
 }
 
-// Both facts drive through the owner's producers: absence is ESTABLISHED by a succeeded listing
-// that omits the index (the sole_constructor carrier is produced inside filesystem_io, never
-// forged here), while a listed index whose read is refused stays present-but-unavailable.
 test fn a_missing_index_reads_as_absent_not_unreadable() -> Bool {
   let absent_obs = filesystem_file_observation(
     listing: filesystem_listing_observation(directory: "/var/lib/gunbc/served", success: true, entries: "bodies.json", error: "unused on success"),
@@ -166,8 +191,6 @@ test fn a_missing_index_reads_as_absent_not_unreadable() -> Bool {
     && (match broken { ServedObservationUnreadable { reason } => string_contains(s: reason, pattern: "Permission denied")  _ => false })
 }
 
-// The reader never observes the host for itself: an absent snapshot is a typed 503, and the body
-// names the refusal so an operator can tell a stalled belt from a broken reader.
 test fn absent_snapshot_refuses_with_a_typed_503_and_never_observes() -> Bool {
   let r = served_observation_index_refusal(read: ServedObservationAbsent, kind: DailyPage)
   r.status == 503
@@ -176,8 +199,6 @@ test fn absent_snapshot_refuses_with_a_typed_503_and_never_observes() -> Bool {
     && string_contains(s: r.body, pattern: served_observation_schema)
 }
 
-// The body the reader serves is the one the index names: same digest, stored status, media type
-// by kind.
 test fn a_body_matching_its_entry_is_served_with_stored_status_and_media_type() -> Bool {
   let daily = fixture_entry(kind: DailyPage)
   let workflow = fixture_entry(kind: WorkflowJson)
@@ -209,7 +230,6 @@ test fn a_body_matching_its_entry_is_served_with_stored_status_and_media_type() 
     && workflow_r.status == 503 && workflow_r.content_type == application_json_utf8 && string_contains(s: workflow_r.body, pattern: "tmux unavailable")
 }
 
-// RED control: a body that hashes elsewhere than its entry is a typed 503, never served as current.
 test fn red_control_a_body_that_does_not_hash_to_its_entry_is_refused() -> Bool {
   let daily = fixture_entry(kind: DailyPage)
   let r = served_observation_body_response(
@@ -246,9 +266,6 @@ test fn a_body_the_index_names_but_disk_lacks_is_a_typed_503() -> Bool {
   r.status == 503 && string_contains(s: r.body, pattern: "ServedObservationBodyMissing")
 }
 
-// RED control: the body the index names is present but unreadable -- the listing establishes it
-// and the read refusal says so -- so the refusal says "unreadable", never "missing": a failed
-// read is not evidence of absence.
 test fn red_control_a_listed_body_that_cannot_be_read_is_unreadable_not_missing() -> Bool {
   let daily = fixture_entry(kind: DailyPage)
   let r = served_observation_body_response(
@@ -267,9 +284,6 @@ test fn red_control_a_listed_body_that_cannot_be_read_is_unreadable_not_missing(
     && !string_contains(s: r.body, pattern: "ServedObservationBodyMissing")
 }
 
-// RED control: the listing itself refused, so existence was never established either way. The
-// refusal carries the owner's listing cause ("could not be listed") and never claims the body
-// exists.
 test fn a_refused_listing_leaves_existence_unknown_and_never_claims_the_body_exists() -> Bool {
   let daily = fixture_entry(kind: DailyPage)
   let r = served_observation_body_response(
@@ -310,6 +324,7 @@ test fn a_refused_daily_render_is_served_as_plain_text_not_html() -> Bool {
 test fn a_surface_the_producer_did_not_render_is_a_typed_503() -> Bool {
   let index = ServedObservationIndex {
     observed_at: "2026-09-04T18:00:00Z",
+    source: fixture_source(),
     entries: [ServedObservationEntry { kind: DailyPage, status: 200, digest: "d" }],
   }
   let read = ServedObservationPresent { index: index }
@@ -321,7 +336,7 @@ test fn a_surface_the_producer_did_not_render_is_a_typed_503() -> Bool {
 }
 
 test fn standing_publishes_observed_at_and_identity_when_present() -> Bool {
-  let body = serialize_json(v: served_observation_standing_json_value(read: fixture_read(), freshness: ObservationCurrent))
+  let body = serialize_json(v: served_observation_standing_json_value(read: fixture_read(), freshness: ObservationCurrent, now: fixture_clock_at(0)))
   served_observation_standing_http_status(read: fixture_read(), freshness: ObservationCurrent) == 200
     && string_contains(s: body, pattern: "\"observed_at\": \"2026-09-04T18:00:00Z\"")
     && string_contains(s: body, pattern: served_observation_identity_hex(index: fixture_index()))
@@ -329,9 +344,6 @@ test fn standing_publishes_observed_at_and_identity_when_present() -> Bool {
     && served_observation_standing_http_status(read: ServedObservationAbsent, freshness: ObservationCurrent) == 503
 }
 
-// Same law as the belt tick receipt's home: the index and every body are per-instance, under the
-// instance's own receipts dir, never under the host-shared attempt-state root, and no two kinds
-// share a body path.
 test fn the_snapshot_files_are_homed_in_the_instance_receipts_dir_not_the_shared_root() -> Bool {
   let instance = srv1_live_dashboard_instance()
   let shared = dashboard_instance_dispatch_attempt_state_root(instance: instance)
@@ -350,8 +362,6 @@ test fn the_standing_route_is_served() -> Bool {
   any(roadmap_serve_route_specs(), r => r.raw == "/observation.json" && (match r.handler { ObservationJsonHandler => true  _ => false }))
 }
 
-// An index older than the newest event is stale; equal or newer is current. Serving the older
-// bytes without this standing would be silent wrongness (gunbc.design_argument::fail_closed).
 test fn a_newer_event_makes_the_served_observation_stale() -> Bool {
   match served_observation_freshness(observed_at: "2026-10-10T18:00:00Z", newest_event_at: "2026-10-10T18:00:01Z") {
     ObservationStale { observed_at, newest_event_at } => observed_at == "2026-10-10T18:00:00Z" && newest_event_at == "2026-10-10T18:00:01Z"
@@ -383,10 +393,6 @@ test fn a_newer_event_makes_the_served_observation_stale() -> Bool {
     }
 }
 
-// Discriminating tests for the pure age verdict. `now_secs` is a SUPPLIED value at the boundary,
-// so the clock is pinned (DESIGN witness_one_interface: a witness's inputs are SUPPLIED VALUES).
-// The observed instant is the epoch ("1970-01-01T00:00:00Z", unix seconds 0), so age_secs == now_secs
-// and every case is decided by the supplied number alone -- no dependence on a guessed base.
 test fn the_age_verdict_is_current_up_to_the_horizon_and_stale_past_it() -> Bool {
   let observed_at = "1970-01-01T00:00:00Z"
   let horizon_secs = second_count(s: belt_standings_refresh_staleness_horizon) as Int
@@ -397,7 +403,6 @@ test fn the_age_verdict_is_current_up_to_the_horizon_and_stale_past_it() -> Bool
     ObservationUnparseable { observed_at: _ } => false
     ObservationFreshnessUnread { reason: _ } => false
   }
-    // exactly at the horizon is still current: the gate is strictly greater-than, not >=.
     && match served_observation_age_verdict(observed_at: observed_at, now_secs: horizon_secs) {
       ObservationCurrent => true
       ObservationStale { observed_at: _, newest_event_at: _ } => false
@@ -405,7 +410,6 @@ test fn the_age_verdict_is_current_up_to_the_horizon_and_stale_past_it() -> Bool
       ObservationUnparseable { observed_at: _ } => false
       ObservationFreshnessUnread { reason: _ } => false
     }
-    // one second past the horizon is stale-by-age, and carries the horizon -- never a fabricated newest event.
     && match served_observation_age_verdict(observed_at: observed_at, now_secs: horizon_secs + 1) {
       ObservationStaleByAge { observed_at, horizon } =>
         observed_at == "1970-01-01T00:00:00Z" && horizon == belt_standings_refresh_staleness_horizon
@@ -417,7 +421,6 @@ test fn the_age_verdict_is_current_up_to_the_horizon_and_stale_past_it() -> Bool
 }
 
 test fn the_age_verdict_refuses_future_dated_and_unparseable_observations() -> Bool {
-  // Future-dated: the observation is dated after the supplied now (negative age) -- unread, not current.
   match served_observation_age_verdict(observed_at: "1970-01-01T00:00:00Z", now_secs: -1) {
     ObservationFreshnessUnread { reason } => string_contains(s: reason, pattern: "dated after the present clock")
     ObservationCurrent => false
@@ -425,7 +428,6 @@ test fn the_age_verdict_refuses_future_dated_and_unparseable_observations() -> B
     ObservationStaleByAge { observed_at: _, horizon: _ } => false
     ObservationUnparseable { observed_at: _ } => false
   }
-    // Unparseable: its own verdict, so a forged or hand-written index is never served as current.
     && match served_observation_age_verdict(observed_at: "2026-13-45T99:99:99Z", now_secs: 1000) {
       ObservationUnparseable { observed_at } => observed_at == "2026-13-45T99:99:99Z"
       ObservationCurrent => false
@@ -435,10 +437,6 @@ test fn the_age_verdict_refuses_future_dated_and_unparseable_observations() -> B
     }
 }
 
-// The horizon is DERIVED from the real cycle, not a copied multiple of the cadence: two refresh
-// periods plus the fold's own bounded runtime (belt_tick_run_bound -- the very TimeoutStartSec the
-// emitted unit carries), so a SUCCESSFUL fold is never 409'd between two healthy refreshes. Pins the
-// operator cadence (600) and the fold budget (2700) so neither number can silently drift.
 test fn the_staleness_horizon_is_the_real_cycle_derived_from_the_fold_budget() -> Bool {
   second_count(s: belt_standings_refresh_staleness_horizon)
     == second_count(s: belt_standings_refresh_backstop) * 2 + second_count(s: belt_tick_run_bound)
@@ -447,10 +445,6 @@ test fn the_staleness_horizon_is_the_real_cycle_derived_from_the_fold_budget() -
     && second_count(s: belt_standings_refresh_staleness_horizon) == 3900
 }
 
-// Discriminating defect (1): a full healthy cycle -- the timer's OnUnitInactiveSec wait (one backstop)
-// plus the fold running to its TimeoutStartSec ceiling (belt_tick_run_bound) -- must read CURRENT,
-// never stale-by-age. Under the old 3 x 600 = 1800 s horizon this input (600 + 2700 = 3300 s) returned
-// ObservationStaleByAge and the route refused fresh, healthy data: the spurious-409 bug this fixes.
 test fn a_full_healthy_cycle_stays_current_never_stale_by_age() -> Bool {
   let healthy_age = (second_count(s: belt_standings_refresh_backstop) + second_count(s: belt_tick_run_bound)) as Int
   match served_observation_age_verdict(observed_at: "1970-01-01T00:00:00Z", now_secs: healthy_age) {
@@ -467,8 +461,8 @@ test fn standing_and_surface_consume_freshness_from_supplied_events() -> Bool {
   let stale_by_age = ObservationStaleByAge { observed_at: "2026-10-10T18:00:00Z", horizon: belt_horizon_fixture() }
   let unparseable = ObservationUnparseable { observed_at: "2026-10-10T99:99:99Z" }
   let unread = ObservationFreshnessUnread { reason: "snapshot: fixture" }
-  let standing_stale = serialize_json(v: served_observation_standing_json_value(read: fixture_read(), freshness: stale))
-  let standing_by_age = serialize_json(v: served_observation_standing_json_value(read: fixture_read(), freshness: stale_by_age))
+  let standing_stale = serialize_json(v: served_observation_standing_json_value(read: fixture_read(), freshness: stale, now: fixture_clock_at(0)))
+  let standing_by_age = serialize_json(v: served_observation_standing_json_value(read: fixture_read(), freshness: stale_by_age, now: fixture_clock_at(0)))
   let body = served_observation_body_response(
     entry: fixture_entry(kind: DailyPage),
     body: ServedObservationBodyPresent { body: fixture_daily_body },
@@ -504,8 +498,6 @@ test fn standing_and_surface_consume_freshness_from_supplied_events() -> Bool {
     && string_contains(s: standing_stale, pattern: "2026-10-10T18:00:01Z")
     && served_observation_standing_http_status(read: fixture_read(), freshness: stale) == 200
     && marked.status == 409 && marked.body == fixture_daily_body
-    // The age gate: a stale-by-age refusal (fail closed) says so with its own standing word
-    // and a horizon field, never a fabricated newest event.
     && string_contains(s: standing_by_age, pattern: "\"standing\": \"stale_by_age\"")
     && string_contains(s: standing_by_age, pattern: "\"stale_by_age_horizon_secs\"")
     && string_contains(s: standing_by_age, pattern: to_string(second_count(s: belt_horizon_fixture())))
@@ -514,6 +506,29 @@ test fn standing_and_surface_consume_freshness_from_supplied_events() -> Bool {
     && marked_by_age.status == 409 && marked_by_age.body == fixture_daily_body
     && marked_unparseable.status == 409
     && unread_r.status == 503 && string_contains(s: unread_r.body, pattern: "ServedObservationFreshnessUnread")
+}
+
+test fn the_acquisition_refusal_serves_no_claim_report() -> Bool {
+  match served_observation_projection_surface_for_instance(
+    instance: srv1_live_dashboard_instance(),
+    observed_at: "2026-12-14T09:00:00Z",
+    account: ServedObservationAccount {
+      source: fixture_source(),
+      standings: StandingsUnobserved { reason: "the account under this fixture never reached a standing read" },
+      events: AllEventsReadRefused { step: "snapshot", reason: "the carrier refused the event snapshot" },
+    },
+  ) {
+    ServedObservationSurface { kind: kind, status: status, body: body } =>
+      kind == ProjectionJson
+      && status == 503
+      && string_contains(s: body, pattern: "roadmap-work-item-projection/v1")
+      && string_contains(s: body, pattern: "\"refused\"")
+      && string_contains(s: body, pattern: "\"snapshot\"")
+      && string_contains(s: body, pattern: "the carrier refused the event snapshot")
+      && !string_contains(s: body, pattern: "\"claims\"")
+      && !string_contains(s: body, pattern: "meets_replan_criterion")
+      && !string_contains(s: body, pattern: "\"rows\"")
+  }
 }
 
 fn belt_horizon_fixture() -> Second {

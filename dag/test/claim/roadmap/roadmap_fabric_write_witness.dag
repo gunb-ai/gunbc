@@ -17,9 +17,6 @@ import gunbc.roadmap.roadmap_fabric_write {
 import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_acceptance_receipt_line }
 import test.claim.roadmap.roadmap_acceptance_evidence_witness { sample_receipt }
 
-// The verification fold over SUPPLIED readings (a key, a clock); the route that reads the real key file
-// and clock is roadmap_serve's fabric handlers, which call this same fold.
-
 data fw_key_hex: String = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
 data fw_other_key_hex: String = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
 data fw_issued_at: String = "1765000000000"
@@ -64,18 +61,12 @@ fn fw_refused_with(v: FabricWriteVerdict, status: Int, pattern: String) -> Bool 
   }
 }
 
-// THE SIGNED BYTES, PINNED. The ctrl signer (scripts/session-dashboard, the fabric write client) carries
-// the same message and tag as its own control, so the two languages cannot drift apart silently: the
-// length prefixes count scalars, a newline inside a value stays inside its field, and the method and path
-// lead. The tag was computed independently (Python hmac/sha256 over these exact bytes).
 test fn the_signed_bytes_are_pinned_across_languages() -> Bool {
   fabric_write_message(path: fw_path, fields: fw_fields(text: "line one\nline two"))
     == "gunbc-roadmap-fabric-write/1\nPOST /fabric/node/demo-node/event\n4:node=9:demo-node\n4:kind=8:progress\n4:text=17:line one\nline two\n10:leaf_stage=0:\n10:leaf_piece=0:\n11:leaf_member=0:\n7:session=14:merry-moth-542\n12:issued_at_ms=13:1765000000000\n"
     && fw_tag(key_hex: fw_key_hex, path: fw_path) == "c0df218bfb46b6712bce019d4d6537626d3308d49f6de0816c1448e03219fd05"
 }
 
-// The positive control: a fresh request, signed under the enrolled key over these bytes, is admitted and
-// yields its fields and the asking session.
 test fn a_fresh_request_signed_under_the_key_is_admitted() -> Bool {
   match fabric_write_verify(action: FabricRecordNodeEvent, path: fw_path, body: fw_body(tag: fw_tag(key_hex: fw_key_hex, path: fw_path)), keyring: fw_keyring(), now: fw_now(offset_ms: 1000)) {
     FabricWriteVerified { fields, session } =>
@@ -86,7 +77,6 @@ test fn a_fresh_request_signed_under_the_key_is_admitted() -> Bool {
   }
 }
 
-// THE DISCRIMINATING REDS, each one change away from the control above.
 test fn a_tag_under_another_key_is_refused() -> Bool {
   fw_refused_with(v: fabric_write_verify(action: FabricRecordNodeEvent, path: fw_path, body: fw_body(tag: fw_tag(key_hex: fw_other_key_hex, path: fw_path)), keyring: fw_keyring(), now: fw_now(offset_ms: 0)), status: 401, pattern: "")
 }
@@ -97,7 +87,6 @@ test fn an_edited_field_is_refused() -> Bool {
   fw_refused_with(v: fabric_write_verify(action: FabricRecordNodeEvent, path: fw_path, body: edited, keyring: fw_keyring(), now: fw_now(offset_ms: 0)), status: 401, pattern: "")
 }
 
-// The path is signed: the same body and tag presented for another node is another message.
 test fn a_tag_replayed_against_another_node_is_refused() -> Bool {
   fw_refused_with(v: fabric_write_verify(action: FabricRecordNodeEvent, path: "/fabric/node/other-node/event", body: fw_body(tag: fw_tag(key_hex: fw_key_hex, path: fw_path)), keyring: fw_keyring(), now: fw_now(offset_ms: 0)), status: 401, pattern: "")
 }
@@ -131,7 +120,6 @@ test fn an_unreadable_clock_refuses() -> Bool {
   fw_refused_with(v: fabric_write_verify(action: FabricRecordNodeEvent, path: fw_path, body: fw_body(tag: fw_tag(key_hex: fw_key_hex, path: fw_path)), keyring: fw_keyring(), now: ClockUnixMillisRefused { detail: "no clock" }), status: 401, pattern: "cannot read its clock")
 }
 
-// An acceptance signs its own field set: a node-event body is not an acceptance body.
 test fn an_acceptance_signs_the_worker_and_not_the_node_event_fields() -> Bool {
   let fields = fabric_write_signed_fields(action: FabricRecordAcceptance)
   any(fields, f => f == "worker_session") && any(fields, f => f == "receipt_line") && !any(fields, f => f == "kind")
@@ -160,8 +148,6 @@ fn fw_acceptance_fields(node: String, receipt_node: String, worker: String, deci
   ]
 }
 
-// THE ACCEPTANCE IS BOUND TO THE AUTHORIZED NODE: the receipt line's own node, read by the operator law's
-// parser, must be the signed node. Control: equal nodes pass; red: a line accepting another node refuses.
 test fn an_acceptance_must_accept_the_signed_node() -> Bool {
   match fabric_acceptance_node_refusal(fields: fw_acceptance_fields(node: "node-a", receipt_node: "node-a", worker: "w", decider: "m")) {
     Absent => true
@@ -177,8 +163,6 @@ test fn an_acceptance_must_accept_the_signed_node() -> Bool {
     }
 }
 
-// NO SESSION ACCEPTS ITS OWN WORK. Control: a manager accepting its worker; reds: the worker as decider,
-// and an acceptance naming no worker.
 test fn a_session_cannot_accept_its_own_work() -> Bool {
   match fabric_acceptance_self_refusal(fields: fw_acceptance_fields(node: "n", receipt_node: "n", worker: "worker-1", decider: "manager-1")) {
     Absent => true

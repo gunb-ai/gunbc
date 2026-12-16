@@ -134,11 +134,6 @@ fn residual_slot_observe_outcome_slot(o: ResidualSlotObserveOutcome) -> Residual
   }
 }
 
-// Any single-unit read refusal (a transport hiccup, a unit that vanished between list
-// and show) refuses the WHOLE fleet observation rather than silently dropping that
-// slot's row — gunbc.design_argument::fail_closed's absorbing-fallback rule cuts the other way here too:
-// narrowing the population to "every unit that happened to answer" is the
-// empty-observation-narrow failure mode, not a safe partial success.
 fn residual_fleet_observed_slots(outcomes: List<ResidualSlotObserveOutcome>) -> List<ResidualSlotObservation>? {
   let slots = fold(outcomes, init: [], f: fn(acc, o) {
     match residual_slot_observe_outcome_slot(o: o) {
@@ -161,13 +156,6 @@ fn gunbc_host_hygiene_reaper_live_show_effective_read() -> ShowEffectiveRead<Lis
   }
 }
 
-// UNEXECUTED-IN-CI: this function issues real `systemctl show` / filesystem_read /
-// `test -d` reads against the local host. CI's floor is hermetic-only
-// (eval_mock_response replays each declared op's mock_response and never constructs or
-// runs argv), so nothing in CI ever calls this — the reconciliation it feeds is provable
-// in CI only through ReadAbsent/DoesNotGround structural paths and the mock-backed
-// per-op reads exercised elsewhere. Trigger to promote this claim: a wet/live CI lane
-// exists for this repo (none does today).
 fn gunbc_host_hygiene_reaper_live_evidence() -> Reconciliation<String, ResidualReapEvidence> {
   reconcile_residual_reap(read: gunbc_host_hygiene_reaper_live_show_effective_read())
 }

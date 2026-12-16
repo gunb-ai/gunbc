@@ -7,32 +7,6 @@ import extdeps.external_authority { ExternalAuthority }
 import std.primitive_projection { PrimitiveIdentity }
 import v2.workflow.floor_discovery { FloorDiscoveryTreeId }
 
-// CONFORMANCE, NOT EQUIVALENCE, AND THE DIFFERENCE IS THE WHOLE MODULE.
-//
-// Equivalence asks whether two implementations agree. Conformance asks whether ONE implementation
-// satisfies a NORMATIVE STATEMENT that exists independently of it. The two questions have the same
-// shape and opposite epistemics: agreement between v1 and v2 is satisfiable by two implementations
-// being wrong in the same way, and it is satisfiable BY CONSTRUCTION when the expected value was
-// copied out of one of them. A value copied from v1 is not an expected value. Two implementations
-// agreeing is not a definition.
-//
-// gunbc.design_argument::single_authority's replacement rule states the same thing from the migration side: Y never falls
-// back to X, resolves through it, or derives its answer from it, while X may serve from history as
-// an OFFLINE DIFFERENTIAL ORACLE. gunbc.interpreter_replacement_cut interpreter_cut_external_x
-// already fixes v1's permitted roles at exactly ExternalDifferentialOracle and
-// HistoricalMeasurementSource. This module is the carrier that makes that grant STRUCTURAL for the
-// semantic question rather than remembered: an observation of v1 has no constructor by which it can
-// inhabit the authority position, so "v1 is a probe, never the judge" is not a rule a reviewer
-// enforces, it is a sentence that cannot be written.
-
-// THE FIVE PRIMARY AUTHORITIES. Each one is a statement that can be true or false about an
-// implementation WITHOUT running that implementation, which is the property that makes it normative.
-// AuthoredExpectedOutcome is a human decision about what the program should do; AlgebraicLaw is a
-// property of a structure the value inhabits (gunbc.design_argument::closed_grounded_substrate: operations come from inhabitance);
-// MetamorphicRelation constrains how outputs must move when inputs move, and needs no reference
-// output at all; RoundTripLaw is the one-grammar-read-in-both-directions identity; and
-// ExternalTargetContract is the cited upstream specification, which is the deepest grounding
-// available under gunbc.design_argument::goal_safe_efficient_predictable's reduce-intersubjectivity-to-physics aim.
 type PrimarySemanticAuthority
   = AuthoredExpectedOutcome { statement: NonEmptyStr }
   | AlgebraicLaw { law: NonEmptyStr, structure: DeclarationRef }
@@ -40,36 +14,11 @@ type PrimarySemanticAuthority
   | RoundTripLaw { forward: DeclarationRef, backward: DeclarationRef }
   | ExternalTargetContract { contract: NonEmptyStr, citation: ExternalAuthority }
 
-// THE THREE SUPPLEMENTARY OBSERVATIONS, IN THEIR OWN TYPE. This is the load-bearing construction of
-// the module and it is a separate TYPE rather than three more arms of the coproduct above, because
-// arms of one coproduct are interchangeable in every position that accepts the coproduct. A single
-// nine-arm SemanticAuthority would make "the expected value is whatever v1 printed" a well-typed
-// sentence, and the wall against it would then be a validator running somewhere else -- exactly the
-// check gunbc.design_argument::fail_closed says to prefer construction over, and one satisfiable by editing the
-// declaration while the realization still lies. With two disjoint types the invalid state has no
-// constructor: BehaviorSubject.authority admits no value of this type at all.
-//
-// THE CEILING OF THAT DISJOINTNESS CLAIM, STATED RATHER THAN CLAIMED GREEN: the wall is
-// gunbc.design_argument::guarantee_ladder rung 4 (structurally impossible), and its discriminating RED is a source fixture the
-// compiler must REFUSE -- not a Bool a witness can return, since a total function answering true on
-// every arm of PrimarySemanticAuthority would be permanently green by construction, carrying no
-// information and worse than absent because it would be cited as coverage. So no such witness is
-// written in this lane. NEXT-RUNG TRIGGER, naming the capability rather than an artifact: a
-// compiler-refusal fixture harness sufficient to hand arbitrary .dag source containing
-// BehaviorSubject { authority: LegacyV1Observation { .. } } to the acceptance path and assert a
-// located typed refusal. When that capability lands, this annotation's claim gains its executing
-// fixture and that fixture enrolls as the permanent regression control.
 type SupplementaryObservation
   = V2EvaluatorObservation { observed: NonEmptyStr }
   | LegacyV1Observation { observed: NonEmptyStr }
   | PreviouslyRecordedOutput { observed: NonEmptyStr, recorded_at_revision: CommitSha }
 
-// The expectation the authority yields. It is carried beside the authority rather than derived from
-// it inside this module, because deriving it would require executing the law, and a carrier that
-// executes its own normative statement has no independent referent left to compare an implementation
-// against. What this module owns is that the expectation is JUSTIFIED BY a named producer -- see
-// BehaviorSubject.authority_producer -- so the expectation is re-derivable rather than transcribed
-// (gunbc.design_argument::how_to_work: name the instrument, never transcribe its output).
 type ExpectedOutcome
   = ExpectsValue { digest: NonEmptyStr }
   | ExpectsRefusal { diagnostic_identity: NonEmptyStr }
@@ -80,20 +29,10 @@ type ObservedResult
   | RefusedWithDiagnostic { diagnostic_identity: NonEmptyStr }
   | NotRun
 
-// v1's observation is typed as its own arm-carrying answer rather than as an ObservedResult field,
-// so that NOT CONSULTING v1 is a state with a name. An optional whose absence means "we did not ask"
-// and whose absence also means "it produced nothing" is the state-space conflation this repository
-// rosters; these are different facts and only one of them is a measurement.
 type LegacyObservation
   = LegacyRun { result: ObservedResult }
   | LegacyNotConsulted
 
-// THE OPERATION IDENTITY IS XL-1's, NOT A LOCAL COINAGE (boundary ruling, XL-N manager
-// 2026-08-29): what an effect operation IS belongs to std.primitive_projection, the identity
-// vocabulary the effect-demand census keys on. This lane owns only the ORDER a receipt must
-// satisfy, so the entry adds exactly one fact -- the ordinal -- to an identity it imports. A
-// DeclarationRef-typed operation field here would have been a second naming scheme for a fact
-// the primitive-projection authority already owns.
 type EffectReceiptEntry {
   operation: PrimitiveIdentity
   ordinal: Int
@@ -108,16 +47,6 @@ type CoverageArea
   | HostEffectAdmissionAndReceiptOrdering
   | Xl2NativeInterface
 
-// SUBJECT IDENTITY IS DERIVED, NOT MINTED (boundary ruling, XL-N manager 2026-08-29). The
-// conformance universe is keyed on the RETAINED portion of the interpreter replacement boundary:
-// XL-5 produces the exact retained-consumer population that discharges
-// gunbc.replacement_cut RegisteredCutRemeasureRequired for cut-v1-interpreter, and a behavior
-// subject here is one retained consumer crossed with one facet of its contract. The facet axis is
-// this lane's own: which ASPECT of the contract the authority speaks to. The two universes are
-// related and not equal -- one consumer yields many subjects, and no subject exists for a consumer
-// XL-5 retires -- which is why the consumer field is a DeclarationRef into THEIR population rather
-// than a name this module could invent. Until that population lands, only synthetic fixture refs
-// inhabit it.
 type ContractFacet
   = ValueResultFacet
   | RefusalBehaviorFacet
@@ -167,11 +96,6 @@ fn contract_facet_eq(a: ContractFacet, b: ContractFacet) -> Bool {
   }
 }
 
-// A subject either HAS a primary authority or it is a discovered member of the coverage roster with
-// none. The second arm is why SemanticAuthorityMissing is a reachable disposition rather than a
-// decoration: BehaviorSubject cannot be constructed without an authority, so the missing case must
-// enter the judgment as its own binding, discovered from the roster rather than authored as a
-// half-filled subject.
 type BehaviorSubject {
   subject_id: BehaviorSubjectIdentity
   authority: PrimarySemanticAuthority
@@ -184,11 +108,6 @@ type SubjectAuthorityBinding
   = AuthorityBound { subject: BehaviorSubject }
   | AuthorityMissing { subject_id: BehaviorSubjectIdentity, area: CoverageArea }
 
-// EACH ROUTE CARRIES ITS OWN EFFECT RECEIPT, because an ordered receipt is an observation OF A ROUTE
-// and a receipt attributed to no route cannot say which realization produced it. With one shared
-// receipt, the interpreter and the emitted binary disagreeing on effect order had nowhere to land but
-// HostRealizationDefect -- an arm naming the host, not the routes that disagree. The split makes that
-// observation attributable; it does not decide it: no expected order is consulted to detect it.
 type DifferentialRecord {
   binding: SubjectAuthorityBinding
   native_v2: ObservedResult
@@ -198,10 +117,6 @@ type DifferentialRecord {
   legacy_v1: LegacyObservation
 }
 
-// The ten total dispositions. Every arm names WHICH component is defective, because the remedies
-// are different and a disposition that collapses them is total at the level examined and blind one
-// level down. LegacyV1Defect is the arm that makes v1 a probe: v1 diverging from an authority the
-// v2 routes both satisfy is a fact about v1, and it does not block anything.
 type ConformanceDisposition
   = Conforms
   | NativeV2Defect { detail: NonEmptyStr }
@@ -214,19 +129,10 @@ type ConformanceDisposition
   | LegacyV1Defect { detail: NonEmptyStr }
   | Unclassified { detail: NonEmptyStr }
 
-// Whether the v2 evaluator is still on the route the repository actually promotes. The brief this
-// carrier serves tolerates V2EvaluatorDefect only once the evaluator is OFF that route, and the
-// tolerance is therefore a fact about the route rather than about the defect -- so it is an input to
-// the judgment, never a property a row can assert about itself.
 type PromotedRoute
   = EvaluatorOnPromotedRoute
   | EvaluatorOffPromotedRoute
 
-// COMPLETENESS IS STRUCTURAL, NOT A COUNT. Both arms can carry zero members and they answer the exit
-// gate OPPOSITELY: an unmeasured area is a blocked gate, a measured-complete area with no members is
-// an area that genuinely has none. A bare List cannot make that distinction and a note beside it
-// cannot enforce it -- which is the whole reason an empty roster otherwise makes every guard over it
-// vacuous, passing at zero equals zero.
 type CoverageStanding
   = CoveragePopulationUnmeasured { area: CoverageArea, reason: NonEmptyStr }
   | CoveragePopulationMeasuredComplete {
@@ -281,12 +187,6 @@ fn observed_was_run(observed: ObservedResult) -> Bool {
   }
 }
 
-// ORDER IS COMPARED AT IDENTITY GRAIN, INCLUDING THE POSITION, rather than by walking two lists in
-// parallel. A positional walk answers "the nth entries agree" and silently re-aligns when a single
-// entry is inserted or dropped, so a receipt missing one effect can still match on every remaining
-// pair. Carrying the ordinal on the entry makes position part of the identity being joined, which is
-// what makes a reordered receipt a HostRealizationDefect rather than a shorter list that happens to
-// agree.
 fn effect_entry_eq(a: EffectReceiptEntry, b: EffectReceiptEntry) -> Bool {
   a.operation.slug == b.operation.slug && a.ordinal == b.ordinal
 }
@@ -322,11 +222,6 @@ fn effect_receipt_matches_expected_order(
   }
 }
 
-// v1 is consulted here and JUDGED NOWHERE. Its result is compared against the same authority every
-// other route is compared against; it is never compared against the v2 routes, and no arm of
-// classify_differential_record reads it before the v2 routes have already decided. That ordering is
-// the executable form of "a probe, never the judge": deleting the legacy field cannot change any
-// disposition except LegacyV1Defect.
 fn legacy_diverges_from_authority(expected: ExpectedOutcome, legacy: LegacyObservation) -> Bool {
   match legacy {
     LegacyNotConsulted => false
@@ -400,11 +295,6 @@ fn classify_bound_record(
   }
 }
 
-// ROUTES ARE JOINED AGAINST EACH OTHER, NOT AGAINST AN EXPECTED ORDER. When both v2 routes ran, a
-// receipt pair that differs at identity grain (operation and ordinal) is a located disagreement
-// between the routes whatever the authority says, and it is decidable without any authored order --
-// which is the point: no row in the corpus says which sibling-effect order is correct, and this arm
-// must not need one. A route that was not run recorded nothing, so its empty receipt is not compared.
 fn route_effect_receipts_disagree(record: DifferentialRecord) -> Bool {
   observed_was_run(observed: record.native_v2)
     && observed_was_run(observed: record.v2_evaluator)
@@ -414,9 +304,6 @@ fn route_effect_receipts_disagree(record: DifferentialRecord) -> Bool {
        )
 }
 
-// The receipt judged against the authority's order: the native route's when it was run, else the
-// evaluator's. Only reached once the two routes' receipts agree (or only one route ran), so which
-// route supplies it cannot change the answer.
 fn observed_route_effects(record: DifferentialRecord) -> List<EffectReceiptEntry> {
   if observed_was_run(observed: record.native_v2) {
     record.native_v2_effects
@@ -454,10 +341,6 @@ fn classify_differential_record(
   }
 }
 
-// CONFLICT IS A ROSTER FACT AND NOT A RECORD FACT, so it is derived where both sides are visible:
-// one subject id carrying two authorities whose expectations differ is a conflict no single record
-// can see. Same id and the SAME expectation is not a conflict but a duplicate authority row, which
-// is a different defect with a different remedy and is left to the roster's own admission.
 fn subjects_conflict(a: BehaviorSubject, b: BehaviorSubject) -> Bool {
   behavior_subject_identity_eq(a: a.subject_id, b: b.subject_id)
     && !expected_outcome_eq(a: a.expected, b: b.expected)
@@ -524,11 +407,6 @@ fn coverage_standing_is_measured(standing: CoverageStanding) -> Bool {
   }
 }
 
-// THE GATE READS BOTH DENOMINATOR AND NUMERATOR, and the first half is the one that is usually
-// missing. Counting blocking dispositions over a roster nobody has measured passes at zero, so the
-// gate is open exactly when every coverage area is MeasuredComplete AND no judged record blocks. An
-// area whose measurement has not been performed keeps the gate shut with a nonzero unmeasured count,
-// which is the honest state rather than a green.
 fn conformance_exit_gate(
   dispositions: List<ConformanceDisposition>,
   route: PromotedRoute,
@@ -565,14 +443,6 @@ fn conformance_exit_gate(
   )
 }
 
-// THE OMITTED-ARM CONJUNCT, exposed as a TYPED field rather than entailed (manager ruling relayed
-// by XL-4, 2026-08-29): a fail-open on the cross-module exhaustiveness subject must be NAMEABLE by
-// the consumer's refusal cause, and under entailment it would be indistinguishable from any other
-// blocking disposition. The split into two types is the structural half: the ADMITTED arm carries
-// only OmittedArmTripleHeld, so an admission asserting a fail-open is not writable; the REFUSED arm
-// carries the full verdict, which is where FailedOpen and Unobserved live. The judged subject is
-// the CANDIDATE generation, joined on its tree object -- the same join key as source_tree, so the
-// consumer's cross-check is one identity discipline, not two.
 type OmittedArmTripleHeld {
   judged_generation_tree: FloorDiscoveryTreeId
   incomplete_rejection_identity: NonEmptyStr
@@ -588,11 +458,6 @@ type FixtureObservation
   = FixtureRejectedWith { diagnostic_identity: NonEmptyStr }
   | FixtureAccepted
 
-// THE TRIPLE IS DERIVED FROM THREE OBSERVATIONS, never authored: (a) the incomplete consumer
-// fixture must be REJECTED with the non-exhaustiveness identity, (b) the complete control must be
-// ACCEPTED, (c) the widened provider with no consumer edit must be REJECTED with the same
-// identity. Any other pattern is FailedOpen with the direction named -- including a checker that
-// rejects everything, which (b) exists to catch.
 fn omitted_arm_triple(
   judged_generation_tree: FloorDiscoveryTreeId,
   required_identity: NonEmptyStr,
@@ -647,16 +512,6 @@ fn omitted_arm_triple(
   }
 }
 
-// THE ADMISSION CARRIER XL-4's GENERATION RECEIPT TYPES AGAINST (hand-off owed per XL-N manager
-// ruling, 2026-08-29; revision-join ruling relayed by XL-4 the same day). A generation is admitted
-// against a conformance judgment OF A NAMED TREE, and the join key is the TREE object: squash-merge
-// rewrites commit SHAs, so source_tree (FloorDiscoveryTreeId over GitObjectId -- the existing
-// authority, not a fresh coinage) is what XL-4 cross-checks, while source_revision (CommitSha)
-// rides beside it as the informational head the measurement ran at. A commit-only mismatch is not
-// a refusal; a tree mismatch is. Admission is DERIVED from the exit gate, never authored: the only
-// constructor path offered is admit_conformance, so a ConformanceAdmitted value entails that the
-// gate computation ran over the carried inputs. The refusal arm carries the same revision plus the
-// gate's counted blockers, so a refusal is a located, countable diagnostic rather than an absence.
 type ConformanceAdmission
   = ConformanceAdmitted {
       source_revision: CommitSha,

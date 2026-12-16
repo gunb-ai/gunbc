@@ -60,12 +60,6 @@ fn bac_fatal_is(o: Outcome<ResolvedTree>, reason: Symbol) -> Bool {
   }
 }
 
-// THE FIX: a return-annotated closure with unannotated parameters in a branch/match arm at an arrow-typed
-// declared return. The closure's fresh parameter type variable is instantiated from the expected arrow's
-// input types (infer_branch_arm_callback_frame), making the closure's type derivable and the branch inhabit
-// the declared return. RED ON BASE: the closure's type is undetermined (FunctionValueSignatureUndetermined),
-// the arm is not held, the branch join cannot unify the undetermined arm types, and the function refuses.
-
 fn bac_if_both_arms_accept() -> Outcome<ResolvedTree> {
   bac_assemble(body: "fn f(c: Bool) -> fn(Int) -> Int {\n  if c { fn(q) -> Int { q } } else { fn(r) -> Int { r } }\n}\n")
 }
@@ -76,10 +70,6 @@ fn bac_match_both_arms_accept() -> Outcome<ResolvedTree> {
 }
 test fn bac_match_both_arms_inhabit_arrow_return() -> Bool { bac_infer_accepted(o: bac_match_both_arms_accept()) }
 
-// NEGATIVE CONTROL: an arm closure whose return type truly differs from the declared return must still refuse.
-// fn(q) -> Bool in an arm where the declared return is fn(Int) -> Int: the closure's codomain is Bool, which
-// does not inhabit Int, so the branch arms conflict.
-
 fn bac_arm_wrong_return_refuses() -> Outcome<ResolvedTree> {
   bac_assemble(body: "fn f(c: Bool) -> fn(Int) -> Int {\n  if c { fn(q) -> Bool { true } } else { fn(r) -> Int { r } }\n}\n")
 }
@@ -87,7 +77,6 @@ test fn bac_arm_wrong_return_still_refuses() -> Bool {
   bac_fatal_is(o: bac_arm_wrong_return_refuses(), reason: ^infer_arms_declare_conflicting_types)
 }
 
-// NEGATIVE CONTROL 2: one arm is a closure, the other is a literal Int -- they cannot inhabit fn(Int) -> Int.
 fn bac_mixed_shapes_refuse() -> Outcome<ResolvedTree> {
   bac_assemble(body: "fn f(c: Bool) -> fn(Int) -> Int {\n  if c { fn(q) -> Int { q } } else { 1 }\n}\n")
 }

@@ -59,12 +59,6 @@ import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE ENTRY-BOUND MODELED OPERATION REALIZATION, EXERCISED THROUGH THE REAL DISPATCHER. Every subject
-// below issues real extdeps.bmc operations -- directly, or through the production helper
-// gunbc.machine_intake.oob_boot_handoff read_chassis_power, which issues ChassisStatus and runs the
-// production decoder chassis_observation on what comes back. Nothing here constructs a decoded
-// judgment: the model renders stdout and the production decoder reads it. Each claim asserts the
-// ROUTE the dispatcher logged, not only the answer.
 data realization_identity: NonEmptyStr = "bmc-dry-witness" as NonEmptyStr
 
 fn modeled_grant(service: String, verb: std.effect_grant.Verb) -> Grant {
@@ -137,17 +131,11 @@ fn refused_with(reason_part: String, result_reason: String) -> Bool {
   string_contains(s: result_reason, pattern: reason_part)
 }
 
-// THE ENCODER ROUND-TRIPS THROUGH THE PRODUCTION DECODER. The line the dry adapter renders for each
-// power state, fed to chassis_observation, reads back as that state -- so the dry route decodes by the
-// same decoder a physical read reaches, and a rendering the decoder cannot read would red here first.
 test fn the_status_rendering_round_trips_through_the_production_decoder() -> Bool {
   observed_on(o: chassis_observation(success: true, stdout: ipmitool_chassis_status_power_line(power_on: true)))
     && observed_off(o: chassis_observation(success: true, stdout: ipmitool_chassis_status_power_line(power_on: false)))
 }
 
-// A READ IS ANSWERED FROM THE WORLD AND DECODED BY THE PRODUCTION HELPER. Both power states are run so
-// a realization that ignored its state could not pass, and the route shows exactly one ChassisStatus
-// dispatched to this realization.
 test fn a_dry_status_read_is_decoded_by_the_production_helper() -> Bool {
   let off = evaluate_in_witness_frame(
     frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: false), epoch: virtual_clock_origin())),
@@ -168,9 +156,6 @@ test fn a_dry_status_read_is_decoded_by_the_production_helper() -> Bool {
   })
 }
 
-// THE DECODER IS UNDER TEST, NOT BYPASSED. A realization whose status handler prints a value the
-// decoder does not recognise yields the decoder's own Undecodable arm through read_chassis_power: the
-// verdict comes from production code reading scripted stdout, so no handler can hand back a decision.
 fn unknown_status_handler(state: BmcWorld, call: OperationCall) -> OperationStep<BmcWorld> {
   OperationObserved {
     observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: "System Power         : unknown\n", stderr: "" } },
@@ -196,8 +181,6 @@ test fn an_unrecognised_rendering_reaches_the_decoders_own_refusal() -> Bool {
   }
 }
 
-// A WRITE CHANGES THE WORLD AND A LATER READ OBSERVES IT, in the order the subject issued them, and the
-// frame returns the world the model ended in.
 test fn a_write_transitions_the_world_and_a_later_read_observes_it() -> Bool {
   let result = evaluate_in_witness_frame(
     frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: false), epoch: virtual_clock_origin())),
@@ -222,9 +205,6 @@ fn loss_fired_and_none_pending(w: BmcWorld) -> Bool {
   count(w.fired) == 1 && count(w.pending) == 0
 }
 
-// AN EVENT HAPPENS DURING A QUIET WAIT. The world is on with AC loss scheduled at t=3; the subject reads
-// (t 0 -> 1), sleeps five seconds through the production sleep helper (t 1 -> 6), and reads again. The
-// loss fired during the sleep with no operation issued at t=3, and the second read observes it.
 test fn a_scheduled_event_fires_during_a_quiet_wait() -> Bool {
   let initial = bmc_with_pending(world: bmc_world(power: BmcPowerOn), pending: [BmcScheduledEvent { at: second(count: 3), event: BmcAcPowerLost {} }], fired: [])
   let result = evaluate_in_witness_frame(
@@ -246,10 +226,6 @@ test fn a_scheduled_event_fires_during_a_quiet_wait() -> Bool {
   }
 }
 
-// AN OPERATION THE REALIZATION DOES NOT BIND REFUSES, AND NOTHING ELSE ANSWERS IT. SensorList is
-// covered by the grant and PUBLISHES a hermetic mock case (extdeps.bmc.mock_corpus), so a fallback to
-// the mock layer would answer it; the frame refuses instead, and the route records the unbound
-// dispatch after the read that preceded it.
 test fn an_unbound_operation_refuses_and_is_not_mocked() -> Bool {
   let result = evaluate_in_witness_frame(
     frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
@@ -268,15 +244,6 @@ test fn an_unbound_operation_refuses_and_is_not_mocked() -> Bool {
   }
 }
 
-// THE FRU FIXTURE IS THE COMMITTED CAPTURE, BYTE FOR BYTE. extdeps.bmc.ipmitool_observed_output
-// ipmitool_fru_print_0_mt_collins is the literal the realization answers `fru print 0` with; its cited
-// source is artifacts/bmc/mtcollins1-boot-run-40264233543/mtcollins1-boot-fru-print-0-40264233543.txt.
-// The claim re-reads that committed artifact through the checkout-input carve-out and demands the
-// literal equals it exactly -- 894 bytes, 22 newlines, and the ABSENCE of a final newline (the last
-// byte is the last `X` of the final `Product Extra` line). A hand-typed drift, a stripped
-// trailing blank, or a normalized line ending reds here rather than silently diverging the boot's
-// retained inventory from the controller's answer. The digest projection is pinned too, so the comment's
-// cited sha cannot rot away from the bytes.
 fn fru_capture_text() -> String {
   Filesystem.Read(path: "artifacts/bmc/mtcollins1-boot-run-40264233543/mtcollins1-boot-fru-print-0-40264233543.txt").content
 }
@@ -290,12 +257,6 @@ test fn the_fru_fixture_digest_is_the_cited_sha() -> Bool {
     == "sha256:e3db166444d26c8a1a6ec44a398adc229f3b88b50e21c016aa8f5daf80dc3031" as NonEmptyStr
 }
 
-// THE BOOT'S `fru print 0` IS ANSWERED FROM THE CAPTURE, NOT REFUSED. The boot route dispatched
-// diagnostic.ipmi.Tool.FruPrint in its pre-power retention and REFUSED at the unbound operation before
-// ever reaching the fan gate or the identity writes (the four executed-frame claims of
-// test.claim.host.managed_host_boot_witness were the red this binding repairs). Bound beside McInfo and
-// HpmCheck in gunbc.bmc_dry_realization bmc_ipmi_bindings, the same call now returns the capture bytes,
-// the route records one FruPrint dispatched and observed against THIS realization.
 fn fru_print_0() -> String {
   let r = diagnostic.ipmi.Tool.FruPrint(
     bmc_host: "bmc.test.invalid" as NonEmptyStr,
@@ -325,10 +286,6 @@ test fn a_bound_fru_print_zero_answers_the_committed_capture() -> Bool {
   }
 }
 
-// A PRINT OF ANY OTHER FRU ID FAULTS RATHER THAN BORROWING THE BOARD'S BYTES. The capture is of FRU 0,
-// the board FRU the identity rows are read from. Answering `fru print 1` with FRU 0's stdout would be a
-// fabricated reading -- an invented observation of a device the capture never asked. The handler checks
-// the input and faults; the route shows the dispatch recorded as a harness fault, not an observation.
 fn fru_print_1() -> Bool {
   let r = diagnostic.ipmi.Tool.FruPrint(
     bmc_host: "bmc.test.invalid" as NonEmptyStr,
@@ -358,9 +315,6 @@ test fn a_fru_print_of_another_id_faults_rather_than_borrowing_the_board_capture
   }
 }
 
-// THE CHECKOUT-INPUT CARVE-OUT DOES NOT ESCAPE THE FRAME. Under plain hermetic execution a readonly
-// Filesystem.Read of a committed checkout path is a REAL read; under a modeled realization no grant
-// covers Filesystem, so the same read refuses as uncovered.
 test fn a_checkout_read_is_not_an_escape_from_the_frame() -> Bool {
   match evaluate_in_witness_frame(
     frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
@@ -376,9 +330,6 @@ fn filesystem_read_checkout_probe() -> String {
   Filesystem.Read(path: "DESIGN.md").content
 }
 
-// A MALFORMED REALIZATION REFUSES BEFORE THE SUBJECT RUNS: one identity bound twice, and one binding
-// whose identity names a file that does not declare the operation. The subject would return true, so a
-// green here can only come from admission refusing it, and the route is empty.
 test fn a_duplicate_binding_refuses_before_the_subject_runs() -> Bool {
   let realization = OperationRealization {
     identity: realization_identity,
@@ -415,11 +366,6 @@ test fn a_binding_to_an_undeclared_identity_refuses_before_the_subject_runs() ->
   }
 }
 
-// THE WORKER IS KILLED AFTER THE EFFECT AND BEFORE THE REPLY. The power-on commits (the world is on)
-// and no reply ever reaches the subject, so the frame answers WitnessInterrupted -- never a manufactured
-// return -- carrying the committed world and a route that ends at the killed dispatch. The enclosing
-// witness is the supervisor: it resumes a SECOND attempt from that world in a new frame, and the
-// resumed attempt reads before it writes and finds the host already on.
 fn killed_after_power_on(state: BmcWorld, call: OperationCall) -> OperationStep<BmcWorld> {
   OperationWorkerKilled { committed: true, state: bmc_with_power(world: state, power: BmcPowerOn) }
 }
@@ -462,9 +408,6 @@ test fn a_killed_worker_is_interrupted_and_a_resumed_attempt_reconciles() -> Boo
   }
 }
 
-// A HANDLER RECEIVES NO EFFECT CONTEXT. A handler that issues an operation -- here the sleep, which the
-// realization does bind -- refuses rather than dispatching it, so a handler cannot reach live I/O even
-// through an operation the frame would otherwise answer.
 fn effectful_status_handler(state: BmcWorld, call: OperationCall) -> OperationStep<BmcWorld> {
   let waited = sleep_delay_seconds_second_carrier_projection(duration: second(count: 1))
   OperationObserved {
@@ -490,7 +433,6 @@ test fn a_handler_that_issues_an_operation_refuses() -> Bool {
   }
 }
 
-// THE REALIZATION DOES NOT OUTLIVE ITS FRAME.
 test fn the_realization_does_not_escape_its_frame() -> Bool {
   let inside = evaluate_in_witness_frame(
     frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
@@ -499,8 +441,6 @@ test fn the_realization_does_not_escape_its_frame() -> Bool {
   (match inside { WitnessReturned { value } => value _ => false }) && !witness_evaluation_frame_active()
 }
 
-// THE RECORD OF A DISPATCH WHOSE CALLBACK FAILED: exactly one record, for this operation, at ordinal 0,
-// whose outcome is the callback failure at the named stage -- never an observation.
 fn only_record_failed_at(route: List<DispatchRecord>, operation: String, stage_is_handler: Bool) -> Bool {
   count(route) == 1 && all(route, r =>
     r.ordinal == 0 && r.invocation.at.operation == operation && match r.outcome {
@@ -509,7 +449,6 @@ fn only_record_failed_at(route: List<DispatchRecord>, operation: String, stage_i
     })
 }
 
-// A HANDLER THAT THROWS still leaves its dispatch recorded, with the original cause propagated.
 fn throwing_status_handler(state: BmcWorld, call: OperationCall) -> OperationStep<BmcWorld> {
   let zero = count(call.invocation.bindings) - count(call.invocation.bindings)
   OperationObserved {
@@ -535,8 +474,6 @@ test fn a_throwing_handler_keeps_its_dispatch_record() -> Bool {
   }
 }
 
-// AN advance THAT FAILS after an observed step leaves the record too, at the advance stage. It holds at
-// the epoch (admission applies it at t=0) and throws once time has moved.
 fn advance_failing_after_origin(state: BmcWorld, now: Second) -> BmcWorld {
   let moved = second_count(s: now) as Int
   if moved == 0 { state } else if 100 / (moved - moved) > 0 { state } else { state }
@@ -556,11 +493,6 @@ test fn a_failing_advance_keeps_its_dispatch_record() -> Bool {
   }
 }
 
-// FRAME COMPOSITION: no frame opens inside an active modeled realization, whatever it carries. Each
-// nested attempt below would, if admitted, let an operation escape the outer realization (the
-// published SensorList mock, the checkout read carve-out, a second model). Each is refused before its
-// subject runs, the escaping operation never dispatches, and the outer route holds only the outer
-// operations. The spellings differ on purpose: no realization, another realization, the same one.
 test fn a_nested_frame_cannot_open_inside_a_modeled_realization() -> Bool {
   let other = OperationRealization {
     identity: "another-realization" as NonEmptyStr,
@@ -607,8 +539,6 @@ fn nested_frame_refused_before_its_subject<A, S>(r: v2.std.witness_evaluation.Wi
   }
 }
 
-// AFTER THE OUTER SCOPE ENDS, frames compose again: a frame without a realization evaluates, and a fresh
-// modeled frame starts at the origin rather than at any earlier scenario's clock.
 test fn frames_are_independent_after_the_outer_scope_ends() -> Bool {
   let outer = evaluate_in_witness_frame(
     frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
@@ -630,12 +560,6 @@ test fn frames_are_independent_after_the_outer_scope_ends() -> Bool {
     })
 }
 
-// RESUME KEEPS THE CLOCK. Power is lost at t=5. Uninterrupted: read (t 0->1), sleep 4 (->5, the loss
-// fires), read -> off. Interrupted at t=3: read (->1), sleep 2 (->3), the power control is killed at 3
-// with nothing committed; the frame reports now = 3. The resumed attempt starts at that epoch -- modeled
-// time did not advance while the worker was absent -- reads at 3->4 (still on), sleeps 1 (->5, the loss
-// fires) and reads off, exactly as the uninterrupted history does. Had the resume restarted at the
-// origin its reads would complete at 1 and the loss would not yet have fired.
 fn loss_at_five() -> BmcWorld {
   bmc_with_pending(world: bmc_world(power: BmcPowerOn), pending: [BmcScheduledEvent { at: second(count: 5), event: BmcAcPowerLost {} }], fired: [])
 }
@@ -690,32 +614,12 @@ fn without_power_control(bindings: List<OperationBinding<BmcWorld>>, extra: fn(B
   )
 }
 
-// THE ADMISSION DECISION THE DISPATCHER ASKS, executed on all three modes: only Hermetic admits a
-// modeled realization; Wet and Record, which dispatch real effects, refuse. The dispatcher reaches this
-// function (admit_modeled_realization); the refusal it produces under a real Wet run was executed
-// locally with claim_batch --wet and is recorded on gunbc#12486.
 test fn only_a_hermetic_run_admits_a_modeled_realization() -> Bool {
   modeled_realization_admitted_in(mode: Hermetic)
     && !modeled_realization_admitted_in(mode: Wet)
     && !modeled_realization_admitted_in(mode: Record)
 }
 
-// ─── THE CLEAR OF PARAMETER 5: BOUND AT LAST, AND JUDGED BY ITS READBACK ──────────────────────────
-// `Tool.ChassisBootOptionsClear` -- Set System Boot Options, parameter 5, the valid bit written clear --
-// had ZERO production callers and NO binding until boot 7, and the clear it replaced, `chassis bootdev none`,
-// left the valid bit SET (run 41573858366 read 'Boot parameter data: 8000000000' beside 'Boot Device
-// Selector : No override' -- extdeps.bmc.ipmitool_observed_output
-// ipmitool_bootparam5_valid_after_bootdev_none), so the override a previous attempt left stayed pending
-// across the exit (the
-// boot-5/6 lockout: runs 40258937016, 40264233543). The four claims below hold the repair to four separate
-// things that can each break: the binding must MOVE THE WORLD; the READBACK must be what the verdict comes
-// from; the bytes dispatched must be the specification's own, with any other write refused; and the reply
-// must print NOTHING, because a raw Set echoes no confirmation and a printed verdict would be evidence of
-// nothing.
-
-// THE CLEAR, AS THE LANE DISPATCHES IT -- Set System Boot Options, parameter 5, data 1 with the valid bit
-// clear. `boot_options_clear` sends the model's own five data bytes; `boot_options_clear_with` lets a claim
-// steer data 1 to something else, which is how the world's refusal is exercised rather than described.
 fn boot_options_clear_with(boot_flag_data_1: String) -> Bool {
   diagnostic.ipmi.Tool.ChassisBootOptionsClear(
     bmc_host: "bmc.test.invalid" as NonEmptyStr,
@@ -758,13 +662,6 @@ fn override_is_cleared(w: BmcWorld?) -> Bool {
   }
 }
 
-// THE CLEAR MOVES THE WORLD, AND THE READ AFTER IT SAYS SO. One dispatch of the plain operation, between
-// two parameter-5 reads: the read before names the override, the world afterwards holds none, and the read
-// after it answers from the COMMITTED cleared capture -- 'Boot parameter data: 0000000000' and 'Boot Device
-// Selector : No override', both verbatim in extdeps.bmc.ipmitool_observed_output
-// ipmitool_bootparam5_no_override. A binding that printed the echo without moving the world -- which is
-// what the fixture's own standing warns about -- reds on the world AND on the second read, because the
-// read is answered from the world.
 test fn clearing_the_override_moves_the_world_and_the_read_after_it_says_so() -> Bool {
   let seeded = bmc_with_override(world: world(power_on: true), over: BootOverrideCdromEfiNextBoot)
   match evaluate_in_witness_frame(
@@ -789,12 +686,6 @@ test fn clearing_the_override_moves_the_world_and_the_read_after_it_says_so() ->
   }
 }
 
-// A CLEAR THAT DID NOT LAND IS READ AS STILL PENDING, NOT AS CLEARED BY ITS OWN WORDS. The same route, over
-// a realization whose ChassisBootOptionsClear handler answers the EMPTY stdout `ipmitool raw` gives and
-// clears NOTHING: the subject sees exactly the stdout it would have seen from the real binding, and the
-// parameter-5 read afterwards still names the override. This is the claim merry-fox-82's ruling asks for in the only form that can be checked --
-// nothing in the model may judge a clear from that stdout, because a handler that lies about the clear is
-// indistinguishable from the honest one EXCEPT through the readback.
 fn lying_clear_realization(initial: BmcWorld) -> OperationRealization<BmcWorld> {
   OperationRealization {
     identity: realization_identity,
@@ -836,14 +727,6 @@ test fn a_clear_that_did_not_land_is_still_read_as_pending() -> Bool {
   }
 }
 
-// THE CLEAR IS THE SPECIFICATION'S OWN WRITE, AND THE WORLD SENDS NOTHING ELSE. The five data bytes the
-// lane dispatches are the model's, and the model's fold reads the meaning back out of them -- bit 7 clear,
-// bit 6 clear, bit 5 clear, selector 0 (extdeps.bmc.ipmi_boot_selection
-// ipmi_boot_flags_clear_data_states_invalid, cited to IPMI v2.0 rev 1.1 boot option parameter 5). A lane
-// that steers data 1 to a byte with the VALID bit set is refused by the dry world before any write reaches a
-// controller: that is the write this repository is licensed to make, and the one it is not stays a refusal
-// with a typed cause. The cdrom echo of the same command family is still a capture, cited to the file it was
-// read out of.
 test fn the_clear_is_the_specifications_write_and_no_other_bytes_are_sent() -> Bool {
   ipmi_boot_flags_clear_data_states_invalid()
     && match evaluate_in_witness_frame(
@@ -862,12 +745,6 @@ test fn the_clear_is_the_specifications_write_and_no_other_bytes_are_sent() -> B
     && (ipmitool_bootdev_cdrom_reply_standing.capture == bootdev_cdrom_echo_capture)
 }
 
-// THE CLEAR PRINTS NOTHING, AND LEAVES THE VERDICT TO THE READBACK (extdeps.bmc.ipmi
-// ChassisBootOptionsClear). `ipmitool raw` echoes no confirmation, so the one place that answers this
-// operation prints an empty stdout -- and this realization delegates to the PRODUCTION reply function
-// (gunbc.bmc_dry_realization bmc_boot_options_clear_reply) and faults the route if it ever prints anything,
-// so no hand-written verdict line can appear at the site that answers the write. The world change and the
-// parameter-5 readback afterwards are the real ones: a clear is believed by the read, never by its own words.
 fn clear_prints_no_bytes_realization(initial: BmcWorld) -> OperationRealization<BmcWorld> {
   OperationRealization {
     identity: realization_identity,
@@ -921,12 +798,6 @@ test fn the_clear_prints_no_bytes_and_the_readback_says_whether_it_landed() -> B
   }
 }
 
-// SdrElistVerbose (the conditional verbose SDR capture feeding the thermal admission rule): the
-// dry world deliberately does NOT answer it. Verbose record bytes are vendor output, and until a
-// real capture is committed any dry reply would be synthetic evidence - the very thing the
-// admission rule must be grounded on, not fabricated (manager msg_4049c507). So a dispatched
-// verbose read surfaces as a harness fault carrying the grounding reason, and the route records
-// the dispatch; the wet lane answers it for real.
 fn sdr_elist_verbose_call() -> Bool {
   let r = diagnostic.ipmi.Tool.SdrElistVerbose(
     bmc_host: "bmc.test.invalid" as NonEmptyStr,
@@ -955,13 +826,6 @@ test fn a_dispatched_verbose_sdr_read_faults_with_the_grounding_reason() -> Bool
   }
 }
 
-// THE CONDITIONAL VERBOSE CAPTURE, END TO END IN THE MODEL. The fan round reads the world's own SDR
-// surface through the dry realization, so the CONDITION on the verbose read is measured, not asserted:
-// a round whose thermal rows all decode never dispatches SdrElistVerbose, and a round left with a row
-// without a reading - the boot-5 refusal shape - dispatches it in the very same round, right after the
-// reads that failed to answer it. The dry world then refuses to ANSWER that read: verbose record bytes
-// come only from a committed capture, never from the model (the row above proves the refusal itself).
-// The records below are unit shape - written to exercise the condition - not vendor captures.
 fn unit_sdr_record(sensor_type: String, name: String, number: String, status: String, entity: String, reading: String) -> BmcSdrRecord {
   BmcSdrRecord {
     sensor_type: sensor_type as NonEmptyStr,

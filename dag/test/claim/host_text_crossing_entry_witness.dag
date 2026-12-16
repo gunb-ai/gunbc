@@ -1,13 +1,7 @@
 module test.claim.host_text_crossing_entry_witness
 
 import v2.std.text { string_is_empty }
-
-// THE GENERATED CROSSING ON THE ENTRY-RESOLVE SURFACE (claim runs, claim_batch, demand-acquired `gunbc
-// run`). A host-text value meets a v2.std.text.String formal, so the compiler generates a call to the
-// conversion plan's route, std.coercion unicode_scalar_unfold. This module imports only v2.std.text:
-// its authored closure does not hold std.coercion, so these claims compile and run only because the
-// crossing demands the route and the entry-resolve loop acquires its module. With the acquisition
-// bypassed the closure refuses GeneratedProviderUnavailable before any claim runs.
+import v2.lens.module_graph { running_program_source_closure }
 
 fn host_is_empty(s: String) -> Bool {
   string_is_empty(s: s)
@@ -19,4 +13,14 @@ test fn an_empty_host_text_crosses_to_an_empty_sequence() -> Bool {
 
 test fn a_nonempty_host_text_crosses_to_a_nonempty_sequence() -> Bool {
   !host_is_empty(s: "a")
+}
+
+data generated_provider_path: String = "src/v2/std/coercion.dag"
+
+fn provider_closure_has(closure: List<String>, path: String) -> Bool {
+  any(closure, m => m == path)
+}
+
+test fn the_compiled_in_closure_carries_the_generated_provider() -> Bool {
+  provider_closure_has(closure: running_program_source_closure(), path: generated_provider_path)
 }

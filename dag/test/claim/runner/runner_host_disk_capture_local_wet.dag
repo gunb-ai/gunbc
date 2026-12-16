@@ -27,22 +27,6 @@ import gunbc.runner.runner_host_disk_capture {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE INHABITANCE HALF OF test.claim.runner.runner_host_disk_capture_witness (DESIGN section 3, the pairing
-// obligation): the hermetic file hands the disk state designed consoles; these claims run the real producers. Local-wet
-// for the reason test.claim.machine_intake.mtcollins1_census_image_local_wet gives: shell.Exec.RunArgv and the
-// filesystem carry no mock_response, and the subject is a real process's output and a real file. Nothing leaves the
-// host; nothing is written outside the claim's own temporary directory.
-// THESE RUN ON THE WET ROUTE ONLY: `gunbc run --entry <this file> --function <claim>` (or claim_batch --wet). A
-// --claim-run is Hermetic (src/v1/stage0/src/cli_run/claim_execution.rs execution_mode_for) and refuses the first
-// effect with NoMockResponse, which is that route working, not these claims failing.
-
-// F1, BY EXECUTION (side-chat review of #16465). THE PROGRAM THE RENDERER WRITES, with the real disk stages and the
-// first one's command replaced by a sleep that outlives the claim's timeout, runs under a real shell into a console
-// file and is killed by timeout: a disk command that never returned. The host-up envelope, rendered first, is CLOSED
-// on that console and its section complete; the disk reading awaits on the stalled section and refuses at the
-// deadline. The control is the same program with the disk command returning: the disk envelope closes and the state
-// settles. The sleep is bounded (6 s), so the process timeout leaves behind ends on its own.
-// RED: host_capture_program_envelopes rendering one END after every envelope's stages (then host-up is Open).
 test fn a_stalled_disk_command_in_the_real_program_leaves_host_up_closed() -> Bool {
   let dir = shell.Mktemp.Dir()
   let root = dir.path as String
@@ -84,13 +68,10 @@ test fn a_stalled_disk_command_in_the_real_program_leaves_host_up_closed() -> Bo
   observed && cleaned.success
 }
 
-// The real roster's names, in order; the first runs `command`, the rest `true`, so nothing here reads or writes a disk.
 fn disk_with_first(disk: List<HostCaptureStage>, first: String, command: String) -> List<HostCaptureStage> {
   map(disk, s => if (s.name as String) == first { HostCaptureStage { name: s.name, command: command as NonEmptyStr } } else { HostCaptureStage { name: s.name, command: "true" as NonEmptyStr } })
 }
 
-// The real program: the host-up envelope (one real stage) then the given disk envelope, written to a file and run under
-// timeout, with the console a file in the claim's directory. What is returned is that console.
 fn run_program(root: String, tag: String, disk: List<HostCaptureStage>, timeout_secs: String) -> String {
   let console = join([root, "/", tag, ".console"], "")
   let program = join([root, "/", tag, ".sh"], "")
@@ -109,10 +90,6 @@ fn run_program(root: String, tag: String, disk: List<HostCaptureStage>, timeout_
   if wrote.success && read.success { read.content } else { "" }
 }
 
-// F3, AT THE WRITER (side-chat review of #16465). A verified reading written to a path whose parent is a regular file:
-// the real write is refused, the outcome carries the path, and the summary says verified but NOT written. The same
-// reading to a writable path is written and reads back byte-equal to the artifact text.
-// RED: runner_host_disk_artifact_write reporting Written whatever the write returned.
 test fn a_refused_write_of_a_verified_reading_is_not_written_in_the_summary() -> Bool {
   let dir = shell.Mktemp.Dir()
   let root = dir.path as String

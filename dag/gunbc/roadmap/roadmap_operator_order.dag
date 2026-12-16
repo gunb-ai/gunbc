@@ -16,21 +16,6 @@ import extdeps.time.rfc3339 {
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key, dispatch_first_attempt_ordinal }
 
-// THE OPERATOR ORDER: the one reviewed permission a paused instance honours for starting work. It is a
-// SOURCE ROW (gunbc.roadmap.roadmap_operator_order_rows operator_order_rows), so it exists only through a
-// reviewed change, and it names exactly one instance, one node and its first dispatch, with an expiry. It is an
-// operator grant (std.scoped_authorization OperatorGrant): operator_order_grant derives the grant from the
-// row, and operator_order_authorize decides it through authorize_granted, the one grant decision -- the
-// escalation is the order id, the attempt is the node's FIRST dispatch attempt (dispatch_attempt_key at
-// ordinal 1), the intent hash binds the instance, the node and the one action and the scope is Execute on the
-// belt's dispatch position for that instance and node.
-//
-// SINGLE USE IS NOT std.scoped_authorization's claim CAS here, and that divergence is stated: the order
-// is used exactly when the node's first attempt-identity slot `<node>-n1` exists, because the order's
-// dispatch claims that slot create-only with no ordinal advance
-// (gunbc.roadmap.roadmap_attempt_identity_store_root attempt_identity_claim_first_for_order) and the slot
-// owner text names the order. That slot is already a create-only, one-winner, never-released record, so a
-// second claim record beside it would be a second authority for "used".
 type OperatorOrderRow {
   order_id: NonEmptyStr
   instance_id: NonEmptyStr
@@ -45,8 +30,6 @@ type OperatorOrderSubject {
   node_id: RoadmapNodeId
 }
 
-// An order permits one thing, its node's first dispatch, so the action is one declared word and the order
-// carries no purpose field: a second kind of order is a new action here and a new gate arm, not a value.
 data operator_order_first_dispatch_action: String = "first-dispatch"
 
 data operator_order_dispatch_service: String = "roadmap-belt-dispatch"
@@ -59,7 +42,6 @@ fn operator_order_scope(subject: OperatorOrderSubject) -> AuthorizationScope {
   }
 }
 
-// The attempt an order binds: the node's first dispatch attempt. It is known before anything is minted.
 fn operator_order_attempt_key(node_id: RoadmapNodeId) -> String {
   dispatch_attempt_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
 }
@@ -87,7 +69,6 @@ fn operator_order_grant(order: OperatorOrderRow) -> OperatorGrant<OperatorOrderS
   }
 }
 
-// What a start asks of an order: this order, for this instance and node, for a first dispatch.
 fn operator_order_request(order_id: NonEmptyStr, subject: OperatorOrderSubject) -> AuthorizationRequest<OperatorOrderSubject> {
   AuthorizationRequest {
     escalation_id: order_id,
@@ -100,10 +81,6 @@ fn operator_order_request(order_id: NonEmptyStr, subject: OperatorOrderSubject) 
   }
 }
 
-// ── THE CLOCK THE GATE IS GIVEN ─────────────────────────────────────────────────────────────────
-// A clock reading is supplied evidence: the caller reads it, and an unreadable clock is a value that
-// refuses every check that needs time. NotRead: the work being decided consults no order, so the caller read
-// no clock (a start that never needs time does not depend on one); a check that does need time refuses on it.
 type WorkGateClock
   = GateClockRead { at: Rfc3339Timestamp }
   | GateClockUnreadable { detail: NonEmptyStr }
@@ -111,17 +88,11 @@ type WorkGateClock
 
 data gate_clock_not_read_detail: String = "no clock was read for this work, because the gate consults no order for it"
 
-// The orders an instance's gate decides over, and the clock it decides at. The rows are compiled source,
-// so they cannot be missing at run time; tests supply their own.
 type OperatorOrderEvidence {
   orders: List<OperatorOrderRow>
   clock: WorkGateClock
 }
 
-// ── THE NODE'S FIRST ATTEMPT SLOT, AS THE GATE READS IT ─────────────────────────────────────────
-// The identity slot `<node>-n1` and what its owner text says. Ordered: the slot was minted by an order's
-// dispatch and names it. Unordered: the slot exists and names no order. NotObserved: the work names no
-// node, so the caller read nothing -- it refuses wherever the slot is needed.
 type FirstAttemptStanding
   = FirstAttemptUnminted
   | FirstAttemptOrdered { order_id: NonEmptyStr }
@@ -129,8 +100,6 @@ type FirstAttemptStanding
   | FirstAttemptUnreadable { detail: NonEmptyStr }
   | FirstAttemptNotObserved
 
-// THE OWNER TEXT OF AN ATTEMPT-IDENTITY SLOT: `minted_at: <t>`, and for an order's mint
-// `minted_at: <t>; order: <id>`. This pair is the one place the format is written and read.
 data attempt_identity_owner_minted_prefix: String = "minted_at: "
 data attempt_identity_owner_order_separator: String = "; order: "
 
@@ -170,7 +139,6 @@ fn first_attempt_standing_label(s: FirstAttemptStanding) -> String {
   }
 }
 
-// ── DECIDING AN ORDER ───────────────────────────────────────────────────────────────────────────
 type OperatorOrderRefusal
   = OrderClockUnreadable { detail: NonEmptyStr }
   | OrderInstantUnorderable { detail: NonEmptyStr }
@@ -200,8 +168,6 @@ fn operator_order_refusal_text(r: OperatorOrderRefusal) -> String {
   }
 }
 
-// Whether an order is unexpired at the clock. An instant that cannot be ordered lexically under RFC 3339's
-// own condition refuses rather than being compared as text.
 type OrderExpiryReading
   = OrderUnexpired
   | OrderExpired
@@ -248,9 +214,6 @@ fn operator_order_named(order_id: NonEmptyStr, orders: List<OperatorOrderRow>) -
   }
 }
 
-// THE ORDER AS A GRANT, decided at the clock for this instance and node: the named row exists once, names
-// this instance and node, is the instance's only unexpired order, and authorize_granted permits the
-// first-dispatch request at the clock (which also refuses a clock read before the grant).
 fn operator_order_authorize(order_id: NonEmptyStr, instance_id: NonEmptyStr, node_id: RoadmapNodeId, evidence: OperatorOrderEvidence) -> OperatorOrderDecision {
   match evidence.clock {
     GateClockUnreadable { detail } => OrderRefused { refusal: OrderClockUnreadable { detail: detail } }
@@ -293,10 +256,6 @@ fn operator_order_authorize(order_id: NonEmptyStr, instance_id: NonEmptyStr, nod
   }
 }
 
-// THE ORDER THAT MINTED A NODE'S FIRST ATTEMPT: the row the slot's owner text names, which must exist once
-// and name this instance and node. Expiry is not consulted -- the attempt it minted outlives the order --
-// so the operator steps and the attempt's one publication are bound to the order that started it, and
-// only to that one.
 fn operator_order_of_first_attempt(instance_id: NonEmptyStr, node_id: RoadmapNodeId, first_attempt: FirstAttemptStanding, orders: List<OperatorOrderRow>) -> OperatorOrderDecision {
   match first_attempt {
     FirstAttemptOrdered { order_id } =>

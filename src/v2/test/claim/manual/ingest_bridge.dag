@@ -219,17 +219,6 @@ test fn ingest_bridge_to_canonical_holds() -> Bool {
   check_ingest_bridge_to_canonical()
 }
 
-// FLIPPED 2026-09-06, in the change that landed the declared-inhabitant membership derivation
-// (v2.compiler.infer infer_node_declared_in_dag_inhabitants). Authored as
-// ingest_identity_coercion_needs_roster_membership_not_derived_grounding, it pinned that identity
-// coercion succeeds via the authored roster while canonical_grounding_for_node REJECTED the
-// roster member with infer_grounding_not_derived -- the isolation proving coercion does not read
-// derived grounding. That premise is gone: dag_fixture_emitted_add_fn is declared in the dag
-// authority's inhabitants roster, so its grounding now derives and canonical_grounding_for_node
-// ACCEPTS it. The coercion half is unchanged and remains this witness's claim; the
-// grounding-independence isolation now lives in the companion refusal witness below (a
-// roster-ABSENT source still refuses), not here.
-
 test fn ingest_identity_coercion_accepts_source_present_in_authored_roster() -> Bool {
   let source = dag_fixture_emitted_add_fn
   match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: source)) {
@@ -274,8 +263,6 @@ test fn ingest_identity_coercion_refuses_source_absent_from_authored_roster() ->
   }
 }
 
-// A KIND IS GROUNDED BY ITS DECLARED AUTHORITY (v2.std.kind), so a roster member's derived type -- its
-// kind since gunbc#12290 -- passes v2.compiler.infer algebra_ref_is_grounded; any other bare atom does not.
 test fn a_kind_atom_algebra_is_grounded_holds() -> Bool {
   algebra_ref_is_grounded(algebra: kind_node(kind: TypeDenotationKind))
     && algebra_ref_is_grounded(algebra: kind_node(kind: TypeFactKind))
@@ -289,10 +276,6 @@ test fn a_non_kind_bare_atom_algebra_is_still_ungrounded_holds() -> Bool {
   }) == false
 }
 
-// THE DISCRIMINATING RED BESIDE THE ACCEPTING CONTROL ABOVE: a source that is NOT a roster member --
-// an atom no authority declares -- derives no grounding, so identity coercion still refuses at the
-// demand for one. Admitting a kind as grounded (v2.compiler.infer algebra_ref_is_grounded, after
-// gunbc#12290) must not admit this.
 test fn ingest_identity_coercion_refuses_an_unrostered_atom_source() -> Bool {
   let source = Node {
     kind: TypeNode { connective: Atom { identity: ^no_authority_declares_this_symbol } },
@@ -372,16 +355,6 @@ test fn ingest_fails_closed_on_unstamped_holds() -> Bool {
   check_ingest_fails_closed_on_unstamped()
 }
 
-// FLIPPED 2026-09-06, in the change that landed the declared-inhabitant membership derivation
-// (v2.compiler.infer infer_node_declared_in_dag_inhabitants). Authored as
-// ingest_cross_language_compile_refuses_underived_holds, it pinned the frontier refusal
-// (infer_grounding_not_derived) on the dag same-language ingest path. The bridge recovers
-// dag_fixture_emitted_add_fn -- a declared inhabitant -- so infer now grounds the whole tree by
-// roster lookup and the compile ACCEPTS with no carried diagnostics. The oracle is the target
-// model's own serializer: the compiled source is byte-equal to the authority's serialization of
-// the same node, so the round trip is faithful by the authority's own measure, not by a
-// transcribed literal.
-
 fn check_ingest_cross_language_compile_accepts() -> Bool {
   match ingest_parse() {
     Accepted { value: tree, diagnostics: _ } =>
@@ -417,4 +390,3 @@ fn ingest_bridge_realized() -> Bool {
     && check_ingest_fails_closed_on_unstamped()
     && check_ingest_cross_language_compile_accepts()
 }
-

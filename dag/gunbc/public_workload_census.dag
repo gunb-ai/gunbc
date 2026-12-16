@@ -35,32 +35,6 @@ import gunbc.runner.runner_label_resolution {
   ProviderUnresolved,
 }
 
-// PUBLIC WORKFLOW-JOB CENSUS (year_end_plan item public-workload-census).
-//
-// THE SUBJECT IS A JOB, NOT A REPOSITORY. Compatibility is job-scoped: an Arm image-publishing
-// job proves nothing about whether a repository's build and tests run natively on Arm. Every row
-// is keyed on repository + inspected commit + workflow path + job key + matrix selector.
-//
-// DECLARED VERSUS OBSERVED ARE DIFFERENT FACTS. A workflow file declares a runs-on value; a job
-// resource may report the label that actually ran. Absence of a run is a recorded value
-// (NoRunObserved), never a blank. Architecture and provider are read from
-// gunbc.runner.runner_label_resolution's vendor catalogs, never from a hyphen grammar: a label without a
-// catalog row is ArmUndetermined, not x64.
-//
-// THIS MODULE IS A CENSUS AND A SELECTION. It does not port, benchmark, authorize a trial, or
-// authorize outreach. Inspection is read-only: public workflow files (Get Repository Content at a
-// pinned ref) and public job-run metadata. No maintainer was contacted. Nothing here qualifies a
-// customer. Spend is unobserved on every row: a third-party label is use, not a bill.
-//
-// FIVE PROMOTIONS THE CARRIERS KEEP APART: an x64 catalog row is not Arm; a green job that ran no
-// test is not a baseline; an unobserved cache is not warm; provider use is not verified spend;
-// a census outcome does not authorize a trial.
-//
-// DECLARED FRONTIER (gunbc.design_argument::consumption). This module is the census: rows and selection folds
-// land here. The executing consumer that *replays* a selected job is incumbent-head-to-head,
-// a separate year_end_plan item blocked on runner-canary and fabric-m0. A witness that imports
-// these declarations is not that consumer.
-
 type DeclaredRunner
   = DeclaredLabel { label: String }
   | DeclaredExpression { expression: String, alternatives: List<String> }
@@ -81,9 +55,6 @@ fn alternative_arm_standings(
   map(alternatives, l => arm_standing(r: resolve_runner_label(label: l, observed_at: observed_at)))
 }
 
-// DeclaredExpression.standings.first() is the nonempty probe, not the architecture. Empty
-// alternatives unresolved; every standing is classified by any() over the whole list; mixed
-// Arm/not-Arm unresolved; all-NotArm requires every alternative to share one catalog architecture.
 fn declared_architecture_standing(
   spec: DeclaredRunner,
   observed_at: Rfc3339Timestamp,
@@ -182,9 +153,6 @@ fn remaining_readings_share_catalog_provider(
   })
 }
 
-// DeclaredExpression.readings.first() is the nonempty probe, not the provider. Empty
-// alternatives unresolved; any unresolved alternative unresolved; remaining_readings_share_catalog_provider
-// refuses two catalog providers.
 fn declared_provider_standing(
   spec: DeclaredRunner,
   observed_at: Rfc3339Timestamp,
@@ -239,11 +207,6 @@ fn declared_provider_standing(
   }
 }
 
-// -------------------------------------------------------------------------------------
-// OBSERVED EXECUTION. The job resource is the observation; correctness is a second reading of
-// the steps, not of the conclusion name.
-// -------------------------------------------------------------------------------------
-
 type CorrectnessObservation
   = TestsExecuted { step: NonEmptyStr }
   | NoTestsExecuted { note: NonEmptyStr }
@@ -267,9 +230,6 @@ fn observed_job_run_attempt(job: WorkflowJobRun) -> Int {
   job.run_attempt
 }
 
-// This census is scoped to single-label runners. An empty labels list is a fact about
-// the resource. Two or more labels are JobResourceCarriedMultipleLabels naming the set;
-// the first element is not the observed runner.
 type ObservedLabelStanding
   = ObservedLabel { label: String }
   | NoRunObservedForLabel { obligation: NonEmptyStr }
@@ -353,10 +313,6 @@ type JobMatrixIdentity
   = NoMatrix
   | MatrixCombination { axes: List<MatrixAxisAssignment> }
 
-// Inspected jobs.<job_id>.name standing. AuthoredName is the YAML name prefix before
-// matrix interpolation. NameUnset is an inspected-source fact that the job omitted
-// `name:`, so the prefix is the job_id. A missing row is Unresolved, never a default
-// to the candidate's job_key.
 type InspectedYamlJobNameFact
   = AuthoredName { prefix: NonEmptyStr }
   | NameUnset
@@ -490,8 +446,6 @@ type YamlJobNameJoin
   = YamlJobNameBound { prefix: String }
   | YamlJobNameUninspected { cause: NonEmptyStr }
 
-// 0/1/many on repository+workflow_path+job_key. first() is only the unique-row read after
-// count==1; two matching rows are Uninspected naming the plurality, not a silent pick.
 fn inspected_yaml_job_name_join(
   rows: List<InspectedYamlJobName>,
   repository: NonEmptyStr,
@@ -666,10 +620,6 @@ fn observed_arm_standing(o: ObservedExecution, observed_at: Rfc3339Timestamp) ->
   }
 }
 
-// -------------------------------------------------------------------------------------
-// CACHE: reading YAML is not observing hit or miss.
-// -------------------------------------------------------------------------------------
-
 type CacheObservation
   = CacheUnobserved { obligation: NonEmptyStr }
   | CacheMissConfirmed { evidence: NonEmptyStr }
@@ -697,11 +647,6 @@ fn cache_condition(m: CacheMechanism) -> CacheCondition {
 }
 
 data cache_read_obligation: NonEmptyStr = "this census read workflow YAML and the job-run resource (labels, conclusion, step names); no cache log line was read, so hit or miss is unobserved"
-
-// -------------------------------------------------------------------------------------
-// EXTERNAL EFFECTS. Registry pushes and cloud role assumption come out of BOTH replay
-// realizations. An artifact upload inside the same run is retained and timed.
-// -------------------------------------------------------------------------------------
 
 type ExternalEffectKind
   = RegistryPush { registry: NonEmptyStr }
@@ -764,15 +709,6 @@ type ResourceRequirements
     }
   | ResourceRequirementsUnobserved { obligation: NonEmptyStr }
 
-// CandidateSelection is complementary census coverage, not realization selection
-// (gunbc.design_argument::conformance stated departure from gunbc.design_argument::selection_precedes_convergence). std.decision / std.pareto choose one
-// realization on a funded multi-axis field and bind a SelectionReceipt. This item
-// asks for two or three complementary jobs kept visible with rejected and unresolved
-// rows. SelectedWorkload is an authored coverage pick, not SelectedWithin. rank orders
-// complementarity of the selected set, not Pareto dominance. CandidateUnresolved is an
-// inspection obligation (catalog gap, floating alias), not SelectionNeedsEvidence.
-// incumbent-head-to-head is the named later consumer of the selected set; it is not a
-// decision subject in this change.
 type CandidateSelection
   = SelectedWorkload { rank: Int, complementarity: NonEmptyStr }
   | CandidateRejected { reason: NonEmptyStr }
@@ -968,12 +904,6 @@ fn candidate_warm_cache_count(c: WorkloadCandidate) -> Int {
     CacheConditionUnestablished { cause } => false
   }))
 }
-
-// -------------------------------------------------------------------------------------
-// EXAMINED POPULATION. Every inspected job stays visible. Complementary selected three:
-// managed Rust tests (Depot), native C++ sanitizers (GitHub-hosted Arm, provider by expression),
-// Ubicloud Arm compile-and-publish with no test execution.
-// -------------------------------------------------------------------------------------
 
 data candidate_biome_test: WorkloadCandidate = WorkloadCandidate {
   repository: "biomejs/biome",

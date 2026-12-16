@@ -20,13 +20,6 @@ import extdeps.communication.medium { Lossless, Medium }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUBJECT: the element type of an EMPTY list literal used as a fold's init (`init: []`). BOUNDARY: source
-// text in, v2.compiler.infer's recorded type of the `[]` node out, through the production route
-// (assemble_program_from_ingest then infer) -- no emitter, so the claim observes the defect at its own
-// interface rather than behind native emission (which cannot yet emit std).
-// RED: the untyped init keeps the constructor-use element variable. CONTROLS: a typed init (a declared
-// position closes the variable) and a non-fold empty list at a declared let type are unchanged.
-
 fn fei_peer_algebra() -> DagSourceReadWitness {
   DagSourceReadWitness {
     source: Medium { carried: "module std.algebra\n\ntype FreeMonoid<T>\n  = Empty\n  | Cons { head: T, tail: FreeMonoid<T> }\n", fidelity: Lossless },
@@ -85,10 +78,6 @@ fn fei_scan(t: InferredTree) -> FeiScan {
   })
 }
 
-// True only when the source infers, carries at least `want` empty-literal nodes, and no empty literal is
-// left open without its closed record: infer records each `[]` open first, and a declared position adds
-// the closed record (the control shape is one open and one closed node), so open > closed means a
-// literal whose variable nothing closed.
 fn fei_empties(src: String, want: Int) -> Bool {
   match fei_infer(src: src) {
     Absent => false
@@ -103,7 +92,6 @@ fn fei_prelude() -> String {
   "module p\n\nimport std.algebra { FreeMonoid }\n\nfn push(xs: FreeMonoid<Int>, x: Int) -> FreeMonoid<Int> {\n  xs\n}\n\n"
 }
 
-// RED: untyped init. Expected closed (0 open); on main the variable stays (1 open).
 test fn an_untyped_fold_init_empty_list_is_closed_by_the_fold() -> Bool {
   fei_empties(
     src: concat(fei_prelude(), "fn f(values: FreeMonoid<Int>) -> Int {\n  let ids = fold(values, init: [], f: fn(acc, v) { push(xs: acc, x: v) })\n  0\n}\n"),
@@ -111,7 +99,6 @@ test fn an_untyped_fold_init_empty_list_is_closed_by_the_fold() -> Bool {
   )
 }
 
-// CONTROL: typed init is closed by the declared let type.
 test fn a_typed_fold_init_empty_list_stays_closed() -> Bool {
   fei_empties(
     src: concat(fei_prelude(), "fn f(values: FreeMonoid<Int>) -> Int {\n  let seed: FreeMonoid<Int> = []\n  let ids = fold(values, init: seed, f: fn(acc, v) { push(xs: acc, x: v) })\n  0\n}\n"),
@@ -119,7 +106,6 @@ test fn a_typed_fold_init_empty_list_stays_closed() -> Bool {
   )
 }
 
-// CONTROL: a non-fold empty list at a declared position is unchanged.
 test fn a_non_fold_empty_list_at_a_declared_type_stays_closed() -> Bool {
   fei_empties(
     src: "module p\n\nimport std.algebra { FreeMonoid }\n\nfn f() -> Int {\n  let xs: FreeMonoid<Int> = []\n  0\n}\n",

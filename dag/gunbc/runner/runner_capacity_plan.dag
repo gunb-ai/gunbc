@@ -53,24 +53,6 @@ import gunbc.runner.runner_slot_allocation {
   RunnerWidthDerived, RunnerWidthUnresolved,
 }
 
-// SINGLE AUTHORITY for RunnerCapacity plan actions and stable slot identities. requested_width,
-// admission, and observed_width are SEPARATE facts — count equality is a POSTCONDITION, never a
-// refusal. The desired GitHub population is the host's committed exact members filtered by GitHub
-// purpose, so a fabric execution member anywhere in the index range is simply not in it and this
-// plan can never add one. Additions are the desired members not represented by the OBSERVED GitHub
-// population, which is now DECODED FROM THE ROSTER by observed_github_slot_identities rather than
-// synthesized as a dense local prefix — the previous form measured local systemd incarnations and
-// handed them to a check about GitHub registrations, two populations behind one name. The observation
-// it decodes is the live organization read, gunbc.fleet.organization_runner_roster_read
-// organization_runner_roster_live_read, at both production call sites; a caller without the
-// org-admin credential receives RosterReadUnavailable and the plan refuses. Recorded in
-// slot_enumeration_narrow_class_note. The admission ceiling DERIVES from
-// gunbc.runner.runner_slot_allocation rather than restating it, so a width no host is admitted to carry is
-// refused instead of admitted and left unfulfilled. The plan is not a circular controller that
-// waits for a receipt before planning actuation. Connectivity repair folds into the same plan:
-// active+offline or active+absent becomes RunnerIncarnationReplace; roster unavailable refuses
-// destructive actions.
-
 type RunnerCapacityAction
   = RunnerSlotAdd { to: RunnerSlotIdentity }
   | RunnerSlotChange { from: RunnerSlotIdentity, to: RunnerSlotIdentity }
@@ -98,20 +80,6 @@ type RunnerCapacityPlan
   = PlanReady { hosts: List<RunnerCapacityHostPlan>, refusals: List<HostCapacityPlanRefusal> }
   | PlanRefused { reason: String }
 
-// THE FIFTH BUCKET, AND THE ONE THAT MADE THE OTHER FOUR ACADEMIC. This recognized exactly "7",
-// "5" and "0" and refused everything else, so the production actuator -- gunbc.apply, in both plan
-// and apply mode -- could not ask for a width of SIX. Every repair below this point was unreachable
-// from the only entry point that drives it: the committed width of the managed hosts was
-// unspellable at the CLI boundary, and the refusal arrived before the planner was ever consulted.
-//
-// It is the same 14GiB-era artifact as the enumerators and the admission ceiling, wearing the shape
-// of a parser. A parse is a total decision procedure over its input, not a membership test against
-// the widths someone had in mind on the day it was written.
-//
-// IT ALSO ADMITTED ZERO WHILE ITS OWN CALLER REFUSED IT AS "must be a positive integer". Zero is
-// now refused here, which makes that message true rather than merely adjacent: admit_runner_capacity_width
-// rejects a non-positive width immediately afterward, so the only thing the zero arm ever bought
-// was a refusal at the wrong layer with the wrong reason.
 fn parse_positive_width(value: String) -> Int? {
   match parse_int(s: value) {
     Absent => none
@@ -123,34 +91,6 @@ fn runner_slot_identity(host: HostIdentity, slot_index: Nat) -> RunnerSlotIdenti
   RunnerSlotIdentity { host: host, slot_index: slot_index }
 }
 
-data slot_enumeration_narrow_class_note: String = "ERROR CLASS: A PLANNER'S ENUMERATION THAT COULD NOT SPELL A REQUESTED WIDTH ANSWERED 'NOTHING TO DO' (found 2026-08-21, dissolved by this change).\n\nINVALID STATE. desired_slot_indices bucketed a width into hardcoded literal lists — seven_slot_indices, five_slot_indices, one_slot_index — and addition_slot_indices spelled exactly one widening, (observed 5, requested 7). Every other widening fell to empty_nat_list. A twin pair, slot_indices_for_managed_width and local_incarnations_for_host, carried the same buckets in gunbc.fleet.fleet_runner_connectivity, so one concept had three implementations and eight duplicate constants across two modules (gunbc.design_argument::single_authority).\n\nHARM, AND IT IS NOT THE ARITHMETIC. The 2026-08-17 16GiB ruling moved the managed hosts from width 7 to width 6. Nothing enumerated 6. srv3 and srv4 therefore carried a DECLARED provisioning target that the modeled capacity plan could not reach, and asking it to widen 5 to 6 returned zero actions — indistinguishable from a converged host with no work to do. The measurement: desired_slot_indices(6) yielded exactly FIVE indices, and addition_actions(srv3, requested 6, observed 5) yielded ZERO, while the superseded (5, 7) case still correctly yielded TWO. The enumerator worked only for the width the fleet no longer used.\n\nWHY IT SURVIVED. This is the empty-observation narrow, gunbc.design_argument::fail_closed: could-not-express rendered as the verdict 'nothing is affected'. It is the mirror of the absorbing fallback and strictly worse — a widen is merely expensive, a narrow is silently uncovered — and it zeroes its own frequency, so nothing ever ranked it for fixing. The existing witness could not see it either: runner_capacity_plan_witness_test asserted only the two NO-OP cases, requested == observed at widths 5 and 7, which stay green no matter what the enumerator can or cannot express. A test that only asks 'does a no-op produce nothing' cannot distinguish a working enumerator from one that produces nothing for everything.\n\nRUNG FOUND AT: mitigatable — nothing detected it, and it was found by executing the enumerator rather than by reading it. RUNG NOW, AND THE GRAIN IS THE AUTHORITY RATHER THAN THE CLASS. Through std.nat nat_range_inclusive the state is STRUCTURALLY IMPOSSIBLE: the function is total over its inputs, so there is no width it cannot express and 'a width that falls through to empty' has no representation to be reached — validation is unnecessary because the state cannot be written (gunbc.design_argument::guarantee_ladder top rung). All five sites now route through it.\n\nSAYING 'IMPOSSIBLE FOR THIS CLASS' WOULD BE INFLATION, AND AN EARLIER REVISION OF THIS ROW SAID IT. Nothing prevents a future author writing a fresh bucketed enumerator beside this one; the buckets are unwritable THROUGH THIS AUTHORITY, not unwritable. Corpus-wide the class therefore sits at MITIGATABLE and is carried by review diligence, which is strictly weaker than what the sentence above claims for the authority.\n\nNEXT TRIGGER FOR THAT HALF: NONE IDENTIFIED, STATED RATHER THAN INVENTED. A decidable predicate for 'an enumeration that cannot spell its input' would have to recognize a slot-index run in an arbitrary function, and no such predicate is in hand. gunbc.design_argument::guarantee_ladder forbids an untracked stall but distinguishes cannot-climb-further from can-climb-after-one-grounding; this is the second, and the grounding it waits on is a decidable characterization, not an unbuilt lens. Recording the absence is the obligation — a fabricated trigger here would be the same overclaim one layer out.\n\nCEILING, AND WHY IT IS THE TOP. The class is decidable and fully modeled: a slot index run is a fact about the naturals, and nat_range_inclusive is its single authority. An empty list from it now means exactly one thing, a computed empty run, never 'the shape could not say'.\n\nTHE POPULATION WAS FIVE BUCKETS, NOT THREE, AND THE FIFTH MADE THE OTHERS ACADEMIC. Beyond the three enumerators: admit_runner_capacity_width refused above a hardcoded 7 for a hardcoded srv3/srv4 pair — the committed width restated, so it admitted a width no host carries and, because the host pair was hardcoded, gave srv1/srv2 no ceiling at all. And parse_positive_width, the entry point gunbc.apply drives in both plan and apply mode, recognized exactly \"7\", \"5\" and \"0\": the committed width of SIX was unspellable at the CLI boundary, so every repair in this module was unreachable from the only caller that actuates it. Both are dissolved — the ceiling derives from gunbc.runner.runner_slot_allocation, the parse is a total decision over its input.\n\nWHAT THIS ROW DOES NOT COVER, AND THE RUNG OF THE PROPERTY IT IS NAMED FOR. The slot-purpose model exists to guarantee one thing: the GitHub-registered and fabric-held populations are disjoint. That property is NOT enforced in production today, and stating it as 'checked later' would be rung inflation, so here is what is actually true, measured.\n\nTHE REFUSAL IS REAL AND ITS PRODUCTION INPUT IS SYNTHESIZED. validate_observed_github_slot_members refuses a GitHub runner occupying a fabric slot, and that decision is proven by direct witness. But the planner feeds it observed_slot_identities, which builds a dense local prefix from materialized_width_for_host and never reads RosterObserved.registrations. Every host is materialized at 5, so srv3's observation is exactly srv3-01 through srv3-05, contains no fabric index, and RECONCILES UNCONDITIONALLY. The refusal cannot fire today.\n\nTHE TWO PATHS HAVE DIFFERENT RUNGS AND ONLY ONE IS A GAP THAT VALIDATION COULD CLOSE. A LOCAL incarnation at a fabric index is representable: raise materialized_width_for_host to 6 and the observation carries srv3-06, and the refusal fires. That path sits at MITIGATABLE -- the wall exists, nothing observes it, and its next step is a real observer. A GitHub REGISTRATION with no local incarnation is a different matter: gunbc.fleet.fleet_runner_connectivity RunnerSlotConnectivityVerdict has four arms and every one of them carries a slot taken from a local incarnation, SlotConnectivityOrphaned being local-without-registration. There is no reverse arm. The roster is consumed as a lookup keyed on what we expected, plus aggregate counts, and a lookup indexed by expectation cannot return an element nobody asked about.\n\nSO THAT CASE IS NOT MIS-REPORTED, IT IS UNSAYABLE, and it is exactly the case the model was built for -- an actions-runner registered at srv3-06 that we never provisioned locally. The distinguishing fact has no representation, which is not a low rung on the ladder but the state the ladder says calls for MODELING rather than validation. No check can close it, because there is nothing for a check to read.\n\nNEXT TRIGGER, AND IT IS TWO THINGS RATHER THAN ONE. Decode RosterObserved.registrations into exact slot identities and make that the observation; AND extend the verdict vocabulary with the reverse-direction arm, which must carry the REGISTRATION's own identity rather than a synthesized slot -- forcing an unexpected registration into a shape that presumes a local slot would rebuild the same blindness inside the fix. A registration name that does not parse must refuse rather than being dropped, because a dropped member is an under-count that reads as a converged host: this row's own narrow, one layer out. The fixture arm in observed_materialized_width_for_plan, which decides an observed width by comparing a provenance string to \"converged-seven-fixture\", is the same root and dissolves with it."
-
-// THE OBSERVATION IS NOW DECODED FROM THE ROSTER, WHICH IS WHAT MAKES THE REFUSAL BELOW REACHABLE.
-// It previously synthesized a dense local prefix from materialized_width_for_host and never read
-// RosterObserved.registrations at all, so every host observed exactly 01..05, no observation could
-// ever carry a fabric index, and validate_observed_github_slot_members reconciled unconditionally --
-// a real wall whose production input could not express the state it refuses. The deeper defect was
-// not staleness but CATEGORY: local systemd incarnations were standing in for GitHub registrations,
-// two populations behind one name, undetectable because both are lists of slot identities.
-//
-// THIS DECODES A LIVE OBSERVATION WHERE THE CALLER HOLDS THE CREDENTIAL, AND NOTHING WHERE IT DOES
-// NOT. The roster reaching this function in production is gunbc.fleet.organization_runner_roster_read
-// organization_runner_roster_live_read: the paginated org read under the in-run gunbai-ci installation
-// token, or RosterReadUnavailable without it. The 2026-08-06 incident corpus survives only as the
-// witness fixture gunbc.fleet.fleet_runner_connectivity incident_2026_08_06_roster_fixture.
-//
-// AND THE NAME FORK BELOW IS A PRECONDITION FOR THAT DAY, NOT AN ADJACENT TIDY-UP. Against a fixture
-// whose names were authored to match, three name builders agreeing is trivially true. Against a live
-// roster, a registration created by a different builder decodes as naming no committed slot -- which
-// under-counts, which is the exact narrow this function exists to close, one layer inside the fix.
-//
-// THE FOREIGN ARM REFUSES RATHER THAN DROPPING, AND THAT IS THE LOAD-BEARING CHOICE. The obvious
-// shape is to skip a registration whose name resolves to no committed slot and keep folding. That is
-// the empty-observation narrow one layer inside the fix: a dropped member is an under-count, an
-// under-count reads as a host with slots missing, and the planner would propose ADDING a slot that
-// GitHub already holds. So a name the fleet cannot account for stops the line with its own name in
-// the diagnostic. If the org legitimately carries non-fleet registrations, that is a modeling gap to
-// surface loudly rather than a case to absorb, and this refusal is how it surfaces.
 type ObservedGitHubSlotPopulation
   = GitHubSlotPopulationObserved { identities: List<RunnerSlotIdentity> }
   | GitHubSlotPopulationUnreadable { reason: String }
@@ -162,12 +102,6 @@ type ObservedGitHubSlotPopulation
       cause: RunnerWidthUnresolvedCause
     }
 
-// A POPULATION IS A SET, AND A FOLD OVER A LIST IS NOT ONE UNLESS IT SAYS SO. Two registrations
-// decoding to the same identity would otherwise count twice, and the count is what addition_actions
-// derives additions from -- so a duplicate inflates the observed width and plans one fewer addition
-// than convergence needs. That is the same over-counting failure this decode was written to remove,
-// arriving by a second route. GitHub can hold two registrations under one name after a re-register,
-// so this is a reachable state rather than a hypothetical.
 fn accumulate_decoded_registration(
   host: HostIdentity,
   acc: ObservedGitHubSlotPopulation,
@@ -202,10 +136,6 @@ fn accumulate_decoded_registration(
   }
 }
 
-// A POPULATION BUILT FROM A PREFIX IS AN UNDER-COUNT, and this module already names why that is the
-// dangerous direction: "a dropped member is an under-count that reads as a converged host". Unlike
-// the per-slot verdict, there is no sub-question a prefix answers correctly here -- the whole point
-// of the fold is to enumerate everything GitHub holds for this host, so a truncated read refuses.
 fn observed_github_slot_identities(
   host: HostIdentity,
   roster: OrganizationRunnerRosterEvidence,
@@ -280,25 +210,6 @@ fn connectivity_replace_action(
   }
 }
 
-// THIS FOLD SILENTLY DROPPED AN OBSERVED REGISTRATION WITH NO LOCAL UNIT, AND IT BECAME ABLE TO DO
-// SO ONLY WHEN THE OBSERVATION BECAME REAL. connectivity_replace_action asks
-// find_local_incarnation_for_slot, which searches a DENSE LOCAL PREFIX bounded by
-// materialized_width_for_host. While `observed` was synthesized FROM that same prefix, every
-// observed slot had a local incarnation by construction and Absent could only ever mean "healthy,
-// no action needed". Decoding the roster broke that identity: measured on the converged fixture,
-// srv4 observes SIX GitHub registrations against FIVE local incarnations and this fold returned
-// ZERO actions -- srv4-06 is registered with GitHub, has no local unit, and the planner said
-// nothing about it at all.
-//
-// THAT IS THE REGISTRATION-WITHOUT-INCARNATION CASE, the one gunbc.fleet.fleet_runner_connectivity records
-// as having no arm in RunnerSlotConnectivityVerdict. It was previously UNSAYABLE, which is a
-// modeling gap; routed through here it became SAYABLE AND DROPPED, which is strictly worse, because
-// a gap that cannot be expressed at least cannot be mistaken for an answer. So the arm refuses.
-//
-// THE OPTION IS REPLACED BECAUSE IT WAS ALREADY CARRYING TWO MEANINGS AND WOULD NOW CARRY THREE.
-// `none` meant "roster unavailable"; the new state is "an observed registration has no local
-// incarnation", and folding it into the same Absent is the state-space conflation that produced this
-// defect one level down.
 type ConnectivityActionsOutcome
   = ConnectivityActionsPlanned { actions: List<RunnerCapacityAction> }
   | ConnectivityActionsRosterUnavailable { reason: String }
@@ -325,11 +236,6 @@ fn accumulate_connectivity_action(
   }
 }
 
-// A TRUNCATED ROSTER STILL PLANS REPAIRS, AND THAT IS THE POINT. Refusing here would replace a
-// fail-open with a fail-shut that stops reconciliation on every host the read DID cover. Slots
-// inside the prefix are still planned normally; slots the read never reached answer
-// SlotConnectivityUnknown at runner_slot_connectivity_verdict_for_incarnation, which yields no
-// replace action -- so the false restart is cut at the verdict rather than by widening here.
 fn connectivity_actions_for_observed(
   roster: OrganizationRunnerRosterEvidence,
   receipt: RunnerUserSessionReceiptInput,
@@ -352,33 +258,6 @@ fn connectivity_actions_for_observed(
   }
 }
 
-// ADDITIONS ARE A SET DIFFERENCE ON THE DESIRED SIDE, NOT A DENSE RANGE BELOW A CEILING. The
-// earlier form computed a GitHub COUNT and expanded it into a prefix, which is correct only while
-// every GitHub member sits immediately below every fabric member. That is true today and is not a
-// property of anything: it is the top-index placement of the one fabric slot, restated as an
-// assumption in a second place.
-//
-// THE FAILURE IT REMOVES, WHICH THE EXACT-IDENTITY CARVE MAKES REACHABLE. Suppose srv3 later
-// commits 7. The fabric member is srv3-06 and stays srv3-06, so the GitHub members are
-// {01..05, 07}. The count is 6, the dense prefix below it is [06], and the planner would have
-// proposed adding srv3-06 -- the fabric slot -- while srv3-07, the one actually missing, was never
-// planned at all. The lifecycle gate refuses to register srv3-06, so that is fail-closed rather
-// than double allocation; but the host could never converge, and the reason would be a planner
-// enumerating through a member it was told to skip.
-//
-// Filtering the committed members by purpose has no such assumption: a fabric slot anywhere in the
-// range is simply not in the desired GitHub set, and the missing member is whatever is missing.
-//
-// THE OBSERVED SIDE IS STILL A DENSE WIDTH AND THAT IS A DECLARED RESIDUAL, not an oversight. A
-// true difference needs observed IDENTITIES decoded from the GitHub roster; observed_slot_identities
-// synthesizes a dense local prefix from materialized_width_for_host instead. So this closes the
-// desired half of the assumption and leaves the observed half open, named here rather than implied
-// by the word "set".
-// THE MEMBERS ARE SUPPLIED, AND WITH THEM GOES A WHOLE RE-DERIVATION. This took a host, enumerated
-// its committed population, and then asked runner_slot_membership about each member -- which
-// re-resolves the host's width once per slot to answer a question already settled by the identity
-// being IN the population. Every member here is committed by construction, so the only remaining
-// question is its purpose, which is a fact about the identity and not about the width.
 fn desired_github_identities(members: List<RunnerSlotIdentity>, requested_width: Int) -> List<RunnerSlotIdentity> {
   fold(
     members,
@@ -394,23 +273,6 @@ fn desired_github_identities(members: List<RunnerSlotIdentity>, requested_width:
   )
 }
 
-// THE SUBTRACTION TAKES A SET, AND UNTIL THIS COMMIT IT TOOK A COUNT. The desired side has been an
-// exact identity set for a while; the difference against it was still `id.slot_index > observed_width`
-// -- a DENSE PREFIX comparison against a cardinal. That is correct only if the observed population is
-// always slots 1..n with no holes, which is the assumption this whole module has been dismantling.
-//
-// MAKING THE OBSERVATION HONEST IS WHAT MADE THIS HARMFUL. While the observed side was a synthesized
-// dense prefix the count DID describe a prefix, so the comparison was accidentally right. Decoding
-// the real roster produces holes -- against the corpus the planner consumes, srv3 and srv4 each hold
-// {01,02,04,05} with 03 missing -- and a count of 4 then means something the comparison cannot read.
-// Measured on srv3 before this fix: desired {01..05} minus "index > 4" planned an addition of 05,
-// WHICH IS ALREADY REGISTERED, and never planned 03, WHICH IS THE ONE ACTUALLY MISSING. Fail-closed
-// on the registration gate, but unable to converge, and proposing work against a live slot.
-//
-// THE COUNT IS UNCHANGED BY THE FIX AND THAT IS THE WHOLE WARNING. srv3 plans one addition before and
-// one after; srv4 plans two and two. Only the IDENTITIES differ. A witness asserting add COUNTS would
-// have passed both the broken and the repaired planner without flickering, which is why the rows for
-// this assert which slots are added rather than how many.
 fn addition_actions(
   members: List<RunnerSlotIdentity>,
   requested_width: Int,
@@ -428,67 +290,12 @@ fn addition_actions(
   )
 }
 
-// A BUILD-POOL RESERVATION IS COMMITTED WIDTH THAT NO GitHub Actions width may spend. The remote-build
-// scaffold (gunbc.compute.remote_build) runs its units on fleet hosts, and the ruling that admits it --
-// gunbc.design_ruling::remote_build_ssh_dispatch_is_an_admitted_scaffold -- carves that service out of each
-// joining host's CI runner width: ONE runner slot per joining host, held for the build pool. The carve-out is
-// applied HERE, at the point width is admitted, so the exception is a named quantity the plan reads rather than a
-// person remembering not to plan that slot.
-//
-// IT IS READ, NOT KEPT. The fleet already answers "which host holds a build slot, and how large is that slot" in
-// ONE place: gunbc.runner.runner_slot_desired::host_build_pool_reservation, which carves
-// gunbc_runner_slot_memory_max out of a host's CI memory envelope exactly when build_pool_carve_is_due -- the host
-// is on the serving roster (gunbc.compute.remote_build_hosts::remote_build_host_is_serving) AND resolves no
-// dashboard instance of its own (a host that carries its own instance already reaches that reservation through
-// gunbc.serving.serving_reservation::host_memory_reserved, which runner_slot_allocation feeds into its
-// envelope in #gunbc.runner.runner_slot_allocation::runner_memory_envelope_of and
-// #gunbc.runner.runner_slot_allocation::committed_width_of). The CI memory envelope and
-// compute.host_capacity::host_capacity_build_seat both read that one function. This file therefore converts THE
-// SAME CARVE into the unit it plans in -- runner slots -- and keeps no population of its own: a second, hand-kept
-// list of build-slot holders would be a fork of that rule (gunbc.design_argument::single_authority), which is what
-// review 96009 objected to before the rule existed here. Converting instead of re-deciding is also what stops the
-// two readers disagreeing about one host: if the carve is due both see it, and if it is not, neither does.
-//
-// WHERE A RULING RULES THE POOL, CI HOLDS BACK NOTHING. A host whose CI width is a ruled zero
-// (gunbc.runner.runner_slot_allocation::ruled_zero_ci_widths) and whose build pool a ruling released from
-// retired serving memory (gunbc.runner.runner_slot_desired::ruled_build_pool_reservations) has no CI width to
-// carve from at all. This file therefore converts THE CARVED PORTION ONLY
-// (gunbc.runner.runner_slot_desired::host_build_pool_reservation_from_ci_width), so a ruled host contributes
-// zero held slots over a zero committed population instead of tripping ReservationExceedsCommittedWidth below
-// over a slot that never existed. The holders of memory -- compute.host_capacity::host_capacity_build_seat,
-// the user-work slice ceiling, and the envelope's build-pool charge -- still read the FULL reservation, ruled
-// or carved: the ruled bytes are held ONCE, on the ledger side; they were simply never CI's to give.
-//
-// ken (gunbc.fleet.fleet_host_identity::operator_host_e2d4b7) is not on that roster, so he derives zero slots today
-// and his spendable ceiling is exactly his committed population. His pending join is NOT recorded here as an entry:
-// it lives in gunbc.integration_concern::h11ssl_unit3_build_pool_join_is_held_pending_its_ledger_home, which is
-// where the decision that would put him inside the carve gets written down. The ruling's own dissolution -- the SSH
-// transport going away once work-exec-2's durable route serves the same requests -- takes the carve out with it.
-
-// SLOTS HELD FOR THE BUILD POOL = HOW MANY SLOT-SIZED CARVES THE HOST HAS. The divisor is not a magic number: it is
-// the same constant the carve is made of (runner_slot_desired::gunbc_runner_slot_memory_max), so a due carve is one
-// slot, an absent carve is zero, and if the ruling ever sets aside two slots' worth of memory the plan sees two
-// rather than one. THE CONVERSION READS THE CARVED PORTION ONLY (runner_slot_desired::
-// host_build_pool_reservation_from_ci_width): a ruled pool -- a host whose CI width a ruling took to zero and whose
-// pool a ruling then released to it from retired serving memory -- was never CI's to give, so it holds back zero
-// slots from a committed population that is itself a ruled zero. Feeding a ruled amount through the slot conversion
-// here would ask this plan to hold back seven slots from a host with none, and the admission would refuse on
-// ReservationExceedsCommittedWidth -- a reservation refused for want of a carved runner slot on a host that has no
-// runners BY RULING, which is the wrong fact told loudly (the red control of the regroup plan row
-// serving-build-pool-for-zero-ci-host; test.claim.runner.runner_capacity_plan_witness pins both halves).
 fn remote_build_pool_slot_reservation(host: HostIdentity) -> Int {
   measure_fit_count_floor(
     capacity: host_build_pool_reservation_from_ci_width(host: host),
     each: gunbc_runner_slot_memory_max)
 }
 
-// A HELD SLOT CANNOT BE TAKEN OUT OF WIDTH THAT IS NOT THERE. `length(members) - reserved` as a bare
-// expression is the failure: on a host whose committed population is smaller than its reservation it yields a
-// negative ceiling, and the admission then refuses -- but refuses on "requested width exceeds the committed
-// width", which is a different fact and an untrue one. The subtraction is therefore an outcome, stated before
-// it reaches the admission, and the planner refuses at the point where the reservation does not fit, naming
-// the reservation and the committed population as the reason (gunbc.design_argument::fail_closed: a wrong
-// answer is a loud, typed, located error, never a plausible value).
 type BuildPoolWidthCeiling
   = CeilingCleared { committed_slots: Int, reserved_slots: Int, spendable_ceiling: Int }
   | ReservationExceedsCommittedWidth { committed_slots: Int, reserved_slots: Int }
@@ -515,41 +322,10 @@ fn admit_runner_capacity_width(committed: Int, requested: Int) -> WidthAdmission
   }
 }
 
-// observed_materialized_width_for_plan IS DELETED. It decided an observed width by comparing a
-// roster provenance string to the literal "converged-seven-fixture" and answering 7 for srv3/srv4 --
-// a test fixture reaching into the production planner through a string compare, and the same root as
-// the synthesized observation above. The observed width is now the LENGTH of the decoded population,
-// so it is a projection of the observation rather than a second authority for it, and a width the
-// roster does not support has no way to be asserted.
-
 type SlotPopulationVerdict
   = SlotPopulationReconciled
   | SlotPopulationRefused { reason: String }
 
-// RECONCILIATION COMPARES POPULATIONS, AND AN EARLIER REVISION OF THIS FUNCTION DID NOT -- IT TOOK
-// AN INT. The annotation above it claimed it compared populations while the signature accepted only
-// observed_width, which is precisely the proposition this module says counts cannot establish, and
-// the comment asserted what the code omitted. It caught the unequal-count case (five expected, six
-// observed) and MISSED the equal-count wrong-member case: observed GitHub {1,2,3,4,6} against
-// expected {1,2,3,4,5} counts five on both sides and reconciles, while slot 06 -- the fabric
-// member -- is occupied by an actions-runner and a legitimate GitHub member is missing.
-//
-// So it takes the observed identities and folds them. Each observed identity is one of three
-// things, and only the first is acceptable: a committed member whose purpose is GitHub Actions; a
-// committed member whose purpose is fabric execution, which means an actions-runner is registered
-// in the fabric's slot; or an identity outside the committed population, which is
-// over-provisioning against the host's own memory admission.
-//
-// IT REFUSES RATHER THAN REPAIRING, DELIBERATELY. Deregistering a live registered runner is
-// destructive and belongs to an operator, not to a planner that inferred the situation from a
-// roster read. The line stops, typed, naming the offending identity.
-//
-// WHAT THIS STILL CANNOT DO, AND IT IS NOT A GAP THIS MODULE CAN CLOSE. GitHub is an external
-// authority. The model can make its OWN registration path incapable of creating a runner at a
-// fabric slot -- that is structural, via the add-sequence gate -- but it cannot make GitHub
-// incapable of ALREADY containing one that a person registered by hand. So desired-state
-// disjointness is structural and observed disjointness stays an observation obligation: this
-// function is where that observation is adjudicated when it arrives.
 fn reconcile_observed_slot_identity(identity: RunnerSlotIdentity) -> SlotPopulationVerdict {
   match runner_slot_membership(host: identity.host, slot_index: identity.slot_index) {
     SlotMembershipWidthUnresolved { identity: _, cause: c } =>
@@ -571,24 +347,6 @@ fn reconcile_observed_slot_identity(identity: RunnerSlotIdentity) -> SlotPopulat
   }
 }
 
-// NAMED FOR WHAT IT PROVES, WHICH IS NOT POPULATION EQUALITY. It was called
-// reconcile_slot_population, and that name claimed a reconciliation it does not perform: it asks
-// of each supplied identity "does this individually avoid a forbidden class", never "is this the
-// exact set the host should have". It cannot see a DESIRED member that is MISSING -- observed
-// srv3-01..04 with srv3-05 absent passes every arm below -- because nothing here compares against
-// the desired set. That comparison is the roster-decode cut, and until it lands the honest name is
-// per-member admissibility.
-//
-// THE SUBJECT IS NOW BOUND, WHICH IT WAS NOT. The host parameter was declared and never read: the
-// fold keyed entirely on identity.host, so this accepted srv4-01 when asked about srv3 -- an
-// identity admissible for SOME host answered a question about THIS one. That is the same
-// count-shaped mistake in its last hiding place, an admissibility test standing where a
-// subject-bound one was meant, and a foreign identity is now its own typed refusal.
-//
-// STILL NOT ESTABLISHED HERE, listed so the next reader does not assume it: duplicate identities
-// are not distinguished from a set, no desired member is required to be present, and nothing
-// asserts the list came from GitHub's roster at all. The live producer is still the dense local
-// prefix.
 fn validate_observed_github_slot_members(
   host: HostIdentity,
   observed: List<RunnerSlotIdentity>,
@@ -615,17 +373,6 @@ type HostCapacityPlanOutcome
   = HostCapacityPlanReady { plan: RunnerCapacityHostPlan }
   | HostCapacityPlanRefused { host: HostIdentity, reason: String }
 
-// THE OUTCOME CARRIES ITS REASON RATHER THAN BEING OPTIONAL. This returned RunnerCapacityHostPlan?
-// and answered `none` for roster-unavailable, so every future refusal cause would have collapsed
-// into that same silent Absent and the caller could only ever say "roster unavailable" -- it would
-// have had to fabricate a reason it did not have. That is the state-space conflation DESIGN warns
-// about, and the population refusal above is exactly the second cause that would have been
-// swallowed by it.
-// THE HOST'S OWN POPULATION IS RESOLVED FIRST, AND A HOST THAT CANNOT ANSWER IS REFUSED BY THAT
-// FACT RATHER THAN BY WHAT ITS EMPTY POPULATION IMPLIED. Under the previous shape an unresolvable
-// width made committed_slot_identities answer `[]`, admit_runner_capacity_width compare against a
-// committed 0, and the refusal say "requested width exceeds the host committed width" -- three
-// consequences of one missing denominator, none of which named it.
 fn plan_runner_capacity_host(
   host: HostIdentity,
   requested_width: Int,
@@ -656,11 +403,6 @@ fn plan_runner_capacity_host_over_population(
   receipt: RunnerUserSessionReceiptInput,
   members: List<RunnerSlotIdentity>,
 ) -> HostCapacityPlanOutcome {
-  // The ceiling the plan admits is the committed population MINUS that host's build-pool reservation -- when
-  // the reservation fits. The reserved slot IS committed width on a host the build roster has admitted, and a
-  // plan that spent it would over-book the host against the ruling that set the build pool aside; a host with
-  // no admitted reservation is subtracted zero, and a host whose reservation does not fit its committed
-  // population is refused below rather than given a negative ceiling.
   let ceiling = committed_width_after_reservation(
     committed_slots: length(members),
     reserved_slots: remote_build_pool_slot_reservation(host: host),

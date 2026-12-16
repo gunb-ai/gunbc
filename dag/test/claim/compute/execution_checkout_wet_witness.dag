@@ -27,7 +27,7 @@ import gunbc.compute.work_provider_local {
   compute_exec, ComputeExecOk, ComputeExecFailed, compute_program,
 }
 import test.claim.compute.output_capture_absence_wet_witness { witness_instance, compute_ensure_dir_from }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_store_root, HostDashboardInstance }
 import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability }
 
 fn fixture_git(instance: HostDashboardInstance, args: List<String>) -> Bool {
@@ -46,8 +46,6 @@ fn fixture_repository(instance: HostDashboardInstance, root: String, repo: Strin
     && fixture_git(instance: instance, args: ["-c", "user.name=Witness", "-c", "user.email=witness@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "fixture"])
 }
 
-// Stop the clean control at the launch gate. A matching checkout reaches that gate, while
-// changed bytes must refuse earlier and preserve the declared identity on the outcome.
 fn checkout_attempt(instance: HostDashboardInstance, layout: ComputeLayout, expected: Sha256Digest) -> WorkOutcome {
   let attempt = compute_run_leased(instance: instance, commit: "HEAD", layout: layout, identity: "checkout-witness",
     expected: expected, op: work_default_build(), dependency: NoComputeDependency, realization: ComputeOnSharedOs,
@@ -55,8 +53,6 @@ fn checkout_attempt(instance: HostDashboardInstance, layout: ComputeLayout, expe
   attempt.outcome
 }
 
-// An unopened fixture slot stops even a broken checkout check before it can launch. A real
-// scratch reservation exercises the retry's settlement on both sides of the checkout check.
 fn retry_refusal(instance: HostDashboardInstance, layout: ComputeLayout, expected: Sha256Digest, reason: String) -> Bool {
   let root = fresh_root()
   if root == "" { false } else {
@@ -131,9 +127,6 @@ test fn retry_refuses_an_execution_checkout_changed_after_admission() -> Bool {
   }
 }
 
-// Two concurrent requests for one commit own different staged names. The winning producer
-// receives the same Git worktree (its .git registration is preserved by the move).
-// Releasing either request must leave the winner's execution checkout available.
 test fn a_contending_request_cleans_its_private_source_while_the_producer_uses_the_original_checkout() -> Bool {
   let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_prepared_checkout_XXXXXX").path as String
   if root == "" { false } else {
@@ -146,7 +139,7 @@ test fn a_contending_request_cleans_its_private_source_while_the_producer_uses_t
           match compute_prepare_subject(instance: instance, commit: "HEAD") {
             ComputeSubjectPreparationRefused { detail: _ } => false
             ComputeSubjectPrepared { checkout: second, subject: second_subject, build_subject: _, toolchain_file: _ } =>
-              match instance.materialization_store_root {
+              match dashboard_instance_store_root(instance: instance) {
                 Absent => false
                 Present { value: store } => {
                   let identity = "4444444444444444444444444444444444444444444444444444444444444444"
@@ -167,8 +160,6 @@ test fn a_contending_request_cleans_its_private_source_while_the_producer_uses_t
                             WorkCancelled { identity: _, detail } => detail == "fixture launch gate"
                             _ => false
                           }
-                          // The build consumed this private source. The next cold leaf opens a
-                          // different writable checkout while the original registration stays put.
                           let next = compute_layout_in(instance: instance, store_root: store, identity_hex: "5555555555555555555555555555555555555555555555555555555555555555", prepared_checkout: Present { value: first })
                           let separate = compute_ensure_dir(instance: instance, path: next.work_dir) && match checkout_attempt(instance: instance, layout: next, expected: build_subject.manifest) {
                             WorkCancelled { identity: _, detail } => {
@@ -211,8 +202,6 @@ test fn a_contending_request_cleans_its_private_source_while_the_producer_uses_t
 }
 
 
-// An absent toolchain declaration ends a request after its real source preparation. Both
-// the registration and the unique parent must be gone when the provider returns its refusal.
 test fn an_admitted_request_releases_its_private_source_after_toolchain_refusal() -> Bool {
   let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_provider_release_XXXXXX").path as String
   if root == "" { false } else {

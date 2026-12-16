@@ -1,81 +1,37 @@
 module test.claim.transport_emission_not_modeled_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_located, selector_all_blocking, severity_blocking, cmp_eq }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_located, selector_all_blocking, severity_blocking, cmp_eq }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-// A TransportEmissionNotModeled BLOCKING row is the wall refusing one operation; its subject is
-// "<Service>.<Operation>". A clean module has zero such rows and zero blocking rows of any class.
 fn not_modeled_rows(source: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["TransportEmissionNotModeled"], severity: severity_blocking()), cmp: cmp_eq(), k: k)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["TransportEmissionNotModeled"], severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
 }
 fn clean_all_blocking_rows(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 fn own_operation_rows(source: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: "TransportEmissionNotModeled", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: "TransportEmissionNotModeled", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
 }
 fn qualified_verb_rows(source: String, diagnostic_class: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: diagnostic_class, subject_name: "std.effect_grant.Verb", severity: severity_blocking()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: diagnostic_class, subject_name: "std.effect_grant.Verb", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-// Permanent regression control for the `transport file` emission wall (gunbc.design_argument::guarantee_ladder (dissolution on climb): a climb
-// deletes the production machinery it obsoletes, but the discriminating RED and its positive
-// control STAY ENROLLED as the executing evidence that the higher rung is still real -- deleting
-// the evidence with the machinery would recreate specification-without-execution one rung up).
-//
-// WHAT CHANGED, and why every row below flipped rather than being deleted. #8858 replaced three
-// fabricating per-target renderers with a TOTAL refusal, and this file's rows then read "every
-// file operation refuses". The next-rung trigger that PR declared has since fired -- the
-// self-host `03_ingest` closure imports extdeps.filesystem.filesystem_io, so a total wall emitted
-// no artifact at all for the module the self-host boards are taken on -- and the rust target now
-// carries a real realization handler. So the ROW SUBJECTS are the same and their expectations are
-// inverted: a fully-declared file operation must EMIT for rust, and the wall must still refuse,
-// per operation, exactly what the handler cannot express.
-//
-// The census compiles for the RUST target only (the test runner compiles the fixture for rust), so every
-// count here is a rust-path count. Python and go remain refused by target and are NOT witnessed
-// by this file -- claiming their rung from these rows would be the gunbc.design_argument::guarantee_ladder (rung honesty) inflation.
-//
-// The two shell/rest rows are NOT decoration. Without them this file cannot distinguish "the file
-// arm behaves" from "the transport dispatch is broken for everything", which is the failure mode
-// that would make a green suite defend a total outage.
-// Paired control for the file-transport emission wall via the compiled fixture census (rust
-// target). A service whose operations declare `transport file` with a modeled verb, a renderable
-// path and modeled output channels must now EMIT with zero TransportEmissionNotModeled rows; an
-// operation declaring an unmodeled verb, an unmodeled output channel, or a payload verb with no
-// `content` input must refuse with exactly one counted row. The mixed row is the discriminator: it
-// pins both the emission and the refusal to the OPERATION rather than to the service or the module,
-// so a wall that poisoned every sibling operation -- or a handler that emitted every sibling
-// regardless of its declaration -- would go red here while the single-operation rows stayed green.
 
 data file_transport_source: String = "module tfx_file\nservice Fs \{\n  operation Write \{\n    input \{ path: String, content: String \}\n    output \{ success: Bool from \"write_success\" \}\n    transport file \{ path: \"\{path\}\" \}\n  \}\n  operation Read \{\n    input \{ path: String \}\n    output \{ content: String from \"content\", success: Bool from \"read_success\" \}\n    readonly\n    transport file \{ path: \"\{path\}\" \}\n  \}\n  operation Delete \{\n    input \{ path: String \}\n    output \{ success: Bool from \"delete_success\" \}\n    transport file \{ path: \"\{path\}\", verb: \"delete\" \}\n  \}\n  operation List \{\n    input \{ path: String \}\n    output \{ entries: String from \"entries\", success: Bool from \"list_success\" \}\n    readonly\n    transport file \{ path: \"\{path\}\", verb: \"list\" \}\n  \}\n\}\n"
 
 data rest_and_shell_source: String = "module tfx_ok\nimport extdeps.transports.rest \{ RestResult \}\nservice Sh \{\n  operation ListDirs \{\n    input \{ path: String \}\n    output \{ dirs: String from \"stdout_lines\" \}\n    readonly\n    transport shell \{ argv: [\"find\", \"\{path\}\", \"-type\", \"d\"] \}\n  \}\n\}\n\nservice Net \{\n  config \{\n    endpoint: \"https://example.invalid\"\n  \}\n  operation Fetch \{\n    input \{ id: String \}\n    output \{ body: String from \"body\" \}\n    readonly\n    transport rest \{ method: GET, path: \"/things/\{id\}\" \}\n  \}\n\}\n"
 
-// The same importing fixture with one unmodeled operation beside the healthy ones. It keeps the
-// rest import, so this RED reaches the closure the zero claims above read: if a blocking row in
-// that closure stops emit again, this goes red instead of the zeros going silently green
-// (gunbc.recurring_failure_mode a_census_measurement_mode_changes_whether_emit_runs).
 data rest_and_shell_with_planted_refusal_source: String = "module tfx_ok_red\nimport extdeps.transports.rest \{ RestResult \}\nservice Sh \{\n  operation ListDirs \{\n    input \{ path: String \}\n    output \{ dirs: String from \"stdout_lines\" \}\n    readonly\n    transport shell \{ argv: [\"find\", \"\{path\}\", \"-type\", \"d\"] \}\n  \}\n  operation Chmod \{\n    input \{ path: String \}\n    output \{ success: Bool from \"write_success\" \}\n    transport file \{ path: \"\{path\}\", verb: \"chmod\" \}\n  \}\n\}\n\nservice Net \{\n  config \{\n    endpoint: \"https://example.invalid\"\n  \}\n  operation Fetch \{\n    input \{ id: String \}\n    output \{ body: String from \"body\" \}\n    readonly\n    transport rest \{ method: GET, path: \"/things/\{id\}\" \}\n  \}\n\}\n"
 
 data mixed_transport_source: String = "module tfx_mixed\nimport extdeps.transports.rest \{ RestResult \}\nservice Mixed \{\n  config \{\n    endpoint: \"https://example.invalid\"\n  \}\n  operation Fetch \{\n    input \{ id: String \}\n    output \{ body: String from \"body\" \}\n    readonly\n    transport rest \{ method: GET, path: \"/things/\{id\}\" \}\n  \}\n  operation ListDirs \{\n    input \{ path: String \}\n    output \{ dirs: String from \"stdout_lines\" \}\n    readonly\n    transport shell \{ argv: [\"find\", \"\{path\}\", \"-type\", \"d\"] \}\n  \}\n  operation Read \{\n    input \{ path: String \}\n    output \{ content: String from \"content\" \}\n    readonly\n    transport file \{ path: \"\{path\}\" \}\n  \}\n\}\n"
 
-// The three discriminating REDs, one per FileEmissionRefusal arm the rust handler can meet. Each
-// declares TWO file operations: one fully modeled and one carrying the single unmodeled fact, so
-// the expected count of 1 separates "this operation refused" from "declaring a file transport
-// anywhere in the module refuses", which a one-operation fixture cannot.
 data unmodeled_verb_source: String = "module tfx_verb\nservice Fv \{\n  operation Read \{\n    input \{ path: String \}\n    output \{ content: String from \"content\" \}\n    readonly\n    transport file \{ path: \"\{path\}\" \}\n  \}\n  operation Chmod \{\n    input \{ path: String \}\n    output \{ success: Bool from \"write_success\" \}\n    transport file \{ path: \"\{path\}\", verb: \"chmod\" \}\n  \}\n\}\n"
 
 data unmodeled_output_key_source: String = "module tfx_key\nservice Fk \{\n  operation Read \{\n    input \{ path: String \}\n    output \{ content: String from \"content\" \}\n    readonly\n    transport file \{ path: \"\{path\}\" \}\n  \}\n  operation Stat \{\n    input \{ path: String \}\n    output \{ modified: String from \"modified_time\" \}\n    readonly\n    transport file \{ path: \"\{path\}\" \}\n  \}\n\}\n"
 
 data payload_verb_without_content_source: String = "module tfx_payload\nservice Fp \{\n  operation Read \{\n    input \{ path: String \}\n    output \{ content: String from \"content\" \}\n    readonly\n    transport file \{ path: \"\{path\}\" \}\n  \}\n  operation Seal \{\n    input \{ path: String \}\n    output \{ success: Bool from \"write_success\" \}\n    transport file \{ path: \"\{path\}\", verb: \"write_owner_only\" \}\n  \}\n\}\n"
 
-// The rust shell handler now realizes the declared stderr capture channels
-// (truncation + both byte counts) from WitnessStderrCapturePolicy. The mixed
-// row keeps the unmodeled-key RED beside that emission so a handler that
-// answered every sibling, or a wall that poisoned every sibling, still fails.
 data shell_stderr_capture_source: String = "module tfx_cap\nimport std.shell_stream_capture \{ WitnessStderrCapturePolicy, BoundedTail \}\nimport std.measure \{ byte_size \}\nservice Bin \{\n  operation Run \{\n    input \{\n      bin_path: String\n      stderr_capture: WitnessStderrCapturePolicy = BoundedTail \{ bytes: byte_size(count: 16) \}\n    \}\n    output \{\n      success: Bool from \"exit_success\"\n      stderr: String from \"stderr\"\n      stderr_truncated: Bool from \"stderr_truncated\"\n      stderr_total_bytes: Int from \"stderr_total_bytes\"\n      stderr_retained_bytes: Int from \"stderr_retained_bytes\"\n    \}\n    transport shell \{ argv: [\"\{bin_path\}\"] \}\n  \}\n\}\n"
 
 data shell_stderr_capture_beside_unmodeled_key_source: String = "module tfx_cap_mix\nimport std.shell_stream_capture \{ WitnessStderrCapturePolicy, BoundedTail \}\nimport std.measure \{ byte_size \}\nservice Bin \{\n  operation Run \{\n    input \{\n      bin_path: String\n      stderr_capture: WitnessStderrCapturePolicy = BoundedTail \{ bytes: byte_size(count: 16) \}\n    \}\n    output \{\n      success: Bool from \"exit_success\"\n      stderr_truncated: Bool from \"stderr_truncated\"\n      stderr_total_bytes: Int from \"stderr_total_bytes\"\n      stderr_retained_bytes: Int from \"stderr_retained_bytes\"\n    \}\n    transport shell \{ argv: [\"\{bin_path\}\"] \}\n  \}\n  operation Weird \{\n    input \{ bin_path: String \}\n    output \{ digest: String from \"stderr_digest_hex\" \}\n    transport shell \{ argv: [\"\{bin_path\}\"] \}\n  \}\n\}\n"
@@ -94,21 +50,10 @@ test fn w_rest_and_shell_transports_emit_without_refusal() -> CompileFixtureRow 
   not_modeled_rows(source: rest_and_shell_source, k: 0)
 }
 
-// The census rows are the WHOLE compile's, and this fixture imports extdeps.transports.rest, so an
-// all-blocking total carries that closure's rows and is permanently nonzero
-// (the runner fixture census). The exact form is a count keyed on
-// class AND subject; a TransportEmissionNotModeled row's subject is "<Service>.<Operation>"
-// (compile_clean_diagnostic_histogram_key), so the fixture's own operations are the subjects.
 test fn w_rest_and_shell_transports_are_not_refused_at_their_own_operations() -> CompileFixtureRow {
   rows_all([own_operation_rows(source: rest_and_shell_source, subject: "Sh.ListDirs", k: 0), own_operation_rows(source: rest_and_shell_source, subject: "Net.Fetch", k: 0)])
 }
 
-// THE QUALIFIED-SPELLING CONTROL. extdeps.transports.rest spells rest_method_verb's return type
-// std.effect_grant.Verb and imports std.effect_grant selectively; production binds that name, and
-// so must the census, or the importing fixtures above stop emitting (gunbc#15097,
-// gunbc.recurring_failure_mode a_census_measurement_mode_changes_whether_emit_runs). Keyed on both
-// classes the measure can charge it to, so neither a revert of the import arm (UnresolvedType)
-// nor a disagreement reading of an imported module (TypeRefMeasureBindingDisagreement) passes.
 test fn w_rest_qualified_return_type_binds_under_the_census() -> CompileFixtureRow {
   rows_all([qualified_verb_rows(source: rest_and_shell_source, diagnostic_class: "UnresolvedType"), qualified_verb_rows(source: rest_and_shell_source, diagnostic_class: "TypeRefMeasureBindingDisagreement")])
 }
@@ -117,8 +62,6 @@ test fn w_importing_fixture_reports_a_planted_refusal_at_its_own_operation() -> 
   rows_all([own_operation_rows(source: rest_and_shell_with_planted_refusal_source, subject: "Sh.Chmod", k: 1), own_operation_rows(source: rest_and_shell_with_planted_refusal_source, subject: "Sh.ListDirs", k: 0), own_operation_rows(source: rest_and_shell_with_planted_refusal_source, subject: "Net.Fetch", k: 0)])
 }
 
-// RED + positive control for the keyed form: it must go red on a planted refusal at the fixture's
-// own operation (Fv.Chmod, unmodeled verb) and stay zero at the healthy sibling (Fv.Read).
 test fn w_keyed_count_sees_a_planted_refusal_at_its_own_operation_only() -> CompileFixtureRow {
   rows_all([own_operation_rows(source: unmodeled_verb_source, subject: "Fv.Chmod", k: 1), own_operation_rows(source: unmodeled_verb_source, subject: "Fv.Read", k: 0)])
 }

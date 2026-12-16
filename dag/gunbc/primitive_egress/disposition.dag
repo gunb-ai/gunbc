@@ -6,16 +6,6 @@ import v2.std.decl_index { ItemKind }
 import std.primitive_projection { PrimitiveIdentity, primitive_identity_slug }
 import gunbc.primitive_egress.category { PrimitiveCategory, ReplacementLane, category_owner_lane }
 
-// THE FIVE SEMANTIC DISPOSITIONS OF PRIMITIVE-EGRESS-0 (gunbc#11626) ARE DERIVED, NEVER
-// AUTHORED. An author records EVIDENCE about an identity -- what it observes outside the value
-// graph, what it computes over modeled inputs, whether its refusals are modeled, whether a
-// native realization claims to realize a modeled operation and how that claim is qualified,
-// whether its subject is a compiler product -- each fact a closed coproduct with a located
-// reason. One exhaustive classifier (`derive_primitive_disposition`) maps the evidence and the derived
-// seed-growth ownership to exactly one of the five classes. Missing or conflicting evidence
-// CONSTRUCTS Unresolved with a typed cause; there is no arm an author can reach for to select a
-// terminal class, and no default arm at all (the exact-head contract on gunbc#11642).
-
 type DispositionClass
   = PureDagComputationClass
   | BoundHostEffectClass
@@ -37,12 +27,6 @@ fn disposition_class_eq(a: DispositionClass, b: DispositionClass) -> Bool {
   disposition_class_label(c: a) == disposition_class_label(c: b)
 }
 
-// ---------------------------------------------------------------------------------------------
-// EVIDENCE CARRIERS. Every arm that is not the qualifying one carries the located reason.
-// ---------------------------------------------------------------------------------------------
-
-// Where the operation's semantic authority lives today. AuthorityRequired names the module that
-// must declare it; it is a located obligation and it is NOT evidence of a modeled contract.
 type OperationAuthorityStanding
   = AuthorityDeclared { declaration: DeclarationRef }
   | AuthorityRequired { home: NonEmptyStr }
@@ -63,8 +47,6 @@ type EquivalenceQualification
   = QualifiedByWitness { declaration: DeclarationRef }
   | EquivalenceUnqualified { obligation: NonEmptyStr }
 
-// Does the operation observe or mutate state outside the semantic value graph? Compiler state is
-// NOT external (it is a product of the accepted program); a file, a clock, a process, a socket is.
 type ExternalSubjectStanding
   = NoExternalSubject
   | ObservesOrMutates {
@@ -75,7 +57,6 @@ type ExternalSubjectStanding
     }
   | ExternalSubjectUnestablished { detail: NonEmptyStr }
 
-// Does the operation compute a result from modeled inputs, and under which declared authority?
 type ComputationStanding
   = PureComputationOverInputs {
       authority: OperationAuthorityStanding
@@ -86,14 +67,11 @@ type ComputationStanding
   | NoPureComputationHalf
   | ComputationUnestablished { detail: NonEmptyStr }
 
-// Is every failure of the computation a typed semantic result? A host panic on an out-of-range
-// index is an unmodeled refusal, and an operation with one is not yet a pure computation.
 type RefusalStanding
   = RefusalsTyped
   | RefusalsUnmodeled { detail: NonEmptyStr }
   | RefusalsNotApplicable
 
-// Does a native implementation claim to be a faithful realization of a modeled operation?
 type RealizationStanding
   = NoNativeRealizationClaim
   | NativeRealizationOfModeledOperation {
@@ -104,7 +82,6 @@ type RealizationStanding
       equivalence: EquivalenceQualification
     }
 
-// Is the subject compiler state or a compiler qualification product?
 type CompilerQueryStanding
   = NotACompilerQuery
   | QueryOverAcceptedProduct {
@@ -114,20 +91,14 @@ type CompilerQueryStanding
       deletion_trigger: NonEmptyStr
     }
 
-// Do the surfaces that carry this identity agree on what it means?
 type MeaningConflict
   = NoMeaningConflict
   | SurfacesDisagree { detail: NonEmptyStr }
 
-// Seed-growth ownership is DERIVED by the census join (gunbc.seed_growth_admission rows naming the
-// realization); it is an input to the classifier, never an authored evidence field.
 type SeedGrowthOwnership
   = SeedGrowthRows { declarations: List<DeclarationRef> }
   | NoSeedGrowthRow
 
-// One identity's evidence. `located_evidence` names where each fact was read; `next_observation`
-// names what the owning lane must observe or land next (for a terminal class: the migration
-// route; for Unresolved: what settles it).
 type PrimitiveEvidence {
   identity: PrimitiveIdentity
   category: PrimitiveCategory
@@ -140,13 +111,6 @@ type PrimitiveEvidence {
   located_evidence: NonEmptyStr
   next_observation: NonEmptyStr
 }
-
-// ---------------------------------------------------------------------------------------------
-// QUALIFIED PREMISES: what the classifier actually reads. The retired qualification joined every authored claim to the fact that owns
-// it (declaration resolution, algebra template, provider declaration, witness enrolment, the
-// surface join). The Verified arms carry what the join established; the unverified arms carry
-// why it did not, and the classifier turns each of those into a typed Unresolved.
-// ---------------------------------------------------------------------------------------------
 
 type QualifiedAuthority
   = AuthorityVerified { declaration: DeclarationRef, kind: ItemKind }
@@ -163,8 +127,6 @@ type QualifiedComputation
   | NoComputationHalf
   | ComputationNotEstablished { detail: NonEmptyStr }
 
-// ExternalUnverified is an authored ABSENCE no fact owns; ExternalClaimedUnverified is an authored
-// PRESENCE whose provider did not resolve. They are different facts with different causes.
 type QualifiedExternal
   = ExternalAbsentVerified { by: NonEmptyStr }
   | ExternalPresentVerified { operation: NonEmptyStr, subject: NonEmptyStr, provider: DeclarationRef, ambient: NonEmptyStr }
@@ -196,10 +158,6 @@ type QualifiedEvidence {
   located_evidence: NonEmptyStr
   next_observation: NonEmptyStr
 }
-
-// ---------------------------------------------------------------------------------------------
-// THE DERIVED DISPOSITION.
-// ---------------------------------------------------------------------------------------------
 
 type UnresolvedCause
   = MixedSemanticQuestions { questions: List<NonEmptyStr> }
@@ -260,7 +218,6 @@ fn unresolved(cause: UnresolvedCause, candidates: List<DispositionClass>) -> Pri
 
 fn egress_nonempty(s: String) -> NonEmptyStr { s as NonEmptyStr }
 
-// Which classes the qualified evidence partially supports, read off the standings that ARE present.
 fn partial_candidates(e: QualifiedEvidence) -> List<DispositionClass> {
   let a = match e.external { ExternalPresentVerified { operation: _, subject: _, provider: _, ambient: _ } => [BoundHostEffectClass]  ExternalClaimedUnverified { detail: _ } => [BoundHostEffectClass]  ExternalAbsentVerified { by: _ } => []  ExternalUnverified { detail: _ } => [] }
   let b = match e.computation { ComputationVerified { authority: _, inputs: _, result: _, body: _ } => [PureDagComputationClass]  NoComputationHalf => []  ComputationNotEstablished { detail: _ } => [] }
@@ -269,11 +226,6 @@ fn partial_candidates(e: QualifiedEvidence) -> List<DispositionClass> {
   concat(concat(concat(a, b), c), d)
 }
 
-// THE CLASSIFIER over QUALIFIED premises. Refusal arms come first so that a derived conflict or
-// an unverified fact can never be outranked by a qualifying one; then each terminal class is
-// admitted only when its OWN verified facts are all present and no other class's facts are;
-// anything else is a typed Unresolved. Every match is exhaustive: a new arm on any premise is a
-// compile refusal here, not a silent default.
 fn derive_primitive_disposition(e: QualifiedEvidence, ownership: SeedGrowthOwnership) -> PrimitiveDisposition {
   match e.conflict {
     ConflictDerived { detail: d } => unresolved(cause: ConflictingRealizations { detail: d }, candidates: partial_candidates(e: e))
@@ -286,9 +238,6 @@ fn derive_primitive_disposition(e: QualifiedEvidence, ownership: SeedGrowthOwner
   }
 }
 
-// An unverified external subject beside a computation half is still two questions (the
-// acquisition claim and the fold), and the conflation is the more located cause; with no
-// computation half the unverified subject is the cause itself.
 fn derive_by_external(e: QualifiedEvidence, ownership: SeedGrowthOwnership) -> PrimitiveDisposition {
       match e.external {
         ExternalClaimedUnverified { detail: d } =>
@@ -315,10 +264,6 @@ fn derive_by_external(e: QualifiedEvidence, ownership: SeedGrowthOwnership) -> P
       }
 }
 
-// An operation that observes or mutates external state is a bound host effect ONLY when nothing
-// else is claimed for it: a computation half beside it is two questions (the acquisition and the
-// fold), a query half is two questions, and a native-realization claim over an effect is a
-// category error.
 fn derive_with_external_subject(e: QualifiedEvidence, op: NonEmptyStr, subj: NonEmptyStr, prov: DeclarationRef, amb: NonEmptyStr) -> PrimitiveDisposition {
   let computation_half = match e.computation {
     ComputationVerified { authority: _, inputs: _, result: _, body: _ } => Present { value: egress_nonempty(s: "what is computed over what was acquired: a pure fold (or a lens over compiler products) that must take the acquired inventory as an input") }
@@ -411,10 +356,6 @@ fn derive_pure(e: QualifiedEvidence, decl: DeclarationRef, i: NonEmptyStr, res: 
     RefusalsUnverified { detail: d } => unresolved(cause: RefusalContractIncomplete { detail: d }, candidates: [PureDagComputationClass])
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Row constructors: one per EVIDENCE shape, never per class.
-// ---------------------------------------------------------------------------------------------
 
 fn evidence_row(
   name: String,

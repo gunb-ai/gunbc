@@ -4,42 +4,6 @@ import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
 import gunbc.guarantee_stall { GuaranteeStall, UncountedNotEnumerable, climbs_when }
 import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 
-// A REFERENCE THAT RESOLVES UNDER ONE IMPORT LIST AND REFUSES UNDER A SUPERSET OF IT.
-// Filed as a class because the specimen is user-visible and nobody had filed it: adding an import
-// of an UNRELATED module silently breaks a bare reference that resolved without it. The failure is
-// loud at the reference -- an undefined-variable diagnostic -- but the CAUSAL relation is
-// unreachable from it, since nothing in the message connects the new import line to the broken
-// name and no author's model of what an import does predicts it. Loud failure with an unreachable
-// cause is the shape that costs the most time per incident.
-//
-// MECHANISM, measured rather than inferred. cli_run build_both_closure_edge_index skips a file
-// before populating bare_out for it when source_declares_import_lines is true, and the struct
-// field's own doc calls bare_scan_eligible the import-stripped files that may originate
-// bare-reference edges. So a bare reference is a closure edge ONLY from a zero-import file.
-// Confirmed by discriminator rather than by reading the predicate: one four-file fixture, one
-// binary, one line varied -- with no import the provider is pulled and the name resolves clean;
-// with one import of an unrelated carrier the provider is not pulled and the name refuses.
-//
-// WHY THE CEILING IS GUARANTEED AND NOT IMPOSSIBLE: eligibility is decided from the file text the
-// compiler already holds, so a closure relation that does not vary with import-declaration is
-// derivable. It is not IMPOSSIBLE, because both programs remain writable -- the source can express
-// a file with imports and one without; what a repair removes is the DIVERGENCE between them, not
-// the ability to author either.
-// ON THE GROUNDING FIELD, recorded because the first version of this row got it wrong in a way
-// nothing in this repository would have caught. It cited "the ClosureBoundResolution ruling" as
-// the authority the class waits on. No such authority exists: the name was coined in cross-session
-// correspondence and its only occurrences in the tree were this row and its own trigger. That is
-// gunbc.design_argument::single_authority's cite-the-symbol violation in its purest form -- a citation naming a symbol
-// that does not resolve -- and it is the exposure the 2026-08-23 cited-symbol drop declared as
-// unbounded, arriving inside two days of the census being decommissioned. Caught by review 55910,
-// which is the mitigation that drop names and is strictly weaker than the wall it replaced.
-//
-// THE FINDING DOES NOT CARRY THE RECLASSIFICATION IT PROPOSED, and the distinction is the point of
-// the coproduct. The review concluded that an unauthored authority makes this ClimbableButUnbuilt.
-// It does not: waiting on a DECISION and waiting on CONSTRUCTION rank differently for work, and
-// this class genuinely waits on the first -- the repair direction is undetermined, so building is
-// not merely unstarted but unspecifiable. What the finding correctly kills is the pretence that
-// the decision had a home. A blocker may name an open question; it may not name a phantom ruling.
 data import_eligibility_resolution_stall: GuaranteeStall = GuaranteeStall {
   subject: "a bare reference resolves under one import list and refuses under a superset of it, because bare-reference closure edges originate only from zero-import files",
   current: Mitigatable,

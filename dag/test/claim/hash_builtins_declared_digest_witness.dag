@@ -2,56 +2,30 @@ module test.claim.hash_builtins_declared_digest_witness
 
 import std.types { String, Bool, Int }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// EXECUTING EVIDENCE for v1.compiler.infer_method builtin_function_registry: the two digest rows
-// (atom_identity_hash, hash_combine) name their RESULT as the carrier std.content_hash DECLARES,
-// Fnv1a64StructuralDigestHex (String where lower_hex_16). Their rows used to name the result
-// through a bare `Hash` node with no declaration behind it, which resolved in the CALLER's scope;
-// wherever v2.std.node is in the closure that is `type Hash = Fnv1a64Structural`, a record, so the
-// digest was typed as a record and a record formal ACCEPTED it while the digest's own carrier
-// formal refused it invisibly (the std.content_hash content_hash_atom shape). Each claim joins the
-// census by CLASS and SUBJECT -- a TypeMismatch's subject is the type it GOT (measured, not read
-// off the source) -- so a module refusing for any other reason measures another wall. Refusals and
-// controls are separate modules, so no control's census carries a refusal this witness authored.
-
-// RED 1's module: the builtin's digest at a RECORD formal, in the content_hash_atom shape where
-// the caller-scope Hash record typing used to ACCEPT it.
 data record_formal_source: String = "module hash_digest_witness.record_formal\n\nimport std.types { String }\nimport std.content_hash { Fnv1a64Structural }\n\nfn wants_record(r: Fnv1a64Structural) -> String { \"rec\" }\n\nfn feed() -> String { wants_record(r: atom_identity_hash(\"a\")) }\n"
 
-// RED 2's module: raw digest TEXT at the declared carrier formal. The one declared route from text
-// to the carrier is std.content_hash fnv1a64_structural_hex_digest (CONTROL C2), which validates
-// the 16 lower-hex digits; nothing else may mint one.
 data text_into_carrier_source: String = "module hash_digest_witness.text_into_carrier\n\nimport std.types { String }\nimport std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex, structural_content_hash }\n\nfn forged() -> Fnv1a64Structural { structural_content_hash(digest: \"not-a-digest\") }\n"
 
-// CONTROL C1: digest-to-digest, exactly the corpus composition shape -- atom_identity_hash into
-// hash_combine's String params, the digest into a carrier-typed result, and the
-// std.content_hash structural_content_hash route (a digest into its carrier-typed field).
 data digest_to_digest_source: String = "module hash_digest_witness.digest_to_digest\n\nimport std.types { String }\nimport std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex, structural_content_hash }\n\nfn pair(x: String, y: String) -> Fnv1a64StructuralDigestHex {\n  hash_combine(atom_identity_hash(x), atom_identity_hash(y))\n}\n\nfn real_site(value: String) -> Fnv1a64Structural { structural_content_hash(digest: atom_identity_hash(value)) }\n"
 
-// CONTROL C2: the declared validating route text->carrier compiles. It returns the record OPTIONAL
-// (it validates, so it can refuse), which is why it is OptionalOf and not the bare carrier.
 data validating_route_source: String = "module hash_digest_witness.validating_route\n\nimport std.types { String }\nimport std.content_hash { Fnv1a64Structural, fnv1a64_structural_hex_digest }\n\nfn parsed(text: String) -> Fnv1a64Structural? { fnv1a64_structural_hex_digest(hex: text) }\n"
 
 test fn a_digest_is_refused_at_a_record_formal() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: record_formal_source)), selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(Fnv1a64StructuralDigestHex)", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: record_formal_source)), selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(Fnv1a64StructuralDigestHex)", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-// DISCRIMINATING RED 2: raw digest text at the declared carrier formal is refused; only the
-// declared validating route admits text. MEASURED subject: the got-side is Primitive(String).
 test fn a_digest_text_is_refused_at_the_carrier_formal() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: text_into_carrier_source)), selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: text_into_carrier_source)), selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }
 
-// ACCEPTED CONTROL C1: digest-to-digest composes -- hash_combine over two digests, and the
-// std.content_hash structural_content_hash route -- with no blocking diagnostic.
 test fn a_digest_flows_digest_to_digest() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: digest_to_digest_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: digest_to_digest_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-// ACCEPTED CONTROL C2: the declared validating route admits text to the digest.
 test fn the_validating_route_admits_text() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: validating_route_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: validating_route_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

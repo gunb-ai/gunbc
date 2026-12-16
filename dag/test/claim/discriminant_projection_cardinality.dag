@@ -1,0 +1,20 @@
+module test.claim.discriminant_projection_cardinality
+
+test fn shared_primitive_key_refuses() -> std.types.Bool {
+  let trim_absent = match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_trim) {
+    Present { value: _ } => false,
+    Absent => true
+  }
+  let lookup_absent = match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_lookup) {
+    Present { value: _ } => false,
+    Absent => true
+  }
+  trim_absent && lookup_absent
+}
+
+test fn discriminant_key_answers_uniquely() -> std.types.Bool {
+  match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
+    Present { value: prow } => prow.declaration.decl_name == "discriminant" && prow.declaration.module_path == "std.reflection",
+    Absent => false
+  }
+}

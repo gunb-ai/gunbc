@@ -27,9 +27,6 @@ import gunbc.ci.ci_runner_placement { runner_fleet_capacity_plan, HostRunnerDepl
 import gunbc.runner.workspace_guest_image { workspace_installed_image, WorkspaceImageVerified, WorkspaceImageRefused }
 import gunbc.workspace_tool_observer { workspace_observe_tools, WorkspaceToolsReady, WorkspaceToolsUnobserved }
 
-// This is observation, not installation. All expected identities come from the reviewed
-// commissioning subject; the root locus, cell boundary, image and tools are read independently.
-// No failed or stopped slot unit substitutes for any of these readings.
 fn workspace_commissioning_runtime_refusal(provenance: WorkspaceCommissioningProvenance,
   release_dir: NonEmptyStr, login: NonEmptyStr) -> String? {
   let slot = provenance.slot
@@ -58,8 +55,6 @@ fn workspace_commissioning_runtime_refusal(provenance: WorkspaceCommissioningPro
   } }
 }
 
-// A derived host deployment is downstream of the existing conservation verdict, including the
-// whole shakedown cell and separate controller charge. Do not author another memory calculation.
 fn workspace_commissioning_host_budget_admitted(slot: RunnerSlotIdentity) -> Bool {
   count(filter(runner_fleet_capacity_plan().hosts, standing => match standing {
     HostRunnerDeploymentDerived { deployment } => deployment.identity == slot.host
@@ -102,9 +97,6 @@ fn workspace_commissioning_unit_bytes_match(release_dir: NonEmptyStr) -> Bool {
     release_dir: release_dir as String))
 }
 
-// The first commissioning cut requires the old reservation service to be absent, not merely
-// stopped. The shared sanction rejects CI demand in the installed source; this read also
-// refuses an old installed broker which could still submit acquisition work.
 fn workspace_commissioning_prior_broker_withdrawn() -> Bool {
   let loaded = systemd.Systemctl.ShowProperty(unit: microvm_slot_reserve_unit_name, property: "LoadState")
   let active = systemd.Systemctl.ShowProperty(unit: microvm_slot_reserve_unit_name, property: "ActiveState")
@@ -114,8 +106,6 @@ fn workspace_commissioning_prior_broker_withdrawn() -> Bool {
 }
 
 
-// A revision-shaped directory and the gunbc binary do not identify the interpreted DAG tree.
-// Consume the installer's root-owned tree receipt and bind both recorded fields to the plan.
 fn workspace_commissioning_installed_tree_matches(provenance: WorkspaceCommissioningProvenance) -> Bool {
   let path = release_locus_tree_receipt_path(root: microvm_controller_root,
     revision: RevisionBoundAtEmission { revision: provenance.source_revision as CommitSha })

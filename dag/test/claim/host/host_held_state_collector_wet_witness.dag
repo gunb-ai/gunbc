@@ -1,0 +1,323 @@
+module test.claim.host.host_held_state_collector_wet_witness
+
+import std.types { Bool, String, FilePath, NonEmptyStr, Int, EpochSecs, checked_int_to_epoch_secs }
+import std.algebra { string_contains }
+import std.optional { Present, Absent }
+import extdeps.shell
+import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
+import gunbc.persistent_instance_roots { ExitSpoolDoneStage, host_held_state_collection_max_entries_per_run }
+import gunbc.roadmap.roadmap_event_carrier { roadmap_event_snapshot_path_is_private }
+import gunbc.host.host_held_state_collector {
+  HostHeldStatePass, HostHeldStatePassRan, HostHeldStatePassRefused,
+  HostHeldStateAction, HostStateReleaseAction, HostStateCapAction, HostStateKeepAction, HostStateUnreadableAction,
+  HostStateEffect, HostStateEffectRan, HostStateEffectRefused, HostStateEffectNotAttempted,
+  HostStateCollectionMode, HostStateDryRun, HostStateApply,
+  host_held_state_drain, host_held_state_snapshot_drain, host_held_state_snapshot_root,
+  HostHeldStateDryRunOutcome, HostHeldStateDryRunWritten, HostHeldStateDryRunRefused,
+  host_held_state_dry_run_outcome,
+  HostHeldStatePrincipal, HostHeldStateAccountAttribution, HostHeldStateAccountMatched, HostHeldStateAccountMismatched, HostHeldStateAccountUnreadable,
+  host_held_state_running_principal, host_held_state_account_attribution,
+}
+import gunbc.roadmap.roadmap_dashboard_instance { macbook_local_dashboard_instance }
+import extdeps.posix.identity { posix_owner_names_text }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import std.filesystem { path_basename }
+
+data wet_node_id: String = "roadmap-authority"
+data wet_attempt_key: String = "a1b2c3d4"
+data wet_future_run_days: Int = 40
+
+data wet_invocation_released: String = "0123456789abcdef0123456789abcdef"
+data wet_invocation_kept: String = "1123456789abcdef0123456789abcdef"
+data wet_invocation_sibling_a: String = "3123456789abcdef0123456789abcdef"
+data wet_invocation_sibling_b: String = "4123456789abcdef0123456789abcdef"
+data wet_invocation_dry_a: String = "5123456789abcdef0123456789abcdef"
+data wet_invocation_dry_b: String = "6123456789abcdef0123456789abcdef"
+
+fn wet_record_name(invocation: String) -> String {
+  join([wet_node_id, "+", wet_attempt_key, "+worker+", invocation, "+exit-code+exited+1"], "")
+}
+
+type wet_scratch_allocation
+  = WetScratchAcquired { path: String }
+  | WetScratchFailed { reason: String }
+
+fn wet_scratch_acquire(label: String) -> wet_scratch_allocation {
+  let mint = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc-host-held-state-wet-", label, ".XXXXXX"], "") as FilePath)
+  if mint.success && (mint.path as String) != "" {
+    WetScratchAcquired { path: mint.path as String }
+  } else {
+    WetScratchFailed { reason: "mktemp -d returned no directory for this claim" }
+  }
+}
+
+fn wet_scratch_stages(acquired: Bool) -> List<String> {
+  if acquired {
+    ["setup", "drain", "readback", "cleanup"]
+  } else {
+    []
+  }
+}
+
+fn wet_scratch_stage_at(index: Int) -> String {
+  match wet_scratch_stages(acquired: true) |> skip(n: index) |> first() {
+    Present { value: stage } => stage
+    Absent => ""
+  }
+}
+
+fn wet_scratch_is_acquired(allocation: wet_scratch_allocation) -> Bool {
+  match allocation {
+    WetScratchAcquired { path: _ } => true
+    WetScratchFailed { reason: _ } => false
+  }
+}
+
+fn wet_scratch_may_operate(allocation: wet_scratch_allocation) -> Bool {
+  count(wet_scratch_stages(acquired: wet_scratch_is_acquired(allocation: allocation))) > 0
+}
+
+fn wet_scratch_path(allocation: wet_scratch_allocation) -> String {
+  match allocation {
+    WetScratchAcquired { path: p } => p
+    WetScratchFailed { reason: _ } => ""
+  }
+}
+
+fn wet_done_dir(scratch: String) -> String {
+  join([scratch, "/attempt-exit-spool/done"], "")
+}
+
+fn wet_entry_path(scratch: String, name: String) -> String {
+  join([wet_done_dir(scratch), "/", name], "")
+}
+
+fn wet_make_record(scratch: String, name: String) -> Bool {
+  shell.Mkdir.Parents(path: wet_entry_path(scratch: scratch, name: name) as FilePath).success
+}
+
+fn wet_exists(scratch: String, name: String) -> Bool {
+  shell.Test.IsDirectory(path: wet_entry_path(scratch: scratch, name: name) as FilePath).is_directory
+}
+
+fn wet_action_at(actions: List<HostHeldStateAction>, index: Int) -> HostHeldStateAction {
+  match actions |> skip(n: index) |> first() {
+    Present { value: a } => a
+    Absent => HostStateKeepAction { entry: "", reason: "the report carried no action at this position" }
+  }
+}
+
+fn wet_remove_scratch(scratch: String) -> Bool {
+  shell.Remove.RecursiveForce(path: scratch as FilePath).success
+}
+
+fn wet_instant_ahead_of_the_clock(days: Int) -> EpochSecs {
+  match now_epoch_seconds() {
+    Absent => 0
+    Present { value: now } =>
+      match checked_int_to_epoch_secs(n: (now as Int) + days * 86400) {
+        Present { value: later } => later
+        Absent => now
+      }
+  }
+}
+
+fn wet_actions(pass: HostHeldStatePass) -> List<HostHeldStateAction> {
+  match pass {
+    HostHeldStatePassRan { class: _, mode: _, actions } => actions
+    HostHeldStatePassRefused { class: _, detail: _ } => []
+  }
+}
+
+fn wet_pass_ran(pass: HostHeldStatePass) -> Bool {
+  match pass { HostHeldStatePassRan { class: _, mode: _, actions: _ } => true HostHeldStatePassRefused { class: _, detail: _ } => false }
+}
+
+fn wet_release_effect_ran_on(action: HostHeldStateAction, name: String) -> Bool {
+  match action {
+    HostStateReleaseAction { entry, age_seconds: _, effect } =>
+      entry == name && match effect {
+        HostStateEffectRan => true
+        HostStateEffectNotAttempted { because: _ } => false
+        HostStateEffectRefused { cause: _ } => false
+      }
+    HostStateKeepAction { entry: _, reason: _ } => false
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+    HostStateUnreadableAction { entry: _, reason: _ } => false
+  }
+}
+
+fn wet_release_effect_says_dry_run_on(action: HostHeldStateAction, name: String) -> Bool {
+  match action {
+    HostStateReleaseAction { entry, age_seconds: _, effect } =>
+      entry == name && match effect {
+        HostStateEffectNotAttempted { because } => string_contains(s: because, pattern: "this run is a dry run")
+        HostStateEffectRan => false
+        HostStateEffectRefused { cause: _ } => false
+      }
+    HostStateKeepAction { entry: _, reason: _ } => false
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+    HostStateUnreadableAction { entry: _, reason: _ } => false
+  }
+}
+
+fn wet_kept(action: HostHeldStateAction, name: String) -> Bool {
+  match action {
+    HostStateKeepAction { entry, reason } =>
+      entry == name && string_contains(s: reason, pattern: "inside its retention")
+    HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+    HostStateUnreadableAction { entry: _, reason: _ } => false
+  }
+}
+
+fn wet_reported_unreadable(action: HostHeldStateAction, name: String, phrase: String) -> Bool {
+  match action {
+    HostStateUnreadableAction { entry, reason } => entry == name && string_contains(s: reason, pattern: phrase)
+    HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
+    HostStateKeepAction { entry: _, reason: _ } => false
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+  }
+}
+
+fn wet_no_effect_ran(actions: List<HostHeldStateAction>) -> Bool {
+  all(actions, a => match a {
+    HostStateReleaseAction { entry: _, age_seconds: _, effect } => match effect {
+      HostStateEffectRan => false
+      HostStateEffectNotAttempted { because: _ } => true
+      HostStateEffectRefused { cause: _ } => true
+    }
+    HostStateKeepAction { entry: _, reason: _ } => true
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => true
+    HostStateUnreadableAction { entry: _, reason: _ } => true
+  })
+}
+
+test fn an_entry_the_host_will_not_admit_is_reported_and_never_removed() -> Bool {
+  let root = host_held_state_snapshot_root()
+  let mint = shell.Mktemp.DirWithTemplate(template: join([root, "/gunbc-host-held-state-notsnapshot.XXXXXX"], "") as FilePath)
+  let foreigner = path_basename(path: mint.path as String)
+  let pass = host_held_state_snapshot_drain(
+    root_dir: root,
+    now: wet_instant_ahead_of_the_clock(days: 0),
+    mode: HostStateDryRun,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  let mine_reported = any(actions, a => match a {
+    HostStateUnreadableAction { entry, reason } =>
+      entry == foreigner && string_contains(s: reason, pattern: "not the private event-snapshot shape the carrier declares")
+    HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
+    HostStateKeepAction { entry: _, reason: _ } => false
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+  })
+  let still_there = mint.success && shell.Test.IsDirectory(path: mint.path).is_directory
+  let cleaned = if mint.success {
+    shell.Remove.RecursiveForce(path: mint.path).success
+  } else {
+    true
+  }
+  mint.success && wet_pass_ran(pass: pass) && mine_reported && wet_no_effect_ran(actions: actions)
+    && still_there && cleaned
+}
+
+test fn every_released_snapshot_name_is_one_the_carrier_declares_private() -> Bool {
+  let root = host_held_state_snapshot_root()
+  let pass = host_held_state_snapshot_drain(
+    root_dir: root,
+    now: wet_instant_ahead_of_the_clock(days: 0),
+    mode: HostStateDryRun,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  let released = filter(actions, a => match a {
+    HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => true
+    HostStateKeepAction { entry: _, reason: _ } => false
+    HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+    HostStateUnreadableAction { entry: _, reason: _ } => false
+  })
+  wet_pass_ran(pass: pass)
+    && all(released, a => match a {
+         HostStateReleaseAction { entry, age_seconds: _, effect: _ } =>
+           roadmap_event_snapshot_path_is_private(path: join([root, "/", entry], ""))
+         HostStateKeepAction { entry: _, reason: _ } => false
+         HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
+         HostStateUnreadableAction { entry: _, reason: _ } => false
+       })
+}
+
+test fn the_snapshot_pass_lists_the_real_root_and_removes_nothing() -> Bool {
+  let pass = host_held_state_snapshot_drain(
+    root_dir: host_held_state_snapshot_root(),
+    now: wet_instant_ahead_of_the_clock(days: 0),
+    mode: HostStateDryRun,
+    allowance: host_held_state_collection_max_entries_per_run,
+  )
+  let actions = wet_actions(pass: pass)
+  wet_pass_ran(pass: pass) && wet_no_effect_ran(actions: actions)
+}
+
+
+test fn the_dry_run_entry_writes_its_report_and_removes_nothing() -> Bool {
+  match host_held_state_dry_run_outcome(instance: macbook_local_dashboard_instance().instance_id as String) {
+    HostHeldStateDryRunRefused { reason: _ } => false
+    HostHeldStateDryRunWritten { report_path, ran } => {
+      let readback = Filesystem.Read(path: report_path as FilePath)
+      let said = ran
+        && shell.Test.IsFile(path: report_path as FilePath).is_file
+        && readback.success
+        && string_contains(s: readback.content, pattern: "DRY RUN")
+        && string_contains(s: readback.content, pattern: "RULED by gunbc.design_ruling::host_held_state_retention_figures_and_scratch_enrolment_2026_12_13")
+        && string_contains(s: readback.content, pattern: join(["expected account: ", posix_owner_names_text(names: macbook_local_dashboard_instance().directory_owner), " --"], ""))
+        && string_contains(s: readback.content, pattern: "failed-unit class:")
+      let cleaned = shell.Remove.RecursiveForce(path: report_path as FilePath).success
+      said && cleaned
+    }
+  }
+}
+
+test fn the_dry_run_report_attributes_the_census_by_the_running_account() -> Bool {
+  let principal = host_held_state_running_principal()
+  let attribution = host_held_state_account_attribution(
+    principal: principal,
+    declared_owner: macbook_local_dashboard_instance().directory_owner,
+  )
+  let is_matched = match attribution {
+    HostHeldStateAccountMatched { principal: _ } => true
+    HostHeldStateAccountMismatched { principal: _, declared: _ } => false
+    HostHeldStateAccountUnreadable { reason: _ } => false
+  }
+  let is_mismatched = match attribution {
+    HostHeldStateAccountMatched { principal: _ } => false
+    HostHeldStateAccountMismatched { principal: _, declared: _ } => true
+    HostHeldStateAccountUnreadable { reason: _ } => false
+  }
+  let is_unreadable_principal = match attribution {
+    HostHeldStateAccountMatched { principal: _ } => false
+    HostHeldStateAccountMismatched { principal: _, declared: _ } => false
+    HostHeldStateAccountUnreadable { reason: _ } => true
+  }
+  match host_held_state_dry_run_outcome(instance: macbook_local_dashboard_instance().instance_id as String) {
+    HostHeldStateDryRunRefused { reason: _ } => false
+    HostHeldStateDryRunWritten { report_path, ran: _ } => {
+      let readback = Filesystem.Read(path: report_path as FilePath)
+      let has_this_instance = string_contains(s: readback.content, pattern: "failed-unit class: UNOBSERVED for this instance")
+      let has_plain_unobserved = string_contains(s: readback.content, pattern: "failed-unit class: UNOBSERVED -- ")
+      let has_listed = string_contains(s: readback.content, pattern: "failed-unit class: listed through ")
+      let agrees = readback.success && (
+        (is_mismatched && has_this_instance && !has_listed)
+        || (is_unreadable_principal && has_plain_unobserved && !has_this_instance && !has_listed)
+        || (is_matched && (has_listed || has_plain_unobserved) && !has_this_instance)
+      )
+      let cleaned = shell.Remove.RecursiveForce(path: report_path as FilePath).success
+      agrees && cleaned
+    }
+  }
+}
+
+test fn the_dry_run_entry_refuses_a_name_no_declaration_makes() -> Bool {
+  match host_held_state_dry_run_outcome(instance: "not-a-declared-instance") {
+    HostHeldStateDryRunWritten { report_path: _, ran: _ } => false
+    HostHeldStateDryRunRefused { reason } => string_contains(s: reason, pattern: "no declared instance is named")
+  }
+}

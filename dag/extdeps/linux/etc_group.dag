@@ -7,10 +7,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Uri, Https }
 
-// THE LOCAL GROUP DATABASE, /etc/group, as group(5) defines it: one line per group,
-// `group_name:password:GID:user_list`. Only the file is read; a group served by another NSS source
-// (LDAP, sssd) is not in it, so a GID this file cannot name is unresolved, never nameless.
-
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -30,9 +26,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [],
 }
 
-// user_list is the group's SUPPLEMENTARY members, comma-separated (group(5)); an account whose primary
-// group this is need not appear in it, so a member list answers "is this account listed", not "is
-// this account in the group by any route".
 type EtcGroupEntry {
   name: NonEmptyStr
   gid: Int
@@ -66,8 +59,6 @@ fn etc_group_user_list(field: String) -> List<NonEmptyStr> {
   flat_map(split(s: trim(s: field), delimiter: ","), m => if trim(s: m) == "" { [] as List<NonEmptyStr> } else { [trim(s: m) as NonEmptyStr] })
 }
 
-// Comment and blank lines are not entries; any other line that is not an entry is skipped too, since
-// a malformed line names no group and so can resolve no GID.
 fn etc_group_entries(text: String) -> List<EtcGroupEntry> {
   flat_map(split(s: text, delimiter: "\n"), l => if starts_with(s: trim(s: l), prefix: "#") { [] as List<EtcGroupEntry> } else {
     match etc_group_entry(line: l) { Absent => [] as List<EtcGroupEntry>, Present { value: e } => [e] }

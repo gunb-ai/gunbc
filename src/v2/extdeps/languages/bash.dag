@@ -646,12 +646,6 @@ fn bash_binding_spellings() -> Map<Symbol, String> {
   map_insert(m9, ^bash_binding_exit_code_0, "0")
 }
 
-// Single-quote wrap-and-escape is a POSIX shell command language fact, not a bash-specific one --
-// Bash and gunbc.remote_shell_command both cite IEEE 1003.1-2017 section 2.2.2 for the same
-// encoding, so the delimiter and escape encoding rows live in
-// extdeps.posix.shell_command_language and this transform row derives from them rather than
-// re-spelling the encoding here.
-
 fn bash_posix_single_quote_escapes() -> List<EmitSpellingEscape> {
   [EmitSpellingEscape { from: chars(text: posix_single_quote_delimiter), to: chars(text: posix_single_quote_escape_encoding) }]
 }
@@ -665,8 +659,6 @@ fn bash_posix_single_quote_transform(prefix: String) -> TokenClassEmitTransform 
   }
 }
 
-// Derived from the same transform row the emit map carries, so the directive text builders and
-// the token-class rendering cannot disagree on the encoding.
 fn bash_single_quote_spaced(spelling: String) -> String {
   apply_emit_spelling_quote(prefix: " ", open: posix_single_quote_delimiter, close: posix_single_quote_delimiter, escapes: bash_posix_single_quote_escapes(), spelling: spelling)
 }
@@ -1594,21 +1586,6 @@ data bash_word_cmdsubst_emitted: Node = bash_conj_emitted_from_tokens(
   tokens: bash_word_cmdsubst_tokens_carried
 )
 
-// ONE RULE, HELD BY THE MODULE THAT OWNS BASH'S CONCRETE SYNTAX. A command substitution whose rendered body
-// opens with `(` must not have that `(` sit against the substitution's own opener: `$((` IS bash's arithmetic
-// opener, so `$(('cd' '..'; 'pwd'))` is read as an arithmetic expression and dies at run time
-// (`syntax error: invalid arithmetic operator`), while the same bytes with one space between the openers --
-// `$( ('cd' '..'; 'pwd') )` -- are the valid compound command the caller asked for (both verified against
-// bash: the spaced form prints, the adjacent form is the arithmetic error).
-//
-// THE REPAIR IS LEXICAL AND BELONGS TO THE SPELLING: the collision is between two tokens this module places,
-// not between two meanings the caller chose, so the space fixes every caller at once -- public and private,
-// present and future -- and a substitution carries whatever operand the grammar admits, a subshell included.
-// The one path that cannot apply this rule is the render that spells a node from its formal grammar ROW, where
-// `$(` and the body are separate tokens with nothing between them
-// (v2.workflow.bash_command_fold_serialize::bash_fold_subtree_reaches_cmdsubst_subshell); that render refuses
-// the shape rather than emit bytes bash cannot read -- which is what makes that refusal earn its place under
-// gunbc.design_argument::fail_closed instead of being a prohibition gunbc.design_argument::epistemic_humility would refuse.
 fn bash_cmdsubst_body_spelling(body: String) -> String {
   if is_prefix_of(prefix: "(", xs: body, eq: char_eq) {
     concat(" ", body)
@@ -1641,9 +1618,6 @@ fn bash_word_cmdsubst_translation_rules_node() -> Node {
 data bash_word_cmdsubst_translation_rules_node_carried: Node = bash_word_cmdsubst_translation_rules_node()
 
 
-// BOTH TEXT SURFACES OF THE PRODUCTION AGREE. A caller reaching the substitution through its tokens and one
-// reaching it through its target model must not disagree about the bytes, so the body is spelled the same way
-// on both surfaces, by the one rule above.
 fn bash_word_cmdsubst_binding_spellings(body: String) -> Map<Symbol, String> {
   map_insert(empty_map(), ^bash_word_cmdsubst_body, bash_cmdsubst_body_spelling(body: body))
 }
@@ -2207,15 +2181,6 @@ fn bash_stmt_if_target_model(cond: String, body: String) -> Outcome<TargetModel>
   )
 }
 
-// Same If semantics as bash_stmt_if_tokens, spelled with real newlines around the then-body instead
-// of the single-line "; then "/"; fi" join. Selected by orch_emit_if_step
-// (05_emit_orchestration.dag) when the then_ Pipeline carries more than one step: the single-line
-// row is bash-valid even then (newline is an ordinary statement separator, verified — this is not a
-// correctness fix), but a newline-joined multi-statement body glued into the single-line row
-// byte-diverges from a human's block-formatted expectation. Reusing
-// bash_stmt_if_cond/bash_stmt_if_body as binding keys — same fields, a formatting realization, not
-// a second fact.
-
 fn bash_stmt_if_block_tokens() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^bash_token_if_kw },
@@ -2676,8 +2641,6 @@ fn bash_redir_to_file_target_model(path: String) -> TargetModel {
   )
 }
 
-// The serializer's spelling of a stderr-to-file redirect. Only the spelling has a consumer
-// (v2.workflow.bash_command_fold_serialize), so only the spelling is declared.
 fn bash_redir_stderr_to_file_source_text(path: String) -> String {
   concat("2> ", path)
 }
@@ -2686,23 +2649,10 @@ fn bash_redir_from_file_source_text(path: String) -> String {
   concat("< ", path)
 }
 
-// Bash manual, node "Redirections": `>>word` redirects standard output with the output
-// appended rather than the file truncated. It is not `>` with a byte added by the
-// caller: the two are separate operators in the grammar and the difference is whether
-// an existing file survives, which is exactly what srv1's event and serve logs depend on.
 fn bash_redir_append_to_file_source_text(path: String) -> String {
   concat(">> ", path)
 }
 
-// AppendBoth is the emit-side INTENT carrier for ">> path 2>&1": append standard output to the file AND
-// merge standard error into it, so an existing log survives and stderr diagnostics reach it. It is a row
-// distinct from ToFile (which truncates with "> path") and from bash_redir_append_to_file_source_text
-// (which spells ">> path" with no stderr merge and has no intent-side emit): the three differ in whether
-// the file survives and whether stderr is carried -- exactly what a cron log depends on. It is built from
-// the bash_redir rows the same way ToFile is -- a fixed ">> " token, a bound path token, and a fixed
-// " 2>&1" token -- so the bytes come from the row, not a parallel string table. Emit-only by design:
-// nothing parses ">> path 2>&1" back to intent, so no fold row is declared (DESIGN consumption: a
-// declaration without a named consumer is dangling).
 fn bash_redir_append_both_tokens() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^bash_token_redir_append_both_prefix },
@@ -2754,24 +2704,6 @@ fn bash_redir_append_both_target_model(path: String) -> TargetModel {
   )
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Compound commands, comments, words that must not be quoted, and arrays.
-//
-// The upstream authority for every spelling below is the GNU Bash Reference
-// Manual; the node is cited per construct. These rows exist because srv1's
-// replica boot path (v2.gunbc.serving.srv1_serving_replica_layout) is built
-// from them and the lane could not spell them: a shell function definition, a
-// case statement, an array assignment with "${A[@]}" expansion, comment lines,
-// a for loop, and words that must reach the byte stream UNQUOTED. Each is a
-// node kind with a builder and a serializer arm; none is a raw string.
-// ═══════════════════════════════════════════════════════════════════════════
-
-// The keyword spellings live in ONE place. Each is a row of its own; the emit
-// side reads the row to spell the token, and
-// v2.extdeps.languages.bash_command_fold reads the SAME row when it declares
-// the construct's ingest-only lexical classes. A second spelling of `case`,
-// `esac`, `;;`, `for` would be a second authority over bytes bash owns, so
-// there is none.
 data bash_kw_case_text: String = "case "
 data bash_kw_case_in_text: String = " in"
 data bash_kw_case_pattern_sep_text: String = ")"
@@ -2779,52 +2711,19 @@ data bash_kw_case_clause_sep_text: String = ";;"
 data bash_kw_case_clause_indent_text: String = "\n  "
 data bash_kw_case_block_lead_text: String = "\n    "
 
-// How the statements INSIDE a block arm are separated. Bash manual, node "List of
-// Commands": "A list is a sequence of one or more pipelines separated by one of the
-// operators ;, &&, ||, |&, or ;;&, and optionally terminated by one of ;, &, or
-// <newline>" — a newline is a list separator exactly as ';' is, so one command per
-// line is the grammar's own spelling, not decoration. This row already owns the
-// arm's line structure (the "\n  " pattern indent and the "\n    " leads above and
-// below the body), so it owns the separator inside the body too: a block arm is the
-// line-oriented spelling, and `bash_kw_case_inline_lead_text` / "; " is the
-// one-liner spelling. Rendering a block arm's statements with "; " would put a
-// five-statement arm on one 800-column line, which is what the installed launcher
-// does NOT look like.
 data bash_kw_case_block_stmt_sep_text: String = "\n    "
 data bash_kw_case_inline_lead_text: String = " "
 data bash_kw_case_arm_newline_text: String = "\n"
 data bash_kw_esac_text: String = "esac"
 data bash_kw_for_text: String = "for "
 data bash_kw_in_text: String = " in "
-// Bash manual, node "Looping Constructs":
-//   for name [ [in [words ...] ] ; ] do commands; done
-// The form this lane emits always supplies the word list, so the loop needs
-// TWO list terminators, not one: the ';' that ends the word list before 'do',
-// and the ';' that ends the command list before 'done'. Each travels in the
-// spelling of the keyword that FOLLOWS it -- "; do " and "; done" -- exactly as
-// the brace group's "; }" carries its own. Drop the first and bash keeps
-// reading words, never sees the 'do' keyword, and fails at 'done'.
 data bash_kw_do_text: String = "; do "
 data bash_kw_done_text: String = "; done"
-// The brace group's delimiters and the function definition's parameter-list
-// parens are spelled ONCE here. srv1's container command emits a function whose
-// compound-command is a brace group; the brace-group statement and the function
-// definition read these SAME rows rather than each carrying a copy, and
-// v2.extdeps.languages.bash_command_fold reads them again when it declares the
-// fold's emit- and ingest-side lexical classes for these tokens.
 data bash_kw_func_paren_open_text: String = "("
 data bash_kw_func_paren_close_text: String = ")"
 data bash_kw_brace_group_open_text: String = "{ "
 data bash_kw_brace_group_close_text: String = "; }"
 
-// ── function definition ────────────────────────────────────────────────────
-// Bash manual, node "Shell Functions": a function is defined as
-//   name () compound-command [redirection]
-// (the optional `function` keyword is an alternate spelling of the same
-// definition). srv1's container command uses the name () form, whose
-// compound-command is the brace group of node "Grouping Commands"
-// ("{ list; }") — so the braces are the SAME token classes the brace-group row
-// above spells, read a second time rather than respelled.
 fn bash_stmt_function_def_tokens() -> List<ConcreteSyntaxToken> {
   [
     BoundToken { token_class: ^bash_token_orch_raw, binding: ^bash_stmt_function_def_name },
@@ -2884,21 +2783,6 @@ fn bash_stmt_function_def_target_model(name: String, body: String) -> TargetMode
   )
 }
 
-// ── case statement ─────────────────────────────────────────────────────────
-// Bash manual, node "Conditional Constructs" (the case command):
-//   case word in
-//       [ [(] pattern [| pattern] command-list ;;]…
-//   esac
-// The optional leading "(" and the "|" alternation are NOT modeled here: this
-// lane spells only what its consumers emit, and a builder that cannot be
-// called wrongly is better than a production nobody exercises.
-//
-// The keyword texts are the bash_kw_*_text rows above — the same rows the
-// fold's ingest-only lexical classes read. The arm body's own newlines and the
-// four-space indent are NOT grammar: bash accepts either a newline or a ';'
-// between commands (node "Lists"), so the block arm spells the newline form and
-// the inline arm the ';' form, and the indentation is this lane's chosen layout
-// for a multi-line arm, carried in the clause separator's spelling.
 fn bash_stmt_case_tokens() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^bash_ingest_kw_case },
@@ -2962,8 +2846,6 @@ fn bash_stmt_case_target_model(word: String, arms: String) -> TargetModel {
   )
 }
 
-// A case arm, block form: two-space pattern indent, body on its own lines at a
-// four-space indent, ';;' on its own line.
 fn bash_stmt_case_clause_block_tokens() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^bash_ingest_case_clause_indent },
@@ -3030,9 +2912,6 @@ fn bash_stmt_case_clause_block_target_model(pattern: String, body: String) -> Ta
   )
 }
 
-// A case arm, inline form: pattern, body separated from it by a space, ';;' on
-// the same line. Same keywords, different command separators — both are legal
-// bash (node "Lists" allows ';' or newline between commands).
 fn bash_stmt_case_clause_inline_tokens() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^bash_ingest_case_clause_indent },
@@ -3099,12 +2978,6 @@ fn bash_stmt_case_clause_inline_target_model(pattern: String, body: String) -> T
   )
 }
 
-// ── comment ────────────────────────────────────────────────────────────────
-// Bash manual, node "Comments": a word that begins with '#' causes the shell to
-// ignore that word and the rest of the line. The #! at the head of a script is
-// the same comment shape to the shell (the interpreter line is read by exec(3),
-// not by bash), so it is a comment statement too. The text is emitted verbatim
-// and the builder refuses anything that is not a single complete comment line.
 fn bash_stmt_comment_tokens() -> List<ConcreteSyntaxToken> {
   [BoundToken { token_class: ^bash_token_orch_raw, binding: ^bash_stmt_comment_text }]
 }
@@ -3150,14 +3023,6 @@ fn bash_stmt_comment_target_model(text: String) -> TargetModel {
   )
 }
 
-// ── sequential list ────────────────────────────────────────────────────────
-// Bash manual, node "Lists": a list is an `and_or` optionally followed by `;` and
-// another list. The lane already spells that join INSIDE a wrapper -- a brace group,
-// a function body, a case clause -- but it could not spell a list that is not wrapped,
-// so a script line carrying two statements (srv1's container command opens with
-// `D=/root/serve; ev(){ ...; }`) had no representation at all except as text pasted
-// outside the lane. The body reuses the ^bash_production_fold_stmt_list nonterminal
-// the wrapper constructs already use, so `;` stays one token class in one place.
 fn bash_stmt_seq_tokens() -> List<ConcreteSyntaxToken> {
   [BoundToken { token_class: ^bash_token_orch_raw, binding: ^bash_stmt_seq_body }]
 }
@@ -3168,8 +3033,6 @@ data bash_stmt_seq_emitted: Node = bash_conj_emitted_from_tokens(
   tokens: bash_stmt_seq_tokens_carried
 )
 
-// The wrapper's own bytes are the wrapper's rows; this one has none, so the list's
-// spelling is the whole of it.
 fn bash_stmt_seq_source_text(body: String) -> String {
   body
 }
@@ -3205,10 +3068,6 @@ fn bash_stmt_seq_target_model(body: String) -> TargetModel {
   )
 }
 
-// ── for loop ───────────────────────────────────────────────────────────────
-// Bash manual, node "Looping Constructs":
-//   for name [ [in [words …] ; ] do commands; done
-// srv1's launcher polls with the 'for name in words; do commands; done' form.
 fn bash_stmt_for_tokens() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^bash_ingest_kw_for },
@@ -3277,11 +3136,6 @@ fn bash_stmt_for_target_model(name: String, words: String, body: String) -> Targ
   )
 }
 
-// ── array assignment ──────────────────────────────────────────────────────
-// Bash manual, node "Arrays": an array is created by
-//   name=(word1 word2 …)
-// The elements are words, so they keep whatever quoting their own kinds give
-// them — an element is never flattened into a raw string.
 fn bash_stmt_array_assign_tokens() -> List<ConcreteSyntaxToken> {
   [
     BoundToken { token_class: ^bash_token_orch_raw, binding: ^bash_stmt_array_assign_name },
@@ -3339,20 +3193,6 @@ fn bash_stmt_array_assign_target_model(name: String, elements: String) -> Target
   )
 }
 
-// ── word kinds ─────────────────────────────────────────────────────────────
-// A word is emitted through its kind's spelling transform. Three kinds are
-// added, all of them things srv1 needs and the lane could not say:
-//
-//  * bare — an UNQUOTED literal. The lane's other literal kind single-quotes
-//    everything (its own golden is "'true' 2>&1"), and for the installed srv1
-//    scripts that is a different file. A bare word is legal only where nothing
-//    would split or expand it, so the builder is a checked constructor.
-//  * array expansion — "${name[@]}" (node "Arrays": each member becomes a
-//    separate word when the expansion is inside double quotes). Load-bearing:
-//    without it an emitted exec re-splits the engine arguments.
-//  * parameter expansions that are not a plain $name: the positional error form
-//    ${1:?word} and the positional-all words $* / $@ (node "Shell Parameters").
-
 fn bash_word_bare_tokens() -> List<ConcreteSyntaxToken> {
   [BoundToken { token_class: ^bash_token_orch_raw, binding: ^bash_word_bare_text }]
 }
@@ -3398,9 +3238,6 @@ fn bash_word_bare_target_model(text: String) -> TargetModel {
   )
 }
 
-// Bash manual, node "Arrays": "${name[@]}" expands to every member of name,
-// each member a separate word. The double quotes are part of the kind: the
-// per-member word-ness only holds inside them (node "Quotes").
 fn bash_word_array_expansion_tokens() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^bash_token_array_expand_open },
@@ -3453,9 +3290,6 @@ fn bash_word_array_expansion_target_model(name: String) -> TargetModel {
   )
 }
 
-// Bash manual, node "Shell Parameters": ${parameter:?word} — if parameter is
-// unset or null the shell prints word and aborts. srv1 uses it to require the
-// replica index argument: ${1:?usage: …}.
 fn bash_word_param_error_tokens() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^bash_token_param_brace_open },
@@ -3513,9 +3347,6 @@ fn bash_word_param_error_target_model(index: String, word: String) -> TargetMode
   )
 }
 
-// Bash manual, node "Shell Parameters": $0 .. $9, the numbered positional
-// parameters (`$0` being the script itself). Spelled `$` and the digits, with the
-// digits carried as a bound token so the serializer takes them off the node.
 fn bash_word_positional_tokens() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^bash_token_dollar },
@@ -3566,9 +3397,6 @@ fn bash_word_positional_target_model(index: String) -> TargetModel {
   )
 }
 
-// Bash manual, node "Shell Parameters": $* is the positional parameters as one
-// word, $@ as separate words. Only these two names are accepted; anything else
-// is a plain variable and belongs to the var word kind.
 fn bash_word_positional_all_tokens() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^bash_token_dollar },
@@ -3619,13 +3447,6 @@ fn bash_word_positional_all_target_model(name: String) -> TargetModel {
   )
 }
 
-// ── unquoted variable word ────────────────────────────────────────────────
-// Bash manual, node "Shell Parameters": $parameter substitutes the value of
-// parameter. Quoting it is a separate choice the lane already models ("$NAME");
-// this kind is the same expansion WITHOUT the quotes, which is what the
-// launcher's 'case $IDX in' and the container command's '$D/events.log' hold.
-// The name is gated on the manual's definition of a Name (node "Definitions"),
-// so nothing that would split or expand can ride in it.
 fn bash_word_var_bare_tokens() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^bash_token_dollar },
@@ -3676,15 +3497,6 @@ fn bash_word_var_bare_target_model(name: String) -> TargetModel {
   )
 }
 
-// ── double-quoted word ────────────────────────────────────────────────────
-// Bash manual, node "Quotes": inside double quotes, command substitution and
-// parameter expansion are still performed and every other metacharacter loses
-// its meaning. That is exactly the envelope of a quoted word here: its parts are
-// expansions and inert text, joined with NOTHING between them — a space would
-// split the word. The launcher's '${1:?…}' guard and the container command's
-// 'echo "$(date -u +%FT%TZ) $*"' logger are both this shape, and neither is
-// expressible as a single-quoted literal, which is what the lane's other literal
-// kind would have made them.
 fn bash_word_double_quoted_tokens() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^bash_token_double_quote_open },
@@ -3737,11 +3549,6 @@ fn bash_word_double_quoted_target_model(parts: String) -> TargetModel {
   )
 }
 
-// ── inert text inside double quotes ───────────────────────────────────────
-// The part of a double-quoted word that is neither an expansion nor a quote.
-// Bash manual, node "Quotes": within double quotes only '$', backquote, '"',
-// '\' and (for history expansion) '!' retain their special meaning — so the
-// constructor refuses exactly those, and there is no quoting fallback.
 fn bash_word_quoted_text_tokens() -> List<ConcreteSyntaxToken> {
   [BoundToken { token_class: ^bash_token_orch_raw, binding: ^bash_word_quoted_text_body }]
 }

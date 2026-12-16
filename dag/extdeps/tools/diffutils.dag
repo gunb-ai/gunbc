@@ -12,11 +12,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// GNU diffutils interface shapes, one file per upstream (gunbc.design_argument::single_authority: cite the real upstream - diff is
-// diffutils, not coreutils or the shell). Homed in its own module rather than extdeps.shell so that
-// consumers of the diff operation do not couple to the whole shell-utilities surface, and a change
-// here does not put every extdeps.shell importer in the affected set.
-
 service shell.Diff {
   operation Recursive {
     requires none
@@ -32,21 +27,9 @@ service shell.Diff {
   }
 }
 
-// cmp(1), also shipped in diffutils: exit 0 when the two files are byte-identical, 1 when they differ,
-// 2 on trouble (GNU diffutils manual, "Invoking cmp"). A readback consumes the status as the readback's
-// own status, so any nonzero result fails the step.
-//
-// -s IS NOT "THE SAME COMPARISON, QUIETLY". GNU cmp with -s answers "different" from the two files'
-// stat(2) sizes alone when they differ, without reading a byte (diffutils cmp.c: the size shortcut is
-// taken only when output is suppressed). A file whose stat size is not its content length -- every
-// /proc file reports size 0 -- therefore always compares as different under -s and as identical
-// without it, when the bytes are the same. Measured with diffutils 3.10 on Ubuntu 24.04 against
-// /proc/net/dev and /proc/sys/kernel/osrelease and their saved copies: `cmp -s` exits 1, `cmp` exits 0.
 data diffutils_cmp_program: NonEmptyStr = "cmp"
 data diffutils_cmp_silent_flag: NonEmptyStr = "-s"
 
-// cmp A B: compares the BYTES, whatever either file's stat size says. It prints the first difference
-// on stdout and nothing when the files are identical, so its output is the evidence of a mismatch.
 fn cmp_bytes_arguments(left: NonEmptyStr, right: NonEmptyStr) -> List<String> {
   [left as String, right as String]
 }

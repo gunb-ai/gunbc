@@ -1,0 +1,38 @@
+module gunbc.integration_concern.parse_verdict_receipt_reuse_is_gated_on_parse_compiler_identity_so_parse_touching_prs_may_full_walk
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
+
+data parse_verdict_receipt_reuse_is_gated_on_parse_compiler_identity_so_parse_touching_prs_may_full_walk: IntegrationConcern = IntegrationConcern {
+  identity: "parse_verdict_receipt_reuse_is_gated_on_parse_compiler_identity_so_parse_touching_prs_may_full_walk",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "gunbc.parse_verdict_schema", decl_name: "parse_verdict_standing"),
+    requirement: "A pull request that changes the parse-compiler identity still has to get its parse verdicts recorded within the fixed CI budget. With reuse gated per receipt on the stamping compiler identity (v2.cli.parse_verdict_reuse::parse_verdict_receipt_consume:59-61; MissIdentityMismatch at v2.cli.population_verbs:390), a PR whose run carries a parse-compiler identity differing from the restored basis re-parses the readable population members -- against a fixed ~90-minute JOB budget that a same-window main JOB (~71 minutes, load-dependent) already nearly consumes. The gap observed on #17820: two JOB cutoffs while the walk step was active. Whether receipts stamped by a PR run's own identity are ever PUBLISHED somewhere a later run restores them, and whether any restore route accepts them, is UNRESOLVED here -- population_parse_accepted already stamps receipts with the current identity; this row records neither publication nor restoration as established either way.",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_standing") }
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "gunbc.parse_verdict_schema", decl_name: "parse_verdict_standing"),
+    tail: [
+      decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_standing"),
+      decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_accepted"),
+    ],
+  },
+  question: "Which budget model serves parse-compiler-changing PRs: is the ~90-minute JOB budget sized only for main-style runs (making such PRs dependent on quiet-window runs), or is the intended design that a PR run may publish and reuse receipts stamped by its OWN compiler identity after a first full attempt -- and is either route (publication of PR-identity receipts, their restoration) meant to exist at all today? OBSERVATION ONLY here -- no CI configuration was examined and no fix is proposed; triage must decide, with the operator's standing no-budget-increase ruling on the table.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "b846f1f11ca",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.parse_verdict_schema", decl_name: "parse_verdict_standing") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_standing") },
+        ],
+      },
+      account: "Found by eager-wren-249 on gunb-ai/gunbc#17820 while reasoning about v2-bootstrap cutoffs at the manager's request. Two ~90-minute JOB cutoffs (a54f705a728 04:28-05:58Z, b846f1f11ca 07:24-08:55Z, both occurring while 'Walk parse-population reusing the nearest published ancestor's receipts' was active) against a ~71-minute main JOB in the same window. The #17820 run's BUILD-SLICE identity (sha256:3e875d09968c...) differs from main's BUILD-SLICE identity (sha256:c382723c02ae...), locally measured -- BUILD-SLICE hashes, not parse-compiler identities; the supported conditional above is what connects identity divergence to re-parsing. Run 49081620845 (manager rerun of the b846f1f11ca cutoff, started at load ~17) is the live data point.",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}

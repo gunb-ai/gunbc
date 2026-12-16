@@ -15,28 +15,12 @@ import v2.std.text { String }
 import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list }
 import std.types { List }
 
-// DECLARATION-GRADE RESOURCE LOWERING (v2.compiler.body_lowering_fold body_lower_resource_decl). A
-// resource lowers to a service's shape -- its capabilities are operation Arrows of its payload -- and
-// its kind, mode, expires and acquire entries are validated against their homes and not carried
-// (gunbc.recurring_failure_mode resource_contract_validated_but_not_carried); its name rides on the
-// captured DeclaredResource kind, from which v2.compiler.symbol_index_fill marks the path a resource. Every entry is read or the
-// declaration refuses at the entry; nothing is skipped the way v1 skips an acquire body.
-//
-// SUPPLIED TOKEN STREAMS, as v2.test.claim.normalize.service_declaration_lowering supplies them: each
-// is paired below with a claim that the real tokenizer produces exactly it, so supplying it removes no
-// execution of the real path (gunbc.design_argument::witness_one_interface pairing obligation).
-// A resource with one capability beside a record: the census claims read which path is a resource.
 data valid_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n  capability now {}\n}\ntype T {}\n"
 
-// Every property entry the grammar admits, with no capability: the full door reads each against its home.
 data entries_source: String = "module m\nresource N {\n  kind: Observation\n  mode: ReadWrite\n  expires: true\n  acquire { hermetic }\n  release {}\n}\n"
-// RED: a kind value no std.resource_contract ResourceKind variant projects to refuses at the entry rather than riding as a name.
 data unknown_kind_source: String = "module m\nresource N {\n  kind: Capabilty\n  mode: Read\n}\n"
-// RED: a declaration stating its kind twice has no single kind; it refuses at the second entry.
 data repeated_kind_source: String = "module m\nresource N {\n  kind: Capability\n  kind: Observation\n  mode: Read\n}\n"
-// RED: a declaration with no mode has none to carry, and no default exists; it refuses at the declaration.
 data missing_mode_source: String = "module m\nresource N {\n  kind: Capability\n}\n"
-// RED: an acquire body holding anything but `hermetic` refuses at parse, where v1 skipped it token by token.
 data acquire_unknown_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n  acquire { wet }\n}\n"
 
 fn census_of_stream(tokens: TokenStream) -> Outcome<CensusTree> {
@@ -62,8 +46,6 @@ fn indexes(index: SymbolIndex, names: List<String>) -> Bool {
   }
 }
 
-// The census door admits the declaration, indexes its capability as a member, and marks the resource
-// path -- and only it -- as a declared resource: the record beside it is not one.
 test fn census_admits_a_resource_and_marks_only_its_path_holds() -> Bool {
   match census_of_stream(tokens: valid_stream()) {
     Rejected { diagnostics: _ } => false
@@ -76,8 +58,6 @@ test fn census_admits_a_resource_and_marks_only_its_path_holds() -> Bool {
   }
 }
 
-// THE FULL DOOR ADMITS IT TOO, with every property entry read against its home. A resource sets nothing aside, so unlike a service with a transport it
-// reaches resolution: a fn's `requires`/`uses` reference to it must resolve on the route that compiles.
 test fn full_door_admits_a_resource_holds() -> Bool {
   match full_of_stream(tokens: entries_stream()) {
     Rejected { diagnostics: _ } => false
@@ -85,8 +65,6 @@ test fn full_door_admits_a_resource_holds() -> Bool {
   }
 }
 
-// The normalize capture names the resource, and only it: the record beside it is captured as a
-// record, so the resource names the index marks are exactly the admitted resource declarations.
 test fn the_capture_names_the_resource_and_only_it_holds() -> Bool {
   match supplied_stream_parse(tokens: valid_stream()) {
     Rejected { diagnostics: _ } => false
@@ -281,13 +259,8 @@ test fn entries_stream_is_what_tokenize_produces_holds() -> Bool {
   supplied_stream_matches_tokenize(text: entries_source, file: ^resource_lowering_probe, supplied: entries_stream())
 }
 
-// A capability output field with an `= 1` default: since XL-2 PR2c-ii (#12948) a default lowers onto its
-// binder, so the capability is admitted and nothing is set aside. This claim asserted the pre-#12948 set-aside
-// and stood red on main from #12948 until XL-2 PR3b-i corrected it (re-run against main at 3756d624).
 data default_tail_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n  capability c {\n    output { o: Int = 1 }\n  }\n}\n"
 
-// The census outcome is computed ONCE as a nullary value, enrolled WARM in
-// v2.workflow.floor_pure_producer_share, and the claim reads it.
 fn rdl_default_tail_census() -> Outcome<CensusTree> {
   census_of_stream(tokens: default_tail_stream())
 }
@@ -332,9 +305,6 @@ test fn default_tail_stream_is_what_tokenize_produces_holds() -> Bool {
   supplied_stream_matches_tokenize(text: default_tail_source, file: ^resource_lowering_probe, supplied: default_tail_stream())
 }
 
-// A well-formed io tail on a capability output field with a `from "k"` wire key: the shared io grammar admits it, and it refuses as
-// body_lowering_reason_resource_capability_realization_unconsumed at the capability -- never as the
-// malformed-entry cause and never under the deleted service set-aside blanket.
 data wire_key_tail_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n  capability c {\n    output { o: Int from \"k\" }\n  }\n}\n"
 
 test fn a_wire_key_tail_refuses_as_a_resource_realization_RED() -> Bool {

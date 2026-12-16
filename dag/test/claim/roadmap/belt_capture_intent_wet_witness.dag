@@ -1,11 +1,6 @@
 module test.claim.roadmap.belt_capture_intent_wet_witness
 
-// THE CANDIDATE CAPTURE UNDER A KILL AT EACH SEAM, over a real git worktree and a real project envelope.
-// A dirty attempt tree with a recorded spawn origin is captured; the prefix of the capture sequence is run by
-// hand up to the kill point, then the rerun is the production entry. Invariants: exactly one SCM commit for the
-// attempt (no double capture), and a capture record at the committed head (no lost capture).
-// On the local-repo wet lane with the exclusion row in gunbc.ci.ci_layer_roots naming the temp-directory write.
-
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptDirectoryRoot, attempt_state_directory_text }
 import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worktree_path_for_instance }
 import std.types { String, FilePath, NonEmptyStr, List }
@@ -53,6 +48,7 @@ fn fresh_instance(tag: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: join(["capture-intent-wet-", tag], "") as NonEmptyStr),
     instance_id: join(["capture-intent-wet-", tag], "") as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: dir as FilePath,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
@@ -116,7 +112,6 @@ fn msg() -> NonEmptyStr { "witness candidate" as NonEmptyStr }
 
 fn base_of(worktree: String) -> String { git_out(dir: worktree, args: ["rev-parse", "HEAD"]) }
 
-// Prefix of the production sequence: mint, intent, SCM save. Returns the minted ordinal, or -1.
 fn through_scm_save(instance: HostDashboardInstance, worktree: String) -> Int {
   match belt_scm_capture_candidate_tree(
     instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeId, attempt_key: wit_attempt,
@@ -180,7 +175,6 @@ fn intent_cleared(instance: HostDashboardInstance, worktree: String) -> Bool {
   }
 }
 
-// KILL AFTER THE SCM SAVE, BEFORE THE GIT COMMIT: the rerun reuses the persisted commit; no second SCM commit.
 test fn a_kill_after_the_scm_save_does_not_double_capture() -> Bool {
   let instance = fresh_instance(tag: "scm")
   let worktree = plant_dirty(instance: instance)
@@ -193,14 +187,12 @@ test fn a_kill_after_the_scm_save_does_not_double_capture() -> Bool {
     _ => false
   }
   let path = if rerun { envelope_path(instance: instance, worktree: worktree) } else { "" }
-  // envelope_path re-mints in memory only; the persisted store must hold ordinal o and not o + 1
   let held = rerun && commit_exists(path: path, ordinal: o) && !commit_exists(path: path, ordinal: o + 1)
     && capture_file_at_head(instance: instance, worktree: worktree) && intent_cleared(instance: instance, worktree: worktree)
   let cleaned = shell.Remove.RecursiveForce(path: instance.instance_root)
   held && cleaned.success
 }
 
-// KILL AFTER THE GIT COMMIT, BEFORE THE CAPTURE RECORD: the rerun completes the record at the new head, once.
 test fn a_kill_after_the_commit_does_not_lose_the_capture() -> Bool {
   let instance = fresh_instance(tag: "commit")
   let worktree = plant_dirty(instance: instance)
@@ -258,9 +250,6 @@ fn content_is_pushed(instance: HostDashboardInstance, worktree: String) -> Bool 
   }
 }
 
-// INHABITANCE OF THE CLAIM'S HOST ADAPTERS over a real linked worktree (the claim witness supplies these as
-// lambdas; this is the one claim that runs the production route): tree_at sees the tree, content_of judges dirty
-// then pushed, and the non-force remove refuses the dirty tree and removes the clean one.
 test fn the_real_claim_adapters_observe_judge_and_remove_a_linked_worktree() -> Bool {
   let instance = fresh_instance(tag: "adapters")
   let worktree = plant_dirty(instance: instance)

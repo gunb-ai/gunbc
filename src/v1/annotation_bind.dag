@@ -1,7 +1,4 @@
 module v1.compiler.annotation_bind
-// The .dag realization of annotation attachment: it turns what the tokenizer captured into gap-bound rows by calling std.source_annotation.attach_annotations. Everything here is either .dag-specific — what the comment delimiter looks like — or a projection of facts the parser already published: the occurrence index and the source-extent table. The RULE itself is not here; a second copy of the rule beside the shared one is the fork this lane exists to prevent.
-//
-// It is a PURE DOWNSTREAM READER of the parse result. No allocator is in scope, so the identities it reads were all minted by the semantic parser before it ran, and no edit to a comment can shift one.
 
 import std.types { Bool, Int, String, SourceSpan, List }
 import std.occurrence_identity {
@@ -29,9 +26,6 @@ import v1.compiler.parse {
   ParsedSourceExtents
 }
 
-// THE REGION ROSTER IS THE PARSER'S PUBLISHED SOURCE STRUCTURE, read, never rebuilt. Every occurrence the index carries contributes its RECORDED extent (v1.compiler.parse ParsedSourceExtents, roadmap parse-node-source-extent), and every erased scope the parser published -- the parentheses of `(x)`, the braces of a one-statement block -- contributes its own region. Nothing here derives a range from descendants: an occurrence without a recorded extent contributes no region.
-//
-// THE PARENTS COME FROM CONTAINMENT, in one interval sweep, because the semantic tree cannot supply them for erased scopes. An erased scope may sit between a node and its parent (`((x))`), inside an occurrence that absorbed what it enclosed while that occurrence kept other children (`(a.b)(x)` keeps the receiver `a`, which lies INSIDE the parentheses), or beside another erased scope absorbed by the same occurrence (`g((1), (2))()`). The parser's extents nest -- the whole-population control in v1.tests.claim.parse_source_extent_control_test holds every occurrence inside its parent -- so sorting all regions by start, then by end descending, and keeping a stack of the regions still open gives each region the innermost one containing it. Two regions of EQUAL extent are a wrapper and what it wraps (an argument and its expression, a property and its value): the shallower occurrence, by containment depth, is the outer one; an erased scope is wider than what it encloses, so it can only tie with that node's wrappers, and it is inside them. One sort and one pass: O(n log n) per source.
 fn ancestor_depth(entry: OccurrenceIndexEntry) -> Int {
   count(entry.containment.ancestors)
 }
@@ -47,13 +41,6 @@ type RegionSweepAcc {
   regions: List<AnnotationRegion>
 }
 
-// The order the sweep reads regions in: by start; at one start the wider first; at one extent the
-// shallower first. ONE sort over a fixed-width decimal key, compared as text: the sequence sort is
-// not stable (the realized list sorts by quicksort), so successive single-key sorts could undo one
-// another, and packing the components into one Int overflows at large offsets. Each component is a
-// non-negative Int below 10^12, zero-padded to twelve digits. An erased scope sorts after every
-// occurrence of the same extent: when an argument `(x)` and its parentheses share an extent, the
-// argument wraps the parentheses, which wrap x.
 fn erased_region_depth() -> Int {
   1000000000
 }
@@ -111,10 +98,6 @@ fn annotation_regions(transport: OccurrenceTransport, extents: ParsedSourceExten
   swept.regions
 }
 
-// THE SPELLING HALF -- stripping and rendering the `//` delimiter -- is the .dag language's, so it
-// lives in extdeps.languages.dag.syntax where both this realization and v2's attachment read it.
-
-// THE STRUCTURAL KEY OF A REGION, stable across parses: its path from the file root, each step the region's ordinal among its parent's children in source order and its authored name (an erased scope's name is `()`). Two parses of the same structure produce the same key; the same ordinals over different syntax produce different names and disagree, which is what an occurrence ordinal cannot do.
 type RegionKeyIndex {
   parent_of: Map<AnnotationScope, AnnotationScope>
   step_of: Map<AnnotationScope, String>
@@ -154,7 +137,6 @@ type RegionKeyStepAcc {
   step_of: Map<AnnotationScope, String>
 }
 
-// Walks parent links to the file; `depth` bounds the walk by the roster's size, so a malformed parent cycle ends rather than loops.
 fn region_structural_key(index: RegionKeyIndex, scope: AnnotationScope, depth: Int) -> String {
   match scope {
     FileScope => "/"
@@ -177,7 +159,6 @@ fn optional_region_key(index: RegionKeyIndex, scope: AnnotationScope?, depth: In
   }
 }
 
-// Projects a graph's rows onto the cross-parse structural keys std.source_annotation's agreement is defined over.
 fn keyed_annotation_rows(
   transport: OccurrenceTransport,
   extents: ParsedSourceExtents,
@@ -195,7 +176,6 @@ fn keyed_annotation_rows(
     })
 }
 
-// Every region's structural key with its extent, from the same index keyed_annotation_rows reads. Its consumer is the render half of the round trip (v1.tests.claim.annotation_gap_round_trip_test), which writes a row back at the region its key names in a re-parsed source.
 type KeyedAnnotationRegion {
   key: String
   extent: SourceSpan
@@ -218,7 +198,6 @@ fn normalize_dag_annotation(capture: UnboundAnnotationCapture) -> NormalizedAnno
   }
 }
 
-// The .dag entry point: normalize, roster, attach. The attach step is the shared fold, so a change to the attachment rule reaches every realization together. It cannot refuse -- every comment has a gap -- so it returns the graph and nothing beside it.
 fn bind_annotations(
   transport: OccurrenceTransport,
   extents: ParsedSourceExtents,

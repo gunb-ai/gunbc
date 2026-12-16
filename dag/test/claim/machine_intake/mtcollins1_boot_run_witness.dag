@@ -69,17 +69,12 @@ import gunbc.machine_intake.megarac_boot_diagnostic_bundle {
 import gunbc.host.smpro_platform_capability {
   SmproNotTaken, SmproProbed, SmproReading,
 }
-// The override and the post-attempt power are the CORE's sums since review 81601 deleted this row's
-// copies; the witness names the arms of the sums the record actually stores.
 import gunbc.host.boot_attempt {
   HostPowerReading, HostPowerRead, PowerOff,
   OverrideNotHandedOff, OverrideConsumedByAttempt, OverrideNoLongerPendingAfterAttempt,
 }
 import gunbc.host.megarac_managed_host { megarac_operation_evidence }
 
-// A WITNESS SUBJECT IS MINTED THROUGH THE REAL ADMISSION over mtcollins1's real managed-host row, with
-// the medium the claim needs; there is no other mint (gunbc.host.managed_host_boot AdmittedBootSubject is
-// sole_constructor). Absent fails the claim that asked for it.
 fn admitted_witness_subject(medium: BootMedium) -> AdmittedBootSubject? {
   match boot_subject_admission_for(evidence: megarac_operation_evidence(), host: operator_host_mtcollins1, medium: medium, execution_revision: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr) {
     BootSubjectAdmitted { subject: s } => Present { value: s }
@@ -89,8 +84,6 @@ fn admitted_witness_subject(medium: BootMedium) -> AdmittedBootSubject? {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A PROBED READING OVER SUPPLIED OUTCOMES, rendered against mtcollins1's real admitted site. A refused
-// site yields NOT TAKEN with the marker, so a claim expecting a probed reading fails loudly.
 fn smpro_probed_empty() -> SmproReading {
   match mtcollins1_smpro_site() {
     SmproSiteAdmitted { site: s } => SmproProbed { observation: smpro_pass_observation_fixture(host: operator_host_mtcollins1, site: s, outcomes: []) }
@@ -98,7 +91,6 @@ fn smpro_probed_empty() -> SmproReading {
   }
 }
 
-// NO APPROVAL WINDOW (operator ruling 2026-09-23): the step budget is the boot's own phases only.
 test fn the_step_timeout_covers_the_boot_phases() -> Bool {
   let covered = (second_count(s: mtcollins1_sol_notice_ready_allowance) as Int)
     + (second_count(s: mtcollins1_sol_notice_final_allowance) as Int)
@@ -119,8 +111,6 @@ test fn the_step_timeout_covers_the_boot_phases() -> Bool {
   (minute_count(m: mtcollins1_boot_step_timeout_minutes()) as Int) * 60 >= covered
 }
 
-// /proc/<pid>/stat lines as the kernel writes them: comm in parentheses (here with a space, which is
-// why the parse cuts after the last ") "), state, then fields 4..22 with starttime last.
 fn stat_line(state: String, start_time: String) -> String {
   concat("4242 (ipmi tool) ", state, concat(" 1 4242 4242 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 ", concat(start_time, " 12345 67 18446744073709551615\n")))
 }
@@ -139,8 +129,6 @@ fn observe(pid_file: ProcReadOutcome, stat: ProcReadOutcome, cmdline: ProcReadOu
 
 data recorded: String = "4242 283885975\n"
 
-// HELD IS ESTABLISHED, NOT ASSUMED: the recorded (pid, start time) is live, not a zombie, and is the
-// collector. Each negative is the same reading with one fact moved.
 test fn a_held_collector_is_the_recorded_live_process() -> Bool {
   (match observe(pid_file: read_ok(content: recorded), stat: read_ok(content: stat_line(state: "S", start_time: "283885975")), cmdline: read_ok(content: "stdbuf\x00-oL\x00ipmitool\x00-H")) { SolCollectorHeld => true  _ => false })
     && (match observe(pid_file: read_ok(content: recorded), stat: read_ok(content: stat_line(state: "S", start_time: "283885975")), cmdline: read_ok(content: "bash")) { SolCollectorHeld => false  _ => true })
@@ -148,9 +136,6 @@ test fn a_held_collector_is_the_recorded_live_process() -> Bool {
     && !mtcollins1_boot_sol_is_held(pid_path: "")
 }
 
-// AN EXIT IS ESTABLISHED ONLY BY EVIDENCE THAT A PROCESS ENDED: its /proc entry is gone (not_found),
-// the pid now carries a later start time -- even when that later process is ALSO an ipmitool, the
-// case a cmdline check alone reads as held -- or it is a zombie.
 test fn an_exit_is_established_only_by_evidence_that_the_process_ended() -> Bool {
   (match observe(pid_file: read_ok(content: recorded), stat: read_refused(kind: "not_found"), cmdline: read_ok(content: "")) { SolCollectorExited { evidence: SolExitPidGone } => true  _ => false })
     && (match observe(pid_file: read_ok(content: recorded), stat: read_ok(content: stat_line(state: "S", start_time: "283999999")), cmdline: read_ok(content: "ipmitool\x00sol\x00activate")) { SolCollectorExited { evidence: SolExitPidReused } => true  _ => false })
@@ -158,10 +143,6 @@ test fn an_exit_is_established_only_by_evidence_that_the_process_ended() -> Bool
     && (match observe(pid_file: read_ok(content: recorded), stat: read_ok(content: stat_line(state: "S", start_time: "283885975")), cmdline: read_refused(kind: "not_found")) { SolCollectorExited { evidence: SolExitPidGone } => true  _ => false })
 }
 
-// UNREADABLE IS NOT DEAD. A /proc stat or cmdline, or the pid file itself, that could not be read for
-// any reason but absence leaves the collector UNOBSERVABLE with that cause -- never exited -- so the
-// watch neither claims a final capture nor reports an exit it did not see. A missing or malformed
-// record (including the pre-change bare-pid format) is unrecorded.
 test fn an_unreadable_process_is_unobservable_not_exited() -> Bool {
   (match observe(pid_file: read_ok(content: recorded), stat: read_refused(kind: "permission_denied"), cmdline: read_ok(content: "")) { SolCollectorUnobservable { cause: c } => string_contains(s: c, pattern: "permission_denied")  _ => false })
     && (match observe(pid_file: read_ok(content: recorded), stat: read_ok(content: stat_line(state: "S", start_time: "283885975")), cmdline: read_refused(kind: "other")) { SolCollectorUnobservable { cause: _ } => true  _ => false })
@@ -171,9 +152,6 @@ test fn an_unreadable_process_is_unobservable_not_exited() -> Bool {
     && (match observe(pid_file: read_ok(content: "4242\n"), stat: read_ok(content: stat_line(state: "S", start_time: "283885975")), cmdline: read_ok(content: "ipmitool")) { SolCollectorUnrecorded => true  _ => false })
 }
 
-// THE ACQUISITION READS THE COLLECTOR THROUGH THE LEASE PROJECTION: held converges, an established
-// exit drifts (release, then start), no record is absent, and an unobservable collector is
-// inaccessible -- the acquisition refuses rather than deactivating or starting over it.
 test fn sol_lease_observation_is_the_collector_we_hold_not_sol_info() -> Bool {
   held_lease_observed_verdict(observed: held_lease_of_collector(observation: SolCollectorHeld)) == Converged
     && held_lease_observed_verdict(observed: held_lease_of_collector(observation: SolCollectorExited { evidence: SolExitPidGone })) == Drifted
@@ -182,7 +160,6 @@ test fn sol_lease_observation_is_the_collector_we_hold_not_sol_info() -> Bool {
     && held_lease_observed_verdict(observed: held_lease_of_collector(observation: SolCollectorPathUnset)) == Inaccessible
 }
 
-// A refusal is compared by its rendered causes, in order: the list pattern is the claim.
 fn refused_with(v: MtCollins1BootTerminalVerdict, texts: List<String>) -> Bool {
   match v {
     TerminalRefused { causes: cs } => map(cs, c => mtcollins1_boot_terminal_cause_text(cause: c)) == texts
@@ -190,8 +167,6 @@ fn refused_with(v: MtCollins1BootTerminalVerdict, texts: List<String>) -> Bool {
   }
 }
 
-// An open envelope that refuses names every qualification it had not yet read
-// (mtcollins1_boot_run open_unresolved_causes), after the causes that refused.
 fn unobserved(name: String) -> String {
   concat(name, " not yet observed when the open envelope refused; unqualified")
 }
@@ -207,28 +182,10 @@ fn is_pending(v: MtCollins1BootTerminalVerdict) -> Bool {
   match v { TerminalPending { reason: _ } => true  _ => false }
 }
 
-// A PENDING CARRIES WHAT WAS OBSERVED, which is what the deadline reports instead of a bare
-// "timed out": the reason is the evidence, so it is asserted rather than discarded here too.
 fn pending_because(v: MtCollins1BootTerminalVerdict, fragment: String) -> Bool {
   match v { TerminalPending { reason: r } => string_contains(s: r, pattern: fragment)  _ => false }
 }
 
-// THE FOUR WALLS OF REVIEW 5269655400, each with its RED and its positive control:
-// (1) a second begin for the machine while the envelope is open refuses -- run B's refusing
-//     section may not inhabit run A's open envelope;
-// (2) a section without its ARGV line never completes -- text before ARGV is not output and an
-//     EXIT before ARGV mints nothing; and a SECOND ARGV is malformed, never a reset (review
-//     5270388845) -- the one-ARGV a_only fixture beside it is the positive control;
-// (3) an unterminated final fragment is not evidence -- "workload-write-rc=1" without its newline
-//     is Pending, with it Refused;
-// (4) the same-name / different-digest subject-medium disagreement this claim used to render is no
-//     longer a state: the subject carries the medium it was admitted with and the verdict reads
-//     that one value (gunbc.host.managed_host_boot AdmittedBootSubject), and a subject cannot be authored
-//     field-for-field (test.claim.host.managed_host_forged_probe_witness).
-// Review 69667: in a CLOSED envelope a section that opened and never printed its EXIT line is
-// "unterminated", not "absent", and a section whose printed output already refused is not
-// reported a second time -- closed_unterminated_workload yields exactly the write refusal plus the
-// unterminated edac-after, never a third cause about the workload.
 fn review_5269655400_walls(census_subject: AdmittedBootSubject, clean: String, boot23_open: String) -> Bool {
   let begin_a = "=====GUNBC-HOST-CAPTURE mtcollins1 boot-id=aaaaaaaa-0000-4000-8000-000000000001 begin 2026-09-21T14:47:00Z=====\n"
   let begin_b = "=====GUNBC-HOST-CAPTURE mtcollins1 boot-id=bbbbbbbb-0000-4000-8000-000000000002 begin 2026-09-21T14:52:00Z=====\n"
@@ -258,12 +215,6 @@ fn review_5269655400_walls(census_subject: AdmittedBootSubject, clean: String, b
     && refused_with(v: mtcollins1_boot_terminal_verdict(capture: terminated, subject: census_subject), texts: ["workload write rc=1", unobserved(name: "nproc"), unobserved(name: "numa"), unobserved(name: "boot-media"), unobserved(name: "edac-before"), unobserved(name: "edac-after")])
 }
 
-// Every closed fixture ends its END marker with a newline, as the program does: an END marker whose
-// newline has not arrived is an unterminated fragment and does not close the envelope.
-// The last fixture is BOOT 23 ATTEMPT 3, run 35612872611, as the capture stood eight minutes before
-// the deadline: the envelope open, nproc complete at 80, the workload section still hashing after
-// printing a failed write. The verdict is REFUSED with both causes; the old Bool read it as "not
-// yet" until timeout.
 test fn boot_terminal_is_the_host_capture_not_boot_control_issued() -> Bool {
   match admitted_witness_subject(medium: census_boot_medium(image_stem: mtcollins1_census_image_stem, volume_id: mtcollins1_census_volume_id, output_digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as NonEmptyStr)) {
   Absent => false
@@ -443,14 +394,6 @@ test fn boot_terminal_is_the_host_capture_not_boot_control_issued() -> Bool {
   }
 }
 
-// THE ONE-SOCKET MILESTONE, DISCRIMINATED (gunbc.machine_intake.mtcollins1_boot_milestone): the
-// verdict is held against 80 threads ALL on socket 0, not against the machine's 160, and not
-// against the count alone. Positive control: 80 on socket 0 accepts. REDs: 79 on socket 0 refuses
-// on the count; 80 split 40/40 across sockets passes nproc and refuses on placement -- the case a
-// count-only expectation would have accepted; 80 on socket 1 alone refuses; and the whole machine
-// refuses too, because the milestone is not "at least" -- a boot that brings socket 1 up is the
-// restoration trigger of gunbc.rung_drop mtcollins1_boot_accepts_socket1_absent, and must be read
-// as that rather than silently passing a milestone it exceeds. The machine's own figure stays 160.
 fn milestone_capture(nproc: String, numa: String) -> String {
   milestone_capture_with_workload(nproc: nproc, numa: numa, workload: "workload-bytes=4294967296\nworkload-shm-avail-bytes=8373932032\nworkload-mem-available-bytes=15032385536\nworkload-preflight=fits\nworkload-write-rc=0\nworkload-digest-stable=yes\n----EXIT workload: 0\n")
 }
@@ -468,16 +411,6 @@ fn milestone_capture_with_workload(nproc: String, numa: String, workload: String
   )
 }
 
-// THE WORKLOAD IS HELD TO THE MILESTONE PROFILE'S DECLARED FOOTPRINT (gunbc.machine_intake.mtcollins1_boot_milestone
-// mtcollins1_one_socket_workload, 4294967296 bytes). Positive control: the declared bytes, preflight
-// fits, writes succeed, both passes agree -> ACCEPTED. REDs: a PREFLIGHT REFUSAL (the 64 GiB shape
-// against a 16 GiB machine, as run 35808203121 would have reported it had the preflight existed) is
-// its own cause carrying both capacities, never "write rc unreported"; a capture that exercised the
-// DUAL-SOCKET footprint to success is refused on the footprint -- a boot may not qualify a profile
-// it did not run -- and a capture stating no footprint at all refuses too. The fit is re-derived here
-// over ByteSize, NOT taken from the host's token: a guard that printed `fits` over a 1 GiB /dev/shm
-// refuses, and a capacity that is absent or not an integer is its own typed reading, never room. An OPEN envelope whose
-// workload has printed its refusal refuses at once rather than waiting out the deadline.
 test fn the_workload_is_held_to_the_milestone_footprint_and_refuses_at_preflight() -> Bool {
   match admitted_witness_subject(medium: census_boot_medium(image_stem: mtcollins1_census_image_stem, volume_id: mtcollins1_census_volume_id, output_digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as NonEmptyStr)) {
   Absent => false
@@ -545,8 +478,6 @@ test fn the_boot_is_held_to_the_one_socket_milestone_not_the_count() -> Bool {
   }
 }
 
-// THE UNIT HOLD STORE IS ON THE RUNNER HOST, so a boot anywhere else would take a hold the operator
-// cannot see: srv1 only.
 test fn boot_is_srv1_only_where_the_unit_hold_store_is() -> Bool {
   mtcollins1_boot_host_must_be_srv1(host: operator_host_srv1 as String)
     && !mtcollins1_boot_host_must_be_srv1(host: operator_host_srv2 as String)
@@ -554,15 +485,6 @@ test fn boot_is_srv1_only_where_the_unit_hold_store_is() -> Bool {
     && match mtcollins1_boot_refuses_off_srv1(host: operator_host_srv2 as String) { ExitSuccess => false  _ => true }
 }
 
-// THE FLEET KEY IS MATERIALIZED IN THE BOOT'S OWN JOB. Since the boot became its own job (its
-// identity is the dedicated mtcollins1-boot federation, gunbc.auth.managed_host_boot_federation), the
-// key step is a step of that job, taken under the dedicated account's pinned cell. The census
-// medium readback on srv2 runs over fleet ssh, so a boot job without it could not re-measure the
-// served image. The approval submission MAC key is asserted ABSENT from the boot's script: it existed
-// only to sign the approval filing.
-// Read at the interface (gunbc.design_argument::single_authority): each rendered credential script is read from its own
-// producer, and the composition is read with those two steps SUPPLIED, so no claim renders the
-// whole job. RED: drop the key step from the composition, or put the MAC key back in the boot script.
 fn step_run_text(s: Step) -> String {
   match s {
     RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => r
@@ -593,10 +515,6 @@ test fn the_boot_job_takes_the_fleet_key_step_before_the_boot_step() -> Bool {
   filter(runs, r => r == supplied_fleet_key_marker || r == supplied_boot_marker) == [supplied_fleet_key_marker, supplied_boot_marker]
 }
 
-// RED: a branch run with no approved grant reaches the fleet key. The wait is the grant-wait job the
-// boot job needs, never a step of the boot job (which would hold srv1 while the grant run needs srv1);
-// the boot job runs only after that wait succeeded or was skipped, and the wait names the boot mode off
-// reviewed main.
 test fn a_branch_boot_awaits_its_grant_before_the_fleet_key() -> Bool {
   let ids = map(supplied_boot_steps(), s => step_id(s: s))
   !ids.contains("branch_run_grant_await")
@@ -633,9 +551,6 @@ test fn the_boot_step_reads_the_bmc_credential_and_never_the_submission_key_or_e
   }
 }
 
-// THE MEDIUM GATE REFUSES BEFORE ANY CONTROLLER WRITE. A boot that attaches the stock installer can
-// never print the census terminal, and the run says so from the row rather than after a hardware
-// run (review 69352); the census medium passes the gate and names the label the verdict binds to.
 test fn the_stock_installer_medium_refuses_the_census_boot_at_the_gate() -> Bool {
   match mtcollins1_boot_medium_refusal(medium: stock_installer_boot_medium) {
     Present { value: why } => string_contains(s: why, pattern: "controller untouched") && string_contains(s: why, pattern: "prints no terminal")
@@ -656,9 +571,6 @@ test fn the_census_medium_passes_the_gate_and_binds_the_verdict_to_its_label() -
   }
 }
 
-// PRE-OS REFUSALS END THE BOOT BEFORE ANY ENVELOPE. Fixtures are the console lines boot 23
-// attempt 7 (run 35669747413) and the 2026-09-12 DDR-init captures actually printed. A GRUB error
-// while the loader is still trying, and the bare menu banner, stay PENDING: the boot may proceed.
 test fn a_pre_os_refusal_on_the_console_is_a_typed_refusal_not_a_timeout() -> Bool {
   let grub_failed = concat(
     "Checkpoint AD\n",
@@ -694,18 +606,6 @@ test fn a_pre_os_refusal_on_the_console_is_a_typed_refusal_not_a_timeout() -> Bo
       _ => false } })
 }
 
-// EVERY ACQUISITION THAT GOES ON TO READ THE CAPTURE BINDS IT TO THIS ATTEMPT FIRST. This is the
-// claim that was RED before the repair it guards: the converged arm -- a collector we already hold
-// -- returned plain success without ever binding the capture, so a GRUB refusal left in the file by
-// an EARLIER attempt was readable as this attempt's evidence, and the typed pre-OS refusal beside
-// it would have aborted the claim on another boot's failure. The live workflow truncated the file
-// in its shell prelude, so CI was green on a second safety net while the fold's own annotation
-// claimed a construction it did not have.
-//
-// The assertion is on the MAPPING rather than on a predicate over the sum: a predicate answering
-// true for every arm is permanently green by construction (section 4b calls that a decoration), so
-// what is asserted is that converged yields the BINDING arm and that each refusing observation
-// still refuses -- which is exactly what flips if the bypass returns.
 test fn every_acquisition_that_reads_the_capture_binds_it_to_this_attempt() -> Bool {
   let pid = "/run/mtcollins1-sol.pid"
   let cap = "/run/mtcollins1-sol.out"
@@ -727,13 +627,6 @@ test fn every_acquisition_that_reads_the_capture_binds_it_to_this_attempt() -> B
       SolAcquireRefuse { reason: _ } => true  _ => false })
 }
 
-// WALL 1 (side-chat review 5286225278): NO DISPATCH INPUT SELECTS THE BYTES THE WIF JOB EXECUTES. The
-// boot job's own checkout names only the event sha, and nothing in the rendered job mentions
-// expected_revision; the build job that produces the binaries it downloads checks out the event sha
-// FIRST for this mode, before expected_revision is consulted. RED: put expected_revision back in
-// either expression, or in either supplied script's producer, and a claim fails.
-// Read at the interface (gunbc.design_argument::single_authority): the boot job's own checkout ref, its steps' run texts and its
-// env/with values, not a YAML render of the whole job.
 fn kv_text(e: YamlKeyValue) -> String {
   match e.value {
     YamlString { value: v } => v
@@ -750,13 +643,6 @@ fn step_inputs_text(s: Step) -> String {
   }
 }
 
-// THE SUBJECT IS THAT THE mtcollins1_boot MODE CHECKS OUT THE EVENT SHA, NOT THE WHOLE LIST OF MODES
-// THAT SHARE IT. The earlier spelling pinned the exact two-mode prefix; when #12421 added a third
-// event-sha mode (namecheap_observe) this claim went red on main with no required lane to see it --
-// the witness sits outside the gate closure (gunbc.recurring_failure_mode
-// witness_outside_gate_closure_falsified_by_other_file). It now asserts the mode's clause opens the
-// expression and that the clause resolves to github.sha before any dispatch input.
-// The trusted-checkout conjuncts live once in test.claim.fleet.fleet_converge_checkout_trust; #14690's three per-file copies were consolidated there, the literal shared-job exclusion included.
 test fn another_expected_revision_cannot_change_a_byte_the_boot_job_executes() -> Bool {
   let inputs = join(map(supplied_boot_steps(), s => step_inputs_text(s: s)), "\n")
   fleet_converge_checkout_trust_holds()
@@ -772,13 +658,6 @@ fn runner_labels(r: RunnerSpec) -> List<String> {
   }
 }
 
-// WALL 2: THE CREDENTIALS NEVER REACH A CALLER-SELECTED RUNNER, AND ANOTHER HOST IS REFUSED, NEVER
-// SKIPPED. runs-on is srv1's literal labels and the concurrency domain is srv1's, so the job only ever
-// starts on srv1. The job condition reads the mode and NOT the host: a host term there skips the job,
-// and GitHub reports a skipped job as success (review 70894). The host is instead refused by the
-// credential-free admission step, which runs before the WIF token exists. The admission fold's own
-// refusal of srv2 is boot_is_srv1_only_where_the_unit_hold_store_is's subject. RED: the runner reading inputs.host,
-// the condition regaining a host term, or the admission moving after (or out of) the WIF step.
 fn step_id(s: Step) -> String {
   match s {
     RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i { Present { value: v } => v  _ => "" }
@@ -795,9 +674,6 @@ test fn a_boot_dispatch_naming_another_host_is_refused_on_srv1_before_any_creden
     && filter(ids, i => i == "mtcollins1_boot_admit" || i == "branch_run_grant_await" || i == "wif_auth") == ["mtcollins1_boot_admit", "wif_auth"]
 }
 
-// THE RUN RECORD FOLLOWS HOW FAR THE ACTUATION GOT. An attempt that never observed power on hands
-// off nothing, so no consumption is minted and no in-run SMpro pass exists; one whose census ended
-// carries both passes and decides consumption from the two boot parameter 5 reads.
 test fn the_run_record_is_decided_by_the_actuation_stage() -> Bool {
   let consumed = BootParamRead { readback: "Boot Flag Invalid", at: "t" }
   let never = mtcollins1_boot_run_record(pxe: none, media: MegaRacMediaAttachNotAttempted { reason: "fixture" }, handoff_media: MegaRacHandoffNotReached { reason: "fixture" }, end_media: MegaRacEndMediaNotTaken { reason: "fixture" }, stage: ActuationNotPoweredOn { reason: "the handoff refused" }, before: consumed, after: consumed, clears: boot_override_clears_not_required(reason: "fixture"), power_after: HostPowerRead { state: PowerOff }, timing: boot_phase_timing_not_taken(reason: "supplied: the run-record fold, not a boot"), fan_gate: PostPowerFanGateNotReached { reason: "fixture" as NonEmptyStr })
@@ -819,8 +695,6 @@ test fn the_run_record_is_decided_by_the_actuation_stage() -> Bool {
     && (match ended.smpro_census { SmproProbed { observation: _ } => true _ => false })
 }
 
-// THE NETWORK ARM THROUGH THE RECORD (the integration RED the pxe frontier's witness became): a run that reached power-on on a bound medium but observed NO client
-// offer ends TYPED in the run record's delivery, never as a held delivery; and the same record on the removable-media arm records that none was requested.
 fn pxe_no_offer_inputs() -> PxeRunInputs {
   PxeRunInputs {
     binding: PxeMediumBound { image: artifact },
@@ -856,11 +730,6 @@ test fn a_pxe_run_with_no_observed_offer_ends_typed_through_the_run_record() -> 
     && (match pxe_record_over(pxe: none, stage: early).delivery { PxeDeliveryNotObservableBeforePowerOn { reason: _ } => true _ => false })
 }
 
-// THE PENDING FOLD IS STATE-AWARE (review 5326655399). A poll can land between the footprint line and
-// the capacity lines; an OPEN section refuses only on what it has already proven. Footprint only, and
-// footprint plus one adequate capacity, are PENDING; an insufficient second capacity or the host's
-// refused marker REFUSES at once; and a CLOSED successful-looking section that never printed its
-// capacities still refuses -- the completed judge stays strict.
 fn workload_open_capture(lines: String) -> String {
   concat(
     "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-09-18T00:00:00Z=====\n",
@@ -896,11 +765,6 @@ test fn an_open_workload_section_refuses_only_on_what_it_has_proven() -> Bool {
   }
 }
 
-// THE LAUNCH CARRIES THE HOLD'S OWN LINE SPELLINGS AND KEEPS THE CLIENT'S WORDS OUT OF THE CAPTURE,
-// read off the data row the operation's argv carries (the materializer refuses an identifier argv element as expression residue, so the row is read directly -- it is the one spelling). The zero-bytes and no-EOF behaviour is not a string
-// property and is EXECUTED in test.claim.machine_intake.sol_hold_stdin_wet_witness; this claim covers
-// what only the text decides: stdout alone reaches the capture, stderr reaches the client file, and
-// the exit and pid-not-published lines the watch classifies by are the ones the launch writes.
 test fn the_sol_launch_separates_client_words_from_host_bytes() -> Bool {
   let script = mtcollins1_sol_hold_activate_script
   string_contains(s: script, pattern: "sol activate >> \"$cap\" 2>> \"$diag\" <&3 3<&- &")
@@ -910,10 +774,6 @@ test fn the_sol_launch_separates_client_words_from_host_bytes() -> Bool {
     && string_contains(s: script, pattern: "'mv' '-T'")
 }
 
-// RELEASE SIGNALS ONLY THE PROCESS THE HOLD RECORDED, and only while it is still that process. The
-// data row is ReleaseHeld's argv, the one the teardown executes; the boot step's EXIT trap carries the same data row
-// (gunbc.machine_intake.mtcollins1_boot_step gunbc_ci_mtcollins1_boot_trap_body). Its executed controls are in
-// test.claim.machine_intake.sol_hold_stdin_wet_witness.
 test fn the_sol_release_kills_only_the_recorded_process() -> Bool {
   let script = mtcollins1_sol_hold_release_script
   string_contains(s: script, pattern: "'kill' \"$p\"")
@@ -921,9 +781,6 @@ test fn the_sol_release_kills_only_the_recorded_process() -> Bool {
     && string_contains(s: script, pattern: "'-f' '20'")
 }
 
-// FAILED ESTABLISHMENT CARRIES ITS CAUSE, read from the CLIENT's diagnostics: the hold's own
-// pid-not-published record, the activation refusal, the session-setup refusal, or -- when it left
-// without any -- its last line and the lease the settle saw. Never a bare "not held".
 test fn a_failed_establishment_names_its_cause() -> Bool {
   let at = "2026-09-27T19:00:00Z" as NonEmptyStr
   (match sol_establishment_failure(collector: SolCollectorUnrecorded, client_diagnostics: concat(sol_hold_pid_not_published_line, concat("\n", concat(sol_hold_exit_record_prefix, "143\n"))), at: at) {
@@ -957,9 +814,6 @@ fn is_channel_lost(t: WatchTick) -> Bool {
   match t { WatchChannelLost { collector: _, client: _, last: _ } => true  _ => false }
 }
 
-// LOSS IS THE PROCESS, NOT A LINE. A gone collector (stale, absent, unset) under a pending capture
-// is ObservationChannelLost; a LIVE collector is live even when its client file or the host says
-// "SOL session closed" -- the line only classifies a loss the lease has already established.
 test fn a_gone_collector_under_a_pending_capture_is_channel_lost_not_pending() -> Bool {
   let pending = TerminalPending { reason: "no begin marker for this machine yet" }
   is_channel_lost(t: watch_tick(verdict: pending, channel: sol_channel_reading(collector: SolCollectorExited { evidence: SolExitPidGone }, client_diagnostics: "")))
@@ -972,8 +826,6 @@ test fn a_gone_collector_under_a_pending_capture_is_channel_lost_not_pending() -
     })
 }
 
-// THE CLIENT'S WORDS ARE CLASSIFIED WITHOUT A REMOTE CAUSE: its exit record, which diagnostic it
-// printed, and its last line of its own -- the hold's lines are not the client's.
 test fn a_gone_collector_is_classified_by_its_own_diagnostics_and_nothing_stronger() -> Bool {
   let closed = sol_client_diagnostics(text: concat("Error sending SOL data: FAIL\nSOL session closed by BMC\n", concat(sol_hold_exit_record_prefix, "1\n")))
   let keepalive = sol_client_diagnostics(text: "Error: No response to keepalive - Terminating session\n")
@@ -992,7 +844,6 @@ test fn a_gone_collector_is_classified_by_its_own_diagnostics_and_nothing_strong
     && silent.last_client_line == ""
 }
 
-// A LIVE COLLECTOR WITH NO OUTPUT IS PENDING: silence over a held channel is still waiting.
 test fn a_live_collector_with_no_output_is_pending() -> Bool {
   (match sol_channel_reading(collector: SolCollectorHeld, client_diagnostics: "") { SolChannelLive => true  _ => false })
     && (match watch_tick(verdict: TerminalPending { reason: "capture empty" }, channel: SolChannelLive) {
@@ -1001,8 +852,6 @@ test fn a_live_collector_with_no_output_is_pending() -> Bool {
     })
 }
 
-// THE CAPTURE'S OWN TERMINAL STANDS OVER A GONE COLLECTOR: the census powers off at END, so a
-// collector that exits after a refused or accepted envelope does not turn the verdict into a loss.
 test fn a_decided_capture_is_not_unmade_by_a_later_channel_loss() -> Bool {
   let gone = sol_channel_reading(collector: SolCollectorExited { evidence: SolExitPidGone }, client_diagnostics: concat(sol_hold_exit_record_prefix, "0\n"))
   (match watch_tick(verdict: TerminalRefused { causes: [WorkloadWriteFailed { rc: "1" }] }, channel: gone) {
@@ -1011,9 +860,6 @@ test fn a_decided_capture_is_not_unmade_by_a_later_channel_loss() -> Bool {
   })
 }
 
-// ONLY AN ESTABLISHED EXIT IS REPORTED AS ONE, AND ONLY IT CLAIMS A FINAL CAPTURE. The same loss read
-// through an unobservable collector is ObservationChannelUnobservable, carries the read's cause, and
-// says the capture is NOT known to be final.
 test fn an_unobservable_collector_is_never_reported_as_an_exit() -> Bool {
   let client = sol_client_diagnostics(text: "")
   let exited = sol_observation_loss_text(loss: SolObservationLoss { stage: SolLostDuringWatch, last_live_at: "t0", observed_gone_at: "t1" as NonEmptyStr, collector: SolCollectorExited { evidence: SolExitPidGone }, client: client, last_capture_observation: "pending" })
@@ -1026,18 +872,12 @@ test fn an_unobservable_collector_is_never_reported_as_an_exit() -> Bool {
     && !string_contains(s: unobserved, pattern: "has exited")
 }
 
-// A LIVE PROCESS IS NOT AN ESTABLISHED SESSION: establishment needs the operational banner as the
-// capture's first line. A capture that is empty, or opens with host text that merely contains the
-// words later, has not established it.
 test fn establishment_is_the_operational_banner_first_not_a_live_pid() -> Bool {
   sol_capture_opens_with_banner(capture: "[SOL Session operational.  Use ~? for help]\nhost\n")
     && !sol_capture_opens_with_banner(capture: "")
     && !sol_capture_opens_with_banner(capture: "host line\n[SOL Session operational.  Use ~? for help]\n")
 }
 
-// THE NOTICE'S ANNOTATION IS ONE WORKFLOW COMMAND, WHATEVER THE INCIDENT SAYS. A body carrying `%`, a
-// newline and a leading `::` is escaped per the runner's escapeData, so it cannot end the command early
-// or mint a second one; the incident arm is an error and the exit arm a warning.
 test fn a_sol_notice_is_one_escaped_workflow_command() -> Bool {
   let lost = match sol_loss_notice_of(incident: "100% gone\n::error::forged\n") { Present { value: n } => n  Absent => SolNotice { kind: SolNoticeCollectorExited, identity: "", title: "", body: "" } }
   let line = match log_annotation_message_line(annotation: sol_notice_annotation(notice: lost)) { Present { value: l } => l  Absent => "" }
@@ -1045,9 +885,6 @@ test fn a_sol_notice_is_one_escaped_workflow_command() -> Bool {
     && !string_contains(s: line, pattern: "\n")
 }
 
-// THE EXIT IS ORDERED AGAINST REQUESTS BY THEIR INSTANTS. A request a second before the exit precedes
-// it (at requested strength); one a second after is later and so not its cause; the same second, or an
-// instant that does not order, is unresolved; none at all says so; an incomplete record is no notice.
 fn exit_body(events: String) -> String {
   match sol_exit_notices_of(client_diagnostics: "gunbc-sol-hold: collector exited status=143 at=2026-09-28T11:00:00Z\n", workflow_events: SolSourceRead { content: events }).first() { Present { value: n } => n.body  Absent => "" }
 }
@@ -1066,9 +903,6 @@ test fn the_exit_notice_orders_requests_by_instant_not_by_reading() -> Bool {
     && (match partial { Present { value: _ } => false  Absent => true })
 }
 
-// EVERY EXIT RECORD IS ITS OWN NOTICE, including two in the same second and two with no orderable
-// instant; an unreadable request history is carried as unresolved, never as "no request was made",
-// while a genuinely absent history is.
 test fn every_exit_record_is_a_distinct_notice_and_unreadable_history_is_unresolved() -> Bool {
   let two = "gunbc-sol-hold: collector exited status=1 at=2026-09-28T11:00:00Z\ngunbc-sol-hold: collector exited status=143 at=2026-09-28T11:00:00Z\n"
   let unknown = "gunbc-sol-hold: collector exited status=1 at=unknown\ngunbc-sol-hold: collector exited status=2 at=unknown\n"
@@ -1081,9 +915,6 @@ test fn every_exit_record_is_a_distinct_notice_and_unreadable_history_is_unresol
     && same.all(n => string_contains(s: n.body, pattern: "no teardown or release had been requested by this run"))
 }
 
-// THE OBSERVER CHECK ADMITS ONLY THE RECORDED, LIVE WATCHER. Positive: the record's start time matches a
-// running process. Refused: that pid gone, a different start time, a zombie, an unreadable record, an
-// unreadable /proc entry, a record naming no process.
 fn watcher_stat(state: String, start: String) -> String {
   concat("77 (gunbc) ", state, concat(" 1 77 77 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 ", concat(start, " 12345 67 18446744073709551615\n")))
 }
@@ -1101,11 +932,6 @@ test fn the_boot_requires_the_recorded_live_watcher() -> Bool {
     && [gone, reused, zombie, unread_stat, unread_record, empty].all(r => match r { Present { value: why } => string_contains(s: why, pattern: "the SOL notice watcher is required before a further BMC effect")  _ => false })
 }
 
-// THE ESTABLISHMENT GATE, over supplied uptime instants (the loop's own decision, sol_establishment_gate).
-// ELAPSED TIME, NOT A POLL COUNT: twenty fast polls 100 ms apart -- twice a ten-poll count -- all
-// continue inside a ten-second allowance; three slow polls four seconds apart expire at the third.
-// A LATE BANNER IS NOT ADMITTED: a banner seen before the deadline establishes, the same banner first
-// seen at or after it is expired.
 fn gate_name(g: SolEstablishmentGate) -> String {
   match g {
     GateEstablish => "establish"
@@ -1131,9 +957,6 @@ test fn the_establishment_gate_is_elapsed_time_and_refuses_a_late_banner() -> Bo
     && gate_is(g: sol_establishment_gate(banner_seen: true, now: millisecond(count: start + 12000), deadline: deadline), want: "expired")
 }
 
-// THE LOOP TERMINATES WITHOUT TRUSTING THE CLOCK (sol_establishment_pace): a refused pace is PaceRefused;
-// an admitted pace followed by a reading no later than the previous one is PaceClockStalled; an
-// admitted pace with an advancing clock continues.
 test fn a_refused_pace_or_a_stalled_clock_ends_the_establishment_wait() -> Bool {
   let before = millisecond(count: 1000)
   (match sol_establishment_pace(paced: false, previous: before, now: millisecond(count: 2000)) { PaceRefused => true  _ => false })
@@ -1142,12 +965,6 @@ test fn a_refused_pace_or_a_stalled_clock_ends_the_establishment_wait() -> Bool 
     && (match sol_establishment_pace(paced: true, previous: before, now: millisecond(count: 2000)) { PaceAdvanced => true  _ => false })
 }
 
-// THE GATE-TO-BOOT DECISION, EXECUTED (side-chat hold 2026-10-19, the pairing obligation). fan_gate_continuation is the one decision
-// mtcollins1_boot_actuate branches on; each control supplies a gate reading and reads whether the boot is admitted or stopped. Ignoring the
-// reading (always admitting) fails the Refused and Abandoned controls; always stopping fails the Established control. The decision takes
-// the POWERED gate, which has no not-reached arm, so the former unreached control is now a compile RED
-// (test.claim.machine_intake.mtcollins1_boot_fan_gate_admission_witness). The effectful gate (settle, read, PowerDown) is exercised
-// only by a real boot; no control here claims it.
 fn gc_round() -> FanObservationRound {
   FanObservationRound { observed_at: "2026-10-19T00:00:00Z" as NonEmptyStr, round_index: 0, chassis: ChassisUnreadable, chassis_raw: "", thermal: ThermalUnreadable, fans: FanSensorsUnreadable, verbose: SdrVerboseNotRequired }
 }
@@ -1203,7 +1020,6 @@ test fn the_gate_exit_is_failure_unless_established() -> Bool {
     && (match post_power_fan_gate_exit_of(gate: gc_abandoned_reading()) { ExitSuccess => false  ExitFailure { code: _, reason: _ } => true })
 }
 
-// THE RECORD'S DELIVERY IS READ: the bundle text states a typed end, and a not-taken run says it never reached power-on rather than that no delivery was requested.
 test fn the_run_record_text_reads_the_delivery() -> Bool {
   let powered = ActuationPoweredOn { selection: uefi_once_boot_selection(device: IpmiBootPxe), smpro_power_on: smpro_probed_empty(), smpro_census: SmproNotTaken { reason: "x" } }
   string_contains(s: pxe_delivery_run_record_text(record: pxe_record_over(pxe: Present { value: pxe_no_offer_inputs() }, stage: powered).delivery), pattern: "network_delivery=ended: no DHCP/PXE offer")
@@ -1211,11 +1027,6 @@ test fn the_run_record_text_reads_the_delivery() -> Bool {
     && string_contains(s: pxe_delivery_run_record_text(record: pxe_record_over(pxe: none, stage: ActuationPoweredOn { selection: uefi_once_boot_selection(device: IpmiBootCdrom), smpro_power_on: smpro_probed_empty(), smpro_census: SmproNotTaken { reason: "x" } }).delivery), pattern: "not requested")
 }
 
-// THE EDGE RECEIPT STEPS, READ OFF THE BOOT JOB'S REAL COMPOSITION (the fleet key and boot steps supplied, the edge steps as emitted). The by-id download sits
-// after the credential-free admission and before any WIF token; it is written with artifact-ids from the admit step's output and run-id from the dispatch
-// field this mode reads, never by name; and the cite step reads back exactly those two expressions plus the download's own download-path output. All three
-// run only for this mode with the field set. RED: a download by name, a cite step reading the dispatch field for its artifact id (the admission's value, not
-// the download's), the steps moving after wif_auth, or a gate without the field check.
 fn step_with_text(s: Step, key: String) -> String {
   match s {
     UsesStep { name: _, id: _, uses: _, with: Present { value: ws }, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
@@ -1289,8 +1100,6 @@ test fn the_boot_job_downloads_the_edge_record_by_id_after_admission_and_before_
     && edge_step_gated(s: boot_step_with_id(id: "site_pxe_edge_receipt_cite"))
 }
 
-// ONE FIELD, ONE READING PER MODE. apply_workflow_run_id is read under a declared meaning per mode (the input cap); a mode that read it two ways would be
-// the meaning fork the rows exist to keep visible. RED: a second row for mtcollins1_boot, or the boot row reading it as a fleet apply run.
 fn readings_for_mode(mode_wire: String) -> List<DispatchFieldModeReading> {
   filter(apply_workflow_run_id_mode_readings, r => fleet_converge_workflow_mode_wire(mode: r.mode) == mode_wire)
 }
@@ -1308,12 +1117,6 @@ test fn apply_workflow_run_id_is_read_one_way_per_mode_and_as_the_edge_run_for_t
     && fleet_converge_workflow_mode_wire(mode: mtcollins1_boot_site_pxe_edge_run_reading.mode) == boot_wire
 }
 
-// ── THE FAN-POLICY STEP SKIPS EXACTLY THE CONTROLLER COLD RESET (merry-fox-82 msg_7dbfdbb9) ──────────────
-// The step's condition, EVALUATED for a dispatch of each boot-job mode, not compared as text: true for
-// mtcollins1_boot and mtcollins1_pxe_mac_discovery, false for mtcollins1_bmc_cold_reset. A condition widened to
-// skip any boot mode (or `false`, or a negation of the whole job) goes red on the first two; one that forgot the
-// exclusion goes red on the third. The step must also carry that very condition, so editing the expression
-// without wiring it, or wiring another, goes red too.
 fn dispatched_mode(path: List<String>, mode: String) -> GithubPathResolution {
   if path == ["event", "inputs", "mode"] { GithubPathValue { value: mode } } else { GithubPathUnmodeled }
 }
@@ -1321,11 +1124,6 @@ fn dispatch_boot(path: List<String>) -> GithubPathResolution { dispatched_mode(p
 fn dispatch_discovery(path: List<String>) -> GithubPathResolution { dispatched_mode(path: path, mode: "mtcollins1_pxe_mac_discovery") }
 fn dispatch_cold_reset(path: List<String>) -> GithubPathResolution { dispatched_mode(path: path, mode: "mtcollins1_bmc_cold_reset") }
 
-// THE ORACLE REQUIRES A VALUE (side chat on gunbc#16529, F5): the condition must EVALUATE, and its value is read
-// by GitHub truthiness (gha_value_is_truthy), the reading the runner applies to an `if:`. The evaluator encodes a
-// false comparison or negation as the empty string, never the text "false", so comparing to "false" was
-// unsatisfiable. An evaluation refusal satisfies neither expectation, so a condition that cannot be evaluated
-// cannot pass the cold-reset case by failing.
 fn fan_step_evaluates_to(github_path: fn(List<String>) -> GithubPathResolution, runs: Bool) -> Bool {
   match evaluate_expression(expression: fleet_converge_fan_policy_phase_step_if_expression(), github_path: github_path) {
     ExpressionValue { value: v } => gha_value_is_truthy(s: v) == runs
@@ -1346,8 +1144,6 @@ test fn the_fan_policy_step_still_runs_for_every_boot_mode_and_skips_only_the_co
   }
 }
 
-// The cold reset's own step is not gated on the fan outcome (the fan step does not run in that mode), and the
-// boot and MAC-discovery steps still are: the exclusion did not travel into either boot mode's gate.
 test fn the_cold_reset_step_reads_no_fan_outcome_while_the_boot_step_still_does() -> Bool {
   match outcome_accepted_value(fleet_converge_mtcollins1_bmc_cold_reset_step()) {
     Absent => false

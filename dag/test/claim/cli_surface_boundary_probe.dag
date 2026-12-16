@@ -19,19 +19,6 @@ import v2.std.compilers.target_model { BoundToken, ConcreteSyntaxToken, FixedTok
 import v2.std.node { Symbol }
 import v2.std.diagnostic { Accepted, Rejected }
 
-// WAVE 0 (docs/plans/cli-invocation-emission-design.md).
-//
-// WHAT AN EARLIER REVISION OF THIS WITNESS GOT WRONG, kept because it is the instructive part:
-// it supplied exactly two tokens to a flat one-token-one-argument fold and asserted exactly two
-// arguments came out. That CHOSE THE ARGUMENT SPLIT BEFORE THE SERIALIZER RAN. It proved "one
-// token supplied, one argument retained" -- a restatement of the fold's own shape -- and not
-// "the grammar groups fragments into arguments".
-//
-// The discriminating question is instead: do the SAME fragments, grouped two ways, produce two
-// DIFFERENT surfaces while flattening to the same text? If grouping were not load-bearing, the
-// two would be indistinguishable. That is the property an argv vector has and source text does
-// not, so it is the property worth executing.
-
 data probe_dash_option_class: String = "probe_dash_option"
 data probe_equals_class: String = "probe_equals"
 data probe_value_class: String = "probe_value"
@@ -49,10 +36,6 @@ fn probe_lex_rules() -> ModeledLexRules {
   }
 }
 
-// ONE AUTHORITY for the fragments. An earlier revision authored the same three tokens in three
-// places, so "the SAME fragments grouped two ways" was maintained by author discipline: one
-// grouping could drift while the flattening test kept passing. Both groupings and the flattening
-// check now derive from this list, which makes the keystone mechanically true instead of copied.
 fn probe_fragments() -> List<ConcreteSyntaxToken> {
   [
     FixedToken { token_class: ^probe_dash_option },
@@ -61,12 +44,10 @@ fn probe_fragments() -> List<ConcreteSyntaxToken> {
   ]
 }
 
-// All fragments in ONE argument: within an argument, concatenation is CORRECT.
 fn joined_grouping() -> List<CliArgumentSyntax> {
   [CliArgumentSyntax { fragments: probe_fragments() }]
 }
 
-// Each fragment its OWN argument: across arguments, concatenation DESTROYS.
 fn separated_grouping() -> List<CliArgumentSyntax> {
   fold_list(
     xs: probe_fragments(),
@@ -77,8 +58,6 @@ fn separated_grouping() -> List<CliArgumentSyntax> {
   )
 }
 
-// Flatten a grouping back to the fragment sequence it was built from, so the keystone compares
-// the ACTUAL grouping values rather than a third hand-authored list.
 fn flatten_grouping(arguments: List<CliArgumentSyntax>) -> List<ConcreteSyntaxToken> {
   fold_list(
     xs: arguments,
@@ -105,7 +84,6 @@ fn argument_texts(arguments: List<CliArgumentSyntax>) -> List<String> {
   }
 }
 
-// Grouped as one: exactly one argument, "--color=never".
 test fn joined_fragments_render_one_argument() -> Bool {
   match argument_texts(arguments: joined_grouping()) {
     Empty => false
@@ -117,7 +95,6 @@ test fn joined_fragments_render_one_argument() -> Bool {
   }
 }
 
-// Grouped as three: exactly three arguments, and the middle one is bare "=".
 test fn separated_fragments_render_three_arguments() -> Bool {
   match argument_texts(arguments: separated_grouping()) {
     Empty => false
@@ -137,9 +114,6 @@ test fn separated_fragments_render_three_arguments() -> Bool {
   }
 }
 
-// THE KEYSTONE. Both groupings flatten to the same source text, so the text carrier cannot tell
-// them apart at all. Grouping is therefore information the argv carrier holds and text does not
-// -- which is exactly the fact the 17 remote jq rows lose at the ssh seam.
 fn grouping_flat_text(arguments: List<CliArgumentSyntax>) -> String {
   match bound_tokens_source_text(
     tokens: flatten_grouping(arguments: arguments),
@@ -151,10 +125,6 @@ fn grouping_flat_text(arguments: List<CliArgumentSyntax>) -> String {
   }
 }
 
-// THE KEYSTONE, now comparing the two ACTUAL grouping values rather than a hand-copied list:
-// both flatten to identical text, so the text carrier cannot separate them at all, while the
-// two assertions above show the argv carrier does. Grouping is exactly the information the argv
-// vector holds and source text loses -- which is what the 17 remote jq rows lose at the ssh seam.
 test fn both_groupings_flatten_to_the_same_text() -> Bool {
   (grouping_flat_text(arguments: joined_grouping()) == "--color=never")
     && (grouping_flat_text(arguments: joined_grouping())
@@ -174,16 +144,6 @@ test fn keystone_flat_text_is_nonempty() -> Bool {
 }
 
 
-// A MISSING BINDING REFUSES. This is the perturbation control for the fail-open this fold used
-// to inherit: target_model's bound-token lookup answers an absent map entry with the binding
-// SYMBOL'S OWN NAME, so a generic serializer would have emitted the literal argument
-// "probe_unbound_value" -- a plausible-looking argv the process would then have run. Defensible
-// for compiler source text, where the symbol name is a legitimate rendering; fabricated
-// plausible output for runtime CLI data (gunbc.design_argument::fail_closed).
-//
-// The assertion is deliberately Rejected-vs-Accepted rather than a text comparison: if the
-// fallback ever returns, this goes red because the fold ACCEPTS, and no assertion about the
-// emitted text is needed to see it.
 test fn a_bound_fragment_with_no_spelling_refuses() -> Bool {
   match serialize_cli_arguments(
     arguments: [CliArgumentSyntax {

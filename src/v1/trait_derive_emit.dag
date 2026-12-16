@@ -90,82 +90,6 @@ import std.types {
 }
 import std.decl_ref { DeclarationRef, decl_ref }
 
-// Root-4 arm (b): v1 seed emit selects trait surface from the capability table — #[derive] attrs
-// for shape-eligible traits, and (for GroupCompletion) pair-completion impl bodies as the
-// realization of KernelInt arithmetic traits that cannot be #[derive]. Bool↔bool host bridge
-// remains a separate enum-arm door (see bool dissolve-on). Also: (a) clone bounds on generic
-// params; (c) serde/Debug/Ord #[derive] on named structs/enums.
-
-data trait_derive_emit_item_clone_bound_rule_note: String = "Item-level Clone bound rule: for each generic type parameter P on a derive-only struct (no fn fields, no supplemental impl_bodies from v1_emit_struct_from_capability_table), emit P: Clone when P is a bare resolved field type or a direct element of a container/FreeMonoid field (same structural trigger as v1_generic_param_used_as_collection_element on field type exprs). Under THIS trigger enum items keep bare item params — derive emits per-impl bounds, so variant-payload mention does not add declaration bounds. That is a statement about the derive trigger only, and it is not the whole rule for enums: the well-formedness trigger below DOES bound enum params, because naming a Clone-bounded declared type in a variant payload is ill-formed without the bound whatever the derive does. Read the two notes together before concluding an enum keeps bare params. Phantom-only params receive no bound. Callable-field structs keep bare item params under this trigger. ARITHMETIC CARRIERS NO LONGER DO, and this sentence is corrected in place rather than left standing: supplemental impl blocks were gated on impl_bodies being nonempty, which was ONE FLAG ENCODING TWO FACTS -- it stood in for the field-bound question AND kept the item header in agreement with its supplemental impl headers. Header bareness now derives from the well-formedness record, so GroupCompletion emits a BOUNDED header (pub struct GroupCompletion<M: Clone>) and its supplemental impls read the same record through one Bool, because Rust requires an impl's generics to satisfy the type's own bounds. Note the bound renders in the impl GENERIC LIST only and must be absent from the type reference -- one fact, two renderings. Not wired from target_derive_supplemental_generic_bound_contract."
-
-// QUARANTINED COMMENTARY, not data. This used to be
-// data trait_derive_emit_item_clone_bound_wf_propagation_note: String. Nothing reads
-// that row -- the only references to it were other comments and one refusal message --
-// so it was commentary carried as data, which gunbc.design_argument::source_annotations puts in // instead. The text is
-// kept verbatim below, including the correction this branch made to the sentence about
-// what a container or a derive(Clone) type owes its parameters.
-
-// SECOND, INDEPENDENT trigger for an item-level Clone bound, distinct from the derive/lowering trigger above
-// and NOT a widening of it: WELL-FORMEDNESS PROPAGATION. Naming a declared generic type G<A..> at all requires
-// satisfying G's own declared bounds, so if G's i-th parameter already carries `: Clone` and the i-th
-// argument's Clone impl requires P: Clone, then the item declaring that field is ill-formed without P: Clone
-// -- rustc E0277 at the field, before any derive is considered. This applies to STRUCTS AND ENUMS alike,
-// because it is a property of naming the type, not of deriving Clone for it; the rule note above correctly
-// scopes the DERIVE trigger to structs (derive emits per-impl bounds) and that scoping is unchanged here. The
-// two axes are grounded differently and can disagree: im::Vector<A> carries NO declaration bound (checked
-// against im-15.1.0 vector::Vector), so a container field is a derive-trigger fact only, while Boxed<T: Clone>
-// is a well-formedness fact that propagates through Nested<T> { boxed: Boxed<T> } and List<Boxed<T>> alike.
-// The requirement is a LEAST FIXPOINT over the declared-type graph (v1_clone_bounded_type_params), not a
-// one-field-shape-deep read: each round derives every declared generic type's bounded parameters from the
-// current approximation and stops when a round adds nothing, so a chain Boxed -> Nested -> TwoHop propagates
-// all the way and a recursive type (Cyclic<T> { self_ref: Cyclic<T>? }) saturates instead of diverging. The
-// derive trigger SEEDS the fixpoint (v1_clone_bound_seed_for_item, structs only, reusing
-// v1_item_type_param_needs_clone_bound_struct verbatim rather than restating it) and then propagates, because
-// Boxed<T: Clone> earns its bound from the derive trigger and Nested<T> { boxed: Boxed<T> } inherits it from
-// well-formedness. Two sub-predicates, deliberately separate because they answer different questions about the
-// same type expression: v1_type_expr_clone_impl_needs_param asks whether `tau: Clone` requires P: Clone -- and
-// the answer is each head's OWN Clone impl, not the head's arity: containers bound their element and declared
-// generic items bound per their declared bounds, so the walk descends through those, rather than reducing
-// the question to `P occurs in tau`. There is no heap-reference case in this predicate. An earlier revision
-// carried one (rows in extdeps.languages.rust.derive_contracts, read by a v1_type_expr_clone_unconditional_heap_reference
-// helper) and it was deleted as unreachable AND wrong: the corpus never authors Rc<...> in a field position,
-// and where it does try, the head is neither a container nor a declared type in the closure, which is the
-// UNDECIDABLE residue below and refuses by design -- a rule that recognised Rc by name would have pre-empted
-// that designed refusal, which is worse than answering nothing. See the measurement recorded in
-// gunbc.instruments.native_emission_controls heap_reference_carrier_cases. -- while
-// v1_type_expr_wf_needs_clone_param asks whether NAMING tau
-// requires it (only the argument positions the fixpoint has already bounded count), and there descending
-// through Rc is correct, because naming `Rc<ServedRoute<H>>` is ill-formed unless ServedRoute's own bound on H
-// is satisfied. The undecidable residue is answered by its own total function rather than fused into either
-// Bool: a type application whose head is neither a container nor a declared type in the closure has no
-// readable parameter list, so v1_type_expr_clone_undecided_head names it and the emit site refuses with
-// compile_error!. It is NOT silently treated as `no bound needed` and NOT widened to `bound everything` --
-// widening would zero the deficit's frequency by construction (gunbc.design_argument::fail_closed, absorbing fallback). Dead in
-// corpus as of this landing; kept as the fail-closed arm.
-
-// THIRD site for the SAME well-formedness trigger
-// (the well-formedness-propagation note quoted as comments above), applied to FN declarations rather
-// than item (struct/enum) declarations: naming a Clone-bounded declared type G<A..> in a fn's
-// value-param or return type is exactly as ill-formed as naming it in a field, so a fn generic
-// parameter P earns `: Clone` when v1_fn_param_wf_needs_clone finds it occupying a Clone-bounded
-// argument position of some declared type mentioned in a value param or the return type — reusing
-// v1_type_expr_wf_needs_clone_param verbatim against the same v1_clone_bounded_type_params fixpoint
-// (EmitGraphInfo.clone_bounded_type_params), not a second fixpoint or a restated predicate. This is
-// additive to, not a replacement for, the existing structural fn trigger
-// (v1_type_param_needs_clone_bound: bare-generic return or direct container-element usage) computed
-// in v1_generic_params_needing_clone_bound — the two triggers answer different questions
-// (usage-shape vs. naming-a-bounded-declared-type) and a fn param needing either earns the bound.
-// Enum/struct accessor impl blocks already inherit their item's bounded type_params string from
-// emit_type_params_from_clone_param_names at the struct/enum decl site, and the hand-written
-// supplemental impls take the same header list as a parameter (v1_item_header_bound_spellings), so
-// no separate IMPL-side derivation exists; the gap closed here is specifically
-// free FN declarations, whose type_params were computed independently of the item-level fixpoint.
-// Discovered live (not hypothetical) in deep-heron's honest regen of
-// dag/std/occurrence_binding.dag: occurrence_binding_from_candidates<N> names BindingOccurrence<N>
-// and BindingCandidate<N> (each well-formedness-bounded because their field ContainmentPath<N> is
-// FreeMonoid<N>-derive-bounded) at value-param position without the fn declaring N: Clone, and
-// OccurrenceBindingResult<N> at the return position — E0277 at both without this trigger.
-
 data trait_derive_emit_item_clone_bound_contract_fork_note: String = "MODEL-REALIZATION FORK (counted): supplemental generic bounds are also modeled at v2.std.compilers.target_model target_derive_supplemental_generic_bound_contract (trait_derive_supplemental_generic_bound_contract_test.dag) for target collection representation choices. That carrier has no consumer in v1 seed emit today; it is inhabited with cited upstream impl authorities (v2.extdeps.languages.rust) and consumed by the v2 translate path (v2.compiler.06_translate via target_derive_supplemental_generic_bound_contract_catalog_from_node). This v1 structural rule is a separate interim authority for generic struct item type-param bounds (bare field or direct container element) — an approximation of cited upstream requirements pending v2 emitter subsumption at that grain; dissolution re-grounds onto upstream impl requirements, not a mechanical lift of the same predicate — the two can disagree at the edges. PARTIALLY RE-GROUNDED (Row 1a, 2026-08-19): the DERIVE-facing half for FreeMonoid/im::Vector fields no longer approximates — v1_emit_struct_from_capability_table / v1_emit_enum_derives / v1_emit_enum_supplemental_impls consume extdeps.languages.rust.derive_contracts rust_vec_freemonoid_supplemental_generic_bound_rows (the same cited rows the v2 contract map folds), routing each row per trait_derive_emit_freemonoid_supplemental_note. The item-HEADER structural rule below remains the interim approximation; its dissolution condition is unchanged."
 
 data trait_derive_emit_fn_clone_bound_keyed_carrier_module_scaffold_note: String = "COUNTED SCAFFOLD (emit_fn_def module_path arm): std.keyed_row and std.keyed_roster generic fns emit Clone on every item generic because List<KeyedRow<..>> value-param type exprs reach emit as opaque containers — the element applied-type children are not readable in param_node_type_expr, so v1_fn_param_type_needs_clone_bound cannot derive K/V from rows: List<KeyedRow<K, V>> even though item-level KeyedRow<K: Clone, V: Clone> and the emitted bodies clone both fields. The override is module-scoped, not a seed widen: it does not change v1_generic_params_needing_clone_bound's per-param filter. Membership is the typed allowlist trait_derive_emit_fn_clone_bound_keyed_carrier_module_allowlist, enrolled DeclaredFrontier in gunbc.roster_registry — not gunbc.non_fold_residue (no wildcard-match site). Witness: regen --verify on std_keyed_row/std_keyed_roster without this arm drops V: Clone on keyed_row_find and drops all fn-level bounds on keyed_roster_build (compile errors on .value.clone())."
@@ -235,28 +159,6 @@ fn v1_repr_grounding_derive_elem_shape_for_ord_carrier(
   }
 }
 
-// USAGE-DERIVED derive selection, the second axis beside the SHAPE-derived rosters this module already
-// consulted. A record's structure says what it CAN derive; it cannot say what its USE demands, so a
-// type reaching a keyed-collection key position needed Eq + Hash that no shape classification would
-// ever produce — and std.trait_derive_shape could not even name Hash until this landed, which is why
-// the gap was structural rather than an oversight in the table. The requirement is one row,
-// map_key_required_derive_traits, grounded on im 15.1.0 HashMap<K, V> declaring K: Hash + Eq (the
-// container Map lowers to, via std.types container_template_algebra FinitelySupportedFunction).
-// v1_map_key_required_type_names computes the subject population as a LEAST FIXPOINT over the
-// declared-type graph, the same shape as the Clone-bound fixpoint above and for the same reason:
-// derive(Hash) on a record emits an impl requiring every FIELD type to be Hash, so a required type
-// propagates the requirement to every declared type its fields mention, and a recursive type saturates
-// instead of diverging. The union is append-only and idempotent (derive_traits_union), so a type
-// already deriving Eq from its shape roster gains only Hash and every type outside the population
-// emits byte-identical bytes. WHAT THIS DOES NOT DO, stated rather than implied: the seed reads type-
-// expression positions (declared fields, fn value params, fn return types, alias right-hand sides),
-// NOT inferred types of arbitrary expressions, so a map keyed by a type that appears in NO such
-// position is not discovered. That residue is loud, not silent — the emitted crate fails the same
-// rustc E0277 it fails today — and it is a may-miss, never a may-fabricate. NOT the Ord axis: Set
-// elements carry an Ord requirement answered today by refusing at the use site
-// (rust_btree_set_element_ord_eligible) rather than by propagating to the declaration; folding that
-// onto this fixpoint is the named next step and is deliberately not taken here, because it would move
-// emitted bytes for a population this change has not measured.
 fn v1_with_map_key_requirement(
   base: List<RustCapability>,
   map_key_required: Bool
@@ -268,16 +170,6 @@ fn v1_with_map_key_requirement(
   }
 }
 
-// The same three-state question as TypeResolutionVerdict, asked of one type expr.
-// The Absent arm of container_template_algebra used to answer "this is not a keyed
-// map" for a name it had no row for at all -- including a container spelling it did
-// not recognize, whose first child may well be a map key. KeyedMapUndecidable is
-// that state given a name of its own.
-//
-// The algebra lookup below deliberately keeps the FULL authored name rather than
-// the last segment: matching a leaf to REFUSE is conservative, but matching a leaf
-// to DECIDE would collapse a qualified spelling onto the kernel row and select the
-// wrong template. Refuse on the leaf, decide on the whole name.
 type KeyedMapVerdict
   = KeyedMap
   | NotKeyedMap
@@ -294,14 +186,6 @@ fn v1_type_expr_keyed_map_verdict(type_expr: Node, source_indices: Map<String, N
   }
 }
 
-// TWO ALGEBRA NAMES ANSWER "KEYED MAP" since the PartialFunction split, and both must be listed
-// here or the verdict silently inverts. `Map` used to resolve through `container_template_algebra`
-// to "PartialFunction"; it now resolves to "FinitelySupportedFunction", the finite half that
-// actually realizes as `im::HashMap<K, V>` and therefore actually imposes `K: Hash + Eq`. Testing
-// the old name alone would classify every `Map` field NotKeyedMap and drop the key derives that
-// `map_key_required_derive_traits` exists to add -- a silent loss of a required bound, not a
-// diagnostic. `PartialFunction` stays in the test because a declaration may now name the open
-// carrier directly, and a keyed lookup is what both carriers are for.
 fn v1_keyed_map_verdict_from_algebra(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> KeyedMapVerdict {
   match container_template_algebra(name: authored_name_at(source_indices: source_indices, node: type_expr)) {
     Present { value: algebra } =>
@@ -356,13 +240,6 @@ fn v1_type_expr_declared_identity(
   }
 }
 
-// THE MAP-KEY REQUIREMENT OF A REFERENCE THE INDEX CANNOT PIN TO ONE DECLARATION goes to EVERY
-// declarer of the leaf. That is what the leaf-keyed set did for every reference: the requirement was
-// recorded under the leaf and each same-leaf declaration read it at its own emit site, so this arm
-// preserves the emitted derives rather than choosing a new answer. It over-derives Eq + Hash on a
-// declaration that is not the key (rustc refuses a declaration that cannot derive them) and never
-// under-derives on the one that is. It is the spelling arm's interim answer and dissolves with it
-// (v1.compiler.infer_emit_info type_decl_reference_interim_arms_dissolve_on).
 fn v1_type_expr_map_key_declared_identities(
   type_expr: Node,
   type_decl_items: TypeDeclIndex,
@@ -461,13 +338,6 @@ fn v1_map_key_fixpoint_loop(
   }
 }
 
-// extra_seed_names is the fixpoint's declared complement to the type-expression-position scan
-// above: a caller-supplied population of names known to reach a map-key position OUTSIDE any
-// .dag field/signature type expression (the residue the comment above names as loud-not-silent).
-// Each name is seeded exactly like a scan-discovered one — same fixpoint, same propagation, same
-// derive_traits_union — so it is not a derive override, it is an additional root the same closed
-// computation grows from. An unknown-to-this-corpus name is silently dropped by
-// v1_map_key_round_add's declared-type guard inside the fixpoint loop, never inserted bare.
 fn v1_map_key_required_type_names(
   seed_type_exprs: List<Node>,
   extra_seed_names: List<String>,
@@ -498,40 +368,6 @@ fn v1_map_key_required_type_names(
     source_indices: source_indices
   )
 }
-
-// ROW 1a (materialization_carriers board): a derive-only generic item whose only Clone-requiring
-// surface is a FreeMonoid<P> field (realized im::Vector<P>, whose
-// Debug/PartialEq/Serialize/Deserialize impls are each conditional on the element being Clone)
-// previously either derived with an unsatisfiable per-impl obligation (E0277/E0369 at the derive)
-// or bounded the whole item header — both wrong: the bound belongs on specific IMPLS, not the
-// declaration (loyal-raven review 43338). Realization here, consuming the dag-rooted single
-// authority extdeps.languages.rust.derive_contracts
-// rust_vec_freemonoid_supplemental_generic_bound_rows (NEVER a literal trait list in this module —
-// coordinating-session ruling, smart-ram-730 (a session, not the operator) 2026-08-19): the item
-// header stays BARE; rows routed FreeMonoidHandWrittenImpl (Debug, PartialEq — std derives cannot
-// carry a bound override) leave the derive list and are realized as hand-written impls whose
-// headers union the trait's own structural requirement with the row's supplemental requirement
-// (impl<P: Clone + std::fmt::Debug> — a header carrying ONLY the supplemental bound would not
-// compile, since the impl body formats/compares the field). The Debug half must be PATH-QUALIFIED
-// and this is measured, not stylistic: the name `Debug` in the Rust prelude is the DERIVE MACRO,
-// and the trait std::fmt::Debug is not in the prelude at all, so a bound spelled `T: Debug` in an
-// emitted module resolves to the macro and rustc refuses with E0404 expected trait, found derive
-// macro `Debug` — three sites on the live materialization_carriers closure when this was briefly
-// spelled bare. Clone and PartialEq are genuinely prelude TRAITS and stay bare.; rows routed
-// FreeMonoidSerdeBoundAttr (Serialize, Deserialize) stay derived with a #[serde(bound(..))]
-// override naming every item generic param, supplemental-bound params carrying the row's
-// requirement. The route split is realization knowledge (which Rust derive grammar admits a bound
-// override) and lives here; the FACTS (which trait needs which supplemental bound, cited to
-// im-15.1.0) live only in the shared rows. A row whose derive_trait this realization cannot route
-// REFUSES via compile_error (typed, located), never skips. The oracle witness (originally PR #8525,
-// corrected at c7172307 after this lane reported its non-compiling `impl<T: Clone>` headers and
-// unqualified serde bound names) independently derives the same shapes from im's impl signatures
-// and serde's bound-string scoping: bound-union headers with bare prelude spellings,
-// serde::-qualified bound strings. Companion header facts: the struct path keys bareness on
-// impl_bodies being nonempty (existing rule: supplemental-impl items keep bare params); enums were
-// already bare under the derive trigger. Dissolution: same as
-// trait_derive_emit_item_clone_bound_contract_fork_dissolve_on (v2 emitter subsumption at this
-// grain).
 
 type V1FreeMonoidSupplementalRoute
   = FreeMonoidHandWrittenImpl
@@ -573,21 +409,6 @@ fn v1_freemonoid_element_params(
   type_decl_items: TypeDeclIndex,
   source_indices: Map<String, NewlineIndex>
 ) -> List<String> {
-  // The ELEMENT test is the carrier's REQUIREMENT, not an appearance walk. Every row in
-  // rust_vec_freemonoid_supplemental_generic_bound_rows requires Clone OF THE ELEMENT TYPE, so the
-  // question is whether the element type's own Clone impl asks that of the parameter -- which is
-  // exactly what v1_type_expr_clone_impl_needs_param answers, over the same rows the v2 target-model
-  // contract map reads. The test here used to ask whether the parameter merely OCCURRED inside the
-  // element type, a different question with a wider answer. In the product that broke, the authored
-  // field is extdeps.http.server `ServedRouteTable<H> { routes: List<ServedRoute<H>> }`: the element
-  // this walk sees is the DECLARED type `ServedRoute<H>` (the `Rc<Vec<Rc<...>>>` wrapping is the
-  // renderer's lowering, which happens after this walk and never reaches it), and ServedRoute declares
-  // no bound of its own, so H owes nothing. The appearance walk said it did, `H: Clone` landed in the
-  // serde bound and in the hand-written Debug and PartialEq impl headers, and the generic enum carrying
-  // that struct in a variant payload derives with serde's DEFAULT bound, so the emitted crate refused:
-  // 5x E0277 plus 1x E0369 in v2-emitted-policy-unit-4 of
-  // gunbc.auth.approval_device_crypto_serve at main 70e952cbfbc8. Nothing here involves a heap reference:
-  // the element is what the source declares, and the Rc the emitted Rust shows is added afterwards.
   generic_param_names |> filter(p =>
     field_type_exprs |> any(te =>
       v1_type_expr_is_free_monoid_carrier(type_expr: te, source_indices: source_indices)
@@ -602,12 +423,6 @@ fn v1_freemonoid_element_params(
   )
 }
 
-// WHICH SPELLINGS ARE THE FREE-MONOID CARRIER is std.algebra's roster (container_template_algebra),
-// not this module's literal. The test used to read `== "FreeMonoid"`, so a payload written `List<K>`
-// (the alias every authored module spells) was never routed to the hand-written Debug/PartialEq
-// impls: a generic enum such as std.observation_completeness ObservationCompleteness<K> kept the
-// derive, whose bound is `K: Debug` while im::Vector<K> needs `K: Clone` (rustc E0277 at the variant
-// field). Same shape as v1_keyed_map_verdict_from_algebra, which already asks the roster.
 fn v1_type_expr_is_free_monoid_carrier(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   match container_template_algebra(name: authored_name_at(source_indices: source_indices, node: type_expr)) {
     Present { value: algebra } => algebra == "FreeMonoid"
@@ -628,18 +443,6 @@ fn v1_freemonoid_supplemental_bound_spelling() -> String {
     |> join(separator: " + ")
 }
 
-// THE ITEM HEADER'S BOUNDS ARE PART OF EVERY HAND-WRITTEN IMPL HEADER FOR THAT ITEM. Rust requires
-// an impl's generics to satisfy the bounds the type itself declares, so `struct S<C: Clone, P>` with
-// `impl<C: Debug, P: Ord + Debug> Debug for S<C, P>` is ill-formed at `S<C, P>` (E0277) whatever the
-// impl body does. A derive never meets this: the macro copies the declaration's own bounds onto the
-// impl it writes. A hand-written impl replaces the macro, so it owes the same copy -- and the copy
-// is taken from the ONE header decision the item's declaration printed
-// (v1.compiler.emit_rust emit_item_header_clone_param_names), never re-derived here, so the two
-// headers cannot disagree. The trait's own requirement (the supplemental row and the structural
-// spelling) is unioned on top, deduplicated because a FreeMonoid row and the header may both say
-// Clone. Receipt: std.authorization_profile PublicationContext<C: Clone, P> and
-// DisclosureRequest<P: Clone, R: Clone, F: Clone, C: Clone, E: Clone>, whose Set-propagated Debug
-// and PartialEq impls emitted without the header bounds.
 fn v1_item_header_bound_spellings(param_name: String, header_clone_param_names: List<String>) -> List<String> {
   if header_clone_param_names |> any(h => h == param_name) { ["Clone"] } else { [] }
 }
@@ -708,41 +511,6 @@ fn v1_freemonoid_serde_bound_attr(
   )
 }
 
-// ROOT A, Ord half (E0277 root-partition adhoc-a407cd3d-840): std.authorization_profile
-// AudienceSet's EnumeratedAudience { members: Set<P> } realizes Set<P> as im::OrdSet<P>, aliased
-// `as BTreeSet` in every emitted use statement -- NOT std::collections::BTreeSet, corrected
-// 2026-08-21 after a first pass of this lane cited the std/serde-for-std authorities and left 16 of
-// the true P: Ord sites open under rustc (docs/probes/curated_cargo_probe_one.sh, not
-// gunbc-compile-clean, is what caught it -- gunbc.design_argument::fail_closed's 'a typecheck and a grep are not
-// consumers'). Verified against the vendored im-15.1.0 source: OrdSet's own Debug and PartialEq
-// impls (src/ord/set.rs#937, #844) are each conditional on P: Ord alone; its Serialize and
-// Deserialize impls (src/ser.rs#134, #125) are each conditional on BOTH P: Ord and P: Clone; Clone
-// itself is unconditional (set.rs#830, no row). The FreeMonoid apparatus above is a Clone-shaped
-// fork (three Clone-only triggers named in trait_derive_emit_item_clone_bound_contract_fork_note)
-// that structurally cannot emit P: Ord, so this lane consumes the dag-rooted single authority
-// extdeps.languages.rust.derive_contracts rust_btree_set_supplemental_generic_bound_rows (NEVER a
-// literal trait list in this module, same discipline as the FreeMonoid rows) rather than adding a
-// second Clone-shaped item-header fixpoint: the item header and the #[derive(...)] trait list
-// membership are UNCHANGED (P: Ord never unions onto AudienceSet<P>'s own declaration), but
-// per-trait ROUTING now mirrors the FreeMonoid split exactly, reusing v1_freemonoid_row_route
-// rather than a second copy of the same two-way split: Debug and PartialEq leave the derive list
-// and are realized as hand-written impls whose headers union the trait's own structural requirement
-// with the row's per-derive_trait Ord requirement ONLY (never Clone -- the discriminating control
-// this lane names explicitly: a type whose Debug impl needs Ord but whose construction does not
-// need Clone -- correct output bounds the DERIVE, not the type, and NOT every row's required trait
-// unioned together, which would over-bound Debug/PartialEq with Clone they do not need); Serialize
-// and Deserialize stay derived with a combined #[serde(bound(serialize = .., deserialize = ..))]
-// override naming every item generic param, Set-affected params carrying Ord + Clone in both
-// clauses (mirroring v1_freemonoid_serde_bound_attr, not a deserialize-only attribute). A row this
-// realization cannot route, or a Set-affected param whose trait list omits a routed trait, REFUSES
-// via compile_error (typed, located), never skips. Scoped to the enum derive path
-// (v1_emit_enum_derives / v1_emit_enum_supplemental_impls) because that is AudienceSet's actual
-// shape and the only exercised Set<P> generic field in the corpus (verified: the sole generic
-// Set<P> field in dag/std/authorization_profile.dag); no struct in the corpus carries a generic
-// Set<P> field today, so struct-side wiring would be speculative. Dissolution: same as
-// trait_derive_emit_item_clone_bound_contract_fork_dissolve_on (v2 emitter subsumption at this
-// grain).
-
 fn v1_set_element_params(
   generic_param_names: List<String>,
   field_type_exprs: List<Node>,
@@ -756,20 +524,6 @@ fn v1_set_element_params(
   )
 }
 
-// Set<T> is FinitePowerSet<T> by alias (std.types), and BOTH spellings lower to the target's
-// OrdSet/BTreeSet realization -- one carrier, one Rust type (gunbc.design_argument::single_authority: the declared shape and the
-// realized shape are the same carrier, "not two, and the emitter never asks which to use"). A payload of
-// either spelling therefore owes its element generic the container's own bounds, Ord + Clone, exactly as the
-// `Set` spelling does. The renderer's carrier predicate is the authority for the algebra, the roster is the
-// authority for which spellings name it, and neither is a literal here.
-// The conjunct this used to carry -- node_is_collection, the ALIAS roster -- is what #15512 added to keep the
-// canonical spelling out, because at that point the renderer still emitted the structural record for it and a
-// bound would have been owed for a type that was not a container. That premise is gone: closing the renderer
-// fork (04_types node_is_finite_power_set_algebra_spelling) makes the spelling and the bound ONE decision, and
-// the control #15512 pinned on the old premise (control_forward_power_over_opaque, a fn over a
-// canonical-spelled NON-Ord element) is a refusal now, not a pass. The free-monoid carrier never carried the
-// conjunct, which is why a `FreeMonoid<K>` payload paid its Clone on arrival and the finite carrier did not.
-// Tracked by gunbc.recurring_failure_mode emitter_element_container_lowering_is_keyed_by_leaf_spelling.
 fn v1_type_expr_is_finite_power_set_carrier(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   (type_expr.children |> count) > 0 && node_is_finite_power_set_algebra_spelling(n: type_expr, source_indices: source_indices)
 }
@@ -1058,37 +812,6 @@ fn v1_set_enum_partial_eq_impl(
   )
 }
 
-// ROOT A, Ord half, TRANSITIVE CASE (E0277 root-partition adhoc-a407cd3d-840, PR #8770, corrected
-// 2026-08-21 after parent-session review found the well-formedness-header approach it started from
-// would re-open trait_derive_emit_set_ord_supplemental_note's own deliberate scoping):
-// std.authorization_profile PublicationContext<C, P> { audience: AudienceSet<P>, context: C } does
-// not itself carry a direct Set<P> field -- it names AudienceSet<P>, a declared coproduct whose OWN
-// field is Set<P>. The requirement is real (AudienceSet<P>'s hand-written Debug/PartialEq impls
-// above are literally P: Ord, so a PublicationContext<C, P> Debug/PartialEq impl calling
-// .field("audience", &self.audience) needs the same P: Ord to typecheck) but it propagates through
-// one field's declared-type reference rather than sitting on this item's own field directly. The
-// routing decision this note records: the propagated requirement stays in per-derive-impl
-// vocabulary exactly like the direct case -- PublicationContext's own header/declaration and its
-// #[derive(...)] trait list membership are UNCHANGED, never a second Clone-shaped item-header
-// fixpoint (v1_bound_seed_for_item / v1_bounded_type_params, drafted then discarded in this PR's
-// own predecessor commit, would have put P: Ord on every item header reachable from a Set-affected
-// declared type, re-opening exactly the over-bounding trait_derive_emit_set_ord_supplemental_note
-// already rejected for the direct case). v1_item_ord_propagated_param_names computes, for a
-// consuming item's own generic params, whether that param is passed positionally into a field
-// naming a declared type (looked up via type_decl_items) whose OWN generic slot at that position is
-// itself Set-affected (v1_item_own_set_affected_param_names) -- one hop, matching the one hop this
-// corpus actually exercises (PublicationContext -> AudienceSet); no phantom-slot skipping is needed
-// because the FreeMonoid/Clone well-formedness fixpoint's phantom carve-out answers a different
-// question (does an unused param still need a bound at all) that does not arise here. A propagated
-// param routes through the same v1_set_* hand-written-impl / serde-bound-attr machinery as a direct
-// Set<P> field (v1_set_filter_hand_written, v1_set_unroutable_row_refusal,
-// v1_set_serde_bound_attr_for_traits, rust_btree_set_supplemental_generic_bound_rows) -- no
-// duplicate rows, no duplicate routing table. Scoped to the struct path
-// (v1_emit_struct_from_capability_table) because PublicationContext is a struct; the enum path's
-// direct-field case (v1_emit_enum_derives / v1_emit_enum_supplemental_impls) is untouched.
-// Dissolution: same as trait_derive_emit_set_ord_supplemental_note (v2 emitter subsumption at this
-// grain).
-
 fn v1_item_own_set_affected_param_names(
   item: Node,
   source_indices: Map<String, NewlineIndex>,
@@ -1175,16 +898,6 @@ fn v1_item_ord_propagated_param_names(
   )
 }
 
-// A FN GENERIC IN ELEMENT POSITION OF A SET CARRIES THE SET ROWS' REQUIREMENTS, read from the
-// SIGNATURE exactly as the keyed-map rule reads a key generic (v1_fn_signature_map_key_param_names
-// in v1.compiler.emit_rust): Set<P> realizes as im::OrdSet<P>, whose every bridge
-// (v1_rt::rc_set_union, rc_set_insert) and whose own PartialEq are conditional on `P: Ord`, so a
-// fn over the element that emitted only `P: Clone` refused at each of them -- E0277 `P: Ord` and
-// E0369 on `==` at std.authorization_profile audience_subset / audience_join. Both reaches the
-// item path already recognises are asked, and nothing wider: a parameter or return type that IS
-// Set<P> (v1_set_element_params), and one that names a declared type whose slot is Set-affected
-// (v1_item_ord_propagated_param_names, the one hop AudienceSet<P> takes). The traits are the rows'
-// own (rust_btree_set_supplemental_generic_bound_rows), never a literal list here.
 fn v1_set_element_bound_spellings() -> List<String> {
   unique_strings(items: rust_btree_set_supplemental_generic_bound_rows |> map(row => rust_trait_derive_spelling(row.required)))
 }
@@ -1249,12 +962,6 @@ fn v1_set_struct_partial_eq_impl(
   )
 }
 
-// THE ONE PLACE THE STRUCT CONSTRUCTION CONTRACT IS APPLIED. Every struct-derive site
-// in this module routes its base roster through these two functions, so "what does a
-// confined-construction record derive" is answered once rather than at each arm.
-// `deserialize_forbidden` arrives as a fact derived from declarations -- the type's own
-// `sole_constructor` property, or its reaching a carrier that carries one -- so no type
-// NAME is in scope here for a spelling roster to be written against.
 fn v1_record_derive_traits_heap_for_construction(deserialize_forbidden: Bool) -> List<RustCapability> {
   rust_traits_for_construction_contract(traits: record_derive_traits_heap(), deserialize_forbidden: deserialize_forbidden)
 }
@@ -1295,23 +1002,6 @@ fn v1_emit_struct_derives(
   }
 }
 
-// A coproduct reaching a function value is exactly as underivable as a product reaching one, and
-// for the same reason: a fn field implements neither Serialize nor Deserialize nor Debug. This
-// arm mirrors v1_emit_struct_derives rather than restating a second rule -- same predicate, same
-// narrow trait set, same map-key refusal -- because the question ("does this type reach a
-// function value") is one question about a declaration, not two questions about two connectives.
-// Before this parameter existed the enum path could not ask it at all, so an enum whose variant
-// payload reached a fn derived the full serde set: 34 of the 100 E0277 measured on 03_ingest sat
-// at such sites, against 25 at struct sites, so the coproduct half was the LARGER half of that
-// root. Specimen: `ViaEnum = HasInner { held: Inner } | Empty` with `Inner { apply: fn(..) }`.
-//
-// ARM ORDER IS LOAD-BEARING, not stylistic, and the constraint lives in the interaction between
-// two arms rather than in either one -- so nothing structural signals it at the second arm's site.
-// A coproduct reaching a function value derives Clone and nothing else, so it has no serde macro
-// left to consume a serde ATTRIBUTE. The freemonoid arm emits `#[serde(bound = ..)]`; reached
-// first on a fn-bearing coproduct it would orphan that attribute into "cannot find attribute
-// serde in this scope" -- trading one error class for another rather than removing it, which is
-// the class this predicate exists to close. has_fn_fields therefore dominates and returns early.
 fn v1_emit_enum_derives(
   children: List<Node>,
   has_fn_fields: Bool,
@@ -1836,20 +1526,6 @@ fn v1_generic_params_needing_clone_bound(
   )
 }
 
-// A function that RETURNS an arrow realizes as `Rc::new(move |x| ..)` and clones what that
-// closure forwards (`f(x.clone())`, `left.clone()`). The structural Clone rules read what a
-// VALUE PARAM IS; this obligation comes from what the realization DOES, gated on the return
-// being an arrow for the same reason the `'static` gate in emit_rust_param_type is.
-//
-// EARLIEST UNJUSTIFIED BOUNDARY (gunbc.design_argument::earliest_unjustified_boundary): the predicate used to inspect only arrow-typed
-// VALUE PARAMETERS. That covers `compose<A,B,C>(f: fn(A)->B, g: fn(B)->C) -> fn(A)->C`, where
-// A/B/C occupy those parameters. It misses a generic that occupies only the RETURNED ARROW's
-// domain -- std.key_relation keyed_resource_subject_value_eq<M,..> -> fn(M, M) -> Bool, whose
-// value param is KeyedResourceRelation<..M..> (callable-field, so M is phantom on the surface
-// walk) while the emitted body clones the closure args of type M (rustc E0599). The same helper
-// already reads arrow `.params`; applying it to `ret` as well is the missing conjunct, not a
-// second derivation. Callers still inherit via v1_call_forwarding_clone_bound_param_names and
-// never re-derive at the call site.
 fn v1_generic_param_cloned_by_returned_closure(param_name: String, value_params: List<Node>, ret: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   (ret.params |> count) > 0
     && (
@@ -1876,16 +1552,6 @@ fn v1_arrow_type_expr_mentions_param(param_name: String, type_expr: Node, source
   }
 }
 
-// WHY THE ROSTER READ IS JOINED WITH THE REALIZATION PREDICATE HERE. `is_container_type` reads the
-// arity roster, and `algebra.dag`'s `arity_row_is_alias_spellings_only_reason` keeps the canonical
-// spelling of every carrier OUT of that roster on purpose -- which is right for arity lookup by ALIAS
-// and wrong for this question. This arm asks "does `tau: Clone` require `P: Clone`, because tau is a
-// container over P", and `im::OrdSet<A>`'s `Clone` impl bounds `A` whether the field was written
-// `Set<K>` or `FinitePowerSet<K>`: the bound follows the realized shape, not the spelling, exactly as
-// `rust_btree_set_supplemental_generic_bound_rows` already answers for the Ord half (#15512 gave the
-// free-monoid spelling the same treatment). Leaving the roster read alone here is what made a
-// canonical-spelled payload emit `PartialEq` over `Rc<BTreeSet<K>>` without `K: Clone` in the item or
-// impl headers -- E0277 at the field, with the alias spelling green beside it.
 fn v1_field_type_expr_needs_clone_bound_for_param_narrow(
   param_name: String,
   type_expr: Node,
@@ -2146,25 +1812,6 @@ fn v1_declared_arg_positions_need_clone_param(
   }
 }
 
-// A callable type expression carries its component types OFF the children list: parse builds it as
-// Node { name: "Callable", children: [], connective: Arrow, params: <argument params>, inferred:
-// <return type> }, so every walk that recurses through `.children` sees a leaf. That is why the
-// well-formedness fixpoint below could not see `fn(OrderedClosedInterval<T>) -> R`: the field is a
-// Callable, the Callable has no children, and the walk returned false before ever reaching the
-// declared type named inside it.
-//
-// The components are real type positions, not an encoding detail: an arrow realizes in Rust as
-// `Rc<dyn Fn(A) -> R>` (render_rust_type / callable_type_template), and naming a Clone-bounded
-// declared type at A or R is exactly as ill-formed as naming it at a bare field -- rustc E0277 at
-// the field, before any derive is considered, which is the same trigger
-// well-formedness-propagation note (the // block above v1_type_expr_wf_needs_clone_param) already states
-//
-// This yields the components for the WELL-FORMEDNESS walk only, deliberately not for the
-// clone-IMPL walk (v1_type_expr_clone_impl_needs_param): `Rc<dyn Fn(A) -> R>: Clone` is satisfied
-// by Rc alone and requires nothing of A or R, so descending there would bound parameters that no
-// impl needs. A spurious bound is not free -- it tightens the emitted signature and breaks every
-// caller instantiating with a non-Clone argument -- so the two walks stay split on the fact they
-// answer, exactly as the two sub-predicates already are.
 fn v1_callable_argument_and_return_type_exprs(type_expr: Node) -> List<Node> {
   concat(
     [resolved_type(n: type_expr)],
@@ -2220,26 +1867,6 @@ fn v1_type_expr_wf_needs_clone_param(
   }
 }
 
-// Threads declaration identity into the field-type-expression walk so a type ALIAS's right-hand
-// side is followed exactly as far as the emitter renders it structurally, per
-// map_key_alias_hop_gap_note's DISSOLVE-ON: the alias arm below fires only when the alias's own
-// (dag_name, decl_file) resolves to no Rust checkpoint (lookup_checkpoint == Absent), meaning the
-// emitter has no native realization for it and renders its declared structure. `type Hash =
-// Fnv1a64Structural` in v2.std.node has no checkpoint row, so its RHS is the walk's one field type
-// expression and the map-key fixpoint reaches Fnv1a64Structural. std.integer's `type Int =
-// NonNegative { n: Nat } | Negative { pred: Nat }` and std.nat's `type Nat = Zero | Succ { prev: Nat }` DO have
-// checkpoint rows (they realize as i64), so lookup_checkpoint returns Present and the arm below
-// contributes nothing for them -- the measured false positive (AbelianGroup/CommutativeSemiring at
-// map-key position) that sank the earlier attempt never recurs, because the gate is keyed on
-// realization, not on 'is this a bare alias'. Safe to fold into the single shared
-// v1_item_field_type_exprs rather than a map-key-only variant: is_leaf_type_item requires
-// params.count == 0, so no alias item is ever a member of v1_generic_declared_type_names (params >
-// 0), and every OTHER caller of this function (the clone-bound wf/impl fixpoints) is seeded
-// exclusively from that generic-only population -- the alias arm is therefore dead code on every
-// path except the map-key propagation this note exists for, and reusing one function keeps the
-// field-type-expression authority single (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority) instead of forking a second copy that
-// could drift.
-
 fn v1_item_alias_hop_type_exprs(item: Node, source_indices: Map<String, NewlineIndex>, declaring_module: String) -> List<Node> {
   if is_type_alias_item(item: item, source_indices: source_indices) {
     let dag_name = authored_name_at(source_indices: source_indices, node: item)
@@ -2262,24 +1889,6 @@ fn v1_item_field_type_exprs(item: Node, source_indices: Map<String, NewlineIndex
   }
 }
 
-// THE DESCENT IS SCOPED TO ITEM FIELDS, AND THAT SCOPE IS MEASURED RATHER THAN ASSUMED.
-//
-// An earlier revision of this change put the callable descent inside
-// v1_type_expr_wf_needs_clone_param itself, which is shared with the FN-level trigger
-// (v1_fn_param_wf_needs_clone). That over-bounded: measured on the fixture
-// `fn sig_only<A, B>(lookup: fn(A) -> CacheProbe<B>, ...)`, the emitted signature became
-// `<A, B: Clone>` from the SIGNATURE ALONE (the body is irrelevant -- confirmed by a variant whose
-// body never calls anything), while `CacheProbe<B>` itself emits BARE. Naming a type whose own
-// declaration prints no bound is well-formed for every B, so that bound was spurious -- and a
-// spurious bound is not free: it refuses every caller instantiating B with a non-Clone type.
-//
-// The asymmetry is the one clone_impl_required_type_params_note already records: an ENUM may carry
-// a parameter in the well-formedness record while its DECLARATION correctly prints bare, because
-// derive supplies the bound per-impl. At a struct FIELD that distinction does not arise the same
-// way -- the field's own declaration is what must be well-formed -- so the descent belongs here and
-// not in the shared predicate. It was caught by test.claim.trait_bound_witness
-// `call_forwarding_scope_excludes_match_wrapped_body`, the FN-level trigger's own declared-boundary
-// negative control, doing exactly the job a converse control exists to do.
 fn v1_item_field_type_expr_wf_needs_clone_param(
   param_name: String,
   type_expr: Node,
@@ -2353,16 +1962,6 @@ fn v1_fn_param_wf_needs_clone(
   )
 }
 
-// THE REFUSAL FOR A REFERENCE NO ARM RESOLVES. v1.compiler.infer_emit_info
-// resolve_type_decl_reference answers TypeDeclLeafAmbiguous when a reference carries no declaration
-// identity, is not itself a declaration node, and spells a leaf two modules of the closure declare.
-// The Bool predicates in this module have no refusal of their own and answer that arm as they
-// answer a type with no corpus declaration, which would be a guess if anything were emitted from
-// it. Nothing is: every type position those predicates are handed belongs to an item's fields, a
-// function's signature or a data row's annotation, and v1.compiler.emit_rust asks this walk about
-// that whole position set FIRST and emits compile_error! in place of the item
-// (emit_item_clone_bound_refusal, emit_fn_def, emit_data_def). Empty means every reference in the
-// walk resolved, is a kernel spelling, or names no declared type.
 fn v1_type_expr_ambiguous_declared_head(
   type_expr: Node,
   type_decl_items: TypeDeclIndex,
@@ -2573,18 +2172,6 @@ fn v1_clone_bounded_type_params(
   )
 }
 
-data clone_impl_required_type_params_note: String = "THE SECOND RECORD, and the reason there must be two. v1_clone_bounded_type_params answers 'does naming G<A..> require P: Clone' — well-formedness, which is what a DECLARATION must print, because naming an ill-formed type is an error whether or not you clone. This one answers 'does CLONING G<A..> require P: Clone' — the derive-impl fact, because derive(Clone) on G emits impl<P: Clone> Clone for G<P>.
-
-They differ exactly on generic coproducts. An enum's declaration must NOT print a bound it earns from derive (derive supplies it per-impl, and w_coproduct_bare_payload_param_stays_bare pins that), while a CONSUMER cloning that enum must still be told the parameter is required. One map cannot hold both answers: seeding coproducts into the declaration record would print spurious enum bounds, and not seeding them anywhere leaves consumers with nothing to propagate from. So the seed differs and the fixpoint is shared.
-
-WHY THE GAP WAS INVISIBLE. The two axes have complementary blind spots. v1_type_expr_wf_needs_clone_param opens on a zero-children test, so well-formedness structurally cannot bound a BARE parameter — it only fires on a parameter occupying an argument position of an already-bounded declared type. The seed exists to cover the bare case and was switched off for coproducts. A generic coproduct with a bare payload fell between them and was bounded by nothing. Neither predicate is wrong read alone; the defect is the relation.
-
-MEASURED, at distinct-site grain over eleven entries. 142 A-class sites, of which 104 are fn signatures and only 6 are type declarations — so this is a fn-bound defect, not a declaration one. Thirteen signatures fail PARTIALLY, and they discriminate the mechanism: fold_list<T, A: Clone> misses T via Rc<im::Vector<T>>, resolve_probe<A: Clone, B> misses B via CacheProbe<B>, reconcile_grounded<A: Clone, R, E> misses R via ShowEffectiveRead<R>. Every parameter that earned its bound flows through a carrier that has one; every parameter that missed flows through a carrier that has none.
-
-WHY NO USAGE GATE. Bounding a fn that names Outcome<T> and never clones it would fabricate a requirement, since enum Outcome<T> declares no bound and the well-formedness justification does not transfer. Measured over the 03_ingest closure: of 21 generic fns taking one of these carriers in PARAMETER position, 21 clone that parameter. Zero would be spuriously bounded. The proxy is exact rather than approximate — derive emits impl<T: Clone>, so cloning the carrier IS the obligation. The one fn with no clone in its body has the carrier in return position only. A usage gate is therefore a later refinement, not a prerequisite; re-open it if the return-position population grows.
-
-NOT CLOSED BY THIS: a carrier whose declaration is UPSTREAM. im::Vector<T> has no corpus declaration to seed from, so its Clone requirement must come from the target API's own impl requirements — trait_derive_emit_item_clone_bound_contract_fork_note, whose dissolution is that grounding. Of A's 64 generic-receiver sites, 30 are im::Vector and stay standing."
-
 fn v1_clone_impl_seed_for_item(
   round: CloneBoundRound,
   type_name: String,
@@ -2645,11 +2232,6 @@ fn v1_item_clone_bounded_param_names(
   }
 }
 
-// Trait-agnostic renderer: one axis, keyed on the trait names a param has earned, so a param
-// earning two derivations renders `K: Clone + PartialEq` and a THIRD trait later is a row in the
-// caller's map rather than another parameter on this signature (DESIGN S2 -- model the concept
-// once, derive every use). The trait was previously a hardcoded literal here, which is why adding
-// equality needed this generalization rather than a second renderer beside it.
 fn v1_emit_type_params_with_bounds(
   params: List<Node>,
   bounds_by_param: Map<String, List<String>>,
@@ -2674,38 +2256,6 @@ fn v1_emit_type_params_with_bounds(
   }
 }
 
-// Adapter retained at its ORIGINAL signature on purpose: emit_type_params_from_clone_param_names
-// calls it, and that caller is out of scope for this lane, so generalizing in place would have
-// forced an edit there. Output is byte-identical to the literal it replaces --
-// concat(pascal, ": ", ["Clone"] |> join(" + ")) is concat(pascal, ": Clone").
-// THE SPLIT `has_fn_fields` OWED, and the carrier that triggered it.
-//
-// The header-bareness note in v1.compiler.emit_rust (emit_type_def_from_connective) declared this
-// exact next-rung trigger: "the first carrier with a callable field that ALSO names a
-// well-formedness-bounded declared type". std.interval IntervalConstructionFold<T, R>, whose field
-// is `fn(OrderedClosedInterval<T>) -> R` against a T-Clone-bounded OrderedClosedInterval, is that
-// carrier -- so the population the note measured as EMPTY is empty no longer, and the deferral it
-// priced against a zero benefit has expired on its own stated terms.
-//
-// `has_fn_fields` answers two questions at once. For the DERIVE half it is a real discriminator:
-// a derive emits PER-IMPL bounds, so `Monoid<T> { identity: T }` needs no header bound and
-// suppressing it is correct. For the WELL-FORMEDNESS half it has no authority at all -- naming a
-// declared type whose parameters are bounded is ill-formed whatever the struct derives, and a
-// callable field names its argument and return types exactly as a plain field does
-// (`Rc<dyn Fn(OrderedClosedInterval<T>) -> R>` is ill-formed without `T: Clone`).
-//
-// This subtracts the item's OWN derive-seed contribution from the record and keeps the propagated
-// remainder. It is a subtraction rather than a second fixpoint because propagation must still see
-// every OTHER item's seed -- OrderedClosedInterval earns its bound from its own bare `low: T`
-// field, and a WF-only fixpoint with no seeds anywhere would have nothing to propagate FROM.
-// THE FN-FIELD HEADER PRINTS THE WELL-FORMEDNESS BOUNDS, ASKED DIRECTLY. An fn-field item carries
-// a supplemental Clone impl, so the header owes no bound for CLONING a bare `expected: A` -- but it
-// still owes every bound a FIELD'S DECLARED TYPE demands to be nameable at all. The earlier form
-// subtracted the seed-needed parameters from the bounded set, which removed `A` from
-// `FalsificationReceipt<Subj, A>` even though its field `divergence: ValueDiff<A>` names a type
-// declared `<A: Clone>` (E0277 at v2.std.test_claim_falsification). Set difference conflated the
-// two obligations; the well-formedness predicate is the single authority for the header and is
-// asked per parameter.
 fn v1_item_wf_propagated_clone_bounded_param_names(
   item_identity: String,
   item: Node,
@@ -2730,18 +2280,6 @@ fn v1_item_wf_propagated_clone_bounded_param_names(
   )
 }
 
-// EVERY GENERIC INSIDE A KEY-POSITION TYPE ARGUMENT EARNS THE BOUND, AT ANY DEPTH. The key type of
-// `Map<SubjectKey<K>, V>` is `SubjectKey<K>`, and the im::HashMap bridges require that whole type to
-// be Eq + Hash; a derived `SubjectKey<K>: Hash` holds only when `K: Hash`, so `K` owes the bound
-// although it is not the head of the key. Reading only the key's head name left `K` bare (rustc
-// E0277 on the std.keyed_roster index). The walk collects every name in the key expression and
-// the caller filters to the fn's generics, so a generic that never reaches a key position stays
-// unbounded (pinned by the negative control in map_key_derive_requirement_witness).
-// The key subtree is walked through child_type_node at EVERY level: a child that carries an
-// inference is a wrapper whose structure (its type arguments) lives on the resolved type, so
-// reading `.children` of the raw child saw `Wrapper` and lost the `K` inside `Wrapper<K>`; only a
-// bare `K` key was found, through the head. The same resolved node answers the head and the
-// arguments, so one walk covers both.
 fn v1_type_expr_all_names(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
   let node = v1_wf_child_type_node(ch: type_expr, source_indices: source_indices)
   concat(
@@ -2769,16 +2307,6 @@ fn v1_map_key_nested_names_in_type_expr(type_expr: Node, source_indices: Map<Str
 }
 
 
-// THE SAME LAW, AT A TYPE DECLARATION. A struct or enum whose field is a keyed map over `Wrapper<K>`
-// owes `K: Eq + Hash` on its OWN header: the derives it carries (Clone, PartialEq, ...) copy the
-// header bounds onto each impl, and the map's bridges require them (rustc E0277/E0369 on the
-// std.keyed_roster index carriers). Seeded from the field type expressions through the SAME
-// key-position walker the fn signatures use, then propagated through declared types by the
-// trait-agnostic well-formedness fixpoint (a carrier naming `KeyedRosterIndex<K, V>` owes what its
-// declaration owes). A generic that reaches no key position is never seeded, so it stays bare
-// (negative control in map_key_derive_requirement_witness). Hand-written FreeMonoid/Set impls
-// still copy only the Clone half of the header (v1_item_header_bound_spellings): a declared
-// boundary, no carrier of that shape holds a key-position generic today.
 fn v1_map_key_bound_seed_for_item(
   round: CloneBoundRound,
   type_name: String,
@@ -2833,7 +2361,6 @@ fn v1_item_map_key_bounded_param_names(
   v1_item_clone_bounded_param_names(item_identity: item_identity, generic_param_names: generic_param_names, bounds: bounds)
 }
 
-// One header: each parameter renders the union of what it earned, Clone first then the key bounds.
 fn v1_emit_type_params_with_map_key_bounds(
   params: List<Node>,
   clone_param_names: List<String>,
@@ -2999,39 +2526,6 @@ data trait_derive_emit_symbol_ord_carrier_dissolve_on: DissolutionCondition = un
 
 data trait_derive_emit_v1_coproduct_shape_dissolve_on: DissolutionCondition = unbound_dissolution(description: "v1_coproduct_all_variants_nullary duplicates v2.std.compilers.coproduct_variant_shape.coproduct_all_variants_nullary (nullary = zero Conj children on v1 Node); dissolves when v1 trait_derive_emit imports the v2 shape authority instead of minting a parallel walk.")
 
-// ============================================================================
-// SHARED-CODEC DERIVE -- node demand-serve-program-image (roadmap). The stored resolved program
-// of a `gunbc run` (gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05, hold
-// released by resolved_program_store_host_wiring_hold_lifted_2026_12_09) is a codec envelope
-// (v1_stage0_runtime shared_codec, admitted by gunbc.shared_codec_seed_growth) over the RESOLVED
-// GRAPH. The implementations for the generated types that graph is made of are written HERE, by
-// the emitter -- the authority over those types -- and nowhere else: a hand-written projection of
-// them would be a second generator (gunbc.design_argument::single_authority). Membership is the
-// codec-expressible closure of the roots declared by gunbc.resolved_program_materialization
-// resolved_program_codec_derive_roots, decided by v1_shared_codec_derived_type_names below -- a
-// fixpoint in the family of v1_map_key_required_type_names, seeded from the roots and grown over
-// declared data items whose every field is already covered. Coverage means: a generic parameter of
-// the owning declaration (the referrer binds the argument; the seed's blanket impls demand
-// SharedCodec for it and rustc adjudicates -- gunbc.design_doctrine typed_gaps_are_diagnostic_
-// surface), a kernel scalar, a container head (its arguments are covered by the descent), or an
-// already-member generated declaration. A leaf none of these answers -- a function type, an
-// unknown name -- is a REFUSAL of the whole family, rendered as compile_error! beside the root:
-// a partial store would be a half-typed program, which the ruling refuses ("a miss is fine, a
-// corrupt read is a typed refusal"; the same reading applied to a half-covered derive).
-// Field-wise encode and decode need no sharing logic: the seed's Rc blanket impl writes each
-// allocation once and answers back-references with the same Rc, which is what keeps shared
-// structure shared (gunbc.recurring_failure_mode
-// typed_snapshot_serializes_shared_structure_by_value).
-// ============================================================================
-
-// THE DERIVE ROOTS. The stored resolved program is a codec envelope over the resolved graph, so
-// the graph is the root of the codec-expressible closure. Declared HERE, inside the seed, because
-// the seed boundary is closed (RegenSourceRoot admits only `src/v1` and the corpus, and the
-// corpus module gunbc.resolved_program_materialization reaches the successor through
-// std.materialization_provider -- its note records this); the family module points back here.
-// Authority: gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05, hold released
-// by resolved_program_store_host_wiring_hold_lifted_2026_12_09. A key is bytes and never
-// resolves these; only this module's derive route reads them.
 data v1_shared_codec_derive_root: DeclarationRef = decl_ref(
   module_path: "v1.compiler.infer_items",
   decl_name: "ResolvedGraph"
@@ -3041,19 +2535,6 @@ fn v1_shared_codec_derive_roots() -> List<DeclarationRef> {
   [v1_shared_codec_derive_root]
 }
 
-// THE FAMILY IS SCOPED TO THE GRAPH THAT DECLARES IT. The emitter writes this module into EVERY
-// emitted tree, and an emitted tree is whatever subject the route was asked for: the self-host
-// route emits src/v2/compiler/source_root_eval.dag, whose graph declares no resolved program at
-// all -- none of the roots above is a type declaration in it. A graph that declares none of the
-// roots has no resolved program to store, so it owes no family: the module renders as its header
-// plus a named absence mark, and rustc compiles an empty family. This is the route deciding from
-// the graph it is typing, not a second route beside it, and not a silent gap either -- the
-// predicate below asks the same question the per-member check asks (does this leaf name a type
-// declaration in THIS graph), and when a root IS declared the all-or-nothing refusal still fires
-// by name for any member the codec cannot cover. Without this scope the v2 subject got a
-// compile_error! for a family it never asks for, and the self-host witness died in
-// EmittedCompilerBuildFailed (gunbc.design_doctrine typed_gaps_are_diagnostic_surface: the
-// diagnostic must name the missing thing, and here the missing thing is the whole family).
 fn v1_shared_codec_family_in_graph(
   roots: List<DeclarationRef>,
   type_decl_items: TypeDeclIndex
@@ -3079,29 +2560,11 @@ fn v1_shared_codec_bare_generics(generic_param_names: List<String>) -> String {
   }
 }
 
-// How one type-expression node's HEAD sits relative to the codec's reach. Containers and kernel
-// scalars are covered without descent here -- v1_shared_codec_derivation walks the argument nodes
-// themselves, so a head is classified once, never re-parsed out of a rendering.
 type SharedCodecLeafState
   = CodecCovered
   | CodecNeedsMember { leaf: String }
   | CodecUncovered { leaf: String }
 
-// A declared `type X = T` is not a family member: the store writes T's bytes and reads them back
-// as T, so the alias head needs no implementation of its own. Asking whether X is an alias and
-// asking what T's head needs are the SAME question, so one function answers both and returns the
-// alias's own state; the caller uses it only as a predicate (an alias whose target is still
-// pending re-enters through the ordinary member queue).
-// A DECLARED ALIAS, AT EITHER ARITY. `v1.compiler.emit_core_support is_type_alias_item` answers this
-// question for the parameterless case only: its leaf predicate asks `params |> count == 0`, which is
-// right for its own consumers and wrong here, where the closure reaches parameterized aliases too
-// (`pub type FreeMonoid<T> = Vec<T>` in std.algebra). Read through the narrow predicate such an alias
-// is neither a container spelling (the head is the alias's own name) nor a kernel type, so it falls
-// through to `CodecNeedsMember` and is then refused for the parameter its body does not name -- a
-// refusal whose cause does not exist, because the store writes the TARGET's bytes and no impl is owed
-// for the alias head at all. The conjuncts are the same authority's, with the arity test dropped and
-// the target test kept: a Declaration with no connective, no body and no children whose right-hand
-// side is not Unit IS an alias, whatever parameters it carries.
 fn v1_shared_codec_is_alias_item(item: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   item.module_item_kind == ModuleItemTypeDeclaration
     && item.connective == NoConnective
@@ -3110,22 +2573,6 @@ fn v1_shared_codec_is_alias_item(item: Node, source_indices: Map<String, Newline
     && is_type_alias_return_node(n: resolved_type(n: item), source_indices: source_indices)
 }
 
-// A DECLARATION THE TARGET REALIZES AS ITS HOST CARRIER OWES NO IMPLEMENTATION. No enum and no
-// struct is emitted for such a declaration: `std.algebra.FreeMonoid` -- which the author writes as a
-// coproduct `Empty | Cons` -- renders as `pub type FreeMonoid<T> = Vec<T>`, so its stored bytes are
-// the carrier's bytes and an impl for the head would either collide with the carrier's own
-// realization or name variants that do not exist in the emitted tree. The refusal this arm replaces
-// was the derive asking a coproduct's question of a type the target does not emit as a coproduct:
-// "which generic parameter do your fields name?" has no answer, because there is no struct.
-// THE SAME QUESTION THE EMITTER ANSWERS, FROM THE SAME ROWS. v1.compiler.emit_rust
-// declaration_is_grounded_coproduct_native_alias decides not to emit the enum by reading the carrier
-// roster (std.types container_spelling_is_algebra, whose rows algebra_carriers mints), the host-option
-// carrier row (gunbc.rust_source_type_bindings rust_host_option_carrier_declarations) and the kernel
-// optional's mint binding (gunbc.structural_realization_bindings kernel_mint_declaration_rows). This
-// reads those three authorities directly -- a second projection of one row set, not a second table
-// (gunbc.design_argument::single_authority) -- because a codec that decided this question differently
-// than the emitter would store bytes for a shape no build produces, which is the stale-product defect
-// this node exists to make impossible.
 fn v1_shared_codec_is_host_carrier_declaration(module_path: String, leaf: String) -> Bool {
   container_spelling_is_algebra(name: leaf, algebra: "FreeMonoid")
     || declaration_ref_in_list(
@@ -3192,20 +2639,14 @@ fn v1_shared_codec_node_state(
   if generic_param_names |> any(p => p == leaf) {
     CodecCovered
   } else if leaf == "" {
-    // An unnamed node in a walked type expression carries nothing to store and nothing to key;
-    // the walker reaches it, but no implementation is owed for it.
     CodecCovered
   } else if leaf == "PhantomData" {
-    // A marker field holds no bytes: no member, and the renderer decodes it as Default::default().
     CodecCovered
   } else if match v1_shared_codec_alias_state(leaf: leaf, members: members, type_decl_items: type_decl_items, source_indices: source_indices) {
       CodecCovered => true
       CodecNeedsMember { leaf: _ } => true
       CodecUncovered { leaf: _ } => false
     } {
-    // A `type X = T` alias is not a family member; its data is T's data, and the walk over the
-    // alias's resolved target covers T through the ordinary arms (a still-pending target re-enters
-    // here on the next round with T in the member set).
     CodecCovered
   } else if match container_expected_arity(name: head) { Present { value: _ } => true Absent => false }
     || match container_expected_arity(name: leaf) { Present { value: _ } => true Absent => false } {
@@ -3221,8 +2662,6 @@ fn v1_shared_codec_node_state(
   }
 }
 
-// Every type-expression node inside one field's type expression, head included. The walk follows
-// the same child relation the map-key fold above uses; nothing re-parses a rendered Rust name.
 fn v1_shared_codec_type_expr_nodes(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> List<Node> {
   let nested = type_expr.children |> flat_map(c =>
     v1_shared_codec_type_expr_nodes(type_expr: v1_wf_child_type_node(ch: c, source_indices: source_indices), source_indices: source_indices)
@@ -3238,9 +2677,6 @@ type SharedCodecRound {
   grew: Bool
 }
 
-// One absorption round: take the pending leaf names, make them members, and ask what THEIR fields
-// need. Field type expressions come from the shared item-field authority (v1_item_field_type_exprs
-// -- struct fields, variant fields, and the alias hop), never from a codec copy of it.
 fn v1_shared_codec_absorb_round(
   pending: List<String>,
   round: SharedCodecRound,
@@ -3310,10 +2746,6 @@ fn v1_shared_codec_member_fixpoint(
   }
 }
 
-// THE DERIVE DECISION. The fixpoint's member set, the leaves it could not cover, and the roots it
-// therefore refuses. All-or-nothing by design: a family with an uncovered leaf gets no
-// implementations at all, so a store can never be built for a program whose graph the codec does
-// not fully cover.
 type SharedCodecDerivation {
   members: Set<String>
   member_names: List<String>
@@ -3327,8 +2759,6 @@ fn v1_shared_codec_derive(
   type_decl_items: TypeDeclIndex,
   source_indices: Map<String, NewlineIndex>
 ) -> SharedCodecDerivation {
-  // The carrier refines String; the fixpoint and the member set are keyed by plain String, the
-  // way the emitted file resolves names.
   let seed_leaves = roots |> map(r => to_pascal(name: to_string(value: r.decl_name)))
   let root_set = seed_leaves |> fold(init: empty_set(), f: (acc, l) => set_insert(acc, l))
   let fuel = (map_keys(type_decl_items.by_identity) |> count) + 2
@@ -3342,10 +2772,6 @@ fn v1_shared_codec_derive(
   let refused = roots |> flat_map(r =>
     if set_contains(round.members, to_pascal(name: to_string(value: r.decl_name))) && (round.uncovered |> count) == 0 { [] } else { [concat(to_string(value: r.module_path), ".", to_string(value: r.decl_name))] }
   )
-  // ALL-OR-NOTHING: a family with an uncovered leaf gets no members, so the per-decl codec hook
-  // emits nothing and no store can ever be built for a program whose graph the codec does not
-  // fully cover. member_names keeps the names for diagnostics only: the emitted impls file then
-  // NAMES the uncovered leaves instead of failing silently.
   SharedCodecDerivation {
     members: if (round.uncovered |> count) > 0 { empty_set() } else { round.members },
     member_names: round.names |> sort_by(key => key),
@@ -3363,9 +2789,6 @@ fn v1_shared_codec_derived_type_names(
   v1_shared_codec_derive(roots: roots, type_decl_items: type_decl_items, source_indices: source_indices).members
 }
 
-// The refusal text, rendered as compile_error! beside a root by the caller. Naming the leaves is
-// the whole point: the author reads which name the codec cannot cover and where to make it
-// expressible (gunbc.design_doctrine typed_gaps_are_diagnostic_surface).
 fn v1_shared_codec_refusal_text(derivation: SharedCodecDerivation) -> String {
   concat(
     "SHARED-CODEC DERIVE REFUSED: the stored resolved program cannot be built for this program. Uncovered type head(s) [",
@@ -3385,17 +2808,10 @@ fn v1_shared_codec_struct_impl(
   let tp = v1_shared_codec_bounded_generics(generic_param_names: generic_param_names)
   let args = v1_shared_codec_bare_generics(generic_param_names: generic_param_names)
   let field_names = children |> map(f => emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust))
-  // A marker field (PhantomData) carries no bytes: it is skipped in encode and rebuilt from
-  // Default in decode (Rust writes it after the data fields, so it is rebuilt last). The data
-  // fields alone decide the shape.
   let data_fields = children |> filter(f => qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) != "PhantomData") |> map(f => concat(emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust), ": crate::shared_codec::SharedCodec::decode(dec)?")) |> join(separator: ", ")
   let marker_fields = children |> filter(f => qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) == "PhantomData") |> map(f => concat(emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust), ": std::default::Default::default()")) |> join(separator: ", ")
   let has_data = children |> any(f => qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) != "PhantomData")
   let encode_fields = children |> filter(f => qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) != "PhantomData") |> map(f => concat("        self.", emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust), ".encode(enc);\n")) |> join(separator: "")
-  // An implementation must write at least one byte (the seed codec's length refusals are sound
-  // only when every element consumes input -- the module header states it; `()` writes a marker
-  // for the same reason), and a field-less generated struct is emitted in its unit form, so it
-  // is constructed without braces.
   let enc_stmts = if !has_data {
     concat("        enc.byte(0);\n", encode_fields)
   } else {
@@ -3471,23 +2887,6 @@ fn v1_shared_codec_enum_impl(
   )
 }
 
-// THE IMPLS FILE. Coherence (E0117) allows an implementation of a foreign trait for foreign types
-// only in a crate where one of them is local, so per-type emission beside each declaration -- the
-// shape this derive first tried -- is not merely misplaced, it is illegal (the type is foreign
-// wherever its file also mounts into a second crate, and the v1-compiler binary view holds NO local
-// type at all). The family therefore renders as one file, mounted into the crate the codec belongs
-// to: for the stage0 seed tree that is v1-stage0-v1-infer (v2.workflow.rust_crate_partition
-// stage0_resolved_program_codec_modules), the one crate whose re-export surface reaches every module
-// the closure names AND the crate the trait is declared local to. Not the foundation crate, which
-// may not reference the layered crates the graph types are declared in -- the placement this derive
-// first tried, refused by the regen for 21 edge endpoints it could not reach -- and not the host
-// shell, where the trait would be foreign too. Shapes the field-wise form cannot express (an unused
-// generic parameter, a positional payload variant) refuse the FAMILY (all-or-nothing,
-// gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05): a partial family would let
-// a store be built for a program the codec does not fully cover.
-// The mentions walker, inlined from v1.compiler.emit_rust type_node_mentions_name rather than
-// imported: the emitter imports THIS module, so the dependency may run only this way (a seed
-// import cycle has no fixpoint). Same answer: authored text at any depth, never re-parsed.
 fn v1_shared_codec_node_mentions(n: Node, target: String, source_indices: Map<String, NewlineIndex>) -> Bool {
   if authored_name_at(source_indices: source_indices, node: n) == target {
     true
@@ -3500,15 +2899,7 @@ fn v1_shared_codec_impls_source(
   type_decl_items: TypeDeclIndex,
   source_indices: Map<String, NewlineIndex>
 ) -> String {
-  // Re-derive here so the file can NAME its uncovered leaves and REFUSE BY NAME: the all-or-nothing
-  // wipe in the derivation empties the member set, and a file of zero implementations would compile
-  // happily and let a store be built for a program the codec does not cover. So the refusal is
-  // rendered into the module, where rustc reads it -- the diagnostic surface this derive's own
-  // refusal text was written for (gunbc.design_doctrine typed_gaps_are_diagnostic_surface).
   let roots = v1_shared_codec_derive_roots()
-  // THE FAMILY IS GRAPH-SCOPED (see v1_shared_codec_family_in_graph): a subject that declares none
-  // of the roots -- the self-host route's src/v2/compiler/source_root_eval.dag -- renders an empty
-  // family with a named absence, not a compile_error! for types it never declares.
   let family_in_graph = v1_shared_codec_family_in_graph(roots: roots, type_decl_items: type_decl_items)
   let derivation = v1_shared_codec_derive(roots: roots, type_decl_items: type_decl_items, source_indices: source_indices)
   let member_names = if family_in_graph { derivation.member_names } else { [] }
@@ -3527,38 +2918,18 @@ fn v1_shared_codec_impls_source(
     if (type_decl_identities_of_leaf(index: type_decl_items, leaf: name) |> count) == 0 {
       [v1_trait_derive_refuse(concat("SHARED-CODEC DERIVE: member ", name, " names no type declaration in the graph."))]
     } else {
-      // ONE IMPL PER DECLARATION, NOT ONE PER SPELLING. A leaf name is not an identity: `Cardinality`
-      // is declared twice in this corpus (v1.std.core's `Required | CardOptional` and std.constructors'
-      // `Required | Optional`), and `TypeDeclIndex.leaf_owners` records that collision as ambiguity --
-      // correctly, as an ANSWER TO "which module owns this spelling", the question its consumers ask.
-      // The codec asks a different question: every declaration the closure reaches owes an
-      // implementation, because each is a distinct Rust type the stored graph can name. Taking the
-      // first identity and the leaf's single owner refused the member for a fact about the wrong
-      // question, and taking only one of them would have stored a graph whose other cardinality
-      // carrier cannot be written. The declaring module therefore comes from the identity itself
-      // (`type_decl_declaring_module`, the same fold the field walk above reads), and an alias
-      // identity renders nothing -- the family implements the target, never the alias head.
       type_decl_identities_of_leaf(index: type_decl_items, leaf: name) |> flat_map(id =>
         match map_get(type_decl_items.by_identity, id) {
           Present { value: item } =>
             if v1_shared_codec_is_alias_item(item: item, source_indices: source_indices) {
               []
             } else {
-            // THE QUALIFIED PATH. One file cannot name a foreign type with a bare leaf: the
-            // consumer crate's lib.rs glob-re-exports every partition module, so a bare name is
-            // ambiguous wherever two modules carry the same leaf. The crate path is the declaring
-            // module of THIS identity, as the basename the partition rows mount into it.
             let owner_module = v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
             if owner_module == "" {
               [v1_trait_derive_refuse(concat("SHARED-CODEC DERIVE: member ", name, " has a declaration whose identity carries no declaring module; its codec impl cannot name a path."))]
             } else if v1_shared_codec_is_host_carrier_declaration(module_path: owner_module, leaf: name) {
-              // Realized as a host carrier: the carrier's own realization carries its bytes (see the
-              // predicate's note), so this identity renders nothing and refuses nothing.
               []
             } else {
-            // Dotted module names become the basename the partition rows mount (rust_module_emit_filename
-            // does the same fold), and the type is reached through `::`, never through a dot: a dot
-            // here is a field access to rustc.
             let qualified = concat("crate::", replace(s: owner_module, from: ".", to: "_"), "::", name)
             let param_names = item.params |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
             let is_coproduct = is_coproduct_type(n: item)

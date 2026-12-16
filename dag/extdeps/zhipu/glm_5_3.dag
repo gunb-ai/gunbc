@@ -7,13 +7,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.huggingface.hub { HubRepoId, HubModelRepo, hub_repo_https_uri, HubCheckpointManifest, hub_checkpoint_manifest }
 
-// GLM-5.3 -- THE BASE MODEL, NOT GLM-5.3-FLASH. The two are independently published Z.ai
-// checkpoints with different architecture classes (this one declares GlmMoeDsaForCausalLM, Flash
-// declares Glm5NextForConditionalGeneration), different shapes and different manifests, so under
-// gunbc.design_argument::single_authority's external-decomposition rule each is its own module authority. This module
-// exists because a THIRD PARTY's quantized redistribution of it (extdeps.radixark.glm_5_3_nvfp4)
-// needs a base to cite: the architecture class and the MoE shape are facts about the model Z.ai
-// published, which the redistribution inherits rather than owns.
 data glm_5_3_hub_repo: HubRepoId = HubRepoId {
   kind: HubModelRepo,
   path: "zai-org/GLM-5.3" as NonEmptyStr,
@@ -35,22 +28,8 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [],
 }
 
-// THE ARCHITECTURE CLASS IS THE STRING A RUNTIME'S REGISTRY IS ASKED FOR, read from `architectures`
-// (its sole entry) in config.json at the pinned revision below. Every consumer that needs to know
-// whether an image can load this model -- or any quantization of it -- asks for THIS declaration,
-// never a spelling of its own.
 data glm_5_3_architecture_class: NonEmptyStr = "GlmMoeDsaForCausalLM" as NonEmptyStr
 
-// ── THE MoE SHAPE, AS config.json STATES IT ──────────────────────────────────────────────────
-//
-// THESE ARE THE FACTS A FOOTPRINT DERIVATION NEEDS AND THEY ARE THE MODEL'S, NOT A CHECKPOINT'S. A
-// quantized redistribution changes how many bytes each parameter occupies; it does not change how
-// many parameters a routed expert has, how many experts a token visits, or which layers are dense.
-// So the shape is carried once, here, and the redistribution's byte accounting is derived from it.
-//
-// THE FIELD NAMES ARE config.json's OWN. Renaming `first_k_dense_replace` to something friendlier
-// would be a second name for one upstream fact, and the next reader diffing this row against the
-// file would have to translate.
 type GlmMoeDsaShape sole_constructor {
   num_hidden_layers: Nat
   first_k_dense_replace: Nat
@@ -85,15 +64,6 @@ data glm_5_3_shape: GlmMoeDsaShape = GlmMoeDsaShape {
   read_by: "config.json fetched from the Hub at revision aca966e4e02791568aa6a4ced368624b3d897f42 on 2026-09-18, each field copied under its own key; the same keys in RadixArk/GLM-5.3-NVFP4's config.json at 6e389189d564d9d3e4ea7fa284fe91f136d8ae2a were diffed against these and agree" as NonEmptyStr,
 }
 
-// THE MoE LAYER COUNT IS DERIVED, NOT STATED. config.json says how many layers there are and how
-// many leading ones are dense; the count of layers that carry routed experts is the difference, and
-// a hand-written 75 beside those two rows would be the third spelling of one fact. The nextn
-// predictor layer (index num_hidden_layers) is NOT a hidden layer and is not in this count: it is
-// carried separately by whichever checkpoint materialises it.
-//
-// A DENSE PREFIX LONGER THAN THE STACK IS A MALFORMED SHAPE, AND THE ANSWER IS A REFUSAL, NOT ZERO.
-// Zero MoE layers would be a plausible number that no consumer could tell from a real dense model,
-// so the fold is partial and every consumer carries the absence through.
 fn glm_5_3_moe_layer_count(s: GlmMoeDsaShape) -> Nat? {
   if s.num_hidden_layers >= s.first_k_dense_replace {
     Present { value: s.num_hidden_layers - s.first_k_dense_replace }
@@ -102,10 +72,6 @@ fn glm_5_3_moe_layer_count(s: GlmMoeDsaShape) -> Nat? {
   }
 }
 
-// ONE ROUTED EXPERT IS THREE PROJECTIONS -- gate, up and down -- each hidden_size by
-// moe_intermediate_size. The three is not a guess about the architecture: the redistribution
-// module's representative expert carries exactly three weight tensors of exactly those shapes, and
-// its witness checks this product against the bytes the shard header declares for them.
 fn glm_5_3_routed_expert_projection_count() -> Nat {
   3
 }
@@ -114,9 +80,6 @@ fn glm_5_3_routed_expert_params(s: GlmMoeDsaShape) -> Nat {
   glm_5_3_routed_expert_projection_count() * s.hidden_size * s.moe_intermediate_size
 }
 
-// THE EXPERTS ONE TOKEN VISITS ACROSS THE WHOLE STACK: num_experts_per_tok in each MoE layer. This
-// is the multiplicity an expert-offload scheme would have to stream per decoded token, and it is
-// the reason such a scheme is refused on unified-memory hardware (retired gunbc.spark.serving_fit_projection (deleted #13779)).
 fn glm_5_3_routed_expert_visits_per_token(s: GlmMoeDsaShape) -> Nat? {
   match glm_5_3_moe_layer_count(s: s) {
     Absent => none
@@ -124,11 +87,6 @@ fn glm_5_3_routed_expert_visits_per_token(s: GlmMoeDsaShape) -> Nat? {
   }
 }
 
-// ── THE NATIVE CHECKPOINT MANIFEST AT AN EXACT REVISION ──────────────────────────────────────
-//
-// Z.ai's own artifact is native FP8 (config.json: quant_method fp8, weight_block_size [128, 128]).
-// It is carried so a redistribution can state what it quantized FROM, and so a consumer can see
-// that the 465 GB NVFP4 artifact is a compression of a 756 GB one rather than a different model.
 data glm_5_3_native_manifest: HubCheckpointManifest = hub_checkpoint_manifest(
   revision: "aca966e4e02791568aa6a4ced368624b3d897f42" as NonEmptyStr,
   safetensors_shard_count: 141,

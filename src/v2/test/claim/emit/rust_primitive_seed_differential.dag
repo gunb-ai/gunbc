@@ -49,9 +49,6 @@ fn rust_primitive_result_wraps(row: TargetPrimitiveRealization) -> Bool {
   }
 }
 
-// For every bridge the identity-keyed inventory carries that the v2 Rust rows realize, the row
-// agrees on callee, passing mode and result wrap. The bridge is found by the row's OWN IDENTITY
-// (the identity's runtime name), never by a hand list keyed by spelling.
 fn rust_primitive_agrees_with_registry(name: String) -> Bool {
   fold_list(
     xs: rust_host_bridge_shapes,
@@ -74,7 +71,6 @@ fn rust_primitive_agrees_with_registry(name: String) -> Bool {
   )
 }
 
-// A method primitive agrees with rust_simple_method_specs: same method, and `&` before the argument iff the row passes by reference.
 fn rust_primitive_agrees_with_method_spec(name: String) -> Bool {
   fold_list(
     xs: rust_simple_method_specs,
@@ -105,8 +101,6 @@ test fn rust_join_row_agrees_with_method_spec() -> Bool {
   rust_primitive_agrees_with_method_spec(name: "join")
 }
 
-// Control: the witness discriminates. A bridge the inventory carries but no v2 row realizes does
-// not agree.
 test fn rust_registry_entry_without_row_does_not_agree() -> Bool {
   !rust_primitive_agrees_with_registry(name: "map_keys")
 }

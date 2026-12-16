@@ -1,40 +1,23 @@
 module test.claim.citation_cause_subject_disjointness_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, severity_blocking, cmp_eq }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, severity_blocking, cmp_eq }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, String, Int, List }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE ENROLLED EVIDENCE FOR A RUNG-4 WALL, WHICH IS THE RUNG MOST LIKELY TO GO UNWATCHED.
-// extdeps.standards.rfc_8118 splits its refusal causes by subject, so a selector-construction
-// cause cannot be written into a URI-projection refusal. That wall is invisible while everything
-// is green: if the two cause types were merged back into one, no witness would notice. These two
-// fixtures are that witness. Both IMPORT the real module rather than restating its shape, so
-// re-merging the authority makes the negative go quiet and this file fail.
-//
-// The pair is what discriminates. The negative and the positive carry the SAME cause with the
-// SAME field; they differ only in which subject's refusal they are written into. A probe that
-// only showed the refusal would be satisfied by a cause that is unusable everywhere.
-
 data forbidden_cause_on_projection_source: String = "module citation_cause_disjoint_negative\nimport extdeps.standards.rfc_8118 { NavigableUriProjection, NavigableUriRefused, CitationSelectorConstructionRefused }\nimport std.citation { SelectorRefusalCause }\nfn f(c: SelectorRefusalCause) -> NavigableUriProjection {\n  NavigableUriRefused { cause: CitationSelectorConstructionRefused { cause: c } }\n}\n"
 
 data admitted_cause_on_selector_source: String = "module citation_cause_disjoint_positive\nimport extdeps.standards.rfc_8118 { PdfOpenFragmentSelectorConstruction, PdfOpenFragmentSelectorRefused, CitationSelectorConstructionRefused }\nimport std.citation { SelectorRefusalCause }\nfn f(c: SelectorRefusalCause) -> PdfOpenFragmentSelectorConstruction {\n  PdfOpenFragmentSelectorRefused { cause: CitationSelectorConstructionRefused { cause: c } }\n}\n"
 
-// THE COUNT IS SCOPED TO A CLASS AND A SUBJECT, WHICH IS WHAT THIS INSTRUMENT CAN SAY.
-// The runner fixture compiles the WHOLE compilation the source is handed to, its imported closure
-// included -- the module's own carrier note says so -- so a class-wide or total count is a claim
-// about the corpus, not about the fixture. Measured here: the two sources carry 56 and 55 rows, 55
-// of them shared. Scoping to the target key is what makes the remaining one attributable to the
-// construction these two fixtures differ by.
 data target_class: String = "TypeMismatch"
 
 data target_subject: String = "Coproduct(PdfOpenFragmentSelectorRefusalCause)"
 
 test fn w_selector_cause_on_a_uri_projection_refusal_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forbidden_cause_on_projection_source)), selector: selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: severity_blocking()), cmp: cmp_eq(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forbidden_cause_on_projection_source)), selector: selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 }
 
 test fn w_the_same_cause_on_its_own_subject_is_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: admitted_cause_on_selector_source)), selector: selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: severity_blocking()), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: admitted_cause_on_selector_source)), selector: selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

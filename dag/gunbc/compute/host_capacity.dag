@@ -36,7 +36,7 @@ import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, DirectoryOwn
 import extdeps.posix.identity { PosixOwnerNames }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_capacity { RestrictedCompileConcurrency, restricted_compile_concurrency_of, restricted_compile_approved_limits, restricted_compile_cpu_budget_for, restricted_compile_request_footprint, restricted_compile_user_slice_memory }
 import gunbc.spool_queue { SpoolComputeExit, PartitionedSpoolKind, partitioned_spool_base_dir, partitioned_spool_done_dir }
 import std.types { FilePath }
@@ -51,74 +51,6 @@ import gunbc.live_deploy.slice_bounds { user_work_slice_memory_max_of }
 import gunbc.live_deploy.serving_child_observations { serving_child_residency, user_work_request_footprint_of, user_work_serving_census_headroom }
 import gunbc.live_deploy.user_work_pool_slots { user_work_pool_slots, UserWorkPoolSlotsDerived }
 
-// THE HOST'S COMPUTE MEMORY IS A POOL, AND A WORK REQUEST TAKES A SEAT IN IT BEFORE IT RUNS.
-//
-// gunbc.compute.work_provider_local admitted work by COUNTING LEASE FILES against a policy budget
-// of two (compute_cold_build_cap): list the lease directory, compare the count, then create a lease
-// for THIS identity. Two things were wrong with that and only the second is about arithmetic.
-//
-// FIRST, IT WAS NOT ATOMIC. The list and the create are two operations on different names, and the
-// create excludes only a second producer of the SAME identity. Two requests with DIFFERENT
-// identities both read one lease in flight, both compared 1 < 2, and both created their own lease:
-// the cap admitted three. O_EXCL cannot close that, because the thing being over-committed is not a
-// name -- it is a quantity, and no exclusive create of any path excludes a quantity.
-//
-// SECOND, A COUNT IS NOT A CAPACITY. Two producers on a 125 GiB host and two on a 502 GiB host are
-// the same policy applied to hosts that differ by a factor of four, and a class that needs a
-// gibibyte is charged the same as a release build. What the host actually has is memory, so what is
-// reserved is memory -- and the ceiling is compared against a READING of the host rather than
-// assumed.
-//
-// WHAT THIS IS NOT A SECOND AUTHORITY FOR. product.capacity.pool owns the appropriation, the
-// encumbrance, the term and the release law; product.capacity.pool_events owns the transitions;
-// gunbc.fabric.fabric_event_log owns the linearization -- one compare-and-set per append against the
-// partition's head, which is what makes the reservation atomic across competing requests rather
-// than merely checked. This module declares WHICH pool (the host's compute appropriation), WHERE it
-// is linearized (this host, not the fleet), and joins it to the observation. It coins no capacity
-// vocabulary of its own.
-
-// ── WHERE THE LEDGER LIVES, AND WHY NOT THE FLEET'S ────────────────────────────────────────────
-//
-// gunbc.fabric.fabric_storage_placement places the fabric DB on ONE host and every other host reaches it
-// over its served endpoint, which is correct for a fact the FLEET contends on -- an upstream's rate
-// limit is metered on the credential, so every host must linearize against one partition.
-//
-// A HOST'S OWN MEMORY IS NOT SUCH A FACT. The contenders for it are all local, and routing their
-// reservation through another machine would mean a local build refusing because a remote host was
-// unreachable -- a fail-open in the other direction, since the refusal would not be about capacity
-// at all. So the store is the SAME realization (gunbc.fabric.fabric_storage_file_store, whose exclusive
-// create supplies the linearization) rooted under this host's own compute root. The partition names
-// the host so a ledger copied between machines does not silently answer for the wrong one.
-// THE SUBJECT OF A RESERVATION: which ledger, which partition, how much the pool appropriates and
-// how much this request takes. It is separated from the instance deliberately, and not only to be
-// testable: everything below is arithmetic and transaction over these four facts, while reading
-// them off a HostDashboardInstance is a JOIN with the deployment's authority. Fusing the two would
-// have made every reservation carry a whole deployment record in order to add two numbers, and
-// would have left no seam at which the transaction can be exercised on a host other than the one
-// the deployment describes.
-//
-// THE SUBJECT IS A SEALED VALUE (sole_constructor), AS gunbc.compute.compute_attempt_slots_root ComputeSeatStore IS:
-// it holds the two facts only the host's own declaration derives -- WHICH ledger (root) and WHICH partition -- and
-// is built in exactly two places, host_capacity_subject (the host resolved by the deployment's authority) and
-// host_capacity_subject_in (an instance already in hand, which is how a witness roots the ledger in its own
-// directory, as isolated_dashboard_instance does for every instance store). Neither takes a path. What the pool
-// appropriates and what a request takes are NOT part of the sealed value: they are arithmetic inputs, supplied to
-// the functions that do the arithmetic. The root is a field and field reads are not module-private, so a holder CAN
-// read it (declared residual: gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module);
-// what is sealed is that a consumer cannot be handed a subject over a root the declaration did not derive.
-// THE SUBJECT CARRIES THE BUSINESS KEY, NOT A ROOT. It holds the host's dashboard instance (the one the
-// host-to-instance authority resolved, or the isolated one a witness is working in) and which of the
-// host's pools it draws from. WHERE the ledger lives is no longer a field: it is derived by the ONE
-// generic store mint (gunbc.fabric.fabric_storage_file_store fabric_store_open) from this instance and
-// this module's declared chain, so the subject and the store cannot disagree about the root and a holder
-// cannot read a root out of it to run the file store by hand. Field reads are still not module-private
-// (declared residual: gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module);
-// what is sealed is that a consumer cannot be handed a subject over an instance the declaration did not
-// resolve, nor a ledger store around a directory its holder chose.
-// THE SUBJECT ALSO CARRIES ITS POOL'S RELEASE LAW (host_capacity_pool_release_law), so every fold, acquire and
-// release over the partition reads one law and no caller can pass the other.
-// AND HOW MANY WRITERS CAN RACE FOR ITS HEAD (host_capacity_seat_writers), derived from the same pool at the same
-// mint, so the bound every acquire and release on the partition retries under is the pool's and no caller's.
 type ComputeCapacitySubject sole_constructor {
   home: HostCapacityHome
   partition: PartitionId
@@ -126,41 +58,12 @@ type ComputeCapacitySubject sole_constructor {
   writers: Nat
 }
 
-// THE POOL IS A HOST'S, AND KEYING IT BY THE INSTANCE WAS A MIS-KEYING (side-chat review of
-// gunbc#11962 at dd240f0d, 2026-09-21). srv1 declares TWO dashboard instances -- srv1-live and
-// srv1-lab -- with different ids and different instance roots, and the memory they would spend is
-// ONE machine's. An instance-keyed partition gives each of them its own appropriation and its own
-// ledger, so two pools each promise the same bytes and neither can see the other: the exclusion the
-// compare-and-set provides is perfect and is about the wrong subject.
-//
-// So both halves are keyed by the HOST. The partition names the host identity, and the ledger is
-// rooted under the instance THAT HOST resolves to -- gunbc.roadmap.roadmap_dashboard_instance
-// dashboard_instance_for_host, the same host-to-instance authority the fabric event log already
-// uses to decide where a host's log lives. Two instances on one host therefore resolve to one
-// partition at one root, which is the single host-scoped authority this fact needs; inventing a new
-// host-scoped path would have been a second one.
-//
-// A HOST THAT AUTHORITY CANNOT RESOLVE RESERVES NOTHING. It is not defaulted to the calling
-// instance: that is exactly the fork this fix removes, re-entering through a fallback.
 type ComputeSubjectResolution
   = ComputeSubjectResolved { subject: ComputeCapacitySubject, appropriation: Kibibyte }
   | ComputeSubjectHostUnresolved { host: NonEmptyStr }
 
-// THE COMPUTE ROOT THE WORK PROVIDER AND THIS POOL DEMAND: leases, checkouts, per-identity target
-// directories (each under that identity's work_dir), the content store and the capacity partition
-// all live under it
-// (gunbc.compute.work_provider_local reads it from here). Declared at this, the lower of the two
-// modules, as an owned-directory target both deployment routes ensure
-// (gunbc.roadmap.dashboard_instance_directories); under a root-owned /opt/gunbc a worker's first
-// request would otherwise refuse StoreUnavailable at `install -d`. The subdirectories are the
-// provider's own and it creates them under this root.
-// THE ONE ROW THAT SPELLS COMPUTE'S OWN MEMBER: the provisioned directory (compute_root_directory) and the
-// ledger's store chain (compute_capacity_slots) both read it, so renaming it moves the provisioning row and
-// the mint together and they cannot drift.
 data compute_root_member: NonEmptyStr = "compute"
 
-// The owned-directory target for the host-scoped ledger, built from the CARRIER (its root + owner), not a
-// dashboard instance. The one place a directory target is built for a host that has no dashboard instance.
 fn host_capacity_shared_directory(home: HostCapacityHome, member: NonEmptyStr, child: String) -> OwnedDirectoryTarget {
   OwnedDirectoryDeclared {
     member: member,
@@ -171,8 +74,6 @@ fn host_capacity_shared_directory(home: HostCapacityHome, member: NonEmptyStr, c
   }
 }
 
-// The carrier body. The instance form below is the one-line projection, so live callers that hold a real
-// dashboard instance (dashboard_instance_directory_demands, the wet witnesses) are untouched.
 fn compute_root_directory_carrier(home: HostCapacityHome) -> OwnedDirectoryTarget {
   host_capacity_shared_directory(home: home, member: "compute-root" as NonEmptyStr, child: compute_root_member as String)
 }
@@ -181,19 +82,10 @@ fn compute_root_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarg
   compute_root_directory_carrier(home: host_capacity_carrier_of(instance: instance))
 }
 
-// THE LEDGER'S PROVISIONING ROWS, DERIVED FROM THE SAME CHAIN THE MINT READS: the declared root and the
-// objects and heads areas fabric_store_open stands the store on (fabric_store_area_paths, applied to
-// compute_capacity_slots) are demanded as owned directories, so the substrate creates them before any
-// reservation opens the store. Renaming a member of the chain moves the mint and these rows together;
-// nothing else spells the path.
 fn compute_capacity_directories_carrier(home: HostCapacityHome) -> List<OwnedDirectoryTarget> {
   compute_capacity_directories_posture(home: home, sharing: compute_ledger_sharing_carrier(home: home))
 }
 
-// THE ONE LIST OF LEDGER ROWS, under a GIVEN area posture. The roster gate supplies the posture for a
-// host it knows (compute_capacity_directories_carrier); a candidate's serving desired state supplies the
-// shared posture directly (compute_capacity_directories_admitted). Root, areas and paths are spelled
-// here once, so the two selectors cannot disagree about anything but the posture.
 fn compute_capacity_directories_posture(home: HostCapacityHome, sharing: ComputeLedgerSharing) -> List<OwnedDirectoryTarget> {
   let areas = fabric_store_area_paths_root(members: compute_capacity_slots, root: home.instance_root)
   [
@@ -207,51 +99,14 @@ fn compute_capacity_directories(instance: HostDashboardInstance) -> List<OwnedDi
   compute_capacity_directories_carrier(home: host_capacity_carrier_of(instance: instance))
 }
 
-// THE LEDGER ROWS A HOST GETS ONCE ADMITTED: the one row list under the shared posture. This is what the
-// serving desired state asks for a CANDIDATE (not-yet-rostered) host, so admission is not a desired-state
-// change (side-chat review of 2026-11-16, A2).
 fn compute_capacity_directories_admitted(home: HostCapacityHome) -> List<OwnedDirectoryTarget> {
   compute_capacity_directories_posture(home: home, sharing: ComputeLedgerSharedWithRemoteBuild)
 }
 
-// A LEDGER AREA IS SHARED WHEN ITS HOST SERVES REMOTE BUILDS, and only the ledger the host resolves to:
-// the remote-build account reserves in this host's one ledger (host_capacity_subject), so the two areas
-// it creates entries in are grouped to the ledger group, group-writable and setgid so an entry either
-// principal creates stays in that group. The store only ever creates new names in them (O_EXCL objects
-// and generation-suffixed heads, gunbc.fabric.fabric_storage_file_store), so directory write is the whole
-// grant: no entry is rewritten in place, and entries post readable at the umask. The areas also carry
-// the sticky bit (03770), because each holds the OTHER principal's entries: in a group-writable
-// directory without it, rename(2) and unlink(2) of an entry take permission from the directory, so the
-// remote-build account could remove or replace the service user's reservations (the reason
-// gunbc.managed_directory DirectoryOwnerGroupWritableSetgidSticky states). The store deletes nothing --
-// its heads keep every generation -- so the bit refuses nothing the ledger does. The root above them
-// stays traverse-only. A directory the service user already made is re-grouped, never re-owned, which is
-// the worker precedent's posture (gunbc.roadmap.roadmap_dashboard_instance
-// dashboard_instance_worker_writable_group_adoption).
 type ComputeLedgerSharing
   = ComputeLedgerServiceOnly
   | ComputeLedgerSharedWithRemoteBuild
 
-// THE SHARED ARM IS KEYED ON THE HOST THE SERVING ROUTE IS PROVISIONED ON, NOT ON AN INSTANCE ID, AND NOT ON
-// THE DISPATCH GATE. A directory is grouped to gunbc-compute (3770, sticky) iff the serving route is
-// provisioned on its host (remote_build_host_is_serving_candidate) AND the instance carrying it
-// is rooted at the host capacity home (/opt/gunbc) -- i.e. the ledger really is the host home and not
-// some instance's private tree. This is the host-scoped test that replaces the old one, which matched
-// the carried instance against gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host by
-// INSTANCE ID: that walk is exactly what resolved srv2's ledger into /home/briansrls and left srv3/srv4
-// with no ledger, so it must not return. The red control in the witnesses fails if resolution goes back
-// to it. The home root is NOT re-typed here -- it is gunbc.roadmap.roadmap_dashboard_instance
-// host_capacity_home_root, the SAME data host_capacity_ledger_home mints its carrier from, so the sharing test
-// and the carrier can never disagree about what "the host home" is (single_authority).
-//
-// WHY THE CANDIDATE ROW AND NOT THE LIVE DISPATCH GATE, since 2026-11-20. A dispatch suspension is not a
-// withdrawal of the serving route: the remote-build account, the capacity home and the ledger's own content are
-// still on that host's disk, and the account still has to reach its ledger. Keying a POSIX posture on
-// "may this host be dispatched to right now" also silently forked this test from the serving setup's own area
-// rows, which use the shared posture for a candidate directly -- the account witness
-// the_shared_ledger_grants_exactly_its_two_areas is the claim that caught the fork when srv1 was taken off the
-// dispatch gate while staying a provisioned candidate with an unsettled seat in its ledger. The red control is
-// that same claim: key the posture back to the dispatch gate and srv1's areas stop being group-shared.
 data compute_capacity_home_root: FilePath = host_capacity_home_root
 
 fn compute_ledger_sharing_carrier(home: HostCapacityHome) -> ComputeLedgerSharing {
@@ -267,10 +122,6 @@ fn compute_ledger_sharing(instance: HostDashboardInstance) -> ComputeLedgerShari
   compute_ledger_sharing_carrier(home: host_capacity_carrier_of(instance: instance))
 }
 
-// ONE AREA ROW UNDER A GIVEN POSTURE. The posture is chosen by the caller: the roster gate
-// (compute_ledger_sharing_carrier) for a rostered host, the shared arm directly for a candidate's
-// admitted posture (side-chat review of 2026-11-16, finding A2), so the group, mode and adoption of
-// each posture are spelled once.
 fn compute_capacity_area_posture(home: HostCapacityHome, sharing: ComputeLedgerSharing, member: NonEmptyStr, path: FilePath) -> OwnedDirectoryTarget {
   match sharing {
     ComputeLedgerServiceOnly => OwnedDirectoryDeclared {
@@ -302,13 +153,6 @@ fn compute_root(instance: HostDashboardInstance) -> NonEmptyStr {
   owned_directory_path(t: compute_root_directory(instance: instance)) as String as NonEmptyStr
 }
 
-// THE ONE DECLARATION OF THE CAPACITY LEDGER'S LOCATION: the member chain under the host instance's root
-// that the ledger sits on -- compute's own declared member, then this ledger's. It is DATA in the shape
-// the ONE generic store mint reads (List<NonEmptyStr>), so the capacity ledger is not a special case of
-// the fabric family: it is an instance of the same rule, obtained from the same mint, with no mint copy
-// and no second record. The provisioning row for the compute directory (compute_root_directory, and the
-// census rows that ask for it) reads the same compute_root_member row the chain's head is; the
-// ledger's chain adds this module's member and nothing else.
 data compute_capacity_slots: List<NonEmptyStr> = [compute_root_member, "capacity" as NonEmptyStr]
 
 fn compute_capacity_root_carrier(home: HostCapacityHome) -> NonEmptyStr {
@@ -319,11 +163,6 @@ fn compute_capacity_root(host_instance: HostDashboardInstance) -> NonEmptyStr {
   compute_capacity_root_carrier(home: host_capacity_carrier_of(instance: host_instance))
 }
 
-// THE ONE PROVISIONING TARGET FOR THE COMPUTE EXIT SPOOL: the shared root directory (no uid segment) derived
-// through partitioned_spool_base_dir, the SAME derivation the reader's terminal path builds on. The deploy
-// route plants this before any seat has been launched; the per-uid directory below it is created idempotently
-// by the seat's own hook (install -d) using partitioned_spool_done_dir, which reads the same base -- so a
-// dropped segment breaks provisioning and the read together, never one alone.
 fn compute_attempt_exit_spool_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
   OwnedDirectoryDeclared {
     member: "compute-attempt-exit-spool" as NonEmptyStr,
@@ -334,45 +173,17 @@ fn compute_attempt_exit_spool_directory(instance: HostDashboardInstance) -> Owne
   }
 }
 
-// THE SEALED PARTITIONED STORE FOR THE COMPUTE EXIT SPOOL. sole_constructor: NOTHING outside this module can
-// build it, and this module builds it ONLY through compute_attempt_exit_spool_open, which admits the instance
-// root (compute_root on the admitted instance) and the principal uid (the process's own effective uid). There
-// is NO path-taking mint anywhere: compute_attempt_exit_spool_open takes the instance and NEVER a path, and
-// the root the hook and the reader act on is DERIVED from compute_root on the admitted instance together with
-// spool_queue's partitioned_spool_declaration -- never accepted as a path argument (review 95668). The fields
-// are READ by the consumers, which feed them to spool_queue's pure derivation; they are never path inputs.
-// What this does NOT close is documented, not claimed closed: the record is sealed against foreign construction;
-// the sole mint takes a HostDashboardInstance and derives the spool layout relative to that supplied instance, using
-// the process's effective UID; caller-selected instance roots and foreign field reads remain the existing RFM routes
-// 3 and 2, recorded (as ACCEPTED, not refused) in
-// gunbc.recurring_failure_mode.a_slot_store_is_built_over_a_literal_path_by_any_module -- there is no outer-root
-// admission check here and none is claimed. The store lives here,
-// not in spool_queue, because the authorities that make it lawful --
-// compute_root of the instance and the process's own uid -- are visible only in the compute layer; a mint in
-// the spool_queue leaf could not bind them without importing the instance, which runs the wrong direction.
 type PartitionedSpoolStore sole_constructor {
   kind: PartitionedSpoolKind
   instance_root: String
   uid: Nat
 }
 
-// THE CLOSED VERDICTS OF THE SOLE MINT. An unreadable uid (procfs names none, or a negative one) and the root
-// uid are TYPED nullary facts, never strings to parse: a provider that cannot name its own uid gets NO store,
-// and root (uid 0) never owns a seat's exit partition -- each keeps the seat rather than falling back to the
-// shared root or to another uid's directory (review 93215 finding 2, review 95668).
 type SpoolOpenVerdict
   = SpoolOpenReady { store: PartitionedSpoolStore }
   | SpoolOpenUidUnreadable
   | SpoolOpenUidRoot
 
-// THE UID THIS PROCESS RUNS AS, from /proc/self/status (proc(5)) -- THE ONE SPELLING of that read, in the one
-// module that needs it. The per-user runtime directory (work_provider_local compute_launching_user_runtime_dir) and
-// the seat's exit-spool partition (compute_attempt_exit_spool_open below) are BOTH derived from THIS function, so
-// they cannot disagree about how the uid is obtained (gunbc.design_argument::single_authority, one fact in one
-// place; review 97071). Stated precisely: this is one SPELLING, not one READ -- each caller reads /proc/self/status
-// for itself and nothing memoizes it; the two directories still agree because a process's effective uid does not
-// change under it, so two reads inside one launch return the same number; and if a read fails, its caller refuses
-// TYPED (UidUnreadable) rather than falling back, so a seat is never charged against a directory whose owner is guessed.
 fn compute_launching_uid() -> Int? {
   let status = Filesystem.Read(path: "/proc/self/status")
   if !status.success {
@@ -382,11 +193,6 @@ fn compute_launching_uid() -> Int? {
   }
 }
 
-// THE CLOSED PRINCIPAL-UID POLICY the sole mint applies: root (uid 0) never owns a seat's exit partition, because
-// seats run under unprivileged principals. It takes ONLY the uid and returns a CLOSED decision -- it builds no
-// store and touches no path -- so the policy can be witnessed directly WITHOUT any forgeable path-taking route
-// (review 95668: no public mint takes a tree or a uid). The mint is its only production caller; the witness calls
-// it to show Zero is refused and a real principal is admitted -- dropping this fact would be a policy regression.
 type AttemptExitSpoolUidPolicy = AttemptExitSpoolUidRoot | AttemptExitSpoolUidAdmissible
 
 fn attempt_exit_spool_uid_policy(uid: Nat) -> AttemptExitSpoolUidPolicy {
@@ -397,14 +203,6 @@ fn attempt_exit_spool_uid_policy(uid: Nat) -> AttemptExitSpoolUidPolicy {
   }
 }
 
-// THE SOLE ADMITTING MINT FOR THE COMPUTE EXIT SPOOL. It takes ONLY the business key -- the admitted instance
-// -- and NEVER a path: the instance root is derived from compute_root and the principal uid from the process's
-// own effective uid, so no path string and no caller-supplied uid can be passed in. The residual -- the
-// instance's own roots are FilePath fields a caller authors -- is an ACCEPTED residual recorded as route 3
-// (chosen instance root) and route 2 (foreign field read of the record) in
-// gunbc.recurring_failure_mode.a_slot_store_is_built_over_a_literal_path_by_any_module; it is documented, not
-// claimed closed, and no outer-root admission check is implied. The former public `spool_open_uid` (path + arbitrary uid) and the
-// `compute_exit_spool_open` wrapper beside it are DELETED -- no path-to-store route remains (review 95668).
 fn compute_attempt_exit_spool_open(instance: HostDashboardInstance) -> SpoolOpenVerdict {
   match compute_launching_uid() {
     Absent => SpoolOpenUidUnreadable
@@ -419,15 +217,6 @@ fn compute_attempt_exit_spool_open(instance: HostDashboardInstance) -> SpoolOpen
   }
 }
 
-// THE READ/HOOK PATH DERIVATION FOR AN ADMITTED STORE. A thin forwarder in the STORE'S OWN module: the convention
-// is that this is the single production place that projects the store's fields into spool_queue's ONE derivation,
-// which produces the string. (sole_constructor seals CONSTRUCTION, not field reads -- a foreign module may still
-// READ store.instance_root / store.uid; that is the ACCEPTED route-2 residual in
-// gunbc.recurring_failure_mode.a_slot_store_is_built_over_a_literal_path_by_any_module -- so this is a forwarding
-// convention, not field privacy.) The consumers (compute_attempt_exit_hook / compute_attempt_exit_record_listing)
-// pass the sealed store, never a hand-joined path, so their root reaches the filesystem only through this one
-// derivation (review 95668, review 6004580095). This is NOT the
-// deleted hand-joined `compute_attempt_exit_spool_done_dir`; it delegates to the one derivation authority.
 fn attempt_exit_spool_done_dir(store: PartitionedSpoolStore) -> String {
   partitioned_spool_done_dir(kind: store.kind, instance_root: store.instance_root, uid: store.uid)
 }
@@ -436,24 +225,6 @@ fn compute_memory_partition(host: NonEmptyStr) -> PartitionId {
   join(["compute-memory-", host as String], "") as PartitionId
 }
 
-// WHICH OF THE HOST'S POOLS A RESERVATION DRAWS FROM. A host carries TWO memory pools and they are
-// separate on purpose (bold-bee-114 ruling 2026-10-03, on a finding from the G5 dogfood lane): an
-// agent session that held a seat in the BUILD pool while the builds it requests need that same pool
-// is a self-starvation shape -- two live sessions take both build slots and every build they cause
-// refuses as a full pool. A typed refusal there only turns a deadlock into a refusal storm. So the
-// session lease and the builds it causes draw from different partitions, each with its own
-// appropriation, under the SAME ledger realization, linearization and release law -- one capacity
-// authority, two subjects, not a second authority.
-//
-// THE SESSION POOL'S SLOT COUNT IS SUPPLIED, NOT DECLARED HERE, because its authority is the
-// belt's admission count (gunbc.roadmap.roadmap_session_placement passes it) and this module may not import
-// the belt. A count supplied by the caller is a fact of the subject, exactly like the request.
-//
-// DECLARED FRONTIER (gunbc.design_argument::consumption): the two pools are adjudicated separately against the machine's
-// live availability, so neither sees the other's granted-but-untouched memory -- the double-promise
-// compute_backing_ceiling closes WITHIN a pool is open BETWEEN pools. Trigger: the per-host read of
-// outstanding grants' resident share named at compute_backing_ceiling, whose second consumer is the
-// cross-pool sum.
 type HostCapacityPool
   = ComputeBuildPool
   | AgentSessionPool { slots: Nat }
@@ -465,28 +236,6 @@ fn host_capacity_pool_partition(pool: HostCapacityPool, host: NonEmptyStr) -> Pa
   }
 }
 
-// WHAT AN EXPIRED CHARGE MEANS, PER POOL (std.resource_release_law).
-//
-// A COMPUTE BUILD SEAT IS FENCED BY ITS OWN UNIT (gunbc.design_ruling
-// compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29). The charge expires at one instant fixed when the
-// seat is taken (gunbc.compute.compute_seat_term compute_seat_term, TermUntil above). The unit is rendered from that
-// instant at its launch: it checks its own start deadline at activation (ExecCondition=), runs under RuntimeMaxSec=
-// with KillMode=control-group, and its start and stop timeouts are inside the margin between its work deadline and
-// the expiry (gunbc.compute.unit_bounds compute_unit_lease_margin). So by the instant the charge expires, the manager
-// has stopped the unit and signalled every process the charge paid for, each has had at least the margin's two stop
-// timeouts to finish exiting, and a launch that came too late never started one: the resource itself has refused the
-// stale holder, which is what FencedResource means, and the fold frees the charge with no proof step. The manager's
-// own wait for the cgroup to empty is NOT part of this: systemd 255.4 can declare the unit failed with exiting tasks
-// still in it (gunbc.compute.unit_bounds, the stop-sequence annotation). The fence then holds by systemd's
-// procs-before-threads kill ordering and kernel exit semantics, and is NOT re-checked on the cgroup when this fold frees
-// the charge; it is exercised on one host's user manager by test.claim.compute.compute_seat_lease_unit_wet_witness
-// a_tree_on_the_threads_only_kill_path_is_gone_from_its_cgroup_by_the_ledger_expiry. A process that survives SIGKILL is the stated residue
-// (gunbc.compute.unit_bounds), bounded by its MemoryMax= and by the next admission's live MemAvailable read. This replaces a law under which a
-// dead holder's seat stayed charged until a census, a recovery door and an operator attestation proved it ended.
-//
-// AN AGENT SESSION SEAT IS NOT. Its unit runs with no wall bound, so its expiry is not its eviction, and the
-// session pool keeps QuiescenceRequired: a lapsed session charge stays held until the session is observed ended
-// (gunbc.roadmap.roadmap_session_placement).
 data compute_build_release_law: ReleaseLaw = FencedResource
 data agent_session_release_law: ReleaseLaw = QuiescenceRequired
 
@@ -504,44 +253,16 @@ fn host_capacity_pool_slots(pool: HostCapacityPool) -> Nat {
   }
 }
 
-// THE JOIN WITH THE DEPLOYMENT, and the only function in this module that knows what an instance is.
 fn compute_capacity_subject(instance: HostDashboardInstance) -> ComputeSubjectResolution {
   host_capacity_subject(instance: instance, pool: ComputeBuildPool)
 }
 
-// THE LEDGER ROWS A CANDIDATE HOST MUST CARRY BEFORE IT CAN BE ADMITTED: the same rows
-// host_capacity_home_directories would yield AFTER admission, taken directly from the shared-posture
-// authority (compute_capacity_directories_admitted) instead of through the roster gate — which a
-// candidate does not yet pass. remote_build_serving_desired uses this so a pre-admission 'settled'
-// receipt describes the post-admission ledger (side-chat review of 2026-11-16, finding A2).
 fn host_capacity_home_directories_admitted(host: HostIdentity) -> List<OwnedDirectoryTarget> {
   compute_capacity_directories_admitted(home: host_capacity_ledger_home(host: host as NonEmptyStr, build_seat: host_capacity_build_seat(host: host)))
 }
 
-// THE ONE RUNNER SLOT THE BUILD POOL IS CARVED FROM, ON srv3/srv4. A host with no dashboard
-// instance has no ceilings to appropriate from, so its build pool is DECLARED and the declaration is
-// DERIVED, not a fresh figure: it is exactly one CI runner slot given to the pool, per the operator's
-// standing "build-pool reservation carved from CI runner width, one runner slot per host on srv3/srv4"
-// (the admitted-scaffold provenance on gunbc.design_ruling.remote_build_ssh_dispatch_is_an_admitted_scaffold).
-// WHICH hosts are carved, and by how much, is decided in exactly ONE place --
-// gunbc.runner.runner_slot_desired.host_build_pool_reservation, the same reservation subtracted from
-// that host's CI memory envelope. This function READS that reservation and divides it across the pool's
-// seats (compute_pool_slots, this module's own constant); it does NOT re-test the host list. That is
-// gunbc.design_argument::single_authority: a second place that independently decides the carve is a fork
-// that can drift -- add srv5 to one list and not the other and you get a host whose CI width drops with
-// no pool seat, or one that gains a seat with no width removed. The account witness now pins the seat
-// against the reservation, so the two cannot silently diverge. A host with no carve (reservation 0 --
-// srv1, srv2) keeps the default compute-build ceiling as its seat, so host_capacity_pool_appropriation
-// (BuildPool) = seat * compute_pool_slots reproduces the carved slot exactly on the carved hosts rather
-// than restating 25 GiB.
-// A RESTRICTED COMPILE HOST'S SEAT IS ONE REQUEST'S WHOLE FOOTPRINT: the build unit at the route's
-// approved memory limit, the serving process at the host's residency and the door
-// (gunbc.compute.restricted_compile_units restricted_compile_request_footprint). Each request reserves that
-// seat, the appropriation is that seat times the host's count, so the ledger admits exactly the count and
-// refuses the next as full; the serving side is in the reservation, not beside it.
 fn host_capacity_build_seat(host: HostIdentity) -> ByteSize {
   if host_capacity_pool_is_restricted_compile(host: host) {
-    // No approved limits is no request shape to price: a zero seat, which reserves nothing and fits nothing.
     match restricted_compile_approved_limits {
       Absent => byte_size(0)
       Present { value: limits } => restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: host))
@@ -559,32 +280,12 @@ fn host_capacity_build_seat_of_pool(host: HostIdentity) -> ByteSize {
   }
 }
 
-// THE SEAT COUNT A RULED POOL CONVERTS WITH, for a host the roster has ADMITTED. The ruling's pool
-// and its seat count travel together (gunbc.runner.runner_slot_desired::RuledBuildPoolReservation);
-// the fleet divisor (compute_pool_slots) is for pool shapes the FLEET sized. Gated on the roster so
-// a host carrying a ruled row it cannot yet receive -- ken before step 6 -- keeps answering with the
-// old facts everywhere (seat, slice, appropriation) until the change that admits him flips all three
-// at once. This is what keeps a ruling from re-pricing a machine that has not been enrolled.
 fn build_pool_ruled_seat_count_for_host(host: HostIdentity) -> Nat? {
-  // A RESTRICTED COMPILE HOST'S REQUEST IS NOT THE FLEET'S REQUEST: its build unit is capped at the
-  // route's approved limits, not the fleet's unit ceiling, and its CPU is capped too, so its count is the
-  // route's own derivation over the same ruled pool, the same serving residency and the same census
-  // headroom, with the host's CPU axis beside the memory one
-  // (gunbc.compute.restricted_compile_units restricted_compile_concurrency_of). It is asked first: a count
-  // a ruling named for the fleet's request shape prices a different request, so the pool's BYTES stay the
-  // ruling's and the count is re-derived for the request the host actually serves. The count passes
-  // through faithfully, zero included, as a named count does.
   if host_capacity_pool_is_restricted_compile(host: host) {
     Present { value: restricted_compile_slots_for_host(host: host) }
   } else if host_build_pool_is_ruled(host: host) && remote_build_host_is_serving(host: host) {
     match host_ruled_build_pool_seat_count(host: host) {
       Present { value: named } => Present { value: named }
-      // THE RULING SIZED THE POOL BUT NAMED NO COUNT: the standing rule of the capacity
-      // ruling divides it -- floor((pool - census headroom) / per-request footprint), never
-      // below one (ruled_pool_seat_count_from_footprint below). Not the fleet divisor, not
-      // the bare per-build ceiling: the footprint is what one build actually occupies in the
-      // slice, and the srv3 OOM record (oom_kill 40) is why dividing by anything less is an
-      // oversell.
       Absent =>
         Present {
           value: ruled_pool_seat_count_from_footprint(
@@ -598,10 +299,6 @@ fn build_pool_ruled_seat_count_for_host(host: HostIdentity) -> Nat? {
   }
 }
 
-// HOW MANY RESTRICTED COMPILES THIS HOST RUNS AT ONCE: the route's derivation fed the host's own rows --
-// its ruled pool, its serving residency, its CPU budget -- and the route's approved limits. The
-// appropriation, the door's count, root's socket and both slices all read this one figure. A host with no
-// CPU budget (its census unread) gets zero, which nothing renders and the ledger admits nothing against.
 fn restricted_compile_slots_for_host(host: HostIdentity) -> Nat {
   match restricted_compile_concurrency_for_host(host: host) {
     Absent => 0
@@ -609,8 +306,6 @@ fn restricted_compile_slots_for_host(host: HostIdentity) -> Nat {
   }
 }
 
-// THE WHOLE DERIVATION FOR ONE HOST, both fits and the terms they divide, so setup can print why the count
-// is what it is. Absent when the host has no CPU budget or no limits are approved.
 fn restricted_compile_concurrency_for_host(host: HostIdentity) -> RestrictedCompileConcurrency? {
   match restricted_compile_approved_limits {
     Absent => none
@@ -630,45 +325,17 @@ fn restricted_compile_concurrency_for_host(host: HostIdentity) -> RestrictedComp
   }
 }
 
-// WHETHER A HOST'S BUILD POOL IS PRICED BY THE RESTRICTED ROUTE: a ruled pool, on the serving roster, on
-// the restricted compile row. The seat, the slots and the user-work slice all branch on this one test.
 fn host_capacity_pool_is_restricted_compile(host: HostIdentity) -> Bool {
-  host_build_pool_is_ruled(host: host) && remote_build_host_is_serving(host: host) && remote_build_host_is_restricted_compile(host: host)
+  host_build_pool_is_ruled(host: host) && remote_build_host_is_restricted_compile_intended(host: host)
 }
 
-// THE SEAT COUNT A RULED POOL GETS WHEN ITS RULING NAMED NO COUNT -- the standing rule of the
-// capacity ruling (gunbc.design_ruling::remote_build_capacity_ruling_default_approved_2026_11_27,
-// decision (6)), cited there and read here: floor((pool - census headroom) / per-request
-// footprint), never below one. The FOOTPRINT is one served request's in-slice occupancy -- the
-// unit ceiling (compute_build_memory_ceiling_default) beside its resident serving child and the
-// per-request door, composed by gunbc.live_deploy.serving_child_observations::
-// user_work_request_footprint_of, the same authority the door's pre-hand-off admission asks --
-// and the census headroom is the fixed per-slice term the slice must keep. Dividing by the bare
-// unit ceiling -- an earlier shape of this derivation -- is exactly the srv3 oversell: it priced
-// seats blind to the resident child and the door, and srv3's slice answered with oom_kill 40.
-// Dividing by the fleet divisor was the other blind default, retired here. Butch's 192 GiB
-// through it is SIX seats at today's instrument rows -- six concurrent builds where the fleet
-// divisor admitted two. The derivation is pure over the pool and the authority rows (no literal
-// appears; if the instrument raises the child bound, the seat count falls by itself), witnessed
-// before any admission exercises it, and stays consistent with ruled_pool_seat_of: seats x seat
-// reproduces the pool within one footprint, so the ledger appropriation
-// (host_capacity_pool_slots_for_home, the same count) can never hold the memory twice. A ruling
-// that DOES name a count (ken, srv3, srv4: RuledSeatsNamed rows) bypasses this entirely.
 fn ruled_pool_seat_count_from_footprint(host: HostIdentity, reservation: ByteSize) -> Nat {
   match measure_sub(a: reservation, b: user_work_serving_census_headroom) {
-    // A pool that cannot even keep the census beside one request admits no honest multi-seat
-    // split; it still runs its one faithful seat (seat = pool, reserving everything the ruling
-    // released) rather than inventing a second. Unreachable over ruled pools today.
     MeasureSubtrahendExceedsMinuend => Succ { prev: Zero }
     MeasureDifference { value: available } => ruled_pool_seat_floor(host: host, available: available)
   }
 }
 
-// THE FLOOR ITSELF, closed on Nat throughout (std.measure byte_size_count returns Nat, std.nat
-// divides Nat by Nat -- no crossing needed, so none is faked): the quotient is the floor, and the
-// zero divisor... there is none (the footprint is a positive sum of positive authority rows), and
-// a zero QUOTIENT -- a pool smaller than one footprint -- answers ONE faithful seat, never zero,
-// so a ruled host always has its one seat (seat = pool in the caller's arithmetic).
 fn ruled_pool_seat_floor(host: HostIdentity, available: ByteSize) -> Nat {
   let footprint = user_work_request_footprint_of(
     unit_memory_max: compute_build_memory_ceiling_default,
@@ -681,21 +348,6 @@ fn ruled_pool_seat_floor(host: HostIdentity, available: ByteSize) -> Nat {
   }
 }
 
-// THE ONE CONVERSION FROM A RULED POOL TO A SEAT, pure over the two ruled facts. NO SEAT IS EVER
-// INVENTED (gunbc.design_argument::fail_closed: no fabricated default, no escape hatch): a row that
-// declares zero seats gets a ZERO seat -- the ruling's own number propagated, not a made-up one --
-// and a zero seat reserves nothing (host_capacity_pool_slots_for_home multiplies by the same declared
-// count, so the ledger appropriation collapses to zero) and fits no build request, which is the
-// machine's own refusal of the malformed ruling, not a widening into a plausible one.
-//
-// DECLARED FRONTIER (gunbc.design_argument::guarantee_ladder), STATED AS THE NEXT-RUNG TRIGGER
-// (review 98975): the writable-rung gap is that RuledBuildPoolReservation.seats is Nat, not a
-// positive count -- std.integer's PositiveInt is a runtime refinement whose constructor returns
-// Outcome<PositiveInt> (src/v2/std/refinement.dag), which a `data` row cannot unwrap, so a zero seat
-// is writable data defended by (a) this faithful-zero conversion and (b) the witness invariant that
-// every shipped row is positive. TRIGGER: when the language admits a data row constructing a
-// refined count (or a checked literal against one), seats becomes PositiveInt and this fn's zero
-// arm, with the witness clause that prices it, is deleted as unreachable decoration.
 fn ruled_pool_seat_of(reservation: ByteSize, seats: Nat) -> ByteSize {
   if seats == 0 {
     byte_size(0)
@@ -704,12 +356,6 @@ fn ruled_pool_seat_of(reservation: ByteSize, seats: Nat) -> ByteSize {
   }
 }
 
-// THE SEAT IS DERIVED FROM THE RESERVATION, not re-decided. Given the carve (one slot), the seat is that
-// slot split across the pool's seats (compute_pool_slots); a carved host's BuildPool appropriation
-// (seat * compute_pool_slots) therefore reproduces the carved slot EXACTLY -- the slot leaves CI and is
-// held by the pool. A host with NO reservation (off the roster, not carved) gets the host default ceiling.
-// Pure over the reservation so the positive "carved -> one slot" case is witnessed even though PR 4 carves
-// nothing (review 95809 / manager): the derivation is proven before PR 5's admission exercises it.
 fn capacity_seat_for_reservation(reservation: ByteSize) -> ByteSize {
   if byte_size_count(reservation) > 0 {
     byte_size(byte_size_count(reservation) / compute_pool_slots)
@@ -718,71 +364,22 @@ fn capacity_seat_for_reservation(reservation: ByteSize) -> ByteSize {
   }
 }
 
-// THE USER-WORK SLICE CEILING FOR A HOST -- THE ONE SEAT AUTHORITY.
-// The gunbc-user-work.slice MemoryMax is the host's BUILD-POOL APPROPRIATION, read from the SAME rows the
-// carve reads -- never a second, parallel number. The branch is the carve PREDICATE
-// (gunbc.runner.runner_slot_desired host_build_pool_is_carved), not the reservation amount tested for > 0.
-// A carved host's ceiling IS host_build_pool_reservation(host): the seat derived from that reservation
-// (capacity_seat_for_reservation) times the pool's seat count reproduces the carved slot EXACTLY (the
-// anti-double-count invariant the seal witness pins), so when the carve row moves this re-renders with NO
-// edit here and srv3/srv4 are never sized at a hard-coded width. A host that is NOT carved (srv1, srv2)
-// takes the STANDING user-work pool from the ONE slice authority srv1's live slice already carries --
-// gunbc.live_deploy.slice_bounds user_work_slice_memory_max_of over user_work_pool_slots -- so the two
-// routes never fight over one unit. A carve that resolves to a zero reservation yields a zero ceiling,
-// which the slice can never admit as capped (observed_cgroup_bound needs a positive bound), so a real zero
-// carve refuses rather than silently falling back to srv1's size. This is count- and carve-agnostic: a pure
-// read of the carve and the slice authority, never a literal seat count. The high/swap relation is NOT
-// restated here -- the render derives MemoryHigh via user_work_slice_memory_high_of and sets MemorySwapMax
-// to user_work_slice_memory_swap_max (0), so this leaf owns only the ceiling.
-//
-// A RESTRICTED COMPILE HOST SPLITS ITS POOL BETWEEN TWO SLICES and never gives it twice: the build units
-// run in root's build slice (gunbc.compute.restricted_compile_units restricted_compile_slice_bounds, the
-// count's unit limits), so the serving account's slice holds only the count's serving sides and the census
-// headroom. Together they are the count's footprints plus the headroom, within the ruled pool.
 fn user_work_slice_memory_max_for_host(host: HostIdentity) -> ByteSize {
   if host_capacity_pool_is_restricted_compile(host: host) {
     restricted_compile_user_slice_memory(serving_residency: serving_child_residency(host: host), slots: restricted_compile_slots_for_host(host: host))
   } else if host_build_pool_is_carved(host: host) {
     host_build_pool_reservation(host: host)
   } else if host_build_pool_is_ruled(host: host) && remote_build_host_is_serving(host: host) {
-    // A host whose pool a ruling sizes outright gets a slice that is that pool, once the
-    // roster admits it: ken under the one-22-GiB-seat ruling takes a 22 GiB ceiling -- this
-    // SUPERSEDES the 44 GiB (two unreserved slots) the unrostered branch below answers for
-    // ken today, the figure read by the lane that surveyed him unrostered. Until the roster
-    // admits him the old branch still answers: a pool a host cannot receive (not rostered:
-    // no seat, no serve) must not price the slice it gets only once it can.
     host_build_pool_reservation(host: host)
   } else {
     match user_work_pool_slots() { UserWorkPoolSlotsDerived { slots } => user_work_slice_memory_max_of(slots: slots) }
   }
 }
 
-// THE ONE TABLE: WHERE EACH HOST'S LEDGER LIVES, found by host. A host on the remote-build roster
-// has ONE capacity home at /opt/gunbc/compute/capacity and it is found HERE, by host identity -- not by
-// walking gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host to whatever instance the
-// host happens to resolve. That walk was the whole defect: srv1 resolved to its /opt/gunbc instance (the
-// one path that happened to be right), srv2 resolved to a /home/briansrls instance the gunbc-build
-// account cannot traverse, and srv3/srv4 resolved nothing and so had no ledger. EVERY OTHER host --
-// macbook-local (gunbc.roadmap.roadmap_dashboard_instance.macbook_local_dashboard_id) and any future
-// instance host -- keeps the dashboard instance it resolved BEFORE this PR, unchanged, so the local
-// compute provider still resolves a subject where it always did. This is one per-host function covering
-// every host, not a fallback that returns nothing off-roster: off-roster it is exactly the pre-PR
-// dashboard_instance_for_host walk.
-// The ledger home, found BY HOST: the host-scoped carrier for a rostered host, the projection of a real
-// dashboard instance for any other host (macbook-local), or unknown. One carrier -- never a fabricated
-// dashboard instance (fail_closed).
 type HostCapacityHomeByHost
   = HostCapacityHomeFound { home: HostCapacityHome }
   | HostCapacityHomeUnknown { host: NonEmptyStr }
 
-// THE ONE DECISION, over host facts. A rostered host's ledger home is the host-scoped carrier at /opt/gunbc
-// -- found BY HOST, never by walking that host's dashboard instance. An off-roster host keeps its instance's
-// root (the macbook-local rule). Taking `rostered` and `resolved_instance` as arguments (rather than reading
-// the roster and the instance table inside) keeps a single place that decides it AND makes the rostered arm
-// reachable with a real instance from a witness -- so the regression "a host resolves its ledger through its
-// instance" is discriminated here, not deferred to PR 5: pass srv2 with rostered=true and srv2's real
-// instance (root under /home/...) and this must still yield /opt/gunbc; a decision that fell back to the
-// instance would yield the /home root and go red.
 fn host_capacity_home_for(host: NonEmptyStr, rostered: Bool, resolved_instance: HostDashboardInstance?) -> HostCapacityHomeByHost {
   if rostered {
     HostCapacityHomeFound { home: host_capacity_ledger_home(host: host, build_seat: host_capacity_build_seat(host: host as HostIdentity)) }
@@ -794,7 +391,6 @@ fn host_capacity_home_for(host: NonEmptyStr, rostered: Bool, resolved_instance: 
   }
 }
 
-// Binds the live host facts and asks the one decision. The compute provider reaches the ledger through here.
 fn host_capacity_home_for_host(host: NonEmptyStr) -> HostCapacityHomeByHost {
   let resolved = match dashboard_instance_for_host(host: host as String) {
     DashboardInstanceForHost { instance: instance } => Present { value: instance }
@@ -807,12 +403,6 @@ fn host_capacity_home_for_host(host: NonEmptyStr) -> HostCapacityHomeByHost {
   )
 }
 
-// THE LEDGER IS FOUND BY HOST. host_capacity_subject resolves the host's ledger home through
-// host_capacity_home_for_host -- the roster arm's host home, or (off-roster) the host's dashboard
-// instance exactly as before this PR. A host with neither a roster entry nor a dashboard instance
-// resolves nothing and is refused; a host with a dashboard instance ALWAYS resolves a subject, so no
-// previously-working host loses its ledger. srv1's roster home is byte-identical on every field the
-// ledger reads, so srv1 does not migrate.
 fn host_capacity_subject(instance: HostDashboardInstance, pool: HostCapacityPool) -> ComputeSubjectResolution {
   match host_capacity_home_for_host(host: instance.host_identity) {
     HostCapacityHomeUnknown { host: h } => ComputeSubjectHostUnresolved { host: h }
@@ -823,9 +413,6 @@ fn host_capacity_subject(instance: HostDashboardInstance, pool: HostCapacityPool
   }
 }
 
-// THE SECOND MINT: the subject for a host instance already in hand. host_capacity_subject reaches it
-// through the host-scoped home; a witness reaches it with an isolated instance, which is the only way a
-// test roots the ledger in its own directory without a path-taking constructor.
 fn host_capacity_subject_in(requesting: HostDashboardInstance, host_home: HostCapacityHome, pool: HostCapacityPool) -> ComputeCapacityLedger {
   ComputeCapacityLedger {
     subject: ComputeCapacitySubject {
@@ -838,15 +425,8 @@ fn host_capacity_subject_in(requesting: HostDashboardInstance, host_home: HostCa
   }
 }
 
-// WHAT A MINT RETURNS ONCE THE HOST IS KNOWN: the sealed subject and the appropriation the declaration derives for it.
-// The mint is total, so it has no refusal arm; the unresolved-host refusal belongs to the resolution above.
 type ComputeCapacityLedger { subject: ComputeCapacitySubject, appropriation: Kibibyte }
 
-// THE LEDGER'S STORE, FROM THE ONE MINT: this module's chain row and the instance the subject was minted
-// for -- never a root read off the subject and never a directory the caller picked. The mint lists the
-// declared root and stands up the two areas (the prepare this module used to do by hand through
-// fabric_storage_file_root_ensure, which is deleted), so the store is either standing with its cause or
-// refused with its cause: no caller projects the refusal away.
 type ComputeCapacityStoreStanding
   = ComputeCapacityStoreReady { store: FabricStorageBinding }
   | ComputeCapacityStoreUnready { area: String, detail: String }
@@ -858,18 +438,6 @@ fn compute_capacity_store(subject: ComputeCapacitySubject) -> ComputeCapacitySto
   }
 }
 
-// ── WHAT THE HOST HAS, READ RATHER THAN SPELLED ────────────────────────────────────────────────
-//
-// TWO FIGURES AND THEY ANSWER DIFFERENT QUESTIONS. MemTotal is the machine's installed memory and
-// does not move, which is what a ledger needs: an appropriation whose ceiling changed between two
-// folds would make the same chain of events add up differently each time it was read. MemAvailable
-// is what is free RIGHT NOW including everything outside this pool -- the runner slices, the
-// sessions, the page cache the kernel can hand back -- and it is a LIVE FLOOR, not a ceiling.
-//
-// Both are needed and neither substitutes for the other. The pool alone would admit work while
-// another tenant had eaten the machine; MemAvailable alone would admit work whose own ledger says
-// the memory is already promised, because memory a reservation holds but has not yet touched is
-// still available to read.
 type HostMemoryObservation
   = HostMemoryObserved { total: Kibibyte, available: Kibibyte }
   | HostMemoryUnobserved { detail: String }
@@ -886,45 +454,20 @@ fn observe_host_memory() -> HostMemoryObservation {
   }
 }
 
-// ── THE APPROPRIATION, AND WHAT IT REPLACES ────────────────────────────────────────────────────
-//
-// THE SHARE OF THE HOST THIS PROVIDER MAY COMMIT, denominated in the bytes the old count was
-// implicitly worth: compute_cold_build_cap was two producers, and each producer runs under the
-// instance's worker memory ceiling, so two ceilings is EXACTLY the memory the deleted row admitted.
-// Nothing is widened by this change and a class that needs less than a ceiling now admits more
-// requests than a count ever could.
-//
-// DECLARED FRONTIER (gunbc.design_argument::consumption), STATED BECAUSE IT IS THE HONEST LIMIT OF THIS ROW: charging this
-// appropriation against the host's OTHER commitments -- the runner slice, the sessions slice, the
-// fixed overhead -- is gunbc.ci.ci_runner_placement's conservation wall, and this appropriation is
-// DECLARED rather than derived from it. What keeps that from being fail-open is the pair of
-// observations below: an appropriation larger than the machine refuses outright, and a request is
-// refused when the machine's live availability cannot back it whatever the ledger says.
 data compute_pool_slots: Nat = 2
 
 fn compute_memory_appropriation(instance: HostDashboardInstance) -> Kibibyte {
   host_capacity_pool_appropriation(instance: instance, pool: ComputeBuildPool)
 }
 
-// EACH POOL IS PRICED IN ITS OWN CEILING: the build pool in the compute build ceiling, the session pool in the
-// worker-session cap. They are two facts on the instance, so a worker-cap change cannot move the build pool.
 fn host_capacity_pool_appropriation_carrier(home: HostCapacityHome, pool: HostCapacityPool) -> Kibibyte {
   kibibyte(count: kibibyte_count(k: host_capacity_pool_seat_ceiling_carrier(home: home, pool: pool)) * host_capacity_pool_slots_for_home(home: home, pool: pool))
 }
 
-// THE MULTIPLIER THE APPROPRIATION USES. The bare host_capacity_pool_slots answers the FLEET shapes
-// (the build pool divides by compute_pool_slots; the session pool spells its own slots); a host whose
-// build pool a ruling sized gets the ruling's seat count, so a one-seat pool reserves ONE seat -- ken's
-// 22 GiB ledger reserves 22 GiB, not the 44 GiB a fleet divisor would double into. Off the ruled path
-// every number is unchanged: the session pool still spells its slots, every unruly host still divides
-// by the fleet constant.
 fn host_capacity_pool_slots_for_home(home: HostCapacityHome, pool: HostCapacityPool) -> Nat {
   match pool {
     ComputeBuildPool =>
       match build_pool_ruled_seat_count_for_host(host: home.host_identity as HostIdentity) {
-        // The DECLARED count passes through unchanged -- zero included, so a malformed 0-seat row
-        // reserves nothing (ruled_pool_seat_of's zero seat x 0 seats), refusing the host's builds
-        // rather than inventing capacity (review 98975 / fail_closed).
         Present { value: ruled_seats } => ruled_seats
         Absent => host_capacity_pool_slots(pool: pool)
       }
@@ -947,7 +490,6 @@ fn host_capacity_pool_seat_ceiling(instance: HostDashboardInstance, pool: HostCa
   host_capacity_pool_seat_ceiling_carrier(home: host_capacity_carrier_of(instance: instance), pool: pool)
 }
 
-// THE WORKER SESSION'S SEAT: the worker unit's MemoryMax, so the reservation equals what the cgroup enforces.
 fn host_capacity_session_seat_ceiling_carrier(home: HostCapacityHome) -> Kibibyte {
   kibibyte_from_byte_size_floor(b: home.dispatch_worker_memory_max)
 }
@@ -956,18 +498,6 @@ fn host_capacity_session_seat_ceiling(instance: HostDashboardInstance) -> Kibiby
   host_capacity_session_seat_ceiling_carrier(home: host_capacity_carrier_of(instance: instance))
 }
 
-// THE UNIT'S CEILING IS THE RESERVED AMOUNT, and that identity is the whole point rather than a
-// convenience. A reservation of X that caps the unit at Y is arithmetic about a number nothing
-// enforces: if Y > X the pool's total is a fiction, and if Y < X the pool refuses work the host
-// could have run. So one figure serves both, and it is the instance's compute build ceiling (compute_build_memory_ceiling) --
-// the existing safety limit, unchanged and now also the thing being counted.
-//
-// THE CEILING IS WHAT A CLASS RESERVES WHEN IT HAS NO GRANT, and it is no longer what every request
-// reserves. The per-work-class amount (a claims run does not need a release build's ceiling) is
-// gunbc.compute.work_class_grant work_class_grant, which resolves to THIS figure for any class
-// without enough samples on the provider's own route -- the fail-closed arm, which over-reserves
-// and never under-reserves. A request's amount is therefore supplied to compute_reserve rather than
-// read here; this function only names the ceiling the grant falls back to and never exceeds.
 fn compute_memory_ceiling_carrier(home: HostCapacityHome) -> Kibibyte {
   kibibyte_from_byte_size_floor(b: home.compute_build_memory_ceiling)
 }
@@ -976,52 +506,10 @@ fn compute_memory_ceiling(instance: HostDashboardInstance) -> Kibibyte {
   compute_memory_ceiling_carrier(home: host_capacity_carrier_of(instance: instance))
 }
 
-// THE LEASE POLICY IS THE TERM AND THE SUBJECT'S LAW. The law is the pool's (host_capacity_pool_release_law), so
-// the policy an acquire declares and the root it folds against cannot disagree
-// (gunbc.fabric.fabric_event_log refuses a root and a policy that do).
 fn compute_lease_policy(term_seconds: Nat, release_law: ReleaseLaw) -> LeasePolicy {
   LeasePolicy { maximum_duration_seconds: term_seconds, release_law: release_law }
 }
 
-// THE BACKING RELATION, AND IT IS THE WHOLE REASON THE TWO OBSERVATIONS ARE NOT INDEPENDENT CHECKS.
-//
-// The first revision compared the pool's committed total against the appropriation in one place and
-// the machine's live availability against ONE request in another. Both checks passed and the pair
-// still double-promised (side-chat review of gunbc#11962 at dd240f0d, 2026-09-21): with a 52 GiB
-// appropriation, 30 GiB available and two 26 GiB requests, each request sees 26 <= 30 and each fits
-// the appropriation, so BOTH admit -- because neither sees the other's granted-but-not-yet-consumed
-// memory. The compare-and-set was doing its job perfectly on a question that was missing a term.
-//
-// The fix is not a third check. The pool already computes the committed total INSIDE the linearized
-// fold, so the machine's reading belongs in the SAME comparison: the ceiling this attempt is
-// adjudicated against is the smaller of the declared appropriation and what the host says is free.
-// Then "everything this pool has promised, plus what I am asking for, must fit in what the machine
-// actually has" is one predicate evaluated in one CAS'd step, and the second 26 GiB request is
-// refused as a full pool because 26 + 26 > 30.
-//
-// WHAT THIS ADMITS AGAINST IS AN ESTIMATE, AND IT IS NOT A NO-OOM GUARANTEE. MemAvailable is the
-// kernel's own ESTIMATE of what a new workload could obtain without swapping, it moves between the
-// reading and the grant, and nothing here constrains the processes outside this pool. So the claim
-// this relation supports is "this pool does not knowingly promise more than the machine reported",
-// which is a real property and is strictly weaker than "no admitted workload will be OOM-killed".
-// The unit's own MemoryMax is what bounds a single workload; this is what stops the POOL from
-// over-promising. Conflating the two would be the rung inflation gunbc.design_argument::guarantee_ladder forbids.
-//
-// WORST-CASE-SOUND, AND CONSERVATIVE, AND SAYING SO. MemAvailable already excludes whatever the
-// pool's outstanding grants have actually touched, so a grant that is fully resident is counted
-// twice -- once in the machine's reading and once in the committed total. That errs toward refusing
-// work the host could have run, which is the direction a safety admission must err in when the term
-// it needs is unobserved. The exact relation needs the RESIDENT share of outstanding grants, which
-// is observable -- each grant runs in a named transient unit with its own cgroup -- and is not
-// observed here. DECLARED FRONTIER (gunbc.design_argument::consumption), trigger: a per-host read of the compute units'
-// current usage, whose first consumer is this fold; until it lands the conservative bound stands
-// and the cost is stated rather than hidden.
-//
-// A CEILING THAT MOVES BETWEEN ATTEMPTS IS SAFE BY CONSTRUCTION HERE, which is why this is a ceiling
-// and not a pre-check. product.capacity.pool ruled that replay does not adjudicate the ceiling --
-// an event's admission happened when it was written -- so a dip in availability cannot make a
-// historical acquire refuse the fold and poison the partition. It makes the pool over-committed,
-// which refuses new acquires until it drains. That is the correct consequence of a reduction.
 fn compute_backing_ceiling(appropriation: Kibibyte, available: Kibibyte) -> Kibibyte {
   if kibibyte_count(k: available) < kibibyte_count(k: appropriation) { available } else { appropriation }
 }
@@ -1035,45 +523,16 @@ fn compute_memory_root_pool(subject: ComputeCapacitySubject, ceiling: Kibibyte) 
   )
 }
 
-// ── THE RESERVATION ────────────────────────────────────────────────────────────────────────────
-//
-// EVERY ARM IS TYPED AND NONE OF THEM WIDENS. Insufficient capacity is ComputeCapacityFull and says
-// so; a machine whose live availability cannot back the request is ComputeHostBelowFloor and is a
-// DIFFERENT fact with a different remedy (wait, or find out who else is on the host); an
-// unobservable host reserves nothing at all rather than reserving against a guess.
 type ComputeReservation
   = ComputeReserved { grant: LeaseGrant, partition: PartitionId, amount: Kibibyte, store: FabricStorageBinding, writers: Nat }
   | ComputeCapacityFull { wire: String }
   | ComputeHostBelowFloor { requested: Kibibyte, available: Kibibyte }
   | ComputeReservationRefused { detail: String }
 
-// HOW MANY TIMES ONE ACQUIRE OR RELEASE ON A POOL'S PARTITION MAY LOSE THE HEAD AND DECIDE AGAIN.
-//
-// It was a constant 3, with no pause, and 8 builds sent to butch at once refused 3 of themselves for it
-// (2026-12-05): every reserve landed within seconds, each loser lost three times running, and the fourth
-// attempt that would have won was never made. The constant was not a slow bound; it was not derived from
-// anything, so it was wrong for any pool with more seats than three.
-//
-// THE BOUND IS A COUNT OF WRITERS, because a lost head is another writer's commit and nothing to wait for
-// (gunbc.fabric.fabric_event_log HeadLoss): a writer among W that each commit once loses at most W - 1 times.
-// Who can commit on this partition while one writer is in flight is a fact of the pool's seats: at most
-// `seats` acquisitions, since the pool is appropriated for that many and the door admits that many; and at
-// most `seats` releases, one per held seat. Counted without crediting the writer its own seat, that is
-// 2 x seats losses, so 2 x seats + 1 attempts -- which is also one attempt for a pool of no seats, whose
-// acquire then answers full rather than refusing for a zero bound.
-//
-// AT THE BOUND THE TRANSACTION REFUSES WITH ITS LAST LOSS (the head that beat it), never a seat and never a
-// further retry. Reaching it means more writers were in flight than the pool's seats account for -- requests
-// that passed the door together before any of them had taken a seat, or seats taken and returned inside one
-// writer's attempt -- and that is a fact for the operator, not a gap to absorb.
 fn host_capacity_seat_writers(seats: Nat) -> Nat {
   2 * seats + 1
 }
 
-// THE SEAT'S TERM, AS ITS CALLER KNOWS IT. A session seat asks for a span; a build seat asks to expire at one
-// absolute instant (gunbc.compute.compute_seat_term compute_seat_term), so the span is derived from the clock read
-// the acquire itself makes (compute_reserve_against) and the grant's expires_at IS that instant -- no duration
-// computed from an earlier read is restarted from a later one. An instant already reached is no term.
 type ComputeSeatTermRequest
   = TermSeconds { seconds: Nat }
   | TermUntil { expires_at: EpochSecs }
@@ -1090,9 +549,6 @@ fn compute_seat_term_seconds_at(term: ComputeSeatTermRequest, now: EpochSecs) ->
 }
 data compute_partition_read_budget: Nat = 4096
 
-// THE APPROPRIATION IS CHECKED AGAINST THE MACHINE BEFORE ANY SEAT IS TAKEN. A host too small for
-// the declared share is a configuration error that would otherwise present as an OOM kill during a
-// build, which is the same information arriving hours later and destructively.
 fn compute_reserve(instance: HostDashboardInstance, reference: NonEmptyStr, term: ComputeSeatTermRequest, request: Kibibyte) -> ComputeReservation {
   host_capacity_reserve(instance: instance, pool: ComputeBuildPool, reference: reference, term: term, request: request)
 }
@@ -1106,19 +562,6 @@ fn host_capacity_reserve(instance: HostDashboardInstance, pool: HostCapacityPool
   }
 }
 
-// THE DECISION TAKES THE OBSERVATION AS A VALUE, AND THE DOOR ABOVE TAKES THE READING.
-//
-// It used to read /proc/meminfo itself, which made the admission arithmetic untestable except
-// against whatever the host happened to be doing: the headroom control had to DERIVE its fixture
-// from the live reading, and a fixture derived from the thing under test is not a fixture. It was
-// wrong in both directions -- on a lightly loaded host the derived appropriation exceeded MemTotal
-// and the cell refused before reaching the comparison it existed to make, and on a busy one it
-// passed for reasons unrelated to the relation (side-chat review of gunbc#11962 at 725d9c58).
-//
-// So the boundary is here: this fold decides admission from a supplied observation, and
-// compute_reserve supplies the real one. gunbc.design_argument::witness_one_interface's pairing obligation is discharged by an
-// inhabitance claim that observe_host_memory really produces a well-formed reading of this machine,
-// and by the srv1 receipts, where the whole path runs for real.
 fn compute_reserve_on(subject: ComputeCapacitySubject, appropriation: Kibibyte, request: Kibibyte, reference: NonEmptyStr, term: ComputeSeatTermRequest) -> ComputeReservation {
   match observe_host_memory() {
     HostMemoryUnobserved { detail: d } => ComputeReservationRefused { detail: join(["the host's memory could not be observed, so nothing was reserved: ", d], "") }
@@ -1145,7 +588,6 @@ fn compute_reserve_against(
       ], ""),
     }
   } else {
-    // The one fit rule (std.measure measure_fits) decides; this pool names its refusal ComputeHostBelowFloor.
     match measure_fits(requested: request, available: available) {
     Below { requested: r, available: a } => ComputeHostBelowFloor { requested: r, available: a }
     Fits { available: _ } =>
@@ -1161,11 +603,6 @@ fn compute_reserve_against(
   }
 }
 
-// A REFUSED ACQUIRE IS NOT AUTOMATICALLY A FULL POOL. The carrier renders every pool refusal into
-// SeatFull, so the reason survives only in the wire; a DuplicateReference reported as capacity sent
-// an operator looking for a busy host while srv1 had 400 GiB free (2026-09-21). The marker is read
-// from the authority that writes it (product.capacity.pool_events pool_full_wire), never re-spelled
-// here, and anything else is a ledger refusal with its text carried through.
 fn compute_seat(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: Kibibyte, reference: NonEmptyStr, now: EpochSecs, term: ComputeSeatTermRequest, ceiling: Kibibyte) -> ComputeReservation {
   match compute_seat_term_seconds_at(term: term, now: now) {
     Absent => ComputeReservationRefused { detail: join(["the seat's term ends at or before the acquire's own instant ", to_string(value: now), ", so no seat is taken"], "") }
@@ -1195,45 +632,12 @@ fn compute_seat_for(subject: ComputeCapacitySubject, store: FabricStorageBinding
   }
 }
 
-// ── THE RELEASE, WHICH IS THE ONLY WAY CAPACITY COMES BACK ─────────────────────────────────────
-//
-// COMPLETION AND CANCELLATION ARE THE SAME TRANSITION WITH DIFFERENT REASONS, which is why the
-// reason is carried rather than encoded in two functions: the pool does not care why a holder
-// stopped, and a caller that had to choose between two spellings would eventually pick the wrong
-// one on the path it exercises least -- which is always the cancellation path.
-//
-// A RELEASE THAT DID NOT LAND IS NOT A RELEASE. The append is retried against a moving head and
-// exhaustion is its own arm; nothing here reports a return of capacity it did not observe.
-// NOTHING-TO-RELEASE IS ITS OWN ARM, BECAUSE A SEAT THE POOL DOES NOT HOLD IS NOT A FAILED RELEASE.
-// Three states, not two: this caller returned the seat; there was no seat to return; the ledger
-// could not return it. Folding the middle into the last manufactures an incident -- outcome.json
-// says the seat is STILL CHARGED and carries the stuck-reservation remedy, and an operator chases a
-// seat that recovery already returned. It is the same distinction gunbc.compute.work_provider_local
-// makes at compute_settle_attempt, where AttemptUnsettleable projects to HostRecordWritten
-// deliberately: a loss means something was OWED and not done, and a producer that owed nothing
-// cannot have lost anything. Here it was unmade, and by a CATCH-ALL rather than by a decision --
-// `other => ComputeReleaseRefused` in the fold below, which reads as exhaustive while being a
-// default, so SeatNotHeld arrived at the refusal arm nobody wrote it into.
-//
-// THE THREE PRE-GRANT ARMS BELOW WERE ALREADY SAYING IT IN PROSE. Each rendered `nothing to
-// release: ...` into a REFUSED detail, which is the right sentence in the wrong constructor: a
-// reservation that was never granted has nothing to return, and every reader deciding on the arm
-// rather than the text saw a failure.
-//
-// A RELEASE THAT LOST THE HEAD AT EVERY ATTEMPT IS ITS OWN ARM, NOT A REFUSAL. It is the same transaction
-// under the same writer bound as the acquire (host_capacity_seat_writers), so it is reached only past the
-// population the bound was derived for -- and then the seat is still charged, and stays charged until the
-// fold frees it at its term (FencedResource) or the session is observed ended (QuiescenceRequired). That is
-// a different remedy from a ledger that refused, so the step that decides how a request ends sees it as
-// a different constructor and can say which happened.
 type ComputeRelease
   = ComputeReleased { partition: PartitionId, reference: NonEmptyStr, reason: NonEmptyStr }
   | ComputeNothingToRelease { detail: String }
   | ComputeReleaseContended { attempts: Nat, detail: String }
   | ComputeReleaseRefused { detail: String }
 
-// THE BUILD POOL'S RELEASE of a reservation it granted (gunbc.compute.work_provider_local). The session pool
-// releases through compute_release_on with its own law (gunbc.roadmap.roadmap_session_placement).
 fn compute_release(reservation: ComputeReservation, reason: NonEmptyStr) -> ComputeRelease {
   match reservation {
     ComputeCapacityFull { wire: w } => ComputeNothingToRelease { detail: join(["nothing to release: ", w], "") }
@@ -1244,22 +648,6 @@ fn compute_release(reservation: ComputeReservation, reason: NonEmptyStr) -> Comp
   }
 }
 
-// THE ONE RELEASE PATH, CHECKED. It reads, folds, PROPOSES the release against the folded pool and
-// appends only what the pool admits -- the mirror of the acquire. That check is load-bearing rather
-// than defensive: a reference the pool is not holding, appended anyway, would not fail at the
-// append; it would fail at every later READ, when the fold hits UnknownEncumbrance and refuses the
-// WHOLE partition.
-//
-// CAPACITY ALSO COMES BACK WITHOUT THIS FUNCTION, for a pool whose law is FencedResource: the fold counts an
-// expired charge as free (product.capacity.pool entry_charge_at). This is the early return -- the provider's own,
-// when its wait returns -- and the only return for a QuiescenceRequired pool.
-//
-// THE APPROPRIATION PASSED HERE IS NOT LOAD-BEARING AND THE ZERO IS NOT A FABRICATED READING. product.capacity.pool
-// ruled that replay never adjudicates the ceiling, so a release is decided by whether the ledger
-// HOLDS the reference and by nothing about capacity; a reservation released from its own provider
-// carries no subject to read an appropriation from, and inventing one for it would be a number with
-// no consequence. Where a subject is at hand it is passed; where none is, zero is passed, and zero
-// cannot admit anything -- which is the right direction for a value nothing should be deciding on.
 fn compute_release_on(
   store: FabricStorageBinding,
   partition: PartitionId,
@@ -1290,7 +678,6 @@ fn compute_release_on(
   }
 }
 
-// WHAT THE LEDGER'S RELEASE MEANS FOR THE CALLER: three answers and the contended one, each its own arm.
 fn compute_release_of(partition: PartitionId, reason: NonEmptyStr, released: SeatRelease) -> ComputeRelease {
   match released {
     SeatReleased { reference: r, id: _ } => ComputeReleased { partition: partition, reference: r, reason: reason }
@@ -1302,29 +689,6 @@ fn compute_release_of(partition: PartitionId, reason: NonEmptyStr, released: Sea
   }
 }
 
-// WHEN THE LEDGER ACQUIRED A GIVEN REFERENCE, read rather than remembered.
-//
-// A holder-death proof has to be bound to the holder's identity, and one leg of that binding is a TIME:
-// the instant the hold was acquired, against the instant the host's current boot began. Until now the
-// ledger could answer "is this reference held?" only by trying to release it, and "how much room is
-// left?" by folding the partition -- never "when did THIS encumbrance begin?". A consumer that needed
-// that instant had its own clock, which is the instant of the reading, and comparing a reading's own
-// instant to a boot says nothing about when the hold began. That is the unbound inference gunbc.recurring_failure_mode
-// hold_recovered_by_age_not_observed_holder_death exists to stop, and the arm that would stop it
-// (gunbc.systemd_unit_invocation_liveness unit_reboot_holder_liveness) cannot be written without this
-// question being answerable. So this is the same chain-minus-append walk the standing reading already
-// runs, asking a second question of the same fold -- a second question, not a second authority: the
-// answer is the folded pool's own LeaseTerm.acquired_at for that reference.
-//
-// THE CEILING TRAVELS WITH THE POOL ROOT AND CHANGES NOTHING HERE. product.capacity.pool ruled that
-// replay never adjudicates the ceiling, so the folded terms do not depend on it; the ceiling is passed
-// because the root type carries one, and it is the caller's real appropriation rather than a minted
-// number.
-//
-// NOT HELD IS ITS OWN ANSWER. A reference with no term is not held, and that is reported as such: a zero
-// would read as "acquired at the epoch", older than every hold, which would make any boot look like it
-// began after the acquisition -- a default that manufactures death evidence. More than one term naming one
-// reference is a pool defect and is refused, not resolved by picking one.
 type ComputeSeatAcquisition
   = SeatAcquisitionRead { reference: NonEmptyStr, acquired_at: EpochSecs, generation: Nat }
   | SeatAcquisitionNotHeld { reference: NonEmptyStr }
@@ -1352,81 +716,21 @@ fn compute_seat_acquisition_at(store: FabricStorageBinding, partition: Partition
   }
 }
 
-// ── WAS THIS REFERENCE'S CHARGE RETURNED, AND CAN THE HISTORY SAY SO? ──────────────────────────
-//
-// WHY THIS READ EXISTS. The settle pass closes a slot only when it can name the holder's death
-// (gunbc.compute.attempt_lifecycle.recovery_trigger requires an ended unit for a launching attempt), and the
-// holder's death is dated from the acquisition instant, which lives in the ledger's CURRENT terms
-// (compute_seat_acquisition_at above). Once a charge has been returned the instant is gone from the folded
-// pool, and a slot that becomes reachable afterwards -- carried in from a root a moved instance no longer
-// reads, say -- can never be closed: it is neither held nor closeable. This read answers the one question
-// that state turns on, POSITIVELY: does this partition's own history show the charge acquired and then
-// returned?
-//
-// THE HISTORY, NOT THE CURRENT POOL. The answer is taken from the chain in append order, so a reference that
-// was acquired, released, and acquired again is reported as still held: the release that matters is the one
-// that closed the acquisition that is STILL open. Answering from the current pool would answer a different
-// question ("is it held now") and would let a stale release in an old generation stand in for the current
-// one.
-//
-// NEVER-ACQUIRED IS ITS OWN ANSWER, and it is not "returned". A slot whose reference has no acquisition
-// event anywhere in the partition has had no charge to return; retiring it on the strength of an empty
-// history would destroy the only record of an attempt whose acquire had not been written yet. That case is
-// reported apart so the caller keeps the slot.
-//
-// ONE QUESTION OF THE SAME FOLD, NOT A SECOND AUTHORITY. This consumes the partition read and the chain walk
-// exactly as compute_seat_acquisition_at does; it adjudicates nothing about the pool, and it never writes.
 type ComputeSeatCharge
   = SeatChargeReturned { reference: NonEmptyStr, acquired_at: EpochSecs, returned_at: EpochSecs, by: ChargeReturnCause, generation: Nat }
   | SeatChargeStillHeld { reference: NonEmptyStr, acquired_at: EpochSecs }
   | SeatChargeNeverAcquired { reference: NonEmptyStr }
   | SeatChargeUnproven { detail: String }
 
-// WHAT CLOSED THE CHARGE IS A FACT ABOUT THE LEDGER, NOT A STRING SOMEONE CHOSE.
-// gunbc.product.capacity.pool_events has exactly two ways a held charge stops being held: a release, which
-// carries its reason, and a settlement, which carries the settled amount instead. Naming those as arms is what
-// makes "a return with no reason" UNWRITABLE rather than merely unreachable.
-//
-// THE SETTLEMENT AMOUNT CARRIES THE LEDGER'S OWN FACT, NOT A WIDER COPY OF IT. The ledger declares
-// `PoolSettled { reference: NonEmptyStr, actual: Nat }` (product/capacity/pool_events.dag), so that amount is
-// never absent and never negative; an optional here would invent a state the ledger cannot produce, and the
-// wire arm for it would be prose about a row that cannot exist - gunbc.design_argument::fail_closed's fabricated output. Its unit is not
-// a guess either: the same ledger hands that count to `pool_settle(... actual: Measure { count: a })`, and the
-// partition this reads belongs to `Pool<Memory, Kibi>` (compute_memory_root_pool above), so the count is a
-// KiB count and it is carried as this module's own measure, Kibibyte - the same carrier every other amount in
-// this module renders through.
 type ChargeReturnCause
   = ReturnedByRelease { reason: NonEmptyStr }
   | ReturnedBySettlement { actual: Kibibyte }
 
-// THE SCAN IS A SUM, NOT A RECORD OF THREE OPTIONALS. The record shape - acquired_at?, returned_at?,
-// release_reason? - stood in for three states while permitting others the model rules out: a return with no
-// cause, a cause with no return. The tell that the shape was wrong was that answering it required inventing a
-// string for a case that cannot happen, which gunbc.design_argument::fail_closed forbids ("no plausible output is fabricated") and
-// answers more strongly by construction: the unmakeable states get no constructor.
-//   ScanOpen                     the acquisition is in the window and nothing has closed it; it carries the
-//                                lease's own expiry (the acquire's term_seconds added to its instant), which
-//                                is when a FencedResource pool counts it free (compute_build_release_law)
-//   ScanReturned                 it closed, with the ledger row that closed it
-//   ScanReturnedUnacquired       the ledger shows the close and does not show the open (a settlement naming a
-//                                reference this history never shows acquired) - kept distinct, because the
-//                                reading must not claim an acquisition it did not see
 type SeatChargeScan
   = ScanOpen { acquired_at: EpochSecs, expires_at: EpochSecs }
   | ScanReturned { acquired_at: EpochSecs, returned_at: EpochSecs, by: ChargeReturnCause }
   | ScanReturnedUnacquired { returned_at: EpochSecs, by: ChargeReturnCause }
 
-// ONE STEP FOR EVERY REFERENCE AT ONCE. gunbc.design_argument::demand_before_materialization: when several demands share a least common ancestor in
-// state, carry, rewire or SHARE the first value. The settle pass needs this answer for every listed slot, and
-// asking it once per slot reads and walks one partition K times over - a slots-by-events fold, and gunbc.design_argument::earliest_unjustified_boundary
-// fixes a proven cost-shape defect regardless of how small the realized numbers are today. So the fold carries
-// a map from reference to scan, keyed by the reference each event itself names.
-//
-// A lapse clears the whole map, which is what a lapse does to a pool: it clears every hold, so from that event
-// forward the partition holds no acquisition for any reference (SeatChargeNeverAcquired says "the partition
-// holds no acquisition for it", which is the true statement about the history after a lapse and not a claim
-// that none was ever written; the settle decision treats that answer exactly as it treats a still-held or
-// unproven one - the ordinary trigger, never a retirement - so nothing is retired on the strength of a lapse).
 fn seat_charge_scan_cleared() -> Map<String, SeatChargeScan> { empty_map() }
 
 fn seat_charge_scan_all_step(state: Map<String, SeatChargeScan>, wrapped: ChainEnvelope<PoolEvent>) -> Map<String, SeatChargeScan> {
@@ -1441,17 +745,12 @@ fn seat_charge_scan_all_step(state: Map<String, SeatChargeScan>, wrapped: ChainE
           match s {
             ScanOpen { acquired_at: at, expires_at: _ } =>
               map_insert(m: state, key: r as String, value: ScanReturned { acquired_at: at, returned_at: event.recorded_at, by: ReturnedByRelease { reason: why } })
-            // A release naming a reference this scan has already closed is the ledger repeating a fact, not a
-            // second closing of the charge: the first close keeps its own cause.
             _ => state
           }
       }
     PoolSettled { reference: r, actual: actual } =>
       match map_lookup(m: state, key: r as String) {
         Absent =>
-          // The settlement row is in the ledger and the acquisition is not, so the scan records the close
-          // without inventing the open. seat_charge_of_scan answers that state as not-acquired, which is the
-          // answer the pass can act on - no release can be fenced on an instant the history does not contain.
           map_insert(m: state, key: r as String, value: ScanReturnedUnacquired { returned_at: event.recorded_at, by: ReturnedBySettlement { actual: kibibyte(count: actual) } })
         Present { value: s } =>
           match s {
@@ -1466,17 +765,10 @@ fn seat_charge_scan_all_step(state: Map<String, SeatChargeScan>, wrapped: ChainE
   }
 }
 
-// THE PARTITION READ AND WALKED ONCE FOR THE WHOLE PASS. An unread history is one refusal for the whole
-// reading - it does not degrade into "never acquired" for some references and "returned" for others, which is
-// what a per-reference read on a shared partition risks when one read succeeds and another does not.
 type SeatChargeReading
   = ChargeScansRead { scans: Map<String, SeatChargeScan>, generation: Nat }
   | ChargeScansUnreadable { detail: String }
 
-// WHY THERE IS NO CEILING PARAMETER. The bound is a property of the read, not of the caller:
-// compute_partition_read_budget is the same budget the acquisition read uses, and a caller-chosen
-// ceiling over one partition's history would be a second, unenforced number sitting beside it. A chain
-// that cannot be read to its end is a refusal, never "not returned".
 fn compute_seat_charge_scans(store: FabricStorageBinding, partition: PartitionId) -> SeatChargeReading {
   match event_log_read_partition(store: store, partition: partition, budget: compute_partition_read_budget) {
     PartitionReadRefused { cause: c } => ChargeScansUnreadable { detail: event_log_refusal_wire(cause: c) }
@@ -1486,12 +778,6 @@ fn compute_seat_charge_scans(store: FabricStorageBinding, partition: PartitionId
           ChargeScansUnreadable { detail: join(["the partition chain is missing event ", m as String, "; an incomplete history cannot prove a charge was returned"], "") }
         ChainBudgetExhausted { at: a } =>
           ChargeScansUnreadable { detail: join(["the partition chain exceeded the read budget at ", a as String, "; the history was not read to its end"], "") }
-        // THE GENERATION THE READING SITS AT IS PART OF THE PROOF, not decoration: it is the number a
-        // settlement quotes when it says a charge was already returned. A walked chain that cannot name it
-        // refuses rather than handing back a number that looks like one (gunbc.design_argument::fail_closed: a path that cannot answer
-        // gives a typed, located diagnostic). chain_generation reports Present for every ChainWalked, so this
-        // refusal arm is a door that does not open today; it is written because a fabricated default is the
-        // kind of thing that quietly becomes true the day someone widens the walk.
         ChainWalked { oldest_first: xs } =>
           match chain_generation(walk: walk) {
             Absent => ChargeScansUnreadable { detail: "the walked chain reported no generation; a charge whose ledger generation cannot be read is not something this reading will call returned" }
@@ -1502,9 +788,6 @@ fn compute_seat_charge_scans(store: FabricStorageBinding, partition: PartitionId
   }
 }
 
-// ONE REFERENCE ANSWERED OUT OF THAT FOLD, with the same coproduct the pass already decides on. The
-// generation named on a returned charge is the generation this reading was taken at - one value for one
-// reading of one partition, which is what a settlement record should quote.
 fn seat_charge_of_scan(reading: SeatChargeReading, reference: NonEmptyStr) -> ComputeSeatCharge {
   match reading {
     ChargeScansUnreadable { detail: d } => SeatChargeUnproven { detail: d }
@@ -1517,25 +800,16 @@ fn seat_charge_of_scan(reading: SeatChargeReading, reference: NonEmptyStr) -> Co
             ScanReturned { acquired_at: at, returned_at: back, by: cause } =>
               SeatChargeReturned { reference: reference, acquired_at: at, returned_at: back, by: cause, generation: generation }
             ScanReturnedUnacquired { returned_at: _, by: _ } =>
-              // The ledger shows this reference closed and never shows it opened. Nothing can be released
-              // against it (a release is fenced on an acquisition instant the history does not contain), so the
-              // answer the pass can act on is the one it gives when nothing was acquired - while the scan still
-              // holds the two situations apart, so no reader is told an acquisition was seen when it was not.
               SeatChargeNeverAcquired { reference: reference }
           }
       }
   }
 }
 
-// THE SINGLE-REFERENCE QUESTION IS THE SAME FOLD, ANSWERED ONCE. It stays because a caller that genuinely has
-// one reference (a witness, an operator report) should not have to build the pass's fold, and because two scan
-// semantics sitting side by side is exactly the second-authority mistake this reading exists to avoid.
 fn compute_seat_charge_returned(store: FabricStorageBinding, partition: PartitionId, reference: NonEmptyStr) -> ComputeSeatCharge {
   seat_charge_of_scan(reading: compute_seat_charge_scans(store: store, partition: partition), reference: reference)
 }
 
-// HOW A CLOSED CHARGE'S CAUSE IS WRITTEN DOWN. A display function, not a decision: the cause reached here is
-// the ledger's own row, and the only choice made is how to say it.
 fn charge_return_cause_wire(c: ChargeReturnCause) -> String {
   match c {
     ReturnedByRelease { reason: why } => join(["released by: ", why as String], "")
@@ -1552,20 +826,10 @@ fn compute_seat_charge_wire(c: ComputeSeatCharge) -> String {
   }
 }
 
-// ── WHAT THE HOST IS CARRYING, WITHOUT TAKING FROM IT ──────────────────────────────────────────
-//
-// THE AGGREGATE READING A RECEIPT CARRIES: what the ledger says is committed on this host, beside
-// what the machine says is free. The two are independent measurements of one quantity and a
-// receipt that carried only the first would be a ledger agreeing with itself (gunbc.design_argument::fail_closed: a
-// measurement copied from the same tree is not an oracle). Their DISAGREEMENT is the signal --
-// committed far above the machine's own shortfall means the pool is over-reserving each class, and
-// the reverse means work is running outside the pool.
 type ComputeCapacityStanding
   = ComputeCapacityStandingRead { committed: Kibibyte, ceiling: Kibibyte, headroom: Kibibyte, observed_available: Kibibyte, observed_total: Kibibyte }
   | ComputeCapacityStandingUnread { detail: String }
 
-// THE STANDING IS A FACT ABOUT THE POOL, NOT ABOUT ANY REQUEST, so it reads the subject at the
-// ceiling: no field of the standing fold consults the subject's request.
 fn compute_capacity_standing(instance: HostDashboardInstance) -> ComputeCapacityStanding {
   match compute_capacity_subject(instance: instance) {
     ComputeSubjectHostUnresolved { host: h } => ComputeCapacityStandingUnread { detail: join(["no dashboard instance is declared for host ", h as String], "") }

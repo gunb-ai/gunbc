@@ -64,101 +64,12 @@ import gunbc.ci.ci_yaml_validate { ci_yml_parses }
 import gunbc.generated_artifact { InstrumentDispatchYamlArtifact, artifact_path }
 import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
 
-// ONE OPERATOR-DISPATCHED RUN OF ONE ROSTERED INSTRUMENT, ON THE FLEET, AND NOTHING ELSE.
-//
-// WHY IT EXISTS (operator ruling 2026-10-02). `gunbc test <label>` is the door to every instrument, but
-// some subjects emit and build the whole compiler closure and then read the whole corpus, which no
-// session container or free remote runner can hold within its limits -- the D13 dependency-demand
-// census is the case that forced this, and joins the label list with its instrument row (gunbc#12992). The witnesses lanes carry fixed instruments on every pull request; this workflow carries
-// none on any event. It is dispatched by hand at the head under test (`gh workflow run
-// instrument-dispatch.yml --ref <branch> -f label=<label>`), so a change that needs an instrument's
-// verdict at its own head -- D13's row-deletion change, which must execute the census at the tree it
-// merges -- gets that run, and the run's artifact is what it cites.
-//
-// THE OPERATOR'S CONDITIONS, EACH HELD BY CONSTRUCTION HERE:
-//   - workflow_dispatch is the ONLY trigger: `on` below has one arm, and nothing schedules, pushes or
-//     reviews into it, so it costs the fleet nothing until someone asks.
-//   - the input is a CLOSED choice over rostered labels: instrument_dispatch_labels names labels from
-//     gunbc.instrument_targets, never a free string, and the input reaches the script only through the
-//     step environment, never by interpolation into the script text.
-//   - an explicit timeout, and a concurrency group so dispatches queue rather than stack on the
-//     shared pool. QUEUE, AND NOT DROP: see instrument_dispatch_concurrency.
-//   - contents: read and nothing else; no token is written to and none is persisted by the checkout.
-//   - the run's revision, run id and the instrument's own output and exit are uploaded as an artifact,
-//     seeded under RUNNER_TEMP before the fallible prelude so every termination uploads one.
-//
-// THE PRELUDE IS gunbc.witness.compiler_gate_workflow's HOSTED BUILD PRELUDE, NOT A COPY OF IT: checkout,
-// isolated toolchain homes, the pinned toolchain and the `gunbc` build are the steps emit-build already
-// runs to reach `gunbc test`, so the two cannot disagree about how the door is built.
-
 data instrument_dispatch_workflow_name: String = "instrument-dispatch"
 
-// ONE RUN AT A TIME PER MEASUREMENT, AND NO DISPATCH DROPPED. Two superseded conditions live in this
-// paragraph and neither is deleted, because both are load-bearing history for the shape chosen here.
-// (1) The group used to be the BARE SCALAR form. Under it GitHub keeps ONE pending run per group and
-// cancels the one already waiting when another arrives, with no signal to the lane that dispatched it:
-// on 2026-10-03 a queued behavioral-equivalence run (37114501769) was cancelled before it started
-// because another lane dispatched a different instrument ninety minutes later, and its owner learned of
-// it only by reading the run list. A dispatched run is a receipt someone is waiting on, so losing one
-// silently is a fail-open. queue: max with cancel-in-progress: false keeps every pending run and still
-// serializes -- that part of the operator's condition is held unchanged.
-// (2) The group then became ONE NAME FOR EVERY LABEL ('instrument-dispatch-queued'), on the reading
-// that any instrument running on the pool at the same time as another is the stacking the condition
-// forbids. The operator superseded that reading on 2026-10-20 for the Charter 4 measurement queues:
-// instruments are independent measurements, and putting every one of them behind one global slot made
-// a lane wait behind an unrelated instrument's 4-hour timeout. The group is now keyed PER DISPATCH --
-// ref plus label -- so one label on one ref still cannot run twice while unrelated measurements
-// proceed. The bound that replaces the global one is per-(ref,label), which is what the witness holds.
-// THE MIGRATION OVERLAP, DECLARED RATHER THAN HIDDEN. Concurrency is read from the workflow AT THE
-// DISPATCHING REF (the finding recorded below, from the 2026-10-03 triple cancellation), so an old ref
-// still dispatching the pre-fix global group can neither be cancelled by nor cancel a per-dispatch
-// group, and during the transition one run of each form can overlap. The bound is the same one the
-// cancellation fix carried: main carries the new form, and refs cut before this commit keep the old
-// group until they are rebased. That overlap is bounded in TIME (stale refs age out) and is strictly
-// narrower than what it replaces, which was permanent global serialization.
-//
-// THE GROUP IS NOT THE WORKFLOW'S NAME, AND THAT IS THE SECOND HALF OF THE REPAIR. Concurrency is read
-// from the workflow at the DISPATCHING ref, and one scalar-form dispatch cancels every pending run in
-// its group whatever form those runs were dispatched with: the same day, three queue-max runs
-// (37121808798, 37121810538, 37121812254) waited together for 88 minutes and were then all cancelled
-// within three seconds by a dispatch from a ref still carrying `concurrency: instrument-dispatch`
-// (37126626593). So the queue-max form protects a queue only from dispatches that also carry it, and
-// every branch cut before this change still names the old group. Naming a group no pre-fix ref names
-// puts those dispatches out of reach of this queue.
-//
-// WHAT THAT COSTS, BOUNDED. A pre-fix ref's dispatch runs in the OLD global group, so it cannot be
-// cancelled by this queue and cannot cancel it. Under the single global group that overlap was at most
-// ONE extra concurrent run; keying per dispatch widens the bound to one old-form run per (ref, label)
-// still dispatching from a pre-fix ref, because the old group no longer contains those runs together.
-// It dissolves when no pre-fix ref dispatches, which follows from the default branch carrying this form
-// and from stale refs ageing out. The relaxation is therefore bounded in TIME and in the number of
-// stale refs, not permanent. WHAT THE OLD GROUP NEVER DID, AND SO LOSING IT COSTS NOTHING: it did not
-// isolate one run from another. Isolation on the shared self-hosted pool is the SLOT's job --
-// gunbc.runner.runner_slot_desired declares the per-slot shape and gunbc.host.memory_envelope enforces
-// it (memory.high throttles early, memory.max refuses late, MemorySwapMax 0 refuses an overrun instead
-// of paging it) -- which is the operator's ruling on this change, recorded verbatim in the provenance
-// of gunbc.design_ruling instrument_measurement_queues_run_in_parallel. No row here claims to bound how
-// many instrument runs occupy the pool at once, and none is owed: the guarantee that protects the
-// required lane is the cgroup, and the guard step above reads exactly that.
-
-// THE DISPATCH KEY. The label input name is defined here, ABOVE the group expression that reads it,
-// so this file keeps its existing property of containing no forward reference.
 data instrument_dispatch_label_input: String = "label"
 
-// The group's fixed head. Kept separate from the key parts so the witness can assert the head, the
-// ref part and the label part independently, and so no consumer has to re-derive the prefix.
 data instrument_dispatch_group_prefix: String = "instrument-dispatch"
 
-// ONE GROUP PER (REF, LABEL), TYPED THROUGH THE GITHUB-EXPRESSION MODEL. Both dynamic parts are
-// ContextAccess interpolations over the contexts GitHub allows at workflow level (github, inputs,
-// vars -- extdeps.github.actions documents the restriction), and the separator is a LiteralText
-// hyphen. The ${{ }} medium is produced only by extdeps.github.expressions serialize_template, so
-// no expression syntax exists as string fragments in this model (the typed-template rule). The
-// sibling string-fragment sites this replaced -- the label display/if values, the runner.temp
-// upload path, and the heal_workflow group/env reads -- are converted through the same carrier in
-// this PR (review 85263, gunbc.design_argument::root_generalization: the same rule at sibling sites). Fragment sites in
-// other models (fleet_*, runner_*, witness_floor, compiler_gate, heal_publisher) are pre-existing
-// main-side debt of the same kind, untouched here and named for routing, not permission to repeat.
 data instrument_dispatch_concurrency_group_template: ExpressionTemplate = {
   segments: [
     LiteralText { text: instrument_dispatch_group_prefix },
@@ -186,58 +97,21 @@ data instrument_dispatch_artifact_name: String = "instrument-dispatch-receipt"
 
 data instrument_dispatch_retention_days: Int = 30
 
-// A bound, not a budget: the census emits and builds the compiler closure (about 35 minutes measured on
-// emit-build) and then reads the whole corpus; a timeout that cut an honest run would turn its verdict
-// into silence.
-// The bound is the platform ceiling while the census walk cost is unexplained: raising it past that
-// is not available, and the interim's terms are the typed row below, not this note.
 data instrument_dispatch_timeout_minutes: Int = max_job_timeout_minutes
 
 data instrument_dispatch_timeout_interim_dissolve_on: DissolutionCondition = unbound_dissolution(description: "dissolve-on: a whole-pool dispatched instrument completes on the fleet inside the prior 240-minute dispatch bound once work item adhoc-c80c93d2-2b4 removes its walk cost (the dependency-demand-census this bound was raised for has since been retired, so the evidence now comes from a remaining whole-tree label); instrument_dispatch_timeout_minutes then returns to that bound. Raised to the extdeps.github.actions max_job_timeout_minutes ceiling under operator escalation msg_283bef99 (approved 2026-10-23) because the census was cut at the bound with no output (instrument-dispatch runs 39876983534, 39922406221, 39924275418, 39924278017) while completing on faster runners (39525096386, 39769560992, 39876986306). Binds to a DeclarationRef when that fix names the declaration it adds or retires.")
 
-// THE DISPATCHABLE LABELS: instruments whose subject is too large for any per-change lane and is run
-// on purpose. The round-trip battery is the first (its own row says it is run by name, not a merge
-// gate). Each is a row of gunbc.instrument_targets (instrument_dispatch_labels_are_rostered), and
-// adding one is a row here. The self-host behavioral-equivalence receipt series is the second: one
-// emitted crate built per roster module exceeds the free remote runner's one-hour cap, and its
-// receipt is taken on purpose (gunbc.self_host_behavioral_equivalence_receipt), never per change.
-// The type-declaration-use census (the nominal-type plan's M0) is another: it emits and builds the
-// compiler, then resolves and infers the whole corpus, past any per-change lane and the same hour cap.
-// The native refusal census is another: `census-infer` emits and builds the compiler closure and then
-// resolves and infers every indexed module, which outlives the free remote runner's one-hour cap twice
-// over, and its saved whole-tree receipt is what the frontier root ranking and the census lane's step D
-// read. A dispatchable label is on-demand only; it
-// adds no job to any per-change workflow.
 fn instrument_dispatch_labels() -> List<Label> {
   [
     dag_emit_real_grammar_round_trips_label(), self_host_behavioral_equivalence_label(), self_host_frontier_label(),
     compute_run_unit_cold_label(), compute_run_unit_sccache_probe_label(), compute_run_unit_cold_same_path_label(), compute_wrong_capture_label(),
     compute_dependency_wrong_capture_label(),
-    // The known-red derivation is dispatchable for the same reason the whole-tree censuses are: its
-    // subject is every claim the wet lane schedules, resolved through the compiler, and it is run on
-    // purpose to print the list -- never as a merge gate. A row, not a job: no per-change workflow
-    // gains it (instrument_dispatch_labels_are_rostered keeps it honest against gunbc.instrument_targets).
     known_red_derivation_label(),
-    // The roster-reach inhabitance walk is the pairing claim of the roster-token witness: hours of interpreter time
-    // over the runner and fleet pool, so it is run on purpose on the fleet and never as a merge gate.
-    // The router proxy falsifier needs a docker daemon, which no per-change lane declares; it is run on
-    // the fleet at the head of the change that cites it (plan gunbc.plans.fabric_serving_router, S1b).
     router_proxy_falsifier_label(),
-    // One serving-benchmark run needs the cell's GPUs and a GPU-capable docker daemon, which no per-change
-    // lane declares; it is dispatched on the fleet when the cell's operator books the window.
     serving_benchmark_run_label(),
-    // The import sweep's controls (v2.workflow.roster_import_sweep roster_controls_report) run the sweep's fixture controls
-    // in the interpreter, past the free remote runner's cap; a fixture run, so it carries no memory row.
     roster_import_sweep_controls_label(),
-    // The real route behind those controls' supplied inputs (v2.workflow.roster_import_sweep
-    // roster_import_sweep_real_route_inhabitance): it reads and normalizes real std sources, so it runs where the controls do.
     roster_import_sweep_real_route_label(),
-    // The credential acquisition rows that start transient units through `systemd-run --user`: no session container or
-    // remote build runner has a user manager, so they run on a fleet runner on purpose; a fixture run, no memory row.
     credential_acquisition_systemd_rows_label(),
-    // The roadmap dashboard served natively (roadmap node demand-serve-program-image, Route B) needs a
-    // fleet runner to emit+build the NativeIngressDriver program and drive it over real TCP, which no
-    // per-change lane does; dispatched on purpose on the change's head. A row, not a job.
     native_serve_roadmap_label(),
   ]
 }
@@ -253,33 +127,13 @@ fn instrument_dispatch_labels_are_rostered() -> Bool {
   })) == 0
 }
 
-// THE MEMORY A DISPATCHED SUBJECT NEEDS IS A DECLARED FACT OF ITS LABEL, NOT A FACT OF WHICHEVER HOST
-// PICKS THE JOB UP (follow-up to gunbc#13141). A whole-tree census held run 37119024146 on srv1 because
-// that slot's cgroup happened to admit it; nothing said it needed to. Each row here names a label and
-// the memory its run must be granted, and the requirement is held twice from this one row:
-//   - at GENERATION, against the selected runner target's memory regime
-//     (gunbc.ci.ci_runner_target ci_runner_target_ram_speed_budget -- the existing vocabulary, so a
-//     runner switch that cannot hold a row refuses the workflow instead of emitting it);
-//   - at RUN TIME, by a guard step bound to that label which reads the job's effective memory bound
-//     (the least numeric memory.high/memory.max on its cgroup path, and MemTotal) and refuses before
-//     the prelude spends anything, so an under-provisioned runner stops loudly rather than OOM-killing
-//     the instrument at hour two.
-// The demand is per label, not one job-wide number: a gate sized for the largest subject refuses every
-// smaller one (gunbc.recurring_failure_mode a_gate_sized_for_the_largest_subject_refuses_every_smaller_one).
-// A label with no row carries no memory wall; the rows cover the whole-tree instruments, which are the
-// subjects whose demand scales with the corpus.
 type InstrumentDispatchMemoryDemand {
   label: Label
   demand: ByteSize
 }
 
-// 20 GiB: an explicit policy budget for a whole-tree pass (about 20GB, gunbc#13141 and the follow-up
-// that raised this row), sized under the fleet slot's memory.high so the selected target admits it.
 data instrument_dispatch_whole_tree_memory_demand: ByteSize = byte_size(21474836480)
 
-// Derived from gunbc.instruments.compute_run_unit_cold compute_run_unit_cold_job_memory_demand:
-// unit grant plus declared launcher headroom. Not a second literal
-// (gunbc.design_argument::single_authority meaning fork).
 data instrument_dispatch_compute_run_unit_cold_memory_demand: ByteSize = compute_run_unit_cold_job_memory_demand()
 
 fn instrument_dispatch_memory_demands() -> List<InstrumentDispatchMemoryDemand> {
@@ -287,18 +141,9 @@ fn instrument_dispatch_memory_demands() -> List<InstrumentDispatchMemoryDemand> 
     InstrumentDispatchMemoryDemand { label: compute_run_unit_cold_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
     InstrumentDispatchMemoryDemand { label: compute_run_unit_cold_same_path_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
     InstrumentDispatchMemoryDemand { label: compute_wrong_capture_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
-    // The dependency arm is the same subject at the same price: two clean release builds of the
-    // same work_default_build() operation and two captures. It shares the compute row, not the
-    // whole-tree row (gunbc.design_argument::single_authority meaning fork).
     InstrumentDispatchMemoryDemand { label: compute_dependency_wrong_capture_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
     InstrumentDispatchMemoryDemand { label: self_host_frontier_label(), demand: instrument_dispatch_whole_tree_memory_demand },
-    // The known-red derivation's subject is the whole corpus resolved claim by claim: the same price
-    // class as the whole-tree censuses, and it shares their row rather than inventing a number of its
-    // own (gunbc.design_argument::single_authority meaning fork). Its own receipt: a pooled 502-claim wet child peaked at 9.1 GiB
-    // VmHWM and a per-entry claim_batch shard at 8.7 GiB, on top of the instrument host's resolve.
     InstrumentDispatchMemoryDemand { label: known_red_derivation_label(), demand: instrument_dispatch_whole_tree_memory_demand },
-    // One fn_arrow_decl_facts_live pass over the pool plus the resolve of ci_spec's closure: measured RSS 12-13.6 GB
-    // on srv1 (sleek-owl-397, 2026-10-22), the whole-tree row's class, not a number of its own (gunbc.design_argument::single_authority).
   ]
 }
 
@@ -314,9 +159,6 @@ fn instrument_dispatch_memory_demands_are_dispatchable() -> Bool {
   instrument_dispatch_labels_are_dispatchable(labels: list_map(xs: instrument_dispatch_memory_demands(), f: fn(d) { d.label }))
 }
 
-// A ROW KEYED BY A LABEL THE WORKFLOW CANNOT DISPATCH is a requirement nothing reads, so every per-label
-// row family (the memory demands above, the runner requirements below) is held to the dispatch options
-// through this one check.
 fn instrument_dispatch_labels_are_dispatchable(labels: List<Label>) -> Bool {
   let options = instrument_dispatch_label_options()
   length(xs: filter(xs: labels, predicate: fn(l) {
@@ -324,23 +166,11 @@ fn instrument_dispatch_labels_are_dispatchable(labels: List<Label>) -> Bool {
   })) == 0
 }
 
-// THE RUNNER A DISPATCHED SUBJECT NEEDS BEYOND THE POOL'S LABELS IS A DECLARED FACT OF ITS LABEL, like its
-// memory. Most instruments run on any slot of the pool; a few need a capability only some slots carry, and
-// dispatching one of them onto a slot without it answers exit 2 (no observation) after the run has queued,
-// built and spent the slot. The row narrows the selector instead, so such a run waits for a slot that
-// carries every label it names. GitHub admits a runner holding ALL the labels runs-on names (the AND
-// semantics cited at extdeps.github.actions RunnerSpec), so a row's labels are added to the pool's, never
-// substituted for them, and a slot lacking the capability is never selected. A label with no row runs on
-// the pool as before.
 type InstrumentDispatchRunnerRequirement {
   label: Label
   runner_labels: List<String>
 }
 
-// The serving benchmark needs a GPU-capable docker daemon the job user owns (gunbc.runner.runner_registration_labels
-// gunbc_gpu_docker_label, granted only where gunbc.runner.runner_gpu_container_toolchain reads all four arms back)
-// on the host its cell plan names. The host is read from the instrument's own plan, so moving the benchmark to
-// another cell moves the dispatch with it.
 fn instrument_dispatch_runner_requirements() -> List<InstrumentDispatchRunnerRequirement> {
   [
     InstrumentDispatchRunnerRequirement {
@@ -354,9 +184,6 @@ fn instrument_dispatch_runner_requirements_are_dispatchable() -> Bool {
   instrument_dispatch_labels_are_dispatchable(labels: list_map(xs: instrument_dispatch_runner_requirements(), f: fn(r) { r.label }))
 }
 
-// A requirement narrows a SELF-HOSTED label set. Under a hosted runner target there are no labels to add a
-// capability to, so a requirement row cannot be honored and the workflow is refused rather than emitted
-// with the requirement silently dropped.
 fn instrument_dispatch_runner_requirements_are_realizable() -> Bool {
   match gunbc_ci_selected_runner_spec() {
     SelfHosted { labels: _ } => true
@@ -368,9 +195,6 @@ fn instrument_dispatch_runner_labels_json(labels: List<String>) -> Expression {
   FunctionCall { function: FromJSON, args: [StringLiteral { value: json_str_list(items: labels) }] }
 }
 
-// THE JOB'S RUNNER: the pool's spec when no row exists; otherwise one runs-on expression that selects, for
-// the dispatched label, the pool's labels joined with that row's, and the pool's labels for every other
-// label. The selector is built as a typed expression (extdeps.github.expressions), not spelled as text.
 fn instrument_dispatch_runner() -> RunnerSpec {
   let pool = gunbc_ci_selected_runner_spec()
   match pool {
@@ -394,19 +218,6 @@ fn instrument_dispatch_runner() -> RunnerSpec {
   }
 }
 
-// THE GUARD IS ONE SCRIPT, EMITTED THROUGH v2.workflow.bash_emit LIKE ITS SIBLINGS; each declared row
-// binds it to a label and hands it the row's byte count through the step environment, so the number has
-// one home (the row) and the script one emission. It refuses when the machine's memory (free -b) or a
-// numeric memory.high / memory.max on the job's own cgroup is below the requirement, and it PRINTS the
-// job's memory.swap.max next to the bounds it already prints. The swap bound is printed before the
-// refusal leg that will use it is armed, because the leg changes what every dispatch does and must be
-// written against the live slot, not against the declared one: with the fleet's declared shape
-// memory_swap_max = 0 (gunbc.runner.runner_slot_desired, realized as MemorySwapMax=0 by
-// gunbc.runner.runner_revision_job_launch) an overrun is an OOM refusal, while a drifted drop-in that
-// permits swap turns the same overrun into silent memory.high throttling inside a green run -- the
-// failure class the envelope exists to make loud. A bound set only on an ANCESTOR cgroup of the step
-// is not read: bash_emit carries no loop to walk the path, and the runner's bound sits on the runner
-// unit's own cgroup, which its steps inherit.
 fn instrument_dispatch_memory_refusal(source: String) -> List<Node> {
   [
     bash_build_with_redir(
@@ -518,17 +329,10 @@ fn instrument_dispatch_memory_guard_step(d: InstrumentDispatchMemoryDemand, guar
   }
 }
 
-// THE LABEL READ AS AN EXPRESSION, NOT AS MEDIUM TEXT. Where the emitted step carries this value it
-// is a read of the dispatch's own label input; the ${{ }} spelling exists only in the carrier that
-// types it (extdeps.github.expressions interpolate). The witness asserts the input NAME, never the
-// fixed text of the medium.
 fn instrument_dispatch_label_expression() -> String {
   interpolate(expression: ContextAccess { context: Inputs, path: [instrument_dispatch_label_input] })
 }
 
-// THE RECEIPT LIVES UNDER RUNNER_TEMP, NOT THE CHECKOUT, so it exists before the checkout does: the
-// seed step that writes it runs first, and nothing the prelude does -- a failed checkout, toolchain
-// install or build -- can leave the always() upload with nothing to read (review of gunbc#12998).
 fn instrument_dispatch_dir_word() -> Node {
   bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "RUNNER_TEMP"), bash_build_word_lit(text: join(["/", instrument_dispatch_directory], ""))])
 }
@@ -537,9 +341,6 @@ fn instrument_dispatch_path_word(file: String) -> Node {
   bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "RUNNER_TEMP"), bash_build_word_lit(text: join(["/", instrument_dispatch_directory, "/", file], ""))])
 }
 
-// THE UPLOAD PATH IS A TYPED TEMPLATE: the runner.temp read is a ContextAccess over the runner
-// context, the receipt directory a LiteralText, and only serialize_template spells the ${{ }}
-// medium (the same carrier as the dispatch group above; review 85263).
 data instrument_dispatch_upload_path_template: ExpressionTemplate = {
   segments: [
     Interpolation { expression: runner_temp() },
@@ -558,9 +359,6 @@ fn instrument_dispatch_echo_to(words: List<Node>, file: String) -> Node {
   )
 }
 
-// THE SEED: the receipt line, and placeholders the instrument step overwrites. A run that never reaches
-// the instrument uploads stdout, stderr and exit `not-started`, never an absent artifact and never
-// a fabricated exit code.
 fn instrument_dispatch_seed_statements() -> List<Node> {
   [
     bash_build_command_with_words(words: [bash_build_word_lit(text: "mkdir"), bash_build_word_lit(text: "-p"), instrument_dispatch_dir_word()]),
@@ -600,14 +398,6 @@ fn instrument_dispatch_seed_step(script: String) -> Step {
   }
 }
 
-// THE RUN SCRIPT. The seed step has already written the receipt; this overwrites the placeholders with
-// the instrument's stdout and stderr and its exit, and the step fails exactly when the instrument did
-// not hold. stderr reaches the log AS THE INSTRUMENT WRITES IT (tee into stderr.txt), so a multi-hour
-// census shows its per-module progress live and a cancelled run's stderr.txt and stdout.txt hold what
-// was written before the cancel for the always() upload; stdout is replayed after exit. pipefail makes
-// `status` the instrument's exit rather than tee's. stderr is captured, not left on the log alone:
-// `gunbc test` writes its verdict there on a non-zero exit, so a run that did not hold would otherwise
-// upload an empty stdout and keep its receipt only in the lossy job log.
 fn instrument_dispatch_statements() -> List<Node> {
   [
     bash_build_assign_lit(name: "status", text: "0"),
@@ -658,7 +448,6 @@ fn instrument_dispatch_run_step(script: String) -> Step {
   }
 }
 
-// The receipt is uploaded on every termination: a did-not-hold run is exactly when it is wanted.
 fn instrument_dispatch_upload_step() -> Step {
   UsesStep {
     name: Present { value: "Upload the run's receipt and output" },
@@ -727,11 +516,6 @@ fn instrument_dispatch_job(seed: String, guard: String, script: String) -> Outco
   )
 }
 
-// THE TRIGGER SET IS A MODULE-LEVEL CONSTANT that the Workflow constructor reads for its 'on'
-// field, so it cannot depend on the dispatched (seed, guard, script): "workflow_dispatch-only" — the
-// reason gunbc.runner.runner_fleet_job_timeout_census omits this workflow from the drain-bound
-// population — is then a property of this constant, read directly by the census discharge and its
-// witness, not a sampling over built workflows.
 fn instrument_dispatch_workflow_triggers() -> List<WorkflowTrigger> {
   [
     WorkflowDispatch {

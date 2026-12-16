@@ -66,26 +66,16 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data witness_slot: RunnerSlotIdentity = RunnerSlotIdentity { host: operator_host_srv2, slot_index: 4 }
 
-// THE CELL IS DERIVED FROM THE SAME SLOT THE IDENTITIES ARE BUILT ON, so every admission below that
-// names `cell` is the identity's own cell and the cell join in controller_start is exercised, not
-// assumed. `other_cell` is a different slot on the same host.
 data cell: CellId = runner_slot_instance_name(slot: witness_slot) as CellId
 
 data other_slot: RunnerSlotIdentity = RunnerSlotIdentity { host: operator_host_srv2, slot_index: 5 }
 
 data other_cell: CellId = runner_slot_instance_name(slot: other_slot) as CellId
 
-// The identity goes through the sealed microvm_attempt constructor; a refusal there yields no
-// identity, so every test below that needs one fails rather than passing on a fabricated record.
 fn identity(generation: Int, invocation: String) -> AttemptIdentity? {
   identity_on(slot: witness_slot, generation: generation, invocation: invocation)
 }
 
-// THE DEVICE PATH IS SUPPLIED, NOT DERIVED, and that is the property under test rather than a
-// shortcut. The staged device now lives inside the jailer's chroot at a path the launch plan owns
-// (gunbc.runner.runner_attempt_launch jit_device_staging), so a witness that recomputed it from the attempt
-// would be asserting a convention this corpus no longer has. Supplying it is also what lets the
-// foreign-subject red below name a DIFFERENT device than the record does.
 fn witness_credential_device_path(attempt: MicroVmAttempt) -> String {
   join([runner_microvm_attempt_jail_base(attempt: attempt), "/firecracker/w/root/jit.bin"], "")
 }
@@ -107,9 +97,6 @@ fn identity_on(slot: RunnerSlotIdentity, generation: Int, invocation: String) ->
   }
 }
 
-// WHAT THE HOST READ, WITHOUT ITS SUBJECTS. observed_for attaches the subjects the host would read for
-// a given attempt -- its host, generation, VMM unit, InvocationID, cgroup root, jail, attempt
-// directory and credential drive -- so a test can present one attempt's readback for another.
 type HostFacts {
   stop: TeardownStop
   cgroup: CgroupSubtreeReadback
@@ -119,9 +106,6 @@ type HostFacts {
   credential_disk: ResourceReadback
 }
 
-// THE SLOT-NETWORK READBACK IS OBTAINED THROUGH ITS OWN FOLD, never assembled: BoundSlotNetworkReadback
-// is sealed, so a fixture that could build one directly would exercise a path production cannot reach.
-// A refused subject yields none, so a claim can never pass by the readback being skipped.
 data converged_generation: ConvergeGeneration = "run-7" as ConvergeGeneration
 
 data converged_digest: Sha256Digest = Sha256Digest {
@@ -203,8 +187,6 @@ fn clean_host_with(stop: TeardownStop, cgroup: CgroupSubtreeReadback, network: B
   }
 }
 
-// A quiet slot network read for the witness slot, through the real fold. Absent if the subject is
-// refused, which no test below tolerates.
 fn quiet_network() -> BoundSlotNetworkReadback? {
   network_readback(slot: witness_slot, readings: quiet_readings(slot: witness_slot))
 }
@@ -238,8 +220,6 @@ fn observed_for(id: AttemptIdentity, facts: HostFacts) -> ObservedTeardown {
   }
 }
 
-// Settlement through the real route: bind, join the readback's subjects, settle. Absent if either the
-// binding or the join refuses, so a test expecting a settlement fails rather than passing on a skip.
 fn settle(id: AttemptIdentity, trigger: TerminalTrigger, facts: HostFacts?) -> TeardownSettlement? {
   match facts {
     Absent => none
@@ -258,8 +238,6 @@ fn settle_facts(id: AttemptIdentity, trigger: TerminalTrigger, facts: HostFacts)
   }
 }
 
-// attempt_teardown_readback over an optional fixture: Absent facts yield a refusal that no test
-// below accepts, so a skipped readback cannot read as a pass.
 fn teardown_binding(bound: CellBoundAttempt, id: AttemptIdentity, facts: HostFacts?) -> TeardownReadbackBinding {
   match facts {
     Absent => TeardownReadbackForeignSubject { subject: SubjectSlotNetwork, expected: "a readable fixture", observed: "no subject" }
@@ -292,21 +270,15 @@ fn is_ready(r: CellReadiness?) -> Bool {
   }
 }
 
-// THE POSITIVE CONTROL: a graceful stop and a host readback confirming every resource absent returns
-// the cell. Without it every quarantine below would be satisfied by a controller that quarantines
-// everything.
 test fn a_clean_host_readback_returns_the_cell() -> Bool {
   is_ready(r: readiness_after(trigger: RunnerExited { exit_code: 0 }, host: clean_host(stop: StoppedGracefully, cgroup: CgroupSubtreeEmpty)))
 }
 
-// A CHILD IGNORING SIGTERM is not a dirty cell by itself: the bounded force-stop is what it is for.
-// The cell returns ONLY because the host then reads the subtree empty.
 test fn a_sigterm_ignoring_child_is_force_stopped_and_the_cell_returns_only_on_an_empty_readback() -> Bool {
   is_ready(r: readiness_after(trigger: StopRequested, host: clean_host(stop: StoppedByForce, cgroup: CgroupSubtreeEmpty)))
     && is_quarantined(r: readiness_after(trigger: StopRequested, host: clean_host(stop: StoppedByForce, cgroup: CgroupSubtreePopulated { pids: [4242], cgroups: ["srv2-04.slice" as NonEmptyStr] })))
 }
 
-// A DOUBLE-FORK moves the survivor into a child cgroup; the recursive readback still finds it.
 test fn a_double_forked_survivor_in_a_child_cgroup_quarantines() -> Bool {
   is_quarantined(r: readiness_after(
     trigger: VmmExited { status: ExitStatusRead { exit_code: 0 } },
@@ -314,21 +286,10 @@ test fn a_double_forked_survivor_in_a_child_cgroup_quarantines() -> Bool {
   ))
 }
 
-// AN UNKILLABLE TASK quarantines on the stop outcome even when the cgroup listing reads empty
-// afterwards -- the listing is a later instant, and the task that outlived SIGKILL is the fact.
 test fn an_unkillable_task_quarantines_even_if_the_listing_later_reads_empty() -> Bool {
   is_quarantined(r: readiness_after(trigger: StopRequested, host: clean_host(stop: ForceStopBoundExceeded { survivors: [777] }, cgroup: CgroupSubtreeEmpty)))
 }
 
-// A FORCE WHOSE RESULT COULD NOT BE READ IS UNOBSERVABLE, AND ITS RECEIPT NAMES NO PIDS.
-//
-// THIS IS THE CLAIM THE THIRD ARM OWES AND IT DISCRIMINATES ON THE KIND, NOT ON THE VERDICT. Both
-// this and ForceStopBoundExceeded quarantine the cell, so a claim that only asked "is it
-// quarantined" would have been equally green before the arm existed -- which is exactly how the
-// defect survived: the controller reported an exceeded bound with an EMPTY survivor list whenever
-// the cgroup could not be read, and the receipt said "pids  survived the bounded force-stop". So
-// what is asserted here is that the unproven fact is UNOBSERVABLE rather than REFUTED, and that its
-// text carries the read failure's own reason instead of a pid sentence.
 test fn a_force_whose_result_could_not_be_read_is_unobservable_and_names_no_pids() -> Bool {
   let unreadable: CellReadiness? = readiness_after(
     trigger: StopRequested,
@@ -342,8 +303,6 @@ test fn a_force_whose_result_could_not_be_read_is_unobservable_and_names_no_pids
     && !unproven_mentions(r: unreadable, needle: "survived the bounded force-stop")
 }
 
-// THE PAIR THAT KEEPS THE CLAIM ABOVE FROM BEING SATISFIED BY A DECODER THAT SAYS `unobservable` TO
-// EVERYTHING: a real exceeded bound still reports REFUTED and still names its pid.
 test fn an_exceeded_bound_still_refutes_and_still_names_its_pids() -> Bool {
   let exceeded: CellReadiness? = readiness_after(trigger: StopRequested, host: clean_host(stop: ForceStopBoundExceeded { survivors: [777] }, cgroup: CgroupSubtreeEmpty))
   is_quarantined(r: exceeded)
@@ -351,9 +310,6 @@ test fn an_exceeded_bound_still_refutes_and_still_names_its_pids() -> Bool {
     && !unproven_mentions(r: exceeded, needle: "no-surviving-processes: unobservable")
 }
 
-// AND THE CASE THE DETAIL RENDERING WAS WRONG FOR: the subtree reports live processes and no pid can
-// be named. It is a refutation -- the kernel saw something -- but the sentence must not be the
-// pid sentence with a hole where the pid goes.
 test fn an_exceeded_bound_with_no_nameable_pid_says_so() -> Bool {
   let unnamed: CellReadiness? = readiness_after(trigger: StopRequested, host: clean_host(stop: ForceStopBoundExceeded { survivors: [] }, cgroup: CgroupSubtreeEmpty))
   is_quarantined(r: unnamed)
@@ -361,10 +317,6 @@ test fn an_exceeded_bound_with_no_nameable_pid_says_so() -> Bool {
     && !unproven_mentions(r: unnamed, needle: "pids  survived")
 }
 
-// THE READINESS IS OPTIONAL BECAUSE readiness_after IS: an Absent reading is a settlement that never
-// happened, and it must not satisfy a claim about what a receipt SAYS. Absent reads as "does not
-// mention", which fails the positive half of every claim below and would pass the negative half
-// alone -- so each claim asserts both halves, and a missing settlement cannot pass either pair.
 fn unproven_mentions(r: CellReadiness?, needle: String) -> Bool {
   match r {
     Absent => false
@@ -372,17 +324,6 @@ fn unproven_mentions(r: CellReadiness?, needle: String) -> Bool {
   }
 }
 
-// A UNIT WHOSE INVOCATION COULD NOT BE READ REFUSES THE READBACK AS UNOBSERVABLE, NOT AS FOREIGN.
-//
-// THE DISCRIMINATION IS ON THE KIND, BECAUSE THE VERDICT IS THE SAME. Both arms refuse the readback
-// and neither settles or releases anything, so a claim that asked only "did it refuse" would have
-// been green before the arm existed -- and before it existed, the empty reading did not reach a
-// refusal at all: it crossed into NonEmptyStr inside a record literal, which is decided only when it
-// evaluates (review 69057). What is asserted is that an UNREAD invocation is reported as
-// unobservable AND names the invocation subject, while a foreign one is still reported as foreign.
-//
-// THE PAIR IS THE POINT. A binder that answered "unobservable" to everything would pass the first
-// half alone, and one that answered "foreign" to everything would pass the second.
 test fn an_unreadable_unit_invocation_refuses_as_unobservable_and_a_foreign_one_as_foreign() -> Bool {
   match identity(generation: 1, invocation: "inv-a") {
     Absent => false
@@ -409,8 +350,6 @@ test fn an_unreadable_unit_invocation_refuses_as_unobservable_and_a_foreign_one_
   }
 }
 
-// AN UNREADABLE INVOCATION SETTLES NOTHING, which is the consequence that matters: the cell keeps its
-// in-flight record, so the next admission owes recovery rather than being handed a released cell.
 test fn an_unreadable_unit_invocation_settles_nothing() -> Bool {
   match identity(generation: 1, invocation: "inv-a") {
     Absent => false
@@ -431,9 +370,6 @@ test fn an_unreadable_unit_invocation_settles_nothing() -> Bool {
   }
 }
 
-// THE OPTIONAL FIXTURE IS HANDLED THE SAME WAY teardown_binding HANDLES IT: an Absent fixture yields
-// a refusal naming the SLOT NETWORK subject, which neither claim above accepts, so a skipped readback
-// cannot read as a pass.
 fn binding_with_invocation(
   bound: CellBoundAttempt,
   id: AttemptIdentity,
@@ -461,19 +397,6 @@ fn observed_with_invocation(id: AttemptIdentity, facts: HostFacts, reading: Unit
   }
 }
 
-// AN UNOBSERVABLE INVOCATION LEAVES RECOVERY OWED, WHICH IS THE WHOLE POINT OF NOT SETTLING.
-//
-// The arm refuses the readback, so nothing is written -- and the consequence that matters is what the
-// NEXT admission then sees. The in-flight record still stands, so the cell answers CellRecoveryRequired
-// rather than being admitted or released. Without this the refusal is only a local fact; with it, the
-// chain from "the unit could not say which attempt it was" to "the cell is not handed to anyone" is
-// asserted end to end.
-//
-// AND IT IS WHY THE RETAINED UNIT MUST OUTLIVE THE BINDING. A controller that unloaded the unit
-// before the binding was known would leave this record standing AND destroy the only place the
-// attempt's invocation id still exists, so the recovery this claim establishes would arrive at a unit
-// it could not read either -- a loop whose every pass destroys what the next pass needs (side-chat
-// ruling on gunbc#11803).
 test fn an_unreadable_unit_invocation_leaves_the_cell_owing_recovery() -> Bool {
   match identity(generation: 1, invocation: "inv-a") {
     Absent => false
@@ -505,14 +428,6 @@ test fn an_unreadable_unit_invocation_leaves_the_cell_owing_recovery() -> Bool {
   }
 }
 
-// THE TWO ARMS ADDED FOR CAUSALITY DEFER TO THE CGROUP, AND THE PAIR IS WHAT MAKES THAT MEANINGFUL.
-//
-// StopFoundAlreadyQuiescent (nothing was running to ask) and ForceNotAsked (the kill could not be
-// requested) both leave the surviving-process fact to the cgroup, because that fact is about
-// PROCESSES and an empty subtree establishes it however the cell got empty. What must NOT happen is
-// either one overriding a populated subtree into a pass, or either one being treated like
-// ForceStopBoundExceeded, which refutes even over an empty listing because the listing is a later
-// instant. So each arm is asserted over BOTH cgroup readings.
 test fn the_already_quiescent_and_force_not_asked_arms_defer_to_the_cgroup() -> Bool {
   let quiescent_clean = readiness_after(trigger: StopRequested, host: clean_host(stop: StopFoundAlreadyQuiescent, cgroup: CgroupSubtreeEmpty))
   let quiescent_dirty = readiness_after(trigger: StopRequested, host: clean_host(stop: StopFoundAlreadyQuiescent, cgroup: CgroupSubtreePopulated { pids: [4242], cgroups: ["srv2-04.slice" as NonEmptyStr] }))
@@ -524,17 +439,12 @@ test fn the_already_quiescent_and_force_not_asked_arms_defer_to_the_cgroup() -> 
     && is_quarantined(r: not_asked_dirty)
 }
 
-// AND NEITHER IS AN EXCEEDED BOUND. The exceeded arm refutes over an EMPTY cgroup -- that is its
-// whole point, the task outlived the kill and the listing is later -- so a claim that only checked
-// the dirty cases above would pass with these three arms collapsed into one.
 test fn an_exceeded_bound_refutes_where_the_deferring_arms_do_not() -> Bool {
   is_quarantined(r: readiness_after(trigger: StopRequested, host: clean_host(stop: ForceStopBoundExceeded { survivors: [777] }, cgroup: CgroupSubtreeEmpty)))
     && is_ready(r: readiness_after(trigger: StopRequested, host: clean_host(stop: ForceNotAsked { reason: "writing cgroup.kill failed: EACCES" as NonEmptyStr }, cgroup: CgroupSubtreeEmpty)))
     && is_ready(r: readiness_after(trigger: StopRequested, host: clean_host(stop: StopFoundAlreadyQuiescent, cgroup: CgroupSubtreeEmpty)))
 }
 
-// A FAILED CGROUP READ QUARANTINES, and the quarantine is never released by a later Ready readback
-// at the same generation: that would be "could not read" converted into "empty" one write later.
 test fn a_failed_cgroup_read_quarantines_and_is_never_released_at_its_generation() -> Bool {
   match identity(generation: 1, invocation: "inv-a") {
     Absent => false
@@ -565,7 +475,6 @@ test fn a_failed_cgroup_read_quarantines_and_is_never_released_at_its_generation
   }
 }
 
-// A SUCCESSFUL JOB LEAVING A BACKGROUND PROCESS: the runner's exit 0 has no route to the verdict.
 test fn a_successful_job_that_leaves_a_background_process_quarantines() -> Bool {
   is_quarantined(r: readiness_after(
     trigger: RunnerExited { exit_code: 0 },
@@ -573,7 +482,6 @@ test fn a_successful_job_that_leaves_a_background_process_quarantines() -> Bool 
   ))
 }
 
-// EACH FACT IS ITS OWN: a slot tap still held after the VMM is gone quarantines a cell whose cgroup is empty.
 test fn a_held_slot_tap_quarantines_a_cell_with_no_processes() -> Bool {
   match network_readback(slot: witness_slot, readings: held_tap_readings(slot: witness_slot)) {
     Absent => false
@@ -585,7 +493,6 @@ test fn a_held_slot_tap_quarantines_a_cell_with_no_processes() -> Bool {
   }
 }
 
-// A STOP FOR A PREVIOUS INCARNATION IS REFUSED, and the same stop for the live one is admitted.
 test fn a_stale_incarnation_stop_is_refused() -> Bool {
   match identity(generation: 2, invocation: "inv-b") {
     Absent => false
@@ -605,8 +512,6 @@ test fn a_stale_incarnation_stop_is_refused() -> Bool {
   }
 }
 
-// A STALE READBACK CANNOT CLEAR A NEWER QUARANTINE: generation 1's Ready arriving after generation
-// 2 quarantined is refused by the store, not trusted by the controller.
 test fn a_stale_readback_cannot_clear_a_newer_quarantine() -> Bool {
   let newer = [CellSettled { cell: cell, generation: 2, readiness: CellQuarantined { cell: cell, unproven: [] } }]
   match identity(generation: 1, invocation: "inv-old") {
@@ -623,8 +528,6 @@ test fn a_stale_readback_cannot_clear_a_newer_quarantine() -> Bool {
   }
 }
 
-// AN UNREADABLE OR NON-ROOT STORE WITHDRAWS THE HOST, not the cell -- including a cell whose record
-// would otherwise admit.
 test fn an_unreadable_or_foreign_owned_store_withdraws_the_host() -> Bool {
   let ready = [CellSettled { cell: cell, generation: 0, readiness: CellReady { cell: cell } }]
   let admits = match cell_incarnation_admission(store: StoreRead { ownership: StoreRootOwned, records: ready }, cell: cell, allocation_generation: 1) {
@@ -646,7 +549,6 @@ test fn an_unreadable_or_foreign_owned_store_withdraws_the_host() -> Bool {
   admits && unreadable && foreign && ambiguous
 }
 
-// A CELL NEVER SETTLED, AND A GENERATION THAT SKIPS, ARE CELL-GRAIN WITHDRAWALS.
 test fn a_never_settled_or_skipped_generation_withdraws_the_cell() -> Bool {
   let never = match cell_incarnation_admission(store: StoreRead { ownership: StoreRootOwned, records: [] }, cell: cell, allocation_generation: 1) {
     CellWithdrawn { cell: _, withdrawal: CellNeverSettled } => true
@@ -659,8 +561,6 @@ test fn a_never_settled_or_skipped_generation_withdraws_the_cell() -> Bool {
   never && skipped
 }
 
-// BOOT RECOVERY RESUMES CLEANUP BEFORE ADMISSION: an in-flight record yields a recovery start, its
-// settlement is accepted by the store, and only then does the next generation admit.
 test fn boot_recovery_settles_the_lost_attempt_before_the_next_admission() -> Bool {
   match identity(generation: 2, invocation: "inv-c") {
     Absent => false
@@ -695,10 +595,6 @@ test fn boot_recovery_settles_the_lost_attempt_before_the_next_admission() -> Bo
   }
 }
 
-// RESOURCES FOUND ON AN ADMITTED CELL OUTRANK THE RECORD, AND THE RESIDUE IS NOT GIVEN AN IDENTITY.
-// The old arm wrote the cell's name as an attempt at generation g - 1 (review on #11670). Now the
-// controller records an unattributed quarantine at the generation that was about to run, the store
-// accepts it over the Ready record, and the next admission is withdrawn, not admitted.
 test fn unattributed_residue_quarantines_at_the_admitted_generation_without_an_invented_attempt() -> Bool {
   match identity(generation: 1, invocation: "inv-first") {
     Absent => false
@@ -723,7 +619,6 @@ test fn unattributed_residue_quarantines_at_the_admitted_generation_without_an_i
   }
 }
 
-// AN ATTEMPT START IS REFUSED BY THE STORE OVER A QUARANTINE, whatever generation it names.
 test fn the_store_refuses_to_record_a_start_over_a_quarantine() -> Bool {
   let q = [CellSettled { cell: cell, generation: 1, readiness: CellQuarantined { cell: cell, unproven: [] } }]
   match identity(generation: 2, invocation: "inv-x") {
@@ -740,7 +635,6 @@ test fn the_store_refuses_to_record_a_start_over_a_quarantine() -> Bool {
   }
 }
 
-// BRING-UP ADVANCES ONE OBSERVED STEP AT A TIME, and refuses a skipped step and a foreign incarnation.
 test fn bring_up_refuses_a_skipped_phase_and_a_foreign_incarnation() -> Bool {
   match identity(generation: 1, invocation: "inv-a") {
     Absent => false
@@ -769,8 +663,6 @@ test fn bring_up_refuses_a_skipped_phase_and_a_foreign_incarnation() -> Bool {
   }
 }
 
-// AN ADMISSION FOR ONE CELL CANNOT START AN IDENTITY BOUND TO ANOTHER, even at the same generation,
-// and not by either start arm: the launch and the unattributed quarantine both require the join.
 test fn an_admission_for_one_cell_does_not_start_an_identity_of_another() -> Bool {
   match identity(generation: 1, invocation: "inv-a") {
     Absent => false
@@ -792,9 +684,6 @@ test fn an_admission_for_one_cell_does_not_start_an_identity_of_another() -> Boo
   }
 }
 
-// HOST GRAIN IS A PROPERTY OF THE STORE: a duplicate record for ANOTHER cell, or a settled record whose
-// readiness names a different cell than its key, withdraws the host for this cell too -- whose own
-// record reads Ready and would otherwise admit.
 test fn a_defect_in_another_cells_records_withdraws_this_cell() -> Bool {
   let mine = CellSettled { cell: cell, generation: 0, readiness: CellReady { cell: cell } }
   let theirs = CellSettled { cell: other_cell, generation: 3, readiness: CellReady { cell: other_cell } }
@@ -817,9 +706,6 @@ test fn a_defect_in_another_cells_records_withdraws_this_cell() -> Bool {
   duplicate && incoherent && sound
 }
 
-// A RECOVERY RECORD IS BOUND TO ITS CELL AT READ: an in-flight record keyed for this cell but carrying
-// an attempt built on another slot is an unsound store, never a recovery -- recovering it would tear
-// down and settle the other cell's attempt under this cell's key.
 test fn a_recovery_record_carrying_another_cells_attempt_never_recovers() -> Bool {
   match identity_on(slot: other_slot, generation: 1, invocation: "inv-b") {
     Absent => false
@@ -847,9 +733,6 @@ test fn a_recovery_record_carrying_another_cells_attempt_never_recovers() -> Boo
   }
 }
 
-// TEARDOWN EVIDENCE FOR ONE ATTEMPT CANNOT SETTLE ANOTHER. A clean readback of cell A's attempt
-// presented for cell B's is refused at the join, and so is a clean readback of this cell's attempt
-// taken under a different controller incarnation; only the attempt's own readback binds.
 test fn a_clean_readback_of_one_attempt_cannot_settle_another() -> Bool {
   match identity(generation: 1, invocation: "inv-a") {
     Absent => false
@@ -888,9 +771,6 @@ test fn a_clean_readback_of_one_attempt_cannot_settle_another() -> Bool {
   }
 }
 
-// AN IN-FLIGHT RECORD IS NOT OVERWRITTEN BY ANYTHING BUT ITS OWN SETTLEMENT (review 68576). A clean
-// readback of a later generation's attempt, and an unattributed-residue quarantine, both refuse over
-// "cleanup owed"; the lost attempt's own settlement at its generation is accepted.
 test fn an_in_flight_record_is_discharged_only_by_its_own_attempts_settlement() -> Bool {
   match identity(generation: 1, invocation: "inv-lost") {
     Absent => false
@@ -926,9 +806,6 @@ test fn an_in_flight_record_is_discharged_only_by_its_own_attempts_settlement() 
   }
 }
 
-// THE SLOT NETWORK READBACK IS JOINED BY SLOT LIKE EVERY OTHER SUBJECT (side-chat ruling on #11670).
-// A quiet readback taken for another slot cannot settle this attempt, even though every other subject
-// in the bundle is this attempt's; and the attempt's own quiet readback still binds.
 test fn a_slot_network_readback_for_another_slot_cannot_settle_this_attempt() -> Bool {
   match identity(generation: 1, invocation: "inv-a") {
     Absent => false
@@ -964,21 +841,6 @@ test fn a_slot_network_readback_for_another_slot_cannot_settle_this_attempt() ->
   }
 }
 
-// A LITERAL GENERATION IN A READING IS NOT INERT: IT REROUTES THE FACT TO THE WRONG CAUSE.
-//
-// `unreadable_slot_network_readings` reports the honest state of a host that cannot read its slot
-// network at all. Two of its seven facts are HOST-grain and carry a host and a generation, and
-// `host_residue_readback` / `ruleset_readback` gate on `at_receipt`, which compares them against the
-// subject's receipt. A literal generation there does not merely lose a number: for every subject whose
-// converged generation differs from that literal -- this witness's is "run-7" -- both facts answer `different_generation`,
-// whose sealed reason says the reading was taken against a different converge generation, and the
-// built reason naming the real cause is discarded. The verdict stays `SlotNetworkUnobservable` and
-// the cell is quarantined either way, so the loss is invisible at the verdict and the operator is
-// sent to reconcile a generation instead of to a host that has no conntrack binary.
-//
-// THE CLAIM DISCRIMINATES PER FACT AND DELIBERATELY NOT THROUGH `slot_network_verdict`: that fold
-// returns the FIRST unobservable fact and `tap` precedes both of these, so a verdict-level assertion
-// would report the tap's reason and stay green with both host-grain facts misrouted.
 test fn the_host_grain_readings_carry_the_receipts_generation_not_a_literal() -> Bool {
   match slot_network_sanitation_subject(slot: witness_slot, receipt: witness_receipt()) {
     SanitationSubjectAdmitted { subject: s } =>
@@ -991,9 +853,6 @@ test fn the_host_grain_readings_carry_the_receipts_generation_not_a_literal() ->
   }
 }
 
-// "host-cannot-read" names the reason THIS module built; "stale-generation" is the sealed string
-// `different_generation` substitutes. Reading the cause rather than the arm is what makes the red
-// discriminating: both answers are `SlotNetworkUnobservable`, so an arm-level check cannot see it.
 fn cause_of(readback: SlotNetworkReadback) -> String {
   match readback {
     SlotNetworkConfirmed => "confirmed"
@@ -1003,10 +862,6 @@ fn cause_of(readback: SlotNetworkReadback) -> String {
   }
 }
 
-// THE SEALED REASON IS DERIVED FROM ITS OWN AUTHORITY, never transcribed. `different_generation` owns
-// that sentence; copying it here would be a second copy that keeps agreeing with a string this
-// witness no longer reads (gunbc.design_argument::single_authority), and the comparison would go quietly true if the
-// authority reworded it.
 fn stale_generation_reason() -> String {
   match different_generation(fact: ExpectationTableEmptyFact) {
     SlotNetworkUnobservable { fact: _, reason: why } => why as String

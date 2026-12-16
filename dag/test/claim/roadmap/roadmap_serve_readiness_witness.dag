@@ -1,0 +1,772 @@
+module test.claim.roadmap.roadmap_serve_readiness_witness
+
+import std.types { String, Int, Bool, HttpStatus, NonEmptyStr }
+import std.measure { second_count }
+import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
+import extdeps.http.server {
+  ServedRouteTable,
+  SelectedDynamic, SelectedStatic, MethodNotAllowed, NoRouteMatched, serve_select_route,
+  ServedRouteTableBuilt, ServedRouteTableBuildRefused,
+}
+import extdeps.ietf.http_semantics { HttpMethod, GET }
+import gunbc.readiness { Ready, Pending, Refused }
+import gunbc.running_release_identity { running_release_revision_key, running_release_surface_identity_key }
+import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon }
+import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
+import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
+import gunbc.roadmap.roadmap_site_surface_types { HealthzBodyRead, HealthzAnsweredUnhealthy, HealthzProbeRefused }
+import gunbc.roadmap.roadmap_serve {
+  roadmap_serve_route_table_build,
+  RoadmapServeHandler, RoadmapServeReadinessHandler, HealthzHandler,
+}
+import gunbc.live_deploy.readiness {
+  ServiceReadyEvidence, ServiceProbeUnanswered,
+  service_readiness_reason,
+  service_readiness_with_served_roadmap_readiness,
+  roadmap_serve_readiness_reply_of_healthz_read,
+  healthz_effective_read_from_status_body,
+}
+import gunbc.roadmap.roadmap_served_observation {
+  DailyPage, StandingsJson, ProjectionJson,
+  ServedObservationSurface, ServedObservationSnapshot, ServedObservationSource,
+  ServedObservationRead, ServedObservationPresent, ServedObservationAbsent, ServedObservationUnreadable,
+  served_observation_index_of_snapshot,
+  ObservationCurrent, ObservationStale, ObservationStaleByAge, ObservationUnparseable,
+  ServedObservationIndex, ServedObservationEntry,
+  served_observation_index_wire, served_observation_decode, served_observation_freshness_for_read,
+  ServedObservationFreshness, ObservationFreshnessUnread,
+}
+import gunbc.roadmap.roadmap_event_carrier { RoadmapAllEventsRead, AllEventsRead }
+import gunbc.roadmap.roadmap_event_log { RoadmapEvent, LegacyEmailPrincipal, Blocked, roadmap_event_envelope }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_serve_readiness {
+  roadmap_serve_readiness_path,
+  served_readiness_surface_name, served_readiness_schema,
+  served_readiness_ready_word, served_readiness_pending_word, served_readiness_refused_word,
+  RoadmapServeReadyEvidence, RoadmapServeReadiness,
+  ServeBytesAbsent, ServeBytesUnusable, ServeBytesStaleByEvent, ServeBytesOverAge, ServeObservedAtUnparseable,
+  ServeProjectionRefused, ServeAgeLawRefused,
+  served_readiness_declared_horizon_word,
+  roadmap_serve_readiness_arm_word, roadmap_serve_readiness_refusal_word,
+  roadmap_serve_readiness_pending_detail, roadmap_serve_readiness_detail_word,
+  roadmap_serve_readiness_probe,
+  served_observation_verdict_for_readiness,
+  roadmap_serve_readiness_body, roadmap_serve_readiness_status,
+  RoadmapServeReadinessReply, roadmap_serve_readiness_reply_document,
+  ServeReadinessReplyReady, ServeReadinessReplyPending, ServeReadinessReplyRefused,
+  ServeReadinessReplyUnreadable, ServeReadinessReplyTransportRefused,
+  roadmap_serve_readiness_of_body, served_readiness_reply_reason,
+}
+
+data fixture_observed_at: String = "2026-12-01T12:00:00Z"
+data fixture_observed_at_secs: Int = 1796126400
+data fixture_newer_event_at: String = "2026-12-01T13:00:00Z"
+data fixture_unparseable_stamp: String = "yesterday"
+data fixture_source_head: String = "0123456789abcdef0123456789abcdef01234567"
+data fixture_release_identity: String = "7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a"
+data fixture_acceptance_log_head: String = "9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f"
+data fixture_snapshot_identity: String = "6f5a4b3c2d1e0f9a"
+data fixture_clock_refusal_detail: String = "clock: rtc read failed"
+data fixture_server_error_status: HttpStatus = 503
+
+fn fixture_clock_at(secs: Int) -> ClockUnixMillisRead {
+  ClockUnixMillisObserved { millis: secs * 1000 }
+}
+
+fn fixture_clock_refused() -> ClockUnixMillisRead {
+  ClockUnixMillisRefused { detail: fixture_clock_refusal_detail }
+}
+
+fn horizon_secs() -> Int {
+  second_count(s: belt_standings_refresh_staleness_horizon)
+}
+
+fn fixture_source() -> ServedObservationSource {
+  ServedObservationSource {
+    source_head: fixture_source_head,
+    release_identity: fixture_release_identity,
+    acceptance_log_head: fixture_acceptance_log_head,
+    acceptance_log_refusal: "",
+  }
+}
+
+fn fixture_read() -> ServedObservationRead {
+  ServedObservationPresent {
+    index: served_observation_index_of_snapshot(snapshot: ServedObservationSnapshot {
+      observed_at: fixture_observed_at,
+      source: fixture_source(),
+      surfaces: [
+        ServedObservationSurface { kind: DailyPage, status: 200, body: "<!doctype html><html><body>daily</body></html>" },
+        ServedObservationSurface { kind: StandingsJson, status: 200, body: "{\"schema\":\"roadmap-standings/v3\"}" },
+        ServedObservationSurface { kind: ProjectionJson, status: 200, body: "{\"schema\":\"roadmap-work-item-projection/v2\"}" },
+      ],
+    }),
+  }
+}
+
+fn fixture_plan() -> RoadmapAuthorityProjection {
+  RoadmapAuthorityProjected {
+    doc: RoadmapDocument {
+      preamble: [],
+      lead_lanes: [],
+      sections: [RoadmapSection { title: "A plan supplied by the caller", elements: [] }],
+    },
+    accepted: [],
+    withheld: [],
+    receipt_mismatched: [],
+  }
+}
+
+fn fixture_refused_plan(detail: String) -> RoadmapAuthorityProjection {
+  RoadmapAuthorityProjectionRefused { detail: detail }
+}
+
+fn ready_evidence_fixture() -> RoadmapServeReadyEvidence {
+  RoadmapServeReadyEvidence {
+    observed_at: fixture_observed_at,
+    snapshot_identity: fixture_snapshot_identity,
+    source_head: fixture_source_head,
+    release_identity: fixture_release_identity,
+    acceptance_log: fixture_acceptance_log_head,
+    age_secs: "1",
+    horizon_secs: served_readiness_declared_horizon_word(),
+  }
+}
+
+fn body_of(readiness: RoadmapServeReadiness) -> String {
+  roadmap_serve_readiness_body(readiness: readiness)
+}
+
+fn ready_readiness() -> RoadmapServeReadiness {
+  roadmap_serve_readiness_probe(
+    plan: fixture_plan(),
+    read: fixture_read(),
+    freshness: ObservationCurrent,
+    now: fixture_clock_at(fixture_observed_at_secs + 1),
+  )
+}
+
+fn reply_word(reply: RoadmapServeReadinessReply) -> String {
+  match reply {
+    ServeReadinessReplyReady { evidence: _ } => served_readiness_ready_word
+    ServeReadinessReplyPending { arm: _, detail: _ } => served_readiness_pending_word
+    ServeReadinessReplyRefused { arm: _, detail: _ } => served_readiness_refused_word
+    ServeReadinessReplyUnreadable { reason: _ } => ""
+    ServeReadinessReplyTransportRefused { detail: _ } => ""
+  }
+}
+
+fn reply_reason(reply: RoadmapServeReadinessReply) -> String {
+  served_readiness_reply_reason(reply: reply)
+}
+
+fn json_member(key: String, value: String) -> String {
+  join(["\"", key, "\":\"", value, "\""], "")
+}
+
+fn optional_member(key: String, value: String) -> String {
+  if value == "" { "" } else { json_member(key: key, value: value) }
+}
+
+fn json_document(members: List<String>) -> String {
+  join(
+    [
+      "{",
+      fold(members, init: "", f: (acc, m) => if acc == "" { m } else { join([acc, ",", m], "") }),
+      "}",
+    ],
+    "",
+  )
+}
+
+fn ready_body(
+  schema: String,
+  readiness: String,
+  arm: String,
+  observed_at: String,
+  snapshot_identity: String,
+  source_head: String,
+  release_identity: String,
+  acceptance_log: String,
+  age_secs: String,
+  horizon: String,
+) -> String {
+  json_document(filter([
+    optional_member(key: "schema", value: schema),
+    optional_member(key: "readiness", value: readiness),
+    optional_member(key: "arm", value: arm),
+    optional_member(key: "surface", value: served_readiness_surface_name),
+    optional_member(key: "observed_at", value: observed_at),
+    optional_member(key: "snapshot_identity", value: snapshot_identity),
+    optional_member(key: "source_head", value: source_head),
+    optional_member(key: "release_identity", value: release_identity),
+    optional_member(key: "acceptance_log", value: acceptance_log),
+    optional_member(key: "age_secs", value: age_secs),
+    optional_member(key: "freshness_horizon_secs", value: horizon),
+  ], m => m != ""))
+}
+
+fn ready_body_missing(missing: String) -> String {
+  ready_body(
+    schema: served_readiness_schema,
+    readiness: served_readiness_ready_word,
+    arm: "bytes_current",
+    observed_at: if missing == "observed_at" { "" } else { fixture_observed_at },
+    snapshot_identity: if missing == "snapshot_identity" { "" } else { fixture_snapshot_identity },
+    source_head: if missing == "source_head" { "" } else { fixture_source_head },
+    release_identity: if missing == "release_identity" { "" } else { fixture_release_identity },
+    acceptance_log: if missing == "acceptance_log" { "" } else { fixture_acceptance_log_head },
+    age_secs: if missing == "age_secs" { "" } else { "1" },
+    horizon: if missing == "freshness_horizon_secs" { "" } else { served_readiness_declared_horizon_word() },
+  )
+}
+
+fn ready_body_complete() -> String {
+  ready_body_missing(missing: "none of them")
+}
+
+fn not_ready_body(
+  schema: String,
+  readiness: String,
+  arm: String,
+  detail: String,
+) -> String {
+  json_document(filter([
+    optional_member(key: "schema", value: schema),
+    optional_member(key: "readiness", value: readiness),
+    optional_member(key: "arm", value: arm),
+    optional_member(key: "surface", value: served_readiness_surface_name),
+    optional_member(key: "detail", value: detail),
+  ], m => m != ""))
+}
+
+test fn a_current_snapshot_answers_ready_naming_what_it_read() -> Bool {
+  match roadmap_serve_readiness_probe(
+    plan: fixture_plan(),
+    read: fixture_read(),
+    freshness: ObservationCurrent,
+    now: fixture_clock_at(fixture_observed_at_secs + 120),
+  ) {
+    Ready { evidence: e } =>
+      e.observed_at == fixture_observed_at
+        && e.source_head == fixture_source_head
+        && e.release_identity == fixture_release_identity
+        && e.acceptance_log == fixture_acceptance_log_head
+        && e.snapshot_identity != ""
+        && e.age_secs == "120"
+        && e.horizon_secs == served_readiness_declared_horizon_word()
+    _ => false
+  }
+}
+
+test fn an_absent_snapshot_is_pending_and_never_refused() -> Bool {
+  match roadmap_serve_readiness_probe(
+    plan: fixture_plan(),
+    read: ServedObservationAbsent,
+    freshness: ObservationCurrent,
+    now: fixture_clock_at(fixture_observed_at_secs),
+  ) {
+    Pending { cause: ServeBytesAbsent } => true
+    _ => false
+  }
+}
+
+test fn an_unreadable_index_is_pending_and_quotes_its_readers_reason() -> Bool {
+  let readiness = roadmap_serve_readiness_probe(
+    plan: fixture_plan(),
+    read: ServedObservationUnreadable { reason: "served observation schema is unknown" },
+    freshness: ObservationCurrent,
+    now: fixture_clock_at(fixture_observed_at_secs),
+  )
+  match readiness {
+    Pending { cause: ServeBytesUnusable { reason } } =>
+      reason == "served observation schema is unknown"
+        && string_contains(
+             s: roadmap_serve_readiness_pending_detail(pending: ServeBytesUnusable { reason: reason }),
+             pattern: "served observation schema is unknown")
+        && string_contains(s: body_of(readiness: readiness), pattern: "bytes_unusable")
+    _ => false
+  }
+}
+
+test fn a_newer_event_is_pending_and_names_both_instants() -> Bool {
+  let readiness = roadmap_serve_readiness_probe(
+    plan: fixture_plan(),
+    read: fixture_read(),
+    freshness: ObservationStale { observed_at: fixture_observed_at, newest_event_at: fixture_newer_event_at },
+    now: fixture_clock_at(fixture_observed_at_secs + 60),
+  )
+  match readiness {
+    Pending { cause: ServeBytesStaleByEvent { observed_at: o, newest_event_at: n } } =>
+      o == fixture_observed_at
+        && n == fixture_newer_event_at
+        && string_contains(s: body_of(readiness: readiness), pattern: "bytes_stale_by_event")
+        && string_contains(s: body_of(readiness: readiness), pattern: fixture_newer_event_at)
+    _ => false
+  }
+}
+
+test fn bytes_older_than_the_declared_horizon_are_pending_and_state_the_horizon() -> Bool {
+  let readiness = roadmap_serve_readiness_probe(
+    plan: fixture_plan(),
+    read: fixture_read(),
+    freshness: ObservationCurrent,
+    now: fixture_clock_at(fixture_observed_at_secs + horizon_secs() + 1),
+  )
+  match readiness {
+    Pending { cause: ServeBytesOverAge { observed_at: o, horizon_secs: h } } =>
+      o == fixture_observed_at
+        && h == horizon_secs()
+        && string_contains(s: body_of(readiness: readiness), pattern: "bytes_over_age")
+        && string_contains(s: body_of(readiness: readiness), pattern: served_readiness_declared_horizon_word())
+    _ => false
+  }
+}
+
+test fn an_unparseable_stamp_is_pending_and_names_the_stamp() -> Bool {
+  let readiness = roadmap_serve_readiness_probe(
+    plan: fixture_plan(),
+    read: fixture_read(),
+    freshness: ObservationUnparseable { observed_at: fixture_unparseable_stamp },
+    now: fixture_clock_at(fixture_observed_at_secs),
+  )
+  match readiness {
+    Pending { cause: ServeObservedAtUnparseable { observed_at: o } } =>
+      o == fixture_unparseable_stamp
+        && string_contains(s: body_of(readiness: readiness), pattern: "observed_at_unparseable")
+        && string_contains(s: body_of(readiness: readiness), pattern: fixture_unparseable_stamp)
+    _ => false
+  }
+}
+
+data producer_malformed_stamp: String = "not-a-time"
+
+fn producer_wire(observed_at: String) -> String {
+  served_observation_index_wire(index: ServedObservationIndex {
+    observed_at: observed_at,
+    source: fixture_source(),
+    entries: [ServedObservationEntry { kind: StandingsJson, status: 200, digest: fixture_release_identity }],
+  })
+}
+
+fn producer_events() -> RoadmapAllEventsRead {
+  AllEventsRead {
+    envelopes: [roadmap_event_envelope(e: RoadmapEvent {
+      node: "readiness-producer-control" as RoadmapNodeId,
+      author: LegacyEmailPrincipal { email: "readiness-witness@local" as NonEmptyStr, authentication_unestablished: false },
+      parent: none,
+      kind: Blocked { reason: "supplied by the readiness witness to give the event law a second instant" as NonEmptyStr },
+      recorded_at: "2026-12-01T11:00:00Z",
+    })],
+  }
+}
+
+test fn a_malformed_stored_instant_from_the_producer_is_pending_and_names_the_stamp() -> Bool {
+  let read = served_observation_decode(raw: producer_wire(observed_at: producer_malformed_stamp))
+  let freshness = served_observation_freshness_for_read(read: read, events: producer_events())
+  let producer_refused_the_comparison = match freshness {
+    ObservationFreshnessUnread { reason: _ } => true
+    _ => false
+  }
+  let the_record_was_admissible = match read {
+    ServedObservationPresent { index: _ } => true
+    _ => false
+  }
+  let readiness = roadmap_serve_readiness_probe(
+    plan: fixture_plan(),
+    read: read,
+    freshness: freshness,
+    now: fixture_clock_at(fixture_observed_at_secs + 60),
+  )
+  producer_refused_the_comparison
+    && the_record_was_admissible
+    && (match readiness {
+          Pending { cause: ServeObservedAtUnparseable { observed_at: o } } =>
+            o == producer_malformed_stamp
+              && string_contains(s: body_of(readiness: readiness), pattern: "observed_at_unparseable")
+              && string_contains(s: body_of(readiness: readiness), pattern: producer_malformed_stamp)
+          _ => false
+        })
+}
+
+test fn a_current_stored_instant_from_the_producer_answers_ready() -> Bool {
+  let read = served_observation_decode(raw: producer_wire(observed_at: fixture_observed_at))
+  let freshness = served_observation_freshness_for_read(read: read, events: producer_events())
+  let producer_called_it_current = match freshness {
+    ObservationCurrent => true
+    _ => false
+  }
+  producer_called_it_current
+    && (match roadmap_serve_readiness_probe(
+          plan: fixture_plan(),
+          read: read,
+          freshness: freshness,
+          now: fixture_clock_at(fixture_observed_at_secs + 120),
+        ) {
+          Ready { evidence: e } =>
+            e.observed_at == fixture_observed_at
+              && e.age_secs == "120"
+              && e.horizon_secs == served_readiness_declared_horizon_word()
+          _ => false
+        })
+}
+
+test fn a_refused_clock_refuses_readiness_and_names_who_refused() -> Bool {
+  let readiness = roadmap_serve_readiness_probe(
+    plan: fixture_plan(),
+    read: fixture_read(),
+    freshness: ObservationCurrent,
+    now: fixture_clock_refused(),
+  )
+  match readiness {
+    Refused { cause: ServeAgeLawRefused { reason } } =>
+      string_contains(s: reason, pattern: fixture_clock_refusal_detail)
+        && string_contains(s: body_of(readiness: readiness), pattern: "age_law_refused")
+        && string_contains(s: body_of(readiness: readiness), pattern: fixture_clock_refusal_detail)
+    _ => false
+  }
+}
+
+test fn a_refused_projection_makes_readiness_refuse_rather_than_answer_ready() -> Bool {
+  let readiness = roadmap_serve_readiness_probe(
+    plan: fixture_refused_plan("the acceptance log is not readable: exit 128"),
+    read: fixture_read(),
+    freshness: ObservationCurrent,
+    now: fixture_clock_at(fixture_observed_at_secs + 1),
+  )
+  match readiness {
+    Refused { cause: ServeProjectionRefused { detail } } =>
+      string_contains(s: detail, pattern: "exit 128")
+        && roadmap_serve_readiness_status(readiness: readiness) == 503
+        && string_contains(s: body_of(readiness: readiness), pattern: "projection_refused")
+    _ => false
+  }
+}
+
+test fn a_refused_projection_refuses_before_any_fact_about_the_bytes_is_consulted() -> Bool {
+  match roadmap_serve_readiness_probe(
+    plan: fixture_refused_plan("the criteria edit voided the acceptance"),
+    read: fixture_read(),
+    freshness: ObservationStale { observed_at: fixture_observed_at, newest_event_at: fixture_newer_event_at },
+    now: fixture_clock_refused(),
+  ) {
+    Refused { cause: ServeProjectionRefused { detail } } =>
+      string_contains(s: detail, pattern: "voided the acceptance")
+    _ => false
+  }
+}
+
+test fn readiness_applies_the_age_law_where_the_surfaces_status_law_does_not() -> Bool {
+  let now = fixture_clock_at(fixture_observed_at_secs + horizon_secs() + 5)
+  let verdict_is_the_age_laws = match served_observation_verdict_for_readiness(
+    freshness: ObservationCurrent, observed_at: fixture_observed_at, now: now) {
+    ObservationStaleByAge { observed_at: o, horizon: h } =>
+      o == fixture_observed_at && second_count(s: h) == horizon_secs()
+    _ => false
+  }
+  let probe_declines_ready = match roadmap_serve_readiness_probe(
+    plan: fixture_plan(), read: fixture_read(), freshness: ObservationCurrent, now: now) {
+    Pending { cause: ServeBytesOverAge { observed_at: _, horizon_secs: _ } } => true
+    _ => false
+  }
+  verdict_is_the_age_laws && probe_declines_ready
+}
+
+test fn ready_is_200_and_both_negatives_are_503() -> Bool {
+  let pending = roadmap_serve_readiness_probe(
+    plan: fixture_plan(), read: ServedObservationAbsent, freshness: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
+  let refused = roadmap_serve_readiness_probe(
+    plan: fixture_refused_plan("the authority refused"), read: fixture_read(), freshness: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
+  roadmap_serve_readiness_status(readiness: ready_readiness()) == 200
+    && roadmap_serve_readiness_status(readiness: pending) == 503
+    && roadmap_serve_readiness_status(readiness: refused) == 503
+}
+
+test fn no_answer_is_a_bare_status_and_none_names_an_answering_identity() -> Bool {
+  let pending = roadmap_serve_readiness_probe(
+    plan: fixture_plan(), read: ServedObservationAbsent, freshness: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
+  let refused = roadmap_serve_readiness_probe(
+    plan: fixture_refused_plan("the authority refused"), read: fixture_read(), freshness: ObservationCurrent, now: fixture_clock_at(fixture_observed_at_secs))
+  let bodies = [
+    body_of(readiness: ready_readiness()),
+    body_of(readiness: pending),
+    body_of(readiness: refused),
+  ]
+  fold(bodies, init: true, f: (acc, body) =>
+    acc
+      && string_contains(s: body, pattern: served_readiness_schema)
+      && string_contains(s: body, pattern: served_readiness_surface_name)
+      && !string_contains(s: body, pattern: running_release_revision_key)
+      && !string_contains(s: body, pattern: running_release_surface_identity_key)
+      && string_contains(s: body, pattern: "\"arm\""))
+    && string_contains(s: body_of(readiness: pending), pattern: "\"detail\"")
+    && string_contains(s: body_of(readiness: refused), pattern: "\"detail\"")
+}
+
+test fn the_ready_body_states_the_age_and_the_horizon_the_cadence_declares() -> Bool {
+  let body = body_of(readiness: ready_readiness())
+  string_contains(s: body, pattern: "\"readiness\": \"ready\"")
+    && string_contains(s: body, pattern: "\"arm\": \"bytes_current\"")
+    && string_contains(s: body, pattern: fixture_observed_at)
+    && string_contains(s: body, pattern: fixture_source_head)
+    && string_contains(s: body, pattern: fixture_release_identity)
+    && string_contains(s: body, pattern: fixture_acceptance_log_head)
+    && string_contains(s: body, pattern: "\"freshness_horizon_secs\": \"")
+    && string_contains(s: body, pattern: served_readiness_declared_horizon_word())
+}
+
+test fn each_negative_states_its_arm_and_a_remedy_its_fact_implies() -> Bool {
+  let stale = ServeBytesStaleByEvent { observed_at: fixture_observed_at, newest_event_at: fixture_newer_event_at }
+  let projection = ServeProjectionRefused { detail: "the acceptance log is missing" }
+  roadmap_serve_readiness_arm_word(pending: stale) == "bytes_stale_by_event"
+    && string_contains(s: roadmap_serve_readiness_pending_detail(pending: stale), pattern: "next belt tick")
+    && string_contains(s: roadmap_serve_readiness_pending_detail(pending: stale), pattern: fixture_newer_event_at)
+    && roadmap_serve_readiness_refusal_word(refusal: projection) == "projection_refused"
+    && string_contains(s: roadmap_serve_readiness_detail_word(refusal: projection), pattern: "the acceptance log is missing")
+    && !string_contains(s: roadmap_serve_readiness_detail_word(refusal: projection), pattern: "next belt tick")
+}
+
+test fn a_ready_answer_round_trips_with_its_account_intact() -> Bool {
+  let reply = roadmap_serve_readiness_of_body(body: body_of(readiness: ready_readiness()))
+  match reply {
+    ServeReadinessReplyReady { evidence: e } =>
+      e.observed_at == fixture_observed_at
+        && e.source_head == fixture_source_head
+        && e.release_identity == fixture_release_identity
+        && e.acceptance_log == fixture_acceptance_log_head
+        && e.age_secs == "1"
+        && e.horizon_secs == served_readiness_declared_horizon_word()
+        && string_contains(s: reply_reason(reply: reply), pattern: fixture_source_head)
+    _ => false
+  }
+}
+
+test fn a_pending_answer_round_trips_quoting_its_arm_and_detail() -> Bool {
+  let reply = roadmap_serve_readiness_of_body(body: not_ready_body(
+    schema: served_readiness_schema,
+    readiness: served_readiness_pending_word,
+    arm: "bytes_over_age",
+    detail: "older than the declared horizon"))
+  match reply {
+    ServeReadinessReplyPending { arm: arm, detail: d } =>
+      arm == "bytes_over_age"
+        && d == "older than the declared horizon"
+        && reply_word(reply: reply) == served_readiness_pending_word
+    _ => false
+  }
+}
+
+test fn a_refused_answer_round_trips_quoting_its_arm_and_detail() -> Bool {
+  match roadmap_serve_readiness_of_body(body: not_ready_body(
+    schema: served_readiness_schema,
+    readiness: served_readiness_refused_word,
+    arm: "projection_refused",
+    detail: "the authority refused")) {
+    ServeReadinessReplyRefused { arm: arm, detail: d } =>
+      arm == "projection_refused" && d == "the authority refused"
+    _ => false
+  }
+}
+
+test fn an_answer_outside_the_contract_is_unreadable_and_says_which_member_failed() -> Bool {
+  let no_schema = roadmap_serve_readiness_of_body(body: ready_body(
+    schema: "", readiness: served_readiness_ready_word, arm: "bytes_current", observed_at: fixture_observed_at,
+    snapshot_identity: fixture_snapshot_identity, source_head: fixture_source_head,
+    release_identity: fixture_release_identity, acceptance_log: fixture_acceptance_log_head,
+    age_secs: "1", horizon: served_readiness_declared_horizon_word()))
+  let wrong_schema = roadmap_serve_readiness_of_body(body: ready_body(
+    schema: "roadmap-serve-readiness/v0", readiness: served_readiness_ready_word, arm: "bytes_current",
+    observed_at: fixture_observed_at,
+    snapshot_identity: fixture_snapshot_identity, source_head: fixture_source_head,
+    release_identity: fixture_release_identity, acceptance_log: fixture_acceptance_log_head,
+    age_secs: "1", horizon: served_readiness_declared_horizon_word()))
+  let wrong_word = roadmap_serve_readiness_of_body(body: ready_body(
+    schema: served_readiness_schema, readiness: "probably-ready", arm: "bytes_current", observed_at: fixture_observed_at,
+    snapshot_identity: fixture_snapshot_identity, source_head: fixture_source_head,
+    release_identity: fixture_release_identity, acceptance_log: fixture_acceptance_log_head,
+    age_secs: "1", horizon: served_readiness_declared_horizon_word()))
+  let no_schema_says_so = match no_schema {
+    ServeReadinessReplyUnreadable { reason } => string_contains(s: reason, pattern: "schema")
+    _ => false
+  }
+  let wrong_schema_says_so = match wrong_schema {
+    ServeReadinessReplyUnreadable { reason } => string_contains(s: reason, pattern: "roadmap-serve-readiness/v0")
+    _ => false
+  }
+  let wrong_word_says_so = match wrong_word {
+    ServeReadinessReplyUnreadable { reason } => string_contains(s: reason, pattern: "probably-ready")
+    _ => false
+  }
+  no_schema_says_so
+    && wrong_schema_says_so
+    && wrong_word_says_so
+    && reply_word(reply: no_schema) == ""
+    && reply_word(reply: wrong_word) == ""
+}
+
+test fn a_ready_answer_stating_a_foreign_horizon_is_unreadable_and_names_both_laws() -> Bool {
+  match roadmap_serve_readiness_of_body(body: ready_body(
+    schema: served_readiness_schema, readiness: served_readiness_ready_word, arm: "bytes_current",
+    observed_at: fixture_observed_at,
+    snapshot_identity: fixture_snapshot_identity, source_head: fixture_source_head,
+    release_identity: fixture_release_identity, acceptance_log: fixture_acceptance_log_head,
+    age_secs: "1", horizon: "3600")) {
+    ServeReadinessReplyUnreadable { reason } =>
+      string_contains(s: reason, pattern: "3600")
+        && string_contains(s: reason, pattern: served_readiness_declared_horizon_word())
+        && string_contains(s: reason, pattern: "belt_cadence")
+    _ => false
+  }
+}
+
+test fn a_ready_answer_missing_any_account_member_is_unreadable() -> Bool {
+  let account_members = [
+    "observed_at",
+    "snapshot_identity",
+    "source_head",
+    "release_identity",
+    "acceptance_log",
+    "age_secs",
+    "freshness_horizon_secs",
+  ]
+  all(account_members, missing =>
+    match roadmap_serve_readiness_of_body(body: ready_body_missing(missing: missing)) {
+      ServeReadinessReplyUnreadable { reason } => string_contains(s: reason, pattern: missing)
+      _ => false
+    })
+    && match roadmap_serve_readiness_of_body(body: ready_body_complete()) {
+        ServeReadinessReplyReady { evidence: _ } => true
+        _ => false
+      }
+}
+
+test fn a_server_error_keeps_a_readiness_answer_and_refuses_a_foreign_body() -> Bool {
+  let answer = not_ready_body(
+    schema: served_readiness_schema, readiness: served_readiness_pending_word, arm: "bytes_over_age",
+    detail: "older than the declared horizon")
+  let foreign = "upstream connect error or disconnect/reset before headers. reset reason: connection timeout"
+  let kept_whole = match healthz_effective_read_from_status_body(status: fixture_server_error_status, body: answer) {
+    HealthzBodyRead { body } => body == answer
+    _ => false
+  }
+  let still_typed = match roadmap_serve_readiness_reply_of_healthz_read(
+    read: healthz_effective_read_from_status_body(status: fixture_server_error_status, body: answer)) {
+    ServeReadinessReplyPending { arm: arm, detail: d } =>
+      arm == "bytes_over_age" && d == "older than the declared horizon"
+    _ => false
+  }
+  let foreign_is_unhealthy = match healthz_effective_read_from_status_body(status: fixture_server_error_status, body: foreign) {
+    HealthzAnsweredUnhealthy { detail } => string_contains(s: detail, pattern: "upstream connect error")
+    _ => false
+  }
+  let foreign_refused_by_the_deploy = match roadmap_serve_readiness_reply_of_healthz_read(
+    read: healthz_effective_read_from_status_body(status: fixture_server_error_status, body: foreign)) {
+    ServeReadinessReplyUnreadable { reason } =>
+      string_contains(s: reason, pattern: "neither a release identity nor a readiness reply")
+    _ => false
+  }
+  let the_mark_agrees = roadmap_serve_readiness_reply_document(body: answer)
+    && !roadmap_serve_readiness_reply_document(body: foreign)
+    && !roadmap_serve_readiness_reply_document(body: "not json at all")
+    && !roadmap_serve_readiness_reply_document(body: "{\"revision\":\"0000000000000000000000000000000000000000\"}")
+  kept_whole && still_typed && foreign_is_unhealthy && foreign_refused_by_the_deploy && the_mark_agrees
+}
+
+
+test fn a_negative_answer_quoting_no_detail_is_unreadable() -> Bool {
+  match roadmap_serve_readiness_of_body(body: not_ready_body(
+    schema: served_readiness_schema, readiness: served_readiness_pending_word, arm: "bytes_absent",
+    detail: "")) {
+    ServeReadinessReplyUnreadable { reason } => string_contains(s: reason, pattern: "detail")
+    _ => false
+  }
+}
+
+test fn a_pending_answer_makes_the_deploy_pending_and_keeps_the_serves_words() -> Bool {
+  let released = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
+  let readied = service_readiness_with_served_roadmap_readiness(
+    fingerprint: released,
+    reply: fn() { ServeReadinessReplyPending { arm: "bytes_over_age", detail: "older than the declared horizon" } })
+  match readied {
+    Pending { cause: _ } =>
+      string_contains(s: service_readiness_reason(r: readied), pattern: "bytes_over_age")
+        && string_contains(s: service_readiness_reason(r: readied), pattern: "older than the declared horizon")
+        && !string_contains(s: service_readiness_reason(r: readied), pattern: "the release fingerprint answered")
+    _ => false
+  }
+}
+
+test fn a_refused_answer_makes_the_deploy_refuse_not_pending() -> Bool {
+  let released = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
+  let readied = service_readiness_with_served_roadmap_readiness(
+    fingerprint: released,
+    reply: fn() { ServeReadinessReplyRefused { arm: "projection_refused", detail: "the authority refused" } })
+  match readied {
+    Refused { cause: _ } =>
+      string_contains(s: service_readiness_reason(r: readied), pattern: "projection_refused")
+        && string_contains(s: service_readiness_reason(r: readied), pattern: "the authority refused")
+    _ => false
+  }
+}
+
+test fn a_ready_answer_leaves_the_proven_release_ready_and_its_evidence_intact() -> Bool {
+  let released = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
+  let readied = service_readiness_with_served_roadmap_readiness(
+    fingerprint: released,
+    reply: fn() { ServeReadinessReplyReady { evidence: ready_evidence_fixture() } })
+  match readied {
+    Ready { evidence: e } =>
+      e.body == "the release fingerprint answered"
+        && service_readiness_reason(r: readied) == service_readiness_reason(r: released)
+    _ => false
+  }
+}
+
+test fn a_fingerprint_that_is_not_ready_itself_never_asks_the_serve() -> Bool {
+  let released = Pending { cause: ServiceProbeUnanswered { detail: "the fingerprint probe did not answer" } }
+  let asked = service_readiness_with_served_roadmap_readiness(
+    fingerprint: released,
+    reply: fn() { ServeReadinessReplyRefused { arm: "projection_refused", detail: "an answer that would have changed the verdict" } })
+  service_readiness_reason(r: asked) == service_readiness_reason(r: released)
+    && !string_contains(s: service_readiness_reason(r: asked), pattern: "an answer that would have changed the verdict")
+}
+
+test fn a_transport_refused_answer_refuses_and_says_the_route_is_the_releases() -> Bool {
+  let released = Ready { evidence: ServiceReadyEvidence { body: "the release fingerprint answered" } }
+  let readied = service_readiness_with_served_roadmap_readiness(
+    fingerprint: released,
+    reply: fn() { ServeReadinessReplyTransportRefused { detail: "curl: exit 7 connection refused" } })
+  match readied {
+    Refused { cause: _ } =>
+      string_contains(s: service_readiness_reason(r: readied), pattern: "curl: exit 7 connection refused")
+        && string_contains(s: service_readiness_reason(r: readied), pattern: "not a slow process")
+    _ => false
+  }
+}
+
+test fn a_silent_port_is_the_transports_own_refusal_verbatim() -> Bool {
+  match roadmap_serve_readiness_reply_of_healthz_read(
+    read: HealthzProbeRefused { probe_error: "curl: exit 28 timeout" }) {
+    ServeReadinessReplyTransportRefused { detail } => detail == "curl: exit 28 timeout"
+    _ => false
+  }
+}
+
+fn selects_from(table: ServedRouteTable<RoadmapServeHandler>, method: HttpMethod, path: String, want: RoadmapServeHandler) -> Bool {
+  match serve_select_route(table: table, method: method, path: path) {
+    SelectedDynamic { handler: h, params: _ } => h == want
+    SelectedStatic { route: _ } => false
+    MethodNotAllowed { allowed: _ } => false
+    NoRouteMatched => false
+  }
+}
+
+test fn the_readyz_route_is_selected_by_the_one_table_and_healthz_keeps_its_own() -> Bool {
+  let table = match roadmap_serve_route_table_build() {
+    ServedRouteTableBuilt { table: t } => t
+    ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => ServedRouteTable { routes: [] }
+  }
+  selects_from(table: table, method: GET, path: roadmap_serve_readiness_path as String, want: RoadmapServeReadinessHandler)
+    && selects_from(table: table, method: GET, path: "/healthz", want: HealthzHandler)
+    && count(table.routes) > 0
+}

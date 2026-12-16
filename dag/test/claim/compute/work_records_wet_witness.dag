@@ -1,5 +1,6 @@
 module test.claim.compute.work_records_wet_witness
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }
@@ -9,15 +10,11 @@ import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.types { Bool, NonEmptyStr, String, FilePath }
 
-// THE SEALED CONSUMPTION RECORD KEEPS THE BYTES AND THE PATH THE OLD CODE USED. The old code wrote
-// <compute root>/work/<identity>/consumption with a plain Filesystem.Write. The oracle here spells that path
-// literally (not through the sealed module) and writes it the old way; the sealed read must return those exact
-// bytes, and a sealed write must be readable back through the literal path. A refusal arm fails the claim.
-
 fn instance_at(root: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "work-records-wet" as NonEmptyStr),
     instance_id: "work-records-wet" as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: root as FilePath,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,

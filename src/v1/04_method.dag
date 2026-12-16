@@ -28,18 +28,6 @@ import v1.compiler.infer_types {
 }
 import v1.compiler.infer_env { node_with_children }
 
-// filesystem_read was registered as a bare type_variable_node, so `filesystem_read(path:
-// p).content` established no type at all: the field lookup found nothing to look in, and the result
-// was a fabricated Primitive() carrying no name. Downstream `.split` on that value was then
-// accepted with no judgment behind it, which is #7479's shape one layer down — and it survived
-// because the runtime dispatches split on the native String regardless, so nothing ever failed
-// loudly enough to be found. The return type was never unknown; runtime_rust.dag rt_filesystem
-// already emits `pub struct FilesystemReadResult { pub content: String }`. Declaring it here makes
-// the seed's Rust struct and the compiler's type ONE fact rather than two (gunbc.design_argument::single_authority), so the
-// field's type is read from the declaration instead of invented. Any future builtin returning a
-// product declares it the same way; a bare type variable is correct only where the result genuinely
-// IS parametric.
-
 type BuiltinParam {
   name: String
   ty: AlgebraTypeTemplate
@@ -66,15 +54,6 @@ fn algebra_param_templates_in(profile: AlgebraProfile, method: String) -> List<A
   }
 }
 
-// THE UNPAIRED FALLBACK IS A FABRICATED SUBSTITUTION AND NOTHING CHECKS IT. If a row declares more
-// names than std.algebra declares templates, this yields a type variable spelled
-// unpaired_declared_parameter rather than refusing, because a .dag data initializer has no refusal
-// channel -- the registry is a `data` value and there is nowhere for a diagnostic to go at
-// construction. That is gunbc.design_argument::fail_closed's fabricated-plausible-output arm, named here rather than
-// hidden: the line does not stop, it produces a plausible-looking type and carries on. The marker
-// is greppable and appears in the emitted mirror, but NO CONSUMER ASSERTS ITS ABSENCE today, and an
-// unchecked marker is an inert lens, not a wall. The declared drop for this is
-// gunbc.rung_drop builtin_signature_arity_pairing_fabricates.
 fn pair_declared_names(names: List<String>, templates: List<AlgebraTypeTemplate>) -> List<BuiltinParam> {
   names |> enumerate |> map(pair =>
     BuiltinParam {
@@ -86,16 +65,6 @@ fn pair_declared_names(names: List<String>, templates: List<AlgebraTypeTemplate>
     })
 }
 
-// THE RETURN IS DERIVED TOO, where std.algebra names it by a plain type name. count and length do
-// NOT share one return there: the free monoid's count (collection_count_shape) states Int, a declared
-// departure (gunbc.rung_drop collection_count_result_stated_int_until_declared_results_are_judged),
-// while the other count/length rows state std.nat.Nat. Free-call typing here still takes
-// FinitePowerSet's row first, so a free count call is typed Nat. Either way the free-call surface must
-// not restate the return: a restated return is a
-// second authority that one row can drift from while the other stays green -- which is what a
-// mutation of the restated count row showed, with every claim still passing. A template whose
-// return is not a named type has no row here that reads it, and answers error_type so a future
-// consumer refuses loudly rather than typing against a guess.
 fn algebra_named_return(method: String) -> Node {
   match all_algebra_profiles()
     |> flat_map(p => algebra_templates_for_profile(profile: p) |> filter(t => t.name == method))
@@ -120,17 +89,6 @@ fn derived_signature(names: List<String>, method: String, returns: Node) -> Buil
   }
 }
 
-// THE PROFILE HERE IS DECLARED, NOT DERIVED, and the distinction is the point of this change. get
-// is declared in three algebra profiles with two signatures -- (Self, Int) -> Element? in
-// free_monoid_collection, (Self, Key) -> Value? in the two function profiles -- so the algebra does
-// not answer which one a name-keyed registry means. The collection profile is chosen because the
-// registry's own prior return type for get was Optional<collection_element>, which matches that arm
-// and not the other. That is a COMPATIBILITY argument reading the structure being replaced, not a
-// derivation from the algebra, and it is written as a declared choice so a later reader can reopen
-// it against the algebra instead of finding a rule that looks derived. Measured before authoring:
-// no call site reaches this row with a map receiver -- every free call passes a list and an index,
-// and method-position calls resolve through the receiver-keyed profile path, with
-// func_sig_from_global_bare short-circuiting every algebra method name before the registry.
 fn derived_signature_in(profile: AlgebraProfile, names: List<String>, method: String, returns: Node) -> BuiltinSignature {
   BuiltinSignature {
     params: pair_declared_names(names: names, templates: algebra_param_templates_in(profile: profile, method: method)),
@@ -145,15 +103,6 @@ fn filesystem_read_result_type() -> Node {
   )
 }
 
-// A ROSTER RESULT THAT IS A CORPUS DECLARATION NAMES IT: nominal_type_ref of its qualified identity
-// (`module.path.TypeName`, the name-to-path authority of gunbc.design_argument::single_authority), with any type arguments
-// as children named the same way. A row typed type_variable_node instead left the call's result an
-// unsolved variable, so a match over it bound every binder as an error type with no diagnostic and
-// the emitter fabricated what it could not type (gunbc.recurring_failure_mode
-// a_compiler_error_type_reaches_emission_without_a_blocking_diagnostic). The roster is static and
-// env-free, so the row only NAMES the declaration; v1.compiler.infer builtin_result_at_call joins it
-// to the declaration in the call's closure by declaring module and name, and refuses at the call
-// when the closure holds none.
 fn type_variable_node(id: String) -> Node {
   Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "", span: no_span(), ident_span: none, children: [], connective: NoConnective, params: [], inferred: Present { value: TypeVariable { id: id } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
 }
@@ -180,145 +129,6 @@ fn builtin_kernel_seed_diagnostics() -> List<ErrorNode> {
   )
 }
 
-// WHY THIS ROW EXISTS, and why it is additive rather than contested (ladder-probe-corpus,
-// operator-amended scope 2026-08-01). The untyped compile check that used to sit beside it compiled
-// a synthetic source and collapsed the whole result to a Bool - it counted diagnostics passing
-// compile_clean_diagnostic_is_hard and answered false when that count was nonzero. That discarded
-// three facts the guarantee probe corpus must observe: WHICH judgment fired (a probe refusing for
-// any hard reason, a typo included, otherwise reads as the wall firing), whether it BLOCKS (the
-// filter IS the severity predicate, so demoting a landed wall from blocking to advisory turns its
-// RED silently green), and every advisory (so a positive control cannot state
-// zero-diagnostics-of-ANY-severity, the assertion codex review 45357 added after an advisory
-// MethodExistenceUndecided passed unnoticed as a green control). The Stage-0 receipt vocabulary
-// gunbc.guarantee_measurement makes the gap structural rather than stylistic: RefusedTyped and
-// AcceptedCounted both carry a diagnostic class and a count, and neither is inhabitable from a
-// Bool, so without this row that schema is uninhabitable on every v1 path. MEASUREMENT ONLY - the
-// host arm reports what the compile decided and filters nothing; callers filter. Registered as a
-// type variable rather than a kernel record because the result is a COPRODUCT (observed census vs
-// typed not-runnable, the top-as-answer/top-as-ignorance split), following
-// the argv_materialization_result precedent of the retired shell_materialize_operation_argv row (that name is
-// now declared in std.operation_argv);
-// filesystem_read_result_type's make_kernel_record_type idiom is the right one only for a product.
-// DISSOLUTION: this registry is itself a
-// flat global map, a section-3 fork awaiting the PrimitiveDefinition identity
-// join, and this row inherits that trigger EXACTLY as its sibling does - when the join dissolves
-// the registry, the two migrate together. One additive row is linear cost against that dissolution;
-// the alternative was a schema no v1 probe could inhabit.
-
-// THE MULTI-MODULE COMPILE FIXTURE, and why it is a row rather than an argument to the census row
-// above. compile_dag_diagnostic_census compiles ONE synthetic module and resolves its imports
-// against build_module_path_index_from_witness_roots, which walks the live checkout - so it cannot
-// express any subject whose content is the RELATIONSHIP BETWEEN TWO MODULES, because the second
-// module cannot be authored and the corpus is always in the pool. This row registers a builtin
-// whose subject is a caller-authored MANIFEST of modules compiled with no module index and no
-// corpus roots at all. Registered as a type variable rather than a kernel record for the same
-// reason its sibling is: the result is a COPRODUCT with three arms whose owners differ - the
-// harness refusing, the subject refusing, and the subject passing. DISSOLUTION: inherits
-// compile_dag_diagnostic_census_row_note PrimitiveDefinition identity-join trigger exactly - do not
-// mint a fresh trigger.
-// THE TWO CI-GATE ROWS ANSWER A COPRODUCT, and the reason is the same one
-// compile_dag_diagnostic_census_row_note gives one row up. Their predecessors were three rows --
-// consume_floor_compile_clean_gate_verdict as bool_type,
-// consume_floor_compile_clean_gate_failure_detail as string_type,
-// consume_generated_artifact_drift_gate_failure_detail as string_type -- and the Bool folded FIVE
-// host states into false (lock poisoned, install failed, no in-run receipt, the receipt's typed
-// Refused arm, and a real failed compile) while folding the scope disposition's Skipped into true.
-// The String companions were second builtins over the SAME process global, so a caller
-// reconstructed one fact from two correlated reads, and the generated-artifact one fabricated prose
-// for the state the Bool had already erased. gunbc.ci.ci_gate GateReceipt is the single carrier:
-// GateObserved holds the verdict WITH its located detail, GateNotApplicable is the scope
-// disposition answering, GateNotRun is could-not-measure. Registered as a type variable rather than
-// a kernel record for the reason its two siblings are -- the result is a coproduct, so
-// make_kernel_record_type is the wrong idiom. THE NAME CARRIES A FACT THE OLD ONE HID:
-// install_or_consume MAY RUN A WHOLE-TREE COMPILE. Under the executor's lazy-install arm the first
-// consume installs the receipt, which is that compile; the predecessor was spelled consume_ and
-// documented as reading the receipt only, so a .dag reader had no way to see the cost. DISSOLUTION:
-// inherits compile_dag_diagnostic_census_row_note's PrimitiveDefinition identity-join trigger
-// exactly -- do not mint a fresh trigger.
-
-// `emit_map_has` WAS A ROW OF THE REGISTRY BELOW AND HAD NO RUNTIME AT ANY TIER
-// (deleted 2026-08-23; it sat between `rc_vec_ptr_eq` and `set_contains`). This note is
-// module-scope because that is the only annotation grain the language models -- a block
-// inside the registry body is refused, so it is attached to the declaration instead.
-//
-// A registry row types a bare call; an interpreter arm runs it. This name had the first and
-// not the second -- no free-call arm, no method arm, no bridge -- so `emit_map_has(m:, key:)`
-// typechecked clean and answered `NoSuchFunction` when evaluated. Measured by execution, not
-// by reading the dispatch table: a probe calling it bare through `gunbc run` refused with
-// `NoSuchFunction { name: "emit_map_has" }` while the same probe's `map_get` and `length`
-// calls returned 7 and 3.
-//
-// WHY THAT IS THE SAME CLASS AS gap-analysis row 30 WITH THE HALVES SWAPPED, which is why it
-// is deleted alongside the callable-candidate work rather than filed separately: there, a
-// consumer's import closure CHANGED a name's meaning; here the closure is the only thing
-// SUPPLYING one. All 20 live call sites reach the declared `v1.compiler.infer_types`
-// `emit_map_has` through their own closure, so every one of them resolves to the declaration
-// and none was ever served by this row -- which is exactly what made it invisible. The first
-// module to call the name without that closure would have been handed a certified call with
-// nothing behind it.
-//
-// THE COUNT: 20 CALL SITES, not 21. An earlier revision of this note said 21, which counted
-// the declaration in `04_types.dag` as one of its own callers -- the same measure-the-name-
-// rather-than-the-binding error this whole change exists to close, committed inside the
-// receipt for it. Recorded rather than silently corrected: a count that moves between two
-// tellings with no reason given is the shape people stop trusting.
-//
-// Deleting the row costs no call site (20 of 20 keep resolving to the declaration) and makes
-// the typecheck honest: a caller outside that closure now gets an unresolved-name refusal at
-// compile time instead of a runtime `NoSuchFunction`.
-
-// A CONSTANT, DECLARED AS ONE. This was a `fn` whose body rebuilt the whole map by 131
-// sequential `map_insert`s on every call, and `infer_builtin_call_type` calls it once per
-// lookup -- so a single "is this name a builtin" question cost a full reconstruction, and in
-// the emitted mirror each insert saw a shared handle and deep-copied the map, making the
-// rebuild quadratic in its own entry count. Measured on the seed closure (108 modules) at
-// 12,351 calls / 3.9s inside `compile.reconcile`, and `05_emit_rust` asks the same question.
-// As a `data` declaration the identical rows lower through the existing cached-constant path
-// (the `kernel_type_set` shape in `std.types`), so the map is built once per thread and read
-// by key. Same keys, same value expressions, same answers -- the `set_ty` local is inlined at
-// its three uses because a `data` initializer has no let bindings.
-// A WRONG MONOMORPHIC SIGNATURE THAT LOOKS SPECIFIC IS WORSE THAN `params: []`, WHICH AT LEAST
-// ANNOUNCES THAT IT KNOWS NOTHING. That is the rule these 132 rows are authored under, and it
-// decided three questions in this change rather than one. It is why NamedTemplate was not extended
-// to name a record -- the arm accepts any string and answers with a well-formed FIELDLESS node, so
-// filesystem_read's return would have typechecked against nothing instead of refusing. It is why
-// concat stays BINARY rather than being declared signature-less: the signature is expressible and
-// true, and erasing a fact that holds is a different failure from asserting one that does not. And
-// it is why the type half is DERIVED from std.algebra wherever std.algebra declares it, instead of
-// being re-authored here beside the authority that already answers.
-//
-// EVERY ROW IS CONVERTED, WITH NO REMAINDER, and that is a section 3 requirement rather than
-// tidiness: a registry where some rows declare parameters and some do not cannot distinguish a
-// NULLARY builtin from an UNDECLARED one, which is the state this change exists to close. The
-// forty-five nullary rows here say `params: []` and mean it.
-//
-// PROVENANCE IS NOT UNIFORM ACROSS THESE ROWS AND THE PR BODY GRADES IT. Type derived from
-// std.algebra for the twenty it also declares; name agreed by two sites whose provenance is NOT
-// independent (this repository's own call sites and its own emitted runtime text were written to
-// match each other); name declared against a disagreement; name evidenced by a single call site.
-// One word "declared" covering all four would be the rung inflation the ladder names.
-// THE observed_monotonic_nanos ROW DECLARES ITS LABEL, and it did not before. Every call site passes
-// one and the emitted realization in v1.runtime_rust takes one, while the signature read
-// `params: []` -- so the interpreter accepted an argument its own signature did not admit, and no
-// emitted body could have been written against a signature claiming the call takes nothing. The
-// label is never identity material; it exists so pure-call memoization cannot collapse two readings
-// around one subject into a single read, which would make every measured span zero. `trace_mark`
-// beside it already declared its label, which is the shape this row now matches.
-// The two digest rows used to name their RESULT through a bare kernel-spelled `Hash` node with
-// no declaration behind it. A bare spelling resolves in the CALLER's scope, so wherever
-// v2.std.node was in the closure `Hash` meant `type Hash = Fnv1a64Structural`, a record, while
-// the realization (v1.runtime_rust, `format!("{:016x}", ..)`) returns the 16-hex FNV-1a DIGEST
-// TEXT: std.content_hash content_hash_atom handed a value typed as a record to `digest:
-// Fnv1a64StructuralDigestHex` and the mismatch was invisible (found by the scalar-formal rule,
-// Charter 1 item 2). The result now names the carrier std.content_hash declares (gunbc.design_argument::single_authority: the
-// runtime's representation is not the value's declared identity), and the nickname
-// (v1.std.core hash_type) is deleted.
-// The params stay the digest's BASE String, deliberately: v1.compiler.dag_collect_support composes
-// digests with `fold(digests, init: "", f: (acc, d) => hash_combine(acc, d))`, and a carrier
-// param would demand the seed inhabit the lower_hex_16 refinement. A carrier into a String
-// formal is the ordinary refinement-to-base widening, so no call site loses; the reverse
-// direction (text to carrier) keeps its declared validating route,
-// std.content_hash fnv1a64_structural_hex_digest.
 data builtin_function_registry: Map<String, BuiltinSignature> = {
   "count": derived_signature_and_return(names: ["xs"], method: "count"),
   "hmac_sha256_verify_hex": BuiltinSignature { params: [BuiltinParam { name: "key_hex", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "message", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "tag_hex", ty: NamedTemplate { name: "String" } }], returns: bool_type },
@@ -337,12 +147,6 @@ data builtin_function_registry: Map<String, BuiltinSignature> = {
   "json_unescape_checked": BuiltinSignature { params: [BuiltinParam { name: "s", ty: NamedTemplate { name: "String" } }], returns: with_optional_cardinality(n: string_type) },
   "chars_to_string": BuiltinSignature { params: [BuiltinParam { name: "chars", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "Int" } } }, BuiltinParam { name: "start", ty: NamedTemplate { name: "Int" } }, BuiltinParam { name: "end", ty: NamedTemplate { name: "Int" } }], returns: string_type },
   "record_source_chars_index_lookup": BuiltinSignature { params: [], returns: unit_type },
-  // One conversion of host text into its sequence of Unicode scalar values, counted where it
-  // happens. The sibling row above counts an index LOOKUP into a list someone already converted;
-  // nothing counted the conversion itself until parse_witness source_chars needed it to tell a
-  // route that consumes the lex's characters from one that converts the text again
-  // (node://v1-source-chars-converted-once). Zero arguments, Unit result: a count, not a
-  // computation over text. Emitted body: src/v1/runtime_rust.dag.
   "record_host_text_chars_conversion": BuiltinSignature { params: [], returns: unit_type },
   "resolution_silent_pick_is_enabled": BuiltinSignature { params: [], returns: bool_type },
   "name_resolution_policy_is_namespace_only": BuiltinSignature { params: [], returns: bool_type },
@@ -400,25 +204,12 @@ data builtin_function_registry: Map<String, BuiltinSignature> = {
   "compile_dag_multi_module_fixture": BuiltinSignature { params: [BuiltinParam { name: "paths", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "contents", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "entry", ty: NamedTemplate { name: "String" } }], returns: nominal_type_ref(name: "gunbc.instruments.multi_module_compile_fixture.MultiModuleCompileFixtureOutcome") },
   "claim_scope_dag_multi_module_fixture": BuiltinSignature { params: [BuiltinParam { name: "paths", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "contents", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "entry_module_path", ty: NamedTemplate { name: "String" } }], returns: nominal_type_ref(name: "gunbc.instruments.multi_module_compile_fixture.ClaimScopeFixtureOutcome") },
   "parsed_import_statements": BuiltinSignature { params: [BuiltinParam { name: "file", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "source", ty: NamedTemplate { name: "String" } }], returns: node_with_children(n: nominal_type_ref(name: "std.import_statement.ParsedImportObservation"), children: [nominal_type_ref(name: "v2.std.compilers.lexing.Token")]) },
-  "import_resolution_facts": BuiltinSignature { params: [BuiltinParam { name: "pool_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "importer_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "exclude_substrings", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }], returns: list_of_type_variable(id: "import_resolution_fact_elem") },
-  "reference_resolution_facts": BuiltinSignature { params: [BuiltinParam { name: "pool_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "importer_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "exclude_substrings", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }], returns: list_of_type_variable(id: "import_resolution_fact_elem") },
-  "dependency_resolution_facts": BuiltinSignature { params: [BuiltinParam { name: "pool_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "importer_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "exclude_substrings", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }], returns: list_of_type_variable(id: "module_dependency_edge_elem") },
-  "dependency_resolution_facts_at": BuiltinSignature { params: [BuiltinParam { name: "pool_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "importer_path", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "exclude_substrings", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }], returns: list_of_type_variable(id: "module_dependency_edge_elem") },
-  "module_declaration_facts": BuiltinSignature { params: [BuiltinParam { name: "pool_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }], returns: list_of_type_variable(id: "module_declaration_fact_elem") },
-  "module_declaration_facts_at": BuiltinSignature { params: [BuiltinParam { name: "pool_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "module_path", ty: NamedTemplate { name: "String" } }], returns: list_of_type_variable(id: "module_declaration_fact_elem") },
+  "dependency_resolution_facts_accounted": BuiltinSignature { params: [BuiltinParam { name: "pool_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "importer_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "exclude_substrings", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }], returns: list_of_element(string_type) },
   "is_xid_start": BuiltinSignature { params: [BuiltinParam { name: "cp", ty: NamedTemplate { name: "Int" } }], returns: bool_type },
   "is_xid_continue": BuiltinSignature { params: [BuiltinParam { name: "cp", ty: NamedTemplate { name: "Int" } }], returns: bool_type },
   "is_emoji_ident": BuiltinSignature { params: [BuiltinParam { name: "cp", ty: NamedTemplate { name: "Int" } }], returns: bool_type }
 }
 
-// WHICH BARE CALL NAMES CAN BIND TO SOMETHING OTHER THAN A DECLARATION. When a call's name has no
-// declared signature in the file's scope, v1.compiler.infer's call inference tries, in order: a
-// structural method of the first argument's kernel profile, the two empty-collection constructors,
-// and the builtin registry. These predicates are the one authority for that name set. The
-// inference arms read them in place of their own literals. The loader's unimported-bare-provider
-// gate reads `bare_call_non_declaration_binding` below, so it no longer reports a primitive call as
-// an unimported read of a same-spelled declaration that the compiler never binds there
-// (gunbc#12951).
 fn is_empty_map_constructor(name: String) -> Bool {
   name == "empty_map"
 }
@@ -427,20 +218,12 @@ fn is_empty_set_constructor(name: String) -> Bool {
   name == "empty_set"
 }
 
-// The kernel-profile method names, read from the SAME template table the structural method lookup
-// reads (algebra_templates_for_profile over kernel_algebra_profile), so the two cannot drift. Only a
-// name is known before typecheck. Which receiver a method needs is decided by inference.
 fn is_kernel_method_name(name: String) -> Bool {
   kernel_algebra_profile |> map_values |> any(profile =>
     algebra_templates_for_profile(profile: profile) |> any(t => t.name == name)
   )
 }
 
-// What a bare call name can bind WITHOUT a declaration, one arm per binding kind, in the order call
-// inference tries them after a declared signature. The kernel-method arm is reached only by a name
-// that is none of the others, so `KernelMethodOnly` is the set admitted by spelling before the
-// receiver's type is known (`gunbc.rung_drop`
-// `unimported_bare_provider_gate_admits_kernel_method_names_untyped`).
 type NonDeclarationBinding =
     EmptyCollectionConstructor
   | BuiltinFunction
@@ -463,24 +246,6 @@ fn builtin_signature(name: String) -> BuiltinSignature? {
   map_get(builtin_function_registry, name)
 }
 
-// WHICH BUILTINS CONSUME A VARIABLE NUMBER OF POSITIONAL ARGUMENTS. This is the ONE authority for
-// builtin positional variadicness; `v1.compiler.infer`'s arity wall (`builtin_positional_arity_diags`)
-// reads it and refuses a surplus positional actual for every builtin NOT listed here. A builtin is
-// listed exactly when its interpreter realization consumes more positional arguments than its registry
-// `params` declares: `concat`'s signature names the two operands the fold binds (`a`, `b`), but its
-// interpreter arm (`v1_interpreter.rs` `free_call.concat`, which iterates `$positional`) and its host
-// emit fold EVERY positional argument into one value. Every other builtin free-call arm reads a fixed
-// number of positional arguments, so its `params` count IS its implemented positional arity and a
-// surplus actual is a call the realization cannot answer. The set is read from the arms, not guessed:
-// the whole `free_call.*` roster in `v1_interpreter.rs` was inspected and `concat` is its only arm that
-// reads beyond its declared parameter slice. A NEW variadic builtin is admitted by adding its name here
-// (a `data` value, greppable by `concat`) -- the wall has no builtin name written into its logic.
-//
-// WHY THIS LIVES BESIDE THE SIGNATURE AND NOT IN THE WALL. `builtin_function_registry` is a typing aid:
-// its `params` name the formal each actual binds for inhabitance, and `concat`'s two entries are honest
-// about that role and dishonest about arity. Keeping variadicness in a second place the wall reads by
-// name would make the arity decision depend on a name string in checker logic (a leaf); making it a
-// declared fact of the builtin registry keeps one authority over "what a builtin takes."
 data builtin_positionally_variadic: Map<String, Bool> = {
   "concat": true
 }
@@ -492,12 +257,6 @@ fn builtin_accepts_surplus_positional(name: String) -> Bool {
   }
 }
 
-// WHICH PARAMETERS OF A BUILTIN ARE HOST TEXT. A builtin's contract is realized over host text
-// wherever its signature names the kernel String, and also at ReceiverSelf when the name is a
-// method of the scalar-string algebra profile (std.algebra free_monoid_scalar_templates:
-// substring is declared there as (Self, Int, Int) -> Self). v1.compiler.infer reads this to refuse
-// a code-point-sequence value handed to such a parameter (gunbc.rung_drop
-// text_boundary_identity_wall): the builtin registry otherwise admits its arguments untyped.
 fn builtin_param_names(name: String) -> List<String> {
   match builtin_signature(name: name) {
     Present { value: sig } => sig.params |> map(p => p.name)
@@ -520,19 +279,10 @@ fn builtin_host_text_param_names(name: String) -> List<String> {
   }
 }
 
-// THE COLLECTION JOIN RENDERS EACH ELEMENT OF ITS RECEIVER AS HOST TEXT. std.algebra
-// collection_join_shape types the receiver as ReceiverSelf, the whole collection, so the element
-// position is not a formal of its own; its host realization still writes every element into the
-// String it returns. Keyed on the template declaration, never on the spelling `join`, which
-// std.algebra also uses for the boolean-algebra and scalar free-monoid joins.
 fn template_renders_receiver_elements_as_host_text(template: AlgebraFieldTemplate) -> Bool {
   template == collection_join_shape()
 }
 
-// THE HOST-TEXT FORMALS BOUND THROUGH ReceiverSelf. Self is unknown while any ReceiverSelf argument
-// is unestablished (not resolved, or a type variable, as a List concat through a fold accumulator
-// whose type is unsolved at the check), and those formals are then unjudged; otherwise every one is
-// judged, so two records at concat refuse.
 fn builtin_receiver_self_host_text_param_names(name: String) -> List<String> {
   match builtin_signature(name: name) {
     Absent => []
@@ -543,13 +293,6 @@ fn builtin_receiver_self_host_text_param_names(name: String) -> List<String> {
   }
 }
 
-// HOST-DISPLAY RENDERING POSITIONS WHOSE NOMINAL AND OPTIONAL JUDGMENT IS DEFERRED, a declared
-// residual of gunbc.recurring_failure_mode
-// a_nominal_value_reaches_a_string_position_and_renders_host_debug_text: to_string's `value` renders
-// any value through the host Display, and the records, coproducts and Bools that reach it today
-// include persisted receipt bytes and identity preimages, which the to_string program dispositions.
-// The code-point-sequence refusal at these positions is not deferred. The row is deleted when that
-// census leaves no non-text to_string site.
 data host_display_deferred_formals: Map<String, List<String>> = { "to_string": ["value"] }
 
 fn builtin_host_display_deferred_param_names(name: String) -> List<String> {

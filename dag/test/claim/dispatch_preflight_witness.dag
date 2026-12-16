@@ -43,21 +43,9 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The preflight's DECISION layer is pure and is witnessed here; the observation layer is the shared
-// capability observer and the shared fleet-revision observer, each already covered where it lives,
-// so nothing is re-observed. The discriminating reds are the two ways this carrier could lie in the
-// dangerous direction: a report carrying a refused axis rendering as PreflightAdmitted, and a
-// drifted-revision refusal that names only one side of the comparison — the belt's own receipt
-// names both, and a preflight that dropped either would tell an operator a tree had drifted without
-// saying to what.
-
 data desired_hex: String = "7c079cd39c6c58ef201d6949189384019f1576d0"
 data local_hex: String = "517fdac4ddf92d0dd636c1f66fdb95b508525067"
 
-// The POSITIVE receipt comes through the production classifier, because its arm is sealed: the
-// admission fold trusts grounded receipts to decide whether dispatch runs, so a fixture that wrote
-// one directly would be manufacturing exactly the standing that fold consumes. The NEGATIVE arm stays
-// hand-authored and is meant to be -- nothing is admitted on the strength of a refusal.
 fn grounded_receipt() -> CapabilityEnsureReceipt
   admit_callers: [
     decl_ref(module_path: "test.claim.dispatch_preflight_witness", decl_name: "preflight_capability_axis_follows_the_shared_receipt"),
@@ -84,10 +72,6 @@ fn ungrounded_receipt() -> CapabilityEnsureReceipt {
   }
 }
 
-// A report is built from the OBSERVATIONS it carries, because after review 57110 there is
-// no axis field to hand-author: the axes a report answers with are derived from these two
-// lists and nothing else, so a witness cannot construct a report whose axes disagree with
-// its receipts even deliberately.
 fn report_of(
   receipts: List<CapabilityEnsureReceipt>,
   revision: LocalTreeRevision,
@@ -130,8 +114,6 @@ test fn preflight_capability_axis_follows_the_shared_receipt() -> Bool {
        }
 }
 
-// The revision axis names the code the host would dispatch from and refuses only when it cannot be
-// read; a drifted-but-readable tree is NOT an axis refusal (operator ruling 2026-09-05).
 test fn preflight_revision_axis_names_the_deployed_revision_and_refuses_only_unreadable() -> Bool {
   let observed = revision_axis_verdict(standing: observed_revision())
   let unobserved = revision_axis_verdict(standing: unobserved_revision())
@@ -198,10 +180,6 @@ test fn preflight_refuses_a_workdir_that_is_not_a_known_instance() -> Bool {
        }
 }
 
-// The executing evidence that the single-authority repair is real rather than a rename:
-// the axis list is a FUNCTION of the two observations, so its length and its refusal count
-// move only when the receipts or the revision move. Before review 57110 this could not be
-// asserted at all, because axes were a stored field a caller supplied independently.
 test fn preflight_axes_are_derived_from_the_observations() -> Bool {
   let mixed = preflight_axes(report: report_of(
     receipts: [grounded_receipt(), ungrounded_receipt()],

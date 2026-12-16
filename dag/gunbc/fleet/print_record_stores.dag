@@ -4,8 +4,8 @@ import gunbc.durable_create_once { create_once_record, CreateOnceRecorded, Creat
 import std.types { String, NonEmptyStr, Bool, FilePath, List }
 import std.optional { Present, Absent }
 import extdeps.filesystem.filesystem_io { Filesystem, listed_entry_presence, FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
+import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json, json_array }
+import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field_string_list, FieldRead }
 import std.content_hash { Sha256Digest, sha256_hex_digest }
 import gunbc.durable_cas_file_store { listed_slot_store, SlotStoreAdmission, SlotStoreListed, SlotStoreAbsent, SlotStoreRefused, slot_store_absent_detail }
 import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerGroupWritableSetgid }
@@ -18,21 +18,10 @@ import gunbc.fleet.printer_workflow_artifact {
 }
 import gunbc.fleet.print_request {
   PrintRequest, PrintRequestRecord, print_attempt_id, request_record_name, record_matches, field, field_is,
-  completion_matches,
+  completion_matches, plates_from_names,
 }
+import std.algebra { non_empty_to_list, FreeSemigroup }
 
-// THE PRINT REQUEST RECORDS AND THE COMPLETION RECORDS, two plain-file record stores sealed in place
-// (operator ruling 2026-10-24: no format change). Each is a member of the printer-starts parent
-// (gunbc.fleet.printer_workflow_artifact printer_starts), declared once here; the mint derives its root
-// from the host-state tree and that member, the provisioning row derives from the same declaration, and
-// no function takes a path. A request record is `requests/<sha256(request_id)>.request.json`, byte for
-// byte what the flat layout wrote (the requests/ child already existed). A completion record is
-// `completions/<attempt-claim-key>.completed.json`; the flat layout wrote the same bytes as
-// `<claim-key>.claimed.completed.json` in the parent; that layout was retired on 2026-11-09.
-//
-// The seal is on CONSTRUCTION only (gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module):
-// a holder can read the field, so the rung claimed is that no forged store or store over the wrong root
-// can be handed to a consumer. Records are DATA only, non-generic, never a variant arm.
 type PrintRecordStoreDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
 
 data print_request_slots: PrintRecordStoreDeclaration = PrintRecordStoreDeclaration {
@@ -72,15 +61,10 @@ type PrintCompletionStoreReading
   = PrintCompletionStoreReady { store: PrintCompletionStore }
   | PrintCompletionStoreUnready { detail: String }
 
-// THE MINTS TAKE THE TREE AND NOTHING ELSE. The completion mint refuses while the parent still holds a completion
-// record of the flat layout (never dual-read: it would read as absent here); the request records never moved
-// (the member is the directory they always lived in), so that mint has no legacy entries to refuse on. Each lists
-// its own member directory and refuses a directory it cannot list rather than reading it as empty.
 fn print_request_store(tree: HostStateTree) -> PrintRequestStoreReading {
   print_request_store_admitted(admission: listed_slot_store(member: print_request_slots.member as String, root: print_request_path(tree: tree)))
 }
 
-// Each store's admission fold takes the listing's answer, so a witness can supply each arm hermetically.
 fn print_request_store_admitted(admission: SlotStoreAdmission) -> PrintRequestStoreReading {
   match admission {
     SlotStoreAbsent { member: m, root: r } => PrintRequestStoreUnready { detail: slot_store_absent_detail(member: m, root: r) }
@@ -89,7 +73,6 @@ fn print_request_store_admitted(admission: SlotStoreAdmission) -> PrintRequestSt
   }
 }
 
-// A completion record of the flat layout: <claim key>.claimed.completed.json in the parent.
 data legacy_completed_suffix: String = ".claimed.completed.json"
 
 fn print_completion_legacy_entry(name: String) -> Bool { ends_with(s: name, suffix: legacy_completed_suffix) }
@@ -102,7 +85,6 @@ fn print_completion_store(tree: HostStateTree) -> PrintCompletionStoreReading {
   }
 }
 
-// Reached only once the parent holds no flat-layout completion record (PrinterStartsClean above).
 fn print_completion_store_admitted(admission: SlotStoreAdmission) -> PrintCompletionStoreReading {
   match admission {
     SlotStoreAbsent { member: m, root: r } => PrintCompletionStoreUnready { detail: slot_store_absent_detail(member: m, root: r) }
@@ -111,17 +93,16 @@ fn print_completion_store_admitted(admission: SlotStoreAdmission) -> PrintComple
   }
 }
 
-// ── REQUEST RECORDS ──────────────────────────────────────────────────────────────────────────────
 type RecordRead = RecordAbsent | RecordPresent { record: PrintRequestRecord } | RecordRefused { cause: String }
 
 fn missing(name: String) -> RecordRead { RecordRefused { cause: join(["Request record field ", name, " is absent or malformed"], "") } }
 
 fn record_json(r: PrintRequestRecord) -> String {
   serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: "gunbc.print-request-record.v3")),
+    json_kv(key: "schema", value: json_string(s: "gunbc.print-request-record.v4")),
     json_kv(key: "request_id", value: json_string(s: r.request.request_id as String)),
     json_kv(key: "root", value: json_string(s: r.request.root as String)),
-    json_kv(key: "plate", value: json_string(s: r.request.plate as String)),
+    json_kv(key: "plates", value: json_array(elements: map(non_empty_to_list(xs: r.request.plates), p => json_string(s: p as String)))),
     json_kv(key: "recipe", value: json_string(s: r.request.recipe as String)),
     json_kv(key: "printer", value: json_string(s: r.request.printer as String)),
     json_kv(key: "source_revision", value: json_string(s: r.source_revision as String)),
@@ -147,35 +128,42 @@ fn print_request_read(store: PrintRequestStore, request: PrintRequest) -> Record
     FilesystemEntryListed { directory: _, name: _ } => {
       let read = Filesystem.Read(path: request_record_path(store: store, request: request))
       if !read.success { return RecordRefused { cause: "Request record listed but unreadable" } }
-      match parse_json_document(s: read.content) {
-        JsonDocumentUnreadable { gap: _ } => RecordRefused { cause: "Request record is not JSON" }
-        JsonDocumentParsed { value: v } => {
-          if !field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v3") { return RecordRefused { cause: "Request record does not declare schema gunbc.print-request-record.v3" } }
-          let request_id = match field(v: v, key: "request_id") { Present { value: x } => x Absent => return missing(name: "request_id") }
-          let root = match field(v: v, key: "root") { Present { value: x } => x Absent => return missing(name: "root") }
-          let plate = match field(v: v, key: "plate") { Present { value: x } => x Absent => return missing(name: "plate") }
-          let recipe = match field(v: v, key: "recipe") { Present { value: x } => x Absent => return missing(name: "recipe") }
-          let printer = match field(v: v, key: "printer") { Present { value: x } => x Absent => return missing(name: "printer") }
-          let revision = match field(v: v, key: "source_revision") { Present { value: x } => x Absent => return missing(name: "source_revision") }
-          let location = match field(v: v, key: "artifact_location") { Present { value: x } => x Absent => return missing(name: "artifact_location") }
-          let artifact = match digest_field(v: v, key: "artifact_sha256") { Present { value: x } => x Absent => return missing(name: "artifact_sha256") }
-          let attempt = match field(v: v, key: "attempt_id") { Present { value: x } => x Absent => return missing(name: "attempt_id") }
-          let recorded = PrintRequestRecord {
-            request: PrintRequest { request_id: request_id, root: root, plate: plate, recipe: recipe, printer: printer as PhysicalAssetIdentity },
-            source_revision: revision, artifact_sha256: artifact, artifact_location: location, attempt_id: attempt,
-          }
-          if !record_matches(record: recorded, request: request) { RecordRefused { cause: "This request id is recorded for a different root, plate, recipe or printer; use a new request id" } }
-          else { if recorded.attempt_id != print_attempt_id(request: request, artifact_sha256: recorded.artifact_sha256) { RecordRefused { cause: "Recorded attempt does not derive from the recorded request and artifact" } }
-          else { RecordPresent { record: recorded } } }
-        }
-      }
+      decode_request_record(text: read.content, request: request)
     }
   }
 }
 
-// THE ONE WRITE, create-new then read back through the same read the next pass takes: a record counts as
-// recorded only when the store's own read returns this record. Another pass that wrote first, or a
-// record that does not read back as this one, refuses (the caller re-runs).
+fn recorded_plates(v: JsonValue, v4: Bool) -> FreeSemigroup<NonEmptyStr>? {
+  if v4 { match json_field_string_list(obj: v, key: "plates") { FieldRead { value: names } => plates_from_names(names: names) _ => none } }
+  else { match field(v: v, key: "plate") { Present { value: x } => plates_from_names(names: [x as String]) Absent => none } }
+}
+
+fn decode_request_record(text: String, request: PrintRequest) -> RecordRead {
+  match parse_json_document(s: text) {
+    JsonDocumentUnreadable { gap: _ } => RecordRefused { cause: "Request record is not JSON" }
+    JsonDocumentParsed { value: v } => {
+      let request_id = match field(v: v, key: "request_id") { Present { value: x } => x Absent => return missing(name: "request_id") }
+      let root = match field(v: v, key: "root") { Present { value: x } => x Absent => return missing(name: "root") }
+      let v4 = field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v4")
+      if !v4 && !field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v3") { return RecordRefused { cause: "Request record declares neither schema gunbc.print-request-record.v4 nor its predecessor v3" } }
+      let plates = match recorded_plates(v: v, v4: v4) { Present { value: ps } => ps Absent => return missing(name: if v4 { "plates" } else { "plate" }) }
+      let recipe = match field(v: v, key: "recipe") { Present { value: x } => x Absent => return missing(name: "recipe") }
+      let printer = match field(v: v, key: "printer") { Present { value: x } => x Absent => return missing(name: "printer") }
+      let revision = match field(v: v, key: "source_revision") { Present { value: x } => x Absent => return missing(name: "source_revision") }
+      let location = match field(v: v, key: "artifact_location") { Present { value: x } => x Absent => return missing(name: "artifact_location") }
+      let artifact = match digest_field(v: v, key: "artifact_sha256") { Present { value: x } => x Absent => return missing(name: "artifact_sha256") }
+      let attempt = match field(v: v, key: "attempt_id") { Present { value: x } => x Absent => return missing(name: "attempt_id") }
+      let recorded = PrintRequestRecord {
+        request: PrintRequest { request_id: request_id, root: root, plates: plates, recipe: recipe, printer: printer as PhysicalAssetIdentity },
+        source_revision: revision, artifact_sha256: artifact, artifact_location: location, attempt_id: attempt,
+      }
+      if !record_matches(record: recorded, request: request) { RecordRefused { cause: "This request id is recorded for a different root, plate list, recipe or printer; use a new request id" } }
+      else { if recorded.attempt_id != print_attempt_id(request: request, artifact_sha256: recorded.artifact_sha256) { RecordRefused { cause: "Recorded attempt does not derive from the recorded request and artifact" } }
+      else { RecordPresent { record: recorded } } }
+    }
+  }
+}
+
 fn print_request_record(store: PrintRequestStore, record: PrintRequestRecord) -> RecordRead {
   match create_once_record(path: request_record_path(store: store, request: record.request), content: record_json(r: record)) {
     CreateOnceAlreadyRecorded { path: _ } => return RecordRefused { cause: "Another pass wrote the request record first; re-run" }
@@ -189,7 +177,6 @@ fn print_request_record(store: PrintRequestStore, record: PrintRequestRecord) ->
   }
 }
 
-// ── COMPLETION RECORDS ───────────────────────────────────────────────────────────────────────────
 fn completion_record_name(claim_key: NonEmptyStr) -> String { concat(claim_key as String, ".completed.json") }
 fn completion_record_path(store: PrintCompletionStore, claim_key: NonEmptyStr) -> String {
   join([store.root as String, "/", completion_record_name(claim_key: claim_key)], "")
@@ -208,8 +195,6 @@ fn print_completion_presence(store: PrintCompletionStore, claim_key: NonEmptyStr
 
 type CompletionStanding = CompletionMatchesRequest | CompletionDoesNotMatchRequest | CompletionUnreadable { cause: String }
 
-// THE READ AND THE MATCH ARE ONE STORE OPERATION: a read that fails is CompletionUnreadable, never
-// projected to empty text that then fails to match.
 fn print_completion_standing(store: PrintCompletionStore, claim_key: NonEmptyStr, record: PrintRequestRecord, remote: NonEmptyStr) -> CompletionStanding {
   let read = Filesystem.Read(path: completion_record_path(store: store, claim_key: claim_key))
   if !read.success { return CompletionUnreadable { cause: "Completion record unreadable" } }
@@ -218,8 +203,6 @@ fn print_completion_standing(store: PrintCompletionStore, claim_key: NonEmptyStr
 
 type CompletionWrite = CompletionWritten | CompletionWriteRefused { cause: String }
 
-// Create-new then read back the exact bytes; another pass that wrote first, or bytes that read back
-// differently, refuse.
 fn print_completion_record(store: PrintCompletionStore, claim_key: NonEmptyStr, text: String) -> CompletionWrite {
   let path = completion_record_path(store: store, claim_key: claim_key)
   match create_once_record(path: path, content: text) {

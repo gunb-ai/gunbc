@@ -40,28 +40,6 @@ import v2.std.node {
   NotADeclaration
 }
 
-// SWIFT TYPE DECLARATIONS AS ROWS, READ BY THE SHARED SEMANTIC-DECL FOLD (std.compilers.semantic_decl_emission).
-// No fold edit: a record projects to a structure declaration and a coproduct to a union-style
-// enumeration whose payload variants carry labeled associated values. Grammar cited to The Swift
-// Programming Language, Swift 6.2 (github.com/swiftlang/swift-book, tag swift-6.2-RELEASE),
-// Language Reference > Declarations: `struct-declaration`, `union-style-enum` /
-// `union-style-enum-case-list` (one `case` introducing a comma-separated list whose members may
-// carry a `tuple-type`), and `generic-parameter-clause` with a protocol-composition requirement.
-//
-// THE CONFORMANCE CLAUSE IS `Equatable, Sendable`, BOTH SWIFT STANDARD LIBRARY PROTOCOLS, AND
-// NOTHING MORE. Every emitted member is a `let` and every payload an associated value, so the
-// declarations are values: Equatable and Sendable are synthesized by the compiler from the members,
-// and the Swift compiler refuses the synthesis if a member does not conform -- the claim is checked
-// by swiftc, not asserted here. Codable is deliberately NOT declared: its synthesized JSON shape
-// would be a second wire encoding beside gunbc.auth.approval_device_wire's, which owns the bytes.
-//
-// CONSUMER (gunbc.design_argument::consumption): a declared frontier. The named consumer is the approve-ios
-// protocol-slice emission of gunbc.auth.approval_device_wire's records and coproducts, gated on the
-// v2 closure-emit route rendering a module's members (gunbc#12239); until then the executing
-// consumer is v2.test.claim.emit.swift_semantic_decl_routing at the emit_semantic_type_decl boundary.
-
-// THE TWO KNOWN GAPS, AS DISSOLUTION CONDITIONS ON THE SHARED CARRIER (std.dissolution), read by
-// gunbc.dissolution_census like every other such row rather than by a target-local type.
 data swift_decl_reserved_word_escape_frontier: DissolutionCondition = unbound_dissolution(
   description: "A declaration, field or variant spelled like a Swift keyword (TSPL Lexical Structure > Keywords and Punctuation) is emitted bare by v2.extdeps.languages.swift_decl, and swiftc refuses the text rather than this emitter. DISSOLVES WHEN the Swift ident lex row carries Swift's backtick escape for the reserved-word roster, SUFFICIENT FOR any .dag identifier to emit as a Swift identifier naming the same member."
 )
@@ -87,9 +65,6 @@ fn swift_decl_type_expr_productions() -> List<FormalProduction> {
   ]
 }
 
-// `generic-parameter-clause`: each parameter carries the same requirement the declaration's own
-// conformance clause needs, so the synthesized Equatable/Sendable conformance holds for every
-// instantiation rather than only for some.
 fn swift_decl_generic_productions() -> List<FormalProduction> {
   [
     grammar_formal_production(
@@ -121,7 +96,6 @@ fn swift_decl_generic_productions() -> List<FormalProduction> {
   ]
 }
 
-// A STRUCTURE'S STORED PROPERTIES: `let name: Type`, separated by `; ` so one declaration is one line.
 fn swift_decl_struct_field_productions() -> List<FormalProduction> {
   [
     grammar_formal_production(
@@ -150,8 +124,6 @@ fn swift_decl_struct_field_productions() -> List<FormalProduction> {
       ]
     ),
     grammar_formal_production(lhs: ^swift_decl_field_list_suffix, rhs: []),
-    // THE BODY IS ONE NESTED OCCURRENCE: each line starts with a line break (swift_token_line_start) that renders
-    // inside the nest, so it is indented by the spelled unit; the closing brace's break is outside it.
     grammar_formal_production(
       lhs: ^swift_decl_field_block,
       rhs: [
@@ -160,7 +132,6 @@ fn swift_decl_struct_field_productions() -> List<FormalProduction> {
         grammar_formal_terminal(identity: ^swift_token_rbrace)
       ]
     ),
-    // A structure's constants share its body, after the stored fields: `static let name = "text"`.
     grammar_formal_production(
       lhs: ^swift_decl_field_block,
       rhs: [
@@ -198,8 +169,6 @@ fn swift_decl_struct_field_productions() -> List<FormalProduction> {
   ]
 }
 
-// A DECLARATION'S LEADING IMPORTS: `import Module` lines ahead of the declaration, in the same emission. The list is
-// nullable (the nil terminator of an empty import list derives nothing), so a declaration without imports is unchanged.
 fn swift_decl_header_productions() -> List<FormalProduction> {
   [
     grammar_formal_production(
@@ -221,7 +190,6 @@ fn swift_decl_header_productions() -> List<FormalProduction> {
   ]
 }
 
-// A DECLARATION'S DOC LINES: `/// text` lines directly above the declaration. Nullable like the header list.
 fn swift_decl_doc_productions() -> List<FormalProduction> {
   [
     grammar_formal_production(
@@ -243,8 +211,6 @@ fn swift_decl_doc_productions() -> List<FormalProduction> {
   ]
 }
 
-// A DECLARATION'S CONFORMANCE CLAUSE over the names it states: `: A, B`. A declaration naming none takes the
-// target's fixed `swift_token_conformance` literal in the top productions instead, consuming no clause edge.
 fn swift_decl_conformance_productions() -> List<FormalProduction> {
   [
     grammar_formal_production(
@@ -331,8 +297,6 @@ fn swift_decl_struct_top_productions_with(conformance: List<FormalGrammarSymbol>
   ]
 }
 
-// AN ENUMERATION CASE'S ASSOCIATED VALUES: a labeled `tuple-type`, `(name: Type, ...)`. The
-// payload is the same record surface a structure's body is, spelled with Swift's tuple punctuation.
 fn swift_decl_variant_productions() -> List<FormalProduction> {
   [
     grammar_formal_production(
@@ -573,7 +537,6 @@ fn swift_semantic_decl_surface_projection() -> TargetSemanticDeclSurfaceProjecti
   }
 }
 
-// One profile serves both declaration kinds, carried once (the rust_semantic_decl_emission_bundle_node shape).
 fn swift_semantic_decl_emission_bundle_node() -> Node {
   let serialize_profile = swift_semantic_decl_serialize_profile_bundle_node()
   semantic_decl_emission_bundle(

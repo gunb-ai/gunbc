@@ -36,35 +36,8 @@ import gunbc.live_deploy.spec { modeled_system_slice_memory_max }
 import gunbc.oomd_install { gunbc_oomd_sessions_slice }
 import gunbc.runner.runner_unit { runner_unit_prefix }
 
-// THE ONE FOLD FROM A CAPACITY GRANT TO THE PROPERTIES OF THE UNIT THAT HOLDS IT. It used to live in
-// gunbc.compute.work_provider_local as compute_unit_properties, and it moved here rather than being
-// copied because a second consumer arrived that the provider's module cannot serve:
-// gunbc.compute.work_provider_local imports gunbc.roadmap.roadmap_dispatch_actuator, so the dispatch
-// actuator -- which builds the agent session's unit -- cannot import the provider back without a
-// cycle. A copy of the MemoryMax line in the actuator is what it had, and that copy read the
-// instance's ceiling rather than the grant, which is the drift between reservation and enforcement
-// this fold exists to make unwritable. The provider's compute_unit_properties is now a projection of
-// this fold, and so is the agent session's.
-
-// THE TERMINATION POLICY IS BOUND, NOT INHERITED, and that is what makes a successful wait mean
-// anything about the cgroup. `systemd-run --wait` returns when the MAIN process exits; under
-// KillMode=process or none a forked child survives in the unit's cgroup and goes on using the
-// memory this seat is accounting for. control-group is systemd's default, but a default is not a
-// declaration -- a drop-in or a future default could change it, and a provider would keep treating
-// a completed wait as an empty cgroup (side-chat review at 773825cf). Binding it makes the policy a
-// fact of the invocation, and an agent session releases its seat on the same reading.
 data compute_kill_mode_property: SystemdUnitProperty = KillModeProperty
 
-// WHAT A GRANT DOES NOT CARRY, NAMED RATHER THAN INVENTED. product.capacity.pool grants MEMORY: the
-// lease is an encumbrance over a Memory pool and nothing else, so a CPU quota or a task ceiling is
-// not a fact the grant can supply. A unit that needs them takes them as a separately stated bound
-// beside the grant, and a consumer that has none passes `none` -- the compute provider does, so
-// its units are unchanged by this fold moving.
-//
-// THE CPU BOUND IS A MILLICORE, NOT A PERCENT. systemd spells CPUQuota as a percentage of one CPU
-// (100% = one core), which is a rendering: the quantity is a CPU share, std.measure Millicore, and
-// it is converted to systemd's percent exactly once, below, where the property is written
-// (1000 millicores = 100%).
 type UnitProcessBounds {
   cpu_quota: Millicore
   tasks_max: Nat
@@ -74,10 +47,6 @@ fn unit_cpu_quota_percent(m: Millicore) -> Nat {
   millicore_count(m: m) / 10
 }
 
-// THE USER-WORK SLICE BINDING, ONE LIST, AT THE --user LAUNCH. Slice= and MemorySwapMax=0 are not
-// per-grant facts; they are how a unit joins the declared parent. The three gunbc_user_work_*
-// builders prepend this list once. Grant/review/obligation property folds do not: composing both
-// projected duplicate -p Slice= / MemorySwapMax= (review 79894).
 fn user_work_slice_binding_properties() -> List<SystemdRunProperty> {
   [
     NamedUnitSetting { property: SliceProperty, value: user_work_slice_unit_name },
@@ -89,18 +58,6 @@ fn user_work_run_properties(rest: List<SystemdRunProperty>) -> List<SystemdRunPr
   concat(user_work_slice_binding_properties(), rest)
 }
 
-// THE ROOT-EQUIVALENT DAEMON SOCKETS, DENIED TO EVERY UNIT THAT RUNS WORKER- OR CANDIDATE-CONTROLLED
-// CODE. A process holding the docker or lxd group asks a root daemon for a privileged container with
-// / mounted; NoNewPrivileges and an empty CapabilityBoundingSet do not stop asking (WORKER-ROOT-
-// EQUIVALENT-1). '-' ignores a missing path (systemd.exec(5)).
-//
-// THIS IS A DENY-LIST AND A DECLARED RUNG DROP, NOT THE FIX: it fails open for the next root-equivalent
-// socket or group, and InaccessiblePaths= is a mount-namespace property, so the user manager that
-// drops ProtectSystem on srv1 (gunbc.recurring_failure_mode.
-// sandbox_properties_declared_but_not_enforced_by_the_realization) drops it too; it binds only on the
-// system-manager launcher path (gunbc.roadmap.attempt_system_unit_launch). Dissolution: the worker
-// runs as an account holding no root-equivalent group (gunbc.rung_drop.
-// worker_root_equivalent_socket_denylist), at which point this list is deleted and the claims stay.
 data worker_root_equivalent_socket_paths: List<String> = [
   "-/var/run/docker.sock",
   "-/run/docker.sock",
@@ -116,73 +73,6 @@ fn worker_root_equivalent_socket_denial_properties() -> List<SystemdRunProperty>
   [NamedUnitSetting { property: InaccessiblePathsProperty, value: join(worker_root_equivalent_socket_paths, separator: " ") as NonEmptyStr }]
 }
 
-// THE UNIT'S TERM IS ONE ABSOLUTE INSTANT, AND EVERY DURATION IS DERIVED FROM IT WHERE IT IS USED.
-//
-// A compute seat is a lease (gunbc.design_ruling compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29) whose
-// ledger expiry is one epoch instant, fixed when the seat is taken (gunbc.compute.work_provider_local
-// compute_seat_term). The unit that does the work must be gone by that instant, because the ledger counts the
-// charge free from it with no read of the holder (gunbc.compute.host_capacity compute_build_release_law). So the
-// unit is not handed a duration measured from somewhere earlier: at the moment its properties are rendered, the
-// remaining runtime is computed from the instant, and the unit carries its own absolute start deadline.
-//
-// WHAT systemd DOES WITH EACH SETTING, and the bound it gives (systemd.service(5), systemd.kill(5)):
-//   ExecCondition=   runs first, inside the unit; it re-reads the host clock and skips the start (result
-//                    "exec-condition", no main process) once the start deadline has passed. A launcher paused
-//                    between rendering and submission therefore cannot start work late: the check is the
-//                    unit's own, at activation, not the launcher's.
-//   TimeoutStartSec= bounds the start phase -- the condition and the fork of the main process -- so the instant
-//                    RuntimeMaxSec= starts counting is at most start_timeout after the condition passed.
-//   RuntimeMaxSec=   counts from the unit entering active; at its end the manager stops the unit: SIGTERM to every
-//                    process of the cgroup (KillMode=control-group, compute_kill_mode_value).
-//   TimeoutStopSec=  after that wait the manager sends SIGKILL to whatever is left in the cgroup, and then waits up
-//                    to one more TimeoutStopSec= for the cgroup to empty before it abandons the rest (systemd's
-//                    service state machine, src/core/service.c SERVICE_STOP_SIGKILL, which logs "Processes still
-//                    around after SIGKILL. Ignoring." -- read from the source, not the manual).
-//
-// So, with render instant r, work deadline W, start deadline S = min(W, r + start_timeout), runtime R = W - r:
-// the condition passes at some c < S; active follows at a <= c + start_timeout; the stop begins at a + R
-// < S + start_timeout + R <= W + 2 start_timeout; SIGKILL is sent by that plus stop_timeout; the manager is done
-// with the cgroup by that plus another stop_timeout. The ledger term therefore extends W by
-// 2 start_timeout + 2 stop_timeout (compute_unit_lease_margin), and that is what compute_seat_term adds.
-//
-// THE MANAGER'S WAIT IS NOT GUARANTEED ON THE DEPLOYED systemd, AND THE BOUND DOES NOT REST ON IT. systemd 255 kills a
-// cgroup with SIGKILL in two passes, cgroup.procs then cgroup.threads, and opens a pidfd for every ID it reads
-// (src/basic/cgroup-util.c cg_kill, cg_kill_items, cg_read_pidref). Before Linux 6.9 pidfd_open() refuses a
-// non-leader thread ID with EINVAL, the threads pass returns that error, unit_kill_context reports nothing to wait
-// for, and the service is declared failed with its cgroup still populated: "Failed to kill control group ...,
-// ignoring: Invalid argument", then "Failed with result 'timeout'" with no SIGKILL wait. It fires whenever a SIGKILL
-// pass meets a non-leader thread; a cargo build stopped at RuntimeMaxSec= meets one every time its rustc children are
-// in exit teardown when cargo itself exits, and the stop then goes stop-sigterm -> failed in under a millisecond.
-// Fixed upstream by systemd 8783355fd984 ("cgroup-util: Don't try to open pidfd for pids from cgroup.threads", v256,
-// backported to v255.8); Ubuntu noble's 255.4-1ubuntu8.19 does not carry it. Found 2026-11-30 on srv4
-// (gunbc-compute-833adac2..., and gunbc-compute-00d19a43... earlier that day), reproduced on srv2, both
-// 255.4-1ubuntu8.18 on Linux 6.8.
-// NO UNIT SETTING ROUTES AROUND IT: every stop and final kill goes through unit_kill_context, which passes
-// CGROUP_IGNORE_SELF and a pid set, so the atomic cgroup.kill write is never used, and KillMode=mixed, KillSignal=
-// and FinalKillSignal= all reach the same threads pass.
-// WHAT SURVIVES IT IS THE EVICTION. The threads pass runs only after the procs pass has signalled every process it
-// listed (re-reading until no new PID appears), and cgroup.procs omits a process only once every thread of it is
-// exiting. So when the manager stops waiting, every task left in the cgroup has been sent SIGKILL or is already in
-// exit, and none runs user code again; the residue is kernel exit teardown, which must end within the
-// 2 stop_timeout the margin still leaves after the stop began -- the same population as the uninterruptible-sleep
-// residue below, not a new one. That is the fence's whole standing: it holds by systemd's procs-before-threads ordering
-// plus kernel exit semantics, evidenced by srv4's journal and the srv2 reproduction, and it is NOT re-checked on the
-// resource when the ledger frees the charge. It is restored to the manager's own wait by systemd 8783355fd984 on the
-// fleet (noble SRU, or 255.8+), or replaced by a check if the release law reads the cgroup at the expiry -- both named
-// in gunbc.recurring_failure_mode.an_eviction_fence_is_asserted_from_the_managers_report_and_not_checked_on_the_resource.
-// The manager's "failed" is therefore NOT evidence the cgroup is empty, which is why
-// the provider reads the cgroup (gunbc.compute.work_provider_local observe_unit_termination), and
-// test.claim.compute.compute_seat_lease_unit_wet_witness
-// a_tree_on_the_threads_only_kill_path_is_gone_from_its_cgroup_by_the_ledger_expiry checks the fence on that path, at the
-// expiry, on the cgroup itself.
-//
-// WHAT THIS DOES NOT BOUND, said rather than implied. A process that survives SIGKILL -- uninterruptible sleep
-// in the kernel -- outlives the manager's last wait, and nothing in systemd bounds it. Two things still hold
-// for such residue: its cgroup's MemoryMax= stays enforced while it lives, so it cannot grow; and the next
-// admission reads the host's live MemAvailable (gunbc.compute.host_capacity compute_reserve_against,
-// measure_fits), so a replacement is refused ComputeHostBelowFloor while the residue still holds the memory.
-// And the clock is read in whole epoch seconds on both sides, so each instant carries up to one second of
-// truncation, inside the start_timeout margin.
 data compute_unit_stop_timeout: Second = second(count: 90)
 data compute_unit_start_timeout: Second = second(count: 30)
 
@@ -194,7 +84,6 @@ type ComputeUnitLeaseBound {
   stop_timeout: Second
 }
 
-// THE MARGIN BETWEEN THE WORK DEADLINE AND THE LEDGER EXPIRY, from the two timeouts a unit is given.
 fn compute_unit_lease_margin_of(start_timeout: Second, stop_timeout: Second) -> Nat {
   2 * second_count(s: start_timeout) + 2 * second_count(s: stop_timeout)
 }
@@ -203,7 +92,6 @@ fn compute_unit_lease_margin() -> Nat {
   compute_unit_lease_margin_of(start_timeout: compute_unit_start_timeout, stop_timeout: compute_unit_stop_timeout)
 }
 
-// THE BOUND AT ITS RENDER INSTANT. Nothing left before the work deadline is no bound and no launch.
 fn compute_unit_lease_bound_with(work_deadline: EpochSecs, now: EpochSecs, start_timeout: Second, stop_timeout: Second) -> ComputeUnitLeaseBound? {
   match checked_int_to_nat(n: work_deadline - now) {
     Absent => none
@@ -227,17 +115,8 @@ fn compute_unit_lease_bound_at(work_deadline: EpochSecs, now: EpochSecs) -> Comp
   compute_unit_lease_bound_with(work_deadline: work_deadline, now: now, start_timeout: compute_unit_start_timeout, stop_timeout: compute_unit_stop_timeout)
 }
 
-// THE START GUARD'S PROGRAM, one POSIX sh test built from the grammar rows rather than spelled: it succeeds only
-// while the host clock is before the deadline it is handed as $0. The program reaches the unit through its
-// environment (compute_unit_start_guard_variable) and the condition names it as ${NAME}, which systemd substitutes
-// as exactly one word (systemd.service(5), "Command lines"); a command line cannot carry the program's spaces and
-// "$" itself (extdeps.systemd.service_exec exec_literal_admissible). A clock that cannot be read makes the test
-// fail too, so the start is skipped rather than allowed.
 data compute_unit_start_guard_variable: NonEmptyStr = "GUNBC_SEAT_START_GUARD" as NonEmptyStr
 
-// ONE STATEMENT, ONE LINE (v2.workflow.bash_emit bash_emit_stmt): the program travels as a --setenv value, which
-// systemd-run refuses to carry across a newline (extdeps.systemd.systemd_run SetenvValueMultiline), and the
-// program-joining entry ends its program with one.
 fn compute_unit_start_guard_statement() -> Node {
   bash_build_command_with_words(words: [
     bash_build_word_lit(text: test_program().invocation as String),
@@ -258,7 +137,6 @@ type ComputeUnitLeaseProperties
   = ComputeUnitLeasePropertiesRendered { properties: List<SystemdRunProperty>, setenv: List<SystemdSetenvBinding> }
   | ComputeUnitLeasePropertiesRefused { cause: String }
 
-// THE LEASE AS UNIT SETTINGS: the start guard, the start and stop timeouts and the runtime, each from the bound.
 fn compute_unit_lease_properties(bound: ComputeUnitLeaseBound) -> ComputeUnitLeaseProperties {
   match compute_unit_start_guard_program() {
     Absent => ComputeUnitLeasePropertiesRefused { cause: "the seat's start guard program did not emit, so the unit would have no check of its own start deadline" }
@@ -301,19 +179,10 @@ fn compute_grant_unit_properties(granted: Kibibyte, working_directory: String, p
   )
 }
 
-// THE AD-HOC gunbc test/run WRAP. The historical floor-demand recipe was
-// `systemd-run --user --scope -p MemoryMax=64G` with no Slice=. This builder always injects
-// the declared slice and swap 0; a scope without them is not this function.
-// Consumers: gunbc_test_user_work_scope_command / gunbc_run_user_work_scope_command /
-// gunbc_test_batch_user_work_scope_command below; seed Test/Run (cli_run::user_work_scope).
 fn gunbc_user_work_scope_command(properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdRunCommandReading {
   systemd_run_user_scope_command(properties: user_work_run_properties(rest: properties), command_argv: command_argv)
 }
 
-// THE gunbc test / gunbc run INVOCATIONS IN THE USER WORK SCOPE. They live with the wrap rather than with the
-// argv shapes (gunbc.gunbc_cli_command) so that a module needing only an argv does not acquire the wrap's
-// closure: the wrap reaches the slice, runner and deploy authorities, and the argv module is imported for one
-// command line by modules that never wrap one.
 fn gunbc_test_user_work_scope_command(label: String) -> SystemdRunCommandReading {
   gunbc_user_work_scope_command(
     properties: [],
@@ -328,10 +197,6 @@ fn gunbc_run_user_work_scope_command(entry: String, functions: List<String>) -> 
   )
 }
 
-// THE POOLED RUN IN ITS OWN CHILD-PROCESS BOUNDARY. `gunbc test` re-execs itself into the user work slice when
-// it owes one (`target_invocation_host` `reexec_into_user_work_slice_if_owed`), and this is the spelling for a
-// caller that must place the whole batch in a scope of its own instead -- the pooled host-prelude request, whose
-// memory envelope the consolidation preserves rather than replaces.
 fn gunbc_test_batch_user_work_scope_command(
   operands: List<String>,
   mode: TestBatchMode,
@@ -345,11 +210,6 @@ fn gunbc_test_batch_user_work_scope_command(
   )
 }
 
-// THE WRAP PREFIX THE SEED TRAMPOLINE MUST PROJECT. Seed cannot eval this fold at wrap time
-// (bootstrap: wrap runs before the corpus is resolved). The executing join is
-// test.claim.live_deploy.user_work_slice_witness the_seed_trampoline_mirrors_the_declared_wrap_prefix:
-// it derives the prefix from this function and requires those words in the retained
-// cli_run/user_work_scope.rs source. Editing slice name or swap here without the seed is RED.
 fn user_work_scope_wrap_prefix_argv() -> List<String> {
   match gunbc_user_work_scope_command(properties: [], command_argv: ["__placeholder__"]) {
     SystemdRunCommandRefused { cause: _ } => []
@@ -358,41 +218,6 @@ fn user_work_scope_wrap_prefix_argv() -> List<String> {
   }
 }
 
-// WHEN THE SEED TRAMPOLINE WRAPS. Observations are supplied (cgroup text, env presence, probe);
-// this fold is the only policy. Seed cannot eval it at wrap time; it mirrors the arms and the
-// cited env/cgroup needles. Join: the_seed_trampoline_mirrors_the_declared_wrap_standing.
-// UserSessionAbsent refuses: a host that owes the bound and has no user manager must not run
-// unbounded (review 80042). CiExempt / RunnerSlotExempt skip because those processes already sit
-// in a declared slot cgroup, not because the user manager is missing.
-// ExemptSystemUnit skips only when a cgroup path segment is a recognized slice
-// AND that slice's live memory.max is finite (live_modeled_slice_standing), carrying
-// the local bound. recognized_system_slice is a name census: sessions.slice, or a unit the single
-// lookup gunbc.live_deploy.spec modeled_system_slice_memory_max resolves to a positive declared
-// memory_max. recognized DELEGATES to that lookup (matching Present/Absent) rather than re-writing the
-// positive-cap predicate, so "which system slices are capped, and by how much" is written in exactly one
-// place.
-// Those declared magnitudes are not the skip bound; skip vs UncappedSystemSlice
-// is only the live memory.max. Unreadable, unbounded, or zero live memory.max
-// refuses UncappedSystemSlice.
-// sessions.slice is recognized by name (gunbc_oomd_sessions_slice) and still refuses
-// without a local finite cap. Wrapping that path into gunbc-user-work.slice when a
-// user manager is reachable is not a fallback: the enclosing slice is already a
-// named memory policy (oomd), so an unread/unbounded local max is UncappedSystemSlice,
-// not UserManagerOwed. WrapIntoUserWorkSlice would hide that deficit behind a second
-// envelope (review 80751). A namespaced-root container is ExemptBoundedContainer only from a live
-// finite memory.max. An observed unbounded or zero root memory.max refuses
-// BoundedContainerUncapped even when a BuildBuddy run id is present (review 80587).
-// ExternallyBoundedExecutor only when root memory.max is absent/unreadable AND
-// BUILDBUDDY_RUN_ID is non-empty. That env is an observed executor identity, not a
-// bound: admitted under the sleek-owl-397 ruling of 2026-10-15 (external boundary).
-// A named .service under an unmodeled slice refuses UncappedSystemSlice { unit, slice }.
-// A session cgroup with no modeled cap and no user manager refuses
-// UserSessionAbsent. Path from /proc/self/cgroup; User= is never consulted.
-//
-// THIS REFUSAL IS OUTSIDE DECIDE-BEFORE-MUTATE. compose_host_script drops Mutate only when a
-// Decide fragment is HostScriptRefused. slice-control is Mutate with HostScriptProceed; the
-// wrap fires later inside ExecStart of gunbc-tree-sync.service (a spec-step Mutate child),
-// after sessions and broker set-property have already run.
 data user_work_scope_ci_env_name: String = "GITHUB_ACTIONS"
 data user_work_scope_xdg_runtime_dir_env_name: String = "XDG_RUNTIME_DIR"
 data user_work_scope_systemd_manager_dir: String = "/run/systemd/system"
@@ -406,22 +231,6 @@ type UserWorkScopeCgroupRead
   = CgroupText { text: String }
   | CgroupReadFailed
 
-// THE BOUND, OBSERVED RATHER THAN NAMED. The memory-envelope ruling's fact is "this process runs
-// under a finite cgroup memory.max with no swap", so this arm reads that fact on the process's
-// cgroup chain (/proc/self/cgroup's unified-hierarchy path and every ancestor below the root),
-// through the one authority for those files, extdeps.linux.cgroup_v2_memory: each level's memory.max
-// parsed by parse_cgroup_memory_limit and folded by cgroup_tightest_hard_memory_limit (any ancestor's
-// limit binds the process, the tightest wins), and each level's memory.swap.max parsed by the same
-// parser. The process is bounded when a NONZERO hard limit binds AND some level sets memory.swap.max to 0 (a
-// swap ceiling of 0 anywhere on the chain forbids swap below it). A tightest limit of 0 is not a bound:
-// it is the zero cap this fold's other arms already refuse as uncapped. No binding limit, or swap allowed
-// on every level, is unbounded; a chain that could not be read is unread; neither admits (they fall
-// through to the user-manager arms below, which refuse where no user manager exists). The readings
-// are supplied, so the fold is the only policy; the seed trampoline performs the walk and mirrors
-// this decision (the_seed_trampoline_mirrors_the_declared_wrap_standing, and its own fixture tests).
-//
-// RunnerSlotExempt could later dissolve into this arm (an Actions runner slot unit carries its own
-// MemoryMax= and MemorySwapMax=0); this cut does not widen to do it.
 type CgroupBoundObservation
   = CgroupChainRead { levels: List<CgroupMemoryLevel>, swap_max: List<CgroupMemoryLimitValue> }
   | CgroupChainUnread { detail: String }
@@ -450,9 +259,6 @@ fn observed_cgroup_bound(observation: CgroupBoundObservation) -> CgroupBound {
   }
 }
 
-// WHY THE OBSERVED-BOUND ARM DID NOT ADMIT, named on the wrap's or the refusal's diagnostic so a
-// guest that unexpectedly lost its MemoryMax= reads as "chain unbounded, wrapped" or "refused", not
-// silence. Rendered once here; the seed trampoline prints the same two words.
 fn cgroup_bound_fallthrough_wire(bound: CgroupBound) -> String {
   match bound {
     CgroupBoundedBy { cgroup: _, memory_max: _ } => "chain-bounded"
@@ -651,11 +457,6 @@ fn namespaced_root_without_systemd(cgroup: UserWorkScopeCgroupRead, systemd_mana
   }
 }
 
-// A HOST WITHOUT A CGROUP FACILITY (macOS) can neither observe nor install a memory bound. It is
-// classified before the cgroup read: an operator's terminal run outside CI is admitted as
-// OperatorHostWithoutCgroups (gunbc.design_ruling macos_operator_terminal_runs_without_a_memory_bound;
-// the loss is gunbc.rung_drop.macos_operator_terminal_run_unbounded); any other run there is
-// CgroupUnreadable and refuses. A host with cgroups answers Absent and the cgroup classification runs.
 type UserWorkHostFacility = HostWithCgroups | HostWithoutCgroups { stdin_terminal: Bool }
 
 fn user_work_host_facility_standing(host: UserWorkHostFacility, github_actions: Bool) -> UserWorkScopeStanding? {
@@ -795,8 +596,6 @@ fn user_work_scope_standing_effect(s: UserWorkScopeStanding) -> UserWorkScopeSta
   }
 }
 
-// CGROUP / SYSTEMD MEMORY.MAX READBACK. "max" / "infinity" is unbounded, not a missing
-// observation. Tighter of two bounds never raises a finite cap (wrapping must not widen).
 type MemoryBound
   = MemoryCapped { bytes: ByteSize }
   | MemoryUnbounded
@@ -908,10 +707,6 @@ fn gunbc_user_work_wait_command(unit: NonEmptyStr, properties: List<SystemdRunPr
   systemd_run_user_wait_command(unit: unit, properties: user_work_run_properties(rest: properties), setenv_bindings: setenv_bindings, command_argv: command_argv)
 }
 
-// THE kill mode the release decision relies on is the closed systemd fact KillModeControlGroup;
-// its wire spelling is owned by systemd_kill_mode_wire. This layer projects, it does not store a
-// second copy of the spelling (review 76958: the stored "control-group" was a parallel wire for a
-// closed upstream fact).
 fn compute_kill_mode_value() -> NonEmptyStr {
   systemd_kill_mode_wire(mode: KillModeControlGroup) as NonEmptyStr
 }

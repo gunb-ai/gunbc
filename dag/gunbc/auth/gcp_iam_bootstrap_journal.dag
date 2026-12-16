@@ -16,23 +16,6 @@ import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal, RestSta
 import extdeps.cloud.gcp.storage
 import gunbc.auth.dedicated_federation_provision { outcome_is_not_found, rest_refusal_text }
 
-// ── THE BOOTSTRAP JOURNAL: the durable authority for "never replay" (side chat on gunbc#14360,
-// blocker 2; operator ruling A, relayed by warm-crane-219 2026-10-19) ─────────────────────────────
-// A first publication of a pool's policy is unfenced, and a bare secret create whose outcome is unknown
-// cannot be re-proved absent by a later 404. Both are recorded BEFORE the effect as create-once objects
-// in one GCS bucket of gunbai-secrets (gunbc.auth.gcp_iam_bootstrap_model iam_bootstrap_journal_bucket),
-// written through std.durable_compare_and_set's ExpectSlotAbsent and realized as objects.insert with
-// ifGenerationMatch=0 (extdeps.cloud.gcp.storage gcs_objects_insert_if_absent). The ceremony (operator
-// token) and the bootstrap delta (iam-bootstrap token) call this one implementation; nothing records in
-// the checkout.
-//
-// MARKS PER (SUBJECT, RESOURCE, CONSENT), FOUND BY RESOURCE. Each record is one create-once object named
-// `<subject>--<resource>--<consent>--<mark>`; the consent is the approved digest or the ceremony's
-// operation. A reader lists every mark of the RESOURCE, across consents, so an unresolved election under
-// any earlier consent blocks the effect, and a new tap cannot carry a new digest past it. The pure
-// decisions over those marks are the callers' own (gunbc.auth.gcp_iam_bootstrap custody_journal_of,
-// pool_initialization_decision); this module only names, lists and writes. Records hold resource keys,
-// digests and operations, never a value.
 type JournalSubject = JournalPoolFirstPublication | JournalBareSecretCreate
 
 fn journal_subject_wire(s: JournalSubject) -> String {
@@ -47,7 +30,6 @@ fn journal_mark_wire(m: JournalMark) -> String {
 
 data journal_marks: List<JournalMark> = [JournalElection, JournalClosure, JournalRefusal, JournalDisposal, JournalNotSent]
 
-// A resource key's "/" becomes "__" so no part of an object name reads as a path separator.
 fn journal_segment(s: String) -> String {
   join(split(s: s, delimiter: "/"), "__")
 }
@@ -64,8 +46,6 @@ fn journal_object_name(subject: JournalSubject, resource_key: String, consent: S
   join([journal_resource_prefix(subject: subject, resource_key: resource_key), journal_segment(s: consent), journal_mark_suffix(m: mark)], "") as NonEmptyStr
 }
 
-// THE CONSENTS THAT HAVE ANY MARK, discovered from a listing's names; no mark is believed from the
-// listing alone beyond its presence.
 fn journal_listed_consents(subject: JournalSubject, resource_key: String, names: List<String>) -> List<String> {
   let prefix = journal_resource_prefix(subject: subject, resource_key: resource_key)
   let found = flat_map(names, n => if !starts_with(s: n, prefix: prefix) { [] } else {
@@ -82,9 +62,6 @@ fn journal_has(names: List<String>, subject: JournalSubject, resource_key: Strin
   any(names, x => x == n)
 }
 
-// ── THE GCS REALIZATION (effectful) ──────────────────────────────────────────────────────────
-// THE BUCKET IS A PARAMETER, never a literal here: the declared row is the model's
-// (gunbc.auth.gcp_iam_bootstrap_model iam_bootstrap_journal_bucket).
 type JournalListing = JournalListed { names: List<String> } | JournalListingUnreadable { cause: NonEmptyStr }
 
 fn journal_list(bucket: NonEmptyStr, subject: JournalSubject, resource_key: String, token: Secret) -> JournalListing {
@@ -114,16 +91,10 @@ fn journal_version(m_name: String, generation: String) -> CasSlotObservation<Str
   }
 }
 
-// CREATE-ONCE, through the one primitive: the expectation is ExpectSlotAbsent and the store's own check
-// (ifGenerationMatch=0) decides it; 412 is the store observing the slot present. A record carries its
-// identity in its object name, so the slot version's content hash is of that name.
 fn journal_mark(bucket: NonEmptyStr, subject: JournalSubject, resource_key: String, consent: String, mark: JournalMark, token: Secret) -> CasOutcome<String> {
   journal_mark_named(bucket: bucket, name: journal_object_name(subject: subject, resource_key: resource_key, consent: consent, mark: mark), subject: subject, resource_key: resource_key, consent: consent, token: token)
 }
 
-// THE WRITE TAKES ITS OBJECT NAME, it never rebuilds one: a caller whose record must be unique per
-// resource lifetime (a pool's first publication) passes the name its own tested function derives, and
-// the consent rides in the body, so the object written is the object the witness reads.
 fn journal_mark_named(bucket: NonEmptyStr, name: NonEmptyStr, subject: JournalSubject, resource_key: String, consent: String, token: Secret) -> CasOutcome<String> {
   let expected: CasExpectation = ExpectSlotAbsent
   match gcp.Storage.InsertObjectIfAbsent(access_token: token, bucket: bucket, object: name, kind: journal_subject_wire(s: subject), subject: resource_key, consent: consent) {
@@ -148,14 +119,10 @@ fn journal_mark_named(bucket: NonEmptyStr, name: NonEmptyStr, subject: JournalSu
   }
 }
 
-// A STORE ANSWER COUNTS ONLY FOR THE SLOT IT WAS ASKED ABOUT: an insert answer or a 412 readback naming
-// another object or bucket is never Recorded or AlreadyPresent.
 fn journal_answer_names_request(requested_bucket: NonEmptyStr, requested_object: NonEmptyStr, answered_bucket: String, answered_object: String) -> Bool {
   answered_bucket == (requested_bucket as String) && answered_object == (requested_object as String)
 }
 
-// WHAT A MARK WRITE MEANS to a caller: only a committed create-once write is "recorded"; finding the mark
-// already present is "already recorded" (a rerun closing what it closed); anything else refuses.
 type JournalMarkOutcome = JournalMarkRecorded | JournalMarkAlreadyPresent | JournalMarkRefused { cause: NonEmptyStr }
 
 fn journal_mark_outcome(o: CasOutcome<String>) -> JournalMarkOutcome {

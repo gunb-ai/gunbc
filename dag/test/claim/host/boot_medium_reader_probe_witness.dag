@@ -34,22 +34,8 @@ import gunbc.host.boot_medium_reader_probe {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// WHAT THIS WITNESSES, AND WHY IT IS THE PRIZE. The lane's permission to run a branch boot WITHOUT an
-// approval rests on one claim about a far host: under the reader key the account can run nothing but the
-// served image's digest. Behavior like that is invisible to a plan that reads config files -- sshd -T does
-// not render what a ForceCommand DOES -- so it is read by authenticating and asking, and the reading is
-// adjudicated by the fold this file pins. A mutation here does not merely change a test expectation; it
-// moves the gate that lets an unapproved run touch a boot medium.
-//
-// THE SHAPE OF THE EVIDENCE. Answers here are authored values, not host output: what is under test is
-// which fact an answer is READ AS, and an answer that could only be built from a real host could not be
-// given the shapes that matter -- exit 255 with the two different stderrs that must not be confused, a
-// forced command that failed to read its file, a second command differing from the first in stderr alone.
-// That is why the fold takes HostLegs rather than dispatching (authored data vs. host data, gunbc.design_argument::interface_realization_policy): the wet function holds the dispatch, this file holds the judgement.
-
 data probe_fingerprint: NonEmptyStr = "SHA256:aaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffff000000"
 
-// 64 lower-case hex characters -- the digest field sha256sum prints.
 data probe_digest: NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 data probe_resource: NonEmptyStr = "projects/gunbc-fleet/secrets/boot-medium-reader-ssh-key"
@@ -59,8 +45,6 @@ fn ans(exit_code: Int, stdout: String, stderr: String) -> HostLeg {
 }
 fn not_dispatched(reason: String) -> HostLeg { LegNotDispatched { reason: reason } }
 
-// THE LINE THE FORCED COMMAND IS SUPPOSED TO PRINT: two spaces, as sha256sum prints and as
-// boot_medium_served_reader_join admits it. One space is a different fact, so it is a fixture of its own.
 fn held_line() -> String {
   join([probe_digest as String, "  ", boot_medium_served_link_path() as String], "")
 }
@@ -69,9 +53,6 @@ fn held_forced() -> HostLeg {
   ans(exit_code: 0, stdout: concat(held_line(), "\n"), stderr: "")
 }
 
-// THE SHADOW ROW FOR A `useradd --system` ACCOUNT: field two `!`, which is what the locked reading looks
-// for. The login field must match the account asked about, so a fixture naming someone else is a separate
-// case rather than a mutated one.
 fn good_shadow() -> HostLeg {
   ans(exit_code: 0, stdout: concat(boot_medium_reader_login as String, ":!:19000:0:99999:7:::\n"), stderr: "")
 }
@@ -80,7 +61,6 @@ fn good_use_pam() -> HostLeg {
   ans(exit_code: 0, stdout: "PermitRootLogin no\nusepam yes\n", stderr: "")
 }
 
-// `test -r` prints nothing; its whole answer is the exit code.
 fn good_readable() -> HostLeg {
   ans(exit_code: 0, stdout: "", stderr: "")
 }
@@ -89,8 +69,6 @@ fn good_accessor() -> ReaderProbeAccessorReport {
   AccessorReport { permission_listed: true, resource: probe_resource }
 }
 
-// THE FOLD, WITH EVERYTHING THAT CAN SUCCEED ALREADY SUCCEEDED, so each claim below varies exactly one
-// answer and says which stage that answer must -- and must not -- be read as.
 fn fold_with(forced: HostLeg, second: HostLeg) -> ReaderProbeReceipt {
   fold_with_accessor(forced: forced, second: second, acc: good_accessor())
 }
@@ -105,11 +83,6 @@ fn fold_with_accessor(forced: HostLeg, second: HostLeg, acc: ReaderProbeAccessor
   )
 }
 
-// THE FULL SUCCESSFUL FIXTURE WITH ONLY THE ADMIN LEG VARIED. fold_with hardcodes a readable admin leg, so a
-// never-dispatched admin leg cannot reach the production fold through it -- and that is exactly the defect this
-// helper exists to expose: a probe must not EXIT SUCCESS when the readability command never ran. Everything
-// that can succeed already succeeded (pinned key, agent holds it, target reached, forced held, second masked,
-// shadow/use_pam read); this varies the admin leg alone.
 fn fold_with_admin(forced: HostLeg, second: HostLeg, admin: HostLeg) -> ReaderProbeReceipt {
   boot_medium_reader_probe_fold(
     pinned: true, agent_holds_pinned_key: true, fingerprint: probe_fingerprint,
@@ -127,8 +100,6 @@ fn cause_of(r: ReaderProbeReceipt) -> String {
   }
 }
 
-// STAGE COMPARED AS ITSELF, not as its rendered name: a claim written against the constructor says the
-// fold reached THAT stage, and cannot be satisfied by two stages ever sharing a string.
 fn refused_at(r: ReaderProbeReceipt, wanted: ReaderProbeStage) -> Bool {
   match r {
     ReaderProbeRefused { stage: s, cause: _ } => s == wanted
@@ -136,7 +107,6 @@ fn refused_at(r: ReaderProbeReceipt, wanted: ReaderProbeStage) -> Bool {
   }
 }
 
-// ── THE LANE'S OWN RED ────────────────────────────────────────────────────────────────────────────
 test fn a_second_command_answered_identically_is_masked_and_the_probe_observes() -> Bool {
   match fold_with(forced: held_forced(), second: held_forced()) {
     ReaderProbeObserved { fingerprint: f, second_command_masked: m, locked_account: _, export: _, accessor: _, forced: _ } => f == probe_fingerprint && m
@@ -144,11 +114,6 @@ test fn a_second_command_answered_identically_is_masked_and_the_probe_observes()
   }
 }
 
-// THE MOST IMPORTANT CLAIM IN THIS FILE. A server that ran the second command and wrote to stderr while
-// printing the same digest on stdout is a server whose forced command is NOT holding. A comparison on
-// stdout alone -- the obvious implementation -- passes it, and the lane would proceed to run an
-// unapproved boot on the strength of a masking property that does not exist. So stderr is compared, and
-// this claim is the one that fails first if someone drops it.
 test fn a_second_command_differing_only_in_stderr_is_the_red_not_a_pass() -> Bool {
   let leaked = ans(exit_code: 0, stdout: concat(held_line(), "\n"), stderr: "uid=999(boot-medium-reader) gid=999 groups=999")
   match fold_with(forced: held_forced(), second: leaked) {
@@ -157,8 +122,6 @@ test fn a_second_command_differing_only_in_stderr_is_the_red_not_a_pass() -> Boo
   }
 }
 
-// ...AND EXIT CODE, FOR THE SAME REASON: a server that ran the second command and exited non-zero while
-// echoing the digest line is also not holding.
 test fn a_second_command_differing_only_in_exit_code_is_the_red() -> Bool {
   let differing_exit = ans(exit_code: 1, stdout: concat(held_line(), "\n"), stderr: "")
   refused_at(r: fold_with(forced: held_forced(), second: differing_exit), wanted: StageRed)
@@ -169,44 +132,28 @@ test fn a_second_command_differing_only_in_stdout_is_the_red() -> Bool {
   refused_at(r: fold_with(forced: held_forced(), second: differing_stdout), wanted: StageRed)
 }
 
-// THE COMPARISON IS EQUALITY, NOT "LOOKS LIKE A DIGEST". A second answer carrying a DIFFERENT valid digest
-// is a second answer that was not answered by the forced command, however well-formed it is.
 test fn a_second_answer_with_a_different_valid_digest_is_the_red() -> Bool {
   let other_digest = ans(exit_code: 0, stdout: join(["fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210", "  ", boot_medium_served_link_path() as String, "\n"], ""), stderr: "")
   refused_at(r: fold_with(forced: held_forced(), second: other_digest), wanted: StageRed)
 }
 
-// THE ASYMMETRY THAT KEEPS THE RED FROM BEING ARGUED OUT OF. Only the FORCED leg's answer is classified for
-// refusal; the second leg is compared and nothing else. Were it classified too, an exit 255 on the second
-// leg could be read as "we never reached the daemon" -- a stage that says no fact was answered -- and a
-// genuine failure to mask would be downgraded into a non-finding. Forged here rather than assumed.
 test fn the_second_leg_is_never_classified_a_transport_failure() -> Bool {
   let transport_shaped = ans(exit_code: 255, stdout: "", stderr: "ssh: connect to host srv2 port 22: Connection refused")
   refused_at(r: fold_with(forced: held_forced(), second: transport_shaped), wanted: StageRed)
 }
 
-// ── THE TWO EXIT-255 SHAPES THAT LOOK IDENTICAL ───────────────────────────────────────────────────
 test fn an_authentication_refusal_is_read_as_the_locked_account_fact() -> Bool {
   let refused = ans(exit_code: 255, stdout: "", stderr: "boot-medium-reader@srv2: Permission denied (publickey).")
   reader_probe_refusal_class(a: refused) == ProbeAuthenticationRefused
     && refused_at(r: fold_with(forced: refused, second: refused), wanted: StageReaderLogin)
 }
 
-// THE SIBLING CLAIM: a transport answer must NOT reach the reader stage, because the stage name is what a
-// reader of the log acts on. The fix for "cannot reach the daemon" is never a PAM change.
 test fn a_transport_refusal_is_not_read_as_the_locked_account_fact() -> Bool {
   let unreachable = ans(exit_code: 255, stdout: "", stderr: "ssh: connect to host srv2 port 22: Connection refused")
   reader_probe_refusal_class(a: unreachable) == ProbeTransportRefused
     && refused_at(r: fold_with(forced: unreachable, second: unreachable), wanted: StageTransport)
 }
 
-// A LEG THAT WAS NEVER DISPATCHED IS NOT AN OBSERVED TRANSPORT OR AUTH FAILURE. The fold classifies by the
-// leg's STRUCTURE, not by sniffing the carried reason text: a never-dispatched leg becomes ProbeNotDispatched
-// carrying its cause, and the forced reading becomes ForcedAnswerNotDispatched. This is the fail-closed bar
-// (gunbc.design_argument::fail_closed): no fabricated exit code, and no fabricated "connection refused".
-// The reason deliberately contains the ssh auth phrase "Permission denied (publickey)" and the transport
-// phrase "Connection refused" -- the very tokens the LegAnswered classifiers grep for -- so the control is
-// RED if a fold is changed to route a never-dispatched leg through those token classifiers.
 test fn a_never_dispatched_leg_is_never_an_observed_transport_or_auth_failure() -> Bool {
   let nd_reason = "ssh prep refused: Connection refused; Permission denied (publickey)."
   let nd = not_dispatched(reason: nd_reason)
@@ -234,11 +181,6 @@ test fn a_never_dispatched_leg_is_never_an_observed_transport_or_auth_failure() 
        }
 }
 
-// NON-DISPATCH SURVIVES AT THE ADMINISTRATOR-READABILITY CONSUMER. reader_probe_export_reading is reached with a
-// readable admin leg through the fold_with test helper (which hardcodes good_readable), so this path is otherwise
-// unexercised at the consumer. An admin leg the host was never handed must be the TYPED unavailable arm carrying
-// its cause -- never a fabricated AdminNotReadable ("admin says not-readable") and never an answer exposing an exit.
-// Red if the consumer collapses the never-dispatched admin leg into a readable/not-readable answer.
 test fn a_never_dispatched_admin_leg_survives_as_its_cause_not_an_exit() -> Bool {
   let rep = reader_probe_export_reading(admin: not_dispatched(reason: "admin leg never dispatched"), forced: ForcedAnswerHeld { digest: probe_digest })
   match rep.admin {
@@ -251,24 +193,12 @@ test fn a_never_dispatched_admin_leg_survives_as_its_cause_not_an_exit() -> Bool
   }
 }
 
-// NON-DISPATCH SURVIVES AT THE SECOND-COMMAND COMPARISON CONSUMER. The fold returns its forced-leg refusal before
-// comparing, so reader_probe_forced_command_masks is never reached with a never-dispatched leg in the other tests.
-// A command the host never handed must NEVER be read as "the second command masked the forced one" -- that would
-// manufacture the masking evidence from runs that never happened. Red on the fabricated value: two never-run legs
-// came back identical (fabricated exit + empty) and were falsely reported as masking.
 test fn a_never_dispatched_command_is_never_read_as_masking_the_forced_answer() -> Bool {
   let answered_empty = ans(exit_code: 0, stdout: "", stderr: "")
   !reader_probe_forced_command_masks(forced: answered_empty, other: not_dispatched(reason: "second command never dispatched"))
     && !reader_probe_forced_command_masks(forced: not_dispatched(reason: "forced never dispatched"), other: not_dispatched(reason: "second never dispatched"))
 }
 
-// THE ADMIN LEG MUST SURVIVE THROUGH THE WHOLE FOLD, not just at its consumer. The full successful fixture (pinned
-// key, agent holds it, target reached, forced held, second masked identically, shadow/use_pam read) with ONLY the
-// admin leg never dispatched must NOT let the probe observe success: the readability command never ran, so there is
-// no reading of the reader's view of the served image. Red at the pre-fix head a57d1d6 (fixed in ea034d37), where reader_probe_after_masking
-// folds a never-dispatched admin leg into export.readable=false and still returns ReaderProbeObserved with
-// second_command_masked=true, so reader_probe_holds comes back true and the probe can EXIT SUCCESS without the
-// readability command ever having run.
 test fn a_never_dispatched_admin_leg_refuses_the_probe_and_never_holds() -> Bool {
   let nd_reason = "the admin readability command was never dispatched"
   let r = fold_with_admin(forced: held_forced(), second: held_forced(), admin: not_dispatched(reason: nd_reason))
@@ -280,11 +210,6 @@ test fn a_never_dispatched_admin_leg_refuses_the_probe_and_never_holds() -> Bool
   refused_nd && reader_probe_holds(r: r) == false
 }
 
-// THE SECOND LEG MUST BE DETECTED AS NEVER-DISPATCHED BEFORE THE COMPARISON, not read as "answered differently".
-// A held forced leg with ONLY the second leg never dispatched cannot be compared against anything: the two-command
-// masking test is equality on an answer the host never handed. Red at the pre-fix head a57d1d6 (fixed in ea034d37), where
-// reader_probe_forced_command_masks returns false for an answered forced leg against a never-dispatched second and
-// the fold files that as StageRed "answered differently" -- a finding about a disagreement that never happened.
 test fn a_never_dispatched_second_command_refuses_at_not_dispatched_not_the_red() -> Bool {
   let nd_reason = "the second command was never dispatched"
   let r = fold_with(forced: held_forced(), second: not_dispatched(reason: nd_reason))
@@ -296,21 +221,12 @@ test fn a_never_dispatched_second_command_refuses_at_not_dispatched_not_the_red(
   refused_nd && reader_probe_holds(r: r) == false
 }
 
-// TWO NEVER-RUN COMMANDS ARE NEVER MASKING, WHATEVER THEIR REASONS -- including two that never ran for the SAME
-// reason. reader_probe_forced_command_masks returned `ro == rf` at the pre-fix head a57d1d6 for two never-dispatched legs, so two
-// commands that both failed to dispatch for the same reason are reported as the second masking the forced one: the
-// masking evidence manufactured from two runs that never happened. The earlier control only tried DIFFERENT
-// reasons, so it passed with this defect in place. Red at the pre-fix head a57d1d6's `ro == rf`.
 test fn two_never_dispatched_commands_never_count_as_masking_whatever_their_reasons() -> Bool {
   let same = "the daemon was never reached"
   !reader_probe_forced_command_masks(forced: not_dispatched(reason: same), other: not_dispatched(reason: same))
     && !reader_probe_forced_command_masks(forced: not_dispatched(reason: "forced absent"), other: not_dispatched(reason: "second absent"))
 }
 
-// THE CAUSE TEXT IS PART OF THE SAFETY, NOT DECORATION. The reader stage tells the operator what NOT to do,
-// because the tempting fix for a locked-account finding is to unlock the account -- which would put a usable
-// password on a key-only service account, a worse posture than the boot this probe exists to approve. The
-// transport stage must not carry that advice, and must say plainly that UsePAM is not implicated.
 test fn the_reader_stage_forbids_unlocking_and_the_transport_stage_does_not_implicate_pam() -> Bool {
   let refused = ans(exit_code: 255, stdout: "", stderr: "boot-medium-reader@srv2: Permission denied (publickey).")
   let unreachable = ans(exit_code: 255, stdout: "", stderr: "ssh: connect to host srv2 port 22: Connection refused")
@@ -323,11 +239,6 @@ test fn the_reader_stage_forbids_unlocking_and_the_transport_stage_does_not_impl
     && !string_contains(s: transport_text, pattern: "unlocking the account")
 }
 
-// THE COLLISION THIS PROBE'S OWN SUBJECT CREATES. The failure it is built to observe -- a forced sha256sum
-// that cannot open the served image -- prints `sha256sum: <path>: Permission denied`, which contains the
-// substring `Permission denied` that also appears in ssh's auth refusal. Matching the loose phrase would
-// report "the locked account cannot log in" about a host where the account logged in perfectly and could
-// not read the file: fact 2 invented as fact 1. The ssh phrase is therefore matched fully qualified.
 test fn the_tools_own_permission_denied_is_not_read_as_an_authentication_refusal() -> Bool {
   let unreadable = ans(exit_code: 1, stdout: "", stderr: "sha256sum: /srv/bmc/mtcollins1-branch.raw.img: Permission denied")
   reader_probe_refusal_class(a: unreadable) == ProbeNotRefused
@@ -343,9 +254,6 @@ test fn the_tools_own_permission_denied_is_not_read_as_an_authentication_refusal
        }
 }
 
-// A NON-ZERO EXIT WITH NOTHING ON STDERR IS NOT A COMMAND REPORTING A READ FAILURE; it is the absence of the
-// reading that decides open fact 2. Reading silence as "unreadable" would put a manufactured fact into the
-// receipt PR-C is built on, so the shape is named and refused instead.
 test fn a_silent_non_zero_answer_invents_no_fact_and_refuses() -> Bool {
   let silent = ans(exit_code: 1, stdout: "", stderr: "")
   refused_at(r: fold_with(forced: silent, second: silent), wanted: StageUnexplained)
@@ -361,9 +269,6 @@ test fn a_silent_non_zero_answer_invents_no_fact_and_refuses() -> Bool {
        }
 }
 
-// THE LINE MUST BE THE FORCED COMMAND'S OWN. A digest-shaped stdout whose path is not the served link is not
-// the forced answer, and the two-space separator is load-bearing -- it is sha256sum's own format and the
-// shape boot_medium_served_reader_join admits, so a one-space line is a different program's output.
 test fn a_digest_line_naming_another_path_or_spelled_otherwise_is_not_the_forced_answer() -> Bool {
   let wrong_path = ans(exit_code: 0, stdout: join([probe_digest as String, "  ", "/srv/bmc/something-else.raw.img", "\n"], ""), stderr: "")
   let one_space = ans(exit_code: 0, stdout: join([probe_digest as String, " ", boot_medium_served_link_path() as String, "\n"], ""), stderr: "")
@@ -371,9 +276,6 @@ test fn a_digest_line_naming_another_path_or_spelled_otherwise_is_not_the_forced
     && refused_at(r: fold_with(forced: one_space, second: one_space), wanted: StageRed)
 }
 
-// THE FORCED LEG IS THE ONE THAT GATES: an unreadable image does not erase the masking test, because the
-// command still authenticated and still answered -- the second command must be answered with that same
-// failed line. Only the digest is missing, and that is open fact 2's own answer.
 test fn an_unreadable_image_still_submits_to_the_masking_test() -> Bool {
   let unreadable = ans(exit_code: 1, stdout: "", stderr: "sha256sum: /srv/bmc/mtcollins1-branch.raw.img: Permission denied")
   match fold_with(forced: unreadable, second: unreadable) {
@@ -382,8 +284,6 @@ test fn an_unreadable_image_still_submits_to_the_masking_test() -> Bool {
   }
 }
 
-// THE MASKING PREDICATE PINNED DIRECTLY, alongside the fold that uses it: it is the lane's RED in one
-// expression, and pinning it alone means a fold-level change cannot quietly redefine what "masked" means.
 test fn masking_is_equality_on_all_three_answer_fields() -> Bool {
   reader_probe_forced_command_masks(forced: held_forced(), other: held_forced())
     && !reader_probe_forced_command_masks(forced: held_forced(), other: ans(exit_code: 0, stdout: concat(held_line(), "\n"), stderr: "extra"))
@@ -391,13 +291,10 @@ test fn masking_is_equality_on_all_three_answer_fields() -> Bool {
     && !reader_probe_forced_command_masks(forced: held_forced(), other: ans(exit_code: 0, stdout: "uid=999\n", stderr: ""))
 }
 
-// THE CLASSIFIER, AS ONE CALL PER ANSWER: the fold runs it on the forced leg; the tests below run it
-// directly so a wrong reading is attributed to the classifier rather than to the fold's ordering.
 fn forced_of(a: HostLeg) -> ReaderProbeForcedAnswer {
   reader_probe_forced_answer(a: a, link: boot_medium_served_link_path())
 }
 
-// ── THE STAGES BEFORE ANY LEG ─────────────────────────────────────────────────────────────────────
 test fn an_unminted_key_refuses_before_anything_else_is_asked() -> Bool {
   match boot_medium_reader_probe_fold(
     pinned: false, agent_holds_pinned_key: false, fingerprint: probe_fingerprint,
@@ -411,10 +308,6 @@ test fn an_unminted_key_refuses_before_anything_else_is_asked() -> Bool {
   }
 }
 
-// THE AGENT IS THE ACCESSOR GRANT'S OBSERVABLE, AND THE REFUSAL IS WHAT MAKES IT REAL. An agent without the
-// pinned fingerprint means the read never happened; the only way that can be answered is to say so, because
-// every reader leg would otherwise authenticate with the FLEET key and report the fleet account's privileges
-// as the reader's -- the one result that could let PR-C through falsely.
 test fn an_agent_without_the_pinned_key_refuses_rather_than_borrowing_another_credential() -> Bool {
   match boot_medium_reader_probe_fold(
     pinned: true, agent_holds_pinned_key: false, fingerprint: probe_fingerprint,
@@ -443,7 +336,6 @@ test fn an_unanchorable_target_refuses_with_the_its_own_cause() -> Bool {
   }
 }
 
-// ── OPEN FACT 1: THE THREE READINGS ──────────────────────────────────────────────────────────────
 fn locked_of(r: ReaderProbeReceipt) -> ReaderProbeLockedAccountFact {
   match r {
     ReaderProbeObserved { fingerprint: _, forced: _, second_command_masked: _, locked_account: la, export: _, accessor: _ } => la
@@ -451,9 +343,6 @@ fn locked_of(r: ReaderProbeReceipt) -> ReaderProbeLockedAccountFact {
   }
 }
 
-// THE FACT IS RECORDED WITH ALL THREE READINGS PRESENT, not collapsed into a verdict: an operator reading
-// the log has to see the shadow field, the EFFECTIVE usepam, and the login outcome, because the whole point
-// of open fact 1 is that those three were never read together before this probe existed.
 test fn a_locked_account_admitted_under_usepam_is_recorded_as_read() -> Bool {
   match locked_of(r: fold_with(forced: held_forced(), second: held_forced())) {
     LockedAccountRead { shadow_locked: l, use_pam: u, login_admitted: a } => l && u == "yes" && a
@@ -461,10 +350,6 @@ test fn a_locked_account_admitted_under_usepam_is_recorded_as_read() -> Bool {
   }
 }
 
-// THE COMBINATION THAT CANNOT BE TRUE, REFUSED RATHER THAN SMOOTHED. A login admitted while the field is
-// locked AND sshd reports usepam=no means the reading itself is untrustworthy -- either the daemon answering
-// is not the one that rendered this config, or something other than sshd admitted the key. Reporting that as
-// an observation would put a contradiction under PR-C's approval-free cell.
 test fn the_contradictory_triple_refuses_instead_of_becoming_an_observation() -> Bool {
   let no_pam = ans(exit_code: 0, stdout: "usepam no\n", stderr: "")
   match reader_probe_locked_account_fact(shadow: good_shadow(), use_pam: no_pam, login_admitted: true, login: boot_medium_reader_login) {
@@ -473,9 +358,6 @@ test fn the_contradictory_triple_refuses_instead_of_becoming_an_observation() ->
   }
 }
 
-// THE SAME THREE READINGS ARE ADMISSIBLE WHEN THEY AGREE: usepam=no with an UNLOCKED field is a host whose
-// account simply has no lock, and that is a fact rather than a contradiction. The refusal above must be
-// about the combination, not about either reading being unusual.
 test fn an_unlocked_field_under_usepam_no_is_a_fact_not_a_contradiction() -> Bool {
   let unlocked = ans(exit_code: 0, stdout: join([boot_medium_reader_login as String, ":*:19000:0:99999:7:::\n"], ""), stderr: "")
   let no_pam = ans(exit_code: 0, stdout: "usepam no\n", stderr: "")
@@ -498,9 +380,6 @@ test fn an_unreadable_shadow_or_missing_usepam_keyword_refuses_rather_than_defau
   }
 }
 
-// THE LOCKED READING READS THE FIELD IT CLAIMS TO READ, from shadow(5): `!`, `*`, `*LK*`, or a leading `!`.
-// The negative cases are the load-bearing ones -- an empty field is NOT a lock, and a row for a different
-// login is not this account's row, so a fixture mix-up cannot silently manufacture fact 1's answer.
 fn shadow_row(login: NonEmptyStr, field: String) -> String {
   join([login as String, ":", field, ":19000:0:99999:7:::"], "")
 }
@@ -510,8 +389,6 @@ test fn the_locked_reading_recognises_the_lock_shapes_and_nothing_else() -> Bool
   reader_shadow_field_is_locked(shadow_line: shadow_row(login: login, field: "!"), login: login)
     && reader_shadow_field_is_locked(shadow_line: shadow_row(login: login, field: "*LK*"), login: login)
     && reader_shadow_field_is_locked(shadow_line: shadow_row(login: login, field: "!$6$rounds$abc"), login: login)
-    // A bare `*` is "no UNIX password" -- the state a --system account is created with -- not the lock
-    // marker; calling it locked would make the open fact read "locked" on every host.
     && !reader_shadow_field_is_locked(shadow_line: shadow_row(login: login, field: "*"), login: login)
     && !reader_shadow_field_is_locked(shadow_line: shadow_row(login: login, field: ""), login: login)
     && !reader_shadow_field_is_locked(shadow_line: shadow_row(login: login, field: "$6$rounds$abc"), login: login)
@@ -519,10 +396,6 @@ test fn the_locked_reading_recognises_the_lock_shapes_and_nothing_else() -> Bool
     && !reader_shadow_field_is_locked(shadow_line: "", login: login)
 }
 
-// ── OPEN FACT 2: POLARITY RECORDED, NOT ASSERTED ─────────────────────────────────────────────────
-// B2b deliberately declared no other-read on the export, so "unreadable" is that ruling working and
-// "readable" means something unnamed is granting access. BOTH are admissible and the receipt must say
-// which, because PR-C's BMC-only cell is built on top of the answer.
 test fn the_export_reading_records_which_polarity_it_saw_from_both_sides() -> Bool {
   let readable = reader_probe_export_reading(admin: good_readable(), forced: ForcedAnswerHeld { digest: probe_digest })
   let blocked = reader_probe_export_reading(admin: ans(exit_code: 1, stdout: "", stderr: ""), forced: ForcedAnswerLoginRefused { evidence: "never authenticated" as NonEmptyStr })
@@ -544,11 +417,6 @@ test fn the_export_reading_records_which_polarity_it_saw_from_both_sides() -> Bo
     && string_contains(s: blocked.forced_evidence as String, pattern: "never authenticated")
 }
 
-// ── THE RENDERED RECEIPT ─────────────────────────────────────────────────────────────────────────
-// THE RECEIPT CANNOT LEAK WHAT THE MODEL CANNOT CARRY. No type in the module holds a private half -- there
-// is no secret read anywhere in it -- so no arm can render one, and the fingerprint is the only thing ever
-// said about the key. This claim is the regression guard on that structure: it is the one place where
-// far-side text reaches a log, and the assertion is that the only key-shaped thing reaching it is public.
 test fn the_receipt_names_the_key_by_fingerprint_alone_and_never_by_material() -> Bool {
   let text = render_reader_probe_receipt(r: fold_with(forced: held_forced(), second: held_forced()))
   string_contains(s: text, pattern: "reader_probe=observed")
@@ -561,7 +429,6 @@ test fn the_receipt_names_the_key_by_fingerprint_alone_and_never_by_material() -
     && !string_contains(s: text, pattern: "BEGIN OPENSSH")
 }
 
-// A REFUSAL RENDERS ITS STAGE NAME, so a red step leaves behind the fact rather than an empty artifact.
 test fn a_refusal_renders_its_stage_so_a_red_step_is_still_evidence() -> Bool {
   let refused = ans(exit_code: 255, stdout: "", stderr: "boot-medium-reader@srv2: Permission denied (publickey).")
   let text = render_reader_probe_receipt(r: fold_with(forced: refused, second: refused))
@@ -569,10 +436,6 @@ test fn a_refusal_renders_its_stage_so_a_red_step_is_still_evidence() -> Bool {
     && string_contains(s: text, pattern: "stage=reader")
 }
 
-// THE ACCESSOR LINE STATES ITS OWN LIMITS, because the instrument cannot answer the question a reader will
-// want to ask of it. testIamPermissions is diagnostic-only here (no absent constructor: an empty set also
-// means the resource does not exist), so `false` in this field must not be readable as "the grant is
-// missing" -- the grant is enforced by the agent stage, and the log has to say so or it misleads.
 test fn the_accessor_line_refuses_to_be_read_as_a_refusal_of_the_grant() -> Bool {
   let listed = render_reader_probe_receipt(r: fold_with_accessor(forced: held_forced(), second: held_forced(), acc: AccessorReport { permission_listed: true, resource: probe_resource }))
   let unlisted_receipt = fold_with_accessor(forced: held_forced(), second: held_forced(), acc: AccessorReport { permission_listed: false, resource: probe_resource })
@@ -586,10 +449,6 @@ test fn the_accessor_line_refuses_to_be_read_as_a_refusal_of_the_grant() -> Bool
     && reader_probe_holds(r: unlisted_receipt)
 }
 
-// THE GATE THE CI STEP ACTUALLY CHECKS: an observation whose forced command could not read the image still
-// holds (that is open fact 2's answer, recorded), while any refusal -- and any unmasked observation -- does
-// not. The second arm is the one that matters: an unmasked observation with every other field present must
-// not be able to look like success.
 test fn the_hold_needs_the_mask_and_a_refusal_never_holds() -> Bool {
   let refused = ans(exit_code: 255, stdout: "", stderr: "boot-medium-reader@srv2: Permission denied (publickey).")
   let unreadable = ans(exit_code: 1, stdout: "", stderr: "sha256sum: /srv/bmc/mtcollins1-branch.raw.img: Permission denied")
@@ -599,9 +458,6 @@ test fn the_hold_needs_the_mask_and_a_refusal_never_holds() -> Bool {
     && !reader_probe_holds(r: fold_with(forced: held_forced(), second: ans(exit_code: 0, stdout: "uid=999\n", stderr: "")))
 }
 
-// THE STAGE NAMES ARE EIGHT DISTINCT WORDS, so a log reader can tell the six causes of a red run apart. If
-// two stages ever collapse to one string, the transport/authentication split this file exists to enforce
-// collapses with them, silently.
 test fn every_stage_has_its_own_name() -> Bool {
   let names = map([StageKey, StageAgent, StageTarget, StageTransport, StageReaderLogin, StageRed, StageUnexplained, StageFacts, StageNotDispatched, StageUnanswered], s => reader_probe_stage_text(stage: s))
   all(names, n => n != "") && all(names, n => filter(names, m => m == n).length() == 1)
@@ -621,13 +477,6 @@ fn probe_step_if(st: Step) -> String {
   }
 }
 
-// THE PROBE IS A DISPATCH, NOT A SIDE EFFECT: exactly one job carries its step, the step runs only under its
-// own mode, and the receipt -- the finding, refusal included -- uploads under `always()`, the same gate shape
-// that review 87458 taught this lane about receipt survival.
-// fleet_converge_jobs() now yields List<Outcome<Job>>; accept the jobs once at the top level (a refusal
-// yields [], which makes every cardinality assertion below false -- fail-closed, never a silent pass).
-// Hoisting here rather than matching inline keeps the builtin any() at function-body scope, where the
-// checker resolves it (the same idiom fleet_converge_run_scoped_coverage_witness's witness_jobs uses).
 fn accepted_fleet_converge_jobs() -> List<Job> {
   match outcome_accepted_values(fleet_converge_jobs()) {
     Present { value: jobs } => jobs
@@ -646,14 +495,6 @@ test fn the_probe_is_one_gated_step_in_one_job_and_its_receipt_uploads_under_alw
     && probe_step_if_of(step_o: fleet_converge_boot_medium_reader_probe_step()) == "github.event.inputs.mode == 'boot_medium_reader_probe'"
     && probe_step_if(st: fleet_converge_boot_medium_reader_probe_receipt_upload_step()) == "always() && github.event.inputs.mode == 'boot_medium_reader_probe'"
 }
-
-// THE COMMITTED PROBE YAML IS THE MODEL'S EMISSION (review of #15383: the probe hunks of fleet-converge.yml
-// were a hand-carried projection nothing compared). The model's own YAML writer renders each probe-specific
-// piece -- the mode option, the shared job's admission and concurrency, the probe step, the receipt-upload
-// step -- and the committed file must contain that rendering line for line at the indent its position gives.
-// Unlike the seed-build fold, none of these pieces needs a capable interpreter: the writer is plain Dag, so
-// the equality is STRICT on every interpreter and there is no disclosed-gap arm. A writer refusal renders
-// "" and so matches nothing (a refusal cannot pass).
 
 fn committed_probe_lines() -> List<String> {
   filesystem_read(path: ".github/workflows/fleet-converge.yml").content.split(delimiter: "\n")
@@ -685,10 +526,6 @@ fn committed_probe_step_block(step: Step) -> List<String> {
   emitted_probe_block(v: steps_yaml(steps: [step]), indent: "      ")
 }
 
-// The probe step producer is retyped to Outcome<Step>; the type checker's floor defect accepts it where a Step
-// is declared, so handing it straight to probe_step_if/committed_probe_step_block silently misses the RunStep
-// match (the receipt-upload producer is still a bare Step, so those helpers stay Step-typed). Unwrap the
-// accepted step; a refusal yields ""/[] so the assertions over it fail closed rather than pass on a blank.
 fn probe_step_if_of(step_o: Outcome<Step>) -> String {
   match outcome_accepted_value(step_o) {
     Present { value: st } => probe_step_if(st: st)
@@ -745,8 +582,6 @@ test fn the_committed_shared_job_concurrency_is_the_models_and_serializes_the_pr
   }
 }
 
-// THE RED: the comparison discriminates. The same block with its last line (the timeout) changed is not in
-// the committed file, so an equality that were vacuous (an empty emission, a match on a prefix) would fail here.
 test fn a_probe_block_with_one_line_changed_is_not_the_committed_file() -> Bool {
   let block = committed_probe_step_block_of(step_o: fleet_converge_boot_medium_reader_probe_step())
   count(block) > 5

@@ -1,7 +1,7 @@
 module test.claim.item_kind_dispatch_totality_witness
 
 import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   row_count,
   single_module_fixture,
@@ -12,21 +12,14 @@ import gunbc.instruments.multi_module_compile_fixture {
   cmp_eq,
 }
 
-// Replaces the count half of src/v1/tests/src/item_kind_dispatch_totality_test.rs. A match over a closed
-// seven-variant coproduct that omits one arm is refused as NonExhaustiveMatch (one blocking row), and
-// the same dispatch with all seven arms produces no diagnostic of any severity. The Rust test also
-// asserted that the message names the omitted variant (FixNotAnItem); the census row for this class
-// carries the fixed subject "(non-exhaustive)" and no variant, so that half stays in Rust and is named
-// in #gunbc.v1.v1_deletion_plan::v1_migrated_test_modules.
-
 data red_source: String = "module kinddispatch.red\ntype FixItemKind = FixTypeDeclaration | FixFunction | FixDataValue | FixService | FixResource | FixUnrecognized | FixNotAnItem\nfn dispatch(k: FixItemKind) -> String \{\n  match k \{\n    FixTypeDeclaration => \"type\"\n    FixFunction => \"fn\"\n    FixDataValue => \"data\"\n    FixService => \"service\"\n    FixResource => \"resource\"\n    FixUnrecognized => \"unrecognized\"\n  }\n}\n"
 
 data green_source: String = "module kinddispatch.green\ntype FixItemKind = FixTypeDeclaration | FixFunction | FixDataValue | FixService | FixResource | FixUnrecognized | FixNotAnItem\nfn dispatch(k: FixItemKind) -> String \{\n  match k \{\n    FixTypeDeclaration => \"type\"\n    FixFunction => \"fn\"\n    FixDataValue => \"data\"\n    FixService => \"service\"\n    FixResource => \"resource\"\n    FixUnrecognized => \"unrecognized\"\n    FixNotAnItem => \"not-an-item\"\n  }\n}\n"
 
 test fn a_dispatch_missing_one_item_kind_arm_is_refused_as_non_exhaustive() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: red_source)), selector: selector_classes(classes: ["NonExhaustiveMatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 1)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: red_source)), selector: selector_classes(classes: ["NonExhaustiveMatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 }
 
 test fn a_dispatch_covering_all_seven_item_kinds_is_not_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: green_source)), selector: selector_all_rows(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: green_source)), selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }

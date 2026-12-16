@@ -1,7 +1,7 @@
 module test.claim.algebra_receiver_alias_witness
 
 import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
   CompileFixtureRow,
   row_count,
   single_module_fixture,
@@ -13,10 +13,6 @@ import gunbc.instruments.multi_module_compile_fixture {
   cmp_at_least,
 }
 
-// These are deliberately source fixtures: the alias spelling is expected to
-// refuse until owner identity is carried to variant_reference_inferred_node.
-// Keeping the invalid programs inside strings lets the control observe the
-// typed refusal without making the required corpus reject this module.
 data nominal_return_source: String = "module alias_nominal_return\nimport std.types { Int, List }\nimport std.algebra { Empty, FreeMonoid }\nfn asks() -> FreeMonoid<Int> { [1, 2] |> fold(init: Empty, f: fn(acc, value) { acc |> list_push(value) }) }\n"
 data alias_return_source: String = "module alias_return\nimport std.types { Int, List }\nimport std.algebra { Empty, FreeMonoid }\nfn asks() -> List<Int> { [1, 2] |> fold(init: Empty, f: fn(acc, value) { acc |> list_push(value) }) }\n"
 data alias_field_source: String = "module alias_field\nimport std.types { Int, List }\nimport std.algebra { Empty, FreeMonoid }\ntype Box { values: List<Int> }\nfn asks() -> List<Int> { let b = Box { values: [1, 2] |> fold(init: Empty, f: fn(acc, value) { acc |> list_push(value) }) }; b.values }\n"
@@ -27,7 +23,7 @@ test fn nominal_return_is_an_acceptance_fixture() -> CompileFixtureRow {
     fixture: single_module_fixture(source: inline_fixture_module(content: nominal_return_source)),
     selector: selector_all_blocking(),
     cmp: cmp_eq(),
-    k: 0
+    k: 0, measure: measure_occurrences()
   )
 }
 
@@ -36,7 +32,7 @@ test fn alias_return_is_a_refusal_fixture() -> CompileFixtureRow {
     fixture: single_module_fixture(source: inline_fixture_module(content: alias_return_source)),
     selector: selector_located(diagnostic_class: "MethodNotFound", subject_name: "Coproduct(FreeMonoid)", severity: severity_blocking()),
     cmp: cmp_at_least(),
-    k: 1
+    k: 1, measure: measure_occurrences()
   )
 }
 
@@ -45,7 +41,7 @@ test fn alias_field_is_a_refusal_fixture() -> CompileFixtureRow {
     fixture: single_module_fixture(source: inline_fixture_module(content: alias_field_source)),
     selector: selector_located(diagnostic_class: "MethodNotFound", subject_name: "Coproduct(FreeMonoid)", severity: severity_blocking()),
     cmp: cmp_at_least(),
-    k: 1
+    k: 1, measure: measure_occurrences()
   )
 }
 
@@ -54,21 +50,6 @@ test fn explicit_initializer_is_an_acceptance_fixture() -> CompileFixtureRow {
     fixture: single_module_fixture(source: inline_fixture_module(content: alias_initializer_source)),
     selector: selector_all_blocking(),
     cmp: cmp_eq(),
-    k: 0
+    k: 0, measure: measure_occurrences()
   )
 }
-
-// RETIRED AT PORT TIME (L2-pre, seed census_probe retirement; keen-otter-775 review of #17916,
-// 2026-12-12). The seed-route cell alias_field_refusal_is_a_no_observation_with_its_own_cause
-// asserted a NO-OBSERVATION WITH ITS OWN CAUSE: the seed census (gunbc.compile_census_probe,
-// deleted by L1) could not arm this route, so the contract held exactly when the verdict was
-// CensusUnobserved carrying "render selection refused". The runner route arms the census fold by
-// construction; that seed-route state is inexpressible here, and no runner row reports a
-// not-runnable CAUSE, so the original predicate cannot be kept. The claim's own comment prescribed
-// the disposition: "When the route is armed ... this claim goes RED naming itself ... the run must
-// be re-read, not the claim re-tuned." It is therefore RETIRED rather than renamed onto a
-// different predicate. COVERAGE DISPOSITION: the observed-refusal predicate at the same key
-// (MethodNotFound at Coproduct(FreeMonoid), blocking, >= 1) is carried by the sibling claim
-// alias_field_is_a_refusal_fixture above. The remaining gap is bounded: no claim now quotes the
-// seed builtin's "render selection refused" cause text, which named a property of the DELETED seed
-// fold and has no runner-side analogue.

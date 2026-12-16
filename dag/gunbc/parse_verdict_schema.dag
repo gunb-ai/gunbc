@@ -5,34 +5,26 @@ import std.optional { Absent, Optional, Present }
 import v2.std.read_set {
   ReadSetMember, ReadSetFile,
   ReadSetDigestRecording, ReadSetDigestAccepts,
-  ReadSetDigestValid, ReadSetDigestInvalidated, ReadSetDigestUnestablished,
+  ReadSetDigestValidity, ReadSetDigestValid, ReadSetDigestInvalidated, ReadSetDigestUnestablished,
   DigestRecordingCold, DigestRecordingMissing, DigestRecordingCorrupt, DigestMemberMalformed, DigestResultAbsent,
   DigestGeneratorChanged, DigestChanged,
   validate_read_set_digest,
+  read_set_digest_decision, ReadSetDigestDecision, ReadSetDecisionSettled, ReadSetDecisionNeedsComparison,
+  read_set_digest_comparison_validity,
 }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-// THE PARSE-VERDICT RECEIPT WIRE, ONE PLACE. ParseVerdictRequest stays a family of
-// std.materialization_provider ArtifactRequest (extracting the variant would fork the coproduct).
-// This module is the third import_closure_live entry of the parse-compiler identity: the wire
-// a publisher stamps and a consumer reads, not the rest of ArtifactRequest.
 
 data parse_verdict_request_family: String = "parse-verdict"
 data parse_verdict_receipt_accepted: String = "Accepted"
 
-// The accepted receipt line, keyed by the module's STABLE path and sealed with its source digest (the read-set
-// member identity is the path; the digest is the observed content, section 2.1). The walk stamps this at accept
-// time and the digest-mode validator looks the module up by path and compares the sealed source digest against
-// the module's current one. Field order is the wire: family, module path, source digest, compiler, Accepted.
 fn parse_verdict_stored_accepted_line(module_path: String, source_digest: String, compiler: String) -> String {
   join([parse_verdict_request_family, "\t", module_path, "\t", source_digest, "\t", compiler, "\t", parse_verdict_receipt_accepted], "")
 }
 
 data parse_verdict_receipts_empty_detail: String = "ParseVerdictReceiptsEmpty: compiler-stamped walk produced no Accepted receipts"
 
-// PR-2 is the named consumer of restore-keys and of the saved receipts blob. PR-1 publishes
-// and does not restore. The trigger is the restoring step existing on pull_request heads.
 type ParseVerdictLaterConsumer {
   declaration: DeclarationRef
   named_consumer: NonEmptyStr
@@ -49,8 +41,6 @@ data parse_verdict_pr2_restore_frontier: ParseVerdictLaterConsumer = ParseVerdic
   trigger: unbound_dissolution(description: "dissolves when the PR-2 consumer step restores that prefix on pull_request heads and the parse step reuses a receipt only on exact identity, counting every miss by its typed standing")
 }
 
-// Named roots of the parse-compiler identity (not the member list). Members are
-// v2.lens.module_graph import_closure_live over these paths with pool_roots dag + src/v2.
 data parse_compiler_tokenize_entry: String = "src/v2/compiler/tokenize.dag"
 data parse_compiler_parse_entry: String = "src/v2/compiler/parse.dag"
 data parse_compiler_schema_entry: String = "dag/gunbc/parse_verdict_schema.dag"
@@ -60,14 +50,6 @@ fn parse_compiler_identity_entries() -> List<String> {
 }
 
 
-// THE PER-MODULE REUSE STANDING. A pull-request run reuses a stored Accepted receipt only on EXACT
-// identity: the restored base identity equals the head's compiler identity AND the module's own
-// receipt line (digest stamped with that identity) is in the restored receipts. Every other state is
-// a typed, countable miss that re-parses; none is widened to a near identity, and an absent
-// (evicted or never restored) entry is a miss, never Accepted (gunbc.design_argument::fail_closed). The identity and
-// receipts are published as ONE cache unit (the same path set, one key), so an identity is never
-// restorable without its receipts by construction; the two absence arms remain for diagnostics (the
-// GHA restore action may have partially populated the workspace from a stale or interrupted save).
 type ParseVerdictStanding
   = Reused
   | MissIdentityAbsent
@@ -83,95 +65,77 @@ fn parse_verdict_standing(
   module_path: String,
   source_digest: String
 ) -> ParseVerdictStanding {
-  // THE DECISION IS v2.std.read_set's DIGEST MODE (gunbc.plans.read_set_convergence section 4 P3): the restored
-  // receipts are the recording, the restored base compiler identity is the recording's generator identity, and the
-  // member validated is the MODULE, admitted as a ReadSetMember by its stable path -- the same member identity the
-  // path-diff mode admits (section 2.1's last bullet), NOT a digest-keyed string. The digest the recording sealed
-  // for that path is compared against the module's CURRENT source digest: this is a genuine input-digest
-  // comparison over a stable member, so a module whose source content moved under an unchanged compiler is STALE
-  // (DigestChanged) and re-parses, and a module the receipts never sealed is a MISSING RESULT. The accepted payload
-  // `receipt_lines` is the authority's own sum, produced by the reader: a blob never restored is MISSING, a blob
-  // that decoded cleanly is RECORDED (each record already compiler-bound to the reuse compiler), and a malformed or
-  // self-conflicting blob is CORRUPT -- the reader refuses to mint a valid recording from one. What each outcome
-  // COSTS is this consumer's own taxonomy: the standings preserve section 2.3's states (cold / missing / corrupt /
-  // stale / missing-result) with their causes, and anything but valid re-parses.
-  match validate_read_set_digest(
+  parse_verdict_standing_of_validity(
+    validate_read_set_digest(
+      recording: ReadSetDigestRecording {
+        generator: parse_verdict_request_family,
+        recorded_generator_identity: i_base,
+        recorded_accepts: receipt_lines
+      },
+      member: ReadSetFile { path: module_path },
+      current_generator_identity: i_head,
+      current_digest: source_digest
+    )
+  )
+}
+
+fn parse_verdict_standing_of_validity(validity: ReadSetDigestValidity) -> ParseVerdictStanding {
+  match validity {
+    ReadSetDigestValid => Reused
+    ReadSetDigestInvalidated { member: _, generator: _, reason: DigestGeneratorChanged } => MissIdentityMismatch
+    ReadSetDigestInvalidated { member: _, generator: _, reason: DigestChanged } => MissDigestUnseen
+    ReadSetDigestUnestablished { cause: DigestRecordingCold } => MissIdentityAbsent
+    ReadSetDigestUnestablished { cause: DigestRecordingMissing } => MissEntryAbsent
+    ReadSetDigestUnestablished { cause: DigestRecordingCorrupt { line: _ } } => MissDigestUnseen
+    ReadSetDigestUnestablished { cause: DigestMemberMalformed { path: _ } } => MissDigestUnseen
+    ReadSetDigestUnestablished { cause: DigestResultAbsent } => MissDigestUnseen
+  }
+}
+
+type ParseVerdictDigestDemand
+  = StandingSettled { standing: ParseVerdictStanding }
+  | ComparisonNeeded { sealed_digest: String }
+
+fn parse_verdict_digest_demand(
+  i_head: String,
+  i_base: Optional<String>,
+  receipt_lines: ReadSetDigestAccepts,
+  module_path: String
+) -> ParseVerdictDigestDemand {
+  match read_set_digest_decision(
     recording: ReadSetDigestRecording {
       generator: parse_verdict_request_family,
       recorded_generator_identity: i_base,
       recorded_accepts: receipt_lines
     },
     member: ReadSetFile { path: module_path },
-    current_generator_identity: i_head,
-    current_digest: source_digest
+    current_generator_identity: i_head
   ) {
-    ReadSetDigestValid => Reused
-    // STALE, generator: the base compiler is not the head compiler.
-    ReadSetDigestInvalidated { member: _, generator: _, reason: DigestGeneratorChanged } => MissIdentityMismatch
-    // STALE, input digest: the module's current source digest no longer matches the one the receipts sealed for
-    // this path -- reachable HERE, on the production route (the changed-input case of section 2.3). A foreign-compiler
-    // receipt never entered the recording, so its module lands here (result absent) and re-parses, never Reused.
-    ReadSetDigestInvalidated { member: _, generator: _, reason: DigestChanged } => MissDigestUnseen
-    // No base identity restored: nothing was ever published to reuse.
-    ReadSetDigestUnestablished { cause: DigestRecordingCold } => MissIdentityAbsent
-    // The receipts entry was not restored: the ORIGINAL A2 "entry absent" miss, kept as an absent entry, not corrupt.
-    ReadSetDigestUnestablished { cause: DigestRecordingMissing } => MissEntryAbsent
-    // The blob came back but was malformed or self-conflicting: its integrity is UNESTABLISHED. This is a distinct
-    // cause from a plain cache miss (DigestRecordingMissing -> MissEntryAbsent), so it costs the digest-unseen miss --
-    // the digest cannot be trusted -- and re-parses. Never a fabricated Reused (gunbc.design_argument::fail_closed).
-    ReadSetDigestUnestablished { cause: DigestRecordingCorrupt { line: _ } } => MissDigestUnseen
-    // Frontier: A2's module paths come from the walk and are normal, so this arm is not reached; total-function
-    // placeholder onto the digest miss.
-    ReadSetDigestUnestablished { cause: DigestMemberMalformed { path: _ } } => MissDigestUnseen
-    // The module path was never sealed in the receipts: a MISSING RESULT -> re-parse.
-    ReadSetDigestUnestablished { cause: DigestResultAbsent } => MissDigestUnseen
+    ReadSetDecisionSettled { validity: validity } => StandingSettled { standing: parse_verdict_standing_of_validity(validity) }
+    ReadSetDecisionNeedsComparison { sealed_digest: sealed } => ComparisonNeeded { sealed_digest: sealed }
   }
 }
 
-// THE TWO BLOB FILES, ONE SPELLING. The publisher saves these basenames under the runner temp
-// directory, the restore step puts the base-sha entries back at the same paths, and the verb reads
-// them from that directory, so publish, restore and read cannot disagree on a name.
+fn parse_verdict_standing_of_comparison(module_path: String, sealed: String, current: String) -> ParseVerdictStanding {
+  parse_verdict_standing_of_validity(
+    read_set_digest_comparison_validity(
+      member: ReadSetFile { path: module_path },
+      generator: parse_verdict_request_family,
+      sealed: sealed,
+      current: current
+    )
+  )
+}
+
 data parse_verdict_restore_identity_basename: String = "gunbc-parse-compiler-identity"
 data parse_verdict_restore_receipts_basename: String = "gunbc-parse-verdict-receipts.tsv"
 
-// THE ANCESTOR LOCATOR'S DECLARED BOUND. The restore key carries a commit sha, and the sha only LOCATES
-// an entry: reuse is decided per module by compiler identity plus source digest. The pull request's
-// base is main's tip, which moves faster than its push runs publish, so a key on the tip alone hits
-// only while main is idle. The locator therefore tries the first-parent ancestors of the base, newest
-// first, one exact key each, and the first with a published identity blob wins. These ordinals are
-// the whole bound: the workflow's locator, its gated restore chain and its record step are all
-// generated from this list, so they cannot disagree on how far back to look. No restore-keys prefix
-// is used anywhere, because a prefix hit is chosen by creation time, not ancestry.
-// THIRTY, NOT TWELVE. A merge stampede (15 merges in six minutes, 2026-11-15 17:54Z) left every one of the
-// twelve nearest first-parent ancestors without a unit, and seven pull requests paid the full lane for it.
-// The window must outlast a stampede: thirty covers it with margin over the observed burst. The cost is
-// bounded and measured -- a restore MISS costs ~0.3s per step on the real runners, and a HIT short-circuits
-// the later attempts -- so the worst case (all thirty miss) adds ~11s across both families, inside the
-// minutes the lane already allows. The decision declines stale units regardless of distance, so a deeper
-// window trades a miss for a correctly-typed full_stale_unit decline, never for a stale reuse.
 data parse_verdict_restore_ancestor_ordinals: List<Int> = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
   10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
   20, 21, 22, 23, 24, 25, 26, 27, 28, 29
 ]
 
-// The record the restore chain leaves for the verb: the sha of the ancestor whose entry was restored
-// (one line, empty when none was), so the counts line can name the ancestor it used.
-data parse_verdict_restore_ancestors_basename: String = "gunbc-parse-ancestor"
+data parse_verdict_restore_cache_key_basename: String = "gunbc-parse-verdict-cache-key"
 
-// THE COUNTS LINE'S DECLARED SHAPE, ONE PLACE. `parse-verdict reuse:` is the line the fleet's reuse walk
-// reads back, and the walk's only contract on it is a shell exit code -- so when the PR head predates a
-// field, the older verb answers the newer command and the step still goes green
-// (gunbc.recurring_failure_mode.instruction_and_subject_resolved_from_different_revisions, silent arm:
-// runs 39066871919, 39067193189, 39067690307, 39069382384 printed the six-field shape with no ancestor=
-// and exited 0). These rows are what the invocation-contract stamp hashes, so the shape is written down
-// as a premise instead of being inferred from whatever the binary happened to print.
-//
-// THE PREFIX ONLY. The seven field LABELS used to be declared here as well, which made them a second
-// spelling of what v2.cli.parse_verdict_reuse prints -- and the contract stamp hashed THAT copy, so the
-// verb could rename or drop a field while the stamp kept certifying the old shape. They now live with the
-// renderer that prints them (v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_fields), which is the
-// only place that can say what the line contains (gunbc.design_argument::single_authority: one spelling; where two must meet, a witness that
-// fails loudly, not a comment that says "keep in sync"). The prefix stays here because the guard's
-// readers and the verb both address the line by it, and it is not derived from anything.
 data parse_verdict_reuse_counts_prefix: String = "parse-verdict reuse:"

@@ -32,25 +32,6 @@ import gunbc.runner.runner_revision_job_guest {
 }
 import gunbc.runner.workspace_guest_image { workspace_image_file_protected }
 
-// THE REVISION-JOB GUEST IMAGE: a sibling of gunbc.runner.workspace_guest_image, built the same way
-// and from the same pinned base. The tree is the pinned Ubuntu base rootfs unsquashed, plus:
-//   - the Rust toolchain, the pinned standalone dist (gunbc.compute.vm_guest_artifacts
-//     guest_toolchain_rust_dist_artifact) installed by its own install.sh into /usr/local;
-//   - /etc/fstab mounting the job's work disk (/dev/vdf, ext2) at /work;
-//   - the cargo source replacement pointing crates-io at the vendored set the job stages
-//     (gunbc.runner.runner_revision_job_guest revision_job_vendor_dir), written at
-//     revision_job_image_cargo_config and copied onto the mounted /work by the guest's first steps
-//     (the fresh work disk is mounted over the image's /work, so nothing baked there survives);
-//   - the job's unit (revision_job_guest_unit) enabled at boot by a .wants symlink.
-// The build refuses unless the base rootfs and the Rust dist both match their pins, and unless git,
-// tar and cargo are executable in the finished tree. Its receipt names the image's SHA-256 and the
-// toolchain the tree actually carries (`rustc --version` run against the installed tree), which the
-// job reads as the image's toolchain; rust-toolchain.toml stays the only channel authority.
-//
-// DECLARED FRONTIER (gunbc.design_argument::consumption): built by the revision-job image build entry and installed under the
-// controller release by an operator-approved deploy (bright-moth-475's srv1 ask); TRIGGER: S4b-3b's
-// stand-in inhabitance claim on srv1.
-
 data revision_job_image_size: Mebibyte = mebibyte(count: 8192)
 data revision_job_unit_name: String = "gunbc-revision-job.service"
 
@@ -72,10 +53,6 @@ fn revision_job_cargo_config() -> String {
   ], "")
 }
 
-// `toolchain` is the closure's extraction and effect steps; the build passes exactly
-// toolchain_tree_commands of a minted closure, so the steps run after the base is unpacked (they
-// replace its libc6) and before the tools are checked. The tree is the shared toolchain layer
-// (gunbc.compute.toolchain_guest_image) with this job's state between its install and its checks.
 fn revision_job_image_tree_commands(root: String, rust_dist_dir: String, toolchain: List<ArgvCommand>) -> List<ArgvCommand> {
   let tree = revision_job_tree_path(root: root)
   toolchain_layer_install_commands(root: root, tree: tree, rust_dist_dir: rust_dist_dir, toolchain: toolchain)
@@ -83,8 +60,6 @@ fn revision_job_image_tree_commands(root: String, rust_dist_dir: String, toolcha
     + toolchain_layer_check_commands(tree: tree)
 }
 
-// THE JOB'S OWN STATE IN THE TREE, which the compute toolchain guest does not carry: the work mount point, the job
-// unit enabled at boot, resolv.conf from the kernel's ip= configuration, and fcnet disabled.
 fn revision_job_state_commands(tree: String) -> List<ArgvCommand> {
   let unit_wants = join([tree, "/etc/systemd/system/", runner_guest_agent_target as String, ".wants"], "")
   [
@@ -96,8 +71,6 @@ fn revision_job_state_commands(tree: String) -> List<ArgvCommand> {
   ]
 }
 
-// THE TOOLCHAIN RECEIPT: what `rustc --version` says the installed tree carries, written beside the
-// image. The job compares its version against the tree's rust-toolchain.toml channel.
 fn revision_job_write_toolchain_receipt(root: String, closure: RevisionJobToolchainClosure) -> Bool {
   match run_shell_command_capture(command: rustc_version_command(rustc: concat(revision_job_tree_path(root: root), "/usr/local/bin/rustc")), transport: LocalExec) {
     ProcessOutputPresent { text: t } => {
@@ -121,12 +94,6 @@ fn revision_job_run_commands(commands: List<ArgvCommand>) -> Bool {
 type RevisionJobImageBuild
   = RevisionJobImageBuilt { image: String, sha256: NonEmptyStr }
   | RevisionJobImageRefused { reason: String }
-  // The pinned base carries tar but not git and no C toolchain (bright-moth-475's read of the pinned
-  // squashfs on srv1, 2026-10-15: no git, cc, gcc, ld, libc6-dev, xz or make, and a stripped dpkg
-  // database), while rustc on aarch64-unknown-linux-gnu links through cc and three locked crates
-  // (psm, stacker, ring) compile C in their build scripts. An image without that closure would pass a
-  // git/tar/cargo check and fail at the first guest build, so the build refuses here, naming the
-  // inputs, until the closure is supplied by S4b-3c -- never an interim hand-picked list.
   | RevisionJobImageToolchainClosureMissing { missing: List<String> }
 
 data revision_job_toolchain_closure_inputs: List<String> = ["git", "cc", "ld", "libc6-dev"]
@@ -171,17 +138,12 @@ fn revision_job_image_build(root: String, rust_dist_dir: String, closure: Revisi
   }
 }
 
-// THE BUILD CORE, run by the CI delivery (gunbc.revision_job_image_delivery revision_job_image_build_wet):
-// prepare the closure (receipt gate, per-deb digest and control fields) before the build touches the
-// tree, then build. Exit 0 only when the image was built and its SHA-256 written to <image>.sha256.
 fn revision_job_image_build_core(root: String, rust_dist_dir: String, store: String, debs: String) -> ProcessExit {
   match prepare_toolchain_closure(store: store, debs_dir: debs) {
     PinnedRowsUnproven { rows_digest: d, expected_receipt: r } =>
       exit_failure(reason: join(["revision_job_image: the pinned toolchain rows ", d, " are unproven; no receipt at ", r, " (prove_toolchain_rows writes it; revision_job_image_build_wet runs it first)"], ""))
     ToolchainClosureRefused { reasons: rs } => exit_failure(reason: concat("revision_job_image: the toolchain closure refused:\n", join(rs, "\n")))
     ToolchainClosurePrepared { closure: c } => match revision_job_image_build(root: root, rust_dist_dir: rust_dist_dir, closure: Present { value: c }) {
-      // The digest install verification is handed (verify_revision_job_image expected_sha256), beside
-      // the image it names.
       RevisionJobImageBuilt { image: i, sha256: d } =>
         if Filesystem.Write(path: concat(i, ".sha256"), content: concat(d as String, "\n")).success { ExitSuccess }
         else { exit_failure(reason: concat("revision_job_image: built, but the digest could not be written beside ", i)) }
@@ -190,8 +152,6 @@ fn revision_job_image_build_core(root: String, rust_dist_dir: String, store: Str
     }
   }
 }
-
-// ── installation, verified like the workspace image ────────────────────────────────────────────
 
 type VerifiedRevisionJobImage sole_constructor {
   identity: NonEmptyStr

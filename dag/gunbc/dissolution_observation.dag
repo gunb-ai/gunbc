@@ -35,32 +35,6 @@ import v2.std.decl_ref_resolution_host {
   DeclarationRefAmbiguous,
 }
 
-// THE POPULATION THE FOLD IS ANSWERED AGAINST, AND WHY IT USED TO BE EMPTY.
-//
-// `dissolution_census_report` folded the roster against `present_decls: []`. Under an
-// empty population no `DeclarationAppears` trigger can ever be found, so every bound row
-// reports Pending, `fired_still_present_count` is 0 BY CONSTRUCTION, and
-// `frontier_expiry_clean` — the census's headline assertion — could not fail. That is
-// not a weak check; it is a predicate with one reachable answer, reporting green over a
-// roster nothing had read. `std.dissolution` was a correct model with no observer.
-//
-// The population is the live tree, and the two trigger directions read it in
-// opposite ways: a forward trigger fires when its declaration is FOUND, a retirement
-// trigger when it is GONE. That symmetry is why a partial or wrong population is
-// dangerous rather than merely imprecise — it would mass-fire one direction while
-// mass-silencing the other — so nothing here answers a ref it could not resolve.
-//
-// THE POPULATION IS NOW KEYED, NOT SCANNED (gunbc.plans.interpreter_back_doors /
-// running-program-closure-is-compiler-generated). This module used to take its module census from
-// the host builtin `module_declaration_facts_live`, which walked every pool root and parsed
-// everything under them -- a whole-corpus read standing behind a question that only ever concerns
-// the modules the roster's OWN refs name. Each cited ref names its module; the module's path follows
-// from its name (the one-way name-to-path law, v2.compiler.source_authority); and that ONE file is
-// read through the compiler's own front end (v2.lens.module_graph module_declaration_readings). So
-// the population here is the reading of exactly those modules, and a module nobody cited is never
-// read. The three keyed outcomes are kept apart: READ answers the ref, NOT THERE is the only answer
-// that means retired, and UNREADABLE joins the UNDECIDED arms that make the census refuse -- a file
-// that could not be read or parsed never reads as a declaration having been retired.
 fn census_cited_module_names(refs: List<DeclarationRef>) -> List<String> {
   fold_list(
     xs: refs,
@@ -72,8 +46,6 @@ fn census_cited_module_names(refs: List<DeclarationRef>) -> List<String> {
   )
 }
 
-// The reading of every module the roster cites, taken ONCE for the whole census: one grammar
-// preparation, then one file per cited module.
 fn census_module_readings(rows: List<FrontierRow>) -> List<ModuleDeclarationReading> {
   module_declaration_readings(
     module_names: census_cited_module_names(
@@ -89,10 +61,6 @@ fn frontier_row_trigger_refs(row: FrontierRow) -> List<DeclarationRef> {
   }
 }
 
-// THE SUBJECT IS A CITATION TOO. frontier_row_well_formed checks a DeclSubject only for non-empty
-// strings, so a row whose subject names a declaration that is not in the tree passes it (a stale
-// symbol, gunbc.design_argument::single_authority). The same resolver that decides the trigger refs decides these, so a
-// subject ref gets one of the same four verdicts; a PathSubject names a file, not a declaration.
 fn frontier_row_subject_refs(row: FrontierRow) -> List<DeclarationRef> {
   match row.subject {
     DeclSubject { ref: r } => [r]
@@ -104,9 +72,6 @@ fn census_subject_refs(rows: List<FrontierRow>) -> List<DeclarationRef> {
   flat_map(rows, row => frontier_row_subject_refs(row: row))
 }
 
-// Only CensusRefAbsent is a stale subject. OutsideIndex and Ambiguous are UNDECIDED, which is not
-// stale; frontier_undecided_subject_refs reports them so the census refuses on them (gunbc.design_argument::fail_closed)
-// exactly as it does for the trigger refs, instead of passing a subject it could not resolve.
 fn frontier_stale_subject_refs(
   rows: List<FrontierRow>,
   facts: List<DeclFact>,
@@ -139,14 +104,6 @@ fn census_trigger_refs(rows: List<FrontierRow>) -> List<DeclarationRef> {
   flat_map(rows, row => frontier_row_trigger_refs(row: row))
 }
 
-// A MODULE THE DECLARATION INDEX DOES NOT COVER IS NOT A MODULE WHOSE DECLARATIONS ARE
-// GONE, and conflating the two is the whole hazard. `decl_facts` deliberately skips test
-// `.dag` files while `module_declaration_facts` still reports their modules, so a ref
-// into a witness module resolves as DeclarationAbsent for a reason that has nothing to
-// do with the tree. `std.decl_ref` already names this state
-// (`OutsideDeclIndexTestWitnessModule`); here it is DERIVED rather than pattern-matched
-// on a path convention — a module is outside the index exactly when the index carries no
-// declaration from its file at all.
 fn module_rel_path(module_path: String, readings: List<ModuleDeclarationReading>) -> String {
   match module_declaration_reading_for(readings: readings, module_name: module_path) {
     Present { value: ModuleDeclarationRead { fact: f } } => f.path
@@ -167,12 +124,6 @@ type CensusRefVerdict
   | CensusRefAmbiguous { ref: DeclarationRef }
   | CensusRefUnreadable { ref: DeclarationRef, cause: String }
 
-// THE READING DECIDES FIRST, THE RESOLVER SECOND. A module whose file could not be read, tokenized,
-// parsed or normalized is answered HERE, with the host's own cause, and never handed to the resolver:
-// the resolver has no arm for "unreadable", so it would answer ModuleAbsent and the fold would read an
-// I/O failure as a retirement -- the exact confusion the operator's ruling forbids. NOT THERE is the
-// only answer that means the declaration is gone; READ hands the resolver the module's own single fact,
-// which is the narrowed feed the resolution law was written to take.
 fn census_ref_verdict(
   ref: DeclarationRef,
   facts: List<DeclFact>,
@@ -226,8 +177,6 @@ fn census_ref_is_present(verdict: CensusRefVerdict) -> Bool {
   }
 }
 
-// UNREADABLE IS UNDECIDED, exactly as OutsideIndex and Ambiguous are: the census refuses rather than
-// answering a question the tree could not answer.
 fn census_ref_is_undecided(verdict: CensusRefVerdict) -> Bool {
   match verdict {
     CensusRefPresent { ref: _ } => false
@@ -257,10 +206,6 @@ fn census_ref_verdicts(
     |> map(ref => census_ref_verdict(ref: ref, facts: facts, readings: readings))
 }
 
-// The present population is the roster's OWN refs that resolved, so identity is exact —
-// no qualified-name reprojection stands between the resolver's answer and the fold's
-// `declaration_ref_eq`, and field grain is preserved because the resolver already
-// decided it.
 fn census_present_decls(verdicts: List<CensusRefVerdict>) -> List<DeclarationRef> {
   verdicts
     |> filter(v => census_ref_is_present(verdict: v))
@@ -273,10 +218,6 @@ fn census_undecided_refs(verdicts: List<CensusRefVerdict>) -> List<DeclarationRe
     |> map(v => census_ref_verdict_ref(verdict: v))
 }
 
-// THE FAILURE ARM REFUSES, IT DOES NOT WIDEN OR NARROW (gunbc.design_argument::fail_closed). A ref the resolver
-// could not decide is neither present nor absent, and answering it either way would
-// silently fire one trigger direction. The verdict carries the located refs so the
-// deficit is countable and prioritizable rather than absorbed.
 type DissolutionCensusVerdict
   = DissolutionCensusAnswered { report: FrontierExpiryReport }
   | DissolutionCensusRefused { undecided: List<DeclarationRef> }
@@ -299,4 +240,3 @@ fn dissolution_census_verdict_for(
     }
   }
 }
-

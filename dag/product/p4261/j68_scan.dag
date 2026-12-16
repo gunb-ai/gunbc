@@ -34,19 +34,6 @@ import product.p4261.readings {
   j68_capture_series_of, j68_chain_scans_of, p4261_j68_capture_series, p4261_j68_chain_scans,
 }
 
-// THE READ-ONLY SCAN OF J68: WHAT IT MAY SEND, WHAT IT PRINTS AND HOW THAT IS READ. J68 reads as the
-// JTAG header of U4, Intel's Cyclone 10 GX (product.p4261.readings j68_jtag_standing). Three facts are
-// kept apart here (gunbc.design_argument::single_authority): what the device answers to is Intel's
-// description of it (extdeps.electronic_component.intel_10cx085f672_boundary_scan); how a scan tool is
-// told to ask is the tool's (extdeps.tools.openocd); and which questions this bench asks is the policy
-// below. The operator's ruling of 2026-10-21 is the policy: the chain's identification and status
-// only, never a programming, erase or configuration instruction.
-
-// WHAT IS HELD FOR SCANNING A PART AND READING ITS CAPTURE: its boundary-scan description, the
-// programmable-logic specification its row carries if any, what its maker says a SAMPLE capture reads,
-// and the signals its maker says must be high for a boundary scan to read its pins. Each is the maker's,
-// from its own module; the dispatch from a part to them is this layer's, since the description's module
-// names the one component it is of and nothing else.
 type DescribedPart {
   description: BoundaryScanDescription
   logic: ProgrammableLogicSpecification?
@@ -72,12 +59,6 @@ fn described_part(row: ElectronicComponentRow) -> DescribedPart? {
   } else { Absent }
 }
 
-// THE PART THE DESIGN PUTS AT U4 ON A REVISION. The part is the reconstructed population's
-// (extdeps.nvidia.p4261.population), a transcription that still owes NVIDIA's bill of materials, so
-// this is what a chain on J68 is EXPECTED to answer as; the scan is what tests it, on each board it is
-// taken on. A board's own record is not asked: one carrier's marking reading says nothing about another
-// carrier, and the scan runs on whichever carrier is on the bench. Absent when the design has no single
-// part at U4 or that part has no description held.
 fn u4_part(revision: P4261AssemblyRevision) -> DescribedPart? {
   match p4261_position_at(positions: p4261_positions_of(revision: revision), verbatim: "U4") {
     Absent => Absent
@@ -99,17 +80,10 @@ fn u4_description(revision: P4261AssemblyRevision) -> BoundaryScanDescription? {
   }
 }
 
-// ── WHAT A CHAIN SCAN'S WORD SAYS ABOUT U4 ─────────────────────────────────────────────────────────
-
-// A reported word with its "0x" taken off, as a scan tool prints it either way.
 fn without_hex_prefix(reported: String) -> String {
   if starts_with(s: reported, prefix: "0x") || starts_with(s: reported, prefix: "0X") { substring(s: reported, start: 2, end: reported.length()) } else { reported }
 }
 
-// A header that answers a scan is a JTAG header (product.p4261.readings JtagHeaderStanding); whether
-// the device that answered is the part read at U4 is this, a second fact. A word that is not the
-// fitted part's is kept, never read as a near miss: an older copy of Intel's description carries a
-// different word for this device, and a chain may hold a device nobody has read on the board.
 type ChainDeviceStanding
   = NoChainScanTaken
   | FittedPartHasNoDescription
@@ -137,16 +111,10 @@ fn chain_device_standing(description: BoundaryScanDescription?, scans: List<Jtag
   }
 }
 
-// WHAT ONE BOARD'S CHAIN SCANS SAY ABOUT ITS U4. The description is the revision's; the scans are that
-// board's and no other's (product.p4261.readings j68_chain_scans_of). A scan taken on one carrier leaves
-// every other carrier at NoChainScanTaken, whatever its word.
 fn board_chain_device_standing(carrier: PhysicalAssetIdentity, revision: P4261AssemblyRevision, scans: List<JtagChainScan>) -> ChainDeviceStanding {
   chain_device_standing(description: u4_description(revision: revision), scans: j68_chain_scans_of(carrier: carrier, scans: scans))
 }
 
-// ── THE POLICY: WHICH INSTRUCTIONS THIS BENCH LOADS ────────────────────────────────────────────────
-
-// A step of the scan, each one instruction and the register it selects.
 type ScanStep
   = ReadIdentification
   | ReadUserCode
@@ -168,7 +136,6 @@ fn step_label(step: ScanStep) -> NonEmptyStr {
   }
 }
 
-// WHY AN INSTRUCTION IS NOT LOADED. Every arm is a refusal; none is a warning that lets the scan go on.
 type InstructionRefusal
   = NotInTheDescription { name: NonEmptyStr }
   | PrivateToTheMaker { name: NonEmptyStr }
@@ -200,10 +167,6 @@ fn single_pattern_value(i: TapInstruction) -> Int? {
   }
 }
 
-// AN INSTRUCTION IS LOADED ONLY IF THE DEVICE KEEPS ITS PINS UNDER IT. The description must hold it; it
-// must not be the maker's private name; the standard must say the device keeps its pins (an
-// instruction the standard does not define is refused for that, whatever a maker's handbook says of
-// it); it must have one pattern; and that pattern must not be one of the private patterns.
 fn admit_instruction(d: BoundaryScanDescription, name: NonEmptyStr) -> InstructionAdmission {
   if instruction_is_private(d: d, name: name as String) { InstructionRefused { why: PrivateToTheMaker { name: name } } }
   else {
@@ -223,12 +186,6 @@ fn admit_instruction(d: BoundaryScanDescription, name: NonEmptyStr) -> Instructi
   }
 }
 
-// THE INSTRUCTION THE TOOL'S START-UP LEAVES LOADED IS ADMITTED LIKE ANY OTHER. Start-up fills the
-// instruction path with ones before a script's first line can look at what answered
-// (extdeps.tools.openocd). The policy therefore names the instruction this description gives that code
-// and puts it to the same rule as the steps it selects itself: for this part it is BYPASS, under which
-// the device keeps its pins. A description with no all-ones instruction, or one that gives the code to
-// an instruction the rule refuses, gets no script at all.
 fn examination_admission(d: BoundaryScanDescription) -> InstructionAdmission {
   match all_ones_instruction(d: d) {
     Absent => InstructionRefused { why: NotInTheDescription { name: "the all-ones code" } }
@@ -244,8 +201,6 @@ fn step_register_bits(d: BoundaryScanDescription, step: ScanStep) -> Int {
   }
 }
 
-// ── THE SCRIPT THE OPERATOR RUNS ───────────────────────────────────────────────────────────────────
-
 type ScanScript
   = ScriptLines { lines: List<String> }
   | ScriptRefused { why: InstructionRefusal }
@@ -256,13 +211,6 @@ type ScanScript
 
 data j68_chip: NonEmptyStr = "c10gx"
 
-// THE TAP IS DECLARED AT THE TOOL'S LONGEST REGISTER AND NOT THE DEVICE'S, ON PURPOSE. Declared at the
-// device's ten bits, start-up shifts twelve ones: BYPASS in this device, and an unknown code in a chain
-// whose instruction path is longer, which is exactly the chain this bench has not yet ruled out.
-// Declared at the tool's sixty it shifts sixty-two: all ones, the standard's BYPASS, in every register
-// of any chain up to that length, whether or not anything was identified. The device keeps the last
-// bits shifted in, so each instruction a step selects rides in the top bits of the number
-// (extdeps.tools.openocd openocd_irscan_within).
 data j68_declared_instruction_bits: Nat = openocd_longest_instruction_bits
 
 fn step_lines(d: BoundaryScanDescription, step: ScanStep, value: Int) -> List<String> {
@@ -272,7 +220,6 @@ fn step_lines(d: BoundaryScanDescription, step: ScanStep, value: Int) -> List<St
   }
 }
 
-// One step planned: its lines, or why its instruction is not loaded.
 type StepPlan
   = StepPlanned { lines: List<String> }
   | StepRefused { why: InstructionRefusal }
@@ -298,13 +245,6 @@ fn plan_lines(plans: List<StepPlan>) -> List<String> {
   })
 }
 
-// THE SCRIPT FOR A LIST OF STEPS. It stops unless the tool is the version whose start-up was read,
-// declares one TAP with the identification word expected and the tool's longest register, lets start-up
-// examine the chain, stops if the word found is not that word, prints the word, and only then selects an
-// instruction of its own. What the script guarantees is bounded by what it controls: the steps are the
-// only instructions IT selects, and the one start-up leaves loaded is admitted above. One refused step
-// refuses the whole script: a script that ran the admitted steps and dropped the refused one would look
-// like the scan that was asked for.
 fn scan_script(d: BoundaryScanDescription, steps: List<ScanStep>) -> ScanScript {
   match identification_word(id: d.identification) {
     Absent => ScriptHasNoIdentification
@@ -332,17 +272,10 @@ fn scan_script(d: BoundaryScanDescription, steps: List<ScanStep>) -> ScanScript 
   }
 }
 
-// THE FIRST RUNG: no step at all. The script declares the device, lets start-up examine the chain,
-// prints the word found and stops. It selects no instruction of its own; start-up leaves the all-ones
-// code in the chain, which is this description's BYPASS.
 data j68_identify_steps: List<ScanStep> = []
 
-// The second rung, the whole read-only scan: identification, user code, then the pins.
 data j68_read_only_steps: List<ScanStep> = [ReadIdentification, ReadUserCode, SampleThePins]
 
-// THE SCRIPT AS A FILE THE OPERATOR HANDS TO THE SCAN TOOL, for U4 on revision E1. Nothing is written
-// when the design holds no described part there, when the description's identification does not
-// parse, or when any step is refused: a partial script is not written.
 fn write_script(path: NonEmptyStr, script: ScanScript) -> ProcessExit {
   match script {
     ScriptLines { lines } => write_lines(path: path, lines: lines)
@@ -361,10 +294,6 @@ fn write_j68_identify_script(path: NonEmptyStr) -> ProcessExit {
   }
 }
 
-// THE SECOND RUNG IS WRITTEN ONLY FOR A BOARD WHOSE FIRST RUNG IS ON RECORD. It is its own sitting: the
-// first rung's word is recorded against the carrier it was read on (product.p4261.readings
-// p4261_j68_chain_scans), and only a board whose scans name the fitted part gets the script that
-// selects instructions. A scan on another carrier does not unlock it.
 fn read_only_script_for(carrier: PhysicalAssetIdentity, revision: P4261AssemblyRevision, scans: List<JtagChainScan>) -> ScanScript {
   match board_chain_device_standing(carrier: carrier, revision: revision, scans: scans) {
     ChainNamesTheFittedPart => match u4_description(revision: revision) {
@@ -377,7 +306,6 @@ fn read_only_script_for(carrier: PhysicalAssetIdentity, revision: P4261AssemblyR
   }
 }
 
-// For the carrier named as the record names it (for example p4261-e1-c), on revision E1.
 fn write_j68_read_only_script(carrier: NonEmptyStr, path: NonEmptyStr) -> ProcessExit {
   match filter(p4261_j68_chain_scans, s => (s.carrier as String) == (carrier as String)).first() {
     Absent => write_script(path: path, script: ScriptBoardNotIdentified)
@@ -385,15 +313,10 @@ fn write_j68_read_only_script(carrier: NonEmptyStr, path: NonEmptyStr) -> Proces
   }
 }
 
-// ── READING WHAT THE SCRIPT PRINTS ─────────────────────────────────────────────────────────────────
-
-// A boundary capture as the script prints it after its SAMPLE label: one field per word.
 fn read_sample(d: BoundaryScanDescription, fields: List<String>) -> Optional<List<CellReading>> {
   read_capture(d: d, fields: fields, field_digits: openocd_field_hex_digits)
 }
 
-// The words of a SAMPLE line as the operator pastes it: the fields, with the label and any blank runs
-// between them dropped.
 fn sample_fields(pasted: String) -> List<String> {
   filter(split(s: trim(s: pasted), delimiter: " "), w => w != "" && w != "SAMPLE")
 }
@@ -416,7 +339,6 @@ fn observation_line(d: BoundaryScanDescription, o: PinObservation) -> String {
   }
 }
 
-// The level a capture holds at a port's input or observe-only cell.
 fn level_at(observations: List<PinObservation>, port: String) -> Bool? {
   flat_map(observations, o => match o {
     PinLevel { port: p, level } => if (p as String) == port { [level] } else { [] }
@@ -445,9 +367,6 @@ fn power_on_reset_text(delay: PowerOnResetDelay) -> String {
   }
 }
 
-// THE MODE-SELECT STRAPS AS THE CAPTURE HOLDS THEM, read by the maker's table: the scheme the device
-// looks for its configuration in at power-up. A pattern the table does not list is said to be one, and a
-// capture missing a level at any strap pin names no pattern.
 fn mode_select_line(logic: ProgrammableLogicSpecification?, observations: List<PinObservation>) -> String {
   match logic {
     Absent => "mode select: the part's row carries no programmable-logic specification"
@@ -472,8 +391,6 @@ fn mode_select_line(logic: ProgrammableLogicSpecification?, observations: List<P
   }
 }
 
-// THE PULL-UP STRAP AS THE CAPTURE HOLDS IT: whether the device's user pins sit on weak pull-ups before
-// and during configuration.
 fn pull_up_line(logic: ProgrammableLogicSpecification?, observations: List<PinObservation>) -> String {
   match logic {
     Absent => "user pins before configuration: the part's row carries no programmable-logic specification"
@@ -492,8 +409,6 @@ fn has_a_cell(d: BoundaryScanDescription, port: String) -> Bool {
   any(d.cells, c => match c.port { Present { value: p } => (p as String) == port, Absent => false })
 }
 
-// WHEN A CAPTURE IS A READING AT ALL. The maker names the signals that must be high for a boundary scan
-// to read the device's pins; where none of them has a cell, a capture cannot show that they were.
 fn precondition_line(part: DescribedPart) -> String {
   if count(part.scan_needs_high) == 0 { "the maker names no signal that must be high for a boundary scan to read the pins" }
   else {
@@ -508,11 +423,6 @@ fn left_out_line(captured: List<PinObservation>, kept: List<PinObservation>) -> 
   join(["left out: ", to_string(count(captured) - count(kept)), " cells at the IEEE 1149.6 ports, which the maker says SAMPLE does not read"], "")
 }
 
-// WHAT ONE CAPTURE SAYS, AS LINES: when it is a reading, what the mode-select and pull-up straps hold,
-// how many output drivers it shows switched on and which, what was left out, then every port's line in
-// cell order. A driver switched on is the device presenting a value to that pin; none switched on
-// anywhere is what a device with no design loaded shows, and is not by itself proof of one. The ports
-// the maker says SAMPLE does not read are left out of every count and line: their bits are not readings.
 fn sample_report(part: DescribedPart, readings: List<CellReading>) -> List<String> {
   let captured = pin_observations(readings: readings)
   let observations = sampled_observations(d: part.description, coverage: part.sample_coverage, observations: captured)
@@ -534,8 +444,6 @@ fn write_lines(path: NonEmptyStr, lines: List<String>) -> ProcessExit {
   if written.success { ExitSuccess } else { exit_failure(reason: written.error) }
 }
 
-// READ ONE PASTED SAMPLE LINE INTO A REPORT FILE, for U4 on revision E1. A line that does not read as a
-// capture of this device writes nothing.
 fn write_j68_sample_report(sample: NonEmptyStr, path: NonEmptyStr) -> ProcessExit {
   match u4_part(revision: p4261_e1) {
     Absent => exit_failure(reason: "the design holds no described part at U4 on revision E1")
@@ -550,11 +458,6 @@ fn moved_line(d: BoundaryScanDescription, port: NonEmptyStr) -> String {
   join([port as String, " ball ", balls_text(d: d, port: port)], "")
 }
 
-// WHAT DIFFERS BETWEEN TWO CAPTURES OF ONE DEVICE, as lines: the pins whose level moved, then the outputs
-// whose driven value or driver state changed, one port per line with its ball. That is what follows a
-// switch pole, a header bridge or a forced node when only that was changed between them, or a design
-// that is running when nothing was. The ports the maker says SAMPLE does not read are left out. Absent
-// when the two do not pair.
 fn sample_difference(part: DescribedPart, first: List<CellReading>, second: List<CellReading>) -> Optional<List<String>> {
   let all_before = pin_observations(readings: first)
   let before = sampled_observations(d: part.description, coverage: part.sample_coverage, observations: all_before)
@@ -571,7 +474,6 @@ fn sample_difference(part: DescribedPart, first: List<CellReading>, second: List
   }
 }
 
-// THE DIFFERENCE BETWEEN TWO PASTED SAMPLE LINES, INTO A FILE, for U4 on revision E1.
 fn write_j68_sample_difference(before: NonEmptyStr, after: NonEmptyStr, path: NonEmptyStr) -> ProcessExit {
   match u4_part(revision: p4261_e1) {
     Absent => exit_failure(reason: "the design holds no described part at U4 on revision E1")
@@ -588,29 +490,10 @@ fn write_j68_sample_difference(before: NonEmptyStr, after: NonEmptyStr, path: No
   }
 }
 
-// ── WHAT A SERIES OF CAPTURES SAYS ABOUT U4'S DESIGN ───────────────────────────────────────────────
-
-// A USER PIN, BY ITS CELLS. Intel's handbook gives a user I/O pin a boundary cell that captures its
-// output, its output enable and its input (section 9.6.1, Table 93), so in a capture it has an input
-// cell and a three-state output cell. No dedicated pin of this description has both: the flash selects
-// have no input cell, the mode-select and pull-up straps no output cell, and the dedicated
-// bidirectional configuration pins no cell at all.
 fn user_pin(part: DescribedPart, port: String) -> Bool {
   bidirectional_port(d: part.description, port: port)
 }
 
-// WHAT A SERIES OF CAPTURES SAYS ABOUT U4'S DESIGN. Intel's handbook: the user I/O pins are tied to
-// weak pull-ups until the device is configured, and once initialization completes "your design starts
-// executing. The user I/O pins then function as specified by your design." So a user pin's driver
-// switched on is a design driving it, and a driven value or user-pin level that differs between captures
-// taken with nothing changed on the board is that design running. Neither reads nCONFIG, nSTATUS or
-// CONF_DONE, which have no cell: configuration done is not read, only what follows it. And every standing
-// read from capture contents holds only if the signals the maker names were high when the captures were
-// taken (a boundary scan reads the pins only then), which the captures cannot show; that condition
-// travels with the standing as `holds_if_high`, so no consumer reads the standing without it. A series with a
-// control changed between its captures shows a response, not activity; a series that does not read,
-// whose captures disagree on the word or the user code, or that has fewer than two captures, says
-// nothing about activity.
 type U4DesignStanding
   = UserDesignActivityObserved { user_drivers_on: Nat, moved: List<NonEmptyStr>, holds_if_high: List<NonEmptyStr> }
   | UserDriversOnNothingMoved { user_drivers_on: Nat, holds_if_high: List<NonEmptyStr> }
@@ -639,7 +522,6 @@ fn present_or_none(ports: Optional<List<NonEmptyStr>>) -> List<NonEmptyStr> {
   }
 }
 
-// The user ports whose level or driven value differs between two captures, levels first.
 fn user_ports_differing(part: DescribedPart, first: List<CellReading>, second: List<CellReading>) -> List<NonEmptyStr> {
   let before = user_observations(part: part, readings: first)
   let after = user_observations(part: part, readings: second)
@@ -667,8 +549,6 @@ fn one_user_code(captures: List<BoundaryCapture>) -> Bool {
   }
 }
 
-// One series, read: every capture against U4's description, then the user ports that moved between
-// consecutive captures, first seen first.
 fn series_design_standing(part: DescribedPart, series: BoundaryCaptureSeries) -> U4DesignStanding {
   match series.between {
     OneControlChanged { control } => SeriesShowsAResponse { control: control }
@@ -693,8 +573,6 @@ fn series_design_standing(part: DescribedPart, series: BoundaryCaptureSeries) ->
   }
 }
 
-// WHAT THE RECORD SAYS ABOUT U4'S DESIGN ON ONE CARRIER: its first capture series, read. Another
-// carrier's captures say nothing about this one.
 fn u4_design_standing(carrier: PhysicalAssetIdentity, revision: P4261AssemblyRevision, series: List<BoundaryCaptureSeries>) -> U4DesignStanding {
   match u4_part(revision: revision) {
     Absent => SeriesNotRead { why: "the design holds no described part at U4 on this revision" }
@@ -705,7 +583,6 @@ fn u4_design_standing(carrier: PhysicalAssetIdentity, revision: P4261AssemblyRev
   }
 }
 
-// The condition a standing read from capture contents holds under, as text.
 fn holds_if_text(signals: List<NonEmptyStr>) -> String {
   if count(signals) == 0 { "" }
   else { join(["; this holds only if ", join(map(signals, s => s as String), " and "), " were high when the captures were taken, which they cannot show"], "") }
@@ -726,7 +603,6 @@ fn design_standing_text(s: U4DesignStanding) -> String {
   }
 }
 
-// WHAT THE RECORD SAYS ABOUT U4'S DESIGN ON ONE CARRIER, INTO A FILE, for revision E1.
 fn write_j68_design_standing(carrier: NonEmptyStr, path: NonEmptyStr) -> ProcessExit {
   match filter(p4261_j68_capture_series, s => (s.carrier as String) == (carrier as String)).first() {
     Absent => write_lines(path: path, lines: [design_standing_text(s: NoCaptureSeries)])

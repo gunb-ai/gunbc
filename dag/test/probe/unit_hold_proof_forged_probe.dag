@@ -4,14 +4,6 @@ import gunbc.host.boot_attempt {
   MediaAttachNotAttempted,
 }
 
-// THIS MODULE MUST NOT RESOLVE. Each function is one way to reach a Mt. Collins BMC write without
-// holding the unit, and each must refuse at compile time
-// (test.claim.machine_intake.mtcollins1_unit_hold_forged_probe_witness enrolls the refusals):
-//   - a UnitHoldProof authored outside the hold module: SoleConstructorViolation at the literal;
-//   - a call to each admit_callers-sealed write from outside its admitted callers:
-//     ConstructorCallAdmissionRefused, keyed by the callee's name;
-//   - THE SKIP-THE-HOLD MUTATION: the hold-owning boot path refuses any caller but
-//     mtcollins1_boot_wet_on_srv1, and the actuation and the acquire refuse any caller outside their roots.
 import std.types { NonEmptyStr, String }
 import std.algebra { FreeSemigroup }
 import std.durable_compare_and_set { cas_generation_first }
@@ -45,9 +37,6 @@ import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_access_ob
 import extdeps.bmc.capability { BmcFirmwareReleaseCapabilityRow }
 import extdeps.bmc.megarac { megarac_firmware_0_45_3 }
 
-// The subject a forged proof names is a parameter: an AdmittedUnitHoldSubject cannot be authored here
-// either (test.claim.host.managed_host_unit_hold_forged_probe_witness pins that), and none of these
-// functions is ever called -- each is refused where it is written.
 fn forged_proof(s: AdmittedUnitHoldSubject) -> UnitHoldProof {
   UnitHoldProof {
     subject: s,
@@ -67,11 +56,6 @@ fn attach_through_the_wrapper_from_outside(s: AdmittedUnitHoldSubject, b: Admitt
 }
 
 fn power_cycle_through_the_generic_handoff_from_outside() -> String {
-  // THE ROW PARAMETER IS THE SHAPE THE FORGER MUST NOW PRODUCE. The seal is the roster on the mint,
-  // not this parameter -- forging the row only proves the row cannot be conjured from nothing: it is
-  // demanded, and every legitimate path hands it over from the admitted subject. This probe stays a
-  // resolve-checked forgery (it lives in a rostered probe module), with an empty row: no capability is
-  // being exercised here, the CALL is the forgery.
   let _x = oob_boot_handoff(
     observation: mtcollins1_access_observation, username: "admin", password_file: "/tmp/pw",
     selection: uefi_once_boot_selection(device: IpmiBootCdrom),
@@ -112,8 +96,6 @@ fn bundle_chassis_read_from_outside_the_hold() -> String {
   ""
 }
 
-// THE GATED HANDOFF IS SEALED TO THE ACTUATION: an outside caller cannot reach the boot-device and
-// power handoff even with a media record in hand.
 fn observe_presentation_from_outside(s: AdmittedUnitHoldSubject) -> String {
   let _x = megarac_observe_boot_presentation(proof: forged_proof(s: s), image_name: "x.iso", share: mtcollins1_media_share, password_file: "/tmp/pw", attempt: "forged", look: "outside", admitted_route: none)
   ""
@@ -129,8 +111,6 @@ fn attach_through_the_generic_megarac_route_from_outside() -> String {
   ""
 }
 
-// A toolchain resolution for the forged calls below: they are refused at admission, before any of it
-// is consulted, so its value only has to be well-formed.
 fn forged_toolchain() -> RunnerBrowserToolchainResolution {
   BrowserToolchainUnresolved { cause: "forged" }
 }
@@ -140,8 +120,6 @@ fn boot_the_hold_owning_path_from_outside(b: AdmittedBootSubject) -> String {
   ""
 }
 
-// THE PARAMETERIZED ENTRY IS SEALED: an arbitrary medium reaches the boot only through the wet wrapper
-// or the matrix world.
 fn boot_an_arbitrary_medium_from_outside(m: BootMedium) -> String {
   let _x = mtcollins1_boot_on_srv1_resolving_toolchain(medium: m, resolve_toolchain: fn() { forged_toolchain() })
   ""
@@ -157,27 +135,16 @@ fn acquire_the_unit_hold_from_outside_its_roots(s: AdmittedUnitHoldSubject) -> S
   ""
 }
 
-// THE CONTROLLER COLD RESET IS REACHABLE ONLY THROUGH ITS HOLD-ACQUIRING ENTRY (side chat on gunbc#16529, F3).
-// The held sequence is sealed to mtcollins1_bmc_cold_reset_wet_admitted, which acquires the hold, and the one write is
-// sealed to the held sequence. Each call below reaches McResetCold without acquiring the hold, and each is
-// refused at compile time, before any controller is touched.
 fn cold_reset_the_held_sequence_with_a_forged_proof_from_outside(s: AdmittedUnitHoldSubject) -> String {
   let _x = mtcollins1_bmc_cold_reset_held(proof: forged_proof(s: s), host: operator_host_mtcollins1, bmc_host: "10.0.0.1" as NonEmptyStr, username: "forger" as NonEmptyStr, password_file: "/tmp/pw" as NonEmptyStr, cipher_suite: none)
   ""
 }
 
-// THE ROUTE UNDER A SUPPLIED BUDGET IS NOT A SECOND ENTRY (merry-fox-82 msg_25b8afcf on gunb-ai/gunbc#16668):
-// mtcollins1_bmc_cold_reset_wet_admitted takes its budget admission as an argument, so a caller handing it an
-// admitted budget would run the watch the production admission refuses. Its seal admits only the entry and the
-// acceptance matrix's runner; this call, from anywhere else, is refused at compile time.
 fn cold_reset_route_under_a_supplied_admitted_budget_from_outside() -> String {
   let _x = mtcollins1_bmc_cold_reset_wet_admitted(budget: BudgetAdmitted { minutes: minute(count: 67), coverage: CoveredByIntroduction { introduced: BudgetIntroduction { minutes: minute(count: 67), carried_by: "forger" } } })
   ""
 }
 
-// A SIGN-OFF CANNOT BE MINTED BY THE BUDGET THAT WANTS IT (merry-fox-82 msg_32aa04b6 on gunb-ai/gunbc#16668, F1): a
-// grant is written only in gunbc.ci.ci_budget_raise, so this one -- an unrelated ruling dressed as a raise of the
-// cold-reset step past its signed 67, which would admit that larger budget -- is refused at the literal.
 fn forged_cold_reset_step_budget_grant() -> BudgetRaiseGrant {
   BudgetRaiseGrant {
     ruling: serve_entry_verdict_step_raised_to_45_minutes,

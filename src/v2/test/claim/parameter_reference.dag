@@ -33,17 +33,6 @@ import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A NAMED FN'S PARAMETER IS A PATH-KEYED REFERENCE; EVERY OTHER VALUE BINDER IS A LEXICAL REFERENCE.
-// v2.compiler.resolve builds a ParameterFrame over the domain of an Arrow the containment walk reaches
-// (resolve_arrow_node_in) and mints each reference it answers as parameter_reference_node over
-// <fn path>.<label>, verified against the symbol index (resolve_frame_bound_reference). A `let`,
-// match-arm or lambda frame is Lexical: a reference it answers is minted as lexical_reference_node and
-// the binder that answered it is recorded in ResolvedTree.occurrence_resolutions (rows L1-L5). ROUTE: rows (1)-(3) are
-// source text through assemble_program_from_ingest, lowering and resolve for real, and they assert
-// the ROUTE -- which carrier each reference arrives as -- not only acceptance. Rows (4)-(6) supply the
-// carrier at one interface each (resolve's frame arm, eval, reference_closure); (1) is their
-// inhabitance claim that resolve really emits it.
-
 data pr_artifact: Artifact = Artifact {
   kind: SourceFile,
   id: ^parameter_reference_artifact,
@@ -66,14 +55,8 @@ fn pr_assemble(src: String) -> Outcome<ResolvedTree> {
   )
 }
 
-// ONE PROGRAM, EVERY ROUTE CASE, ONE FRONT END. Each route row asks a different question of the SAME
-// resolved program, so the program is resolved once by a nullary producer the floor serves warm
-// (v2.workflow.floor_pure_producer_share), and each row reads only the portable values it inspects:
-// the parameter-reference paths, and the grounded and declared types at two paths.
 data pr_program_source: String = "module p\n\nfn positive(x: Int) -> Bool { true }\n\ntype Pos = Int where positive\n\nfn f(x: Pos) -> Pos {\n  x\n}\n\nfn g(x: Int) -> Int {\n  x\n}\n\nfn h(x: Int) -> Int {\n  let z = 1\n  z\n}\n\nfn k(a: Int) -> fn(Int) -> Int {\n  fn(y) { y }\n}\n"
 
-// Every parameter-reference path in the resolved program, in walk order; a refused program answers
-// Absent, which no row reads as "no parameter references".
 fn pr_program_parameter_paths() -> Optional<FreeMonoid<QualifiedName>> {
   match pr_assemble(src: pr_program_source) {
     Rejected { diagnostics: _ } => Absent
@@ -102,9 +85,6 @@ fn pr_paths_contain(paths: FreeMonoid<QualifiedName>, path: QualifiedName) -> Bo
   fold(paths, init: false, f: fn(acc, q) { acc || (q == path) })
 }
 
-// (1) BESIDE fn positive(x: Int), `x` IN fn f(x: Pos) AND fn g(x: Int) ARE EACH FN'S OWN PARAMETER, BY
-// PATH. positive's body does not mention x, so no p.positive.x appears -- the scope search this
-// replaces walked the tree for the first Arrow naming `x`.
 test fn pr_named_fn_parameter_is_a_parameter_reference_holds() -> Bool {
   pr_paths_hold(pred: fn(paths) {
     pr_paths_contain(paths: paths, path: pr_qn(dotted: "p.f.x"))
@@ -113,16 +93,8 @@ test fn pr_named_fn_parameter_is_a_parameter_reference_holds() -> Bool {
   })
 }
 
-// (2) A `let` NAMED LIKE A PARAMETER REFUSES, AT THE BINDER, BY REASON. A value binder may not hide an
-// enclosing binder (v2.compiler.resolve admit_value_binders, the value-shadowing ruling), so the question
-// this row first asked -- which frame answers a let that shadows a parameter -- has no accepted program to
-// ask it of. Its own source keeps that refusal out of the shared program every other row reads; h there
-// binds `z`, and its body reference is the lexical one (L1). Asserted by reason, so a program refused for
-// an unrelated cause cannot satisfy it.
 data pr_let_shadowing_source: String = "module p\n\nfn h(x: Int) -> Int {\n  let x = 1\n  x\n}\n"
 
-// The front end runs once, in a nullary producer the floor serves WARM (v2.workflow.floor_pure_producer_share),
-// and the row reads the decided reason: one front end is more than one claim's budget.
 fn pr_let_shadowing_reason() -> Symbol {
   match pr_assemble(src: pr_let_shadowing_source) {
     Accepted { value: _, diagnostics: _ } => ^pr_accepted
@@ -134,8 +106,6 @@ test fn pr_let_shadowing_a_parameter_refuses_holds() -> Bool {
   pr_let_shadowing_reason() == ^resolve_reason_binder_hides_visible_value
 }
 
-// (3) A LAMBDA'S PARAMETER STAYS ON THE LEXICAL ROUTE. Its Arrow is met below k's body, so its frame is
-// Lexical and resolve mints nothing under k (the declared frontier on v2.compiler.resolve FrameKind).
 test fn pr_lambda_parameter_binds_lexically_holds() -> Bool {
   pr_paths_hold(pred: fn(paths) {
     !pr_paths_contain(paths: paths, path: pr_qn(dotted: "p.k.y"))
@@ -143,8 +113,6 @@ test fn pr_lambda_parameter_binds_lexically_holds() -> Bool {
   })
 }
 
-// THE LEXICAL ROUTE, ON THE SAME PROGRAM. Every lexical reference resolve minted, with the binding it
-// recorded for it, read back through the reference's own occurrence; a refused program answers Absent.
 type PrLexicalRead {
   label: Symbol
   binding: Optional<LexicalBinding>
@@ -180,9 +148,6 @@ fn pr_site_is_minted(site: NodeOccurrenceIdentity) -> Bool {
   }
 }
 
-// (L1) h's body `z` IS A LEXICAL REFERENCE ANSWERED BY THE `let`, recorded with the let binder's minted
-// site and no declared type. Before the lexical carrier it was a bare atom and nothing recorded which
-// binder answered it, so this row reads Absent.
 test fn pr_let_reference_is_lexical_with_recorded_binder_holds() -> Bool {
   match pr_program_lexical_reads() {
     Absent => false
@@ -203,8 +168,6 @@ test fn pr_let_reference_is_lexical_with_recorded_binder_holds() -> Bool {
   }
 }
 
-// (L2) k's lambda body `y` IS A LEXICAL REFERENCE WHOSE RECORDED BINDING CARRIES THE DOMAIN'S DECLARED
-// TYPE, sited at the lambda's Arrow.
 test fn pr_lambda_reference_is_lexical_with_declared_type_holds() -> Bool {
   match pr_program_lexical_reads() {
     Absent => false
@@ -226,8 +189,6 @@ test fn pr_lambda_reference_is_lexical_with_declared_type_holds() -> Bool {
   }
 }
 
-// (L3) INFER GROUNDS THE LAMBDA'S `y` AS EXACTLY THE DECLARED TYPE RESOLVE RECORDED, read through the
-// binding and never through a scope search (the search this replaced is deleted).
 fn pr_lambda_grounding_matches_recorded() -> Bool {
   match pr_assemble(src: pr_program_source) {
     Rejected { diagnostics: _ } => false
@@ -269,10 +230,6 @@ test fn pr_lambda_reference_grounds_through_recorded_binding_holds() -> Bool {
   pr_lambda_grounding_matches_recorded()
 }
 
-// (4) A PARAMETER FRAME WHOSE PATH THE INDEX DOES NOT HOLD REFUSES AT RESOLVE, never falls back to the
-// bare atom. The frame is supplied (ParameterFrame over m.f, index empty), which is exactly the
-// disagreement between resolve's containment position and the fill that the refusal guards; the
-// Lexical twin over the same name accepts, so the red is the kind, not the name.
 data pr_binder_site: NodeOccurrenceIdentity = OccurrenceMinted { id: OccurrenceId { value: 41 } }
 
 data pr_lexical_binders: Map<Symbol, LexicalBinding> = map_insert(empty_map(), ^pr_x, LexicalBinding { binder_site: pr_binder_site, standing: LexicalUntyped })
@@ -321,10 +278,6 @@ test fn pr_unindexed_parameter_path_refuses_at_resolve_holds() -> Bool {
 
 data pr_x_atom_minted: Node = Node { kind: TypeNode { connective: Atom { identity: ^pr_x } }, children: [], occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 42 } } }
 
-// (L4) A LEXICAL REFERENCE NEEDS A KEY, AND A TYPE PARAMETER STAYS A BARE ATOM. The same Lexical frame
-// over an atom with NO minted occurrence refuses resolve_reason_lexical_reference_unkeyed, because no
-// consumer could read its binding back; the minted twin above accepts, so the red is the key. A
-// TypeParameterFrame answers the same name with the bare atom (how infer recognizes a type variable).
 test fn pr_unkeyed_lexical_reference_refuses_and_type_parameter_stays_atom_holds() -> Bool {
   let refused = match resolve_node(ctx: pr_ctx(kind: LexicalFrame { binders: pr_lexical_binders }), n: pr_x_atom) {
     Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == ^resolve_reason_lexical_reference_unkeyed
@@ -337,9 +290,6 @@ test fn pr_unkeyed_lexical_reference_refuses_and_type_parameter_stays_atom_holds
   refused && type_param_atom
 }
 
-// (L5) EVAL READS A LEXICAL REFERENCE BY LABEL, AND A MISS IS A REFUSAL, NEVER A LITERAL. With an empty
-// environment the bare atom `x` would be allocated as a literal; the lexical reference to it is a name,
-// so it refuses runtime_binding_lookup_miss located at the reference.
 test fn pr_eval_lexical_reference_miss_refuses_holds() -> Bool {
   let reference = lexical_reference_node(label: ^pr_x, occurrence_id: OccurrenceSynthetic)
   match eval_with_context(
@@ -356,10 +306,6 @@ test fn pr_eval_lexical_reference_miss_refuses_holds() -> Bool {
   }
 }
 
-// (5) EVAL REFUSES A PARAMETER REFERENCE, TYPED AND LOCATED, AND DOES NOT KEY IT BY ITS LEAF. The
-// environment binds the leaf `x`; a fall back to the old label keying would find it and answer. The
-// refusal stands until gunbc#12506's named-call route evaluates a declared fn body over resolver
-// output (the declared frontier on v2.compiler.eval eval_type_node_atom).
 fn pr_facts_lookup(key: Node) -> Optional<InferredFacts> {
   optional_present(value: claim_inferred_facts_from_nodes(
     resolved: key,
@@ -384,9 +330,6 @@ test fn pr_eval_refuses_a_parameter_reference_holds() -> Bool {
   }
 }
 
-// (6) A PARAMETER REFERENCE DEMANDS NO MODULE OF THE REFERENCE CLOSURE; a declaration reference beside it
-// does. Under a roster holding no member the parameter reference is owned vacuously and the declaration
-// reference names a path no member owns, so the two differ only in their marker and the red is the kind.
 fn pr_ownership_is_owned(ownership: ReferenceOwnership) -> Bool {
   match ownership {
     ReferencesOwned => true
@@ -402,7 +345,6 @@ test fn pr_parameter_reference_pulls_no_module_holds() -> Bool {
     && (pr_ownership_is_owned(ownership: reference_closure_ownership(resolved: declaration, import_targets: Empty, roster: no_members)) == false)
 }
 
-// (7) THE TWO MARKERS NEVER READ AS EACH OTHER: one path, two carriers, two readers.
 test fn pr_parameter_and_declaration_markers_are_disjoint_holds() -> Bool {
   let path = pr_qn(dotted: "q.f.x")
   let parameter = parameter_reference_node(qn: path, occurrence_id: OccurrenceSynthetic)
@@ -414,9 +356,6 @@ test fn pr_parameter_and_declaration_markers_are_disjoint_holds() -> Bool {
 }
 
 
-// (8) THE GROUNDING, THROUGH THE INDEX: `x` in fn f(x: Pos) grounds as exactly the resolved declared
-// type the index holds at p.f.x, `x` in fn g(x: Int) as the one at p.g.x, and the two differ -- the
-// unscoped walk once answered positive's Int for f. Real ingest, resolve and infer, once, served warm.
 type PrGrounding {
   f_grounded: Optional<Node>
   g_grounded: Optional<Node>
@@ -470,14 +409,8 @@ test fn pr_parameter_grounds_through_the_index_holds() -> Bool {
   }
 }
 
-// (C) AN ORDINARY NAMED CALL WITH A POSITIONAL DEFICIT STILL REFUSES. The where-predicate frontier
-// (v2.compiler.infer infer_where_predicate_set_edge) leaves only predicate calls unjudged; this is the
-// discriminating control that the frontier did not widen to every named call. Asserted by reason, so a
-// program refused for an unrelated cause cannot satisfy it.
 data pr_named_call_deficit_source: String = "module p\n\nfn g(x: Int) -> Int {\n  x\n}\n\nfn u() -> Int {\n  g()\n}\n"
 
-// Same shape as row (2): one front end and one infer in a nullary WARM producer, read as the decided reason.
-// A refusal at resolve answers ^pr_resolve_refused, never the infer reason, so it cannot satisfy the row.
 fn pr_named_call_deficit_reason() -> Symbol {
   match pr_assemble(src: pr_named_call_deficit_source) {
     Rejected { diagnostics: _ } => ^pr_resolve_refused

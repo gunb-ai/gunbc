@@ -12,70 +12,12 @@ import gunbc.guarantee_stall { NextRungTrigger, climbs_when }
 import gunbc.target_syntax_transcription { target_syntax_debts, debt_declarations }
 import extdeps.shell
 
-// THE INTEGRATION REGISTER: where an unfinished reconciliation is recorded instead of remembered
-// (gunbc.design_argument::continuous_generalization; ruling gunbc.design_ruling
-// continuous_generalization_is_two_sided). A change may leave integration unfinished; a material
-// concern it identified stays discoverable here, with an explicit disposition, after the session
-// that found it ends.
-//
-// WHAT THIS IS NOT. It is not a census and it gates nothing: rows are concerns somebody raised, not
-// a population discovered completely. It is not evidence that pressure is operating: briefing does
-// not read it, nothing schedules a periodic review over it, and no handoff transfers a row's
-// ownership when a session ends. Those three routes are reported as unconnected (`unconnected_routes`)
-// until they exist, and the view prints that list beside every reading.
-//
-// ONE ROW PER FILE, ENROLLED IN THE MECHANISM THE OTHER LEDGER ROSTERS USE. This header used to
-// record the opposite choice and the condition that would undo it: "the cost is merge contention
-// when two lanes add rows at once; the trigger to move to row files is that contention actually
-// occurring." That contention arrived -- PR #15574 re-conflicted with main four times in one day,
-// each time only in this file, on the one hand-appended `data integration_concerns` line, and one
-// manual resolution of it declared that line twice. So the list is deleted and the mechanism is the
-// existing one, not a second: a concern is a file under `dag/gunbc/integration_concern/` declaring
-// `<stem>: IntegrationConcern`, and `gunbc.integration_concern.roster` `integration_concern_roster`
-// is contributed in memory from those files by the seed's `DERIVED_ROW_ROSTERS` table
-// (`v1_compiler.cli_run.derived_row_roster` `INTEGRATION_CONCERN`) -- the same table row
-// `gunbc.recurring_failure_mode` already carries -- and read natively from
-// `gunbc.source_layout` `layout_derived_rosters`, which this ledger is now a row of. Membership is
-// type selection, not the directory: a file here that declares no `IntegrationConcern` under its own
-// stem is not a member, which is why the folds and the reading path live in
-// `gunbc.integration_concern.reading` (the roster imports this module for the row type, so this
-// module cannot import the roster).
-
-// A SUSPECTED FORK NEEDS TWO DISTINCT AUTHORITIES. FreeSemigroup only proves one or more, and two
-// entries need not be two sites, so the checked constructor is `distinct_authorities`, which refuses
-// any repeated declaration. Outside this module the compiler refuses a DistinctAuthorities literal:
-// `v2.compiler.infer` refuses a `sole_constructor` type-annotated literal whose module is not the
-// module that declares the type, so a row file cannot spell one and a data row cannot call the
-// checked constructor to get one (a data row has no way to unwrap the refusal). A fork row therefore
-// carries its sealed half HERE, as a `<stem>_authorities` data block below, and its row file imports
-// it; `gunbc.integration_concern.reading` `fork_rows_have_distinct_authorities` re-checks every
-// committed fork row through the constructor and the witness holds that reading -- validation over
-// the register's rows, stated as such. A repeated identity is the module path and declaration name:
-// two fields of one declaration are one authority for this purpose.
-//
-// THE RESIDUAL THAT LEAVES, STATED RATHER THAN SMOOTHED: a NEW concern that reports a fork still
-// edits this file, because the sealed literal has no other legal home. Each such concern gets its own
-// region at the sorted place of its name rather than an append to one shared list, so two lanes
-// adding a fork concern touch this file at different points -- with ONE exception, stated rather than
-// smoothed: if the two region names sort into the same alphabetical gap, both insert at the same
-// line and still conflict (PR body, merge control CASE 3). That conflict is block against block, and
-// keeping both blocks is the whole resolution; it is not the old shape, where both lanes edited one
-// shared line and the manual resolution there declared `data integration_concerns` twice (main,
-// afe8019). Moving each region next to its row is not available either: the seal is the wall, not
-// the layout. Measured at this head by planting an uncommitted file in the row directory that
-// constructs one literal and a fork row that cites it:
-// `dag/gunbc/integration_concern/zz_probe_authorities.dag:7:50: error: sole_constructor type
-// 'DistinctAuthorities' cannot be constructed outside its defining module`. A row file may import
-// the sealed type and cite a region declared here — every row file does — it just cannot build one.
-// Dissolving the rest of it needs either a relaxed seal or declaration-value binding
-// (`gunbc.guarantee_stall.roster_re_enumerates_its_own_rows_stall`), and neither is invented here.
 type DistinctAuthorities sole_constructor {
   first: DeclarationRef
   second: DeclarationRef
   rest: List<DeclarationRef>
 }
 
-// The identity key: module path and declaration name, joined by a space, which neither may contain.
 fn declaration_identity(r: DeclarationRef) -> String {
   concat(r.module_path as String, concat(" ", r.decl_name as String))
 }
@@ -98,63 +40,41 @@ fn fork_authorities_distinct(c: IntegrationConcern) -> Bool {
   }
 }
 
-// BOTH KINDS ARE SUSPICIONS UNTIL TRIAGE. A fork is two or more authorities that seem to answer one
-// question; a capability gap is one model that seems unable to express a concrete requirement, so
-// pressure can start before anyone writes the second path. Neither is a confirmed defect: triage,
-// not the kind, carries the conclusion.
 type ConcernKind
   = SuspectedFork { authorities: DistinctAuthorities }
   | SuspectedCapabilityGap { model: DeclarationRef, requirement: NonEmptyStr, standing: RequirementStanding }
 
-// WHETHER THE REQUIREMENT A GAP NAMES IS ITSELF ESTABLISHED. A gap can be recorded before anyone
-// knows the requirement is real; recording it does not promote it. Unestablished names the reading
-// that would decide it, and the view prints that beside the row.
 type RequirementStanding
   = RequirementEstablished { by: SightingEvidence }
   | RequirementUnestablished { decided_by: NonEmptyStr }
 
-// WHERE THE SHARED MEANING BELONGS is a semantic fact, separate from where the affected
-// declarations are stored. Namespace ancestry is never consulted for it.
 type ConceptHome
   = ExistingHome { model: DeclarationRef }
   | HomeUnresolved { question: NonEmptyStr }
 
-// A CITATION AT THE REVISION WHERE IT EXISTED. Closing a concern usually deletes its superseded
-// declarations, so these are plain names pinned to a commit and are never resolved against HEAD;
-// a closed record must not break because the integration it records happened.
 type HistoricalDeclaration {
   at: CommitSha
   module_path: NonEmptyStr
   decl_name: NonEmptyStr
 }
 
-// A RETAINED EXECUTION RESULT: which control ran, where the run's record is kept, and what it
-// concluded. A control that merely exists is not a result.
 type RetainedExecutionResult {
   control: DeclarationRef
   run: NonEmptyStr
   conclusion: NonEmptyStr
 }
 
-// WHAT A SIGHTING CITES. Facts with an owner are cited, not restated: a quantity is cited through
-// the declaration that owns it, an output through its digest, a removed declaration at its
-// revision. Nothing here is a second copy of a number another module carries.
 type SightingEvidence
   = CitesDeclaration { declaration: DeclarationRef }
   | CitesHistorical { declaration: HistoricalDeclaration }
   | CitesArtifact { label: NonEmptyStr, sha256: Sha256Digest }
 
-// ONE SIGHTING OF A CONCERN: the main revision it was made against, what it cites, and the account
-// of what was seen -- the one irreducibly prose part. A later sighting of the same concern is
-// appended to the row's `sightings`; it never adds a second row.
 type ConcernSighting {
   revision: CommitSha
   evidence: FreeSemigroup<SightingEvidence>
   account: NonEmptyStr
 }
 
-// AN OBLIGATION A CONSOLIDATION MUST KEEP, held by a declaration, with the control that exercises
-// it where one exists. Its holder is an implicated declaration, so it takes part in relevance.
 type PreservedObligation {
   holder: DeclarationRef
   control: DeclarationRef?
@@ -168,10 +88,6 @@ type IntegrationEvidence {
   executions: FreeSemigroup<RetainedExecutionResult>
 }
 
-// THE DISPOSITION. Only Distinct, Withdrawn and Integrated close a row. Triaged carries its next
-// step as gunbc.guarantee_stall NextRungTrigger: the capability owed stands alone and any work item
-// is an `awaiting` referent beside it, so a work item reaching done, being archived or being
-// reassigned closes nothing -- only Integrated evidence does.
 type ConcernDisposition
   = Open
   | Triaged { home: ConceptHome, preserve: List<PreservedObligation>, next: NextRungTrigger }
@@ -229,9 +145,6 @@ fn disposition_declarations(d: ConcernDisposition) -> List<DeclarationRef> {
   }
 }
 
-// Every declaration a concern implicates: its affected locations, the authorities or model its
-// kind names, and, once triaged, an existing semantic home and the holders of preserved obligations.
-// Sighting evidence is cited, not implicated, so it does not take part in relevance.
 fn concern_declarations(c: IntegrationConcern) -> List<DeclarationRef> {
   concat(concat(concat([c.affected.head], c.affected.tail), kind_declarations(k: c.kind)), disposition_declarations(d: c.disposition))
 }
@@ -240,10 +153,6 @@ fn concern_modules(c: IntegrationConcern) -> List<String> {
   distinct_by_key(xs: map(concern_declarations(c: c), r => r.module_path as String), key: m => m)
 }
 
-// RELEVANCE IS MEMBERSHIP, NOT ANCESTRY. A change is described by the modules it changes and the
-// existing models it references -- a new consumer is relevant to the model it reads even when it
-// changes nothing there. A concern is relevant when one of its declarations lives in one of those
-// modules exactly. Sharing a namespace prefix with a concern never makes it relevant.
 type ConcernScope {
   changed: List<String>
   referenced: List<String>
@@ -258,9 +167,6 @@ fn concerns_for(s: ConcernScope, rows: List<IntegrationConcern>) -> List<Integra
   filter(rows, c => concern_relevant(c: c, s: s))
 }
 
-// BROWSING, NOT RELEVANCE: every concern with a declaration inside the subtree, including concerns
-// whose other declarations live elsewhere. The match is on whole path segments, so `product.print`
-// does not contain `product.printing`.
 fn module_in_subtree(m: String, prefix: String) -> Bool {
   m == prefix || starts_with(s: m, prefix: concat(prefix, "."))
 }
@@ -269,21 +175,14 @@ fn concerns_in_subtree(prefix: String, rows: List<IntegrationConcern>) -> List<I
   filter(rows, c => any(concern_modules(c: c), m => module_in_subtree(m: m, prefix: prefix)))
 }
 
-// THE ROUTES THAT WOULD MAKE THIS REGISTER EXERT PRESSURE, AND THAT DO NOT EXIST YET. Printed with
-// every reading so a reader is never told the practice is operating when only the record is.
 data unconnected_routes: List<String> = [
   "briefing: no work-item brief is generated with the relevant concerns; a brief carries them only if its author ran this view",
   "periodic review: nothing schedules a bounded integration review over open rows",
   "ownership handoff: a session or work item closing does not transfer the rows it raised; a row's obligation survives only as the row",
 ]
 
-// ---------------------------------------------------------------------------------------------
-// THE ROWS.
-
 data duct_print_source_revision: CommitSha = "799697f5c76b2e86dc34f3408878aef9e0d3d750"
 
-// The revisions the CAS rows beside were measured at: the head whose six store rows were run against two
-// mutant heads, and the base entry compile of the fold's own witness file.
 data d6_witness_measurement_revision: CommitSha = "eae15daee5d175a5abca6f3c380d98b351e2c7ab"
 
 data d6_witness_base_revision: CommitSha = "bbec474015b0127181893ec2850b1f94d376cc22"
@@ -294,7 +193,6 @@ data duct_print_plate: SightingEvidence = CitesArtifact {
   sha256: Sha256Digest { hex: "7145d866de97f62491ef6c3d250288e24e0fc2f2b12ff25a0a230860554821cb" as Sha256DigestHex },
 }
 
-// The main revision the r07 tray panel P3 was sliced against on the corrected print-pose route (#16213).
 data tray_panel_p3_source_revision: CommitSha = "9d2484ae1cea7a10b750d8d97ff5d78a3e964cf5"
 
 data tray_panel_p3_r07_plate: SightingEvidence = CitesArtifact {
@@ -302,184 +200,39 @@ data tray_panel_p3_r07_plate: SightingEvidence = CitesArtifact {
   sha256: Sha256Digest { hex: "b87659e31f4cd57922eae6729eaae6a11068d9e70f599219f1df1fce060cf4f2" as Sha256DigestHex },
 }
 
-// EFFECT-JOIN CALLEE IDENTITY IN THE PRESENTATION WITNESS (filed on operator direction, 2026-11-05).
-// Surfaced by the #15856 closure campaign and REPRODUCED ON MAIN: the entry
-// test.claim.roadmap.roadmap_presentation_witness refuses at emit with four hard
-// "effect summary incomplete" diagnostics — calls whose callee identity is never established, so
-// their effects cannot be joined. The fix owner is the effect-declaration wiring at those callees,
-
-// Every module the target-syntax ledger rows implicate, read from the ledger rather than restated, so
-// a row added there widens this concern's relevance with no edit here.
 data target_syntax_ledger_ref: DeclarationRef = decl_ref(module_path: "gunbc.target_syntax_transcription", decl_name: "target_syntax_debts")
-
-// THE FOLD'S OWN CLAIMS HAVE NO EXECUTING WITNESS. test.claim.durable_compare_and_set states the fold's
-// decision table, including the superseded-generation refusal the store relies on, but its module resolves
-// none of its own types: it imports neither std.types (which declares NonEmptyStr) nor
-// std.durable_compare_and_set. Measured at base bbec474015b with the same compiler used for the runs beside
-// the row above: the entry refuses with 134 hard errors, the first an unresolved type 'LiveTreeDisposition'
-// at the file's first data declaration, and the same 134 with src/v1 added as a source root. The claim lane
-// discovers rows by the test fn marker in the file and runs them by name, so an entry that never resolves
-// has zero executable rows: its nine rows are unevaluated claims, and they have been silently rotting. A row
 
 data lab_stat_format_refusal: SightingEvidence = CitesArtifact {
   label: "loyal-deer-449 srv1 preflight log ld449-pf15877.log at head 0c283689c726, step initial-reconcile refusal",
   sha256: Sha256Digest { hex: "253cedfce9673503494475953815c7ba199dfcb9fd6f71d202fb8abbf4871d21" as Sha256DigestHex },
 }
 
-// THE SECOND LOCAL COPY OF ONE RULE, SIGHTED BY THE Mt. COLLINS UI ASSET OBSERVER (gunbc.design_argument::root_generalization:
-// "the trigger is the second local implementation of one rule"). Verified at 9230f9d0893486a2d3812d2669b1cc120aa67add
-// with `git grep -nE "fn [a-z_]*(index_of|starts_with|ends_with|match_at)\\(" -- dag`: nine declarations answer two
-// questions -- where does a needle first occur in a haystack, and does this sequence end with that one.
-
-// srv13 AND srv15 NAME ONE BOARD (recorded 2026-11-05; the operator keeps srv15, "bobo"). Both slots read
-// ASRock Rack ALTRAD8UD-1L2T board serial BR80S6102300049 with host NIC 9c:6b:00:e7:ca:63. srv13's first
-// contact (2026-10-07) found the controller at 192.168.1.247, MAC 9c:6b:00:e7:c9:83, on BMC 2.07.00, and
-// pushed 3.22.00. srv15's in-band recovery (2026-10-29) found it at 192.168.1.248, MAC 9c:6b:00:e7:c9:e7.
-// On 2026-11-05 the router lists .247 inactive and .248 active, and .248's unauthenticated Redfish root
-// answers ServiceEntryPointUUID 6e884505-ba5e-49f2-af66-cedf82ef8d8c, the one srv13's capture carries.
-// The merge is left open, not done, because srv13's slot is not only a name: the machine-intake witnesses
-// replay its 2026-10-07 captures at .247 through srv13's own write-controller row, and the row model has no
-// way to name an endpoint a board HAD. Repointing them at srv15 (.248) would assert the captures came from
-// an address they did not.
 data srv13_srv15_sighting_revision: CommitSha = "64671d19744d133e78e2e9af35602833cfa07dc5"
 
-// srv1 #15822 row 29 (#16013): the pre-launch memory-fit admission refuses a review that cannot fit the
-// user-work slice, returning ReviewDeferred rather than launching a unit the kernel would memcg-OOM. A
-// deferral is cheap (retries each tick) but, by design, has no expiry -- so a slice that never drains
-
-// RAISED BY WORK ITEM adhoc-d9a8b550-3f7 (2026-11-07), from a regen round observed 2026-11-06 06:18Z.
-// The round printed git's refusal to resolve a bare `main` and CONTINUED to exit 0. Nothing here was
-// built or executed: the trace is source reading plus one read-only scratch repo used to match git's
-// error strings, and the round-time binary and head object are both gone.
 data base_mirror_round_sighting_revision: CommitSha = "700fe5008e3826a82105ae081d449f7c4ac5966d"
 
-// ── CREDENTIAL CONSOLIDATION, P1 (shared RFC 3339 instant; credential validity) ──────────────────
-// Sighted at the P1 base while extracting extdeps.time.rfc3339 rfc3339_parse_instant and building
-// std.credential_admission. Each is a remaining sibling the change found and did not move; the change
-// that moves it closes the row with Integrated evidence.
 data credential_consolidation_base_revision: CommitSha = "1e27f7cffc81586c8b1449db1543347af85d836e"
 
-// CREDENTIAL CONSOLIDATION, P2b: the per-provider presentation helpers release a sealed credential's
-// secret only after admission at the call, but the language confines construction and callers, not
-// field reads. Decided with cool-badger-99 (2026-11-08): no seed transport change and no corpus census;
-// the field carries a name nothing else uses, and the exact grep below is the check every credential PR
-// carries.
 data credential_p2b_base_revision: CommitSha = "230ec4869280e4d33e7aff973d32341d80f851f0"
 
 
-// CREDENTIAL CONSOLIDATION, the gh disposition (plan review 2, section 4): a gh CLI route authenticates
-// from gh's own ambient login and issues its own HTTP sends inside the subprocess, so the
-// presentation path (std.credential_admission present_credential) cannot admit them. They are retained
-// as a declared subprocess boundary, each with its migration path, rather than migrated blind.
 data gh_disposition_base_revision: CommitSha = "afffc115416352a86e522dddf89b733bc679c88d"
 
-// The revision the accumulator-copy measurement was made against (parse ladder, native --release).
 data accumulator_move_source_revision: CommitSha = "708057ca4b3a4eb046adab96e10586ccb6cb335c"
-
-// A linear (non-backtracking) accumulator that is a record field is copied on every persistent update:
-// record-update lowering emits rc_map_insert(record.field.clone(), ..). Measured: aliased im insert
-// 1.7-3.7 us (grows with size) vs uniquely owned 0.38-0.52 us. The v2 parser's own sharing is
-// backtracking, so it was fixed at its source (SpanIndex built from the committed tree) and this
-
-// THREE CONCERNS RAISED BY THE DESIGN WORKED EXAMPLE (gunbc.design_document worked_examples_blocks, "A Google
-// operation within a budget"), recorded so they outlive the rewrite that found them
-// (gunbc.design_argument::continuous_generalization). Each is Open: the example states the diagnosis, and
 
 data operator_route_sighting_revision: CommitSha = "6530632b94e12a393dae4e6589ed9c84ebbe1f65"
 
-// RAISED BY WORK ITEM adhoc-9058fcaa-636 (the srv4 strata operator route), 2026-11-07, on PR #16043.
-// The operator route's serving unit became a POLICY FACT (harness_operator_unit_policy) rather than a
-// second hard-wired route (DESIGN 3: a policy, not a type and not a mechanism). Reading it from
-// product.fabric.selection's priced supply fold was ruled out at authoring: a route is not priced supply
-// structure (CandidateOffer carries structure only), and the serving -> select_supply path is itself a
-// declared frontier. So the hand-chosen constant forks std.decision select_realization: both answer
-// "which realization serves this demand", and while the unit is a constant the fold's chosen supply and
-// the operator route's unit can disagree with nothing checking it. WHY IT IS NOT BLOCKING TODAY, stated
-// against the state THIS diff leaves (my first version claimed exactly one operator candidate existed,
-// which this very diff falsifies by adding the srv4 strata row -- review 91848): TWO route rows now exist,
-// so the disagreement is expressible in principle. What keeps it from mattering today is contingent, not
-// structural -- the policy names the fabric router, the strata figures are all TranscribedUncited so a
-// strata round refuses at the wire before any request leaves (gunbc.harness.harness_reasoning_wire
-// harness_strata_reasoning_kwargs), and nothing else can select a second route. The obligation is carried,
-// not deferred silently: the lookup refuses with a typed cause when the policy names a unit no row
 
-// THE FLEET AUTOMATION PRINCIPAL HAS TWO NAMES (recorded 2026-11-08, PR 16079). The automation identity is
-// spelled by two declarations that never import each other: gunbc.fleet.fleet_posix_accounts
-// fleet_automation_user (name "gunbc-fleet", uid/gid 1001, the srv automation allocations) and
-// gunbc.fleet.fleet_ssh_locus fleet_automation_principal_login ("gunbc-automation", the login the fleet SSH
-// transport authenticates as and whose authorized_keys hold the fleet roster). They coexisted as separate
-// standing notes until 16079 gave the diskless runner boot stage a REAL login account under the transport's
-// name on every boot, which makes the divergence material: two routes could create two accounts or write the
-// fleet keys to the wrong home. It is recorded UNRESOLVED -- which name is THE fleet automation principal is
-
-
-// THE srv1 MICROVM SLOTS' CHARGE IS RELEASED BY A READING THE LANE NEVER WRITES (filed by
-// still-otter-622, 2026-11-09, under the operator decision
-// gunbc.design_ruling srv1_microvm_slot_charge_waits_for_realization). The standing
-// gunbc.runner.runner_slot_allocation::MicrovmSlotRealization now decides whether an authored microVM
-// slot's memory is charged against its host's runner envelope. srv1-13 and srv1-14 carry
-// MicrovmSlotNotRealized rows read on 2026-11-09 (no controller, no slot instance, only the network
-// ruleset active), which frees ~60-68 GiB and takes srv1 from a committed width of 4 to 8. Every arm of
-// that standing is written BY HAND: the lane's install route
-// (gunbc.live_deploy.apply microvm_controller_install_wet) reads back the tree receipt, the VMM receipt
-// and whether systemd loads the slot template -- a positive read of realization, which is exactly what
-// MicrovmSlotRealized means -- and then throws it away. So the charge returns only if someone edits a
-// row, and the invalidation each row names is an event nothing performs on the row. That is the gap this
-
-// CONVERGE RETIRES A WORKING SLOT BEFORE ITS REPLACEMENT HAS RUN A JOB. Surfaced by
-// gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci (2026-11-09), which moved srv3-06/07 and
-// srv4-06/07 from fabric execution to GitHub Actions: the live hosts then carry CI slots 01-05 and
-// 08-20 (19 and 20 started by hand to deliver the promised 18) while the model commits 01-18. One pass
-// of the converge entry therefore asks for 06 and 07 to be provisioned AND for 19 and 20 to be retired,
-// in the same plan -- so the two runners that are serving today stop before the two that are meant to
-// replace them have registered, let alone completed a job. Nothing in the ordering is wrong in the
-// model; what is missing is the ORDER ITSELF: converge has no phase that reads back a completed job on
-// a newly provisioned slot before it lets the retirement side of the same transition fire.
-//
-// This row is where that invariant is owned, not a caller's discipline. The operator is not running
-
-// THE FCI-1 INSTRUMENT STILL BUILDS LABELS FROM AN UNBOUND SUBJECT. The 2026-11-09 review of the
-// srv3/srv4 fabric-slot ruling found that gunbc.instruments.fabric_control_plane_live_probe::cp_probe_slot()
-// was a TOTAL function over the refusal arms of its own subject gate, and ~29 call sites used it to build
-// allocation keys, /opt/fabric-cells paths and systemctl unit names -- so "the caller checked the gate
-// first" was the only thing between a refusal and an effect. That is what gunbc.design_argument::fail_closed
-// forbids ("a failure arm refuses, never widens"; "making it unwritable" beats catching the wrong state).
-// The effect surface is closed: the legs that mutate -- market reservation, the CAS attempt, the release
-// commit, the host preconditions, the live cell observation, the systemctl read -- now take
-// cp_probe_authorized_slot and act only on the identity BOUND by the roster's Selected arm, and a refusal
-// projects a marker that names no host and no committed index, so it cannot name a cell.
-// What remains is the label half: about twenty key/path/report builders still read the projection. Under a
-// refusal they build marker-shaped labels, which is safe today only because the effects no longer consume
-// them -- a fact about the callers, not about the types. Carrying the bound identity down those builders and
-// deleting the total projection is the rung; it was not taken here because it changes the signature of
-
-// A produced fn whose item body is a Branch or Match with a closure in tail position cannot reach
-// the emitter, so the #16177/#16180 item-return move/Box::new boundary is unobservable for that
-// form. Three independent upstream refusals block the shape; the emitter fixture becomes writable
-// as soon as any one admits it. All sightings at origin/main b882c902; gunbc digests are per-dispatch
-
-// PXE 2a (gunbc#16275, session proud-crab-189). The install's target disk is bound by observed serial in two
-// places, and the change that added the second one is the change that records it
-// (gunbc.design_argument::root_generalization: the answer belongs where the pattern was introduced).
 data pxe_2a_base_revision: CommitSha = "ae3f13cead619854afadb36d449c44ba27b5d1fd"
 
-// PXE 2b recorded the historical srv3-only boot realization. The concern row follows
-// the later target-bound staging route and the readback still owed before power.
 data nbd_boot_once_sighting_revision: CommitSha = "7aab0ecfc9b25efdeb5270b436e61a197e48791b"
 
-// PXE 2c (gunbc#16334): the one-shot network install workflow's sighting revision, used by
-// managed_host_boot_once_and_oob_boot_handoff_gate_the_same_boot_once below.
 data pxe_2c_base_revision: CommitSha = "58852e892425e4c5de1f3bb3d73a0352d26e27be"
 
-// P2a (gunbc#16467): the review sighting for emitter_string_return_carries_no_typed_refusal,
-// whose row file lives under dag/gunbc/integration_concern/.
 data orch_emit_refusal_reaches_committed_bytes_unobserved_review: SightingEvidence = CitesDeclaration {
   declaration: decl_ref(module_path: "test.claim.compiler_gate_contract_stamp_witness", decl_name: "the_generated_step_has_no_warning_arm_and_no_override_input_holds"),
 }
 
-// Sighting for contract_stamp_string_return_carries_no_typed_refusal: the retained !string_contains scan
-// in compiler_gate_contract_stamp_witness is the SOLE observer keeping that producer's __GUNBC_ORCH_EMIT_REFUSED__
-// poison out of committed bytes; it dissolves when those String-typed renderers return an Outcome and the scan is deleted.
 data contract_stamp_string_return_carries_no_typed_refusal_review: SightingEvidence = CitesDeclaration {
   declaration: decl_ref(module_path: "test.claim.compiler_gate_contract_stamp_witness", decl_name: "the_generated_step_has_no_warning_arm_and_no_override_input_holds"),
 }
@@ -488,25 +241,16 @@ data emitter_string_return_carries_no_typed_refusal_review: SightingEvidence = C
   declaration: decl_ref(module_path: "v2.workflow.gunbc_invoke_step_emit", decl_name: "gunbc_run_step_script_for_target"),
 }
 
-// The step-emitter word-wall coverage gap (review 97776). Its row file lives under
-// dag/gunbc/integration_concern/; this is the review sighting the row's RequirementEstablished cites.
 data step_emitter_word_wall_coverage_gap_review: SightingEvidence = CitesDeclaration {
   declaration: decl_ref(module_path: "v2.workflow.gunbc_invoke_step_emit", decl_name: "gunbc_run_step_script"),
 }
 
-// The main revision the edge gate was found refusing a branch dispatch against: the session branch head
-// the read-only edge observation was dispatched from, and refused at.
 data h11ssl_unit3_edge_gate_refusal_revision: CommitSha = "2db279ccba934a574048371882c9f631c923a2d0"
-// The MAIN revision the read-only edge observation ran against -- the ref the observe was dispatched at,
-// and therefore the model state its readings are a statement about.
 data h11ssl_unit3_edge_live_read_revision: CommitSha = "23523235c601a102e79a753294ea9f7c9c3a36d7"
 data h11ssl_unit3_intake_sighting_revision: CommitSha = "22649d22d2fd15332770e4c344fecc8c388b89f6"
 
 
 data authenticated_lanplus_retry_bound_receipts_revision: CommitSha = "467de6693bee535aaa9a5b61e5dfd2dd99c91ddf"
-
-// The revision at which the three string-built ipmitool script builders were sighted bound-free, alongside
-// the pinning of the declared ops (the sighting text describes that tree).
 
 data authenticated_lanplus_retry_bound_sighting_revision: CommitSha = "84eb9683a379e5500fe57216089405cd4ff6a2db"
 
@@ -519,92 +263,35 @@ data string_duration_transport_surface_receipts_revision: CommitSha = "467de6693
 
 data redfish_get_status_read_fork_revision: CommitSha = "467de6693bee535aaa9a5b61e5dfd2dd99c91ddf"
 
-// ---------------------------------------------------------------------------------------------
-// REMOTE-BUILD SERVING (the old route's serving converge, deleted 2026-12-06), carried from PR 5(b) #16583 at its
-// merge. Review 96107 on that PR named these as the debt the converge ships with; they are recorded here so
-// they outlive the session that merged it, and each is owed before 5(c) admits more hosts to the roster.
-
 data remote_build_serving_converge_merge_revision: CommitSha = "e8aeb06037b88a5b1fd93dcd453f22ed24cd2504"
 
-// The revision the restricted compile route's accepted risks were recorded against: the result-key change
-// the route builds on (the risks were accepted with the plan on 2026-12-01, gunbc.design_ruling
-// restricted_compile_start_rule_operator_approved_2026_12_01).
 data restricted_compile_risks_accepted_revision: CommitSha = "5119c960a5b984250d6a6414d9137e340a2be85f"
 
-// The revision the same accepted risks were extended to srv3 and srv4 against (gunbc.design_ruling
-// remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04): the main
-// head the extension was written on.
 data restricted_compile_risks_extended_revision: CommitSha = "8dd435a9d5b087c8599932dc1252b80fcf9296e0"
 
-// The revision the hermetic claim run's accepted risks were recorded against (gunbc.design_ruling
-// restricted_compile_hermetic_claims_operator_approved_2026_12_07): the main head the serving change was written on.
 data restricted_compile_hermetic_claims_risks_accepted_revision: CommitSha = "903527fcdfd7e35a6568ba4b4d556f42d7be2f83"
 
 data machine_width_uint8_int_crossing_revision: CommitSha = "d3e46b86c4ef4236a5d2c89de45d6c766b044d65"
 
-// The head the closed sighting-basis guard (#16671) was certified at: its claims passed and it was still closed, which is the
-// evidence this concern rests on.
 data sighting_basis_guard_revision: CommitSha = "0fd8ac6e0ed2d8e277a5d1f477e14dfabf25991a"
 
 data live_deploy_apply_plan_witness_2026_11_18_revision: CommitSha = "e6dfd84cc16de6e203974cf8bde02a30d0d11112"
-// The main revision the operator's reach report was received against (2026-11-16). The commit that
-// carries the sighting below is a descendant of this one; the revision recorded is the tree the report
-// was read against, not the sha of the commit that writes it down, which does not exist yet.
 data h11ssl_unit3_reach_report_sighting_revision: CommitSha = "2674c00724d7fcf446d1fd3b8d12228c360e6959"
-// The head review 96009 read when it surfaced the build-pool reservation as a second answer to "which
-// hosts hold a build slot" (2026-11-17). The revision recorded is the tree that review read, not the sha
-// of the commit that writes this sighting down, which does not exist yet.
 data h11ssl_unit3_build_pool_fork_sighting_revision: CommitSha = "091f3a9b924ba4ff63268fee3f289d8ef14a27c6"
 data h11ssl_unit3_census_standing_sighting_revision: CommitSha = "6be8eaef58a481519c839f9ade82e2ae027554f7"
-// The head that carries the build-pool carve rule (gunbc.runner.runner_slot_desired), read when the fork above was
-// closed. As with the other rows here, the revision is the tree that was read, not the sha of the commit that
-// writes this down.
+data h11ssl_unit3_processor_axis_read_revision: CommitSha = "9fe8571a5862b3b577a3bc98c64c57482de322af"
+data h11ssl_unit3_lan_address_superseded_revision: CommitSha = "9fe8571a5862b3b577a3bc98c64c57482de322af"
+data h11ssl_unit3_fleet_access_read_revision: CommitSha = "d201926c575cbd993b5ddbfd021e7af905291c5c"
 data h11ssl_unit3_build_pool_carve_derived_revision: CommitSha = "5215eaaf821ef0bfb9e22e9b88932dd294deaa4b"
-// The MAIN tree read when srv1's roster row was taken out and this row's requirement text was re-read. As
-// with the other revisions here, it is the tree that was read, not the sha of the commit that writes this down.
 data h11ssl_unit3_roster_departure_sighting_revision: CommitSha = "255d7aae358e02e466f4c2b6dd29ebf2ded8cdf3"
-// The MAIN tree read when ken (this unit) was retired from remote-build serving by ruling and his pool row
-// deleted (gunbc.design_ruling remote_build_ken_retired_no_x86_remote_builds_2026_12_04).
 data h11ssl_unit3_retired_from_remote_build_revision: CommitSha = "d361ca1f12b5e9214055b3d0b358abcec45568d4"
-// The reading at which the sold srv9 endpoint declaration still stood at 192.168.1.236 while the 2026-10-10
-// Group B sale already recorded that unit as sold. This branch retires the declaration; the sighting names the
-// commit the retirement was authored against, so the before-state stays checkable.
 data h11ssl_unit3_srv9_endpoint_retirement_revision: CommitSha = "7dc10cb275c80455e2c1a9c2b834f5881d7fef60"
-// The revision at which this unit's GPU rows entered the model, and the two receipts the two rows below are
-// made against. The digests are the committed files under
-// artifacts/host-observations/ken-gpu-read-2026-11-18/ (SHA256SUMS in that directory lists all five files).
 data h11ssl_unit3_gpu_rows_revision: CommitSha = "9b8801afdd2d57b23ca27cfaffdcab6b19db6ce6"
-// The revision the two Spark-endpoint rows below were read against: main, after gunbc.fleet.fleet_intent_network's
-// srv9 retirement (#16712) landed and before the srv14/srv11 address move in PR #16655.
 data spark_endpoint_rows_sighting_revision: CommitSha = "7c7526f116276f67b9a183d33b1a3f4f09901364"
-// The revision at which the three stale declarations were deleted and this row was integrated. It is a branch
-// revision, not a main revision: main's merge revision supersedes it when the change lands, and the account says so
-// rather than quoting a main sha that does not exist yet.
 data spark_endpoint_rows_integrated_revision: CommitSha = "09217e45fa2ad941d1a19bda8bfd40bc6c91b690"
-// The main revision these answers were filed against and every measurement in these rows ran on -- a sighting
-// revision, which is what a sighting is allowed to name. The branch commit that carries the new rows is deliberately
-// NOT quoted: PRs land by squash, so a branch sha in the register resolves on nobody's checkout but its author's.
 data h11ssl_unit3_operator_answers_revision: CommitSha = "b156ebb3c225"
-// The revision that carries THIS unit's count closure: the squash landing of PR #16734, the change that added
-// supermicro_h11ssl_unit3_gpu_count_restated_by_operator_2026_11_19. A closure may name only a revision that
-// already contains its own replacement, which is the whole reason this datum exists separately from
-// h11ssl_unit3_operator_answers_revision -- see
-// gunbc.recurring_failure_mode.a_revision_citation_that_no_landing_contains.
 data h11ssl_unit3_gpu_count_integrated_revision: CommitSha = "218429cecebd204441ac8323b304687d4ae537e7"
-// The main revision the 2026-11-19 and 2026-11-20 read-only edge listings were taken against -- the ref those
-// readings are a statement about. The ownership change they evidence is carried by this row's fifth sighting; no
-// revision is claimed for the landing itself, because gunbc.recurring_failure_mode
-// ::a_revision_citation_that_no_landing_contains files exactly that error: a citation must name a revision a reader can
-// stand on, and a pending change has none until it lands.
 data edge_residue_read_revision: CommitSha = "398136026b345e087968a9db4ba42ec551c5ca4c"
-// The landing that drew the edge's staging/ subtree into the fold that prunes install residue, and that retires the
-// directories a completed removal leaves empty. It is an ancestor of main (git merge-base --is-ancestor holds), and
-// AT THAT REVISION the declarations cited as the replacement below exist -- site_pxe_edge_served_root,
-// site_pxe_edge_owned_install_roots, site_pxe_edge_empty_owned_install_dirs -- which is what
-// gunbc.design_argument::continuous_generalization asks of integrated_at and what gunbc.recurring_failure_mode
-// ::a_revision_citation_that_no_landing_contains was filed to refuse. The execution results below name the revision
-// they were measured at, which is the pull request's head rather than this landing: the diff between them touches no
-// Rust and no module these claims read.
 data edge_install_residue_fold_integrated_revision: CommitSha = "6f1e4de1eac8ee3db1a307ec616980229fc74fd4"
 data h11ssl_unit3_gpu_identity_receipt: SightingEvidence = CitesArtifact {
   label: "ken (host-e2d4b7) 2026-11-18, artifacts/host-observations/ken-gpu-read-2026-11-18/gpu_identity_query.txt -- nvidia-smi --query-gpu=pci.bus_id,uuid,serial, three functions with their GPU UUIDs and card serials. The same session first tried the sysfs vendor/device read with paths that lack the PCI domain prefix and those failed (the failures are in the file); the retry with domain-prefixed paths SUCCEEDED and every function read vendor 0x10de device 0x1e37, which unit_read2.txt in this same directory carries.",
@@ -614,9 +301,6 @@ data h11ssl_unit3_gpu_pci_ids_receipt: SightingEvidence = CitesArtifact {
   label: "ken (host-e2d4b7) 2026-11-18, artifacts/host-observations/ken-gpu-read-2026-11-18/unit_read2.txt, section '### sysfs nvidia devices' -- the sysfs vendor/device read retried with PCI-domain-prefixed paths: 0000:01:00.0, 0000:81:00.0 and 0000:c1:00.0 each read vendor=0x10de device=0x1e37 class=0x030200. That closes the vendor:device half of the question below; the failures in the earlier unprefixed attempt are carried in gpu_identity_query.txt.",
   sha256: Sha256Digest { hex: "de7ec943c9482ce189f9ffcd9ee23bb3e2381fe33b6fb0597b18fc76d70f1d7c" as Sha256DigestHex },
 }
-// The main revision the 2026-11-24/25 serving-session host record was read against: the head of main this
-// change branched from, which is where every figure in the rows it added was transcribed. A sighting revision,
-// not a branch revision -- a branch sha in the register resolves on nobody's checkout but its author's.
 data fleet_host_state_pass_2026_11_24_revision: CommitSha = "25f66b6a844dad438b1a3dcbaabf3619fb85026d"
 
 data h11ssl_unit3_gpu_power_receipt: SightingEvidence = CitesArtifact {
@@ -625,12 +309,6 @@ data h11ssl_unit3_gpu_power_receipt: SightingEvidence = CitesArtifact {
 }
 
 
-
-// ---------------------------------------------------------------------------------------------
-// THE READING PATH MOVED TO `gunbc.integration_concern.reading`, which imports the derived roster:
-// the entry point cannot sit here, because the roster imports this module for the row type. What
-// stays here is every helper that is generic over rows -- what it renders, not which rows it is
-// handed.
 
 fn env_list(name: String) -> List<String> {
   match shell.Env.Get(name: name as NonEmptyStr).value {
@@ -702,14 +380,20 @@ fn reading_text(title: String, rows: List<IntegrationConcern>) -> String {
   join(concat(concat([title], map(rows, c => concern_text(c: c))), concat(["unconnected routes:"], map(unconnected_routes, r => concat("- ", r)))), "\n")
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE FORK ROWS' AUTHORITY PAIRS, one region per concern, the regions in the order the concern
-// names sort. A row file cannot hold this literal: `type DistinctAuthorities` is `sole_constructor`
-// and v2.compiler.infer refuses such a literal in any module but the declaring one, so the sealed
-// value is built HERE and imported by the row that cites it. A new concern with authorities adds its
-// own region at its sorted place; it does not touch another row's lines.
+data prelude_bound_constructor_base_revision: CommitSha = "330575641c536141fc9babb12df97dfd38ef3827"
 
-// approval_submit_deadline_restated_per_caller: the two authorities the SuspectedFork row cites.
+data operator_decisions_held_in_a_plan_body_authorities: DistinctAuthorities = DistinctAuthorities {
+  first: decl_ref(module_path: "gunbc.plans.names_without_imports", decl_name: "names_without_imports_plan"),
+  second: decl_ref(module_path: "gunbc.design_ruling", decl_name: "design_rulings"),
+  rest: [],
+}
+
+data seed_vs_native_prelude_bound_constructor_authorities: DistinctAuthorities = DistinctAuthorities {
+  first: decl_ref(module_path: "v2.compiler.resolve", decl_name: "unbound_symbol_diagnostic"),
+  second: decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "census_declaration_identity"),
+  rest: [],
+}
+
 data approval_submit_deadline_restated_per_caller_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.auth.gcp_iam_converge_run", decl_name: "gcp_iam_converge_submit_timeout"),
   second: decl_ref(module_path: "gunbc.fleet.srv1_root_mutation_approval_run", decl_name: "srv1_root_mutation_submit_timeout"),
@@ -721,7 +405,6 @@ data approval_submit_deadline_restated_per_caller_authorities: DistinctAuthoriti
   ],
 }
 
-// byte_sequence_search_reimplemented_per_module: the two authorities the SuspectedFork row cites.
 data authenticated_lanplus_retry_bound_pinned_only_in_declared_ops_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.fleet.mtcollins_firmware_converge", decl_name: "ipmitool_prefix"),
   second: decl_ref(module_path: "extdeps.bmc.serial_console", decl_name: "sol_console_send_script"),
@@ -741,35 +424,30 @@ data byte_sequence_search_reimplemented_per_module_authorities: DistinctAuthorit
   ],
 }
 
-// cas_generation_expectation_admitted_twice: the two authorities the SuspectedFork row cites.
 data cas_generation_expectation_admitted_twice_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_compare_and_set_outcome"),
   second: decl_ref(module_path: "std.durable_compare_and_set", decl_name: "cas_expectation_admits"),
   rest: [],
 }
 
-// compiled_shell_exit_arms_applied_by_the_compiled_lowering_and_not_the_interpreter: the two authorities the SuspectedFork row cites.
 data compiled_shell_exit_arms_applied_by_the_compiled_lowering_and_not_the_interpreter_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_shell_call"),
   second: decl_ref(module_path: "v1.compiler.v1_interpreter", decl_name: "map_shell_outputs"),
   rest: [],
 }
 
-// entry_closure_provider_settling_has_two_loops: the two authorities the SuspectedFork row cites.
 data entry_closure_provider_settling_has_two_loops_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "demand_acquired_provider_fixed_point"),
   second: decl_ref(module_path: "v1_compiler.cli_run.provider_acquire", decl_name: "compile_to_provider_fixed_point_with"),
   rest: [],
 }
 
-// fleet_automation_principal_has_two_names: the two authorities the SuspectedFork row cites.
 data fleet_automation_principal_has_two_names_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.fleet.fleet_posix_accounts", decl_name: "fleet_automation_user"),
   second: decl_ref(module_path: "gunbc.fleet.fleet_ssh_locus", decl_name: "fleet_automation_principal_login"),
   rest: [],
 }
 
-// inband_smbios_board_parse_fleet_and_arrival_lanes: the two authorities the SuspectedFork row cites.
 data fleet_converge_roster_vs_closed_sum_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_mode_facts"),
   second: decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_workflow_modes"),
@@ -791,22 +469,16 @@ data h11ssl_unit3_three_gpu_functions_against_two_reported_cards_authorities: Di
 }
 data inband_smbios_board_parse_fleet_and_arrival_lanes_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.fleet.fleet_host_smbios_observation", decl_name: "transcript_line_value"),
-  // The other authority has to be a parser that EXISTS, or the row names a fork that cannot be found from
-  // either side. main already decodes this firmware field: mtjade1's UEFI `smbiosview -t 2` transcript, read
-  // inside the Base Board Information structure exactly once, refusing absent, repeated and empty. Same
-  // question, different transport and token.
   second: decl_ref(module_path: "gunbc.machine_intake.mtjade1_access_observation", decl_name: "decode_smbios_base_board_block"),
   rest: [],
 }
 
-// install_target_disk_binds_a_disk_beside_the_seed_selector: the two authorities the SuspectedFork row cites.
 data install_target_disk_binds_a_disk_beside_the_seed_selector_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "select_target_disk"),
   second: decl_ref(module_path: "gunbc.provisioning.install_target_disk", decl_name: "admit_install_target_disk"),
   rest: [],
 }
 
-// instrument_backed_absence_claims_have_three_authorities: the three authorities the SuspectedFork row cites.
 data instrument_backed_absence_claims_have_three_authorities_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.recurring_failure_mode.green_reported_over_a_population_the_instrument_does_not_own", decl_name: "green_reported_over_a_population_the_instrument_does_not_own"),
   second: decl_ref(module_path: "gunbc.recurring_failure_mode.a_census_is_cited_wider_than_the_closure_its_instrument_compiles", decl_name: "a_census_is_cited_wider_than_the_closure_its_instrument_compiles"),
@@ -815,7 +487,6 @@ data instrument_backed_absence_claims_have_three_authorities_authorities: Distin
   ],
 }
 
-// keyed_module_reads_walk_the_whole_pool: the two authorities the SuspectedFork row cites.
 data integration_concern_third_party_apt_repo_leaves_unified_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "extdeps.container.docker_ce", decl_name: "DockerCeAptRepo"),
   second: decl_ref(module_path: "extdeps.container.nvidia_container_toolkit", decl_name: "NvidiaContainerToolkitAptRepo"),
@@ -827,7 +498,6 @@ data keyed_module_reads_walk_the_whole_pool_authorities: DistinctAuthorities = D
   rest: [],
 }
 
-// nbd_install_actuator_boot_once_hard_codes_srv3: the two authorities the SuspectedFork row cites.
 data managed_host_boot_once_and_oob_boot_handoff_gate_the_same_boot_once_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.host.managed_host_boot_once", decl_name: "settle_boot_once_read_back"),
   second: decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "boot_readback_verdict"),
@@ -844,28 +514,24 @@ data nbd_install_actuator_boot_once_hard_codes_srv3_authorities: DistinctAuthori
   rest: [decl_ref(module_path: "gunbc.host.managed_host_boot_once", decl_name: "boot_once_plan_for_managed_host")],
 }
 
-// operator_route_unit_chosen_by_hand: the two authorities the SuspectedFork row cites.
 data operator_route_unit_chosen_by_hand_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.harness.harness_operator_route", decl_name: "harness_operator_unit_policy"),
   second: decl_ref(module_path: "std.decision", decl_name: "select_realization"),
   rest: [],
 }
 
-// roadmap_utc_instant_reader_beside_the_shared_parse: the two authorities the SuspectedFork row cites.
 data redfish_get_status_read_fork_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "extdeps.bmc.http", decl_name: "GetResourceByPath"),
   second: decl_ref(module_path: "extdeps.bmc.http", decl_name: "GetResourceByPathWithStatus"),
   rest: [],
 }
 
-// optional_meaning_carries_two_pre_emit_representations: the two authorities the SuspectedFork row cites.
 data optional_meaning_carries_two_pre_emit_representations_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "v1.std.core", decl_name: "Cardinality"),
   second: decl_ref(module_path: "std.optional", decl_name: "Optional"),
   rest: [],
 }
 
-// reuse_identity_minted_per_feature: the authorities the SuspectedFork row cites.
 data reuse_identity_minted_per_feature_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "std.materialization_provider", decl_name: "request_key"),
   second: decl_ref(module_path: "v1_compiler.cli_run.native_product_cache", decl_name: "assemble_key"),
@@ -880,26 +546,29 @@ data roadmap_utc_instant_reader_beside_the_shared_parse_authorities: DistinctAut
   rest: [],
 }
 
-// runner_capacity_realize_apply_has_no_executing_route: the two authorities the SuspectedFork row cites.
 data runner_capacity_realize_apply_has_no_executing_route_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.runner.runner_capacity_realize", decl_name: "runner_capacity_apply_wet_exit"),
   second: decl_ref(module_path: "gunbc.runner.runner_host_file_converge", decl_name: "runner_host_file_converge_ci_wet"),
   rest: [],
 }
 
-// session_expiry_refused_as_free_text_beside_typed_stale_evidence: the two authorities the SuspectedFork row cites.
 data runner_jit_wrapper_installed_by_two_authorities_until_cutovers_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.runner.runner_unit_file", decl_name: "runner_jit_wrapper_script"),
   second: decl_ref(module_path: "gunbc.runner.runner_lifecycle", decl_name: "runner_lifecycle_jit_wrapper_path"),
   rest: [],
 }
+data self_host_typecheck_refuses_the_decl_facts_fixture_the_cli_lane_admits_authorities: DistinctAuthorities = DistinctAuthorities {
+  first: decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge"),
+  second: decl_ref(module_path: "gunbc.recurring_failure_mode.a_primitive_actual_at_a_declared_container_is_unjudged", decl_name: "a_primitive_actual_at_a_declared_container_is_unjudged"),
+  rest: [],
+}
+
 data session_expiry_refused_as_free_text_beside_typed_stale_evidence_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "std.credential_admission", decl_name: "credential_validity_decision"),
   second: decl_ref(module_path: "gunbc.auth.request_authentication", decl_name: "human_authentication_decision"),
   rest: [],
 }
 
-// srv13_and_srv15_name_one_board: the two authorities the SuspectedFork row cites.
 data srv11_spark_b66c_reported_sold_its_lan_endpoint_row_still_stands_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.spark.dgx_procurement", decl_name: "dgx_spark_group_b_sale_2026_10_10"),
   second: decl_ref(module_path: "gunbc.fleet.fleet_host_identity", decl_name: "operator_host_srv11"),
@@ -916,18 +585,11 @@ data srv13_and_srv15_name_one_board_authorities: DistinctAuthorities = DistinctA
   ],
 }
 
-// The sealed value the fork row srv14_slot_admission_answered_by_envelope_and_verdict
-// references: `DistinctAuthorities` can only be constructed in this module (seal:
-// sole_constructor), so a fork concern's authorities are their own region here and the
-// row file names it.
 data srv14_slot_admission_answered_by_envelope_and_verdict_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "runner_memory_envelope_of"),
   second: decl_ref(module_path: "gunbc.fleet.fleet_host_budget", decl_name: "host_allocation_verdict"),
   rest: [decl_ref(module_path: "test.claim.host.host_allocation_conservation", decl_name: "live_verdict_with_session_charge")],
 }
-// srv1_router_files_are_hand_edited_ahead_of_what_the_router_module_renders: the two authorities the
-// SuspectedFork row cites. Both answer "what does the srv1 proxy run"; the live files in the operator's
-// ~/router are recorded (digest, instrument, read time) by the observation rows named second and rest.
 data srv1_router_files_are_hand_edited_ahead_of_what_the_router_module_renders_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_config"),
   second: decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "srv1_router_nginx_conf_observation"),
@@ -936,11 +598,6 @@ data srv1_router_files_are_hand_edited_ahead_of_what_the_router_module_renders_a
     decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "srv1_router_live_rows_2026_11_25"),
   ],
 }
-// the_seed_parser_accepts_a_reserved_keyword_as_a_binder_name: the two authorities the SuspectedFork
-// row cites. Both answer "does this source parse": `v1.compiler.parse::parse_module` (the seed route's
-// module parse) accepts the reserved keyword `as` bound as a binder name, while the emitted native front
-// end refuses the same bytes as unparseable. The native answer is the correct one -- a reserved keyword
-// is not an identifier -- so this fork resolves by tightening the seed, not by loosening native.
 data the_seed_parser_accepts_a_reserved_keyword_as_a_binder_name_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "v1.compiler.parse", decl_name: "parse_module"),
   second: decl_ref(module_path: "v2.compiler.parse", decl_name: "authored_parse_semantic"),
@@ -955,40 +612,12 @@ data three_spark_lan_endpoint_rows_answer_their_addresses_twice_authorities: Dis
   ],
 }
 
-// v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope: the two authorities the
-// SuspectedFork row cites. `builtin_function_registry` (read by `builtin_signature` through
-// `bare_call_non_declaration_binding`) answers "what does this bare head denote" from a leaf-spelling map
-// with no scope in it; `census_declaration_identity` answers the same question from the declaration census,
-// and answers NONE for exactly the heads the first admits. The `BuiltinFunction` arm of
-// `v1.compiler.infer::call_target_for_direct_call` asks the census only to fill `projected_from`, so the
-// spelling set decides acceptance and the census does not -- two authorities, one question, nothing keeping
-// them in agreement.
 data v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope_authorities: DistinctAuthorities = DistinctAuthorities {
   first: decl_ref(module_path: "v1.compiler.infer_method", decl_name: "builtin_function_registry"),
   second: decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "census_declaration_identity"),
   rest: [],
 }
 
-// The revision at which the third-party-apt-repo fork was sighted: main, the head tailscale was modelled onto.
 data third_party_apt_repo_leaves_sighting_revision: CommitSha = "600e6a835afbcdccbf29c7cc1e44df9248cccf7b"
-// The main revision the operator's serial-console host-key read was made against (2026-11-20T20:33:25Z): the
-// tree carrying gunbc.fleet.fleet_host_key_enrollment::fleet_host_key_enrollments' ED25519 row for
-// operator_host_e2d4b7 (#16802), whose fingerprint the read checked its ssh-keygen -lf output against. As with
-// the rows above, the revision is the tree that was read, not the sha of the commit that writes it down.
 data h11ssl_unit3_console_host_key_confirmation_revision: CommitSha = "3db1b5f096294903c63dfa43496523dcd2562996"
-// Capability gap, filed unfixed at the build lane's direction: the self-hosted fleet-converge job pins its
-// runner label's machine-architecture slot to arm64 (fleet_converge_host_runner_expression_body), so a mode whose
-// executor host is x86 can never be scheduled. The label slot should derive from the executor's modeled arch.
 data fleet_converge_arm64_label_sighting_revision: CommitSha = "d4d5088c216cb93fb83bf286ed0ef08e3c646be7"
-
-// THREE LEAVES OF ONE RULE, NOT YET ONE SHAPE. A third-party apt repository -- URI, suite, components,
-// architecture, a signed-by keyring path, and a pinned signing-key fingerprint the fetched key must match or
-// the route refuses -- has three declarations today: extdeps.container.docker_ce::DockerCeAptRepo,
-// extdeps.container.nvidia_container_toolkit::NvidiaContainerToolkitAptRepo, and the general
-// extdeps.package_managers.apt::ThirdPartyAptRepo (with its one source-line renderer and one install route)
-// that tailscale was just modelled onto. The two container leaves were written first, each re-spelling the
-// sequence; the general shape is the Single-Authority home. This is NOT a claim they are wrong -- each has been
-// running on hosts -- it is that they and the general shape decide the same governed meaning in three places,
-// kept in agreement by nothing. The trigger to consolidate: the next edit to either container leaf moves it
-// onto ThirdPartyAptRepo rather than editing the leaf in place; a fix to the shared shape (fingerprint
-// handling, keyrings mode, the sudo/quote discipline) then lands once and reaches all three vendors.

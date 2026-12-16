@@ -53,75 +53,25 @@ import gunbc.compute.restricted_compile_capacity {
   RestrictedCompileMemoryLimit, restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes,
 }
 
-// THE RESTRICTED COMPILE ROUTE'S UNITS: THE START RULE AS FILES ROOT INSTALLS.
-//
-// The rule (gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01): the restricted
-// compile account may open ONE root-owned local socket; each connection starts ONE fixed unit under a
-// temporary account that builds gunbc from the submitted source and compiles one checked file. Since the
-// operator's 2026-12-04 approval (gunbc.design_ruling restricted_compile_concurrent_builds_operator_approved_2026_12_04)
-// the socket admits several connections at once, as many as restricted_compile_concurrency_of derives from
-// the host's capacity and one request's footprint, and root's slice holds that many builds' limits. Every
-// fact the rule fixes -- the command, the account, the permissions and the limits -- is in these three
-// files, which root installs and the service account cannot write. The service supplies only the
-// archive on the connection: the source, its identity file and its path file.
-//
-// NOTHING HERE TURNS ITSELF ON. These are pure renderers. Root installs the rendered files at the
-// approved cutover (gunbc.compute.restricted_compile_setup), the socket carries no [Install] section so
-// it never starts at boot, and the service is a per-connection template that only the socket starts.
-
-// ── NAMES AND PATHS, EACH ONCE ──────────────────────────────────────────────────────────────────────
 data restricted_compile_socket_unit_name: NonEmptyStr = "gunbc-compile.socket"
-// Accept=yes starts one instance of <socket name>@.service per connection (systemd.socket(5)), so the
-// template's name is the socket's stem with "@" -- not a free choice.
 data restricted_compile_service_template_name: NonEmptyStr = "gunbc-compile@.service"
 data restricted_compile_slice_unit_name: NonEmptyStr = "gunbcbuild.slice"
 data restricted_compile_socket_path: NonEmptyStr = "/run/gunbc-compile.sock"
 data restricted_compile_install_root: NonEmptyStr = "/opt/gunbc-compile"
 
-// THE APPROVED COPIES THE START CHECKS COMPARE AGAINST, root-owned beside the bundles.
 fn restricted_compile_approved_dir() -> String { concat(restricted_compile_install_root as String, "/approved") }
 fn restricted_compile_approved_kernel_release() -> String { concat(restricted_compile_approved_dir(), "/kernel-release") }
 fn restricted_compile_approved_net_dev() -> String { concat(restricted_compile_approved_dir(), "/net-dev") }
-// The running systemd's `systemctl --version`, saved at setup: the sandbox below was measured on one
-// systemd version, so the check mode refuses when the running one is no longer the saved one
-// (gunbc.compute.restricted_compile_setup restricted_compile_check_cli).
 fn restricted_compile_approved_systemd_version() -> String { concat(restricted_compile_approved_dir(), "/systemd-version") }
 
-// THE UNIT'S ROOT: an empty, root-owned directory the unit is started in (RootDirectory=). The only host
-// paths beneath it are the ones bound back read-only (restricted_compile_read_only_binds), the API file
-// systems and the unit's own private /tmp and /var/tmp. systemd creates the empty mount points it needs
-// inside it at the first start; nothing else is ever written there.
 fn restricted_compile_empty_root() -> String { concat(restricted_compile_install_root as String, "/root") }
 
-// THE APPROVED BUNDLE, BY VERSION: a root-owned folder holding the vendored crates, the pinned Rust, the
-// Cargo config and the manifest that lists a SHA-256 for every file. The version is `v1-` and the first twelve
-// hex digits of the main revision whose Cargo.lock the bundle vendors. Two builds of one lock are two folders, so
-// each build carries its own version; nothing derives one build's folder from another's.
-//
-// ONE BUNDLE PER TARGET TRIPLE, EVERY ONE OF THEM OVER ONE Cargo.lock (gunbc.design_ruling
-// remote_build_x86_restricted_compile_operator_approved_2026_12_11). The vendored crates are a function of
-// Cargo.lock alone -- `cargo vendor` copies every locked package whatever platform runs it -- while the Rust
-// toolchain in a bundle runs on one instruction set. So a bundle is one toolchain build of one dependency set,
-// and the host's architecture picks the build (restricted_compile_bundle_for).
-//
-// THE LOCKFILE DIGEST IS THE DEPENDENCY SET'S ONE FACT, held once for every build. The host admits a submitted
-// tree only when its Cargo.lock is the bundle's byte for byte (gunbc.compute.restricted_compile_serve
-// restricted_compile_keyed), so a revision of this repository whose Cargo.lock has another SHA-256 is refused on
-// every remote-build host. The repository's own Cargo.lock is held to this digest by
-// test.claim.compute.restricted_compile_bundle_lockfile_witness, so a dependency change cannot land while the
-// approved bundles still vendor the old lock; and because the digest is one field of the set, two builds of one
-// approval vendoring two locks has no spelling.
 type RestrictedCompileBundleBuild {
   triple: TargetTriple
   version: NonEmptyStr
   digests: RestrictedCompileBundleDigests
 }
 
-// WHAT A BUILD'S FOLDER IS, BY ITS TWO DIGESTS: the manifest (the SHA-256 of every file, so the folder's content)
-// and the archive root unpacks (gunbc.compute.restricted_compile_bundle_recipe). They are recorded with the build
-// that produced them. A build the recipe produced is checked by the recipe on every run; a build made before the
-// recipe existed is a receipt of that run -- its manifest lists files in the hand script's locale order, so no
-// recipe run reproduces its bytes, and the recipe says so rather than report a mismatch.
 type RestrictedCompileBundleDigests
   = RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: Sha256Digest, archive_sha256: Sha256Digest }
   | RestrictedCompileBundleBuiltBeforeTheRecipe { manifest_sha256: Sha256Digest, archive_sha256: Sha256Digest, script: NonEmptyStr }
@@ -131,8 +81,6 @@ type RestrictedCompileApprovedBundles {
   builds: List<RestrictedCompileBundleBuild>
 }
 
-// ONE SELECTED BUNDLE: a build of the set, with the set's lockfile digest beside it. Consumers read every bundle
-// fact from this value; it is derived by restricted_compile_bundle_for, never authored as a row.
 type RestrictedCompileBundle {
   version: NonEmptyStr
   lockfile_sha256: Sha256Digest
@@ -148,10 +96,6 @@ fn restricted_compile_bundle_cargo_config(bundle: RestrictedCompileBundle) -> St
 fn restricted_compile_bundle_lockfile(bundle: RestrictedCompileBundle) -> String { concat(restricted_compile_bundle_root(bundle: bundle), "/Cargo.lock") }
 fn restricted_compile_bundle_manifest(bundle: RestrictedCompileBundle) -> String { concat(restricted_compile_bundle_root(bundle: bundle), "/manifest.sha256") }
 
-// INSIDE THE UNIT. /tmp and /var/tmp are the temporary account's own private directories (DynamicUser=
-// implies PrivateTmp=); the archive unpacks into /tmp and every writable path the build uses is under
-// /var/tmp. The two request files sit under a member prefix the source admission refuses, so a submitted
-// path can never land on them (gunbc.compute.restricted_compile_source restricted_compile_reserved_prefix).
 data restricted_compile_unpack_dir: NonEmptyStr = "/tmp"
 data restricted_compile_scratch_dir: NonEmptyStr = "/var/tmp"
 data restricted_compile_request_dir_member: NonEmptyStr = ".remote-compile"
@@ -162,46 +106,22 @@ fn restricted_compile_identity_file() -> String { join([restricted_compile_unpac
 fn restricted_compile_path_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_path_member()], "") }
 fn restricted_compile_claims_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_claims_member()], "") }
 
-// THE TREE RECEIPT THE COMPILER NEEDS TO NAME ITS WORKSPACE. The unpacked tree has no .git, so the seed
-// does not find its workspace root by walking up (v1_compiler.cli_run workspace_root_resolve). It takes
-// the root from GUNBC_WORKSPACE_ROOT instead, and accepts it only when that directory holds dag/ and the
-// file named by release_locus_tree_receipt_name -- a release locus' receipt
-// (gunbc.cli_run_workspace_root_scaffold). The service writes that receipt into the archive as one more
-// request member (gunbc.compute.restricted_compile_serve restricted_compile_build), so the root the
-// compiler is handed is the tree it was keyed on and nothing creates a file inside the unit. A submitted
-// path can never be the receipt: the source admission reserves it (gunbc.compute.restricted_compile_source
-// restricted_compile_path_admission).
 fn restricted_compile_tree_receipt_member() -> String { release_locus_tree_receipt_name }
-// WHERE THE UNIT'S PRIVATE /tmp AND /var/tmp LIVE ON THE HOST: the system manager makes a service's
-// private temporary directories under the host's own /tmp and /var/tmp (systemd.exec(5), PrivateTmp=),
-// so a build's unpacked tree, target directory and output take their room from these two file systems.
-// The free-disk admission reads both (gunbc.compute.restricted_compile_serve restricted_compile_disk_admission).
 data restricted_compile_unit_temporary_roots: List<String> = ["/tmp", "/var/tmp"]
 
-fn restricted_compile_target_dir() -> String { concat(restricted_compile_scratch_dir as String, "/target") }
-fn restricted_compile_cargo_home() -> String { concat(restricted_compile_scratch_dir as String, "/cargo-home") }
+fn restricted_compile_target_dir_under(scratch: String) -> String { concat(scratch, "/target") }
+fn restricted_compile_cargo_home_under(scratch: String) -> String { concat(scratch, "/cargo-home") }
+fn restricted_compile_built_gunbc_under(scratch: String) -> String { concat(restricted_compile_target_dir_under(scratch: scratch), "/release/gunbc") }
+fn restricted_compile_target_dir() -> String { restricted_compile_target_dir_under(scratch: restricted_compile_scratch_dir as String) }
+fn restricted_compile_cargo_home() -> String { restricted_compile_cargo_home_under(scratch: restricted_compile_scratch_dir as String) }
 fn restricted_compile_output_dir() -> String { concat(restricted_compile_scratch_dir as String, "/out") }
-fn restricted_compile_built_gunbc() -> String { concat(restricted_compile_target_dir(), "/release/gunbc") }
+fn restricted_compile_built_gunbc() -> String { restricted_compile_built_gunbc_under(scratch: restricted_compile_scratch_dir as String) }
 
-// THE IDENTITY VARIABLE THE SEED'S build.rs READS INSTEAD OF ASKING GIT (the unpacked tree has no .git).
 data restricted_compile_tree_identity_variable: NonEmptyStr = "GUNBC_MATERIALIZED_TREE_IDENTITY"
 
-// THE START AND END MARKERS: what the unit prints around the build so the service can tell a result
-// from a connection that ended early. The start marker is the invocation id; the end marker is the
-// manager's own account of how the unit ended, which ExecStopPost= sees in these three variables
-// (systemd.exec(5), "Environment Variables in Spawned Processes").
 data restricted_compile_start_marker_variable: NonEmptyStr = "INVOCATION_ID"
 data restricted_compile_end_marker_variables: List<NonEmptyStr> = ["SERVICE_RESULT", "EXIT_CODE", "EXIT_STATUS"]
 
-// THE ANSWER'S FIRST LINE NAMES THE BUILD'S OWN UNIT. With several builds running at once, a service that
-// asks whether ITS build is over must ask about its own instance, not about every instance of the
-// template: another request's build still running says nothing about this one. Accept=yes names each
-// instance after the connection (systemd.socket(5)), a name the service cannot know in advance, so the
-// unit's first command prints the cgroup the manager placed it in (/proc/self/cgroup, cgroup v2's single
-// `0::<path>` line). Root's command prints it before any start check and before any submitted byte is
-// read, so the submitted code cannot write it; the service reads the unit's name back from it
-// (restricted_compile_unit_of_attribution) and confirms that unit's own end
-// (gunbc.compute.restricted_compile_serve restricted_compile_build_end_decide).
 data restricted_compile_cat_program: NonEmptyStr = "/usr/bin/cat"
 data restricted_compile_own_cgroup_file: NonEmptyStr = "/proc/self/cgroup"
 
@@ -211,14 +131,8 @@ fn restricted_compile_attribution_command() -> List<String> {
 
 fn restricted_compile_slice_cgroup_dir() -> String { join(["/sys/fs/cgroup/", restricted_compile_slice_unit_name as String], "") }
 
-// THE LINE THE ATTRIBUTION PRINTS for a unit in the build slice: cgroup v2's hierarchy id 0, an empty
-// controller list, then the unit's path under the root.
 fn restricted_compile_attribution_prefix() -> String { join(["0::/", restricted_compile_slice_unit_name as String, "/"], "") }
 
-// THE INSTANCE NAME OF ONE CONNECTION: the template's stem, "@", the connection's own instance and the
-// template's suffix. For a Unix socket systemd names the instance <connection number>-<peer pid>-<peer uid>
-// (gunbc-compile@<n>-<pid>-<uid>.service), so the instance is three decimal fields.
-// Anything else is not a unit this socket started, and names nothing.
 fn restricted_compile_unit_of_attribution(line: String) -> NonEmptyStr? {
   let stem = match split(s: restricted_compile_service_template_name as String, delimiter: "@") |> first { Present { value: x } => concat(x, "@")  Absent => "" }
   let suffix = ".service"
@@ -236,9 +150,6 @@ fn restricted_compile_unit_of_attribution(line: String) -> NonEmptyStr? {
   }
 }
 
-// THE PROGRAMS THE UNIT RUNS, BY ABSOLUTE PATH. The unit's PATH is fixed too, but a command line names
-// its program absolutely so nothing resolves it. These paths are host facts the environment digest
-// covers through the package versions (gunbc.compute.restricted_compile_environment).
 data restricted_compile_tar_program: NonEmptyStr = "/usr/bin/tar"
 data restricted_compile_printenv_program: NonEmptyStr = "/usr/bin/printenv"
 data restricted_compile_xargs_program: NonEmptyStr = "/usr/bin/xargs"
@@ -248,37 +159,12 @@ data restricted_compile_test_program: NonEmptyStr = "/usr/bin/test"
 data restricted_compile_grep_program: NonEmptyStr = "/usr/bin/grep"
 data restricted_compile_nc_program: NonEmptyStr = "/usr/bin/nc"
 data restricted_compile_echo_program: NonEmptyStr = "/usr/bin/echo"
-// THE C COMPILER AND LINKER BY ITS REAL PATH. /usr/bin/cc is a link through /etc/alternatives, which the
-// unit's root does not hold (only /usr and /lib are bound), so it does not resolve inside the unit;
-// /usr/bin/gcc is the program itself.
 data restricted_compile_cc_program: NonEmptyStr = "/usr/bin/gcc"
 
-// ── THE LIMITS ──────────────────────────────────────────────────────────────────────────────────────
-//
-// THE MAXIMUMS ARE DERIVED FROM THEIR AUTHORITIES, AND THE FINAL VALUES MAY ONLY BE LOWER. Memory is the
-// compute build ceiling in whole granules, rounded down so the maximum never exceeds the ceiling; the per-command time is (the reservation term - the unit lease margin) / 3,
-// three slow commands (unpack, build, compile) inside one term; the stop time is the compute unit's; the
-// CPU leaves eight threads free on EVERY intended host (restricted_compile_cpu_ceiling below); the task count and the returned-output bound are the
-// plan's suggestions, unmeasured. The final values are set after measurement and operator approval
-// (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits), never above these.
-//
-// THE FREE-DISK FLOOR RUNS THE OTHER WAY. It is the space that must be free before a new build is admitted
-// (the plan's section 5), so its bound is the LEAST floor that may be approved and the final value may
-// only be higher: a lowered floor admits a build into less room than one build was measured to use.
-
-// THE LEAST FREE-DISK FLOOR: twice one build's measured disk use on the test machine (about 1.29 GB in
-// the request's private directory and the unit's private /tmp and /var/tmp together, three builds),
-// rounded up. A bet transcribed from that measurement, not a derived bound; a later measurement that
-// exceeds half of it raises it.
 data restricted_compile_least_free_disk_floor: ByteSize = byte_size(count: 2600000000)
 
 data restricted_compile_slow_commands: Int = 3
 
-// THE CPU CEILING OF THE ONE RENDERED UNIT. root installs the same unit text on every intended host, so its
-// CPU maximum is the LEAST budget among them (each host's budget is gunbc.compute.restricted_compile_capacity
-// restricted_compile_cpu_budget_for, the same budget the concurrency derivation divides): a ceiling taken from one host (butch's 80 threads, before
-// 2026-12-04) holds only where that host is the smallest. Any intended host without a budget, or no intended
-// host at all, makes the ceiling zero, which no approved limit fits -- the route refuses rather than guess.
 fn restricted_compile_cpu_ceiling() -> HardwareThreadCount {
   restricted_compile_cpu_ceiling_of(budgets: map(remote_build_restricted_compile_intended_hosts(), h => restricted_compile_cpu_budget_for(host: h)))
 }
@@ -307,9 +193,6 @@ fn restricted_compile_limit_maximums() -> RestrictedCompileLimits {
   }
 }
 
-// EVERY LIMIT POSITIVE AND NONE ABOVE ITS MAXIMUM, AND THE FREE-DISK FLOOR NOT BELOW ITS LEAST. A limit of
-// zero is no build at all, and a raised limit or a lowered floor is a change to the rule, which needs its
-// own approval.
 fn restricted_compile_limits_within_maximums(limits: RestrictedCompileLimits) -> Bool {
   let max = restricted_compile_limit_maximums()
   (limits.memory.granules as Int) > 0 && limits.memory.granules <= max.memory.granules
@@ -320,9 +203,6 @@ fn restricted_compile_limits_within_maximums(limits: RestrictedCompileLimits) ->
     && byte_size_count(b: limits.free_disk_floor) >= byte_size_count(b: max.free_disk_floor)
 }
 
-// THE PER-COMMAND TIME'S MAXIMUM: the reservation term less the lease margin, shared by every slow command, so
-// a build that uses its whole allowance still ends inside its seat. The time itself is the time rule's
-// (gunbc.compute.restricted_compile_time_rule), supplied at render; a time of zero or above this refuses the render.
 fn restricted_compile_command_seconds_maximum() -> Int {
   ((compute_reservation_term_seconds as Int) - (compute_unit_lease_margin() as Int)) / restricted_compile_slow_commands
 }
@@ -331,17 +211,6 @@ fn restricted_compile_command_seconds_admitted(command_seconds: Int) -> Bool {
   command_seconds > 0 && command_seconds <= restricted_compile_command_seconds_maximum()
 }
 
-// ── THE APPROVED VALUES ─────────────────────────────────────────────────────────────────────────────
-//
-// THE BUNDLE AND THE FINAL LIMITS ARE SEPARATE APPROVALS (the plan's approvals 4 and 11). Each is absent
-// until its approval lands as a change to its row; no default stands in for either. The bundle lives here,
-// so the serving entry reads its standing without loading the setup's host work
-// (gunbc.compute.restricted_compile_setup). The final limits live below the capacity ledger, which prices a
-// host's seats by them (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits).
-//
-// ONE ROW, ITS BUILDS PER TRIPLE. The aarch64 build was made by hand before the recipe; the x86_64 build, approved
-// 2026-12-11 (gunbc.design_ruling remote_build_x86_bundle_operator_approved_2026_12_11), is the recipe's, from the
-// same Cargo.lock and the official 1.93.0 x86_64 dist. Its vendored crates are the aarch64 build's byte for byte.
 data restricted_compile_approved_bundles: RestrictedCompileApprovedBundles? = Present { value: RestrictedCompileApprovedBundles {
   lockfile_sha256: Sha256Digest { hex: "d467657dbcfc419e0d240e8f072ea439dcd24982cb9732564beaf18b552a5105" },
   builds: [
@@ -365,8 +234,6 @@ data restricted_compile_approved_bundles: RestrictedCompileApprovedBundles? = Pr
   ],
 } }
 
-// WHICH BUILD SERVES A HOST OF ONE ARCHITECTURE. Exactly one build for the architecture is the answer; none
-// approved, none for this architecture, or two for it are each their own refusal, never a pick.
 type RestrictedCompileBundleSelection
   = RestrictedCompileBundleSelected { bundle: RestrictedCompileBundle }
   | RestrictedCompileNoBundleApproved
@@ -417,9 +284,6 @@ fn restricted_compile_standing_of(bundle: RestrictedCompileBundle?, limits: Rest
   }
 }
 
-// THE STANDING FOR A HOST OF ONE ARCHITECTURE: its bundle, then the limits. A host's architecture is the fabric
-// executor class's answer (gunbc.compute.restricted_compile_serve restricted_compile_standing_for_host), supplied
-// here so this module reads no host roster.
 fn restricted_compile_standing_for(architecture: Architecture) -> RestrictedCompileStanding {
   let selection = restricted_compile_bundle_for(approved: restricted_compile_approved_bundles, architecture: architecture)
   match selection {
@@ -428,33 +292,14 @@ fn restricted_compile_standing_for(architecture: Architecture) -> RestrictedComp
   }
 }
 
-// ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
-//
-// THE COUNT AND ROOT'S SLICE FOR IT ARE DERIVED IN gunbc.compute.restricted_compile_capacity
-// (restricted_compile_concurrency_of, restricted_compile_slice_bounds), below the capacity ledger that
-// prices a host's seats by the same derivation.
-//
-// A COUNT THE UNITS MAY CARRY: at least one. The count is the host's derivation
-// (gunbc.compute.host_capacity build_pool_ruled_seat_count_for_host); a zero count -- a host with no budget,
-// or a pool too small for one request -- is no build at all and renders nothing.
 fn restricted_compile_slots_admitted(slots: Nat) -> Bool {
   slots > 0
 }
 
-// THE TRANSFER'S RUN BOUND: every slow command at its full time plus the stop, so a transfer outlives a
-// build that used its whole allowance and nothing longer; it fits inside the reservation term because
-// the per-command time was derived from that term less the lease margin.
 fn restricted_compile_transfer_seconds(limits: RestrictedCompileLimits, command_seconds: Int) -> Int {
   restricted_compile_slow_commands * command_seconds + limits.stop_seconds
 }
 
-// ── COMMAND LINES ───────────────────────────────────────────────────────────────────────────────────
-//
-// A COMMAND LINE IS RENDERED ONLY FROM WORDS THAT NEED NO QUOTING. systemd splits ExecStart= on
-// whitespace, expands `$` and `%`, treats quotes and backslashes specially, and reads a lone `;` as a
-// command separator (systemd.service(5), "Command lines"), so a word carrying any of those would mean
-// something other than it says. Those characters are the upstream's own special set; a line with a
-// word that carries one refuses to render, rather than being quoted by a second quoting authority.
 data restricted_compile_command_line_special: List<String> = [" ", "\t", "\n", "$", "%", "\"", "'", "\\", ";"]
 
 fn restricted_compile_word_admitted(w: String) -> Bool {
@@ -485,12 +330,6 @@ fn rc_line(pattern: String, path: String) -> List<String> {
   concat([restricted_compile_grep_program as String], grep_whole_line_quiet_arguments(pattern: pattern as NonEmptyStr, path: path as NonEmptyStr))
 }
 
-// ONE STEP BEFORE THE BUILD, BY NAME. Each start check and the unpack is a named step, and the unit prints
-// the step's label line before running it (restricted_compile_step_label_command). A step that fails ends
-// the unit before its start marker is printed, so the last label in the answer names the step that
-// failed; the service reads it back (gunbc.compute.restricted_compile_serve restricted_compile_answer_reading)
-// and answers the client with that name, rather than with an answer that only lacks its markers. A name
-// is one command word, so it renders without quoting.
 type RestrictedCompileStartStep {
   name: NonEmptyStr
   command: List<String>
@@ -506,12 +345,6 @@ fn rc_step(name: NonEmptyStr, command: List<String>) -> RestrictedCompileStartSt
   RestrictedCompileStartStep { name: name, command: command }
 }
 
-// THE START CHECKS, in order, each a command whose failure stops the start before any source is read.
-// Root sets them in the unit, so the service cannot skip them (Seccomp: 2 shows a filter is on, not
-// that every rule works -- the plan's caveat, carried by the risk records). The path checks read the
-// unit's own root: the host's homes, accounts, sockets and processes are absent, and /dev/shm is a
-// read-only private tmpfs this build cannot write, so nothing it leaves there reaches a later build. The
-// slice checks read root's copy of the limits for all the builds at once (restricted_compile_slice_bounds).
 fn restricted_compile_check_commands(slice: RestrictedCompileSliceBounds) -> List<RestrictedCompileStartStep> {
   let slice_dir = restricted_compile_slice_cgroup_dir()
   [
@@ -534,54 +367,31 @@ fn restricted_compile_check_commands(slice: RestrictedCompileSliceBounds) -> Lis
   ]
 }
 
-// THE UNPACK: the last step before the build, named like the checks so a failed unpack is reported as one.
 fn restricted_compile_unpack_step() -> RestrictedCompileStartStep {
   rc_step(name: "unpack", command: concat([restricted_compile_tar_program as String], tar_extract_stdin_unowned_arguments(into_directory: restricted_compile_unpack_dir as String)))
 }
 
-// EVERY STEP'S NAME, IN THE ORDER THE UNIT RUNS THEM: the labels a complete answer opens with. The names do
-// not depend on the bounds the checks compare against, so any bounds list them; one build's are used.
 fn restricted_compile_start_step_names() -> List<String> {
   let one = restricted_compile_slice_bounds(limits: restricted_compile_limit_maximums(), slots: 1)
   map(concat(restricted_compile_check_commands(slice: one), [restricted_compile_unpack_step()]), st => st.name as String)
 }
 
-// THE COMMANDS THAT RUN AFTER THE UNPACK: start marker, build, then the one operation the request names -- the
-// compile of its entry, or the hermetic claim run of its labels (gunbc.design_ruling
-// restricted_compile_hermetic_claims_operator_approved_2026_12_07). The service writes both request files and
-// exactly one holds items, so -r runs exactly one of the two lines and the other runs nothing
-// (extdeps.tools.findutils xargs_nul_items_appended_unless_empty_arguments): one fixed unit, and still three slow
-// commands (unpack, build, the operation).
-//
-// THE CLAIM LINE IS ROOT'S TEXT UP TO ITS OPERANDS. It is the local route's own claim argv
-// (gunbc.compute.work_provider_local compute_claim_argv): `gunbc test`, the source roots and the hermetic flag,
-// from gunbc.gunbc_cli_command with the mode fixed to HermeticBatch, so no wet, record or fixture-store word can
-// appear. The operands are the labels the service derives (gunbc.instruments.claim_operand), each beginning
-// //test/claim/, so none can be read as an option. The claims file holds ONE LINE PER MODULE, its labels separated by
-// one space, and xargs runs one `gunbc test` per line, one after another (gunbc.design_ruling
-// restricted_compile_claims_packed_one_process_per_module_operator_approved_2026_12_08): the modules of one request
-// share one build, and each module's run is its own process, so the unit's memory holds one module's run at a time.
-// The labels need no quoting (the request's words are portable argv tokens), so xargs' line reading splits them
-// exactly. -t writes each module's command line before that module's run starts and only after the previous one
-// exited (restricted_compile_claim_trace_line), which is how an answer cut short says which module was running.
-//
-// The build's job count is the unit's own CPU bound, the same `limits.cpu` its CPUQuota is rendered from, and
-// it is passed on cargo's command line. Cargo runs in the unpacked tree, so without the flag it would take the
-// count from that tree's `.cargo/config.toml` (`[build] jobs`). The command line outranks every config file, so
-// no submitted tree changes how parallel the build is.
-fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<List<String>> {
-  let cargo_build = concat(
-    skip(xs: argv_words(command: cargo_build_release_bin_offline_command(package: "v1-compiler", bin: "gunbc")), n: 1),
-    cargo_build_jobs_flag(count: hardware_thread_count_value(t: limits.cpu) as Int),
+fn restricted_compile_bundle_cargo_build(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<String> {
+  concat(
+    [restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)],
+    concat(
+      skip(xs: argv_words(command: cargo_build_release_bin_offline_command(package: "v1-compiler", bin: "gunbc")), n: 1),
+      cargo_build_jobs_flag(count: hardware_thread_count_value(t: limits.cpu) as Int),
+    ),
   )
+}
+
+fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<List<String>> {
   [
     concat([restricted_compile_printenv_program as String], printenv_arguments(names: [restricted_compile_start_marker_variable])),
     concat([restricted_compile_xargs_program as String], xargs_each_nul_item_replaced_arguments(
       items_file: restricted_compile_identity_file(),
-      command: concat(
-        [restricted_compile_env_program as String, xargs_replace_token, restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)],
-        cargo_build,
-      ),
+      command: concat([restricted_compile_env_program as String, xargs_replace_token], restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)),
     )),
     concat([restricted_compile_xargs_program as String], xargs_nul_items_appended_unless_empty_arguments(
       items_file: restricted_compile_path_file(),
@@ -614,7 +424,6 @@ fn restricted_compile_claim_command() -> List<String> {
   )
 }
 
-// THE LINE THE CLAIM LINE'S xargs PRINTS BEFORE ONE MODULE'S RUN: the claim command and that module's labels.
 fn restricted_compile_claim_trace_line(labels: List<String>) -> String {
   xargs_trace_line(command: restricted_compile_claim_command(), words: labels)
 }
@@ -622,8 +431,6 @@ fn restricted_compile_claim_trace_line(labels: List<String>) -> String {
 fn restricted_compile_end_command() -> List<String> {
   concat([restricted_compile_printenv_program as String], printenv_arguments(names: restricted_compile_end_marker_variables))
 }
-
-// ── THE THREE UNITS ─────────────────────────────────────────────────────────────────────────────────
 
 data restricted_compile_socket_mode: FileMode = FileMode {
   owner: PermissionBits { read: true, write: true, execute: false },
@@ -634,9 +441,6 @@ data restricted_compile_socket_mode: FileMode = FileMode {
   sticky: false,
 }
 
-// THE SOCKET: root-owned, the restricted compile account its only non-root opener, at most the derived
-// count of connections at once (MaxConnections= refuses the next until one ends, systemd.socket(5)), one
-// service instance per connection, and no [Install] section -- it never starts at boot.
 fn restricted_compile_socket_unit(slots: Nat) -> SystemdUnitFile {
   SocketUnitFile {
     unit: [Description { text: "gunbc restricted compile: one build per connection" }],
@@ -651,8 +455,6 @@ fn restricted_compile_socket_unit(slots: Nat) -> SystemdUnitFile {
   }
 }
 
-// THE SLICE: root's own copy of the memory, swap, CPU and task limits for all the builds at once, which the
-// start checks read back.
 fn restricted_compile_slice_unit(slice: RestrictedCompileSliceBounds) -> SystemdUnitFile {
   SliceUnitFile {
     unit: [Description { text: "gunbc restricted compile builds" }],
@@ -666,9 +468,6 @@ fn restricted_compile_slice_unit(slice: RestrictedCompileSliceBounds) -> Systemd
   }
 }
 
-// WHAT THE UNIT TEXT NEEDS TO KNOW OF THE BUNDLE'S TRIPLE: Rust's spelling of it (the linker variable's name) and
-// the directory holding the program interpreter every program the unit runs names (the root must hold it). A
-// triple either upstream table does not carry has neither, and the units refuse rather than render a guess.
 type RestrictedCompileBundlePlatform {
   rust_target: NonEmptyStr
   interpreter_directory: NonEmptyStr
@@ -689,9 +488,6 @@ fn restricted_compile_bundle_platform(bundle: RestrictedCompileBundle) -> Restri
   }
 }
 
-// THE SYSTEM DIRECTORIES BOUND BACK: /usr and /lib, and the interpreter's directory when it is neither. aarch64's
-// interpreter lives in /lib; x86_64's lives in /lib64, so its root holds that directory too, or no program in the
-// unit could start.
 data restricted_compile_system_binds: List<String> = ["/usr", "/lib"]
 
 fn restricted_compile_system_binds_for(platform: RestrictedCompileBundlePlatform) -> List<NonEmptyStr> {
@@ -699,8 +495,6 @@ fn restricted_compile_system_binds_for(platform: RestrictedCompileBundlePlatform
   map(if any(restricted_compile_system_binds, d => d == dir) { restricted_compile_system_binds } else { concat(restricted_compile_system_binds, [dir]) }, d => d as NonEmptyStr)
 }
 
-// THE PATHS BOUND READ-ONLY BACK ONTO THE EMPTY ROOT: the system's programs and libraries, the approved
-// bundle, the approved copies the start checks compare against, and the slice's own cgroup.
 fn restricted_compile_read_only_binds(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform) -> List<NonEmptyStr> {
   concat(restricted_compile_system_binds_for(platform: platform), [
     restricted_compile_bundle_root(bundle: bundle) as NonEmptyStr,
@@ -713,16 +507,6 @@ fn rc_exec(setting: SystemdExecSetting) -> SystemdServiceDirective {
   ServiceExecSetting { setting: setting }
 }
 
-// THE SANDBOX, each setting named by the risk it limits in the plan's own table. The unit starts in the
-// empty root (RootDirectory=, restricted_compile_empty_root) with only the read-only binds beneath it, so
-// the host's tree outside them is not in the unit's view at all. /dev is a minimal private one
-// (PrivateDevices=), and its /dev/shm is a fresh read-only tmpfs for each invocation
-// (TemporaryFileSystem=/dev/shm:ro), shared neither with the host nor with any other build. The binds,
-// that tmpfs and the empty capability bounding set are the service directives that already spell those
-// settings (extdeps.systemd.unit_file BindReadOnlyPaths, TemporaryFileSystem, ServiceCapabilityBoundingSet);
-// every other setting is one of the closed exec settings no directive spells. Measured on systemd 255.4
-// with DynamicUser=yes before it was adopted: every start check below holds, gcc and the bundle's rustc
-// run, and /dev/shm is empty and not writable.
 fn restricted_compile_sandbox(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform) -> List<SystemdServiceDirective> {
   concat(concat(
     [
@@ -749,25 +533,25 @@ fn restricted_compile_sandbox(bundle: RestrictedCompileBundle, platform: Restric
   ])
 }
 
-fn restricted_compile_environment_assignments(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform) -> List<String> {
+fn restricted_compile_build_environment(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform, scratch: String) -> List<String> {
   [
     join(["PATH=", restricted_compile_bundle_root(bundle: bundle), "/rust/bin:/usr/bin"], ""),
-    concat("HOME=", restricted_compile_scratch_dir as String),
-    concat("TMPDIR=", restricted_compile_scratch_dir as String),
-    concat("CARGO_HOME=", restricted_compile_cargo_home()),
-    concat("CARGO_TARGET_DIR=", restricted_compile_target_dir()),
+    concat("HOME=", scratch),
+    concat("TMPDIR=", scratch),
+    concat("CARGO_HOME=", restricted_compile_cargo_home_under(scratch: scratch)),
+    concat("CARGO_TARGET_DIR=", restricted_compile_target_dir_under(scratch: scratch)),
     concat("RUSTC=", restricted_compile_bundle_rustc(bundle: bundle)),
     concat("CC=", restricted_compile_cc_program as String),
-    // The linker for the bundle's own triple, named the way cargo reads it.
     join([cargo_config_target_linker_env_name(rust_target: platform.rust_target) as String, "=", restricted_compile_cc_program as String], ""),
-    // The compiler's workspace is the unpacked tree, named by the receipt the archive carries
-    // (restricted_compile_tree_receipt_member).
-    join([gunbc_workspace_root_env_name, "=", restricted_compile_unpack_dir as String], ""),
   ]
 }
 
-// Reached only after every line rendered (restricted_compile_service_unit checks first); the Absent arm
-// is unreachable and the words are joined unchanged rather than fabricated.
+fn restricted_compile_environment_assignments(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform) -> List<String> {
+  concat(restricted_compile_build_environment(bundle: bundle, platform: platform, scratch: restricted_compile_scratch_dir as String), [
+    join([gunbc_workspace_root_env_name, "=", restricted_compile_unpack_dir as String], ""),
+  ])
+}
+
 fn rc_rendered_line(words: List<String>) -> NonEmptyStr {
   match restricted_compile_command_line(words: words) {
     Present { value: l } => l
@@ -779,8 +563,6 @@ type RestrictedCompileServiceRendering
   = RestrictedCompileServiceRendered { file: SystemdUnitFile }
   | RestrictedCompileServiceUnrenderable { command: String }
 
-// THE SERVICE TEMPLATE. Every command is rendered through restricted_compile_command_line, and one that
-// does not render refuses the whole unit rather than being dropped.
 fn rc_labelled(step: RestrictedCompileStartStep) -> List<List<String>> {
   [restricted_compile_step_label_command(step: step), step.command]
 }
@@ -813,9 +595,6 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, platform: Re
             TimeoutStartSec { duration: to_string(value: command_seconds) as NonEmptyStr },
             TimeoutStopSec { duration: to_string(value: limits.stop_seconds) as NonEmptyStr },
             ServiceKillMode { mode: KillModeControlGroup },
-            // A KILL AT THE MEMORY LIMIT STOPS THE UNIT, and its result is oom-kill: the claim run's reading names the
-            // module that was running from that ending (gunbc.compute.restricted_compile_serve
-            // restricted_claim_run_outcomes), so the policy is the unit's own and not the host's default.
             ServiceOomPolicy { policy: OomPolicyStop },
           ],
           map(restricted_compile_environment_assignments(bundle: bundle, platform: platform), a => Environment { assignment: a as NonEmptyStr }),
@@ -829,13 +608,6 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, platform: Re
   }
 }
 
-// ── THE TRANSFER ────────────────────────────────────────────────────────────────────────────────────
-//
-// THE SERVICE SENDS THE ARCHIVE AND READS THE ANSWER THROUGH A TRANSIENT UNIT OF ITS OWN USER MANAGER,
-// so neither ever passes through the serving process's memory: the unit's stdin is the archive file, its
-// stdout the answer file, LimitFSIZE= bounds that file at the returned-output limit, and RuntimeMaxSec=
-// bounds the wait at restricted_compile_transfer_seconds. nc -N half-closes after the archive, so the
-// build's tar reads end-of-file and the connection stays open for the answer.
 fn restricted_compile_transfer_command(unit: NonEmptyStr, archive: NonEmptyStr, answer: NonEmptyStr, limits: RestrictedCompileLimits, command_seconds: Int) -> SystemdRunCommandReading {
   systemd_run_user_wait_file_streams_command(
     unit: unit,
@@ -849,7 +621,6 @@ fn restricted_compile_transfer_command(unit: NonEmptyStr, archive: NonEmptyStr, 
   )
 }
 
-// ── THE UNIT FILES ROOT INSTALLS ────────────────────────────────────────────────────────────────────
 type RestrictedCompileUnitText {
   name: NonEmptyStr
   text: String

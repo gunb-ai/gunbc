@@ -36,7 +36,6 @@ fn capture_list_prepend(item: Node, xs: List<Node>) -> List<Node> {
   Cons { head: item, tail: xs }
 }
 
-// collect_direct_captures walks n.children only until it hits a node whose OWN production identity equals the target emitted symbol - it does not descend past a match, so it finds exactly the direct (non-nested) occurrences of a production, matching the technique v2.lens.complexity_accumulator_copy.analyze uses to read a call's own args (^dag_surface_arg) without wandering into a nested call's args.
 fn collect_direct_captures(n: Node, emitted: Symbol, acc: List<Node>) -> List<Node> {
   match parse_production_emitted_identity_optional(node: n) {
     Present { value: id } =>
@@ -120,18 +119,6 @@ fn collect_value_identifiers_into(n: Node, acc: List<Symbol>) -> List<Symbol> {
   }
 }
 
-// collect_value_identifiers_into skips ^grammar_production_identity_node_projection edges the same
-// way v2.lens.complexity_accumulator_copy.analyze's edge_skips_identifier_count does (a wrapper's
-// own identity tag is never a value mention). Binding-position idents (arg labels, field-pattern
-// labels) are StampClass (dag_grammar_terminal), so they never surface as lexeme identities here.
-// Constructor names and pattern binders ARE lexeme-stamped (qualified_name on
-// ^dag_surface_pattern). Counting them as value mentions is why the sanctioned-reader positive
-// control — Accepted { value: id_node } => node_atom_identity_optional(node: id_node) — was
-// classified Suspect: remaining included Accepted/Rejected/the pattern binder on top of the one
-// body mention the shape check is allowed. A ^dag_surface_pattern subtree is therefore skipped
-// whole: only the arm body is a value-mention region.
-
-// primary_expr's grammar is a Choice: caret_symbol_expr = Sequence(caret_terminal, name_terminal) for an atom literal like ^foo, vs primary_expr_core's plain-identifier case = Sequence(ident_lexeme, suffix) for a call head like find_named_child - the SAME sequence shape, but the symbol lives on the LEFT for a plain identifier and on the RIGHT for a caret-prefixed atom literal (the left is the caret token itself). arg_value_symbol reads the left first and, when it is ^dag_token_caret, reads the right. The caret's name terminal is lexeme-stamped (v2.extdeps.languages.dag dag_grammar_caret_symbol_expr), so its atom identity IS the authored symbol; a right side that is not an atom answers Absent, never a guessed symbol.
 fn caret_literal_right_symbol(value_expr: Node) -> Optional<Symbol> {
   match sequence_right_node(cap: value_expr) {
     Absent => Absent
@@ -228,7 +215,6 @@ fn count_symbol(xs: List<Symbol>, needle: Symbol) -> Int {
   fold(xs, init: 0, f: fn(acc, s) { if s == needle { acc + 1 } else { acc } })
 }
 
-// Name-agnostic shape check (see identity_captured_navigation_wall_note): mentions is every value-reference identifier inside the guarding match's arm region. Removing every ^Absent (the legitimate empty-Optional literal a Rejected arm returns) and exactly one ^node_atom_identity_optional (the sanctioned reduction) should leave EXACTLY one mention - the binder passed as that reduction's sole argument. Zero reductions with a non-Absent mention present means the raw identity node was referenced without ever being reduced (the bare-return escape shape); more than one leftover mention after one reduction means something besides the reduction's own argument escaped; more than one reduction is an ambiguous shape this lens refuses rather than guesses at.
 fn empty_symbol_list() -> List<Symbol> {
   std.algebra.Empty
 }

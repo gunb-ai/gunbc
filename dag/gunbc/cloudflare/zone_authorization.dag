@@ -15,29 +15,6 @@ import gunbc.auth.authorization_pattern_selection {
   PatternSelected, FederatedScopedGrant, select_authorization_pattern, pattern_identity,
 }
 
-// ── THE AUTHORIZATION ROUTE FOR THE TWO PRIVILEGED CLOUDFLARE ZONE EFFECTS ───────────────────
-// gunbc.cloudflare.zone reports SelectedRouteUnrealized: the zone standing and the bind both
-// stop at a Cloudflare credential the selected pattern has no cell for. This module supplies the
-// missing half that is a MODELING fact: each zone effect is a PrivilegedEffect, the existing
-// selection (gunbc.auth.authorization_pattern_selection select_authorization_pattern) is run over it.
-// No second encoding of the selection lives here. The chain is one: effect -> selection -> realization
-// standing (zone_routes_unrealized) -> the zone's typed gap (gunbc.cloudflare.zone zone_route_gap), whose
-// consumer is the boot-origin verdict.
-//
-// WHAT THE CHARACTERISTICS ARE. Both effects are single-shot (FleetOnce), reversible by reapply (a
-// record or a custom-domain binding is deleted or re-put), reach a provider API, and mint nothing:
-// they USE a zone-scoped Cloudflare token, they do not create one (the token's mint is the separate
-// account-wide effect already rostered at gunbc.cloudflare.r2_token_mint_run). Neither bills a third
-// party. So neither owes a witness or must run unattended, and the workload identity decides: the
-// fleet cloud principal can hold a per-secret accessor cell on the token, which makes the federated
-// grant the only admissible pattern that is not dominated.
-//
-// THE IDENTITY IS A PARAMETER, NOT RESTATED. The effect constructors take the fleet principal's standing
-// as an argument; it is resolved once, in gunbc.auth.fleet_workload_identity convergence_principal.
-//
-// NOTHING HERE ACTUATES. No token is read, no record is written and no binding is created; the
-// bind itself is a later change and the FQDN it binds stays the zone standing's pending decision.
-
 fn zone_dns_record_copy_effect(identity: WorkloadIdentityStanding) -> PrivilegedEffect {
   PrivilegedEffect {
     subject: "copy the apex's DNS records into the Cloudflare zone for the boot origin through the Cloudflare DNS records API, under a zone-scoped token the run reads from Secret Manager" as NonEmptyStr,
@@ -64,12 +41,6 @@ fn zone_r2_custom_domain_bind_effect(identity: WorkloadIdentityStanding) -> Priv
   }
 }
 
-// ── THE REALIZATION STANDING: does the selected route have a credential to fetch? ─────────────
-// The selected federated grant fetches a zone-scoped token from Secret Manager over workload identity, so it
-// is realized exactly when the fleet accessor roster carries a cell on that secret. The standing is a fold
-// over the real roster: landing the zone-token row in gunbc.auth.fleet_secret_accessor_roster flips it.
-// The token's identity is ONE SecretRef in the fleet secrets project; the future roster row consumes this
-// same ref, so the secret is named once and the realization check matches project and secret together.
 data cloudflare_zone_token_secret_ref: SecretRef = fleet_secret_ref(secret_id: "cloudflare-zone-token" as NonEmptyStr)
 
 fn zone_token_accessor_cell_landed() -> Bool {
@@ -82,8 +53,6 @@ fn zone_token_accessor_cell_in(roster: List<FleetAccessorGrantRow>) -> Bool {
       && (row.target.secret as String) == (cloudflare_zone_token_secret_ref.secret as String))
 }
 
-// What a selected-but-unrealized route is missing, named once; zone_routes_unrealized carries it into the
-// zone's SelectedRouteUnrealized gap.
 data zone_token_accessor_unlanded: FreeSemigroup<NonEmptyStr> = non_empty_append(
   left: non_empty_append(
     left: non_empty_singleton(
@@ -98,9 +67,6 @@ data zone_token_accessor_unlanded: FreeSemigroup<NonEmptyStr> = non_empty_append
   )
 )
 
-// THE SELECTION, CONSUMED: run select_authorization_pattern on the effect and report what stands between the
-// selected arm and a credential. Absent means the selected route is realized. The only arm with a modeled
-// realization is the federated grant; any other selection is itself reported, not defaulted to it.
 fn zone_selected_route_unrealized(effect: PrivilegedEffect) -> Optional<FreeSemigroup<NonEmptyStr>> {
   match select_authorization_pattern(e: effect) {
     PatternSelected { pattern: p, receipt: _ } =>
@@ -117,7 +83,6 @@ fn zone_selected_route_unrealized(effect: PrivilegedEffect) -> Optional<FreeSemi
   }
 }
 
-// BOTH ZONE EFFECTS, one gap: the first effect whose selected route is unrealized.
 fn zone_routes_unrealized() -> Optional<FreeSemigroup<NonEmptyStr>> {
   match zone_selected_route_unrealized(effect: zone_dns_record_copy_effect(identity: convergence_principal())) {
     Present { value: m } => Present { value: m }

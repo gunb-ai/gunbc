@@ -34,9 +34,9 @@ import gunbc.compute.work_request {
   SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, dashboard_instance_child, dashboard_execution_environment_for_toolchain,
+  HostDashboardInstance, dashboard_instance_child, dashboard_instance_store_root, dashboard_execution_environment_for_toolchain,
   DashboardExistingProviderState, dashboard_named_tmux_server, DashboardObserveOnly, DashboardExistingRepo,
-  fleet_admitted_revision_source, DispatchStateInstanceOwned, WorkerIsServiceUser,
+  DispatchStateInstanceOwned,
   dispatch_worker_memory_ceiling, compute_build_memory_ceiling_default, belt_obligation_memory_max_default,
   belt_reviewer_memory_max_default, belt_max_concurrent_default,
   IsolatedJobToolchainHomes, fleet_compute_hermetic_toolchain,
@@ -69,13 +69,6 @@ import std.measure {
 import extdeps.toolchain.types {
   Architecture,
 }
-// The fleet's own trust domain and toolchain capability are READ from their authorities, not re-spelled
-// here. gunbc.floor.floor_demand::gunbc_internal_fleet_trust_domain is the row
-// #gunbc.runner.runner_attempt_launch::plan_attempt_launch_cell_granted admits a Work against, so a
-// second spelling here would be a second place deciding the same meaning -- and because that admission
-// compares against the row, the two could drift apart and the admitted arm would silently widen or
-// narrow (gunbc.design_argument::single_authority). The capability is read the same way for the same
-// reason; see its row for what is and is not claimed about it.
 import gunbc.floor.floor_demand { gunbc_internal_fleet_trust_domain, linux_rust_toolchain_capability }
 import gunbc.fabric.fabric_executor_class {
   ExecutorExecutionClass, ExecutionClassAdmission, ExecutionClassAdmitted,
@@ -83,45 +76,6 @@ import gunbc.fabric.fabric_executor_class {
   admit_execution_class, execution_class_admission_wire, executor_execution_class_roster,
 }
 
-// ── REMOTE BUILD: RUN THE EXISTING LOCAL PROVIDER ON ANOTHER HOST ────────────────────────────────────
-//
-// WHAT THIS IS. A session's build, compile or claim run is served today only by the host the session
-// is on: gunbc.compute.test_run snapshots the worktree to a commit and hands it to
-// gunbc.compute.work_provider_local compute_provide with TargetIsExecutingHost. Everything that makes
-// that provider safe -- subject resolution, toolchain admission, a memory reservation out of the host's
-// ComputeBuildPool, a unit capped at that reservation, deduplication by work identity, a typed outcome
-// and receipt -- is a property of the provider, not of where its caller sits. This module is the
-// contract for asking the SAME provider on a different host: what is sent, to which hosts, and how the
-// answer is read. It adds no second provider and no second capacity ledger.
-//
-// IT IS AN ADMITTED SCAFFOLD (gunbc.design_ruling::remote_build_ssh_dispatch_is_an_admitted_scaffold).
-// The terminal route is the work-execution-redesign program's durable route (roadmap node
-// work-exec-2-durable-route-first-consumer): durable acceptance, a fenced attempt on a scheduler, and a
-// bound receipt. What dissolves when that lands is the TRANSPORT and the HOST ORDER below -- one SSH
-// call per request against a fixed roster, tried in order. The request vocabulary, the source-shipping
-// rule and the provider it reaches are meant to survive into that route.
-//
-// CONFORMANCE, STATED (gunbc.design_argument::conformance). Fabric / compute owns selection and
-// placement of compute (product.fabric.selection select_supply). This module DIVERGES WITH A REASON:
-// it picks the first roster host whose own provider admits the work, and a host's refusal for capacity
-// sends the request to the next. That is not a selection over priced offers and does not claim to be;
-// the selection belongs to the scheduler work-exec-1 chooses, and this order is deleted with the
-// transport. The capacity authority is NOT bypassed: each host's ComputeBuildPool reservation, made by
-// the provider on that host, is what admits or refuses.
-
-// ── WHAT IS ASKED FOR ────────────────────────────────────────────────────────────────────────────────
-//
-// THE OPERATIONS A REMOTE REQUEST MAY CARRY: a compile of one entry, the operation the restricted compile route
-// serves (gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01), and a hermetic claim run
-// over one or more witness modules (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07).
-// Each maps onto gunbc.compute.work_request WorkOperation below, so the provider sees exactly the operations the local
-// route would have sent. The gate-subject operation left with the old route
-// (gunbc.design_ruling remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04).
-//
-// A CLAIM RUN NAMES MODULES, NOT LABELS. Each module is a witness file and the test functions asked of it, the
-// same pair the local route sends (gunbc.compute.test_selection ClaimModuleMatch, its path and planned); the serving side
-// derives the labels it runs from them (gunbc.instruments.claim_operand claim_identity_operand), so no word a
-// client sends is ever handed to the claim route as an operand.
 type RemoteBuildOperation
   = RemoteCompileEntry { entry: FilePath }
   | RemoteRunClaims { modules: List<RemoteClaimModule> }
@@ -131,8 +85,6 @@ type RemoteClaimModule {
   functions: List<NonEmptyStr>
 }
 
-// ONE WORK OPERATION PER MODULE: a claim run is stored per module under the local route's own key, so the
-// request's modules are the provider's units and the batch is only how they reach one process.
 fn remote_build_work_operations(op: RemoteBuildOperation) -> List<WorkOperation> {
   match op {
     RemoteCompileEntry { entry } => [CompileEntry { entry: entry }]
@@ -140,33 +92,14 @@ fn remote_build_work_operations(op: RemoteBuildOperation) -> List<WorkOperation>
   }
 }
 
-// HERMETIC, WITH NO DIFF WINDOW, BY CONSTRUCTION. No request word carries a mode, a fixture store or a window, so a
-// remote claim run is the hermetic run of its module's functions and nothing else (gunbc.design_ruling
-// restricted_compile_hermetic_claims_operator_approved_2026_12_07: no wet, record or fixture-store modes).
 fn remote_build_claim_module_operation(claim_module: RemoteClaimModule) -> WorkOperation {
   RunClaims { entry: claim_module.entry, functions: join(map(claim_module.functions, name => name as String), ",") as NonEmptyStr, hermetic: true, window: none }
 }
 
-// ── HOW THE SOURCE REACHES THE SERVING HOST ──────────────────────────────────────────────────────────
-//
-// The provider never fetches: it resolves a commit that is already in its repository. The request leg's stdin
-// carries the bytes of a git bundle over the ssh channel the client already opens to the forced command, and
-// nothing touches GitHub on either side. The client snapshots its worktree to the commit S
-// (gunbc.compute.test_run snapshot_worktree) and mints from S's tree a PARENTLESS snapshot commit P, so the
-// bundle is one tree's objects and nothing of the worktree's history. The serving host keeps nothing between
-// requests, so every request carries the whole one-commit bundle.
-//
-// THE SOURCE MANIFEST IS DERIVED FROM THE DELIVERED COMMIT, NOT COMPARED TO IT. A work subject is the
-// SHA-256 digest the provider computes from the commit it materializes, taken over the file list under the
-// declared roots and never a git tree id (gunbc.compute.work_request WorkSubject). A
-// commit id binds its tree by hash, so the serving host's one check is that the delivered snapshot ref
-// names the commit the words name (remote_build_admit_fetched_source), and the manifest follows from it.
 type RemoteBuildSourceRef sole_constructor { id: NonEmptyStr }
 
 data remote_build_source_ref_namespace: NonEmptyStr = "refs/remote-build/"
 
-// An id is one portable word with no '/', so the ref it names is exactly one level under the
-// namespace and cannot climb out of it.
 fn remote_build_source_ref(id: String) -> RemoteBuildSourceRef? {
   if id.length() > 0 && typed_argv_portable_argv_token(token: id) && !id.contains("/") && id != "." && id != ".." {
     Present { value: RemoteBuildSourceRef { id: id as NonEmptyStr } }
@@ -179,20 +112,6 @@ fn remote_build_source_ref_name(r: RemoteBuildSourceRef) -> NonEmptyStr {
   concat(remote_build_source_ref_namespace as String, r.id as String) as NonEmptyStr
 }
 
-// THE DELIVERY WORD A REQUEST LEG NAMES. One delivery is left -- the bundle on the leg's stdin -- so the word
-// is a constant of the grammar (gunbc.compute.remote_build_wire remote_build_delivery_bundle_word), not a
-// field of the work: a type with one constructor and no fields carries nothing. The held-snapshot and
-// GitHub-ref deliveries left with the old route (gunbc.design_ruling
-// remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04); a request
-// naming either refuses at decode as an unknown delivery.
-
-// THE ISOLATION A REQUEST NAMES, as one wire word projected from product.fabric.isolation's own profile.
-// There is no second isolation vocabulary here: the word is a spelling of exactly one IsolationProfile,
-// and the decode yields that profile, which rides into the work's ExecutionRequirements and so into its
-// identity frames (product.fabric.work isolation_material).
-//   shared-os = [FreshWritableRoot] -- the fresh build unit on the host's own OS
-// The dedicated-kernel profile left with the old route. A profile with no word is not sent: the client
-// refuses it before any effect rather than rounding it to the nearest word.
 data remote_build_shared_os_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot] }
 
 fn remote_build_isolation_of_word(word: String) -> IsolationProfile? {
@@ -216,10 +135,6 @@ fn remote_build_isolation_word(profile: IsolationProfile) -> NonEmptyStr? {
   }
 }
 
-// WHAT THE WORDS CARRY: the identity of the work to serve -- which commit, which source, which isolation,
-// which operation. It names no machine and asks no question about one, and it is what the
-// serving host admits and runs. This is the type the forced command's string decodes INTO, because a
-// decode can only produce what the words carry.
 type RemoteBuildWork {
   commit: GitObjectId
   source: RemoteBuildSourceRef
@@ -227,28 +142,6 @@ type RemoteBuildWork {
   operation: RemoteBuildOperation
 }
 
-// THE REQUEST, WHICH IS THE WORK PLUS WHAT RUNNING IT REQUIRES.
-//
-// A work's requirements are product.fabric.work's own record, not a remote-build re-spelling of it:
-// the axes are already named there (product.fabric.work::ExecutionRequirements, whose envelope carries
-// the instruction set as an extdeps.toolchain.types::Architecture), and a second carrier here would be
-// a second place to be wrong about the same fact.
-//
-// THE REQUIREMENTS ARE NOT ON THE WIRE -- EXCEPT ISOLATION -- AND THAT IS DELIBERATE. Isolation is the one
-// axis the serving host must itself realize rather than the client place by (a fresh worktree on the
-// shared OS and a dedicated kernel are different executions of the same words), so it crosses as one word
-// beside the delivery word, and the serve entry refuses a profile it does not realize. It joined the wire
-// in the same v2 bump as the delivery word, so no host was asked to read a word it predates. The serving side runs the account's
-// installed bin/gunbc (gunbc.compute.remote_build_serve::remote_build_serve_request), NOT a binary
-// built from the commit being fetched, so the words both sides speak are versioned by the account
-// install and not by the request. Adding a word would make every host whose install predates the
-// change refuse every request, which is a deployment skew dressed up as a protocol. The requirements
-// are read where they are decided -- the client, before it places the request -- by
-// gunbc.fabric.fabric_executor_class::admit_execution_class; what the serving host owes is its own
-// admission, which its install already carries.
-// THE COMMIT IS NOT HERE: the leg names the parentless snapshot P the client mints from the worktree's tree
-// (gunbc.compute.remote_build_client remote_build_try_host). The request carries the run's snapshot -- the
-// snapshot commit S, its tree, and P.
 type RemoteBuildRequest {
   snapshot: RemoteBuildRunSnapshot
   source: RemoteBuildSourceRef
@@ -262,45 +155,14 @@ type RemoteBuildRunSnapshot {
   parentless: GitObjectId
 }
 
-// THE WORDS' PROJECTION OF A REQUEST, for one leg. The requirements are dropped exactly because the
-// protocol does not carry them; nothing here may read the projection as the whole request.
 fn remote_build_request_work(r: RemoteBuildRequest, commit: GitObjectId) -> RemoteBuildWork {
   RemoteBuildWork { commit: commit, source: r.source, isolation: r.requirements.isolation, operation: r.operation }
 }
 
-// WHAT A REMOTE BUILD REQUIRES, AUTHORED WHERE THE BUILD IS ASKED FOR.
-//
-// THE FLEET WRITES THIS, NOT THE HOST. It is our own claim about our own work -- a build of the corpus,
-// under the control-plane account, in its own fresh worktree -- and it is the input
-// gunbc.fabric.fabric_executor_class::admit_execution_class joins against the host's execution class.
-// A host is never asked what it can do in order to be told what to require of it.
-//
-// THE ARCHITECTURE IS THE CALLER'S TO STATE, AND THE ONLY AXES HERE ARE THE ONES WITH A DECISION BEHIND
-// THEM:
-//
-// - ControlPlaneCapacity, because a remote build compiles the corpus under the control-plane account
-//   (remote_build_account) and runs no tenant's code: it is the fleet working on itself, which is what
-//   gunbc.fabric.fabric_capacity_class_gap says belongs to control-plane and not to a marketplace class.
-// - One thread, which is a FLOOR and not the build's width. What a build actually gets is its host's
-//   build-pool reservation (remote_build_serving_instance's compute_build_memory_ceiling,
-//   belt_max_concurrent), a fact of the instance row; stating a core count here would be a second,
-//   contradicting reservation authored in the wrong place.
-// - FreshWritableRoot, the one isolation guarantee the path actually gives: every attempt gets its own
-//   worktree under the account's own home, so no build shares a working tree with another. No namespace
-//   and no dedicated kernel is claimed, because nothing on the shared-OS serving path enforces one, and
-//   a requirement written to look stronger than the mechanism is how a work item starts passing checks
-//   nobody is performing.
-// - RevocationAccepted: a build that never landed is disposable, and saying so keeps it out of the way
-//   of work that cannot be interrupted.
-//
-// A caller that needs the artifact to be FOR a particular instruction set -- building a serve binary on
-// one host to run on another is exactly that -- passes the architecture; a caller whose artifact runs
-// where it was built passes Absent and any classified host may carry it.
 fn remote_build_execution_requirements(architecture: Architecture?) -> ExecutionRequirements {
   remote_build_execution_requirements_isolated(architecture: architecture, isolation: remote_build_shared_os_isolation)
 }
 
-// THE SAME REQUIREMENTS UNDER A NAMED ISOLATION PROFILE. The default above is shared-os.
 fn remote_build_execution_requirements_isolated(architecture: Architecture?, isolation: IsolationProfile) -> ExecutionRequirements {
   ExecutionRequirements {
     capacity_class: ControlPlaneCapacity,
@@ -321,25 +183,6 @@ fn remote_build_execution_requirements_isolated(architecture: Architecture?, iso
   }
 }
 
-// ── THE WIRE: WORDS, BECAUSE A FORCED COMMAND RECEIVES ONE STRING ────────────────────────────────────
-//
-// sshd runs the key's forced command and hands the client's request to it only as
-// SSH_ORIGINAL_COMMAND (extdeps.ssh.keys). So a request is a sequence of words joined by single spaces,
-// every word admitted by gunbc.typed_argv_exec typed_argv_portable_argv_token: no space, quote,
-// separator or expansion can appear in one, so splitting on " " is the exact inverse of joining, and
-// the serving side never hands the string to a shell. Claim functions are separate words for the same
-// reason (',' is outside the portable set).
-//
-//   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> compile <entry>
-//   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> claims <entry> <function> [<function> ...] [<entry> <function> ...] ...
-//
-// <delivery> is bundle (remote_build_delivery_bundle_word); <isolation> is shared-os (remote_build_isolation_of_word).
-// The protocol word moved to v2 with them, so a v1 host refuses these words rather than reading either as an
-// operation (gunbc.compute.remote_build_wire remote_build_protocol_word). The gate operation left with the old
-// route; a request naming it is an unknown operation. In a claims request a word with a '/' opens a module and
-// every other word is a function of the module before it: a function word is a label target, and the label
-// authority admits no '/' in one (extdeps.bazel.label parse_target_name), so the grouping is unambiguous.
-
 fn remote_build_operation_words(op: RemoteBuildOperation) -> List<String> {
   match op {
     RemoteCompileEntry { entry } => [remote_build_compile_word as String, entry as String]
@@ -348,8 +191,6 @@ fn remote_build_operation_words(op: RemoteBuildOperation) -> List<String> {
   }
 }
 
-// ONE MODULE'S OPERAND WORDS in a claims request: its entry, then its functions. Their count is what the module spends
-// of the request's operand bound (gunbc.compute.remote_build_wire remote_build_claims_operand_limit).
 fn remote_build_claim_module_words(m: RemoteClaimModule) -> List<String> {
   concat([m.entry as String], map(m.functions, name => name as String))
 }
@@ -359,9 +200,6 @@ fn remote_build_request_words(r: RemoteBuildWork) -> List<String> {
     [
       remote_build_protocol_word as String, git_object_id_wire_hex(oid: r.commit) as String, r.source.id as String,
       remote_build_delivery_bundle_word as String,
-      // A profile with no word never reaches here: the client refuses it before any effect
-      // (gunbc.compute.remote_build_client remote_build_run_pinned). The empty word it would render is
-      // refused by every decode as not portable.
       match remote_build_isolation_word(profile: r.isolation) { Present { value: w } => w as String  Absent => "" },
     ],
     remote_build_operation_words(op: r.operation),
@@ -454,8 +292,6 @@ type RemoteBuildOperationDecode
   = RemoteBuildOperationDecoded { operation: RemoteBuildOperation }
   | RemoteBuildOperationRefused { cause: RemoteBuildRequestRefusal }
 
-// THE VERB IS DISPATCHED FIRST, and the operand's SHAPE is adjudicated under it: an unknown verb is refused as
-// unknown, never as an entry outside the corpus.
 fn remote_build_decode_operation(words: List<String>) -> RemoteBuildOperationDecode {
   let verb = remote_build_word_at(words: words, i: 0)
   let entry = remote_build_word_at(words: words, i: 1)
@@ -472,7 +308,6 @@ fn remote_build_decode_operation(words: List<String>) -> RemoteBuildOperationDec
   }
 }
 
-// ONE FUNCTION WORD, TAGGED WITH THE MODULE THAT OPENED ITS GROUP.
 type RemoteClaimWord {
   entry: String
   function: String
@@ -483,12 +318,6 @@ type RemoteClaimGrouping {
   words: List<RemoteClaimWord>
 }
 
-// THE CLAIMS OPERANDS, READ INTO MODULES, or the first reason they are not a claim run. Every check is the
-// request's own fault and is answered before anything is reserved; the order is cheapest first, so an
-// oversized request is refused by its count before any module is judged. A module is a claim module only when
-// the claim route can address it (gunbc.instruments.claim_operand claim_module_package), and each function only
-// when its label is one the label authority parses (claim_identity_operand): the serving side runs exactly the
-// labels these derive.
 fn remote_build_decode_claims(operands: List<String>) -> RemoteBuildOperationDecode {
   let entries = operands |> filter(w => remote_build_word_opens_claim_module(word: w))
   let tagged = (fold(operands, init: RemoteClaimGrouping { entry: "", words: [] }, f: fn(acc, w) {
@@ -500,7 +329,6 @@ fn remote_build_decode_claims(operands: List<String>) -> RemoteBuildOperationDec
   })).words
   let opening = remote_build_word_at(words: operands, i: 0)
   if !remote_build_word_opens_claim_module(word: opening) {
-    // A function before any module, or no operand at all: the first operand is where an entry belongs.
     RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: opening } }
   } else if count(operands) > remote_build_claims_operand_limit {
     RemoteBuildOperationRefused { cause: RequestClaimsOverLimit { operands: count(operands) } }
@@ -587,16 +415,10 @@ fn remote_build_request_refusal_text(cause: RemoteBuildRequestRefusal) -> String
   }
 }
 
-// THE FETCHED REF MUST BE THE COMMIT ASKED FOR. A ref on origin can be moved by anyone who can push;
-// the request's commit is what the requester snapshotted, so the serving side runs that commit or
-// refuses, never whatever the ref points at by the time it is fetched.
 type RemoteBuildSourceAdmission
   = RemoteBuildSourceMatches
   | RemoteBuildSourceMoved { requested: NonEmptyStr, fetched: NonEmptyStr }
 
-// WHAT THE SERVING HOST MAY TRUST IT FETCHED. The work's identity is what the words named and what the
-// fetch produced; the requirements are not here, because the serving host does not place work and has no
-// use for them (see RemoteBuildRequest for why they are not on the wire).
 fn remote_build_admit_fetched_source(work: RemoteBuildWork, fetched: GitObjectId) -> RemoteBuildSourceAdmission {
   if git_object_id_eq(left: work.commit, right: fetched) {
     RemoteBuildSourceMatches
@@ -620,7 +442,7 @@ type RemoteBuildHostStanding
   | RemoteBuildHostWithoutStore { host: HostIdentity, instance_id: String }
 
 fn remote_build_host_standing(row: RemoteBuildHostRow) -> RemoteBuildHostStanding {
-  match row.instance.materialization_store_root {
+  match dashboard_instance_store_root(instance: row.instance) {
     Absent => RemoteBuildHostWithoutStore { host: row.instance.host_identity as HostIdentity, instance_id: row.instance.instance_id as String }
     Present { value: _ } => RemoteBuildHostAdmitted { candidate: RemoteBuildCandidate { host: row.instance.host_identity as HostIdentity, instance: row.instance } }
   }
@@ -639,23 +461,10 @@ fn remote_build_admitted_candidates(standing: RemoteBuildHostStanding) -> List<R
   }
 }
 
-// THE HOST PIN -- an operator's or a hosted runner's choice to send ONE request to ONE named
-// host, rather than letting the walk pick. It is a typed refusal carrier: resolving a pin either
-// lands the host on the DISPATCH roster (remote_build_serving_hosts -- the live dispatch gate,
-// gunbc.design_ruling::remote_build_ssh_dispatch_is_an_admitted_scaffold) or it does not, and a
-// host that is NOT on that roster is refused by name -- NEVER silently widened back out to the
-// whole roster. A host that is only on the CANDIDATE row (remote_build_serving_candidate_hosts)
-// is exactly such a refusal: it may hold a checkout, but the dispatch gate does not admit it, so
-// pinning to it must stop AT the pin rather than fall through to srv3/srv4.
 type RemoteBuildHostPin
   = PinRostered { host: HostIdentity }
   | PinOffRoster { pin: String, roster: List<HostIdentity> }
 
-// Resolve an optional `--arg host=` against the DISPATCH roster, the ONLY authority that says a
-// host may be dispatched to. Absent text means no pin -- the ordinary roster walk. A host the
-// roster admits becomes PinRostered so exactly it is tried; anything else -- a candidate-only host
-// (srv1/srv2/ken), a typo, a name not on the roster at all -- is PinOffRoster, which the caller
-// turns into a self-explaining refusal. It is a carrier, not a throw: the caller must handle both.
 fn remote_build_host_pin(text: String?) -> RemoteBuildHostPin? {
   match text {
     Absent => none
@@ -668,10 +477,6 @@ fn remote_build_host_pin(text: String?) -> RemoteBuildHostPin? {
   }
 }
 
-// THE ROSTER WALKED FOR ONE REQUEST. No pin walks the whole roster, in roster order -- identical
-// to remote_build_candidates(), so the existing selection claims keep their route. A rostered pin
-// walks EXACTLY that one host (never the whole roster, never a second host); an off-roster pin
-// walks nothing at all, so even if a caller forgot to refuse it first the walk can never dispatch.
 fn remote_build_pinned_candidates(pin: RemoteBuildHostPin?) -> List<RemoteBuildCandidate> {
   let roster = remote_build_candidates()
   match pin {
@@ -681,75 +486,24 @@ fn remote_build_pinned_candidates(pin: RemoteBuildHostPin?) -> List<RemoteBuildC
   }
 }
 
-// THE REFUSAL, self-explaining on the receipt: it names BOTH the pin that was refused AND the
-// roster that was checked, so a reader sees which host was asked for and against which gate it
-// failed -- without having to re-derive the roster from the source.
 fn remote_build_pin_refusal(pin: String, roster: List<HostIdentity>) -> String {
   let names = roster |> map(h => h as String) |> join(", ")
   join(["host pin \"", pin, "\" is not on the remote-build DISPATCH roster (", names,
         "); a pinned host must be on the roster itself -- pinning never falls through to the whole roster"], "")
 }
 
-// ── WHICH HOST NEXT ──────────────────────────────────────────────────────────────────────────────────
-//
-// What one host answered. A full pool, a host that cannot serve (its checkout, store or toolchain) and
-// an unreachable host send the request on; everything else is the answer. Unreachable and cannot-serve
-// are only ever concluded BEFORE work could have started (the probe, below); once a request has been
-// sent, a transport that cannot say what happened is HostOutcomeUnknown, which is final FOR THE WALK -- the
-// first host may still be producing, and a second host would be a second producer (side-chat review F2); the
-// client re-sends to that same host inside its re-attach window (remote_build_reattach_opens). A compile or claim FAILURE
-// is the work's own result and is never retried elsewhere (the same work fails the same way); the same
-// work already in flight on a host is answered there, because starting it elsewhere would be a second
-// producer of one identity; and a refusal the request itself caused is final.
 type RemoteBuildHostAnswer
   = HostServed { receipt: String }
   | HostWorkFailed { receipt: String }
   | HostWorkInFlight { receipt: String }
-  // A CAPACITY-LIMITED ANSWER, WITH A RETRY ALLOWANCE. "Room and the host's own readiness move the
-  // request on" -- so this arm is never final, and it carries the host's retry allowance as a
-  // std.retry_law RetryHint: the same carrier the serving router reads (gunbc.retry_http_hint maps an
-  // upstream Retry-After into it; std.retry_law treats a hint as a LOWER BOUND on the caller's backoff,
-  // never a permission gate). A host that refused to start at its wait bound, or whose pool is full,
-  // says "capacity limited, retry allowed", not "no". RetryHintNone means the host named no delay and
-  // the caller's own law supplies the backoff. This is the first step toward the one-router plan item
-  // (gunbc.plans.fabric_serving_router): the end user sees one router whose capacity answer is
-  // retry-allowed, and the remote-build answer now speaks that shape.
   | HostCapacityFull { detail: String, retry: RetryHint }
   | HostCannotServe { detail: String }
   | HostUnreachable { detail: String }
-  // THE HOST WAS REACHED AND NEVER ANSWERED. Distinct from HostUnreachable (the transport never
-  // reached a host -- ssh's own 255) and from HostCannotServe (a declaration the host SPOKE in the
-  // binary's own vocabulary). An unread exit -- no ending header, an exit outside both vocabularies --
-  // says nothing about the host's standing; it is the fourth case: connected, silent. Carries the raw
-  // exit so a reader can tell which silence it was without parsing prose (review 99224: a fact that
-  // must survive rides a typed carrier). Moves the request on like the transport silence: nothing was
-  // sent, the next candidate is tried, and the host's standing is untouched.
   | HostUnknown { exit_code: Int, detail: String }
   | HostRefusedRequest { detail: String }
   | HostOutcomeUnknown { detail: String }
-  // A LEG THAT RAN OUT OF ITS WALL CLOCK. This arm exists because an overrun is not an answer: the
-  // transport's own exit code after a kill (ssh answers 255) must never be routed as though the host
-  // had replied, which is what a client reading raw exit codes does (review 96994). It is only ever
-  // produced by a PROBE leg -- a probe names no work, so nothing can have started, and the host is
-  // simply not established reachable within the ceiling it was given. A REQUEST leg that overruns is
-  // HostOutcomeUnknown, because the work may have started there.
-  // The ceiling is carried as std.measure's Second, the unit the authority mints it in: an Int here
-  // would flatten a measured quantity into an unqualified number at the boundary between the model and
-  // its receipt (review 96999).
   | HostLegOverran { deadline: Second }
-  // THE EXECUTOR CLASS REFUSED THE REQUEST BEFORE IT WAS TOUCHED. This is the only answer here that
-  // is concluded from the request's REQUIREMENTS rather than from anything the host said: nothing was
-  // probed, nothing was connected to, nothing was pushed. It carries fabric's own verdict, not a
-  // string the walk invented, so a reader can see which architecture the work asked for and which the
-  // host runs; the detail is that verdict rendered for the ledger, produced by
-  // gunbc.fabric.fabric_executor_class::execution_class_admission_wire and never re-spelled here.
   | HostExecutionClassRefused { admission: ExecutionClassAdmission, detail: String }
-  // THE HOST'S ROUTE DOES NOT SERVE THIS REQUEST, concluded before the host is touched. A restricted
-  // compile host (gunbc.compute.remote_build_hosts remote_build_host_is_restricted_compile) serves only the
-  // one-entry compile request, and whether these words are that request is the door's own pure predicate
-  // (gunbc.compute.remote_build_wire remote_build_restricted_words_refusal), so the client asks it rather than
-  // sending words the door would refuse. Like the execution-class refusal it is a fact about this host's
-  // route, not about the request: the next host may serve it, so the walk moves on, and nothing was sent.
   | HostRouteDoesNotServe { detail: String }
 
 type RemoteBuildAttempt {
@@ -762,23 +516,6 @@ type RemoteBuildStep
   | RemoteBuildAnswered { host: HostIdentity, answer: RemoteBuildHostAnswer }
   | RemoteBuildNoHostAvailable { attempts: List<RemoteBuildAttempt> }
 
-// WHAT THE ONE CARRIER SAYS ABOUT THIS ANSWER  (node execution-uncertainty-one-carrier, S4a). The delivery
-// knowledge that used to be spelled here per route -- which arm means "nothing was sent", which means "the
-// reply was lost and may have mutated", which means "answered but still running" -- is factored onto the one
-// std.delivery carrier. The domain's own answer rides beside the carrier in the Answered arm, so the receipt
-// and the release obligation stay with remote_build; the carrier decides only the delivery STATE
-// (gunbc.design_argument::root_generalization). The walk policy below -- moves_on and reattach_opens -- reads
-// this one classification instead of each re-spelling it, so a reviewer checks the no-re-send-on-uncertainty
-// rule once, here, and not once per route.
-//
-// The split is exact. Every answer that lets the walk move to the NEXT host is one the transport PROVED it
-// never delivered (a host that cannot serve, a full pool, an unreachable host, an unread exit on a PROBE that
-// named no work, a refusal concluded before the host was touched): ProvenNotSent, the only state that may be
-// re-sent. An answer the host itself gave is Answered: the work failed, succeeded or was refused on its own
-// merits (Finished), or is the same identity already in flight there (Running -- the host answered, but the
-// work is not finished, so it is never reported finished). And HostOutcomeUnknown -- the host was reached, the
-// request was sent, the reply was lost -- is Uncertain: it may have mutated, so it settles only by reading the
-// SAME host back, never by sending to a second host and never by a lease running out.
 type RemoteBuildDelivery = Delivery<RemoteBuildHostAnswer, String>
 
 fn remote_build_delivery_of(a: RemoteBuildHostAnswer) -> RemoteBuildDelivery {
@@ -786,33 +523,22 @@ fn remote_build_delivery_of(a: RemoteBuildHostAnswer) -> RemoteBuildDelivery {
     HostServed { receipt: _ } => settled_by_answer(answer: a)
     HostWorkFailed { receipt: _ } => settled_by_answer(answer: a)
     HostRefusedRequest { detail: _ } => settled_by_answer(answer: a)
-    // The same identity already in flight: the host answered, but the work is not finished. Never reported
-    // finished on the strength of the answer alone; read back inside the re-attach window.
     HostWorkInFlight { receipt: _ } => answered_running(answer: a)
-    // THE HOST WAS REACHED AND NEVER ANSWERED: a possible mutation whose reply was lost. Uncertain -- the
-    // only state settled by readback, never by re-send and never by a lease running out.
     HostOutcomeUnknown { detail } => uncertain(cause: detail)
     HostCapacityFull { detail: detail, retry: _ } => proven_not_sent(cause: detail)
     HostCannotServe { detail: detail } => proven_not_sent(cause: detail)
     HostUnreachable { detail: detail } => proven_not_sent(cause: detail)
     HostUnknown { exit_code: _, detail: detail } => proven_not_sent(cause: detail)
-    // A PROBE leg named no work, so its overrun proves nothing was sent; the next candidate is tried.
     HostLegOverran { deadline: _ } => proven_not_sent(cause: "the probe leg overran its wall clock")
     HostExecutionClassRefused { admission: _, detail: detail } => proven_not_sent(cause: detail)
     HostRouteDoesNotServe { detail: detail } => proven_not_sent(cause: detail)
   }
 }
 
-// The walk moves to the NEXT host exactly when this answer is proven-not-sent -- which is exactly when the
-// carrier licenses re-sending the non-idempotent request. One rule, not a per-arm restatement: a lost reply
-// after the request was sent (Uncertain) STOPS the walk here, because a second host would be a second
-// producer of one identity.
 fn remote_build_answer_moves_on(a: RemoteBuildHostAnswer) -> Bool {
   may_resend_non_idempotent(d: remote_build_delivery_of(a))
 }
 
-// The step is a pure reading of what has been tried, so the client's loop is "ask, then step" and
-// the order has one home. Candidates are tried once each, in roster order.
 fn remote_build_next_step(candidates: List<RemoteBuildCandidate>, attempts: List<RemoteBuildAttempt>) -> RemoteBuildStep {
   match attempts |> filter(a => !remote_build_answer_moves_on(a: a.answer)) |> first {
     Present { value: settled } => RemoteBuildAnswered { host: settled.host, answer: settled.answer }
@@ -824,79 +550,32 @@ fn remote_build_next_step(candidates: List<RemoteBuildCandidate>, attempts: List
   }
 }
 
-// A WALK THAT SETTLED ON A HOST WHERE THE WORK MAY STILL BE RUNNING OPENS A RE-ATTACH WINDOW AT THAT HOST.
-// The window opens exactly when the effect is still OPEN on the carrier: the request leg's answer was never
-// read (Uncertain -- the host accepted the request and may still be producing it), or the same identity is
-// already in flight there (Answered{Running}). Every other settled answer is the request's answer and is
-// never re-sent. The walk itself is unchanged: these answers still stop it, because a second host would be a
-// second producer of one identity; the re-send goes back to the SAME host, where the provider's identity-keyed
-// attach (gunbc.compute.work_provider_local compute_attach_under_lease) answers it from the stored success.
 fn remote_build_reattach_opens(a: RemoteBuildHostAnswer) -> Bool {
   is_open(d: remote_build_delivery_of(a))
 }
 
-// WHAT ONE RE-SEND'S ANSWER MEANS INSIDE AN OPEN WINDOW. Still running (unknown or in flight) keeps waiting.
-// A CAPACITY-FULL answer keeps waiting too, but ONLY here, after a prior accept at this host: the front door
-// admits a hand-off against the seat ledger before the provider can see the producer lease, so on a host whose
-// pool is full with this request's own work a re-send is refused as full rather than answered in flight
-// (gunbc.recurring_failure_mode request_path_pre_seat_overhead_is_unattributed names the door fix). It is
-// counted separately so the receipt shows how often that happened; outside a window it keeps its meaning and
-// moves the walk on (remote_build_answer_moves_on). Anything else settles the request.
 type RemoteBuildReattachReading
   = ReattachStillRunning
   | ReattachBehindCapacity
   | ReattachSettled
 
-// What one re-send means for the window, and the window's open delivery carried forward. A capacity answer is
-// remote_build's OWN domain fact (it is not a delivery state: inside a window a full pool keeps the request
-// waiting at this host, where outside a window HostCapacityFull is proven-not-sent and moves the walk on), and
-// it leaves the effect's open standing untouched. Every other answer is read back onto the open effect through
-// the one carrier rule (settle_by_readback) and is settled only when the readback observed completion -- the
-// duplicated per-arm spelling of HostOutcomeUnknown / HostWorkInFlight is gone; the single rule drives the route.
 type RemoteBuildReattachStep {
   reading: RemoteBuildReattachReading
   open_next: RemoteBuildDelivery
 }
 
-// THE RE-SEND'S ANSWER AS A READBACK of the effect still open at this host. This is the one place that decides
-// whether a re-send's answer OBSERVED the original effect's standing, and it must never let a NON-observation
-// read as completion: the carrier rule (std.delivery settle_by_readback) turns ObservedFinished into Answered,
-// so a wildcard here would settle an Uncertain effect from a probe that saw nothing (side-chat review F1 on the
-// slice). Every arm is stated by hand and placed in exactly one of three buckets, each with its reason:
-//
-//   THE PROVIDER ANSWERED THIS IDENTITY (its stored result, or a refusal it spoke about it) => ObservedFinished.
-//   THE EFFECT IS STILL RUNNING at this identity => ObservedRunning (read it again later; never settled here).
-//   THE READBACK DID NOT OBSERVE OUR IDENTITY AT ALL (the probe itself failed, or answered about the pool or
-//     some other standing, never our stored effect) => ReadbackUnavailable. A failed later probe tells you
-//     nothing about the original effect, so it MUST NOT settle it.
 fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> Readback<RemoteBuildHostAnswer, String> {
   match a {
-    // Answered from the provider's stored result for THIS identity: the effect's terminal standing was observed.
     HostServed { receipt: _ } => ObservedFinished { answer: a }
     HostWorkFailed { receipt: _ } => ObservedFinished { answer: a }
-    // NOT the provider answering this identity: the client produces HostRefusedRequest and HostCannotServe from
-    // NON-observations -- the ready probe not advertising the raw envelope (remote_build_client.dag:416), a refused
-    // source preparation (:419 LegSourceRefused), and a leg never sent (:443 RemoteBuildLegNotSent). None of these
-    // observed the stored effect, so neither may settle it. The provider's terminal answer for THIS identity arrives
-    // only as HostServed / HostWorkFailed below, and its still-running answer as HostWorkInFlight / HostOutcomeUnknown.
     HostRefusedRequest { detail } => ReadbackUnavailable { cause: detail }
     HostCannotServe { detail } => ReadbackUnavailable { cause: detail }
-    // The same identity is still in flight, or the host was reached and never answered: the effect is running,
-    // not finished. The read keeps the open delivery open to be read again.
     HostWorkInFlight { receipt } => ObservedRunning { at: receipt }
     HostOutcomeUnknown { detail } => ObservedRunning { at: detail }
-    // Not an observation of our effect -- the readback itself failed, or answered about something other than
-    // our identity's standing. Keep the original effect exactly as it was; none of these may settle it.
     HostUnreachable { detail } => ReadbackUnavailable { cause: detail }
     HostUnknown { exit_code: _, detail } => ReadbackUnavailable { cause: detail }
     HostLegOverran { deadline: _ } => ReadbackUnavailable { cause: "the read-back leg overran its wall clock before the host answered about this identity" }
-    // A capacity answer reports the host's pool, not this identity's stored standing; it says nothing about
-    // whether the original effect completed, so it cannot settle it. (The window treats it separately, as
-    // ReattachBehindCapacity, and keeps the open standing; this arm keeps readback_of total and honest.)
     HostCapacityFull { detail, retry: _ } => ReadbackUnavailable { cause: concat(["a capacity answer reports the pool, not this identity's standing: ", detail]) }
-    // Placement refusals concluded BEFORE the host is touched (the fleet's execution-class row, or the host's
-    // restricted route). Neither contacted the host nor read our stored effect; they answer "may this request be
-    // placed here," not "did the original effect finish," so they cannot settle it. Keep the open effect open.
     HostExecutionClassRefused { admission: _, detail } => ReadbackUnavailable { cause: concat(["an execution-class placement refusal never observed this identity's standing: ", detail]) }
     HostRouteDoesNotServe { detail } => ReadbackUnavailable { cause: concat(["a route-placement refusal never observed this identity's standing: ", detail]) }
   }
@@ -916,27 +595,6 @@ fn remote_build_reattach_reading(open: RemoteBuildDelivery, a: RemoteBuildHostAn
   }
 }
 
-// THE FIRST CONSUMER'S READBACK lives on the real route: the client's re-attach loop (remote_build_client)
-// reads the SAME host back through remote_build_reattach_reading, which settles the window's open delivery with
-// settle_by_readback -- the provider's identity-keyed attach (work_provider_local compute_attach_under_lease)
-// answers the same identity from its stored result. Uncertainty is settled only by that readback, never by
-// re-sending a fresh mutation to a second host (may_resend_non_idempotent forbids it) and never by a deadline
-// elapsing (there is no lease-expiry transition into the carrier). A readback that observes the stored success
-// settles the request WITHOUT a second send; one that observes it still running, or cannot be taken, keeps it
-// open to be read again.
-
-// ── WHERE A REQUEST MAY BE PLACED ────────────────────────────────────────────────────────────────────
-//
-// THE FABRIC CHECK, APPLIED TO ONE CANDIDATE BEFORE ANYTHING IS ASKED OF IT. A host whose
-// gunbc.fabric.fabric_executor_class execution row refuses the request's requirements is answered
-// without a probe, a connection or a push; every other candidate is left alone for the walk to try as
-// it always has.
-//
-// This is the whole of the placement policy this lane adds, and it is a REFUSAL and not a choice: it
-// removes hosts the fleet's own authority says cannot run the work, and never ranks, prefers, or
-// reorders what remains. Which of the admitted hosts goes first stays the roster order under
-// gunbc.design_ruling::remote_build_ssh_dispatch_is_an_admitted_scaffold, until work-exec-2's
-// select_supply replaces both.
 fn remote_build_host_placement(
   requirements: ExecutionRequirements,
   classes: List<ExecutorExecutionClass>,
@@ -944,11 +602,7 @@ fn remote_build_host_placement(
 ) -> Optional<RemoteBuildHostAnswer> {
   let admission = admit_execution_class(requirements: requirements, roster: classes, host: host)
   match admission {
-    // The host executes what the work needs; nothing to say about it, and the walk proceeds as it
-    // always has -- this function adds a refusal, never a permission the roster did not already give.
     ExecutionClassAdmitted { host: _, host_arch: _ } => Absent
-    // The verdict is carried, not paraphrased: the answer holds fabric's own admission and the ledger
-    // line rendered FROM it, so the walk cannot restate the reason into something softer.
     _ =>
       Present {
         value: HostExecutionClassRefused {
@@ -959,21 +613,10 @@ fn remote_build_host_placement(
   }
 }
 
-// THE HOST'S ROUTE, ASKED BEFORE THE HOST IS. A restricted compile host serves only the one-entry compile request
-// over a bundle, so the request is rendered as the words that host would be sent and the door's predicate is asked
-// of them. The commit word is the snapshot's own id, since the shape reads only that a commit is named. A host off
-// the restricted row is answered by its door, which refuses it (gunbc.compute.remote_build_serve_front_door).
-// Absent means the walk tries the host as it always has; this adds a refusal, never a permission the roster did not
-// already give.
 fn remote_build_host_route_placement(request: RemoteBuildRequest, host: HostIdentity) -> RemoteBuildHostAnswer? {
   remote_build_host_route_placement_on(request: request, host: host, restricted: remote_build_host_is_restricted_compile(host: host), work: restricted_compile_host_work(host: host))
 }
 
-// THE SAME QUESTION OVER SUPPLIED FACTS: whether the host is on the restricted row, and its standing under the time
-// rule (gunbc.compute.restricted_compile_time_rule restricted_compile_host_work). A restricted host whose
-// architecture's work is unmeasured is in its measuring standing and is not offered to a client, whatever the
-// request; nor is one the rule cannot time at all. The cutover row may not name either, and this answers the client
-// before any word is sent if it does.
 fn remote_build_host_route_placement_on(request: RemoteBuildRequest, host: HostIdentity, restricted: Bool, work: RestrictedCompileHostWork) -> RemoteBuildHostAnswer? {
   if !restricted {
     none
@@ -993,8 +636,6 @@ fn remote_build_host_route_words_placement(request: RemoteBuildRequest) -> Remot
   }
 }
 
-// THE HOSTS THE WALK MAY TOUCH, in roster order. The refused ones are not hidden: the walk records a
-// typed refusal for each, and this function only answers the question the run asks before it pushes.
 fn remote_build_admissible_hosts(
   requirements: ExecutionRequirements,
   classes: List<ExecutorExecutionClass>,
@@ -1006,9 +647,6 @@ fn remote_build_admissible_hosts(
   })
 }
 
-// IS THERE ANYWHERE TO PLACE THIS AT ALL? Answered before the snapshot is pushed, because a run that
-// can only end in a refusal by every host on the roster should not have published a commit to get
-// there: no ref, no push, no connection, no snapshot on any host.
 fn remote_build_any_host_admits(
   requirements: ExecutionRequirements,
   classes: List<ExecutorExecutionClass>,
@@ -1017,20 +655,6 @@ fn remote_build_any_host_admits(
   count(remote_build_admissible_hosts(requirements: requirements, classes: classes, hosts: hosts)) > 0
 }
 
-// ── THE KEY ──────────────────────────────────────────────────────────────────────────────────────────
-//
-// A DEDICATED KEY, NOT THE FLEET ROSTER. gunbc.fleet.fleet_ssh_access fleet_authorized_keys admits a
-// principal on every installed machine with administrator reach and carries no options, so a session
-// key there would be an administrator key handed to branch code. This key is authorized only on the
-// roster hosts' provider accounts, with a forced command that runs the serving entry and nothing else
-// (extdeps.ssh.keys ForcedCommandOption, as gunbc.host.boot_medium_reader_key does).
-//
-// MINTED BY THE OPERATOR, 2026-11-14. The private half is in Secret Manager under this name, and a copy is
-// at ~/.ssh/gunbc-remote-build on the session hosts (srv1, srv2), mounted read-only into sessions; the
-// operator relayed the public half and its fingerprint, and the session-side file was read here to the
-// same fingerprint. The secret VERSION was not relayed and is not guessed: it stays pending until a read
-// of the secret names it. Secret Manager names a project by number or by id interchangeably
-// (extdeps.cloud.gcp.secret_ref), so this row is matched by secret name, never by its project string.
 data remote_build_ssh_privkey_secret: SecretRef = SecretRef {
   project: fleet_secrets_gcp_project,
   secret: "gunbc-remote-build-ssh-key" as NonEmptyStr,
@@ -1046,40 +670,20 @@ data remote_build_ssh_key: SshPublicKey = SshPublicKey {
   comment: remote_build_key_comment,
 }
 
-// The fingerprint as the operator relayed it and as ssh-keygen -lf printed it for the session copy;
-// a witness derives it from the material, so a mistyped key and a mistyped fingerprint cannot agree.
 data remote_build_ssh_key_fingerprint: NonEmptyStr = "SHA256:k67OfQZ5M/BbWBDP2QqAPPPpqs8xW21IA2VsgF81aW8"
 
-// ── ADMITTED REMOTE-BUILD CLIENT KEYS ─────────────────────────────────────────────────────────────────
-//
-// The serving account (gunbc.compute.remote_build_hosts remote_build_serving_account) admits a CLOSED LIST of client keys. Each renders through the
-// same restrict + forced-command entry (gunbc.compute.remote_build_serve::remote_build_authorized_entry);
-// the account's authorized_keys is that list rendered and NOTHING ELSE (no hand-added keys). This is the
-// admitted-scaffold path (gunbc.design_ruling::remote_build_ssh_dispatch_is_an_admitted_scaffold) — NOT
-// the fleet roster (fleet_ssh_access.dag): these keys must never grant fleet admin reach.
-//
-// WHO MINTS EACH KEY:
-//   operator  — the operator host (the existing key, minted outside any custody system before this model)
-//   session   — ctrl mints; the private half never leaves ctrl's custody; gentle-crab-832 owns provisioning
-//
-// Each new member lands in the change that carries its REAL public half (clever-raven-401, 2026-11-19:
-// a placeholder public key is a fabricated value; an admission list carrying one is worse than a shorter
-// list — gunbc.design_argument::fail_closed).
 type RemoteBuildClientKey {
   label: NonEmptyStr
   public_key: SshPublicKey
   fingerprint: NonEmptyStr
 }
 
-// The operator key — the existing scaffold key (see the provenance doc on remote_build_ssh_key above).
 data remote_build_client_key_operator: RemoteBuildClientKey = RemoteBuildClientKey {
   label: "operator",
   public_key: remote_build_ssh_key,
   fingerprint: remote_build_ssh_key_fingerprint,
 }
 
-// The session key — minted by ctrl (gentle-crab-832), private half in the dashboard secret store,
-// provisioned per-container by the ctrl session image at $HOME/.config/ctrl/remote-build/id_ed25519.
 data remote_build_client_key_session: RemoteBuildClientKey = RemoteBuildClientKey {
   label: "session",
   public_key: SshPublicKey {
@@ -1090,39 +694,15 @@ data remote_build_client_key_session: RemoteBuildClientKey = RemoteBuildClientKe
   fingerprint: "SHA256:/ufkCsksYwFQOdqvHgaKCYA1LrLuLtxyvB1iGbjO1Fo",
 }
 
-// THE CLOSED LIST. Two members: operator and session. Each joins in the change that carries its REAL public
-// half -- never a placeholder (a placeholder is a fabricated value; an admission list carrying one is worse than
-// a shorter list -- gunbc.design_argument::fail_closed). The hosted-ci key left the list with the old route
-// (gunbc.design_ruling hosted_runner_shadow_gate_deleted_with_the_old_remote_build_route_2026_12_04), together
-// with its Secret Manager row.
 data remote_build_admitted_client_keys: List<RemoteBuildClientKey> = [
   remote_build_client_key_operator,
   remote_build_client_key_session,
 ]
 
-// The admitted public keys projected out of the closed list, for client-side verification. The client
-// accepts its identity file iff the derived public half matches any admitted key.
 data remote_build_admitted_public_keys: List<SshPublicKey> = map(remote_build_admitted_client_keys, k => k.public_key)
 
 
 
-// THE PROBE'S THREE VOICES AND ITS SILENCE. ProbeReady and ProbeCannotServe are things the HOST SAID:
-// the forced entry ran and spoke the serving contract (or the binary's own typed refusal -- exits 0, 1,
-// 2 are the gunbc binary speaking before the contract, review 95521). ProbeUnreachable is the transport
-// saying it never reached a host (ssh's own 255). PROBE UNRECOGNIZED is the fourth, different thing:
-// the transport connected and something on the far side exited with NO ending header and a code outside
-// both vocabularies -- a wrapper abort, a signal death. That is NOT a host declaration: an unread exit
-// is a host that never answered, and it must never be recorded as a host standing (manager ruling
-// 2026-11-27: unrecognized probe = UNKNOWN host, never "answered, do not retry" and never a
-// cannot-serve standing).
-//
-// A TRAP THIS DECODER HAS NEARLY CLAIMED TWICE: THE READY ANSWER'S OWN CODE IS 6
-// (remote_build_serve_exit_code, ServeReady -- gunbc.compute.remote_build_wire). A probe leg whose
-// transport line renders '✗ ... (exit=6)' while stdout carries the 'ending=ready' header is a host
-// that ANSWERED READY -- 6 is the contract speaking, not a failure, and the generic non-zero renderer
-// has no way to know that. The srv3 2026-11-27 probe was exactly this shape; reading its 6 as an
-// unread exit was the misdiagnosis this comment forecloses. Header present -> recognized; header
-// absent -> only then does the exit decide, and 6 with no header is unknown, not ready.
 type RemoteBuildProbe
   = ProbeReady
   | ProbeUnreachable { detail: String }
@@ -1144,14 +724,8 @@ fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) 
       if exit_code == openssh_connection_failed_exit_code {
         ProbeUnreachable { detail: stderr }
       } else if exit_code == 0 || exit_code == 1 || exit_code == 2 {
-        // The gunbc binary's OWN vocabulary (review 95521): it ran and refused before the contract --
-        // a host speaking, in the wrong register. Still a host declaration, so cannot-serve.
         ProbeCannotServe { detail: join(["the probe exited ", to_string(value: exit_code), " without a remote-build answer: ", stderr], "") }
       } else {
-        // Neither an ending word, nor ssh's own failure, nor the binary's refusal vocabulary: an
-        // unread exit is a host that NEVER ANSWERED. The srv3 2026-11-27 class -- the forced entry's
-        // scope wrapper refused at admission (exit 6) -- was recorded as a host cannot-serve standing,
-        // a declaration the host never made.
         ProbeUnrecognized {
           exit_code: exit_code,
           detail: join(["the probe exited ", to_string(value: exit_code), " without a remote-build answer; the host never spoke the serving contract: ", stderr], ""),
@@ -1160,10 +734,6 @@ fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) 
   }
 }
 
-// The attempt a failed probe records; a ready probe records nothing and the request is sent.
-// A host that never answered (transport failure OR an unread exit) is UNKNOWN -- answered exactly
-// like an unreachable host, so the walk moves on with nothing sent, and the host's standing is
-// untouched by an unread exit. The detail keeps which of the two silences it was.
 fn remote_build_probe_answer(p: RemoteBuildProbe) -> RemoteBuildHostAnswer? {
   match p {
     ProbeReady => none
@@ -1173,13 +743,6 @@ fn remote_build_probe_answer(p: RemoteBuildProbe) -> RemoteBuildHostAnswer? {
   }
 }
 
-// ── THE ANSWER TO A SENT REQUEST ─────────────────────────────────────────────────────────────────────
-//
-// Admitted only when the header is present and its ending's code is the exit code. Anything else --
-// no header at any code (the binary's own refusal, a crash, a dropped connection: review 95521), a
-// header whose code disagrees, 255 after a received header -- cannot establish whether the host started
-// or finished the work, so it is HostOutcomeUnknown and final. The probe already established that this
-// host runs the contract, so a missing answer here is not evidence that the work did not start.
 fn remote_build_answer_from_exit(exit_code: Int, stdout: String, stderr: String) -> RemoteBuildHostAnswer {
   let answer = remote_build_split_answer(stdout: stdout)
   match remote_build_ending_of_answer(stdout: stdout) {
@@ -1207,9 +770,6 @@ fn remote_build_answer_of_ending(ending: RemoteBuildServeEnding, body: String, s
 }
 
 
-// WHICH ENDING A PROVIDER OUTCOME IS. Room and the host's own readiness move the request on; anything
-// the work itself produced -- a failure, a cancellation, a mismatch, a unit killed at the ceiling -- is
-// the answer, because another host with the same ceiling and the same commit would reach it again.
 fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBuildServeEnding {
   match cause {
     ProducerInFlight { lease_path: _ } => ServeWorkInFlight
@@ -1245,8 +805,6 @@ fn remote_build_ending_of_outcome(o: WorkOutcome) -> RemoteBuildServeEnding {
     WorkRefusedByInfrastructure { identity: _, cause } => remote_build_ending_of_refusal(cause: cause)
     WorkCancelled { identity: _, detail: _ } => ServeWorkEndedUnsuccessfully
     WorkOutputMismatch { identity: _, detail: _ } => ServeWorkEndedUnsuccessfully
-    // The header says the work ended without serving; the provider's document beside it carries the ending
-    // lease_expired and its stage, so the client reads an expired lease as itself and not as a failing build.
     WorkLeaseExpired { identity: _, stage: _, detail: _ } => ServeWorkEndedUnsuccessfully
   }
 }

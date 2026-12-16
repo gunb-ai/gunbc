@@ -132,31 +132,31 @@ pub enum Scale {
 
 pub fn scale_exponent(s: Scale) -> Option<i64> {
     match s.clone() {
-        Scale::Atto => Some(v1_rt::int_neg(18)),
-        Scale::Femto => Some(v1_rt::int_neg(15)),
-        Scale::Pico => Some(v1_rt::int_neg(12)),
-        Scale::Nano => Some(v1_rt::int_neg(9)),
-        Scale::Micro => Some(v1_rt::int_neg(6)),
-        Scale::Milli => Some(v1_rt::int_neg(3)),
-        Scale::Centi => Some(v1_rt::int_neg(2)),
-        Scale::One => Some(0),
-        Scale::ArcsecondAngle => std::option::Option::None,
-        Scale::DegreeAngle => std::option::Option::None,
-        Scale::TurnAngle => std::option::Option::None,
-        Scale::Sixty => std::option::Option::None,
-        Scale::ThirtySixHundred => std::option::Option::None,
-        Scale::RackUnitHeight => std::option::Option::None,
-        Scale::SquareFootArea => std::option::Option::None,
-        Scale::Kilo => Some(3),
-        Scale::Mega => Some(6),
-        Scale::Giga => Some(9),
-        Scale::Tera => Some(12),
-        Scale::Peta => Some(15),
-        Scale::Exa => Some(18),
-        Scale::Kibi => Some(10),
-        Scale::Mebi => Some(20),
-        Scale::Gibi => Some(30),
-        Scale::Tebi => Some(40),
+        crate::std_measure::Scale::Atto => Some(v1_rt::int_neg(18)),
+        crate::std_measure::Scale::Femto => Some(v1_rt::int_neg(15)),
+        crate::std_measure::Scale::Pico => Some(v1_rt::int_neg(12)),
+        crate::std_measure::Scale::Nano => Some(v1_rt::int_neg(9)),
+        crate::std_measure::Scale::Micro => Some(v1_rt::int_neg(6)),
+        crate::std_measure::Scale::Milli => Some(v1_rt::int_neg(3)),
+        crate::std_measure::Scale::Centi => Some(v1_rt::int_neg(2)),
+        crate::std_measure::Scale::One => Some(0),
+        crate::std_measure::Scale::ArcsecondAngle => std::option::Option::None,
+        crate::std_measure::Scale::DegreeAngle => std::option::Option::None,
+        crate::std_measure::Scale::TurnAngle => std::option::Option::None,
+        crate::std_measure::Scale::Sixty => std::option::Option::None,
+        crate::std_measure::Scale::ThirtySixHundred => std::option::Option::None,
+        crate::std_measure::Scale::RackUnitHeight => std::option::Option::None,
+        crate::std_measure::Scale::SquareFootArea => std::option::Option::None,
+        crate::std_measure::Scale::Kilo => Some(3),
+        crate::std_measure::Scale::Mega => Some(6),
+        crate::std_measure::Scale::Giga => Some(9),
+        crate::std_measure::Scale::Tera => Some(12),
+        crate::std_measure::Scale::Peta => Some(15),
+        crate::std_measure::Scale::Exa => Some(18),
+        crate::std_measure::Scale::Kibi => Some(10),
+        crate::std_measure::Scale::Mebi => Some(20),
+        crate::std_measure::Scale::Gibi => Some(30),
+        crate::std_measure::Scale::Tebi => Some(40),
     }
 }
 
@@ -215,61 +215,65 @@ pub fn mega_factor() -> Nat {
 
 pub fn time_scale_factor_seconds(s: Scale) -> Option<Nat> {
     match s.clone() {
-        Scale::One => Some(1),
-        Scale::ArcsecondAngle => std::option::Option::None,
-        Scale::DegreeAngle => std::option::Option::None,
-        Scale::TurnAngle => std::option::Option::None,
-        Scale::Sixty => Some(seconds_per_minute()),
-        Scale::ThirtySixHundred => Some(v1_rt::int_mul(minutes_per_hour(), seconds_per_minute())),
-        Scale::RackUnitHeight => std::option::Option::None,
-        Scale::SquareFootArea => std::option::Option::None,
-        Scale::Atto => std::option::Option::None,
-        Scale::Femto => std::option::Option::None,
-        Scale::Pico => std::option::Option::None,
-        Scale::Nano => std::option::Option::None,
-        Scale::Micro => std::option::Option::None,
-        Scale::Milli => std::option::Option::None,
-        Scale::Centi => std::option::Option::None,
-        Scale::Kilo => std::option::Option::None,
-        Scale::Mega => std::option::Option::None,
-        Scale::Giga => std::option::Option::None,
-        Scale::Tera => std::option::Option::None,
-        Scale::Peta => std::option::Option::None,
-        Scale::Exa => std::option::Option::None,
-        Scale::Kibi => std::option::Option::None,
-        Scale::Mebi => std::option::Option::None,
-        Scale::Gibi => std::option::Option::None,
-        Scale::Tebi => std::option::Option::None,
+        crate::std_measure::Scale::One => Some(1),
+        crate::std_measure::Scale::ArcsecondAngle => std::option::Option::None,
+        crate::std_measure::Scale::DegreeAngle => std::option::Option::None,
+        crate::std_measure::Scale::TurnAngle => std::option::Option::None,
+        crate::std_measure::Scale::Sixty => Some(seconds_per_minute()),
+        crate::std_measure::Scale::ThirtySixHundred => {
+            Some(v1_rt::int_mul(minutes_per_hour(), seconds_per_minute()))
+        }
+        crate::std_measure::Scale::RackUnitHeight => std::option::Option::None,
+        crate::std_measure::Scale::SquareFootArea => std::option::Option::None,
+        crate::std_measure::Scale::Atto => std::option::Option::None,
+        crate::std_measure::Scale::Femto => std::option::Option::None,
+        crate::std_measure::Scale::Pico => std::option::Option::None,
+        crate::std_measure::Scale::Nano => std::option::Option::None,
+        crate::std_measure::Scale::Micro => std::option::Option::None,
+        crate::std_measure::Scale::Milli => std::option::Option::None,
+        crate::std_measure::Scale::Centi => std::option::Option::None,
+        crate::std_measure::Scale::Kilo => std::option::Option::None,
+        crate::std_measure::Scale::Mega => std::option::Option::None,
+        crate::std_measure::Scale::Giga => std::option::Option::None,
+        crate::std_measure::Scale::Tera => std::option::Option::None,
+        crate::std_measure::Scale::Peta => std::option::Option::None,
+        crate::std_measure::Scale::Exa => std::option::Option::None,
+        crate::std_measure::Scale::Kibi => std::option::Option::None,
+        crate::std_measure::Scale::Mebi => std::option::Option::None,
+        crate::std_measure::Scale::Gibi => std::option::Option::None,
+        crate::std_measure::Scale::Tebi => std::option::Option::None,
     }
 }
 
 pub fn memory_scale_factor_bytes(s: Scale) -> Option<Nat> {
     match s.clone() {
-        Scale::One => Some(1),
-        Scale::Kibi => Some(kibi_factor()),
-        Scale::Mebi => Some(v1_rt::int_mul(kibi_factor(), kibi_factor())),
-        Scale::Gibi => Some(gibibyte_scale_factor_bytes()),
-        Scale::Tebi => Some(v1_rt::int_mul(gibibyte_scale_factor_bytes(), kibi_factor())),
-        Scale::Atto => std::option::Option::None,
-        Scale::Femto => std::option::Option::None,
-        Scale::Pico => std::option::Option::None,
-        Scale::Nano => std::option::Option::None,
-        Scale::Micro => std::option::Option::None,
-        Scale::Milli => std::option::Option::None,
-        Scale::Centi => std::option::Option::None,
-        Scale::ArcsecondAngle => std::option::Option::None,
-        Scale::DegreeAngle => std::option::Option::None,
-        Scale::TurnAngle => std::option::Option::None,
-        Scale::Sixty => std::option::Option::None,
-        Scale::ThirtySixHundred => std::option::Option::None,
-        Scale::RackUnitHeight => std::option::Option::None,
-        Scale::SquareFootArea => std::option::Option::None,
-        Scale::Kilo => std::option::Option::None,
-        Scale::Mega => std::option::Option::None,
-        Scale::Giga => std::option::Option::None,
-        Scale::Tera => std::option::Option::None,
-        Scale::Peta => std::option::Option::None,
-        Scale::Exa => std::option::Option::None,
+        crate::std_measure::Scale::One => Some(1),
+        crate::std_measure::Scale::Kibi => Some(kibi_factor()),
+        crate::std_measure::Scale::Mebi => Some(v1_rt::int_mul(kibi_factor(), kibi_factor())),
+        crate::std_measure::Scale::Gibi => Some(gibibyte_scale_factor_bytes()),
+        crate::std_measure::Scale::Tebi => {
+            Some(v1_rt::int_mul(gibibyte_scale_factor_bytes(), kibi_factor()))
+        }
+        crate::std_measure::Scale::Atto => std::option::Option::None,
+        crate::std_measure::Scale::Femto => std::option::Option::None,
+        crate::std_measure::Scale::Pico => std::option::Option::None,
+        crate::std_measure::Scale::Nano => std::option::Option::None,
+        crate::std_measure::Scale::Micro => std::option::Option::None,
+        crate::std_measure::Scale::Milli => std::option::Option::None,
+        crate::std_measure::Scale::Centi => std::option::Option::None,
+        crate::std_measure::Scale::ArcsecondAngle => std::option::Option::None,
+        crate::std_measure::Scale::DegreeAngle => std::option::Option::None,
+        crate::std_measure::Scale::TurnAngle => std::option::Option::None,
+        crate::std_measure::Scale::Sixty => std::option::Option::None,
+        crate::std_measure::Scale::ThirtySixHundred => std::option::Option::None,
+        crate::std_measure::Scale::RackUnitHeight => std::option::Option::None,
+        crate::std_measure::Scale::SquareFootArea => std::option::Option::None,
+        crate::std_measure::Scale::Kilo => std::option::Option::None,
+        crate::std_measure::Scale::Mega => std::option::Option::None,
+        crate::std_measure::Scale::Giga => std::option::Option::None,
+        crate::std_measure::Scale::Tera => std::option::Option::None,
+        crate::std_measure::Scale::Peta => std::option::Option::None,
+        crate::std_measure::Scale::Exa => std::option::Option::None,
     }
 }
 
@@ -754,7 +758,7 @@ pub fn positive_measure_count_from_int(count: i64) -> Rc<PositiveMeasureCountBui
 
 pub fn positive_measure_count_value(count: Rc<PositiveMeasureCount>) -> i64 {
     match (*count.clone()).clone() {
-        PositiveMeasureCount::PositiveMeasureSuccessor {
+        crate::std_measure::PositiveMeasureCount::PositiveMeasureSuccessor {
             predecessor: predecessor,
             ..
         } => v1_rt::int_add(predecessor.clone(), 1),
@@ -763,7 +767,7 @@ pub fn positive_measure_count_value(count: Rc<PositiveMeasureCount>) -> i64 {
 
 pub fn positive_measure_count_nat(count: Rc<PositiveMeasureCount>) -> Nat {
     match (*count.clone()).clone() {
-        PositiveMeasureCount::PositiveMeasureSuccessor {
+        crate::std_measure::PositiveMeasureCount::PositiveMeasureSuccessor {
             predecessor: predecessor,
             ..
         } => v1_rt::int_add(predecessor.clone(), 1),
@@ -845,9 +849,9 @@ pub fn positive_shard_count(count: Rc<PositiveMeasureCount>) -> Rc<PositiveShard
 
 pub fn positive_shard_count_value(shards: Rc<PositiveShardCount>) -> i64 {
     match (*shards.clone()).clone() {
-        PositiveShardCount::PositiveShardCountValue { count: count, .. } => {
-            positive_measure_count_value(count.clone())
-        }
+        crate::std_measure::PositiveShardCount::PositiveShardCountValue {
+            count: count, ..
+        } => positive_measure_count_value(count.clone()),
     }
 }
 
@@ -875,16 +879,18 @@ pub fn finite_byte_size_from_byte_size(size: ByteSize) -> Rc<FiniteByteSizeBuild
     {
         let observed = byte_size_count(size);
         match (*positive_measure_count_from_int(observed.clone())).clone() {
-            PositiveMeasureCountBuild::PositiveMeasureCountBuilt {
-                count: positive, ..
+            crate::std_measure::PositiveMeasureCountBuild::PositiveMeasureCountBuilt {
+                count: positive,
+                ..
             } => Rc::new(FiniteByteSizeBuild::FiniteByteSizeBuilt {
                 size: finite_byte_size(positive.clone()),
             }),
-            PositiveMeasureCountBuild::PositiveMeasureCountRefused { cause: _, .. } => {
-                Rc::new(FiniteByteSizeBuild::FiniteByteSizeNonPositive {
-                    observed: observed.clone(),
-                })
-            }
+            crate::std_measure::PositiveMeasureCountBuild::PositiveMeasureCountRefused {
+                cause: _,
+                ..
+            } => Rc::new(FiniteByteSizeBuild::FiniteByteSizeNonPositive {
+                observed: observed.clone(),
+            }),
         }
     }
 }
@@ -1125,7 +1131,7 @@ pub fn positive_slot_count(count: Rc<PositiveMeasureCount>) -> Rc<PositiveSlotCo
 
 pub fn positive_slot_count_value(slots: Rc<PositiveSlotCount>) -> i64 {
     match (*slots.clone()).clone() {
-        PositiveSlotCount::PositiveSlotCountValue { count: count, .. } => {
+        crate::std_measure::PositiveSlotCount::PositiveSlotCountValue { count: count, .. } => {
             positive_measure_count_value(count.clone())
         }
     }
@@ -1139,9 +1145,10 @@ pub fn positive_celsius_delta(count: Rc<PositiveMeasureCount>) -> Rc<PositiveCel
 
 pub fn positive_celsius_delta_count(delta: Rc<PositiveCelsiusDelta>) -> i64 {
     match (*delta.clone()).clone() {
-        PositiveCelsiusDelta::PositiveCelsiusDeltaValue { count: count, .. } => {
-            positive_measure_count_value(count.clone())
-        }
+        crate::std_measure::PositiveCelsiusDelta::PositiveCelsiusDeltaValue {
+            count: count,
+            ..
+        } => positive_measure_count_value(count.clone()),
     }
 }
 
@@ -1301,50 +1308,52 @@ pub fn exact_decimal_to_money_amount_micro_ceil(d: ExactDecimal) -> Rc<DecimalMo
                 )))
                 .clone()
                 {
-                    CheckedInt::CheckedIntOverflow { cause: c, .. } => {
-                        Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
+                    crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
+                        cause: c,
+                        ..
+                    } => Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
+                        cause: c.clone(),
+                    }),
+                    crate::std_checked_arithmetic::CheckedInt::CheckedIntReady {
+                        value: factor,
+                        ..
+                    } => match (*crate::std_checked_arithmetic::checked_int_multiply(
+                        d.units.clone(),
+                        factor.clone(),
+                    ))
+                    .clone()
+                    {
+                        crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
+                            cause: c,
+                            ..
+                        } => Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
                             cause: c.clone(),
-                        })
-                    }
-                    CheckedInt::CheckedIntReady { value: factor, .. } => {
-                        match (*crate::std_checked_arithmetic::checked_int_multiply(
-                            d.units.clone(),
-                            factor.clone(),
-                        ))
-                        .clone()
-                        {
-                            CheckedInt::CheckedIntOverflow { cause: c, .. } => {
-                                Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
-                                    cause: c.clone(),
-                                })
-                            }
-                            CheckedInt::CheckedIntReady { value: scaled, .. } => {
-                                match crate::std_checked_arithmetic::checked_int_to_nat(
-                                    scaled.clone(),
-                                ) {
-                                    std::option::Option::None => Rc::new(
-                                        DecimalMoneyConversion::DecimalMoneyUnrepresentable {
-                                            cause: Rc::new(IntegerOverflow {
-                                                operation:
-                                                    IntegerArithmeticOperation::IntegerMultiply,
-                                                operands: Rc::new(
-                                                    CheckedIntOperands::BinaryOperands {
-                                                        lhs: d.units.clone(),
-                                                        rhs: factor.clone(),
-                                                    },
-                                                ),
+                        }),
+                        crate::std_checked_arithmetic::CheckedInt::CheckedIntReady {
+                            value: scaled,
+                            ..
+                        } => {
+                            match crate::std_checked_arithmetic::checked_int_to_nat(scaled.clone())
+                            {
+                                std::option::Option::None => {
+                                    Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
+                                        cause: Rc::new(IntegerOverflow {
+                                            operation: IntegerArithmeticOperation::IntegerMultiply,
+                                            operands: Rc::new(CheckedIntOperands::BinaryOperands {
+                                                lhs: d.units.clone(),
+                                                rhs: factor.clone(),
                                             }),
-                                        },
-                                    ),
-                                    Some(micros) => {
-                                        Rc::new(DecimalMoneyConversion::DecimalMoneyConverted {
-                                            amount: money_amount_micro(micros.clone()),
-                                        })
-                                    }
+                                        }),
+                                    })
+                                }
+                                Some(micros) => {
+                                    Rc::new(DecimalMoneyConversion::DecimalMoneyConverted {
+                                        amount: money_amount_micro(micros.clone()),
+                                    })
                                 }
                             }
                         }
-                    }
+                    },
                 }
             } else {
                 match (*crate::std_decimal::checked_decimal_pow10(v1_rt::int_sub(
@@ -1353,12 +1362,16 @@ pub fn exact_decimal_to_money_amount_micro_ceil(d: ExactDecimal) -> Rc<DecimalMo
                 )))
                 .clone()
                 {
-                    CheckedInt::CheckedIntOverflow { cause: c, .. } => {
-                        Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
-                            cause: c.clone(),
-                        })
-                    }
-                    CheckedInt::CheckedIntReady { value: grain, .. } => {
+                    crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
+                        cause: c,
+                        ..
+                    } => Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
+                        cause: c.clone(),
+                    }),
+                    crate::std_checked_arithmetic::CheckedInt::CheckedIntReady {
+                        value: grain,
+                        ..
+                    } => {
                         let q = v1_rt::int_div(d.units.clone(), grain.clone());
                         let r = v1_rt::int_sub(
                             d.units.clone(),
@@ -1410,36 +1423,41 @@ pub fn exact_decimal_to_money_per_hour_ceil(
     currency: CurrencyCode,
 ) -> Rc<DecimalMoneyPerHourConversion> {
     match (*exact_decimal_to_money_amount_micro_ceil(d)).clone() {
-        DecimalMoneyConversion::DecimalMoneyConverted { amount: a, .. } => Rc::new(
-            DecimalMoneyPerHourConversion::DecimalMoneyPerHourConverted {
-                rate: Rc::new(MoneyRate {
-                    amount: a.clone(),
-                    currency: currency.clone(),
-                    _phantom: std::marker::PhantomData,
-                }),
-            },
-        ),
-        DecimalMoneyConversion::DecimalMoneyNegativeRefused { units: u, .. } => {
-            Rc::new(DecimalMoneyPerHourConversion::DecimalMoneyPerHourRefused {
-                conversion: Rc::new(DecimalMoneyConversion::DecimalMoneyNegativeRefused {
-                    units: u.clone(),
-                }),
-            })
+        crate::std_measure::DecimalMoneyConversion::DecimalMoneyConverted { amount: a, .. } => {
+            Rc::new(
+                DecimalMoneyPerHourConversion::DecimalMoneyPerHourConverted {
+                    rate: Rc::new(MoneyRate {
+                        amount: a.clone(),
+                        currency: currency.clone(),
+                        _phantom: std::marker::PhantomData,
+                    }),
+                },
+            )
         }
-        DecimalMoneyConversion::DecimalMoneyScaleRefused {
-            fraction_digits: f, ..
+        crate::std_measure::DecimalMoneyConversion::DecimalMoneyNegativeRefused {
+            units: u,
+            ..
+        } => Rc::new(DecimalMoneyPerHourConversion::DecimalMoneyPerHourRefused {
+            conversion: Rc::new(DecimalMoneyConversion::DecimalMoneyNegativeRefused {
+                units: u.clone(),
+            }),
+        }),
+        crate::std_measure::DecimalMoneyConversion::DecimalMoneyScaleRefused {
+            fraction_digits: f,
+            ..
         } => Rc::new(DecimalMoneyPerHourConversion::DecimalMoneyPerHourRefused {
             conversion: Rc::new(DecimalMoneyConversion::DecimalMoneyScaleRefused {
                 fraction_digits: f.clone(),
             }),
         }),
-        DecimalMoneyConversion::DecimalMoneyUnrepresentable { cause: c, .. } => {
-            Rc::new(DecimalMoneyPerHourConversion::DecimalMoneyPerHourRefused {
-                conversion: Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
-                    cause: c.clone(),
-                }),
-            })
-        }
+        crate::std_measure::DecimalMoneyConversion::DecimalMoneyUnrepresentable {
+            cause: c,
+            ..
+        } => Rc::new(DecimalMoneyPerHourConversion::DecimalMoneyPerHourRefused {
+            conversion: Rc::new(DecimalMoneyConversion::DecimalMoneyUnrepresentable {
+                cause: c.clone(),
+            }),
+        }),
     }
 }
 
@@ -1951,9 +1969,9 @@ pub fn positive_millisecond(count: Rc<PositiveMeasureCount>) -> Rc<PositiveMilli
 
 pub fn positive_millisecond_count(m: Rc<PositiveMillisecond>) -> i64 {
     match (*m.clone()).clone() {
-        PositiveMillisecond::PositiveMillisecondValue { count: count, .. } => {
-            positive_measure_count_value(count.clone())
-        }
+        crate::std_measure::PositiveMillisecond::PositiveMillisecondValue {
+            count: count, ..
+        } => positive_measure_count_value(count.clone()),
     }
 }
 
@@ -2199,24 +2217,15 @@ pub enum ClockBasis {
     WallClock,
 }
 
-pub fn measure_clock_basis_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "WHICH CLOCK a duration was read from, carried as data rather than spelled in a field name (operator ruling 2026-08-05). The defect this closes is not recording one clock instead of two — recording BOTH is correct — it is a duration whose meaning lives only in the name of the field holding it. A figure called wall_nanos and a figure called cpu_nanos are two magnitudes that compare, add and threshold as if they were the same quantity, and nothing in the type stops it: the fast-lane cap is enforced on CPU while every cost receipt recorded wall, and four sessions spent an evening comparing 1005 against 5004, 2507 against 5003 and 7944 against 5018 -- every number correct, only the bases differing, and no test could have caught any of it. THE REPO ALREADY RULED ON THIS SHAPE one magnitude over: extdeps.pricing.object_storage byte_basis_note opens with 'the unit word is not the unit' and resolves vendor GB-vs-GiB ambiguity with a typed ByteBasis on the row, never a second field named gibibytes beside one named gigabytes. This is that resolution for clocks. TWO ARMS AND NOT THREE, deliberately, and this is where it DIVERGES from ByteBasis: ByteBasisUnstated exists because vendors publish rates without saying which byte they mean, so the ambiguity is an external fact we can only record. A clock basis is never external -- this repository takes its own measurements and always knows which clock it read -- so an Unstated arm would model an absence that cannot occur here, and an uninhabited arm is its own defect. Failing to READ a clock is a different fact and is carried by Measured on the value, not by a third basis.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
 pub fn clock_basis_eq(a: ClockBasis, b: ClockBasis) -> bool {
     match a.clone() {
-        ClockBasis::CpuClock => match b.clone() {
-            ClockBasis::CpuClock => true,
-            ClockBasis::WallClock => false,
+        crate::std_measure::ClockBasis::CpuClock => match b.clone() {
+            crate::std_measure::ClockBasis::CpuClock => true,
+            crate::std_measure::ClockBasis::WallClock => false,
         },
-        ClockBasis::WallClock => match b.clone() {
-            ClockBasis::CpuClock => false,
-            ClockBasis::WallClock => true,
+        crate::std_measure::ClockBasis::WallClock => match b.clone() {
+            crate::std_measure::ClockBasis::CpuClock => false,
+            crate::std_measure::ClockBasis::WallClock => true,
         },
     }
 }
@@ -2229,19 +2238,10 @@ pub fn clock_basis_wall() -> ClockBasis {
     ClockBasis::WallClock
 }
 
-pub fn clock_basis_authority_reachability_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "WHY THIS CARRIER LIVES IN std.measure AND NOT WHERE IT WAS FIRST DECLARED, generalized because the same authority hit the same wall twice in one day (2026-08-05). ClockBasis was minted in std.observation, the module whose events first needed it. Within hours it failed to be an authority twice, for two different reasons that look unrelated and are not. First it was internal, and gunbc's migration-policy carrier could not state its own basis without it being EXPORTED. Then std.realization_schedule -- which carried a forked second spelling, WitnessCostClock, that this lane was dissolving -- turned out to be UPSTREAM of std.observation through std.effect_grant and std.effects, so importing the authority created a cycle and the compiler refused it outright. A single authority that half the corpus cannot import is not a single authority. REACHABILITY IS PART OF WHAT MAKES SOMETHING AN AUTHORITY, not a deployment detail discovered afterwards, and it is the part nobody checks when minting one: declaring a concept once is assumed to settle it, when what actually settles it is every consumer being able to name it. The home is therefore chosen by who must reach it, not by who first needed it -- and here that answer is also the honest one on the merits, since which clock a duration was read from is a fact about the MEASUREMENT rather than about the observation event that happens to carry one, this module already owns the magnitudes the basis qualifies, and extdeps.pricing.object_storage ByteBasis is in-repo precedent for a basis living beside its magnitude. A METHOD NOTE, because the cycle was nearly missed: it was checked for by grepping the two files' direct imports, which showed no edge. That is a LOCAL instrument answering a question that is only decidable GLOBALLY, and it returned a confident wrong answer. Only the compiler could see it. When the question is transitive, only a transitive instrument answers it.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
 pub fn clock_basis_label(b: ClockBasis) -> String {
     match b.clone() {
-        ClockBasis::CpuClock => "thread-CPU".to_string(),
-        ClockBasis::WallClock => "wall".to_string(),
+        crate::std_measure::ClockBasis::CpuClock => "thread-CPU".to_string(),
+        crate::std_measure::ClockBasis::WallClock => "wall".to_string(),
     }
 }
 
@@ -2333,14 +2333,22 @@ pub enum ClockDomain {
 
 pub fn clock_domain_eq(a: Rc<ClockDomain>, b: Rc<ClockDomain>) -> bool {
     match (*a.clone()).clone() {
-        ClockDomain::ProcessMonotonic { process: p, .. } => match (*b.clone()).clone() {
-            ClockDomain::ProcessMonotonic { process: q, .. } => (p.clone() == q.clone()),
-            ClockDomain::SharedMonotonic { origin: _, .. } => false,
-        },
-        ClockDomain::SharedMonotonic { origin: o, .. } => match (*b.clone()).clone() {
-            ClockDomain::ProcessMonotonic { process: _, .. } => false,
-            ClockDomain::SharedMonotonic { origin: p, .. } => (o.clone() == p.clone()),
-        },
+        crate::std_measure::ClockDomain::ProcessMonotonic { process: p, .. } => {
+            match (*b.clone()).clone() {
+                crate::std_measure::ClockDomain::ProcessMonotonic { process: q, .. } => {
+                    (p.clone() == q.clone())
+                }
+                crate::std_measure::ClockDomain::SharedMonotonic { origin: _, .. } => false,
+            }
+        }
+        crate::std_measure::ClockDomain::SharedMonotonic { origin: o, .. } => {
+            match (*b.clone()).clone() {
+                crate::std_measure::ClockDomain::ProcessMonotonic { process: _, .. } => false,
+                crate::std_measure::ClockDomain::SharedMonotonic { origin: p, .. } => {
+                    (o.clone() == p.clone())
+                }
+            }
+        }
     }
 }
 

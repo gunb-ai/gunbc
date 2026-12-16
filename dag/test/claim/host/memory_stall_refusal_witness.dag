@@ -44,8 +44,6 @@ import extdeps.linux.psi { PsiStallInterval, PsiStallMeasured, PsiStallUnmeasura
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data thrash_fixture_grounding_note: String = "BOTH PRESSURED FIXTURES ARE MEASURED SPECIMENS, and the pair is the module's whole content: rate alone cannot separate them. The RED is the 2026-08-30 default-VM treadmill shape, MEASURED on the reproduction trace (gunbc.host.memory_stall_refusal memory_stall_progress_cpu_share_floor's receipt, invocation dd090164-9f2b-45fe-93bc-789cdd4ef9c4): a swapless machine smaller than the working set sustained 178795 major faults/minute with user CPU flat at 0.8% of wall, because the wall is disk wait; the fixture's 60000/minute at 4% is the same shape at conservative magnitude -- a verdict that needs the full measured extremity to fire would be tuned to one specimen. The ADMITTED control is the CI floor runner specimen that the rate-only form of this verdict wrongly refused on its own first execution (memory_stall_admitted_under_pressure_receipt_note, gunbc run 33319823294): 163296 major faults over a 788140 ms window -- 12431/minute, over the rate line -- during one 13-minute CPU-bound typecheck under a memory.high reclaim throttle, a configuration that completes green on main daily. The CPU-share conjunct is what admits the second while refusing the first, and these two rows are the executable form of that distinction. The SLOW control is the other acceptance boundary: an hour of wall with the fault counter flat is merely slow, and no verdict may refuse it however long it runs -- time enters this decision only as a rate denominator."
-
 fn treadmill_window() -> MemoryStallObservation {
   MemoryStallObservation {
     window_wall: millisecond(count: 120000),
@@ -91,9 +89,6 @@ test fn RED_a_treadmill_window_refuses_and_names_the_pressure() -> Bool {
     && string_contains(s: memory_stall_refusal_pressure_text(v: verdict), pattern: "readmissions 388")
 }
 
-// The measured specimen the rate-only verdict wrongly refused: over the rate line, but
-// computing for 70% of its wall. It must ADMIT, or the floor's own slow typecheck phases
-// red every crowded runner.
 test fn the_ci_runner_progressing_under_pressure_specimen_is_admitted() -> Bool {
   match memory_stall_verdict(o: ci_progressing_under_pressure_window()) {
     ProgressUnderMemoryAdmissible { major_fault_rate: rate, self_cpu_share: share } =>
@@ -124,9 +119,6 @@ test fn a_slow_but_progressing_resolve_is_admitted_however_long_it_runs() -> Boo
   }
 }
 
-// A cold-start refault burst inside a short window is NOT a verdict in either direction:
-// the window is still open, which is neither an admission (the treadmill also starts with
-// a burst) nor a refusal (so does a healthy process's first read of its inputs).
 test fn a_burst_below_the_minimum_window_is_an_open_window_not_a_verdict() -> Bool {
   match memory_stall_verdict(o: MemoryStallObservation {
     window_wall: millisecond(count: millisecond_count(m: memory_stall_verdict_window_minimum_wall) - 1),
@@ -149,10 +141,6 @@ test fn a_burst_below_the_minimum_window_is_an_open_window_not_a_verdict() -> Bo
   }
 }
 
-// Tight at BOTH declared lines, derived from the rows rather than retyped: with the CPU
-// share pinned below its floor, a fault count at the rate line admits and one more
-// refuses; with the rate pinned above its line, a CPU share at the floor admits and one
-// percentage point less refuses. A fixture at an extreme would delete this test.
 test fn the_refusal_is_tight_at_both_declared_lines() -> Bool {
   let at_rate_line = memory_stall_verdict(o: MemoryStallObservation {
     window_wall: millisecond(count: 60000),
@@ -195,8 +183,6 @@ test fn the_projections_are_per_minute_and_basis_points_of_wall() -> Bool {
     && basis_point_count(bp: memory_stall_self_cpu_share(o: ci_progressing_under_pressure_window())) == 7003
 }
 
-// The non-refusing arms render no pressure clause: a consumer that logs the clause
-// unconditionally must not fabricate pressure prose for a window that admitted.
 test fn only_the_refusal_carries_pressure_text() -> Bool {
   memory_stall_refusal_pressure_text(v: memory_stall_verdict(o: slow_but_progressing_hour())) == ""
     && memory_stall_refusal_pressure_text(v: memory_stall_verdict(o: MemoryStallObservation {
@@ -208,14 +194,6 @@ test fn only_the_refusal_carries_pressure_text() -> Bool {
     })) == ""
 }
 
-// ── THE SUPERVISED SUBJECT (the observer outside the subject) ──────────────────────────────────
-//
-// The windows below are supplied at the verdict's interface. The real producer -- the heal round's
-// generation supervisor reading the slot's memory.stat, cpu.stat, memory.pressure and memory.events
-// -- is paired with an inhabitance claim on the host side (v1_compiler.required_regen_host tests),
-// because only a live cgroup can say what those files hold.
-
-// Fifteen minutes and one millisecond of silence, so every refusal below is past the window.
 fn silent_wall_ms() -> Int {
   millisecond_count(m: supervised_subject_no_progress_window_minimum_wall) + 1
 }
@@ -237,9 +215,6 @@ fn full_stall(share_bp: Int, wall_ms: Int) -> PsiStallInterval {
   }
 }
 
-// THE RED THIS ARM EXISTS FOR: a subject silent past the window while the slot's tasks lost most of
-// their wall to memory and the slot crossed memory.high. No fault-rate evidence at all -- the
-// page-thrash arm alone would hold this run to the step timeout, which is the srv3 heal ending.
 test fn RED_a_silent_subject_under_the_envelope_throttle_refuses() -> Bool {
   let v = supervised_subject_verdict(w: SupervisedSubjectWindow {
     since_progress: quiet_slot(wall_ms: silent_wall_ms()),
@@ -252,9 +227,6 @@ test fn RED_a_silent_subject_under_the_envelope_throttle_refuses() -> Bool {
     && string_contains(s: supervised_subject_refusal_text(v: v), pattern: "412 time(s)")
 }
 
-// SEMANTIC PROGRESS OUTRANKS EVERY COUNTER: the same pressure one millisecond inside the window is
-// progressing, because a mark arrived recently enough. This is the arm that keeps a healthy run that
-// crosses memory.high and reclaims from ever being judged on its counters.
 test fn a_recent_progress_mark_admits_whatever_the_pressure() -> Bool {
   let wall = millisecond_count(m: supervised_subject_no_progress_window_minimum_wall) - 1
   match supervised_subject_verdict(w: SupervisedSubjectWindow {
@@ -269,9 +241,6 @@ test fn a_recent_progress_mark_admits_whatever_the_pressure() -> Bool {
   }
 }
 
-// PRESSURE WITHOUT THE ENVELOPE, AND THE ENVELOPE WITHOUT PRESSURE, BOTH ADMIT. A high-event count is
-// a witness that the boundary was crossed, never by itself evidence of a stall; PSI with no envelope
-// event is pressure from something the slot contract does not own.
 test fn each_throttle_half_alone_admits() -> Bool {
   let pressure_only = supervised_subject_verdict(w: SupervisedSubjectWindow {
     since_progress: quiet_slot(wall_ms: silent_wall_ms()),
@@ -286,7 +255,6 @@ test fn each_throttle_half_alone_admits() -> Bool {
   !supervised_subject_verdict_refuses(v: pressure_only) && !supervised_subject_verdict_refuses(v: envelope_only)
 }
 
-// Tight at the declared floor: at the floor refuses, one basis point under admits.
 test fn the_throttle_arm_is_tight_at_its_floor() -> Bool {
   let floor = basis_point_count(bp: supervised_subject_envelope_pressure_full_share_floor)
   let at_floor = supervised_subject_verdict(w: SupervisedSubjectWindow {
@@ -302,9 +270,6 @@ test fn the_throttle_arm_is_tight_at_its_floor() -> Bool {
   supervised_subject_verdict_refuses(v: at_floor) && !supervised_subject_verdict_refuses(v: under_floor)
 }
 
-// WHERE PSI IS UNREADABLE the page-thrash arm still judges -- the verdict above, over the slot's
-// counters, not a second copy -- so a swapless host with no PSI files keeps the measured treadmill
-// refusal. And a silent slot with neither kind of evidence is admitted: a hang is the timeout's.
 test fn without_psi_the_page_thrash_arm_still_refuses_and_silence_alone_admits() -> Bool {
   let unmeasured: PsiStallInterval = PsiStallUnmeasurable { cause: "memory.pressure is absent" }
   let thrash = supervised_subject_verdict(w: SupervisedSubjectWindow {
@@ -334,9 +299,6 @@ test fn without_psi_the_page_thrash_arm_still_refuses_and_silence_alone_admits()
   thrash_refused && !supervised_subject_verdict_refuses(v: silence) && supervised_subject_refusal_text(v: silence) == ""
 }
 
-// THE WINDOW IS BUILT FROM TWO HOST READINGS, here and nowhere else. Supplied as the files read: a
-// pressure body with a `full` line, and the counters a slot would carry. The window's deltas, the
-// PSI interval through extdeps.linux.psi, and its one-line rendering are all checked.
 fn slot_reading(faults: Int, cpu_ms: Int, events: Int, full_total_us: Int) -> SupervisedSlotReading {
   SupervisedSlotReading {
     major_faults: faults,
@@ -367,8 +329,6 @@ test fn the_window_between_two_readings_is_their_difference_and_reaches_the_verd
     }
 }
 
-// An absent memory.pressure file is supplied as the empty body: unmeasurable, never zero pressure;
-// a counter that went backwards is a reset, never a negative count.
 test fn an_absent_pressure_file_is_unmeasurable_and_a_reset_counter_is_zero() -> Bool {
   let base = SupervisedSlotReading { major_faults: 500, user_cpu: millisecond(count: 9000), envelope_events: 50, pressure_body: "" }
   let now = SupervisedSlotReading { major_faults: 10, user_cpu: millisecond(count: 100), envelope_events: 3, pressure_body: "" }

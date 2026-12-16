@@ -1,5 +1,6 @@
 module test.claim.roadmap.attempt_state_store_wet_witness
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadSucceeded, FilesystemReadRefused, FilesystemWritten, FilesystemWriteRefused, FilesystemReadOutcome, FilesystemWriteOutcome }
 import std.types { Bool, String, NonEmptyStr, FilePath }
@@ -12,16 +13,12 @@ import gunbc.roadmap.roadmap_attempt_state_store {
   attempt_state_read_at, attempt_state_write_at, 
 }
 
-// THE STORE'S OPERATIONS RUN WET against a fresh temporary instance: write then read back through the store, the
-// bytes an earlier layout wrote (planted under the unchanged file name, independent of the store's own name row)
-// read through the store, an attempt directory that does not list refusing both operations, and a member
-// staying independent of its sibling. The layout does not move, so the old bytes are the same bytes.
-
 fn fresh_instance(tag: String) -> HostDashboardInstance {
   let dir = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_binding_", tag, ".XXXXXX"], "")).path
   isolated_dashboard_instance(
     deployment: deployment_id(name: "binding-wet" as NonEmptyStr),
     instance_id: "binding-wet" as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: dir as FilePath,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,

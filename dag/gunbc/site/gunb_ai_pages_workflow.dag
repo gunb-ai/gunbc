@@ -41,29 +41,11 @@ import gunbc.ci.ci_yaml_validate { ci_yml_parses }
 import gunbc.generated_artifact { GunbAiPagesWorkflowYamlArtifact, artifact_path }
 import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
 
-// gunb.ai's DEPLOY: ON A PUSH TO MAIN, RENDER THE SITE FROM ITS TYPED MODULES AND PUBLISH IT TO GITHUB PAGES.
-//
-// Admitted by gunbc.design_ruling::gunb_ai_deploys_from_gunbc_2026_11_24 for gunbc.plans.gunb_ai_served_from_gunbc.
-// It runs only on a push to the default branch: it is not a pull-request or merge-group job, is not a
-// required context, and gates no merge. One job builds the seed, renders the served set with
-// gunbc.site.gunb_ai_site (which writes nothing unless every file renders), uploads exactly the stage
-// directory that module writes, and deploys it. A failed render fails the step, so nothing is uploaded and
-// the previous deployment keeps serving.
-//
-// The job holds `pages: write` and `id-token: write` because actions/deploy-pages requires both, and runs
-// in the `github-pages` environment that Pages creates, whose branch rule is the second fence on main.
-//
-// It is exempt from the Actions wind-down (gunbc.design_ruling::gunb_ai_pages_deploy_is_exempt_from_the_actions_wind_down_2026_11_26): when gunb.ai needs
-// more than a static site, the deploy moves to a route that is not GitHub Pages and this module is deleted.
-
 data gunb_ai_pages_workflow_name: String = "gunb-ai-pages"
 data gunb_ai_pages_job_id: String = "deploy"
 data gunb_ai_pages_build_step_name: String = "Build the seed that renders the site"
 data gunb_ai_pages_required_bins: List<String> = ["gunbc"]
 
-// WHERE AND HOW LONG. Both are budgets reserved to the operator by
-// gunbc.design_ruling::ci_job_budgets_closed_to_growth; these figures were granted by
-// gunbc.design_ruling::gunb_ai_pages_job_runs_on_the_fleet_within_30_minutes_2026_11_24.
 data gunb_ai_pages_runner: CiRunnerTarget = FleetSelfHosted
 data gunb_ai_pages_timeout: Minute = minute(count: 30)
 
@@ -119,14 +101,6 @@ fn gunb_ai_pages_upload_step() -> Step {
   }
 }
 
-// THE DEPLOY IS RETRIED, BOUNDED. actions/deploy-pages finds the artifact by listing the run's artifacts,
-// and that listing can lag behind the upload that finished a moment before it, so the first deploy can
-// report 'No artifacts named "github-pages"' for an artifact that exists (actions/deploy-pages issue 451,
-// open, reported against this exact pair of pins; observed here on both attempts of run 45782123533).
-// The lookup fails before any deployment is created, so a retry cannot deploy twice. Each earlier try
-// continues on error; a later try runs only if every earlier one failed, after its wait; only the last
-// try can fail the job. Dissolves when deploy-pages deploys
-// by the artifact id upload-pages-artifact outputs, or the listing is consistent after upload.
 data gunb_ai_pages_deploy_retry_waits: List<Second> = [second(count: 20), second(count: 60)]
 
 data gunb_ai_pages_deploy_step_name: String = "Deploy to GitHub Pages"
@@ -139,7 +113,6 @@ fn gunb_ai_pages_deploy_try_name(n: Int) -> String {
   if n == 1 { gunb_ai_pages_deploy_step_name } else { join([gunb_ai_pages_deploy_step_name, " (try ", to_string(n), ")"], "") }
 }
 
-// A try's outcome was failure, as a steps-context expression (extdeps.github.expressions).
 fn gunb_ai_pages_try_failed(n: Int) -> Expression {
   step_outcome_is(step_id: gunb_ai_pages_deploy_try_id(n: n), outcome: StepOutcomeFailure)
 }
@@ -205,8 +178,6 @@ fn gunb_ai_pages_build_bound_steps() -> List<GunbAiPagesBoundStep> {
   ]
 }
 
-// Try 1, then for each wait: the wait and the next try, so there is one more try than waits. The fold
-// carries the steps so far, the next try's number, and the expression that every try so far failed.
 type GunbAiPagesDeployFold {
   steps: List<GunbAiPagesBoundStep>
   next: Int
@@ -295,7 +266,6 @@ fn gunb_ai_pages_job() -> Outcome<Job> {
   )
 }
 
-// One deployment at a time, and a queued one is never cancelled: a later push waits for the one deploying.
 fn gunb_ai_pages_workflow() -> Outcome<Workflow> {
   bind_outcome(
     o: gunb_ai_pages_job(),

@@ -41,11 +41,6 @@ import gunbc.auth.access_token_source { workload_identity_token_env }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE DEPLOY SLOT'S ROLE IS A FACT OF THE SLOT. Each claim supplies a slot or a host at the boundary
-// it exercises and asks one question of the production fold; none re-derives the population. The
-// RED on main is that no role, user selection, label split, drop-in or account exists at all
-// (the module does not resolve); the controls below keep the CI population byte-for-byte what it was.
-
 fn ci_slot() -> RunnerSlotIdentity {
   RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 }
 }
@@ -68,8 +63,6 @@ fn has(labels: List<String>, l: String) -> Bool {
   count(filter(labels, x => x == l)) > 0
 }
 
-// The role selects the user with no default arm; the CI slot keeps the host's user, the deploy slot
-// is the distinct account, and only the deploy slot is without containers.
 test fn witness_role_selects_the_job_user_and_only_the_deploy_slot_is_containerless() -> Bool {
   let ci = "ghrunner" as NonEmptyStr
   runner_slot_job_role(slot: srv1_deploy_slot()) == DeployJobSlot
@@ -82,10 +75,6 @@ test fn witness_role_selects_the_job_user_and_only_the_deploy_slot_is_containerl
     && runner_instance_job_role(host: operator_host_srv1, instance_name: "srv1-01" as NonEmptyStr) == CiJobSlot
 }
 
-// WIDTH ARITHMETIC. The deploy slot is charged BEFORE the CI prefix (gunbc.runner.runner_slot_allocation
-// host_fleet_slot_indices): srv1 commits 4 = two authored microVM members, the deploy slot srv1-02 charged
-// first, and the declared transitional CI slot srv1-01 (operator option (a), 2026-11-05; the memory width is 3).
-// RED: a bare prefix of the fleet indices at width 2 keeps {1} and drops srv1-02.
 test fn witness_srv1_population_at_committed_width_is_the_deploy_slot_charged_first_plus_the_transitional_ci_slot() -> Bool {
   let n = committed_srv1()
   n == 4
@@ -97,8 +86,6 @@ test fn witness_srv1_population_at_committed_width_is_the_deploy_slot_charged_fi
     && !runner_host_has_deploy_slot(host: operator_host_srv3)
 }
 
-// The deploy slot carries the group label and NOT the CI class label; the CI slot keeps its labels
-// exactly. A readiness label on the deploy slot is a divergence and on the CI slot is still admitted.
 test fn witness_deploy_slot_labels_exclude_the_ci_class_and_the_ci_slot_is_unchanged() -> Bool {
   let d = labels_of(srv1_deploy_slot())
   let c = labels_of(ci_slot())
@@ -124,8 +111,6 @@ fn dropin_text(slot: RunnerSlotIdentity) -> String? {
   }
 }
 
-// The instance drop-in names the deploy account, the deploy labels, and CLEARS DOCKER_HOST so the
-// slot cannot inherit the CI user's rootless socket. A CI slot has no such file.
 test fn witness_deploy_instance_dropin_sets_user_labels_and_clears_the_docker_socket() -> Bool {
   let deploy_ok = match dropin_text(slot: srv1_deploy_slot()) {
     Absent => false
@@ -146,8 +131,6 @@ test fn witness_deploy_instance_dropin_sets_user_labels_and_clears_the_docker_so
   deploy_ok && ci_none
 }
 
-// The deploy account's grants are per-unit only: the sudoers carries the ghdeploy block with the
-// retirement mask lines and none of the whole-binary entries the CI user holds through gunbc-deploy.
 test fn witness_deploy_account_holds_per_unit_grants_and_no_whole_binary_entry() -> Bool {
   match runner_host_deploy_for(host: operator_host_srv1) {
     RunnerHostDeployFound { deploy: d } => {
@@ -166,10 +149,6 @@ test fn witness_deploy_account_holds_per_unit_grants_and_no_whole_binary_entry()
   }
 }
 
-// EACH SLOT DIRECTORY'S GRANT CARRIES ITS ROLE'S MODE: the deploy slot's tree is created owner-only and a CI
-// slot's keeps 0755 (gunbc.runner.runner_slot_job_role runner_slot_job_role_tree_mode). The sudoers line and
-// the provisioner's install command are one operation, so the grant is the command that runs. RED: the one
-// executor mode for every slot, which left srv1-02's runner key readable by ghrunner.
 test fn witness_each_slot_directory_is_granted_at_its_roles_mode() -> Bool {
   let srv1_ok = match runner_host_deploy_for(host: operator_host_srv1) {
     RunnerHostDeployFound { deploy: d } => {
@@ -186,8 +165,6 @@ test fn witness_each_slot_directory_is_granted_at_its_roles_mode() -> Bool {
   srv1_ok && ci_ok
 }
 
-// ── THE CONFIDENTIALITY WALL, JUDGED OVER SUPPLIED READINGS ──────────────────────────────────────
-// Readings are what `ls -l -n` shows at each path; ghrunner is uid 999 in group 987, ghdeploy 990/982.
 fn mode(octal: String) -> FileMode {
   match file_mode_of_octal_text(text: octal) { Present { value: m } => m Absent => mode(octal: "0") }
 }
@@ -224,10 +201,6 @@ fn judged(readings: List<DeploySlotPathReading>, others: List<DeploySlotJobUserI
   privacy_wire(p: deploy_slot_privacy(private_paths: private_paths(), readings: readings, others: others))
 }
 
-// RED, srv1 AS READ ON 2026-10-30: the tree 0755 and the registration 0644 -- reachable by ghrunner, named
-// at the first private path that is. Converged: the tree 0700 and its files 0600 are private; and the
-// per-path read, not the tree's mode, decides: 0644 files inside a 0700 tree are private (the tree stops
-// the walk), while the same files inside a re-widened tree are reachable at the tree itself.
 test fn witness_the_slot_as_read_is_reachable_and_the_converged_slot_is_private() -> Bool {
   judged(readings: slot_readings(root: "755", files: "644"), others: [ghrunner()]) == "reachable /opt/actions-runner/srv1-02 ghrunner"
     && judged(readings: slot_readings(root: "700", files: "600"), others: [ghrunner()]) == "private"
@@ -235,8 +208,6 @@ test fn witness_the_slot_as_read_is_reachable_and_the_converged_slot_is_private(
     && judged(readings: slot_readings(root: "711", files: "644"), others: [ghrunner()]) == "reachable /opt/actions-runner/srv1-02 ghrunner"
 }
 
-// THE CLASS RULE, NOT THE OTHER BITS ALONE: a tree whose group is one the other account holds is reachable
-// through the group bits; root reaches everything; with no other runnable slot nothing is reachable.
 test fn witness_group_membership_and_root_reach_what_other_bits_do_not() -> Bool {
   let shared_group = concat(ancestors(), [
     at(path: slot_root(), dir: true, uid: 990, gid: 987, octal: "750"),
@@ -252,8 +223,6 @@ test fn witness_group_membership_and_root_reach_what_other_bits_do_not() -> Bool
     && judged(readings: slot_readings(root: "755", files: "644"), others: []) == "private"
 }
 
-// ABSENCE IS PRIVATE ONLY WHEN OBSERVED: a state file the listing did not carry is private; a path with no
-// reading, or an account whose groups were not read, refuses by name rather than reading private.
 test fn witness_an_unread_path_or_account_refuses_and_only_an_observed_absence_is_private() -> Bool {
   let without_key = filter(slot_readings(root: "700", files: "600"), r => match r { DeploySlotPathRead { path: p, directory: _, ownership: _, mode: _ } => (p as String) != concat(slot_root(), "/.credentials_rsaparams") _ => true })
   judged(readings: concat(without_key, [DeploySlotPathAbsent { path: concat(slot_root(), "/.credentials_rsaparams") as NonEmptyStr }]), others: [ghrunner()]) == "private"
@@ -268,10 +237,6 @@ test fn witness_deploy_job_account_is_declared_with_no_binary_grants() -> Bool {
   }
 }
 
-// THE ROUTE SWITCHES PER JOB. The host-pinned selector carries no deploy label, so dashboard-deploy
-// and the other jobs whose root writes still run under the job user's grants keep srv1's host runner;
-// the microVM controller install, whose root writes all run over the administrator edge, selects the
-// deploy label, and only when the dispatch names srv1.
 fn runs_on_text(spec: RunnerSpec) -> String {
   match spec {
     RunsOnExpression { expression: e } => e
@@ -297,10 +262,6 @@ test fn witness_only_the_administrator_edge_job_selects_the_deploy_slot() -> Boo
   }
 }
 
-// THE ADMISSION STEP CAN MINT THE TOKEN ITS TENANCY READ NEEDS. The step runs the roster reader's
-// mint, down-scoped to organization_self_hosted_runners read, and that mint reads the app key with the
-// job's workload-identity token, so the step's environment must carry it. The RED is a step with no
-// environment: the mint would read an empty bearer and the admission would refuse every run.
 fn admission_step_run_and_wif_env(st: Outcome<Step>) -> Bool {
   match outcome_accepted_value(st) {
     Absent => false
@@ -347,11 +308,6 @@ fn job_step_if(st: Step) -> String {
   }
 }
 
-// THE KEY IS LOADED ONLY AFTER THE TENANCY IS ADMITTED, read off the emitted job: WIF auth, then the
-// admission, then the operator's approval, then the key, then the install. A key or install step seen
-// before the admission leaves the fold sticky at -1. No step after the admission may run on its
-// failure: a status function (always, failure, cancelled) in a later step's condition would run it past
-// a refused admission, so any such condition fails the claim.
 test fn witness_the_fleet_key_is_loaded_only_after_the_tenancy_admission() -> Bool {
   match outcome_accepted_value(fleet_converge_microvm_controller_install_job()) {
     Absent => false
@@ -387,9 +343,6 @@ fn id_of(x: RunnerGroupEnsureReceipt) -> Int {
   }
 }
 
-// THE GROUP ID IS THE ENSURE RUN'S RECEIPT ONLY FOR THIS GROUP AND WORKFLOW. The committed receipt
-// yields its id; the same receipt naming another group, or the deploy group restricted to another
-// workflow, yields none, so the drop-in refuses rather than registering the slot into it.
 test fn witness_the_deploy_group_id_comes_only_from_a_receipt_for_this_group_and_workflow() -> Bool {
   let r = deploy_slot_runner_group_ensure_receipt
   id_of(x: r) == 10

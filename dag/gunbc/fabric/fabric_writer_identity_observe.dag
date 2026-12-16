@@ -16,30 +16,6 @@ import gunbc.host.host_effect { LocalShell }
 import gunbc.clock_read { clock_now_probed_at, probed_at_word }
 import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_expected_host_env_name }
 
-// THE READING THE WRITER-ROSTER WALL IS WAITING FOR. gunbc.rung_drop.fabric_storage_append_principal_unrefused
-// names its restoration trigger as a roster of fabric writer principals GROUNDED IN AN OBSERVED
-// READING of the identity each fleet writer presents through tailscale serve on srv1 -- because
-// the Tailscale-User-Login header is set for user-owned devices and absent for tagged ones, and
-// which the fleet hosts are has not been read. A roster written before that reading would either
-// refuse every real writer or admit every one.
-//
-// This mode takes that reading from the one place it can be true: the fleet host itself, through
-// the served door its writes take (gunbc.fabric.fabric_storage_client fabric_storage_presented_identity ->
-// gunbc.fabric.fabric_storage_serve's `identity` operation). One dispatch per fleet host, one receipt per
-// dispatch, naming the host, the binding it resolved to, the identity that came back and what it
-// grounds. It reads nothing else and writes nothing on any host but the runner's own receipt file.
-//
-// THE PLACED HOST READS THE SAME DOOR THROUGH ITS SOCKET. srv1 writes through the door's unix
-// socket (FabricStorageDoorSocket), so dispatched there this mode reads the ACCOUNT the kernel
-// attested for the job -- `local <user>` -- the principal the door's local roster admits or refuses
-// (gunbc.fabric.fabric_writer_roster). Before 2026-09-27 srv1 wrote the files in process and read
-// Unproxied; that arm now arises only for an explicitly in-process binding.
-//
-// THE HOST THE DISPATCH NAMES MUST BE THE HOST THE JOB RUNS ON. The runner label selects the
-// machine, but the receipt is a claim about a principal, so the kernel hostname is read and must
-// agree with the dispatch input; a receipt taken on one host and labelled with another is exactly
-// the guess the trigger forbids, and it refuses rather than being written.
-
 data fabric_writer_identity_receipt_path: String = "target/fabric-writer-identity-receipt.txt"
 
 type FabricWriterIdentityReceipt {
@@ -82,7 +58,6 @@ fn ground_words(g: FabricWriterIdentityGround) -> String {
   }
 }
 
-// One line per fact; the identity and ground lines come last because their detail may hold spaces.
 fn fabric_writer_identity_receipt_text(r: FabricWriterIdentityReceipt) -> String {
   join([
     "fabric_writer_identity host=", r.host as String, "\n",
@@ -93,19 +68,6 @@ fn fabric_writer_identity_receipt_text(r: FabricWriterIdentityReceipt) -> String
   ], "")
 }
 
-// WHAT THE READING GROUNDS -- AND AT WHAT GRAIN. Tailscale-User-Login names the authenticated
-// tailnet USER behind a request, not the node: the proxy sets it for user-owned devices and not
-// for tagged ones, and two devices owned by one user present the same login. So a served door
-// that rosters this value admits "a rostered user identity may write", never "this exact fleet
-// host may write"; an exact node or tag boundary would need a node-aware identity producer, not
-// this header. That is the trust boundary the successor roster enforces, stated here so it is
-// chosen rather than inherited.
-//
-// Only a served reply is a reading of the door. A login is an observed user principal -- the fact
-// a roster row can name. An absent login is a DEFICIT the reading establishes -- a login roster
-// cannot admit this host and the wall needs another principal for it -- and it grounds a blocker
-// row, never an admitted principal. An unproxied reading is not about the door at all (the placed
-// host's writes never reach it: see the drop row), and an unread one is the transport failing.
 type FabricWriterIdentityGround
   = WriterUserPrincipalObserved { login: NonEmptyStr }
   | WriterPrincipalUnavailable { reason: NonEmptyStr }
@@ -139,13 +101,6 @@ type FabricWriterIdentitySubject
   = FabricWriterIdentitySubjectAdmitted { host: HostIdentity }
   | FabricWriterIdentitySubjectRefused { reason: String }
 
-// THE HOST THE DISPATCH NAMES AND THE HOST THE KERNEL ANSWERS ARE TWO NAMES FOR POSSIBLY TWO
-// MACHINES, and neither name is an identity. The join resolves BOTH through the allocation's selector
-// (gunbc.hostname_allocation::observed_host_selector_join) and holds only when they name the SAME
-// HostIdentity: a dispatch naming "srv14" and a kernel answering "butch" agree, which is the shape
-// this site's old direct string comparison refused outright. A side that resolves to nothing refuses
-// by the spelling it refused, and nothing falls back to the raw string -- a receipt labelled with a
-// host nobody resolved is the guess the roster trigger forbids.
 fn fabric_writer_identity_subject(dispatched: String, kernel_hostname: String) -> FabricWriterIdentitySubject {
   match observed_host_selector_join(expected: dispatched, observed: kernel_hostname) {
     ObservedHostSelectorJoinRefused { cause: c } =>

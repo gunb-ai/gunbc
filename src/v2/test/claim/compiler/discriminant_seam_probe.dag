@@ -1,0 +1,18 @@
+module v2.test.claim.compiler.discriminant_seam_probe
+
+type ProbeFact
+  = ProbeWidth {}
+  | ProbeNamed { name: String }
+  | ProbeHeavy { payload: List<String>, rows: List<Int> }
+
+test fn dbp_unit_variant_discriminant_is_the_variant_name() -> Bool {
+  std.reflection.discriminant(v: ProbeWidth {}) == "ProbeWidth"
+}
+
+test fn dbp_struct_variant_discriminant_is_the_variant_name() -> Bool {
+  std.reflection.discriminant(v: ProbeNamed { name: "n" }) == "ProbeNamed"
+}
+
+test fn dbp_heavy_payload_variant_discriminant_is_the_variant_name() -> Bool {
+  std.reflection.discriminant(v: ProbeHeavy { payload: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"], rows: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }) == "ProbeHeavy"
+}
