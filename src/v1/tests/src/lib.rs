@@ -38,6 +38,7 @@ mod field_of_fractions_construction_test;
 #[cfg(test)]
 mod field_of_fractions_single_declaration_test;
 #[cfg(test)]
+mod full_path_annotation_direct_read_test;
 mod full_path_two_providers_refusal_test;
 #[cfg(test)]
 mod item_kind_dispatch_totality_test;
