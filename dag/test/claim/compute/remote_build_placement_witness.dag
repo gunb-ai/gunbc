@@ -8,7 +8,7 @@ import std.measure { second_count }
 import std.algebra { string_contains }
 import product.host_identity { HostIdentity }
 import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_e2d4b7 }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_user, fleet_posix_compute_ledger_group_gid }
 import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount, remote_build_serving_account }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
@@ -43,7 +43,7 @@ data w_group_file: String = "briansrls:x:1000:\ngunbc-compile:x:1007:\nkvm:x:993
 
 fn w_principal() -> RemoteBuildServePrincipal {
   remote_build_serve_principal_account_of(
-    account: remote_build_serving_account(host: operator_host_srv14),
+    account: remote_build_serving_account(host: operator_host_srv3),
     status: join(["Name:\tgunbc\nUid:\t", to_string(value: fleet_posix_restricted_compile_user.uid), "\t", to_string(value: fleet_posix_restricted_compile_user.uid), "\t", to_string(value: fleet_posix_restricted_compile_user.uid), "\t", to_string(value: fleet_posix_restricted_compile_user.uid), "\nGroups:\t", to_string(value: fleet_posix_restricted_compile_user.uid), " ", to_string(value: fleet_posix_compute_ledger_group_gid), "\n"], ""),
     group_file: w_group_file,
   )
@@ -98,11 +98,11 @@ fn w_set_aside_full(p: RemoteBuildPlacementOrder, host: HostIdentity) -> Bool {
 }
 
 test fn the_door_answers_its_probe_with_its_own_seat_reading_and_the_client_places_on_it() -> Bool {
-  match w_door_probe(host: operator_host_srv14, admission: DoorAdmitted { held: 2, seats: 6 }) {
+  match w_door_probe(host: operator_host_srv3, admission: DoorAdmitted { held: 2, seats: 6 }) {
     FrontDoorAnswer { ending: ServeReady, detail } =>
       string_contains(s: detail, pattern: remote_build_seat_reading_line(reading: RemoteBuildSeatReading { held: 2, seats: 6 }))
-        && match w_surveyed_through_the_door(host: operator_host_srv14, admission: DoorAdmitted { held: 2, seats: 6 }) {
-             SurveyedReady { ready } => ready.candidate.host == operator_host_srv14 && ready.reading.held == 2 && ready.reading.seats == 6
+        && match w_surveyed_through_the_door(host: operator_host_srv3, admission: DoorAdmitted { held: 2, seats: 6 }) {
+             SurveyedReady { ready } => ready.candidate.host == operator_host_srv3 && ready.reading.held == 2 && ready.reading.seats == 6
              SurveyedAnswered { attempt: _ } => false
            }
     _ => false
@@ -155,29 +155,27 @@ fn w_first_choice(rows: List<WSeatRow>) -> String {
   }
 }
 
-test fn requests_reach_butch_while_srv3_still_has_free_seats() -> Bool {
+test fn requests_reach_srv4_while_srv3_still_has_free_seats() -> Bool {
   let idle = [
-    WSeatRow { host: operator_host_srv3, held: 0, seats: 2 },
+    WSeatRow { host: operator_host_srv3, held: 0, seats: 3 },
     WSeatRow { host: operator_host_srv4, held: 0, seats: 1 },
-    WSeatRow { host: operator_host_srv14, held: 0, seats: 6 },
   ]
   let one = w_place_once(rows: idle)
   let two = w_place_once(rows: one)
   let three = w_place_once(rows: two)
   [w_first_choice(rows: idle), w_first_choice(rows: one), w_first_choice(rows: two), w_first_choice(rows: three)]
-    == [operator_host_srv14 as String, operator_host_srv3 as String, operator_host_srv4 as String, operator_host_srv14 as String]
+    == [operator_host_srv3 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_srv3 as String]
 }
 
 test fn every_ready_host_is_ranked_once_and_the_walk_sends_in_that_order() -> Bool {
   let placed = remote_build_placement_order(surveyed: w_survey_rows(rows: [
     WSeatRow { host: operator_host_srv3, held: 1, seats: 2 },
     WSeatRow { host: operator_host_srv4, held: 0, seats: 1 },
-    WSeatRow { host: operator_host_srv14, held: 1, seats: 6 },
   ]))
-  w_order_hosts(p: placed) == [operator_host_srv4 as String, operator_host_srv14 as String, operator_host_srv3 as String]
+  w_order_hosts(p: placed) == [operator_host_srv4 as String, operator_host_srv3 as String]
     && count(placed.set_aside) == 0
     && match remote_build_placed_step(placement: placed, sends: [RemoteBuildAttempt { host: operator_host_srv4, answer: HostCapacityFull { detail: "raced", retry: RetryHintNone } }]) {
-         RemoteBuildTryHost { candidate } => candidate.host == operator_host_srv14
+         RemoteBuildTryHost { candidate } => candidate.host == operator_host_srv3
          _ => false
        }
     && match remote_build_placed_step(placement: placed, sends: [RemoteBuildAttempt { host: operator_host_srv4, answer: HostServed { receipt: "{}" } }]) {
@@ -189,7 +187,7 @@ test fn every_ready_host_is_ranked_once_and_the_walk_sends_in_that_order() -> Bo
 test fn a_full_host_is_skipped_and_kept_for_the_capacity_wait() -> Bool {
   let placed = remote_build_placement_order(surveyed: w_survey_rows(rows: [
     WSeatRow { host: operator_host_srv3, held: 2, seats: 2 },
-    WSeatRow { host: operator_host_srv14, held: 5, seats: 6 },
+    WSeatRow { host: operator_host_srv4, held: 0, seats: 1 },
   ]))
   let full_retry = placed.set_aside |> any(a => a.host == operator_host_srv3 && match a.answer {
     HostCapacityFull { detail: _, retry: RetryHintDelay { delay } } => second_count(s: delay) == second_count(s: remote_build_capacity_retry_floor)
@@ -197,14 +195,14 @@ test fn a_full_host_is_skipped_and_kept_for_the_capacity_wait() -> Bool {
   })
   let all_full = remote_build_placement_order(surveyed: w_survey_rows(rows: [
     WSeatRow { host: operator_host_srv3, held: 2, seats: 2 },
-    WSeatRow { host: operator_host_srv14, held: 6, seats: 6 },
+    WSeatRow { host: operator_host_srv4, held: 1, seats: 1 },
   ]))
   let contradicted = remote_build_placement_order(surveyed: [w_ready_body(host: operator_host_srv4, line: "seats 1 1")])
-  w_order_hosts(p: placed) == [operator_host_srv14 as String]
+  w_order_hosts(p: placed) == [operator_host_srv4 as String]
     && full_retry
     && count(all_full.order) == 0
     && match remote_build_placed_step(placement: all_full, sends: []) {
-         RemoteBuildNoHostAvailable { attempts } => count(attempts) == 2 && w_set_aside_full(p: all_full, host: operator_host_srv3) && w_set_aside_full(p: all_full, host: operator_host_srv14)
+         RemoteBuildNoHostAvailable { attempts } => count(attempts) == 2 && w_set_aside_full(p: all_full, host: operator_host_srv3) && w_set_aside_full(p: all_full, host: operator_host_srv4)
          _ => false
        }
     && count(contradicted.order) == 0
@@ -259,7 +257,7 @@ test fn a_measuring_host_is_never_placed_by_a_walk_even_with_the_most_free_seats
   }
 }
 
-data w_unresolvable_name: String = "srv14-not-in-this-resolver.invalid"
+data w_unresolvable_name: String = "srv4-not-in-this-resolver.invalid"
 
 fn w_unresolved_stderr() -> String {
   join(["ssh: Could not resolve hostname ", w_unresolvable_name, ": Name or service not known\r\n"], "")
@@ -282,7 +280,7 @@ test fn openssh_s_own_resolution_diagnostic_is_read_and_nothing_else_is() -> Boo
 
 test fn a_host_whose_name_cannot_be_resolved_is_passed_over_named_and_the_request_goes_on() -> Bool {
   let placed = remote_build_placement_order(surveyed: [
-    w_unresolved_probe(host: operator_host_srv14),
+    w_unresolved_probe(host: operator_host_srv4),
     w_surveyed_through_the_door(host: operator_host_srv3, admission: DoorAdmitted { held: 1, seats: 2 }),
   ])
   let sends = [RemoteBuildAttempt { host: operator_host_srv3, answer: HostServed { receipt: "{}" } }]
@@ -295,7 +293,7 @@ test fn a_host_whose_name_cannot_be_resolved_is_passed_over_named_and_the_reques
   w_order_hosts(p: placed) == [operator_host_srv3 as String]
     && match step { RemoteBuildAnswered { host, answer: _ } => host == operator_host_srv3  _ => false }
     && count(passed) == 1
-    && passed |> all(a => w_names_unresolved(a: a, host: operator_host_srv14))
+    && passed |> all(a => w_names_unresolved(a: a, host: operator_host_srv4))
     && string_contains(s: receipt, pattern: "\"passed_over\"")
     && string_contains(s: receipt, pattern: "\"name-unresolved\"")
     && string_contains(s: receipt, pattern: join(["\"unresolved_name\": \"", w_unresolvable_name, "\""], ""))
@@ -303,19 +301,19 @@ test fn a_host_whose_name_cannot_be_resolved_is_passed_over_named_and_the_reques
 
 test fn an_unresolved_name_on_the_request_leg_is_proven_unsent_and_moves_on() -> Bool {
   let answer = remote_build_answer_from_exit(exit_code: ssh_client_error_exit_status, stdout: "", stderr: w_unresolved_stderr())
-  w_names_unresolved(a: RemoteBuildAttempt { host: operator_host_srv14, answer: answer }, host: operator_host_srv14)
+  w_names_unresolved(a: RemoteBuildAttempt { host: operator_host_srv4, answer: answer }, host: operator_host_srv4)
     && remote_build_answer_moves_on(a: answer)
-    && match remote_build_placed_step(placement: RemoteBuildPlacementOrder { order: [w_candidate(host: operator_host_srv14), w_candidate(host: operator_host_srv3)], set_aside: [] }, sends: [RemoteBuildAttempt { host: operator_host_srv14, answer: answer }]) {
+    && match remote_build_placed_step(placement: RemoteBuildPlacementOrder { order: [w_candidate(host: operator_host_srv4), w_candidate(host: operator_host_srv3)], set_aside: [] }, sends: [RemoteBuildAttempt { host: operator_host_srv4, answer: answer }]) {
          RemoteBuildTryHost { candidate } => candidate.host == operator_host_srv3
          _ => false
        }
 }
 
 test fn when_every_name_is_unresolved_the_walk_ends_with_every_host_named() -> Bool {
-  match remote_build_placed_step(placement: remote_build_placement_order(surveyed: [w_unresolved_probe(host: operator_host_srv14), w_unresolved_probe(host: operator_host_srv3)]), sends: []) {
+  match remote_build_placed_step(placement: remote_build_placement_order(surveyed: [w_unresolved_probe(host: operator_host_srv4), w_unresolved_probe(host: operator_host_srv3)]), sends: []) {
     RemoteBuildNoHostAvailable { attempts } =>
       count(attempts) == 2
-        && attempts |> any(a => w_names_unresolved(a: a, host: operator_host_srv14))
+        && attempts |> any(a => w_names_unresolved(a: a, host: operator_host_srv4))
         && attempts |> any(a => w_names_unresolved(a: a, host: operator_host_srv3))
     _ => false
   }
