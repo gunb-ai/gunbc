@@ -115,7 +115,7 @@ data ruled_ci_widths: List<RuledCiWidth> = [
   },
   RuledCiWidth {
     host: operator_host_srv1,
-    slots: 2,
+    slots: 4,
     ruling: remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16.reference,
   },
 ]
@@ -124,6 +124,13 @@ fn host_ruled_ci_width(host: HostIdentity) -> Optional<Int> {
   match filter(ruled_ci_widths, r => (r.host as String) == (host as String)) |> first() {
     Present { value: r } => Present { value: r.slots }
     Absent => Absent
+  }
+}
+
+fn host_ci_width_is_ruled(host: HostIdentity) -> Bool {
+  match host_ruled_ci_width(host: host) {
+    Present { value: _ } => true
+    Absent => false
   }
 }
 
@@ -159,7 +166,7 @@ fn slot_is_microvm_shakedown_slot(slot: RunnerSlotIdentity) -> Bool {
 
 fn gunbc_runner_slot_desired_for(slot: RunnerSlotIdentity) -> RunnerSlotDesired {
   let base = gunbc_runner_slot_desired_base_for(slot: slot)
-  if identity_in_list(identity: slot, members: host_transitional_ci_slot_identities(host: slot.host)) {
+  if identity_in_list(identity: slot, members: host_transitional_ci_slot_identities(host: slot.host)) && !host_ci_width_is_ruled(host: slot.host) {
     let remainder = transitional_ci_slot_memory_max(host: slot.host)
     RunnerSlotDesired {
       memory_max: remainder,
