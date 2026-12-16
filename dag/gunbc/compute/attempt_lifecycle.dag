@@ -2,7 +2,7 @@ module gunbc.compute.attempt_lifecycle
 
 import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs, Seconds }
 import std.measure { Kibibyte, kibibyte, kibibyte_count }
-import std.content_hash { content_hash_of_value, compare_content_hash, ContentHashEqual }
+import std.content_hash { content_hash_of_value, compare_content_hash, ContentHashEqual, ContentHash }
 import std.durable_compare_and_set {
   CasAttempt, cas_attempt, CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration, CasOutcome, CasCommitted,
   CasPreconditionFailed, CasStoreRefused, CasSlotObservation, CasObservedReadable, CasObservedUnreadable,
@@ -25,7 +25,8 @@ import extdeps.languages.json.parse {
   json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
   JsonString, JsonNumber,
 }
-import std.temporal_effect { HeldLease, LeaseEpoch, HeldLeaseObservedState, LeaseRunningExpected }
+import std.temporal_effect { HeldLease, LeaseEpoch, HeldLeaseObservedState, LeaseRunningExpected, EffectAttemptIntent }
+import std.scoped_authorization { OperatorGrant }
 import std.durable_exclusive_hold {
   DurableHoldSubject, DurableHoldRef, DurableHoldOwnerRef, DurableHoldHolderReport,
   durable_hold_recovery_assess, HoldRecoveryEligible, HoldRecoveryRefused,
@@ -949,6 +950,7 @@ type AttemptFencedCodec<P> {
   with_claim: fn(P, DurableHoldSubject?) -> P
   change: fn(P) -> P?
   advance: fn(P, AttemptState) -> P?
+  epoch_of: fn(P, DurableHoldSubject) -> LeaseEpoch
 }
 
 type AttemptFencedAction
@@ -989,19 +991,29 @@ fn attempt_hold_ref(store: SlotStore, reference: NonEmptyStr) -> DurableHoldRef 
   ])) as DurableHoldRef
 }
 
-fn attempt_claim_lease(claim: DurableHoldSubject, observed: HeldLeaseObservedState) -> HeldLease {
-  HeldLease {
-    epoch: LeaseEpoch {
-      lease_key: claim.hold as NonEmptyStr,
-      resource_fingerprint: content_hash_of_value(value: claim.hold as NonEmptyStr),
-      owner_fingerprint: content_hash_of_value(value: claim.holder as NonEmptyStr),
-      generation: claim.generation,
-    },
-    observed: observed,
+fn attempt_claim_epoch_identity(record: AttemptRecord, claim: DurableHoldSubject) -> LeaseEpoch {
+  LeaseEpoch {
+    lease_key: claim.hold as NonEmptyStr,
+    resource_fingerprint: content_hash_of_value(value: serialize_json(v: json_object(members: [
+      json_kv(key: "principal", value: json_string(s: record.attempt.id.principal as String)),
+      json_kv(key: "attempt_key", value: json_string(s: record.attempt.id.key as String)),
+    ]))),
+    owner_fingerprint: content_hash_of_value(value: serialize_json(v: json_object(members: [
+      json_kv(key: "principal", value: json_string(s: record.attempt.id.principal as String)),
+      json_kv(key: "attempt_key", value: json_string(s: record.attempt.id.key as String)),
+      json_kv(key: "work_principal", value: json_string(s: record.attempt.work.principal as String)),
+      json_kv(key: "work_key", value: json_string(s: record.attempt.work.key as String)),
+      json_kv(key: "holder", value: json_string(s: claim.holder as String)),
+    ]))),
+    generation: claim.generation,
   }
 }
 
-fn attempt_fence_owner_refusal(claim: DurableHoldSubject?, hold: DurableHoldRef, lease: HeldLease) -> AttemptFenceRefusal? {
+fn attempt_claim_lease(record: AttemptRecord, claim: DurableHoldSubject, observed: HeldLeaseObservedState) -> HeldLease {
+  HeldLease { epoch: attempt_claim_epoch_identity(record: record, claim: claim), observed: observed }
+}
+
+fn attempt_fence_owner_refusal(claim: DurableHoldSubject?, hold: DurableHoldRef, lease: HeldLease, epoch_of: fn(DurableHoldSubject) -> LeaseEpoch) -> AttemptFenceRefusal? {
   match claim {
     Absent => Present { value: AttemptFenceNoClaim }
     Present { value: c } =>
@@ -1015,7 +1027,9 @@ fn attempt_fence_owner_refusal(claim: DurableHoldSubject?, hold: DurableHoldRef,
           Absent => false
         } {
         Present { value: AttemptFenceWrongSubject }
-      } else if !(match compare_content_hash(left: lease.epoch.owner_fingerprint, right: content_hash_of_value(value: c.holder as NonEmptyStr)) { ContentHashEqual => true _ => false }) {
+      } else if !(match compare_content_hash(left: lease.epoch.owner_fingerprint, right: epoch_of(c).owner_fingerprint) { ContentHashEqual => true _ => false }) ||
+        !(match compare_content_hash(left: lease.epoch.resource_fingerprint, right: epoch_of(c).resource_fingerprint) { ContentHashEqual => true _ => false }) ||
+        (lease.epoch.lease_key as String) != (epoch_of(c).lease_key as String) {
         Present { value: AttemptFenceWrongOwner }
       } else if match fence_generation_verdict(
           current: hold_fence_of(hold: hold, generation: c.generation),
@@ -1071,7 +1085,7 @@ fn attempt_fenced_decide<P>(store: SlotStore, reference: NonEmptyStr, revision: 
         HoldRecoveryEligible { generation: _, dead_holder: _, evidence: _ } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: codec.with_claim(record, none), codec: codec)
       } }
     }
-    AttemptClaimRelease { lease } => match attempt_fence_owner_refusal(claim: claim, hold: hold, lease: lease) {
+    AttemptClaimRelease { lease } => match attempt_fence_owner_refusal(claim: claim, hold: hold, lease: lease, epoch_of: fn(c) { codec.epoch_of(record, c) }) {
       Present { value: cause } => AttemptFenceRefused { cause: cause }
       Absent => match claim {
         Absent => AttemptFenceRefused { cause: AttemptFenceNoClaim }
@@ -1081,14 +1095,14 @@ fn attempt_fenced_decide<P>(store: SlotStore, reference: NonEmptyStr, revision: 
         }
       }
     }
-    AttemptOwnerChange { lease } => match attempt_fence_owner_refusal(claim: claim, hold: hold, lease: lease) {
+    AttemptOwnerChange { lease } => match attempt_fence_owner_refusal(claim: claim, hold: hold, lease: lease, epoch_of: fn(c) { codec.epoch_of(record, c) }) {
       Present { value: cause } => AttemptFenceRefused { cause: cause }
       Absent => match codec.change(record) {
         Absent => AttemptFenceRefused { cause: AttemptFenceStateRefused }
         Present { value: changed } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: changed, codec: codec)
       }
     }
-    AttemptOwnerAdvance { lease, next } => match attempt_fence_owner_refusal(claim: claim, hold: hold, lease: lease) {
+    AttemptOwnerAdvance { lease, next } => match attempt_fence_owner_refusal(claim: claim, hold: hold, lease: lease, epoch_of: fn(c) { codec.epoch_of(record, c) }) {
       Present { value: cause } => AttemptFenceRefused { cause: cause }
       Absent => if attempt_state_transition_admitted(prior: codec.payload.state_of(record), next: next) {
         match codec.advance(record, next) {
@@ -1115,4 +1129,55 @@ fn attempt_fenced_prepare<P>(store: SlotStore, reference: NonEmptyStr, codec: At
 fn attempt_fenced_commit(write: AttemptFencedWrite) -> AttemptTransition {
   attempt_commit_bytes(store: write.store, reference: write.reference, state: write.state, payload: write.payload,
     expected: ExpectSlotGeneration { generation: write.expected })
+}
+
+type EffectAttemptKind = EffectSubmission | EffectPublication | EffectCancellation | EffectRelease
+
+type EffectAttemptPresenting {
+  work_attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>
+  kind: EffectAttemptKind
+  intent: EffectAttemptIntent
+  authorization: OperatorGrant<NonEmptyStr>?
+}
+
+type EffectAttemptBinding {
+  work_attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>
+  kind: EffectAttemptKind
+  intent: EffectAttemptIntent
+  authorization: OperatorGrant<NonEmptyStr>
+}
+
+type EffectAttemptAdmission
+  = EffectAttemptAdmitted { kind: EffectAttemptKind, intent_hash: ContentHash }
+  | EffectAttemptRefusedForeignAttempt { detail: NonEmptyStr }
+  | EffectAttemptRefusedMissingAuthorization { kind: EffectAttemptKind }
+  | EffectAttemptRefusedAuthorizationMismatch { presented: NonEmptyStr, bound: NonEmptyStr }
+  | EffectAttemptRefusedKindMismatch { bound: EffectAttemptKind, presenting: EffectAttemptKind }
+  | EffectAttemptRefusedIntentMismatch { bound: ContentHash, presenting: ContentHash }
+
+fn effect_attempt_kind_tag(kind: EffectAttemptKind) -> String {
+  match kind {
+    EffectSubmission => "submission"
+    EffectPublication => "publication"
+    EffectCancellation => "cancellation"
+    EffectRelease => "release"
+  }
+}
+
+fn effect_attempt_admit(bound: EffectAttemptBinding, presenting: EffectAttemptPresenting) -> EffectAttemptAdmission {
+  if !((bound.work_attempt.principal as String) == (presenting.work_attempt.principal as String) && (bound.work_attempt.key as String) == (presenting.work_attempt.key as String)) {
+    EffectAttemptRefusedForeignAttempt { detail: "the effect attempt is presented under an attempt identity other than the one record it is bound to" }
+  } else { match presenting.authorization {
+    Absent => EffectAttemptRefusedMissingAuthorization { kind: bound.kind }
+    Present { value: grant } =>
+      if (grant.escalation_id as String) != (bound.authorization.escalation_id as String) || (grant.attempt as String) != (bound.authorization.attempt as String) {
+        EffectAttemptRefusedAuthorizationMismatch { presented: grant.escalation_id, bound: bound.authorization.escalation_id }
+      } else if effect_attempt_kind_tag(kind: presenting.kind) != effect_attempt_kind_tag(kind: bound.kind) {
+        EffectAttemptRefusedKindMismatch { bound: bound.kind, presenting: presenting.kind }
+      } else if !(match compare_content_hash(left: bound.intent.intent_hash, right: presenting.intent.intent_hash) { ContentHashEqual => true _ => false }) || (bound.intent.target as String) != (presenting.intent.target as String) {
+        EffectAttemptRefusedIntentMismatch { bound: bound.intent.intent_hash, presenting: presenting.intent.intent_hash }
+      } else {
+        EffectAttemptAdmitted { kind: bound.kind, intent_hash: bound.intent.intent_hash }
+      }
+  } }
 }
