@@ -27,7 +27,7 @@
 use std::rc::Rc;
 
 use v1_compiler::cli_run::compile_entry_emission;
-use v1_compiler::v1_compiler_artifact::RenderTarget;
+use v1_compiler::v1_compiler_artifact::{RenderTarget, RustEmitOutputForm};
 use v1_compiler::v1_std_core::{
     diagnostic_disposition, diagnostic_to_message, diagnostic_to_span, located_span_of,
     DiagnosticGateDisposition,
@@ -50,6 +50,7 @@ fn compile(entry: &str) -> v1_compiler::cli_run::CompileRun {
         entry,
         true,
         RenderTarget::Rust,
+        RustEmitOutputForm::StandaloneAssembly,
     )
 }
 
