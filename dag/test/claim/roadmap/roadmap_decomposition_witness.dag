@@ -62,8 +62,8 @@ test fn coverage_distinguishes_an_empty_decomposition_from_no_row() -> Bool {
 test fn duplicate_parent_edges_still_refuse_a_wait() -> Bool {
   let d = decomposition(node: "child", waits_on: [], stages: [[leaf(label: "x", days: 1)]])
   let w = waits(item: "parent", from_stage: 0, into_stage: 0)
-  dependency_fits(d: d, w: w, parents: [w.item], parent_stages: 1)
-    && !dependency_fits(d: d, w: w, parents: [w.item, w.item], parent_stages: 1)
+  dependency_fits(d: d, w: w, parents: node_id_counts(ids: [w.item]), parent_stages: 1)
+    && !dependency_fits(d: d, w: w, parents: node_id_counts(ids: [w.item, w.item]), parent_stages: 1)
 }
 
 test fn no_node_is_decomposed_twice() -> Bool {
