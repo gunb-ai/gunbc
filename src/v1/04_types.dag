@@ -229,7 +229,11 @@ fn container_head_is_lowerable(n: Node, source_indices: Map<String, NewlineIndex
     if !(leaf == "List" || leaf == "Map" || leaf == "Set") {
       true
     } else {
-      std.kernel_spelling.kernel_spelling_holds_home(module_path: v1.compiler.infer_env.qualified_all_but_last(name: authored), decl_name: leaf)
+      // PROBE-ONLY MUTATION (red-control: leaf-spelling key restored, pre-#17568): the dotted trio
+      // head is admitted by its LEAF SPELLING alone; the home/identity test is bypassed. The home
+      // test in dotted_head_holds_std_types_container_home stays, so a full-path head passes the
+      // lower gate, is never reground, and renders its Dag module path verbatim (the recorded red).
+      true
     }
   }
 }

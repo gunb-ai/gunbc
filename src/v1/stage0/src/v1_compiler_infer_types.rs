@@ -427,10 +427,9 @@ pub fn container_head_is_lowerable(
                 {
                     true
                 } else {
-                    crate::std_kernel_spelling::kernel_spelling_holds_home(
-                        crate::v1_compiler_infer_env::qualified_all_but_last(authored.clone()),
-                        leaf.clone(),
-                    )
+                    // PROBE-ONLY MUTATION (red-control: leaf-spelling key restored, pre-#17568):
+                    // dotted trio head admitted by LEAF SPELLING alone; home/identity test bypassed.
+                    true
                 }
             }
         }
