@@ -42,8 +42,8 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   belt_reviewer_memory_max_default, belt_max_concurrent_default,
   IsolatedJobToolchainHomes, fleet_compute_hermetic_toolchain,
 }
-import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_restricted_compile }
-import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work, RestrictedCompileHostWork, RestrictedCompileHostMeasured, RestrictedCompileHostMeasuring, RestrictedCompileHostWorkUndeclared, restricted_compile_measuring_line }
+import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_admitted_measuring, restricted_compile_host_work, RestrictedCompileHostWork, RestrictedCompileHostMeasured, RestrictedCompileHostMeasuring, RestrictedCompileHostWorkUndeclared, restricted_compile_measuring_line }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance, RemoteBuildHostRow }
 import gunbc.compute.remote_build_wire {
   remote_build_word_opens_claim_module,
@@ -464,6 +464,7 @@ fn remote_build_admitted_candidates(standing: RemoteBuildHostStanding) -> List<R
 
 type RemoteBuildHostPin
   = PinRostered { host: HostIdentity }
+  | PinMeasuring { host: HostIdentity }
   | PinOffRoster { pin: String, roster: List<HostIdentity> }
 
 fn remote_build_host_pin(text: String?) -> RemoteBuildHostPin? {
@@ -473,7 +474,11 @@ fn remote_build_host_pin(text: String?) -> RemoteBuildHostPin? {
       let roster = remote_build_serving_hosts()
       match roster |> filter(h => h as String == pinned) |> first {
         Present { value: admitted } => Present { value: PinRostered { host: admitted } }
-        Absent => Present { value: PinOffRoster { pin: pinned, roster: roster } }
+        Absent =>
+          match remote_build_restricted_compile_intended_hosts() |> filter(h => h as String == pinned && restricted_compile_host_admitted_measuring(host: h)) |> first {
+            Present { value: measuring } => Present { value: PinMeasuring { host: measuring } }
+            Absent => Present { value: PinOffRoster { pin: pinned, roster: roster } }
+          }
       }
   }
 }
@@ -483,14 +488,25 @@ fn remote_build_pinned_candidates(pin: RemoteBuildHostPin?) -> List<RemoteBuildC
   match pin {
     Absent => roster
     Present { value: PinRostered { host } } => roster |> filter(c => c.host == host)
+    Present { value: PinMeasuring { host } } => remote_build_measuring_candidates(host: host)
     Present { value: PinOffRoster { pin: _, roster: _ } } => []
+  }
+}
+
+fn remote_build_measuring_candidates(host: HostIdentity) -> List<RemoteBuildCandidate> {
+  if restricted_compile_host_admitted_measuring(host: host) {
+    [RemoteBuildHostRow { instance: remote_build_serving_instance(host: host) }]
+      |> map(row => remote_build_host_standing(row: row))
+      |> flat_map(s => remote_build_admitted_candidates(standing: s))
+  } else {
+    []
   }
 }
 
 fn remote_build_pin_refusal(pin: String, roster: List<HostIdentity>) -> String {
   let names = roster |> map(h => h as String) |> join(", ")
   join(["host pin \"", pin, "\" is not on the remote-build DISPATCH roster (", names,
-        "); a pinned host must be on the roster itself -- pinning never falls through to the whole roster"], "")
+        ") and is not an intended host in its measuring standing; a pinned host must be on the roster itself or measuring -- pinning never falls through to the whole roster"], "")
 }
 
 type RemoteBuildHostAnswer
@@ -630,6 +646,14 @@ fn remote_build_host_route_placement_on(request: RemoteBuildRequest, host: HostI
       RestrictedCompileHostWorkUndeclared { host: _, reason } => Present { value: HostRouteDoesNotServe { detail: concat("the restricted compile time rule cannot time this host: ", reason) } }
       RestrictedCompileHostMeasured { host: _, architecture: _, build: _, setup: _ } => remote_build_host_route_words_placement(request: request)
     }
+  }
+}
+
+fn remote_build_pinned_route_placement(request: RemoteBuildRequest, host: HostIdentity, pin: RemoteBuildHostPin?) -> RemoteBuildHostAnswer? {
+  match pin {
+    Present { value: PinMeasuring { host: measuring } } =>
+      if measuring == host && restricted_compile_host_admitted_measuring(host: host) { remote_build_host_route_words_placement(request: request) } else { remote_build_host_route_placement(request: request, host: host) }
+    _ => remote_build_host_route_placement(request: request, host: host)
   }
 }
 
