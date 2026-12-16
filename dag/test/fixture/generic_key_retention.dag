@@ -1,7 +1,7 @@
 module test.fixture.generic_key_retention
 
 import std.types { Bool, Int, List, Map, String }
-import std.algebra { Cons, Empty, MapIntroductionEntry, empty_map, list_head, map_insert, map_lookup, map_support_keys }
+import std.algebra { Cons, Empty, MapIntroductionEntry, empty_map, list_head, map_entry_insert, map_insert, map_lookup, map_support_keys }
 import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
 import std.optional { Present, Absent }
 import v2.std.node {
@@ -554,6 +554,70 @@ fn kgr_string_keyed_write_under_list_element_generic_keeps_ordinary_behaviour() 
   )
   match map_lookup(m: written, key: "kgr-string-key") {
     Present { value: found } => found
+    Absent => false
+  }
+}
+
+type KgrPayload<A, B> {
+  item: A,
+  tag: B
+}
+
+fn kgr_payload_value_write<T>(m: Map<String, Int>, p: KgrPayload<T, Int>) -> Map<String, Int> {
+  map_insert(m: m, key: "fixed", value: p.tag)
+}
+
+fn kgr_payload_tail_loop<T>(p: KgrPayload<T, Int>, so_far: Bool, remaining: Int) -> Bool {
+  match remaining > 0 {
+    true => kgr_payload_tail_loop(p: p, so_far: so_far, remaining: remaining - 1)
+    false => so_far
+  }
+}
+
+fn kgr_payload_value_write_keeps_ordinary_behaviour() -> Bool {
+  let written = kgr_payload_value_write(m: empty_map(), p: KgrPayload { item: 9, tag: 3 })
+  let kept = match map_lookup(m: written, key: "fixed") {
+    Present { value: three } => three == 3
+    Absent => false
+  }
+  let tail_ok = kgr_payload_tail_loop(
+    p: KgrPayload { item: "name", tag: 0 },
+    so_far: kept,
+    remaining: 64
+  )
+  let second = match map_lookup(m: written, key: "absent") {
+    Present { value: _ } => false
+    Absent => true
+  }
+  tail_ok && second
+}
+
+fn kgr_payload_write_under_generic_caller<T>(p: KgrPayload<T, Int>) -> Bool {
+  let written = kgr_payload_value_write(m: empty_map(), p: p)
+  match map_lookup(m: written, key: "fixed") {
+    Present { value: three } => three == 3
+    Absent => false
+  }
+}
+
+fn kgr_payload_generic_caller_answers_through_the_ordinary_bridge() -> Bool {
+  kgr_payload_write_under_generic_caller(p: KgrPayload { item: "name", tag: 3 })
+}
+
+fn kgr_entry_only_put<K>(seed: Map<Int, Int>, entries: List<MapIntroductionEntry<K, Int>>) -> Map<Int, Int> {
+  match list_head(xs: entries) {
+    Present { value: e } => map_entry_insert(acc: seed, entry: e)
+    Absent => seed
+  }
+}
+
+fn kgr_entry_only_put_arises_and_answers() -> Bool {
+  let entries = Cons {
+    head: MapIntroductionEntry { key: 41, value: 1 },
+    tail: Empty
+  }
+  match map_lookup(m: kgr_entry_only_put(seed: empty_map(), entries: entries), key: 41) {
+    Present { value: one } => one == 1
     Absent => false
   }
 }

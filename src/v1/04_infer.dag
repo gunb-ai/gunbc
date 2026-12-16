@@ -3222,26 +3222,49 @@ fn map_key_retention_keyed_chain_binder(
         }
     }
   } else if n == 2 {
-    match fty.children |> first {
-      Absent => Absent
-      Present { value: key_child } =>
-        let authored = authored_name_at(source_indices: source_indices, node: key_child)
-        if authored != "" && (generics |> any(nm => nm == authored)) {
-          Present { value: authored }
-        } else if (key_child.children |> count) >= 1 {
-          map_key_retention_keyed_chain_binder(
-            fty: key_child,
-            generics: generics,
-            source_indices: source_indices,
-            hops: hops - 1
-          )
-        } else {
-          Absent
-        }
+    if !map_key_retention_key_position_carrier(fty: fty, source_indices: source_indices) {
+      Absent
+    } else {
+      match fty.children |> first {
+        Absent => Absent
+        Present { value: key_child } =>
+          let authored = authored_name_at(source_indices: source_indices, node: key_child)
+          if authored != "" && (generics |> any(nm => nm == authored)) {
+            Present { value: authored }
+          } else if (key_child.children |> count) >= 1 {
+            map_key_retention_keyed_chain_binder(
+              fty: key_child,
+              generics: generics,
+              source_indices: source_indices,
+              hops: hops - 1
+            )
+          } else {
+            Absent
+          }
+      }
     }
   } else {
     Absent
   }
+}
+
+fn map_key_retention_entry_record_node(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  n.connective == NoConnective
+    && (
+      qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
+        == "MapIntroductionEntry"
+      || match v1.compiler.infer_types.declaration_carried_through_resolution(n: n, hops: 8) {
+        Absent => false
+        Present { value: r } =>
+          (r.module_path as String) == "std.algebra"
+            && (r.decl_name as String) == "MapIntroductionEntry"
+      }
+    )
+}
+
+fn map_key_retention_key_position_carrier(fty: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  v1.compiler.infer_types.node_is_keyed_collection(n: fty, source_indices: source_indices)
+    || map_key_retention_entry_record_node(n: fty, source_indices: source_indices)
 }
 
 fn map_key_retention_formal_key_binder(

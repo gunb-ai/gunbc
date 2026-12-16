@@ -15314,6 +15314,48 @@ mod key_retention_call_entry_tests {
             "a key carried through a List of entry records keeps its demand"
         );
     }
+
+    #[test]
+    fn unrelated_product_under_string_keyed_write_gets_no_retention_demand() {
+        let (value, _peak) = kgr_run(
+            "kgr_payload_value_write_keeps_ordinary_behaviour",
+        );
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the Payload value must answer through the ordinary bridge and the tail loop must answer through ordinary eligibility"
+        );
+        let demands = kgr_demand_of("kgr_payload_value_write");
+        assert!(
+            demands.is_empty(),
+            "a two-field product whose first argument happens to be generic may never lend its binder to a String-keyed write: demand {demands:?}"
+        );
+        let (caller_value, _caller_peak) =
+            kgr_run("kgr_payload_generic_caller_answers_through_the_ordinary_bridge");
+        assert!(
+            matches!(caller_value, Value::Bool(true)),
+            "the write must answer through the ordinary bridge even when the payload arrives from a generic caller: {caller_value:?}"
+        );
+        let caller_demands = kgr_demand_of("kgr_payload_write_under_generic_caller");
+        assert!(
+            caller_demands.is_empty(),
+            "the generic caller must not inherit a key demand from an unrelated two-field payload parameter: demand {caller_demands:?}"
+        );
+    }
+
+    #[test]
+    fn entry_record_only_carries_the_key_demand() {
+        let (value, _peak) = kgr_run("kgr_entry_only_put_arises_and_answers");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the entry record's key field must reach the map write and answer"
+        );
+        let demands = kgr_demand_of("kgr_entry_only_put");
+        assert_eq!(
+            demands,
+            vec!["K".to_string()],
+            "with no generic map parameter in sight, only the entry record may carry the key demand"
+        );
+    }
 }
 
 #[cfg(test)]
