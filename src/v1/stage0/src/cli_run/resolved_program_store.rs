@@ -1100,10 +1100,15 @@ pub(super) fn observe_binary_source_slice(
     }
     let mut roots = Vec::with_capacity(source_roots.len());
     for root in source_roots {
-        let spec = format!("{object}:{root}^{{tree}}");
+        let spec = format!("{object}:{root}");
         let out = git_in(repo, &["rev-parse", "--verify", "--quiet", &spec])?;
         let tree = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if !out.status.success() || !(is_lower_hex(&tree, 40) || is_lower_hex(&tree, 64)) {
+        let is_tree = out.status.success()
+            && (is_lower_hex(&tree, 40) || is_lower_hex(&tree, 64))
+            && git_in(repo, &["cat-file", "-t", &tree]).map(|t| {
+                t.status.success() && String::from_utf8_lossy(&t.stdout).trim() == "tree"
+            })?;
+        if !is_tree {
             return Err(format!(
                 "the running binary's revision {object} has no tree at the source root {root}"
             ));
