@@ -926,13 +926,23 @@ mod live_leg_registry {
         assert!(group_alive(pid), "the leg group runs before termination");
         let signalled = REGISTRY.terminate();
         assert_eq!(signalled, vec![(pid, Ok(()))]);
-        let _ = child.wait();
+        // Never block on the leader here: a registry that signalled nothing leaves it sleeping,
+        // and a blocking wait would let the test pass once the sleeps end on their own.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while group_alive(pid) && std::time::Instant::now() < deadline {
+        loop {
+            let _ = child.try_wait();
+            if !group_alive(pid) || std::time::Instant::now() >= deadline {
+                break;
+            }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+        let survived = group_alive(pid);
+        if survived {
+            let _ = super::signal_process_group(pid, libc::SIGKILL);
+            let _ = child.wait();
+        }
         assert!(
-            !group_alive(pid),
+            !survived,
             "the leg's whole group, background sleep included, is gone"
         );
         drop(enrolment);
