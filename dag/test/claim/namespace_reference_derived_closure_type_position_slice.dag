@@ -38,19 +38,22 @@ fn tp_reference_targets_from_roots(
   importer_roots: List<String>,
   excludes: List<String>
 ) -> List<String> {
-  tp_distinct(
-    xs: std.algebra.fold_list_right(
-      xs: v2.lens.module_graph.reference_resolution_facts(
-        pool_roots: pool_roots,
-        importer_roots: importer_roots,
-        exclude_substrings: excludes
-      ),
+  let edges_outcome = v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: pool_roots,
+    importers: [v2.lens.module_graph.ModuleDeclarationFact { module: tp_subject_module, path: tp_subject_path }],
+    exclude_substrings: excludes
+  )
+  let targets = match edges_outcome {
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => std.algebra.fold_list_right(
+      xs: edges,
       empty: [],
-      snoc: fn(acc, f) {
-        if f.path == tp_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.import_module) } else { acc }
+      snoc: fn(acc, e) {
+        if e.path == tp_subject_path { std.algebra.list_snoc_item(xs: acc, item: e.target_module) } else { acc }
       }
     )
-  )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+  }
+  tp_distinct(xs: targets)
 }
 
 fn tp_reference_targets() -> List<String> {
