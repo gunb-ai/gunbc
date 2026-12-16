@@ -130,7 +130,7 @@ fn controller_attempt_wire_read(text: String, principal: NonEmptyStr) -> Control
           Present { value: waiting } => match attempt_member(doc: doc, key: "cancellation") {
             Absent => undecodable
             Present { value: cancellation } =>
-      if schema == "gunbc.controller_attempt/1" { ControllerAttemptLegacySchema { schema: schema } } else if schema != "gunbc.controller_attempt/2" || request == "" { undecodable } else {
+      if request == "" { undecodable } else {
         match work_restore(wire: wire, expected_principal: principal) {
           WorkRestoreRefused { cause: _ } => undecodable
           WorkRestored { work } => match attempt_record_decode(text: attempt) {
