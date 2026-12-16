@@ -1,12 +1,18 @@
 module std.kernel_spelling
 
 import std.types { Int, List, String, Bool }
+import std.optional { Optional, optional_absent, optional_present }
 import std.algebra { Cons, Empty, length }
 import std.decl_ref { DeclarationRef, decl_ref }
 
 type KernelSpellingForeignDeclaration
   = ForeignDeclarationRefuses
   | ForeignDeclarationBinds
+
+data kernel_name_declaration_exemptions: List<DeclarationRef> = [
+  decl_ref(module_path: "std.logic", decl_name: "True"),
+  decl_ref(module_path: "std.logic", decl_name: "False")
+]
 
 type KernelSpelling {
   spelling: String
@@ -53,7 +59,10 @@ data kernel_spelling_rows: List<KernelSpelling> = [
   KernelSpelling { spelling: "Witness", declarations: [decl_ref(module_path: "v2.std.witness", decl_name: "Witness")], foreign_declaration: ForeignDeclarationRefuses },
   KernelSpelling { spelling: "Optional", declarations: [decl_ref(module_path: "std.optional", decl_name: "Optional")], foreign_declaration: ForeignDeclarationRefuses },
   KernelSpelling { spelling: "Present", declarations: [decl_ref(module_path: "std.optional", decl_name: "Present")], foreign_declaration: ForeignDeclarationRefuses },
-  KernelSpelling { spelling: "Absent", declarations: [decl_ref(module_path: "std.optional", decl_name: "Absent")], foreign_declaration: ForeignDeclarationRefuses }
+  KernelSpelling { spelling: "Absent", declarations: [decl_ref(module_path: "std.optional", decl_name: "Absent")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "True", declarations: [decl_ref(module_path: "std.types", decl_name: "True")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "False", declarations: [decl_ref(module_path: "std.types", decl_name: "False")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "discriminant", declarations: [decl_ref(module_path: "std.reflection", decl_name: "discriminant")], foreign_declaration: ForeignDeclarationRefuses }
 ]
 
 type KernelDeclarationHome
@@ -83,4 +92,19 @@ fn kernel_spelling_holds_home(module_path: String, decl_name: String) -> Bool {
     |> filter(row =>
         row.declarations |> filter(d => (d.module_path as String) == module_path && (d.decl_name as String) == decl_name) |> count > 0)
     |> count > 0
+}
+
+fn kernel_name_declaration_exemption_holds(module_path: String, decl_name: String) -> Bool {
+  kernel_name_declaration_exemptions
+    |> filter(d => (d.module_path as String) == module_path && (d.decl_name as String) == decl_name)
+    |> count > 0
+}
+
+fn kernel_spelling_admission_optional(name: String) -> Optional<KernelSpelling> {
+  fold(kernel_spelling_rows, init: optional_absent(), f: fn(acc, row) {
+    match acc {
+      Present { value: _ } => acc
+      Absent => if (row.spelling as String) == name { optional_present(value: row) } else { optional_absent() }
+    }
+  })
 }

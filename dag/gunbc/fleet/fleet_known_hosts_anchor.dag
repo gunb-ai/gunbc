@@ -266,18 +266,24 @@ fn fleet_known_hosts_registry_identity() -> ContentHash {
   canonical_known_hosts_identity(rows: known_hosts_file_rows())
 }
 
-fn known_hosts_anchor_path(attempt: FleetSshAttemptIdentity, registry_identity: ContentHash) -> NonEmptyStr {
+data fleet_ssh_attempt_state_default_root: String = "target"
+
+fn known_hosts_anchor_path_under(root: String, attempt: FleetSshAttemptIdentity, registry_identity: ContentHash) -> NonEmptyStr {
   join([
-    "target/fleet-ssh-attempt-", attempt as String,
+    root, "/fleet-ssh-attempt-", attempt as String,
     "-known-hosts-", serialize_content_hash(hash: registry_identity) as String,
   ], "") as NonEmptyStr
+}
+
+fn known_hosts_anchor_path(attempt: FleetSshAttemptIdentity, registry_identity: ContentHash) -> NonEmptyStr {
+  known_hosts_anchor_path_under(root: fleet_ssh_attempt_state_default_root, attempt: attempt, registry_identity: registry_identity)
 }
 
 fn fleet_known_hosts_anchor_path(attempt: FleetSshAttemptIdentity) -> NonEmptyStr {
   known_hosts_anchor_path(attempt: attempt, registry_identity: fleet_known_hosts_registry_identity())
 }
 
-fn materialize_known_hosts_anchor(attempt: FleetSshAttemptIdentity, rows: List<KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
+fn materialize_known_hosts_anchor(root: String, attempt: FleetSshAttemptIdentity, rows: List<KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
 {
   if length(rows) == 0 {
     KnownHostsRefused {
@@ -292,7 +298,7 @@ fn materialize_known_hosts_anchor(attempt: FleetSshAttemptIdentity, rows: List<K
     Absent => {
     let fragment = canonical_known_hosts_fragment(rows: rows)
     let registry_identity = canonical_known_hosts_identity(rows: rows)
-    let path = known_hosts_anchor_path(attempt: attempt, registry_identity: registry_identity)
+    let path = known_hosts_anchor_path_under(root: root, attempt: attempt, registry_identity: registry_identity)
     let existing = Filesystem.Read(path: path as String)
     let already = existing.success && existing.content == fragment
     let written = if already { true } else {
@@ -363,7 +369,7 @@ fn materialize_known_hosts_anchor(attempt: FleetSshAttemptIdentity, rows: List<K
 }
 
 fn materialize_fleet_known_hosts_anchor(attempt: FleetSshAttemptIdentity) -> KnownHostsMaterializationOutcome {
-  materialize_known_hosts_anchor(attempt: attempt, rows: known_hosts_file_rows())
+  materialize_known_hosts_anchor(root: fleet_ssh_attempt_state_default_root, attempt: attempt, rows: known_hosts_file_rows())
 }
 
 fn known_hosts_anchor_of(outcome: KnownHostsMaterializationOutcome) -> KnownHostsAnchor? {

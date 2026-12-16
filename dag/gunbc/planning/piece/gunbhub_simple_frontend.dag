@@ -1,11 +1,12 @@
 module gunbc.planning.piece.gunbhub_simple_frontend
 
 import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece.gunbhub_secrets_withheld_unless_authorized { gunbhub_secrets_withheld_unless_authorized }
 
 data gunbhub_simple_frontend: Piece = Piece {
   id: pid(s: "gunbhub-simple-frontend"),
   name: "gunbhub serves browse, proposal, review, landing over gunbc's source control",
   produces: [changes(module_path: "gunbc.gunbhub_serve", decl_name: "GunbhubServeRequest")],
-  needs: [],
+  needs: [gunbhub_secrets_withheld_unless_authorized.id],
   checks: [seed_tests(module_path: "test.claim.gunbhub_serve_witness", anchor: "gunbhub_serve_keystone_holds")],
 }
