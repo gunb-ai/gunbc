@@ -34,7 +34,7 @@ type RetainedInput {
 }
 
 type RawEntryRetention
-  = RetainRawEntriesFor { demanded: Map<String, Bool>, retained: Map<String, RetainedInput> }
+  = RetainRawEntriesFor { demanded: Map<String, Bool>, retained: Map<String, RetainedInput>, phase_census: Map<String, List<String>> }
   | DiscardRawEntries
 
 type LiveContextLoad {
@@ -45,7 +45,6 @@ type LiveContextLoad {
   attempted: Map<String, Bool>
   raw_entries: Map<String, LiveContextRawEntry>
   retention: RawEntryRetention
-  phase_census: Map<String, List<String>>
 }
 
 fn retained_input(source_root: SourceRootRef, file_key: String, tokens: Outcome<TokenStream>) -> RetainedInput {
@@ -55,14 +54,37 @@ fn retained_input(source_root: SourceRootRef, file_key: String, tokens: Outcome<
 fn live_context_retained(load: LiveContextLoad) -> Map<String, RetainedInput> {
   match load.retention {
     DiscardRawEntries => empty_map()
-    RetainRawEntriesFor { demanded: _, retained: retained } => retained
+    RetainRawEntriesFor { demanded: _, retained: retained, phase_census: _ } => retained
+  }
+}
+
+fn live_context_arm_census(retention: RawEntryRetention) -> Map<String, List<String>> {
+  match retention {
+    DiscardRawEntries => empty_map()
+    RetainRawEntriesFor { demanded: _, retained: _, phase_census: census } => census
+  }
+}
+
+fn live_context_arm_bump(retention: RawEntryRetention, module: String, phase: String) -> RawEntryRetention {
+  match retention {
+    DiscardRawEntries => retention
+    RetainRawEntriesFor { demanded: demanded, retained: retained, phase_census: census } =>
+      RetainRawEntriesFor { demanded: demanded, retained: retained, phase_census: live_context_census_bump(census: census, module: module, phase: phase) }
+  }
+}
+
+fn live_context_arm_set_retained(retention: RawEntryRetention, retained: Map<String, RetainedInput>) -> RawEntryRetention {
+  match retention {
+    DiscardRawEntries => RetainRawEntriesFor { demanded: empty_map(), retained: retained, phase_census: empty_map() }
+    RetainRawEntriesFor { demanded: demanded, retained: _, phase_census: census } =>
+      RetainRawEntriesFor { demanded: demanded, retained: retained, phase_census: census }
   }
 }
 
 fn retained_overlay(retention: RawEntryRetention, module: String, read: DagSourceReadWitness) -> Optional<Outcome<TokenStream>> {
   match retention {
     DiscardRawEntries => Absent
-    RetainRawEntriesFor { demanded: _, retained: retained } =>
+    RetainRawEntriesFor { demanded: _, retained: retained, phase_census: _ } =>
       match map_lookup(m: retained, key: module) {
         Present { value: r } =>
           if (r.source_root == read.source_root) && (r.file_key == read.artifact.file_path) {
@@ -97,32 +119,26 @@ fn live_context_load_empty(seed: OccurrenceIdAllocator, retention: RawEntryReten
     refused_files: [],
     attempted: empty_map(),
     raw_entries: empty_map(),
-    retention: retention,
-    phase_census: empty_map()
+    retention: retention
   }
 }
 
 fn live_context_load_retained(load: LiveContextLoad, retained: Map<String, RetainedInput>) -> LiveContextLoad {
-  match load.retention {
-    DiscardRawEntries =>
-      LiveContextLoad {
-        roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: load.attempted, raw_entries: load.raw_entries,
-        retention: RetainRawEntriesFor { demanded: empty_map(), retained: retained },
-        phase_census: load.phase_census,
-      }
-    RetainRawEntriesFor { demanded: demanded, retained: _ } =>
-      LiveContextLoad {
-        roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: load.attempted, raw_entries: load.raw_entries,
-        retention: RetainRawEntriesFor { demanded: demanded, retained: retained },
-        phase_census: load.phase_census,
-      }
+  LiveContextLoad {
+    roots: load.roots,
+    index: load.index,
+    alloc: load.alloc,
+    refused_files: load.refused_files,
+    attempted: load.attempted,
+    raw_entries: load.raw_entries,
+    retention: live_context_arm_set_retained(retention: load.retention, retained: retained)
   }
 }
 
 fn live_context_load_demands(load: LiveContextLoad, demanded: Map<String, Bool>) -> LiveContextLoad {
   match load.retention {
     DiscardRawEntries => load
-    RetainRawEntriesFor { demanded: kept, retained: retained } =>
+    RetainRawEntriesFor { demanded: kept, retained: retained, phase_census: census } =>
       LiveContextLoad {
         roots: load.roots,
         index: load.index,
@@ -130,8 +146,7 @@ fn live_context_load_demands(load: LiveContextLoad, demanded: Map<String, Bool>)
         refused_files: load.refused_files,
         attempted: load.attempted,
         raw_entries: load.raw_entries,
-        retention: RetainRawEntriesFor { demanded: live_context_demanded_union(base: kept, added: demanded), retained: retained },
-        phase_census: load.phase_census,
+        retention: RetainRawEntriesFor { demanded: live_context_demanded_union(base: kept, added: demanded), retained: retained, phase_census: census }
       }
   }
 }
@@ -150,7 +165,7 @@ fn live_context_load_target(
 ) -> LiveContextLoad {
   match map_lookup(m: load.attempted, key: module) {
     Present { value: _ } => load
-    Absent => live_context_load_unattempted(load: LiveContextLoad { roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: map_insert(load.attempted, module, true), raw_entries: load.raw_entries, retention: load.retention, phase_census: load.phase_census }, by_name: by_name, lex: lex, prepared: prepared, ingest_scope: ingest_scope, module: module)
+    Absent => live_context_load_unattempted(load: LiveContextLoad { roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: map_insert(load.attempted, module, true), raw_entries: load.raw_entries, retention: load.retention }, by_name: by_name, lex: lex, prepared: prepared, ingest_scope: ingest_scope, module: module)
   }
 }
 
@@ -171,15 +186,15 @@ fn live_context_load_unattempted(
         Absent => program_assembly_phase_tokenize(read: read, lex: lex)
       }
       let after_lex = match overlaid {
-        Present { value: _ } => load.phase_census
-        Absent => live_context_census_bump(census: load.phase_census, module: module, phase: "tokenize")
+        Present { value: _ } => load.retention
+        Absent => live_context_arm_bump(retention: load.retention, module: module, phase: "tokenize")
       }
       let parsed = program_assembly_phase_parse_seeded(tokens: tokens, prepared: prepared, seed: load.alloc)
-      let after_parse = live_context_census_bump(census: after_lex, module: module, phase: "parse")
+      let after_parse = live_context_arm_bump(retention: after_lex, module: module, phase: "parse")
       let normalized = program_assembly_phase_normalize_seeded(parsed: parsed, seed: program_assembly_parsed_alloc(parsed: parsed, seed: load.alloc), scope: ingest_scope)
-      let after_normalize = live_context_census_bump(census: after_parse, module: module, phase: "normalize")
+      let after_normalize = live_context_arm_bump(retention: after_parse, module: module, phase: "normalize")
       let kept = live_context_raw_entries_kept(load: load, module: module, tokens: tokens, parsed: parsed)
-      let refused = LiveContextLoad { roots: load.roots, index: load.index, alloc: normalized.alloc, refused_files: list_snoc_item(xs: load.refused_files, item: symbol_lexeme(sym: read.compilation_unit)), attempted: load.attempted, raw_entries: kept, retention: load.retention, phase_census: after_normalize }
+      let refused = LiveContextLoad { roots: load.roots, index: load.index, alloc: normalized.alloc, refused_files: list_snoc_item(xs: load.refused_files, item: symbol_lexeme(sym: read.compilation_unit)), attempted: load.attempted, raw_entries: kept, retention: after_normalize }
       match normalized.outcome {
         Rejected { diagnostics: _ } => refused
         Accepted { value: root, diagnostics: _ } =>
@@ -193,8 +208,7 @@ fn live_context_load_unattempted(
                 refused_files: load.refused_files,
                 attempted: load.attempted,
                 raw_entries: kept,
-                retention: load.retention,
-                phase_census: after_normalize
+                retention: after_normalize
               }
           }
       }
@@ -204,7 +218,7 @@ fn live_context_load_unattempted(
 fn live_context_raw_entries_kept(load: LiveContextLoad, module: String, tokens: Outcome<TokenStream>, parsed: Outcome<ParseArtifact>) -> Map<String, LiveContextRawEntry> {
   match load.retention {
     DiscardRawEntries => load.raw_entries
-    RetainRawEntriesFor { demanded: demanded, retained: _ } =>
+    RetainRawEntriesFor { demanded: demanded, retained: _, phase_census: _ } =>
       match map_lookup(m: demanded, key: module) {
         Absent => load.raw_entries
         Present { value: _ } =>
@@ -261,7 +275,7 @@ fn live_context_load_modules(
 }
 
 fn live_context_load_phase_tags(load: LiveContextLoad, module: String) -> List<String> {
-  match map_lookup(m: load.phase_census, key: module) {
+  match map_lookup(m: live_context_arm_census(retention: load.retention), key: module) {
     Present { value: tags } => tags
     Absent => []
   }

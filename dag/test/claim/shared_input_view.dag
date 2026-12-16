@@ -26,6 +26,8 @@ import v2.cli.reference_check {
   shared_input_phase_count,
   shared_input_retained_inputs,
   check_references_front_end,
+  reference_walk_state,
+  ReferenceWalk,
   ReferenceFrontEnd,
 }
 import v2.cli.repository_layout { repository_storage_layout }
@@ -223,7 +225,13 @@ data siv_ret_extra_a: String = "gunbc.siv_ret_extra_a"
 
 data siv_ret_extra_b: String = "gunbc.siv_ret_extra_b"
 
+data siv_ret_plain_a: String = "gunbc.siv_ret_plain_a"
+
+data siv_ret_plain_b: String = "gunbc.siv_ret_plain_b"
+
 data siv_route_root: String = "fixtures/shared_input_view_route/dag"
+
+data siv_unread_root: String = "fixtures/shared_input_view_unread/dag"
 
 data siv_route_caller: String = "gunbc.siv_route_caller"
 
@@ -254,9 +262,9 @@ test fn the_real_route_lexes_the_overlap_module_once() -> Bool {
 
 test fn the_real_route_reads_the_overlap_module_once() -> Bool {
   siv_route_phase(name: siv_route_overlap, phase: "read") == 1
-    && siv_route_phase(name: siv_route_home, phase: "read") == 1
-    && siv_route_phase(name: siv_route_walk_only, phase: "read") == 1
     && siv_route_phase(name: siv_route_caller, phase: "read") == 1
+    && siv_route_phase(name: siv_route_walk_only, phase: "read") == 1
+    && siv_route_phase(name: siv_route_home, phase: "read") == 2
 }
 
 test fn the_real_route_normalizes_no_walk_only_candidate() -> Bool {
@@ -333,28 +341,104 @@ fn siv_ret_report_has_member_count(n: Int) -> Bool {
   }
 }
 
-test fn unrelated_population_modules_are_read_but_not_retained() -> Bool {
-  siv_ret_report_has_member_count(n: 4)
-    && siv_ret_member_present(name: siv_ret_caller)
-    && siv_ret_member_present(name: siv_ret_home)
-    && (siv_ret_member_present(name: siv_ret_extra_a) == false)
-    && (siv_ret_member_present(name: siv_ret_extra_b) == false)
-    && (siv_ret_lex_present(name: siv_ret_extra_a) == false)
-    && (siv_ret_retained_sources() == 2)
-    && (siv_ret_retained_lexes() == 1)
-    && (siv_ret_census_tags() == 3)
+fn siv_ret_walk() -> Optional<ReferenceWalk> {
+  match acquisition_env(layout: repository_storage_layout(), bindings: [ SourceRootBinding { tree: DagTree, host_directory: siv_ret_root } ]) {
+    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+    AcquisitionEnvReady { env: env } => reference_walk_state(env: env)
+  }
+}
+
+fn siv_ret_peak_sources() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => shared_input_retained_sources(view: w.view)
+  }
+}
+
+fn siv_ret_peak_lexes() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => shared_input_retained_lexes(view: w.view)
+  }
+}
+
+fn siv_ret_peak_lex_present(name: String) -> Bool {
+  match siv_ret_walk() {
+    Absent => false
+    Present { value: w } => match shared_input_lex_of(view: w.view, name: name) {
+      Present { value: _ } => true
+      Absent => false
+    }
+  }
+}
+
+fn siv_ret_peak_member_present(name: String) -> Bool {
+  match siv_ret_walk() {
+    Absent => false
+    Present { value: w } => match shared_input_member_of(view: w.view, name: name) {
+      Present { value: _ } => true
+      Absent => false
+    }
+  }
+}
+
+fn siv_ret_peak_census_tags() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => shared_input_census_tags(view: w.view)
+  }
+}
+
+fn siv_ret_peak_census_phase_tag_count() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => shared_input_census_phase_tag_count(view: w.view, allowed: ["read", "tokenize", "parse", "normalize"])
+  }
+}
+
+fn siv_ret_members() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => w.members
+  }
+}
+
+test fn candidates_are_retained_at_peak_and_non_candidates_are_dropped_during_the_walk() -> Bool {
+  siv_ret_members() == 6
+    && siv_ret_peak_lexes() == 3
+    && siv_ret_peak_sources() == 3
+    && siv_ret_peak_lex_present(name: siv_ret_caller)
+    && siv_ret_peak_lex_present(name: siv_ret_extra_a)
+    && siv_ret_peak_lex_present(name: siv_ret_extra_b)
+    && (siv_ret_peak_member_present(name: siv_ret_home) == false)
+    && (siv_ret_peak_member_present(name: siv_ret_plain_a) == false)
+    && (siv_ret_peak_member_present(name: siv_ret_plain_b) == false)
+    && siv_ret_peak_census_phase_tag_count() == siv_ret_peak_census_tags()
+}
+
+test fn after_the_walk_the_working_set_is_bounded_to_lexed_and_load_demanded() -> Bool {
+  siv_ret_member_present(name: siv_ret_home)
+    && (siv_ret_member_present(name: siv_ret_plain_a) == false)
+    && (siv_ret_member_present(name: siv_ret_plain_b) == false)
+    && (siv_ret_lex_present(name: siv_ret_plain_a) == false)
+    && (siv_ret_retained_sources() >= 1)
     && (siv_ret_census_phase_tag_count() == siv_ret_census_tags())
 }
 
-test fn an_unread_module_carries_the_readers_cause() -> Bool {
-  match siv_empty_view() {
-    Absent => false
-    Present { value: v0 } =>
-      let declared = shared_input_declare(view: v0, names: [ siv_missing ])
-      let probed = shared_input_read(view: declared, name: siv_missing)
-      match shared_input_read_of(view: probed, name: siv_missing) {
-        SharedInputAbsent { cause: cause } => (length(xs: cause) > 0) && (shared_input_member_cause(read: SharedInputAbsent { cause: cause }) == cause)
-        _ => false
+fn siv_unread_report_text() -> String {
+  match acquisition_env(layout: repository_storage_layout(), bindings: [ SourceRootBinding { tree: DagTree, host_directory: siv_unread_root } ]) {
+    AcquisitionEnvUnprepared { diagnostics: _ } => ""
+    AcquisitionEnvReady { env: env } =>
+      match check_references_front_end(env: env) {
+        Absent => ""
+        Present { value: fe } => fe.report.text
       }
   }
+}
+
+test fn an_unread_cited_module_carries_the_readers_cause_in_the_production_report() -> Bool {
+  let text = siv_unread_report_text()
+  string_contains(s: text, pattern: "cited module not read:")
+    && string_contains(s: text, pattern: "gunbc.siv_unread_missing")
+    && string_contains(s: text, pattern: "is absent")
 }

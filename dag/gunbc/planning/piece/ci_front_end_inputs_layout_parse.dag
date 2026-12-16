@@ -1,12 +1,17 @@
 module gunbc.planning.piece.ci_front_end_inputs_layout_parse
 
-import gunbc.planning.piece { Piece, pid, owed_tests }
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
 import gunbc.planning.piece.ci_front_end_inputs { ci_front_end_inputs }
 
 data ci_front_end_inputs_layout_parse: Piece = Piece {
   id: pid(s: "ci-front-end-inputs-layout-parse"),
   name: "Layout and parse checks read the shared live input view",
-  produces: [],
+  produces: [
+    creates(module_path: "test.claim.front_end_input_layout_consumer"),
+    creates(module_path: "test.claim.front_end_input_parse_consumer"),
+    creates(module_path: "test.claim.front_end_input_negative_lookups"),
+    creates(module_path: "test.claim.front_end_input_verdict_parity"),
+  ],
   needs: [ci_front_end_inputs.id],
   checks: [
     owed_tests(module_path: "test.claim.front_end_input_layout_consumer"),

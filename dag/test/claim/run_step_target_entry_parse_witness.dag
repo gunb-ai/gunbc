@@ -165,7 +165,7 @@ data entry_unlexable_source: String = "module gunbc.entry_unlexable\n\nimport st
 data entry_unparseable_source: String = "module gunbc.entry_unparseable\n\nfn\n"
 
 fn entry_demanded(names: List<String>) -> RawEntryRetention {
-  RetainRawEntriesFor { demanded: entry_name_set(names: names), retained: empty_map() }
+  RetainRawEntriesFor { demanded: entry_name_set(names: names), retained: empty_map(), phase_census: empty_map() }
 }
 
 fn entry_name_set(names: List<String>) -> Map<String, Bool> {
@@ -379,7 +379,7 @@ test fn the_checks_own_retention_names_the_modules_it_could_be_asked_about_and_n
   match without_callers {
     DiscardRawEntries => match with_caller {
       DiscardRawEntries => false
-      RetainRawEntriesFor { demanded: demanded, retained: _ } =>
+      RetainRawEntriesFor { demanded: demanded, retained: _, phase_census: _ } =>
         length(xs: map_support_keys(m: demanded)) == 2
           && match map_lookup(m: demanded, key: "gunbc.entry_target") {
                Present { value: _ } => match map_lookup(m: demanded, key: "gunbc.entry_relay") {
@@ -392,6 +392,6 @@ test fn the_checks_own_retention_names_the_modules_it_could_be_asked_about_and_n
                Absent => false
              }
     }
-    RetainRawEntriesFor { demanded: _, retained: _ } => false
+    RetainRawEntriesFor { demanded: _, retained: _, phase_census: _ } => false
   }
 }

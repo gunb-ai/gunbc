@@ -168,6 +168,62 @@ fn shared_input_read_of(view: SharedInputView, name: String) -> SharedInputRead 
   }
 }
 
+fn shared_input_candidate_content(content: String) -> Bool {
+  if string_contains(s: content, pattern: annotation_reference_marker) {
+    string_contains(s: content, pattern: "::")
+  } else {
+    run_step_target_text_contains_constructor(text: content)
+  }
+}
+
+type SharedInputScan {
+  view: SharedInputView
+  candidate: Bool
+  read: SharedInputRead
+}
+
+fn shared_input_walk_scan(view: SharedInputView, name: String) -> SharedInputScan {
+  match map_lookup(m: view.reads, key: name) {
+    Present { value: SharedInputPresent { member: m } } =>
+      SharedInputScan { view: view, candidate: true, read: SharedInputPresent { member: m } }
+    Present { value: SharedInputAbsent { cause: cause } } =>
+      SharedInputScan { view: view, candidate: false, read: SharedInputAbsent { cause: cause } }
+    Present { value: SharedInputUndemanded } =>
+      SharedInputScan { view: view, candidate: false, read: SharedInputUndemanded }
+    Absent =>
+      if !shared_input_demanded(view: view, name: name) {
+        SharedInputScan {
+          view: SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputUndemanded), lexes: view.lexes, tags: view.tags },
+          candidate: false,
+          read: SharedInputUndemanded
+        }
+      } else {
+        match population_member(layout: view.env.layout, bindings: view.env.bindings, name: name) {
+          PopulationMemberRefused { cause: cause } =>
+            SharedInputScan {
+              view: SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputAbsent { cause: cause }), lexes: view.lexes, tags: shared_input_tag_bump(tags: view.tags, name: name, phase: "read") },
+              candidate: false,
+              read: SharedInputAbsent { cause: cause }
+            }
+          PopulationMemberRead { member: member } =>
+            if shared_input_candidate_content(content: member.content) {
+              SharedInputScan {
+                view: SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputPresent { member: member }), lexes: view.lexes, tags: shared_input_tag_bump(tags: view.tags, name: name, phase: "read") },
+                candidate: true,
+                read: SharedInputPresent { member: member }
+              }
+            } else {
+              SharedInputScan {
+                view: SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, lexes: view.lexes, tags: shared_input_tag_bump(tags: view.tags, name: name, phase: "read") },
+                candidate: false,
+                read: SharedInputPresent { member: member }
+              }
+            }
+        }
+      }
+  }
+}
+
 fn shared_input_lex(view: SharedInputView, name: String) -> SharedInputView {
   match map_lookup(m: view.lexes, key: name) {
     Present { value: _ } => view
@@ -288,13 +344,17 @@ fn reference_walk_set_view(walk: ReferenceWalk, view: SharedInputView) -> Refere
 }
 
 fn reference_walk_member(walk: ReferenceWalk, name: String) -> ReferenceWalk {
-  let read_view = shared_input_read(view: walk.view, name: name)
-  let with_read = reference_walk_set_view(walk: walk, view: read_view)
-  match shared_input_read_of(view: read_view, name: name) {
+  let scan = shared_input_walk_scan(view: walk.view, name: name)
+  let with_scan = reference_walk_set_view(walk: walk, view: scan.view)
+  match scan.read {
     SharedInputPresent { member: member } =>
-      reference_walk_read(walk: reference_walk_counted(walk: with_read), caller: name, file: module_file_key(file: member.file), content: member.content)
-    SharedInputAbsent { cause: cause } => reference_walk_unread(walk: with_read, line: concat(name, ": not read: ", cause))
-    SharedInputUndemanded => reference_walk_unread(walk: with_read, line: concat(name, ": ", shared_input_member_cause(read: SharedInputUndemanded)))
+      if scan.candidate {
+        reference_walk_read(walk: reference_walk_counted(walk: with_scan), caller: name, file: module_file_key(file: member.file), content: member.content)
+      } else {
+        reference_walk_counted(walk: with_scan)
+      }
+    SharedInputAbsent { cause: cause } => reference_walk_unread(walk: with_scan, line: concat(name, ": not read: ", cause))
+    SharedInputUndemanded => reference_walk_unread(walk: with_scan, line: concat(name, ": ", shared_input_member_cause(read: SharedInputUndemanded)))
   }
 }
 
@@ -885,7 +945,7 @@ fn run_step_target_entry_retention(target_callers: List<ReferenceWalkCaller>, fi
   if is_empty(xs: target_callers) {
     DiscardRawEntries
   } else {
-    RetainRawEntriesFor { demanded: run_step_target_name_set(names: first_batch), retained: empty_map() }
+    RetainRawEntriesFor { demanded: run_step_target_name_set(names: first_batch), retained: empty_map(), phase_census: empty_map() }
   }
 }
 
@@ -985,6 +1045,24 @@ fn reference_verdicts(env: AcquisitionEnv, view: SharedInputView, sites: List<Re
   reference_verdicts_view(env: env, view: view, sites: sites, target_callers: target_callers).verdicts
 }
 
+fn reference_walk_state(env: AcquisitionEnv) -> Optional<ReferenceWalk> {
+  match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
+    BoundModulesRefused { subject: _ } => Absent
+    BoundModulesListed { modules: modules } =>
+      if is_empty(xs: modules) {
+        Absent
+      } else {
+        Present { value: reference_walk_go(pending: modules, walk: reference_walk_declared(env: env, names: modules)) }
+      }
+  }
+}
+
+fn reference_run(env: AcquisitionEnv, modules: List<String>) -> ReferenceFrontEnd {
+  let walked = reference_walk_go(pending: modules, walk: reference_walk_declared(env: env, names: modules))
+  let out = reference_verdicts_view(env: env, view: walked.view, sites: walked.sites, target_callers: walked.target_sites)
+  ReferenceFrontEnd { report: reference_report(walk: walked, verdicts: out.verdicts), view: out.view, load: out.load }
+}
+
 fn check_references_front_end(env: AcquisitionEnv) -> Optional<ReferenceFrontEnd> {
   match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
     BoundModulesRefused { subject: _ } => Absent
@@ -992,22 +1070,20 @@ fn check_references_front_end(env: AcquisitionEnv) -> Optional<ReferenceFrontEnd
       if is_empty(xs: modules) {
         Absent
       } else {
-        let walked = reference_walk_go(pending: modules, walk: reference_walk_declared(env: env, names: modules))
-        let out = reference_verdicts_view(env: env, view: walked.view, sites: walked.sites, target_callers: walked.target_sites)
-        Present { value: ReferenceFrontEnd { report: reference_report(walk: walked, verdicts: out.verdicts), view: out.view, load: out.load } }
+        Present { value: reference_run(env: env, modules: modules) }
       }
   }
 }
 
 fn check_references_prepared(env: AcquisitionEnv) -> PopulationReport {
-  match check_references_front_end(env: env) {
-    Present { value: fe } => fe.report
-    Absent =>
-      match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
-        BoundModulesRefused { subject: subject, cause: cause } =>
-          PopulationReport { text: concat(subject, ": ", cause), held: false, detail: concat("could not enumerate the modules of ", subject) }
-        BoundModulesListed { modules: modules } =>
-          PopulationReport { text: "", held: false, detail: "the bound trees hold no module; a check over nothing is not a check of zero" }
+  match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
+    BoundModulesRefused { subject: subject, cause: cause } =>
+      PopulationReport { text: concat(subject, ": ", cause), held: false, detail: concat("could not enumerate the modules of ", subject) }
+    BoundModulesListed { modules: modules } =>
+      if is_empty(xs: modules) {
+        PopulationReport { text: "", held: false, detail: "the bound trees hold no module; a check over nothing is not a check of zero" }
+      } else {
+        reference_run(env: env, modules: modules).report
       }
   }
 }
