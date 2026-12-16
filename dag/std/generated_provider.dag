@@ -84,12 +84,7 @@ type ProviderObservationVerdict
 fn provider_observation_verdict(o: ObservedProviderDemand, closure_modules: List<NonEmptyStr>) -> ProviderObservationVerdict {
   match o.observation {
     ProviderSatisfied => VerdictSatisfied
-    ProviderModuleAvailable =>
-      if closure_modules |> any(m => m == o.demand.declaration.module_path) {
-        VerdictUnavailable { cause: AcquisitionMadeNoProgress }
-      } else {
-        VerdictAcquire { module: o.demand.declaration.module_path }
-      }
+    ProviderModuleAvailable => VerdictAcquire { module: o.demand.declaration.module_path }
     ProviderModuleAbsent => VerdictUnavailable { cause: UnavailableModuleAbsent }
     ProviderModuleUnreadable => VerdictUnavailable { cause: UnavailableModuleUnreadable }
     ProviderModuleAmbiguous => VerdictUnavailable { cause: UnavailableModuleAmbiguous }
@@ -116,9 +111,7 @@ fn observed_acquire(o: ObservedProviderDemand, closure_modules: List<NonEmptyStr
 
 fn distinct_module_paths(xs: List<NonEmptyStr>) -> List<NonEmptyStr> {
   let no_modules: List<NonEmptyStr> = []
-  reverse(xs |> fold(init: no_modules, f: fn(acc, m) {
-    if acc |> any(a => a == m) { acc } else { concat([m], acc) }
-  }))
+  reverse(xs |> fold(init: no_modules, f: fn(acc, m) { concat([m], acc) }))
 }
 
 fn provider_acquisition_step(observed: List<ObservedProviderDemand>, closure_modules: List<NonEmptyStr>) -> ProviderAcquisitionStep {
