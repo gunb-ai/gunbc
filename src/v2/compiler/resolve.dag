@@ -512,10 +512,10 @@ fn occurrence_resolution_entries(n: Node, binding: OccurrenceResolution) -> List
   }
 }
 
-fn generated_reference_binding_entries(n: Node, path: QualifiedName) -> List<OccurrenceResolutionEntry> {
+fn generated_reference_binding_entries(ctx: ResolveContext, n: Node, path: QualifiedName) -> List<OccurrenceResolutionEntry> {
   let record = OccurrenceResolutionRecord {
     authored: optional_present(value: path),
-    binding: BoundByGeneratedReference { identity: ResolvedToDeclaration { path: path } }
+    binding: BoundByGeneratedReference { identity: resolved_reference_identity(ctx: ctx, path: path) }
   }
   match n.occurrence_id {
     OccurrenceMinted { id: id } => [OccurrenceResolutionEntry { reference: id, record: record }]
@@ -1256,14 +1256,18 @@ type ResolvedReferenceIdentity
   | ResolvedToDeclaration { path: QualifiedName }
 
 fn resolved_reference_identity(ctx: ResolveContext, path: QualifiedName) -> ResolvedReferenceIdentity {
-  match qualified_name_last_segment(qn: path) {
-    Present { value: leaf } =>
-      if namespace_has_canonical_symbol(namespace: ctx.namespace, name: leaf) {
-        ResolvedToKernelSymbol { symbol: leaf }
-      } else {
-        ResolvedToDeclaration { path: path }
+  match dag_kernel_type_declaration_binding_optional(path: path) {
+    Present { value: canonical } => ResolvedToKernelSymbol { symbol: canonical }
+    Absent =>
+      match qualified_name_last_segment(qn: path) {
+        Present { value: leaf } =>
+          if qualified_name_init(qn: path) == Empty && namespace_has_canonical_symbol(namespace: ctx.namespace, name: leaf) {
+            ResolvedToKernelSymbol { symbol: leaf }
+          } else {
+            ResolvedToDeclaration { path: path }
+          }
+        Absent => ResolvedToDeclaration { path: path }
       }
-    Absent => ResolvedToDeclaration { path: path }
   }
 }
 
@@ -3457,7 +3461,7 @@ fn resolve_node_walk_entered(
         Present { value: path } =>
           match resolve_generated_declaration_reference(ctx: ctx, n: n, path: path) {
             Accepted { value: v, diagnostics: d } =>
-              ResolveWalkAccepted { value: v, diagnostics: d, bindings: generated_reference_binding_entries(n: n, path: path), dependencies: [path] }
+              ResolveWalkAccepted { value: v, diagnostics: d, bindings: generated_reference_binding_entries(ctx: ctx, n: n, path: path), dependencies: [path] }
             Rejected { diagnostics: r } => resolve_walk_refused_one(chain: r)
           }
         Absent =>

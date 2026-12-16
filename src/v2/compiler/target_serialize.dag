@@ -2,7 +2,8 @@ module v2.compiler.target_serialize
 
 import std.types { Bool, List }
 import std.occurrence_identity {
-  OccurrenceSynthetic
+  OccurrenceSynthetic,
+  authored_occurrence_of
 }
 import v2.compiler.inferred_tree {
   InferredFacts,
@@ -41,6 +42,7 @@ import v2.std.compilers.target_model {
   target_value_expression_conditional,
   target_project_transform_primitive_apply_in_arrow_scope,
   target_project_transform_callable_apply_in_arrow_scope,
+  ResolvedDeclarationChannel,
   target_transform_operator_child,
   target_value_expr_arrow_has_value_expression_body,
   target_value_expr_diagnostic,
@@ -195,9 +197,10 @@ import std.optional {
   optional_absent,
   optional_present
 }
-import std.algebra { list_map, list_find_first, Empty, PartialFunction, list_snoc_item, fold_list, is_empty, list_tail, list_at_optional, collection_concat_shape, collection_count_shape }
+import std.algebra { list_map, list_find_first, Empty, PartialFunction, list_snoc_item, fold_list, is_empty, list_tail, list_at_optional, collection_concat_shape, collection_count_shape, map_lookup }
 import v2.std.text {
-  String
+  String,
+  string_eq
 }
 import v2.std.grammar {
   grammar_relation_row_reverse_parse_selection,
@@ -732,11 +735,46 @@ fn serialize_concrete_syntax_tokens_to_source_string(
   )
 }
 
+fn translate_declared_callable_callee(
+  operator_child: Node,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
+) -> Outcome<Symbol> {
+  match resolved_declarations {
+    Absent =>
+      outcome_rejected(
+        d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_channel_absent, node: operator_child)
+      )
+    Present { value: channel } =>
+      match authored_occurrence_of(identity: operator_child.occurrence_id) {
+        Absent =>
+          outcome_rejected(
+            d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_unresolved, node: operator_child)
+          )
+        Present { value: occurrence } =>
+          match map_lookup(m: channel.declarations, key: occurrence) {
+            Absent =>
+              outcome_rejected(
+                d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_unresolved, node: operator_child)
+              )
+            Present { value: declaration } =>
+              if string_eq(a: declaration.module_path as String, b: channel.emitting_module) {
+                outcome_accepted(value: symbol_intern_lexeme(lexeme: declaration.decl_name as String))
+              } else {
+                outcome_rejected(
+                  d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_foreign_declaration, node: operator_child)
+                )
+              }
+          }
+      }
+  }
+}
+
 fn translate_project_transform_surface_or_callable_in_arrow_scope(
   arrow: Node,
   body: Node,
   operator_child: Node,
-  target: TargetModel
+  target: TargetModel,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetValueExpression> {
   match operator_child.kind {
     TypeNode { connective: Atom { identity: op_sym } } =>
@@ -756,11 +794,47 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
             target: target,
             source_bool_form: dag_value_expression_projection().bool_literal_form,
             handle_transform: fn(a, b, t) {
-              translate_project_transform_in_arrow_scope(arrow: a, body: b, target: t)
+              translate_project_transform_in_arrow_scope(
+                arrow: a,
+                body: b,
+                target: t,
+                resolved_declarations: resolved_declarations
+              )
+            },
+            declared_callee: optional_absent()
+          )
+      }
+    TypeNode { connective: Conj } =>
+      match declaration_reference_path_optional(node: operator_child) {
+        Absent =>
+          outcome_rejected(
+            d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child)
+          )
+        Present { value: _ } =>
+          bind_outcome(
+            o: translate_declared_callable_callee(
+              operator_child: operator_child,
+              resolved_declarations: resolved_declarations
+            ),
+            f: fn(callee) {
+              target_project_transform_callable_apply_in_arrow_scope(
+                arrow: arrow,
+                body: body,
+                target: target,
+                source_bool_form: dag_value_expression_projection().bool_literal_form,
+                handle_transform: fn(a, b, t) {
+                  translate_project_transform_in_arrow_scope(
+                    arrow: a,
+                    body: b,
+                    target: t,
+                    resolved_declarations: resolved_declarations
+                  )
+                },
+                declared_callee: optional_present(value: callee)
+              )
             }
           )
       }
-    TypeNode { connective: Conj } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
     TypeNode { connective: Disj } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
     TypeNode { connective: Arrow } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
     TypeNode { connective: Instantiation } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
@@ -771,7 +845,8 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
 fn translate_project_transform_in_arrow_scope(
   arrow: Node,
   body: Node,
-  target: TargetModel
+  target: TargetModel,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetValueExpression> {
   bind_outcome(
     o: target_transform_operator_child(node: body),
@@ -790,7 +865,8 @@ fn translate_project_transform_in_arrow_scope(
             arrow: arrow,
             body: body,
             operator_child: operator_child,
-            target: target
+            target: target,
+            resolved_declarations: resolved_declarations
           )
       }
     }
@@ -910,7 +986,8 @@ fn project_nested_node_with_facts(
   target: TargetModel,
   tree: InferredTree,
   declarations: SymbolIndex,
-  patterns: List<Node>
+  patterns: List<Node>,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetValueExpression> {
   match node.kind {
     TypeNode { connective: Conj } =>
@@ -924,15 +1001,15 @@ fn project_nested_node_with_facts(
           tree: tree,
           declarations: declarations,
           handle_transform: fn(a, b, t) {
-            project_nested_node_with_facts(arrow: a, node: b, target: t, tree: tree, declarations: declarations, patterns: patterns)
+            project_nested_node_with_facts(arrow: a, node: b, target: t, tree: tree, declarations: declarations, patterns: patterns, resolved_declarations: resolved_declarations)
           }
         )
       }
-    ComputationNode { behavior: _ } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
-    TypeNode { connective: Atom { identity: _ } } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
-    TypeNode { connective: Disj } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
-    TypeNode { connective: Arrow } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
-    TypeNode { connective: Instantiation } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
+    ComputationNode { behavior: _ } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    TypeNode { connective: Atom { identity: _ } } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    TypeNode { connective: Disj } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    TypeNode { connective: Arrow } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    TypeNode { connective: Instantiation } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
   }
 }
 
@@ -1257,7 +1334,7 @@ fn target_serialize_bodied_arrow_from_model(
   if count(type_param_names(n: emitted)) > 0 {
     outcome_rejected(d: translate_generic_arrow_not_rendered_diagnostic(arrow: emitted))
   } else {
-    target_serialize_bodied_arrow_with_scaffolded_header(target: target, emitted: emitted, tree: tree, declarations: declarations)
+    target_serialize_bodied_arrow_with_scaffolded_header(target: target, emitted: emitted, tree: tree, declarations: declarations, resolved_declarations: optional_absent())
   }
 }
 
@@ -1265,7 +1342,8 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
   target: TargetModel,
   emitted: Node,
   tree: InferredTree,
-  declarations: SymbolIndex
+  declarations: SymbolIndex,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetText> {
   bind_outcome(
     o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
@@ -1284,7 +1362,7 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
                   tree: tree,
                   declarations: declarations,
                   handle_transform: fn(a, b, t) {
-                    project_nested_node_with_facts(arrow: a, node: b, target: t, tree: tree, declarations: declarations, patterns: arm_patterns)
+                    project_nested_node_with_facts(arrow: a, node: b, target: t, tree: tree, declarations: declarations, patterns: arm_patterns, resolved_declarations: resolved_declarations)
                   }
                 ),
                 f: fn(expr) {

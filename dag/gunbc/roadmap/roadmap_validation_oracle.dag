@@ -2,6 +2,10 @@ module gunbc.roadmap.roadmap_validation_oracle
 
 import std.types { String, NonEmptyStr, Bool, Int, List, FilePath }
 import std.algebra { trim }
+import std.list { first_duplicate_by_key }
+import gunbc.compute.test_selection { module_path_of, test_declaration_names }
+import gunbc.source_layout { layout_module_storage_path }
+import gunbc.roadmap.roadmap_review_criteria { imported_module_names_from_source, ImportsOf, ImportsUnread }
 import std.content_hash {
   ContentHash,
   Fnv1a64Structural,
@@ -106,6 +110,7 @@ type OracleObservation
   = OracleFound {
       oracle: ValidationOracleRef,
       identity: Fnv1a64Structural,
+      members: List<NonEmptyStr>,
     }
   | OracleMissing {
       oracle: ValidationOracleRef,
@@ -122,29 +127,11 @@ type OracleObservation
 
 data validation_oracle_test_module_prefixes: List<String> = ["test.", "v2.test."]
 
-fn validation_oracle_import_target(line: String) -> String {
-  if !starts_with(s: line, prefix: "import ") {
-    ""
-  } else {
-    let rest = substring(s: line, start: 7, end: string_length(s: line))
-    match split(s: rest, delimiter: " ") |> first {
-      Present { value: head } => head
-      Absent => ""
-    }
-  }
-}
-
 fn validation_oracle_import_is_oracle_side(module_path: String) -> Bool {
   any(
     validation_oracle_test_module_prefixes,
     prefix => starts_with(s: module_path, prefix: prefix),
   )
-}
-
-fn validation_oracle_unpinned_dependencies(source: String) -> List<String> {
-  split(s: source, delimiter: "\n")
-    |> map(line => validation_oracle_import_target(line: line))
-    |> filter(m => validation_oracle_import_is_oracle_side(module_path: m))
 }
 
 data validation_oracle_identity_tag: NonEmptyStr = "gunbc.validation-oracle/v1"
@@ -164,7 +151,7 @@ fn validation_oracle_declaration_line_matches(
   line: String,
   function: NonEmptyStr,
 ) -> Bool {
-  any(
+  starts_with(s: line, prefix: join(["test data ", function as String, ":"], "")) || any(
     validation_oracle_declaration_keywords,
     keyword => starts_with(
       s: line,
@@ -189,11 +176,84 @@ fn validation_oracle_declaration_count(
   ))
 }
 
+type OracleInputs {
+  paths: List<String>
+  identity: Fnv1a64Structural
+  unpinned: List<String>
+}
+
+fn oracle_input_missing(inputs: OracleInputs, name: String) -> OracleInputs {
+  OracleInputs { paths: inputs.paths, identity: inputs.identity, unpinned: concat(inputs.unpinned, [name]) }
+}
+
+fn pin_oracle_helper(
+  name: String,
+  path: String,
+  inputs: OracleInputs,
+  read: fn(String) -> FilesystemReadOutcome,
+) -> OracleInputs {
+  if any(inputs.paths, seen => seen == path) { inputs }
+  else {
+    match read(path) {
+      FilesystemReadRefused { error: _ } => oracle_input_missing(inputs: inputs, name: name)
+      FilesystemReadSucceeded { content } => match module_path_of(content: content) {
+        Absent => oracle_input_missing(inputs: inputs, name: name)
+        Present { value: declared } =>
+          if declared != name { oracle_input_missing(inputs: inputs, name: name) }
+          else {
+            let next = OracleInputs {
+              paths: concat(inputs.paths, [path]),
+              identity: content_hash_combine_structural(
+                left: inputs.identity,
+                right: content_hash_tagged_structural(
+                  tag: path as NonEmptyStr,
+                  payload: validation_oracle_source_identity(source: content),
+                ),
+              ),
+              unpinned: inputs.unpinned,
+            }
+            pin_oracle_imports(path: path, source: content, inputs: next, read: read)
+          }
+      }
+    }
+  }
+}
+
+fn pin_oracle_imports(
+  path: String,
+  source: String,
+  inputs: OracleInputs,
+  read: fn(String) -> FilesystemReadOutcome,
+) -> OracleInputs {
+  match imported_module_names_from_source(file: path, source: source) {
+    ImportsUnread { cause: _ } => oracle_input_missing(inputs: inputs, name: path)
+    ImportsOf { modules } => fold(modules, init: inputs, f: fn(acc, name) {
+      if !validation_oracle_import_is_oracle_side(module_path: name) { acc }
+      else {
+        match layout_module_storage_path(module: name) {
+          Absent => oracle_input_missing(inputs: acc, name: name)
+          Present { value: helper } => pin_oracle_helper(name: name, path: helper, inputs: acc, read: read)
+        }
+      }
+    })
+  }
+}
+
 fn validation_oracle_observe_from_source(
   oracle: ValidationOracleRef,
   source_read: FilesystemReadOutcome,
 ) -> OracleObservation {
-  match source_read {
+  validation_oracle_observe_in_tree(oracle: oracle, read: fn(path) {
+    if path == (oracle.entry as String) { source_read }
+    else { FilesystemReadRefused { error: path } }
+  })
+}
+
+fn validation_oracle_observe_in_tree(
+  oracle: ValidationOracleRef,
+  read: fn(String) -> FilesystemReadOutcome,
+) -> OracleObservation {
+  match read(oracle.entry as String) {
     FilesystemReadRefused { error } =>
       OracleMissing {
         oracle: oracle,
@@ -205,10 +265,17 @@ fn validation_oracle_observe_from_source(
         ], ""),
       }
     FilesystemReadSucceeded { content: source } => {
-      let declarations = validation_oracle_declaration_count(
-        source: source,
-        function: oracle.function,
-      )
+      let whole = (oracle.function as String) == "all"
+      let names = if whole { test_declaration_names(content: source) } else { [] }
+      let declarations = if whole { count(names) } else {
+        validation_oracle_declaration_count(source: source, function: oracle.function)
+      }
+      let ambiguous = if whole {
+        match first_duplicate_by_key(xs: concat(["all"], names), key: name => name) {
+          Present { value: _ } => true
+          Absent => false
+        }
+      } else { declarations > 1 }
       if declarations == 0 {
         OracleMissing {
           oracle: oracle,
@@ -216,25 +283,35 @@ fn validation_oracle_observe_from_source(
             "validation oracle source at ",
             oracle.entry as String,
             " declares no ",
-            oracle.function as String,
+            if whole { "marked tests" } else { oracle.function as String },
           ], ""),
         }
-      } else if declarations > 1 {
+      } else if ambiguous {
         OracleAmbiguous {
           oracle: oracle,
           declaration_count: declarations,
         }
       } else {
-        let unpinned = validation_oracle_unpinned_dependencies(source: source)
-        if count(unpinned) > 0 {
+        let inputs = pin_oracle_imports(
+          path: oracle.entry as String,
+          source: source,
+          inputs: OracleInputs {
+            paths: [oracle.entry as String],
+            identity: validation_oracle_source_identity(source: source),
+            unpinned: [],
+          },
+          read: read,
+        )
+        if count(inputs.unpinned) > 0 {
           OracleDependsOnUnpinnedOracle {
             oracle: oracle,
-            imports: unpinned,
+            imports: inputs.unpinned,
           }
         } else {
           OracleFound {
             oracle: oracle,
-            identity: validation_oracle_source_identity(source: source),
+            identity: inputs.identity,
+            members: map(names, name => name as NonEmptyStr),
           }
         }
       }
@@ -304,7 +381,7 @@ fn validation_oracle_observation_identity(
   observation: OracleObservation,
 ) -> Fnv1a64Structural? {
   match observation {
-    OracleFound { oracle: _, identity } => Present { value: identity }
+    OracleFound { oracle: _, identity, members: _ } => Present { value: identity }
     OracleMissing { oracle: _, detail: _ } => none
     OracleAmbiguous { oracle: _, declaration_count: _ } => none
     OracleDependsOnUnpinnedOracle { oracle: _, imports: _ } => none
@@ -315,7 +392,7 @@ fn validation_oracle_observation_ref(
   observation: OracleObservation,
 ) -> ValidationOracleRef {
   match observation {
-    OracleFound { oracle, identity: _ } => oracle
+    OracleFound { oracle, identity: _, members: _ } => oracle
     OracleMissing { oracle, detail: _ } => oracle
     OracleAmbiguous { oracle, declaration_count: _ } => oracle
     OracleDependsOnUnpinnedOracle { oracle, imports: _ } => oracle
@@ -326,6 +403,33 @@ fn validation_oracle_refs(
   observations: List<OracleObservation>,
 ) -> List<ValidationOracleRef> {
   map(observations, o => validation_oracle_observation_ref(observation: o))
+}
+
+fn validations_for_observed_modules(
+  validations: List<ValidationOperation>,
+  observations: List<OracleObservation>,
+) -> List<ValidationOperation>? {
+  fold(validations, init: Present { value: [] as List<ValidationOperation> }, f: (acc, op) => match acc {
+    Absent => none
+    Present { value: prior } => match op {
+      GunbcClaimValidation { entry, function } =>
+        if (function as String) != "all" { Present { value: concat(prior, [op]) } }
+        else {
+          let modules = filter(observations, row => match row {
+            OracleFound { oracle, members, identity: _ } =>
+              oracle.entry == entry && oracle.function == function && count(members) > 0
+            _ => false
+          })
+          match modules.first() {
+            Present { value: OracleFound { members, oracle: _, identity: _ } } =>
+              if count(modules) != 1 { none }
+              else { Present { value: concat(prior, map(members, name => GunbcClaimValidation { entry: entry, function: name })) } }
+            _ => none
+          }
+        }
+      _ => Present { value: concat(prior, [op]) }
+    }
+  })
 }
 
 fn validation_oracle_first_incomplete(
@@ -434,7 +538,7 @@ fn validation_oracle_incomplete_cause(
   observation: OracleObservation,
 ) -> ValidationRefusalCause {
   match observation {
-    OracleFound { oracle: _, identity: _ } =>
+    OracleFound { oracle: _, identity: _, members: _ } =>
       ValidationPinReceiptUnreadable {
         detail: "a found oracle is not an incomplete observation; this arm is unreachable by construction of validation_oracle_set_observe",
       }
@@ -1495,7 +1599,7 @@ fn validation_oracle_observation_json(
   observation: OracleObservation,
 ) -> JsonValue {
   match observation {
-    OracleFound { oracle, identity } =>
+    OracleFound { oracle, identity, members: _ } =>
       json_object(members: [
         json_kv(key: "entry", value: json_string(s: oracle.entry as String)),
         json_kv(key: "function", value: json_string(s: oracle.function as String)),
