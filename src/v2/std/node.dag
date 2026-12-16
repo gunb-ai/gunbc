@@ -2,7 +2,7 @@ module v2.std.node
 
 import v2.std.compilers.lowered_shape { LoweredShape }
 import std.types { List }
-import std.algebra { Cons, Empty, FreeMonoid, Ordering, TotalOrder, string_compare_canonical, zip_eq, fold_list_right, list_snoc_item, collection_concat_shape, collection_count_shape, collection_map_shape, list_sort_by_key }
+import std.algebra { Cons, Empty, FreeMonoid, Ordering, TotalOrder, string_compare_canonical, zip_eq, fold_list_right, list_reverse, list_snoc_item, collection_concat_shape, collection_count_shape, collection_map_shape, list_sort_by_key }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.occurrence_identity {
   NodeOccurrenceIdentity,
@@ -704,14 +704,47 @@ fn fold_node<R>(n: Node, algebra: NodeFold<R>) -> R {
   })
 }
 
+// THE ONE FLATTENING OF A TREE, IN PRE-ORDER: the node, then each child's subtree in edge order. Some callers take
+// the FIRST match, so the order is part of the contract and not a side effect.
+//
+// WHAT IT WAS: the same fold_node with a step that JOINED LISTS -- `step: fn(acc, _edge, sub) { concat(acc, sub) }`.
+// `fold_node` is bottom-up, so at that step `sub` is a child's FINISHED list and `acc` is everything already
+// flattened to its left. Joining them is not free: the interpreter's list concat copies the members of BOTH sides
+// into a new list -- what it books in `list_concat_items_copied` as `a_copied + b_copied` (v1_interpreter,
+// method_call.concat, whose carrier decision is `value_to_list_carrier`) -- and the two operands here are the whole
+// accumulator and the whole child list. So the list a node finished was
+// copied item by item again at its parent, again at its grandparent, and again at every ancestor up to the root:
+// Theta(nodes x depth) item copies, and Theta(n^2) on a deep tree -- which is the shape of a module's parse tree.
+// v2.compiler.normalize normalize_census flattens a whole parse tree once per module (to capture imports and the
+// declared type kinds), so answering one question about one file's declaration surface cost the square of its size.
+// THE CONSTRUCT THAT IS GONE IS THAT JOIN.
+//
+// WHAT IT IS: ONE accumulator, the `acc` list, threaded through the whole traversal by node_subtree_preorder below:
+// a node is put on it once (one cons) and its children are walked with the acc it left behind, in edge order, so no
+// finished list is ever joined to another and every node is touched a constant number of times -- depth included.
+// The cons-builds-backwards fact is used once, at the top: `acc` holds the pre-order backwards, so the single
+// list_reverse here is the only other structural step, and it runs once over n items.
+//
+// THE TRAVERSAL IS WRITTEN DIRECTLY, not as a fold_node algebra, because fold_node's contract cannot carry a
+// threaded accumulator: its `step` is handed a child's FINISHED result, which is exactly the join this function
+// exists to stop paying. fold_node's contract is unchanged and its other users are untouched.
+//
+// THE OTHER LEGAL SHAPE WAS TRIED AND REJECTED BY EXECUTION, not by taste: the same fold_node with a difference list
+// as its accumulator -- each node a closure from "the tail still to come" to the list with this subtree in front of
+// it, composed per node, applied once at the root -- is also join-free, but it holds two closures per node alive
+// until the root applies them. On the claim route that took the program fill from 1 minute 45 seconds to 26 minutes
+// at 11.6 GB RSS. A traversal that pays for its own shape has not removed the multiplication, only moved it.
 fn node_subtree_nodes(root: Node) -> List<Node> {
-  fold_node(
-    n: root,
-    algebra: NodeFold {
-      init: fn(self) { [self] },
-      step: fn(acc, _edge, sub) { concat(acc, sub) }
-    }
-  )
+  list_reverse(xs: node_subtree_preorder(n: root, acc: Empty))
+}
+
+// THE TRAVERSAL: `acc` is the flattening so far, held BACKWARDS. The only function that walks a tree for this
+// answer, reached only from node_subtree_nodes above: the same recursion depth the fold_node it replaced walked, one
+// cons per node, and no list ever joined.
+fn node_subtree_preorder(n: Node, acc: List<Node>) -> List<Node> {
+  fold(n.children, init: Cons { head: n, tail: acc }, f: fn(grown, e) {
+    node_subtree_preorder(n: e.target, acc: grown)
+  })
 }
 
 fn node_subtree_count(n: Node) -> Int {

@@ -1,0 +1,153 @@
+module test.claim.node_subtree_flatten_order_witness
+
+// THE ORDER CONTRACT OF THE ONE FLATTENING OF A TREE (v2.std.node node_subtree_nodes). Some of its consumers take
+// the FIRST match in the flattened list (v2.compiler.normalize normalize_census captures imports and declared type
+// kinds from it; test.claim.parse_test_alias_decl_carry asks it whether a member is named anywhere), so the ANSWER
+// AND THE ORDER ARE BOTH THE CONTRACT. The function was repaired from a fold that joined a finished child list into
+// its left accumulator with std.algebra list_append -- an item-by-item copy at every ancestor, quadratic in a deep
+// tree -- to a threaded pending-list fold with no join at all. These controls are what licenses that swap: the
+// sequence below is written out by hand, node by node, and a claim that would also pass on a rotated or reversed
+// order would license nothing.
+
+import std.algebra { fold_list, string_contains }
+import std.process { ExitFailure, ExitSuccess, ProcessExit }
+import std.types { Bool, List, String }
+import v2.std.node {
+  Atom,
+  Authored,
+  Edge,
+  Node,
+  NotADeclaration,
+  Symbol,
+  TypeNode,
+  node_subtree_nodes,
+  node_synthetic,
+  symbol_lexeme
+}
+
+// THE HAND WRITTEN EXPECTATION: root, then each child's whole subtree in edge order. Authored below -- four levels
+// deep (the depth is the case the old join multiplied: a node's finished list was copied again at every ancestor),
+// with two siblings at the second level AND two siblings at the third, in both branches.
+data nsf_expected_trace: String = "nsf_root;nsf_left;nsf_left_first;nsf_left_first_only;nsf_left_second;nsf_right;nsf_right_first;nsf_right_second;"
+
+fn nsf_leaf(identity: Symbol) -> Node {
+  node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
+}
+
+fn nsf_edge(name: Symbol, target: Node) -> Edge {
+  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+}
+
+// THE AUTHORED TREE.
+//   nsf_root
+//     nsf_left
+//       nsf_left_first
+//         nsf_left_first_only
+//       nsf_left_second
+//     nsf_right
+//       nsf_right_first
+//       nsf_right_second
+fn nsf_tree() -> Node {
+  node_synthetic(
+    kind: TypeNode { connective: Atom { identity: ^nsf_root } },
+    children: [
+      nsf_edge(
+        name: ^left,
+        target: node_synthetic(
+          kind: TypeNode { connective: Atom { identity: ^nsf_left } },
+          children: [
+            nsf_edge(
+              name: ^first,
+              target: node_synthetic(
+                kind: TypeNode { connective: Atom { identity: ^nsf_left_first } },
+                children: [nsf_edge(name: ^only, target: nsf_leaf(identity: ^nsf_left_first_only))]
+              )
+            ),
+            nsf_edge(name: ^second, target: nsf_leaf(identity: ^nsf_left_second))
+          ]
+        )
+      ),
+      nsf_edge(
+        name: ^right,
+        target: node_synthetic(
+          kind: TypeNode { connective: Atom { identity: ^nsf_right } },
+          children: [
+            nsf_edge(name: ^first, target: nsf_leaf(identity: ^nsf_right_first)),
+            nsf_edge(name: ^second, target: nsf_leaf(identity: ^nsf_right_second))
+          ]
+        )
+      )
+    ]
+  )
+}
+
+// THE FLATTENING, AS A TRACE THE CLAIM CAN COMPLAIN ABOUT BY NAME: one `;`-separated spelling per node, in the
+// order the flattening answered. The separator keeps a rotation from hiding inside a concatenation, and the count
+// of separators is the count of nodes, so a lost or duplicated node changes the trace too.
+fn nsf_trace(nodes: List<Node>) -> String {
+  fold_list(
+    xs: nodes,
+    empty: "",
+    cons: fn(acc, n) {
+      concat(acc, concat(nsf_identity_text(node: n), ";"))
+    }
+  )
+}
+
+fn nsf_identity_text(node: Node) -> String {
+  match node.kind {
+    TypeNode { connective: Atom { identity: identity } } => symbol_lexeme(sym: identity)
+    _ => "nsf_NOT_AN_ATOM"
+  }
+}
+
+// THE CLAIM: the flattening answers the hand-written pre-order, exactly.
+test fn node_subtree_nodes_flattens_the_authored_tree_in_pre_order() -> ProcessExit {
+  let trace = nsf_trace(nodes: node_subtree_nodes(root: nsf_tree()))
+  if trace == nsf_expected_trace {
+    ExitSuccess
+  } else {
+    ExitFailure { code: 1, reason: concat("flatten order: expected ", concat(nsf_expected_trace, concat(" got ", trace))) }
+  }
+}
+
+// THE SAME CLAIM'S RED CONTROLS, EXECUTED. The comparison above only licenses the order if it REFUSES the two
+// orders that keep every node and change only the sequence: the rotation that swaps the two second-level siblings,
+// and the reversal. Both are compared with the very same function, and both must come out unequal -- if either read
+// equal, the claim above would be counting nodes, not their order, and these two would go red.
+fn nsf_matches(trace: String, expected: String) -> Bool {
+  trace == expected
+}
+
+test fn node_subtree_order_comparison_refuses_a_rotated_expectation() -> ProcessExit {
+  let trace = nsf_trace(nodes: node_subtree_nodes(root: nsf_tree()))
+  let rotated = "nsf_root;nsf_right;nsf_right_first;nsf_right_second;nsf_left;nsf_left_first;nsf_left_first_only;nsf_left_second;"
+  if nsf_matches(trace: trace, expected: rotated) {
+    ExitFailure { code: 1, reason: "the order comparison accepted a rotation of the sibling subtrees" }
+  } else {
+    ExitSuccess
+  }
+}
+
+test fn node_subtree_order_comparison_refuses_a_reversed_expectation() -> ProcessExit {
+  let trace = nsf_trace(nodes: node_subtree_nodes(root: nsf_tree()))
+  let reversed = "nsf_right_second;nsf_right_first;nsf_right;nsf_left_second;nsf_left_first_only;nsf_left_first;nsf_left;nsf_root;"
+  if nsf_matches(trace: trace, expected: reversed) {
+    ExitFailure { code: 1, reason: "the order comparison accepted the reversal of the pre-order" }
+  } else {
+    ExitSuccess
+  }
+}
+
+// THE SIBLING ORDER, AT THE DEEPEST PAIR OF SIBLINGS: the deepest subtree is visited whole before its next
+// sibling starts, which is what a pre-order owes and what a per-ancestor join could quietly reorder only if the
+// join had been flipped. Written separately from the trace above so a failure names the level it broke at.
+test fn node_subtree_nodes_visits_the_deepest_subtree_before_its_sibling() -> ProcessExit {
+  let trace = nsf_trace(nodes: node_subtree_nodes(root: nsf_tree()))
+  let expected = "nsf_left_first;nsf_left_first_only;nsf_left_second;"
+  if string_contains(s: trace, pattern: expected) {
+    ExitSuccess
+  } else {
+    ExitFailure { code: 1, reason: concat("the deepest sibling pair is not contiguous in the flattening: ", trace) }
+  }
+}

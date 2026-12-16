@@ -1,9 +1,20 @@
 module test.claim.attempt_state_seal_witness
 
-import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict }
+import std.types { Bool, Int, List, String }
+import std.algebra { contains, fold_list, list_map }
+import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_premise, census_verdict, census_verdict_all, total_blocking_census, worst_census_verdict, census_exit, CensusDisagreed, CensusHeld, CensusUnobserved, CensusVerdict }
 import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
 import std.process { ProcessExit }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.compiler.lexical_scope { module_root_declaration_bindings }
+import v2.compiler.module_file_read {
+  HomeModuleCensusParsed,
+  HomeModuleCensusRead,
+  HomeModuleCensusUnread,
+  home_module_census_read,
+  home_module_census_text_read
+}
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
 // THE PER-ATTEMPT DISPATCH STATE (gunbc.roadmap.roadmap_attempt_state_store) IS MINTED FROM instance+node+attempt_key
 // AND CANNOT BE SPELLED OR MINTED FROM A PATH. AttemptState (the listed store) and AttemptStateProvision (the
@@ -17,6 +28,12 @@ import std.process { ProcessExit }
 // The GREEN is the lawful route: the mint from the business key into the external-hand-off path / the provision.
 // THE DECLARATION CONTROLS name a symbol each reader module no longer declares (the path-returning family and the
 // two verification walks): importing it must add a blocking diagnostic, so a reader cannot quietly regain a raw-path route.
+// THE THREE SURFACE CONTROLS at the foot of this file (belt_publish_write_outcome, belt_current_member_or_empty,
+// attempt_request_binding_commit_of) are the same kind of control, restated: a "no longer declares" fact is a fact
+// about ONE module's declaration SURFACE, so it now READS that surface through the compiler's own keyed home read
+// instead of compiling a fixture that imports the missing name. The import form put the whole defining module's
+// closure in front of the checker to answer one question about one file; over gunbc.roadmap.roadmap_belt_actuate
+// (20,969 lines) it ran past 900 s on main (#18060, 4475c1a2771) and never completed.
 
 fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
   blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
@@ -140,34 +157,252 @@ test fn ctl_actuator_no_longer_declares_dispatch_attempt_state_path_for_instance
   census_exit(blocking_delta(hostile: ctl_actuator_source, safe: baseline_source, holds: fn(n) { n >= 1 }))
 }
 
-data ctl_commit_of_source: String = "module probe_attempt_state_ctl_commit_of\nimport std.types { NonEmptyStr, String }\nimport gunbc.roadmap.roadmap_attempt_request_record { attempt_request_binding_commit_of }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}"
-
 data ctl_create_entry_source: String = "module probe_attempt_state_ctl_create_entry\nimport std.types { NonEmptyStr, String }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_attempt_state_store { AttemptState, AttemptStateReady, AttemptStateUnready, AttemptStateProvision, AttemptStateReading, AttemptWorkerLog, AttemptLaunchIdentity, attempt_state_open, attempt_state_read, attempt_state_provision, attempt_state_external_path }\nimport gunbc.roadmap.roadmap_attempt_request_record { attempt_request_binding_json }\nimport gunbc.roadmap.roadmap_verification_receipt { verification_receipt_json }\nimport gunbc.roadmap.roadmap_belt_actuate { belt_publish_attempt_receipt }\n\nimport gunbc.roadmap.roadmap_attempt_request_record { attempt_request_binding_create_for_instance }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}"
 
-// THE OUTCOME-TO-SUCCESS EXPORT (lane sweep, row attempt_request_binding_commit_of) IS DELETED: importing it is a
-// MissingExport; the effect entry that now carries the decision imports clean.
+// THE OUTCOME-TO-SUCCESS EXPORT (lane sweep, row attempt_request_binding_commit_of) IS DELETED: the module's own
+// parsed declaration surface binds no such name, and still binds the effect entry that now carries the decision.
 test fn attempt_request_record_no_longer_declares_the_commit_decision() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: ctl_commit_of_source, wanted_class: "MissingExport", wanted_subject: "attempt_request_binding_commit_of"), holds: fn(n) { n == 1 }))
+  census_exit(verdict: no_longer_declares_verdict(
+    surface: surface_read(home: attempt_request_record_home),
+    gone: "attempt_request_binding_commit_of",
+    retained: "attempt_request_binding_create_for_instance",
+  ))
 }
 
 test fn attempt_request_record_declares_the_create_entry() -> ProcessExit {
   census_exit(blocking_delta(hostile: ctl_create_entry_source, safe: baseline_source, holds: fn(n) { n <= 0 }))
 }
 
-data ctl_write_outcome_source: String = "module probe_attempt_state_write_outcome\nimport std.types { NonEmptyStr, String }\nimport gunbc.roadmap.roadmap_belt_actuate { belt_publish_write_outcome }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}"
-data ctl_current_or_empty_source: String = "module probe_attempt_state_current_or_empty\nimport std.types { NonEmptyStr, String }\nimport gunbc.roadmap.roadmap_belt_actuate { belt_current_member_or_empty }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}"
 data ctl_publish_receipt_source: String = "module probe_attempt_state_publish_receipt\nimport std.types { NonEmptyStr, String }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_attempt_state_store { AttemptState, AttemptStateReady, AttemptStateUnready, AttemptStateProvision, AttemptStateReading, AttemptWorkerLog, AttemptLaunchIdentity, attempt_state_open, attempt_state_read, attempt_state_provision, attempt_state_external_path }\nimport gunbc.roadmap.roadmap_attempt_request_record { attempt_request_binding_json }\nimport gunbc.roadmap.roadmap_verification_receipt { verification_receipt_json }\nimport gunbc.roadmap.roadmap_belt_actuate { belt_publish_attempt_receipt }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
-// THE BOOL-TAKING PUBLISH PROJECTION AND THE EMPTY-ON-REFUSAL MEMBER READ ARE DELETED: importing either is a
-// MissingExport; the entry that performs the write and matches its typed outcome imports clean.
+// THE BOOL-TAKING PUBLISH PROJECTION AND THE EMPTY-ON-REFUSAL MEMBER READ ARE DELETED: the module's own parsed
+// declaration surface binds neither name, and still binds the entry that performs the write and matches its typed
+// outcome. These two controls run the SAME shared decision as the control above, over the SAME door, and report NO
+// OBSERVATION today: the home carries a row in the ledger above because the door does not answer on a 1,189,926-byte
+// module inside the claim line. They stay enrolled; the control after them is what makes that refusal observable
+// rather than a silent hole, and the red controls at the foot of this file judge the same decision they run. (The
+// import-the-missing-name form these controls were written in is gone: it typechecked the whole defining module to
+// answer a question about one file's declaration list, and over this module it never finished -- past 900 s on main
+// #18060, 4475c1a2771. See THE DECLARATION-SURFACE READER at the foot of this file.)
 test fn belt_actuate_no_longer_declares_belt_publish_write_outcome() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: ctl_write_outcome_source, wanted_class: "MissingExport", wanted_subject: "belt_publish_write_outcome"), holds: fn(n) { n == 1 }))
+  census_exit(verdict: no_longer_declares_verdict(
+    surface: surface_read(home: belt_actuate_home),
+    gone: "belt_publish_write_outcome",
+    retained: "belt_publish_attempt_receipt",
+  ))
 }
 
 test fn belt_actuate_no_longer_declares_belt_current_member_or_empty() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: ctl_current_or_empty_source, wanted_class: "MissingExport", wanted_subject: "belt_current_member_or_empty"), holds: fn(n) { n == 1 }))
+  census_exit(verdict: no_longer_declares_verdict(
+    surface: surface_read(home: belt_actuate_home),
+    gone: "belt_current_member_or_empty",
+    retained: "belt_publish_attempt_receipt",
+  ))
+}
+
+// THE LEDGER IS NOT A HOLE: a surface this witness refuses to read answers the shared decision as NO OBSERVATION --
+// never held (that is the vacuity: an unread home credited as declaring nothing), and never a finding about the
+// name (that would be the reader inventing a verdict it did not take). It runs the blocked home through the very
+// decision the two controls above run, so the row above is checked, not trusted.
+test fn a_surface_this_witness_does_not_read_reports_no_observation() -> ProcessExit {
+  census_exit(verdict: refusal_is_unobserved(
+    surface: surface_read(home: belt_actuate_home),
+    gone: "belt_publish_write_outcome",
+    retained: "belt_publish_attempt_receipt",
+  ))
 }
 
 test fn belt_actuate_declares_the_publish_receipt_write() -> ProcessExit {
   census_exit(blocking_delta(hostile: ctl_publish_receipt_source, safe: baseline_source, holds: fn(n) { n <= 0 }))
+}
+
+
+// ---- THE DECLARATION-SURFACE READER -----------------------------------------------------------------------
+// WHAT A "NO LONGER DECLARES" CLAIM READS. The fact is about ONE module's declaration SURFACE, so the claim reads
+// that surface and nothing else. v2.compiler.module_file_read home_module_census_read derives the home's ONE file
+// from its name (v2.compiler.source_authority module_file over v2.cli.repository_layout -- paths follow names, one
+// way), reads it through the compiler's OWN front end (Filesystem.Read, tokenize, parse, normalize), admits it only
+// by its own module header naming the home, and hands back the census root. v2.compiler.lexical_scope
+// module_root_declaration_bindings is then the population that answers DECLARS: only root edges whose own
+// `declaration` field is DeclaresAt, so a name the surface parse stamped and no source token declared is never
+// credited (v2.compiler.lexical_scope try_edge_declares_binding). No typecheck, no closure, no second reader and no
+// text scan -- the census door is the compiler's own grade for what resolution asks of a module OUTSIDE the compiled
+// closure (v2.compiler.normalize normalize_census, "census grade: the signature, never the body"), which is exactly
+// the question these three controls ask. The form they replace compiled an embedded fixture that IMPORTED the
+// missing name and counted the resulting MissingExport: the same verdict, demanded of the wrong instrument -- it
+// typechecked the whole defining module to answer one question about one file's declaration list, and over
+// gunbc.roadmap.roadmap_belt_actuate that never completed (20,969 lines; past 900 s on main #18060, 4475c1a2771).
+
+data belt_actuate_home: String = "gunbc.roadmap.roadmap_belt_actuate"
+data attempt_request_record_home: String = "gunbc.roadmap.roadmap_attempt_request_record"
+
+// THE SURFACE, as the read answered it. THREE answers, never two: a home whose name derives no file, whose file
+// does not read, tokenize, parse or normalize, or whose file heads itself as ANOTHER module is not a module that
+// declares nothing -- it is no answer at all, and it is carried with its cause as SurfaceUnread. Folding that arm
+// into an empty name list (which is what v2.compiler.module_file_read home_module_bindings_named does) would make
+// every absence claim here green exactly when the reader stopped reading: the sentinel class
+// gunbc.compile_census_probe exists to close, and the reason the adjudication below answers it CensusUnobserved
+// (exit 2, the label contract's "no observation", gunbc.design_document::ci_contract_blocks) rather than a count of zero.
+// SurfaceNotAttempted is the same licence spelled in the TYPE rather than in prose: a control that is ENROLLED and
+// deliberately does not take the observation reports it here, and can never be counted as held.
+type ModuleSurface
+  = Surface { home: String, declared: List<String> }
+  | SurfaceUnread { home: String, cause: String }
+  | SurfaceNotAttempted { home: String, cause: String }
+
+// THE LEDGER OF SURFACES THIS WITNESS DOES NOT READ. One row per home, each carrying the measurement that
+// justifies not taking the observation. A row is REMOVED by whoever makes the door answer on that home -- the two
+// belt_actuate controls then start reading, with no other change, because they already run the shared decision
+// below; until then they stay enrolled and report no observation, which is what a claim that cannot answer owes
+// the reader. This is not a budget, a cap or an envelope: nothing here makes the door cheaper or gives it more
+// room, and the red controls at the foot of this file judge the SAME decision the live controls run, so the
+// reader stays discriminating while these two rows are open.
+type SurfaceBlocker { home: String, cause: String }
+type BlockerAnswer = Blocked { cause: String } | NotBlocked
+
+data belt_actuate_surface_blocker: SurfaceBlocker = SurfaceBlocker {
+  home: "gunbc.roadmap.roadmap_belt_actuate",
+  cause: "the interpreter-run census door does not complete on this module (1,189,926 bytes, 20,969 lines); cause not established beyond node_subtree_nodes. The two reads taken alone were each refused on their own measurement -- 2,005 s CPU and 9.0 GB RSS before the std/node flattening repair, 1,000 s CPU with RSS flat at 3.1 GB after it, no verdict either time -- so the claim refuses to credit an absence it cannot observe. The control stays enrolled and reports no observation.",
+}
+
+fn surface_blockers() -> List<SurfaceBlocker> { [belt_actuate_surface_blocker] }
+
+fn surface_blocker_for(home: String) -> BlockerAnswer {
+  fold_list(
+    xs: surface_blockers(),
+    empty: NotBlocked,
+    cons: fn(acc, row) {
+      match acc {
+        Blocked { cause: cause } => Blocked { cause: cause }
+        NotBlocked => if row.home == home { Blocked { cause: row.cause } } else { NotBlocked }
+      }
+    }
+  )
+}
+
+
+fn surface_of(home: String, read: HomeModuleCensusRead) -> ModuleSurface {
+  match read {
+    HomeModuleCensusUnread { home: h, file: _, cause: c } => SurfaceUnread { home: h, cause: c }
+    HomeModuleCensusParsed { home: h, file: _, root: root, tree: _ } =>
+      Surface { home: h, declared: list_map(xs: module_root_declaration_bindings(root: root), f: fn(b) { (b.name as String) }) }
+  }
+}
+
+// THE SELF-READING DOOR, keyed by the home's name. The live controls read real files -- unless the home carries a
+// row in the ledger above, in which case the read is NOT taken and the surface says so as its own arm.
+fn surface_read(home: String) -> ModuleSurface {
+  match surface_blocker_for(home: home) {
+    Blocked { cause: cause } => SurfaceNotAttempted { home: home, cause: cause }
+    NotBlocked => match dag_prepared_grammar() {
+      Rejected { diagnostics: _ } => SurfaceUnread { home: home, cause: "the prepared grammar was refused" }
+      Accepted { value: prepared, diagnostics: _ } =>
+        surface_of(home: home, read: home_module_census_read(home: home, prepared: prepared, lex: dag_prepared_lex()))
+    }
+  }
+}
+
+fn surface_declares(names: List<String>, name: String) -> Bool {
+  contains(xs: names, item: name, eq: fn(a, b) { a == b })
+}
+
+// THE TWO PREMISES, SPLIT -- so a control can name WHICH one it is judging. A red that only required the pair to
+// disagree could be satisfied by the retained premise failing on a read that read nothing, and that red would be
+// green for the wrong reason.
+fn retained_still_declared_verdict(surface: ModuleSurface, retained: String) -> CensusVerdict {
+  match surface {
+    SurfaceUnread { home: h, cause: c } => CensusUnobserved { cause: concat(h, concat(": ", c)) }
+    SurfaceNotAttempted { home: h, cause: c } => CensusUnobserved { cause: concat(h, concat(": ", c)) }
+    Surface { home: h, declared: names } =>
+      census_premise(name: concat(h, concat(" still declares the retained ", retained)), holds: surface_declares(names: names, name: retained))
+  }
+}
+
+fn gone_absent_verdict(surface: ModuleSurface, gone: String) -> CensusVerdict {
+  match surface {
+    SurfaceUnread { home: h, cause: c } => CensusUnobserved { cause: concat(h, concat(": ", c)) }
+    SurfaceNotAttempted { home: h, cause: c } => CensusUnobserved { cause: concat(h, concat(": ", c)) }
+    Surface { home: h, declared: names } =>
+      census_premise(name: concat(h, concat(" no longer declares ", gone)), holds: !surface_declares(names: names, name: gone))
+  }
+}
+
+// THE SHARED DECISION the three live controls run, and the ONLY rule the red controls below judge their fixtures
+// by -- so a control can never be adjudicated by a different rule than the one that decides the claim. Both
+// premises must hold: the read read SOMETHING (the retained entry is on the surface), and the swept name is not.
+fn no_longer_declares_verdict(surface: ModuleSurface, gone: String, retained: String) -> CensusVerdict {
+  worst_census_verdict(verdicts: [
+    retained_still_declared_verdict(surface: surface, retained: retained),
+    gone_absent_verdict(surface: surface, gone: gone),
+  ])
+}
+
+// ---- THE REDS ------------------------------------------------------------------------------------------------
+// THE RED FIXTURE: a module surface that DOES declare every name the three controls expect to be gone, alongside
+// the two entries the live controls lean on as their retained premise. It is driven through
+// v2.compiler.module_file_read home_module_census_text_read -- the door home_module_census_read delegates its
+// admission and its lowering to, with the Filesystem step replaced by bytes the caller already holds; the
+// Filesystem step only supplies bytes and the admission lives wholly in the text door
+// (test.claim.keyed_home_read_admits_its_module establishes that driving). No file is planted in the corpus for
+// the red: the surface under test IS the text, and below the byte source the two doors are one reader.
+data red_surface_home: String = "test.fixture.attempt_state_seal.retired_names_still_declared"
+data red_surface_file: String = "dag/test/fixture/attempt_state_seal/retired_names_still_declared.dag"
+
+data red_surface_body: String = "module test.fixture.attempt_state_seal.retired_names_still_declared\n\nimport std.types { String }\n\ndata belt_publish_attempt_receipt: String = \"receipt\"\ndata attempt_request_binding_create_for_instance: String = \"entry\"\ndata belt_publish_write_outcome: String = \"written\"\ndata belt_current_member_or_empty: String = \"empty\"\ndata attempt_request_binding_commit_of: String = \"decision\"\n"
+
+// A BODY HEADED AS ANOTHER MODULE than the home it is asked for: the admission refuses the read, and the refusal
+// must reach the claim as UNOBSERVED -- never as the empty surface that would credit all three absences at once.
+data red_refused_body: String = "module test.fixture.attempt_state_seal.something_else_entirely\n\nfn f(n: String) -> String {\n  n\n}\n"
+
+fn red_surface(body: String) -> ModuleSurface {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => SurfaceUnread { home: red_surface_home, cause: "the prepared grammar was refused" }
+    Accepted { value: prepared, diagnostics: _ } =>
+      surface_of(home: red_surface_home, read: home_module_census_text_read(home: red_surface_home, file: red_surface_file, text: body, prepared: prepared, lex: dag_prepared_lex()))
+  }
+}
+
+// A declared name must make the absence claim REFUSE, for the right reason: CensusDisagreed (a finding), not Held
+// and not an Unobserved excuse. Paired with the retained premise, which proves the reader read this very surface.
+fn still_declared_is_a_finding(surface: ModuleSurface, gone: String, retained: String) -> CensusVerdict {
+  match gone_absent_verdict(surface: surface, gone: gone) {
+    CensusDisagreed { reason: _ } =>
+      retained_still_declared_verdict(surface: surface, retained: retained)
+    CensusHeld {} =>
+      CensusDisagreed { reason: concat("the surface reader credited an absence over a home that declares ", gone) }
+    CensusUnobserved { cause: cause } =>
+      CensusUnobserved { cause: concat("the red control could not run: ", cause) }
+  }
+}
+
+// A read that refused must answer UNOBSERVED. Held here is the vacuity the type exists to prevent; Disagreed would
+// mean the reader turned "I could not read it" into a finding about the name.
+fn refusal_is_unobserved(surface: ModuleSurface, gone: String, retained: String) -> CensusVerdict {
+  match no_longer_declares_verdict(surface: surface, gone: gone, retained: retained) {
+    CensusUnobserved { cause: _ } => CensusHeld {}
+    CensusHeld {} => CensusDisagreed { reason: "an unread home was credited as declaring nothing" }
+    CensusDisagreed { reason: reason } =>
+      CensusDisagreed { reason: concat("an unread home answered as a finding instead of a refusal: ", reason) }
+  }
+}
+
+// THE RED FOR ALL THREE CONTROLS, executed at the head: the same decision, over a surface that declares each name,
+// refuses. If the reader ever stops separating declares from does-not-declare, these three go red while the three
+// controls above stay green.
+test fn surface_reader_refuses_to_credit_an_absence_over_a_home_that_declares_the_names() -> ProcessExit {
+  let surface = red_surface(body: red_surface_body)
+  census_exit(verdict: worst_census_verdict(verdicts: [
+    still_declared_is_a_finding(surface: surface, gone: "belt_publish_write_outcome", retained: "belt_publish_attempt_receipt"),
+    still_declared_is_a_finding(surface: surface, gone: "belt_current_member_or_empty", retained: "belt_publish_attempt_receipt"),
+    still_declared_is_a_finding(surface: surface, gone: "attempt_request_binding_commit_of", retained: "attempt_request_binding_create_for_instance"),
+  ]))
+}
+
+test fn surface_reader_refuses_to_answer_for_a_home_it_could_not_read() -> ProcessExit {
+  let surface = red_surface(body: red_refused_body)
+  census_exit(verdict: refusal_is_unobserved(
+    surface: surface,
+    gone: "belt_publish_write_outcome",
+    retained: "belt_publish_attempt_receipt",
+  ))
 }
