@@ -1,45 +1,5 @@
 module test.claim.roadmap.roadmap_served_provenance_route_wet_witness
 
-// node://served-roadmap-surfaces-say-what-they-read, leaf L1 (provenance) — THE INHABITANCE CLAIM.
-//
-// WHAT THIS CLAIMS OF THE REAL ROUTE. GET /standings.json, served by gunbc.roadmap.roadmap_serve
-// roadmap_serve_handle_over over serve_standings_response_for_instance, states in its own header fields
-// the age of the snapshot it READ, the source it read, and the acceptance log it folded. Not a
-// supplied-value seam's answer — the route's. The fields must name the bytes that were actually on disk
-// under the instance's receipts directory: the source head, the release identity and the acceptance-log
-// head below are values this claim WRITES with the production writer and then demands back. If the route
-// served a fabricated or absent account, the source head would read `unrecorded` and the hex comparisons
-// would fail. That is what makes the claim discriminate rather than merely execute.
-//
-// WHY WET, AND WHY NOTHING A REAL HOST DEPENDS ON IS TOUCHED (the manager's ruling on this claim,
-// 2026-12-12). The fact under test is an ACCOUNT OF A READ, and the read is the step whose failure modes
-// these fields exist to name: an absent index, an unreadable one, an index whose schema its own reader
-// refuses. Supplying the read at gunbc.roadmap.roadmap_served_observation
-// served_observation_surface_response_for_instance's own supplied-value seam — which is the documented
-// witness interface, and what the twenty-two hermetic claims of
-// test.claim.roadmap.roadmap_served_provenance_witness use to pin every arm — would leave the route
-// uncovered at the one interface that already carries twelve claims, and would leave "the ROUTE carries
-// them" unbacked. So this claim executes it: a claim-made mktemp root, an isolated_dashboard_instance
-// whose root is that directory, the production writer placing the snapshot into it, and the served entry
-// answering from it.
-//
-// NO LIVE PATH AND NO UNIT IS TOUCHED. The instance is isolated_dashboard_instance over
-// shell.Mktemp.DirWithTemplate under /tmp; no /opt path, no srv1 or srv2 root, no unit, no readiness or
-// allocation store. The instance's event carrier is unprovisioned, so the freshness law's event read
-// refuses and the surface answers its honest refusal at 503 — WITH its account attached, which is this
-// leaf's own law (served_provenance_attach marks refusals too). The claim therefore admits 200 or 503 as
-// the status and pins what cannot be admitted: an account that does not name the bytes it read.
-//
-// THE MUTATION THIS GOES RED UNDER: drop served_provenance_attach from the stored-surface fold, or build
-// the source from something other than the read (the fold's source_of_members refuses rather than
-// inventing one, so the field then reads `unrecorded`), or serve the age from render time instead of read
-// time — the observed_at/source-head/release-identity comparisons fail on every one of those.
-//
-// Effects: shell.Mktemp.DirWithTemplate, shell.Mkdir.Parents, Filesystem.Write (the production writer,
-// into the claim's own root), Filesystem.Read and Filesystem.List (the route's own reads of that root,
-// including the carrier probe it refuses), shell.Remove.RecursiveForce. Enrolled on the local-repo wet
-// lane; deliberately NOT added to any CI roster.
-
 import extdeps.shell
 import std.types { String, NonEmptyStr, FilePath }
 import gunbc.deployment_risk { deployment_id }
@@ -68,8 +28,6 @@ import gunbc.roadmap.roadmap_served_observation {
   served_provenance_acceptance_log_field, served_provenance_identity_field,
 }
 
-// ── THE CLAIM'S OWN HOST ──────────────────────────────────────────────────────────────────────────
-// Everything the route reads lives under this one directory, and it is removed at the end.
 data wet_instance_id: String = "served-provenance-route-control"
 data fixture_observed_at: String = "2026-12-01T12:00:00Z"
 data fixture_source_head: String = "0123456789abcdef0123456789abcdef01234567"
@@ -94,10 +52,6 @@ fn wet_instance(root: String) -> HostDashboardInstance {
   )
 }
 
-// ONE surface: the standings body this route reads, and nothing else. The writer's cost scales with what
-// it stores, and storing two surfaces the claim never asks the route about would charge the claim for work
-// the fact under test does not involve. The body is inert — what is under test is the account the route
-// attaches, and that can only come from the index this writes.
 fn wet_snapshot() -> ServedObservationSnapshot {
   ServedObservationSnapshot {
     observed_at: fixture_observed_at,
@@ -134,8 +88,6 @@ fn header_value(headers: List<ServeWireHeader>, name: String) -> String {
   }
 }
 
-// THE INHABITANCE CLAIM. Every assertion below is a fact the route can only state by reading the index
-// this claim wrote at this instance's receipts path.
 test fn the_served_stored_surface_route_carries_the_account_of_the_bytes_it_read() -> Bool {
   let root = fresh_root()
   let instance = wet_instance(root: root)

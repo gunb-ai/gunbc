@@ -1,0 +1,14 @@
+module gunbc.planning.piece.h11ssl_shape_joins_the_cluster
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece.cluster_bringup_on_the_selected_backend { cluster_bringup_on_the_selected_backend }
+
+data h11ssl_shape_joins_the_cluster: Piece = Piece {
+  id: pid(s: "h11ssl-shape-joins-the-cluster"),
+  name: "An H11SSL host installs over PXE unattended with both card families schedulable",
+  produces: [creates(module_path: "test.claim.fleet.h11ssl_cluster_join_receipt_witness")],
+  needs: [cluster_bringup_on_the_selected_backend.id],
+  checks: [
+    owed_tests(module_path: "test.claim.fleet.h11ssl_cluster_join_receipt_witness"),
+  ],
+}

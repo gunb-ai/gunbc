@@ -62,12 +62,6 @@ import std.nat { Nat }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The four-layer separation and the derived per-capability verdict, each law beside the control
-// that reds it. The claims are mostly about what the model REFUSES to say: that an operating system
-// supports something, that a readable sensor is a fit one, that a caller may declare a tap
-// qualified, that a degradation needs no resolvable alternative, and that a synthetic source may
-// stand in for hardware without saying so.
-
 fn a_host(container: ApplicationContainerKind, renderer: RendererKind) -> HostRealization {
   HostRealization {
     platform: ExternalSubjectRef {
@@ -99,11 +93,6 @@ fn a_host(container: ApplicationContainerKind, renderer: RendererKind) -> HostRe
   }
 }
 
-// Container and renderer are independent axes, so every pairing is constructible and none is a
-// variant of website. A native desktop process rendering DOM is the first native architecture worth
-// building; a browser document rendering a WebGPU scene is a realization of the same projection.
-// Fusing the axes would make both unspellable and the product would have silently become a website.
-
 fn witness_container_and_renderer_are_independent_axes() -> Bool {
   let native_dom = a_host(container: NativeDesktopProcess, renderer: DomCssRenderer)
   let browser_gpu = a_host(container: BrowserDocument, renderer: WebGpuRenderer)
@@ -116,10 +105,6 @@ fn witness_container_and_renderer_are_independent_axes() -> Bool {
     && renderer_kind_key(r: mobile_native.renderer) == "native-widget"
 }
 
-// A companion phone still runs its process somewhere. Role and container are orthogonal, so the
-// same container kind carries both roles and a companion input host is expressible without
-// inventing a container for it.
-
 fn witness_host_role_is_orthogonal_to_container() -> Bool {
   let primary = a_host(container: NativeMobileProcess, renderer: NativeWidgetRenderer)
   host_role_key(r: primary.role) == "primary-instrument"
@@ -127,10 +112,6 @@ fn witness_host_role_is_orthogonal_to_container() -> Bool {
     && host_role_key(r: PrimaryInstrument) != host_role_key(r: CompanionInput)
     && container_kind_key(c: BrowserDocument) != container_kind_key(c: EmbeddedWebView)
 }
-
-// Continuity is a capability with independent parts, not a property assigned to a container by
-// type. A shell may make some parts easier to realize; it does not make them different
-// requirements, and a partial continuity is visibly partial.
 
 fn witness_continuity_is_a_capability_not_a_container_property() -> Bool {
   continuity_is_complete(c: InstrumentContinuity {
@@ -146,11 +127,6 @@ fn witness_continuity_is_a_capability_not_a_container_property() -> Bool {
       avoid_cold_start_replay: false,
     })
 }
-
-// The Chrome receipt names Chrome as its product and Chromium as its separately resolved engine.
-// The repository already ruled that a Chromium build is not a Google Chrome identity, and an
-// earlier revision of this fixture reopened exactly that conflation by pointing the container at
-// the Chromium project while carrying Chrome's version string.
 
 fn witness_the_browser_product_is_not_its_engine() -> Bool {
   let h = a_host(container: BrowserDocument, renderer: DomCssRenderer)
@@ -239,12 +215,6 @@ fn signed_verdict_of(s: BindingStreamState) -> String {
   capability_verdict_key(v: derive_capability_verdict(o: a_signed_observation(s: s)))
 }
 
-// THE CENTRAL RED OF THIS FILE, AND IT EXISTS BECAUSE THE EARLIER MODEL FAILED IT. A caller used to
-// be able to author a coproduct arm named qualified and receive a supported verdict, while the
-// function that checked the requirement was never called by the verdict and checked only two of
-// five dimensions. These claims plant a receipt that FAILS on each dimension in turn and assert
-// that none of them qualifies — so a supported verdict is now reachable only through a total check.
-
 fn qualifies(r: SampleReceipt) -> Bool {
   match qualify_tap(r: bob_impulse_requirement_candidate, s: r) {
     TapQualified { receipt } => true
@@ -278,10 +248,6 @@ fn witness_red_latency_above_the_budget_cannot_qualify() -> Bool {
   !qualifies(r: slow)
     && causes_contain(cs: rejection_causes(r: slow), c: LatencyAboveBudget)
 }
-
-// The three dimensions the earlier helper ignored entirely — axes, sample rate and gravity handling
-// — each reject on their own, which is what makes the check total rather than a pair of comparisons
-// wearing a requirement's name.
 
 fn witness_red_too_few_axes_cannot_qualify() -> Bool {
   let flat = SampleReceipt {
@@ -325,11 +291,6 @@ fn witness_red_gravity_left_in_cannot_qualify() -> Bool {
   !qualifies(r: heavy) && causes_contain(cs: rejection_causes(r: heavy), c: GravityNotHandledAsRequired)
 }
 
-// A dimension nobody measured REFUSES rather than passing, which is the whole reason unobserved is
-// distinct from zero. The web route supplies no noise floor and no axis count today, so a web
-// sample receipt cannot qualify a tap on its own — exactly the honest result, and the reason the
-// qualification must run over samples rather than being projected from a stream arm.
-
 fn witness_red_an_unobserved_dimension_refuses_rather_than_passing() -> Bool {
   let partial = SampleReceipt {
     count: 240,
@@ -344,9 +305,6 @@ fn witness_red_an_unobserved_dimension_refuses_rather_than_passing() -> Bool {
   !qualifies(r: partial)
     && causes_contain(cs: rejection_causes(r: partial), c: RequirementDimensionUnobserved)
 }
-
-// A threshold with no negative control is sensitivity, not discrimination: nobody has checked that
-// typing stays below it. An unrun control therefore rejects, and a failed one rejects too.
 
 fn witness_red_a_missing_negative_control_refuses() -> Bool {
   let unrun = SampleReceipt {
@@ -374,11 +332,6 @@ fn witness_red_a_missing_negative_control_refuses() -> Bool {
     && !qualifies(r: failed)
 }
 
-// A signed twin of the candidate requirement, identical in every threshold, differing only in
-// standing. It exists so the two verdicts can be compared on ONE variable: the same receipt against
-// the same numbers reaches supported when the thresholds are signed and
-// qualified-against-provisional when they are not.
-
 data a_signed_requirement: PhysicalImpulseRequirement = PhysicalImpulseRequirement {
   axis_count: 3,
   minimum_sample_rate_hz: 50,
@@ -393,11 +346,6 @@ data a_signed_requirement: PhysicalImpulseRequirement = PhysicalImpulseRequireme
     },
   },
 }
-
-// The seam claim, and it is now a claim about DERIVATION rather than about routing: the stream
-// hands the verdict a raw requirement and a raw receipt, the verdict qualifies them itself, and
-// there is no qualified value anyone could have authored instead. A rejected measurement degrades
-// with its typed causes carried through rather than flattened to a sentence.
 
 fn witness_only_a_derived_qualification_reaches_supported() -> Bool {
   signed_verdict_of(s: TapOutcome { receipt: a_receipt(peak: 3100, latency: 40) }) == "supported"
@@ -426,13 +374,6 @@ fn witness_a_rejected_tap_carries_its_typed_causes() -> Bool {
   }
 }
 
-// The two blocking bypasses this file previously could not see, planted as the RED they need. A
-// negative control whose observed idle peak sits ABOVE the discriminating floor must reject — under
-// the old shape it passed because it was named Passed. And the live candidate requirement, whose
-// own standing says its numbers are unproven, must NOT reach supported no matter how good the
-// measurement is: the same receipt that reaches supported against signed thresholds lands on the
-// provisional arm against unsigned ones, and its key is not the one the durable-claim gate reads.
-
 fn witness_red_a_negative_control_above_the_floor_rejects() -> Bool {
   let noisy = SampleReceipt {
     count: 240,
@@ -458,10 +399,6 @@ fn witness_red_provisional_thresholds_cannot_authorize_support() -> Bool {
          verdict: derive_capability_verdict(o: an_observation(s: TapOutcome { receipt: good })),
        })
 }
-
-data one_requirement_per_observation_note: String = "ONE REQUIREMENT, AND THE SNAPSHOT IS THE ONE THAT DECIDES (review finding, 2026-08-07). The observation used to carry two independently writable requirements — one on the binding, naming what this row is a claim about, and one on the tap outcome, naming what the measurement was taken against — with nothing making them the same requirement. A row whose binding pointed at signed thresholds while its outcome carried provisional ones was constructible and typechecked, and read from the outside as a signed claim.
-
-They are one field now: the binding carries the identity of the requirement declaration and the snapshot of its thresholds at measurement time, and the tap outcome carries only the receipt. The snapshot is what qualification reads, and this control asserts that in both directions — an identity naming the signed declaration does not lift provisional thresholds into support, and an identity naming the candidate does not push a signed measurement down. A label is not a threshold."
 
 fn witness_red_the_snapshot_decides_and_the_identity_does_not() -> Bool {
   let good = a_receipt(peak: 3100, latency: 40)
@@ -512,17 +449,11 @@ fn witness_red_an_unexercised_binding_is_not_a_failure() -> Bool {
          verdict_of(s: NoSamplesObserved { lifecycle: LifecycleActivationUnobserved })
 }
 
-// The two silences stay distinguishable in the neutral layer: an activated sensor that never read
-// is a different key from a stream whose activation was never observed.
-
 fn witness_silence_carries_its_lifecycle() -> Bool {
   binding_stream_key(s: NoSamplesObserved { lifecycle: LifecycleActivated }) !=
       binding_stream_key(s: NoSamplesObserved { lifecycle: LifecycleActivationUnobserved })
     && sample_lifecycle_key(l: LifecycleActivated) == "activated"
 }
-
-// The degradation's alternative is a REFERENCE to the declared synthetic binding, so that an
-// alternative exists is a resolvable fact rather than a sentence asserting one.
 
 fn degraded_alternative_module(s: BindingStreamState) -> String {
   match derive_capability_verdict(o: an_observation(s: s)) {
@@ -565,9 +496,6 @@ fn witness_red_a_reduced_host_cannot_carry_a_durable_support_claim() -> Bool {
     && fold(rows, init: false, f: (acc, r) => acc || capability_verdict_key(v: r.verdict) == "supported")
 }
 
-// The thresholds are audition candidates and say so in the type. They become a signed requirement
-// only after the three auditions run, so a reader cannot mistake reasoning for measurement.
-
 fn witness_the_bob_requirement_is_still_provisional() -> Bool {
   !requirement_is_signed(s: bob_impulse_requirement_candidate.standing)
     && requirement_is_signed(s: RequirementSigned {
@@ -608,10 +536,6 @@ fn witness_red_a_synthetic_impulse_can_never_pass_as_hardware() -> Bool {
          synthetic_tap_impulse(t: SyntheticTapFirm, at_ms: 99999).magnitude_milli_m_per_s2
 }
 
-data coverage_note: String = "Coverage states are obligations, never support claims — not even Implemented, which means the binding exists and can be probed. Both predicates are total and constantly false, so a state asserting support forces an author to write the arm.
-
-TWO AXES, AND THE CONTROL ASSERTS THEY ARE INDEPENDENT (review finding, 2026-08-07). The single coverage state fused two facts — whether the binding is written and whether anything has run against it — and it fused them at exactly the seam where the second was being forged: the implemented arm carried a field called receipt whose value was a reference to a producer function, so a declaration that had never executed read as an execution receipt. The last conjuncts here are what makes the split real rather than cosmetic: a written binding nobody has probed and an unwritten one nobody has probed are different rows, and so are a written binding whose probe was blocked and one whose probe is merely required."
-
 fn a_ref(name: String) -> DeclarationRef {
   DeclarationRef { module_path: "gunbc.capability_binding", decl_name: name, field: WholeDeclaration }
 }
@@ -627,13 +551,6 @@ fn witness_no_coverage_state_is_a_support_claim() -> Bool {
     && witness_the_two_coverage_axes_vary_independently()
     && witness_the_coverage_roster_claims_nothing_it_has_not_earned()
 }
-
-// THREE ROSTER PREDICATES EXISTED AND NOTHING RAN THEM. coverage_targets_asserting_support and
-// deferred_targets_all_name_a_trigger were written to hold the roster honest and had zero executing
-// consumers, which is the specification-without-execution trap in its plainest form: the rule was
-// authored, the corpus was never measured against it, and a row that broke it would have landed
-// green. They execute here, over the live roster rather than over a fixture, together with the
-// receipt rule that is the actual repair for the misnamed field.
 
 fn witness_the_coverage_roster_claims_nothing_it_has_not_earned() -> Bool {
   coverage_targets_asserting_support() == 0

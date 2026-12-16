@@ -4,20 +4,6 @@ import std.types { Int, String }
 import gunbc.compile_census_probe { census_delta_verdict, total_blocking_census, census_exit, CensusVerdict }
 import std.process { ProcessExit }
 
-// A NULLARY CALL OF A CALLABLE-TYPED RECORD FIELD IS TYPED AS ITS APPLICATION
-// (gunbc.recurring_failure_mode a_nullary_callable_field_call_is_typed_as_the_callable). Each probe hands the
-// compiler a self-contained module -- a record with a nullary field `ask: fn() -> ProbeAnswer` and a unary field
-// `ask_with: fn(Int) -> ProbeAnswer` -- and compares its blocking census with a baseline that declares the same
-// items and makes no field call, so the shared declarations cancel (gunbc.compile_diagnostic_census).
-//
-// THE DISCRIMINATING REDS are the admitted cells over a nullary call: the named argument and the let binding
-// (filed as expecting-red probes and inverted, not deleted, when the checker repair landed), and their sibling
-// argument-like positions -- positional argument, return, record-literal field, method argument, list element,
-// an alias-typed field, a field read off the call's result, a nested receiver, and the non-field nullary
-// parameter call. THE CONTROLS bound the repair: the unary call and the nullary scrutinee are admitted as before,
-// and a nullary call still refuses where its application is wrong -- foreign match arms, a foreign codomain, the
-// field passed unapplied (that IS the callable), and a surplus argument.
-
 fn blocking_delta(hostile: String, holds: fn(Int) -> Bool) -> CensusVerdict {
   census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: baseline_source), holds: holds)
 }

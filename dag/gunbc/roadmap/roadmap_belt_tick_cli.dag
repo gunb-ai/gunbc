@@ -117,43 +117,6 @@ import gunbc.roadmap.roadmap_launch_deployment_observe {
 }
 import gunbc.roadmap.roadmap_site_surface_observe { roadmap_site_tree_surface_bundle }
 
-// THE LAUNCH ENTRYPOINT, and the home of every belt entry, because the served observation module
-// imports the belt's observers, so an entry that also writes the observation must sit above both --
-// the import graph's only law is acyclicity (gunbc.design_argument::single_authority).
-//
-// The tick is no longer the scheduled pass that produced the belt's artifacts together (dogfood
-// intervention #6). It is the LAUNCH obligation: admission, spawn, teardown and discovery, then it
-// writes its BeltTickReceipt and queues the instance obligations a moved record makes owed (served
-// observation, result return, metering, dogfood start record), each of which runs in
-// its own unit (belt_instance_obligation_cli) so none can hold another or the launch. EXIT
-// SEMANTICS (operator P0, 2026-08-02, unchanged in kind): exit 0 when the tick COMPLETED, PERSISTED
-// its BeltTickReceipt and handed its instance obligations to their units -- spawn failures, recorded
-// refusals and observe_refused on the spawn pass are counted outcomes, not failures to run. Nonzero
-// when the receipt could not be persisted, when GUNBC_BELT_SPAWN_WORKDIR is missing or empty, or when
-// an instance obligation could not be handed to its unit; each instance obligation's own failure is
-// its own unit's exit (belt_instance_obligation_run), named there.
-// systemd therefore distinguishes 'tick crashed' from
-// 'tick ran, work refused'. The stdout JSON (roadmap-belt-tick/v1) remains the per-tick
-// operational receipt for journald; the persisted BeltTickReceipt is what /workflow.json's
-// producer reads, and the persisted served observation is what the dashboard serves.
-//
-// THE SPAWN ROOT IS SUPPLIED BY WHOEVER INVOKES THE TICK; MAKING IT A LITERAL WAS THE DEFECT.
-// belt_actuate_workdir projects srv1_gunbc_repo_root, so a tick ran `git worktree add` into
-// PRODUCTION's tree whichever deployment invoked it — invisible while nothing ticked on a cadence
-// but once a deployment owns a timer the srv1-lab twin would install a unit that actuates
-// production: the failure gunbc.live_deploy.spec's deployment_service_handler_note records for the
-// serve handler, where every path-level check passes and the process operates as production.
-//
-// It enters through the environment for the same reason the node id does
-// (belt_dispatch_node_cli_note): `gunbc run --function` cannot pass an argument, there is no --arg
-// flag. So the deployment's belt unit sets GUNBC_BELT_SPAWN_WORKDIR to ITS instance's repo root and
-// each instance actuates its own tree.
-//
-// FAIL-CLOSED ON THE CHANNEL, more important here than for a node id: defaulting an absent variable
-// to belt_actuate_workdir would silently restore the exact defect for every caller that forgot it —
-// the absorbing fallback gunbc.design_argument::fail_closed forbids, with production's tree as the thing absorbed. Missing
-// OR empty refuses; shell.Env.Get returns Present-but-empty for an unset var wet, so both fold into
-// one refusal.
 fn belt_run_once_cli() -> ProcessExit {
   match shell.Env.Get(name: belt_spawn_workdir_env_var).value {
     Absent =>
@@ -167,8 +130,6 @@ fn belt_run_once_cli() -> ProcessExit {
   }
 }
 
-// The served observation is taken AFTER the tick's own passes, so the surfaces it publishes reflect
-// the sessions this tick spawned or tore down rather than the state a minute before them.
 fn belt_run_once_cli_in(spawn_workdir: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: spawn_workdir) {
     DashboardInstanceRootUnknown { repo_root: w } =>
@@ -213,10 +174,6 @@ fn belt_run_once_cli_recorded(instance: HostDashboardInstance, t: BeltTickResult
       }
 }
 
-// THE START RECORD'S EXIT. The recorder runs only after the served observation was written (the
-// match at the tick's tail above makes that a dependency, not an ordering of independent lets), so a
-// slow, failing or terminated recorder can no longer freeze the page; a refused start then fails
-// the tick loudly, and the other outcomes leave it successful.
 fn belt_start_record_exit(start: DogfoodStartRecord) -> ProcessExit {
   match start {
     DogfoodStartRefused { reason: r } => exit_failure(reason: join(["dogfood start receipt could not be recorded: ", r], ""))
@@ -226,11 +183,6 @@ fn belt_start_record_exit(start: DogfoodStartRecord) -> ProcessExit {
   }
 }
 
-// AN EVENT-LOG SNAPSHOT THE RESULT RETURN LEFT BEHIND STOPS THE LINE AT THE TICK'S EXIT, pure. The
-// pass's own outcomes are untouched: what was appended stays appended and is reported as it was.
-// The tick is the recurring caller, so a worktree it cannot remove would otherwise accumulate one
-// per tick with nothing saying so; its exit names each one. A tick that already failed keeps its
-// reason and code and gains the leak after it; neither cause replaces the other.
 fn belt_tick_exit_with_snapshot_closes(exit: ProcessExit, closes: List<CarrierSnapshotClose>) -> ProcessExit {
   let unclosed = carrier_snapshot_close_failures(closes: closes)
   if count(unclosed) == 0 {
@@ -244,32 +196,8 @@ fn belt_tick_exit_with_snapshot_closes(exit: ProcessExit, closes: List<CarrierSn
   }
 }
 
-// The SSH attempt label the pairing gate's deployed-tree leg runs under. A named attempt keeps
-// the realized fleet-ssh effect auditable; the label carries no credential.
 data belt_pair_serve_gate_attempt_raw: String = "belt-standings-pair-serve"
 
-// LAB PAIRING GATE: asks whether the running binary and the deployed source tree form a
-// bound pair before the refresh is allowed to serve. Refusal keeps the last good pair
-// serving; the refusal reason names the binding arm (ReleaseMixed or ReleaseBindingUnobserved)
-// that rejected, making the refusal visible through the existing authority.
-//
-// BOTH READINGS ARE READ AT THE HOST THE LOCUS SEALS, NOT AT LOOSE TEXT. The tree leg goes
-// through the canonical observer `observe_deployed_tree_at`, which builds the sealed
-// `DeployedTreeLocus` (host + credential + repo together) -- the same instrument every other
-// consumer uses, never a re-derivation. The release identity is read at that same
-// instance's own serve port. Both readings therefore key off one `instance`, the single
-// admitted host record, so the tree and the running release cannot be joined across hosts.
-// THE ARM IS CHOSEN BY THE MACHINE, NOT BY THE CALLER. The tree leg is about the instance's own host,
-// and this process runs ON that host (the unit's WorkingDirectory is the instance's repo root, resolved
-// from the local spawn workdir). So the local arm is tried FIRST: it is admitted only when the kernel's
-// own hostname joins with the host the instance record names, and it reads the same four git legs over
-// the same builders through the local delivery. Only when that join refuses -- this is not that machine,
-// or its identity cannot be observed -- does the leg go over FleetSsh, where the credential and trust
-// policy mean something. The fallback keeps the refusal text of BOTH arms on EVERY ssh path, because the
-// journal is the only witness of a fold that never wrote: an operator reading "pair unbound" must be
-// able to tell whether the local join refused and the ssh leg then refused for its own reason. The
-// keeping is not decorative: an ssh refusal that reads "no such repository" explains itself only
-// against the fact that this host's own join refused first (review 97601, non-blocking).
 fn belt_pair_serve_gate(instance: HostDashboardInstance) -> LabServePairVerdict {
   match deployed_tree_local_locus_admit(
     host: instance.host_identity as HostIdentity,
@@ -314,10 +242,6 @@ fn belt_pair_serve_gate_over_fleet_ssh(instance: HostDashboardInstance, local_ca
   }
 }
 
-// THE LOCAL CAUSE SURVIVES THE SSH OBSERVATION TOO (review 97601, non-blocking). The ssh-context
-// refusal path composed both texts from the start; this closes the path where the credential prepared
-// fine and the ssh OBSERVATION is what refused -- before this, that verdict carried only the ssh text
-// and the module's own comment was wrong. Pure over the verdict, so a claim covers it without a host.
 fn with_local_cause_kept(verdict: LabServePairVerdict, local_cause: String) -> LabServePairVerdict {
   match verdict {
     PairServeRefused { binding: ReleaseBindingUnobserved { cause: ssh_cause }, reason: _ } => {
@@ -332,11 +256,6 @@ fn with_local_cause_kept(verdict: LabServePairVerdict, local_cause: String) -> L
 
 fn belt_pair_serve_gate_at(instance: HostDashboardInstance, observation: DeployedTreeObservation) -> LabServePairVerdict {
   match observe_healthz(port: instance.listen_port as Int) {
-    // The EXPECTED surface is the tree's own (gunbc.roadmap.roadmap_site_surface_observe
-    // roadmap_site_tree_surface_bundle): a pure function of the tree this belt interprets, which the probed
-    // process renders identically from the tree it interprets. It reads no carrier, so the gate needs no
-    // principal that can open the instance's event log and has no roster refusal to fold; a gate whose tree
-    // and process disagree answers ReleaseSurfaceMixed, not an unobserved binding.
     HealthzServed { body: _, identity: id } =>
       lab_pair_serve_verdict(
         observation: observation,
@@ -355,17 +274,8 @@ fn belt_pair_serve_gate_at(instance: HostDashboardInstance, observation: Deploye
   }
 }
 
-// THE IDENTITY IS STAMPED AT THE RENDER, NOT AT THE REQUEST. The standings body is pre-rendered here and
-// served as stored bytes, so the release that produced it is written into it now, from the ONE binding the
-// serve gate resolved (its running identity verified bound to the deployed tree). BOTH machine facts derive
-// from that single bound arm -- the revision hex and the build-artifact surface digest (the release/build key
-// token) -- so they cannot disagree (one authority), and neither is prose nor a repeat of the other.
 fn belt_served_observation_exit(instance: HostDashboardInstance, observed_at: String, binding: DeployedReleaseBinding) -> ProcessExit {
   match binding {
-    // Both facts come from the one bound binding, so source_head and release_identity cannot diverge. The serve
-    // gate only reaches here under PairBoundToServe (release_binding_holds holds only for ReleaseBoundToTree);
-    // the other arms are the belt REFUSING a state it must not serve -- a typed, located diagnostic, never a
-    // fabricated head and never a prose line in a machine-read field (fail_closed).
     ReleaseBoundToTree { revision: r, surface: sfc } =>
       match served_observation_observe_and_write_for_instance(
         instance: instance,
@@ -388,13 +298,6 @@ fn belt_served_observation_exit(instance: HostDashboardInstance, observed_at: St
   }
 }
 
-// OPERATOR ENTRY FOR THE OBSERVATION ALONE. The serve refuses to render live by design (the
-// served-observation module names the absorbing fallback), so when the monolithic pass is too slow
-// to reach its own observation write, the page freezes at the last completed tick's bytes. This
-// entry runs ONLY the observation fold — the smallest affected projection, refreshed on demand —
-// so an operator can republish current state without running the passes. It changes no workflow
-// state: it reads the durable authorities and writes the served-observation documents, exactly as
-// the tick's tail does.
 fn belt_observe_once_cli() -> ProcessExit {
   match shell.Env.Get(name: belt_spawn_workdir_env_var).value {
     Absent =>
@@ -425,12 +328,6 @@ fn belt_observe_once_cli() -> ProcessExit {
 }
 
 
-// OPERATOR ENTRIES FOR THE REVIEW FUNCTION, for seeing it run on a chosen head without waiting for
-// the belt's own trigger. belt_review_head_cli realizes the plan's calls for an attempt's current head
-// through the same path the tick takes after verification (it does not verify, and it publishes
-// nothing: publication still gates on verification and on the aggregate). belt_review_report_cli
-// writes the aggregate report for that head. Both write a receipt where asked, because no stdout
-// channel is modeled for a run.
 fn belt_review_head_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_review_head_cli: no dashboard instance is rooted at ", w], ""))
@@ -438,7 +335,7 @@ fn belt_review_head_cli(repo_root: String, node_id: String, attempt_key: String,
       match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
         AttemptStepWithheld { withheld } => exit_failure(reason: join(["belt_review_head_cli: withheld, nothing read, written or spawned: ", work_withheld_text(w: withheld)], ""))
         AttemptStepAdmitted { admitted } => {
-          let outcomes = belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, verification_detail: "operator-invoked review; verification was not consulted for this run")
+          let outcomes = belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
           let document = serialize_json(v: json_array(elements: map(outcomes, o => belt_review_outcome_json(o: o))))
           let w = Filesystem.Write(path: receipt_path, content: document)
           if !w.success { exit_failure(reason: join(["belt_review_head_cli: receipt could not be written: ", w.error, "; outcomes were ", document], "")) } else { ExitSuccess }
@@ -458,16 +355,6 @@ fn belt_review_report_cli(repo_root: String, node_id: String, attempt_key: Strin
   }
 }
 
-// THE JOINED REVIEW OUTCOME OF ONE LAUNCH, for an operator or an automated reader that wants the answer
-// as FIELDS. It reads the reviewer's typed verdict receipt and the host's process-exit observation for
-// that same reviewer unit and joins them under one attempt, criterion, head and invocation identity
-// (gunbc.roadmap.roadmap_review_role review_outcome_join, belt_review_outcome_read). The document names
-// the outcome -- joined, no_verdict with its located cause, invocation_differs, end_unobserved, or
-// nothing_to_join -- the verdict word when one is admitted, and systemd's own observation of the end when
-// one was written. Before this the question "did that review find something, or did it break?" was
-// answered by opening the issue page or the journal, because both endings reach the spool as an exit code.
-// It decides nothing and publishes nothing: the publication gate stays on the review report, and neither
-// record gains a field the other owns.
 fn belt_review_outcome_cli(
   repo_root: String,
   node_id: String,
@@ -491,13 +378,6 @@ fn belt_review_outcome_cli(
   }
 }
 
-// THE OPERATOR RESUME FOR A REVIEW REFUSED BY ITS ENVIRONMENT, symmetric to belt_verify_resume_cli. It is
-// the route out of the state where an attempt verified GREEN but every reviewer died before writing a verdict
-// (the srv1 all-218/CAPABILITIES case, bug #16382): the operators fix the host toolchain, then resume the
-// review on the SAME attempt and SAME worktree -- the review re-runs under the next review round (a fresh
-// round re-spawns the reviewers; the retained round-0 records stay as the receipt). It mints no new attempt
-// and approves nothing. A review that produced a real verdict, or one whose refusal is about the candidate,
-// is refused rather than re-run (a re-run would be the loop the manual-resume ruling refuses).
 fn belt_review_resume_result_json(r: BeltReviewResumeResult) -> JsonValue {
   match r {
     BeltReviewResumed { node_id, attempt_key, round, report } =>
@@ -532,14 +412,6 @@ fn belt_review_resume_cli(repo_root: String, node_id: String, attempt_key: Strin
     }
   }
 }
-
-// ------------------------------------------------------------------------------------------------
-// PER-ITEM OBLIGATION ENTRIES (owner ruling 2026-09-22, "The belt demoted": wake-ups and
-// anti-entropy only). Verify one candidate, integrate one verified candidate -- each on the item's own durable authorities, never the attempts ledger.
-// Each is conditional and idempotent by construction: a repeat over unchanged state is a typed
-// no-op, so a duplicate, lost, or out-of-order wake-up is harmless. The tick's passes run the
-// same cores; these are their independent invocations.
-// ------------------------------------------------------------------------------------------------
 
 fn belt_verify_one_result_json(r: BeltVerifyOneResult) -> JsonValue {
   match r {
@@ -638,24 +510,6 @@ fn belt_integrate_one_cli(repo_root: String, node_id: String, attempt_key: Strin
 }
 
 
-// ------------------------------------------------------------------------------------------------
-// THE OBLIGATION ENTRIES (dogfood interventions #6 and #4, gunbc#13124).
-// The belt tick is demoted to launch: admission, spawn,
-// teardown and discovery. Everything it used to run after those is an obligation with its own unit,
-// started by the event that made it owed:
-//   - belt_attempt_obligations_cli  one attempt's capture, verify, review, audit and publish
-//                                   (gunbc.roadmap.roadmap_belt_actuate belt_attempt_obligations_run)
-//   - belt_instance_obligation_cli  one instance fold: launch, served observation, result return,
-//                                   metering, dogfood start record
-//   - belt_exit_drain_cli           hands each recorded unit exit to its attempt's unit
-//   - belt_exit_stall_analyze_cli   read-only: why a stalled exit spool's entries cannot leave
-//   - belt_exit_stall_release_cli   re-claims the stalled entries, clears the stall record, re-arms the path unit
-//   - belt_discover_once_cli        the bounded anti-entropy pass: discovers and queues, never works
-//   - belt_launch_enqueue_cli       what the deployment's belt service runs: queue the one launch
-// Every entry resolves its instance from GUNBC_BELT_SPAWN_WORKDIR, as belt_run_once_cli does and for
-// that function's fail-closed reason.
-// ------------------------------------------------------------------------------------------------
-
 fn belt_instance_from_env(entry: String, continuation: fn(HostDashboardInstance) -> ProcessExit) -> ProcessExit {
   match shell.Env.Get(name: belt_spawn_workdir_env_var).value {
     Absent => exit_failure(reason: join([entry, ": GUNBC_BELT_SPAWN_WORKDIR not set -- the instance is a per-deployment fact (fail-closed)"], ""))
@@ -671,10 +525,6 @@ fn belt_instance_from_env(entry: String, continuation: fn(HostDashboardInstance)
   }
 }
 
-// A QUEUE HAND-OFF THAT WAS REFUSED FAILS THE CALLER, LOCATED; started and held succeed. A WITHHELD
-// hand-off is neither: the work gate did not admit the work, so the process did not do what it was asked
-// and does not exit 0 -- it exits nonzero naming each withheld unit as withheld, never as a failure of the
-// unit or a refusal of the manager.
 fn belt_obligations_enqueued_exit(context: String, enqueues: List<BeltObligationEnqueue>) -> ProcessExit {
   let refused = enqueues |> flat_map(e => match e {
     BeltObligationEnqueueRefused { unit, reason } => [join([unit as String, ": ", reason], "")]
@@ -693,14 +543,8 @@ fn belt_obligations_enqueued_exit(context: String, enqueues: List<BeltObligation
   }
 }
 
-// ONE PASS IS: CLAIM the attempt's queued exits, RUN, WRITE the receipt that names the claim, SETTLE
-// exactly that claim. A pass that left an unclaimed arrival queued runs again -- bounded, so a
-// hot attempt cannot hold its unit forever; what the bound leaves queued is the queued level's, which
-// starts the drain, whose sweep hands the attempt to a new run once this unit is gone.
 data belt_attempt_obligation_pass_bound: Int = 3
 
-// G3a: an attempt unit queued before the hold, or run directly, asks the gate before it claims, settles or runs
-// any step; withheld, it claims nothing and reports the withholding as its only failure.
 fn belt_attempt_obligations_pass(instance: HostDashboardInstance, node_id: String, attempt_key: String, passes_left: Int) -> List<String> {
   match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     AttemptStepWithheld { withheld } => [join(["withheld, nothing claimed or run: ", work_withheld_text(w: withheld)], "")]
@@ -757,7 +601,6 @@ fn belt_instance_obligation_cli(kind: String) -> ProcessExit {
   }
 }
 
-// G3b: an instance unit queued before the hold, or run directly, asks the gate before it reads or writes anything.
 fn belt_instance_obligation_run(instance: HostDashboardInstance, kind: BeltInstanceObligationKind) -> ProcessExit {
   match work_gate_for_instance(instance: instance, work: belt_instance_obligation_work(kind: kind)) {
     WorkWithheldBy { withheld } => exit_failure(reason: join(["belt_instance_obligation_run: withheld, nothing read, written or started: ", work_withheld_text(w: withheld)], ""))
@@ -798,12 +641,6 @@ fn belt_exit_drain_cli() -> ProcessExit {
   })
 }
 
-// THE OPERATOR ROUTE OUT OF AN EXIT-SPOOL STALL (gunbc.roadmap.roadmap_belt_actuate spool_stall_record_at).
-// Both verbs run as the drain's principal. `analyze` is read-only and exits non-zero while a stall is held,
-// printing why each recorded entry cannot leave. `release` re-attempts every recorded claim, and only when none
-// is still unmovable deletes the stall record and re-arms the failed path unit (the one privileged effect;
-// belt_exit_stall_rearm_at). It is idempotent: with no record held it still re-arms, so a refused re-arm is
-// retried by running `release` again once the privilege is in place.
 fn belt_exit_stall_analyze_cli() -> ProcessExit {
   belt_instance_from_env(entry: "belt_exit_stall_analyze_cli", continuation: instance => {
     let report = belt_exit_stall_analyze_at(root: instance.instance_root as String, whoami: belt_exit_stall_whoami())
@@ -811,9 +648,6 @@ fn belt_exit_stall_analyze_cli() -> ProcessExit {
   })
 }
 
-// THE CLEAR for an EMPTY foreign-owned entry (belt_exit_stall_clear_at). It runs as the drain's principal with no
-// privilege: it creates the entry in the recorded move's target stage and removes the foreign one, the claim's own
-// outcome, then `release` re-arms the trigger. A non-empty, unrecorded or symlinked entry is refused with a cause.
 fn belt_exit_stall_clear_cli(entry: String) -> ProcessExit {
   belt_instance_from_env(entry: "belt_exit_stall_clear_cli", continuation: instance =>
     match belt_exit_stall_clear_at(root: instance.instance_root as String, entry: entry, whoami: belt_exit_stall_whoami()) {
@@ -847,13 +681,6 @@ fn belt_exit_stall_release_cli() -> ProcessExit {
     })
 }
 
-// THE ATTEMPT-UNIT SPOOL'S ROUTE OUT OF A STALL: ONE verb, one privileged effect. The drain re-claims every
-// request when it runs again, so there is nothing for release to claim itself: it clears the record
-// (stalled/ is group-writable by the service principal, like requests/) and re-arms the failed path unit with
-// belt_exit_stall_rearm_at, the same census site as the exit spool's (the effect is identical: reset-failed
-// and start one named system path unit). If a request is still unmovable the drain stalls again at once,
-// writing a fresh record: unlike the exit spool's release (belt_exit_stall_release_at refuses while anything is
-// unmovable), the drain's next pass is this verb's verification (see gunbc.roadmap.spool_stall). A refused clear skips the re-arm; a refused re-arm is typed with the exact argv.
 fn attempt_unit_stall_release_cli() -> ProcessExit {
   belt_instance_from_env(entry: "attempt_unit_stall_release_cli", continuation: instance =>
     match desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
@@ -883,13 +710,6 @@ fn belt_credential_reader_for(instance: HostDashboardInstance, node_id: String, 
   ))
 }
 
-// The credential-recovery receipt path: the recovery receipt lives in the instance's receipts
-// directory (the declared, install-owned briansrls-writable directory created by apply_legs),
-// alongside the tick and obligation receipts. The path is derived from the instance root through
-// instance_receipts_dir, never spelled, for the reason that constant is: two instances on one host
-// must not share it. The entry name is a fixed filename in the declared directory — the recovery
-// is one-per-unit, the receipt is idempotent, and its content is not a secret (it names
-// unit/store/recovered).
 fn belt_credential_recovery_receipt_path(instance_root: NonEmptyStr) -> NonEmptyStr {
   join([instance_receipts_dir(instance_root: instance_root as String) as String, "/credential-acquisition-recovery.json"], "") as NonEmptyStr
 }
@@ -946,10 +766,6 @@ fn belt_discover_once_cli() -> ProcessExit {
   })
 }
 
-// G6, THE ANSWER DRAIN'S ENTRY GATE. The drain reads every publication answer and queues the attempt's
-// follow-up work, so it is asked once, before any answer is read: a withheld drain leaves every answer where
-// it is, queues nothing, and exits nonzero naming the withholding. Each queued follow-up is gated again as
-// attempt work at its own hand-off (belt_attempt_obligations_enqueue).
 fn belt_publication_answer_drain_cli() -> ProcessExit {
   belt_instance_from_env(entry: "belt_publication_answer_drain_cli", continuation: instance =>
     match work_gate_for_instance(instance: instance, work: PublicationAnswerDrain) {
@@ -994,18 +810,6 @@ fn belt_launch_enqueue_cli() -> ProcessExit {
 }
 
 
-// ------------------------------------------------------------------------------------------------
-// THE OPERATOR'S ENTRIES ON A PAUSED INSTANCE (gunbc.roadmap.roadmap_belt_actuate, the operator's
-// hand-run steps). A paused instance withholds all automatic work; what it admits is one reviewed
-// operator order and steps the operator starts by hand on that order's attempt.
-//   - belt_operator_order_dispatch_cli  the order's first dispatch, through the operator's own launch route
-//   - belt_operator_step_start_cli      start ONE step on the order's attempt at a named head, in the
-//                                       attempt's own obligation unit
-//   - belt_operator_step_run_cli        what that unit runs: the step once, its receipt, nothing after it
-//   - belt_operator_policy_report       what the hold is and what it keeps; reads only
-// Each names its instance by repo root, except the run, which the unit starts with the instance's
-// workdir in its environment exactly as every other obligation unit is started.
-
 fn belt_operator_step_kind_cli(entry: String, step: String, continuation: fn(OperatorStepKind) -> ProcessExit) -> ProcessExit {
   match operator_step_kind_of_label(label: step) {
     Absent => exit_failure(reason: join([entry, ": no operator step is named ", step, " (capture, verify, review, audit, integrate, publish)"], ""))
@@ -1033,12 +837,6 @@ fn belt_operator_step_run_cli(node_id: String, attempt_key: String, step: String
     }))
 }
 
-// THE ORDER DISPATCH ANSWERS WITH ITS OUTCOME AND EXITS BY ITS BAND. The outcome JSON is printed on every arm, and
-// the exit is read off the one band authority (gunbc.roadmap.roadmap_belt_actuate belt_dispatch_result_band): an Ok
-// or InProgress outcome exits 0, a Fail or Loud one exits 1. On a paused instance the order's start request is
-// answered by the root drain on its own clock, so SpawnLaunchPending (InProgress) is the expected answer of a
-// dispatch that did everything it could; it exited 1 when this read belt_dispatch_result_ok, which is the page's
-// ok-predicate (BandOk only) and is left as it is.
 fn belt_order_dispatch_cli_response(outcome: BeltSpawnOutcome) -> CliWireResponse {
   let body = join([serialize_json(v: belt_spawn_outcome_json(o: outcome)), "\n"], "")
   CliWirePrintable {

@@ -64,15 +64,6 @@ import gunbc.roadmap.roadmap_closing_contract_authoring {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// EVERY REFUSAL ARM FIRES ON A PLANTED INPUT, and the arms are planted rather than found because
-// the point of this predicate is that it discriminates. The oracle observations are supplied as a
-// parameter to closing_contract_verdict_for_observed, so a missing oracle and an ambiguous one are
-// authored here rather than depending on a file that happens to be absent from the tree — which
-// would be a fixture whose red is a property of the checkout instead of the predicate. The one arm
-// read against the LIVE authority is ClosingContractTargetNotDeclared, because a name no node
-// carries cannot be planted any other way, and its positive control sits beside it so the pair
-// cannot both be satisfied by a predicate that always refuses.
-
 fn target() -> RoadmapNodeId { "example-node" as RoadmapNodeId }
 
 fn resolving_validation() -> ValidationOperation {
@@ -271,17 +262,6 @@ test fn the_validation_projects_the_target_into_its_argv() -> Bool {
   }
 }
 
-// A RUNNER THAT OBSERVED NOTHING IS NOT A CANDIDATE THAT FAILED (srv1 lab, 2026-12-06). The Verify step ran a
-// closing-contract validation against a lab binary built from a different build slice than the candidate
-// checkout; `gunbc test` refused every witness as StaleBinary and exited 2, the driver folded that into "did not
-// pass" and exited 1, and Verify recorded the candidate FAILED. Both links are asked here at their own
-// interfaces with the runner's outcome SUPPLIED as a value (gunbc.design_argument::single_authority, a witness
-// discriminates at one interface): the driver's classification of one child exit and its process exit, and the
-// Verify step's reading of the driver's exit. The routes are real: closing_contract_execute_oracle hands the
-// child's exit to closing_contract_witness_run_of_exit, and the belt's validation fold hands every command exit to
-// validation_command_exit_verdict. The executing inhabitance of the child route is
-// test.claim.roadmap.roadmap_closing_contract_execution_witness.
-
 fn stale_runner_stderr() -> String {
   "memory-cgroup-bind: not requested\ngunbc test: REFUSED cause=StaleBinary — /lab/bin/gunbc: it was built from build slice sha256:aaaa and this checkout's build slice is sha256:bbbb; rebuild before measuring"
 }
@@ -325,7 +305,6 @@ fn exit_code_of(e: ProcessExit) -> Int {
   }
 }
 
-// THE DISCRIMINATING RED: a child that exited 2 must leave the driver exiting 2 (no observation), not 1.
 test fn a_witness_runner_that_observed_nothing_leaves_the_driver_unobserved() -> Bool {
   let e = driver_exit_for_child_exits(exits: [2], stderr: stale_runner_stderr())
   exit_code_of(e: e) == 2 && match e {
@@ -334,8 +313,6 @@ test fn a_witness_runner_that_observed_nothing_leaves_the_driver_unobserved() ->
   }
 }
 
-// THE DISCRIMINATING RED at the next link: the driver's exit 2 is a Verify REFUSAL carrying the runner's cause,
-// never the failed verdict and never a pass.
 test fn a_verify_command_that_observed_nothing_refuses_rather_than_fails() -> Bool {
   match verify_verdict_for_exit(validation: closing_validation(), exit_code: 2, stderr: stale_runner_stderr()) {
     ValidationRefused { cause } =>
@@ -347,7 +324,6 @@ test fn a_verify_command_that_observed_nothing_refuses_rather_than_fails() -> Bo
   }
 }
 
-// A status the claim route never produces (here a SIGKILL'd child) is no observation either.
 test fn a_verify_status_outside_the_claim_vocabulary_refuses() -> Bool {
   match verify_verdict_for_exit(validation: closing_validation(), exit_code: 137, stderr: "") {
     ValidationRefused { cause } => validation_refusal_cause_key(cause: cause) == "command-refused"
@@ -357,7 +333,6 @@ test fn a_verify_status_outside_the_claim_vocabulary_refuses() -> Bool {
   }
 }
 
-// CONTROLS. An observation that did not hold still fails, at both links ...
 test fn a_witness_that_did_not_hold_still_fails_the_driver() -> Bool {
   exit_code_of(e: driver_exit_for_child_exits(exits: [1], stderr: "FAIL example_holds")) == 1
 }
@@ -371,12 +346,10 @@ test fn a_verify_command_whose_observation_did_not_hold_still_fails() -> Bool {
   }
 }
 
-// ... a definite failure dominates an unobserved sibling, so the refusal can never mask one ...
 test fn a_witness_that_did_not_hold_dominates_an_unobserved_one() -> Bool {
   exit_code_of(e: driver_exit_for_child_exits(exits: [2, 1], stderr: "")) == 1
 }
 
-// ... a held observation passes at both links ...
 test fn a_witness_that_held_passes_the_driver_and_verify() -> Bool {
   exit_code_of(e: driver_exit_for_child_exits(exits: [0], stderr: "")) == 0
     && match verify_verdict_for_exit(validation: closing_validation(), exit_code: 0, stderr: "") {
@@ -387,8 +360,6 @@ test fn a_witness_that_held_passes_the_driver_and_verify() -> Bool {
     }
 }
 
-// ... and the reading is the command's own vocabulary, not a blanket "2 refuses": cargo's statuses are not the
-// claim route's, so a nonzero cargo exit stays a failure.
 test fn a_cargo_status_is_not_read_in_the_claim_vocabulary() -> Bool {
   match verify_verdict_for_exit(validation: CargoFmtValidation, exit_code: 2, stderr: "diff") {
     ValidationFailed { command: _, exit_code, detail: _ } => exit_code == 2

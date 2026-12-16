@@ -44,18 +44,8 @@ import v2.std.compilers.lexing {
 import v2.std.node { Symbol }
 import std.types { brand }
 
-// A SPICE IDENTIFIER CARRIES ITS OWN SPELLING. It was a substrate Symbol, and the only route
-// from a Symbol to text in this module was a five-entry table covering r1/c1/v1/n1/n2 — so a deck
-// naming anything else emitted Absent, which spice_emit then rendered as the empty string. That
-// is not a bounded profile, it is a fixture: the emitter worked for exactly the netlist the test
-// declared. The spelling now travels with the name, and nothing has to be extended to name a
-// sixth node.
 type SpiceIdentifier = String where brand("SpiceIdentifier")
 
-// The SPICE identifier character set, as the deck grammar in this module already lexes it:
-// an identifier start followed by identifier-continue characters. Admission is a REFUSAL, not a
-// sanitization — a name with a space in it is a different name once the space is removed, and
-// silently renaming a node produces a deck that simulates and describes a different circuit.
 data spice_forbidden_identifier_characters: List<String> = [
   " ", "\t", "\n", "-", ".", ",", ";", ":", "(", ")", "[", "]", "{", "}",
   "\"", "'", "/", "\\", "+", "*", "&", "|", "~", "^", "%", "!", "=", "<", ">",
@@ -92,11 +82,6 @@ type SpiceValue {
   lexeme: String
 }
 
-// THE ENGINEERING SUFFIX IS SPICE SPELLING. A magnitude of ten kilohms is a fact about the part;
-// spelling it "10k" is a fact about this format, and the two were fused when a product upstream
-// carried "10k" as its stored value. The suffix set is closed to what the deck grammar reads, so
-// a scale this format cannot spell has no constructor rather than emitting a bare number that
-// SPICE would read as unscaled — three orders of magnitude wrong, and silently simulable.
 type SpiceScaleSuffix
   = SpiceUnitScale
   | SpiceKilo
@@ -152,11 +137,6 @@ type SubstrateSpec
   = SubstrateImplicit
   | SubstrateExplicit { node: NodeRef }
 
-// THE ELEMENT NAME IS THE SUFFIX, NOT THE WHOLE SPELLING. The leading letter is what tells SPICE
-// which element this line declares, so it is derived from the constructor below — previously it
-// arrived inside the name's spelling, which meant a Resistor named c1 emitted "C1 ..." and was
-// simulated as a capacitor. The constructor contributed nothing to the bytes; now it decides the
-// one character that names the element kind, and disagreement has no representation.
 type Component
   = Resistor { name: SpiceIdentifier, n_plus: NodeRef, n_minus: NodeRef, value: SpiceValue }
   | Capacitor { name: SpiceIdentifier, n_plus: NodeRef, n_minus: NodeRef, value: SpiceValue }

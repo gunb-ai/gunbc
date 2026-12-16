@@ -1,11 +1,5 @@
 module test.claim.gpu_market_census_witness
 
-// THE CENSUS ANSWERS EVERY SOURCE ROW ONCE, AND EACH ANSWER IS THE RULE'S. Supplied rows exercise each
-// arm of gunbc.gpu_market.census census_dispose; the real pinned pages are read for the inhabitance half:
-// that the fold runs over every row they carry, that every judgment and alias still names the row it is
-// about, and that named rows come out with the disposition and figures their cells state. The workload
-// tiers (gunbc.gpu_market.workload_tier) are read over the same real cards.
-
 import std.types { Bool, List, NonEmptyStr, String }
 import std.measure { bandwidth, bandwidth_count, byte_size_count, milliwatt, milliwatt_count }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -75,8 +69,6 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data no_rows: Nat = 0
 
-// ── THE REAL POPULATION ─────────────────────────────────────────────────────────────────────────
-
 fn spec_row_count(page: WikipediaGpuSpecPage) -> Nat {
   fold(page.tables, init: no_rows, f: (acc, t) => acc + match t {
     WikipediaSpecTable { ordinal: _, heading: _, row_count: n, rows: _ } => n
@@ -84,10 +76,6 @@ fn spec_row_count(page: WikipediaGpuSpecPage) -> Nat {
   })
 }
 
-// The fold yields one disposition per row the pages declare. census_page_dispositions maps over the rows,
-// so a row cannot get two; together with the pages' own completeness
-// (test.claim.wikipedia_gpu_spec_pages_witness) a source row deleted from a page module, or a disposition
-// lost from the fold, makes a count disagree.
 test fn w_census_disposes_every_declared_source_row() -> Bool {
   count(census_dispositions()) == fold(census_sources, init: no_rows, f: (acc, s) => acc + spec_row_count(page: s.page))
 }
@@ -109,8 +97,6 @@ fn source_row_model(ref: CensusRowRef) -> String? {
   }
 }
 
-// A judgment left behind when a page is re-pinned and its rows move would judge some other card. Each
-// judged row must still state the model the judgment was written against.
 test fn w_every_judgment_names_the_row_it_judges() -> Bool {
   census_judged_rows |> all(j => match source_row_model(ref: j.row) {
     Present { value: m } => m == (j.model_as_stated as String)
@@ -132,9 +118,6 @@ fn disposition_at(revision: ExternalAuthority, table: Nat, row: Nat) -> CensusDi
   disposition_at_ref(ref: CensusRowRef { revision: revision, table: table, row: row })
 }
 
-// AN ALIAS NAMES A ROW THAT EXISTS, STATES THE SAME MODEL, AND IS NOT ITSELF AN ALIAS: the identity is
-// carried once, by a row whose own disposition governs it. Checked over every alias the fold yields, and
-// the population is not empty (the AMD list's Radeon Instinct tables repeat the Instinct article's rows).
 test fn w_every_alias_names_a_governing_row_of_the_same_model() -> Bool {
   let aliases = census_dispositions() |> flat_map(d => match d {
     CensusAliasOf { row: r, canonical: c } => [CensusAliasOf { row: r, canonical: c }]
@@ -186,7 +169,6 @@ test fn w_p40_is_one_card_at_its_stated_figures() -> Bool {
   }
 }
 
-// The K80 is ONE board of two GPUs: per-GPU memory and bandwidth, the board's 300 W once.
 test fn w_k80_is_one_board_of_two_gpus() -> Bool {
   match only_card(d: disposition_at(revision: list_of_nvidia_graphics_processing_units_page.revision, table: 89, row: 21)) {
     Present { value: c } => c.gpu_count == 2
@@ -197,7 +179,6 @@ test fn w_k80_is_one_board_of_two_gpus() -> Bool {
   }
 }
 
-// The column header states GB, so the cell "256" is 256 GiB, not 256 MiB.
 test fn w_mi325x_memory_is_read_in_the_column_unit() -> Bool {
   match only_card(d: disposition_at(revision: amd_instinct_page.revision, table: 1, row: 6)) {
     Present { value: c } => byte_size_count(b: c.memory_per_gpu) == gib(n: 256)
@@ -212,7 +193,6 @@ test fn w_the_desktop_max_q_workstation_card_is_a_card() -> Bool {
   }
 }
 
-// "OEM" ends in "M" too; a desktop card is not a mobile part for that.
 test fn w_a_desktop_oem_card_is_a_card() -> Bool {
   match only_card(d: disposition_at(revision: list_of_nvidia_graphics_processing_units_page.revision, table: 22, row: 3)) {
     Present { value: c } => c.model == "GeForce RTX 3050 OEM" && byte_size_count(b: c.memory_per_gpu) == gib(n: 8)
@@ -228,8 +208,6 @@ test fn w_arc_pro_b70_is_one_card_at_its_stated_figures() -> Bool {
   }
 }
 
-// NO THRESHOLD AT THE SOURCE: a 4 GB card from 2014 and a 512 MB card from 2010 are cards of this census.
-// Which of them a workload can use is the tier projection's question, below.
 test fn w_a_small_card_and_an_old_card_are_cards() -> Bool {
   (match only_card(d: disposition_at(revision: list_of_nvidia_graphics_processing_units_page.revision, table: 17, row: 7)) {
     Present { value: c } => c.model == "GeForce GTX 980" && byte_size_count(b: c.memory_per_gpu) == gib(n: 4)
@@ -242,8 +220,6 @@ test fn w_a_small_card_and_an_old_card_are_cards() -> Bool {
     })
 }
 
-// ── REAL ROWS, ONE PER NON-INCLUDED ARM THE PAGES INHABIT ────────────────────────────────────────
-
 test fn w_a_mobile_quadro_named_by_its_m_suffix_is_partitioned_to_the_mobile_census() -> Bool {
   match disposition_at(revision: list_of_nvidia_graphics_processing_units_page.revision, table: 69, row: 6) {
     Present { value: CensusPartitioned { row: _, partition: MobileGpuCensus, cause: PartitionMarked { marker: m } } } => (m as String) == "0M"
@@ -251,7 +227,6 @@ test fn w_a_mobile_quadro_named_by_its_m_suffix_is_partitioned_to_the_mobile_cen
   }
 }
 
-// A chipset's integrated GPU in a desktop table: its memory is the system's, so it is a whole system's.
 test fn w_a_chipset_igp_in_a_desktop_table_is_partitioned_to_the_whole_system_census() -> Bool {
   match disposition_at(revision: list_of_nvidia_graphics_processing_units_page.revision, table: 6, row: 0) {
     Present { value: CensusPartitioned { row: _, partition: WholeSystemCensus, cause: PartitionMarked { marker: m } } } => (m as String) == "System shared"
@@ -284,7 +259,6 @@ test fn w_the_never_released_b100_is_excluded() -> Bool {
   }
 }
 
-// The S7150 X2 row states 16 GB with no multiplier and "2x 160" GB/s: which grain is meant is not stated.
 test fn w_a_board_whose_cells_disagree_on_gpu_count_is_unresolved() -> Bool {
   match disposition_at(revision: list_of_amd_graphics_processing_units_page.revision, table: 92, row: 4) {
     Present { value: CensusUnresolved { row: _, obligation: GpuCountAmbiguous { memory_gpu_count: m, bandwidth_gpu_count: b } } } => m == 1 && b == 2
@@ -292,15 +266,12 @@ test fn w_a_board_whose_cells_disagree_on_gpu_count_is_unresolved() -> Bool {
   }
 }
 
-// A dual-GPU board's second line: the model cell is the multiplier and the cells are shifted.
 test fn w_a_row_whose_model_cell_is_a_multiplier_is_unresolved() -> Bool {
   match disposition_at(revision: list_of_amd_graphics_processing_units_page.revision, table: 69, row: 1) {
     Present { value: CensusUnresolved { row: _, obligation: ModelCellIsAMultiplier { model_as_stated: m } } } => m == "2×"
     _ => false
   }
 }
-
-// ── SUPPLIED ROWS, ONE PER ARM THE PAGES DO NOT INHABIT TODAY ────────────────────────────────────
 
 data fixture_revision: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "en.wikipedia.org/w/index.php?title=Fixture&oldid=1" }
@@ -311,7 +282,6 @@ data fixture_source: CensusSourcePage = CensusSourcePage {
   page: WikipediaGpuSpecPage { revision: fixture_revision, html_sha256: "fixture", table_count: 0, tables: [] },
 }
 
-// A source whose revision is the AMD list's, so the Radeon Instinct coverage rule applies to its rows.
 data fixture_covered_source: CensusSourcePage = CensusSourcePage {
   vendor: amd,
   page: WikipediaGpuSpecPage { revision: list_of_amd_graphics_processing_units_page.revision, html_sha256: "fixture", table_count: 0, tables: [] },
@@ -376,8 +346,6 @@ test fn w_arm_a_covered_row_the_covering_source_does_not_state_is_unresolved() -
   }
 }
 
-// A row stating two memory sizes is two cards; a row stating two rates or two powers gives each card
-// neither, rather than picking one.
 test fn w_arm_two_sizes_two_cards_and_two_rates_no_rate() -> Bool {
   match dispose(heading: "Desktop GPUs", row: fixture_row(model: "Card", launch: none, year: Present { value: 2020 }, gpus: 1, sizes_mib: [8192, 16384], bw_gpus: 1, rates: [1, 2], power_mw: [1, 2])) {
     CensusIncluded { row: _, cards: cs } => count(cs) == 2
@@ -395,8 +363,6 @@ test fn w_arm_a_board_of_four_carries_one_board_power() -> Bool {
   }
 }
 
-// ── THE WORKLOAD TIERS, OVER REAL CARDS ─────────────────────────────────────────────────────────
-
 fn tier_of_card_at(revision: ExternalAuthority, table: Nat, row: Nat) -> GpuTierVerdict? {
   match only_card(d: disposition_at(revision: revision, table: table, row: row)) {
     Present { value: c } => Present { value: gpu_workload_tier(policy: warm_agent_tier_policy, card: c) }
@@ -410,7 +376,6 @@ test fn w_tiers_follow_per_gpu_memory() -> Bool {
     && (match tier_of_card_at(revision: nv, table: 22, row: 3) { Present { value: GpuTiered { card: _, tier: ExperimentalSmallTier } } => true  _ => false })
     && (match tier_of_card_at(revision: nv, table: 18, row: 13) { Present { value: GpuTiered { card: _, tier: SmallModelOnlyTier } } => true  _ => false })
     && (match tier_of_card_at(revision: nv, table: 17, row: 7) { Present { value: GpuTiered { card: _, tier: BelowWorkloadFloor } } => true  _ => false })
-    // The K80 is two 12 GB GPUs: its tier is a 12 GB GPU's, not a 24 GB board's.
     && (match tier_of_card_at(revision: nv, table: 89, row: 21) { Present { value: GpuTiered { card: _, tier: ExperimentalSmallTier } } => true  _ => false })
 }
 

@@ -13,32 +13,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import gunbc.site.aligned_columns { aligned_row, spaces, text_width }
 import gunbc.site.markup { page_render_refusal_prefix }
 
-// gunb.ai's assets/cards.js, the story-deck renderer. The CARD CONTENT is typed rows below (the three
-// cards' code listings, graphs, lanes, panels and receipts, plus the shared USERS_SYSTEM artifacts); the
-// served bytes are the render of deck_segments.
-//
-// THE RENDERER IS NOT MODELLED HERE AND SAYS SO. Every RetainedJs block is hand-written JavaScript kept as
-// lines (the Roles table, the DOM builders, validation, navigation, the card-builder wrappers and
-// bootstrap). It is a declared retained row, not an unexplained blob: its `extends` names the
-// declaration in extdeps.languages.ecmascript.emit that must grow statement forms before the renderer can be
-// emitted from it. Until then there is nothing to type those lines against.
-//
-// THE EMITTER IS THE ECMASCRIPT GRAMMAR ROWS, NOT STRING FOLDS OVER JS SYNTAX. String quoting, call,
-// array and object literals, property keys, separators, punctuators and column alignment are
-// extdeps.languages.ecmascript.emit (EsExpr, es_text, aligned_row); the fns below choose which
-// expression each typed row is and where the layout whitespace goes. Only the whitespace/line layout is
-// authored here.
-//
-// FORMATTING IS DATA TOO. The cards.js text is hand-authored and column-aligned, so alignment is derived,
-// never padded by hand: a column is the longest cell plus the table's own gap, the line-number column of
-// the code listing is the longest `ln(N,` of its group, and a wrapped listing line continues under its
-// first part.
-//
-// Consumers (gunbc.design_argument::consumption): gunbc.site.gunb_ai_site serves render_deck at the page's script path
-// (test.claim.site_gunb_ai_site_witness executes it there); deck_write_arg writes it alone:
-//   gunbc run --source-root dag --entry dag/gunbc/site/gunb_ai_deck.dag \
-//     --function deck_write_arg --arg dir=/tmp/gunbai/assets
-
 data deck_output_name: String = "cards.js"
 
 type DeckRole = RoleStable | RoleFocus | RoleDerived | RoleTransitive | RoleArtifact | RoleBoundary | RoleContext
@@ -51,8 +25,6 @@ type CodePart
   | PartRef { id: String }
   | PartRefAs { id: String, label: String, role: DeckRole }
 
-// A listing line is a source line, a removed or added diff line, or a blank; `rows` are the physical rows a
-// wrapped line is written over.
 type CodeLine
   = SourceLine { n: Int, rows: List<List<CodePart>> }
   | RemovedLine { n: Int, rows: List<List<CodePart>> }
@@ -137,9 +109,6 @@ type DeckContent
   | CardNodeRows { rows: List<CardNode> }
   | DeckName { name: String }
 
-// What dissolves every RetainedJs block: the capability "ECMAScript statement and function emit rows" in
-// extdeps.languages.ecmascript.emit, which grows statement and function forms (const, arrow functions, if/for, member calls). EsExpr models only the expression forms the typed
-// rows are written in, so the renderer's statements have nothing to be typed against yet.
 data retention_extends: DeclarationRef = DeclarationRef {
   module_path: "extdeps.languages.ecmascript.emit",
   decl_name: "EsExpr",
@@ -153,8 +122,6 @@ type RetainedJs {
 
 type DeckSegment = SegmentRetained { block: RetainedJs } | SegmentGenerated { content: DeckContent }
 
-// DECK-LOCAL GLUE, NOT AN ECMA-262 FORM: a call whose argument list is still open because the next argument is an ArrayLiteral that
-// continues on following lines: `callee(a, b,`. call_array_end closes it.
 fn call_open(callee: String, leading: List<EsExpr>) -> String {
   join([callee, "(", join(map(leading, x => es_text(e: x)), ", "), ","], "")
 }
@@ -224,8 +191,6 @@ fn wider(acc: Int, w: Int) -> Int {
   if w > acc { w } else { acc }
 }
 
-// The `[` of a listing line sits one space after the longest prefix of its group: source lines are one
-// group, the removed and added diff lines are the other.
 fn source_width(lines: List<CodeLine>) -> Int {
   fold(lines, init: 0, f: (acc, l) => match l {
     SourceLine { n: _, rows: _ } => wider(acc: acc, w: text_width(s: line_prefix(l: l)))

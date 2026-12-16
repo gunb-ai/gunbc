@@ -6,8 +6,6 @@ import std.measure { Milliwatt, BasisPoint, basis_point }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 import std.decl_ref { DeclarationRef, decl_field_ref }
 
-// EXPERIMENT IDENTITY (operator review of #14718): every materially different serving path is its own variant and a
-// result is keyed by the variant, so a current-stack and a native-stack figure cannot collapse into one result.
 type ServingVariant
   = Pro6000MaxQNative
   | H200ObservedCurrentStack
@@ -40,12 +38,6 @@ fn serving_variant_eq(a: ServingVariant, b: ServingVariant) -> Bool {
   }
 }
 
-// WHAT A VARIANT'S STATUS IS. An unsupported path is Refused or Unobserved, never zero performance: a refusal is a
-// software-readiness observation about the stack, not a hardware verdict on the card.
-// VariantPartiallyObserved (review 5641830716): the variant ran and this repository holds readings of the run
-// (matrix cells, a run observation), but not the complete ServingRunReceipt VariantObserved requires; it names
-// where the readings live and which receipt fields no reading supplies, so Planned cannot stand beside
-// readings and Observed cannot be claimed past the missing fields.
 type VariantStatus
   = VariantObserved { run_receipt_ref: NonEmptyStr }
   | VariantPartiallyObserved { observations_ref: NonEmptyStr, receipt_fields_unrecorded: List<DeclarationRef> }
@@ -59,11 +51,6 @@ type VariantRow {
   status: VariantStatus
 }
 
-// The stock vLLM 0.32.0 runs (own venv, production QAD NVFP4 weights; recipe overrides hopper = --moe-backend
-// triton at gpu-mem-util 0.85, blackwell at 0.90, fp8 KV + fp8 indexer KV on both). Their readings are the
-// CellMeasured rows of the quant matrix and the UpstreamRunObservation rows (gpu uuid, vbios, power limit,
-// driver, MoE/MTP/linear backends). The fields below are the ServingRunReceipt fields none of those readings
-// carries; kernel_backends is listed because the attention classes are recorded only as a note, not a backend.
 data upstream_v032_observations_ref: NonEmptyStr = "gunbc.serving.flash_next_quant_matrix flash_next_quant_matrix (CellMeasured rows) and upstream_v032_run_observations" as NonEmptyStr
 
 data upstream_v032_receipt_fields_unrecorded: List<DeclarationRef> = [
@@ -98,8 +85,6 @@ fn variant_status(rows: List<VariantRow>, v: ServingVariant) -> VariantStatus? {
   }
 }
 
-// A figure is scoped to the variant it was computed for AND the gpu-memory-utilization it was taken at (production 0.96,
-// upstream recipe 0.85 hopper / 0.90 blackwell), because capacity rows at different utilization are different quantities; and says whether it is a registered prediction or model output.
 type FigureKind = RegisteredPrediction | ModelOutput | MeasuredResult
 
 type VariantFigure {
@@ -110,13 +95,10 @@ type VariantFigure {
   gpu_memory_utilization: BasisPoint
 }
 
-// The BF16-KV capacity figures the roofline computes for the CurrentStack variants are model output, not revised
-// predictions: P1 and P2 stay frozen as registered, for the stack they were registered for.
 fn current_stack_kv_figure(variant: ServingVariant, tokens: Nat, utilization: BasisPoint) -> VariantFigure {
   VariantFigure { variant: variant, kind: ModelOutput, quantity: "kv_capacity_tokens_bf16_kv" as NonEmptyStr, value: tokens, gpu_memory_utilization: utilization }
 }
 
-// CAPACITY IS SIX QUANTITIES, never one. Each is a distinct field; none derives from another without a stated model.
 type CapacityQuantities {
   concurrent_active_requests: Nat?
   gpu_resident_warm_sessions_at_slo: Nat?
@@ -126,8 +108,6 @@ type CapacityQuantities {
   aggregate_retained_tokens: Nat?
 }
 
-// A model-output capacity row carries only what the KV arithmetic yields: retained tokens and context. The SLO-bound
-// warm-seat count, RAM and disk tiers and active concurrency need measurement and stay absent, not zero.
 fn kv_arithmetic_capacity(retained_tokens: Nat, max_context_tokens: Nat) -> CapacityQuantities {
   CapacityQuantities {
     concurrent_active_requests: none,
@@ -139,8 +119,6 @@ fn kv_arithmetic_capacity(retained_tokens: Nat, max_context_tokens: Nat) -> Capa
   }
 }
 
-// RUN RECEIPT FIELDS owed by every run (operator-held snapshots of both rentals supply them; none is committed yet,
-// and no credential, endpoint or key may enter a receipt).
 type KernelBackendByLayerClass {
   routed_experts: NonEmptyStr
   attention_and_shared_projections: NonEmptyStr
@@ -154,9 +132,6 @@ type ServingRunReceipt {
   gpu_name: NonEmptyStr
   gpu_uuid: NonEmptyStr
   vbios: NonEmptyStr
-  // The operator's snapshot records the cap at deci-watt print precision ("500.0 W"); it travels as
-  // the existing std.measure Milliwatt, whose finer resolution holds that figure exactly, instead of
-  // a bare count beside the unit its name asserts (review 84774).
   power_limit_milliwatts: Milliwatt
   driver_version: NonEmptyStr
   image_digest: NonEmptyStr
@@ -177,8 +152,6 @@ data flash_next_experiment_identity_frontier: DissolutionCondition = unbound_dis
   description: "gunbc.design_argument::consumption: consumed by test.claim.flash_next_serving_witness. Frontier, trigger: the operator's snapshots of both rentals (2026-10-22T00:2xZ) are committed as ServingRunReceipt rows, and scored results are keyed by ServingVariant in flash_next_measured_readings; until then no variant but Pro6000MaxQNative has a receipt, and the two upstream 0.32.0 variants stay VariantPartiallyObserved, promoted to VariantObserved by the receipt that supplies the fields they list." as NonEmptyStr
 )
 
-// UPSTREAM FACTS (vllm-project/recipes models/Qwen/Qwen3.8-Flash-Next.yaml and the 0.32.0 release, relayed by the operator,
-// not read by this repository) that feed topology and identity rows.
 type UpstreamStackFact
   = TepDefaultFasterThanPlainTp
   | PlainTp8IncompatibleWithFp8CheckpointBlocksOnH200 { block_width: Nat }
@@ -195,7 +168,6 @@ data upstream_v032_facts: List<UpstreamStackFact> = [
 
 data shared_host_copy_count: Nat = 1
 
-// Host RAM for the 26.8 GiB n-gram table across co-located DP replicas: one shared copy upstream, one per replica otherwise.
 fn host_ngram_table_copies(replicas: Nat, shared_copy: Bool) -> Nat {
   if shared_copy { shared_host_copy_count } else { replicas }
 }

@@ -20,9 +20,6 @@ import extdeps.exec.command { argv_words }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUPPLIED VALUES AT ONE BOUNDARY: the AWS CLI v2 JSON documents below are written in the shape the CLI
-// prints for each operation (the API members in PascalCase). The account id is a placeholder of zeros.
-// THE PAIRED INHABITANCE CLAIM (DESIGN 3, a witness discriminates at one interface) is owed, not met:
 data aws_cli_projection_inhabitance_frontier: DissolutionCondition = unbound_dissolution(description: "Dissolves when a Plan-mode flex pass on the custody host, with the flex AWS credential bound, runs each of these six operations through extdeps.cloud.aws_cli and every reader returns AwsCliReadOk on the real output, recorded as that pass receipt.")
 
 test fn the_six_projections_read_their_recorded_shapes() -> Bool {
@@ -56,8 +53,6 @@ test fn the_six_projections_read_their_recorded_shapes() -> Bool {
     AwsCliReadOk { value: q } => exact_decimal_equal(a: q.value, b: ExactDecimal { units: 64, fraction_digits: 0 }) && q.adjustable && match q.usage_metric { Absent => true  Present { value: _ } => false }
     AwsCliReadRefused { cause: _ } => false
   })
-  // The metered shape, as get-service-quota answered for L-3819A6DF in us-east-1 on 2026-11-25 (Value and
-  // ARN aside): the usage metric is read with its four dimensions in the answer's order.
   && (match aws_cli_read_service_quota(stdout: "\{\"Quota\":\{\"ServiceCode\":\"ec2\",\"QuotaCode\":\"L-3819A6DF\",\"QuotaName\":\"All G and VT Spot Instance Requests\",\"Value\":8.0,\"Unit\":\"None\",\"Adjustable\":true,\"GlobalQuota\":false,\"UsageMetric\":\{\"MetricNamespace\":\"AWS/Usage\",\"MetricName\":\"ResourceCount\",\"MetricDimensions\":\{\"Class\":\"G/Spot\",\"Resource\":\"vCPU\",\"Service\":\"EC2\",\"Type\":\"Resource\"},\"MetricStatisticRecommendation\":\"Maximum\"}}}") {
     AwsCliReadOk { value: q } => match q.usage_metric {
       Present { value: m } => ((m.metric_namespace as String) == "AWS/Usage") && (length(m.metric_dimensions) == 4)
@@ -68,8 +63,6 @@ test fn the_six_projections_read_their_recorded_shapes() -> Bool {
   })
 }
 
-// REDs, each asserting its reason: an answer the CLI did not finish paging, a price that is not a
-// decimal numeral, and an instance missing its id all refuse rather than read as fewer rows.
 test fn incomplete_or_malformed_answers_refuse_with_their_reason() -> Bool {
   (match aws_cli_read_spot_prices(stdout: "\{\"SpotPriceHistory\":[],\"NextToken\":\"abc\"}") { AwsCliReadRefused { cause: c } => c.contains("NextToken")  AwsCliReadOk { value: _ } => false })
   && (match aws_cli_read_spot_prices(stdout: "\{\"SpotPriceHistory\":[\{\"AvailabilityZone\":\"us-east-1a\",\"InstanceType\":\"g7e.2xlarge\",\"ProductDescription\":\"Linux/UNIX\",\"SpotPrice\":\"one dollar\",\"Timestamp\":\"2026-10-23T09:00:00+00:00\"}]}") { AwsCliReadRefused { cause: c } => c.contains("SpotPrice")  AwsCliReadOk { value: _ } => false })
@@ -78,7 +71,6 @@ test fn incomplete_or_malformed_answers_refuse_with_their_reason() -> Bool {
   && (match aws_cli_read_regions(stdout: "not json") { AwsCliReadRefused { cause: _ } => true  AwsCliReadOk { value: _ } => false })
 }
 
-// The argv names the region explicitly and asks for JSON, and carries no credential, only its file path.
 test fn the_cli_argv_pins_the_region_and_carries_no_credential() -> Bool {
   let words = argv_words(command: aws_cli_describe_spot_prices(credentials_file: "/etc/gunbc-flex/aws-credentials", region: "eu-west-1", types: ["g7e.2xlarge"], product: "Linux/UNIX", now_epoch_seconds: 1792746000))
   words.contains("--region") && words.contains("eu-west-1") && words.contains("json")
@@ -87,9 +79,6 @@ test fn the_cli_argv_pins_the_region_and_carries_no_credential() -> Bool {
     && !words.contains("--debug")
 }
 
-// THE REGIONAL CENSUS: the CLI's --query answer for the us-east-1 weights prefix as srv1 read it on
-// 2026-11-25 (a bare array, which the object reader refused before this claim existed); an empty prefix;
-// and a reply that is not [count, bytes] refuses.
 test fn the_prefix_census_reads_the_bare_query_array() -> Bool {
   (match aws_cli_read_prefix_census(stdout: "[\n    37,\n    102262354720\n]\n") {
     AwsCliReadOk { value: c } => (c.objects == 37) && (c.bytes == 102262354720)
@@ -100,7 +89,6 @@ test fn the_prefix_census_reads_the_bare_query_array() -> Bool {
   && (match aws_cli_read_prefix_census(stdout: "\{\"Contents\": []}") { AwsCliReadRefused { cause: _ } => true  AwsCliReadOk { value: _ } => false })
 }
 
-// THE MARK WRITES carry the tag as Key=,Value= and a deletion by key alone.
 test fn the_mark_tag_writes_name_the_card_and_the_key() -> Bool {
   let set = join(argv_words(command: aws_cli_create_tags(credentials_file: "/etc/gunbc-flex/aws-credentials", region: "us-west-2" as NonEmptyStr, resource_ids: ["i-0abc" as NonEmptyStr], tags: [AwsEc2Tag { key: "gunbc-flex-idle-since" as NonEmptyStr, value: "1795646284" }])), " ")
   let clear = join(argv_words(command: aws_cli_delete_tags(credentials_file: "/etc/gunbc-flex/aws-credentials", region: "us-west-2" as NonEmptyStr, resource_ids: ["i-0abc" as NonEmptyStr], keys: ["gunbc-flex-idle-since" as NonEmptyStr])), " ")
@@ -108,25 +96,18 @@ test fn the_mark_tag_writes_name_the_card_and_the_key() -> Bool {
     && clear.contains("ec2 delete-tags --region us-west-2") && clear.contains("--resources i-0abc --tags Key=gunbc-flex-idle-since")
 }
 
-// A PURCHASE IS ASKED ABOUT BY ITS TOKEN: one describe-instances filtered on the client token alone, so the answer
-// is what that token launched whatever the card was tagged, in the region the purchase was made in.
 test fn a_purchase_is_read_back_by_its_client_token() -> Bool {
   let read = join(argv_words(command: aws_cli_describe_instances_by_client_token(credentials_file: "/etc/gunbc-flex/aws-credentials", region: "eu-north-1" as NonEmptyStr, client_token: "gunbc-flex-eu-north-1a-1795646284" as NonEmptyStr)), " ")
   read.contains("ec2 describe-instances --region eu-north-1") && read.contains("--filters Name=client-token,Values=gunbc-flex-eu-north-1a-1795646284")
     && !read.contains("tag:")
 }
 
-// A PLACEHOLDER IS CREATED ONCE: a String put with its tags and WITHOUT --overwrite, so a second put of the name
-// answers ParameterAlreadyExists instead of replacing a card's published certificate.
 test fn a_string_parameter_is_created_once_with_its_tags() -> Bool {
   let put = join(argv_words(command: aws_cli_create_string_parameter(credentials_file: "/etc/gunbc-flex/aws-credentials", region: "us-west-2" as NonEmptyStr, name: "/gunbc-flex/card-cert/i-0abc" as NonEmptyStr, value: "pending" as NonEmptyStr, tags: [AwsEc2Tag { key: "gunbc-flex-instance" as NonEmptyStr, value: "arn:aws:ec2:us-west-2:*:instance/i-0abc" }])), " ")
   put.contains("ssm put-parameter --region us-west-2") && put.contains("--name /gunbc-flex/card-cert/i-0abc --type String --value pending --tags Key=gunbc-flex-instance,Value=arn:aws:ec2:us-west-2:*:instance/i-0abc")
     && !put.contains("--overwrite")
 }
 
-// THE PARAMETER LISTING (the orphan sweep's read; shape printed by CLI 2.42.3 for describe-parameters with
-// --query Parameters[].[Name,LastModifiedDate], 2026-11-26): each entry's name and its instant as unix seconds, an
-// empty listing as none; an entry that is not [name, instant] refuses, and so does the unqueried document.
 test fn the_parameter_listing_reads_names_and_instants() -> Bool {
   (match aws_cli_read_parameter_listing(stdout: "[\n    [\n        \"/gunbc-flex/heartbeat\",\n        \"2026-11-25T23:27:39.183000+00:00\"\n    ]\n]\n") {
     AwsCliReadOk { value: ps } => (count(ps) == 1) && match ps.first() { Present { value: p } => ((p.name as String) == "/gunbc-flex/heartbeat") && (p.last_modified_unix == 1795649259)  Absent => false }
@@ -139,8 +120,6 @@ test fn the_parameter_listing_reads_names_and_instants() -> Bool {
   && argv_words(command: aws_cli_describe_parameters_under(credentials_file: "/etc/gunbc-flex/aws-credentials", region: "us-east-1", prefix: "/gunbc-flex/pool-key/")).contains("Key=Name,Option=BeginsWith,Values=/gunbc-flex/pool-key/")
 }
 
-// A REFUSAL BOUGHT NOTHING ONLY WHEN THE SERVICE ANSWERED IT (review of e50999ce): a client-side error code is
-// definite; a server-side code, a timeout or a lost connection leave the purchase's outcome unknown.
 test fn only_an_answered_client_error_is_a_definite_refusal() -> Bool {
   aws_cli_refusal_is_definite(cause: "the CLI exited 254: An error occurred (InsufficientInstanceCapacity) when calling the RunInstances operation (reached max retries: 2): ...")
     && aws_cli_refusal_is_definite(cause: "the CLI exited 254: An error occurred (MaxSpotInstanceCountExceeded) when calling the RunInstances operation: ...")

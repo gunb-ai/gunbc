@@ -18,24 +18,6 @@ import gunbc.runner.provider_guest_incarnation {
   ProviderGuestIncarnation, IsolationExcuse, IncarnationAdmitted, IncarnationAdmissionRefused, admit_offer_on_host,
 }
 
-// ONE JOB ON ONE REBUILT PROVIDER GUEST: the incarnation, the slot on it, the one registration placed
-// into it, and what the job was admitted under. This is the provider guest's counterpart of
-// gunbc.runner.runner_attempt_launch for a microVM, and it shares that module's credential checker
-// (admit_jit_credential_for) rather than restating it: the realizations differ in where the runner
-// process lives, not in what makes a credential this attempt's.
-//
-// CONSUMER: the controller-driven reset loop (rebuild, scan, adopt, launch, run one job, rebuild),
-// which places the admitted credential into the slot's unit over the fleet's SSH route. It lands with
-// the Hetzner Cloud rebuild exchange that produces gunbc.runner.provider_guest_incarnation
-// ProviderRebuildReceipt; until then the plan below is exercised by its witness only.
-
-// PLACING ONE REGISTRATION DOES NOT EARN AttemptScopedSecrets HERE. On a microVM the guarantee is a
-// property of the credential's carrier, a drive that exists for one VM (gunbc.runner.runner_microvm
-// JitConfigOnReadOnlyDrive). A provider guest persists between jobs, so whatever an earlier job left
-// on it stays until something removes it, and the registration placed for this attempt is evidence
-// only about that registration. The guarantee is the reset loop's to establish -- revocation of the
-// previous attempt's credentials and a rebuild proven by its receipt -- so the offer below withholds
-// it, and general CI, which requires it, is refused here until that loop lands.
 type ProviderGuestLaunch sole_constructor {
   incarnation: ProviderGuestIncarnation
   slot: HostUnitSlot
@@ -53,9 +35,6 @@ type ProviderGuestLaunchPlan
   = ProviderGuestLaunchAdmitted { launch: ProviderGuestLaunch }
   | ProviderGuestLaunchRefused { refusal: ProviderGuestLaunchRefusal }
 
-// THE OFFER ONCE ONE ATTEMPT'S REGISTRATION IS PLACED: the incarnation's five, and nothing more.
-// AttemptScopedSecrets and egress stay withheld; only egress has a declared drop that can excuse it,
-// and admission says so by carrying the excused set.
 data provider_guest_launch_evidenced: List<IsolationGuarantee> = [DedicatedKernel, FreshWritableRoot, PrivateProcessNamespace, PrivateUserNamespace, PrivateNetworkNamespace]
 
 data provider_guest_launch_withheld: List<IsolationGuarantee> = [AttemptScopedSecrets, DefaultDenyEgress]
@@ -76,9 +55,6 @@ fn attempt_placed_offer(incarnation: ProviderGuestIncarnation, credential: Admit
   }
 }
 
-// THE PLAN, IN THE ORDER THE FACTS DEPEND ON EACH OTHER: the slot exists on this incarnation, the
-// delivered credential was minted for exactly that slot's subject, and the offer that placement
-// earns admits the work (excusing only what a declared drop names for this host).
 fn plan_provider_guest_launch(
   incarnation: ProviderGuestIncarnation,
   workflow: NonEmptyStr,

@@ -107,10 +107,6 @@ fn spine_tags_are_linear() -> Bool {
   ).ok
 }
 
-// Fifteen: the five prefix rows, then P0..P5 with P4b (inference-serving-provision) added between
-// session placement and the completion gate. The literal is the tag table above, authored here per phase;
-// spine_tags_are_linear is the identity join (row i carries tag i), and the gap ledger must have one row
-// per spine row.
 test fn host_standup_spine_is_fifteen_step_linear_prefix_then_p0_p5() -> Bool {
   host_standup_spine_length() == 15
     && spine_tags_are_linear()
@@ -163,16 +159,6 @@ test fn srv3_target_and_install_mechanism_are_grounded() -> Bool {
 }
 
 test fn srv3_live_fleet_offer_carries_ci() -> Bool {
-  // NO COUNT PIN (parent ruling on this branch, after the #16313 pin '== 5' shipped already
-  // wrong and a correction '== 6' was likewise a copied-from-the-tree number): a literal length
-  // is a change-detector -- fail_closed forbids it -- and it drifted twice (mtcollins1 enrolled,
-  // then srv14). The join is stated by IDENTITY instead: the hosts carrying a fleet intent offer
-  // are exactly the hosts enrolled for CiRunnerParticipation, compared host-to-host, and srv3 --
-  // the host this witness is about -- is named by its declaration, not counted.
-  // Admissible backing for a fleet offer is a FLEET-OWNED machine (gunbc.fleet.fleet_host_backing
-  // HostBacking.OwnedMachine); a ProviderGuest host is CI-enrolled but supplied by
-  // someone else and owes no fleet offer. The join compares the offer hosts to exactly the
-  // CI-enrolled hosts whose declared backing is owned -- both directions, by HostIdentity.
   let ci_owned_hosts = map(
     filter(
       fleet_enrollments,
@@ -443,4 +429,3 @@ test fn p3_gap_ledger_notes_green_place_dag_writer_path() -> Bool {
         && string_contains(s: row.authority_or_interim, pattern: "read-gunbc-pin.sh"))
   )
 }
-

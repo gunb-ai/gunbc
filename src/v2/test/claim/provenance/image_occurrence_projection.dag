@@ -34,8 +34,6 @@ import v2.std.declaration_marker { test_marker_channel_empty }
 import v2.std.diagnostic { Accepted, None, Outcome, Rejected, bind_outcome, diagnostics_fatal_reason }
 import std.algebra { Empty, empty_map, list_at_optional, map_insert, map_lookup }
 
-// Fixture: the graph allocator has handed out [0, 10), so the first allocated member gets 10, the
-// next 11, and so on, in pre-order. The lowered source is authored occurrence 5.
 fn iop_scope() -> Fnv1a64Structural {
   structural_content_hash(digest: "aaaaaaaaaaaaaaaa")
 }
@@ -56,8 +54,6 @@ fn iop_node(occurrence: NodeOccurrenceIdentity, children: List<Node>) -> Node {
   )
 }
 
-// An absent child reads as minted -1, which no assertion here accepts, so a missing position fails
-// every check instead of passing a negative one.
 fn iop_child(n: Node, i: Int) -> Node {
   match list_at_optional(xs: n.children, index: i) {
     Present { value: e } => e.target
@@ -95,8 +91,6 @@ fn iop_is_minted(n: Node, id: Int) -> Bool {
   }
 }
 
-// A builder's output before it closes: the root and three members all stamped with source 5, one of
-// them under a synthetic node.
 fn iop_unclosed_image() -> Node {
   iop_node(occurrence: iop_minted(id: 5), children: [
     iop_node(occurrence: iop_minted(id: 5), children: [iop_node(occurrence: iop_minted(id: 5), children: [])]),
@@ -104,8 +98,6 @@ fn iop_unclosed_image() -> Node {
   ])
 }
 
-// CLOSING IS PURE AND NAMES THE ROOT. The root the builder returns keeps OccurrenceMinted; every other
-// member becomes OccurrencePending with the source as its cause. Nothing is allocated yet.
 test fn image_close_marks_members_pending_and_keeps_the_root_minted_holds() -> Bool {
   let r = close_lowered_image(root: iop_unclosed_image())
   iop_is_minted(n: r, id: 5)
@@ -114,10 +106,6 @@ test fn image_close_marks_members_pending_and_keeps_the_root_minted_holds() -> B
     && iop_is_pending(n: iop_child(n: iop_child(n: r, i: 1), i: 0), source: 5)
 }
 
-// THE DISCRIMINATING CONTROL. After closing and the one allocation pass, three members hold three
-// distinct allocated ids in pre-order, each projected with the source as its cause, and the
-// allocator comes back advanced past them. A builder that stamped the source and did not close --
-// the rule this program retires -- leaves them minted with id 5 and goes red.
 test fn image_allocation_gives_three_members_distinct_caused_ids_holds() -> Bool {
   let allocated = allocate_pending_occurrences(root: close_lowered_image(root: iop_unclosed_image()), allocator: iop_allocator())
   let r = allocated.root
@@ -128,7 +116,6 @@ test fn image_allocation_gives_three_members_distinct_caused_ids_holds() -> Bool
     && allocated.allocator.alloc.next_id == 13
 }
 
-// THE ALLOCATION PASS IS IDEMPOTENT: a second run over an allocated tree allocates nothing.
 test fn image_allocation_is_idempotent_holds() -> Bool {
   let once = allocate_pending_occurrences(root: close_lowered_image(root: iop_unclosed_image()), allocator: iop_allocator())
   let twice = allocate_pending_occurrences(root: once.root, allocator: once.allocator)
@@ -136,17 +123,12 @@ test fn image_allocation_is_idempotent_holds() -> Bool {
     && iop_is_projected(n: iop_child(n: twice.root, i: 0), id: 10, source: 5)
 }
 
-// THE ALLOCATION PASS NEVER MINTS AND NEVER REPAIRS. A tree nobody closed has no pending member, so the
-// pass allocates nothing and leaves every duplicated minted id where it is -- for the wall to refuse.
 test fn image_allocation_leaves_an_unclosed_image_minted_holds() -> Bool {
   let allocated = allocate_pending_occurrences(root: iop_unclosed_image(), allocator: iop_allocator())
   allocated.allocator.alloc.next_id == 10
     && iop_is_minted(n: iop_child(n: allocated.root, i: 0), id: 5)
 }
 
-// NESTED SAME-SOURCE. An inner builder closed its image of source 5; the outer builder wraps it with
-// another source-5 root and closes again. The inner root becomes a member, the inner pending member
-// stays pending once, and allocation gives every member a distinct id.
 test fn image_nested_same_source_allocates_distinct_ids_holds() -> Bool {
   let inner = close_lowered_image(root: iop_node(occurrence: iop_minted(id: 5), children: [iop_node(occurrence: iop_minted(id: 5), children: [])]))
   let outer = close_lowered_image(root: iop_node(occurrence: iop_minted(id: 5), children: [inner]))
@@ -156,8 +138,6 @@ test fn image_nested_same_source_allocates_distinct_ids_holds() -> Bool {
     && iop_is_projected(n: iop_child(n: iop_child(n: r, i: 0), i: 0), id: 11, source: 5)
 }
 
-// CLOSING STOPS AT ANOTHER SOURCE. A subtree lowered for source 7 is that source's image to close, so
-// it is not entered: a source-5 node hidden beneath it stays minted, and the wall refuses it.
 test fn image_close_does_not_enter_another_sources_subtree_holds() -> Bool {
   let r = close_lowered_image(root: iop_node(occurrence: iop_minted(id: 5), children: [
     iop_node(occurrence: iop_minted(id: 7), children: [iop_node(occurrence: iop_minted(id: 5), children: [])]),
@@ -166,7 +146,6 @@ test fn image_close_does_not_enter_another_sources_subtree_holds() -> Bool {
     && iop_is_minted(n: iop_child(n: iop_child(n: r, i: 0), i: 0), id: 5)
 }
 
-// DETERMINISM. Two allocations of one input from one allocator state give identical ids.
 test fn image_allocation_is_deterministic_holds() -> Bool {
   let closed = close_lowered_image(root: iop_unclosed_image())
   let first = allocate_pending_occurrences(root: closed, allocator: iop_allocator()).root
@@ -188,19 +167,14 @@ fn iop_refused_for(o: Outcome<NormalizedTree>, reason: Symbol) -> Bool {
   }
 }
 
-// THE WALL, RED: A BUILDER THAT SKIPS CLOSING. Its image reaches admission with the source's minted id on
-// several nodes, and admission refuses it as a duplicated minted occurrence.
 test fn occurrence_wall_refuses_an_unclosed_image_holds() -> Bool {
   iop_refused_for(o: iop_admit(root: iop_unclosed_image()), reason: ^normalize_reason_minted_occurrence_duplicated)
 }
 
-// THE WALL, RED: A PENDING OCCURRENCE PLANTED PAST NORMALIZATION. Admission refuses it rather than
-// admitting a node with a cause and no id.
 test fn occurrence_wall_refuses_a_surviving_pending_occurrence_holds() -> Bool {
   iop_refused_for(o: iop_admit(root: close_lowered_image(root: iop_unclosed_image())), reason: ^normalize_reason_pending_occurrence_survived)
 }
 
-// THE WALL, GREEN: the same image closed and allocated is admitted.
 test fn occurrence_wall_admits_a_closed_allocated_image_holds() -> Bool {
   match iop_admit(root: allocate_pending_occurrences(root: close_lowered_image(root: iop_unclosed_image()), allocator: iop_allocator()).root) {
     Accepted { value: _, diagnostics: _ } => true
@@ -208,12 +182,6 @@ test fn occurrence_wall_admits_a_closed_allocated_image_holds() -> Bool {
   }
 }
 
-// THE REAL PATH. One where-refined type -- whose where clause lowers to an image of an outer Conj (the
-// root) with a production, an identity atom and a predicate atom -- through the real parse and
-// normalize. It is the cheapest authored input with a multi-member image: a function declaration
-// has one too, but its body lowering alone put this claim over its eval-step budget. The token stream
-// is SUPPLIED (tokenize is not this claim's subject); the next claim pairs that supply with the real
-// tokenizer, so supplying it removes no execution of the real path (gunbc.design_argument::single_authority).
 data iop_real_text: String = "module m\ntype P = Int where non_empty\n"
 
 fn iop_real_tokens() -> TokenStream {

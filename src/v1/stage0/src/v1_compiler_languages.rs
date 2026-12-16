@@ -293,15 +293,26 @@ impl ServiceReturnStrategy {
 
 pub fn service_self_param(spec: Rc<LanguageSpec>) -> String {
     match (*spec.service_method.clone()).clone() {
-        ServiceMethodStrategy::SelfInParams { self_param: sp, .. } => sp.clone(),
-        ServiceMethodStrategy::ExternalReceiver { var_name: _, .. } => "".to_string(),
+        crate::v1_compiler_languages::ServiceMethodStrategy::SelfInParams {
+            self_param: sp,
+            ..
+        } => sp.clone(),
+        crate::v1_compiler_languages::ServiceMethodStrategy::ExternalReceiver {
+            var_name: _,
+            ..
+        } => "".to_string(),
     }
 }
 
 pub fn service_receiver_str(spec: Rc<LanguageSpec>, service_name: String) -> String {
     match (*spec.service_method.clone()).clone() {
-        ServiceMethodStrategy::SelfInParams { self_param: _, .. } => "".to_string(),
-        ServiceMethodStrategy::ExternalReceiver { var_name: v, .. } => v1_rt::concat(
+        crate::v1_compiler_languages::ServiceMethodStrategy::SelfInParams {
+            self_param: _, ..
+        } => "".to_string(),
+        crate::v1_compiler_languages::ServiceMethodStrategy::ExternalReceiver {
+            var_name: v,
+            ..
+        } => v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(v1_rt::concat("(".to_string(), v.clone()), " *".to_string()),
                 service_name.clone(),
@@ -313,24 +324,37 @@ pub fn service_receiver_str(spec: Rc<LanguageSpec>, service_name: String) -> Str
 
 pub fn service_method_depth(spec: Rc<LanguageSpec>) -> i64 {
     match (*spec.service_method.clone()).clone() {
-        ServiceMethodStrategy::SelfInParams { self_param: _, .. } => 1,
-        ServiceMethodStrategy::ExternalReceiver { var_name: _, .. } => 0,
+        crate::v1_compiler_languages::ServiceMethodStrategy::SelfInParams {
+            self_param: _, ..
+        } => 1,
+        crate::v1_compiler_languages::ServiceMethodStrategy::ExternalReceiver {
+            var_name: _,
+            ..
+        } => 0,
     }
 }
 
 pub fn service_methods_inside_class(spec: Rc<LanguageSpec>) -> bool {
     match (*spec.service_method.clone()).clone() {
-        ServiceMethodStrategy::SelfInParams { self_param: _, .. } => true,
-        ServiceMethodStrategy::ExternalReceiver { var_name: _, .. } => false,
+        crate::v1_compiler_languages::ServiceMethodStrategy::SelfInParams {
+            self_param: _, ..
+        } => true,
+        crate::v1_compiler_languages::ServiceMethodStrategy::ExternalReceiver {
+            var_name: _,
+            ..
+        } => false,
     }
 }
 
 pub fn service_return_str(spec: Rc<LanguageSpec>, ret_type: String) -> String {
     match (*spec.service_return.clone()).clone() {
-        ServiceReturnStrategy::ArrowReturn => {
+        crate::v1_compiler_languages::ServiceReturnStrategy::ArrowReturn => {
             v1_rt::concat(spec.items.return_arrow.clone(), ret_type.clone())
         }
-        ServiceReturnStrategy::ErrorTupleReturn { error_type: et, .. } => v1_rt::concat(
+        crate::v1_compiler_languages::ServiceReturnStrategy::ErrorTupleReturn {
+            error_type: et,
+            ..
+        } => v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(" (".to_string(), ret_type.clone()),
@@ -1226,37 +1250,43 @@ pub fn dag_spec() -> Rc<LanguageSpec> {
 
 pub fn language_spec_for_target(target: RenderTarget) -> Rc<LanguageSpec> {
     match target.clone() {
-        RenderTarget::Rust => rust_spec(),
-        RenderTarget::Go => go_spec(),
-        RenderTarget::Python => python_spec(),
-        RenderTarget::Dag => dag_spec(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => rust_spec(),
+        crate::v1_compiler_artifact::RenderTarget::Go => go_spec(),
+        crate::v1_compiler_artifact::RenderTarget::Python => python_spec(),
+        crate::v1_compiler_artifact::RenderTarget::Dag => dag_spec(),
     }
 }
 
 pub fn target_keyword(target: RenderTarget, key: String) -> String {
     match target.clone() {
-        RenderTarget::Rust => match v1_rt::lookup(&rust_keywords(), key.clone()) {
-            Some(kw) => kw.clone(),
-            std::option::Option::None => key.clone(),
-        },
-        RenderTarget::Go => match v1_rt::lookup(&go_keywords(), key.clone()) {
-            Some(kw) => kw.clone(),
-            std::option::Option::None => key.clone(),
-        },
-        RenderTarget::Python => match v1_rt::lookup(&python_keywords(), key.clone()) {
-            Some(kw) => kw.clone(),
-            std::option::Option::None => key.clone(),
-        },
-        RenderTarget::Dag => key.clone(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => {
+            match v1_rt::lookup(&rust_keywords(), key.clone()) {
+                Some(kw) => kw.clone(),
+                std::option::Option::None => key.clone(),
+            }
+        }
+        crate::v1_compiler_artifact::RenderTarget::Go => {
+            match v1_rt::lookup(&go_keywords(), key.clone()) {
+                Some(kw) => kw.clone(),
+                std::option::Option::None => key.clone(),
+            }
+        }
+        crate::v1_compiler_artifact::RenderTarget::Python => {
+            match v1_rt::lookup(&python_keywords(), key.clone()) {
+                Some(kw) => kw.clone(),
+                std::option::Option::None => key.clone(),
+            }
+        }
+        crate::v1_compiler_artifact::RenderTarget::Dag => key.clone(),
     }
 }
 
 pub fn target_operators(target: RenderTarget) -> Rc<Vec<Rc<OperatorSpec>>> {
     match target.clone() {
-        RenderTarget::Rust => rust_operators(),
-        RenderTarget::Python => python_operators(),
-        RenderTarget::Go => go_operators(),
-        RenderTarget::Dag => dag_operators(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => rust_operators(),
+        crate::v1_compiler_artifact::RenderTarget::Python => python_operators(),
+        crate::v1_compiler_artifact::RenderTarget::Go => go_operators(),
+        crate::v1_compiler_artifact::RenderTarget::Dag => dag_operators(),
     }
 }
 
@@ -1319,7 +1349,7 @@ pub fn binop_symbol(
 
 pub fn is_string_like(target: RenderTarget, name: String) -> bool {
     match target.clone() {
-        RenderTarget::Rust => {
+        crate::v1_compiler_artifact::RenderTarget::Rust => {
             let mut __found = false;
             for t in rust_string_types().iter().cloned() {
                 if (t.clone() == name.clone()) {
@@ -1329,7 +1359,7 @@ pub fn is_string_like(target: RenderTarget, name: String) -> bool {
             }
             __found
         }
-        RenderTarget::Go => {
+        crate::v1_compiler_artifact::RenderTarget::Go => {
             let mut __found = false;
             for t in go_string_types().iter().cloned() {
                 if (t.clone() == name.clone()) {
@@ -1339,7 +1369,7 @@ pub fn is_string_like(target: RenderTarget, name: String) -> bool {
             }
             __found
         }
-        RenderTarget::Python => {
+        crate::v1_compiler_artifact::RenderTarget::Python => {
             let mut __found = false;
             for t in python_string_types().iter().cloned() {
                 if (t.clone() == name.clone()) {
@@ -1349,7 +1379,7 @@ pub fn is_string_like(target: RenderTarget, name: String) -> bool {
             }
             __found
         }
-        RenderTarget::Dag => false,
+        crate::v1_compiler_artifact::RenderTarget::Dag => false,
     }
 }
 

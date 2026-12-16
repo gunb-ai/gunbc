@@ -65,28 +65,28 @@ use std::rc::Rc;
 
 pub fn target_checkpoints(target: RenderTarget) -> Rc<Vec<Rc<TypeCheckpoint>>> {
     match target.clone() {
-        RenderTarget::Rust => rust_type_checkpoints(),
-        RenderTarget::Python => python_type_checkpoints(),
-        RenderTarget::Go => go_type_checkpoints(),
-        RenderTarget::Dag => dag_type_checkpoints(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => rust_type_checkpoints(),
+        crate::v1_compiler_artifact::RenderTarget::Python => python_type_checkpoints(),
+        crate::v1_compiler_artifact::RenderTarget::Go => go_type_checkpoints(),
+        crate::v1_compiler_artifact::RenderTarget::Dag => dag_type_checkpoints(),
     }
 }
 
 pub fn target_inhabitants(target: RenderTarget) -> Rc<Vec<Rc<InhabitantDecl>>> {
     match target.clone() {
-        RenderTarget::Rust => rust_algebra_inhabitants(),
-        RenderTarget::Python => python_algebra_inhabitants(),
-        RenderTarget::Go => go_algebra_inhabitants(),
-        RenderTarget::Dag => Rc::new(vec![]),
+        crate::v1_compiler_artifact::RenderTarget::Rust => rust_algebra_inhabitants(),
+        crate::v1_compiler_artifact::RenderTarget::Python => python_algebra_inhabitants(),
+        crate::v1_compiler_artifact::RenderTarget::Go => go_algebra_inhabitants(),
+        crate::v1_compiler_artifact::RenderTarget::Dag => Rc::new(vec![]),
     }
 }
 
 pub fn target_callable(target: RenderTarget) -> Rc<CallableRepr> {
     match target.clone() {
-        RenderTarget::Rust => rust_callable(),
-        RenderTarget::Python => python_callable(),
-        RenderTarget::Go => go_callable(),
-        RenderTarget::Dag => Rc::new(CallableRepr {
+        crate::v1_compiler_artifact::RenderTarget::Rust => rust_callable(),
+        crate::v1_compiler_artifact::RenderTarget::Python => python_callable(),
+        crate::v1_compiler_artifact::RenderTarget::Go => go_callable(),
+        crate::v1_compiler_artifact::RenderTarget::Dag => Rc::new(CallableRepr {
             template: "fn({params}) -> {return}".to_string(),
             param_separator: ", ".to_string(),
             return_separator: " -> ".to_string(),
@@ -97,19 +97,19 @@ pub fn target_callable(target: RenderTarget) -> Rc<CallableRepr> {
 
 pub fn target_optional_template(target: RenderTarget) -> String {
     match target.clone() {
-        RenderTarget::Rust => rust_optional_template(),
-        RenderTarget::Python => python_optional_template(),
-        RenderTarget::Go => go_optional_template(),
-        RenderTarget::Dag => "{0}?".to_string(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => rust_optional_template(),
+        crate::v1_compiler_artifact::RenderTarget::Python => python_optional_template(),
+        crate::v1_compiler_artifact::RenderTarget::Go => go_optional_template(),
+        crate::v1_compiler_artifact::RenderTarget::Dag => "{0}?".to_string(),
     }
 }
 
 pub fn target_cast_syntax(target: RenderTarget) -> Option<Rc<CastSyntax>> {
     match target.clone() {
-        RenderTarget::Rust => Some(rust_cast_syntax()),
-        RenderTarget::Python => Some(python_cast_syntax()),
-        RenderTarget::Go => Some(go_cast_syntax()),
-        RenderTarget::Dag => std::option::Option::None,
+        crate::v1_compiler_artifact::RenderTarget::Rust => Some(rust_cast_syntax()),
+        crate::v1_compiler_artifact::RenderTarget::Python => Some(python_cast_syntax()),
+        crate::v1_compiler_artifact::RenderTarget::Go => Some(go_cast_syntax()),
+        crate::v1_compiler_artifact::RenderTarget::Dag => std::option::Option::None,
     }
 }
 
@@ -152,24 +152,6 @@ pub fn render_cast(expr_str: String, type_str: String, target: RenderTarget) -> 
     }
 }
 
-pub fn type_reference_identity_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "A realization decision is made at REFERENCE sites, not only at the declaration site, so every site that asks what a named type realizes as must supply that name's resolved declaring identity. THAT IDENTITY IS NO LONGER A STRING AND NO LONGER TRAVELS. It was a decl_file path threaded to ninety-five call sites, each of which then asked a gate here to make the same decision at the periphery; gunbc.design_argument::single_authority says the dispatch that selects a realization is itself realization and sits peripheral rather than in the interface, and a ninety-five-site-wide identity channel was that sentence inverted. The decision is taken once, at type_reference_realization (reference sites) or declaration_realization (declaration sites), and what travels to the renderers is a std.coercion TypeRealizationDecision. A NAME MAY STILL BE A STRING; AN IDENTITY MAY NOT -- dag_name stays a parameter because which peel of a reference is meant (authored spelling, fn-sig leaf, qualified last segment) is a fact the SITE holds and no mint can derive without guessing. The regression this note has always existed to prevent is unchanged and is now unwritable rather than merely warned about: passing the empty string used to mean identity unknown, and a site that omitted identity rendered structurally in silence -- the seed's own dag/std/integer.dag aliases once rendered as crate::std_nat::Nat instead of i64 because eight reference sites passed an empty identity. There is no empty string to pass. An absent identity is std.coercion DeclarationIdentityAbsent, and the answer it still reaches from the bare table is stamped GroundedByUnidentifiedBareRow so that a declared drop is countable instead of indistinguishable from a keyed answer. Homed in v1.compiler.coercion rather than v1.compiler.emit_rust because the decision is target-generic and shared by v1.compiler.emit as well; the provenance itself and its recognizer are homed further down still, in std.coercion and v1.std.core beside the kernel_span minter they read.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
-pub fn structural_declaration_gate_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "Kernel-ness of a reference is the IDENTITY of its resolved declaration, never the leaf spelling and never a roster of corpus file paths. The former corpus-side half of this decision -- structural_declaration_modules_for, a name-keyed roster naming the module(s) whose declaration of a kernel-spelled name is structural, read by provenance_declares_structurally -- is DELETED. It discriminated only two known file paths (Hash -> src/v2/std/node.dag, String -> src/v2/std/text.dag) and answered 'kernel' for every other module declaring a kernel-spelled name (a latent miscompile the roster could not see). The one rule replaces it: a reference realizes as a checkpoint primitive only when its resolved declaration is std.kernel_spelling's home for that spelling (the gate in type_reference_realization, and the is_host_text_carrier_type / closed_alias_peel_verdict host-text readers), so a user declaration named Hash, String, Bool or Int renders as its named declaration regardless of which file or module it lives in. Widening is bound by the same discipline numeric_realization_roster_extension_note states for the positive form: a fact about a declaration, never a fix to silence a diagnostic at one site.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
 pub fn numeric_realization_identity_note() -> String {
     thread_local! {
         static CACHED: String = {
@@ -197,7 +179,7 @@ pub fn numeric_realization_declaring_modules() -> Rc<Vec<String>> {
 
 pub fn provenance_realizes_natively(p: Rc<TypeDeclarationProvenance>) -> bool {
     match (*p.clone()).clone() {
-        TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
+        crate::std_coercion::TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
             let mut __found = false;
             for m in numeric_realization_declaring_modules().iter().cloned() {
                 if v1_rt::contains(f.clone(), m.clone()) {
@@ -207,8 +189,8 @@ pub fn provenance_realizes_natively(p: Rc<TypeDeclarationProvenance>) -> bool {
             }
             __found
         }
-        TypeDeclarationProvenance::KernelMinted { minted_name: _, .. } => true,
-        TypeDeclarationProvenance::DeclarationIdentityAbsent => false,
+        crate::std_coercion::TypeDeclarationProvenance::KernelMinted { minted_name: _, .. } => true,
+        crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => false,
     }
 }
 
@@ -232,26 +214,28 @@ pub fn type_realization_decision(
     provenance: Rc<TypeDeclarationProvenance>,
 ) -> Rc<TypeRealizationDecision> {
     match (*provenance.clone()).clone() {
-        TypeDeclarationProvenance::DeclarationIdentityAbsent => match Rc::new({
-            let mut __result = Vec::new();
-            for cp in target_checkpoints(target.clone()).iter().cloned() {
-                if (cp.dag_name.clone() == dag_name.clone()) {
-                    __result.push(cp);
+        crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => {
+            match Rc::new({
+                let mut __result = Vec::new();
+                for cp in target_checkpoints(target.clone()).iter().cloned() {
+                    if (cp.dag_name.clone() == dag_name.clone()) {
+                        __result.push(cp);
+                    }
                 }
+                __result
+            })
+            .first()
+            .cloned()
+            {
+                Some(cp) => Rc::new(TypeRealizationDecision::Realized {
+                    checkpoint: cp.clone(),
+                    ground: RealizationGround::GroundedByUnidentifiedBareRow,
+                }),
+                std::option::Option::None => Rc::new(TypeRealizationDecision::RealizationRefused {
+                    cause: Rc::new(RealizationRefusalCause::DeclarationIdentityUnavailable),
+                }),
             }
-            __result
-        })
-        .first()
-        .cloned()
-        {
-            Some(cp) => Rc::new(TypeRealizationDecision::Realized {
-                checkpoint: cp.clone(),
-                ground: RealizationGround::GroundedByUnidentifiedBareRow,
-            }),
-            std::option::Option::None => Rc::new(TypeRealizationDecision::RealizationRefused {
-                cause: Rc::new(RealizationRefusalCause::DeclarationIdentityUnavailable),
-            }),
-        },
+        }
         _ => {
             if ((target.clone() == RenderTarget::Rust)
                 && !rust_checkpoint_row_keeps_bare_row(dag_name.clone()))
@@ -390,16 +374,20 @@ pub fn declaration_realization(
 
 pub fn realized_checkpoint(decision: Rc<TypeRealizationDecision>) -> Option<Rc<TypeCheckpoint>> {
     match (*decision.clone()).clone() {
-        TypeRealizationDecision::Realized { checkpoint: cp, .. } => Some(cp.clone()),
-        TypeRealizationDecision::Unrealized => std::option::Option::None,
-        TypeRealizationDecision::RealizationRefused { cause: _, .. } => std::option::Option::None,
+        crate::std_coercion::TypeRealizationDecision::Realized { checkpoint: cp, .. } => {
+            Some(cp.clone())
+        }
+        crate::std_coercion::TypeRealizationDecision::Unrealized => std::option::Option::None,
+        crate::std_coercion::TypeRealizationDecision::RealizationRefused { cause: _, .. } => {
+            std::option::Option::None
+        }
     }
 }
 
 pub fn realization_is_host_numeric(decision: Rc<TypeRealizationDecision>) -> bool {
     match (*decision.clone()).clone() {
-        TypeRealizationDecision::Realized {
-            ground: RealizationGround::GroundedByHostNumericAlias,
+        crate::std_coercion::TypeRealizationDecision::Realized {
+            ground: crate::std_coercion::RealizationGround::GroundedByHostNumericAlias,
             ..
         } => true,
         _ => false,
@@ -408,9 +396,9 @@ pub fn realization_is_host_numeric(decision: Rc<TypeRealizationDecision>) -> boo
 
 pub fn realization_host_numeric_spelling(decision: Rc<TypeRealizationDecision>) -> Option<String> {
     match (*decision.clone()).clone() {
-        TypeRealizationDecision::Realized {
+        crate::std_coercion::TypeRealizationDecision::Realized {
             checkpoint: cp,
-            ground: RealizationGround::GroundedByHostNumericAlias,
+            ground: crate::std_coercion::RealizationGround::GroundedByHostNumericAlias,
             ..
         } => Some(cp.target_type.clone()),
         _ => std::option::Option::None,
@@ -427,37 +415,27 @@ pub fn rust_exact_realization_decision(
     source: Option<Rc<DeclarationRef>>,
 ) -> Rc<TypeRealizationDecision> {
     match (*rust_lookup_exact_binding(source)).clone() {
-        ExactBindingResolution::ResolvedExactBinding { binding: b, .. } => {
-            match crate::extdeps_languages_rust_representation::rust_exact_type_checkpoint(
-                b.clone(),
-            ) {
-                Some(cp) => Rc::new(TypeRealizationDecision::Realized {
-                    checkpoint: cp.clone(),
-                    ground: RealizationGround::GroundedByCheckpointRow,
-                }),
-                std::option::Option::None => Rc::new(TypeRealizationDecision::RealizationRefused {
-                    cause: Rc::new(
-                        RealizationRefusalCause::BoundRepresentationHasNoRealizationRow {
-                            decl_name: b.source.decl_name.clone(),
-                        },
-                    ),
-                }),
-            }
-        }
-        ExactBindingResolution::ExactBindingAbsent => Rc::new(TypeRealizationDecision::Unrealized),
-        ExactBindingResolution::ExactBindingAmbiguous {
-            candidate_count: _, ..
-        } => Rc::new(TypeRealizationDecision::RealizationRefused {
-            cause: Rc::new(RealizationRefusalCause::ExactBindingAmbiguousForOneDeclaration),
-        }),
-        ExactBindingResolution::ExactSourceIdentityUnavailable { cause: c, .. } => {
-            Rc::new(TypeRealizationDecision::RealizationRefused {
-                cause: Rc::new(RealizationRefusalCause::ExactSourceIdentityAbsent {
-                    detail: c.clone(),
-                }),
-            })
-        }
-    }
+    crate::std_target_representation::ExactBindingResolution::ResolvedExactBinding { binding: b, .. } => match crate::extdeps_languages_rust_representation::rust_exact_type_checkpoint(b.clone()) {
+    Some(cp) => Rc::new(TypeRealizationDecision::Realized {
+    checkpoint: cp.clone(),
+    ground: RealizationGround::GroundedByCheckpointRow,
+}),
+    std::option::Option::None => Rc::new(TypeRealizationDecision::RealizationRefused {
+    cause: Rc::new(RealizationRefusalCause::BoundRepresentationHasNoRealizationRow {
+    decl_name: b.source.decl_name.clone(),
+}),
+}),
+},
+    crate::std_target_representation::ExactBindingResolution::ExactBindingAbsent => Rc::new(TypeRealizationDecision::Unrealized),
+    crate::std_target_representation::ExactBindingResolution::ExactBindingAmbiguous { candidate_count: _, .. } => Rc::new(TypeRealizationDecision::RealizationRefused {
+    cause: Rc::new(RealizationRefusalCause::ExactBindingAmbiguousForOneDeclaration),
+}),
+    crate::std_target_representation::ExactBindingResolution::ExactSourceIdentityUnavailable { cause: c, .. } => Rc::new(TypeRealizationDecision::RealizationRefused {
+    cause: Rc::new(RealizationRefusalCause::ExactSourceIdentityAbsent {
+    detail: c.clone(),
+}),
+}),
+}
 }
 
 pub fn declaration_realizes_natively_on_rust(
@@ -465,7 +443,7 @@ pub fn declaration_realizes_natively_on_rust(
     spelling_decision: Rc<TypeRealizationDecision>,
 ) -> bool {
     match (*rust_exact_realization_decision(Some(declaration.clone()))).clone() {
-        TypeRealizationDecision::Realized { .. } => true,
+        crate::std_coercion::TypeRealizationDecision::Realized { .. } => true,
         _ => (realized_checkpoint(spelling_decision) != std::option::Option::None),
     }
 }
@@ -484,15 +462,6 @@ pub fn rust_checkpoint_row_keeps_bare_row(dag_name: String) -> bool {
             std::option::Option::None => true,
         }
     }
-}
-
-pub fn coerce_primitive_type_dotted_fallback_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "Construction wall for the dotted-render class in TYPE position (sibling of variant_pattern_dotted_qualification_note in v1.compiler.05_emit_rust, which as of 2026-08-21 covers every position that emits a Rust Parent::Variant path, enumerated by producer rather than by position). Every target's checkpoint dag_names are bare (Int, String, ...), so a namespace-QUALIFIED type name (post source_authority, e.g. v2.std.node.Edge) never matches a checkpoint and previously fell through this Absent arm verbatim, dots and all -- not a valid identifier in any target language, a PARSE error masking every later diagnostic in the module. Rendering a type never needs a crate::-qualified path here (this fn is target-agnostic, shared by Rust/Python/Go/Dag, and the existing convention across all of them is a bare type name; qualification, where a target needs it, is a separate import-line-synthesis seam) so the fix is to route the fallback through qualified_last_segment (v1.std.core, the same single authority rust_variant_path reuses) instead of forking a second dotted-name fallback. Every already-bare dag_name renders exactly as before (qualified_last_segment is the identity on an unqualified name).".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
 }
 
 pub fn coerce_primitive_type(decision: Rc<TypeRealizationDecision>, dag_name: String) -> String {
@@ -588,10 +557,10 @@ pub struct CoercionTestEntry {
 
 pub fn target_label(target: RenderTarget) -> String {
     match target.clone() {
-        RenderTarget::Rust => "rust".to_string(),
-        RenderTarget::Python => "python".to_string(),
-        RenderTarget::Go => "go".to_string(),
-        RenderTarget::Dag => "dag".to_string(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => "rust".to_string(),
+        crate::v1_compiler_artifact::RenderTarget::Python => "python".to_string(),
+        crate::v1_compiler_artifact::RenderTarget::Go => "go".to_string(),
+        crate::v1_compiler_artifact::RenderTarget::Dag => "dag".to_string(),
     }
 }
 

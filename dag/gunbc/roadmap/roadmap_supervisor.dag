@@ -18,32 +18,17 @@ import extdeps.languages.json.parse {
   json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
 }
 
-// THE SUPERVISOR DECIDES INSIDE THE PAUSED SESSION (gunbc.plans.harness_session_lifecycle,
-// requirements 2 and 9). It is convened by the alignment check when the check needs a broader
-// decision than a steer, the worker's session waits for it, and its verdict is one of the actions
-// that session can carry out and no other: Continue renews the round on stated evidence; Steer
-// continues after one direction the worker receives verbatim; PlanDefect and Stuck stop the session
-// with their typed cause. A verdict the session cannot execute is advice, and the stretch-restart
-// supervisor this replaces showed what that costs: its Nominal could change neither the budget nor
-// the next brief (F65). This module is the one authority for the vocabulary and its codec.
 type SupervisorVerdict
   = VerdictContinue { basis: String }
   | VerdictSteer { direction: String }
   | VerdictPlanDefect { defect: String }
   | VerdictStuck { cause: String }
 
-// THE RECEIPT BINDS THE TURN IT ADJUDICATED. Each boundary convenes its own supervisor with its
-// own verdict path, and the session reads the receipt's adjudicated turn against its own: a verdict
-// for any other turn decides nothing, so a stale or copied file is inert.
 type SupervisorVerdictReceipt {
   adjudicated_turn: Int
   verdict: SupervisorVerdict
 }
 
-// THE SCHEMA IS A WALL, on the same precedent as the submission artifact: a document whose schema
-// is not exactly this string is refused, so a future shape cannot be silently read as this one.
-// v2: the routes became executable session actions and the receipt lost its attempt key, which the
-// verdict's own path under the attempt's state directory now carries.
 data supervisor_verdict_schema: NonEmptyStr = "roadmap-supervisor-verdict/v2" as NonEmptyStr
 
 fn supervisor_verdict_route_key(verdict: SupervisorVerdict) -> String {

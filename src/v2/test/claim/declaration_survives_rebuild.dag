@@ -22,16 +22,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A DECLARATION EDGE SURVIVES EVERY STAGE THAT REBUILDS EDGES. Edge.declaration is outside content_hash
-// and inside derived ==, so a stage that rebuilds an edge with the same label and target but writes
-// NotADeclaration changes nothing the hash or any existing claim reads: the keyed declaration is lost
-// silently. This claim runs the real normalize, resolve and infer (with refinement discharge) over one
-// module that declares a fn name and a typed parameter (a let binder is an atom, not an edge), and requires every DeclaresAt row
-// found after normalize to be present, with the identical declared occurrence, after each later stage.
-// RED: set one same-label rebuild site in any of those stages to NotADeclaration and the row is missing.
-// close_lowered_image runs inside normalize (its image is the one read first). translate's tree
-// rebuilds are not observable here: its output is target text, not a Node.
-
 data subject_source: String = "module v2.test.subject\nfn alpha(beta: Int) -> Int { let gamma = 1  gamma }\n"
 
 fn identity_text(identity: NodeOccurrenceIdentity) -> String {
@@ -132,9 +122,6 @@ test fn declaration_survives_resolve_and_infer() -> ProcessExit {
   }
 }
 
-// THE DECLARATION IS PROVENANCE, NOT STRUCTURE. Two trees that differ only in which token declared a
-// name are one structure: content_hash and every erasure route must not see Edge.declaration, while
-// derived == does (the control that makes the other three discriminate).
 fn declared_pair_leaf() -> Node {
   Node { kind: TypeNode { connective: Atom { identity: ^leaf } }, children: [], occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 1 } } }
 }

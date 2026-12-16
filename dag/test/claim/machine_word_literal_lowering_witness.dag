@@ -13,18 +13,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// PERMANENT REGRESSION CONTROL for emit-time lowering of std.machine_word machine_word_apply
-// (v1.compiler.emit_rust emit_machine_word_lowered_call, row extdeps.languages.rust.emit
-// rust_machine_word_lowering). A call whose operator and width are constructor literals is the
-// host's own operator; every other call keeps the declared call to the runtime seam. THE CASES ARE
-// DISCRIMINATING IN BOTH DIRECTIONS: the joins go red if the lowering stops firing or restates a label
-// or bit count, and the non-literal case goes red if the lowering widens past a literal.
-// dissolve-on: never -- a literal operator and width are a statically known operation.
-
-// THE EXPECTED TEXT IS THE AUTHORITY'S OWN ANSWER, evaluated here: the label is machine_word_operator_label
-// at the constructor and the bit count is word_width_bits at the width, so a lowering that restated either
-// (or a declaration whose arm changed) disagrees with the probe's emitted text. The join below covers
-// EVERY operator and EVERY width constructor.
 fn lowers_to_the_declared_row(op_spelling: String, width_spelling: String, label: String, bits: Int) -> CompileFixtureRow {
   row_with_emitted_text(single_module_fixture(inline_fixture_module(concat("module test.claim.mw_literal_probe\nimport std.types { Int }\nimport std.machine_word { machine_word_apply, ", op_spelling, ", ", width_spelling, " }\nfn probe(a: Int, b: Int) -> Int { machine_word_apply(op: ", op_spelling, ", width: ", width_spelling, ", a: a, b: b) }\n"))), "src/test_claim_mw_literal_probe.rs", [concat("v1_rt::machine_word_operate_at::<\{v1_rt::machine_word_row_index(\"", label, "\")\}, ", to_string(value: bits), ">(")], ["machine_word_apply(", "machine_word_native_operate"])
 }

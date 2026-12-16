@@ -28,11 +28,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// MICROMAMBA IS ITS OWN UPSTREAM, separate from the channel it resolves against
-// (extdeps.package_managers.conda_forge): mamba-org versions and publishes the solver binary, and
-// conda-forge publishes the packages. One published release, as a single static executable per
-// platform, with its SHA-256 as published beside it (micromamba-linux-aarch64.sha256) and as GitHub
-// reports the asset digest; the two agree.
 type MicromambaRelease sole_constructor {
   version: NonEmptyStr
   url: NonEmptyStr
@@ -45,12 +40,8 @@ data micromamba_linux_aarch64_release: MicromambaRelease = MicromambaRelease {
   sha256: "9f93b974adcb4d166996af969b6cd371287d1a3e52733704727884d9b74cb7a7",
 }
 
-// The binary is run from where the caller placed it, never resolved through PATH.
 fn micromamba_at(executable: NonEmptyStr) -> ProgramIdentity = uncataloged_program(invocation: executable)
 
-// ONE SOLVE OVER THE WHOLE REQUIREMENT LIST into a prefix the caller names, from the named channel
-// only. --root-prefix places micromamba's own package cache under the caller's directory rather than
-// the invoking user's home. Where both live is a deployment fact of the caller, not of micromamba.
 fn micromamba_create_command(
   micromamba: ProgramIdentity,
   root_prefix: String,

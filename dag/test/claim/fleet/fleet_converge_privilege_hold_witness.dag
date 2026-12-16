@@ -15,27 +15,11 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// RED control: whole-binary install/systemctl on the operator roster is root-equivalent
-// and held for operator ruling — not an accidental merge artifact.
 test fn witness_operator_roster_not_widened_to_whole_binary_install_or_systemctl() -> Bool {
   length(xs: fleet_posix_operator_sudo_grants()) == 1
     && fleet_posix_operator_sudo_grant_is_hostnamectl_only()
     && length(xs: fleet_posix_ci_runner_sudo_grants()) >= 2
 }
-
-// witness_convergence_suppresses_memory_max_set_property WAS HERE AND ITS DELETION IS THE POINT.
-// It read two `data ...: Bool = true` flags and asserted them, so it executed `true && true` and
-// could not have failed for any state of the tree — including the state the tree was actually in,
-// where the converge-side apply arm it claimed was suppressed was still wired and reachable.
-// The privilege hold it named is now enforced by the absence of that arm
-// (gunbc.host.host_effect_realize converge_in_process_apply_withdrawn_reason, and the deleted
-// gunbc.host_converge_realize), so deleting this test removes a false guarantee rather than a
-// real one. A reviewer counting tests should read this as one fewer assertion and one more wall.
-
-// The three shadow-revert claims that stood here asserted a `systemctl revert` script and two
-// ordering flags. The revert is deleted (it removed every drop-in of the unit it named, the srv1-02
-// role drop-in included); set-property residue is removed by gunbc.runner.runner_host_file_converge,
-// and test.claim.host.host_axis_caps_witness pins that the removal names only set-property files.
 
 test fn witness_receipt_owner_readback_required() -> Bool {
   converge_cli_receipt_owner_readback_required

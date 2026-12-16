@@ -74,12 +74,8 @@ fn serve_ready_sol_silent_pre_boot_observations() -> OsInstallActuationObservati
   )
 }
 
-// A SUPPLIED user-data body: the fixture needs the input's shape, not the renderer's output; the
-// real rendering route is exercised by test.claim.srv3.srv3_seeded_install_media_witness.
 data srv3_seeded_user_data_fixture: NonEmptyStr = "#cloud-config\nautoinstall:\n  identity:\n    hostname: srv3\n" as NonEmptyStr
 
-// A SUPPLIED built image: the diagnostic fold decides over the digest it is handed, and which bytes
-// the actuator actually built is the resolution route's question, not this fold's.
 data srv3_diagnostic_image_fixture: UbuntuSeededInstallMediaBuilt = ubuntu_seeded_install_media_built(
   input: srv3_seeded_install_media_input_for(user_data_body: srv3_seeded_user_data_fixture),
   output_digest: "abababababababababababababababababababababababababababababababab",
@@ -360,10 +356,6 @@ test fn checklist_surfaces_and_runbook_are_declared() -> Bool {
     && srv3_os_install_diagnostic_runbook_is_declared()
 }
 
-// A REMOTE BMC PROBE ALONE CANNOT JUDGE THE SERVE. srv3_remote_bmc_probe_observation is what the BMC
-// answers when nothing has observed the actuator host: serve unknown, no SOL, no lease table. The fold
-// must ask for that observation rather than reading the absence as a verdict about the install. This
-// claim replaces a same-named production fn that no caller reached, so the reading now executes.
 test fn a_remote_bmc_probe_alone_needs_the_serve_observation() -> Bool {
   match diagnose_srv3_install(
     intent: srv3_diagnostic_intent_fixture,

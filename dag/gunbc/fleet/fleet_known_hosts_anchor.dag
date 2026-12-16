@@ -73,63 +73,6 @@ import gunbc.fleet.fleet_host_key_enrollment {
 import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.spark.fabric_reach { fabric_rail_known_host_rows }
 
-// THE TRUST ANCHOR AN SSH INVOCATION IS VERIFIED AGAINST, carried as a value rather than left as
-// ambient host state.
-//
-// WHAT THIS REPLACES, and why the replacement is a different construction rather than a repair of
-// the old one. fleet_host_key_enroll_apply materialized a staged fragment, then appended a `Host`
-// block to $HOME/.ssh/config naming it, and read back with `ssh-keygen -F` against THE STAGED
-// FRAGMENT. Three independent defects, all of them the same shape -- a check standing at a
-// different place from the binding it claims to establish:
-//
-//   ONE, the readback interrogated the fragment the writer had just written, not the file ssh would
-//   actually consult. The two are related only by a path string appearing in two places, and on the
-//   live fleet they DID diverge: the config named a run-specific absolute path baked from $(pwd) of
-//   whichever runner slot wrote it first, while nine other slots sharing that same $HOME resolved it
-//   to a file that did not exist for them. Every readback reported found; every probe ran unverified.
-//
-//   TWO, $HOME/.ssh is SHARED MUTABLE STATE on a self-hosted runner -- ten slots, one ghrunner
-//   account -- so the artifact one attempt writes is read by an unrelated attempt. A marker guard
-//   (`grep -q gunbc-fleet-pin`) made it worse rather than safer: it froze the FIRST writer's content
-//   permanently while every later run reported success without changing anything.
-//
-//   THREE, the outcome was PROSE. fleet_host_key_enroll_apply returned a String and its caller
-//   decided by string_contains(receipt, "outcome=refused"), so a refusal was a substring -- a
-//   spelling change silently turns a refusal into a success, and nothing structurally prevents an
-//   SSH leg from running after one.
-//
-// THE ANCHOR IS CONTENT-BOUND. Both identities are computed, one from the registry rows and one
-// from bytes READ BACK off the filesystem, and the record cannot be constructed unless they agree.
-// So "the file ssh will consult contains exactly the enrolled registry" is not a property some
-// witness asserts about this module -- it is the precondition of the value existing at all. There
-// is no path from an empty write, a partial write, a stale file, or another attempt's file to a
-// KnownHostsAnchor.
-//
-// THE PATH IS ATTEMPT-OWNED AND CONTENT-ADDRESSED, in that order, and the earlier revision of this
-// paragraph got it wrong in a way worth recording. It argued that a purely content-addressed path
-// needed no attempt scoping, because two runs holding the same registry write identical bytes and so
-// have nothing to race over. That argument is false: identical content does not establish
-// IMMUTABILITY. A later writer can modify the path after another attempt has already sealed its
-// anchor, a read can observe a partial write unless the realization proves atomic replacement, and
-// the sealed value therefore proves what was read AT CONSTRUCTION -- not what ssh will read when the
-// leg actually runs. Nothing in a shared mutable path carries an ownership boundary.
-//
-// So the attempt owns the FILENAME and the digest names the content within it. A flat
-// attempt-prefixed name rather than an attempt-owned directory, for a reason worth stating rather
-// than leaving as an unexplained shape: extdeps.filesystem.filesystem_io models Write, Read, Delete
-// and List, and no directory-creation operation, so a nested path would refuse on every first use.
-// The isolation property is identical either way -- it is "no other attempt writes this path", which
-// a unique prefix satisfies exactly as a directory does. What the directory would additionally have
-// bought is cleanup as one removal, which this module does not yet perform in either shape; adding a
-// filesystem capability to obtain a nicer shape for cleanup that does not exist would be building
-// the second thing to justify the first. The digest keeps the filename a claim about the content
-// that the readback checks. Both parts live under the repository writable working root, never under
-// $HOME, so the shared-runner defect has no surface left either.
-//
-// The lifetime is still not bracketed to the SSH operation: nothing deletes the directory when the
-// legs finish, so a stale attempt directory can outlive its attempt. That is a real remaining gap,
-// not a closed one -- it is bounded by the attempt segment (a stale directory can never be READ by a
-// different attempt, only left behind) but it is cleanup this module does not yet perform.
 type KnownHostsAnchor sole_constructor {
   path: NonEmptyStr
   registry_identity: ContentHash
@@ -137,24 +80,6 @@ type KnownHostsAnchor sole_constructor {
   attempt: FleetSshAttemptIdentity
 }
 
-// THE ATTEMPT THAT OWNS THE MATERIALIZATION. A required parameter rather than something this module
-// invents, because an identity a function mints for itself cannot distinguish two concurrent callers
-// -- and the caller is the only party that knows what an attempt IS here (a CI job, a dispatched
-// convergence, one operator invocation). Making it explicit also keeps it out of ambient state,
-// which is the failure the whole anchor exists to close.
-//
-// IT IS A PATH SEGMENT, and the earlier revision wrapping a bare NonEmptyStr in a record was the
-// nicknaming defect: a record field named `value` carrying a String says nothing the String did not
-// already say, so it minted a second name for a concept without grounding it. What the value
-// actually IS is decided by its use -- it is concatenated into target/fleet-ssh-attempt-<id>/ -- so
-// as a bare string it was neither path-safe nor wire-safe, and an attempt id containing a slash or a
-// `..` would have escaped the directory that is supposed to be its ownership boundary. This is the
-// same grounding gunbc.merge_admission_subject WalkAttemptId already reached for the same reason,
-// and reaching for it a second way rather than reusing the shape would itself be the fork.
-//
-// fleet_ssh_attempt_identity is the only constructor and REFUSES rather than sanitizing: a caller
-// whose attempt id is unsafe has a naming problem this module cannot resolve on their behalf, and
-// quietly rewriting it would hand back an identity that is not the one they hold.
 type FleetSshAttemptIdentity = PathSegment where brand("FleetSshAttemptIdentity")
 
 fn fleet_ssh_attempt_identity(raw: String) -> FleetSshAttemptIdentity? {
@@ -165,11 +90,6 @@ fn fleet_ssh_attempt_identity(raw: String) -> FleetSshAttemptIdentity? {
   }
 }
 
-// The sole mint, admitted to exactly one production declaration. Sealing matters here for the same
-// reason it matters on TransportScript: without it, any caller could author a KnownHostsAnchor
-// naming any path with any two identities it chose, and the content binding above would be a
-// convention rather than a wall. A record literal in another module is exactly the forgery the
-// content check exists to prevent, one layer up.
 fn known_hosts_anchor_seal(
   path: NonEmptyStr,
   registry_identity: ContentHash,
@@ -189,31 +109,11 @@ fn known_hosts_anchor_seal(
     attempt: attempt,
   }
 
-// The typed outcome that replaces the prose receipt. AlreadyConverged is a genuinely distinct state
-// from Ready and is kept separate rather than collapsed: it is what a repeated run on a warm working
-// root reports, and fusing it into Ready would make "we wrote the file" and "the file was already
-// exactly right" indistinguishable -- which is precisely the distinction the marker-guard defect
-// destroyed. Both carry an anchor, because in both cases the content binding was established by a
-// readback; only the write differs.
-//
-// KnownHostsRefused is head-plus-tail, so an empty refusal has no constructor: a refusal that names
-// no cause cannot be built, which is the shape the corpus uses wherever a diagnostic must be
-// non-empty by construction.
 type KnownHostsMaterializationOutcome
   = KnownHostsReady { anchor: KnownHostsAnchor, receipt: String }
   | KnownHostsAlreadyConverged { anchor: KnownHostsAnchor, receipt: String }
   | KnownHostsRefused { first: String, more: List<String> }
 
-// CANONICAL, not registry-order. An earlier revision hashed the rows in whatever order the list
-// happened to carry, which made the identity -- and therefore the anchor's filename -- a function of
-// the LIST rather than of the registry it denotes. Two authors reordering the same six enrollments
-// would have produced two different anchors for the same set of trusted keys, and the digest would
-// have reported them as different registries. That is the list-identity defect the corpus has hit
-// before: a mathematical set given an identity that depends on its traversal.
-//
-// Sorting the rendered lines is the canonicalization rather than sorting the rows, because the LINE
-// is what ssh consumes -- so canonical bytes and canonical identity are the same operation, and the
-// emitted file is order-independent too rather than only its hash.
 fn canonical_known_hosts_lines(rows: List<KnownHostKeyRow>) -> List<String> {
   map(rows, k => known_hosts_line(k: k)) |> sort_by(line => line)
 }
@@ -226,12 +126,6 @@ fn canonical_known_hosts_identity(rows: List<KnownHostKeyRow>) -> ContentHash {
   content_hash_of_value(value: canonical_known_hosts_fragment(rows: rows) as NonEmptyStr)
 }
 
-// A DUPLICATE ENDPOINT IS A CONFLICT, not a redundancy. known_hosts accepts a host key matching ANY
-// line for that endpoint, so two rows naming one endpoint with different keys widen what is trusted
-// while the registry reads as if it pinned one key -- and the digest would happily identify that
-// widened set. Counted at the grain ssh matches on, the host field: host AND port, so one host's sshd
-// on 22 and a forwarded sshd on another port are two endpoints, and two rows for one host on one port
-// conflict.
 fn known_hosts_endpoint_conflict(rows: List<KnownHostKeyRow>) -> String? {
   let endpoints = map(rows, k => known_host_row_field(k: k)) |> sort_by(e => e)
   fold(endpoints, init: none, f: fn(acc, e) {
@@ -244,19 +138,10 @@ fn known_hosts_endpoint_conflict(rows: List<KnownHostKeyRow>) -> String? {
   })
 }
 
-// THE ANCHORED SET IS THE ENROLLMENTS PLUS THE SAME KEYS AT THE FABRIC RAIL ADDRESSES
-// (gunbc.spark.fabric_reach): a leg that reaches a Spark over the rail matches the same pinned key
-// at a second endpoint, so neither path is ever trust-on-first-use.
 fn fleet_known_hosts_rows() -> List<KnownHostKeyRow> {
   concat(fleet_host_key_enrollments, fabric_rail_known_host_rows())
 }
 
-// THE FIRST-CONTACT ROWS live in their OWN LIST, never in fleet_known_hosts_rows(). That is the
-// declared separation of anchor vs hop -- a sum declared by STRUCTURE, not a predicate that re-renders
-// addresses to tell the two apart (review 96277): a hop row cannot become an anchor because the anchor
-// lookup only ever reads the enrollment registry, and the verification file (known_hosts_file_rows)
-// is where BOTH kinds must appear: a ssh to the lease address must still match a pinned key -- never
-// trust-on-first-use. See the hop comment on first_contact_lan_keys in gunbc.fleet.fleet_host_key_enrollment.
 fn first_contact_known_host_rows() -> List<KnownHostKeyRow> {
   flat_map(first_contact_lan_keys, o =>
     match lan_endpoint_host_key_row(observation: o) {
@@ -266,35 +151,12 @@ fn first_contact_known_host_rows() -> List<KnownHostKeyRow> {
   )
 }
 
-// The rows the installed known_hosts file must carry: the anchored registry PLUS the first-contact
-// pins. Every consumer that VERIFIES a host key reads this; every consumer that DECIDES reachability
-// reads anchored_host_key_row / fleet_known_hosts_rows. The two questions never share a list.
 fn known_hosts_file_rows() -> List<KnownHostKeyRow> {
   concat(fleet_known_hosts_rows(), first_contact_known_host_rows())
 }
 
-// AN ADMISSION TOKEN, not a wire string (review 96277), SEALED at the construction wall
-// (review 96908). `sole_constructor` is the language's construction wall (src/v2/compiler/
-// infer.dag, THE SOLE_CONSTRUCTOR section: a variant of a sealed coproduct built OUTSIDE the
-// declaring module is a compile diagnostic), so no module but this one can mint a variant -- a
-// third mode cannot spell `HostnameMode` as an expression at all. The token list itself is TYPO-
-// AND DRIFT-PROOF, and the Optional<...> Absent arm forces every non-admitted caller to SAY so.
-// THE HONEST RESIDUE: the mint CALLS are sealed by COMPILED per-caller rosters (admit_callers below,
-// enforced as ConstructorCallAdmissionRefused -- the ceiling this carrier can reach is DERIVED, not
-// aspirational), and an admitted caller that FORWARDS a token outward would be the next rung (gunbc.
-// recurring_failure_mode::admitted_call_edge_with_unrestricted_value_egress); neither production caller
-// forwards today, so that rung has no live edge, and the witnesses keep proving only the BEHAVIOUR of
-// the refusals (the token-less caller refused by named variant; the anchored and supersession arms run
-// on every CI of the touching paths). The seal itself was the answer to review 96908 and 96923, which
-// caught two earlier comments claiming the language lacked this wall.
 type FirstContactAdmission sole_constructor = HostnameMode | TailscaleJoinMode
 
-// THE ONE MINT ENTRY FOR THE HOSTNAME MODE, spelled only here, called by its owner and its witness
-// and by NOBODY ELSE: admit_callers is the per-caller roster the compiler enforces (ConstructorCallAdmissionRefused
-// names an unlisted caller at typecheck -- the same wall extdeps.apple.app_attest rests on). Neither listed
-// caller forwards the token, so the egress wall (gunbc.recurring_failure_mode::
-// admitted_call_edge_with_unrestricted_value_egress) has nothing to catch here today; growing either roster
-// is a visible, greppable edit to this list, not a new import.
 fn first_contact_admission_for_hostname_mode() -> FirstContactAdmission
   admit_callers: [
     decl_ref(module_path: "gunbc.host.host_hostname_converge", decl_name: "hostname_converge_transport_target"),
@@ -304,9 +166,6 @@ fn first_contact_admission_for_hostname_mode() -> FirstContactAdmission
   HostnameMode
 }
 
-// THE ONE MINT ENTRY FOR THE TAILSCALE JOIN MODE, spelled only here, called by its owner (the custody
-// hop in tailscale_join_converge) and the named witnesses, sealed by the same compiled roster as its
-// sibling above.
 fn first_contact_admission_for_tailscale_join_mode() -> FirstContactAdmission
   admit_callers: [
     decl_ref(module_path: "gunbc.tailscale_join_converge", decl_name: "tailscale_join_host"),
@@ -323,32 +182,11 @@ fn first_contact_admission_for_tailscale_join_mode() -> FirstContactAdmission
   TailscaleJoinMode
 }
 
-// THE FIRST-CONTACT TARGET -- admitted ONLY by the two token holders above, and ONLY while the host
-// has no anchored row (the anchor check is inside this function, so no mode, in any order, dials a
-// lease while an anchor exists -- review 96260/96272). Address and key come from ONE derivation
-// (lan_endpoint_host_key_row), so the address dialed and the key verified cannot disagree -- the same
-// discipline anchored_ssh_target enforces for anchored modes. Every other mode calls
-// anchored_ssh_target and REFUSES pre-anchor.
-// The hop-resolution inputs, carried as ONE context record so a later input is one field rather than a
-// new parameter on every `_in` form (the pattern of the since-deleted compute_recover_attempt_in,
-// gunbc.design_argument::witness_one_interface). The wrappers build it from the globals below; a
-// witness builds a self-contained fixture so the hop path keeps executing with a discriminating red
-// while the production hop population is empty (no host is pre-anchor right now). `hop_rows` is the hop
-// population the fold scans; `lease_row` is the address-bearing row `lan_endpoint_host_key_row` resolves
-// for that same observation. `_in` does not trust the pairing: it dials `lease_row`'s address only when
-// its host, public key and fingerprint equal the observation the fold matched, so the address dialed and
-// the key verified cannot disagree and a context that forked the two resolves to nothing (fail_closed).
-// It deliberately holds NO runner/custody data: this is the trust-anchor module, and pulling the runner
-// module's closure here would drag the whole CI/github/docker graph into every fleet consumer.
-// `custody_host_in` takes the runner spec as its own parameter (the custody module already owns it).
 type FirstContactHopContext {
   hop_rows: List<LanEndpointHostKey>
   lease_row: KnownHostKeyRow?
 }
 
-// Resolves the host's lease row through the real `lan_endpoint_host_key_row` (validation), if the host
-// sits in the hop population. A top-level fn (not a record-field `match`) so it typechecks like the
-// original first-contact code.
 fn hop_lease_row_for(host: HostIdentity) -> KnownHostKeyRow? {
   match fold(first_contact_lan_keys, init: none, f: fn(acc, o) {
     match acc {
@@ -361,8 +199,6 @@ fn hop_lease_row_for(host: HostIdentity) -> KnownHostKeyRow? {
   }
 }
 
-// The context builder, in the module that owns the hop. The fold and the real `lan_endpoint_host_key_row`
-// (validation) run here, so production and custody share one resolution path.
 fn first_contact_hop_context(host: HostIdentity) -> FirstContactHopContext {
   FirstContactHopContext {
     hop_rows: first_contact_lan_keys,
@@ -370,15 +206,6 @@ fn first_contact_hop_context(host: HostIdentity) -> FirstContactHopContext {
   }
 }
 
-// Pins a fold element to its declared LanEndpointHostKey type. `fold` resolves the element type from
-// a global list, but not from a record-field list (`ctx.hop_rows`), which leaves the matched value
-// inferred as Unit. Passing the matched value through this identity -- exactly how hop_lease_row_for
-// pins its fold value through lan_endpoint_host_key_row(observation: _) -- is what ties the fold's
-// element to LanEndpointHostKey so the field accesses below typecheck. This is a WORKAROUND for a
-// language-layer under-inference, filed at
-// gunbc.recurring_failure_mode.fold_over_a_record_field_list_leaves_the_element_inferred_as_unit
-// (gunbc.design_argument::fail_closed: a noticed workaround is recorded at the language layer, not
-// left in a comment for the next consumer to copy); see that row for the next-rung trigger.
 fn as_lan_endpoint_host_key(row: LanEndpointHostKey) -> LanEndpointHostKey {
   row
 }
@@ -393,7 +220,6 @@ fn first_contact_ssh_target_in(
     Absent =>
       SshTargetRefused { endpoint: host as String, refusal: FirstContactModeNotAdmitted { host: host as String } }
     Present { value: _ } =>
-      // The token is consumed here: its only purpose was to make this call possible.
       match anchored_host_key_row(host: host) {
         Present { value: _ } =>
           SshTargetRefused { endpoint: host as String, refusal: FirstContactHopSupersededByAnchor { host: host as String } }
@@ -406,11 +232,6 @@ fn first_contact_ssh_target_in(
           match ctx.lease_row {
             Absent => SshTargetRefused { endpoint: host as String, refusal: TargetAnchorRowAbsent { host: host as String } }
             Present { value: row } =>
-              // The address is dialed ONLY when the lease row corresponds to the very observation the
-              // fold just matched: same host, same public key, same fingerprint. A context that pairs one
-              // host's hop row with another host's lease row resolves to nothing (TargetAnchorRowAbsent),
-              // so the fork the comment above forbids ("the address dialed and the key verified cannot
-              // disagree") can never reach an SshTargetResolved -- it is refused at resolve time.
               if host_identity_eq(a: row.host, b: as_lan_endpoint_host_key(row: o).host)
                 && row.public_key_base64 == as_lan_endpoint_host_key(row: o).public_key_base64
                 && row.sha256_fingerprint == as_lan_endpoint_host_key(row: o).sha256_fingerprint {
@@ -424,9 +245,6 @@ fn first_contact_ssh_target_in(
   }
 }
 
-// The production wrapper: byte-identical behavior for every caller, building the context from the
-// globals. It reads `first_contact_lan_keys` for the fold and resolves the lease row through the real
-// `lan_endpoint_host_key_row` (validation).
 fn first_contact_ssh_target(
   host: HostIdentity,
   principal: NonEmptyStr,
@@ -448,10 +266,6 @@ fn fleet_known_hosts_registry_identity() -> ContentHash {
   canonical_known_hosts_identity(rows: known_hosts_file_rows())
 }
 
-// The filename carries the registry digest, so the path is a claim the readback then verifies. The
-// digest is a parameter because the registry is: the fleet's enrolled rows are one registry and a
-// rented inventory's host keys are another, and a path that named only the fleet's would let two
-// registries share a file.
 fn known_hosts_anchor_path(attempt: FleetSshAttemptIdentity, registry_identity: ContentHash) -> NonEmptyStr {
   join([
     "target/fleet-ssh-attempt-", attempt as String,
@@ -463,21 +277,6 @@ fn fleet_known_hosts_anchor_path(attempt: FleetSshAttemptIdentity) -> NonEmptySt
   known_hosts_anchor_path(attempt: attempt, registry_identity: fleet_known_hosts_registry_identity())
 }
 
-// THREE THINGS THE BODY DOES THAT ARE NOT OBVIOUS FROM ITS SHAPE, stated here because gunbc.design_argument::source_annotations
-// admits annotations only at module-item grain. The existing file is READ BEFORE the write, so a
-// file already carrying exactly these bytes is reported as already-converged rather than rewritten
-// -- a repeated run stays legible instead of silently idempotent, which is the distinction the
-// marker guard destroyed. The readback is then a SECOND read even on that already-converged path,
-// so the identity landing in the anchor is always computed from bytes observed after the decision to
-// keep them, never from the value the writer held in hand. And the cross-family arm is unreachable
-// while both sides are minted by content_hash_of_value, yet is stated as a refusal rather than
-// folded into the equal arm regardless: a cross-family answer means the comparison did not happen,
-// and "we could not compare" must never render as "they matched".
-
-// THE MATERIALIZATION. Refuses before any write when the registry is empty (enrolling nothing must
-// never read as enrolled), writes the fragment, then READS THE FILE BACK and mints only on digest
-// agreement. The readback is the success criterion; the write's exit code is not, because a
-// successful write to the wrong place is exactly the failure mode this replaces.
 fn materialize_known_hosts_anchor(attempt: FleetSshAttemptIdentity, rows: List<KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
 {
   if length(rows) == 0 {
@@ -567,9 +366,6 @@ fn materialize_fleet_known_hosts_anchor(attempt: FleetSshAttemptIdentity) -> Kno
   materialize_known_hosts_anchor(attempt: attempt, rows: known_hosts_file_rows())
 }
 
-// The one projection consumers need: the anchor path, reachable ONLY from an outcome that carries an
-// anchor. There is no accessor that produces a path from a refusal, so a caller cannot obtain
-// something to hand ssh without having passed the content binding.
 fn known_hosts_anchor_of(outcome: KnownHostsMaterializationOutcome) -> KnownHostsAnchor? {
   match outcome {
     KnownHostsReady { anchor: a, receipt: _ } => Present { value: a }
@@ -587,29 +383,10 @@ fn known_hosts_materialization_receipt(outcome: KnownHostsMaterializationOutcome
   }
 }
 
-// THE WALL. openssh_exclusive_known_hosts_trust_options is a builder returning a List, and a List is
-// not a wall: a caller may prepend its own option, and OpenSSH takes the FIRST obtained value for
-// each keyword, so an earlier StrictHostKeyChecking=no silently outranks everything the builder
-// produced. The failure would be invisible at the call site -- the correct options are all still
-// there, just outranked.
-//
-// FleetOpenSshTrustPolicy closes that by being the thing consumers accept. It is sealed, so no
-// module can author one; its sole mint takes a KnownHostsAnchor, which is itself sealed and
-// obtainable only from a materialization whose readback hash-equalled the registry; and the options
-// are DERIVED from it rather than carried, so there is no field for a caller to widen and no
-// position for a caller to prepend into. The chain is unbroken: options exist only because a policy
-// exists, a policy exists only because an anchor exists, and an anchor exists only because bytes on
-// disk were observed to be the enrolled registry.
 type FleetOpenSshTrustPolicy sole_constructor {
   anchor: KnownHostsAnchor
 }
 
-// fleet_ssh_execution_context_of IS ON THIS LIST BECAUSE THE COMPILER NOW ASKS. Until the
-// same-module admission hole was closed, a caller in this module was admitted whatever the list
-// said, so this seal's list described two callers while three existed. The third is the sibling
-// route immediately below -- it holds the anchor already and would have to re-derive it through
-// fleet_openssh_trust_policy_of, producing a nested Optional, to reach the policy any other way.
-// Adding it records a caller that was always there rather than granting a new one.
 fn fleet_openssh_trust_policy_seal(anchor: KnownHostsAnchor) -> FleetOpenSshTrustPolicy
   admit_callers: [
     decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_openssh_trust_policy_of"),
@@ -618,9 +395,6 @@ fn fleet_openssh_trust_policy_seal(anchor: KnownHostsAnchor) -> FleetOpenSshTrus
   ]
   = FleetOpenSshTrustPolicy { anchor: anchor }
 
-// The only route from an outcome to a policy. A refusal yields Absent, so a caller holding a refused
-// materialization has nothing to hand an SSH leg -- which is what makes "on refusal, zero SSH legs
-// execute" a property of the type rather than a discipline the caller is trusted to observe.
 fn fleet_openssh_trust_policy_of(outcome: KnownHostsMaterializationOutcome) -> FleetOpenSshTrustPolicy? {
   match known_hosts_anchor_of(outcome: outcome) {
     Present { value: a } => Present { value: fleet_openssh_trust_policy_seal(anchor: a) }
@@ -628,33 +402,10 @@ fn fleet_openssh_trust_policy_of(outcome: KnownHostsMaterializationOutcome) -> F
   }
 }
 
-// Derived, never stored. The anchor path is read off the sealed policy, so the options a leg carries
-// and the file whose content was verified are the same fact rather than two facts a path string
-// relates.
 fn fleet_openssh_trust_options(policy: FleetOpenSshTrustPolicy) -> List<SshClientOption> {
   openssh_exclusive_known_hosts_trust_options(known_hosts: policy.anchor.path)
 }
 
-// ── The execution context ──────────────────────────────────────────────────────────────────────
-
-// THE CREDENTIAL THE CLIENT AUTHENTICATES WITH, bound rather than ambient. The host-key half of this
-// module establishes which machine we reached; this establishes which key reached it. For the Spark
-// question -- which POSIX account accepts the fleet key -- an unbound credential makes every positive
-// result ambiguous: an agent holding several identities can produce a success no modeled fact caused.
-// TWO WAYS TO HOLD ONE CREDENTIAL, and they are separate arms rather than one record with an
-// optional field because the OpenSSH posture that makes each EXACT is different in kind: the
-// identity-file arm removes the agent entirely (`IdentityAgent=none`), while the agent arm names a
-// socket and uses a PUBLIC key file purely as a selector. Fusing them would force one arm to carry a
-// field the other must be trusted to ignore.
-//
-// This coproduct is why the Spark CI route could not previously carry trust facts at all: the binding
-// required an identity file, an agent-held key has none, so `SparkServingSliceRunnerAgent` fell back
-// to a bare `SshShell` with no anchor, no credential and no posture.
-// WHERE the private half lives. This is a plain coproduct and the SEAL stays on the binding record
-// below rather than moving here, deliberately: `sole_constructor` seals a record, so turning the
-// binding itself into a coproduct would have made every arm publicly constructible and dropped the
-// wall this module exists to hold. A forged locus is inert -- it names a socket or a file and
-// nothing else -- while a forged BINDING would be a credential claim nobody observed.
 type FleetSshCredentialLocus =
     FleetSshIdentityFileHeld { identity_file: NonEmptyStr }
   | FleetSshAgentHeld { agent_socket: NonEmptyStr, public_selector_file: NonEmptyStr }
@@ -664,16 +415,10 @@ type FleetSshCredentialBinding sole_constructor {
   credential_identity: ContentHash
 }
 
-// The identity of the public key material that was OBSERVED, whichever locus carried it. Receipts
-// read this rather than matching, so adding a locus cannot silently produce a receipt with no
-// identity in it.
 fn fleet_ssh_credential_identity(binding: FleetSshCredentialBinding) -> ContentHash {
   binding.credential_identity
 }
 
-// WHERE the credential was held, for a receipt. A reader must be able to tell an identity-file run
-// from an agent run without inferring it from which function was called, because the two have
-// different preconditions and different failure modes.
 fn fleet_ssh_credential_locus_label(binding: FleetSshCredentialBinding) -> String {
   match binding.locus {
     FleetSshIdentityFileHeld { identity_file: f } =>
@@ -683,8 +428,6 @@ fn fleet_ssh_credential_locus_label(binding: FleetSshCredentialBinding) -> Strin
   }
 }
 
-// Derived, never stored beside the locus: the options a leg carries come from the locus that was
-// minted, so a caller cannot pair an agent-held credential with identity-file options or the reverse.
 fn fleet_ssh_credential_options(binding: FleetSshCredentialBinding) -> List<SshClientOption> {
   match binding.locus {
     FleetSshIdentityFileHeld { identity_file: f } =>
@@ -694,10 +437,6 @@ fn fleet_ssh_credential_options(binding: FleetSshCredentialBinding) -> List<SshC
   }
 }
 
-// The mint is sealed for the same reason the anchor's is. The credential_identity is the identity of
-// the PUBLIC key material, never of the private key: a receipt naming which credential authenticated
-// must be publishable, and a digest of secret bytes in a receipt is credential material wearing a
-// hash.
 fn fleet_ssh_credential_binding_seal(
   locus: FleetSshCredentialLocus,
   credential_identity: ContentHash,
@@ -708,19 +447,6 @@ fn fleet_ssh_credential_binding_seal(
   ]
   = FleetSshCredentialBinding { locus: locus, credential_identity: credential_identity }
 
-// THE ONLY MINT, and it takes material DERIVED FROM THE IDENTITY FILE rather than material a caller
-// declares alongside it. The superseded route (`fleet_ssh_credential_binding_of_public_material`)
-// took `identity_file` and `public_material` as two independent parameters and hashed the second,
-// so the binding asserted a correspondence nothing had observed: rotate the secret behind the file
-// and every receipt naming which credential authenticated stays byte-identical and false. That is
-// the gunbc.design_argument::fail_closed tell exactly -- the check was satisfiable by editing the declaration while the realization
-// lied -- and the corpus already knew it, because `gunbc.fleet.fleet_key_agent` `gunbc_ci_fleet_key_agent_script`
-// performs this derivation in hand-authored shell on the OTHER route. Two answers to one question,
-// one of them unfounded; this is the single authority, and that shell fragment's check becomes the
-// second representation (see `fleet_ssh_credential_shell_verification_supersession_note`).
-//
-// Admitted to the classifier alone, which reaches this only on an observed match, so a binding
-// cannot exist without a derivation that produced the material being hashed.
 fn fleet_ssh_credential_binding_of_derived_material(
   identity_file: NonEmptyStr,
   derived_material: NonEmptyStr,
@@ -733,13 +459,6 @@ fn fleet_ssh_credential_binding_of_derived_material(
     credential_identity: content_hash_of_value(value: derived_material),
   )
 
-// The agent arm's mint, admitted to the agent classifier alone. The identity hashed is the material
-// of the key the AGENT was observed to hold -- the classifier reaches this only after finding the
-// declared fingerprint in the agent's own listing -- so it is the same kind of fact as the
-// identity-file arm's, obtained from a different observation.
-//
-// The selector file carries the PUBLIC key and is what makes `IdentitiesOnly` select one identity out
-// of an agent that may hold several. It is not a secret and is not what authenticates.
 fn fleet_ssh_agent_credential_binding_of_listed_key(
   agent_socket: NonEmptyStr,
   public_selector_file: NonEmptyStr,
@@ -756,9 +475,6 @@ fn fleet_ssh_agent_credential_binding_of_listed_key(
     credential_identity: content_hash_of_value(value: listed_material),
   )
 
-// ONE VALUE CARRYING EVERYTHING AN SSH LEG NEEDS TO BE ACCOUNTABLE. Sealed, so it cannot be
-// assembled beside the walls rather than through them, and constructible only from an anchor that
-// passed its content readback plus a bound credential.
 type FleetSshExecutionContext sole_constructor {
   attempt: FleetSshAttemptIdentity
   trust: FleetOpenSshTrustPolicy
@@ -779,8 +495,6 @@ fn fleet_ssh_execution_context_seal(
   ]
   = FleetSshExecutionContext { attempt: attempt, trust: trust, credential: credential, multiplex: multiplex }
 
-// The only route from a materialization to a context. Absent on refusal, and there is no other
-// constructor, so a caller whose trust preparation failed holds nothing it could hand an SSH leg.
 fn fleet_ssh_execution_context_of(
   outcome: KnownHostsMaterializationOutcome,
   credential: FleetSshCredentialBinding,
@@ -803,29 +517,15 @@ fn fleet_ssh_execution_context_of(
   }
 }
 
-// WHO WE ARE TALKING TO, as a principal at an endpoint rather than a pre-joined string. The probe's
-// whole product is a claim about a (host, principal) pair, so fusing them into one "user@host" text
-// at the call site would put the thing being measured inside an unparseable leaf.
-//
-// THE ENDPOINT IS A SOCKET ADDRESS, so the port an sshd listens on travels with the host to every
-// leg. A rental behind a provider's port mapping is a different daemon from port 22 on the same
-// host, and a target that could only name the host would dial the wrong one.
 type SshTarget {
   address: SocketAddress
   principal: NonEmptyStr
 }
 
-// THE TARGET AS ONE WORD, for receipts and refusals: the host field ssh looks the key up by, bare at
-// port 22 (byte-identical to the endpoint text a target carried before it had a port) and
-// [host]:port otherwise, so a receipt can never name a different sshd than the leg dialed.
 fn ssh_target_wire(target: SshTarget) -> NonEmptyStr {
   known_hosts_host_field(address: target.address)
 }
 
-// The destination word and the port option a shaper emits. ssh is given the bare host as its
-// destination and the port as `-o Port=`, the option form, so the destination is never the
-// bracketed known_hosts spelling ssh does not accept there. At port 22 no option is emitted and the
-// argv is byte-identical to the argv before the target had a port.
 fn ssh_target_destination(target: SshTarget) -> String {
   render_network_host(host: target.address.host) as String
 }
@@ -834,19 +534,6 @@ fn ssh_target_port_options(target: SshTarget) -> List<SshClientOption> {
   if target.address.port == openssh_standard_port { [] } else { [RemotePort { port: target.address.port }] }
 }
 
-// A FLEET HOST'S TARGET FROM ITS ENDPOINT TEXT, the one text crossing on the fleet path.
-// gunbc.fleet.fleet_reach_endpoint fleet_probe_endpoint_for returns a String (an address it rendered
-// or a host identity standing in for a name), and gunbc.endpoint_authority_replacement_cut retires
-// it for the fleet attachment authority. Until then its output is parsed here once, at sshd's
-// standard port, and text that is not a host refuses with the parse's typed cause -- before this
-// target had an address, such text became an argv word unexamined.
-// WHY A TARGET WAS NOT HAD. `TargetEndpointUnparseable` is the endpoint text failing to name a host;
-// `TargetAnchorRowAbsent` is a host with NO known-hosts anchor row: an ssh may only connect where the
-// host key is ANCHORED, so the anchor registry is the authority for the address a converge may dial,
-// and an unanchored host refuses typed and located rather than falling through to a name the network
-// may resolve elsewhere (gunbc.design_argument::single_authority; the reach layer's bare identity for
-// LAN-only hosts is recorded as a capability gap in gunbc.integration_concern, home
-// gunbc.plans.fleet_machine_authority item 2.3 -- it is NOT a source of targets).
 type SshTargetRefusal
   = TargetEndpointUnparseable { reason: NetworkHostParseRefusal }
   | TargetAnchorRowAbsent { host: String }
@@ -865,9 +552,6 @@ fn fleet_ssh_target_at_standard_port(endpoint: String, principal: NonEmptyStr) -
   }
 }
 
-// THE HOST'S ANCHORED ADDRESS, or Absent. THE SAME MATERIAL THE ANCHOR GATE READS -- the registry the
-// attempt's known_hosts is materialized from -- so the address an actuation may dial and the address
-// whose key is verified are one row, never two sources picked by a condition.
 fn anchored_host_key_row(host: HostIdentity) -> KnownHostKeyRow? {
   fold(fleet_known_hosts_rows(), init: none, f: fn(acc, k) {
     match acc {
@@ -877,12 +561,6 @@ fn anchored_host_key_row(host: HostIdentity) -> KnownHostKeyRow? {
   })
 }
 
-// A HOST'S TARGET AT ITS ANCHORED ADDRESS, for a named principal. The address is the endpoint of the
-// host's enrolled row (anchored_host_key_row), so the address dialed and the key verified are one row;
-// a host with no row refuses, typed, rather than falling through to a name the network resolves. Every
-// caller that reaches a fleet host as some account reads it here -- the administrator legs
-// (gunbc.runner.runner_host_file_converge administrator_ssh_target) and the remote-build client
-// (gunbc.compute.remote_build_client) differ only in the principal.
 fn anchored_ssh_target(host: HostIdentity, principal: NonEmptyStr) -> SshTargetResolution {
   match anchored_host_key_row(host: host) {
     Absent => SshTargetRefused { endpoint: host as String, refusal: TargetAnchorRowAbsent { host: host as String } }
@@ -903,36 +581,10 @@ fn ssh_target_refusal_text(endpoint: String, refusal: SshTargetRefusal) -> Strin
   }
 }
 
-// A REMOTE WORD THAT SURVIVES THE REMOTE SHELL. The transported command is one string which the
-// remote login shell re-parses, so a word carrying a space, quote, redirect, expansion or separator
-// is not the word that executes. Sealed and admitted through one predicate, so "portable" is a
-// property of the value rather than a promise in a function name -- which is what the previous
-// List<String> parameter was.
 type PortableRemoteWord sole_constructor {
   value: NonEmptyStr
 }
 
-// THE ALPHABET, AND THE ONE CHARACTER ADDED TO IT WITH ITS ARGUMENT WRITTEN DOWN.
-//
-// Letters, digits, and `. _ - / @ : =` were the original set. COMMA (44) is added, and the argument
-// is specific rather than convenient: in POSIX sh a comma is an ORDINARY character. It plays no part
-// in word splitting (IFS is space/tab/newline), none in pathname expansion (the glob metacharacters
-// are `*`, `?`, `[`), and none in any expansion form. The one context where a comma is meaningful is
-// BRACE EXPANSION, which is a bash extension and requires `{` and `}` -- neither of which is in this
-// alphabet, and neither of which is being added. So a comma admitted here cannot be interpreted by
-// the far-side shell however that shell is configured; it arrives as a literal character in a word.
-//
-// WHAT FORCED IT, because a widening deserves a cause rather than a preference. `nvidia-smi
-// --query-gpu=driver_version --format=csv,noheader` is upstream's syntax for asking one value
-// without a header, and the comma is inside a single word. The alternative spellings are worse in
-// exactly the way this wall exists to prevent: piping through `tail -n +2` puts a shell pipe on the
-// far side, which is the class already refused. So the choice was between admitting one inert
-// character and routing a real query through a shell -- and the probe had been silently unrunnable
-// for as long as it has existed, refused at the transport with nobody able to see why.
-//
-// WHAT IS NOT WIDENED: every shell metacharacter stays out. `; & | < > ( ) $ \` ' " * ? [ ] { } ~ !`
-// and whitespace are all still refused, and the discriminating witness asserts that a brace-bearing
-// word is still rejected -- so this is one character, argued, not a relaxation of the wall.
 fn portable_remote_word_char_allowed(cp: Int) -> Bool {
   (cp >= 97 && cp <= 122) || (cp >= 65 && cp <= 90) || (cp >= 48 && cp <= 57)
     || cp == 46 || cp == 95 || cp == 45 || cp == 47 || cp == 64 || cp == 58 || cp == 61
@@ -947,9 +599,6 @@ fn portable_remote_word_text_ok(text: String, i: Int, len: Int) -> Bool {
   }
 }
 
-// Refuses rather than quoting: quoting would make the word survive THIS shell, and the remote shell
-// is not known to be the same one. The allowlist is the same conservative alphabet the existing
-// typed-argv edge already enforces, reused rather than re-spelled.
 fn portable_remote_word(raw: String) -> PortableRemoteWord? {
   if raw != "" && portable_remote_word_text_ok(text: raw, i: 0, len: length(raw)) {
     Present { value: PortableRemoteWord { value: raw as NonEmptyStr } }
@@ -958,9 +607,6 @@ fn portable_remote_word(raw: String) -> PortableRemoteWord? {
   }
 }
 
-// Head-plus-tail, so an empty remote command has no constructor: an SSH leg with no words is an
-// interactive login, which is a different operation from running a command and must not be reachable
-// by passing an empty list to this one.
 type PortableRemoteWords {
   first: PortableRemoteWord
   more: List<PortableRemoteWord>
@@ -985,29 +631,8 @@ fn portable_remote_words(raws: List<String>) -> PortableRemoteWords? {
   }
 }
 
-// THE QUOTED ROUTE, for words the alphabet above refuses. Its quoting is not this module's: gunbc.remote_shell_command
-// already composes an argv into one RFC 4254 command string, every word single-quoted by
-// extdeps.posix.shell_command_language posix_single_quote (XCU 2.2.2), sealed as RemoteExecCommand, and minted only
-// for a target whose interpretation is PosixShellInterpreted (review 86131: one quoting authority, one route). What
-// this module adds is the EVIDENCE for that interpretation on one fleet target -- the target principal's login shell
-// read from its passwd entry, and the client and server OpenSSH releases measured and covered by
-// extdeps.ssh.openssh_remote_command -- bound into a sealed PosixRemoteRoute, so the interpretation is measured per
-// target rather than asserted for every OpenSSH host (remote_shell_command openssh_login_shell_interpretation, a
-// declared row; its own consumer, extdeps.exec.command command_over_transport, still reads it). The quoted words are
-// NOT PortableRemoteWords (review 86015): a PortableRemoteWord is literal under ANY shell, and consumers rely on that
-// (gunbc.spark.managed_access_apply interpolates one into a script). The ONE type with two constructors
-// (merry-fox-82, msg_2c9dcc3c) is the leg the transport takes, FleetRemoteLeg below.
-//
-// THE LOGIN SHELLS THIS ROUTE ADMITS, by path as passwd records them. This is an ADMISSION POLICY of this route, not
-// an upstream fact (review 86131): it names the implementations (bash, dash, and the /bin/sh they provide on the
-// fleet's Ubuntu hosts) whose single-quote handling is the POSIX one this route relies on. A shell outside the list
-// (zsh, fish, a nologin) refuses the quoted route; it is not guessed compatible.
 data posix_login_shell_paths: List<String> = ["/bin/sh", "/usr/bin/sh", "/bin/bash", "/usr/bin/bash", "/bin/dash", "/usr/bin/dash"]
 
-// THE PROOF IS BOUND TO THE TARGET IT WAS READ FROM (address and principal). A quoted leg carries it inside its route
-// and has no target of its own: it runs against the proof's target, so it cannot be sent to another host or principal.
-// The route that mints legs reads the proof in the same call (gunbc.typed_argv_exec
-// typed_argv_exec_over_fleet_ssh_posix), so a proof read before a login-shell change is never the one a leg runs under.
 type PosixLoginShellProof sole_constructor {
   target: SshTarget
   shell: NonEmptyStr
@@ -1018,8 +643,6 @@ type LoginShellStanding
   | LoginShellNotPosix { principal: NonEmptyStr, shell: String }
   | LoginShellUnreadable { principal: NonEmptyStr, reason: String }
 
-// THE ONE MINT OF THE PROOF: stdout of `getent passwd <principal>` (name:passwd:uid:gid:gecos:home:shell) as read from
-// `target`. The entry must be the target principal's own and carry exactly seven fields; its seventh is the login shell.
 fn login_shell_standing(target: SshTarget, success: Bool, output: String) -> LoginShellStanding {
   let principal = target.principal
   if success == false {
@@ -1050,11 +673,6 @@ fn login_shell_standing(target: SshTarget, success: Bool, output: String) -> Log
   }
 }
 
-// THE ROUTE THE QUOTING IS CORRECT FOR (merry-fox-82, hold at 1859d9cc). Single quoting is exact only where the
-// client joins the words after `--` with spaces and the server hands that string to the login shell's -c, which
-// extdeps.ssh.openssh_remote_command states per release from source. So the route binds the login-shell proof to the
-// two releases actually MEASURED -- the executor's `ssh -V` and the target's `sshd -V` -- and is minted only when both
-// are releases that module covers. An unmeasured side, or a release it does not list, refuses, typed and sided.
 type OpenSshMeasuredSide
   = OpenSshExecutorClient
   | OpenSshTargetServer
@@ -1070,10 +688,6 @@ type PosixRemoteRouteStanding
   | PosixRemoteRouteUnmeasured { side: OpenSshMeasuredSide, reason: String }
   | PosixRemoteRouteUncovered { side: OpenSshMeasuredSide, release_name: NonEmptyStr }
 
-// The daemon the fleet's Ubuntu hosts run (openssh-server's sshd.service starts /usr/sbin/sshd). Each new connection
-// is served by the binary on disk, not by the listener's image: 9.6p1 re-executes saved_argv[0] per connection
-// (sshd.c rexec_flag = 1), and 10.0p2 executes sshd-session from the same package. So `sshd -V` names the release that
-// runs session.c for the leg. A host where this path does not answer is unmeasured, and refuses.
 data fleet_openssh_server_binary: NonEmptyStr = "/usr/sbin/sshd"
 
 fn posix_remote_route_standing(
@@ -1125,10 +739,6 @@ fn openssh_measured_side_wire(side: OpenSshMeasuredSide) -> String {
   }
 }
 
-// THE LEG THE TRANSPORT TAKES: one type, two constructors. A bare leg names its target beside words literal under any
-// shell; a quoted leg names none, because its route already binds the one target its command is literal for. The
-// quoted leg's command crosses the shaper as ONE word after `--`, so the string ssh sends is exactly the
-// RemoteExecCommand's rendering (extdeps.ssh.openssh_remote_command openssh_remote_command_string of one argument).
 type FleetRemoteLeg
   = FleetBareWordLeg { target: SshTarget, words: PortableRemoteWords, kind: FleetLegKind }
   | FleetPosixQuotedLeg { route: PosixRemoteRoute, command: RemoteExecCommand, kind: FleetLegKind }
@@ -1140,7 +750,6 @@ fn fleet_remote_leg_target(leg: FleetRemoteLeg) -> SshTarget {
   }
 }
 
-// THE DECLARED KIND TRAVELS WITH THE LEG; its total-wall ceiling is read from the one authority.
 fn fleet_remote_leg_kind(leg: FleetRemoteLeg) -> FleetLegKind {
   match leg {
     FleetBareWordLeg { target: _, words: _, kind: k } => k
@@ -1148,18 +757,11 @@ fn fleet_remote_leg_kind(leg: FleetRemoteLeg) -> FleetLegKind {
   }
 }
 
-// THE ARMED FLEET LEG: the client arguments to send, plus the wall ceiling the leg's DECLARED KIND
-// commands. This is the ONE place a fleet leg's ceiling is derived, and the only way a fleet path
-// reaches an ssh sink: a caller neither computes the ceiling nor may omit it (extdeps.ssh.session
-// ssh_session_exec_portable_words takes wall_deadline with no default, so a leg that states none is a
-// compile error, not an unbounded ssh).
 type FleetSshArmedLeg sole_constructor {
   client_args: List<String>,
   wall_deadline: Optional<Second>,
 }
 
-// THE CEILING IS READ FROM THE LEG, which carries its kind. A kind that is declared but never read is
-// an inert lens; this is what reads it.
 fn fleet_remote_leg_wall_deadline(leg: FleetRemoteLeg) -> Optional<Second> {
   Present { value: fleet_leg_wall_deadline(kind: fleet_remote_leg_kind(leg: leg)) }
 }
@@ -1190,14 +792,6 @@ fn fleet_ssh_armed_password_leg(trust: FleetOpenSshTrustPolicy, leg: FleetRemote
   }
 }
 
-// THE FLEET PATH'S ONLY RESULT IS THE MODEL SUM. A fleet caller arms the leg, runs it and gets
-// SshSessionExecOutcome back -- SessionCompleted, SessionOverran{deadline}, or
-// SessionWireInconsistent{fault} -- decoded at the one site (extdeps.ssh.session
-// ssh_session_exec_outcome) and never handed on as the wire record. The point is not tidiness: the
-// wire record's exit_code after a kill is the transport's own code (255), and a consumer that reads
-// it reports "the host answered N" when in fact no answer was read within the ceiling (review 96994,
-// where the remote-build router turned an overrun into a fabricated exit -1). A consumer of a fleet
-// leg therefore CANNOT see an exit code without the overrun having been ruled out by its own arm.
 fn fleet_ssh_exec_key_leg(context: FleetSshExecutionContext, leg: FleetRemoteLeg) -> SshSessionExecOutcome {
   let armed = fleet_ssh_armed_key_leg(context: context, leg: leg)
   ssh_session_exec_outcome(
@@ -1269,9 +863,6 @@ fn fleet_remote_leg_strings(leg: FleetRemoteLeg) -> List<String> {
   }
 }
 
-// A NUL is the one byte no C argv carries (execve takes NUL-terminated strings), so a word holding one cannot reach
-// the ssh client at all and refuses here; every other byte is literal inside single quotes (XCU 2.2.2), newline
-// included (RFC 4254 section 6.5 carries the exec command with no line discipline), as remote_shell_command states.
 fn remote_word_carries_nul(text: String, i: Int, len: Int) -> Bool {
   if i >= len { false } else {
     if code_point(ch: char_at(text, i)) == 0 { true } else { remote_word_carries_nul(text: text, i: i + 1, len: len) }
@@ -1291,23 +882,6 @@ fn portable_remote_words_strings(words: PortableRemoteWords) -> List<String> {
   concat([words.first.value as String], map(words.more, w => w.value as String))
 }
 
-// THE TERMINAL SHAPER, returning CLIENT ARGS -- everything after argv[0]. It does NOT prepend `ssh`,
-// because the executable position belongs to the operation declaration: a shaper that returned the
-// whole argv would put argv[0] under caller control, which std.operation_argv refuses on the ground
-// that a caller deciding WHICH PROGRAM RUNS is strictly worse than a hardcoded list. An earlier
-// revision did exactly that and the corpus wall caught it within one CI run.
-//
-// It takes the sealed context and nothing a caller could widen: there is no
-// options parameter to prepend into, so the first-obtained-value hazard has no surface. Every option
-// is derived here from the context -- trust from the anchor, credential from the binding, ambient
-// suppression unconditionally -- and the principal is projected to an explicit User option rather
-// than joined into the destination, so the account being tested is a modeled field rather than text.
-// THE PASSWORD SESSION SHARES THE TRUST ANCHOR AND NOTHING ELSE WITH THE KEY SESSION. First contact
-// with a unit still on its setup credential has no fleet key on the far side to offer, so the
-// administrator legs authenticate with the administrator's password: the same pinned known_hosts
-// options, then password-only authentication with BatchMode off so sshpass can answer the prompt.
-// The two bootstrap runs that looked like a credential problem (srv9 33951697853, srv11
-// 33952611590) were this: the key session was offered to a host that had never seen the key.
 fn fleet_ssh_password_client_options(
   trust: List<SshClientOption>,
   principal: NonEmptyStr,
@@ -1320,36 +894,6 @@ fn fleet_ssh_password_client_options(
   ], fleet_ssh_leg_deadline_options(deadline: fleet_ssh_leg_deadline)))
 }
 
-// EVERY FLEET LEG CARRIES A DEADLINE, AND IT IS ONE FACT. A leg has two ways to stall and ssh bounds
-// them with different keywords: the TCP connect (ConnectTimeout) and an established session whose
-// path then goes dark (ServerAliveInterval x ServerAliveCountMax, extdeps.ssh.client_options). The
-// shapers below carried the first, inline, and never the second -- so on 2026-10-03 when the Spark
-// management LAN (wlP9s9, every Spark's only route to the executor) stopped forwarding mid-session,
-// fleet-converge run 37156689444 sat ~1h inside one ssh leg instead of refusing.
-//
-// UNCONSTRUCTIBLE WITHOUT IT, at the grain this module owns: neither shaper takes an options
-// parameter, so no caller can shape a fleet leg that omits these words, and both derive them from
-// this ONE row rather than each spelling its own number. A dark path now ends the leg with ssh's own
-// 255 within interval x count_max (60 s) of the last reply; the sshd answers keepalives itself, so
-// a remote command that is merely silent is NOT cut off -- only a path that returns nothing is.
-// THE KIND OF A FLEET LEG, DECLARED AT ITS CONSTRUCTION SITE, NEVER INFERRED FROM ARGV. A leg's
-// kind is what the far side does, so only the site that builds the words can name it; the runtime
-// must not classify argv[0] or command text to pick a bound (string-proximity resolution). The kind
-// selects this leg's TOTAL WALL-CLOCK deadline from the one deadline row below, and the transport-
-// shell sink honors exactly the deadline the caller passes. Non-fleet dispatches (gunbc.WitnessBin.Run
-// and any other transport-shell caller) are NOT a fleet leg kind: they carry no FleetLegKind and pass
-// no deadline at all, keeping today's behavior under the outer whole-receipt budget.
-// TWO KINDS THE REMOTE-BUILD ROUTE NAMED ON 2026-11-25, because the four above do not fit it. Its probe
-// leg does not run a bare command on the far side: it asks the SERVING CONTRACT, which cannot answer until
-// the host's own interpreter has resolved the serve closure -- read at 240 s wall (resolve_entry_graph_inclusive
-// 248554 ms, 895 modules, max_rss 3.7 GiB) for the trivial "remote-build-v1 probe" against srv1 at
-// 2026-11-25T14:27Z, from the client's own transcript (re-taken at 48 s on 2026-12-05 behind the probe front door,
-// serving_probe_cold_answer_read). A ProbeLeg ceiling (15 s) on that leg refuses every
-// host the roster has, which is fail-closed but serves nothing. Its request leg does not provision a toolchain:
-// it fetches the pushed revision, BUILDS it and runs the work, which is longer again. Both are named here
-// rather than riding a fleet-converge bound, and their ceilings are DERIVED from the read and the outer bound
-// below -- never hand-spelled -- so the lane that cuts the per-leg closure resolve (its own lane, filed 2026-11-25)
-// re-derives this row when it lands instead of leaving a stale constant behind.
 type FleetLegKind
   = ProbeLeg
   | ActuationLeg
@@ -1357,33 +901,8 @@ type FleetLegKind
   | ProvisioningLeg
   | ServingProbeLeg
   | HostBuildLeg
-  // A LEG WHOSE FAR SIDE HAS ACCEPTED WORK THAT OUTLIVES THE CLIENT, so the leg's answer is the work's own
-  // completion and its wall is not a property of the kind but of the request that sent it: the time left to
-  // that request's wait deadline (gunbc.compute.remote_build_client remote_build_request_leg_kind, the one
-  // place it is derived). The ceiling still travels with the leg and is still enforced by the sink, typed;
-  // only its authority is the request's deadline instead of a per-kind row.
   | AcceptedWorkLeg { wall: Second }
 
-// THE ONE AUTHORITY FOR A FLEET LEG'S BOUNDS. connect/alive_interval/alive_count_max stay exactly as
-// they were: they bound the TCP connect and a path that goes dark (per-master), which is NOT the leg's
-// total wall time -- the sshd answers keepalives itself, so a remote command that is merely silent is
-// never cut off by them. The four wall_* fields are the NEW total-wall-clock ceilings, one per fleet
-// leg kind, enforced by the runtime that owns the child process (there is no ssh keyword for total
-// session wall time). Sizing: ProbeLeg 15s sits far above the 0.26s healthy read yet catches the
-// incident's hung rev-parse in seconds; ActuationLeg 60s covers a systemctl restart; Repository-
-// ConvergenceLeg 300s covers a cold git fetch of the pinned revision; ProvisioningLeg 900s covers a
-// toolchain install or image delivery -- the largest such leg is rebuild_runner_slot_tree, which
-// downloads and installs the actions-runner tarball (deploy_slot_runner_stage_fetch_commands), an
-// order of magnitude more bytes than a pinned-revision fetch, so it sits at 3x that 300s ceiling and
-// stays under the 30-minute whole-receipt step bound named in the incident (rn_883 boundary), which
-// is the only current backstop and must remain the outer bound. Each stays well under the outer
-// whole-receipt budget. There is deliberately no 'none' row: a leg kind that is a fleet leg always
-// gets a ceiling here, and non-fleet dispatches never consult this table. ServingProbeLeg and HostBuildLeg
-// are NOT spelled here at all: they are shares of ONE budget (remote_build_step_budget), derived at
-// serving_probe_wall_ceiling and host_build_wall_ceiling from fleet_whole_receipt_step_bound and from a
-// dated read of what the serving side costs to answer at all -- because two ceilings that each fit the
-// outer bound do not fit the SEQUENCE they run in, and a ceiling that has to survive a re-measurement is a
-// formula over a read, not a number copied out of one.
 type FleetSshLegDeadline {
   connect: Second
   alive_interval: Second
@@ -1404,78 +923,20 @@ data fleet_ssh_leg_deadline: FleetSshLegDeadline = FleetSshLegDeadline {
   wall_provisioning: second(count: 900),
 }
 
-// THE OUTER BOUND, AS A ROW, because the two ceilings below are DERIVED from it and a derivation cannot
-// cite prose. 1800 s is the 30-minute whole-receipt step bound named in the incident (rn_883 boundary):
-// it is the receipt's own backstop, NOT a leg's ceiling -- a leg allowed to run the whole bound would
-// leave the receipt write and the roster walk nothing, which is the same no-receipt failure the incident
-// reported, only scheduled.
 data fleet_whole_receipt_step_bound: Second = second(count: 1800)
 
-// THE COLD SERVING-CONTRACT ANSWER, AS READ, not estimated. Re-taken 2026-12-05 on butch (srv14), the restricted
-// compile host, serving binary built from main 70773103a06, after the probe front door shipped: the probe leg took
-// 41.7 to 47.9 s of wall clock with eight requests probing at once, and 42.2 s for a single request from the real
-// client. The host's own transcript names the cost: the front door's resolve_entry_graph_inclusive is 44 s over 458
-// files (43 s of CPU, 1.65 GB resident), and the answer itself is a constant plus a principal reading. The row is the
-// largest reading, 48 s, so the probe ceiling's grounding holds under the same load the read was taken under.
-//
-// The previous read, 240 s against srv1 on 2026-11-25, was the serve entry's own 895-module closure; the front door
-// replaced that closure for the probe. This read is not a constant to keep either: cutting the door's resolve is
-// what shrinks it, and when that lands the row is re-taken and the shares below re-derived.
 data serving_probe_cold_answer_read: Second = second(count: 48)
 
-// WHAT A REQUEST LEG COSTS THE HOST BEFORE IT CAN ANSWER, AS READ in the same run: from the request's start to the
-// moment the host took its capacity charge, 444 to 484 s across nine requests that built (eight at once and one
-// alone). Every answer a re-send can draw early -- the same identity already in flight, the session lost -- comes
-// after the serving child has resolved its own closure and keyed the submitted tree, which is this span; a full
-// pool answers sooner, from the front door. The row is the largest reading, 484 s. It was taken before the source
-// subject record (std.materialization_provider SourceSubjectRequest) existed, so it includes deriving the tree
-// from scratch; re-take it once that record is on the host.
 data serving_request_pre_reservation_read: Second = second(count: 484)
 
-// THE ONE BUDGET A CANDIDATE ATTEMPT SPENDS. A remote-build attempt is TWO legs in sequence inside one
-// step -- probe, then (only on a ready answer) the request -- so the two ceilings are shares of ONE
-// budget, not two ceilings each fitted under the outer bound: probe 600 s + request 1500 s would overrun a
-// 1800 s step between them, which is what the review of the first cut caught -- a bound that holds per leg
-// and not for the sequence re-creates the no-receipt failure, only scheduled. Five sixths of the outer
-// bound goes to the two legs; the sixth (300 s) is what the client owes in the same step for its own work:
-// snapshot commit, push of the hidden ref, answer decode, receipt write. Observed, that work is seconds
-// (the push answered within 2 s of the 2026-11-25 client transcript); the margin is held at the fleet's own
-// pinned-revision fetch ceiling (wall_repository_convergence, 300 s -- the same class of work, one ref over
-// one connection) rather than at the observed 2 s, because a margin has to hold on a loaded host, not on a
-// quiet one.
-//
-// WHAT THIS ROW DOES NOT CLAIM, stated so the rung is not overstated: it bounds a CANDIDATE ATTEMPT, not
-// the whole run. The walk tries the roster in order, so a run's worst case is one attempt budget per
-// candidate -- two today, and a timeout probe (600 s) plus a ready probe (600 s) plus a request (900 s) is
-// 2100 s against a 1500 s budget. No row here says that total fits anything, because no route-level budget
-// is modelled yet; naming that gap is the honest rung, and the client is a session process whose outer
-// limit today is the operator's patience -- which is exactly the thing the ceiling exists to stop
-// depending on.
 fn remote_build_step_budget() -> Second {
   measure_scale_fraction_floor(m: fleet_whole_receipt_step_bound, num: 5, den: 6)
 }
 
-// ServingProbeLeg: two fifths of that budget (600 s). This is where the measurement enters: the claim
-// asserts that the ceiling sits at least 5/2 ABOVE the dated cold read, so the probe's share is grounded
-// in the read while the pair still fits the sequence. A wedged serving host is refused in ten minutes; a
-// merely slow one is still answered.
-//
-// THIS KIND EXISTS SO THE FLEET-WIDE ProbeLeg DOES NOT HAVE TO MOVE. wall_probe (15 s) is grounded by a
-// 0.26 s pinned-revision rev-parse read, and test.claim.live_deploy.deployed_tree_leg_deadline_witness
-// pins it; raising it to cover a serving-side closure resolve would make every unreachable host cost
-// minutes of the roster walk and ask that witness to defend a number nobody can ground. The remote-build
-// probe pays a different, larger fact, so it gets its own kind beside that one -- and it is the row above
-// that grows it, not a guess.
 fn serving_probe_wall_ceiling() -> Second {
   measure_scale_fraction_floor(m: remote_build_step_budget(), num: 2, den: 5)
 }
 
-// HostBuildLeg: the other three fifths (900 s) -- what the probe's measured cost LEAVES. Every second cut
-// from the read buys the build leg a second back, which is exactly why the lane that cuts the serving
-// side's per-leg closure resolve is what grows this share; re-take the read and re-derive there rather
-// than editing a number. A build that needs more than the share trips TYPED ("the host may still be
-// building, so the outcome is unknown and the walk stops") -- a visible refusal with a receipt -- rather
-// than running past the step's bound and arriving as no receipt at all.
 fn host_build_wall_ceiling() -> Second {
   measure_scale_fraction_floor(m: remote_build_step_budget(), num: 3, den: 5)
 }
@@ -1488,8 +949,6 @@ fn fleet_ssh_leg_deadline_options(deadline: FleetSshLegDeadline) -> List<SshClie
   ]
 }
 
-// THE PER-KIND TOTAL-WALL CEILING, looked up from the declared kind at the single authority. The
-// transport-shell sink enforces this ceiling and returns an overran value when the child overruns it.
 fn fleet_leg_wall_deadline(kind: FleetLegKind) -> Second {
   match kind {
     ProbeLeg => fleet_ssh_leg_deadline.wall_probe,
@@ -1502,27 +961,6 @@ fn fleet_leg_wall_deadline(kind: FleetLegKind) -> Second {
   }
 }
 
-// ONE AUTHENTICATED CONNECTION PER (CONTEXT, TARGET). Every key-session leg used to open its own
-// TCP connection and key exchange, so one converge run made dozens of unauthenticated startups
-// against each host; srv1's sshd (MaxStartups 10:30:100, the default) drops startups past ten
-// concurrent unauthenticated connections with rising probability, and run 38767890891 lost two of
-// five slot legs to kex_exchange_identification resets. This REDUCES THE ROUTE'S EXPOSURE to that
-// drop (one startup per target per attempt instead of one per leg); it does not remove whatever
-// else loads the host's startups, which is a separate obligation. Legs run sequentially, so after
-// the first there is no burst left to bound. A kex reset is still a typed refusal and not retried.
-//
-// KEEPALIVE AND DEADLINE ARE NOW PER MASTER. ConnectTimeout bounds the master's connect only, and
-// ServerAliveInterval x ServerAliveCountMax are the master's: a later leg multiplexed onto a master
-// whose path went dark fails when the master does, within the same bound, rather than on its own.
-//
-// THE SOCKET IS A TRUST BOUNDARY. A multiplexed session inherits the master's authentication and
-// ignores the client's own known-hosts and identity options, so the socket lives in a directory
-// this job created owner-only under its own RUNNER_TEMP (FleetSshMultiplexDirectory), and its name
-// is a SHA-256 over the attempt, the anchor's registry and content identities, the credential
-// identity, the endpoint and the principal. No ControlPath token is used: the name is computed here,
-// so the teardown can address every master by path. The master is ended by an explicit -O exit in
-// the job's always() teardown before the agent is killed (gunbc.fleet.fleet_workflow_steps
-// ci_fleet_key_agent_cleanup_step); ControlPersist is only the backstop for a job killed before it.
 type FleetSshMultiplexing {
   persist_idle: Second
   socket_name_hex_length: Int
@@ -1536,8 +974,6 @@ data fleet_ssh_multiplexing: FleetSshMultiplexing = FleetSshMultiplexing {
 data fleet_ssh_multiplex_runner_temp_env: String = "RUNNER_TEMP"
 data fleet_ssh_multiplex_directory_name: String = "fleet-ssh-mux"
 
-// THE OWNER-ONLY DIRECTORY, SEALED: constructible only from a creation or an adoption that read the
-// directory back at mode 700 and owned by the owner of the job's RUNNER_TEMP.
 type FleetSshMultiplexDirectory sole_constructor {
   path: NonEmptyStr
 }
@@ -1553,11 +989,6 @@ fn fleet_ssh_multiplex_directory_seal(path: NonEmptyStr) -> FleetSshMultiplexDir
   ]
   = FleetSshMultiplexDirectory { path: path }
 
-// The longest socket name the directory must admit: the directory, a slash, the fixed-length name
-// and the temporary suffix ssh binds before renaming, inside unix(7)'s pathname bound.
-// MEASURED IN BYTES, because sun_path is a byte array: the directory's UTF-8 encoding, the slash and
-// the hex name (ASCII, one byte per digit) plus ssh's temporary suffix. A character count would
-// admit a non-ASCII directory whose socket the kernel then refuses to bind.
 fn fleet_ssh_multiplex_path_bytes(path: String) -> ByteSize {
   byte_size(count: count(bytes_octets(b: utf8_encode_bytes(s: path))))
 }
@@ -1572,7 +1003,6 @@ fn fleet_ssh_multiplex_directory_path_for(runner_temp: String) -> String {
   join([runner_temp, "/", fleet_ssh_multiplex_directory_name], "")
 }
 
-// PURE DECISION over the read-back facts, so the refusals are witnessable without a filesystem.
 fn fleet_ssh_multiplex_directory_admitted(
   path: String,
   created: Bool,
@@ -1594,10 +1024,6 @@ fn fleet_ssh_multiplex_directory_admitted(
   } } }
 }
 
-// THE EFFECT: create owner-only, or adopt an existing one only on the same readback. Refuses when
-// RUNNER_TEMP is unset (no job-owned place for the socket) or any read fails; a refused preparation
-// yields no execution context, so no key leg runs rather than one running unshared or in a shared
-// location.
 fn materialize_fleet_ssh_multiplex_directory() -> FleetSshMultiplexPreparation {
   let runner_temp = match shell.Env.Get(name: fleet_ssh_multiplex_runner_temp_env as NonEmptyStr).value {
     Present { value: v } => trim(s: v)
@@ -1610,13 +1036,6 @@ fn materialize_fleet_ssh_multiplex_directory() -> FleetSshMultiplexPreparation {
   }
 }
 
-// THE CREATE-OR-ADOPT-THEN-READ-BACK CORE the fleet ssh route relies on. Create the directory
-// owner-only (`mkdir -m 0700` fails when the name already exists at all, so a success arm is proof THIS
-// process created it at mode 700); read back its octal mode and its owning principal. A read-back that
-// fails -- because creation failed and the name is not there to read -- is reported unreadable, never as
-// a success. The pure admission is left to the caller: the multiplex site adds its sun_path fits test and
-// agrees the owner with the job root it sits under, while the remote-build client's job root agrees the
-// owner with the running principal and requires a directory. ONE ensure-dir, not a hand-rolled second.
 type OwnerOnlyDirectoryReadBack
   = OwnerOnlyDirectoryUnreadable { path: String }
   | OwnerOnlyDirectoryObserved { path: String, created: Bool, mode_text: String, owner: String }
@@ -1637,10 +1056,6 @@ fn create_or_adopt_owner_only_directory(path: String) -> OwnerOnlyDirectoryReadB
   }
 }
 
-// THE SAME DIRECTORY UNDER A CALLER-NAMED JOB ROOT. A CI job's root is its RUNNER_TEMP (above); a
-// caller outside CI names the directory it owns for the run -- the remote-build client names the
-// target directory it runs in (gunbc.compute.remote_build_client). The admission is the same either
-// way: created or adopted at mode 700 and owned by whoever owns that root.
 fn materialize_fleet_ssh_multiplex_directory_under(runner_temp: String) -> FleetSshMultiplexPreparation {
   if runner_temp == "" {
     FleetSshMultiplexRefused { cause: "no job-owned root was named for the control socket's directory" }
@@ -1709,10 +1124,6 @@ fn fleet_ssh_multiplex_options(context: FleetSshExecutionContext, target: SshTar
   ]
 }
 
-// The password session needs only the trust anchor, so a caller holding no fleet key (the first
-// contact, or an apply run from an operator position) shapes it from the policy alone.
-// THE SHAPER TAKES THE LEG, whose declared kind arms the ceiling at fleet_remote_leg_wall_deadline.
-// It used to take a bare `kind` it wrote into a leg and then ignored: an inert lens, review 96976.
 fn shape_fleet_ssh_password_exec_trusting(
   trust: FleetOpenSshTrustPolicy,
   leg: FleetRemoteLeg,
@@ -1746,10 +1157,6 @@ fn shape_fleet_ssh_password_exec(
   shape_fleet_ssh_password_exec_trusting(trust: context.trust, leg: leg)
 }
 
-// WHETHER A KEY LEG RIDES THE RUN'S MULTIPLEXED MASTER CONNECTION OR OPENS ITS OWN. A leg whose question is
-// "can a NEW login still authenticate" -- after the host's sshd configuration changed -- must not ride a
-// master connection authenticated before the change: ssh_config(5) ControlPath "none" disables connection
-// sharing, and ControlMaster "no" stops the leg from offering itself as one.
 type FleetSshConnection
   = FleetSshMultiplexedConnection
   | FleetSshFreshConnection
@@ -1761,9 +1168,6 @@ fn fleet_ssh_connection_options(context: FleetSshExecutionContext, target: SshTa
   }
 }
 
-// THE KEY SHAPERS TAKE THE LEG, whose declared kind arms the ceiling at
-// fleet_remote_leg_wall_deadline. They used to carry a `kind` parameter they wrote into a leg and
-// never read: an inert lens, review 96976.
 fn shape_fleet_ssh_exec(context: FleetSshExecutionContext, leg: FleetRemoteLeg) -> List<String> {
   shape_fleet_ssh_exec_over(context: context, leg: leg, connection: FleetSshMultiplexedConnection)
 }
@@ -1788,11 +1192,6 @@ fn shape_fleet_ssh_leg(
   )
 }
 
-// THE OPTION WORDS OF ONE FLEET SSH LEG, everything before the destination: ambient configuration
-// suppressed, the context's trust and credential, the target's principal, batch mode, the leg deadline,
-// the connection, and the port. One spelling for every program that speaks the ssh client's options --
-// ssh itself (shape_fleet_ssh_leg) and scp, which passes -F and -o through to the ssh it runs
-// (fleet_scp_upload_command) -- so a copy cannot trust, authenticate or time out differently from a leg.
 fn fleet_ssh_option_words(
   context: FleetSshExecutionContext,
   target: SshTarget,
@@ -1821,10 +1220,6 @@ fn fleet_ssh_option_words(
   )
 }
 
-// COPY ONE LOCAL FILE TO A FLEET HOST as the target's principal, over the same options a fleet leg uses
-// (fleet_ssh_option_words), on a fresh connection: scp(1) runs its own ssh, so the leg's multiplexed
-// control socket is not assumed. The bytes travel as scp's payload, never as an argv word or a stdin
-// string, which is what lets a binary archive cross (a typed-argv leg's stdin is text).
 fn fleet_scp_upload_command(
   context: FleetSshExecutionContext,
   target: SshTarget,
@@ -1840,21 +1235,10 @@ fn fleet_scp_upload_command(
   )
 }
 
-// Bare-host shaper for the SshShell path (no FleetSshExecutionContext, no trust options).
-// This EXISTS as a single callable authority so the shape of a bare-host SSH invocation is
-// stated once rather than duplicated at each call site, and a witness can compare it.
-// Unlike shape_fleet_ssh_exec there is no trust policy, credential binding, or ambient-config
-// suppression — the host is passed directly and ambient ssh_config applies. This is the same
-// behaviour the deleted ExecArgv transport literal produced, now callable rather than embedded.
-// DISSOLVE-ON: when every SshShell caller routes through a FleetSshExecutionContext this function
-// is deleted (its callers migrate to shape_fleet_ssh_exec) and the dissolved condition is the
-// function's own population.
 fn shape_ssh_shell_exec(host: NonEmptyStr, argv: List<String>) -> List<String> {
   concat([host as String, "--"], argv)
 }
 
-// Export only an exact enrolled public row after rereading the sealed anchor's identity.
-// Network scans cannot enter this projection, and aliases require their own enrollment row.
 fn fleet_openssh_known_host_line(policy: FleetOpenSshTrustPolicy, host: NonEmptyStr) -> NonEmptyStr? {
   let readback = Filesystem.Read(path: policy.anchor.path as String)
   if !readback.success || readback.content == "" { none }

@@ -1,0 +1,12 @@
+module gunbc.planning.piece.acceptance_recorder_names_its_durable_destination
+
+import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece.gunbc_run_success_output_surface { gunbc_run_success_output_surface }
+
+data acceptance_recorder_names_its_durable_destination: Piece = Piece {
+  id: pid(s: "acceptance-recorder-names-its-durable-destination"),
+  name: "The acceptance recorder prints the commit sha it pushed with its ref",
+  produces: [changes(module_path: "gunbc.roadmap.roadmap_event_cli", decl_name: "roadmap_acceptance_record_cli"), creates(module_path: "test.claim.roadmap.roadmap_acceptance_record_destination_witness")],
+  needs: [gunbc_run_success_output_surface.id],
+  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_acceptance_record_destination_witness")],
+}

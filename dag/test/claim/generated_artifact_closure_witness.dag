@@ -20,15 +20,6 @@ import gunbc.generated_artifact {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// ONE INTERFACE, THREE VERDICTS (gunbc.design_argument::witness_one_interface): the exclusion is
-// judged on a closure of module paths in, a Bool out, at
-// gunbc.generated_artifact::generated_artifact_closure_excludes_forbidden. The forbidden state is
-// authorable as supplied fixture edges, because it is "an entry whose import chain reaches the
-// renderer" -- something the accepted corpus no longer contains by construction, so the RED cannot be
-// taken from the live tree. The live claim is the pairing obligation: it is the one that goes red when
-// somebody re-adds the import, and it is paired with two controls that keep it from passing vacuously
-// -- one that the walk does reach the modules the registry must reach, and one that the walk reaches
-// the forbidden side at all when it is really there.
 data fixture_nodes: List<ModuleDeclarationFact> = [
   ModuleDeclarationFact { module: "fx.registry_rows", path: "fx/registry_rows.dag" },
   ModuleDeclarationFact { module: "fx.registry_clean", path: "fx/registry_clean.dag" },
@@ -38,9 +29,6 @@ data fixture_nodes: List<ModuleDeclarationFact> = [
   ModuleDeclarationFact { module: "gunbc.whole_corpus_compile_admission", path: "dag/gunbc/whole_corpus_compile_admission.dag" }
 ]
 
-// The forbidden edge is one hop deep on purpose: a registry that reaches the renderer only through an
-// intermediate module pays the same closure bill as one that imports it directly, and a rule that
-// looked only at direct imports would pass this graph.
 data fixture_edges: List<ModuleDependencyEdge> = [
   ModuleDependencyEdge { path: "fx/registry_clean.dag", target_module: "fx.registry_rows", target_declared: true },
   ModuleDependencyEdge { path: "fx/registry_via_renderer.dag", target_module: "fx.measured_demands_gate", target_declared: true },
@@ -52,34 +40,19 @@ fn fixture_closure(entry: String) -> FreeMonoid<String> {
   dependency_closure(entry_path: entry, edges: fixture_edges, nodes: fixture_nodes)
 }
 
-// RED: an entry whose import chain reaches the renderer through an intermediate module is refused.
 test fn an_entry_whose_chain_reaches_the_projection_renderer_is_refused() -> Bool {
   !generated_artifact_closure_excludes_forbidden(closure: fixture_closure(entry: "fx/registry_via_renderer.dag"))
 }
 
-// POSITIVE CONTROL: an entry that imports only the registry's own location rows is admitted, so the
-// refusal above is about the named heavy side and not about the walk denying everything.
 test fn an_entry_that_imports_only_the_registry_rows_is_admitted() -> Bool {
   generated_artifact_closure_excludes_forbidden(closure: fixture_closure(entry: "fx/registry_clean.dag"))
 }
 
-// THE ONE LIVE-GRAPH LEG (gunbc.design_argument::witness_one_interface; shape accepted by
-// keen-otter-775 msg_198ff389: it judges EXCLUSION on the real graph, a different predicate from
-// the supplied reach legs). INHABITANCE: the real registry entry's import closure,
-// folded through the KEYED door (every frontier module is one file, the file its name derives, read
-// and parsed by the compiler's own front end through v2.compiler.module_file_read module_source_read;
-// the pool argument is empty -- no census, no root walk), excludes both named paths, reaches
-// gunbc.os_install (the host autoinstall the fleet-manifest row folds), and does not reach the
-// merge-driver script's producer module, whose location row the registry now owns. A walk that
-// returned nothing, or that stopped at the entry, would pass the exclusion vacuously; the os_install
-// conjunction is what stops it.
 test fn the_real_registry_closure_excludes_the_renderer_and_the_admission_chain() -> Bool {
   let closure = match import_closure_live(
     entry_path: "dag/gunbc/generated_artifact.dag",
     pool_roots: []
   ) {
-    // A refused fold is not a closure to grade (P1-3c fail-closed): this claim's entry is a
-    // real program whose modules all answer the keyed door, so Refused is this claim's red.
     KeyedImportFoldRefused { module: _, cause: _ } => no_paths
     KeyedImportFoldComplete { paths: p } => p
   }
@@ -88,11 +61,6 @@ test fn the_real_registry_closure_excludes_the_renderer_and_the_admission_chain(
     && contains(xs: closure, item: "dag/gunbc/os_install.dag", eq: string_eq)
 }
 
-// THE WALK SEES THE FORBIDDEN SIDE WHEN IT IS REALLY THERE, over SUPPLIED input
-// gunbc.design_argument::witness_one_interface; shape accepted by keen-otter-775 msg_198ff389. The renderer's own import edge to the admission chain, spelled here
-// as data from that file's import declaration -- the same shape the keyed walk consumes -- proves the
-// exclusion verdict above is about a nameable heavy side, not an artifact of a walk that could never
-// reach it. This is also the arm that goes red if the roster names a path it never declared.
 data renderer_fixture_edges: List<ModuleDependencyEdge> = [
   ModuleDependencyEdge { path: "dag/gunbc/whole_corpus_compile_demand_projection.dag", target_module: "gunbc.whole_corpus_compile_admission", target_declared: true }
 ]

@@ -37,25 +37,6 @@ import gunbc.design.gunb_ai_hues {
   live_accent_saturation, live_accent_lightness,
 }
 
-// gunb.ai's assets/site.css, built from typed rows. THIS SLICE: the file header, the :root token
-// block and RESET + BASE; later slices append sections to sheet_entries until the whole served file is the render.
-//
-// THE FILE IS HAND-AUTHORED, SO ITS FORMATTING IS DATA TOO. A comment is content the served bytes
-// carry, a blank-line run is a decision, and a declaration group is column-aligned. Alignment is not
-// authored here: it is derived (value column = longest `--name:` in the group + 1 space), and the
-// witness checks the derivation against the served file, so a group that does not fit the rule
-// refuses instead of being padded by hand.
-//
-// COLOUR AUTHORITY. Every colour value is a gunbc.design.gunb_ai_hues row (live_color_tokens, the hue
-// parameters, the accent percentages); this module only names which token a declaration shows and
-// where. The measures, gaps and font stacks below are the stylesheet's own values (rem, not the px
-// of gunbc.site.gunb_ai_tokens) and are listed in the PR as disagreements, not reconciled.
-//
-// Consumers (gunbc.design_argument::consumption): gunbc.site.gunb_ai_site serves render_sheet at the page's stylesheet path;
-// test.claim.site_gunb_ai_css_witness executes render_sheet. sheet_write_arg writes it alone:
-//   gunbc run --source-root dag --entry dag/gunbc/site/gunb_ai_css.dag \
-//     --function sheet_write_arg --arg dir=/tmp/gunbai/assets
-
 
 data sheet_output_name: String = "site.css"
 
@@ -72,8 +53,6 @@ type SheetDecl {
   value: SheetValue
 }
 
-// A group of declarations is either column-aligned (the :root token groups) or written with one space
-// after the colon (the ordinary rules): the served sheet uses both, so the choice is data.
 type DeclAlignment = ColumnAligned | Compact
 
 type SheetItem
@@ -82,18 +61,10 @@ type SheetItem
   | ItemDeclLine { decls: List<SheetDecl> }
   | ItemBlank
 
-// A rule is written either one declaration per line between braces or whole on one line.
-// RuleInlineStacked is RuleInline with a multi-selector list written one selector per line.
 type RuleLayout = RuleBlock | RuleInline | RuleInlineStacked
 
-// Rules written one per line with the `{` of each in one column (the longest selector plus the group's
-// own gap), the column derived like declaration alignment. The served sheet separates one rule's
-// declarations with a double space after the first exactly once (.ck-line.ck-diff-rm), so the separator is
-// data.
 type DeclSeparator = SingleSpace | DoubleSpaceAfterFirst
 
-// The served sheet also writes `.ck-diff-rm  .ck-diff-sign` with two spaces at the combinator, so the
-// descendant column lines up with `.ck-diff-add .ck-diff-sign` beside it; that is a layout fact of the rule.
 type CombinatorSpacing = SingleSpaceCombinator | DoubleSpaceCombinator
 
 type AlignedRule {
@@ -1244,7 +1215,6 @@ fn longest_name(decls: List<SheetDecl>) -> Int {
   fold(decls, init: 0, f: (acc, d) => if name_width(d: d) > acc { name_width(d: d) } else { acc })
 }
 
-// The value starts one space after the longest `--name:` of its group.
 fn decl_pad(d: SheetDecl, name_column: Int, alignment: DeclAlignment) -> Int {
   match alignment {
     ColumnAligned => name_column + 1 - name_width(d: d)
@@ -1275,8 +1245,6 @@ fn comment_line_prefix(acc: CommentAcc, line: String, indent: Int) -> String {
   }
 }
 
-// First line opens `/* `; later lines are indented to sit under the first line's text (blank lines
-// stay empty); the last line closes ` */`.
 fn comment_wire(lines: List<String>, indent: Int) -> String {
   let folded = fold(lines, init: CommentAcc { text: "", started: false }, f: (acc, l) => CommentAcc {
     text: join([acc.text, comment_line_prefix(acc: acc, line: l, indent: indent), l], ""),

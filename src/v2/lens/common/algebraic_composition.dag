@@ -24,13 +24,6 @@ type ParallelismRelation
   | BarrierCoupled
   | UnresolvedCoupling { diagnostic: Diagnostic }
 
-// A STRUCTURAL VIEW IS NOT AN EXECUTION COUPLING. Contains (a parent holds a child) and BindsTo (an authored
-// binding marker names a target) say where things are, not that one must wait for another's value, effect or
-// barrier: reading them as DataDependent claimed a coupling no derivation found, and a structural view
-// presented as a parallelism input establishes neither dependence nor independence. Such a view refuses here,
-// located at its usage site; execution relations come from the derivations (v2.compiler.value_use_dependency,
-// v2.compiler.activation_dependency), and structural consumers keep reading the structural kinds directly
-// (gunbc.plans.demand_engine_program section 2.4 and M2).
 type ParallelismKindPolicy
   = KnownParallelismRelation { relation: ParallelismRelation }
   | ReadsParallelismFacts

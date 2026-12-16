@@ -32,51 +32,11 @@ import gunbc.fabric.fabric_storage_placement {
   FabricStateStorage, fabric_state_storage_store, FabricStateStorageReady, FabricStateStorageUnready,
 }
 
-// THE FABRIC DB ENDPOINT: the store side of the served handler bound to std.fabric_storage. One
-// `gunbc serve` process on the placed host, compiled once, answers each request by running the
-// file store (gunbc.fabric.fabric_storage_file_store) against local disk and writing the outcome in the one
-// wire form (gunbc.fabric.fabric_storage_wire). This module decides nothing about the log: it realizes three
-// store operations -- head, closure and append -- and the identity echo, and nothing else. There is no put:
-// an object is stored only inside the append that commits it, so the door has no request that writes an object
-// no head names.
-//
-// SINGLE WRITER BY CONSTRUCTION. Every append reaches this process on the one host holding the
-// files, and the head compare-and-set is O_EXCL on that local disk: two concurrent requests that
-// both pass the expectation still race for ONE generation file, and exactly one creates it. The
-// serve accept loop being serial is not relied on.
-//
-// NOTHING LIVES IN MEMORY. Each request reads and writes the files; a restart loses nothing and
-// there is no cache to rebuild or to go stale.
-//
-// ACCESS: THE DOOR IS A UNIX SOCKET (gunbc.fabric.fabric_storage_placement fabric_storage_door_socket),
-// reached two ways: through `tailscale serve`, which proxies to it as root and names the tailnet
-// user in Tailscale-User-Login, and directly by the placed host's own writers, whose account the
-// kernel attests (`gunbc serve --unix-socket` hands the handler `peer_user`). THE WRITER WALL: an
-// append is admitted only for a proxied login in gunbc.fabric.fabric_writer_roster's served roster
-// or a local peer in the door directory's roster -- the header is believed only from the proxy --
-// and an absent login, an unrostered login or account, and an unattested peer are refused as a
-// typed store outcome (FabricWriterRefused) that touches no file. Reads (head, closure) and the
-// identity echo stay open to whoever reaches the door: they move nothing. The store's files are
-// the service principal's alone (fabric_storage_directory), so no writer reaches them except as a
-// request here -- root and the service account itself excepted, which is stated there.
-//
-// EVERY TYPED OUTCOME IS HTTP 200. The status says the protocol was answered; the arm is in the
-// body. A non-200 means the request itself was not this protocol (unknown operation, malformed
-// request), and the caller reads that as FabricReplyUndecodable -- never as a store outcome.
-
-// Transport identity and protected-envelope admission are separate required gates. The
-// protocol implementation remains shared, including its single closure-bound authority.
-// THE HEAD AN APPEND ASKS TO MOVE, read off its body before anything is stored: the head its first line names.
-// One whose body names no head is still asked about as an append to the empty name, so a partition writer is
-// refused rather than passed to the protocol's malformed-request answer.
 fn fabric_door_append_head_of(body: String) -> NonEmptyStr {
   let n = word(ws: words(text: body), i: 0)
   if n == "" { "-" as NonEmptyStr } else { n as NonEmptyStr }
 }
 
-// THE APPEND IS THE ONLY WRITE, so it is the only operation asked about a writer; every other operation --
-// the reads, and any name the protocol does not serve, including the retired put -- goes to the protocol,
-// which reads or answers 404 and writes nothing.
 fn fabric_served_storage_respond(store: FabricStorage, rosters: FabricDoorRosters,
   operation: String, body: String, principal: FabricDoorPrincipal) -> ServeWireResponse {
   if operation == "identity" { ok(body: fabric_storage_wire_identity(principal: principal)) }
@@ -89,10 +49,6 @@ fn fabric_served_storage_respond(store: FabricStorage, rosters: FabricDoorRoster
   } }
 }
 
-// A proxy connection authenticates protected service work through its signed envelope, not
-// a user-login roster: tagged fleet clients legitimately have no user login. The kernel must
-// still attest the trusted proxy peer. Direct local peers require the existing account roster;
-// an unattested TCP connection or a forged login from another local account never becomes a proxy.
 fn fabric_door_rostered(rosters: FabricDoorRosters, principal: FabricDoorPrincipal) -> Bool {
   match fabric_door_writer_admission_over(logins: rosters.logins, locals: fabric_door_whole_door_locals(locals: rosters.locals), principal: principal) {
     FabricDoorWriterRefused { refusal: _ } => false
@@ -113,15 +69,11 @@ fn fabric_storage_protected_door_over(store: FabricStateStorage, rosters: Fabric
   else { fabric_storage_state_serve_over(store: store, method: method, path: path, body: body) }
 }
 
-// The mount is /fabric-storage/<operation>; only POST is admitted, since every operation carries a body.
 fn fabric_storage_operation_of(path: String) -> String? {
   let prefix = join([fabric_storage_route_prefix, "/"], "")
   if starts_with(s: path, prefix: prefix) { Present { value: substring(s: path, start: length(prefix), end: length(path)) } } else { none }
 }
 
-// THE TWO ROSTERS THE DOOR ADMITS AGAINST: proxied logins (gunbc.fabric.fabric_writer_roster
-// fabric_served_writer_roster) and local peers (fabric_door_local_roster). A parameter, so a claim
-// can supply both; the served entry below binds the derived ones.
 type FabricDoorRosters {
   logins: List<NonEmptyStr>
   locals: List<FabricDoorLocalWriter>
@@ -138,11 +90,6 @@ fn fabric_storage_serve_handle_over(store: FabricStorage, rosters: FabricDoorRos
   }
 }
 
-// THE SERVED ENTRY, in the shape `gunbc serve --function` binds (the roadmap serve seam's). The
-// store is minted from the placed instance (gunbc.fabric.fabric_storage_placement fabric_storage_placed_store
-// for the public namespace, fabric_state_storage_store for the state namespace), never from a root; an
-// unplaced store, and a store whose directory does not list, answers 503 on every request rather than
-// choosing a root.
 fn fabric_storage_serve_handle(method: String, path: String, body: String, tailscale_identity: String, peer_user: String, release_revision: CommitSha) -> ServeWireResponse {
   match fabric_storage_placement() {
     FabricStorageUnplaced => text_response(status: 503, body: "fabric_storage/1 the fabric DB is unplaced\n")

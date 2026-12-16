@@ -6,43 +6,6 @@ import extdeps.gunbc
 import extdeps.rust.cargo { cargo_default_release_dir }
 import std.algebra { string_contains }
 
-// WHY THIS IS WET, and why wet is the only honest option.
-//
-// The property is: `gunbc run` maps the ProcessExit its entry returns to the PROCESS exit
-// status. That is an external effect which IS the subject, so DESIGN's witness-cost rule
-// admits it wet — and nothing cheaper can observe it. An in-process assertion cannot see
-// the status of the process running it, and a Rust unit test is not enrolled anywhere on
-// this repository (the Rust suite left CI 2026-07-11, operator ruling, local-only), so a
-// Rust assertion reported as coverage would be the inert lens DESIGN calls a lie.
-//
-// SIZE IS DERIVED, NOT CHOSEN: three subprocess invocations of a trivial fixture, one per
-// arm of the driver's verdict map. The smallest crossing specimen is the requirement plus
-// one; a realistic-looking entry would add cost that proves nothing about the boundary.
-
-// Enrolled because the property was CORRECT AND UNWITNESSED and a reimplementation therefore
-// dropped it in silence. The cli-run cut deleted handle_run_with_options and rebuilt the seam; the
-// first version printed the returned ExitFailure and exited 0. A planted-drift control caught it —
-// the generated-artifact gate returned ExitFailure with code 1 naming the exact drifted file, and
-// the driver exited 0. Every consumer of `gunbc run` would have reported green regardless of
-// content, across the drift gate, the floor and every witness invocation, while the located
-// diagnostic scrolled past in stdout looking like information. Neither a clean run nor a
-// malformed-argv refusal could have detected it: both are satisfiable by a seam that always exits 0
-// on anything that parses. These rows are the executing evidence that the arm stays real, and they
-// do not retire when they green — per gunbc.design_argument::guarantee_ladder they become the permanent regression
-// control for the class.
-
-data run_verdict_wall_note: String = "The measured wall of the ORIGINAL planted-drift control was 143s, because it ran the whole generated-artifact gate over roughly seventy artifacts. These rows do not: they invoke a three-function fixture whose bodies are a constructor each.
-
-CORRECTED BY MEASUREMENT 2026-08-16, and the correction is the point of this row. An earlier revision asserted 'the cost is subprocess startup plus the fixture's own resolve, not a corpus scan'. EXECUTED — claim_batch --wet, three rows, locally on this session host at a41c68c3231 plus the enrolment change, GUNBC pointed at target/release/gunbc — the walls are 48060ms, 50166ms and 56185ms. Subprocess startup plus a three-constructor resolve does not cost fifty seconds, so the claim was false as written and the fixture's smallness does not buy what it said it bought.
-
-HISTORICAL COST SHAPE AT THE MEASURED REVISION: each separate gunbc run process eagerly built a corpus-wide edge index. Those measurements established that shrinking this fixture did not remove that revision's dominant shared cost; they do not establish the cost of the current compiler.
-
-CURRENT DEMAND SHAPE (claim-route-on-demand-acquisition, after gunbc#17167): cli_run build_both_closure_edge_index produces one demanded source row per file, and it is the row's declared imports that decide which file is read next. Entry traversal asks only for reached rows. The whole-tree census that used to sit beside it -- the bare-reference provider walk, the closure-name census over the pool, the pool-wide bare-reference admission pass, and the floor's warm edge index -- has been DELETED: a run process now reads no source file outside its entry's import closure, and a bare reference outside that closure resolves to nothing and refuses as unbound, located. Sharing a directory root no longer implies retaining or parsing every module under it.
-
-SOURCE-ROOT GRANULARITY REMAINS A STRUCTURAL LIMIT OF THE ARGUMENT, NOT OF THE RUN: the fixture imports only std.process, a two-module declared import closure, but both live under the same dag directory root. No directory contains dag/std/process.dag and dag/test/claim/run_verdict_exit_status_fixture.dag without the rest of dag. That coarser granularity (the directory source root, a storage fact) is what the POPULATION is admitted under; what a run now READS and parses is the declared closure (the import, a semantic fact), so the directory's coarseness no longer charges parsing to the run. This row asserts no wall or dominance. Dissolve-on: the module-identity-vs-storage lane, where a module's identity stops being its path and a process can be handed a declared closure instead of a directory.
-
-ENROLMENT EVIDENCE IS REVISION-BOUND: the historical walls above were under bin_witness_wet_per_row_wall_budget_seconds, with the slowest leaving roughly 6% margin on that host. They are not a current margin measurement. This note changes neither enrolment nor any budget; a current cost claim requires executing these three subprocess rows with the current compiler. The fixture remains the minimal crossing specimen for the three exit-status arms. CONSEQUENCE FOR ENROLMENT: gunbc.ci.ci_layer_roots bin_witness_wet_per_row_wall_budget_seconds remains 60. If a measured CI run puts any of these three rows over 60s, re-home the affected row to FalsifierRehomedBinWet, following gunbc.ci.ci_layer_roots excl_no_fake_anomalies_reason (the executed ~85-90s/row precedent), rather than raising the budget. No re-homing or budget change is made by this annotation correction; the budget above is a ceiling, not a measured cost, and deleting the whole-tree census can only shorten these rows, never lengthen them."
-
 data run_verdict_refusal_polarity_note: String = "THE CAUSE IS A TYPE, NOT AN ASSERTION. gunbc.instruments.host_prelude run_witness_bin, run_witness_bin_program and run_witness_bin_ready_program all return Bool, and its run_witness_bin_program body collapses WitnessBinRefused to false — the SAME VALUE a genuine nonzero exit produces. One bit cannot carry 'ran, exit nonzero' and 'could not run' as different states, so NO assertion over that helper can separate them and no care in the assertion fixes it. That is the state-space conflation DESIGN names, with the specific consequence that the refusal path and the failure path share a value.
 
 THE GENERAL RULE THIS ROW EXISTS UNDER: never assert == false over a call whose REFUSAL path also yields false. The polarity is what makes a row vacuous, not its wetness — the two positive rows here were fine in the same context precisely because refusal and their expected value differ.
@@ -61,9 +24,6 @@ THE FIX IS TO ASSERT THE CODE, because the three arms have three distinct ones a
 
 THE DIAGNOSTIC THAT FOUND IT, worth keeping because it is cheap and general: after any substitution, for every file holding both a positive and a negative control, CHECK THAT THEY STILL ANSWER OPPOSITELY ON THE SAME PREDICATE. A negative control is correct only when its subject is wrong IN A PARTICULAR WAY; a substitution preserves the type and the shape but not the wrongness, and the wrongness is the entire content of the control. Nothing was red — a negative control that has quietly become a restatement of its positive sibling reports success."
 
-// The failure arm. A returned ExitFailure MUST reach a nonzero status.
-// This is the exact defect the planted-drift control caught; if this row ever greens by
-// returning true, the driver is reporting success for a run that declared failure.
 test fn run_failure_verdict_reaches_nonzero_exit() -> Bool {
   let toplevel = git.Inspect.Toplevel()
   let result = gunbc.WitnessBin.Run(
@@ -79,17 +39,6 @@ test fn run_failure_verdict_reaches_nonzero_exit() -> Bool {
   result.exit_code == 3
 }
 
-// The positive control. Without it the row above is satisfiable by a seam that fails on
-// everything, which would be just as wrong and far more visible.
-//
-// ON THE ROUTE, and it is the same route as its two siblings deliberately. An earlier
-// revision called run_witness_bin, which was SOUND on polarity — its refusal yields false
-// and this row expects true, so a refusal could not satisfy it. It was wrong on two other
-// axes. It resolved the binary from the GUNBC env var by name while the sibling rows resolve
-// an explicit bin_path under git.Inspect.Toplevel, so the three rows could invoke DIFFERENT
-// BINARIES and would still all pass — a trio that is supposed to compare three arms of one
-// driver must reach one driver. And it asserted a Bool, which cannot participate in the
-// self-evidencing property the other two have.
 test fn run_success_verdict_reaches_zero_exit() -> Bool {
   let toplevel = git.Inspect.Toplevel()
   let result = gunbc.WitnessBin.Run(
@@ -105,16 +54,6 @@ test fn run_success_verdict_reaches_zero_exit() -> Bool {
   result.exit_code == 0
 }
 
-// A non-ProcessExit return must REFUSE rather than print-and-succeed. The host cannot
-// derive a status from a value that carries none, and guessing zero is a fabricated
-// plausible output.
-//
-// ON THE ROUTE: this row calls gunbc.WitnessBin.Run and reads result.exit_code from a
-// RECORD, for the reason the polarity note above states. An earlier revision of THIS row
-// asserted run_witness_bin(...) == false — the exact construction that note forbids, three
-// functions below the note forbidding it. Its refusal path and its expected value are the
-// same bit, so a context that cannot execute a subprocess satisfies it without executing
-// one. Writing the rule is not applying it; the note was correct and the row was not.
 test fn run_non_process_exit_return_refuses() -> Bool {
   let toplevel = git.Inspect.Toplevel()
   let result = gunbc.WitnessBin.Run(
@@ -130,16 +69,6 @@ test fn run_non_process_exit_return_refuses() -> Bool {
   result.exit_code == 2
 }
 
-// A HELD ProcessExit claim prints its located line and the process exits 0.
-// The located-line schema is the claim route's result contract (gunbc.plans.claim_result_contract, landed in
-// gunb-ai/gunbc#16873): `<label> HELD outcome=Pass eval_steps=N cpu_ms=N`, and this assertion keys only on
-// label, verdict and outcome -- the fields the contract fixes -- never on the timing columns or the detail.
-// A claim that returns std.process.ProcessExit is classified by cli_run::classify_exit, the single authority
-// for the ProcessExit convention shared with `gunbc run`: ExitSuccess is a held claim, not a printed value.
-// The Bool(true) path prints "PASS <function>"; ProcessExit(ExitSuccess) under --claim-run
-// must be symmetric. Before the harness fix, exit_status_for_class(ExitClass::Success)
-// returned (0, None) and the claim-run loop only printed when message was Some, making
-// passing ProcessExit claims invisible.
 test fn claim_run_process_exit_success_prints_pass_line() -> Bool {
   let toplevel = git.Inspect.Toplevel()
   let result = gunbc.WitnessBin.Run(
@@ -152,8 +81,6 @@ test fn claim_run_process_exit_success_prints_pass_line() -> Bool {
       "//test/claim/run_verdict_exit_status_fixture:verdict_success"
     ]
   )
-  // The exit code is the route's termination rule, not a formatter's: 0 means every selected claim held, so
-  // this arm fails if the ProcessExit specimen is classified as anything but held.
   result.exit_code == 0 &&
     string_contains(
       s: result.stdout,

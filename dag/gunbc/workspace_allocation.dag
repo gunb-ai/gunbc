@@ -23,13 +23,6 @@ import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_strin
 import extdeps.languages.json.parse { json_field, json_field_string, json_field_int, json_field_value }
 import std.host_text { chars }
 
-// THE PUBLIC ALLOCATION ID IS ONE PATH SEGMENT. The idempotency key a request is created under is
-// the id GET /allocations/{allocation_id} and its release route bind, and the route matcher takes
-// one raw segment without percent-decoding. So the only admitted shape is the unpadded base64url
-// alphabet [A-Za-z0-9_-] (RFC 4648 section 5), 1 to 128 characters -- the same rule
-// gunbc.auth.auth_store_key admits for file-naming identifiers. A key with "/", "?", a space or a
-// non-ASCII scalar has no WorkspaceAllocationId, so it can never be recorded unaddressable. Both the
-// HTTP submission and the durable-record decoder construct through workspace_allocation_id_of.
 type WorkspaceAllocationId sole_constructor {
   value: NonEmptyStr
 }
@@ -48,7 +41,6 @@ fn workspace_allocation_id_of(raw: String) -> WorkspaceAllocationId? {
   }
 }
 
-// Fixed demo policy: disposable disk, one hour lease, exact guest grants.
 type WorkspaceProfile = SmallWorkspace | LargeWorkspace
 
 type WorkspaceRequest {
@@ -86,15 +78,11 @@ fn workspace_profile_memory(profile: WorkspaceProfile) -> ByteSize {
 }
 
 fn workspace_disk_bytes() -> ByteSize { byte_size(count: 8589934592) }
-// The longest lease a workspace request may name: one hour, as a time measure. Callers that
-// compare it against unix-second arithmetic convert through workspace_lease_bound_seconds.
 fn workspace_lease_bound() -> Minute { minute(count: minutes_per_hour()) }
 fn workspace_lease_bound_seconds() -> Nat { second_count(s: minute_to_second(m: workspace_lease_bound())) }
 fn workspace_profile_wire(profile: WorkspaceProfile) -> NonEmptyStr {
   match profile { SmallWorkspace => "2cpu-4gib" LargeWorkspace => "4cpu-8gib" }
 }
-// THE OFFERED PROFILES, in the order a client presents them. Parsing and every rendered choice
-// read this one list, so a profile added here is offered and admitted together.
 fn workspace_profiles() -> List<WorkspaceProfile> { [SmallWorkspace, LargeWorkspace] }
 fn workspace_profile_parse(value: String) -> WorkspaceProfile? {
   first(filter(workspace_profiles(), p => workspace_profile_wire(profile: p) as String == value))
@@ -208,7 +196,6 @@ fn workspace_reservation_json(reservation: WorkspaceReservation) -> JsonValue {
   ])
 }
 
-// Decode through the same fixed grant policy; never cast a serialized number into authority.
 fn workspace_reservation_from_json(value: JsonValue) -> WorkspaceReservation? {
   match workspace_json_member(value: value, key: "request") {
     Absent => none
@@ -263,7 +250,6 @@ fn workspace_reservation_from_json(value: JsonValue) -> WorkspaceReservation? {
   }
 }
 
-// Interactive work includes the admitted bootstrap and lifetime in its semantic input identity.
 fn workspace_work(request: WorkspaceRequest) -> Work<NonEmptyStr> {
   let manifest = serialize_content_hash(hash: content_hash_of_value(value: serialize_json(v: workspace_request_json(request: request))))
   work_for(

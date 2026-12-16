@@ -37,41 +37,6 @@ import gunbc.spark.pair_serving_authority {
   pair_serving_authority_group, pair_serving_authority_for, spark_pair_serving_authorities, pair_serving_committed_hosts, pair_serving_commits_hosts,
 }
 
-// ── THE AUTHORITY THAT CAN CHANGE WITHOUT A COMMIT ─────────────────────────────────────────────
-//
-// gunbc.spark.pair_serving_authority spark_pair_serving_authorities is source data: it says which
-// groups we CLAIM and what each group's RESTING authority is, and it is edited by a pull request.
-// A replacement transaction (docs/plans/dsv41-cut-d-redesign.md, D0) has to move a group from
-// Active to SuspensionPendingReconciliation to SuspendedForAuthorizedSuccessor and back, under a
-// lease, between two readings of the same fleet -- and a pure function returning the next state
-// changes nothing any consumer reads. The state a transaction is in has to be WRITTEN somewhere
-// every effectful consumer reads, and written by a compare-and-set, so two transactions cannot
-// both believe they hold the group.
-//
-// THE STORE IS THE FABRIC EVENT LOG, ON ITS OWN PARTITION PER GROUP. gunbc.design_argument::conformance puts serving-side
-// occupancy on the event chain (a termed LeaseGrant settled by fabric_seat_acquire over a
-// partition head), and this is the same linearization fact about a different subject: one
-// partition `pair-serving-authority/<group>`, one event per transition, the head advanced by a
-// leased push. gunbc.fabric.fabric_event_log was generic in nothing but its seats until this module; it
-// now reads and appends for any payload, and this module supplies the authority's codec.
-//
-// DESIRED AND ESTABLISHED ARE TWO FACTS, AND THIS IS WHERE THE SPLIT IS DECIDED. The source row is
-// the DESIRED authority: the pure membership projection (the desired roster, the resting host
-// commitment) reads it, and the design says suspension KEEPS the claim, so membership does not
-// move during a transaction. The log is the ESTABLISHED authority, folded from one durable genesis
-// per partition: an empty partition is UNESTABLISHED (no authority, nothing committed), the source
-// row becomes the group's authority only by an AuthorityEstablished event on that partition, and
-// every effectful consumer reads the log and never the row -- a row without its establishment is
-// Unread at "claim", and an UNREADABLE partition refuses, because a consumer that fell back to
-// the row when the log could not be read would act on a state a transaction may have left behind.
-// Absence is a read fact; unreadability is never permission.
-//
-// A TRANSITION NAMES THE STATE IT LEAVES, AND THE FOLD CHECKS IT. Every event carries the previous
-// authority beside the next one, and the fold refuses a chain whose event claims to leave a state
-// that was not current -- so a transaction that decided on a stale reading and still won the
-// push (impossible under the head lease, but the fold does not assume the push) is a typed refusal
-// at the event that lied, never a silently rewritten history.
-
 data pair_authority_event_schema: String = "pair-serving-authority-event/v1"
 data pair_authority_partition_prefix: String = "pair-serving-authority-"
 
@@ -79,30 +44,6 @@ fn pair_authority_partition(group: FabricGroup) -> PartitionId {
   join([pair_authority_partition_prefix, fabric_group_wire(g: group) as String], "") as PartitionId
 }
 
-// THE GRANT RIDES WITH THE TRANSITION THAT HOLDS IT. product.capacity.lease LeaseGrant owns the
-// term -- reference, fence, granted_at, expiry -- and std.temporal_effect HeldLease owns what an
-// observer currently sees for that lease's epoch. They are two facts (gunbc.design_argument::conformance leasing row), so
-// the authority carries the HeldLease and the EVENT carries the grant: a transition into a leased
-// state names the grant it holds, a transition out carries none, and the fold keeps the latest.
-// The observed state on a read is then DERIVED from the grant and the reading instant, never
-// trusted from the bytes -- see current_pair_serving_authority.
-// THE ENTRY-STATE RECEIPT IS JOINED TO THE TRANSITION BY ITS DIGEST. A transaction that settles
-// the authority from a reading of the fleet names that reading here, so a later consumer (D1, D2)
-// can prove which four-rank reading a suspension was settled from rather than trusting a local
-// file that may have been replaced. Absent on transitions that were not settled from a reading.
-// THE ENTRY-STATE RECEIPT IS AN EVENT OF ITS OWN ON THE SAME PARTITION. A transaction that settles
-// the authority from a reading of the fleet first APPENDS that reading's bytes as an
-// EntryStateRecorded event -- content-addressed by the store (its id is the object's ref), durable
-// wherever the log is, fetchable by any executor -- and then names that event's id on the
-// settling transition. Recording moves the head but not the authority: the fold passes it
-// through with the current state, generation and lease unchanged.
-// `lifecycle` IS THE AUTHORIZATION LIFECYCLE THAT WROTE THE TRANSITION -- the transaction's
-// authorization binding (a SHA-256 over escalation, attempt, intent, subject, expiry and claim
-// generation; the executor is deliberately not in it, so every executor computes the same
-// identity), when a D0 transaction wrote it; Absent for an operator's or a cleanup's
-// write. The transaction word is a branded string and nothing allocates it uniquely, so a later
-// escalation may reuse it: recovery that selected history by the word alone would complete a new
-// consent from an old transaction's terminal. The identity is on the event so the fold can keep it.
 type PairAuthorityEvent
   = AuthorityEstablished {
       authority: PairServingGroupAuthority
@@ -157,53 +98,8 @@ type PairAuthorityEvent
       provenance: ReleaseProvenance
     }
 
-// ── HOST PLACEMENT IS ONE PARTITION, AND IT IS THE LINEARIZATION POINT ────────────────────────
-//
-// A build, a probe or a source acquisition PLACES WORK on a host; an authority state COMMITS
-// hosts to a serving group. The one invariant both must respect is that no host is committed by
-// an authority while a host effect is live on it, and a check made by reading one partition and
-// writing another cannot hold it: the two heads linearize independently, so an effect that read
-// "not committed" and a transition that read "no live effect" can both land. So every fact about
-// host placement -- every effect claim, every release, and every authority write's PREPARATION,
-// FINALIZATION or ABORT -- is an event on ONE partition, `host-placement`, and every writer of one
-// is a compare-and-set against its head.
-//
-// AN AUTHORITY WRITE IS A SAGA ACROSS TWO LOGS, AND THE SAGA NEVER FREES A HOST EARLY. A
-// transition or an establishment that changes what a group commits runs prepare → authority →
-// finalize: the PREPARATION lands here first and FENCES the union of the previous and the next
-// population (refused while any of those hosts has a live effect or is fenced by another group;
-// stale when the partition moved); the authority event on the group partition CARRIES THE
-// PREPARATION'S ID, so the two histories name each other exactly; the FINALIZATION lands here
-// last and retains exactly the next population. A crash before the authority event over-fences;
-// a crash after it over-fences until the finalization; neither frees the previous population
-// before the authority moved. A preparation whose authority event did not land is ABORTED, and
-// the abort is admitted only when no authority event on the group's chain names it -- so a
-// preparation a successful write consumed cannot be voided from under it (the check and the
-// operator's entries are in this module; the fold also refuses an abort of a finalized
-// preparation). An effect claim is refused while any unfinalized preparation or live finalized
-// commitment fences its host, or another live claim holds it (one effect per host). A source edit
-// that moves a host between groups moves nothing here.
-//
-// LIVENESS IS QUIESCENCE-REQUIRED, NOT TIMED: the term the effect states is its own expected
-// bound and marks the claim OVERDUE past it, but an overdue claim still fences -- expiry proves
-// the claim is old, not that the build or the container is gone (product.capacity.lease
-// QuiescenceRequired, the same law the serving lease follows). WHAT RELEASES IT IS EVIDENCE, NOT A
-// RETURN: the claim declares the residue its effect would leave (gunbc.spark.host_effect_quiescence
-// HostEffectResidueSpec), and a release carries a HostQuiescenceEvidence -- sole-constructed by
-// the observer that scanned the host -- naming this claim, its host and its residue, taken no
-// earlier than the admission, with a provenance that is the claimant's own terminal or an
-// operator's recovery authorization naming the claim; the fold refuses anything else. A crashed
-// lane's claim is released by whoever runs that same observation later
-// (gunbc.spark.host_commitment host_effect_recover_wet); nothing releases it on a clock.
 data host_placement_partition: PartitionId = "host-placement" as PartitionId
 
-// THE PREPARATION, NAMED EXACTLY, ON BOTH CHAINS. An authority event and a finalization carry a
-// typed copy of the preparation they consume -- its id, group, both populations and operation --
-// so each fold verifies its own side against the copy (the group fold: the group is the
-// partition's and the populations are the states' the event leaves and enters; the placement
-// fold: the copy is the record) and the live join (preparation_consumption) verifies the copies
-// are the record. Co-location of two ids is not provenance; the copy is what makes a lying pair
-// of documents refuse on either chain.
 type PlacementPreparationRef {
   id: EventId
   group: RecordedFabricGroup
@@ -223,23 +119,12 @@ type HostEffectRecord {
   released: Bool
 }
 
-// One authority write's preparation, as landed on the placement partition. While Prepared it
-// fences the union of both populations; Finalized it is the group's live commitment (its next
-// population) until a later finalization supersedes it; Aborted it fences nothing.
-// Prepared: the fence is up, no authority event has been attempted. AppendClaimed: the writer
-// named itself on the placement chain before its group append -- from here an abort is the
-// claimant's own or a recovery naming the claimant's standing, exactly as a host effect's release
-// is. Finalized: the authority event landed and the retained population is the next one.
-// Aborted: the fence is down.
 type PreparationState
   = Prepared
   | AppendClaimed { claimant: NonEmptyStr, expected_head: HeadExpectation, intent: AuthorityWriteIntent }
   | Finalized { authority_event: EventId, finalized_by: EventId, intent: AuthorityWriteIntent }
   | Aborted
 
-// The record carries WHO PREPARED (the preparing event's actor): while the preparation is
-// Prepared its fence is that writer's, and an abort of it is the preparer's own (ClaimantTerminal
-// naming it, written by the preparer) or a recovery naming it -- never a stranger's.
 type PlacementPreparationRecord {
   id: EventId
   operation: NonEmptyStr
@@ -255,16 +140,12 @@ fn host_effect_released(r: HostEffectRecord) -> HostEffectRecord {
   HostEffectRecord { id: r.id, host: r.host, purpose: r.purpose, executor: r.executor, recorded_at: r.recorded_at, term: r.term, residue: r.residue, released: true }
 }
 
-// A release lands only for a live claim whose residue spec and host the evidence names.
 type ReleaseAdmission
   = ReleaseAdmitted { record: HostEffectRecord }
   | ReleaseNotLive
   | ReleaseEvidenceForAnother { record: HostEffectRecord }
   | ReleaseProvenanceForAnother { record: HostEffectRecord }
 
-// `actor` is the event's actor: a claimant-terminal release must be written by the executor that
-// acquired the claim (and name it), so another executor that observes a momentarily quiet host
-// cannot label itself the claimant; it has the recovery route, which names the claimant's standing.
 fn release_admission(records: List<HostEffectRecord>, claim: EventId, evidence: HostQuiescenceEvidence, provenance: ReleaseProvenance, actor: NonEmptyStr) -> ReleaseAdmission {
   match first(filter(records, r => (r.id as String) == (claim as String) && !r.released)) {
     Absent => ReleaseNotLive
@@ -308,16 +189,6 @@ fn same_group(a: FabricGroup, b: FabricGroup) -> Bool {
   (fabric_group_wire(g: a) as String) == (fabric_group_wire(g: b) as String)
 }
 
-// ── A RECORDED GROUP IS A LIVE GROUP OR THE RETIRED GROUP A (operator decommission, 2026-10-07) ───────────
-//
-// The host-placement partition is append-only and SHARED by every group, and D0's Group A release left
-// Group A preparations, claims and finalizations in it. A reader that could not decode them would refuse
-// the WHOLE partition, so every Group B placement read, host-effect claim and authority write would fail.
-// So the durable codec keeps Group A as a RETIRED arm of the records the partition carries -- and only
-// there: the live FabricGroup has no Group A constructor, every writer takes a FabricGroup and records it
-// as RecordedLiveGroup, so no new Group A preparation, claim or authority write can be composed. The fold
-// keeps a retired record as history: it never matches a live group's query, fences no live host, and a
-// path that would act on one (consumption, cancellation) refuses naming it.
 type RecordedFabricGroup
   = RecordedLiveGroup { group: FabricGroup }
   | RecordedRetiredGroupA
@@ -356,11 +227,6 @@ fn same_recorded(a: RecordedFabricGroup, b: RecordedFabricGroup) -> Bool {
   recorded_group_wire(r: a) == recorded_group_wire(r: b)
 }
 
-// THE SAME RETIREMENT ONE LEVEL DOWN: an authority-write intent carries the authority states it moves
-// between, and a Group A intent (D0's release saga claimed its append on this partition) carries Group A
-// states. So an intent's previous and next are RecordedAuthority: a live writer mints only
-// RecordedLiveAuthority; a retired Group A state keeps its state word as history and nothing else, so it
-// has no hosts to fence, no realization to launch and no shape any live API accepts.
 type RecordedAuthority
   = RecordedLiveAuthority { authority: PairServingGroupAuthority }
   | RecordedRetiredGroupAAuthority { state: NonEmptyStr }
@@ -425,15 +291,6 @@ fn preparation_ref_eq(a: PlacementPreparationRef, b: PlacementPreparationRef) ->
   (a.id as String) == (b.id as String) && same_recorded(a: a.group, b: b.group) && same_host_set(a: a.previous_hosts, b: b.previous_hosts) && same_host_set(a: a.next_hosts, b: b.next_hosts) && (a.operation as String) == (b.operation as String)
 }
 
-// THE AUTHORITY-WRITE INTENT: everything one authority write is, as a typed value -- the
-// partition's group, the head it is appended at, its actor, the state it leaves (none before the
-// establishment), the state it enters, its operation, its lifecycle, grant and entry-state
-// identities. The append claim carries it; the authority event carries nothing of it, because an
-// authority event's intent IS the event (`event_write_intent` derives it from the envelope's
-// parent and actor and the payload's fields), so the joined reads compare the claim's carried
-// intent to the consuming event's derived one field for field. No digest stands in for the
-// comparison: a structural fingerprint has collisions and this is the one cross-log proof that
-// the event which consumed a claim is the exact write the claim was for.
 type AuthorityWriteIntent {
   group: RecordedFabricGroup
   expected_head: HeadExpectation
@@ -450,8 +307,6 @@ fn authority_write_intent(group: FabricGroup, head: HeadExpectation, actor: NonE
   AuthorityWriteIntent { group: recorded_group(g: group), expected_head: head, actor: actor, previous: match previous { Absent => none  Present { value: p } => Present { value: RecordedLiveAuthority { authority: p } } }, next: RecordedLiveAuthority { authority: next }, operation: operation, lifecycle: lifecycle, grant: grant, entry_state: entry_state }
 }
 
-// The intent an authority event proves, derived from the event: its parent is the head, its
-// actor the actor, and the payload's fields the rest.
 fn event_write_intent(env: ChainEnvelope<PairAuthorityEvent>, group: FabricGroup, previous: PairServingGroupAuthority?, next: PairServingGroupAuthority, operation: NonEmptyStr, lifecycle: ContentHash?, grant: LeaseGrant?, entry_state: ContentHash?) -> AuthorityWriteIntent {
   let head = match env.event.parent { Absent => HeadAbsent  Present { value: p } => HeadAt { id: p } }
   authority_write_intent(group: group, head: head, actor: env.event.actor, previous: previous, next: next, operation: operation, lifecycle: lifecycle, grant: grant, entry_state: entry_state)
@@ -480,9 +335,6 @@ fn write_intent_eq(a: AuthorityWriteIntent, b: AuthorityWriteIntent) -> Bool {
     && optional_hash_eq(a: a.entry_state, b: b.entry_state)
 }
 
-// The intent on the wire: its own members under `intent_`, the previous state under
-// `intent_prev_` when there is one, the next under `intent_next_`, and the lifecycle, grant and
-// entry-state members as the authority event spells them (an append claim carries no other).
 fn write_intent_members(i: AuthorityWriteIntent) -> List<JsonKeyValue> {
   concat(
     [
@@ -498,13 +350,10 @@ fn write_intent_members(i: AuthorityWriteIntent) -> List<JsonKeyValue> {
   )
 }
 
-// The preparation an authority write over `previous` → `next` under `operation` must carry.
 fn preparation_ref_expected(id: EventId, group: FabricGroup, previous: List<HostIdentity>, next: List<HostIdentity>, operation: NonEmptyStr) -> PlacementPreparationRef {
   PlacementPreparationRef { id: id, group: recorded_group(g: group), previous_hosts: previous, next_hosts: next, operation: operation }
 }
 
-// THE GROUP'S LIVE COMMITMENT: the next population of its newest finalized preparation (none
-// before the first finalization).
 fn group_live_commitment(preps: List<PlacementPreparationRecord>, group: FabricGroup) -> List<HostIdentity> {
   match last(filter(preps, r => recorded_is(r: r.group, g: group) && (match r.state { Finalized { authority_event: _, finalized_by: _, intent: _ } => true  Prepared => false  AppendClaimed { claimant: _, expected_head: _, intent: _ } => false  Aborted => false }))) {
     Absent => [] as List<HostIdentity>
@@ -512,13 +361,10 @@ fn group_live_commitment(preps: List<PlacementPreparationRecord>, group: FabricG
   }
 }
 
-// EVERYTHING A GROUP FENCES: its live commitment plus the union of both populations of every
-// pending preparation of its own.
 fn group_fenced_hosts(preps: List<PlacementPreparationRecord>, group: FabricGroup) -> List<HostIdentity> {
   fold(filter(preps, r => recorded_is(r: r.group, g: group) && preparation_is_pending(r: r)), init: group_live_commitment(preps: preps, group: group), f: (acc, r) => hosts_union(a: acc, b: hosts_union(a: r.previous_hosts, b: r.next_hosts)))
 }
 
-// The groups that fence a host.
 fn groups_fencing(preps: List<PlacementPreparationRecord>, host: HostIdentity) -> List<FabricGroup> {
   filter([FabricGroupB {}], g => any(group_fenced_hosts(preps: preps, group: g), h => host_identity_eq(a: h, b: host)))
 }
@@ -531,12 +377,6 @@ fn preparation_with_state(r: PlacementPreparationRecord, state: PreparationState
   PlacementPreparationRecord { id: r.id, operation: r.operation, group: r.group, prepared_by: r.prepared_by, previous_hosts: r.previous_hosts, next_hosts: r.next_hosts, recorded_at: r.recorded_at, state: state }
 }
 
-// ── THE CODEC ──────────────────────────────────────────────────────────────────────────────────
-//
-// Flat members with a prefix per side (prev_ / next_), one state word, and only the fields the
-// arm carries. The decode is the exact inverse and refuses a document whose fields do not inhabit
-// the arm its state word names.
-
 fn kv(prefix: String, key: String, value: String) -> JsonKeyValue {
   json_kv(key: join([prefix, key], ""), value: json_string(s: value))
 }
@@ -548,14 +388,6 @@ fn realization_members(prefix: String, r: PairRealizationIdentity) -> List<JsonK
   }
 }
 
-// THE LEASE'S OBSERVED STATE IS NOT PART OF THE AUTHORITY'S IDENTITY. The durable authority
-// carries the lease's EPOCH -- key, resource, owner, generation -- which is stable; what an
-// observer sees for that epoch is a fact about the reading instant, derived from the grant at
-// every read (authority_with_lease_observed). An earlier shape serialized the observation too,
-// which made two readings of one state unequal on the wire the moment a term expired, so a
-// transition whose `previous` was read after expiry could never fold against the event that
-// wrote it before -- and a pending state appended before its grant existed read back unequal to
-// itself. The wire is the epoch; the observation is the read's.
 fn lease_members(prefix: String, l: HeldLease) -> List<JsonKeyValue> {
   [
     kv(prefix: prefix, key: "lease_key", value: l.epoch.lease_key as String),
@@ -597,27 +429,14 @@ fn authority_members(prefix: String, a: PairServingGroupAuthority) -> List<JsonK
   }
 }
 
-// THE ONE EQUALITY. Two authorities are the same state exactly when their canonical members
-// serialize identically; there is no second, hand-written field-by-field comparison to drift.
-// THE FROZEN HOSTS ON THE WIRE: A JSON ARRAY OF STRINGS, one element per host. HostIdentity is a
-// branded NonEmptyStr with no grammar excluding any character, so a joined-and-split spelling
-// would give two populations one wire (["a,b","c"] and ["a","b","c"]) and would normalize a
-// malformed wire ("srv5,,srv6") instead of refusing it -- and the reason the hosts are on the
-// authority at all is to carry the EXACT population the operator saw (review, round 7). The array
-// is injective over every HostIdentity; a non-string or empty element refuses the document.
 fn hosts_member(prefix: String, hs: List<HostIdentity>) -> JsonKeyValue {
   json_kv(key: join([prefix, "hosts"], ""), value: json_array(elements: map(hs, h => json_string(s: h as String))))
 }
 
-// An EMPTY array refuses too: every state that carries hosts commits them, and a committing state
-// that retains no population is the absorbing failure the field exists to prevent. The same wall
-// stands at the transition and in the fold, so no accepted event on the log holds it.
 fn host_elements_decode(elements: List<JsonValue>) -> List<HostIdentity>? {
   if length(elements) == 0 { none } else { host_elements_decode_allowing_empty(elements: elements) }
 }
 
-// A commitment record may name no host (the group commits nothing); every element still has to be
-// a nonempty string.
 fn host_elements_decode_allowing_empty(elements: List<JsonValue>) -> List<HostIdentity>? {
     fold(elements, init: Present { value: [] as List<HostIdentity> }, f: (acc, e) =>
       match acc {
@@ -906,7 +725,6 @@ type GrantDecode
   | GrantDecoded { grant: LeaseGrant }
   | GrantIncoherent
 
-// A grant is all six members or none; a document with some of them is incoherent, not partial.
 fn grant_decode(doc: JsonValue) -> GrantDecode {
   match member_nonempty(doc: doc, key: "grant_reference") {
     Absent => GrantAbsent
@@ -939,9 +757,6 @@ fn grant_decode(doc: JsonValue) -> GrantDecode {
   }
 }
 
-// AN OPTIONAL CONTENT-HASH MEMBER, ONCE: absent is a value; present but not a content-hash wire
-// is incoherent. Both the entry-state digest and the lifecycle identity are this member under
-// different keys (review 67905 found them spelled twice).
 type OptionalHashMember
   = HashMemberDecoded { digest: ContentHash? }
   | HashMemberIncoherent
@@ -957,9 +772,6 @@ fn optional_hash_member(doc: JsonValue, key: String) -> OptionalHashMember {
   }
 }
 
-// A previous state is the whole `intent_prev_` authority or none of it: neither its state word
-// nor its group present is "no previous state"; either present without a whole authority is
-// incoherent.
 type PreviousAuthorityMember
   = PreviousAuthorityDecoded { previous: RecordedAuthority? }
   | PreviousAuthorityIncoherent
@@ -1175,44 +987,17 @@ fn pair_authority_event_decode(text: String) -> EventDecode<PairAuthorityEvent> 
   chain_event_decode(text: text, schema: pair_authority_event_schema, kind_decode: fn(doc, word) { pair_authority_kind_decode(doc: doc, word: word) })
 }
 
-// ── THE FOLD ───────────────────────────────────────────────────────────────────────────────────
-
-// ── ONE DURABLE GENESIS PER GROUP PARTITION ────────────────────────────────────────────────────
-//
-// Every group's partition begins UNESTABLISHED and commits no host: the genesis is a fact of the
-// log, not of today's source roster. The source row (gunbc.spark.pair_serving_authority
-// spark_pair_serving_authorities) is the DESIRED authority; it becomes the group's authority only
-// when an AuthorityEstablished event lands on the partition (pair_serving_authority_establish,
-// one compare-and-set at the head, preceded by its HostsCommitted record on the placement
-// partition). So adding or removing a source AUTHORITY row never changes how a persisted chain
-// folds: the same fold reads every group partition from the same genesis, and the authority
-// roster is consulted by nothing that reads the log. ONE ROSTER DEPENDENCE REMAINS, STATED: the
-// population of a PairServingActive state is the lane roster's (pair_serving_committed_hosts;
-// Active carries no hosts of its own -- D0 restores the exact previous Active unchanged), so the
-// preparation-copy check on an event that leaves or enters Active compares against the roster as
-// read at fold time, and a lane-roster edit would make such a persisted event refuse. Every state
-// D0 writes freezes its hosts on the wire; freezing them on Active too is the D1 converger's
-// change to the authority model (gunbc.spark.pair_serving_authority), the trigger that retires
-// this dependence. Generation counts transitions since the establishment (the
-// established state is generation 0). Host placement is never on a group partition; a placement
-// event here is a lying document and refuses.
 type AuthorityFold
   = AuthorityUnestablished { cancelled: List<CancelledPreparation> }
   | AuthorityFolded { current: PairServingGroupAuthority, generation: Nat, grant: LeaseGrant?, entry_state: ContentHash?, previous: PairServingGroupAuthority?, admitted_by: EventId?, transitions: List<AuthorityTransitionRecord>, preparations_consumed: List<ConsumedPreparation>, cancelled: List<CancelledPreparation> }
   | AuthorityFoldRefused { at_event: EventId, reason: String }
 
-// A preparation an authority event consumed: the copy the event carried, the event's id and the
-// write intent the event is (derived from it). The fold refuses a second consumer of one
-// preparation, a consumer of a cancelled one, and a cancellation of a consumed one.
 type ConsumedPreparation {
   preparation: PlacementPreparationRef
   authority_event: EventId
   intent: AuthorityWriteIntent
 }
 
-// A cancellation, with the provenance that wrote it, its actor and the head it was appended at:
-// the joined read checks it covered the preparation's claimant and moved the very head the claim
-// named.
 type CancelledPreparation {
   preparation: EventId
   provenance: ReleaseProvenance
@@ -1242,12 +1027,6 @@ fn consumption_refusal(consumed: List<ConsumedPreparation>, cancelled: List<Canc
   }
 }
 
-// EVERY ADMITTED TRANSITION, OLDEST FIRST, BY THE TRANSACTION THAT WROTE IT. A transaction that
-// recovers after a crash has to know whether IT ever moved this authority and what its last write
-// landed -- a claim held with no transition means the first write never happened; a claim held
-// with a settling transition means only the claim's terminal is owed. Neither is readable from
-// the current state alone once other transactions have written after it, so the fold keeps the
-// record. Receipt events are not transitions and are not recorded here.
 type AuthorityTransitionRecord {
   id: EventId
   transaction: NonEmptyStr
@@ -1256,21 +1035,11 @@ type AuthorityTransitionRecord {
   placement: PlacementPreparationRef
 }
 
-// THE SELECTION IS BY LIFECYCLE, NOT BY THE TRANSACTION WORD: a record belongs to a lifecycle only
-// when it carries that lifecycle's identity and the word agrees. A record with no lifecycle (an
-// operator's write) belongs to none.
 fn transitions_by(records: List<AuthorityTransitionRecord>, transaction: NonEmptyStr, lifecycle: ContentHash) -> List<AuthorityTransitionRecord> {
   filter(records, r => (r.transaction as String) == (transaction as String) && (match r.lifecycle { Absent => false  Present { value: l } => content_hash_equal(left: l, right: lifecycle) }))
 }
 
 
-// THE GRANT MUST BE THE LEASE'S OWN, AND THE FOLD CHECKS THE GENEALOGY. Co-location in one event
-// is not provenance: a grant whose reference names another transaction, whose fence names
-// another admitting event, or whose generation is not the lease epoch's would still read as a
-// live term and admit a launch. So a transition that carries a grant into a leased state must
-// agree on all three joins -- grant.reference = event transaction = lease key; grant.fence.resource =
-// the event's parent, which is the admitting write the pending state landed by; grant.fence.generation
-// = the lease epoch's generation -- or the fold refuses at that event.
 type GrantGenealogy
   = GrantGenealogyAgrees
   | GrantGenealogyDisagrees { join: String }
@@ -1325,12 +1094,6 @@ fn establishment_operation(group: FabricGroup) -> NonEmptyStr {
   join(["establish ", fabric_group_wire(g: group) as String], "") as NonEmptyStr
 }
 
-// The authority event's copy of its preparation must be THIS partition's group, over exactly the
-// populations the event leaves and enters, under this event's operation.
-// A RETIRED RECORD IS HISTORY, NOT A PROPOSAL: its admission was judged when it was written, and the
-// live-group checks (pending in the same group, the group's live commitment) have no live group to
-// read. So the fold keeps a retired preparation or claim as written and requires only that a claim's
-// intent and its preparation name the same retired group.
 fn recorded_preparation_ref_refusal(carried: PlacementPreparationRef, group: RecordedFabricGroup, previous: List<HostIdentity>, next: List<HostIdentity>, operation: NonEmptyStr) -> String? {
   match group {
     RecordedLiveGroup { group: g } => preparation_ref_refusal(carried: carried, group: g, previous: previous, next: next, operation: operation)
@@ -1340,9 +1103,6 @@ fn recorded_preparation_ref_refusal(carried: PlacementPreparationRef, group: Rec
   }
 }
 
-// A CLAIM'S INTENT AGAINST ITS PREPARATION, over recorded groups and recorded states. A retired intent is
-// history of a retired preparation; a live intent must carry live states (a live group naming a retired
-// state is incoherent and refuses) and is checked exactly as before.
 fn recorded_intent_ref_refusal(carried: PlacementPreparationRef, i: AuthorityWriteIntent) -> String? {
   match i.group {
     RecordedRetiredGroupA => recorded_preparation_ref_refusal(carried: carried, group: RecordedRetiredGroupA, previous: [] as List<HostIdentity>, next: [] as List<HostIdentity>, operation: i.operation)
@@ -1466,24 +1226,10 @@ fn authority_fold_step(acc: AuthorityFold, env: ChainEnvelope<PairAuthorityEvent
   }
 }
 
-// From the unestablished genesis through the establishment and every recorded transition, oldest
-// first.
 fn authority_fold(oldest_first: List<ChainEnvelope<PairAuthorityEvent>>) -> AuthorityFold {
   fold(oldest_first, init: AuthorityUnestablished { cancelled: [] as List<CancelledPreparation> }, f: (acc, env) => authority_fold_step(acc: acc, env: env))
 }
 
-// ── THE PLACEMENT FOLD ─────────────────────────────────────────────────────────────────────────
-//
-// Effects and preparations on one chain. A claim refuses on a host another live claim holds or
-// any group fences (a live commitment, or a pending preparation's union); a preparation refuses
-// while any host of its union has a live claim or is fenced by another group, when its previous
-// population is not the group's live commitment, and while the group has ANOTHER pending
-// preparation (one saga per group at a time, so finalizations land in authority order); an
-// append-claim names a Prepared preparation; a finalization names an AppendClaimed one and its
-// copy of the preparation must be the record; an abort names a pending one, with a provenance
-// that is the claimant's own (an AppendClaimed preparation is aborted by its claimant, written by
-// its claimant) or a recovery naming it; a release is admitted as release_admission decides.
-// Anything else on this partition refuses.
 type PlacementFold
   = PlacementFolded { effects: List<HostEffectRecord>, preparations: List<PlacementPreparationRecord> }
   | PlacementFoldRefused { at_event: EventId, reason: String }
@@ -1580,9 +1326,6 @@ fn placement_fold_step(acc: PlacementFold, env: ChainEnvelope<PairAuthorityEvent
   }
 }
 
-// WHY A PREPARATION WOULD BE REFUSED: another pending preparation of the group, a previous
-// population that is not the group's live commitment, a live effect on a host of its union, or a
-// host of its union fenced by another group.
 fn preparation_refusal(effects: List<HostEffectRecord>, preps: List<PlacementPreparationRecord>, group: FabricGroup, previous_hosts: List<HostIdentity>, next_hosts: List<HostIdentity>, at: EpochSecs) -> String? {
   let union = hosts_union(a: previous_hosts, b: next_hosts)
   let fenced = live_host_effects_on(records: effects, hosts: union, at: at)
@@ -1607,18 +1350,10 @@ fn placement_fold(oldest_first: List<ChainEnvelope<PairAuthorityEvent>>) -> Plac
   fold(oldest_first, init: PlacementFolded { effects: [] as List<HostEffectRecord>, preparations: [] as List<PlacementPreparationRecord> }, f: (acc, env) => placement_fold_step(acc: acc, env: env))
 }
 
-// ── THE READ ───────────────────────────────────────────────────────────────────────────────────
-
 type CurrentAuthority
   = CurrentAuthorityRead { authority: PairServingGroupAuthority, head: HeadExpectation, generation: Nat, grant: LeaseGrant?, entry_state: ContentHash?, previous: PairServingGroupAuthority?, admitted_by: EventId?, transitions: List<AuthorityTransitionRecord> }
   | CurrentAuthorityUnread { group: FabricGroup, step: String, reason: String }
 
-// THE LEASE'S OBSERVED STATE IS DERIVED AT THE READ, FROM THE GRANT AND THE INSTANT. The bytes
-// carry what the writer observed when it wrote; what a consumer needs is what holds NOW. A
-// grant whose expiry has passed reads as LeaseRunningPastExpiry -- which pair_serving_successor_may_launch
-// maps to Drifted, removing the right to START while pair_serving_may_finish keeps the right to
-// FINISH -- and a leased arm with no recorded grant reads as LeaseInaccessible: its term cannot
-// be established, so nothing may start under it. An arm that carries no lease is unchanged.
 fn lease_observed_at(grant: LeaseGrant?, at: EpochSecs) -> HeldLeaseObservedState {
   match grant {
     Absent => LeaseInaccessible
@@ -1639,15 +1374,10 @@ fn authority_with_lease_observed(a: PairServingGroupAuthority, grant: LeaseGrant
 }
 
 
-// THE GROUP PARTITION, READ AND FOLDED. Every failure to read is Unread with its step; a refused
-// fold is Unread at "fold". The two readable outcomes are the two fold states.
 type GroupPartitionRead
   = GroupPartitionAt { head: HeadExpectation, fold: AuthorityFold }
   | GroupPartitionUnread { step: String, reason: String }
 
-// A REFUSED FOLD IS CARRIED AS THE FOLD IT IS, not folded into "unread" here: every consumer
-// decides its own arm over it and renders it through fold_refusal_text, so the refusal is
-// spelled once and no consumer carries an arm that can never fire.
 fn fold_refusal_text(at_event: EventId, reason: String) -> String {
   join(["the chain's fold refused at event ", at_event as String, ": ", reason], "")
 }
@@ -1665,14 +1395,6 @@ fn read_group_partition(store: FabricStorageBinding, group: FabricGroup) -> Grou
   }
 }
 
-// THE CURRENT AUTHORITY OF A GROUP. A group whose partition carries no establishment is not claimed
-// and has no authority to read (absence is not permission); every failure to read is Unread with
-// its step, and no arm answers the source row when the log could not be read.
-// THE CURRENT AUTHORITY IS A JOINED READ: the group fold alone is one chain's word, so every
-// preparation it consumed is looked up on the placement chain and must be there, append-claimed
-// or finalized (finalized by THIS event), with a copy equal to the record. A group history that
-// names a preparation the placement chain never saw, or one finalized to another event, is
-// unread -- never an authority.
 fn current_pair_serving_authority(store: FabricStorageBinding, group: FabricGroup, at: EpochSecs) -> CurrentAuthority {
   current_authority_over(group: group, partition: read_group_partition(store: store, group: group), placement: placement_fold_read(store: store), at: at)
 }
@@ -1697,8 +1419,6 @@ fn current_authority_over(group: FabricGroup, partition: GroupPartitionRead, pla
   }
 }
 
-// A cancellation's word must have covered the preparation's claimant: written by the claimant, or
-// a recovery naming the preparation.
 fn cancellation_gap(cancelled: CancelledPreparation, preps: List<PlacementPreparationRecord>) -> List<String> {
   match first(filter(preps, r => (r.id as String) == (cancelled.preparation as String))) {
     Absent => [join(["a cancellation names preparation ", cancelled.preparation as String, ", which is not on the placement chain"], "")]
@@ -1715,13 +1435,6 @@ fn cancellation_gap(cancelled: CancelledPreparation, preps: List<PlacementPrepar
   }
 }
 
-// The placement chain's word on one consumed preparation: present, claimed or finalized to this
-// event with the claim's intent, and the record.
-// THE ONE CROSS-CHAIN PROOF that an accepted authority event consumed a placement record: the
-// event's copy is the record, the record's append was claimed (or finalized to that very event),
-// and the claim's intent is the event's. Every joined read -- the current authority, the
-// placement read, the consumption a finalization or abort decides on -- asks this one fn, so the
-// proof cannot drift between them. Absent is the join holding.
 fn consumed_join(consumed: ConsumedPreparation, r: PlacementPreparationRecord) -> String? {
   if !preparation_ref_eq(a: consumed.preparation, b: preparation_ref_of(r: r)) {
     Present { value: join(["authority event ", consumed.authority_event as String, " carries a copy of preparation ", r.id as String, " that is not the record"], "") }
@@ -1745,23 +1458,14 @@ fn consumed_preparation_gap(consumed: ConsumedPreparation, preps: List<Placement
     Present { value: r } => match consumed_join(consumed: consumed, r: r) { Absent => [] as List<String>  Present { value: gap } => [gap] }
   }
 }
-// THE PLACEMENT PARTITION, READ AND FOLDED: the head every placement writer compares-and-sets
-// against, and the live effects and preparations.
 type PlacementRead
   = PlacementReadAt { head: HeadExpectation, effects: List<HostEffectRecord>, preparations: List<PlacementPreparationRecord> }
   | PlacementUnread { step: String, reason: String }
 
-// THE JOINED PLACEMENT READ: the placement fold, then every finalized preparation's authority
-// event looked up on its group's chain -- it must exist and carry the record's copy. A
-// finalization naming an event that is not there, or one carrying another copy, is unread.
 fn placement_read(store: FabricStorageBinding) -> PlacementRead {
   placement_read_over(placement: placement_fold_read(store: store), groups: map([FabricGroupB {}], g => GroupSnapshot { group: g, partition: read_group_partition(store: store, group: g) }))
 }
 
-// ONE READ PER PARTITION, THEN PURE JOINS. A consumer that needs the authority of every group AND
-// the placement (the host standings) reads each partition once and joins over the snapshot, so
-// the whole reading is one set of generations rather than independent snapshots of a live store
-// that could disagree with each other.
 type GroupSnapshot {
   group: FabricGroup
   partition: GroupPartitionRead
@@ -1778,9 +1482,6 @@ fn placement_read_over(placement: PlacementRead, groups: List<GroupSnapshot>) ->
   }
 }
 
-// A finalized preparation's authority event must be one the group's ACCEPTED fold consumed --
-// the fold's word, never a raw event's presence: an event the fold refuses (a cancelled or
-// twice-consumed preparation, a wrong previous state, a bad grant) discharges nothing.
 fn finalization_gaps(group: FabricGroup, partition: GroupPartitionRead, preps: List<PlacementPreparationRecord>) -> List<String> {
   let finalized = filter(preps, r => recorded_is(r: r.group, g: group) && (match r.state { Finalized { authority_event: _, finalized_by: _, intent: _ } => true  Prepared => false  AppendClaimed { claimant: _, expected_head: _, intent: _ } => false  Aborted => false }))
   if length(finalized) == 0 { [] as List<String> } else {
@@ -1806,7 +1507,6 @@ fn finalization_gaps(group: FabricGroup, partition: GroupPartitionRead, preps: L
     }
   }
 }
-// The placement fold alone (no cross-chain join): what the joined reads start from.
 fn placement_fold_read(store: FabricStorageBinding) -> PlacementRead {
   match event_log_read_partition_with(store: store, partition: host_placement_partition, budget: event_log_read_budget(), decode: fn(text) { pair_authority_event_decode(text: text) }) {
     PartitionReadRefused { cause: c } => PlacementUnread { step: "store", reason: event_log_refusal_wire(cause: c) }
@@ -1834,26 +1534,11 @@ fn placement_append(store: FabricStorageBinding, head: HeadExpectation, payload:
   event_log_append_with(store: store, partition: host_placement_partition, event: event, expected: head, encode: fn(e) { pair_authority_event_wire_text(event: e) })
 }
 
-// ── THE SAGA: PREPARE → CLAIM → AUTHORITY → FINALIZE ────────────────────────────────────────────
-//
-// The preparation lands on the placement partition against the head that was read (refused,
-// stale, or prepared); the writer then CLAIMS THE APPEND on the same partition (so an abort and
-// an authority write contend on one head: an abort that read the preparation Prepared is stale
-// once the claim landed, and a claim is stale once an abort landed); the authority event carries
-// the preparation's typed copy; the finalization lands last with the same copy. What the saga
-// returns beside the authority outcome is the PLACEMENT STANDING it left: finalized, aborted, or
-// STILL FENCING with the preparation id and the cause -- a cleanup that did not land is never
-// dropped from the result (the union stays fenced until host_placement_finalize_wet or
-// host_placement_abort_wet).
 type PlacementPreparation
   = PlacementPreparedAt { id: EventId }
   | PlacementPreparationStale
   | PlacementPreparationRefused { step: String, reason: String }
 
-// A cleanup that could not even name its preparation -- the placement partition or the join was
-// unreadable, or the named preparation is not on the chain -- is PlacementCleanupUnread: it carries
-// no EventId, because there is none to carry, and nothing downstream may treat it as a preparation
-// a rerun finalizes (review 69399: a minted "unknown" id flowed into D0PlacementStillFencing).
 type PlacementCleanup
   = PlacementFinalizedAt { preparation: EventId, id: EventId }
   | PlacementAbortedAt { preparation: EventId, id: EventId }
@@ -1884,16 +1569,11 @@ fn placement_prepare(store: FabricStorageBinding, group: FabricGroup, previous_h
   placement_prepare_at(store: store, read: placement_read(store: store), group: group, previous_hosts: previous_hosts, next_hosts: next_hosts, operation: operation, actor: actor, at: at)
 }
 
-// THE APPEND CLAIM, against the current placement head: the writer names itself on the chain
-// before touching the group partition. Stale when an abort (or anything) landed in between.
 type PlacementAppendClaim
   = PlacementAppendClaimedAt { id: EventId }
   | PlacementAppendClaimStale
   | PlacementAppendClaimRefused { step: String, reason: String }
 
-// The population an intent leaves: none before the establishment.
-// THE CLAIM IS ITS INTENT: the claimant is the intent's actor (the event is written by it) and the
-// head it will CAS against is the intent's; the fold keeps them on the record as the intent says.
 fn placement_claim_append(store: FabricStorageBinding, preparation: EventId, intent: AuthorityWriteIntent, at: EpochSecs) -> PlacementAppendClaim {
   match placement_read(store: store) {
     PlacementUnread { step: st, reason: why } => PlacementAppendClaimRefused { step: join(["placement/", st], ""), reason: why }
@@ -1913,13 +1593,6 @@ fn placement_claim_append(store: FabricStorageBinding, preparation: EventId, int
   }
 }
 
-// WHETHER AN AUTHORITY EVENT CONSUMED A PREPARATION, AND THE EXACT JOIN. The preparation's record
-// is read from the placement chain (its group is the record's, never a caller's word); consumption
-// is read from the group's ACCEPTED fold -- its `preparations_consumed` records -- never from the
-// raw chain, so an event the fold refuses (cancelled or duplicate preparation, a stale previous
-// state, a bad grant) consumes nothing; the consuming event's copy must be the record and its
-// intent the claim's. Unread (or a refused fold) is unread -- neither a finalization nor an abort
-// proceeds on it -- and a preparation no accepted event consumed is NotConsumed.
 type PreparationConsumption
   = PreparationConsumedBy { preparation: PlacementPreparationRef, authority_event: EventId, state: PreparationState }
   | PreparationNotConsumed { record: PlacementPreparationRecord, group_head: HeadExpectation, cancelled: Bool }
@@ -1965,10 +1638,6 @@ fn preparation_consumption(store: FabricStorageBinding, preparation: EventId) ->
   }
 }
 
-// THE FINALIZATION, from the exact join, against the current placement head; a head that moved is
-// read again (bounded: the placement partition sees one write per effect or authority operation,
-// so the retries are a small constant, never a spin), and a finalization that still does not land
-// is STILL FENCING.
 fn placement_finalize(store: FabricStorageBinding, consumed: PreparationConsumption, actor: NonEmptyStr, at: EpochSecs) -> PlacementCleanup {
   match consumed {
     PreparationConsumedBy { preparation: ref, authority_event: ae, state: Finalized { authority_event: fae, finalized_by: fb, intent: _ } } =>
@@ -2001,10 +1670,6 @@ fn placement_finalize_attempt(store: FabricStorageBinding, preparation: Placemen
   }
 }
 
-// THE ABORT, against a SUPPLIED placement read (so the contention with an append claim can be
-// driven) and only when the join says no authority event consumed the preparation. The provenance
-// is the writer's own (ClaimantTerminal, when its group append did not land) or an operator's
-// recovery naming the preparation; the fold refuses one that does not cover the record's state.
 fn placement_abort_at(store: FabricStorageBinding, read: PlacementRead, preparation: EventId, reason: String, provenance: ReleaseProvenance, actor: NonEmptyStr, at: EpochSecs) -> PlacementCleanup {
   placement_abort_attempt(store: store, read: read, preparation: preparation, reason: reason, provenance: provenance, actor: actor, at: at, attempts_left: 2)
 }
@@ -2045,12 +1710,6 @@ fn placement_abort_attempt(store: FabricStorageBinding, read: PlacementRead, pre
   }
 }
 
-// THE CLAIMED APPEND COULD STILL LAND while the group head is the one the claim named: its
-// compare-and-set is against that very head. So the abort of an append-claimed preparation first
-// moves that head with a cancellation naming the preparation, then aborts; a cancellation that is
-// stale means the head moved -- by the claimed append (consumed: finalize, never abort) or by
-// something else (the claimed append can never land: the abort is safe) -- decided by a fresh
-// join. The abort's own append, against the supplied placement read, follows.
 fn placement_abort_append(store: FabricStorageBinding, read: PlacementRead, preparation: EventId, reason: String, provenance: ReleaseProvenance, actor: NonEmptyStr, at: EpochSecs) -> PlacementCleanup {
   match read {
     PlacementUnread { step: st, reason: why } => PlacementCleanupStillFencing { preparation: preparation, cause: join(["the abort could not read the placement partition at ", st, ": ", why], "") }
@@ -2071,9 +1730,6 @@ fn placement_abort_append(store: FabricStorageBinding, read: PlacementRead, prep
   }
 }
 
-// A CANCELLATION ON THE GROUP PARTITION at the head the claimed append expects: once it lands,
-// that append's compare-and-set can never succeed. Stale is not a failure -- the head moved, and
-// the caller re-joins to learn by what.
 type Cancellation
   = CancellationLanded { id: EventId }
   | CancellationStale
@@ -2107,10 +1763,6 @@ fn placement_cleanup_line(c: PlacementCleanup) -> String {
   }
 }
 
-// THE CLEANUP EXIT IS DECIDED BY THE OUTCOME, BY NAME. Finalized and aborted report completion;
-// still-fencing fails loudly; and an UNREADABLE outcome is not evidence that the fence is down, so
-// it fails loudly with its cause too -- a failure arm must refuse, never widen (gunbc.design_argument::fail_closed). A
-// cleanup state added later must state its exit here instead of inheriting success.
 fn placement_cleanup_step_exit(c: PlacementCleanup) -> ProcessExit {
   match c {
     PlacementFinalizedAt { preparation: _, id: _ } => ExitSuccess
@@ -2120,13 +1772,6 @@ fn placement_cleanup_step_exit(c: PlacementCleanup) -> ProcessExit {
   }
 }
 
-// THE OPERATOR'S ENTRIES, for a saga that died between its steps. The group is the preparation's
-// own, read from the record. Finalize when the authority event landed (the join finds it); abort
-// when it did not, under a typed disposition of the writer that claimed the append:
-//   gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/spark/pair_serving_authority_log.dag
-//     --function host_placement_finalize_wet --arg preparation=<event id>
-//     --function host_placement_abort_wet --arg preparation=<event id> --arg reason=<why>
-//       --arg claimant=terminated|abandoned --arg receipt=<how that was established>
 fn host_placement_finalize_wet(preparation: String) -> ProcessExit
 {
   if preparation == "" { exit_failure(reason: "a preparation event id is required") } else {
@@ -2147,8 +1792,6 @@ fn host_placement_abort_wet(preparation: String, reason: String, claimant: Strin
   }
 }
 
-// The outcome-to-exit decision is placement_cleanup_step_exit, by name; this step is its wet
-// caller, after the executor, the host store and the clock are identified.
 fn host_placement_cleanup_wet(preparation: String, cleanup: fn(FabricStorageBinding, NonEmptyStr, EpochSecs) -> PlacementCleanup) -> ProcessExit
 {
   match observe_executor_reach() {
@@ -2165,13 +1808,6 @@ fn host_placement_cleanup_wet(preparation: String, cleanup: fn(FabricStorageBind
   }
 }
 
-// ── ESTABLISHING A GROUP'S AUTHORITY ───────────────────────────────────────────────────────────
-//
-// ONE COMPARE-AND-SET AT THE HEAD the establishment read. Refused when an authority is already
-// established, when the authority names another group, when it would commit a host under a live
-// claim -- on this partition or on any other home the host could have claimed on (its own
-// partition, the other group's), read for every host it commits -- when it commits no host, or
-// when it holds a lease; stale when the partition moved.
 type AuthorityEstablishment
   = AuthorityEstablishedAt { id: EventId, placement: PlacementCleanup }
   | AuthorityEstablishmentRefused { group: FabricGroup, step: String, reason: String, placement: PlacementCleanup? }
@@ -2216,9 +1852,6 @@ fn pair_serving_authority_establish(store: FabricStorageBinding, group: FabricGr
   }
 }
 
-// THE FIRST TWO STEPS OF THE SAGA: prepare, then claim the append. A claim that does not land
-// (stale: an abort or another write moved the partition) is followed by the writer's own abort
-// of its preparation, and the refusal carries that cleanup.
 type SagaEntry
   = SagaClaimed { preparation: PlacementPreparationRef, intent: AuthorityWriteIntent }
   | SagaRefused { step: String, reason: String, placement: PlacementCleanup? }
@@ -2236,17 +1869,10 @@ fn saga_prepare_and_claim(store: FabricStorageBinding, group: FabricGroup, group
   }
 }
 
-// The writer's own abort: claimant-terminal provenance naming its preparation.
 fn saga_abort_own(store: FabricStorageBinding, preparation: EventId, reason: String, actor: NonEmptyStr, at: EpochSecs) -> PlacementCleanup {
   placement_abort(store: store, preparation: preparation, reason: reason, provenance: ClaimantTerminal { claim: preparation, claimant_executor: actor }, actor: actor, at: at)
 }
 
-// THE SOURCE ROW, ESTABLISHED ON THE LOG: the production route from a desired authority row to a
-// group authority, run once per group by an operator on an executor with the event log placed:
-//   gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/spark/pair_serving_authority_log.dag
-//     --function pair_serving_authority_establish_wet --arg group=<group-a|group-b>
-// A group with no source row refuses; an already established group refuses (the state moves by
-// transition, never by re-establishment).
 fn pair_serving_authority_establish_wet(group: String) -> ProcessExit
 {
   match parse_fabric_group(wire: group) {
@@ -2276,11 +1902,6 @@ fn pair_serving_authority_establish_wet(group: String) -> ProcessExit
   }
 }
 
-// THE ROSTER, AS AN EXECUTOR SEES IT. Every effectful consumer of the authority -- the apply seam,
-// the capacity instrument, and the Cut D actuators to come -- asks this and never the source row:
-// one read per claimed group, on the event log the executing host resolves. A host with no event
-// log placement reads NOTHING, as one Unread per claimed group, so a consumer that folds these
-// cannot mistake "could not read" for an empty roster.
 fn current_pair_serving_authorities(short_hostname: String, at: EpochSecs) -> List<CurrentAuthority> {
   match event_log_store_for_host(short_hostname: short_hostname) {
     HostStoreRefused { detail: d } =>
@@ -2300,16 +1921,6 @@ fn current_authority_group(c: CurrentAuthority) -> FabricGroup {
     CurrentAuthorityUnread { group: g, step: _, reason: _ } => g
   }
 }
-
-// ── THE TRANSITION ─────────────────────────────────────────────────────────────────────────────
-//
-// TWO COMPARE-AND-SETS, IN ORDER, NO RETRY: the hosts commitment on the placement partition first
-// (the linearization point with every host effect), then the authority on the group partition; a
-// group append that does not land voids the commitment it followed. A seat re-folds and tries
-// again on a stale head because a seat is fungible: whichever writer wins, the loser wants the same thing from the new state. An
-// authority transition is not: it was decided against ONE observed state, and if that state moved
-// the decision has to be re-made by the transaction, which may now refuse. So a stale append is
-// returned to the caller with the state that is now current, and nothing here re-decides.
 
 type AuthorityTransition
   = AuthorityTransitionAppended { id: EventId, generation: Nat, next: PairServingGroupAuthority, placement: PlacementCleanup }
@@ -2331,12 +1942,6 @@ fn pair_serving_authority_transition(
   pair_serving_authority_transition_at(store: store, group: group, expected: expected, expected_head: none, next: next, transaction: transaction, lifecycle: lifecycle, grant: grant, entry_state: entry_state, actor: actor, at: at)
 }
 
-// THE TRANSITION AGAINST AN EXACT HEAD. A caller that derived its next state from a reading --
-// D0 mints the pending state's lease epoch from the generation it read -- names the head that
-// reading was taken at, and the transition is stale when the head is not that one even if the
-// state VALUE is equal: a state that left and came back (Active → Released → Active by an
-// operator) is the same value at another generation, and a lease epoch minted for the generation
-// read would disagree with the one that lands. `expected_head: none` is the value-only CAS.
 fn pair_serving_authority_transition_at(
   store: FabricStorageBinding,
   group: FabricGroup,
@@ -2394,10 +1999,6 @@ fn pair_serving_authority_transition_at(
   }
 }
 
-// THE SAGA'S MIDDLE STEP, ALONE: the authority event carrying its preparation, appended against
-// the group head that was read. pair_serving_authority_transition composes prepare, this, and
-// finalize; the step is its own function so a saga that dies after it is a state a witness can
-// drive (the preparation is consumed but not finalized, and only finalization may follow).
 fn authority_transition_append(store: FabricStorageBinding, group: FabricGroup, head: HeadExpectation, current: PairServingGroupAuthority, next: PairServingGroupAuthority, transaction: NonEmptyStr, lifecycle: ContentHash?, grant: LeaseGrant?, entry_state: ContentHash?, preparation: PlacementPreparationRef, actor: NonEmptyStr, at: EpochSecs) -> EventAppend {
   let event = ChainEvent {
     partition: pair_authority_partition(group: group),
@@ -2418,16 +2019,6 @@ fn current_authority_wire(c: CurrentAuthority) -> String {
   }
 }
 
-// ── THE HOST-EFFECT CLAIM AND ITS RELEASE ──────────────────────────────────────────────────────
-//
-// ONE COMPARE-AND-SET AGAINST THE PLACEMENT HEAD THE ADMISSION READ. The claim is admitted only
-// when no live commitment names the host and no live claim holds it, and a write that lands
-// between the read and the append -- another claim, a commitment -- makes the append stale,
-// returned as such and never retried into a state that was not decided. `host_effect_admit_at`
-// decides and appends against a SUPPLIED read (so an interleaving can be driven); the release
-// names the admitting event and carries the quiescence evidence and provenance, refused here
-// before any append when they are not for that claim, and refused again by the fold on every
-// later read.
 type HostEffectClaim
   = HostEffectClaimed { id: EventId }
   | HostEffectClaimRefused { partition: PartitionId, step: String, reason: String }
@@ -2474,7 +2065,6 @@ fn host_effect_release(store: FabricStorageBinding, claim: EventId, evidence: Ho
   }
 }
 
-// The live claim with this id on this host, for a recovery that names its claim exactly.
 type LiveClaimLookup
   = LiveClaimFound { record: HostEffectRecord }
   | LiveClaimAbsent

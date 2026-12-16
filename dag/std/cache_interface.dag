@@ -32,23 +32,6 @@ type PersistenceLocality
   | PerHostFilesystem
   | CrossHostNetwork
 
-// The former single EvictionPolicy axis (Ttl | Lru | SizeBounded | Never | Manual)
-// fused four independent questions and forked a fifth. Ttl and Manual were a
-// second spelling of InvalidationTrigger's TtlExpiry / ManualPurge, which this
-// module already carries on key_derivation — so the old axis could not state
-// "bounded by bytes AND released at scope exit" while it happily stated one
-// concept twice. Splitting it is a gunbc.design_argument::single_authority de-fork, not a new taxonomy: freshness
-// stays on InvalidationTrigger, and what remains here is capacity, the action
-// taken at capacity, the replacement order (if any), and storage lifetime.
-
-// UNIT OUTER, EVIDENCE INNER. A first cut put the unit only on the arms that
-// carried a number (ByteLimit / EntryCountLimit) and let the other two states
-// stand alone — so RuntimeDerivedLimit and LimitUnobserved erased whether the
-// thing bounded was bytes, entries, or objects, and a consumer needing a BYTE
-// budget could not tell sccache (byte ceiling, value unread) from the typed
-// module cache (entry ceiling, value derived at run start). The unit is a fact
-// about the cache; the value's standing is a fact about our EVIDENCE for it.
-// Those are independent, so they are separate levels.
 type CapacityValue<T>
   = ExactLimit { value: T }
   | RuntimeDerivedLimit { authority: DeclarationRef }
@@ -65,37 +48,11 @@ type AtCapacityDisposition
   | ReplaceExisting { strategy: ReplacementStrategy }
   | AtCapacityUnobserved
 
-// Three states, because "known unbounded" and "not established" have different
-// remedies and only the bounded arm may ever discharge a boundedness
-// obligation. at_capacity nests INSIDE the bounded arm because full-store
-// behaviour only exists where a ceiling does — so CapacityUnbounded paired
-// with ReplaceExisting is unwritable rather than merely wrong.
-// A row that merely evicts by LRU has named a replacement ORDER and
-// established no ceiling: it is CapacityUnobserved until a capacity fact is
-// cited, which is exactly the inference provider_from_catalog used to make.
 type CapacityPolicy
   = CapacityUnbounded
   | CapacityBounded { limit: CapacityLimit, at_capacity: AtCapacityDisposition }
   | CapacityUnobserved
 
-// Lifetime names no frame: the provider already carries its scope as
-// List<Frame>, so ReleasedAtProviderScopeExit says storage ends with THAT
-// scope rather than re-spelling "witness" or "entry" in a second place.
-//
-// TIMED RELEASE IS RETENTION, NOT FRESHNESS. ReleasedAfterInterval says the
-// store reclaims an entry a fixed interval after it was WRITTEN (an object
-// lifecycle rule, a workflow-artifact retention period): the entry is then
-// absent, and a lookup answers an established Miss. ReleasedAfterIdle says the
-// store reclaims an entry a fixed interval after it was LAST ACCESSED, so a
-// read resets the clock; writing and reading are different events, and GitHub
-// Actions cache's documented 7-day rule is idle, not age-from-write. It is not
-// TtlExpiry, which lives on InvalidationTrigger and says the VALUE stops being
-// the answer after a window while the entry may still be held. A warming cache
-// whose key is complete has no freshness window at all -- its entry is correct
-// for as long as it exists -- so spelling its lifecycle rule as TtlExpiry would
-// claim that a held entry goes stale, and spelling a freshness window as timed
-// release would claim the store deletes what it merely stops trusting. Two
-// facts, two carriers; two clocks, two timed-release arms.
 type ReleasePolicy
   = ReleasedAtProviderScopeExit
   | ReleasedNever
@@ -103,29 +60,11 @@ type ReleasePolicy
   | ReleasedAfterInterval { after_write: Second }
   | ReleasedAfterIdle { idle: Second }
 
-// The product the old sum could not express. One vocabulary serves both the
-// cited mechanism and the ladder's required class: with the axes separated,
-// "required class" is a PREDICATE over retention (is growth bounded?), not a
-// second taxonomy — so the ScopeExit/SpacePacked homonym dissolves rather than
-// being renamed. Freshness is NOT an axis here: TtlExpiry and ManualPurge stay
-// on InvalidationTrigger, where they already lived.
 type ProviderRetention {
   release_policy: ReleasePolicy
   capacity: CapacityPolicy
 }
 
-// THREE PREDICATES, THREE ROLES — deliberately not one word "bounded".
-// A first cut had provider_for_bounded_role consult the GROWTH predicate, which
-// admits ReleasedAtProviderScopeExit + CapacityUnbounded: fine for a short
-// scoped memo whose frame ends, and exactly wrong for a promoted entry-scoped
-// memo that needs a byte ceiling INSIDE its frame. The 2026-07-10 20GiB kill
-// happened under a live scope, so scope release is evidence about growth over
-// time and never about peak. A role asks the predicate matching its obligation.
-
-// Growth over time: storage ends with the provider's scope, or a ceiling exists.
-// Timed release bounds an entry's LIFETIME, not the store's size: the held
-// population is the write rate times the interval, and no row carries a write
-// rate, so a timed-release store is bounded only when a ceiling exists as well.
 fn retention_growth_is_bounded(r: ProviderRetention) -> Bool {
   match r.release_policy {
     ReleasedAtProviderScopeExit => true
@@ -136,7 +75,6 @@ fn retention_growth_is_bounded(r: ProviderRetention) -> Bool {
   }
 }
 
-// A ceiling exists, whatever its unit and whoever knows its value.
 fn retention_has_capacity_bound(r: ProviderRetention) -> Bool {
   capacity_is_bounded(c: r.capacity)
 }
@@ -149,9 +87,6 @@ fn capacity_is_bounded(c: CapacityPolicy) -> Bool {
   }
 }
 
-// A ceiling in BYTES whose value is in hand — the only state from which a real
-// store can size itself. A runtime-derived or unobserved value does not qualify:
-// both name a number nobody here holds.
 fn retention_has_exact_byte_bound(r: ProviderRetention) -> Bool {
   match r.capacity {
     CapacityUnbounded => false
@@ -225,14 +160,6 @@ type KeyDerivationClass
 
 type VisibilityScope = Repo | Org | Network | World
 
-// TtlExpiry CARRIES ITS WINDOW. The retention split claimed freshness "stays on
-// InvalidationTrigger", but TtlExpiry was a bare tag with no duration, so
-// retiring the old eviction axis deleted the one typed TTL in the live catalog
-// (hermetic_fixture's Ttl { days: 30 }) and left the number surviving only in an
-// evidence prose string. A de-fork that drops the fact it was consolidating has
-// not consolidated it, and prose is not a carrier a machine can read (gunbc.design_argument::source_annotations). The
-// window is Second rather than days because the cited seed constant is
-// FIXTURE_FRESHNESS_SECS -- the row now states the unit its authority states.
 type InvalidationTrigger
   = TtlExpiry { window: Second }
   | ManualPurge
@@ -338,16 +265,6 @@ type CacheWriteResult<T>
   | WriteSkippedIdempotent { receipt: CachedArtifactReceipt<T> }
   | WriteRejected { reason: CacheWriteRejectReason }
 
-// A REJECTED HIT IS NOT A MISS. Only two observations license recomputation:
-// established absence, and a declared invalidation trigger having fired
-// (FreshnessExpired -- the held value is no longer the answer, by the key's own
-// declaration). Every other rejection says the store, the transport or the held
-// bytes are not what the key promised: a digest that does not match, a missing
-// producer receipt, a malformed key, a refused or unreachable backend, a
-// transport that could not carry the value faithfully. Recomputing over those
-// is the absorbing fallback (gunbc.design_argument::fail_closed): the rebuild succeeds, the corrupt or
-// unreachable store is never reported, and the deficit never ranks for repair.
-// So they refuse, typed and located, and the line stops.
 type RecomputeReason
   = SubjectAbsent
   | InvalidationFired
@@ -441,16 +358,6 @@ fn cache_reach_candidate_recompute() -> CacheReachCandidate {
     latency: nanosecond(count: 0)
   }
 }
-
-// A CACHE CANNOT BE JUSTIFIED AGAINST A RECOMPUTE COST NOBODY ESTABLISHED. gunbc.design_argument::demand_before_materialization admits
-// a provider as an optimization only when measured total serving cost is below recomputation, so an
-// unestablished recompute time does not make the comparison conservative -- it makes it unanswerable.
-// Both consumers already had an honest arm for that: the probe returns none, and the justification
-// predicate returns false, which refuses the cache rather than admitting one whose benefit is
-// unmeasured. A PREDICTED time is accepted, because section 2's rule is about the comparison being
-// grounded, not about which established basis grounds it -- and that judgement is exactly what
-// std.realization_schedule cost_time_axis_established already encodes, so this module consumes that
-// eliminator rather than re-matching the coproduct's storage shape beside it.
 
 fn cache_reach_candidate_probe(
   id: CacheInterfaceId,

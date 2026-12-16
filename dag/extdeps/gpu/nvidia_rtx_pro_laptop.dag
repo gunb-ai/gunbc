@@ -12,20 +12,6 @@ import extdeps.nvidia.linux_driver_supported_chips { nvidia_linux_driver_support
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation }
 import extdeps.uri { Uri, Https }
 
-// NVIDIA RTX PRO LAPTOP GPUs. NVIDIA's professional laptop comparison page, "GPU Specifications" table,
-// read 2026-10-28: for each Blackwell and Ada Generation laptop GPU, the CUDA core count, GPU memory, peak
-// memory bandwidth, memory type and interface, and "TGP Max Power Consumption" as a RANGE (RTX PRO 5000
-// Blackwell "95-175W"). The page's footnote: "Maximum possible power consumption including the Dynamic
-// Boost algorithm. For system specific GPU TGP, please consult your OEM/solution provider." So each GPU's
-// power is a SystemDependentTgp: the laptop maker fixes the point, and a benchmark is of one laptop at one
-// TGP, never of the GPU name alone.
-//
-// These GPUs are soldered (SolderedBga): the purchase unit is the whole laptop, so the "board" here is the
-// marketed laptop GPU, and a whole-system row binds it to a particular laptop. The driver lists each under
-// "NVIDIA <name> Laptop GPU"; the RTX 500 Ada Generation Laptop GPU is listed under two device ids (28ba,
-// 28bb), so its board names no single one. Memory "GB" is read as GiB, the convention of every row in
-// extdeps.gpu.
-
 data rtx_pro_laptop_compare_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -560,6 +546,4 @@ data nvidia_rtx_500_ada_laptop_board_facts: GpuBoardCatalogFacts = GpuBoardCatal
 
 data nvidia_rtx_500_ada_laptop_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_rtx_500_ada_laptop_board_facts)
 
-// Every board this module declares, in declaration order: the roster test.claim.gpu_board_catalog_witness
-// requires to be admitted, and this module's model-scope subject.
 data nvidia_rtx_pro_laptop_board_catalogs: List<GpuBoardAdmission> = [nvidia_rtx_pro_5000_blackwell_laptop_board_catalog, nvidia_rtx_pro_4000_blackwell_laptop_board_catalog, nvidia_rtx_pro_3000_blackwell_laptop_board_catalog, nvidia_rtx_pro_2000_blackwell_laptop_board_catalog, nvidia_rtx_pro_1000_blackwell_laptop_board_catalog, nvidia_rtx_pro_500_blackwell_laptop_board_catalog, nvidia_rtx_5000_ada_laptop_board_catalog, nvidia_rtx_4000_ada_laptop_board_catalog, nvidia_rtx_3500_ada_laptop_board_catalog, nvidia_rtx_3000_ada_laptop_board_catalog, nvidia_rtx_2000_ada_laptop_board_catalog, nvidia_rtx_1000_ada_laptop_board_catalog, nvidia_rtx_500_ada_laptop_board_catalog]

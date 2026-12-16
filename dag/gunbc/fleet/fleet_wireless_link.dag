@@ -37,17 +37,6 @@ import extdeps.systemd.journalctl { journalctl_kernel_current_boot_argv, journal
 import gunbc.spark.dgx_procurement { dgx_spark_procurement_intent }
 import gunbc.spark.host_effect_quiescence { ArgvRun, ArgvRan, ArgvLegDidNotRun, ArgvLegMayHaveRun }
 
-// ── DESIRED ──────────────────────────────────────────────────────────────────────────────────
-//
-// WIRELESS LINK STATE IS A PER-HOST DESIRED FACT, and the shape is generic over the device: an
-// interface, the NetworkManager connection profile that owns it, and the power-save intent. The
-// first rostered population is the DGX Spark fleet, which reaches the LAN only over Wi-Fi; a later
-// wireless device is one more row with its own interface and connection.
-//
-// THE INTENT IS ONE FACT WITH TWO REALIZATIONS: the kernel's runtime setting (iw) and the profile's
-// persisted setting (nmcli). Both are derived from the intent so the two can never be authored to
-// disagree; the runtime alone is lost on reconnect, the profile alone waits for the next
-// activation, and only both together hold.
 type WirelessPowerSaveIntent = PowerSaveDisabled | PowerSaveEnabled
 
 fn wireless_runtime_power_save_of(intent: WirelessPowerSaveIntent) -> IwPowerSave {
@@ -73,33 +62,13 @@ type WirelessLinkDesired {
   autoconnect_retries: NmRetryBudget
 }
 
-// WHY A FAILED HANDSHAKE MUST RETRY RATHER THAN ASK. On 2026-10-03 router band steering roamed the
-// Sparks; on srv8 and Group B spark-3336 a 4-way handshake failed, NetworkManager logged
-// "no secrets: No agents were available" and left wlP9s9 DISCONNECTED until a human intervened
-// (read on the hosts by valiant-crab-775). nm-settings-nmcli(5) connection.auth-retries says why:
-// the default is 3 attempts, and "Connections using a pre-shared key to authenticate will only
-// prompt for a new key during the last authentication attempt" -- on a headless host there is no
-// agent to answer that prompt, so the last attempt fails the connection with no-secrets. "Zero means
-// to try indefinitely": with 0 there is no last attempt, so a transient handshake failure is retried
-// instead of escalated to an absent agent. The PSK itself is unchanged and stays in the profile.
-// (The operator also disabled the router's band steering, SON, on 2026-10-03; that is router state,
-// not host state, and this row does not depend on it.)
 data spark_wireless_auth_retries: NmRetryBudget = NmRetryIndefinitely
 
-// AND WHY A FAILED ACTIVATION MUST KEEP TRYING. nm-settings-nmcli(5) connection.autoconnect-retries:
-// the default is 4 autoactivation attempts "before giving up", after which autoconnect is blocked
-// until a timeout; "Zero means forever". A Spark's Wi-Fi is its only route to the executor, so a
-// blocked autoconnect is a host nobody can reach to unblock it; 0 keeps it trying. (spark-2196 read
-// -1, the default, 2026-10-04.)
 data spark_wireless_autoconnect_retries: NmRetryBudget = NmRetryIndefinitely
 
-// Measured on srv5..srv11 2026-10-01: the Spark's MediaTek MT7925 radio (driver mt7925e) enumerates
-// as wlP9s9, and the LAN association is the NetworkManager profile Verizon_39TTYV.
 data dgx_spark_wireless_interface: NonEmptyStr = "wlP9s9" as NonEmptyStr
 data spark_lan_wireless_connection: NonEmptyStr = "Verizon_39TTYV" as NonEmptyStr
 
-// WHY POWER SAVE IS DISABLED: with it on, pings from srv2 lost 0-47% with RTTs to about 5 s; with it
-// off, 0% loss at 3-6 ms average (measured 2026-10-01 on all seven).
 fn spark_wireless_link_desired(host: HostIdentity) -> WirelessLinkDesired {
   WirelessLinkDesired {
     host: host,
@@ -111,25 +80,12 @@ fn spark_wireless_link_desired(host: HostIdentity) -> WirelessLinkDesired {
   }
 }
 
-// srv12 (spark-2196) WAS LEFT OUT because its radio had not been measured -- and that omission is the
-// whole of the 2026-10 power-save "regression": no converge ever ran there, the profile never carried
-// 802-11-wireless.powersave, and Ubuntu's /etc/NetworkManager/conf.d/default-wifi-powersave-on.conf
-// (wifi.powersave = 3) enabled it. Latency 165 ms avg vs 11 ms after a hand fix. Read on spark-2196
-// 2026-10-04 ~03:20Z by valiant-crab-775: wlP9s9, active profile Verizon_39TTYV (netplan-generated,
-// /run/NetworkManager/system-connections/netplan-NM-a653b65d-...; an nmcli modify is written back to
-// /etc/netplan/90-NM-a653b65d-....yaml, so it persists). The radio is now measured, so it has a row,
-// and wireless_link_uncovered_spark_hosts keeps the next omission from being silent.
 data wireless_link_desired_rows: List<WirelessLinkDesired> = []
 
 fn wireless_link_desired_for(host: HostIdentity) -> WirelessLinkDesired? {
   first(filter(wireless_link_desired_rows, d => host_identity_eq(a: d.host, b: host)))
 }
 
-// COVERAGE, AS AN IDENTITY JOIN (gunbc.design_argument::fail_closed). Every Spark reaches the LAN only over Wi-Fi, so every
-// procured Spark identity (gunbc.spark.dgx_procurement dgx_spark_procurement_intent
-// reserved_identities -- an independently authored roster, not this list) owes a wireless row. A
-// Spark with no row is a host the converge cannot reach and nothing reports: exactly how srv12
-// kept NetworkManager's power-save default for a month.
 fn wireless_link_uncovered_spark_hosts() -> List<HostIdentity> {
   filter(dgx_spark_procurement_intent.reserved_identities, h => match wireless_link_desired_for(host: h) {
     Present { value: _ } => false
@@ -137,10 +93,6 @@ fn wireless_link_uncovered_spark_hosts() -> List<HostIdentity> {
   })
 }
 
-// ── OBSERVED ─────────────────────────────────────────────────────────────────────────────────
-//
-// EVERY READ HAS AN UNREADABLE ARM, and a leg that did not run or exited non-zero lands there:
-// an unreadable setting is not an absent one, and must never decide as though it were.
 type KernelDisconnectCount
   = DisconnectCountRead { count: Int }
   | DisconnectCountUnreadable { cause: String }
@@ -162,23 +114,12 @@ type WirelessLinkObservation {
   persistence: PersistedAuthorityRead
 }
 
-// WHERE THE PERSISTED SETTING ACTUALLY LIVES (extdeps.netplan.netplan NmProfilePersistence). On the
-// Sparks the Wi-Fi profile is netplan-generated (spark-2196, 2026-10-05): the /run keyfile nmcli reads
-// is regenerated by `netplan generate` from the MERGED netplan configuration, of which
-// /etc/netplan/90-NM-<uuid>.yaml is one input. So nmcli reading 'disable' is a reading of the
-// projection; the observe also asks netplan for the merged passthrough of the profile's definition,
-// and the decision counts a setting persisted only when that merged value carries it -- a projection
-// agreeing while the merge does not is reverted by the next generate, which the fabric rail plan runs.
-// A plain keyfile backend is not modeled: the in-memory profile agreeing does not establish the file
-// on disk, so it refuses until its file is read and decoded.
 type PersistedAuthorityRead
   = AuthorityNetplanMerged { provenance: NonEmptyStr, definition: NonEmptyStr, passthrough: String }
   | AuthorityKeyfileUnmodeled { path: NonEmptyStr }
   | AuthorityRuntimeOnly { path: NonEmptyStr }
   | AuthorityUnreadable { cause: String }
 
-// THE STANDING THE OBSERVE REPORTS BY NAME. Disconnected-with-no-secrets is the state that needed a
-// human on 2026-10-03, so it is its own arm rather than one more "not connected".
 type WirelessLinkStanding
   = LinkActivated
   | LinkDisconnectedNoSecrets { failures: Int }
@@ -201,8 +142,6 @@ fn wireless_link_standing(o: WirelessLinkObservation) -> WirelessLinkStanding {
 
 data networkmanager_unit: NonEmptyStr = "NetworkManager" as NonEmptyStr
 
-// NetworkManager logs the failure as "... no secrets: No agents were available for this request."
-// (the text read on srv8 and spark-3336 2026-10-03); counted over the current boot.
 fn networkmanager_no_secrets_line_count(journal: String) -> Int {
   length(filter(split(s: journal, delimiter: "\n"), l => string_contains(s: l, pattern: "no secrets: No agents were available")))
 }
@@ -224,19 +163,11 @@ fn argv_run_stdout(run: ArgvRun) -> String {
   }
 }
 
-// The mac80211 station path logs "<interface>: disconnect from AP <bssid> ..." on every loss of
-// association, so the count of those lines in the current boot's kernel ring is the link's
-// disconnect count since boot (pattern as read on the Spark fleet 2026-10-01).
 fn kernel_disconnect_line_count(interface: NonEmptyStr, kernel_log: String) -> Int {
   let pattern = join([interface as String, ": disconnect"], "")
   length(filter(split(s: kernel_log, delimiter: "\n"), l => string_contains(s: l, pattern: pattern)))
 }
 
-// THE PROFILE THAT GOVERNS THE LINK IS READ FROM THE DEVICE. Every persisted setting is read from the
-// profile active on the interface, by UUID, never from the desired profile's name: a different
-// profile can be the one governing the live link while the named one is correct (review of
-// gunbc#13199). When no profile, or a profile other than the desired one, is active, the persisted
-// reads do not run and say why, and the decision refuses.
 fn governing_profile(desired: WirelessLinkDesired, active: NmActiveConnectionRead) -> NmActiveConnection? {
   match active {
     NmActiveConnectionOn { connection: c } => if c.name == (desired.connection as String) { Present { value: c } } else { none }
@@ -302,8 +233,6 @@ fn observe_persisted_authority(profile: NmActiveConnection?, active: NmActiveCon
   }
 }
 
-// A profile whose persistence is unread, or that nothing persists, is refused before any plan: a
-// setting converged there would be reported persisted and lost at the next reboot.
 fn persisted_authority_refusal(profile: NmActiveConnection, r: PersistedAuthorityRead) -> String? {
   match r {
     AuthorityUnreadable { cause: why } => Present { value: join(["where profile ", profile.uuid as String, " persists is unreadable: ", why], "") }
@@ -313,9 +242,6 @@ fn persisted_authority_refusal(profile: NmActiveConnection, r: PersistedAuthorit
   }
 }
 
-// Whether the persisted AUTHORITY holds one setting at its wanted numeric value, read from netplan's
-// MERGED passthrough. A key no layer supplies is absent from the merge, so the generated keyfile omits
-// it and NetworkManager applies its default.
 fn persisted_authority_holds(r: PersistedAuthorityRead, key: NonEmptyStr, want: Int, upstream_default: Int) -> Bool {
   match r {
     AuthorityKeyfileUnmodeled { path: _ } => false
@@ -383,11 +309,6 @@ fn observe_wireless_link(desired: WirelessLinkDesired, run: fn(List<String>) -> 
   }
 }
 
-// ── DECISION ─────────────────────────────────────────────────────────────────────────────────
-//
-// The plan names the governing profile it changes and only the realizations that drifted; a Noop
-// is every read equal to the intent. Link, device and disconnect readings are reported, not decided
-// on: power save is set on the radio whether or not it is associated, and a count is evidence.
 type WirelessLinkPlan {
   profile: NonEmptyStr
   runtime: IwPowerSave?
@@ -451,15 +372,11 @@ fn wireless_link_plan_is_empty(plan: WirelessLinkPlan) -> Bool {
   no_runtime && no_persisted && no_auth && no_autoconnect
 }
 
-// ── CONVERGE ─────────────────────────────────────────────────────────────────────────────────
 type WirelessLinkConvergeOutcome
   = WirelessLinkAlreadyConverged { observed: WirelessLinkObservation }
   | WirelessLinkApplied { before: WirelessLinkObservation, plan: WirelessLinkPlan, after: WirelessLinkObservation }
   | WirelessLinkRefused { stage: NonEmptyStr, cause: String }
 
-// Persisted first, then runtime: if the runtime set fails the profile already holds the intent and
-// the next activation carries it; the reverse order could leave a runtime-only fix that a reconnect
-// silently undoes while the receipt reported a set.
 fn retry_budget_apply(plan: WirelessLinkPlan, property: NonEmptyStr, value: NmRetryBudget?, run: fn(List<String>) -> ArgvRun) -> String? {
   match value {
     Absent => none
@@ -470,10 +387,6 @@ fn retry_budget_apply(plan: WirelessLinkPlan, property: NonEmptyStr, value: NmRe
   }
 }
 
-// Every change lands on the governing profile by UUID (plan.profile). Persisted first, then runtime:
-// if the runtime set fails the profile already holds the intent and the next activation carries it;
-// the reverse order could leave a runtime-only fix that a reconnect silently undoes while the receipt
-// reported a set.
 fn apply_wireless_link_plan(desired: WirelessLinkDesired, plan: WirelessLinkPlan, run: fn(List<String>) -> ArgvRun) -> String? {
   let persisted_failure = match retry_budget_apply(plan: plan, property: nm_connection_auth_retries_property, value: plan.auth_retries, run: run) {
     Present { value: why } => Present { value: why }
@@ -502,8 +415,6 @@ fn apply_wireless_link_plan(desired: WirelessLinkDesired, plan: WirelessLinkPlan
   }
 }
 
-// THE READBACK IS A SECOND OBSERVATION DECIDED BY THE SAME FOLD: an apply converged only when the
-// decision over what the host reports afterwards is Noop. A set that exited 0 is not convergence.
 fn wireless_link_converge(desired: WirelessLinkDesired, run: fn(List<String>) -> ArgvRun) -> WirelessLinkConvergeOutcome {
   let before = observe_wireless_link(desired: desired, run: run)
   match wireless_link_decide(desired: desired, observed: before) {
@@ -532,7 +443,6 @@ fn wireless_link_converged(o: WirelessLinkConvergeOutcome) -> Bool {
   }
 }
 
-// ── RECEIPT ──────────────────────────────────────────────────────────────────────────────────
 fn iw_power_save_read_text(r: IwPowerSaveRead) -> String {
   match r {
     IwPowerSaveReadValue { value: v } => iw_power_save_word(v: v)

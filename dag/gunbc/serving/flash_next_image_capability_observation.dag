@@ -8,10 +8,6 @@ import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 
 data image_capability_read_obligation: NonEmptyStr = "Re-read ghcr.io/local-inference-lab/vllm@sha256:751ee72beb242b163e1124b2e0b825a509e20bacaf1423f467d65f6b8b664bc7: its build arch lists (b12x sm120/sm121; FlashInfer wheel sm120-only; vLLM compiled kernels sm_80/sm_90/sm_120a plus PTX sm_80/sm_90) and the quoted engine errors (PLE format 'nvfp4' requires the b12x execution backend; Qwen4Exp QSA requires a BF16 main KV cache). These are the operator's and a peer session's reports of that image, not a read by this repository; no H200 or B200 run has executed the Hopper or sm100 rows." as NonEmptyStr
 
-// WHAT ONE IMAGE DIGEST CAN DO ON ONE GPU ARCHITECTURE, as an observation of the image (gunbc.design_argument::single_authority:
-// the local-inference-lab build is an upstream, these are readings this repository makes of it, so they
-// sit here and not in extdeps.vllm.local_inference_lab_build). The architecture is the CUDA compute
-// capability major the catalog already carries (extdeps.gpu.types compute_capability), not a product name.
 type ImageGpuArch = Sm90 | Sm100 | Sm120
 
 type ImageCapability
@@ -23,10 +19,6 @@ type ImageCapability
   | MarlinW4A16Experts
   | MarlinMxfp8Linear
 
-// BuiltIn: shipped for that arch. NotBuilt: absent, with the engine refusal or build fact that says so.
-// JitIfCompiles: reachable only if a runtime compile for that arch succeeds, with the path tried next;
-// a prediction that depends on it is conditional on the compile, and the receipt of that compile is the
-// frontier below.
 type CapabilityAvailability
   = BuiltIn
   | NotBuilt { evidence: NonEmptyStr }
@@ -96,9 +88,6 @@ fn image_capability_eq(a: ImageCapability, b: ImageCapability) -> Bool {
   }
 }
 
-// ABSENT WHEN NOT OBSERVED, never defaulted to NotBuilt: a pair this repository has no row for is a
-// coverage obligation, not a negative. Two rows for one pair also refuse (absent), so the answer is
-// never an arbitrary pick.
 fn image_capability_availability(rows: List<ImageCapabilityObservation>, arch: ImageGpuArch, capability: ImageCapability) -> CapabilityAvailability? {
   let hits = rows |> filter(r => image_arch_eq(a: r.arch, b: arch) && image_capability_eq(a: r.capability, b: capability))
   if count(hits) == 1 {
@@ -115,12 +104,6 @@ fn availability_is_built(a: CapabilityAvailability?) -> Bool {
   }
 }
 
-// THE MAIN-KV ELEMENT WIDTH THIS IMAGE ALLOWS ON AN ARCH: one byte (FP8) only where the image's FP8 main
-// KV is built, two bytes (BF16) otherwise. Absent when the pair is unobserved. This is the one fact that
-// moves KV bytes per token between the Max-Q and the other cards.
-// (review 84955 sweep: the element width is a byte quantity — bytes per element — so it rides ByteSize
-// and composes with RooflineCard.main_kv_element_bytes without a re-mint. Absent stays absent: a
-// JIT-decided width is not a reading.)
 fn image_main_kv_element_bytes(rows: List<ImageCapabilityObservation>, arch: ImageGpuArch) -> ByteSize? {
   match image_capability_availability(rows: rows, arch: arch, capability: Fp8MainKvCache) {
     Present { value: v } => match v {

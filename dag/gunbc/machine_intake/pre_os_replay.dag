@@ -21,8 +21,6 @@ import gunbc.machine_intake.sel_stimulus_listener {
 import gunbc.machine_intake.pre_os_bringup_verdict { SelWindowEvent }
 import gunbc.fleet_observation.collector_ownership { EndpointOwnership, recording_owner, RecordingOwner, NotTheRecordingOwner }
 
-// A cursor binds the rendered prefix to the actual source generation. It never
-// binds a SEL event to a console attempt, an actuation, or a kernel boot.
 type PreOsSelCursor { envelope: ObservationEnvelope, watermark: SelWatermark }
 type PreOsSelIngestion {
   envelope: ObservationEnvelope
@@ -32,8 +30,6 @@ type PreOsSelIngestion {
   continuity: ObservationAttempt<SelDelta, PreOsRefusal>
 }
 
-// Retain the carrier's disagreement, including both identities. Receiver identity
-// is checked through the same subject fold as ownership, with its location named.
 fn pre_os_subject_envelope(envelope: ObservationEnvelope, agreement: SubjectAgreement, location: NonEmptyStr) -> ObservationAttempt<ObservationEnvelope, PreOsRefusal> {
   match agreement {
     EvidenceNamesOneSubject => ObservationEstablished { observed: envelope }
@@ -75,17 +71,10 @@ fn pre_os_same_source_generation(a: ObservationEnvelope, b: ObservationEnvelope)
   }
 }
 
-// This is a range question, not merely a match on the continuity variant.
 fn pre_os_chunk_continuity(envelope: ObservationEnvelope) -> ContinuityCoverage {
   continuity_covers(continuity: envelope.continuity, through: range_end(range: envelope.chunk.range))
 }
 
-// Persistence evidence is MITIGATABLE at this consumer boundary. This fold
-// checks supplied receipt binding; it does not prove that a store was contacted.
-// The carrier counterexample and next-rung trigger belong to
-// gunbc.fleet_observation.capture_chunk committed_chunk: the commit-producing
-// realization must perform CAS without accepting a caller-authored outcome.
-// Production replay consumes supplied continuity and never manufactures it.
 fn pre_os_committed_envelope(envelope: ObservationEnvelope) -> ObservationAttempt<ObservationEnvelope, PreOsRefusal> {
   match pre_os_bound_envelope(envelope: envelope) {
     ObservationRefused { cause } => ObservationRefused { cause: cause }
@@ -108,8 +97,6 @@ fn pre_os_sel_native_id(envelope: ObservationEnvelope) -> String {
   }
 }
 
-// The native cursor must describe the final row in this snapshot. Caller wall
-// and monotonic receive instants remain on the retained envelope, unread here.
 fn pre_os_sel_cursor(envelope: ObservationEnvelope, payload: String) -> ObservationAttempt<PreOsSelCursor, PreOsRefusal> {
   match pre_os_committed_envelope(envelope: envelope) {
     ObservationRefused { cause } => ObservationRefused { cause: cause }
@@ -133,10 +120,6 @@ fn pre_os_sel_cursor(envelope: ObservationEnvelope, payload: String) -> Observat
   }
 }
 
-// Every input survives, including source resets and malformed/uncertain reads.
-// After a gap a valid new-generation snapshot is a baseline, NOT new stimulus.
-// Only a subsequent same-generation append can produce new_records. No empty
-// list returned here is a host-success assessment.
 fn pre_os_ingest_sel(previous: ObservationAttempt<PreOsSelCursor, PreOsRefusal>, envelope: ObservationEnvelope, payload: String) -> PreOsSelIngestion {
   let cursor = pre_os_sel_cursor(envelope: envelope, payload: payload)
   let delta: ObservationAttempt<SelDelta, PreOsRefusal> = match cursor {
@@ -164,9 +147,6 @@ fn pre_os_ingest_sel(previous: ObservationAttempt<PreOsSelCursor, PreOsRefusal>,
   }
 }
 
-// Index keys carry precisely the fields compared by the replay identity relation.
-// They are structural values, not display strings or payload hashes. Chunk source
-// agreement is checked independently by pre_os_bound_envelope, as before.
 type PreOsOccurrenceContentKey {
   occurrence: ChunkOccurrence
   binding: SourceMachineBinding
@@ -199,9 +179,6 @@ fn pre_os_envelope_key(envelope: ObservationEnvelope) -> PreOsEnvelopeKey {
     downstream: envelope.downstream, continuity: envelope.continuity }
 }
 
-// Conflict is an identity disagreement, not an assessment/refusal projection.
-// Remember the first content and an absorbing conflict bit per occurrence; every
-// later row can inspect the complete input's standing with one indexed lookup.
 type PreOsOccurrenceContents { first: PreOsOccurrenceContentKey, conflicting: Bool }
 
 fn pre_os_occurrence_index(envelopes: List<ObservationEnvelope>) -> Map<ChunkOccurrence, PreOsOccurrenceContents> {

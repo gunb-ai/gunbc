@@ -47,10 +47,6 @@ import gunbc.cli_run_witness_deferral_freeze_scaffold {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data witness_deferral_freeze_witness_note: String = "MECHANISM ON FIXTURES, per the decomposition rule this lane's own wall enforces: a corpus census may be irreducible but a mechanism never is, so every claim here plants its own tiny rosters and the live-population join is not duplicated here. (Citation corrected while this file was open: the host steps this note used to name, `collect_unexecuted_deferred_witnesses` and `collect_stale_frozen_path_deferrals`, no longer exist in src/v1/stage0/src; the surviving implementation is `collect_frozen_path_deferral_additions_for` and its refusal helpers, reached today only from unit tests over a hermetic git history -- see `witness_deferral_freeze_population_is_bounded_holds` for the full accounting.) The mechanism halves stay pinned here by unfrozen_offline_path_row_refuses_as_unclassified_path_deferral and frozen_path_deferral_roster_carries_no_stale_rows. Folding the whole live roster through the live refusal here would be quadratic and would put this file over the very budget whose evasion it exists to close.
-
-THE DISCRIMINATOR every positive claim holds fixed: the row, the offline pattern and the exclusion verdict are identical across the refusing and admitting halves, and only FREEZE MEMBERSHIP moves. That is the fact the wall added — before 2026-08-04 an OfflineLocalRecipe path admitted unconditionally, so the refusing half could not have been written at all."
-
 fn probe_offline_patterns() -> List<String> {
   ["test/claim/long/"]
 }
@@ -122,14 +118,6 @@ test fn witness_deferral_freeze_unfrozen_offline_row_refuses() -> Bool {
     )
   )
 }
-
-// THE CLAIM THIS PAIR SEPARATES, and the defect it exists to prevent from returning. A frozen row
-// is TOLERATED by the migration ratchet and is NOT COVERED, and those are answered by two different
-// gates over the same standing. The first shape of this wall returned one success arm for both, so
-// a frozen row was indistinguishable from a witness with a real cadence and the live gate going
-// green read as evidence that every current row is admitted — while every one of those rows still
-// executed nowhere. Here the same standing answers NO to coverage and YES to the floor, and a third
-// claim shows the floor's YES is conditional on the baseline axis rather than unconditional.
 
 test fn witness_deferral_freeze_frozen_row_is_not_covered() -> Bool {
   !witness_has_executing_consumer(
@@ -270,15 +258,6 @@ test fn witness_deferral_freeze_live_roster_is_well_formed() -> Bool {
   frozen_path_deferrals_well_formed()
 }
 
-// THE FALSE-POSITIVE CONTROL, and it caught a real one. A CommitWitnessClaim enrollment on an
-// executing surface makes a witness run as an explicit entry, and explicit rows merge after
-// discovery with no exclusion filter — so an enrolled witness under an offline path executes even
-// though the path excludes it. The first revision of this wall did not read that authority and
-// would have refused 31 such identities: fail-closed, and still a wrong answer. This pair is the
-// discriminator, on a LIVE row rather than a fixture, because the defect was precisely that the
-// live authority was unread: the identity below is admitted while being absent from the frozen
-// population, so its admission can only be coming from its enrollment.
-
 test fn witness_deferral_freeze_commit_roster_enrollment_admits() -> Bool {
   witness_has_executing_consumer_for_row(
     entry: "src/v2/test/claim/long/parse_binding_fidelity_witness.dag",
@@ -293,14 +272,6 @@ test fn witness_deferral_freeze_commit_roster_row_is_not_frozen() -> Bool {
   )
 }
 
-// THE REALIZATION IS ACCOUNTED FOR, not just the policy. The .dag carriers above are the authority,
-// but the seed realization in cli_run.rs is several hundred hand-maintained lines in the largest
-// such wall in the program, and a modeled policy does not exempt its realization.
-// gunbc.cli_run_witness_deferral_freeze_scaffold carries the typed Scaffold disposition, the
-// measured landing LOC delta and the ordered dissolution sequence; this pair keeps that
-// registration from becoming a file nobody reads by requiring the disposition to exist and to name
-// a dissolution.
-
 test fn witness_deferral_freeze_rust_realization_is_declared_scaffold() -> Bool {
   match cli_run_witness_deferral_freeze_scaffold {
     Scaffold { dissolves_to: _, bind: _ } => true
@@ -313,46 +284,6 @@ test fn witness_deferral_freeze_rust_realization_names_a_dissolution() -> Bool {
     && !(cli_run_witness_deferral_freeze_loc_delta_basis == "")
 }
 
-// ---------------------------------------------------------------------------
-// RESTORED: `witness_deferral_freeze_population_is_bounded_holds`, the claim identity layer 0 deleted
-// with the instrument gunbc.instruments.witness_deferral_freeze_population and the builtin
-// `witness_deferral_freeze_population_census` (3839fd3e9b7 / gunbc#17517, node
-// layer-zero-bounded-checks-are-ported-to-the-keyed-read).
-//
-// WHY THIS IS NOT A RETIREMENT. The deleted instrument's own text says the join "is NOT a corpus walk:
-// the additions gate it wraps reads exactly one file, the roster, at two endpoints". One named file at
-// two endpoints is a BOUNDED population, so the observation belongs on the keyed read, not on the
-// retirement list. It is also not a size ceiling: what the row guarantees is a MONOTONIC IDENTITY-SET
-// restriction -- the frozen list may SHRINK (restoring coverage deletes a row and the join still holds)
-// and may never GROW -- and a count ceiling would permit swapping identities. So this claim is stated
-// over the identity SET (`frozen_path_deferral_identities`, one `entry#function` identity per deferred
-// claim, derived from the typed rows themselves) and asserts no number anywhere.
-//
-// THE OTHER HALF OF THE DELETED INSTRUMENT IS NOT RESTORED HERE -- AND IT IS NOT AN ACTIVE PRODUCTION
-// GATE, so it is not described as one. The additions arm ("an identity outside the frozen set REFUSES")
-// is IMPLEMENTED by `cli_run::collect_frozen_path_deferral_additions_for`
-// (src/v1/stage0/src/cli_run.rs:16275), with its refusal helpers
-// `refuse_frozen_path_deferral_additions` (:16411) and `refuse_stale_frozen_path_deferrals` (:16432).
-// Read at this head, nothing on a production path reaches any of them: the only caller of the public
-// wrapper `collect_frozen_path_deferral_additions` (:16100, which calls the `_for` body at :16111) is the
-// `#[ignore]`d live-corpus test `frozen_roster_public_entry_resolves_the_modeled_comparison` (:21038),
-// and every other call site sits in the tests module against a hermetic git history (:18321, :18459,
-// :18569, :18615, :18859). The correct description is therefore a RETAINED IMPLEMENTATION WITH SURVIVING
-// RUST CONTROLS, not an enforced production guarantee; naming a public wrapper is not evidence that a
-// gate runs. This claim does not duplicate that comparison and invents no roster parser -- the deleted
-// instrument itself recorded that "a second parser here would be exactly the defect the drop row exists
-// to close". What this claim adds back is the observation the instrument alone used to make: that the
-// population the rung drop names really is the roster's own typed population, read from the roster's OWN
-// FILE.
-//
-// SHAPE (gunbc.design_argument::witness_one_interface). This is this module's ONE inhabitance claim: the
-// only claim here that reads a real home. It performs exactly ONE keyed read, of
-// `gunbc.witness.witness_deferral_freeze` (the population authority gunbc.rung_drop
-// .witness_deferral_freeze_population_rung_drop names), and every other claim in the file stays on
-// supplied fixtures exactly as layer 0 left them. Unread or refusing home => the claim does not hold; a
-// refusal is never counted as an observed absence.
-// ---------------------------------------------------------------------------
-
 data witness_deferral_freeze_roster_home: String = "gunbc.witness.witness_deferral_freeze"
 
 fn freeze_home_binding_names(bindings: List<ModuleRootBinding>) -> List<String> {
@@ -361,9 +292,6 @@ fn freeze_home_binding_names(bindings: List<ModuleRootBinding>) -> List<String> 
   })
 }
 
-// THE ONE KEYED READ. The population authority must be declared in the roster's OWN file: the read
-// derives the file from the module name, tokenizes, parses and normalizes it, and refuses a file whose
-// header names another module (gunbc#17623), so neither a sibling file nor a renamed home can stand in.
 fn freeze_roster_home_declares_its_population() -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
@@ -383,11 +311,6 @@ fn freeze_roster_home_declares_its_population() -> Bool {
   }
 }
 
-// RESTORED IDENTITY. The drop's population is the roster's typed population, and that population is an
-// identity SET: non-empty (a vacuous freeze would make the drop a silence, which gunbc.design_argument::
-// fail_closed refuses), duplicate-free (one identity must stand for one deferred claim, or the set stops
-// being the roster), and well-formed by the roster's own authority `frozen_path_deferrals_well_formed` --
-// never a count, never a ceiling, never a re-parse of the roster.
 test fn witness_deferral_freeze_population_is_bounded_holds() -> Bool {
   let identities = frozen_path_deferral_identities()
   freeze_roster_home_declares_its_population()

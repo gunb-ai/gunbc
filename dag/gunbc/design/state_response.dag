@@ -7,14 +7,6 @@ import gunbc.design.material {
   MotionTrigger, TimingToken, CssDecl, decl,
 }
 
-data state_response_note: String = "The interaction-totality law's construction half (composition slice 1; operator question round 5: how do we prevent the flash class?). The defect's mechanism: a response row's decls are CONSTANTS, so a state-dependent channel is either hand-multiplied across state selectors or accidentally constant-ized — the press fill was authored in the one channel that bypassed the detent-table pattern. This module is the detent table generalized past transforms: a component declares its STATE FAMILY once (members = binding x family key, the single authority for the state-class-to-band mapping that was previously spelled at three sites), declares each stateful CHANNEL once as a function of state (a var role, never a literal), and the realize fold multiplies the channel across every member — a missing family member is unwritable by totality of the fold, exactly as a detent edge cannot skip the table.
-
-The scope axis is CONSTRUCTION, not lint: a channel enters a component's table only as PerStateFamily (fold-realized) or ConstantByLaw carrying a typed DeclarationRef to the recorded ruling row (management-lane strengthening, adopted: 'who signed this constant' is a click, not archaeology). The undeclared middle — where the flash bug lived — stops being representable, because the table's element type has no third arm."
-
-data state_response_census_note: String = "The census half, executed over the EMITTED CSS (never only over the rows — the original defect was precisely an emission path that bypassed the table): every (family member x per-family channel) cell must resolve in-family — the member's selector carries the channel's value drawn from the member's OWN var family, and the var family is defined in the emitted root blocks — or the channel sits under a declared ConstantByLaw. Cells are counted; faults are typed and located (member key + channel property), mirroring the detent-edge lesson: an undefined var, a missing value, and a cross-family value are three faults, never one, because the first census cut that conflates fault kinds is the one that fails open. Declared limitation: cross-family detection probes at block grain, which exists only for class-bound members — a cross-wired REST member surfaces as ChannelValueMissing (still red, less located), recorded here rather than papered over.
-
-StandingIntent shaping (ask once, compile forever — enrollment deferred until the registry exists, deliberately not built here): the intent is 'every stateful channel of a stateful component resolves in-family or under a signed constant'; scope = the component families passed to the census (today: the dispatch instrument over roadmap_css); consumer = dag/test/claim/state_response_totality_witness.dag on the PR cadence; red controls = the cross-family and dropped-member planted fixtures in that file."
-
 type StateVarRole
   = FillVar
   | InkVar
@@ -51,10 +43,6 @@ type StateFamily {
   members: List<StateFamilyMember>
 }
 
-// RestBinding realizes on the component's own class selector — the rest state IS the unqualified
-// component, which is why the base rule owns the rest paint. A class-bound member composes
-// component class + state class, the same compound the client program flips.
-
 fn member_selector_text(f: StateFamily, m: StateFamilyMember) -> String {
   match m.binding {
     RestBinding => join([".", f.component_class], "")
@@ -85,11 +73,6 @@ fn member_channel_decl(f: StateFamily, m: StateFamilyMember, prop: CssPropertyNa
   decl(prop: prop, value: state_var_ref(prefix: f.var_prefix, key: m.key, role: role))
 }
 
-// The rest member's channel decls, for splicing into the component's base rule at the positions its
-// authoring order demands. Returns a LIST so an absent rest member yields an absent decl rather
-// than a fabricated one — the absence then surfaces through the byte oracle and the census, loudly,
-// instead of a placeholder value surviving review.
-
 fn state_rest_decl(f: StateFamily, prop: CssPropertyName, role: StateVarRole) -> List<CssDecl> {
   match rest_member(f: f) {
     Absent => []
@@ -107,12 +90,6 @@ fn scope_rest_decls(f: StateFamily, m: StateFamilyMember, channels: List<Channel
   })
 }
 
-// The rest-channel realize fold: one StaticRule per class-bound member, carrying every RestChannel
-// of the table in table order, in roster order. This is what replaces the hand-multiplied per-state
-// paint rules — a member added to the roster gets its paint block emitted by this fold with no
-// further authoring, and a member skipped is not writable because there is no per-member call site
-// left to forget.
-
 fn state_paint_rules(f: StateFamily, channels: List<ChannelScope>) -> List<BuildRule> {
   fold(f.members, init: [], f: (acc, m) => match m.binding {
     RestBinding => acc
@@ -120,14 +97,6 @@ fn state_paint_rules(f: StateFamily, channels: List<ChannelScope>) -> List<Build
       concat(acc, [StaticRule { selector: member_subject(f: f, m: m), decls: scope_rest_decls(f: f, m: m, channels: channels) }])
   })
 }
-
-// The response-channel realize fold — the press-fill law authored once as a function of state and
-// multiplied across the family: every member (rest included — the base selector's own response)
-// gets a ResponseRule whose response decl draws the channel's var role from the member's OWN key.
-// Totality is the construction: the fold visits the roster, so the fault class 'one pressed var
-// presenting as total' has no author-side spelling anymore. Timing flows in from the BehaviorRow
-// that causes the response, exactly as detent realization takes its clock from the row rather than
-// the table.
 
 fn channel_response_rules(f: StateFamily, trigger: MotionTrigger, prop: CssPropertyName, role: StateVarRole, transition_props: String, timing: TimingToken) -> List<BuildRule> {
   map(f.members, m =>
@@ -185,13 +154,6 @@ fn expected_cell_decl(f: StateFamily, m: StateFamilyMember, c: StateChannel) -> 
 fn foreign_cell_decl(f: StateFamily, foreign_key: String, c: StateChannel) -> String {
   join([channel_prop_wire(c: c), ": ", state_var_ref(prefix: f.var_prefix, key: foreign_key, role: channel_role(c: c))], "")
 }
-
-// A class-bound member's cell is probed as selector-adjacent text: the member's selector followed
-// by a block containing the expected decl would be exact, but blocks interleave channels, so the
-// probe pairs (selector present) with (expected decl present) and, on a miss, substitutes every
-// other member's key into the same decl to name the foreign family it found instead. The rest
-// member's decls live inside the component's base rule among geometry decls, so its probe is the
-// decl alone and cross-family detection is declared out of its reach (state_response_census_note).
 
 fn member_block_contains(css: String, f: StateFamily, m: StateFamilyMember, expected: String) -> Bool {
   string_contains(s: css, pattern: member_selector_text(f: f, m: m)) && string_contains(s: css, pattern: expected)

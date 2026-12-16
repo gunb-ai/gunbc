@@ -64,21 +64,6 @@ import gunbc.live_deploy.spec {
 import gunbc.live_deploy.desired { deployment_spec_srv1 }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
 import extdeps.systemd.unit_file { systemd_unit_file_lines }
-// WHAT THIS FILE ASSERTS, AND WHAT IT CANNOT.
-//
-// The deliverable is a NEGATIVE property -- the belt and serve units never hold a GitHub token --
-// and a negative over a whole process is not something a hermetic witness can establish. What is
-// establishable is the two facts the property is built from, and both are asserted here by
-// execution: the units that spawn children bind no credential while the unit that does bind one
-// starts no session (over rendered unit bytes, which is where a credential binding is either present
-// or absent), and the request document the belt hands across carries a subject and nothing that
-// could direct a write.
-//
-// WHAT IS DELIBERATELY NOT CLAIMED. Nothing here observes a host, so this says nothing about
-// whether the publication account exists on srv1, whether the credential file is placed, or what
-// its mode is. Those are the operator's half, declared in gunbc.live_deploy.spec
-// deployment_credential_env_path, and asserting them from a fixture would be the authored-versus-
-// executed collapse this repository keeps paying for.
 import gunbc.spool_queue { SpoolPublication, SpoolRole, RolePending, RoleRefused, spool_open, spool_role_path, SpoolKind }
 
 fn live_spec() -> DeploymentSpec {
@@ -100,8 +85,6 @@ fn subject_at(node_id: String, attempt_key: String, head: String) -> RoadmapPubl
   }
 }
 
-// A REPOSITORY THAT IS NOT THIS ONE, built from the real authority so the only thing that differs
-// is the identity under test rather than an incidentally malformed record.
 fn other_repository() -> Repository {
   Repository {
     owner: "other-owner",
@@ -119,20 +102,6 @@ fn ordinary_subject() -> RoadmapPublicationSubject {
     head: "1111111111111111111111111111111111111111",
   )
 }
-
-// ── The spool key separates every field of the subject ─────────────────────────────────
-//
-// SIX FIELDS, SIX ASSERTIONS, AND THAT COUNT IS THE POINT. The previous key was built from three of
-// the subject's six fields, so the three it omitted -- repository owner, repository name, branch and
-// expected_base -- collided silently. A witness that only checked "the key is stable" would have
-// passed against the defective key just as happily, so each field is varied ALONE and required to
-// move the key. This is the discriminating form: it fails if any field is dropped from the digest.
-//
-// The path-separator and empty-field refusals this block used to assert are GONE, deliberately.
-// publication_spool_key returns a lower-hex-16 digest, so no subject can produce a key containing
-// `/` or `..` and the refusal's RED is no longer authorable anywhere -- a check that cannot fail is
-// a decoration cited as coverage (gunbc.design_argument::guarantee_ladder), so it is deleted with the machinery it guarded
-// rather than kept as a permanently-green reassurance.
 
 fn key_of(s: RoadmapPublicationSubject) -> String { publication_spool_key(subject: s) }
 
@@ -168,12 +137,6 @@ test fn every_field_of_the_subject_moves_the_spool_key() -> Bool {
   node && attempt && head && owner && branch && expected_base
 }
 
-// ── The credential is not spent on a repository the requester chose ───────────────────────
-//
-// THE CONFUSED-DEPUTY WALL, asserted as a pair so it cannot pass by admitting everything. The helper
-// holds an authority the requester does not, and the request names its own repository, so without
-// this check the service principal could direct the credential at any target it liked.
-
 test fn a_request_for_this_repository_is_within_the_capability() -> Bool {
   match publication_helper_capability_admits(subject: ordinary_subject()) {
     SubjectWithinCapability => true
@@ -200,8 +163,6 @@ test fn a_request_outside_the_capability_stops_the_line() -> Bool {
     entry: "e.json", detail: "another repository",
   })
 }
-
-// ── The request round-trips, and refuses a document that is not one ──────────────────────────────
 
 test fn a_request_decodes_back_to_the_subject_it_was_written_from() -> Bool {
   match publication_request_decode(request: publication_request_json(subject: ordinary_subject())) {
@@ -233,14 +194,6 @@ test fn a_document_that_is_not_json_is_refused_rather_than_read_as_a_request() -
   }
 }
 
-// ── A request whose subject does not match its own entry name is refused ─────────────────────────
-//
-// THIS IS THE ANTI-FORGERY ARM AND IT IS REACHED WITHOUT A NETWORK READ. The helper derives the
-// answer's address from the subject it decodes, never from the request's name, so a document placed
-// under one name carrying a subject that addresses another is a document whose name lies. It is
-// refused before any observation, which is what makes this arm hermetic: the credential is never
-// consulted, and the check runs ahead of the branch that would consult it.
-
 test fn a_request_whose_subject_addresses_another_entry_is_refused_before_any_observation() -> Bool {
   match publication_request_admission(
     entry: "some-other-node.a1.2222222222222222222222222222222222222222.json",
@@ -268,22 +221,6 @@ test fn a_request_document_that_does_not_decode_is_refused_rather_than_skipped()
   }
 }
 
-// ── The stopping partition is exact, and the run standing carries what stopped it ───────────────
-//
-// The helper's exit status is derived from this classification, so an outcome silently classified
-// as recorded would be a helper that exits 0 having failed. Both poles are asserted, because a
-// classifier that answered `stops` for everything would satisfy a one-sided check just as well.
-//
-// HelperRequestNotConsumed STOPS THE LINE and that is not obvious: the answer was written, so the
-// requester is served and the run looks successful. It stops because the request survives, so the
-// subject is re-observed on every run from then on with nothing recording why -- a cost that grows
-// silently, which is exactly what a recorded classification would hide.
-
-// THE THREE TERMINAL REFUSALS STAY THREE. They share one remedy -- leave the pending set -- and a
-// single `terminally refused` arm would have been the cheaper model. It would also have erased the
-// anti-forgery distinction: a document naming another repository and a document whose name lies
-// about its own subject are different findings for whoever reads the stopped line. This is the
-// control that a later collapse reds.
 test fn the_three_terminal_refusals_are_distinguished_rather_than_collapsed() -> Bool {
   let base = ordinary_subject()
   let foreign = RoadmapPublicationSubject {
@@ -321,37 +258,17 @@ test fn the_three_terminal_refusals_are_distinguished_rather_than_collapsed() ->
   undecodable && outside && admitted
 }
 
-// ── A terminally refused request leaves the pending set; a transiently unreadable one does not ──
-//
-// THIS IS THE CLASS THE EARLIER REVISION HAD NO NAME FOR, and the cost of not having one was
-// measured rather than imagined: two requests written under a superseded schema stopped the srv1
-// helper on every tick for a day, each tick paying a full run, because the refusal was correct and
-// the retention was not. Decoding is a pure function of the request bytes, so no run in that
-// population could have ended differently.
-//
-// The discriminating pair is the whole claim. A failed READ and a failed DECODE remain two
-// outcomes. Both now leave the pending set: a leftover request under DirectoryNotEmpty= would
-// retrigger the path unit immediately. Discovery PathChanged on refused/ is the re-ask. If the two
-// shared one outcome, the anti-forgery distinction would be gone.
-
 test fn a_terminally_refused_request_is_named_apart_from_a_transiently_unreadable_one() -> Bool {
   publication_helper_outcome_key(o: HelperRequestRefused { entry: "e", detail: "d" })
     != publication_helper_outcome_key(o: HelperRequestUnreadable { entry: "e", detail: "d" })
 }
 
-// A QUARANTINE THAT FAILS IS NOT A SILENCE. The helper that could not move the document is back in
-// the loop this repair exists to end, and the only thing that makes that visible is its own name --
-// on the precedent HelperRequestNotConsumed sets for the delete that fails after a written answer.
 test fn a_quarantine_that_fails_is_its_own_outcome_and_stops_the_line() -> Bool {
   publication_helper_outcome_key(o: HelperRequestNotQuarantined { entry: "e", detail: "d" })
     != publication_helper_outcome_key(o: HelperRequestRefused { entry: "e", detail: "d" })
   && disposition_stops(o: HelperRequestNotQuarantined { entry: "e", detail: "d" })
 }
 
-// THE QUARANTINE IS NOT AN ANSWER, and it must not be addressable as one. An undecodable request has
-// no decoded subject, so no answer address exists for it; the bytes go to a third directory the
-// publication principal holds. Asserting the three are pairwise distinct is what keeps a later
-// author from resolving the quarantine into the answer directory, where the belt would read it.
 test fn the_quarantine_is_a_third_directory_and_not_the_answer_directory() -> Bool {
   let requests = spool_witness_dir(kind: SpoolPublication, instance_root: "/opt/gunbc", role: RolePending)
   let answers = publication_answer_dir(instance_root: "/opt/gunbc")
@@ -376,10 +293,6 @@ test fn only_the_helpers_own_failures_stop_the_line() -> Bool {
   && disposition_stops(o: HelperSpoolRefused { detail: "d" })
 }
 
-// A STOPPED RUN NAMES WHAT STOPPED IT, which is the whole reason the classification is typed rather
-// than a Bool: the exit can say which outcome refused instead of handing back one bit and making a
-// reader walk the ledger. The mixed case is the discriminating one -- a run carrying BOTH a good
-// answer and a refusal must stop, and must name the refusal rather than the answer.
 test fn a_run_of_answers_completes_and_counts_them() -> Bool {
   match publication_helper_run_standing(outcomes: [
     HelperAnswered { key: "a", outcome_key: "branch-not-published" },
@@ -404,22 +317,12 @@ test fn a_mixed_run_stops_and_names_the_outcome_that_stopped_it() -> Bool {
   }
 }
 
-// AN EMPTY RUN IS COMPLETED, NOT STOPPED. A helper whose spool holds nothing has done its job; the
-// unlistable spool is a different state and is a HelperSpoolRefused outcome rather than an absence,
-// which is what keeps `nothing to do` from standing in for `I could not find out`.
 test fn an_empty_run_completes_rather_than_stopping() -> Bool {
   match publication_helper_run_standing(outcomes: []) {
     HelperRunCompleted { answered: n } => n == 0
     HelperRunStopped { first: _, more: _ } => false
   }
 }
-
-// ── The credential is bound to one unit, and it is the one that dispatches no session ────────────
-//
-// THE DISCRIMINATOR IS THE PAIR, ASSERTED OVER THE SAME BYTES A DEPLOY INSTALLS. A witness that
-// only checked the publication unit HAS a credential would pass just as well with the belt unit
-// carrying one too, which is precisely the state this lane exists to end; a witness that only
-// checked the belt unit has none would pass with a helper that cannot authenticate at all.
 
 fn publication_unit_text() -> String {
   render(doc: emit_publication_service_unit_doc(spec: live_spec()), proto: live_deploy_protocol)
@@ -445,11 +348,6 @@ test fn no_deployed_unit_names_github_token() -> Bool {
   && !string_contains(s: serve_unit_text(), pattern: "GITHUB_TOKEN")
 }
 
-// THE PRINCIPAL IS THE BOUNDARY, so the unit that reads the credential must not run as the account
-// the belt and serve units run as. Asserted as a DIFFERENCE rather than against a literal name: the
-// account's host-local handle is an allocation (see DeploymentNames' header), and a witness pinning
-// the spelling would fail on any host that allocated a different one while saying nothing about the
-// property that matters.
 test fn the_publication_unit_runs_as_a_principal_the_service_units_do_not() -> Bool {
   let principal = live_spec().names.publication_principal as String
   let service_user = live_spec().service.service_user as String
@@ -459,18 +357,10 @@ test fn the_publication_unit_runs_as_a_principal_the_service_units_do_not() -> B
   && string_contains(s: serve_unit_text(), pattern: join(["User=", service_user], ""))
 }
 
-// THE HELPER IS HANDED ONE ARGUMENT AND NO SPAWN ROOT. The belt unit carries a spawn workdir
-// because a tick launches provider sessions; a publication unit that carried one would be a
-// credentialed process with a tree to act on, which is the shape the boundary refuses.
 test fn the_publication_unit_carries_no_spawn_environment() -> Bool {
   !string_contains(s: publication_unit_text(), pattern: "Environment=")
   && string_contains(s: publication_unit_text(), pattern: "--function publication_helper_run_once_cli")
 }
-
-// ── The two spool directories are addressed apart ────────────────────────────────────────────────
-//
-// A single directory could not carry the opposite permissions the boundary needs, so their
-// distinctness is a property the emitter and the reader must agree on rather than a detail.
 
 test fn a_request_and_its_answer_are_addressed_in_different_directories() -> Bool {
   spool_witness_dir(kind: SpoolPublication, instance_root: "/opt/gunbc", role: RolePending)
@@ -497,13 +387,6 @@ test fn the_publication_helper_is_triggered_by_a_path_unit_not_a_timer() -> Bool
     && !any(deployment_owned_steps(instance: srv1_live_dashboard_instance(), names: spec.names, holding: spec.role_singletons, lab_plan: spec.target.lab_plan), s => string_contains(s: s.path as String, pattern: "-publication.timer"))
 }
 
-// THE PATH UNIT BOUNDS ITS TRIGGER AND START RATES (restored from the deleted
-// test.claim.live_deploy.emit apply_retires_leftover_belt_and_publication_timers_and_installs_publication_path,
-// c11aa2317029, which carried the first three conjuncts beside its bash-text ones; StartLimitBurst is added as
-// the other half of StartLimitIntervalSec, which bounds nothing alone). The claim above reads only
-// DirectoryNotEmpty= and Unit=; at main head d2b027b5f41 deleting the TriggerLimitBurst line left it and every
-// other surviving claim green. A request directory that stays non-empty re-triggers the path unit on every
-// check, so without these limits a stuck spool is a start storm rather than a bounded, failed unit.
 test fn the_publication_path_unit_bounds_its_trigger_and_start_rates() -> Bool {
   let lines = systemd_unit_file_lines(file: live_deploy_publication_path_unit_file(spec: live_spec()))
   any(lines, l => starts_with(s: l, prefix: "TriggerLimitIntervalSec="))
@@ -525,8 +408,6 @@ test fn a_second_write_of_the_same_publication_request_key_is_refused_not_overwr
   })
 }
 
-// The fourth outcome of filesystem_create_new refuses: it is neither a created entry nor an occupied name, and its
-// observed kind and error are carried in the refusal.
 test fn an_unrecognized_create_failure_kind_is_refused_not_enqueued_nor_already_present() -> Bool {
   match publication_request_from_create(created: FilesystemCreateKindUnrecognized { path: "/spool/k.json", observed: "weird_kind", error: "boom" }) {
     RequestNotEnqueued { detail: d } => string_contains(s: d, pattern: "weird_kind") && string_contains(s: d, pattern: "boom")
@@ -541,8 +422,6 @@ fn spool_witness_dir(kind: SpoolKind, instance_root: String, role: SpoolRole) ->
   }
 }
 
-// THE ROLE THIS FILE'S CLAIMS ADDRESS IS DECLARED. spool_witness_dir answers a placeholder for an undeclared role, which no
-// line matches; this claim is where that cause is NAMED, so a RED reads "role undeclared" and not "line missing".
 test fn the_witnessed_spool_roles_are_declared_for_roadmap_publication_helper_witness() -> Bool {
   spool_role_path(store: spool_open(kind: SpoolPublication, instance_root: "/opt/gunbc"), role: RolePending) != Absent && spool_role_path(store: spool_open(kind: SpoolPublication, instance_root: "/opt/gunbc"), role: RoleRefused) != Absent
 }

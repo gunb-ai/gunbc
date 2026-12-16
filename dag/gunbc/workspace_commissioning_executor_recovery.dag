@@ -18,9 +18,6 @@ import gunbc.workspace_commissioning_start_observe {
 }
 import gunbc.runner.runner_microvm_slot_unit_identity { microvm_slot_unit_instance_name }
 
-// Recovery never authorizes a new StartUnit. A submission without a bound winner can still
-// have an outstanding start request, even when systemd currently reports inactive. That case
-// remains an explicit drainage obligation instead of being reclassified as an unused slot.
 type WorkspaceExecutorRecovery
   = WorkspaceExecutorResumeWait { invocation: NonEmptyStr }
   | WorkspaceExecutorResumeSettlement { invocation: NonEmptyStr }
@@ -47,9 +44,6 @@ fn workspace_executor_recovery_phase(record: WorkspaceExecutorRecord) -> Workspa
   } }
 }
 
-// The current helper must actually belong to the named executor. The original submitter stays
-// immutable in the journal; resuming settlement does not rewrite history or mint a start permit.
-// Readback/release recovery deliberately avoids inspecting a subsequently reused guest.
 fn workspace_executor_recover(slot: NonEmptyStr, executor: NonEmptyStr,
   plan: NonEmptyStr, bundle: NonEmptyStr) -> WorkspaceExecutorRecovery {
   match workspace_executor_actor_observe(slot: slot) {

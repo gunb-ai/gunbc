@@ -13,14 +13,6 @@ import gunbc.roadmap.roadmap_submission {
   submission_candidate_decision,
 }
 
-// SUBMISSION ≠ CHECKPOINT (docs/plans/harness-work-lifecycle.md rule 2). Both are commits the belt
-// makes over a dirty terminal worktree, but they answer different questions and the vocabulary keeps
-// them apart end to end: a CANDIDATE commit is the captured handoff -- created only when a fresh,
-// decodable submission declares it -- and only it may advance to authoritative verification; a
-// CHECKPOINT commit is preservation only, and its note says why no candidate was declared (no
-// artifact, an undecodable artifact, or a declaration already captured at an earlier head). The
-// purity boundary is unchanged from the pre-submission design: this module decides from values, the
-// belt performs every read and write.
 type BeltCommitDecision
   = CandidateCommitNeeded { message: NonEmptyStr, submission: WorkerSubmission, digest: String }
   | CheckpointCommitNeeded { message: NonEmptyStr, note: String }
@@ -30,12 +22,6 @@ fn belt_candidate_commit_message(node_id: String, attempt_key: String) -> NonEmp
   join(["dispatch candidate: ", node_id, " a", attempt_key], "") as NonEmptyStr
 }
 
-// THE INVERSE OF THE CANDIDATE MESSAGE, beside its one producer: the attempt a candidate commit was
-// captured from, read back from the message belt_candidate_commit_message wrote. Absent for any
-// message that producer could not have written -- a caller treats that as underivable, never as
-// "no attempt". A commit's BASE is typed since the BaseAdvance follow-up (its parent's intake
-// record, gunbc.scm.intake); its capturing ATTEMPT is not, so this producer's format remains the only
-// record of it, read only here and only for a line that predates the typed base record.
 type CandidateCommitSubject {
   node_id: String
   attempt_key: String
@@ -99,10 +85,6 @@ fn belt_commit_decision_for_terminal(
   }
 }
 
-// THE CAPTURE CORE ACTS ON THE SAME "WORKER ENDED" READING THE OBLIGATION PASS OWES CAPTURE ON
-// (gunbc.roadmap.roadmap_belt_obligation belt_worker_ended): a terminal provider, or a run known gone with no
-// recovery record holding its session open. Reading the provider alone here would run an owed capture and record
-// nothing, so the commit step would settle a gone worker's head without ever committing its work.
 fn belt_commit_decision(provider: ProviderExecutionState, run_gone_session_ended: Bool, node_id: String, attempt_key: String, entries_nul: String, submission: SubmissionObservation, captures: List<SubmissionCapture>) -> BeltCommitDecision {
   if belt_worker_ended(provider: provider, run_gone_session_ended: run_gone_session_ended) {
     belt_commit_decision_for_terminal(node_id: node_id, attempt_key: attempt_key, entries_nul: entries_nul, submission: submission, captures: captures)

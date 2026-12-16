@@ -175,12 +175,6 @@ type TerminalStampMode
   | StampBinding { binding: Symbol }
   | StampLexeme
 
-// A LITERAL TERMINAL MATCHES ONE EXACT WORD OF A TOKEN CLASS -- `service` as an ident, not every
-// ident. It is a MATCH constraint, not a stamp: the node it captures publishes the token CLASS
-// exactly as a `StampClass` terminal does, and never its own text as atom identity (that is
-// `StampLexeme`, a different fact). It exists so a marker word can be a grammar row without being
-// minted as a keyword token class: a keyword class taxes every identifier the lexer reads and
-// every name slot the grammar offers, while a literal terminal costs only where it is authored.
 type GrammarExpr
   = Terminal { token_class: Symbol, stamp: TerminalStampMode }
   | LiteralTerminal { token_class: Symbol, lexeme: Symbol }
@@ -195,25 +189,6 @@ type GrammarExpr
   | NotPredicate { element: GrammarExpr }
   | InfixTable { operand: GrammarExpr, continuation_guard: GrammarExpr, operators: List<InfixOperatorRow> }
 
-// AN OPERATOR TABLE, READ BY PRECEDENCE CLIMBING: ONE TREE NODE PER OPERATOR APPLICATION.
-// `InfixTable { operand, continuation_guard, operators }` matches an operand followed by any number
-// of `operator operand` continuations, and states WHICH operands each operator binds by the rows'
-// binding powers rather than by nesting one grammar level per precedence. A tower of levels --
-// `level = sequence(next_level, repeat(sequence(op, next_level)))`, once per precedence -- states
-// the same language, but every operand then walks every level and the parse stamps an empty
-// continuation at each, so the tree carries one node per LEVEL per operand that no reader wants and
-// the lowering had to strip again. Here an operand
-// with no operator after it is captured as itself, and each operator consumed is ONE application
-// node with three projections (grammar_infix_left / _operator / _right).
-//
-// The rows are an index, never an ordered alternative: each row names ONE token class, and grammar
-// validation refuses a table that names a class twice (v2.compiler.parse
-// grammar_infix_tables_well_formed), so selecting a row is a lookup and no choice exists to overlap.
-// `continuation_guard` is a zero-width predicate run at every continuation point before the
-// operator is read -- the place a layout refusal such as the dag newline-minus guard stands.
-// A higher binding_power binds tighter. InfixLeft folds `a - b - c` as `(a - b) - c`;
-// InfixNonAssociative refuses a second operator of the same binding power
-// (NonAssociativeOperatorChain), so `a < b < c` is describable source no accepted tree contains.
 type InfixAssociativity = InfixLeft | InfixNonAssociative
 
 type InfixOperatorRow {
@@ -245,12 +220,9 @@ fn grammar_infix_row_lookup(rows: List<InfixOperatorRow>, token_class: Symbol) -
   }
 }
 
-// Projectors at a typed parameter (gunbc.recurring_failure_mode.list_head_bound_record_element_stays_t).
 fn grammar_infix_row_class(row: InfixOperatorRow) -> Symbol { row.token_class }
 fn grammar_infix_row_binding_power(row: InfixOperatorRow) -> Int { row.binding_power }
 
-// The minimum binding power an operand on each side of an application of `row` must carry: a
-// left-associative left operand may repeat the row's own power, nothing else may.
 fn grammar_infix_left_min_power(row: InfixOperatorRow) -> Int {
   match row.associativity {
     InfixLeft => row.binding_power
@@ -278,12 +250,6 @@ fn grammar_infix_operator_choice(rows: List<InfixOperatorRow>) -> std.optional.O
   }
 }
 
-// THE STRING LANGUAGE A TABLE ACCEPTS, AS AN ORDINARY EXPRESSION, for the analyses that read only
-// the language and never the tree: nullability, FIRST and k-token lookahead. Precedence decides
-// which operands an operator binds, never which token strings are admitted, so the language is
-// `operand (guard operator operand)*` -- an over-approximation by exactly the non-associative chains
-// the table refuses, which is the conservative side for an overlap proof. It is DERIVED from the
-// table and never parsed, emitted or stamped: the tree contract is the table's own.
 fn grammar_infix_table_language(
   operand: GrammarExpr,
   continuation_guard: GrammarExpr,
@@ -304,58 +270,18 @@ fn grammar_infix_table_language(
   }
 }
 
-// A PRODUCTION WHOSE MATCH IS A REFUSAL. `RefuseOnMatch { element, reason }` parses `element` and,
-// where it MATCHES, refuses the whole parse with `reason`, located at the first token of the match:
-// the refusal is not a failed alternative that ordered choice may backtrack past, it stops the
-// parse. Where `element` does not match, it fails like any alternative. It exists for source the
-// seed refuses although some other reading would succeed -- the success is the defect -- so a
-// relabel (`Expect`) cannot express it. Emit never selects it: it derives no tree.
 fn grammar_expr_refuse_on_match(element: GrammarExpr, reason: ParseRefusalReason) -> GrammarExpr {
   RefuseOnMatch { element: element, reason: reason }
 }
 
-// A LAYOUT-CONDITIONED MATCH. `AfterLineBreak { element }` matches what `element` matches only when
-// the source holds a line break between the token before the match and its first token
-// (v2.std.compilers.lexing token_stream_line_break_before); otherwise it fails. On a stream that
-// carries no source the question has no answer, and the parse refuses with
-// LayoutUnknownWithoutSource rather than assuming one line.
 fn grammar_expr_after_line_break(element: GrammarExpr) -> GrammarExpr {
   AfterLineBreak { element: element }
 }
 
-// AN EXPECTATION IS A LABEL, NEVER A CUT. `Expect { element, reason }` matches exactly what
-// `element` matches and captures exactly what it captures, in every direction: ingest, emit and
-// coercion read it as `element`. The one thing it adds is located refusal vocabulary: when
-// `element` fails AT THE FURTHEST POSITION the parse reached, the refusal names `reason` at the
-// token before `element` began, rather than collapsing into the generic leftover-token reason.
-// Ordered choice and backtracking are untouched, so wrapping any row in `Expect` changes no
-// accepted tree. `reason` is not free text: it is a variant of the parse stage's closed
-// `v2.std.parse_refusal_reason` `ParseRefusalReason`, so an unknown reason cannot be written.
-// THE PEG NOT-PREDICATE `!e` (Ford, "Parsing Expression Grammars: A Recognition-Based Syntactic
-// Foundation", POPL 2004, section 3.1). `NotPredicate { element }` succeeds WITHOUT CONSUMING INPUT
-// exactly where `element` fails at that position, and fails where it matches. It derives no tree:
-// standing alone it captures the empty capture, and as one side of a Sequence it captures nothing,
-// so the sequence captures its other side (v2.compiler.parse parse_expr_sequence and
-// grammar_emit_sequence read that one rule in both directions). Backward it emits no terminal and
-// refuses nothing. The and-predicate `&e` is NOT a second variant: Ford derives it as `!!e`, and
-// `NotPredicate { element: NotPredicate { element: e } }` is exactly that.
 fn grammar_expr_not_predicate(element: GrammarExpr) -> GrammarExpr {
   NotPredicate { element: element }
 }
 
-// POSITIVE LOOKAHEAD (`e / e` in Ford's notation, the dual of not_predicate, derived as `!!e`
-// exactly as the comment above prescribes -- two NotPredicate nodes, named here so the site
-// reads as intent). `and_predicate(e)` succeeds exactly when `e` would succeed and consumes
-// nothing either way: v2.compiler.parse parse_expr_not_predicate returns Accepted with the
-// token stream unchanged on both arms, so the double inversion lands accept-on-accept and
-// reject-on-reject without touching input. The probe runs under the FIRST gate of `e`'s own
-// element, so a token that can never start `e` rejects the peek outright.
-// WHERE THE GRAMMAR MUST ADMIT a subproduction only when what FOLLOWS it continues a larger
-// shape, this is the node: dag_grammar_condition_ident_suffix_expr admits a record at a condition
-// head only when its residue continues with a head the ordinary chain actually takes (block
-// brace, infix rows, postfix suffix heads; the `-` and `[` heads carry the newline guards,
-// #12817), never when a new statement begins after it -- the seed's condition separation
-// (v1 02_parse parse_expr_bp_no_brace), realized in the grammar instead of a parser retry.
 fn grammar_expr_and_predicate(element: GrammarExpr) -> GrammarExpr {
   grammar_expr_not_predicate(element: grammar_expr_not_predicate(element: element))
 }
@@ -463,25 +389,6 @@ type GrammarProduction {
   emitted: Node
 }
 
-// SYNC TOKENS ARE AN ENUMERATION, NOT A PREDICATE.
-//
-// A grammar's error-recovery sync tokens are finite and known at authoring time — every producer in
-// the corpus writes either an empty set or a literal list of keyword classes. Carrying them as
-// `Set<Symbol>` made them a POINTWISE-POWER characteristic function (`std.types` grounds
-// `Set<element> = PointwisePower<element>`), which is the right grounding for a predicate and the
-// wrong carrier for six literal keywords: a characteristic function cannot be enumerated, so the
-// whole grammar value became unhashable through this one field.
-//
-// That was not a theoretical loss. `prepare_grammar` is memoized cross-claim on
-// (declaration identity, content hash of the grammar), and the interpreter's content-hash walk
-// BAILS on a closure — so the memo could never form its key, never store, and never hit, for every
-// language in the corpus and not only `.dag`. The measured consequence was a full ~12s grammar
-// preparation on every parse, including of an empty module.
-//
-// The field is therefore the enumeration it always was; what changed is that this field stopped
-// borrowing a power-set to carry a list. The sibling fields beside it went the other way: they are
-// predicates and now say so, carrying `PointwisePower<FormalNonterminal>` and
-// `PointwisePower<FormalTerminal>` under their own name rather than under `Set`.
 type GrammarRoot {
   start: Symbol
   productions: List<GrammarProduction>
@@ -594,12 +501,6 @@ fn grammar_formal_nonterminal_occurrence(identity: Symbol) -> FormalGrammarSymbo
   }
 }
 
-// A NONTERMINAL OCCURRENCE WHOSE EMISSION IS NESTED ONE LEVEL, BY `unit`. Nesting is a fact about
-// this occurrence in this production (a right-recursive list's own tail occurrence is not nested
-// again), so it lives on the occurrence, and the serializer wraps exactly this child's tokens in one
-// std.layout nest: an unbalanced block has no constructor. `unit` is a symbol the target spells
-// (its binding_spellings), so the grammar says THAT the child nests and the target says by how much.
-// Matching, slot counting and ingest read it as the plain nonterminal occurrence it is.
 fn grammar_formal_nested_occurrence(identity: Symbol, unit: Symbol) -> FormalGrammarSymbol {
   FormalNestedNonterminalOccurrence {
     nonterminal: FormalNonterminal { identity: identity },
@@ -1210,8 +1111,6 @@ fn grammar_concrete_bound_token_node(token_class: Symbol, binding: Symbol) -> No
   )
 }
 
-// ONE ITEM IN A RELATION ROW'S TOKEN LIST FOR A NESTED OCCURRENCE: the child's own token edges,
-// kept together under the unit that nests them, so the serializer can wrap exactly this span.
 fn grammar_nested_block_edge(unit: Symbol, edges: List<Edge>) -> Edge {
   Edge {
     label: Positional,
@@ -1467,14 +1366,6 @@ fn grammar_relation_emitted_conj_slot_missing_diagnostic(emitted: Node) -> Diagn
   }
 }
 
-// THE SLOT A RHS SYMBOL CONSUMES IS THE NEXT ONE, SO IT IS READ OFF A CURSOR, NOT LOOKED UP BY
-// POSITION. Both folds below consume a conj node's positional children strictly left to right, one
-// per bound terminal or nonterminal. Reading slot i with list_nth walked the whole list for every
-// slot, so matching or deriving one row of N bound tokens cost O(N^2) -- which is what made a long
-// row (an N-item orchestration sequence) cost more than the N-1 three-token rows it replaces. The
-// cursors carry the unconsumed children and their resolutions, which are the same list in the same
-// order (EmittedProductionResolution slots), and advance together with the index; the index stays
-// because the end-of-row check compares it with the child count.
 fn formal_conj_child_atom_head(rest: List<Node>, emitted: Node) -> Witness<Node> {
   match list_head(xs: rest) {
     Present { value: slot_child } =>
@@ -1512,26 +1403,12 @@ fn emitted_rhs_match_advanced(
   }
 }
 
-// ONE BACKWARD READING PER EMITTED NODE, CARRIED. Selecting a production for an emitted node
-// asks, for every candidate, whether its rhs matches the node -- and a nonterminal slot in that
-// rhs asks the same question of the slot's child. Asked as a recursion from the root, the answer
-// for a child was re-derived once per candidate at every ancestor, and again when the token edges
-// were derived after selection: exponential in depth, and only a result memo could make it look
-// linear. std.materialization_ladder rule 1 names that AuthoredDuplication and prescribes Share:
-// the reading is computed ONCE per node, bottom-up, and every consumer -- the unique-match
-// selection, the per-lhs exact selection, the token-edge derivation -- reads the carried
-// resolution instead of re-matching. `matched` is exactly the set the old
-// formal_production_matches_emitted_child accepted for this node; `slots` are the conj
-// positional children's resolutions in order (Empty for a non-conj node), so the slot a rhs
-// symbol consumes is the same node the old recursion consumed.
 type EmittedProductionResolution {
   emitted: Node
   matched: List<FormalProduction>
   slots: List<EmittedProductionResolution>
 }
 
-// The nonterminal arm of formal_production_rhs_matches_emitted_conj_step, shared by the plain and
-// the nested occurrence (nesting does not change what matches).
 fn formal_production_rhs_matches_nonterminal_step(
   index: Int,
   children_rest: List<Node>,
@@ -1615,8 +1492,6 @@ fn formal_production_rhs_matches_emitted_conj(
   }
 }
 
-// `children` and `child_count` are the node's positional children and their count, read ONCE
-// per node by the resolver and handed to every candidate, rather than re-read per candidate.
 fn formal_production_rhs_matches_emitted_conj_conj(
   production: FormalProduction,
   resolution: EmittedProductionResolution,
@@ -1640,7 +1515,6 @@ fn formal_production_rhs_matches_emitted_conj_conj(
   }
 }
 
-// Whether a production's rhs matches the resolved node: the root criterion, independent of lhs.
 fn formal_production_matches_resolution(
   production: FormalProduction,
   resolution: EmittedProductionResolution,
@@ -1686,12 +1560,6 @@ fn emitted_shape_supported_for_lhs_exact(child: Node) -> Bool {
   }
 }
 
-// WHICH PRODUCTIONS A NODE IS ASKED ABOUT, CARRIED DOWN; WHICH MATCH, CARRIED UP. A node is only
-// ever asked for the left-hand sides its parents' candidates place at its slot, so the resolver
-// takes that set (`asked`) and matches only the productions with those lhs -- the same
-// population the old recursion explored, once per node instead of once per candidate at every
-// ancestor. Each child's asked set is the union, over this node's candidates, of the nonterminal
-// each candidate places at that child's slot index; the child is resolved once against it.
 fn formal_symbol_list_contains(xs: List<Symbol>, wanted: Symbol) -> Bool {
   fold_list(xs: xs, empty: false, cons: fn(acc, x) { acc || x == wanted })
 }
@@ -1700,15 +1568,6 @@ fn formal_symbol_list_insert(xs: List<Symbol>, item: Symbol) -> List<Symbol> {
   if formal_symbol_list_contains(xs: xs, wanted: item) { xs } else { list_snoc_item(xs: xs, item: item) }
 }
 
-// The nonterminal a production places at emitted slot `slot`, if any: terminals with a binding
-// and nonterminals each occupy one slot, unbound terminals none -- the same counting as
-// formal_production_emitted_slot_count and the rhs match.
-// WHAT EACH BOUND SLOT OF A PRODUCTION ASKS FOR, IN SLOT ORDER, READ ONCE PER PRODUCTION. A bound
-// terminal occupies a slot and asks nothing of it; a nonterminal occupies one and asks for its lhs.
-// The slot resolver below walks these sequences in step with the node's children. Asking "what
-// does slot i want" by rescanning the rhs from the start for every i made resolving one node of N
-// slots O(N^2) -- the term under every long grammar row (an N-item orchestration sequence
-// measured superlinear through it).
 fn formal_production_slot_nonterminals(production: FormalProduction) -> List<std.optional.Optional<Symbol>> {
   fold_list(
     xs: production.rhs,
@@ -1729,7 +1588,6 @@ fn formal_production_slot_nonterminals(production: FormalProduction) -> List<std
   )
 }
 
-// The lhs set the current slot is asked for: each candidate's next slot entry, in candidate order.
 fn formal_slot_cursor_heads_asked(cursors: List<List<std.optional.Optional<Symbol>>>) -> List<Symbol> {
   fold_list(
     xs: cursors,
@@ -1757,19 +1615,6 @@ type SlotResolutionScan {
   slots: List<EmittedProductionResolution>
 }
 
-// THE PRODUCTIONS PARTITIONED BY LEFT-HAND SIDE AND LEADING TAG, derived once from the rows being
-// resolved. Which productions a node can match depends on the asked lhs set and, for a production
-// whose first symbol is a terminal bound to one exact binding (a kind tag, the
-// v2.extdeps.languages.bash_command_fold precedent), on whether the node's first positional child is
-// that atom. Filtering every production at every node (the former formal_productions_asked) and then
-// testing every candidate recomputed that fact per node. The index answers it by lookup:
-//   untagged  -- the lhs's productions with no leading exact-binding terminal, tested at every node;
-//   tagged    -- by leading binding, only the bucket the node's own first atom names.
-// A node whose tag names no bucket has no tagged candidate: that is the answer, not a miss that
-// widens to the whole lhs (a tagged production cannot match a node not led by its tag). Candidate
-// order carries no meaning -- both readers of a resolution's matched set
-// (resolution_production_for_lhs_exact, resolution_unique_emitted_match) decide none/one/many --
-// so the buckets are concatenated, never merged.
 type FormalLhsBuckets {
   untagged: List<FormalProduction>
   tagged: Map<Symbol, List<FormalProduction>>
@@ -1836,11 +1681,6 @@ fn formal_production_index(productions: List<FormalProduction>) -> FormalProduct
   }
 }
 
-// THE KEY A NODE IS LOOKED UP BY, from its emitted shape, matching what the matcher accepts: a bare
-// Atom is its own key (a singleton exact-bound production matches an Atom whose identity is the
-// binding, formal_production_rhs_singleton_binding); a Conj is keyed by its first positional atom (a
-// leading exact-bound terminal takes slot 0); any other shape has no key and is offered the untagged
-// rows only. `children` is the node's positional reading, shared with the resolution that reads it.
 fn formal_emitted_index_key(emitted: Node, children: List<Node>) -> Symbol? {
   match emitted.kind {
     TypeNode { connective: Atom { identity: id } } => optional_present(value: id)
@@ -1856,8 +1696,6 @@ fn formal_emitted_index_key(emitted: Node, children: List<Node>) -> Symbol? {
   }
 }
 
-// The productions a node can match: for each asked lhs, its untagged bucket and the bucket the node's
-// key names.
 fn formal_productions_asked_indexed(index: FormalProductionIndex, asked: List<Symbol>, emitted: Node, children: List<Node>) -> List<FormalProduction> {
   let tag = formal_emitted_index_key(emitted: emitted, children: children)
   fold_list(
@@ -1933,8 +1771,6 @@ fn resolve_emitted_productions_matched_step(
   }
 }
 
-// The one pass: candidates by asked lhs, children resolved once against what those candidates
-// ask of them, then this node's matched set over the carried slots.
 fn resolve_emitted_productions_asked(
   productions: List<FormalProduction>,
   asked: List<Symbol>,
@@ -1983,7 +1819,6 @@ fn formal_productions_all_lhs(productions: List<FormalProduction>) -> List<Symbo
   )
 }
 
-// Asked about every lhs: the root selection over all productions.
 fn resolve_emitted_productions(
   productions: List<FormalProduction>,
   emitted: Node
@@ -2016,8 +1851,6 @@ fn lhs_exact_production_match_fold_step(
   }
 }
 
-// The per-lhs exact selection over a carried resolution: among the productions whose rhs matched
-// the node, the one with this lhs and this slot count -- none, one, or many, each its own refusal.
 fn resolution_production_for_lhs_exact(
   resolution: EmittedProductionResolution,
   lhs: Symbol
@@ -2059,7 +1892,6 @@ fn resolution_production_for_lhs_exact(
   }
 }
 
-// The unique match over ALL productions for a resolved node: the root's selection.
 fn resolution_unique_emitted_match(
   resolution: EmittedProductionResolution
 ) -> Witness<FormalProduction> {
@@ -2104,8 +1936,6 @@ fn resolution_unique_emitted_match(
   }
 }
 
-// One candidate against one child, by lhs, slot count and rhs -- the same three facts the
-// per-lhs selection folds, read for a single production.
 fn formal_production_matches_lhs_exact_child(
   productions: List<FormalProduction>,
   lhs: Symbol,
@@ -2131,9 +1961,6 @@ fn formal_production_matches_lhs_exact_child(
   }
 }
 
-// The entry every language module calls. It resolves the child once and selects; a caller that
-// then derives the row resolves once more inside derive_grammar_relation_row_node, so the whole
-// cost of a row is two linear passes over the emitted tree rather than a recursion per candidate.
 fn formal_production_for_lhs_exact(
   productions: List<FormalProduction>,
   lhs: Symbol,
@@ -2145,12 +1972,6 @@ fn formal_production_for_lhs_exact(
   )
 }
 
-// SELECT AND DERIVE FROM ONE RESOLUTION. The row for `lhs` over `emitted` needs the node resolved
-// once: that resolution selects the production (resolution_production_for_lhs_exact) and carries the
-// slots derivation reads. Selecting with formal_production_for_lhs_exact and then deriving with
-// derive_grammar_relation_row_node resolved the same program twice -- one demand, two productions of
-// its answer (gunbc.design_argument::minimize_redundancy). derive_grammar_relation_row_node stays for a production chosen by its
-// caller rather than selected here.
 fn derive_grammar_relation_row_for_lhs(
   productions: List<FormalProduction>,
   lhs: Symbol,
@@ -2183,8 +2004,6 @@ fn emitted_node_slot_count(emitted: Node) -> Int {
   }
 }
 
-// The nonterminal arm of derive_grammar_relation_token_edges_recursive_step: the child's token edges
-// spliced after `edges`. A nested occurrence calls it with no prior edges and wraps the result.
 fn derive_grammar_relation_nonterminal_step(
   edges: List<Edge>,
   conj_index: Int,
@@ -2537,8 +2356,6 @@ fn grammar_infix_associativity_symbol(associativity: InfixAssociativity) -> Symb
   }
 }
 
-// The rows as a right-folded spine, as a repeat's capture is: a Conj's labels are unique, so a list
-// cannot be one Conj with a repeated label.
 fn grammar_infix_rows_node(rows: List<InfixOperatorRow>) -> Node {
   match rows {
     Empty => grammar_expr_node(children: [])
@@ -2664,10 +2481,6 @@ fn grammar_node_insert_atom_identities(m: Map<Symbol, Bool>, n: Node) -> Map<Sym
   )
 }
 
-// The carried set is the atom set of grammar_to_node, read off that projection rather than
-// re-derived per GrammarExpr arm, so the two cannot disagree. The walk threads one Map through
-// the tree instead of using fold_node: fold_node returns a value per subtree, and std.collection
-// has no Map union to join sibling results.
 fn grammar_carried_symbol_map(grammar: ParseGrammar) -> Map<Symbol, Bool> {
   grammar_node_insert_atom_identities(m: empty_map(), n: grammar_to_node(grammar: grammar))
 }
@@ -2757,8 +2570,6 @@ fn concrete_syntax_fixed_token_matches_terminal(
   }
 }
 
-// The nonterminal arm of rebuild_emitted_rhs_walk_step, shared by the plain and the nested
-// occurrence (nesting is layout; the token spine carries none).
 fn rebuild_emitted_rhs_nonterminal_step(
   children: List<Node>,
   token_index: Int,
@@ -3428,33 +3239,11 @@ fn grammar_relation_row_forward_production_selection_otherwise(surface_identity:
   )
 }
 
-// ONE GRAMMAR, READ BACKWARD (docs/plans/dag-emit-one-grammar-backward.md). Emit's subject is the
-// PARSE TREE: the production-stamped surface Node that v2.compiler.parse builds. It is never the
-// core Node that body lowering produces from it; emitting a lowered or constructed program needs
-// that lowering's own inverse, which is a separate authority (the declared frontier in the plan).
-//
-// THE PRODUCTION IS READ OFF THE STAMP, NOT GUESSED FROM A SHAPE. Every production capture is the
-// Conj that v2.compiler.parse parse_wrap_production_captured mints, carrying the production's
-// `emitted` identity, so selection is one lookup in an index keyed by that identity. Inside a
-// production, the walk inverts each GrammarExpr arm exactly as its parse arm built it. A terminal's
-// token class is the GRAMMAR POSITION's, never the atom's: a StampLexeme atom carries the interned
-// lexeme, from which no class can be read back, and the grammar already holds the class there.
-//
-// The walk yields terminals, never text. Spelling them is the language's fact (its lex rules and its
-// value-carrying literal rows), so this fold stays generic over every grammar in the corpus.
-//
-// A LINE BREAK IS LAYOUT THE GRAMMAR REQUIRES, not a token: `AfterLineBreak` matches only where the
-// source breaks the line before its element, so emit must break the line there or re-ingest would
-// read a different tree. It is the one layout fact the walk yields; every other separator is the
-// language's choice.
 type GrammarEmitTerminal
   = GrammarEmitClassTerminal { token_class: Symbol, captured: Node }
   | GrammarEmitLexemeTerminal { token_class: Symbol, lexeme: Symbol }
   | GrammarEmitLineBreak
 
-// Ordered choice backtracks only over an ARM THAT DOES NOT FIT. A stamp naming no production at all
-// fits no arm, so it is refused outright rather than retried, and the refusal keeps its own locus
-// instead of being replaced by the last arm's.
 type GrammarEmitWalk
   = GrammarEmitWalked { terminals: List<GrammarEmitTerminal> }
   | GrammarEmitArmMismatch { diagnostic: Diagnostic }
@@ -3495,8 +3284,6 @@ fn grammar_emit_index_insert(acc: Outcome<GrammarEmitIndex>, production: Grammar
   )
 }
 
-// The index is built once per grammar, and refuses a grammar in which two productions share one
-// emitted identity: backward selection would then be ambiguous for every tree either one stamped.
 fn grammar_emit_index(root: GrammarRoot) -> Outcome<GrammarEmitIndex> {
   fold(
     root.productions,
@@ -3505,9 +3292,6 @@ fn grammar_emit_index(root: GrammarRoot) -> Outcome<GrammarEmitIndex> {
   )
 }
 
-// A DUPLICATED PROJECTION EDGE IS A MALFORMED TREE, NOT AN ARM THAT DOES NOT FIT. Parse mints each
-// projection edge once, so two of one name refuse outright: treating them as missing would let
-// ordered choice try the next arm and emit through a production the tree never named (gunbc.design_argument::fail_closed).
 fn grammar_emit_projection_ambiguous(at: Node) -> GrammarEmitWalk {
   GrammarEmitRefused { diagnostic: grammar_emit_diagnostic(reason: ^grammar_emit_projection_ambiguous, at: at) }
 }
@@ -3528,10 +3312,6 @@ fn grammar_emit_concat(left: List<GrammarEmitTerminal>, right: GrammarEmitWalk) 
   }
 }
 
-// A StampLexeme position reads a childless atom as its lexeme FIRST, so an identifier whose spelling
-// happens to equal a token-class symbol is still that identifier. A decoded literal (int, string,
-// float) carries its class atom with a payload, whatever the position's stamp, exactly as
-// v2.compiler.parse parse_expr_terminal builds it.
 fn grammar_emit_terminal(token_class: Symbol, stamp: TerminalStampMode, node: Node) -> GrammarEmitWalk {
   match node_atom_identity_optional(node: node) {
     Absent => grammar_emit_mismatch(reason: ^grammar_emit_terminal_not_atom, at: node)
@@ -3573,8 +3353,6 @@ fn grammar_emit_literal_terminal(token_class: Symbol, lexeme: Symbol, node: Node
   }
 }
 
-// A predicate side of a sequence captured nothing (grammar_expr_not_predicate), so the whole node is
-// the other side's capture.
 fn grammar_emit_sequence(index: GrammarEmitIndex, left: GrammarExpr, right: GrammarExpr, node: Node) -> GrammarEmitWalk {
   match left {
     NotPredicate { element: _ } => grammar_emit_expr(index: index, expr: right, node: node)
@@ -3605,8 +3383,6 @@ fn grammar_emit_sequence_pair(index: GrammarEmitIndex, left: GrammarExpr, right:
   }
 }
 
-// The inverse of v2.compiler.parse parse_repeat_captured_node: a right-folded left/right spine that
-// ends in the empty Conj.
 fn grammar_emit_repeat(index: GrammarEmitIndex, element: GrammarExpr, node: Node) -> GrammarEmitWalk {
   if grammar_emit_is_empty_conj(node: node) {
     GrammarEmitWalked { terminals: [] }
@@ -3649,13 +3425,6 @@ fn grammar_emit_expr(index: GrammarEmitIndex, expr: GrammarExpr, node: Node) -> 
   }
 }
 
-// THE INVERSE OF v2.compiler.parse parse_expr_infix_table. A node carrying the operator projection is
-// one application: its left side, the operator's terminal, its right side. Any other node is an
-// operand. An application whose operator no row names, or whose binding power is below what its
-// position admits -- `a - (b - c)` stamped without its parentheses, or a non-associative operator
-// directly under another of the same power -- REFUSES: emitting it would write text that reads back
-// as a different tree, and a parse tree never needs a parenthesis inserted, because a grouping is an
-// operand of its own. The continuation guard is a predicate, so it emits nothing.
 fn grammar_emit_infix(
   index: GrammarEmitIndex,
   operand: GrammarExpr,
@@ -3712,9 +3481,6 @@ fn grammar_emit_infix_application(
   }
 }
 
-// A REFUSAL ROW DERIVES NO TREE (`RefuseOnMatch`), so backward it is an arm that never fits. A
-// line-break row yields the break before its element's tokens; an element that matched no token
-// needs no break.
 fn grammar_emit_after_line_break(index: GrammarEmitIndex, element: GrammarExpr, node: Node) -> GrammarEmitWalk {
   match grammar_emit_expr(index: index, expr: element, node: node) {
     GrammarEmitWalked { terminals: ts } =>
@@ -3728,8 +3494,6 @@ fn grammar_emit_after_line_break(index: GrammarEmitIndex, element: GrammarExpr, 
   }
 }
 
-// A capture with no stamp does not fit a nonterminal position, and if no arm around it fits either,
-// that refusal is what reaches the caller: emit never infers a production from a shape.
 fn grammar_emit_production_capture(index: GrammarEmitIndex, expected: Symbol, node: Node) -> GrammarEmitWalk {
   match named_child_lookup(root: node, name: ^grammar_production_identity_node_projection) {
     NamedChildMissing => grammar_emit_mismatch(reason: ^grammar_emit_production_stamp_absent, at: node)
@@ -3756,7 +3520,6 @@ fn grammar_emit_production_capture(index: GrammarEmitIndex, expected: Symbol, no
   }
 }
 
-// THE ENTRY: a whole parse tree, rooted at the grammar's start production, to its terminal spine.
 fn grammar_emit_parse_tree(root: GrammarRoot, tree: ParseTree) -> Outcome<List<GrammarEmitTerminal>> {
   bind_outcome(
     o: grammar_emit_index(root: root),
@@ -3770,10 +3533,6 @@ fn grammar_emit_parse_tree(root: GrammarRoot, tree: ParseTree) -> Outcome<List<G
   )
 }
 
-// THE PRODUCTION A PARSED NODE IS, read off its production-identity edge (the node
-// v2.compiler.parse parse_wrap_production_captured builds); Absent for any node that is not a
-// production wrapper. Shared by the .dag language's surface readers and the parser's annotation
-// region roster, which both key on "is this a production".
 fn parse_production_emitted_identity_optional(node: Node) -> std.optional.Optional<Symbol> {
   match named_child_lookup(root: node, name: ^grammar_production_identity_node_projection) {
     NamedChildFound { target: id_node } => node_atom_identity_optional(node: id_node)

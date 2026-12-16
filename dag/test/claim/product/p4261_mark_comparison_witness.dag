@@ -44,8 +44,6 @@ import product.p4261.e1_b { p4261_e1_layout }
 import product.p4261.e1_board_sightings { e1_board_sightings }
 import product.p4261.e1_design { e1_component }
 
-// ─── THE REAL BOARD'S READINGS (the inhabitance route) ───────────────────────────────────────────
-
 fn e1_entry(designator: NonEmptyStr) -> ComponentIdentification? {
   match first_where(xs: p4261_e1_layout.components, keep: c => c.component.local_identity == designator) {
     Absent => Absent
@@ -61,8 +59,6 @@ fn reading_of(i: ComponentIdentification) -> MarkingReading? {
   }
 }
 
-// A reading with the supplied glyph text and the real reading's evidence, so a supplied value differs from
-// the real one in the glyphs alone.
 fn with_text(real: MarkingReading, text: NonEmptyStr) -> MarkingReading {
   MarkingReading {
     content: Transcribed { leading: [], first: GlyphSpan { preceded_by: "", span: text, sighting: Absent }, rest: [], followed_by: "" },
@@ -130,42 +126,33 @@ fn fixed(t: NonEmptyStr) -> MarkLine {
   MarkLine { segments: [FixedGlyphs { text: t }] }
 }
 
-// ─── CONTROLS ────────────────────────────────────────────────────────────────────────────────────
-
-// Known answer 1 (supplied value, real row): the MPQ8633A mark with its variable fields filled.
 test fn mark_1_a_filled_complete_mark_matches() -> Bool {
   is_matches(c: supplied_against_mpq(text: "MPPO / 8633 / A987 / E"))
 }
 
-// Known answer 2: the same reading with one fixed glyph changed differs.
 test fn mark_2_one_changed_fixed_glyph_differs() -> Bool {
   is_differs(c: supplied_against_mpq(text: "MPPO / 8634 / A987 / E"))
 }
 
-// '?' at a fixed position is silence: undecidable, not a difference; a '?' beside a real difference stays Differs.
 test fn mark_3_an_unread_fixed_glyph_is_undecidable_and_never_hides_a_difference() -> Bool {
   is_unread_undecidable(c: supplied_against_mpq(text: "MPPO / 86?3 / A987 / E"))
     && is_differs(c: supplied_against_mpq(text: "MPPO / 86?4 / A987 / E"))
 }
 
-// A '?' inside a variable field is just a value of that field.
 test fn mark_4_an_unread_glyph_in_a_variable_field_still_matches() -> Bool {
   is_matches(c: supplied_against_mpq(text: "MP?? / 8633 / A9?7 / E"))
 }
 
-// Q5: fewer lines than a Complete mark is silence (Undecidable); more is a Differs.
 test fn mark_5_line_count_by_direction() -> Bool {
   is_fewer_undecidable(c: supplied_against_mpq(text: "MPPO / 8633"))
     && is_differs(c: supplied_against_mpq(text: "MPPO / 8633 / A987 / E / X"))
 }
 
-// A stated width is enforced: LLL is 3 wide, so 2 or 4 glyphs differ.
 test fn mark_6_a_stated_width_is_enforced() -> Bool {
   is_differs(c: supplied_against_mpq(text: "MPPO / 8633 / A98 / E"))
     && is_differs(c: supplied_against_mpq(text: "MPPO / 8633 / A9876 / E"))
 }
 
-// An ambiguous split (two ways to place the middle fixed run) still matches; no split at all differs.
 test fn mark_7_unstated_widths_backtrack_and_terminate() -> Bool {
   let two_splits = MarkStructured {
     lines: [MarkLine { segments: [FixedGlyphs { text: "A" }, VariableField { legend: "x", width: Absent }, FixedGlyphs { text: "A" }, VariableField { legend: "y", width: Absent }] }],
@@ -178,7 +165,6 @@ test fn mark_7_unstated_widths_backtrack_and_terminate() -> Bool {
   is_matches(c: on_mark(mark: two_splits, text: "AAAAA")) && is_differs(c: on_mark(mark: no_split, text: "AB"))
 }
 
-// ListedOnly never certifies a whole mark, even when every listed line agrees; the same lines Complete match.
 test fn mark_8_listed_only_agreement_is_undecidable() -> Bool {
   let listed = MarkStructured { lines: [fixed(t: "AB")], coverage: ListedOnly }
   let whole = MarkStructured { lines: [fixed(t: "AB")], coverage: Complete }
@@ -197,8 +183,6 @@ test fn mark_9_a_described_mark_is_always_undecidable() -> Bool {
   }
 }
 
-// INHABITANCE through the real route: the board's own U58_P2 entry is built by identify_by_published_mark
-// and is IdentifiedByMarking against the MPQ8633A row; the same route over a corrupted glyph is a candidate.
 test fn mark_10_u58_p2_identifies_through_the_roster_bound_route() -> Bool {
   let identified = match e1_entry(designator: "U58_P2") {
     Present { value: IdentifiedByMarking { row: _, observation: _ } } => true
@@ -219,7 +203,6 @@ test fn mark_10_u58_p2_identifies_through_the_roster_bound_route() -> Bool {
   identified && corrupted_is_candidate
 }
 
-// The other two: U1_P3 differs on its 7-glyph third line; U451 is undecidable against a described mark.
 test fn mark_11_u1_p3_differs_and_u451_is_undecidable() -> Bool {
   let u1 = match e1_entry(designator: "U1_P3") {
     Absent => false
@@ -241,8 +224,6 @@ test fn mark_11_u1_p3_differs_and_u451_is_undecidable() -> Bool {
   u1 && u451
 }
 
-// FAN65004C's third line is AWLYYWWG, EIGHT positions (A 1, WL 2, YY 2, WW 2, G 1). The eight-glyph reading
-// matches; a SEVEN-glyph line ending in G differs (it split as D + A + 23 + 07 + G while A and WL were unstated).
 fn supplied_against_fan(text: NonEmptyStr) -> MarkComparison? {
   match e1_entry(designator: "U1_P3") {
     Absent => Absent

@@ -47,17 +47,6 @@ import extdeps.languages.json.emit {
   json_int,
 }
 
-// A PRESENT INITIALIZE RESULT WHOSE userAgent IS NOT A STRING IS MALFORMED, NOT MISSING. The two
-// were one disposition until review 59089 traced where the conflation goes: AccountTripMissing
-// reaches AccountStandingInitializeMissing, which renders and actuates the refusal reason
-// "codex app-server trip missing initialize result" -- a false sentence about a response that
-// arrived and parsed. The frame-level assertion this module used to make would have stayed green
-// through all of that, because the lie is downstream of the frame.
-//
-// So these witnesses assert the FINAL classification, the operator projection, and the actuated
-// refusal reason. The pair discriminates: absence and malformed-presence differ only in whether
-// the initialize frame is on the wire, so a green on one cannot be explained by the other.
-
 fn initialize_result_with(value: JsonValue) -> JsonValue {
   json_object(
     members: [
@@ -74,11 +63,6 @@ data stdout_no_initialize_frame_at_all: String = "{\"jsonrpc\":\"2.0\",\"id\":9,
 
 data stdout_real_user_agent: String = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"userAgent\":\"codex-cli/1.2.3\"}}\n"
 
-// THE SUBJECT COMES FROM THE SIBLING WITNESS MODULE RATHER THAN A SECOND COPY OF IT. Building a
-// CodexRuntimeBundle and a ProviderInterfaceBinding here would be forty lines restating a fixture
-// that already exists, and outcome_from_standing_receipt never reads the subject on any refusing
-// arm -- it hands the receipt back unchanged. What this witness needs from the receipt is a
-// classification and a present wire evidence, which is what is built below.
 fn refusal_reason_for_stdout(stdout: String) -> String {
   match fixture_preflight_subject() {
     Absent => "fixture subject unavailable"

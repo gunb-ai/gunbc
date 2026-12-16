@@ -11,37 +11,6 @@ import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDige
 import gunbc.process_hold_identity { text_at }
 import gunbc.host_state_root { HostStateTree, host_state_tree_path }
 
-// THE PREPARED BUNDLE STORE, SEALED. A fleet preparation writes one bundle -- the CAD check output, the staged
-// profiles, the sliced plates and the prepared-queues.json receipt -- and LATER runs read it back: the inventory
-// verbs (plan_remaining, record_inspection, reserve_plan) re-verify its bytes. That later reader makes it a store,
-// not a scratch output (ruling M1), so it is keyed by a business identity and never by a caller-chosen directory.
-//
-// LAYOUT. prepared-plans/prepared-<sha256 of the plan text>/ is only an INDEX; it holds
-//   attempt-<random>/              one preparation, STAGED here; every bundle file is written beneath it
-//   published-attempt-<random>.json  the create-once PUBLISH RECEIPT of that attempt: its full typed identity
-//                                    (PreparationInputs plus the plan digest) and the sha256 of every bundle file
-// A preparation is visible to readers only through its receipt, and the receipt is written last, after every
-// bundle file exists. Nothing is written into an attempt directory after its receipt (the only staging value that
-// can write is consumed by publish), and a reader verifies the receipt's digests against the files on every read:
-// a changed, missing or extra file is a typed Corrupt refusal, never a silent fallback.
-//
-// THE IDENTITY is the plan text digest and PreparationInputs: recipe, source revision, assembly root and the content
-// digests of the observed print runtime receipt, the pinned slicer archive and the staged profiles. Another recipe,
-// revision, runtime or profile is another preparation beside the first, and the first's bytes are never touched.
-//
-// READERS LIST THE PUBLISHED RECEIPTS FOR A PLAN. Exactly one: verified and read. None: NotPrepared (with the
-// unpublished attempt directories named as RESIDUE: an attempt without a receipt is a preparation that never
-// finished; it is reported and never read). More than one: Ambiguous, naming each receipt and identity; there is
-// no newest-wins and no fallback.
-//
-// RETIRING A PREPARATION has NO modeled authority yet. Deleting a published-<attempt>.json by hand changes which
-// preparation is authoritative, and that is OUTSIDE the modeled authority until the typed retirement op exists:
-// it names the exact attempt, checks the dependent inventory's standing, and refuses when that standing is
-// unestablished. Its declared frontier row was read only by the retired census and is deleted; the gap closes when
-// prepared_bundle_retire appears.
-//
-// The staging directory is created owner-only (mktemp -d); a preparation and its later readers run as one principal,
-// and any other reader fails the digest verification loudly rather than reading a bundle it cannot see whole.
 type PreparedBundleDeclaration { member: NonEmptyStr }
 
 data prepared_bundle_slots: PreparedBundleDeclaration = PreparedBundleDeclaration { member: "prepared-plans" as NonEmptyStr }
@@ -94,8 +63,6 @@ fn index_entries(index: String) -> List<String>? {
   }
 }
 
-// THE STAGING MINT TAKES THE TREE AND THE PLAN TEXT, never a path. It ensures the plan's index and creates a fresh
-// attempt directory beneath it; a new attempt never reuses another's name.
 fn prepared_bundle_stage(tree: HostStateTree, plan_text: String) -> PreparedBundleStagingReading {
   if plan_text == "" { return PreparedBundleStagingUnready { detail: "A prepared bundle is keyed by a plan, and the plan is empty" } }
   let index = prepared_plan_index(tree: tree, plan_text: plan_text)
@@ -105,13 +72,10 @@ fn prepared_bundle_stage(tree: HostStateTree, plan_text: String) -> PreparedBund
   PreparedBundleStagingReady { staging: PreparedBundleStaging { index: index as NonEmptyStr, root: attempt.path as String as NonEmptyStr } }
 }
 
-// The staging directory, for the preparation steps that write their outputs beneath it.
 fn prepared_bundle_stage_directory(staging: PreparedBundleStaging) -> String { staging.root as String }
 
 type PreparedQueuesWrite = PreparedQueuesWritten | PreparedQueuesRefused { cause: String }
 
-// THE QUEUES RECEIPT is a bundle file like the others, create-once and read back byte-equal; its digest is
-// covered by the publish receipt.
 fn prepared_bundle_stage_queues(staging: PreparedBundleStaging, content: String) -> PreparedQueuesWrite {
   let path = join([staging.root as String, "/", prepared_queues_receipt_name], "")
   match create_once_record(path: path, content: content) {
@@ -128,7 +92,6 @@ fn file_sha(path: String) -> String? {
   }
 }
 
-// THE FILES OF A TREE, relative and sorted; a symlink, or any row that is not a regular file, refuses the tree.
 fn tree_files(root: String) -> List<String>? {
   let listed = shell.Find.FilesAndSymlinksWithMode(root: root as FilePath)
   if !listed.success { return none }
@@ -181,8 +144,6 @@ fn receipt_summary(index: String, name: String) -> String {
 
 type PreparedPublication = PreparedPublished | PreparedPublishRefused { cause: String }
 
-// PUBLICATION: every bundle file is enumerated and digested, and the receipt naming the attempt, the identity and
-// every digest is created once and read back byte-equal. A receipt for the same identity already published refuses.
 fn prepared_bundle_publish(staging: PreparedBundleStaging, inputs: PreparationInputs) -> PreparedPublication {
   if inputs.recipe == "" || inputs.source_revision == "" || inputs.assembly_root == "" {
     return PreparedPublishRefused { cause: "A preparation identity needs every text input; one is empty" }
@@ -212,7 +173,6 @@ fn prepared_bundle_publish(staging: PreparedBundleStaging, inputs: PreparationIn
   if back.success && back.content == receipt { PreparedPublished } else { PreparedPublishRefused { cause: "The publish receipt read back differently from what was written" } }
 }
 
-// THE READER MINT. It lists the published receipts for the plan; the one receipt is verified file by file.
 fn prepared_bundle_published(tree: HostStateTree, plan_text: String) -> PreparedBundleReading {
   if plan_text == "" { return PreparedBundleUnready { detail: "A prepared bundle is keyed by a plan, and the plan is empty" } }
   let plans = prepared_plans_root(tree: tree)
@@ -258,8 +218,6 @@ fn prepared_bundle_published(tree: HostStateTree, plan_text: String) -> Prepared
   }
 }
 
-// The published bundle's directory, for the readers that open its files.
 fn prepared_bundle_directory(bundle: PreparedBundle) -> String { bundle.root as String }
 
-// The identity the receipt named, for a reader that reports it.
 fn prepared_bundle_identity(bundle: PreparedBundle) -> String { bundle.identity }

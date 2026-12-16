@@ -6,8 +6,6 @@ import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
 import gunbc.principal_projection { PrincipalRef }
 import gunbc.workspace_allocation_store { WorkspaceStoreWrite, WorkspaceStoreWriteRefused, WorkspaceStoreWritten, WorkspaceStoreUnreadable, WorkspaceStoreReadOk, WorkspaceRetired, workspace_read_owner, workspace_write_allocation, workspace_retired_at, workspace_allocation_store }
 
-// The page and the controller use the same absolute lease. A restarted controller receives the
-// remaining duration, never a new full hour. Unreadable clocks do not authorize continued use.
 type WorkspaceLeaseStanding = WorkspaceLeaseLive { remaining: Int } | WorkspaceLeaseExpired | WorkspaceLeaseUnreadable
 
 fn workspace_lease_standing(expires_at: Timestamp, observed_at: Timestamp) -> WorkspaceLeaseStanding {
@@ -20,8 +18,6 @@ fn workspace_lease_standing(expires_at: Timestamp, observed_at: Timestamp) -> Wo
   }
 }
 
-// Expiry records the same desired-state withdrawal as an owner release. The convergence spine
-// consumes retirement; this function does not issue a host stop beside convergence.
 fn workspace_record_expiry(store: FabricStorageBinding, owner: PrincipalRef, idempotency_key: NonEmptyStr, observed_at: Timestamp) -> WorkspaceStoreWrite {
   match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: owner) {
     WorkspaceStoreUnreadable { reason: reason } => WorkspaceStoreWriteRefused { reason: reason }

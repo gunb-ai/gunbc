@@ -15,9 +15,6 @@ import gunbc.durable_exclusive_hold_file_store {
   file_hold_release_commit, FileHoldReleased, observe_file_hold, FileHoldReleaseKeyNotSlotAddressable, FileHoldReleaseLost, FileHoldReleaseNotEligible, FileHoldReleaseStoreUnavailable, file_hold_ref,
 }
 
-// The existing exclusive-hold/CAS authority serializes workspace slot mutations. This is a
-// distinct key in the protected commissioning store, never a reservation generation. It has no
-// clock expiry: a cancelled actor leaves exclusion outstanding until explicit recovery.
 type WorkspaceSlotMutationHeld sole_constructor {
   key: NonEmptyStr
   owner: DurableHoldOwnerRef
@@ -70,8 +67,6 @@ fn workspace_slot_mutation_acquire(slot_key: NonEmptyStr, owner: DurableHoldOwne
   }
 }
 
-// Releasing one guard cannot free another incarnation. A failed release or readback remains an
-// outstanding obligation; it must never be described as a free slot or successful fleet apply.
 fn workspace_slot_mutation_release(lease: WorkspaceSlotMutationLease) -> Bool {
   match lease {
     WorkspaceSlotMutationLeaseHeld { held } => if starts_with(s: held.owner as String, prefix: "workspace-commissioning:") { false }
@@ -134,8 +129,6 @@ fn workspace_commissioning_mutation_held(slot_key: NonEmptyStr, plan_hash: NonEm
   }
 }
 
-// A committed controller journal is not exposed while its enclosing mutation is outstanding.
-// Missing or unreadable exclusion history is not evidence that commissioning completed.
 fn workspace_slot_mutation_supply_open(slot_key: NonEmptyStr) -> Bool {
   let root = workspace_commissioning_store_location as NonEmptyStr
   match read_store_ownership(path: root as String) {
@@ -171,8 +164,6 @@ type WorkspaceMutationRecoveryStanding
   | WorkspaceMutationRecoveryReleased
   | WorkspaceMutationRecoveryRefused
 
-// Recovery uses the acquired generation recorded by the enclosing transaction. A free key
-// from another transition, even with the same plan owner, cannot settle this transaction.
 fn workspace_mutation_recovery_standing(observed: DurableHoldObservation,
   owner: DurableHoldOwnerRef, acquired: CasGeneration) -> WorkspaceMutationRecoveryStanding {
   match observed {
@@ -197,8 +188,6 @@ type WorkspaceCommissioningMutationRecovery
   | WorkspaceCommissioningMutationReleased
   | WorkspaceCommissioningMutationRecoveryRefused
 
-// Only completed-controller recovery can reconstruct a commissioning lease. This does not
-// acquire a new generation and grants no permission to start another invocation.
 fn workspace_commissioning_mutation_recover(slot_key: NonEmptyStr, plan_hash: NonEmptyStr,
   acquired: CasGeneration) -> WorkspaceCommissioningMutationRecovery
   admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_apply_readback", decl_name: "workspace_commissioning_apply_recover_completed")]

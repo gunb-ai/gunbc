@@ -1,28 +1,5 @@
 module gunbc.auth.oidc_id_token_verification
 
-// THE PRODUCTION PRODUCER OF OidcIdTokenSignature — the realization the frontier row in
-// extdeps.auth.oidc named. It dissolves oidc_jwks_verification_frontier by binding the whole
-// signature seam end to end: fetch Google's JWKS with a file cache and a TTL, decode the ID
-// token's compact serialization (base64url + UTF-8 + JSON, all pure), assemble the announced
-// RSA key as an SPKI document, verify the RS256 signature through the openssl realization, and
-// hand the outcome to verify_oidc_id_token as its sole production input.
-//
-// NEVER FAIL OPEN IS THE MODULE'S WHOLE SHAPE: every failure — fetch refused, stale cache,
-// unknown kid, malformed key, unparseable segment, bad signature, missing openssl — lands in
-// OidcIdTokenSignatureRefused with the located cause, and only a real RSA verification over
-// the exact signing input mints OidcIdTokenSignatureVerified. The verified arm therefore names
-// WHICH JWKS key stood behind it (JsonWebKeyRef{issuer, key_id}), the fact RFC 7517 says a
-// verdict carries.
-//
-// THE EVIDENCE BOUNDARY, stated the way extdeps.crypto.signature states its own: everything
-// structural is modeled and checked HERE IN PURE .dag — the compact-serialization split, the
-// base64url/UTF-8/JSON decodes, the alg/kid admission, the RSA key's DER assembly, the
-// signature's length against the modulus — and whether the bound openssl invocation actually
-// performed RSASSA-PKCS1-v1_5 with SHA-256 over those exact bytes is the realization's trust,
-// not this module's. No RSA primitive exists in the extdeps crypto substrate (its signature
-// module is the ECDSA twin, and it too stops at the same seam), so openssl IS the realization,
-// admitted as the one unverified step and named here rather than implied.
-
 import std.types { String, NonEmptyStr, Int, List, FilePath, Email }
 import std.error_primitives { pure_dag_seam_unreachable_string }
 import std.encoding { base64_decode, base64_encode, base64_octets, UrlSafe, Standard, utf8_decode_octets }
@@ -70,44 +47,21 @@ import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, For
 import gunbc.managed_directory { DirectoryOwnerOnly, DeclaredDirectoryMode }
 import gunbc.host_state_root { HostStateTree, host_state_tree_path }
 
-// ── The Google endpoints and cache policy ──────────────────────────────────────────────────────
-// THE GOOGLE REALIZATION FACTS as data rows: the JWKS endpoint this module fetches and the
-// deadline a fetch is willing to wait. The login realization (gunbc.auth.oidc_deployment_config
-// and the serve routes) owns the client/redirect rows; these two are the verification seam's
-// own, kept where the fetch binds them.
 data google_oidc_jwks_uri: NonEmptyStr = "https://www.googleapis.com/oauth2/v3/certs" as NonEmptyStr
 
 data google_oidc_jwks_fetch_max_seconds: NonEmptyStr = "10" as NonEmptyStr
 
-// THE CACHE LIFETIME, one hour: Google's key set rotates on a slow cadence (its Cache-Control
-// advertises a bounded freshness measured in hours), and an hour bounds how long a retired key
-// could still verify to one small fraction of any token's own expiry. The cache is an
-// OPTIMIZATION, never an authority: a stale entry is never read past its TTL, and a fetch that
-// fails with only a stale cache beneath it REFUSES — yesterday's keys are exactly the replay
-// surface a TTL exists to refuse.
 data google_oidc_jwks_cache_ttl_seconds: Int = 3600
-
-// ── The ID token wire decode ───────────────────────────────────────────────────────────────────
-// COMPACT SERIALIZATION PER RFC 7515 section 3.1: three base64url segments joined by dots. The
-// decode proves NOTHING (extdeps.auth.jwt's whole point) — it exists so the signature fold
-// knows WHICH bytes to check and WHICH claims a verified token would carry; the signature
-// decides whether they are true.
 
 type OidcIdTokenWire
   = OidcIdTokenWireDecoded { claims: OidcIdTokenClaims, header: OidcIdTokenHeader, signing_input: String }
   | OidcIdTokenWireRefused { reason: String }
 
-// THE HEADER, the two facts the verification reads: the algorithm (admitted only as the
-// enrolled suite — a token announcing another alg refuses rather than being verified by
-// another rule) and the key id the signature answers to.
 type OidcIdTokenHeader {
   algorithm: JwksSignatureAlgorithm
   key_id: NonEmptyStr
 }
 
-// THE THREE-SEGMENT SPLIT: exactly three non-empty segments, else the refusal names which
-// structural fact failed. Segments are kept as STRINGS here; the signature segment stays a
-// string until the verify step needs its bytes.
 type JwtSegments
   = JwtThreeSegments { header: String, payload: String, signature: String }
   | JwtSegmentsRefused { reason: String }
@@ -139,10 +93,6 @@ fn jwt_segments_of_wire(token: JwtCompactSerialization) -> JwtSegments {
   }
 }
 
-// THE SEGMENT DECODE, one pure pipeline for both header and payload segments: base64url
-// (RFC 7515 unpadded, the decoder's flush arm) → UTF-8 code points (the strict RFC 3629
-// decoder, so malformed text refuses rather than decoding to replacement characters) → one
-// JSON document. A refusal at any stage keeps the stage's located cause.
 type JwtSegmentJson
   = JwtSegmentJsonDecoded { value: JsonValue }
   | JwtSegmentJsonRefused { reason: String }
@@ -163,7 +113,6 @@ fn jwt_segment_json(segment: String) -> JwtSegmentJson {
   }
 }
 
-// THE HEADER DECODE: alg must name the enrolled suite and kid must be present and non-empty.
 fn oidc_id_token_header_of_json(value: JsonValue) -> OidcIdTokenHeaderParse {
   match json_field_string(obj: value, key: "alg") {
     FieldAbsent => OidcIdTokenHeaderRefused { reason: "the token header has no alg member" }
@@ -195,9 +144,6 @@ type OidcIdTokenHeaderParse
   = OidcIdTokenHeaderDecoded { header: OidcIdTokenHeader }
   | OidcIdTokenHeaderRefused { reason: String }
 
-// THE TOTAL WIRE DECODE: segments, header, payload. The payload decode is the claims fold
-// below; the signature segment crosses the fold as a string and is decoded ONLY at the verify
-// step, so a signature-segment syntax error is the verifier's refusal, never a claims fact.
 fn oidc_id_token_wire_decode(token: JwtCompactSerialization) -> OidcIdTokenWire {
   match jwt_segments_of_wire(token: token) {
     JwtSegmentsRefused { reason: r } => OidcIdTokenWireRefused { reason: r }
@@ -225,18 +171,6 @@ fn oidc_id_token_wire_decode(token: JwtCompactSerialization) -> OidcIdTokenWire 
       }
   }
 }
-
-// ── The claims decode ──────────────────────────────────────────────────────────────────────────
-// OIDC CORE'S REQUIRED CORE lands first — iss, sub, aud, exp, iat are REQUIRED in an ID Token
-// (section 2), so an absent member refuses the whole decode with the member named; everything
-// else is OPTIONAL and each option reads as its own arm. The decode is the RFC's vocabulary
-// read exactly once: iss/sub/azp through the StringOrURI decoder, aud through the wire union
-// (string OR array, never normalized away), exp/iat/auth_time through the NumericDate fold
-// (whole seconds stay whole; a fractional component keeps its digits verbatim and lets the
-// verdict's no-rounding refusal decide), amr through the module's own method-reference
-// decoder. A present-but-malformed OPTIONAL claim refuses the decode rather than being
-// silently dropped — a claim the wire carried is a fact, and a reader that cannot represent it
-// says so.
 
 type OidcIdTokenClaimsParse
   = OidcIdTokenClaimsDecoded { claims: OidcIdTokenClaims }
@@ -273,9 +207,6 @@ fn oidc_id_token_claims_of_json(doc: JsonValue) -> OidcIdTokenClaimsParse {
   }
 }
 
-// THE MEMBER-READ CARRIERS: one refused/read pair per wire SHAPE, so a caller's match names
-// what it got instead of re-checking a generic result. StringOrURI members decode through the
-// RFC 7519 decoder; a refused spelling refuses the token with the value named.
 type OidcIdTokenMemberString
   = OidcIdTokenMemberStringRead { value: JwtStringOrUri }
   | OidcIdTokenMemberStringRefused { reason: String }
@@ -297,10 +228,6 @@ fn oidc_required_string_or_uri(doc: JsonValue, key: String) -> OidcIdTokenMember
   }
 }
 
-// AUD IS READ THROUGH THE WIRE UNION per RFC 7519 section 4.1.3: one string is the
-// single-audience special case, an array of strings the general case, and anything else —
-// including a mixed array — refuses, because a reader that normalized the union away could not
-// say which form the signature covered.
 type OidcIdTokenMemberAudience
   = OidcIdTokenMemberAudienceRead { value: JwtAudience }
   | OidcIdTokenMemberAudienceRefused { reason: String }
@@ -358,10 +285,6 @@ fn oidc_audience_elements(elements: List<JsonValue>, values: List<JwtStringOrUri
   }
 }
 
-// THE NUMERICDATE FOLD: the wire lexeme is read whole-seconds exact, or dotted-fraction with
-// its digits kept verbatim, and any other numeric spelling (an exponent, a bare dot) refuses —
-// the same describe-don't-round discipline extdeps.auth.jwt's carrier exists for. Absent
-// refuses for the required core; the optional reader below answers none instead.
 type OidcIdTokenMemberNumericDate
   = OidcIdTokenMemberNumericDateRead { value: NumericDate }
   | OidcIdTokenMemberNumericDateRefused { reason: String }
@@ -449,8 +372,6 @@ fn oidc_optional_numeric_date(doc: JsonValue, key: String) -> OidcIdTokenNumeric
   }
 }
 
-// THE OPTIONAL TAIL: every section 2 optional and the standard claims, each read as its own
-// arm and every present-but-malformed spelling a refusal with the claim named.
 fn oidc_id_token_claims_optional(
   doc: JsonValue,
   issuer: JwtStringOrUri,
@@ -597,8 +518,6 @@ fn oidc_optional_string_or_uri(doc: JsonValue, key: String) -> OidcIdTokenOption
   }
 }
 
-// AMR rides the module's own decoder (extdeps.auth.oidc.oidc_amr_of_wire): one refused entry
-// refuses the claim, because a method list half-read is a different fact than a list absent.
 type OidcIdTokenOptionalAmr
   = OidcIdTokenOptionalAmrRead { value: List<OidcAuthMethodReference>? }
   | OidcIdTokenOptionalAmrMalformed { cause: String }
@@ -643,11 +562,6 @@ fn oidc_amr_elements(elements: List<JsonValue>, methods: List<OidcAuthMethodRefe
   }
 }
 
-// THE PICTURE CLAIM, admitted only as the http/https Uri spellings the deployment renders
-// (the avatar order reads internal profile first anyway). A present picture of another shape
-// REFUSES the decode with the cause named: a display claim the wire carried but this reader
-// cannot represent is a located refusal, never a silently dropped fact and never a login
-// blocker pretending to be data.
 type OidcIdTokenOptionalPicture
   = OidcIdTokenOptionalPictureRead { value: Uri? }
   | OidcIdTokenOptionalPictureMalformed { cause: String }
@@ -672,24 +586,8 @@ fn oidc_optional_picture(doc: JsonValue) -> OidcIdTokenOptionalPicture {
 }
 
 
-// ── The RSA key's SPKI assembly ────────────────────────────────────────────────────────────────
-// JWK n/e ARE UNSIGNED BIG-ENDIAN INTEGERS (RFC 7518 section 6.3.1), and openssl wants a key
-// document, so the seam between them — a DER-encoded SubjectPublicKeyInfo (RFC 5280) — is
-// assembled HERE IN PURE .dag, byte for byte. Every byte of the document is model-computed from
-// the JWK members (nothing about the key's shape is delegated to the realization), which is
-// exactly what keeps the evidence boundary honest: the ONE step this module cannot check is the
-// RSA arithmetic inside openssl's verify, and that step receives bytes whose construction this
-// module owns end to end.
-//
-// DER ITSELF IS ASSEMBLED RATHER THAN TEMPLATED, the lengths included: a 2048-bit modulus
-// carries a 257-byte integer when its high bit is set (the 0x00 guard against sign reading),
-// the inner sequence crosses the 128-byte short-form boundary, and a hand-templated prefix
-// would encode ONE observed key as the definition. The length encoder is the general
-// definite-length form, refusing past 0xFFFF — four thousand bits of RSA fit with room, and a
-// modulus that large is not a key this deployment admits.
-
 type DerOctets
-  = DerOctets { octets: List<UInt8> }
+  = DerOctets { octets: List<std.integer.UInt8> }
   | DerRefused { reason: String }
 
 fn der_length_bytes(len: Int) -> DerOctets {
@@ -706,17 +604,14 @@ fn der_length_bytes(len: Int) -> DerOctets {
   }
 }
 
-fn der_tlv(tag: Int, content: List<UInt8>) -> DerOctets {
+fn der_tlv(tag: Int, content: List<std.integer.UInt8>) -> DerOctets {
   match der_length_bytes(len: count(content)) {
     DerRefused { reason: r } => DerRefused { reason: r }
     DerOctets { octets: len_bytes } => DerOctets { octets: concat([tag], concat(len_bytes, content)) }
   }
 }
 
-// A DER INTEGER IS SIGNED, so a leading byte with its high bit set needs the 0x00 guard — the
-// same fact in both directions: omit it and a valid modulus reads as negative; the guard is
-// structural, decided from the value's own first byte.
-fn der_integer(content: List<UInt8>) -> DerOctets {
+fn der_integer(content: List<std.integer.UInt8>) -> DerOctets {
   match content.first() {
     Absent => DerRefused { reason: "a DER integer is empty" }
     Present { value: first } =>
@@ -728,21 +623,19 @@ fn der_integer(content: List<UInt8>) -> DerOctets {
   }
 }
 
-fn der_sequence(content: List<UInt8>) -> DerOctets {
+fn der_sequence(content: List<std.integer.UInt8>) -> DerOctets {
   der_tlv(tag: 48, content: content)
 }
 
-fn der_bitstring(content: List<UInt8>) -> DerOctets {
+fn der_bitstring(content: List<std.integer.UInt8>) -> DerOctets {
   der_tlv(tag: 3, content: concat([0], content))
 }
 
-// rsaEncryption'S OID (1.2.840.113549.1.1.1) with the NULL parameters, the one algorithm
-// identifier this deployment assembles — the closed-suite discipline above, at the DER layer.
-fn der_rsa_algorithm_identifier() -> List<UInt8> {
+fn der_rsa_algorithm_identifier() -> List<std.integer.UInt8> {
   [48, 13, 6, 9, 42, 134, 72, 134, 247, 13, 1, 1, 1, 5, 0]
 }
 
-fn der_rs256_public_key(modulus: List<UInt8>, exponent: List<UInt8>) -> DerOctets {
+fn der_rs256_public_key(modulus: List<std.integer.UInt8>, exponent: List<std.integer.UInt8>) -> DerOctets {
   match der_integer(content: modulus) {
     DerRefused { reason: r } => DerRefused { reason: r }
     DerOctets { octets: n_int } =>
@@ -762,8 +655,6 @@ fn der_rs256_public_key(modulus: List<UInt8>, exponent: List<UInt8>) -> DerOctet
   }
 }
 
-// THE JWK → SPKI FOLD: the base64url members decode first (a malformed member is the key's
-// refusal, before any DER is built), and the assembled document is the complete SPKI.
 fn rsa_spki_of_jwk(key: JwkRsaPublicKey) -> DerOctets {
   match base64_decode(s: key.modulus_b64url as String, variant: UrlSafe) {
     Absent => DerRefused { reason: "the JWK modulus member is not valid base64url" }
@@ -775,8 +666,7 @@ fn rsa_spki_of_jwk(key: JwkRsaPublicKey) -> DerOctets {
   }
 }
 
-// THE PEM SPELLING of the SPKI document, the one openssl's -verify accepts on disk.
-fn rsa_public_key_pem(spki: List<UInt8>) -> String {
+fn rsa_public_key_pem(spki: List<std.integer.UInt8>) -> String {
   join(
     [
       "-----BEGIN PUBLIC KEY-----\n",
@@ -790,30 +680,10 @@ fn rsa_public_key_pem(spki: List<UInt8>) -> String {
   )
 }
 
-// ── The JWKS fetch and cache ───────────────────────────────────────────────────────────────────
-// THE CACHE IS A FILE beside the session store under the instance root, holding the fetched
-// body and the epoch second it was fetched at, owner-only. Freshness is decided from the file
-// against the caller's clock reading — the same bounded-lifetime discipline the session store
-// keeps — and a cache whose write fails is NOT a verification failure: the cache is an
-// optimization over the origin, so the outcome names where the body came from and a failed
-// cache write proceeds on the freshly fetched bytes. The other direction refuses: a fetch that
-// fails with no fresh cache NEVER falls through to a stale entry.
-
 data jwks_cache_file_name: String = "cache.json"
 
 data jwks_cache_schema: String = "gunbc-jwks-cache/v1"
 
-// THE JWKS CACHE'S DIRECTORY, ONE CARRIER FOR EVERY JWKS CACHE. Two stores hold a JWKS cache: a dashboard
-// instance's (InstanceJwksCache below) and the approval broker's (gunbc.auth.approval_device_redemption
-// BrokerJwksCache). Each is its own sealed identity type, and each wraps this record, which the one
-// verification code takes. jwks_cache_read answers the cache file's absence from a listing, never from a failed
-// read; jwks_cache_write writes it owner-only; the RS256 check keeps its scratch files in the cache's own
-// owner-only directory (the verification scratch row, unchanged by the seal). The carrier is sealed too
-// (ruling of jolly-hawk-60, 2026-10-25), so no module reaches the JWKS operations over a directory it chose: it
-// has exactly two constructors, below, and neither takes a path. One derives the instance's cache directory
-// from the instance; the other derives the broker's from the host-state tree and the broker's member
-// declaration. A witness reaches the second only through gunbc.host_state_root isolated_host_state_tree, a
-// recorded route. Construction is what is sealed; the root is a readable field.
 type JwksCacheRoot sole_constructor {
   root: NonEmptyStr
 }
@@ -822,10 +692,6 @@ fn instance_jwks_cache_root(instance: HostDashboardInstance) -> JwksCacheRoot {
   JwksCacheRoot { root: instance_jwks_cache_slots_path(instance: instance) as String as NonEmptyStr }
 }
 
-// THE BROKER'S JWKS CACHE MEMBER, declared here rather than beside BrokerJwksCache because the carrier's
-// constructor reads it and gunbc.auth.approval_device_redemption already imports this module: it is the one
-// declaration of where the broker's cache sits under the host-state tree. The broker's mint and its directory
-// row (approval_jwks_cache_directory) both derive from broker_jwks_cache_root.
 type BrokerJwksCacheSlotsDeclaration { member: NonEmptyStr }
 
 data broker_jwks_cache_slots: BrokerJwksCacheSlotsDeclaration = BrokerJwksCacheSlotsDeclaration {
@@ -857,9 +723,6 @@ fn jwks_cache_write(cache: JwksCacheRoot, content: String) -> FilesystemWriteOut
   filesystem_write_outcome(path: path, success: written.success, error: written.error)
 }
 
-// THE INSTANCE'S JWKS CACHE. THE ONE DECLARATION: the member under the instance root and the mode its
-// directory is created with; the mint and the directory row both derive from it. Owner-only, as the session
-// store beside it is.
 type InstanceJwksCacheSlotsDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
 
 data instance_jwks_cache_slots: InstanceJwksCacheSlotsDeclaration = InstanceJwksCacheSlotsDeclaration {
@@ -871,14 +734,6 @@ fn instance_jwks_cache_slots_path(instance: HostDashboardInstance) -> FilePath {
   dashboard_instance_child(root: instance.instance_root, child: instance_jwks_cache_slots.member as String)
 }
 
-// A SEALED VALUE MINTED FROM THAT DECLARATION, the identity of the instance's cache: sole_constructor,
-// non-generic, never a variant arm (test.claim.sole_constructor_completeness_audit_probe f13), built only by
-// instance_jwks_cache, which takes the instance and nothing else, lists the derived directory, and answers
-// Ready only for a listed one. Data only: the instance and the cache directory derived from the declaration.
-// Sealed in place: the cache file is the bytes the cache wrote before the seal. The broker's cache is a
-// different type (gunbc.auth.approval_device_redemption BrokerJwksCache), so neither stands where the other is
-// required. Construction is what is sealed; the root is a readable field. NOT established: a cache minted for
-// instance A refused where B is required.
 type InstanceJwksCache sole_constructor {
   instance: NonEmptyStr
   cache: JwksCacheRoot
@@ -898,8 +753,6 @@ fn instance_jwks_cache(instance: HostDashboardInstance) -> InstanceJwksCacheRead
   }
 }
 
-// THE DIRECTORY THE INSTANCE'S CACHE DEMANDS, derived from the same declaration as the mint and enrolled in
-// the one instance directory list (gunbc.roadmap.dashboard_instance_directories).
 fn jwks_cache_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
   OwnedDirectoryDeclared {
     member: instance_jwks_cache_slots.member,
@@ -953,10 +806,6 @@ fn jwks_cache_decode(content: String, now_epoch: Int) -> JwksCacheRead {
   }
 }
 
-// THE RESOLVE: fresh cache answers from the cache; anything else asks the origin ONCE, with
-// the bounded deadline, and a successful body lands in the cache best-effort. Every refusal is
-// typed by STEP — cache-read, fetch, cache-write — and the cache-write step can only annotate
-// the origin outcome, never change it.
 type JwksResolve
   = JwksResolved { body: String, served_from: JwksServedFrom }
   | JwksResolveRefused { step: String, reason: String }
@@ -997,15 +846,6 @@ fn jwks_fetch_and_cache(cache: JwksCacheRoot, now_epoch: Int) -> JwksResolve {
     }
   }
 }
-
-// ── The RS256 verification through openssl ─────────────────────────────────────────────────────
-// THE ONE UNVERIFIED STEP, named rather than implied: openssl dgst -sha256 -verify checks the
-// signature over the exact signing input (header segment + "." + payload segment, the bytes
-// the signature actually covers per RFC 7515 section 5.2) against the assembled public key.
-// The inputs this module owns — the assembled PEM, the decoded signature octets, the signing
-// input — are model-constructed and length-checked; the RSA arithmetic inside openssl is the
-// realization's trust, the same boundary extdeps.crypto.signature draws for its (still
-// unbound) ECDSA twin.
 
 type Rs256Verification
   = Rs256SignatureValid
@@ -1064,17 +904,6 @@ fn rs256_verify_over_key(
   }
 }
 
-// (the string_of_octets helper retired 2026-09-27: from_code_point(cp > 127) is a two-byte UTF-8
-// encoding, so its premise — "each octet below 128 becomes itself" — mangles every byte at 128
-// and above; the signature now rides its base64url text to disk and decodes through the shell.)
-
-// ── The producer ───────────────────────────────────────────────────────────────────────────────
-// THE ONE PRODUCTION ENTRY: a JWKS cache's directory (handed over by the sealed cache of the domain that
-// verifies: gunbc.auth.oidc_id_token_verification InstanceJwksCache or the broker's), the raw token, the caller's epoch
-// reading, and a fresh random verification id (the entropy draw is the caller's, so this fold
-// owns no randomness). Every arm below is a refusal with its step named — decode, resolve,
-// parse, select, assemble, verify — and the verified arm is minted ONLY from openssl's
-// affirmative answer over the assembled key and the exact signing input.
 fn oidc_id_token_signature_verify(
   cache: JwksCacheRoot,
   id_token: JwtCompactSerialization,
@@ -1094,9 +923,6 @@ fn oidc_id_token_signature_verify(
   }
 }
 
-// THE SIGNATURE SEGMENT, re-derived for the verify step: the wire decode consumed the segments
-// for its own reads and carried the signing input; the signature bytes are decoded only here,
-// at the seam that needs them.
 fn oidc_id_token_signature_segment(token: JwtCompactSerialization) -> String {
   match jwt_segments_of_wire(token: token) {
     JwtSegmentsRefused { reason: _ } => ""
@@ -1104,12 +930,6 @@ fn oidc_id_token_signature_segment(token: JwtCompactSerialization) -> String {
   }
 }
 
-// THE PARTS FOLD, the producer's decision half separated from its IO: given the decoded wire,
-// the resolved key set, and the signature segment, every sub-refusal maps to
-// OidcIdTokenSignatureRefused with its step named, and the verify step is the one IO arm.
-// Separated so the witness drives the refusal arms — fetch failure, unknown kid, malformed
-// key — without a network, a store, or openssl: never-fail-open is a property of THIS fold,
-// witnessed on the arms that never reach an effect.
 fn oidc_id_token_signature_of_parts(
   wire: OidcIdTokenWire,
   resolved: JwksResolve,
@@ -1155,10 +975,6 @@ fn oidc_id_token_signature_of_parts(
   }
 }
 
-// THE VERIFICATION TAIL, pure: openssl's answer becomes an OidcIdTokenSignature and nothing
-// else can — the verified arm names WHICH key stood behind the signature (the JsonWebKeyRef
-// fact), and an invalid signature or an unrealizable realization is a located refusal, so the
-// verified constructor has exactly one production source.
 fn oidc_id_token_signature_of_verification(key: JwkRsaPublicKey, verification: Rs256Verification) -> OidcIdTokenSignature {
   match verification {
     Rs256SignatureValid =>

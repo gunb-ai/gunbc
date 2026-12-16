@@ -8,16 +8,6 @@ import extdeps.exec.command { ArgvCommand, argv_command }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 import extdeps.os.ubuntu_ports_archive { UbuntuArchiveBinaryPackage }
 
-// QEMU IS AN INDEPENDENTLY VERSIONED UPSTREAM (qemu.org), so it owns its own extdeps module beside
-// extdeps.virtualization.firecracker rather than sharing a generic "vmm" hub (gunbc.design_argument::single_authority, external
-// upstream decomposition). The names kept are QEMU's own: the system emulator binary for the arm64
-// guest is `qemu-system-aarch64`, and its version banner is "QEMU emulator version <x.y.z>".
-//
-// THE UPSTREAM VERSION AND THE DISTRIBUTION BUILD ARE TWO FACTS. The binary on an Ubuntu host is
-// Ubuntu's build of an upstream release, shipped in the package `qemu-system-arm` (which carries
-// qemu-system-aarch64). The upstream version fixes the behaviour QEMU documents; the package
-// version and its archive digest fix the exact bytes. A row naming only "8.2.2" would not identify
-// which build a host ran.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https,
@@ -25,9 +15,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// The Ubuntu archive's arm64 Packages index for noble-updates, read 2026-09-30, is where the
-// package row below was transcribed from: Package qemu-system-arm, Version 1:8.2.2+ds-0ubuntu1.18,
-// Filename pool/main/q/qemu/qemu-system-arm_8.2.2+ds-0ubuntu1.18_arm64.deb, SHA256 3f702445....
 data qemu_noble_packages_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https,
@@ -47,12 +34,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [qemu_noble_packages_authority],
 }
 
-// The installed_binary is the path INSIDE the package (its data member), not a claim about where a
-// host carries it: a consumer that extracts the archive under a root reads it at <root><path>.
-// THE INSTALLED IDENTITY IS A DIGEST, NOT A BANNER. A banner establishes what a binary REPORTS; the
-// sha256 of the file the package installs establishes WHICH bytes are there. Both were read
-// 2026-09-30 from the archive below after it matched the Packages index SHA256: dpkg-deb -x, then
-// sha256sum of usr/bin/qemu-system-aarch64, and the exact banner string the binary carries.
 type QemuDistributionBuild {
   upstream_version: NonEmptyStr
   archive: UbuntuArchiveBinaryPackage
@@ -75,20 +56,13 @@ data qemu_8_2_2_ubuntu_noble_arm64: QemuDistributionBuild = QemuDistributionBuil
   version_banner: "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
 }
 
-// The system emulator for an AArch64 guest, invoked at the path whose digest is being judged, so
-// the banner read and the bytes hashed are the same file rather than whatever PATH resolves.
 fn qemu_system_aarch64_program(binary: FilePath) -> ProgramIdentity = uncataloged_program(invocation: binary as NonEmptyStr)
 
 fn qemu_version_command(binary: FilePath) -> ArgvCommand {
   argv_command(program: qemu_system_aarch64_program(binary: binary), arguments: ["--version"])
 }
 
-// The first line `--version` prints is judged EXACTLY against version_banner: a banner that merely
-// starts with the upstream version, or merely contains the package version, is a different string.
 fn qemu_banner_is_pinned(build: QemuDistributionBuild, banner: String) -> Bool {
   banner == (build.version_banner as String)
 }
-// accel=kvm opens the host's KVM device (QEMU docs, system/introduction "Virtualisation
-// Accelerators": KVM on Linux hosts). The device is the kernel's; this row is QEMU's requirement
-// of it, stated where QEMU is modeled so the observe reads QEMU's requirement and not Firecracker's.
 data qemu_kvm_accelerator_device: FilePath = "/dev/kvm"

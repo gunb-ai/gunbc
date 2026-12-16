@@ -90,14 +90,8 @@ import gunbc.runner.runner_unit_file {
   JobUserUidUnobserved,
 }
 
-// Every claim here is a function of declared substrate rows -- a render and its serialization -- so
-// nothing reads the live tree and the floor routes rather than declines it.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The label set is the one gunbc.ci.ci_deploy_target_host derives for srv1 -- self-hosted, the kernel,
-// the architecture, then the host pin. It is written out here rather than imported so that a change
-// to the derivation shows up as a failure here instead of being absorbed by both sides moving
-// together, which is the tree-copied-oracle failure gunbc.design_argument::fail_closed forbids.
 fn srv1_spec() -> RunnerSpec {
   SelfHosted { labels: ["self-hosted", "linux", "arm64", "srv1"] }
 }
@@ -116,15 +110,9 @@ fn rendered_text(intent: RunnerUnitLifecycleIntent) -> String {
   }
 }
 
-// THE AS-INSTALLED TEARDOWN, WHICH IS WHAT srv1 CARRIES TODAY. `KillMode=process` is live and there
-// is no `ExitType=` at all, which is systemd's `main` default -- so this is the fleet's current pair
-// written as the model represents it, and it is the RED this witness needs in order to be a check
-// rather than a decoration.
 fn as_installed_intent() -> RunnerUnitLifecycleIntent {
   RunnerUnitLifecycleIntent { exit_type: ExitTypeMain, kill_mode: KillModeProcess }
 }
-
-// ── The teardown fix, and the control that shows the check can fail ─────────────────────────────
 
 test fn the_rendered_unit_carries_the_declared_teardown_pair() -> Bool {
   let text = rendered_text(intent: gunbc_runner_lifecycle_intent)
@@ -139,10 +127,6 @@ test fn the_as_installed_teardown_renders_differently_and_cannot_be_mistaken_for
     && live != rendered_text(intent: gunbc_runner_lifecycle_intent)
 }
 
-// The property the unit exists to hold, joined to the render rather than asserted beside it: the
-// intent this module renders satisfies it on this fleet, and the pair the fleet ran before any
-// teardown drop-in does not. Both arms are needed -- without the second, an intent that guaranteed
-// nothing would pass.
 test fn the_rendered_intent_is_the_one_that_stops_a_finished_incarnation() -> Bool {
   lifecycle_intent_stops_finished_incarnation(
     intent: gunbc_runner_lifecycle_intent,
@@ -154,25 +138,16 @@ test fn the_rendered_intent_is_the_one_that_stops_a_finished_incarnation() -> Bo
     )
 }
 
-// ── The behaviors a first-principles redesign could have silently dropped ───────────────────────
-
-// The ordering dependency was found ABSENT from the live srv1 unit, so this is not a directive
-// asserted for completeness: it is the one whose absence makes a runner's first cargo invocation
-// fail against a FIFO nobody is serving.
 test fn the_network_ordering_dependency_survives_the_redesign() -> Bool {
   let text = rendered_text(intent: gunbc_runner_lifecycle_intent)
   string_contains(s: text, pattern: "\nAfter=network-online.target\n")
     && string_contains(s: text, pattern: "\nWants=network-online.target\n")
 }
 
-// An ephemeral runner exits after every job; systemd's default start rate limiter would leave a busy
-// slot FAILED. Dropping this line would look like tidying and would stop the fleet under load.
 test fn the_start_rate_limiter_is_disabled_for_a_restart_per_job_unit() -> Bool {
   string_contains(s: rendered_text(intent: gunbc_runner_lifecycle_intent), pattern: "\nStartLimitIntervalSec=0\n")
 }
 
-// RED (A2, kept enrolled per the dissolution rule): the retired host pool is advertised nowhere in the
-// rendered unit -- no MAKEFLAGS, no CTRL_JOBSERVER_FIFO, no ordering on ctrl-jobserver.service.
 test fn the_unit_advertises_no_retired_host_pool() -> Bool {
   let text = rendered_text(intent: gunbc_runner_lifecycle_intent)
   !string_contains(s: text, pattern: "MAKEFLAGS")
@@ -180,15 +155,9 @@ test fn the_unit_advertises_no_retired_host_pool() -> Bool {
     && !string_contains(s: text, pattern: "ctrl-jobserver")
 }
 
-// THE per-slot TASK CEILING IS NOT HERE, AND ITS ABSENCE IS THE CLAIM. gunbc.host.host_converge converges
-// it as a drop-in and reads it back; a copy in the unit would be the silent loser of a disagreement,
-// because a drop-in wins. An author restoring it out of caution would be reopening that fork, so the
-// absence is pinned.
 test fn the_unit_does_not_restate_the_converged_task_ceiling() -> Bool {
   !string_contains(s: rendered_text(intent: gunbc_runner_lifecycle_intent), pattern: "TasksMax")
 }
-
-// ── Identity, registration and placement ────────────────────────────────────────────────────────
 
 test fn the_advertised_labels_are_the_selector_workflows_pin_against() -> Bool {
   string_contains(
@@ -205,8 +174,6 @@ test fn the_app_identity_reaches_the_wrapper_from_its_own_authority() -> Bool {
     && string_contains(s: text, pattern: "\nEnvironment=PEM=/etc/actions-runner/app.pem\n")
 }
 
-// The instance specifier is systemd's, and every per-slot path in the unit is a template rather than
-// a fixed slot -- a unit that named one slot would install one runner on a host that carries twenty.
 test fn every_per_slot_path_is_written_as_a_template_instance() -> Bool {
   let text = rendered_text(intent: gunbc_runner_lifecycle_intent)
   string_contains(s: text, pattern: "\nWorkingDirectory=/opt/actions-runner/%i\n")
@@ -219,20 +186,6 @@ test fn the_unit_is_installed_where_the_drop_in_directory_hangs_off() -> Bool {
   runner_unit_system_path == "/etc/systemd/system/actions-runner@.service"
 }
 
-// THE DE-PRIVILEGE INVARIANT, ASSERTED AGAINST THE BASE UNIT ALONE -- WHICH IS THE ARM THAT CAN
-// ACTUALLY FAIL DANGEROUSLY.
-//
-// The de-privilege drop-in this fleet carries overrides User= to root and hands the job to an
-// unprivileged user through the wrapper's setpriv, and a drop-in merges OVER the unit. Two renders
-// would satisfy the MERGED result and only one is safe, so a witness that checked the merged file
-// would pass on a base unit that itself says root.
-//
-// So both halves are asserted here about the base unit and nothing else. It names the runner user,
-// and it does NOT name root. The second conjunct is the load-bearing one: the failure it forecloses
-// happens by OMISSION rather than by edit -- a host whose drop-in is missing, removed, or not yet
-// installed falls back to whatever the base unit says, and a base unit saying root would run
-// untrusted approved-fork-PR code as root with read on the GitHub App private key. Rendering root
-// here would also defeat the reversibility that made de-privilege a drop-in in the first place.
 test fn the_base_unit_leaves_the_privilege_drop_to_its_drop_in() -> Bool {
   let text = rendered_text(intent: gunbc_runner_lifecycle_intent)
   string_contains(s: text, pattern: "\nUser=briansrls\n")
@@ -283,8 +236,6 @@ test fn the_depriv_user_is_the_deploy_unit_user_not_a_neighbour_row() -> Bool {
   }
 }
 
-// RED: a host whose job-user uid was not read refuses depriv by name rather than forming DOCKER_HOST
-// from a committed bet; no uid is committed anywhere in production.
 test fn an_unread_uid_refuses_depriv_docker_host() -> Bool {
   match gunbc_runner_unit_depriv_dropin_text_from_reading(deploy: wt_srv1_deploy(), host: operator_host_srv3, reading: JobUserUidUnobserved { cause: "fixture: not read" as NonEmptyStr }) {
     RunnerUnitTextRefused { reason: r } => string_contains(s: r as String, pattern: "was not read")
@@ -323,8 +274,6 @@ test fn the_fragment_from_deploy_uses_the_passed_row_not_a_second_lookup() -> Bo
   }
 }
 
-// ── The two refusals, which are separate facts with separate remedies ───────────────────────────
-
 fn refusal_reason(spec: RunnerSpec) -> String {
   match gunbc_runner_unit_file(
     deploy: wt_srv1_deploy(),
@@ -350,10 +299,6 @@ test fn an_unresolved_runs_on_expression_refuses_as_unknown_not_as_absent() -> B
 }
 
 
-// ── The permit realization, and whether the render actually reads its payload ───────────────────
-
-// THE ONE REALIZATION, AT A WIDTH DISTINCT FROM invocation_local_text, so a renderer that hardcoded
-// a jobs count fails one of the two.
 fn live_realization() -> CompileParallelismRealization {
   InvocationLocalCargo { jobs_per_slot: hardware_thread_count(count: 5) }
 }
@@ -382,9 +327,6 @@ test fn w_invocation_local_parallelism_preserves_capacity_by_lifetime() -> Bool 
   }
 }
 
-// THE MAKEFLAGS CLAUSE IS GONE UNDER THE CUTOVER ARM, not merely repointed. Handing cargo an auth
-// clause for a FIFO nobody serves is a silent misconfiguration:
-// cargo does not refuse an unrecognised clause, it builds unbounded.
 test fn w_the_cutover_arm_advertises_no_shared_pool() -> Bool {
   let text = invocation_local_text()
   !string_contains(s: text, pattern: "MAKEFLAGS")
@@ -392,14 +334,10 @@ test fn w_the_cutover_arm_advertises_no_shared_pool() -> Bool {
     && string_contains(s: text, pattern: "\nEnvironment=CARGO_BUILD_JOBS=8\n")
 }
 
-// AND THE ORDERING DEPENDENCY LEAVES WITH IT. A unit ordering itself After a service the cutover
-// deleted is a fresh failure introduced by the fix.
 test fn w_the_cutover_arm_drops_the_daemon_ordering() -> Bool {
   !string_contains(s: invocation_local_text(), pattern: "ctrl-jobserver")
 }
 
-
-// ── Complete-file equality against an independently enumerated parent shape ────────────────────
 
 fn expected_labels_json() -> String {
   serialize_json(v: json_array(elements: [
@@ -410,9 +348,6 @@ fn expected_labels_json() -> String {
   ]))
 }
 
-// REFUSAL MAKES THE WITNESS FALSE rather than comparing two empty strings. rendered_text collapses a
-// refusal to "", which is fine for a substring probe and fatal for an equality oracle: a renderer
-// that refused everything would satisfy "" == "" if the expected side collapsed the same way.
 fn rendered_or_refused(realization: CompileParallelismRealization) -> String {
   match runner_unit_file(
     deploy: wt_srv1_deploy(),
@@ -425,10 +360,6 @@ fn rendered_or_refused(realization: CompileParallelismRealization) -> String {
   }
 }
 
-// AND THE CUTOVER ARM HAS EXACTLY ITS INTENDED COMPLETE SHAPE -- a separate expected constructor
-// rather than an expected-side match over the realization, so the oracle does not reproduce the
-// candidate's own arm dispatch. The daemon ordering is absent here because the service the cutover
-// deletes cannot be ordered against, and CARGO_BUILD_JOBS replaces the pool advertisement.
 fn expected_invocation_local_unit_file(jobs: String) -> SystemdUnitFile {
   ServiceUnitFile {
     unit: [
@@ -469,9 +400,6 @@ test fn w_the_cutover_arm_has_exactly_its_intended_complete_shape() -> Bool {
   ) == serialize_systemd_unit_file(file: expected_invocation_local_unit_file(jobs: "8"))
 }
 
-// THE ADMITTED ROW, ASKED FOR RATHER THAN READ. srv2 has no deploy row at all now -- its width
-// refuses -- so these rows come from the admission and a test that somehow lost its host fails on the
-// fixture rather than on a fabricated production value.
 fn wt_missing_deploy() -> RunnerHostDeploy {
   RunnerHostDeploy {
     host_label: "wt-unadmitted",
@@ -498,14 +426,6 @@ fn wt_srv3_deploy() -> RunnerHostDeploy {
   }
 }
 
-// THE WRAPPER CARRIER (B3b): the file the unit's ExecStart runs, rendered by the same module as
-// the unit. Every contract variable is gated BY THE RENDERED NAME -- the same datum the unit's
-// Environment= writes -- and NO App VALUE (id, installation, org) appears in the installed bytes:
-// the script fails closed naming the datum that renders it. So template and wrapper cannot drift,
-// and the installed file carries no secret, id or host fact of its own.
-// The script claims read the render once. A REFUSED render makes these claims fail rather than
-// pass: the cause text cannot satisfy a script assertion, and that is the point -- the typed
-// refusal, not a silently-installed fallback, is what the writer sees too.
 fn witness_wrapper_script_text() -> String {
   match runner_jit_wrapper_script() {
     RunnerJitWrapperScript { script: s } => s
@@ -527,9 +447,6 @@ test fn the_wrapper_gates_each_contract_variable_by_its_rendered_name() -> Bool 
 }
 
 
-// The .dag lexer's string interpolation (${ expr }) must NEVER appear in the installed script:
-// every reference is the plain $NAME form built by datum concat, so no lexer ever shadows a bash
-// expansion (the parse-population wall and the bash text agree on one spelling).
 test fn the_wrapper_script_bakes_no_app_values_or_brace_expansions() -> Bool {
   let script = witness_wrapper_script_text()
   !string_contains(s: script, pattern: "761246")
@@ -541,10 +458,6 @@ test fn the_wrapper_script_bakes_no_app_values_or_brace_expansions() -> Bool {
     && string_contains(s: script, pattern: "--jitconfig")
 }
 
-// THE GROUP POLICY IS RENDERED, NOT SMOKED IN. The wrapper has no fallback group id: the
-// depriv drop-in always renders RUNNER_GROUP_ID from the slot's group receipt, and the wrapper
-// gates it fail-closed like every other contract name. A fabricated "=1" inside the installed
-// file would silently widen which workflows may schedule onto the slot (review 95482).
 test fn the_wrapper_never_fabricates_the_runner_group_id() -> Bool {
   let script = witness_wrapper_script_text()
   !string_contains(s: script, pattern: runner_group_id_env_name + "=1")
@@ -553,9 +466,6 @@ test fn the_wrapper_never_fabricates_the_runner_group_id() -> Bool {
     && !string_contains(s: script, pattern: "\"runner_group_id\":1")
 }
 
-// THE MINT'S UPSTREAM FACTS ARE DATUMS, NOT SPELLINGS: the media headers, the JIT path and its
-// body/response fields, and the JWT header arrive from extdeps.github -- the claim patterns are
-// the datum VALUES themselves, so a re-spelling in the carrier breaks the claim.
 test fn the_wrapper_reads_upstream_facts_from_their_owning_datums() -> Bool {
   let script = witness_wrapper_script_text()
   string_contains(s: script, pattern: github_api_accept_header)
@@ -565,13 +475,6 @@ test fn the_wrapper_reads_upstream_facts_from_their_owning_datums() -> Bool {
     && string_contains(s: script, pattern: github_app_installation_access_token_url_prefix)
 }
 
-// THE DROP KEEPS THE CAPABILITY PAIR IT NEEDS AND LEAVES THE JOB CAP-FREE: the emitted script
-// passes --clear-caps (no effective/permitted/inheritable/ambient caps after the drop -- what
-// the job holds under the root-listener hosts) and never empties the bounding set, which the
-// modeled sudo teardown grants need (review msg_7735dff4 option (a)).
-// THE MINT'S SECRETS NEVER CROSS THE COMMAND LINE (review 95490): mktemp files for both
-// Authorization headers, an EXIT trap that cleans them on every failure path, and the curl
-// headers spelled as @file. The predictable /tmp path named after the runner is gone.
 test fn the_wrapper_header_files_are_unpredictable_and_always_cleaned() -> Bool {
   let script = witness_wrapper_script_text()
   string_contains(s: script, pattern: "mktemp")

@@ -297,10 +297,6 @@ test fn witness_srv1_inventory_includes_claude() -> Bool {
   )
 }
 
-// The WorkerTurn-PR deferral is discharged (gunbc.dispatch_selection PRODUCTION WIRING): srv1's
-// live inventory now offers Claude. It does so at declared-unobserved standing, so this asserts the
-// row's presence only; witness_production_claude_row_admits_no_automatic_draw keeps the automatic
-// path off it.
 test fn witness_production_inventory_includes_claude() -> Bool {
   inventory_includes_provider_kind(
     inventory: provider_inventory_for_instance(
@@ -619,9 +615,6 @@ test fn witness_select_claude_automatic_honors_request_credential_and_model() ->
   }
 }
 
-// A REQUEST NAMING A CREDENTIAL THE OFFER DOES NOT BIND REFUSES (review 76871): the receipt's
-// credential_binding is the requested credential, so admitting it would name one credential while
-// the process runs under another.
 test fn witness_select_claude_refuses_a_credential_the_offer_does_not_bind() -> Bool {
   let instance = srv1_live_dashboard_instance()
   let request_credential = ClaudeStateRootRef {
@@ -669,15 +662,6 @@ test fn witness_select_claude_refuses_a_credential_the_offer_does_not_bind() -> 
   }
 }
 
-
-// THE LIMIT DRAW IS A WALL, NOT A NAMED INERTNESS. Under the old string sentinel this fn always
-// returned LimitDispatchDrawModel, keyed on "account-default" -- a draw model that matches no
-// ProviderModelLimit subject_model, so the model-scoped draw was silently inert on every default
-// selection. It is still inert there, but now BY NAME: the default arm returns
-// LimitDispatchDrawAutomatic, which says "there is no pinned model to draw against" instead of
-// claiming a model-scoped draw that cannot match. The pair below is what keeps that honest, and its
-// RED is authorable in both directions -- an edit returning a Model draw for the default arm reds
-// the first, and one collapsing the pinned arm to Automatic reds the second.
 
 test fn w_default_model_draws_automatic_not_a_model_key() -> Bool {
   match claude_limit_dispatch_draw_for_model(model: dispatch_claude_default_model) {

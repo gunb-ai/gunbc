@@ -14,12 +14,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri { scheme: Https, locator: "github.com/torvalds/linux/blob/v6.9/include/uapi/linux/ethtool.h" }
 }
 
-// Linux's ETHTOOL_GCHANNELS/SIOCETHTOOL ABI, not ethtool's diagnostic prose. The Python
-// realization only marshals the native ABI and returns the syscall's errno or all nine u32s.
-// No package selection or repair policy lives in it. PythonProgramText carries the same
-// declared second-medium boundary as extdeps.nvidia.cuda_driver. This realization admits
-// Linux's 64-bit ifreq layout (16-byte name, 24-byte union); other ABIs fail before ioctl.
-// include/uapi/linux/{ethtool.h,sockios.h,if.h}; include/uapi/asm-generic/errno.h.
 data linux_siocethtool: Int = 35142
 data linux_ethtool_gchannels: Int = 60
 data linux_eopnotsupp: Int = 95
@@ -53,8 +47,6 @@ fn linux_ethtool_channels_command(device: NonEmptyStr) -> ArgvCommand {
   argv_command(program: python_program(), arguments: words.skip(n: 1) + [device as String])
 }
 
-// Eliminate first() by a match, following optional_equality_answers_by_representation:
-// the seed's raw optional carrier cannot be compared with a Present literal.
 fn linux_ethtool_channels_decode(device: NonEmptyStr, text: String) -> LinuxEthtoolChannels {
   let fields = split(s: trim(s: text), delimiter: ":")
   let prefix = concat("channels:", concat(device as String, ":"))

@@ -13,21 +13,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// PROJECT ICESTORM, AND WHY IT IS A SEPARATE AUTHORITY FROM LATTICE. IceStorm is an independently
-// governed open-source project (ISC licensed per its copyright file, read from the installed
-// package 2026-08-13) that documented the iCE40 bitstream format and pin placement by reverse
-// engineering, not vendor specification. nextpnr consults it to decide whether a pin constraint is
-// legal, so it is the authority a generated constraint file must satisfy — NOT the vendor's pin
-// assignment table. Fusing the two would fuse a specification with its reverse-engineering, the
-// browser-engine-versus-standard split drawn elsewhere. THE PIN POPULATION BELOW is IceStorm's
-// package position roster for the HX1K in TQ144: which numbered pins are usable I/O, DESIGNATORS
-// only. The tile coordinates beside them in IceStorm's database are placement internals, not facts
-// a board consults, so they are not copied — a board needs to know pin 47 exists and is an I/O, not
-// which tile it lands on. THE CROSS-CHECK THAT MAKES THIS MORE THAN A COPIED LIST: Lattice's own
-// per-bank table for this device and package sums to ninety-two general-purpose plus four
-// configuration pins; this roster has ninety-six entries. Two independent authorities agree at a
-// count, and a witness executes that agreement rather than a reader noticing it.
-
 type IcestormPackagePinRoster {
   device: NonEmptyStr
   package_designator: NonEmptyStr
@@ -42,10 +27,6 @@ fn roster_admits_pin(r: IcestormPackagePinRoster, pin: NonEmptyStr) -> Bool {
   fold(r.pins, init: false, f: fn(acc, p) { acc || (p as String) == (pin as String) })
 }
 
-// A DESIGNATOR APPEARING TWICE WOULD MAKE THE ROSTER'S COUNT A LIE, and the count is half of the
-// two-authority agreement: Lattice's per-bank table says 96 and the roster says 96, evidence only
-// if those are 96 DISTINCT positions. A duplicate holds the count while shrinking the population,
-// so the agreement would read green against a roster that quietly lost a pin.
 fn roster_pin_occurrences(r: IcestormPackagePinRoster, pin: NonEmptyStr) -> Nat {
   fold(r.pins, init: 0, f: fn(acc, p) { if (p as String) == (pin as String) { acc + 1 } else { acc } })
 }

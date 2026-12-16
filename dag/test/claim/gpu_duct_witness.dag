@@ -25,9 +25,6 @@ import extdeps.fans.types { RadialBlowerEnvelope, RadialBlowerHousingEdge, Blowe
 import std.optional { Present, Absent }
 import extdeps.fans.delta { delta_bfb1012m_outlet }
 
-// The A16 card envelope as a supplied value (the vendor-stated 10.5 inch class, off the A16 row), so no claim
-// substitutes a fabricated default when the row is unread; w_the_card_envelope_is_the_row_envelope pairs it
-// with the real derivation.
 fn a16_card() -> CardEnvelope { CardEnvelope { name: "NVIDIA A16 PCIe (PG171 SKU 200)", length: micrometer(count: 266700) } }
 
 fn parts_of(a: GpuDuctAdmission) -> List<AssemblyPart>? {
@@ -52,8 +49,6 @@ fn admitted_with_checks(mount: DuctCardMount, extent: DuctExtent, count: Int) ->
   }
 }
 
-// POSITIVE CONTROL: all four A16 roots admit from the measured face and pass the source-model
-// review checks, which include every flange screw hole finding its card insert on one line.
 test fn w_the_four_a16_ducts_admit_and_pass_review_checks() -> Bool {
   admitted_with_checks(mount: PlugAndFlange, extent: FullDuct, count: 4)
     && admitted_with_checks(mount: SleeveOverCardEnd, extent: FullDuct, count: 4)
@@ -61,8 +56,6 @@ test fn w_the_four_a16_ducts_admit_and_pass_review_checks() -> Bool {
     && admitted_with_checks(mount: SleeveOverCardEnd, extent: CardFitRing, count: 3)
 }
 
-// Bounds are in doubled micrometres (assembly_review_checks). Closed boxes: a shared face counts as
-// contact, which the CAD check refuses as occupied clearance.
 fn touches(a: Bounds, b: Bounds) -> Bool {
   a.lo_x <= b.hi_x && b.lo_x <= a.hi_x && a.lo_y <= b.hi_y && b.lo_y <= a.hi_y && a.lo_z <= b.hi_z && b.lo_z <= a.hi_z
 }
@@ -72,14 +65,10 @@ fn meet(a: Bounds, b: Bounds) -> Bounds {
   Bounds { lo_x: larger(a: a.lo_x, b: b.lo_x), lo_y: larger(a: a.lo_y, b: b.lo_y), lo_z: larger(a: a.lo_z, b: b.lo_z),
     hi_x: smaller(a: a.hi_x, b: b.hi_x), hi_y: smaller(a: a.hi_y, b: b.hi_y), hi_z: smaller(a: a.hi_z, b: b.hi_z) }
 }
-// The cut must remove the contact region with room to spare on every side it does not leave through.
 fn strictly_covers(c: Bounds, r: Bounds) -> Bool {
   c.lo_x < r.lo_x && r.hi_x < c.hi_x && c.lo_y < r.lo_y && r.hi_y < c.hi_y && c.lo_z < r.lo_z && r.hi_z < c.hi_z
 }
 
-// THE CONNECTOR CLEARANCE IS CONSTRUCTION: every printed primitive that would reach the 8-pin
-// keep-out is removed there by a cut of the same part (the sleeve's notch); the plug's flange never
-// reaches it at all.
 fn keepout_clear(parts: List<AssemblyPart>) -> Bool {
   let keepouts = flat_map(filter(parts, p => p.id == "POWER-KEEPOUT"), p => p.adds)
   length(list: keepouts) == 1 && all(keepouts, k => {
@@ -103,9 +92,6 @@ test fn w_no_duct_material_remains_in_the_power_keepout() -> Bool {
     && clear_for(mount: PlugAndFlange, extent: CardFitRing) && clear_for(mount: SleeveOverCardEnd, extent: CardFitRing)
 }
 
-// RED for the keep-out check itself: the sleeve without its notch puts its end wall on the
-// connector, and the check must see it. The notch is the one cut that leaves the sleeve's outer top
-// face (bounds in doubled micrometres).
 test fn w_an_unnotched_sleeve_is_seen_in_the_keepout() -> Bool {
   let outer_top = micrometer_count(m: a16_end_face.face_length) as Int + 2 * (micrometer_count(m: a16_duct_design.sleeve_clearance) as Int + micrometer_count(m: a16_duct_design.wall) as Int)
   match parts_of(a: admit_gpu_duct(f: a16_end_face, card: a16_card(), d: a16_duct_design, mount: SleeveOverCardEnd, extent: CardFitRing)) {
@@ -143,7 +129,6 @@ fn refusal(f: EndFaceMeasurement) -> GpuDuctAdmission {
   admit_gpu_duct(f: f, card: a16_card(), d: a16_duct_design, mount: PlugAndFlange, extent: CardFitRing)
 }
 
-// RED: insert readings taken as centres instead of edges no longer close on the face length.
 test fn w_insert_readings_that_do_not_close_refuse() -> Bool {
   match refusal(f: face_with(lower_edge: micrometer(count: 9040), setback: a16_end_face.fin_setback, depth: a16_end_face.window_depth)) {
     GpuDuctInsertReadingsDisagree { implied_face_length: _, face_length: _ } => true
@@ -155,7 +140,6 @@ test fn w_insert_readings_that_do_not_close_refuse() -> Bool {
   }
 }
 
-// RED: fins at the window face leave no room for a lip.
 test fn w_fins_at_the_face_refuse() -> Bool {
   match refusal(f: face_with(lower_edge: a16_end_face.lower_insert_near_edge_from_bottom, setback: micrometer(count: 400), depth: a16_end_face.window_depth)) {
     GpuDuctFinsAtTheWindowFace { fin_setback: _, fin_margin: _ } => true
@@ -167,7 +151,6 @@ test fn w_fins_at_the_face_refuse() -> Bool {
   }
 }
 
-// RED: a window deeper than the 92 mm fan frame cannot open into the plenum.
 test fn w_a_window_deeper_than_the_fan_refuses() -> Bool {
   match admit_gpu_duct(f: face_with(lower_edge: a16_end_face.lower_insert_near_edge_from_bottom, setback: a16_end_face.fin_setback, depth: micrometer(count: 95000)), card: a16_card(), d: a16_duct_design, mount: PlugAndFlange, extent: FullDuct) {
     GpuDuctWindowDeeperThanFan { window_depth: _, fan_edge: _ } => true
@@ -179,7 +162,6 @@ test fn w_a_window_deeper_than_the_fan_refuses() -> Bool {
   }
 }
 
-// RED: a window so shallow that the plug's own walls close the passage.
 test fn w_a_window_too_shallow_for_the_plug_walls_refuses() -> Bool {
   match refusal(f: face_with(lower_edge: a16_end_face.lower_insert_near_edge_from_bottom, setback: a16_end_face.fin_setback, depth: micrometer(count: 8000))) {
     GpuDuctPlugPassageClosed { plug_depth: _, wall: _ } => true
@@ -193,14 +175,12 @@ test fn w_a_window_too_shallow_for_the_plug_walls_refuses() -> Bool {
 
 fn admitted(a: GpuDuctAdmission) -> Bool { match parts_of(a: a) { Present { value: _ } => true Absent => false } }
 
-// A plug-only refusal binds the plug and not the sleeve, which has no lip in the fins.
 test fn w_a_sleeve_survives_a_plug_only_refusal() -> Bool {
   let f = face_with(lower_edge: a16_end_face.lower_insert_near_edge_from_bottom, setback: micrometer(count: 400), depth: a16_end_face.window_depth)
   !admitted(a: admit_gpu_duct(f: f, card: a16_card(), d: a16_duct_design, mount: PlugAndFlange, extent: CardFitRing)) &&
   admitted(a: admit_gpu_duct(f: f, card: a16_card(), d: a16_duct_design, mount: SleeveOverCardEnd, extent: CardFitRing))
 }
 
-// A fan-stage refusal binds the full duct and not the fit ring, which is the card interface alone.
 test fn w_a_fit_ring_survives_a_full_duct_refusal() -> Bool {
   let f = face_with(lower_edge: a16_end_face.lower_insert_near_edge_from_bottom, setback: a16_end_face.fin_setback, depth: micrometer(count: 95000))
   !admitted(a: admit_gpu_duct(f: f, card: a16_card(), d: a16_duct_design, mount: SleeveOverCardEnd, extent: FullDuct)) &&
@@ -220,15 +200,11 @@ fn keepout_length(f: EndFaceMeasurement) -> Int {
   }
 }
 
-// The keep-out is derived from the measured connector: moving the outer pin 3 mm further from the
-// top lengthens it by 3 mm (bounds are doubled micrometres).
 test fn w_the_keepout_follows_the_measured_connector() -> Bool {
   let base = keepout_length(f: a16_end_face)
   let moved = keepout_length(f: face_with_connector(lower_edge: a16_end_face.lower_insert_near_edge_from_bottom, setback: a16_end_face.fin_setback, depth: a16_end_face.window_depth, connector: micrometer(count: 5560)))
   base > 0 && moved - base == 6000
 }
-
-// ═══ THE BLOWER VARIANT ═══
 
 fn blower_parts_of(a: BlowerDuctAdmission) -> List<AssemblyPart>? {
   match a {
@@ -277,9 +253,6 @@ fn fan_within_card(parts: List<AssemblyPart>) -> Bool {
   }
 }
 
-// POSITIVE CONTROL: the blower duct admits from the measured face and the cited housing, carries the
-// duct, the blower, the card and the keep-out, passes the source-model review checks, and leaves the
-// keep-out clear although its passage runs up to the keep-out boundary.
 test fn w_the_blower_duct_admits_passes_review_checks_and_clears_the_keepout() -> Bool {
   match admit_blower_duct(f: a16_end_face, card: a16_card(), d: a16_duct_design, b: a16_blower_duct_design) {
     BlowerDuctAdmitted { parts: parts, interfaces: joints } => length(list: parts) == 4 && review_model_checks(parts: parts, interfaces: joints) && keepout_clear(parts: parts)
@@ -291,8 +264,6 @@ test fn w_the_blower_duct_admits_passes_review_checks_and_clears_the_keepout() -
   }
 }
 
-// THE HOUSING STAYS INSIDE THE CARD'S THICKNESS, read off the emitted solids: the blower envelope's
-// span across the card lies within the card envelope's, so an adjacent slot's card is not reached.
 test fn w_the_blower_housing_lies_within_the_card_thickness() -> Bool {
   match blower_parts_of(a: admit_blower_duct(f: a16_end_face, card: a16_card(), d: a16_duct_design, b: a16_blower_duct_design)) {
     Present { value: parts } => fan_within_card(parts: parts)
@@ -300,7 +271,6 @@ test fn w_the_blower_housing_lies_within_the_card_thickness() -> Bool {
   }
 }
 
-// RED: a 40 mm housing cannot keep its socket inside the card's 38.6 mm thickness.
 test fn w_a_blower_thicker_than_the_card_refuses() -> Bool {
   match admit_blower_duct(f: a16_end_face, card: a16_card(), d: a16_duct_design, b: blower_with(thickness: 40000, count: 1)) {
     BlowerThickerThanCard { socket_thickness: s, face_thickness: t } => um_of(m: s) > um_of(m: t)
@@ -312,8 +282,6 @@ test fn w_a_blower_thicker_than_the_card_refuses() -> Bool {
   }
 }
 
-// RED: a connector measured far enough down the face that its keep-out covers the housing's whole end
-// leaves no open passage, and the duct refuses rather than sealing the blower.
 test fn w_a_keepout_over_the_whole_housing_end_refuses() -> Bool {
   match admit_blower_duct(f: face_with_connector(lower_edge: a16_end_face.lower_insert_near_edge_from_bottom, setback: a16_end_face.fin_setback, depth: a16_end_face.window_depth, connector: micrometer(count: 74000)), card: a16_card(), d: a16_duct_design, b: a16_blower_duct_design) {
     BlowerPassageClosedByKeepout { passage_length: _, keepout_low: _ } => true
@@ -325,8 +293,6 @@ test fn w_a_keepout_over_the_whole_housing_end_refuses() -> Bool {
   }
 }
 
-// RED: two stacked cards refuse with the intake gap their facing housings would leave (pitch minus
-// thickness), the stated limitation rather than a silently starved middle blower.
 test fn w_two_stacked_blowers_refuse_with_the_intake_gap() -> Bool {
   match admit_blower_duct(f: a16_end_face, card: a16_card(), d: a16_duct_design, b: blower_with(thickness: 33000, count: 2)) {
     BlowerCardCountUnsupported { card_count: n, intake_gap: g } => n == 2 && um_of(m: g) == 7640
@@ -364,8 +330,6 @@ fn passage_of(a: BlowerDuctAdmission) -> Int {
   }
 }
 
-// GREEN: at the measured connector both inserts, with the tool radius, lie inside the open passage, so
-// the duct admits (and the positive control above passes the review checks on it).
 test fn w_both_inserts_are_reachable_at_the_measured_connector() -> Bool {
   match unreachable_insert_x(a: admit_blower_duct(f: a16_end_face, card: a16_card(), d: a16_duct_design, b: a16_blower_duct_design)) {
     Absent => match blower_parts_of(a: admit_blower_duct(f: a16_end_face, card: a16_card(), d: a16_duct_design, b: a16_blower_duct_design)) { Present { value: _ } => true Absent => false }
@@ -373,8 +337,6 @@ test fn w_both_inserts_are_reachable_at_the_measured_connector() -> Bool {
   }
 }
 
-// RED, PASSAGE WIDE BUT A SCREW OUTSIDE IT: a connector 35 mm down the face leaves a passage over 30 mm
-// wide that still ends short of the upper insert's tool circle, and the upper insert is the refusal.
 test fn w_a_wide_passage_that_excludes_the_upper_insert_refuses() -> Bool {
   let a = admit_blower_duct(f: connector_at(connector: 35000), card: a16_card(), d: a16_duct_design, b: a16_blower_duct_design)
   passage_of(a: a) > 30000 && match unreachable_insert_x(a: a) {
@@ -383,42 +345,21 @@ test fn w_a_wide_passage_that_excludes_the_upper_insert_refuses() -> Bool {
   }
 }
 
-// RED, PASSAGE OPEN BUT TOO NARROW FOR EITHER SCREW: at 64 mm the passage clears the minimum width
-// (so the passage-closed refusal does not fire) yet neither insert is reachable. It was 66.5 mm before the
-// outlet aim came from delta_bfb1012m_outlet: the 94.4 mm cavity edge is 2.8 mm shorter than the unread
-// 97.2 mm bound, so the keepout closes the passage at 66.5 mm now.
 test fn w_a_narrow_open_passage_with_no_reachable_insert_refuses() -> Bool {
   let a = admit_blower_duct(f: connector_at(connector: 64000), card: a16_card(), d: a16_duct_design, b: a16_blower_duct_design)
   passage_of(a: a) >= 4000 && match unreachable_insert_x(a: a) { Present { value: _ } => true Absent => false }
 }
 
-// THE OUTLET IS CITED NOW (#15369), AND AN OPEN BAND THAT WAS JUSTIFIED BY BLANK SPACE HAS TO BE JUSTIFIED
-// AGAINST THE FIGURES. The flat-on-end part leaves its whole peripheral band open because nothing keys the
-// blower's rotation in its pocket; that is only safe if the cited outlet fits inside the open band AT EITHER
-// END of the edge it sits on. So this checks the cited record against the part's own dimensions instead of
-// against a sentence: the 57.9 +/- 0.5 frame the outlet sits in must lie inside the 94.4 mm depth edge the
-// pocket stands open along, and the 29.3 mm opening must lie inside the 33.0 +/- 0.5 mm thickness face the
-// pocket is open through. If Delta's frame grew past the edge, this is where the open shoulder stops being
-// enough and a real spigot becomes a design.
 test fn w_the_open_band_covers_the_cited_outlet_whichever_end_the_builder_turns() -> Bool {
   let o = delta_bfb1012m_outlet
   let b = a16_blower_duct_design.blower
   match o.edge { BlowerDepthEdge => true _ => false }
-    // the frame, at its tolerance extreme, still lies inside the edge the band is open along
     && micrometer_count(m: o.frame_along_edge) + micrometer_count(m: o.frame_along_edge_tolerance) <= micrometer_count(m: b.housing_depth)
-    // the opening itself is inside the thickness face the pocket is open through, tolerance included
     && micrometer_count(m: o.opening_across_thickness) <= micrometer_count(m: b.thickness) + micrometer_count(m: b.thickness_tolerance)
-    // and the opening is the narrower thing inside the frame it sits in -- the band is sized by the frame,
-    // not by the hole, which is the difference between a claim and a guess
     && micrometer_count(m: o.opening_along_edge) <= micrometer_count(m: o.frame_along_edge)
     && micrometer_count(m: o.opening_along_edge) == 53900 && micrometer_count(m: o.opening_across_thickness) == 29300
 }
 
-// THE FIT ALONG THE FACE IS DERIVED PER ORIENTATION, AND THE SHIPPED A16 DESIGN TAKES ITS ORIENTATION FROM
-// delta_bfb1012m_outlet (the 94.4 mm depth edge), so its cavity is the 94.4 mm edge at the 0.5 mm sleeve
-// clearance. This is the declared A16 diff of the outlet change: the a16-blower-duct cavity edge was 97.2 mm
-// while the edge was unread. An UNREAD edge still bounds both orientations (97.2 mm cavity, 1.9 mm loose per
-// side), and the length-edge reading is the other orientation; both are built here as their own design records.
 test fn w_the_face_fit_is_derived_per_outlet_edge() -> Bool {
   let read = BlowerDuctDesign {
     blower: a16_blower_duct_design.blower,
@@ -446,9 +387,6 @@ test fn w_the_face_fit_is_derived_per_outlet_edge() -> Bool {
     }
 }
 
-// The blower's face-axis fit is loose by design, so its interface must not claim friction retention:
-// the blower-to-duct joint is a locating sleeve, and its printed label says it is not retained, while
-// the card sleeve keeps its friction-fit label (RED arm: the two kinds rendering alike).
 test fn w_the_blower_interface_is_a_locating_sleeve_not_a_friction_fit() -> Bool {
   let blower_is_locating = match admit_blower_duct(f: a16_end_face, card: a16_card(), d: a16_duct_design, b: a16_blower_duct_design) {
     BlowerDuctAdmitted { parts: _, interfaces: joints } => fold(joints, init: false, f: (seen, j) => seen || (j.id == "blower-to-duct" && match j.fastener { LocatingSleeveNoRetention => true _ => false }))
@@ -457,8 +395,6 @@ test fn w_the_blower_interface_is_a_locating_sleeve_not_a_friction_fit() -> Bool
   blower_is_locating && fastener_display(f: LocatingSleeveNoRetention) != fastener_display(f: FrictionFitSleeve)
 }
 
-// The A16 design is the fan row plus the fit policy and nothing else: every dimension the printed fit ring was
-// made with is the policy's, and the golden A16 manifests are byte-identical to the ones the literals made.
 test fn w_the_a16_design_is_the_fan_row_plus_the_fit_policy() -> Bool {
   let d = a16_duct_design
   let p = plug_and_flange_print_policy
@@ -469,7 +405,6 @@ test fn w_the_a16_design_is_the_fan_row_plus_the_fit_policy() -> Bool {
     && micrometer_count(m: d.bore) == 86000 && micrometer_count(m: d.plenum_depth) == 30000
 }
 
-// CONTROL: a different policy yields a different design, so the claim above reads the policy and not a literal.
 test fn w_changing_the_policy_changes_the_design() -> Bool {
   let p = plug_and_flange_print_policy
   let looser = DuctFitPolicy {
@@ -487,8 +422,6 @@ test fn w_changing_the_policy_changes_the_design() -> Bool {
   micrometer_count(m: d.plug_clearance) == 350 && micrometer_count(m: a16_duct_design.plug_clearance) == 200
 }
 
-// The supplied A16 envelope IS what the real derivation reads off the A16 row: the row's product name and its
-// cited 266.7 mm length. Absent (an unread row) is a red, never a defaulted value.
 test fn w_the_card_envelope_is_the_row_envelope() -> Bool {
   match card_envelope_of(row: a16_card_row) {
     Present { value: c } => c.name == a16_card().name && micrometer_count(m: c.length) == micrometer_count(m: a16_card().length)
@@ -496,8 +429,6 @@ test fn w_the_card_envelope_is_the_row_envelope() -> Bool {
   }
 }
 
-// THE FLAT-ON-END DUCT'S TWO REPAIRS, pinned on the part it builds (the CAD check run on the realized part is the
-// instrument that settles solids and clearance; these hold the construction that check judges).
 fn flat_on_end_parts() -> List<AssemblyPart> {
   plane_on_end_duct_parts(f: a16_end_face, card: a16_card(), d: a16_duct_design, b: a16_blower_duct_design)
 }
@@ -521,18 +452,11 @@ fn power_keepouts(parts: List<AssemblyPart>) -> List<Primitive> {
   flat_map(filter(parts, p => p.id == "POWER-KEEPOUT"), p => p.adds)
 }
 
-// The POWER-KEEPOUT envelope is not shrunk: it is still the policy's depth, and the duct's cuts together clear all of
-// it. Two cuts share it: the claim is that cuts spanning the envelope across reach its near end and its far end and
-// overlap in depth, so no band of duct material is left between them.
 test fn w_the_flat_on_end_duct_cuts_clear_the_whole_power_keepout_envelope() -> Bool {
   let parts = flat_on_end_parts()
   envelope_cleared_by_cuts(keepouts: power_keepouts(parts: parts), cuts: duct_part_cuts(parts: parts))
 }
 
-// RED for the above, on the REAL part: take out of the cuts exactly the keep-out relief (the primitive
-// plane_on_end_keepout_relief builds, found by its bounds) and the envelope is no longer cleared, because the
-// housing's top-end side wall is left standing in it. The relief must be among the cuts first, so deleting it from
-// the part cannot leave this red vacuously true.
 test fn w_without_the_keepout_relief_the_envelope_is_not_cleared() -> Bool {
   let parts = flat_on_end_parts()
   let keepouts = power_keepouts(parts: parts)
@@ -548,8 +472,6 @@ fn same_bounds(a: Bounds, b: Bounds) -> Bool {
   a.lo_x == b.lo_x && a.hi_x == b.hi_x && a.lo_y == b.lo_y && a.hi_y == b.hi_y && a.lo_z == b.lo_z && a.hi_z == b.hi_z
 }
 
-// The passage to the fins is the plug's BORE: no cut spans the plug lip's whole outer footprint, because a cut that
-// does deletes the lip that seats the duct in the card's fin window (the 1 mm rim floating above the body).
 test fn w_no_flat_on_end_cut_spans_the_plug_lips_outer_footprint() -> Bool {
   let parts = flat_on_end_parts()
   let plug_w = um(m: a16_end_face.window_length) - 2 * um(m: a16_duct_design.plug_clearance)
@@ -566,9 +488,6 @@ test fn w_no_flat_on_end_cut_spans_the_plug_lips_outer_footprint() -> Bool {
   })
 }
 
-// THE PASSAGE FOOTPRINT IS THE INTERFACE'S BORE, derived from it and not restated: the interface's own bore cut and a
-// second, longer cut of the DUCT share one x/y footprint, so the two cannot drift apart. The interface is built with
-// the same arguments plane_on_end_duct_parts gives it.
 test fn w_the_flat_on_end_passage_footprint_is_the_card_interfaces_bore() -> Bool {
   let f = a16_end_face
   let top = um(m: f.face_length) / 2
@@ -587,11 +506,6 @@ test fn w_the_flat_on_end_passage_footprint_is_the_card_interfaces_bore() -> Boo
   })
 }
 
-// ═══ THE CARD SCREWS COME FROM THE CARD'S THREAD AND ISO 273, NOT A CONSTANT ═══
-
-// The A16 binding (a16_end_face, which names its ISO row) is the face the roster route builds by looking the
-// thread up: same thread, same clearance hole. And that is M2.5 in a 3.1 mm ISO 273 coarse hole, printed as
-// "M2.5 x 4" -- the screw the operator's M2/M3 trial bracketed on 2026-11-10, not the M3 x 4 it replaced.
 test fn w_the_a16_binding_is_the_route_face() -> Bool {
   match screwed_end_cap_of(i: a16_card_end) {
     ScrewedEndCap { face: f } =>
@@ -611,8 +525,6 @@ fn round_diameters(ps: List<Primitive>) -> List<Int> {
   })
 }
 
-// The flange holes ARE the face's clearance: two of them at 3.1 mm on the A16, and a face carrying another
-// clearance gets holes of that size instead -- the hole follows the reading, it is not a constant beside it.
 test fn w_the_flange_holes_follow_the_face_clearance() -> Bool {
   let a16 = round_diameters(ps: card_screw_holes(f: a16_end_face, d: a16_duct_design, face_z: 0))
   let other = connector_at(connector: um(m: a16_end_face.connector_from_top))
@@ -628,8 +540,6 @@ test fn w_the_flange_holes_follow_the_face_clearance() -> Bool {
   length(list: a16) == 2 && all(a16, x => x == 3100) && length(list: w) == 2 && all(w, x => x == 3400)
 }
 
-// RED: an end cap whose insert thread ISO 273 does not publish gets no screwed face at all; the refusal names
-// the thread instead of handing the flange some other thread's hole.
 test fn w_an_insert_thread_iso_273_does_not_publish_refuses_by_name() -> Bool {
   let m8 = InsertThread { thread: MetricCoarseThread { designation: "M8" }, standing: a16_end_cap_inserts.thread.standing }
   let i = a16_card_end
