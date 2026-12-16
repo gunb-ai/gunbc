@@ -1,0 +1,79 @@
+module test.claim.generic_owner_applied_form_witness
+
+import gunbc.compile_diagnostic_census {
+  compile_dag_diagnostic_census, CompileDiagnosticCensus, CompileDiagnosticCensusRow,
+  CensusObserved, CensusNotRunnable, census_blocking_rows, census_total_count,
+  census_blocking_histograms_equal
+}
+import std.types { String, Int, Bool, List }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+fn census_rows_of(source: String) -> List<CompileDiagnosticCensusRow> {
+  match compile_dag_diagnostic_census(source: source) {
+    CensusObserved { rows: rows } => rows
+    CensusNotRunnable { cause: _ } => []
+  }
+}
+
+fn blocking_count(source: String) -> Int {
+  census_total_count(rows: census_blocking_rows(rows: census_rows_of(source)))
+}
+
+fn accepts(source: String) -> Bool { blocking_count(source) == 0 }
+
+fn agrees(filled: String, annotated: String) -> Bool {
+  census_blocking_histograms_equal(a: census_rows_of(filled), b: census_rows_of(annotated))
+}
+
+data annotated_free_monoid_source: String = "module test.cshape_annot\n\nimport std.types { Int, String, List, NonEmptyStr }\nimport std.algebra { Cons, Empty, FreeMonoid }\n\nfn annot_paths(xs: List<String>) -> List<NonEmptyStr> {\n  match xs {\n    Empty => []\n    Cons { head: h, tail: rest } => {\n      let digits: FreeMonoid<String> = Cons { head: h, tail: rest }\n      map(digits, p => p as NonEmptyStr)\n    }\n  }\n}"
+
+data bare_free_monoid_source: String = "module test.cbare\n\nimport std.types { Int, String, List, NonEmptyStr }\nimport std.algebra { Cons, Empty }\n\nfn retire_bare(xs: List<String>) -> List<NonEmptyStr> {\n  match xs {\n    Empty => []\n    Cons { head: h, tail: rest } => map(Cons { head: h, tail: [] }, p => p as NonEmptyStr)\n  }\n}"
+
+data mismatch_free_monoid_source: String = "module test.cmismatch\n\nimport std.types { Int, String, List, NonEmptyStr }\nimport std.algebra { Cons, Empty }\n\nfn retire_mixed(xs: List<String>, ys: List<Int>) -> List<NonEmptyStr> {\n  match xs {\n    Empty => []\n    Cons { head: h, tail: rest } => map(Cons { head: h, tail: ys }, p => p as NonEmptyStr)\n  }\n}"
+
+data filled_holds_source: String = "module qc_probe_holds_filled\nimport std.types { List }\nimport std.algebra { Cons, Empty, list_snoc_item }\nimport v2.std.witness { Holds, Violates, Witness }\nfn holds_unannotated_then_project(symbols: List<String>, sym: String) -> List<String> {\n  let w = Holds { value: list_snoc_item(xs: symbols, item: sym) }\n  match w {\n    Holds { value: v } => v\n    Violates { diagnostic: d } => []\n  }\n}"
+
+data annotated_holds_source: String = "module qc_probe_holds_annotated\n\nimport std.types { List }\nimport std.algebra { Cons, Empty, list_snoc_item }\nimport v2.std.witness { Holds, Violates, Witness }\n\nfn holds_container(symbols: List<String>, sym: String) -> Witness<List<String>> {\n  Holds { value: list_snoc_item(xs: symbols, item: sym) }\n}\n\nfn holds_fold(edges: List<String>) -> Witness<List<String>> {\n  fold(edges, init: Holds { value: Empty }, f: fn(acc, e) {\n    match acc {\n      Violates { diagnostic: d } => Violates { diagnostic: d }\n      Holds { value: symbols } => Holds { value: list_snoc_item(xs: symbols, item: e) }\n    }\n  })\n}"
+
+data free_monoid_written_typed_tail_source: String = "module qc_probe_fm_written_typed_tail\nimport std.types { String, List, Bool }\nimport std.algebra { Cons, Empty, FreeMonoid, string_contains }\nfn grow_from_typed_tail(rest: FreeMonoid<String>, e: String) -> List<Bool> {\n  let built = Cons { head: e, tail: rest }\n  map(built, p => string_contains(s: p, pattern: \"x\"))\n}"
+
+data free_monoid_annotated_typed_tail_source: String = "module qc_probe_fm_annotated_typed_tail\nimport std.types { String, List, Bool }\nimport std.algebra { Cons, Empty, FreeMonoid, string_contains }\nfn grow_from_typed_tail(rest: FreeMonoid<String>, e: String) -> List<Bool> {\n  let built: FreeMonoid<String> = Cons { head: e, tail: rest }\n  map(built, p => string_contains(s: p, pattern: \"x\"))\n}"
+
+data int_interval_bare_source: String = "module qc_probe_int_interval_bare\nimport std.types { String, List, Bool }\nimport std.algebra { Cons, Empty, FreeMonoid, string_contains }\nfn grow_from_typed_tail(rest: FreeMonoid<String>, e: String) -> List<Bool> {\n  let built = Cons { head: e, tail: rest }\n  map(built, p => string_contains(s: p, pattern: \"x\"))\n}"
+
+data grammar_shaped_source: String = "module qc_probe_grammar_shaped\nimport std.types { List }\nimport std.algebra { Cons, Empty, list_snoc_item }\nimport v2.std.witness { Holds, Violates, Witness }\nfn grow_witness(edges: List<String>) -> Witness<List<String>> {\n  fold(edges, init: Holds { value: Empty }, f: fn(acc, e) {\n    match acc {\n      Violates { diagnostic: d } => Violates { diagnostic: d }\n      Holds { value: syms } => Holds { value: list_snoc_item(xs: syms, item: e) }\n    }\n  })\n}"
+
+test fn the_annotated_free_monoid_cons_cast_accepts() -> Bool {
+  accepts(annotated_free_monoid_source)
+}
+
+test fn the_bare_empty_tail_free_monoid_cons_is_a_prefill_baseline_refused_only_until_the_fill_18052_adds_it() -> Bool {
+  blocking_count(bare_free_monoid_source) == 1
+}
+
+test fn the_head_tail_element_disagreement_refuses_at_the_tail() -> Bool {
+  blocking_count(mismatch_free_monoid_source) == 1
+}
+
+test fn the_filled_holds_value_agrees_with_its_annotated_twin() -> Bool {
+  agrees(filled: filled_holds_source, annotated: annotated_holds_source)
+}
+
+test fn the_annotated_holds_value_accepts() -> Bool {
+  accepts(annotated_holds_source)
+}
+
+test fn the_let_bound_cons_with_typed_free_monoid_tail_and_element_typed_consumer_accepts() -> Bool {
+  accepts(int_interval_bare_source)
+}
+
+test fn the_written_free_monoid_cons_from_typed_tail_equals_its_annotated_twin() -> Bool {
+  agrees(filled: free_monoid_written_typed_tail_source, annotated: free_monoid_annotated_typed_tail_source)
+}
+
+test fn the_holds_value_fold_declared_witness_inhabits_the_field() -> Bool {
+  accepts(grammar_shaped_source)
+}
+
