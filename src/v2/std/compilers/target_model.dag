@@ -2,7 +2,7 @@ module v2.std.compilers.target_model
 
 import std.types { List, brand, Map }
 import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
-import std.occurrence_identity { OccurrenceSynthetic }
+import std.occurrence_identity { OccurrenceId, OccurrenceSynthetic }
 import std.layout { Doc, DocText, DocLine, DocConcat, LayoutProtocol, render, doc_nest_by }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, list_append, list_snoc_item, Equal, Greater, Less, Ordering, fold_list, fold_list_right, is_empty, length, list_tail, empty_map, list_at_optional, map_insert, map_lookup, collection_concat_shape, collection_count_shape, list_map }
@@ -8178,8 +8178,6 @@ fn target_value_expr_match_arm_tokens(
   }
 }
 
-data target_value_expr_int_bool_octet_channel_dissolution_note: String = "Emit half deleted (gunbc.design_argument::single_authority, gunbc.design_argument::guarantee_ladder (dissolution on climb)): after the Bool de-fork, BindingRef bool-param match is not an Int octet wire, and the predicate that selected `x != 0` plus 0/1 arm bodies was constantly false, so the match-seam production was uprooted rather than left as a dead parallel route. Remaining paired half is infer: infer_match_int_scrutinee_bool_literal_scaffold on Int-scrutinee bool-literal match (countable). Dissolve that diagnostic on octet↔bool codec inhabitation ({0,1} domain, not general nonzero) — v2.compiler.infer infer_match_int_scrutinee_bool_literal_body_note."
-
 fn target_value_expr_bool_literal_value_from_atom(node: Node) -> Optional<Bool> {
   match node.kind {
     TypeNode { connective: Atom { identity: id } } =>
@@ -15104,16 +15102,13 @@ fn target_project_callable_arg_in_arrow_scope(
     Absent =>
   match arg.kind {
     TypeNode { connective: Atom { identity: id } } =>
-      bind_outcome(
-        o: target_value_expr_arrow_body_scope_binding(
-          arrow: arrow,
-          body: body,
-          binding: id,
-          target: target
-        ),
-        f: fn(scoped) {
-          outcome_accepted(target_value_expression_binding_ref(binding: scoped))
-        }
+      target_value_expr_project_atom_reference_or_literal_in_arrow_scope(
+        arrow: arrow,
+        body: body,
+        atom: arg,
+        id: id,
+        target: target,
+        source_bool_form: source_bool_form
       )
     TypeNode { connective: Conj } => target_project_callable_arg_in_arrow_scope_otherwise(arrow: arrow, arg: arg, target: target, source_bool_form: source_bool_form, handle_transform: handle_transform)
     TypeNode { connective: Disj } => target_project_callable_arg_in_arrow_scope_otherwise(arrow: arrow, arg: arg, target: target, source_bool_form: source_bool_form, handle_transform: handle_transform)
@@ -15134,12 +15129,29 @@ fn target_project_callable_arg_in_arrow_scope_otherwise(arrow: Node, arg: Node, 
   )
 }
 
+fn target_callable_callee_reading(body: Node, declared_callee: Optional<Symbol>) -> Outcome<Symbol> {
+  match declared_callee {
+    Present { value: callee } => outcome_accepted(value: callee)
+    Absent => target_transform_surface_op_atom(node: body)
+  }
+}
+
+type ResolvedDeclarationChannel {
+  emitting_module: String,
+  declarations: Map<OccurrenceId, DeclarationRef>,
+}
+
+fn resolved_declaration_channel(emitting_module: String, declarations: Map<OccurrenceId, DeclarationRef>) -> ResolvedDeclarationChannel {
+  ResolvedDeclarationChannel { emitting_module: emitting_module, declarations: declarations }
+}
+
 fn target_project_transform_callable_apply_in_arrow_scope(
   arrow: Node,
   body: Node,
   target: TargetModel,
   source_bool_form: TargetBoolLiteralShape,
-  handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
+  handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>,
+  declared_callee: Optional<Symbol>
 ) -> Outcome<TargetValueExpression> {
   if !all_edges_positional(children: body.children) {
     outcome_rejected(
@@ -15150,7 +15162,7 @@ fn target_project_transform_callable_apply_in_arrow_scope(
     )
   } else {
   bind_outcome(
-    o: target_transform_surface_op_atom(node: body),
+    o: target_callable_callee_reading(body: body, declared_callee: declared_callee),
     f: fn(callee) {
       match list_tail(xs: positional_child_target_nodes(node: body)) {
         Absent =>
@@ -15214,8 +15226,6 @@ fn target_value_expr_branch_bool_gate(
     Absent => false
   }
 }
-
-data target_value_expr_int_literal_predicate_dissolution_note: String = "See target_value_expr_int_literal_predicate_dissolution_note_dissolve_on for the lifecycle condition this row's rationale accompanies."
 
 data target_value_expr_int_literal_predicate_dissolve_on: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: target_value_expr_is_int_literal_atom and target_value_expr_int_literal_magnitude_node_optional duplicate dag_node_is_int_literal_atom / dag_int_literal_magnitude_node_optional in extdeps/languages/dag.dag — std/compilers cannot import extdeps (layer DAG); DISSOLVES WHEN int-literal atom predicates live in std as single authority both compiler and extdeps import.")
 
@@ -15314,6 +15324,38 @@ fn target_value_expr_project_pick_literal_atom_or(
   }
 }
 
+fn target_value_expr_project_atom_reference_or_literal_in_arrow_scope(
+  arrow: Node,
+  body: Node,
+  atom: Node,
+  id: Symbol,
+  target: TargetModel,
+  source_bool_form: TargetBoolLiteralShape
+) -> Outcome<TargetValueExpression> {
+  match target_value_expr_arrow_body_scope_binding(
+    arrow: arrow,
+    body: body,
+    binding: id,
+    target: target
+  ) {
+    Accepted { value: scoped, diagnostics: _ } =>
+      outcome_accepted(target_value_expression_binding_ref(binding: scoped))
+    Rejected { diagnostics: _ } =>
+      target_value_expr_project_atom_literal_or(
+        node: atom,
+        source_bool_form: source_bool_form,
+        on_no_literal: fn(_) {
+          outcome_rejected(
+            target_value_expr_diagnostic(
+              reason: ^target_value_expr_reason_body_scope_binding_invalid,
+              node: atom
+            )
+          )
+        }
+      )
+  }
+}
+
 fn target_value_expr_project_atom_in_arrow_scope(
   arrow: Node,
   node: Node,
@@ -15325,30 +15367,14 @@ fn target_value_expr_project_atom_in_arrow_scope(
     f: fn(projection) {
       match node.kind {
         TypeNode { connective: Atom { identity: id } } =>
-          match target_value_expr_arrow_body_scope_binding(
+          target_value_expr_project_atom_reference_or_literal_in_arrow_scope(
             arrow: arrow,
             body: node,
-            binding: id,
-            target: target
-          ) {
-            Accepted { value: scoped, diagnostics: d } =>
-              outcome_accepted(
-                target_value_expression_binding_ref(binding: scoped)
-              )
-            Rejected { diagnostics: _ } =>
-              target_value_expr_project_atom_literal_or(
-                node: node,
-                source_bool_form: source_bool_form,
-                on_no_literal: fn(_) {
-                  outcome_rejected(
-                    target_value_expr_diagnostic(
-                      reason: ^target_value_expr_reason_body_scope_binding_invalid,
-                      node: node
-                    )
-                  )
-                }
-              )
-          }
+            atom: node,
+            id: id,
+            target: target,
+            source_bool_form: source_bool_form
+          )
         TypeNode { connective: Conj } => target_value_expr_transform_shape_invalid(node: node)
         TypeNode { connective: Disj } => target_value_expr_transform_shape_invalid(node: node)
         TypeNode { connective: Arrow } => target_value_expr_transform_shape_invalid(node: node)

@@ -519,6 +519,24 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         }
     }
 
+    // `gunbc build-slice-identity` prints the two sides of the freshness equality `gunbc test`
+    // judges: the build slice derived over the named checkout, and the one this binary carries.
+    // Its body is the one derivation, `target_invocation_host::build_slice_identity_report`.
+    fn build_slice_identity_verb(&self, checkout: String) -> ! {
+        match v1_compiler::cli_run::target_invocation_host::build_slice_identity_report(
+            std::path::Path::new(&checkout),
+        ) {
+            Ok(report) => {
+                print!("{report}");
+                std::process::exit(0);
+            }
+            Err(cause) => {
+                eprintln!("REFUSED: {cause}");
+                std::process::exit(2);
+            }
+        }
+    }
+
     fn run_verb(
         &self,
         source_roots: Vec<String>,
