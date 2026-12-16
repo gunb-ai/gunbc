@@ -1,7 +1,7 @@
 module gunbc.instruments.claim_operand
 
 import extdeps.bazel.target_pattern { TargetPatternParsed, TargetPatternRefused, PackageTargets, parse_target_pattern, render_target_pattern, target_pattern_refusal_text }
-import std.types { Bool, String }
+import std.types { Bool, String, List }
 import extdeps.bazel.label { LabelParsed, LabelRefused, parse_label, render_label, label_refusal_text }
 
 type ClaimOperandAdmission
@@ -19,6 +19,15 @@ fn claim_identity_operand(entry: String, function: String) -> ClaimOperandAdmiss
 fn native_validation_entry(entry: String) -> Bool {
   entry.starts_with("src/v2/test/") && entry.ends_with(".dag")
       && count(entry.split(delimiter: "src/")) == 2 && count(entry.split(delimiter: ".dag")) == 2
+}
+
+fn seed_claim_source_roots() -> List<String> {
+  ["dag", "src/v2", "src/v1"]
+}
+
+fn validation_test_args(entry: String, label: String, source_root_args: List<String>) -> List<String> {
+  if native_validation_entry(entry: entry) { ["test", label] }
+  else { concat(concat(["test"], source_root_args), [label]) }
 }
 
 fn validation_module(entry: String) -> ClaimModuleAdmission {

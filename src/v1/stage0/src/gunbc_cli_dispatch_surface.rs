@@ -703,6 +703,25 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliSubcommandRow {
+    verb: "build-slice-identity".to_string(),
+    variant: "BuildSliceIdentity".to_string(),
+    doc: Rc::new(vec!["Print the build-slice identity of a checkout, and the one this binary carries.".to_string(), "Two lines: `checkout <identity>` derived over the checkout's seed build inputs, and".to_string(), "`carried <identity>` stamped into this executable at build. They are the two sides of".to_string(), "the freshness equality `gunbc test` judges, from the one derivation that equality uses,".to_string(), "so a caller keys a binary store on the checkout line instead of re-spelling the hash.".to_string()]),
+    operands: Rc::new(vec![]),
+    options: Rc::new(vec![Rc::new(CliOptionRow {
+    field: "checkout".to_string(),
+    long: "checkout".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliRequired,
+    doc: Rc::new(vec!["Root of the checkout whose build slice is derived (the workspace root holding Cargo.toml)".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+})]),
+    realization: Rc::new(CliArmRealization::CliDelegatesToHostFn {
+    symbol: "build_slice_identity_verb".to_string(),
+}),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliSubcommandRow {
     verb: "stage0".to_string(),
     variant: "Stage0".to_string(),
     doc: Rc::new(vec!["Run a seed build or verification operation.".to_string()]),
