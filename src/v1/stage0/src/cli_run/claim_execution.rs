@@ -150,12 +150,42 @@ pub fn run_claim_measured(
     let fill_steps_before = v1_interpreter::shared_artifact_fill_eval_steps();
     let fill_before_nanos = shared_artifact_fill_cpu_nanos();
     let fill_wall_before_nanos = shared_artifact_fill_wall_nanos();
+    let cache_namespace = if super::native_cache_namespace::NATIVE_CACHE_MEASUREMENT_CLAIMS
+        .contains(&function)
+        && ctx.execution_mode.is_wet_dispatch()
+    {
+        match super::native_cache_namespace::provision_cache_namespace(function) {
+            Ok(namespace) => Some(namespace),
+            Err((cause, detail, path)) => {
+                return (
+                    ClaimOutcome::CacheNamespaceUnobserved {
+                        cause,
+                        detail,
+                        path,
+                    },
+                    v1_interpreter::PerformanceReceipt {
+                        subject_key,
+                        opaque_host_call_reach: v1_interpreter::OpaqueHostCallReach::SurfaceUnarmed,
+                        work_shape: "claim".to_string(),
+                        wall_nanos: 0,
+                        cpu_nanos: 0,
+                        eval_self_nanos: 0,
+                        eval_steps: 0,
+                        sample_count: 0,
+                    },
+                );
+            }
+        }
+    } else {
+        None
+    };
     // ONE CLAIM IS ONE DEMAND-SHARE ROOT: a value shared by demand key lives for this evaluation
     // and is released on every exit, so a second claim starts from an empty table.
     let outcome = {
         let _root = v1_interpreter::DemandShareRoot::enter(ctx, function);
         run_claim(ctx, function)
     };
+    drop(cache_namespace);
     // CPU consumed by THIS (witness-eval) thread — the budget metric, so the completion-side
     // check matches the cooperative stride-poll and neither fires on cold-I/O or contention
     // wall time.

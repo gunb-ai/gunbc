@@ -102,6 +102,7 @@ pub mod stage0_command;
 pub use claim_execution::*;
 pub mod fixture_row_route;
 pub mod http_ingress_host;
+mod native_cache_namespace;
 mod required_floor_runner;
 pub(super) mod resolved_program_store;
 pub mod rostered_row_join;
@@ -8779,6 +8780,25 @@ impl PanicPayloadKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheNamespaceRefusal {
+    NoBaseRoot,
+    CreateFailed,
+    AlreadyExists,
+    NotEmpty,
+}
+
+impl CacheNamespaceRefusal {
+    pub fn token(&self) -> &'static str {
+        match self {
+            Self::NoBaseRoot => "runner_cache_namespace_no_base_root",
+            Self::CreateFailed => "runner_cache_namespace_create_failed",
+            Self::AlreadyExists => "runner_cache_namespace_already_exists",
+            Self::NotEmpty => "runner_cache_namespace_not_empty",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaimOutcome {
     Pass,
@@ -8858,6 +8878,11 @@ pub enum ClaimOutcome {
     HostEffectRefused {
         operation: String,
         ground: v1_interpreter::EffectRefusalGround,
+    },
+    CacheNamespaceUnobserved {
+        cause: CacheNamespaceRefusal,
+        detail: String,
+        path: String,
     },
     /// THE RUNNER COULD NOT COMPILE THE FIXTURE. The identity is a fixture row
     /// (`gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow`) and the runner -- which
@@ -12521,6 +12546,7 @@ impl CiWitnessVerdict {
             // subject to report. `Failed` here would let an expected-red enrollment agree with a
             // broken harness -- which is the red control this item exists to make unreachable.
             ClaimOutcome::FixtureCheckRefused { .. } => CiWitnessVerdict::RouteGap,
+            ClaimOutcome::CacheNamespaceUnobserved { .. } => CiWitnessVerdict::RouteGap,
             // ENROLLMENT CANNOT DRESS THESE AS KNOWN-RED EITHER: the short-circuit above fires
             // only on `ExpectedRedArm::Held`, and neither of these reaches that arm.
             ClaimOutcome::Panicked { .. } => CiWitnessVerdict::Panicked,
@@ -13602,6 +13628,7 @@ fn expected_red_arm(outcome: &ClaimOutcome) -> ExpectedRedArm {
         // enrolled claim with no readable answer is. A runner that could not compile the fixture
         // has not agreed with the roster, and must not be able to.
         ClaimOutcome::FixtureCheckRefused { .. } => ExpectedRedArm::ObservationUnreadable,
+        ClaimOutcome::CacheNamespaceUnobserved { .. } => ExpectedRedArm::ObservationUnreadable,
         ClaimOutcome::Panicked { .. } | ClaimOutcome::NotAttempted { .. } => {
             ExpectedRedArm::Aborted
         }
@@ -16956,6 +16983,7 @@ pub fn claim_outcome_kind(outcome: &ClaimOutcome) -> &'static str {
         ClaimOutcome::HostToolUnresolved { .. } => "HostToolUnresolved",
         ClaimOutcome::HostEffectRefused { .. } => "HostEffectRefused",
         ClaimOutcome::FixtureCheckRefused { .. } => "FixtureCheckRefused",
+        ClaimOutcome::CacheNamespaceUnobserved { .. } => "CacheNamespaceUnobserved",
         ClaimOutcome::Panicked { .. } => "Panicked",
         ClaimOutcome::NotAttempted { .. } => "NotAttempted",
         ClaimOutcome::ExitFailure { .. } => "ExitFailure",
@@ -26444,7 +26472,8 @@ fn witness_eval_verdict_from_claim_outcome(
         // is right: an uncompiled fixture is not an expected red that held.
         ClaimOutcome::Panicked { .. }
         | ClaimOutcome::NotAttempted { .. }
-        | ClaimOutcome::FixtureCheckRefused { .. } => return None,
+        | ClaimOutcome::FixtureCheckRefused { .. }
+        | ClaimOutcome::CacheNamespaceUnobserved { .. } => return None,
     })
 }
 
