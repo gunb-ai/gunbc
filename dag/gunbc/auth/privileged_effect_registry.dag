@@ -901,6 +901,21 @@ data boot_medium_reader_probe_edge_beside_the_approval_route: DivergenceReason =
   dissolution: unbound_dissolution(description: "NAMED CAPABILITY: the boot_medium_reader_probe wet mode files an access_request (gunbc.auth.access_request) for its administrator-leg reads on the named export host and executes them only on a redeemed ApprovalCapability (gunbc.auth.approval_device_redemption redeem_device_over_store), keeping its staged RED and facts readbacks. NOT satisfied by a GitHub environment reviewer gate or by the administrator edge alone" as NonEmptyStr),
 }
 
+data zero_ci_sessions_host_converge_edge_beside_the_broker_route: DivergenceReason = DivergenceReason {
+  statement: "the zero-CI sessions host converge creates the ctrl-session account and its authorized_keys, installs docker-ce from its pinned apt repository, adds ctrl-session to the docker group and sets sessions.slice's MemoryMax, MemoryHigh and CPUQuota, as the administrator over the fleet SSH edge, under a key released only to a main-pinned dispatch; every instance is a dispatch in which the operator names the subject host, so a human attends it, and the operator ruling of 2026-10-22 names the approval broker route as the only approval for attendable host-root reach. No authority adapter requests a capability for this mode, so the dispatch click and the merge to main are its only consent" as NonEmptyStr,
+  dissolution: unbound_dissolution(description: "NAMED CAPABILITY: the zero_ci_sessions_host_converge mode files an access_request (gunbc.auth.access_request) for its account, package, group and slice writes on the named subject host and executes them only on a redeemed ApprovalCapability (gunbc.auth.approval_broker redeem_capability), keeping its readback of all three. NOT satisfied by a GitHub environment reviewer gate or by the administrator edge alone" as NonEmptyStr),
+}
+
+data ctrl_session_docker_group_is_root_equivalent: DivergenceReason = DivergenceReason {
+  statement: "membership of the docker group lets ctrl-session drive the root docker daemon over its socket, and a principal that can start a container with a host bind mount or --privileged holds root on the host; ctrl places a session container on every session start with no human in the loop, so the reach is exercised on every provision, and no grant narrows it to --cgroup-parent=sessions.slice containers. The membership is standing reach the selection would route through a scoped grant, and nothing here is that grant" as NonEmptyStr,
+  dissolution: unbound_dissolution(description: "a placement grant narrower than the docker socket: a root-owned placement entry point ctrl-session may run (a sudoers row or forced command naming one program) that admits only a create whose spec carries --cgroup-parent=sessions.slice, no host bind mount outside a declared set, no --privileged and no added capability, with the docker group membership removed and read back absent. NOT satisfied by rootless docker for ctrl-session alone (its containers would leave sessions.slice), nor by an authorization plugin no witness exercises" as NonEmptyStr),
+}
+
+data node_orch_key_reach_is_a_long_lived_static_key: DivergenceReason = DivergenceReason {
+  statement: "the node-orch Ed25519 key is a long-lived static key held on srv2 by the dashboard's account, and ctrl bind-mounts it read-only into ctrl sessions as its stopgap reach; granting it ctrl-session's authorized_keys on a zero-CI host gives every holder of that file a login as a docker-group member, which is root-equivalent, until an operator rotates the key everywhere. The dashboard uses the reach on every session placement, so it is standing reach the selection would route through a scoped, expiring grant" as NonEmptyStr,
+  dissolution: unbound_dissolution(description: "ctrl's short-lived host certificate design (ctrl scripts/session-dashboard/SHORT_LIVED_HOST_CERT_DESIGN.md) landed for this host: sshd trusts the node-orch CA through TrustedUserCAKeys for the ctrl-session principal, the dashboard mints a per-session certificate valid for at most one hour, and the static node-orch public key is removed from ctrl-session's authorized_keys and read back absent. NOT satisfied by rotating the static key, nor by a certificate whose validity is unbounded" as NonEmptyStr),
+}
+
 fn fleet_host_root_effect_on_dispatch(subject: NonEmptyStr) -> PrivilegedEffect {
   PrivilegedEffect {
     subject: subject,
@@ -991,6 +1006,42 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     effect: fleet_host_root_effect_on_dispatch(subject: "on a dispatch naming one fleet host, as the administrator over the fleet SSH edge: create the deploy slot's job account when the host has a deploy slot and getent finds it absent, and read it back; when a deploy slot's tree is owned by any other uid, drain and mask that slot, remove its whole tree and re-extract the pinned, digest-verified runner archive as the deploy account (fetched as root into a fresh root-owned stage in the host-state tree, so nothing else can replace it between the digest check and the extract), and read the owner back; write what differs among the host's declared root-evaluated files (systemd drop-ins and unit fragment, needrestart conf.d, the job user's sudoers, slot cap drop-ins) with owner and mode readback, daemon-reload, and drain, mask, restart and re-admit runner slots inside the cap bracket" as NonEmptyStr),
     realized: RealizedAdministratorEdge,
     divergence_reason: Present { value: fleet_host_file_converge_edge_beside_the_broker_route },
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.host.zero_ci_sessions_host_converge", decl_name: "zero_ci_sessions_host_converge_ci_wet"),
+    effect: fleet_host_root_effect_on_dispatch(subject: "on a dispatch naming one zero-CI-width fleet host, as the administrator over the fleet SSH edge: create the ctrl-session group and account at their declared ids when getent finds them absent, install its .ssh directory and authorized_keys, install docker-ce from the pinned docker apt repository when dpkg finds it absent, add ctrl-session to the docker group, remove sessions.slice control-file shadows, daemon-reload and set the slice's MemoryMax, MemoryHigh and CPUQuota; then read the account, the docker daemon and the slice back" as NonEmptyStr),
+    realized: RealizedAdministratorEdge,
+    divergence_reason: Present { value: zero_ci_sessions_host_converge_edge_beside_the_broker_route },
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.fleet.fleet_posix_accounts", decl_name: "fleet_posix_ctrl_session_supplementary_groups"),
+    effect: PrivilegedEffect {
+      subject: "ctrl-session's membership of the docker group on a zero-CI sessions host: create, start and remove containers through the root docker daemon's socket, which reaches host root" as NonEmptyStr,
+      frequency: EveryProvision,
+      reversibility: ReversibleByReapply,
+      surface: ApiSurface,
+      workload_identity: WorkloadIdentityUnbindable { cause: "no cloud workload identity names a docker socket on a fleet host; the identity that reaches it is the ctrl-session POSIX account over SSH" as NonEmptyStr },
+      minted_reach: MintsHostRootReach,
+      billing: NoBillingConsequence,
+      witness_discharge: NoWitnessDischarge,
+    },
+    realized: RealizedUnauthorized,
+    divergence_reason: Present { value: ctrl_session_docker_group_is_root_equivalent },
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.fleet.fleet_ssh_access", decl_name: "node_orch_key_holder"),
+    effect: PrivilegedEffect {
+      subject: "the node-orch key's reach: a login as ctrl-session on every zero-CI sessions host whose authorized_keys the converge installs, held by srv2's dashboard account and bind-mounted into ctrl sessions" as NonEmptyStr,
+      frequency: EveryProvision,
+      reversibility: ReversibleByReapply,
+      surface: ApiSurface,
+      workload_identity: WorkloadIdentityUnbindable { cause: "the dashboard holds a static SSH key, not a workload identity; no federation names it" as NonEmptyStr },
+      minted_reach: MintsHostRootReach,
+      billing: NoBillingConsequence,
+      witness_discharge: NoWitnessDischarge,
+    },
+    realized: RealizedUnauthorized,
+    divergence_reason: Present { value: node_orch_key_reach_is_a_long_lived_static_key },
   },
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_converge_ci_wet"),

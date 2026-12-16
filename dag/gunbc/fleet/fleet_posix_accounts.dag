@@ -11,6 +11,7 @@ import extdeps.tools.conntrack { conntrack_installed_path }
 import extdeps.sudo.visudo { visudo_binary_path }
 import extdeps.shadow.account_creation { useradd_binary_path, usermod_binary_path }
 import extdeps.virtualization.firecracker { kvm_device_group }
+import extdeps.container.docker_ce { docker_ce_daemon_socket_group }
 import extdeps.netfilter.iptables_legacy { iptables_legacy_save_installed_path }
 import extdeps.nftables.ruleset { nft_installed_path }
 import std.content_hash { Fnv1a64Structural }
@@ -82,6 +83,7 @@ type FleetPosixAccountKey
   | FleetAccountNotificationService
   | FleetAccountDeployJob
   | FleetAccountRunnerListener
+  | FleetAccountCtrlSession
 
 fn fleet_account_key_label(key: FleetPosixAccountKey) -> String {
   match key {
@@ -95,6 +97,7 @@ fn fleet_account_key_label(key: FleetPosixAccountKey) -> String {
     FleetAccountNotificationService => "notification-service"
     FleetAccountDeployJob => "deploy-job"
     FleetAccountRunnerListener => "runner-listener"
+    FleetAccountCtrlSession => "ctrl-session"
   }
 }
 
@@ -201,6 +204,62 @@ fn fleet_posix_restricted_compile_home() -> String {
 }
 
 data fleet_posix_restricted_compile_supplementary_groups: List<FleetPosixGroup> = [fleet_posix_compute_ledger_group]
+
+data fleet_posix_docker_group: FleetPosixGroup = FleetPosixGroup {
+  name: docker_ce_daemon_socket_group,
+  ownership: HostOwnedGroup,
+}
+
+data fleet_posix_ctrl_session_user: PosixUser = PosixUser {
+  name: "ctrl-session",
+  uid: 1008,
+  gid: 1008,
+  shell: LoginShellObserved { path: fleet_automation_login_shell_path },
+}
+
+fn fleet_posix_ctrl_session_home() -> NonEmptyStr {
+  fleet_posix_home_directory(login: fleet_posix_ctrl_session_user.name)
+}
+
+data fleet_posix_ctrl_session_supplementary_groups: List<FleetPosixGroup> = [fleet_posix_docker_group]
+
+type FleetPosixNumericIdClaim {
+  name: NonEmptyStr
+  id: Int
+}
+
+fn fleet_posix_user_uid_claim(u: PosixUser) -> FleetPosixNumericIdClaim {
+  FleetPosixNumericIdClaim { name: u.name, id: u.uid }
+}
+
+fn fleet_posix_declared_uid_claims() -> List<FleetPosixNumericIdClaim> {
+  map(
+    [
+      fleet_posix_root_user,
+      fleet_posix_operator_user,
+      fleet_posix_ci_runner_user,
+      fleet_posix_worker_user,
+      fleet_posix_srv1_publication_user,
+      fleet_posix_restricted_compile_user,
+      fleet_posix_srv3_host_administrator_user,
+      fleet_automation_user,
+      fleet_posix_ctrl_session_user,
+    ],
+    u => fleet_posix_user_uid_claim(u: u),
+  )
+}
+
+fn fleet_posix_declared_gid_claims() -> List<FleetPosixNumericIdClaim> {
+  [
+    FleetPosixNumericIdClaim { name: fleet_posix_worker_shared_group_name, id: fleet_posix_worker_shared_group_gid },
+    FleetPosixNumericIdClaim { name: fleet_posix_compute_ledger_group_name, id: fleet_posix_compute_ledger_group_gid },
+    FleetPosixNumericIdClaim { name: fleet_posix_ctrl_session_user.name, id: fleet_posix_ctrl_session_user.gid },
+  ]
+}
+
+fn fleet_posix_numeric_id_collisions(claims: List<FleetPosixNumericIdClaim>, name: NonEmptyStr, id: Int) -> List<FleetPosixNumericIdClaim> {
+  filter(claims, c => c.id == id && (c.name as String) != (name as String))
+}
 
 data fleet_posix_srv3_host_administrator_user: PosixUser = PosixUser {
   name: "ubuntu",
@@ -579,6 +638,13 @@ fn fleet_principal_intent(key: FleetPosixAccountKey) -> FleetPrincipalIntent {
         name_requirements: service_name_requirements,
         sudo_grants: [],
       }
+    FleetAccountCtrlSession =>
+      FleetPrincipalIntent {
+        principal: key,
+        login_policy: KeyOnlyAutomation,
+        name_requirements: automation_name_requirements,
+        sudo_grants: [],
+      }
   }
 }
 
@@ -872,6 +938,7 @@ fn fleet_posix_principal(key: FleetPosixAccountKey) -> GroundedPosixPrincipalOut
     FleetAccountNotificationService => PrincipalRequiresHostScope { principal: key }
     FleetAccountDeployJob => PrincipalRequiresHostScope { principal: key }
     FleetAccountRunnerListener => PrincipalRequiresHostScope { principal: key }
+    FleetAccountCtrlSession => PrincipalRequiresHostScope { principal: key }
   }
 }
 

@@ -1,0 +1,254 @@
+module test.claim.host.zero_ci_sessions_host_witness
+
+import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.algebra { non_empty_append, non_empty_singleton }
+import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv14 }
+import gunbc.host.host_converge {
+  SliceControlCaps, SessionsSliceControl, UncappedSliceControl,
+  SliceControlPlan, SliceControlPlanNotOwed, SliceControlPlanDerived, SliceControlPlanRefused,
+}
+import gunbc.runner.runner_host_deploy { runner_host_deploy_for }
+import gunbc.fleet.fleet_posix_accounts {
+  FleetPosixNumericIdClaim, fleet_posix_ctrl_session_user, fleet_posix_ctrl_session_home, fleet_posix_ctrl_session_supplementary_groups,
+  fleet_posix_declared_uid_claims, fleet_posix_declared_gid_claims, fleet_posix_numeric_id_collisions,
+}
+import gunbc.fleet.fleet_ssh_access { node_orch_ssh_key }
+import gunbc.host.zero_ci_sessions_host_converge {
+  ZeroCiSessionsHostPlanning, ZeroCiSessionsHostPlanned, ZeroCiSessionsHostRefused,
+  ZeroCiSessionsHostRefusal, HostCarriesRunnerWidth, HostHasNoRunnerDeployRow, HostRunnerDeployRefused,
+  SessionsSliceNotOwed, SessionsSliceUnderivable, SessionsSliceAbsentFromPlan, SessionsSliceAmbiguousInPlan,
+  CtrlSessionNumericIdCollision, CtrlSessionShellUndeclared, CtrlSessionHasNoAuthorizedKey,
+  CtrlSessionAccountAdmission, CtrlSessionAccountAdmitted, CtrlSessionAccountRefused,
+  ZeroCiSessionsSliceDesired,
+  SessionsSliceReadback, SessionsSliceReadAtDerived, SessionsSlicePropertyAbsent, SessionsSlicePropertyMismatch,
+  zero_ci_sessions_host_plan, zero_ci_sessions_host_plan_of, ctrl_session_account_of, ctrl_session_account_admission,
+  sessions_slice_readback_of, zero_ci_sessions_cpu_quota_wire,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data srv14_ruled_memory_max: Int = 244813135872
+
+data srv14_ruled_memory_high: Int = 213674622976
+
+data srv14_ruled_cpu_quota: String = "7200%"
+
+fn fixture_sessions_caps() -> SliceControlCaps {
+  SliceControlCaps { unit: "sessions.slice" as NonEmptyStr, memory_max: byte_size(srv14_ruled_memory_max), memory_high: byte_size(srv14_ruled_memory_high) }
+}
+
+fn fixture_broker_caps() -> SliceControlCaps {
+  SliceControlCaps { unit: "gunbc-approval-broker.slice" as NonEmptyStr, memory_max: byte_size(17179869184), memory_high: byte_size(15032385536) }
+}
+
+fn fixture_sessions_plan() -> SliceControlPlan {
+  SliceControlPlanDerived { units: non_empty_singleton(item: SessionsSliceControl { caps: fixture_sessions_caps(), cpu_quota: hardware_thread_count(count: 72) }) }
+}
+
+fn fixture_desired() -> ZeroCiSessionsSliceDesired {
+  ZeroCiSessionsSliceDesired { caps: fixture_sessions_caps(), cpu_quota: hardware_thread_count(count: 72) }
+}
+
+fn planned(p: ZeroCiSessionsHostPlanning) -> Bool {
+  match p {
+    ZeroCiSessionsHostPlanned { plan: _ } => true
+    ZeroCiSessionsHostRefused { refusal: _ } => false
+  }
+}
+
+fn refusal_of(p: ZeroCiSessionsHostPlanning) -> ZeroCiSessionsHostRefusal? {
+  match p {
+    ZeroCiSessionsHostPlanned { plan: _ } => none
+    ZeroCiSessionsHostRefused { refusal: r } => Present { value: r }
+  }
+}
+
+fn is_width_refusal(p: ZeroCiSessionsHostPlanning) -> Bool {
+  match refusal_of(p: p) {
+    Absent => false
+    Present { value: r } => match r {
+      HostCarriesRunnerWidth { host: _, slots: n } => n > 0
+      _ => false
+    }
+  }
+}
+
+fn is_unmodeled_refusal(p: ZeroCiSessionsHostPlanning) -> Bool {
+  match refusal_of(p: p) {
+    Absent => false
+    Present { value: r } => match r {
+      HostHasNoRunnerDeployRow { host: _ } => true
+      _ => false
+    }
+  }
+}
+
+fn is_not_owed_refusal(p: ZeroCiSessionsHostPlanning) -> Bool {
+  match refusal_of(p: p) {
+    Absent => false
+    Present { value: r } => match r {
+      SessionsSliceNotOwed { host: _ } => true
+      _ => false
+    }
+  }
+}
+
+fn is_underivable_refusal(p: ZeroCiSessionsHostPlanning) -> Bool {
+  match refusal_of(p: p) {
+    Absent => false
+    Present { value: r } => match r {
+      SessionsSliceUnderivable { host: _, cause: _ } => true
+      _ => false
+    }
+  }
+}
+
+fn is_absent_from_plan_refusal(p: ZeroCiSessionsHostPlanning) -> Bool {
+  match refusal_of(p: p) {
+    Absent => false
+    Present { value: r } => match r {
+      SessionsSliceAbsentFromPlan { host: _ } => true
+      _ => false
+    }
+  }
+}
+
+fn admitted_account() -> CtrlSessionAccountAdmission {
+  ctrl_session_account_of(
+    user: fleet_posix_ctrl_session_user,
+    home: fleet_posix_ctrl_session_home(),
+    groups: fleet_posix_ctrl_session_supplementary_groups,
+    authorized_keys: [node_orch_ssh_key],
+    uid_claims: [],
+    gid_claims: [],
+  )
+}
+
+fn admission_given(host: HostIdentity, plan: SliceControlPlan) -> ZeroCiSessionsHostPlanning {
+  zero_ci_sessions_host_plan_of(host: host, deploy: runner_host_deploy_for(host: host), slice: plan, account: admitted_account())
+}
+
+test fn zero_width_srv14_and_srv2_are_admitted() -> Bool {
+  planned(p: admission_given(host: operator_host_srv14, plan: fixture_sessions_plan()))
+    && planned(p: admission_given(host: operator_host_srv2, plan: fixture_sessions_plan()))
+}
+
+test fn srv1_with_runner_width_is_refused() -> Bool {
+  is_width_refusal(p: admission_given(host: operator_host_srv1, plan: fixture_sessions_plan()))
+}
+
+test fn a_host_outside_the_fleet_is_refused() -> Bool {
+  is_unmodeled_refusal(p: admission_given(host: "srv99" as HostIdentity, plan: fixture_sessions_plan()))
+}
+
+test fn a_zero_width_host_whose_slice_plan_is_not_derived_is_refused() -> Bool {
+  is_not_owed_refusal(p: admission_given(host: operator_host_srv14, plan: SliceControlPlanNotOwed))
+    && is_underivable_refusal(p: admission_given(host: operator_host_srv14, plan: SliceControlPlanRefused { cause: "fixture: reservation unestablished" }))
+    && is_absent_from_plan_refusal(p: admission_given(host: operator_host_srv14, plan: SliceControlPlanDerived { units: non_empty_singleton(item: UncappedSliceControl { caps: fixture_broker_caps() }) }))
+}
+
+test fn srv14_derives_the_ruled_sessions_slice_caps() -> Bool {
+  match zero_ci_sessions_host_plan(host: operator_host_srv14) {
+    ZeroCiSessionsHostRefused { refusal: _ } => false
+    ZeroCiSessionsHostPlanned { plan: p } =>
+      (p.sessions.caps.unit as String) == "sessions.slice"
+        && byte_size_count(b: p.sessions.caps.memory_max) == srv14_ruled_memory_max
+        && byte_size_count(b: p.sessions.caps.memory_high) == srv14_ruled_memory_high
+        && hardware_thread_count_value(t: p.sessions.cpu_quota) == 72
+        && zero_ci_sessions_cpu_quota_wire(s: p.sessions) == srv14_ruled_cpu_quota
+        && p.account.user.uid == 1008
+  }
+}
+
+test fn the_ctrl_session_uid_and_gid_are_unique_fleet_wide() -> Bool {
+  count(fleet_posix_numeric_id_collisions(claims: fleet_posix_declared_uid_claims(), name: fleet_posix_ctrl_session_user.name, id: fleet_posix_ctrl_session_user.uid)) == 0
+    && count(fleet_posix_numeric_id_collisions(claims: fleet_posix_declared_gid_claims(), name: fleet_posix_ctrl_session_user.name, id: fleet_posix_ctrl_session_user.gid)) == 0
+    && any(fleet_posix_declared_uid_claims(), c => (c.name as String) == (fleet_posix_ctrl_session_user.name as String))
+    && (match ctrl_session_account_admission() {
+      CtrlSessionAccountAdmitted { account: _ } => true
+      CtrlSessionAccountRefused { refusal: _ } => false
+    })
+}
+
+test fn a_colliding_uid_refuses_the_account() -> Bool {
+  match ctrl_session_account_of(
+    user: fleet_posix_ctrl_session_user,
+    home: fleet_posix_ctrl_session_home(),
+    groups: fleet_posix_ctrl_session_supplementary_groups,
+    authorized_keys: [node_orch_ssh_key],
+    uid_claims: [FleetPosixNumericIdClaim { name: "gunbc-compile" as NonEmptyStr, id: fleet_posix_ctrl_session_user.uid }],
+    gid_claims: [],
+  ) {
+    CtrlSessionAccountAdmitted { account: _ } => false
+    CtrlSessionAccountRefused { refusal: r } => match r {
+      CtrlSessionNumericIdCollision { kind: k, holder: h, id: i } => k == "uid" && (h as String) == "gunbc-compile" && i == 1008
+      _ => false
+    }
+  }
+}
+
+test fn an_account_with_no_granted_key_is_refused() -> Bool {
+  match ctrl_session_account_of(
+    user: fleet_posix_ctrl_session_user,
+    home: fleet_posix_ctrl_session_home(),
+    groups: fleet_posix_ctrl_session_supplementary_groups,
+    authorized_keys: [],
+    uid_claims: [],
+    gid_claims: [],
+  ) {
+    CtrlSessionAccountAdmitted { account: _ } => false
+    CtrlSessionAccountRefused { refusal: r } => match r {
+      CtrlSessionHasNoAuthorizedKey => true
+      _ => false
+    }
+  }
+}
+
+data show_at_derived: String = "MemoryMax=244813135872\nMemoryHigh=213674622976\nCPUQuotaPerSecUSec=1min 12s\n"
+
+data show_unset: String = "MemoryMax=infinity\nMemoryHigh=infinity\nCPUQuotaPerSecUSec=infinity\n"
+
+data show_wrong_cpu: String = "MemoryMax=244813135872\nMemoryHigh=213674622976\nCPUQuotaPerSecUSec=1min\n"
+
+data show_missing_high: String = "MemoryMax=244813135872\nCPUQuotaPerSecUSec=1min 12s\n"
+
+fn read_at_derived(r: SessionsSliceReadback) -> Bool {
+  match r {
+    SessionsSliceReadAtDerived => true
+    SessionsSlicePropertyAbsent { property: _ } => false
+    SessionsSlicePropertyMismatch { property: _, expected: _, observed: _ } => false
+  }
+}
+
+fn mismatch_on(r: SessionsSliceReadback, property: String) -> Bool {
+  match r {
+    SessionsSliceReadAtDerived => false
+    SessionsSlicePropertyAbsent { property: _ } => false
+    SessionsSlicePropertyMismatch { property: p, expected: _, observed: _ } => p == property
+  }
+}
+
+fn absent_on(r: SessionsSliceReadback, property: String) -> Bool {
+  match r {
+    SessionsSliceReadAtDerived => false
+    SessionsSlicePropertyAbsent { property: p } => p == property
+    SessionsSlicePropertyMismatch { property: _, expected: _, observed: _ } => false
+  }
+}
+
+test fn the_readback_holds_only_at_the_derived_values() -> Bool {
+  read_at_derived(r: sessions_slice_readback_of(s: fixture_desired(), show: show_at_derived))
+}
+
+test fn the_readback_refuses_an_unset_or_mismatched_slice() -> Bool {
+  mismatch_on(r: sessions_slice_readback_of(s: fixture_desired(), show: show_unset), property: "MemoryMax")
+    && mismatch_on(r: sessions_slice_readback_of(s: fixture_desired(), show: show_wrong_cpu), property: "CPUQuotaPerSecUSec")
+}
+
+test fn the_readback_refuses_an_absent_slice() -> Bool {
+  absent_on(r: sessions_slice_readback_of(s: fixture_desired(), show: ""), property: "MemoryMax")
+    && absent_on(r: sessions_slice_readback_of(s: fixture_desired(), show: show_missing_high), property: "MemoryHigh")
+}
