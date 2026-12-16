@@ -2,7 +2,7 @@ module test.claim.unit_variant_binding_authority_witness
 
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, tree_file_fixture_module, row_count, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -25,7 +25,15 @@ test fn a_variant_declared_by_two_visible_coproducts_is_refused_as_ambiguous() -
 }
 
 test fn a_variant_declared_twice_by_one_coproduct_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: "module probe_duplicate_arm\nimport std.types { Int }\nimport test.fixture.unit_variant_binding.marker_provider { Holder }\nimport test.fixture.unit_variant_binding.duplicate_arm_provider { Twice }\nfn f(h: Holder<Delta>) -> Int { 0 }\n")), selector: selector_located(diagnostic_class: "UnresolvedType", subject_name: "Delta", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+  row_count(
+    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/fixture/unit_variant_binding/duplicate_arm_provider.dag")),
+    selector: selector_located(
+      diagnostic_class: "ParseError",
+      subject_name: "duplicate variant 'Delta' in declaration: first at 3:14, again at 3:22",
+      severity: severity_blocking()
+    ),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences()
+  )
 }
 
 test fn a_variant_whose_only_parent_is_shadowed_is_refused() -> CompileFixtureRow {

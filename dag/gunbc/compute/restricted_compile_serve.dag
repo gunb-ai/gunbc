@@ -31,6 +31,7 @@ import gunbc.cli_wire { CliWireResponse }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.compute.host_capacity { restricted_compile_slots_for_host, host_capacity_build_seat, compute_reserve, compute_release, ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused, ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused, TermSeconds }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_admitted_measuring }
 import gunbc.compute.remote_build_wire { RemoteBuildServeEnding, ServeServed, RemoteBuildRestrictedShape, remote_build_claim_standing_members,
   ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeHostCannotServe, remote_build_serve_answer,
   remote_build_ssh_command_variable, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused,
@@ -72,7 +73,8 @@ import gunbc.target_invocation {
   ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_located_line,
   claim_route_termination, invocation_exit_status, claim_route_verdict_word,
   ClaimRouteEvalStepStanding, ClaimEvalStepsUnjudged,
-  claim_route_eval_step_standing_of_line, claim_route_verdict_under_eval_step_standing,
+  claim_route_eval_step_standing_of_line,
+  ClaimRouteJudgement, claim_route_judgement, claim_route_finding, claim_route_finding_termination,
 }
 import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, claim_identity_operand }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_array, serialize_json }
@@ -517,7 +519,7 @@ fn restricted_compile_cannot_serve(text: String) -> CliWireResponse {
 }
 
 fn restricted_compile_serve_cli(host: String, leg_ceiling: String, accept_instant: String, command_seconds: String = "", staged_payload: String? = none) -> CliWireResponse {
-  if !remote_build_host_is_restricted_compile(host: host as HostIdentity) {
+  if !remote_build_host_is_restricted_compile(host: host as HostIdentity) && !restricted_compile_host_admitted_measuring(host: host as HostIdentity) {
     restricted_compile_cannot_serve(text: concat("host is not a restricted compile host: ", host))
   } else {
     match parse_int(s: trim(s: command_seconds)) {
@@ -1271,8 +1273,8 @@ fn restricted_claim_verdicts_of(verdicts: List<RestrictedClaimVerdict>) -> List<
   map(verdicts, v => v.verdict)
 }
 
-fn restricted_claim_standing_verdicts_of(verdicts: List<RestrictedClaimVerdict>) -> List<ClaimRouteVerdict> {
-  map(verdicts, v => claim_route_verdict_under_eval_step_standing(verdict: v.verdict, standing: v.eval_step_standing))
+fn restricted_claim_judgements_of(verdicts: List<RestrictedClaimVerdict>) -> List<ClaimRouteJudgement> {
+  map(verdicts, v => claim_route_judgement(verdict: v.verdict, standing: v.eval_step_standing))
 }
 
 fn restricted_claim_run_outcomes(members: List<RestrictedClaimRunMember>, body: String, ending: RestrictedUnitEnding) -> RestrictedClaimRunOutcomes {
@@ -1338,7 +1340,7 @@ fn restricted_claim_run_cut_short(members: List<RestrictedClaimRunMember>, body:
 
 fn restricted_claim_module_decided(member: RestrictedClaimRunMember, located: List<RestrictedClaimVerdict>) -> RestrictedClaimModuleDecided {
   let verdicts = located |> filter(v => any(member.labels, w => w == v.label))
-  let status = invocation_exit_status(t: claim_route_termination(verdicts: restricted_claim_standing_verdicts_of(verdicts: verdicts)))
+  let status = invocation_exit_status(t: claim_route_finding_termination(finding: claim_route_finding(judgements: restricted_claim_judgements_of(verdicts: verdicts))))
   RestrictedClaimModuleDecided {
     member: member,
     outcome: if status == 0 {

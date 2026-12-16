@@ -1,0 +1,29 @@
+module test.claim.shared_input_view_route_control
+
+import std.types { Bool }
+import std.algebra { Cons, Empty, string_contains }
+import v2.cli.population_verbs { PopulationReport }
+import v2.cli.reference_check { check_references }
+import v2.compiler.module_acquisition { SourceRootBinding }
+import v2.std.cross_tree.import_model { DagTree }
+import v2.std.text { String }
+
+data route_control_root: String = "fixtures/shared_input_view_route/dag"
+
+data route_control_summary: String = "references refused: 4 module(s), 3 spelling the marker, 4 annotation(s) in those, 4 marked reference(s), 2 resolved, 0 run-step target(s)"
+
+data route_control_line_caller: String = "gunbc/siv_route_caller.dag@60: #gunbc.siv_route_overlap::siv_overlap_fn: cited module read but did not normalize, so its declarations were not indexed"
+
+data route_control_line_overlap: String = "gunbc/siv_route_overlap.dag@61: #gunbc.siv_route_overlap::siv_overlap_fn: cited module read but did not normalize, so its declarations were not indexed"
+
+fn route_control_report() -> PopulationReport {
+  check_references(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: route_control_root }, tail: Empty })
+}
+
+test fn the_route_control_asserts_the_reference_report() -> Bool {
+  let r = route_control_report()
+  string_contains(s: r.text, pattern: route_control_summary)
+    && string_contains(s: r.text, pattern: route_control_line_caller)
+    && string_contains(s: r.text, pattern: route_control_line_overlap)
+    && (r.held == false)
+}

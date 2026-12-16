@@ -16,6 +16,7 @@ import std.materialization_store_grant { WitnessScratchRoot }
 import gunbc.compute.attempt_lifecycle {
   DirectInvocation,
   AttemptRecord, AttemptReserved, AttemptLaunching, AttemptTerminal, AttemptRecovered,
+  attempt_record_with_state,
   AttemptSlotReading, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
   attempt_open, attempt_begin_launch, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedCauseUnknown, UnitStillRunning, UnitLifecycleUnknown,
@@ -46,6 +47,7 @@ fn witness_cas_generation(n: Int) -> CasGeneration {
     Absent => cas_generation_first()
   }
 }
+
 
 fn property_words(props: List<SystemdRunProperty>) -> List<String> {
   props |> map(p => match systemd_run_property_assignment(property: p) {
@@ -230,7 +232,7 @@ fn releases(d: SessionSettleDecision) -> Bool {
 }
 
 fn launching(rec: AttemptRecord) -> AttemptRecord {
-  AttemptRecord { identity: rec.identity, reference: rec.reference, unit: rec.unit, granted: rec.granted, opened_at: rec.opened_at, launch_deadline: rec.launch_deadline, state: AttemptLaunching, owner: rec.owner }
+  attempt_record_with_state(r: rec, state: AttemptLaunching)
 }
 
 test fn settlement_releases_only_a_closed_window_or_an_ended_unit() -> Bool {
@@ -357,6 +359,7 @@ test fn an_overlong_node_id_is_an_unreadable_worker_unit_observation() -> Bool {
     AttemptUnitFinished { exit_status: _ } => false
   }
 }
+
 
 data unlisted_lease_reference: String = "gunbc-attempt-g5-unlisted-lease.service"
 data unclaimed_unit_reference: String = "not-a-unit-any-launcher-claims.service"
@@ -606,7 +609,7 @@ test fn the_durable_admission_gate_refuses_a_non_system_unit_and_proceeds_for_a_
 }
 
 fn closed(rec: AttemptRecord) -> AttemptRecord {
-  AttemptRecord { identity: rec.identity, reference: rec.reference, unit: rec.unit, granted: rec.granted, opened_at: rec.opened_at, launch_deadline: rec.launch_deadline, state: AttemptTerminal { verdict: AttemptRecovered, detail: "spawn did not complete" }, owner: rec.owner }
+  attempt_record_with_state(r: rec, state: AttemptTerminal { verdict: AttemptRecovered, detail: "spawn did not complete" })
 }
 
 fn spawn_release() -> FilesystemFileObservation {
