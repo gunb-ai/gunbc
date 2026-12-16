@@ -7,7 +7,7 @@ use self::ScopeFinding::*;
 use crate::extdeps_uri::UriScheme::File;
 pub use crate::extdeps_uri::{Uri, UriScheme};
 pub use crate::std_algebra::{
-    concat_roster_signature, length_roster_signature, map_roster_signature,
+    collection_concat_shape, collection_count_shape, collection_map_shape,
 };
 pub use crate::std_decl_ref::declaration_ref_eq;
 pub use crate::std_decl_ref::{decl_ref, DeclarationRef};
@@ -74,15 +74,6 @@ pub fn external_model_scope_law() -> String {
     thread_local! {
         static CACHED: String = {
             "gunbc.design_argument::external_upstreams 'External upstream decomposition' (operator verdicts on gunbc#7556 and gunbc#7571): 'one concept, one authority' unifies a shared interface or formal shape; it does not merge independently governed entities that inhabit that shape. Each independently versioned upstream product, implementation, engine, vendor, or specification has its own extdeps module authority, declared as one ExternalModelScope per module: ONE subject, one-or-more citations. A subject can have several citations; a module cannot silently have several independently governed subjects. A generic hub may define or re-export agnostic shapes but may not enumerate concrete products, dispatch among their authorities, carry product-specific version rows, or store consumer coverage state. Observations produced by this repository are receipts in the observing product/workflow layer (downstream), never 'Unobserved' properties authored inside an upstream module.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
-pub fn external_subject_symbolic_identity_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "Subject identity is SYMBOLIC, never a name string (operator verdict on gunbc#7571, 2026-08-01, closing the string-spelling fork an earlier revision opened: 'Chromium' / 'chromium' / 'The Chromium Projects' were distinct subjects, and a scope restated a legal name its own module already declared). ExternalSubjectRef carries a DeclarationRef to the subject's one declaration — e.g. extdeps.vendor.microsoft's scope points at its existing 'microsoft' Vendor declaration rather than repeating 'Microsoft Corporation'. The same gunbc.design_argument::single_authority cite-the-symbol rule that moved FactCitation.fact off prose applies to every identity this carrier holds.".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())

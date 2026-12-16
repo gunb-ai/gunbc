@@ -254,7 +254,7 @@ pub fn list_append<T: Clone>(
     left: Rc<FreeMonoid<T>>,
     right: Rc<FreeMonoid<T>>,
 ) -> Rc<FreeMonoid<T>> {
-    v1_rt::rc_list_concat(left, right)
+    v1_rt::concat(left.clone(), right.clone())
 }
 
 pub fn list_push<T: Clone>(xs: Rc<FreeMonoid<T>>, item: T) -> Rc<FreeMonoid<T>> {
@@ -324,9 +324,10 @@ pub fn map_from_entries<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone>(
 ) -> Rc<HashMap<K, V>> {
     {
         let entries_seed = v1_rt::rc_empty_map::<_, _>();
-        fold(entries.clone(), entries_seed.clone(), |acc, entry| {
-            map_entry_insert(acc, entry)
-        })
+        entries.iter().cloned().fold(
+            entries_seed.clone(),
+            |acc: _, entry: Rc<MapIntroductionEntry<K, V>>| map_entry_insert(acc, entry.clone()),
+        )
     }
 }
 
@@ -484,78 +485,76 @@ pub struct AlgebraFieldTemplate {
     pub callback_element_position: Option<i64>,
 }
 
-pub fn filter_roster_signature() -> Rc<AlgebraFieldTemplate> {
-    thread_local! {
-            static CACHED: Rc<AlgebraFieldTemplate> = {
-                Rc::new(AlgebraFieldTemplate {
+pub fn collection_filter_shape() -> Rc<AlgebraFieldTemplate> {
+    Rc::new(AlgebraFieldTemplate {
         name: "filter".to_string(),
-        param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf), Rc::new(AlgebraTypeTemplate::CallableOf {
-        params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
-        return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Bool".to_string(),
-    }),
-    })]),
+        param_types: Rc::new(vec![
+            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
+            Rc::new(AlgebraTypeTemplate::CallableOf {
+                params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
+                return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+                    name: "Bool".to_string(),
+                }),
+            }),
+        ]),
         return_type: Rc::new(AlgebraTypeTemplate::ReceiverSelf),
         size_effect: Some(CollectionSizeEffect::IdentityEffect),
         cost_shape: Some(CostShape::ShapeIterateBody),
         callback_element_position: Some(0),
     })
-            };
-        }
-    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
-pub fn fold_roster_signature() -> Rc<AlgebraFieldTemplate> {
-    thread_local! {
-            static CACHED: Rc<AlgebraFieldTemplate> = {
-                Rc::new(AlgebraFieldTemplate {
+pub fn collection_fold_shape() -> Rc<AlgebraFieldTemplate> {
+    Rc::new(AlgebraFieldTemplate {
         name: "fold".to_string(),
-        param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf), Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "FoldAccumulator".to_string(),
-    }), Rc::new(AlgebraTypeTemplate::CallableOf {
-        params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "FoldAccumulator".to_string(),
-    }), Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
+        param_types: Rc::new(vec![
+            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
+            Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+                id: "FoldAccumulator".to_string(),
+            }),
+            Rc::new(AlgebraTypeTemplate::CallableOf {
+                params: Rc::new(vec![
+                    Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+                        id: "FoldAccumulator".to_string(),
+                    }),
+                    Rc::new(AlgebraTypeTemplate::ReceiverElement),
+                ]),
+                return_type: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+                    id: "FoldAccumulator".to_string(),
+                }),
+            }),
+        ]),
         return_type: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "FoldAccumulator".to_string(),
-    }),
-    })]),
-        return_type: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "FoldAccumulator".to_string(),
-    }),
+            id: "FoldAccumulator".to_string(),
+        }),
         size_effect: std::option::Option::None,
         cost_shape: Some(CostShape::ShapeIterateBody),
         callback_element_position: Some(1),
     })
-            };
-        }
-    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
-pub fn map_roster_signature() -> Rc<AlgebraFieldTemplate> {
-    thread_local! {
-            static CACHED: Rc<AlgebraFieldTemplate> = {
-                Rc::new(AlgebraFieldTemplate {
+pub fn collection_map_shape() -> Rc<AlgebraFieldTemplate> {
+    Rc::new(AlgebraFieldTemplate {
         name: "map".to_string(),
-        param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf), Rc::new(AlgebraTypeTemplate::CallableOf {
-        params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
-        return_type: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "MappedElement".to_string(),
-    }),
-    })]),
+        param_types: Rc::new(vec![
+            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
+            Rc::new(AlgebraTypeTemplate::CallableOf {
+                params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
+                return_type: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+                    id: "MappedElement".to_string(),
+                }),
+            }),
+        ]),
         return_type: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::SameAsReceiver),
-        element: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "MappedElement".to_string(),
-    }),
-    }),
+            source: Rc::new(ContainerSource::SameAsReceiver),
+            element: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+                id: "MappedElement".to_string(),
+            }),
+        }),
         size_effect: std::option::Option::None,
         cost_shape: Some(CostShape::ShapeIterateBody),
         callback_element_position: Some(0),
     })
-            };
-        }
-    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
 pub fn collection_flat_map_shape() -> Rc<AlgebraFieldTemplate> {
@@ -585,127 +584,73 @@ pub fn collection_flat_map_shape() -> Rc<AlgebraFieldTemplate> {
     })
 }
 
-pub fn any_roster_signature() -> Rc<AlgebraFieldTemplate> {
-    thread_local! {
-            static CACHED: Rc<AlgebraFieldTemplate> = {
-                Rc::new(AlgebraFieldTemplate {
+pub fn collection_any_shape() -> Rc<AlgebraFieldTemplate> {
+    Rc::new(AlgebraFieldTemplate {
         name: "any".to_string(),
-        param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf), Rc::new(AlgebraTypeTemplate::CallableOf {
-        params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
+        param_types: Rc::new(vec![
+            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
+            Rc::new(AlgebraTypeTemplate::CallableOf {
+                params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
+                return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+                    name: "Bool".to_string(),
+                }),
+            }),
+        ]),
         return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Bool".to_string(),
-    }),
-    })]),
-        return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Bool".to_string(),
-    }),
+            name: "Bool".to_string(),
+        }),
         size_effect: std::option::Option::None,
         cost_shape: Some(CostShape::ShapeIterateBody),
         callback_element_position: Some(0),
     })
-            };
-        }
-    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
-pub fn all_roster_signature() -> Rc<AlgebraFieldTemplate> {
-    thread_local! {
-            static CACHED: Rc<AlgebraFieldTemplate> = {
-                Rc::new(AlgebraFieldTemplate {
+pub fn collection_all_shape() -> Rc<AlgebraFieldTemplate> {
+    Rc::new(AlgebraFieldTemplate {
         name: "all".to_string(),
-        param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf), Rc::new(AlgebraTypeTemplate::CallableOf {
-        params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
+        param_types: Rc::new(vec![
+            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
+            Rc::new(AlgebraTypeTemplate::CallableOf {
+                params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
+                return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+                    name: "Bool".to_string(),
+                }),
+            }),
+        ]),
         return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Bool".to_string(),
-    }),
-    })]),
-        return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Bool".to_string(),
-    }),
+            name: "Bool".to_string(),
+        }),
         size_effect: std::option::Option::None,
         cost_shape: Some(CostShape::ShapeIterateBody),
         callback_element_position: Some(0),
     })
-            };
-        }
-    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
-pub fn concat_roster_signature() -> Rc<AlgebraFieldTemplate> {
-    thread_local! {
-            static CACHED: Rc<AlgebraFieldTemplate> = {
-                Rc::new(AlgebraFieldTemplate {
+pub fn collection_concat_shape() -> Rc<AlgebraFieldTemplate> {
+    Rc::new(AlgebraFieldTemplate {
         name: "concat".to_string(),
-        param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf), Rc::new(AlgebraTypeTemplate::ReceiverSelf)]),
+        param_types: Rc::new(vec![
+            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
+            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
+        ]),
         return_type: Rc::new(AlgebraTypeTemplate::ReceiverSelf),
         size_effect: std::option::Option::None,
         cost_shape: Some(CostShape::ShapeLinearScan),
         callback_element_position: std::option::Option::None,
     })
-            };
-        }
-    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
-pub fn length_roster_signature() -> Rc<AlgebraFieldTemplate> {
-    thread_local! {
-            static CACHED: Rc<AlgebraFieldTemplate> = {
-                Rc::new(AlgebraFieldTemplate {
+pub fn collection_count_shape() -> Rc<AlgebraFieldTemplate> {
+    Rc::new(AlgebraFieldTemplate {
         name: "count".to_string(),
         param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf)]),
         return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
+            name: "Int".to_string(),
+        }),
         size_effect: std::option::Option::None,
         cost_shape: Some(CostShape::ShapeLinearScan),
         callback_element_position: std::option::Option::None,
     })
-            };
-        }
-    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
-}
-
-pub fn fold<T: Clone, A: Clone>(
-    xs: Rc<FreeMonoid<T>>,
-    init: A,
-    f: impl Fn(A, T) -> A + Clone,
-) -> A {
-    fold_list(xs, init, f)
-}
-
-pub fn map<T: Clone, U: Clone>(
-    xs: Rc<FreeMonoid<T>>,
-    f: impl Fn(T) -> U + Clone,
-) -> Rc<FreeMonoid<U>> {
-    list_map(xs, f)
-}
-
-pub fn all<T: Clone>(xs: Rc<FreeMonoid<T>>, predicate: impl Fn(T) -> bool + Clone) -> bool {
-    for_all(xs, predicate)
-}
-
-pub fn any<T: Clone>(xs: Rc<FreeMonoid<T>>, predicate: impl Fn(T) -> bool + Clone) -> bool {
-    fold_list(xs, false, |acc, item| match acc.clone() {
-        true => true,
-        false => predicate(item),
-    })
-}
-
-pub fn filter<T: Clone>(
-    xs: Rc<FreeMonoid<T>>,
-    predicate: impl Fn(T) -> bool + Clone,
-) -> Rc<FreeMonoid<T>> {
-    fold_list(xs, Rc::new(vec![]), |acc, item| {
-        if predicate(item.clone()) {
-            list_snoc_item(acc, item.clone())
-        } else {
-            acc.clone()
-        }
-    })
-}
-
-pub fn concat<T: Clone>(left: Rc<FreeMonoid<T>>, right: Rc<FreeMonoid<T>>) -> Rc<FreeMonoid<T>> {
-    v1_rt::rc_list_concat(left, right)
 }
 
 pub fn collection_first_shape() -> Rc<AlgebraFieldTemplate> {
@@ -769,16 +714,15 @@ pub fn template_param_position(
     admits: impl Fn(Rc<AlgebraTypeTemplate>) -> bool + Clone,
 ) -> Option<i64> {
     {
-        let scan = fold(
-            t.param_types.clone(),
+        let scan = t.param_types.clone().iter().cloned().fold(
             StepPositionScan {
                 next: 0,
                 found: std::option::Option::None,
             },
-            |acc, p| match acc.found.clone() {
+            |acc: StepPositionScan, p: Rc<AlgebraTypeTemplate>| match acc.found.clone() {
                 Some(_) => acc.clone(),
                 std::option::Option::None => {
-                    if admits(p) {
+                    if admits(p.clone()) {
                         StepPositionScan {
                             next: v1_rt::int_add(acc.next.clone(), 1),
                             found: Some(acc.next.clone()),
@@ -821,10 +765,9 @@ pub fn template_receiver_position(t: Rc<AlgebraFieldTemplate>) -> Option<i64> {
 
 pub fn template_accumulator_position(t: Rc<AlgebraFieldTemplate>) -> Option<i64> {
     {
-        let step_return = fold(
-            t.param_types.clone(),
+        let step_return = t.param_types.clone().iter().cloned().fold(
             std::option::Option::None,
-            |acc, p| match acc.clone() {
+            |acc: _, p: Rc<AlgebraTypeTemplate>| match acc.clone() {
                 Some(_) => acc.clone(),
                 std::option::Option::None => match (*p.clone()).clone() {
                     crate::std_algebra::AlgebraTypeTemplate::CallableOf {
@@ -1184,83 +1127,115 @@ pub fn carrier_spelling_row_present(m: Rc<CarrierRowMembership>) -> bool {
 pub fn kernel_algebra_profile_value() -> Rc<HashMap<String, AlgebraProfile>> {
     {
         let carrier_seed = v1_rt::rc_empty_map::<_, _>();
-        fold(algebra_carriers(), carrier_seed.clone(), |acc, carrier| {
-            fold(carrier.spellings.clone(), acc.clone(), |inner, spelling| {
-                if carrier_spelling_row_present(spelling.method_surface.clone()) {
-                    v1_rt::rc_map_insert(inner, spelling.text.clone(), carrier.profile.clone())
-                } else {
-                    inner.clone()
-                }
-            })
-        })
+        algebra_carriers().iter().cloned().fold(
+            carrier_seed.clone(),
+            |acc: Rc<HashMap<String, AlgebraProfile>>, carrier: Rc<AlgebraCarrier>| {
+                carrier.spellings.clone().iter().cloned().fold(
+                    acc,
+                    |inner: Rc<HashMap<String, AlgebraProfile>>, spelling: Rc<CarrierSpelling>| {
+                        if carrier_spelling_row_present(spelling.method_surface.clone()) {
+                            v1_rt::rc_map_insert(
+                                inner,
+                                spelling.text.clone(),
+                                carrier.profile.clone(),
+                            )
+                        } else {
+                            inner
+                        }
+                    },
+                )
+            },
+        )
     }
 }
 
 pub fn carrier_container_algebra_rows() -> Rc<HashMap<String, String>> {
     {
         let carrier_seed = v1_rt::rc_empty_map::<_, _>();
-        fold(algebra_carriers(), carrier_seed.clone(), |acc, carrier| {
-            fold(carrier.spellings.clone(), acc.clone(), |inner, spelling| {
-                if carrier_spelling_row_present(spelling.container_algebra_row.clone()) {
-                    v1_rt::rc_map_insert(inner, spelling.text.clone(), carrier.name.clone())
-                } else {
-                    inner.clone()
-                }
-            })
-        })
+        algebra_carriers().iter().cloned().fold(
+            carrier_seed.clone(),
+            |acc: Rc<HashMap<String, String>>, carrier: Rc<AlgebraCarrier>| {
+                carrier.spellings.clone().iter().cloned().fold(
+                    acc,
+                    |inner: Rc<HashMap<String, String>>, spelling: Rc<CarrierSpelling>| {
+                        if carrier_spelling_row_present(spelling.container_algebra_row.clone()) {
+                            v1_rt::rc_map_insert(inner, spelling.text.clone(), carrier.name.clone())
+                        } else {
+                            inner
+                        }
+                    },
+                )
+            },
+        )
     }
 }
 
 pub fn carrier_container_alias_rows() -> Rc<HashMap<String, String>> {
     {
         let carrier_seed = v1_rt::rc_empty_map::<_, _>();
-        fold(algebra_carriers(), carrier_seed.clone(), |acc, carrier| {
-            fold(carrier.spellings.clone(), acc.clone(), |inner, spelling| {
-                if carrier_spelling_row_present(spelling.container_alias_row.clone()) {
-                    v1_rt::rc_map_insert(inner, spelling.text.clone(), carrier.name.clone())
-                } else {
-                    inner.clone()
-                }
-            })
-        })
+        algebra_carriers().iter().cloned().fold(
+            carrier_seed.clone(),
+            |acc: Rc<HashMap<String, String>>, carrier: Rc<AlgebraCarrier>| {
+                carrier.spellings.clone().iter().cloned().fold(
+                    acc,
+                    |inner: Rc<HashMap<String, String>>, spelling: Rc<CarrierSpelling>| {
+                        if carrier_spelling_row_present(spelling.container_alias_row.clone()) {
+                            v1_rt::rc_map_insert(inner, spelling.text.clone(), carrier.name.clone())
+                        } else {
+                            inner
+                        }
+                    },
+                )
+            },
+        )
     }
 }
 
 pub fn carrier_container_roster_map() -> Rc<HashMap<String, bool>> {
     {
         let carrier_seed = v1_rt::rc_empty_map::<_, _>();
-        fold(algebra_carriers(), carrier_seed.clone(), |acc, carrier| {
-            fold(carrier.spellings.clone(), acc.clone(), |inner, spelling| {
-                if carrier_spelling_row_present(spelling.container_roster_name.clone()) {
-                    v1_rt::rc_map_insert(inner, spelling.text.clone(), true)
-                } else {
-                    inner.clone()
-                }
-            })
-        })
+        algebra_carriers().iter().cloned().fold(
+            carrier_seed.clone(),
+            |acc: Rc<HashMap<String, bool>>, carrier: Rc<AlgebraCarrier>| {
+                carrier.spellings.clone().iter().cloned().fold(
+                    acc,
+                    |inner: Rc<HashMap<String, bool>>, spelling: Rc<CarrierSpelling>| {
+                        if carrier_spelling_row_present(spelling.container_roster_name.clone()) {
+                            v1_rt::rc_map_insert(inner, spelling.text.clone(), true)
+                        } else {
+                            inner
+                        }
+                    },
+                )
+            },
+        )
     }
 }
 
 pub fn carrier_container_arity_rows() -> Rc<HashMap<String, i64>> {
     {
         let carrier_seed = v1_rt::rc_empty_map::<_, _>();
-        fold(algebra_carriers(), carrier_seed.clone(), |acc, carrier| {
-            fold(carrier.spellings.clone(), acc.clone(), |inner, spelling| {
-                if carrier_spelling_row_present(spelling.container_arity_row.clone()) {
-                    v1_rt::rc_map_insert(
-                        inner,
-                        spelling.text.clone(),
-                        fold(
-                            algebra_type_param_names(carrier.profile.clone()),
-                            0,
-                            |n, _| v1_rt::int_add(n.clone(), 1),
-                        ),
-                    )
-                } else {
-                    inner.clone()
-                }
-            })
-        })
+        algebra_carriers().iter().cloned().fold(
+            carrier_seed.clone(),
+            |acc: Rc<HashMap<String, i64>>, carrier: Rc<AlgebraCarrier>| {
+                carrier.spellings.clone().iter().cloned().fold(
+                    acc,
+                    |inner: Rc<HashMap<String, i64>>, spelling: Rc<CarrierSpelling>| {
+                        if carrier_spelling_row_present(spelling.container_arity_row.clone()) {
+                            v1_rt::rc_map_insert(
+                                inner,
+                                spelling.text.clone(),
+                                algebra_type_param_names(carrier.profile.clone())
+                                    .iter()
+                                    .fold(0, |n: i64, _| v1_rt::int_add(n, 1)),
+                            )
+                        } else {
+                            inner
+                        }
+                    },
+                )
+            },
+        )
     }
 }
 
@@ -1322,13 +1297,27 @@ pub fn algebra_profile_admits_numeral(profile: AlgebraProfile) -> bool {
 }
 
 pub fn kernel_carrier_admits_numeral(name: String) -> bool {
-    any(algebra_carriers(), |carrier| {
-        (algebra_profile_admits_numeral(carrier.profile.clone())
-            && any(carrier.spellings.clone(), |spelling| {
-                ((spelling.text.clone() == name.clone())
-                    && carrier_spelling_row_present(spelling.method_surface.clone()))
-            }))
-    })
+    {
+        let mut __found = false;
+        for carrier in algebra_carriers().iter().cloned() {
+            if (algebra_profile_admits_numeral(carrier.profile.clone()) && {
+                let mut __found = false;
+                for spelling in carrier.spellings.clone().iter().cloned() {
+                    if ((spelling.text.clone() == name.clone())
+                        && carrier_spelling_row_present(spelling.method_surface.clone()))
+                    {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            }) {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    }
 }
 
 pub fn algebra_profile_equality_extensional(profile: AlgebraProfile) -> bool {
@@ -1341,19 +1330,25 @@ pub fn algebra_profile_equality_extensional(profile: AlgebraProfile) -> bool {
 pub fn carrier_container_equality_rows() -> Rc<HashMap<String, bool>> {
     {
         let carrier_seed = v1_rt::rc_empty_map::<_, _>();
-        fold(algebra_carriers(), carrier_seed.clone(), |acc, carrier| {
-            fold(carrier.spellings.clone(), acc.clone(), |inner, spelling| {
-                if carrier_spelling_row_present(spelling.container_algebra_row.clone()) {
-                    v1_rt::rc_map_insert(
-                        inner,
-                        spelling.text.clone(),
-                        algebra_profile_equality_extensional(carrier.profile.clone()),
-                    )
-                } else {
-                    inner.clone()
-                }
-            })
-        })
+        algebra_carriers().iter().cloned().fold(
+            carrier_seed.clone(),
+            |acc: Rc<HashMap<String, bool>>, carrier: Rc<AlgebraCarrier>| {
+                carrier.spellings.clone().iter().cloned().fold(
+                    acc,
+                    |inner: Rc<HashMap<String, bool>>, spelling: Rc<CarrierSpelling>| {
+                        if carrier_spelling_row_present(spelling.container_algebra_row.clone()) {
+                            v1_rt::rc_map_insert(
+                                inner,
+                                spelling.text.clone(),
+                                algebra_profile_equality_extensional(carrier.profile.clone()),
+                            )
+                        } else {
+                            inner
+                        }
+                    },
+                )
+            },
+        )
     }
 }
 
@@ -1383,7 +1378,7 @@ pub fn total_order_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
 }
 
 pub fn ordered_semiring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
-    v1_rt::rc_list_concat(
+    v1_rt::concat(
         Rc::new(vec![
             Rc::new(AlgebraFieldTemplate {
                 name: "add".to_string(),
@@ -1424,7 +1419,7 @@ pub fn ordered_semiring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
                 callback_element_position: std::option::Option::None,
             }),
         ]),
-        v1_rt::rc_list_concat(
+        v1_rt::concat(
             total_order_templates(),
             Rc::new(vec![Rc::new(AlgebraFieldTemplate {
                 name: "clamp".to_string(),
@@ -1443,7 +1438,7 @@ pub fn ordered_semiring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
 }
 
 pub fn ordered_ring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
-    v1_rt::rc_list_concat(
+    v1_rt::concat(
         Rc::new(vec![
             Rc::new(AlgebraFieldTemplate {
                 name: "add".to_string(),
@@ -1492,7 +1487,7 @@ pub fn ordered_ring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
                 callback_element_position: std::option::Option::None,
             }),
         ]),
-        v1_rt::rc_list_concat(
+        v1_rt::concat(
             total_order_templates(),
             Rc::new(vec![Rc::new(AlgebraFieldTemplate {
                 name: "clamp".to_string(),
@@ -1511,7 +1506,7 @@ pub fn ordered_ring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
 }
 
 pub fn approximate_field_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
-    v1_rt::rc_list_concat(
+    v1_rt::concat(
         Rc::new(vec![
             Rc::new(AlgebraFieldTemplate {
                 name: "add".to_string(),
@@ -1684,12 +1679,12 @@ pub fn finite_power_set_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
             cost_shape: std::option::Option::None,
             callback_element_position: std::option::Option::None,
         }),
-        filter_roster_signature(),
-        map_roster_signature(),
+        collection_filter_shape(),
+        collection_map_shape(),
         collection_flat_map_shape(),
-        fold_roster_signature(),
-        any_roster_signature(),
-        all_roster_signature(),
+        collection_fold_shape(),
+        collection_any_shape(),
+        collection_all_shape(),
         Rc::new(AlgebraFieldTemplate {
             name: "count".to_string(),
             param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf)]),
@@ -1734,18 +1729,19 @@ pub fn pointwise_power_collection_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>
     })])
 }
 
-pub fn algebra_count_length_name_fork_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "count and length sit on the same template rows as the SAME operation, and that is a section 3 nicknaming fork being RECORDED rather than introduced (review 45499 raised it, correctly, as a smell). The fork's authority is the interpreter, which dispatches length, count and size to one native arm -- three names, one concept, and that arm predates this change. What was inconsistent was the declared surface: the templates listed only length, so a String receiver piped into count resolved at runtime while having no declared row, which the method-existence wall exposed the moment it began proving absence from the template roster. Reconciling the declaration to the runtime is the honest direction, because the runtime is what programs actually meet; inventing a distinct meaning for count to justify two rows would be the fabrication, and dropping the row would have left a working call refused. So the row is added and the fork is named here rather than silently propagated. Dissolve-on: feature:collection-size-single-spelling -- one name for this operation across the interpreter arm, the templates, and the corpus, a corpus-wide rename touching every call site, which belongs on its own lane rather than inside a P0 live-system fix. THE TRIGGER IS NAMED RATHER THAN DESCRIBED because a deferral whose condition is only prose cannot be looked up, counted, or closed by anyone but its author -- the asymmetry review 45759 caught beside unresolved_method_frontier, which cites feature:primitive-realization-single-authority and is therefore findable. The closing condition is decidable and stated: the interpreter's length/count/size arm dispatches one spelling, these two template rows carry that spelling only, and no other spelling resolves. Until then the count is the measure: three accepted spellings in the interpreter arm, two on these rows, one concept.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
 pub fn free_monoid_scalar_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
     Rc::new(vec![
-        concat_roster_signature(),
+        Rc::new(AlgebraFieldTemplate {
+            name: "concat".to_string(),
+            param_types: Rc::new(vec![
+                Rc::new(AlgebraTypeTemplate::ReceiverSelf),
+                Rc::new(AlgebraTypeTemplate::ReceiverSelf),
+            ]),
+            return_type: Rc::new(AlgebraTypeTemplate::ReceiverSelf),
+            size_effect: std::option::Option::None,
+            cost_shape: std::option::Option::None,
+            callback_element_position: std::option::Option::None,
+        }),
         Rc::new(AlgebraFieldTemplate {
             name: "empty".to_string(),
             param_types: Rc::new(vec![]),
@@ -1953,13 +1949,13 @@ pub fn free_monoid_scalar_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
 
 pub fn free_monoid_collection_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
     Rc::new(vec![
-        map_roster_signature(),
-        filter_roster_signature(),
+        collection_map_shape(),
+        collection_filter_shape(),
         collection_flat_map_shape(),
-        fold_roster_signature(),
-        any_roster_signature(),
-        all_roster_signature(),
-        length_roster_signature(),
+        collection_fold_shape(),
+        collection_any_shape(),
+        collection_all_shape(),
+        collection_count_shape(),
         collection_first_shape(),
         Rc::new(AlgebraFieldTemplate {
             name: "last".to_string(),
@@ -2062,7 +2058,7 @@ pub fn free_monoid_collection_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
             callback_element_position: std::option::Option::None,
         }),
         collection_join_shape(),
-        concat_roster_signature(),
+        collection_concat_shape(),
         Rc::new(AlgebraFieldTemplate {
             name: "list_push".to_string(),
             param_types: Rc::new(vec![
@@ -2306,11 +2302,28 @@ pub fn finitely_supported_function_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate
 }
 
 pub fn algebra_method_template_name(name: String) -> bool {
-    any(all_algebra_profiles(), |profile| {
-        any(algebra_templates_for_profile(profile), |t| {
-            (t.name.clone() == name.clone())
-        })
-    })
+    {
+        let mut __found = false;
+        for profile in all_algebra_profiles().iter().cloned() {
+            if {
+                let mut __found = false;
+                for t in algebra_templates_for_profile(profile.clone())
+                    .iter()
+                    .cloned()
+                {
+                    if (t.name.clone() == name.clone()) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            } {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    }
 }
 
 pub fn algebra_templates_for_profile(profile: AlgebraProfile) -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
@@ -2383,8 +2396,12 @@ pub fn all_algebra_field_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
 }
 
 pub fn all_algebra_template_names() -> Rc<Vec<String>> {
-    map(all_algebra_field_templates(), |template| {
-        template.name.clone()
+    Rc::new({
+        let mut __result = Vec::new();
+        for template in all_algebra_field_templates().iter().cloned() {
+            __result.push(template.name.clone());
+        }
+        __result
     })
 }
 
