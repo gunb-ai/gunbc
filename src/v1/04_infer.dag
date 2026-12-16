@@ -19471,6 +19471,7 @@ fn emit_graph_info_build_state(modules: List<TypedModule>) -> EmitInfoBuildState
     type_decl_items: type_decl_index_with_qualified_names(index: empty_type_decl_index(), qualified_names: qualified_names),
     fn_decl_items: empty_map(),
     fn_decl_identity_items: empty_map(),
+    fn_decl_leaf_identity: empty_map(),
     structural_alias_fn_surface_names: empty_map(),
     structural_alias_direct_fn_names: empty_set()
   }
@@ -19484,7 +19485,7 @@ fn emit_graph_info_build_state(modules: List<TypedModule>) -> EmitInfoBuildState
       }
     )
   )
-  EmitInfoBuildState { type_summaries: close_fn_fields(summaries: built_raw.type_summaries, structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names, structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names), type_decl_items: built_raw.type_decl_items, fn_decl_items: built_raw.fn_decl_items, fn_decl_identity_items: built_raw.fn_decl_identity_items, structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names, structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names }
+  EmitInfoBuildState { type_summaries: close_fn_fields(summaries: built_raw.type_summaries, structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names, structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names), type_decl_items: built_raw.type_decl_items, fn_decl_items: built_raw.fn_decl_items, fn_decl_identity_items: built_raw.fn_decl_identity_items, fn_decl_leaf_identity: built_raw.fn_decl_leaf_identity, structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names, structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names }
 }
 
 fn build_value_ref_graph_info(modules: List<TypedModule>, registry: Map<String, ItemInfo>) -> EmitGraphInfo {
@@ -19505,8 +19506,11 @@ fn build_value_ref_graph_info(modules: List<TypedModule>, registry: Map<String, 
     data_variant_wire_spellings: base.data_variant_wire_spellings,
     fn_decl_items: base.fn_decl_items,
     fn_decl_identity_items: base.fn_decl_identity_items,
+    fn_decl_leaf_identity: base.fn_decl_leaf_identity,
     fn_map_key_bounds: base.fn_map_key_bounds,
     fn_equality_bounds: base.fn_equality_bounds,
+    fn_call_forwarding: empty_map(),
+    fn_call_forwarding_sites: [],
     recursive_type_set: base.recursive_type_set,
     fielded_variants: base.fielded_variants,
     positional_payload_variants: base.positional_payload_variants,
@@ -19565,8 +19569,11 @@ fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemI
     data_variant_wire_spellings: empty_map(),
     fn_decl_items: built.fn_decl_items,
     fn_decl_identity_items: built.fn_decl_identity_items,
+    fn_decl_leaf_identity: built.fn_decl_leaf_identity,
     fn_map_key_bounds: empty_map(),
     fn_equality_bounds: empty_map(),
+    fn_call_forwarding: empty_map(),
+    fn_call_forwarding_sites: [],
     recursive_type_set: all_recursive,
     fielded_variants: variant_shapes.fielded,
     positional_payload_variants: variant_shapes.positional_payload,
