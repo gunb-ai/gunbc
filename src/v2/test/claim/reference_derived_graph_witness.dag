@@ -255,6 +255,54 @@ test fn a_headerless_module_root_is_counted_unreadable_not_zero_edges() -> Bool 
     && length(xs: fold.unreadable_roots) == 1
 }
 
+// MIXED-DUPLICATE CONTROLS (both orders). A readable located root and a headerless root at the
+// SAME path: readability is per root, so the fold must count exactly the headerless item -- the
+// old collector walk did this per root; a path-keyed pool lookup would report 0 in the
+// readable-first order. These controls pin that discrimination in both input orders.
+fn rd_mixed_duplicate_fold(readable_first: Bool) -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedEdgeFold> {
+  v2.std.diagnostic.bind_outcome(
+    o: rd_located_roots(),
+    f: fn(pop) {
+      match list_head(xs: pop) {
+        std.optional.Absent => v2.std.diagnostic.outcome_rejected(diagnostics: [])
+        std.optional.Present { value: item } =>
+          let duplicate = LocatedModuleRoot {
+            path: item.path,
+            root: rd_headerless_root(),
+            tree: std.optional.Absent,
+            record_declarations: no_record_declarations(),
+            resource_declarations: no_resource_declarations()
+          }
+          let items = if readable_first {
+            list_snoc_item(xs: [item], item: duplicate)
+          } else {
+            list_snoc_item(xs: [duplicate], item: item)
+          }
+          v2.std.diagnostic.outcome_accepted(
+            value: reference_derived_edges_from_located_roots(items: items)
+          )
+      }
+    }
+  )
+}
+
+fn rd_mixed_duplicate_reports_readability(readable_first: Bool) -> Bool {
+  match rd_mixed_duplicate_fold(readable_first: readable_first) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } =>
+      !reference_derived_edge_fold_is_total(fold: fold)
+        && length(xs: fold.unreadable_roots) == 1
+  }
+}
+
+test fn mixed_duplicate_readable_then_headerless_counts_the_headerless_root() -> Bool {
+  rd_mixed_duplicate_reports_readability(readable_first: true)
+}
+
+test fn mixed_duplicate_headerless_then_readable_counts_the_headerless_root() -> Bool {
+  rd_mixed_duplicate_reports_readability(readable_first: false)
+}
+
 test fn unreadable_root_is_counted_not_a_silent_leaf() -> Bool {
   let fold = reference_derived_edges_from_located_roots(
     items: [LocatedModuleRoot { path: "unreadable.dag", root: rd_unreadable_root(), tree: std.optional.Absent, record_declarations: no_record_declarations(), resource_declarations: no_resource_declarations() }]
