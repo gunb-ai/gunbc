@@ -54,7 +54,7 @@ fn platform_with_firmware(current: String, available: String) -> SiteRouterPlatf
 fn tailscale_container(status: String, image: String) -> RouterOsContainerWire {
   RouterOsContainerWire {
     id: "*1", name: Present { value: "tailscale" }, remote_image: Present { value: image },
-    interface: Present { value: "veth-tailscale" }, root_dir: Present { value: "containers/tailscale" },
+    interface: Present { value: "veth-tailscale" }, root_dir: Present { value: "/containers/tailscale" },
     envlists: Present { value: "tailscale" }, mountlists: Present { value: "tailscale" }, start_on_boot: Present { value: "true" },
     status: Present { value: status }, running: Absent, stopped: Absent,
   }
@@ -71,13 +71,13 @@ fn tailnet_with(containers: List<RouterOsContainerWire>) -> SiteRouterTailnetWir
     list_members: [RouterOsInterfaceListMemberWire { list: "LAN", interface: "bridge" }, RouterOsInterfaceListMemberWire { list: "LAN", interface: "containers" }],
     veths: [RouterOsVethWire { name: "veth-tailscale", address: Present { value: "172.30.88.2/30" }, gateway: Present { value: "172.30.88.1" } }],
     bridge_ports: [RouterOsBridgePortWire { bridge: "containers", interface: "veth-tailscale" }],
-    config: RouterOsContainerConfigWire { registry_url: Present { value: "https://registry-1.docker.io" }, tmpdir: Present { value: "containers/tmp" } },
+    config: RouterOsContainerConfigWire { registry_url: Present { value: "https://registry-1.docker.io" }, tmpdir: Present { value: "/containers/tmp" } },
     envs: [
       env(key: "TS_HOSTNAME", value: "router-01"), env(key: "TS_ROUTES", value: "192.168.88.0/24"),
       env(key: "TS_USERSPACE", value: "true"), env(key: "TS_STATE_DIR", value: "/var/lib/tailscale"),
       env(key: "TS_AUTH_ONCE", value: "true"), env(key: "TS_AUTHKEY", value: "tskey-auth-probe-secret"),
     ],
-    mounts: [RouterOsContainerMountWire { list: "tailscale", src: "containers/tailscale-state", dst: "/var/lib/tailscale" }],
+    mounts: [RouterOsContainerMountWire { list: "tailscale", src: "/containers/tailscale-state", dst: "/var/lib/tailscale" }],
     containers: containers,
   }
 }
