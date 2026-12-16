@@ -24,7 +24,7 @@ import gunbc.fleet.fleet_host_identity {
 }
 import gunbc.fleet.fleet_cpu_heat_rejection {
   CoolerNotRated, CpuPackagePowerAtCeilingReading, HeatFromCatalogPower, HeatMeasuredAtCeiling,
-  HostCpuHeatRejection, HostHeatRejectionDerived, HostHeatRejectionUnresolved, HostCpuCoolingSubject, ProcessorKnown, ProcessorNotRead,
+  HostCpuHeatRejection, HostHeatRejectionDerived, HostHeatRejectionUnresolved, HostCpuCoolingSubject, ProcessorKnown, ProcessorUnread, ProcessorNotRead,
   epyc_two_u_cooler_candidates, fleet_cpu_heat_rejection_target, host_heat_rejection, host_heat_rejection_on,
   w1_law_source, CoolerInstalled, cpu_heat_at_clock,
   CpuPackagePowerAtPartialLoadReading, cpu_package_power_at_partial_load_readings, partial_load_package_power, partial_load_readings_on,
@@ -186,10 +186,22 @@ test fn an_unrated_cooler_and_an_unread_processor_refuse() -> Bool {
     Present { value: HostHeatRejectionUnresolved { host: _, gap: CoolerNotRated { cooler_model: _, read_obligation: _ } } } => true
     _ => false
   })
-    && (match host_heat_rejection_on(host: operator_host_srv15) {
-      Present { value: HostHeatRejectionUnresolved { host: _, gap: ProcessorNotRead { read_obligation: _ } } } => true
+    && (match host_heat_rejection(subject: HostCpuCoolingSubject {
+      host: operator_host_srv15,
+      processor: ProcessorUnread { read_obligation: "supplied: no fleet host's processor is unread since srv15's 2026-12-16 read" as NonEmptyStr },
+      cooler: CoolerInstalled { source: w1_law_source },
+      bound_on: "supplied" as NonEmptyStr,
+    }, readings: [], target: fleet_cpu_heat_rejection_target) {
+      HostHeatRejectionUnresolved { host: _, gap: ProcessorNotRead { read_obligation: _ } } => true
       _ => false
     })
+}
+
+test fn bobos_read_q80_30_resolves_its_heat_rejection_under_the_w1_law() -> Bool {
+  match host_heat_rejection_on(host: operator_host_srv15) {
+    Present { value: HostHeatRejectionDerived { host: _, heat: _, bound_requirement: _, expected_requirement: _, candidate_count: n } } => n == 1
+    _ => false
+  }
 }
 
 test fn butch_at_its_1600_megahertz_cap_asks_the_w1_for_5675_and_2341_rpm() -> Bool {

@@ -68,7 +68,6 @@ import gunbc.fleet.fleet_host_identity {
 }
 import gunbc.fleet.fleet_fan_tier_policy {
   CapCoolerLawGap,
-  CapProcessorUnread,
   ChassisFans,
   ClockFitsUnderLaw,
   CpuClockCapDerived,
@@ -251,11 +250,17 @@ test fn w_butch_generic_chassis_gets_duties_a_program_and_a_1600_megahertz_cap()
     && match fan_host_program(host: butch_fan_host) { Present { value: json } => json.contains("\"setpoint\": 79")  Absent => false }
 }
 
-test fn w_bobo_refuses_a_cap_on_its_unread_processor() -> Bool {
+test fn w_bobo_derives_a_1600_megahertz_cap_from_its_read_q80_30_under_the_w1_law() -> Bool {
   match host_fan_tier_policy(host: operator_host_srv15) {
-    Present { value: p } => match p.clock_cap { CpuClockCapRefused { cause: CapProcessorUnread { read_obligation: _ } } => true  _ => false }
     Absent => false
-  }
+    Present { value: p } =>
+      match p.clock_cap {
+        CpuClockCapDerived { duty: _, carried: _, selected: x, bound_evidence: b } =>
+          match b { TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => watt_count(w: w) == 86  _ => false }
+            && match x { ClockFitsUnderLaw { clock: c, power: w } => hertz_count(h: c) == 1600000000 && watt_count(w: w) == 45  _ => false }
+        _ => false
+      }
+  } && match host_selected_clock_cap(host: operator_host_srv15) { Present { value: f } => hertz_count(h: f) == 1600000000  Absent => false }
 }
 
 test fn w_dan_takes_the_worse_candidate_and_selects_its_1500_megahertz_floor() -> Bool {
