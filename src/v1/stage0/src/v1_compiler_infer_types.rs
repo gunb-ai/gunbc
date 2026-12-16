@@ -427,9 +427,11 @@ pub fn container_head_is_lowerable(
                 {
                     true
                 } else {
-                    // PROBE-ONLY MUTATION (red-control: leaf-spelling key restored, pre-#17568):
-                    // dotted trio head admitted by LEAF SPELLING alone; home/identity test bypassed.
-                    true
+                    // PROBE-ONLY MUTATION v2 (red-control: pre-#17568 keying restored): identity/
+                    // home gate for dotted std.types trio head FORCED FALSE — full-path container
+                    // heads refused lowering (field refuses; return renders path verbatim). Mirrors
+                    // the src/v1/04_types.dag hunk. Probe branch only; never merges.
+                    false
                 }
             }
         }
