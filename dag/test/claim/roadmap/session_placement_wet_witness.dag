@@ -1,7 +1,9 @@
 module test.claim.roadmap.session_placement_wet_witness
 
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import gunbc.durable_cas_file_store { SlotStore, file_slot_store, cas_file_slot_path }
+import gunbc.durable_cas_file_store { SlotStore, file_slot_store, cas_file_slot_path, DerivedPayloadAdmitted, admit_cas_attempt_for_derived_payload, DefaultAccessCreateOnly, slot_commit }
+import std.durable_compare_and_set { ExpectSlotAbsent, CasCommitted }
+import test.claim.compute.attempt_lifecycle_legacy_fixture { legacy_attempt_record_json, legacy_attempt_identity, legacy_attempt_reference }
 import gunbc.roadmap.roadmap_session_attempt_slots_cutover {
   ReplacedAttemptSlotsRoot, declare_replaced_attempt_slots_root, attempt_slots_carry, attempt_slots_census,
   attempt_slots_carry_for_instance, attempt_slots_census_for_instance, replaced_attempt_slots_root_for,
@@ -14,6 +16,7 @@ import gunbc.roadmap.roadmap_session_attempt_slots_cutover {
   AttemptSlotsCensusSourceProvenAbsent, AttemptSlotsCensusSourceUnreadable, AttemptSlotsCensusKeysRefused,
   AttemptSlotsCensusEntry, AttemptSlotsCensusCounts, attempt_slots_census_buckets_sum_to_total,
   AttemptSlotsSlotReading, SlotRead, SlotAbsent, SlotUnreadable,
+  attempt_slot_payload_bytes, AttemptSlotPayloadBytes, SlotPayloadHeld,
   AttemptSlotsPayloadRelation, PayloadsIdentical, PayloadsDifferent, PayloadRelationUndecided,
   attempt_slots_cutover_pass_for_instance, attempt_slots_cutover_record_path, attempt_slots_cutover_record_schema,
   attempt_slots_cutover_record_mint,
@@ -54,6 +57,7 @@ import gunbc.compute.work_class_grant { WorkClassAgentSession, GrantAtCeiling, C
 import gunbc.compute.work_provider_local { compute_layout, compute_unit_properties }
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, AttemptReserved, AttemptLaunching, AttemptTerminal,
+  attempt_record_reference, attempt_record_identity, attempt_record_wire, attempt_record_initial, DirectInvocation,
   AttemptSlotReading, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
     attempt_open, attempt_begin_launch, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
     attempt_slot_keys, AttemptSlotKeysListed, attempt_terminate, AttemptRecovered,
@@ -87,6 +91,7 @@ fn witness_cas_generation(n: Int) -> CasGeneration {
     Absent => cas_generation_first()
   }
 }
+
 
 data node_a: String = "g5-node-a"
 data key_a: String = "feedfacefeedface"
@@ -178,7 +183,7 @@ fn launched_without_a_ledger_seat(dir: String) -> Bool {
     Present { value: slots } =>
       match attempt_open(store: slots, record: rec) {
         AttemptAdvanced { state: _, generation: g1 } =>
-          match attempt_begin_launch(store: slots, reference: rec.reference as NonEmptyStr, expected: g1) {
+          match attempt_begin_launch(store: slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g1) {
             AttemptAdvanced { state: _, generation: _ } => true
             AttemptLostRace { expected: _, observed: _ } => false
             AttemptTransitionRefused { detail: _ } => false
@@ -395,7 +400,7 @@ fn launched_ok(dir: String, rec: AttemptRecord) -> Bool {
     Present { value: slots } =>
       match attempt_open(store: slots, record: rec) {
         AttemptAdvanced { state: _, generation: g } =>
-          match attempt_begin_launch(store: slots, reference: rec.reference as NonEmptyStr, expected: g) {
+          match attempt_begin_launch(store: slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g) {
             AttemptAdvanced { state: _, generation: _ } => true
             AttemptLostRace { expected: _, observed: _ } => false
             AttemptTransitionRefused { detail: _ } => false
@@ -547,7 +552,7 @@ fn launched_with_real_seat(dir: String) -> SessionPlacementGrant? {
         Present { value: slots } =>
           match attempt_open(store: slots, record: rec) {
             AttemptAdvanced { state: _, generation: g1 } =>
-              match attempt_begin_launch(store: slots, reference: rec.reference as NonEmptyStr, expected: g1) {
+              match attempt_begin_launch(store: slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g1) {
                 AttemptAdvanced { state: _, generation: _ } => Present { value: real_grant(dir: dir, lease: lease, slot: rec, generation: g1) }
                 AttemptLostRace { expected: _, observed: _ } => none
                 AttemptTransitionRefused { detail: _ } => none
@@ -621,6 +626,7 @@ test fn a_post_gate_failure_with_an_ended_unit_returns_the_real_seat_from_the_cu
 }
 
 
+
 fn launched_with_unexpired_deadline(dir: String) -> Bool {
   match reserve_real(dir: dir) {
     Absent => false
@@ -631,7 +637,7 @@ fn launched_with_unexpired_deadline(dir: String) -> Bool {
         Present { value: slots } =>
           match attempt_open(store: slots, record: rec) {
             AttemptAdvanced { state: _, generation: g1 } =>
-              match attempt_begin_launch(store: slots, reference: rec.reference as NonEmptyStr, expected: g1) {
+              match attempt_begin_launch(store: slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g1) {
                 AttemptAdvanced { state: _, generation: _ } => true
                 AttemptLostRace { expected: _, observed: _ } => false
                 AttemptTransitionRefused { detail: _ } => false
@@ -1163,7 +1169,7 @@ test fn the_carry_refuses_to_overwrite_a_different_attempt_under_the_same_refere
       match attempt_slot_read(store: slots, reference: unit_a() as NonEmptyStr) {
         AttemptSlotHeld { record, generation: _ } =>
           (record.opened_at == 500)
-          && (record.identity == session_attempt_identity(node_id: node_b, attempt_key: key_b))
+          && (attempt_record_identity(r: record) == session_attempt_identity(node_id: node_b, attempt_key: key_b))
           && match record.state { AttemptLaunching => true  _ => false }
         AttemptSlotAbsent => false
         AttemptSlotUnreadable { detail: _ } => false
@@ -1514,6 +1520,7 @@ test fn a_slot_whose_charge_is_still_held_is_closed_by_the_ordinary_terminate_an
 }
 
 
+
 fn slot_generation_count(dir: String) -> Int {
   match slot_store_at(dir: dir) {
     Absent => 0 - 1
@@ -1615,6 +1622,7 @@ test fn an_operator_settle_of_a_slot_with_no_ledger_seat_closes_the_slot_and_suc
     operator_release_succeeded(s: s) && slot_is_terminal(dir: dir) && (released_unit(s: s) == "")
   }
 }
+
 
 data node_c: String = "g5-node-c"
 data key_c: String = "000000000000000c"
@@ -2006,4 +2014,154 @@ test fn a_spawn_abandoned_after_its_placement_record_reads_back_started() -> Boo
         }
       }
   }
+}
+
+
+fn commit_legacy_slot(store: SlotStore, key: NonEmptyStr, bytes: NonEmptyStr) -> Bool {
+  match admit_cas_attempt_for_derived_payload(key: key, expected: ExpectSlotAbsent, proposed: bytes) {
+    DerivedPayloadAdmitted { verified: v } =>
+      match slot_commit(store: store, publication: DefaultAccessCreateOnly, verified: v) {
+        CasCommitted { committed: _ } => true
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_retained_legacy_slot_is_attributed_by_its_keys_and_does_not_starve_a_current_attempt() -> Bool {
+  let dir = fresh_dir(tag: "census-legacy")
+  let unit_b = match session_unit_wire(node_id: node_b, attempt_key: key_b, ordinal: 0) {
+    Present { value: u } => u as String
+    Absent => ""
+  }
+  let b_rec = session_attempt_record(node_id: node_b, attempt_key: key_b, unit: unit_b as NonEmptyStr, granted: kibibyte(count: 8388608), now: 99999999999)
+  match stores_at(dir: dir) {
+    Absent => false
+    Present { value: s } =>
+      commit_legacy_slot(store: s.slots.slots, key: legacy_attempt_reference as NonEmptyStr, bytes: legacy_attempt_record_json as NonEmptyStr)
+        && (match attempt_open(store: s.slots.slots, record: b_rec) { AttemptAdvanced { state: _, generation: _ } => true _ => false })
+        && (match session_worker_ordinals_in_store(stores: s, node_id: "witnessnode", attempt_key: "attempta") {
+             SessionWorkerOrdinals { ordinals } => count(ordinals) == 1 && any(ordinals, o => o == 0)
+             SessionWorkerOrdinalsUnobservable { detail: _ } => false
+           })
+        && (match session_worker_ordinals_in_store(stores: s, node_id: node_b, attempt_key: key_b) {
+             SessionWorkerOrdinals { ordinals } => count(ordinals) == 1 && any(ordinals, o => o == 0)
+             SessionWorkerOrdinalsUnobservable { detail: _ } => false
+           })
+  }
+}
+
+fn plant_legacy_bytes(root: String, reference: String, bytes: String) -> Bool {
+  let _made = shell.Mkdir.Parents(path: root as FilePath)
+  Filesystem.Write(path: cas_file_slot_path(root: root as NonEmptyStr, key: reference as NonEmptyStr, generation: cas_generation_first()), content: bytes).success
+}
+
+test fn the_carry_moves_a_retained_legacy_slot_byte_identical_without_reencoding() -> Bool {
+  let dir = fresh_dir(tag: "carry-legacy")
+  let planted = plant_legacy_bytes(root: old_slots_dir(dir: dir), reference: legacy_attempt_reference, bytes: legacy_attempt_record_json)
+  let carry = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  planted
+    && carried(c: carry, reference: legacy_attempt_reference)
+    && match slot_store_at(dir: dir) {
+         Absent => false
+         Present { value: slots } =>
+           match attempt_slot_payload_bytes(store: slots, reference: legacy_attempt_reference as NonEmptyStr) {
+             SlotPayloadHeld { bytes: b } => b == legacy_attempt_record_json
+             _ => false
+           }
+       }
+}
+
+test fn a_repeated_legacy_carry_of_the_same_bytes_is_already_carried_not_refused() -> Bool {
+  let dir = fresh_dir(tag: "carry-legacy-repeat")
+  let planted = plant_legacy_bytes(root: old_slots_dir(dir: dir), reference: legacy_attempt_reference, bytes: legacy_attempt_record_json)
+  let first = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  let second = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  planted
+    && carried(c: first, reference: legacy_attempt_reference)
+    && already_carried(c: second, reference: legacy_attempt_reference)
+    && match slot_store_at(dir: dir) {
+         Absent => false
+         Present { value: slots } =>
+           match attempt_slot_payload_bytes(store: slots, reference: legacy_attempt_reference as NonEmptyStr) {
+             SlotPayloadHeld { bytes: b } => b == legacy_attempt_record_json
+             _ => false
+           }
+       }
+}
+
+fn current_record_bytes(principal: String, work_key: String, reference: String, why: String) -> String {
+  attempt_record_wire(r: attempt_record_initial(
+    principal: principal as NonEmptyStr, work_key: work_key as NonEmptyStr, attempt_key: reference as NonEmptyStr,
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100,
+    state: AttemptReserved, owner: DirectInvocation { why: why }))
+}
+
+test fn a_current_carry_of_an_equal_work_key_under_a_different_principal_is_not_already_carried() -> Bool {
+  let reference = "attempt-p3b"
+  let source_bytes = current_record_bytes(principal: "principal-a", work_key: "shared-work-key", reference: reference, why: "src")
+  let target_bytes = current_record_bytes(principal: "principal-b", work_key: "shared-work-key", reference: reference, why: "tgt")
+  let dir = fresh_dir(tag: "carry-p3b-principal")
+  let planted = plant_legacy_bytes(root: old_slots_dir(dir: dir), reference: reference, bytes: source_bytes)
+  let seeded = match stores_at(dir: dir) {
+    Absent => false
+    Present { value: s } => commit_legacy_slot(store: s.slots.slots, key: reference as NonEmptyStr, bytes: target_bytes as NonEmptyStr)
+  }
+  let carry = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  let refused = planted && seeded && carry_refused_at(c: carry, reference: reference)
+  let seat_kept = match slot_store_at(dir: dir) {
+    Absent => false
+    Present { value: slots } => match attempt_slot_payload_bytes(store: slots, reference: reference as NonEmptyStr) {
+      SlotPayloadHeld { bytes: b } => b == target_bytes
+      _ => false
+    }
+  }
+  let dir2 = fresh_dir(tag: "carry-p3b-same")
+  let planted2 = plant_legacy_bytes(root: old_slots_dir(dir: dir2), reference: reference, bytes: target_bytes)
+  let seeded2 = match stores_at(dir: dir2) {
+    Absent => false
+    Present { value: s } => commit_legacy_slot(store: s.slots.slots, key: reference as NonEmptyStr, bytes: target_bytes as NonEmptyStr)
+  }
+  let carry2 = match stores_at(dir: dir2) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir2))
+  }
+  refused && seat_kept && planted2 && seeded2 && already_carried(c: carry2, reference: reference)
+}
+
+test fn a_legacy_carry_over_a_seat_binding_a_different_attempt_refuses_and_writes_nothing() -> Bool {
+  let dir = fresh_dir(tag: "carry-legacy-conflict")
+  let other = "{\"identity\": \"witnessnode:attemptz\", \"reference\": \"gunbc-attempt-witnessnode-attemptz.service\", \"unit\": \"gunbc-attempt-witnessnode-attemptz.service\", \"granted_kib\": 1048576, \"opened_at\": 1800, \"launch_deadline\": 9999999999, \"state\": \"reserved\", \"owner_kind\": \"direct\", \"owner_node\": \"\", \"owner_key\": \"legacy witness\", \"detail\": \"\"}"
+  let planted = plant_legacy_bytes(root: old_slots_dir(dir: dir), reference: legacy_attempt_reference, bytes: legacy_attempt_record_json)
+  let seeded = match stores_at(dir: dir) {
+    Absent => false
+    Present { value: s } => commit_legacy_slot(store: s.slots.slots, key: legacy_attempt_reference as NonEmptyStr, bytes: other as NonEmptyStr)
+  }
+  let carry = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  planted
+    && seeded
+    && carry_refused_at(c: carry, reference: legacy_attempt_reference)
+    && match slot_store_at(dir: dir) {
+         Absent => false
+         Present { value: slots } =>
+           match attempt_slot_payload_bytes(store: slots, reference: legacy_attempt_reference as NonEmptyStr) {
+             SlotPayloadHeld { bytes: b } => b == other
+             _ => false
+           }
+       }
 }

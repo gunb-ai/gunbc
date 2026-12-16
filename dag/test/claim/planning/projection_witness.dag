@@ -70,6 +70,19 @@ test fn a_closed_receipt_keeps_its_criteria_and_cannot_dispatch() -> Bool {
     })
 }
 
+test fn the_compiler_requires_comment_refusal_and_preserves_retired_criteria() -> Bool {
+  let retired = ["parse-comment-gap-attachment", "parse-comment-gap-attachment-v2", "parse-comment-gap-agreement-control-gated"]
+  let rows = filter(plan_roadmap_nodes(), n => any(retired, id => id == (n.node as String)))
+  let edges = plan_roadmap_edges()
+  count(rows) == count(retired)
+    && all(rows, n => match n.dispatch {
+      NotDispatchable => match node_criteria_digest(rn: n) { Present { value: _ } => true  Absent => false }
+      _ => false
+    })
+    && all(edges, e => !any(retired, id => id == (e.parent as String) || id == (e.child as String)))
+    && any(edges, e => (e.child as String) == "v2-compiler-live" && (e.parent as String) == "source-carries-no-comments")
+}
+
 test fn a_module_check_does_not_widen_a_single_claim_or_allow_a_subtree() -> Bool {
   let seed = "dag/test/claim/fixture.dag"
   match validation_identity_operand(entry: seed, function: "all") {
