@@ -1,0 +1,225 @@
+module test.claim.namespace_reference_derived_closure_generated_demand_entry
+
+
+data demand_subject_module: String = "test.fixture.reference_derived_demand_entry"
+data demand_subject_path: String = "dag/test/fixture/reference_derived_demand_entry.dag"
+data demand_spelled_owner_module: String = "v2.std.text"
+data demand_owner_module: String = "std.coercion"
+
+type DemandFoldVerdict
+  = DemandFoldAccepted { edges: List<String> }
+  | DemandFoldRefused { arm: String, reason: String }
+
+fn demand_pool_roots() -> List<String> {
+  ["dag", "src/v2"]
+}
+
+fn demand_crosses_in_this_program() -> Bool {
+  !test.fixture.reference_derived_demand_entry.host_text_crosses(s: "demand-entry-witness")
+}
+
+test fn demand_subject_crosses_in_this_program() -> Bool {
+  demand_crosses_in_this_program()
+}
+
+fn demand_distinct(xs: List<String>) -> List<String> {
+  std.list.distinct_by_key(xs: xs, key: fn(x) { x })
+}
+
+fn demand_contains(xs: List<String>, item: String) -> Bool {
+  std.algebra.count_equal(xs: xs, item: item, eq: v2.std.text.string_eq) > 0
+}
+
+fn demand_keyed_paths(module_name: String) -> List<String> {
+  std.algebra.list_map(
+    xs: v2.lens.module_graph.module_declaration_facts_via_read(module_name: module_name),
+    f: fn(fact) { fact.path }
+  )
+}
+
+fn demand_snoc_all(base: List<String>, more: List<String>) -> List<String> {
+  std.algebra.fold_list_right(xs: more, empty: base, snoc: fn(acc, x) { std.algebra.list_snoc_item(xs: acc, item: x) })
+}
+
+fn demand_read(module_name: String) -> v2.compiler.module_file_read.ModuleFileReading {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.compiler.module_file_read.module_source_read(
+        module_name: module_name,
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      v2.compiler.module_file_read.ModuleFileAbsent { path: "", established: false, cause: "prepared-grammar-refused" }
+  }
+}
+
+fn demand_import_names_of(names: List<String>) -> List<String> {
+  std.algebra.fold_list_right(
+    xs: names,
+    empty: [],
+    snoc: fn(acc, n) {
+      match demand_read(module_name: n) {
+        v2.compiler.module_file_read.ModuleFileRead { path: _, declared_module: _, imports: lines } =>
+          demand_snoc_all(acc, lines)
+        _ => acc
+      }
+    }
+  )
+}
+
+fn demand_closure(names: List<String>) -> List<String> {
+  demand_step(names: demand_step(names: demand_step(names: demand_step(names: demand_step(names: names)))))
+}
+
+fn demand_step(names: List<String>) -> List<String> {
+  demand_distinct(xs: demand_snoc_all(base: names, more: demand_import_names_of(names: names)))
+}
+
+fn demand_files_of(names: List<String>) -> List<String> {
+  std.algebra.fold_list_right(
+    xs: names,
+    empty: [],
+    snoc: fn(acc, n) {
+      match demand_read(module_name: n) {
+        v2.compiler.module_file_read.ModuleFileRead { path: p, declared_module: _, imports: _ } =>
+          std.algebra.list_snoc_item(xs: acc, item: p)
+        _ => acc
+      }
+    }
+  )
+}
+
+fn demand_base_names() -> List<String> {
+  [demand_spelled_owner_module, "std.types"]
+}
+
+fn demand_population() -> List<String> {
+  demand_distinct(
+    xs: demand_snoc_all(base: [demand_subject_path], more: demand_files_of(names: demand_closure(names: demand_base_names())))
+  )
+}
+
+fn demand_grown_names() -> List<String> {
+  demand_snoc_all(base: demand_base_names(), more: demand_growth_names())
+}
+
+fn demand_growth_names() -> List<String> {
+  ["test.fixture.reference_derived_graph.consumer_both", "test.fixture.reference_derived_graph.consumer_call_only", "test.fixture.reference_derived_graph.provider"]
+}
+
+fn demand_grown_population() -> List<String> {
+  demand_distinct(
+    xs: demand_snoc_all(base: demand_population(), more: demand_files_of(names: demand_closure(names: demand_grown_names())))
+  )
+}
+
+test fn demand_subject_authors_no_imports() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.module_source_read(
+        module_name: demand_subject_module,
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()
+      ) {
+        v2.compiler.module_file_read.ModuleFileRead { path: _, declared_module: declared, imports: lines } =>
+          declared == demand_subject_module && std.algebra.is_empty(xs: lines)
+        _ => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn demand_located_roots(population_paths: List<String>) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: std.algebra.list_map(xs: population_paths, f: fn(p) { v2.lens.module_graph.ModuleDeclarationFact { module: "", path: p } }),
+      pool_roots: demand_pool_roots()
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest)
+        }
+      )
+    }
+  )
+}
+
+fn demand_fold_of_pool(pool: v2.lens.module_graph.ReferenceDerivedPool) -> DemandFoldVerdict {
+  match v2.lens.module_graph.emit_reference_edges_for_importer(
+    fact: v2.lens.module_graph.ModuleDeclarationFact { module: "", path: demand_subject_path },
+    pool: pool
+  ) {
+    v2.std.diagnostic.Accepted { value: fold_value, diagnostics: _ } =>
+      if v2.lens.module_graph.reference_derived_edge_fold_is_total(fold: fold_value) {
+        DemandFoldAccepted {
+          edges: demand_distinct(xs: std.algebra.list_map(xs: fold_value.edges, f: fn(edge) { edge.target_module }))
+        }
+      } else {
+        DemandFoldRefused { arm: "reference", reason: "reference_fold_incomplete" }
+      }
+    v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+      DemandFoldRefused { arm: "reference", reason: demand_reason_of(diagnostics: diagnostics) }
+  }
+}
+
+fn demand_reason_of(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
+  v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: diagnostics)
+}
+
+fn demand_fold_verdict_row(verdict: DemandFoldVerdict) -> String {
+  match verdict {
+    DemandFoldAccepted { edges: edges } => "accepted"
+    DemandFoldRefused { arm: arm, reason: reason } => v2.std.text.string_join(fields: [arm, ":", reason], separator: "")
+  }
+}
+
+fn demand_fold_edges(population_paths: List<String>) -> DemandFoldVerdict {
+  match demand_located_roots(population_paths: population_paths) {
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } =>
+      demand_fold_of_pool(pool: v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop))
+    v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+      DemandFoldRefused { arm: "located", reason: demand_reason_of(diagnostics: diagnostics) }
+  }
+}
+
+test fn demand_reference_arm_resolves_the_qualified_callee() -> Bool {
+  match demand_fold_edges(population_paths: demand_population()) {
+    DemandFoldAccepted { edges: edges } =>
+      demand_contains(xs: edges, item: demand_spelled_owner_module)
+    DemandFoldRefused { arm: _, reason: _ } => false
+  }
+}
+
+test fn demand_fold_refuses_when_owner_unresolvable() -> Bool {
+  match demand_fold_edges(population_paths: [demand_subject_path]) {
+    DemandFoldAccepted { edges: _ } => false
+    DemandFoldRefused { arm: arm, reason: _ } => arm != "demand"
+  }
+}
+
+test fn reference_derived_closure_includes_the_demand_owner() -> Bool {
+  match demand_fold_edges(population_paths: demand_population()) {
+    DemandFoldAccepted { edges: edges } =>
+      demand_contains(xs: edges, item: demand_spelled_owner_module) && demand_contains(xs: edges, item: demand_owner_module)
+    DemandFoldRefused { arm: _, reason: _ } => false
+  }
+}
+
+test fn demand_owner_set_is_pool_independent() -> Bool {
+  match demand_fold_edges(population_paths: demand_population()) {
+    DemandFoldAccepted { edges: base } =>
+      match demand_fold_edges(population_paths: demand_grown_population()) {
+        DemandFoldAccepted { edges: grown } => demand_sets_agree(a: base, b: grown)
+        DemandFoldRefused { arm: _, reason: _ } => false
+      }
+    DemandFoldRefused { arm: _, reason: _ } => false
+  }
+}
+
+fn demand_sets_agree(a: List<String>, b: List<String>) -> Bool {
+  demand_contains(xs: a, item: demand_spelled_owner_module) == demand_contains(xs: b, item: demand_spelled_owner_module) &&
+    demand_contains(xs: a, item: demand_owner_module) == demand_contains(xs: b, item: demand_owner_module)
+}
