@@ -48,7 +48,7 @@ pub use crate::v1_compiler_closure_stub_v2_std_text_rust::{closure_stub_v2_std_t
 pub use crate::v1_compiler_coercion::{coerce_primitive_type, is_copy, target_callable, rust_lookup_exact_binding, declaration_realizes_natively_on_rust, type_reference_realization, declaration_realization, type_realization_decision, realized_checkpoint, realization_host_numeric_spelling, realization_is_host_numeric, target_checkpoints, rust_variant_value_realization, rust_variant_arm_is_bound_somewhere};
 pub use crate::v1_compiler_compiler_tests_rust::{compiler_tests_source};
 pub use crate::v1_compiler_dag_collect_support::{connective_name};
-pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
+pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_leg_bound_declared, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
 pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
 pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, build_value_ref_graph_info, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding};
 pub use crate::v1_compiler_infer_emit_info::{CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, dedupe_nonempty_strings, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
@@ -111,8 +111,8 @@ use crate::v1_compiler_emit::FileVerb::{FileStageStdin, FileAcquireStage, FileRe
 use crate::v1_compiler_emit::NativeEffectContract::{NativeServiceEffect, NativeResourceEffect};
 use crate::v1_compiler_emit::NativeEffectHandler::{NativeTransportHandler, NativeCapabilityToken};
 use crate::v1_compiler_emit::NativeEffectRealizationAdmission::{NativeEffectHandlerBound, NativeEffectOutsideProductionDenominator, NativeEffectRealizationUnavailable};
-use crate::v1_compiler_emit::ShellEmissionRefusal::{ShellChannelNotRealizedByTarget, ShellCapturePolicyInputAbsent};
-use crate::v1_compiler_emit::ShellResultChannel::{ShellChanStdout, ShellChanStderr, ShellChanExitSuccess, ShellChanExitCode, ShellChanStdoutLines, ShellChanStderrTruncated, ShellChanStderrTotalBytes, ShellChanStderrRetainedBytes, ShellChanOverran, ShellChanWallDeadlineSeconds};
+use crate::v1_compiler_emit::ShellEmissionRefusal::{ShellChannelNotRealizedByTarget, ShellCapturePolicyInputAbsent, ShellLegBoundNotRealizedByTarget};
+use crate::v1_compiler_emit::ShellResultChannel::{ShellChanStdout, ShellChanStderr, ShellChanExitSuccess, ShellChanExitCode, ShellChanStdoutLines, ShellChanStderrTruncated, ShellChanStderrTotalBytes, ShellChanStderrRetainedBytes, ShellChanOverran, ShellChanWallDeadlineSeconds, ShellChanSilent, ShellChanSilenceBoundSeconds};
 use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::{DataVariantSpellingRefused};
 use crate::v1_compiler_infer_emit_info::TypeDeclResolution::{TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared};
 use crate::v1_compiler_infer_emit_info::TypeRepr::{StructRepr, EnumRepr};
@@ -46060,6 +46060,46 @@ pub fn emit_shell_call(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
+    match crate::v1_compiler_emit::shell_leg_bound_declared(
+        transport.clone(),
+        source_indices.clone(),
+    ) {
+        Some(key) => crate::v1_compiler_emit::emit_error_expr(
+            crate::v1_compiler_emit::shell_emission_refusal_fact(Rc::new(
+                ShellEmissionRefusal::ShellLegBoundNotRealizedByTarget {
+                    key: key.clone(),
+                    target_name: crate::v1_compiler_emit::render_target_name(RenderTarget::Rust),
+                },
+            )),
+            RenderTarget::Rust,
+        ),
+        std::option::Option::None => emit_shell_call_realized(
+            op_name,
+            transport.clone(),
+            registry,
+            depth,
+            result_fields,
+            op_node,
+            source_indices.clone(),
+            env,
+            shared_types,
+            emit_info,
+        ),
+    }
+}
+
+pub fn emit_shell_call_realized(
+    op_name: String,
+    transport: Rc<Node>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    depth: i64,
+    result_fields: Rc<Vec<Rc<ShellResultField>>>,
+    op_node: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+    shared_types: Rc<SharedTypes>,
+    emit_info: Rc<EmitGraphInfo>,
+) -> String {
     {
         let argv = transport.children.clone();
         let optional_params = op_node.params.clone().iter().cloned().fold(
@@ -47088,6 +47128,8 @@ pub fn emit_shell_channel_expr(
         } else {
             emit_unrealizable_shell_channel(ShellResultChannel::ShellChanWallDeadlineSeconds)
         },
+    crate::v1_compiler_emit::ShellResultChannel::ShellChanSilent => emit_unrealizable_shell_channel(ShellResultChannel::ShellChanSilent),
+    crate::v1_compiler_emit::ShellResultChannel::ShellChanSilenceBoundSeconds => emit_unrealizable_shell_channel(ShellResultChannel::ShellChanSilenceBoundSeconds),
 };
         if deadline_taken.clone() {
             match channel.clone() {

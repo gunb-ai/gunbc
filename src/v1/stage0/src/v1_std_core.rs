@@ -4158,14 +4158,22 @@ pub fn transport_silence_bound(
     t: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
-    find_property(t.properties.clone(), transport_silence_bound_key(), source_indices)
+    find_property(
+        t.properties.clone(),
+        transport_silence_bound_key(),
+        source_indices,
+    )
 }
 
 pub fn transport_heartbeat(
     t: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
-    find_property(t.properties.clone(), transport_heartbeat_key(), source_indices)
+    find_property(
+        t.properties.clone(),
+        transport_heartbeat_key(),
+        source_indices,
+    )
 }
 
 pub fn transport_response_format(
