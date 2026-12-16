@@ -1,7 +1,28 @@
 module test.claim.fold_record_empty_list_field_witness
 
 import std.types { Int, Bool, List }
+import std.algebra { fold_list }
+import std.optional { Absent, Present, optional_absent, optional_present }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+type Row { v: Int }
+
+fn first_present_row(xs: List<Row>) -> Int {
+  let acc = fold_list(
+    xs: xs,
+    empty: optional_absent(),
+    cons: fn(a, r) {
+      match a {
+        Present { value: _ } => a
+        Absent => optional_present(value: r)
+      }
+    }
+  )
+  match acc {
+    Present { value: e } => e.v
+    Absent => 0
+  }
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -21,4 +42,8 @@ test fn an_untyped_empty_list_record_field_survives_a_concat_fold_step() -> Bool
 
 test fn a_typed_empty_list_record_field_survives_a_concat_fold_step() -> Bool {
   grow_typed(items: [1, 2, 3]) == 9
+}
+
+test fn a_declared_optional_fold_accumulator_reads_its_record_field_after_the_grow() -> Bool {
+  first_present_row(xs: [Row { v: 7 }, Row { v: 3 }]) == 7
 }
