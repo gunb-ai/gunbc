@@ -1,0 +1,68 @@
+module test.claim.host_seam_operation_argv_witness
+
+import std.types { Bool, String }
+import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.primitive_projection { primitive_identity_runtime_name, primitive_projection_roster }
+import std.operation_argv { ArgvMaterialization, operation_argv_bind_text, operation_argv_tokens_or_refusal_label, shell_materialize_operation_argv }
+import extdeps.languages.rust.emit { HostSeamRealizationAbsent, NotAHostSeam, rust_host_seam_bridge_decision }
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, inline_fixture_module, row_with_emitted_text, single_module_fixture }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data seam_module_path: String = "std.operation_argv"
+data seam_decl_name: String = "shell_materialize_operation_argv"
+
+fn seam_declaration() -> DeclarationRef {
+  decl_ref(module_path: seam_module_path, decl_name: seam_decl_name)
+}
+
+test fn the_roster_row_selects_the_seam_by_declaration_identity() -> Bool {
+  match rust_host_seam_bridge_decision(declaration: seam_declaration(), projection_rows: primitive_projection_roster()) {
+    HostSeamRealizationAbsent { declaration: refused, primitive: primitive } =>
+      declaration_ref_eq(a: refused, b: seam_declaration())
+        && primitive_identity_runtime_name(identity: primitive) == seam_decl_name
+    _ => false
+  }
+}
+
+test fn a_same_spelling_foreign_declaration_is_not_the_seam() -> Bool {
+  match rust_host_seam_bridge_decision(
+    declaration: decl_ref(module_path: "test.fixture.spelling.impostor", decl_name: seam_decl_name),
+    projection_rows: primitive_projection_roster()
+  ) {
+    NotAHostSeam { declaration: passed } => !declaration_ref_eq(a: passed, b: seam_declaration())
+    _ => false
+  }
+}
+
+fn unbridged_call_fixture() -> String {
+  "module test.claim.host_seam_argv_unbridged_call\nimport std.operation_argv { ArgvMaterialization, operation_argv_bind_text, shell_materialize_operation_argv }\n\nfn probe() -> ArgvMaterialization {\n  shell_materialize_operation_argv(path: \"dag/extdeps/systemd/systemctl.dag\", service: \"systemd.Systemctl\", operation: \"ShowProperty\", binds: [operation_argv_bind_text(name: \"unit\", text: \"gunbc.service\")])\n}\n"
+}
+
+test fn an_unbridged_seam_call_emits_the_located_refusal_not_a_recursive_body() -> CompileFixtureRow {
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(unbridged_call_fixture())),
+    "src/test_claim_host_seam_argv_unbridged_call.rs",
+    ["compile_error!(", "EMIT REFUSED: test.claim.host_seam_argv_unbridged_call", "calls primitive shell_materialize_operation_argv", "std.operation_argv.shell_materialize_operation_argv", "rust_host_bridge_shapes"],
+    ["crate::std_operation_argv::shell_materialize_operation_argv(", "v1_rt::shell_materialize_operation_argv("]
+  )
+}
+
+fn argv_text(m: ArgvMaterialization) -> String {
+  join(operation_argv_tokens_or_refusal_label(m: m), " ")
+}
+
+test fn the_interpret_route_materializes_a_declared_shell_transport_operation() -> Bool {
+  argv_text(
+    m: shell_materialize_operation_argv(
+      path: "dag/extdeps/systemd/systemctl.dag",
+      service: "systemd.Systemctl",
+      operation: "ShowProperty",
+      binds: [
+        operation_argv_bind_text(name: "unit", text: "gunbc.service"),
+        operation_argv_bind_text(name: "property", text: "ActiveState")
+      ]
+    )
+  ) == "systemctl show gunbc.service --property=ActiveState --value"
+}
