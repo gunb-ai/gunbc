@@ -44,19 +44,19 @@ fn slice_snoc_all(base: List<String>, more: List<String>) -> List<String> {
 }
 
 fn slice_import_targets_from_pool(pool_roots: List<String>) -> List<String> {
-  match v2.compiler.program_assembly.dag_prepared_grammar() {
-    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      match v2.compiler.module_file_read.module_source_read(
-        module_name: slice_subject_module,
-        prepared: prepared,
-        lex: v2.compiler.program_assembly.dag_prepared_lex()
-      ) {
-        v2.compiler.module_file_read.ModuleFileRead { path: _, declared_module: _, imports: lines } =>
-          slice_distinct(xs: lines)
-        _ => []
+  slice_distinct(
+    xs: std.algebra.fold_list_right(
+      xs: v2.lens.module_graph.import_resolution_facts_live(
+        pool_roots: pool_roots,
+        importer_roots: ["dag/std"],
+        exclude_substrings: []
+      ),
+      empty: [],
+      snoc: fn(acc, f) {
+        if f.path == slice_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.import_module) } else { acc }
       }
-    v2.std.diagnostic.Rejected { diagnostics: _ } => []
-  }
+    )
+  )
 }
 
 fn slice_import_targets() -> List<String> {
@@ -68,23 +68,19 @@ fn slice_reference_targets_from_roots(
   importer_roots: List<String>,
   excludes: List<String>
 ) -> List<String> {
-  match v2.lens.module_graph.reference_derived_resolution_facts(
-    pool_roots: pool_roots,
-    importers: v2.lens.module_graph.module_declaration_facts_via_read(module_name: slice_subject_module),
-    exclude_substrings: excludes
-  ) {
-    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } =>
-      slice_distinct(
-        xs: std.algebra.fold_list_right(
-          xs: edges,
-          empty: [],
-          snoc: fn(acc, e) {
-            if e.path == slice_subject_path { std.algebra.list_snoc_item(xs: acc, item: e.target_module) } else { acc }
-          }
-        )
-      )
-    v2.std.diagnostic.Rejected { diagnostics: _ } => []
-  }
+  slice_distinct(
+    xs: std.algebra.fold_list_right(
+      xs: v2.lens.module_graph.reference_resolution_facts(
+        pool_roots: pool_roots,
+        importer_roots: importer_roots,
+        exclude_substrings: excludes
+      ),
+      empty: [],
+      snoc: fn(acc, f) {
+        if f.path == slice_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.import_module) } else { acc }
+      }
+    )
+  )
 }
 
 fn slice_reference_targets() -> List<String> {
@@ -99,7 +95,7 @@ fn slice_owner_paths(names: List<String>) -> List<String> {
       slice_snoc_all(
         acc,
         std.algebra.list_map(
-          xs: v2.lens.module_graph.module_declaration_facts_via_read(module_name: n),
+          xs: v2.lens.module_graph.module_declaration_facts_at_live(pool_roots: slice_pool_roots, module_path: n),
           f: fn(fact) { fact.path }
         )
       )
@@ -203,7 +199,7 @@ test fn real_module_slice_pool_perturbation_is_caught() -> Bool {
   let base = slice_reference_targets()
   let perturbed =
     slice_reference_targets_from_roots(
-      pool_roots: ["dag", "dag/test/fixture/reference_derived_real_slice"],
+      pool_roots: slice_pool_roots,
       importer_roots: ["dag/std", "dag/test/fixture/reference_derived_real_slice"],
       excludes: []
     )
@@ -249,119 +245,3 @@ fn probe_fold_shape() -> String {
     v2.std.diagnostic.Rejected { diagnostics: _ } => "REJ"
   }
 }
-
-fn slice_fact(path: String) -> v2.lens.module_graph.ModuleDeclarationFact {
-  v2.lens.module_graph.ModuleDeclarationFact { module: "", path: path }
-}
-
-fn slice_facts(paths: List<String>) -> List<v2.lens.module_graph.ModuleDeclarationFact> {
-  map(xs: paths, p => slice_fact(path: p))
-}
-
-fn slice_located_roots_with_pool(
-  population_paths: List<String>,
-  pool: List<String>
-) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
-  v2.std.diagnostic.bind_outcome(
-    o: v2.lens.module_graph.source_refs_from_declared(
-      declared: slice_facts(paths: population_paths),
-      pool_roots: pool
-    ),
-    f: fn(refs) {
-      v2.std.diagnostic.bind_outcome(
-        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
-        f: fn(ingest) {
-          v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest)
-        }
-      )
-    }
-  )
-}
-
-fn slice_fold_with_pool(
-  population_paths: List<String>,
-  importer_path: String,
-  pool: List<String>
-) -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedEdgeFold> {
-  v2.std.diagnostic.bind_outcome(
-    o: slice_located_roots_with_pool(population_paths: population_paths, pool: pool),
-    f: fn(pop) {
-      let pool_value = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop)
-      v2.lens.module_graph.emit_reference_edges_for_importer(
-        fact: slice_fact(path: importer_path),
-        pool: pool_value
-      )
-    }
-  )
-}
-
-fn slice_fold_edges_with_pool(
-  population_paths: List<String>,
-  importer_path: String,
-  pool: List<String>
-) -> List<String> {
-  match slice_fold_with_pool(population_paths: population_paths, importer_path: importer_path, pool: pool) {
-    v2.std.diagnostic.Accepted { value: resolved_fold, diagnostics: _ } =>
-      map(xs: resolved_fold.edges, e => e.target_module)
-    v2.std.diagnostic.Rejected { diagnostics: _ } => []
-  }
-}
-
-fn slice_reference_targets(population_paths: List<String>, importer_path: String) -> List<String> {
-  slice_fold_edges_with_pool(population_paths: population_paths, importer_path: importer_path, pool: slice_pool_roots)
-}
-
-fn slice_import_targets(module_name: String) -> List<String> {
-  v2.lens.module_graph.module_import_names(module_name: module_name)
-}
-
-fn slice_elem(x: String, xs: List<String>) -> Bool {
-  any(xs: xs, y => string_eq(a: x, b: y))
-}
-
-fn slice_subset(a: List<String>, b: List<String>) -> Bool {
-  fold_list(xs: a, empty: true, cons: fn(acc, x) { if acc { slice_elem(x: x, xs: b) } else { false } })
-}
-
-fn slice_same_set(a: List<String>, b: List<String>) -> Bool {
-  if slice_subset(a: a, b: b) { slice_subset(a: b, b: a) } else { false }
-}
-
-fn slice_population() -> List<String> {{
-  [slice_subject_path, "dag/std/algebra.dag", "dag/std/host_text.dag", "dag/std/coercion.dag",
-   "dag/std/error_primitives.dag", slice_std_types_path, "dag/std/unicode/types.dag"]
-}}
-
-fn slice_import_owner_set() -> List<String> {{
-  ["std.algebra", "std.host_text", "std.coercion", "std.error_primitives", "std.types", "std.unicode.types"]
-}}
-
-fn real_module_slice_both_sets_nonempty() -> Bool {{
-  let a = slice_reference_targets(population_paths: slice_population(), importer_path: slice_subject_path)
-  let b = slice_import_targets(module_name: slice_subject_module)
-  if is_empty(xs: a) {{ false }} else {{ !is_empty(xs: b) }}
-}}
-
-fn real_module_slice_pool_perturbation_is_caught() -> Bool {{
-  let a = slice_reference_targets(population_paths: slice_population(), importer_path: slice_subject_path)
-  let perturbed = slice_reference_targets(
-    population_paths: concat(slice_population(), [slice_decoy_path]),
-    importer_path: slice_subject_path
-  )
-  slice_same_set(a: a, b: perturbed)
-}}
-
-fn real_module_slice_first_slice_sets() -> Bool {{
-  let a = slice_reference_targets(population_paths: slice_population(), importer_path: slice_subject_path)
-  slice_subset(a: a, b: slice_import_owner_set()) && slice_subset(a: slice_import_owner_set(), b: a)
-}}
-
-fn real_module_slice_resolved_provenance_not_the_import_list() -> Bool {{
-  let shrunk = slice_fold_edges_with_pool(
-    population_paths: slice_population(),
-    importer_path: slice_subject_path,
-    pool: ["dag/std/unicode"]
-  )
-  let b = slice_import_targets(module_name: slice_subject_module)
-  if is_empty(xs: shrunk) {{ !is_empty(xs: b) }} else {{ false }}
-}}
