@@ -88,7 +88,7 @@ import std.termination {
 
 import v1.compiler.ownership { OwnershipProof, OwnershipDecision, analyze_ownership }
 
-import v1.compiler.artifact { ArtifactPlan, Artifact, RenderTarget, Dag, default_artifact_plan, selected_artifact_plan, RustModuleRenderSelection, RenderEveryModule }
+import v1.compiler.artifact { ArtifactPlan, Artifact, RenderTarget, Dag, default_artifact_plan, selected_artifact_plan, RustModuleRenderSelection, RenderEveryModule, RustEmitOutputForm, StandaloneAssembly, WorkspaceFinalFiles }
 
 import v1.compiler.dag_collect_support { DagCollectAcc, json_quote, connective_name }
 
@@ -400,7 +400,7 @@ fn emit_artifact(typed: ResolvedGraph, artifact: Artifact, partition_rows: List<
     return EmitResult { files: [], diagnostics: emission_refusals, emitted_edges: [], rust_crates: [] }
   }
   match artifact.target {
-    Rust => emit_rust_selected(typed: typed, selection: artifact.module_selection, partition_rows: partition_rows)
+    Rust => emit_rust_selected(typed: typed, selection: artifact.module_selection, partition_rows: partition_rows, output_form: artifact.output_form)
     Python => emit_python(typed: typed)
     Go => emit_go(typed: typed)
     Dag => emit_dag_artifact(typed: typed)
@@ -1400,7 +1400,8 @@ fn compile_sources_selected(sources: List<SourceFile>, target: RenderTarget, sel
     resolved: compile_to_resolved_with_options(sources: sources, options: default_compile_pipeline_options()),
     target: target,
     selection: selection,
-    partition_rows: partition_rows
+    partition_rows: partition_rows,
+    output_form: StandaloneAssembly
   )
 }
 
@@ -1534,11 +1535,22 @@ fn emit_resolved_for_target(resolved: ResolvedPipelineResult, target: RenderTarg
     resolved: resolved,
     target: target,
     selection: RenderEveryModule,
-    partition_rows: generated_partition_crate_rows()
+    partition_rows: generated_partition_crate_rows(),
+    output_form: StandaloneAssembly
   )
 }
 
-fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: RenderTarget, selection: RustModuleRenderSelection, partition_rows: List<GeneratedPartitionCrateRow>) -> PipelineResult {
+fn emit_resolved_for_target_in_output_form(resolved: ResolvedPipelineResult, target: RenderTarget, output_form: RustEmitOutputForm) -> PipelineResult {
+  emit_resolved_for_target_selected(
+    resolved: resolved,
+    target: target,
+    selection: RenderEveryModule,
+    partition_rows: generated_partition_crate_rows(),
+    output_form: output_form
+  )
+}
+
+fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: RenderTarget, selection: RustModuleRenderSelection, partition_rows: List<GeneratedPartitionCrateRow>, output_form: RustEmitOutputForm) -> PipelineResult {
   match emittable_graph(resolved: resolved) {
     Absent =>
       PipelineResult {
@@ -1556,7 +1568,8 @@ fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: R
       let artifact_plan = selected_artifact_plan(
         root_modules: typed.modules |> map(m => authored_name_at(source_indices: resolved.source_indices, node: m.module)),
         target: target,
-        selection: selection
+        selection: selection,
+        output_form: output_form
       )
       let _ = trace_mark("compile.emit.begin")
       let emit_result = emit_from_artifact_plan_with_partition_rows(
