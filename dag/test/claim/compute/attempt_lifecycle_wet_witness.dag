@@ -983,22 +983,31 @@ test fn malformed_current_bytes_are_neither_legacy_nor_current() -> Bool {
     && (match attempt_record_decode(text: malformed_current_principal_duplicated) { Absent => true Present { value: _ } => false })
 }
 
-fn current_bytes_missing_principal() -> String {
+fn current_bytes_missing_principal() -> String? {
   let wire = attempt_record_wire(r: record_for("attempt-missing-principal"))
   match parse_json_document(s: wire) {
-    JsonDocumentUnreadable { gap: _ } => ""
+    JsonDocumentUnreadable { gap: _ } => none
     JsonDocumentParsed { value: doc } => match doc {
-      JsonObject { members } => serialize_json_object(members: members |> filter(m => m.key != "principal"))
-      _ => ""
+      JsonObject { members } => {
+        let kept = members |> filter(m => m.key != "principal")
+        if count(members) - count(kept) == 1 {
+          Present { value: serialize_json_object(members: kept) }
+        } else {
+          none
+        }
+      }
+      _ => none
     }
   }
 }
 
 test fn a_current_record_missing_only_its_principal_is_refused_as_legacy() -> Bool {
-  let stripped = current_bytes_missing_principal()
-  (match legacy_attempt_record_decode(text: stripped) { Absent => true Present { value: _ } => false })
-    && (match attempt_record_decode(text: stripped) { Absent => true Present { value: _ } => false })
-    && (match legacy_attempt_record_decode(text: legacy_attempt_record_json) { Present { value: _ } => true Absent => false })
+  match current_bytes_missing_principal() {
+    Absent => false
+    Present { value: stripped } => (match legacy_attempt_record_decode(text: stripped) { Absent => true Present { value: _ } => false })
+      && (match attempt_record_decode(text: stripped) { Absent => true Present { value: _ } => false })
+      && (match legacy_attempt_record_decode(text: legacy_attempt_record_json) { Present { value: _ } => true Absent => false })
+  }
 }
 
 test fn a_prior_key_containing_the_delimiter_is_refused_as_a_cause() -> Bool {
