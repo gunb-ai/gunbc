@@ -1646,6 +1646,11 @@ fn resolve_kernel_type_reading(identity: Symbol, path: QualifiedName, declared_h
               Present { value: canonical } => KernelTypeBinding { canonical: canonical }
               Absent => KernelTypeBinding { canonical: identity }
             }
+          } else if dag_kernel_root_spelling_matches_row(row: row, path: path) {
+            match dag_kernel_type_binding_optional(sym: identity) {
+              Present { value: canonical } => KernelTypeBinding { canonical: canonical }
+              Absent => KernelTypeBinding { canonical: identity }
+            }
           } else if dag_kernel_name_declaration_exemption_holds_path(path: path) {
             NotAKernelTypeReading
           } else {

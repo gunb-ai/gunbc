@@ -4579,6 +4579,15 @@ fn dag_kernel_kernel_row_declares(row: KernelSpelling, path: QualifiedName) -> B
   row.declarations |> any(fn(declared) { dag_kernel_declaration_matches_path(declared: declared, path: path) })
 }
 
+fn dag_kernel_root_spelling_matches_row(row: KernelSpelling, path: QualifiedName) -> Bool {
+  match qualified_name_last_segment(qn: path) {
+    Absent => false
+    Present { value: leaf } =>
+      symbol_lexeme(sym: leaf) == (row.spelling as String)
+        && is_empty(xs: qualified_name_init(qn: path))
+  }
+}
+
 fn dag_kernel_name_declaration_exemption_holds_path(path: QualifiedName) -> Bool {
   kernel_name_declaration_exemptions
     |> any(fn(declared) { dag_kernel_declaration_matches_path(declared: declared, path: path) })
