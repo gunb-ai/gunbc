@@ -6,6 +6,8 @@ import std.materialization_store_grant { DurableHostVolume }
 import gunbc.compute.compute_producer_lease { compute_producer_leases_reading_label, ComputeProducerHold, ComputeProducerLeasesUnready }
 import gunbc.compute.compute_work_records { compute_work_records, compute_work_dir }
 import std.durable_compare_and_set { cas_generation_first }
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
 import gunbc.compute.work_provider_local {
   NoPathVirtualization, UnitTermination, UnitAttemptCompleted, UnitAbsentAuthoritatively, UnitPopulated, UnitTerminationUnavailable,
   UnitPropertyReading, UnitObservations, unit_termination_decide,
@@ -537,7 +539,10 @@ test fn the_lifecycle_verdict_has_four_states_and_unknown_carries_why() -> Bool 
 test fn an_undropped_lease_is_recorded_and_never_becomes_the_works_verdict() -> Bool {
   let layout = compute_layout_holding(
     layout: compute_layout_in(instance: srv1_live_dashboard_instance(), store_root: DurableHostVolume, identity_hex: "abc.occurrence.1"),
-    hold: ComputeProducerHold { identity: "abc", owner: "witness\n", generation: cas_generation_first() })
+    hold: ComputeProducerHold {
+      identity: "abc", owner: "witness\n", generation: cas_generation_first(),
+      acquisition_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "abc"), generation: cas_generation_first()),
+    })
   let succeeded = WorkSucceeded { identity: "abc", outputs: [], log_path: "/l" }
   let document = work_outcome_wire(o: succeeded, subject: tree(hex: tree_a), op: work_default_build())
   let settled = ProvideFresh { outcome: succeeded, document: document, host_record: HostRecordWritten }
