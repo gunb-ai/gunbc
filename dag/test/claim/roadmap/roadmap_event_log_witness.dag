@@ -69,7 +69,7 @@ test fn the_event_id_is_content_addressed() -> Bool {
 }
 
 test fn the_v3_wire_form_round_trips_the_principals_and_a_mismatched_id_refuses() -> Bool {
-  let claimed = ev(kind: Claimed { assignee: event_principal_authenticated(ref: fabric_workflow_principal), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "2026-09-05T20:00:00Z")
+  let claimed = ev(kind: Claimed { assignee: event_principal_authenticated(ref: fabric_workflow_principal()), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "2026-09-05T20:00:00Z")
   let receipt = ev(kind: ReceiptReferenced { obligation: "verification" as NonEmptyStr, address: "verification/86dd.json" as NonEmptyStr, verdict: "passed" as NonEmptyStr }, parent: Present { value: claimed.id }, author: human_principal(), at: "t2")
   let ok = match roadmap_event_decode(text: roadmap_event_wire_text(env: receipt)) {
     RoadmapEventDecoded { envelope } => (envelope.id as String) == (receipt.id as String) && (match envelope.event.parent { Present { value: p } => (p as String) == (claimed.id as String)  Absent => false })
@@ -206,15 +206,15 @@ test fn a_fork_and_a_missing_parent_are_their_own_standings() -> Bool {
 
 test fn reassignment_is_newest_claimed_wins() -> Bool {
   let e1 = ev(kind: Claimed { assignee: human_principal(), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
-  let e2 = ev(kind: Claimed { assignee: event_principal_authenticated(ref: fabric_workflow_principal), return_to: human_principal() , grain: Pathless }, parent: Present { value: e1.id }, author: human_principal(), at: "t2")
+  let e2 = ev(kind: Claimed { assignee: event_principal_authenticated(ref: fabric_workflow_principal()), return_to: human_principal() , grain: Pathless }, parent: Present { value: e1.id }, author: human_principal(), at: "t2")
   let shuffled = [e2, e1]
-  let expect_fabric = event_principal_authenticated(ref: fabric_workflow_principal)
+  let expect_fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   (match roadmap_node_standing(envs: shuffled) { NodeClaimed { by, since: _ } => event_principal_label(p: by) == event_principal_label(p: expect_fabric)  _ => false })
     && roadmap_node_standing_key(s: roadmap_node_standing(envs: [e1])) == "claimed"
 }
 
 test fn the_assignment_projection_carries_return_to_and_clears_on_release() -> Bool {
-  let e1 = ev(kind: Claimed { assignee: event_principal_authenticated(ref: fabric_workflow_principal), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
+  let e1 = ev(kind: Claimed { assignee: event_principal_authenticated(ref: fabric_workflow_principal()), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let e2 = ev(kind: Released, parent: Present { value: e1.id }, author: human_principal(), at: "t2")
   let held = roadmap_issue_assignment(envs: [e1])
   let released = roadmap_issue_assignment(envs: [e1, e2])
@@ -222,7 +222,7 @@ test fn the_assignment_projection_carries_return_to_and_clears_on_release() -> B
   let forked = roadmap_issue_assignment(envs: [e1, ev(kind: Progress { note: "a" as NonEmptyStr }, parent: Present { value: e1.id }, author: human_principal(), at: "t8"), fork_b])
   let open_none = roadmap_issue_assignment(envs: [])
   (match held { IssueAssignmentProjection { holder, return_to } =>
-    (match holder { Present { value: h } => event_principal_label(p: h) == event_principal_label(p: event_principal_authenticated(ref: fabric_workflow_principal))  Absent => false })
+    (match holder { Present { value: h } => event_principal_label(p: h) == event_principal_label(p: event_principal_authenticated(ref: fabric_workflow_principal()))  Absent => false })
       && (match return_to { Present { value: r } => event_principal_label(p: r) == event_principal_label(p: human_principal())  Absent => false })
     _ => false })
     && (match released { IssueAssignmentProjection { holder, return_to: _ } => match holder { Present { value: _ } => false  Absent => true }  _ => false })
@@ -232,7 +232,7 @@ test fn the_assignment_projection_carries_return_to_and_clears_on_release() -> B
 
 test fn the_recents_derivation_dedupes_newest_first_only_claimed() -> Bool {
   let a_old = ev(kind: Claimed { assignee: legacy("a@gunb.ai"), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "2026-09-01T00:00:00Z")
-  let b = ev(kind: Claimed { assignee: event_principal_authenticated(ref: fabric_workflow_principal), return_to: human_principal() , grain: Pathless }, parent: Present { value: a_old.id }, author: human_principal(), at: "2026-09-03T00:00:00Z")
+  let b = ev(kind: Claimed { assignee: event_principal_authenticated(ref: fabric_workflow_principal()), return_to: human_principal() , grain: Pathless }, parent: Present { value: a_old.id }, author: human_principal(), at: "2026-09-03T00:00:00Z")
   let a_new = ev(kind: Claimed { assignee: legacy("a@gunb.ai"), return_to: human_principal() , grain: Pathless }, parent: Present { value: b.id }, author: human_principal(), at: "2026-09-02T00:00:00Z")
   let unprobed = ev(kind: Claimed { assignee: legacy("c@gunb.ai"), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "")
   let note = ev(kind: Progress { note: "not an assignment" as NonEmptyStr }, parent: none, author: human_principal(), at: "2026-09-04T00:00:00Z")
@@ -321,7 +321,7 @@ test fn an_edit_or_delete_with_an_unknown_comment_id_is_an_honest_no_op() -> Boo
 }
 
 test fn the_publication_handoff_reassigns_to_the_return_to_of_the_results_claim() -> Bool {
-  let fabric = event_principal_authenticated(ref: fabric_workflow_principal)
+  let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let claim = ev(kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let pub = ev(kind: ResultReturned { attempt: "feedfacefeedface" as NonEmptyStr, claim: claim.id, outcome: ResultPublished { pr: "gunb-ai/gunbc#12210" as NonEmptyStr, head: "52c56a8" as NonEmptyStr } }, parent: Present { value: claim.id }, author: fabric, at: "t2")
   let folded = roadmap_node_standing(envs: [claim, pub])
@@ -346,7 +346,7 @@ test fn the_publication_handoff_reassigns_to_the_return_to_of_the_results_claim(
 }
 
 test fn an_unpublished_result_changes_no_holder_and_no_standing() -> Bool {
-  let fabric = event_principal_authenticated(ref: fabric_workflow_principal)
+  let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let claim = ev(kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let outcomes = [
     ResultVerificationFailed { head: "52c56a8" as NonEmptyStr, cause: "verdict validation-failed" as NonEmptyStr },
@@ -360,7 +360,7 @@ test fn an_unpublished_result_changes_no_holder_and_no_standing() -> Bool {
 }
 
 test fn every_result_outcome_round_trips_and_a_result_missing_its_member_refuses() -> Bool {
-  let fabric = event_principal_authenticated(ref: fabric_workflow_principal)
+  let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let outcomes = [
     ResultPublished { pr: "gunb-ai/gunbc#12210" as NonEmptyStr, head: "52c56a8" as NonEmptyStr },
     ResultVerificationFailed { head: "52c56a8" as NonEmptyStr, cause: "verdict validation-failed" as NonEmptyStr },
@@ -415,7 +415,7 @@ fn evlog_not_admitted_at(a: RoadmapResultAdmission, step: String) -> Bool {
 }
 
 test fn the_generic_append_admits_no_result_event() -> Bool {
-  let fabric = event_principal_authenticated(ref: fabric_workflow_principal)
+  let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let claim = ev(kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let first_result = RoadmapEvent { node: node(), author: fabric, parent: Present { value: claim.id }, kind: ResultReturned { attempt: "feedfacefeedface" as NonEmptyStr, claim: claim.id, outcome: evlog_failed_outcome() }, recorded_at: "t2" }
   let note = RoadmapEvent { node: node(), author: fabric, parent: Present { value: claim.id }, kind: Progress { note: "n" as NonEmptyStr }, recorded_at: "t2" }
@@ -425,7 +425,7 @@ test fn the_generic_append_admits_no_result_event() -> Bool {
 }
 
 test fn a_bound_result_is_admitted_once_on_the_head_and_recognised_when_already_there() -> Bool {
-  let fabric = event_principal_authenticated(ref: fabric_workflow_principal)
+  let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let claim = ev(kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let note = note_env(parent: claim.id)
   let admitted = match roadmap_bound_result_admission(envs: [claim, note], binding: evlog_binding(claim: claim.id), outcome: evlog_failed_outcome()) {
@@ -443,7 +443,7 @@ test fn a_bound_result_is_admitted_once_on_the_head_and_recognised_when_already_
 }
 
 test fn a_bound_result_is_refused_for_a_second_answer_a_foreign_claim_or_another_issue() -> Bool {
-  let fabric = event_principal_authenticated(ref: fabric_workflow_principal)
+  let fabric = event_principal_authenticated(ref: fabric_workflow_principal())
   let c1 = ev(kind: Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let c2 = ev(kind: Claimed { assignee: fabric, return_to: legacy("lead@gunb.ai") , grain: Pathless }, parent: Present { value: c1.id }, author: human_principal(), at: "t2")
   let failed = ev(kind: ResultReturned { attempt: "feedfacefeedface" as NonEmptyStr, claim: c1.id, outcome: evlog_failed_outcome() }, parent: Present { value: c2.id }, author: fabric, at: "t3")
@@ -463,7 +463,7 @@ test fn a_bound_result_is_refused_for_a_second_answer_a_foreign_claim_or_another
 }
 
 test fn progress_actor_does_not_replace_the_committed_holder() -> Bool {
-  let holder = event_principal_authenticated(ref: fabric_workflow_principal)
+  let holder = event_principal_authenticated(ref: fabric_workflow_principal())
   let claim = ev(kind: Claimed { assignee: holder, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t9")
   let progress = ev(kind: Progress { note: "working" }, parent: Present { value: claim.id }, author: human_principal(), at: "t1")
   let state = roadmap_issue_state(envs: [progress, claim])

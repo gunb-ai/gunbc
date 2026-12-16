@@ -53,9 +53,8 @@ import v1.compiler.infer_types {
 import v1.compiler.infer_env {
   TypeEnv, TypeBinding, authored_name, census_declaration_type_env, declared_module_owner, declaration_substitution_basis,
   is_recursive_type, lookup_type, lookup_type_for,
-  GlobalBareLookupState, GlobalBareCandidate, borrowed_generic_param_names, global_bare_policy_candidate, global_bare_chain_candidates, global_bare_declarer_in_scope, lookup_binding_by_name, lookup_binding_by_name_local, qualified_all_but_last, qualify_borrowed_type_names, symbol_index_lookup,
+  GlobalBareLookupState, GlobalBareCandidate, borrowed_generic_param_names, global_bare_policy_candidate, global_bare_declarer_in_scope, lookup_binding_by_name, lookup_binding_by_name_local, qualified_all_but_last, qualify_borrowed_type_names, symbol_index_lookup,
   listed_import_required_bare_call_blocked, import_visible_name,
-  bare_occurrence_import_terminal, BareOccurrenceImportedByName,
   OwnerImportRead, OwnerImportFound, OwnerImportAbsent, OwnerImportAmbiguous, census_owner_import_decl, declaration_ref_of_declaration_node, SymbolIndex
 }
 
@@ -190,43 +189,6 @@ fn census_declaration_identity(type_env: TypeEnv, func_name: String) -> Borrowed
   }
 }
 
-fn census_ambiguous_chain_decl(type_env: TypeEnv, cands: List<GlobalBareCandidate>) -> BorrowedCensusDecl? {
-  let chain = global_bare_chain_candidates(env_module_path: type_env.module_path, candidates: cands)
-  if (chain |> count) == 0 {
-    Absent
-  } else {
-    let first_owner = match chain |> first {
-      Present { value: c0 } => c0.module_path
-      Absent => ""
-    }
-    let one_owner = !(chain |> any(c => c.module_path != first_owner))
-    let all_data = !(chain |> any(c => match c.binding.resolved.module_item_kind {
-      ModuleItemDataValue => false
-      ModuleItemTypeDeclaration => true
-      ModuleItemFunction => true
-      ModuleItemService => true
-      ModuleItemResource => true
-      ModuleItemUnrecognized => true
-      NotAModuleItem => true
-    }))
-    let none_declares_fn = !(chain |> any(c => match c.binding.resolved.type_annotation {
-      Present { value: ann } => ann.connective == Arrow
-      Absent => false
-    }))
-    if one_owner && all_data && none_declares_fn {
-      match chain |> first {
-        Present { value: c0 } => Present { value: BorrowedCensusDecl {
-          owner_module_path: c0.module_path,
-          node: c0.binding.resolved
-        } }
-        Absent => Absent
-      }
-    } else {
-      Absent
-    }
-  }
-}
-
 fn census_data_item_decl(type_env: TypeEnv, func_name: String) -> BorrowedCensusDecl? {
   match borrowed_census_decl(type_env: type_env, name: func_name) {
     BorrowedCensusDeclFound { declaration: bd } =>
@@ -239,15 +201,7 @@ fn census_data_item_decl(type_env: TypeEnv, func_name: String) -> BorrowedCensus
         ModuleItemUnrecognized => Absent
         NotAModuleItem => Absent
       }
-    BorrowedCensusDeclAmbiguous { candidates: cands } =>
-      match bare_occurrence_import_terminal(index: type_env.symbol_index, module_path: type_env.module_path, name: func_name, fuel: 16) {
-        BareOccurrenceImportedByName { module_path: declaring, declaration: d } =>
-          match d.module_item_kind {
-            ModuleItemDataValue => Present { value: BorrowedCensusDecl { owner_module_path: declaring, node: d } }
-            _ => Absent
-          }
-        _ => census_ambiguous_chain_decl(type_env: type_env, cands: cands)
-      }
+    BorrowedCensusDeclAmbiguous { candidates: _ } => Absent
     BorrowedCensusDeclNotFound => Absent
   }
 }

@@ -62,24 +62,6 @@ fn run_reader_nameclash() -> RunnerFixtureManifest {
 
 data reader_nameclash_keep: String = "module ncfx_nameclash2\n\nimport ncfx_a { marker }\n\nimport ncfx_other { pick }\n\nfn use_pick() -> Int {\n  let keep = marker\n  pick()\n}\n"
 
-data home_other_m: String = "module ncfx_other\n\nfn pick() -> Int {\n  41\n}\n\ndata marker: String = \"k\"\n"
-
-data reader_imported_noncallable: String = "module ncfx_imported_nc\n\nimport ncfx_a { pick }\n\nimport ncfx_other { marker }\n\nfn use_pick() -> Int {\n  let keep = marker\n  pick(1)\n}\n"
-
-fn run_reader_imported_noncallable() -> RunnerFixtureManifest {
-  manifest_fixture(modules: [
-    inline_fixture_module_at(path: "ncfx_a.dag", content: home_a),
-    inline_fixture_module_at(path: "ncfx_other.dag", content: home_other_m),
-    inline_fixture_module_at(path: "ncfx_imported_nc.dag", content: reader_imported_noncallable)],
-    entry: "ncfx_imported_nc.dag")
-}
-
-test data an_explicitly_imported_non_callable_data_refuses_when_an_unrelated_provider_exports_the_same_spelling: CompileFixtureRow =
-  row_count(
-    fixture: run_reader_imported_noncallable(),
-    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "pick", severity: severity_blocking()),
-    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
-
 fn run_reader_nameclash_keep() -> RunnerFixtureManifest {
   manifest_fixture(modules: [
     inline_fixture_module_at(path: "ncfx_a.dag", content: home_a),
@@ -106,18 +88,6 @@ fn run_reader_sibling(reader: String) -> RunnerFixtureManifest {
     inline_fixture_module_at(path: "ncfx_sibling.dag", content: sibling_mod),
     inline_fixture_module_at(path: "ncfx_unimported.dag", content: reader)],
     entry: "ncfx_unimported.dag")
-}
-
-data provider_b: String = "module ncfx_provider_b\n\ndata local_data: Int = 7\n\nfn use_b() -> Int {\n  local_data\n}\n"
-
-data reader_ambiguous_import: String = "module ncfx_ambig\n\nimport ncfx_home { local_data }\n\nimport ncfx_provider_b { local_data }\n\nfn probe_case() -> String {\n  local_data()\n}\n"
-
-fn run_reader_ambiguous() -> RunnerFixtureManifest {
-  manifest_fixture(modules: [
-    inline_fixture_module_at(path: "ncfx_home.dag", content: subject_home),
-    inline_fixture_module_at(path: "ncfx_provider_b.dag", content: provider_b),
-    inline_fixture_module_at(path: "ncfx_ambig.dag", content: reader_ambiguous_import)],
-    entry: "ncfx_ambig.dag")
 }
 
 data reader_homonym: String = "module ncfx_homonym\n\nimport ncfx_home { h }\n\ntype Handler = List<String>\n\nfn probe_case() -> Int {\n  h(1)\n}\n"
@@ -279,12 +249,6 @@ test data a_caller_env_alias_data_application_refuses: CompileFixtureRow =
   row_count(
     fixture: run_solo(solo_bad_alias),
     selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "bad", severity: severity_blocking()),
-    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
-
-test data a_two_provider_ambiguity_of_data_values_refuses_judging_the_selected_declaration: CompileFixtureRow =
-  row_count(
-    fixture: run_reader_ambiguous(),
-    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "local_data", severity: severity_blocking()),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
 data fn_provider_a: String = "module ncfx_fn_a\n\nfn shadowed() -> Int {\n  1\n}\n"
