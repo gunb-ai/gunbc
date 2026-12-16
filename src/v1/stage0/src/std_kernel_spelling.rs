@@ -23,22 +23,6 @@ pub enum KernelSpellingForeignDeclaration {
     ForeignDeclarationBinds,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct KernelNamePrecedenceRuling {
-    pub law: String,
-    pub exemption_ends_at: String,
-}
-
-pub fn kernel_name_precedence_ruling() -> Rc<KernelNamePrecedenceRuling> {
-    thread_local! {
-        static CACHED: Rc<KernelNamePrecedenceRuling> = {
-            serde_json::from_str("{\"law\": \"A kernel-admitted spelling always means the kernel member; a declaration spelled like an admitted kernel name is refused at the declaration; one rule for members, type names and callables.\", \"exemption_ends_at\": \"v2-namespace-cutover\"}")
-                .expect("valid data definition")
-        };
-    }
-    CACHED.with(|c: &Rc<KernelNamePrecedenceRuling>| c.clone())
-}
-
 pub fn kernel_name_declaration_exemptions() -> Rc<Vec<Rc<DeclarationRef>>> {
     thread_local! {
         static CACHED: Rc<Vec<Rc<DeclarationRef>>> = {
