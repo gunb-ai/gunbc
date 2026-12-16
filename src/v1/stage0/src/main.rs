@@ -672,6 +672,24 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         }
     }
 
+    // `gunbc build-slice-identity` prints the two sides of the freshness equality `gunbc test`
+    // judges: the build slice derived over the named checkout, and the one this binary carries.
+    // Its body is the one derivation, `target_invocation_host::build_slice_identity_report`.
+    fn build_slice_identity_verb(&self, checkout: String) -> ! {
+        match v1_compiler::cli_run::target_invocation_host::build_slice_identity_report(
+            std::path::Path::new(&checkout),
+        ) {
+            Ok(report) => {
+                print!("{report}");
+                std::process::exit(0);
+            }
+            Err(cause) => {
+                eprintln!("REFUSED: {cause}");
+                std::process::exit(2);
+            }
+        }
+    }
+
     fn run_verb(
         &self,
         source_roots: Vec<String>,
@@ -698,7 +716,29 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         fixture_store: Option<String>,
         source_roots: Vec<String>,
         eval_step_standing: bool,
+        local: bool,
     ) -> ! {
+        // Where the run happens is decided first, from what was asked and the process
+        // environment alone (`test_route`): a hermetic //test/claim request runs on a
+        // remote-build serving host through the same operation `gunbc remote test` invokes,
+        // and a remote refusal is the answer -- nothing falls back to this host.
+        match test_route(
+            &operands,
+            local,
+            wet,
+            record,
+            &fixture_store,
+            &source_roots,
+            &|name| std::env::var(name).ok(),
+        ) {
+            TestRoute::Local => {}
+            TestRoute::Remote => run_test_remotely(&operands),
+            TestRoute::Refused(why) => Verdict {
+                status: 2,
+                message: Some(format!("gunbc test: REFUSED: {why}")),
+            }
+            .apply(),
+        }
         // The producer hand-off carries what clap parsed and invents nothing: no corpus root is
         // added to a request that named none (the route applies the default pair), and no mode
         // word is spelled for a request that named none (the route's default is hermetic).
@@ -718,6 +758,221 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
             message: Some(outcome.message),
         }
         .apply()
+    }
+}
+
+/// Where one `gunbc test` request runs.
+#[derive(Debug, PartialEq, Eq)]
+enum TestRoute {
+    /// This host, through the bound target producer.
+    Local,
+    /// A remote-build serving host, one `gunbc remote test <operand>` per operand.
+    Remote,
+    /// Neither: the request cannot be honoured remotely and did not ask to run here.
+    Refused(String),
+}
+
+/// The corpus roots a remote-build serving host reads claims from
+/// (gunbc.compute.remote_build_wire / restricted_compile_units: `--source-root dag
+/// --source-root src/v2`). A request naming any other root cannot be honoured remotely.
+const REMOTE_TEST_SOURCE_ROOTS: [&str; 2] = ["dag", "src/v2"];
+
+/// Set to `local` to run every `gunbc test` here (the scripted spelling of `--local`).
+const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
+
+/// The route a request takes, read from the request and the environment only.
+///
+/// Local when: `--local`; `--wet`/`--record`/`--fixture-store` (they read this host);
+/// `GUNBC_TEST_ROUTE=local`; `GUNBC_WORKSPACE_ROOT` set (a served restricted-compile unit
+/// or a deployed release -- the served claim run is itself a `gunbc test`, and forwarding
+/// it again would loop; served units also have no network); `GITHUB_ACTIONS=true` (CI runs
+/// in its own slot envelope); or no operand under `//test/claim` (remote serves claims only).
+/// Otherwise remote, unless the request mixes claim and non-claim targets or names a corpus
+/// root the serving host does not read -- those refuse rather than run somewhere else.
+fn test_route(
+    operands: &[String],
+    local: bool,
+    wet: bool,
+    record: bool,
+    fixture_store: &Option<String>,
+    source_roots: &[String],
+    env: &dyn Fn(&str) -> Option<String>,
+) -> TestRoute {
+    let set = |name: &str| env(name).is_some_and(|v| !v.trim().is_empty());
+    if local || wet || record || fixture_store.is_some() {
+        return TestRoute::Local;
+    }
+    if env(TEST_ROUTE_ENV).as_deref().map(str::trim) == Some("local") {
+        return TestRoute::Local;
+    }
+    if set("GUNBC_WORKSPACE_ROOT") || env("GITHUB_ACTIONS").as_deref() == Some("true") {
+        return TestRoute::Local;
+    }
+    let is_claim = |o: &String| {
+        o == "//test/claim" || o.starts_with("//test/claim/") || o.starts_with("//test/claim:")
+    };
+    let claims = operands.iter().filter(|o| is_claim(o)).count();
+    if claims == 0 {
+        return TestRoute::Local;
+    }
+    if claims != operands.len() {
+        let others: Vec<&str> = operands
+            .iter()
+            .filter(|o| !is_claim(o))
+            .map(String::as_str)
+            .collect();
+        return TestRoute::Refused(format!(
+            "this request mixes //test/claim targets (which run remotely) with {} (which run here); run them as two commands, or pass --local to run all of them here",
+            others.join(", ")
+        ));
+    }
+    let unserved: Vec<&str> = source_roots
+        .iter()
+        .map(|r| r.trim_start_matches("./").trim_end_matches('/'))
+        .filter(|r| !REMOTE_TEST_SOURCE_ROOTS.contains(r))
+        .collect();
+    if !unserved.is_empty() {
+        return TestRoute::Refused(format!(
+            "a remote-build serving host reads claims from --source-root dag --source-root src/v2 only, and this request names {}; drop it (the default pair is what remote reads), or pass --local and say why the claim needs it",
+            unserved.join(", ")
+        ));
+    }
+    TestRoute::Remote
+}
+
+/// Run each operand as `gunbc remote test <operand>` with this same binary, one after
+/// another, and exit with the worst status (2 over 1 over 0), as `gunbc test` does over
+/// several operands. No operand is retried here or run locally on a refusal.
+fn run_test_remotely(operands: &[String]) -> ! {
+    eprintln!(
+        "gunbc test: running on a remote-build serving host (as `gunbc remote test`); receipts in .gunbc-remote-receipts/. --local runs here."
+    );
+    let exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => Verdict {
+            status: 2,
+            message: Some(format!(
+                "gunbc test: REFUSED: cannot locate this gunbc binary to run `remote test`: {e}"
+            )),
+        }
+        .apply(),
+    };
+    let mut worst = 0;
+    for operand in operands {
+        let status = std::process::Command::new(&exe)
+            .args(["remote", "test", operand.as_str()])
+            .status();
+        let code = match status {
+            Ok(s) => s.code().unwrap_or(2),
+            Err(e) => {
+                eprintln!("gunbc test: `remote test {operand}` could not start: {e}");
+                2
+            }
+        };
+        worst = worst.max(code.clamp(0, 2));
+    }
+    Verdict {
+        status: worst,
+        message: None,
+    }
+    .apply()
+}
+
+#[cfg(test)]
+mod test_route_tests {
+    use super::{test_route, TestRoute};
+
+    fn route(
+        operands: &[&str],
+        local: bool,
+        wet: bool,
+        roots: &[&str],
+        env: &[(&str, &str)],
+    ) -> TestRoute {
+        let operands: Vec<String> = operands.iter().map(|s| s.to_string()).collect();
+        let roots: Vec<String> = roots.iter().map(|s| s.to_string()).collect();
+        let env: Vec<(String, String)> = env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        test_route(&operands, local, wet, false, &None, &roots, &|name| {
+            env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+        })
+    }
+
+    #[test]
+    fn a_hermetic_claim_runs_remotely_by_default() {
+        assert_eq!(
+            route(&["//test/claim/a_witness:all"], false, false, &[], &[]),
+            TestRoute::Remote
+        );
+        assert_eq!(
+            route(
+                &["//test/claim/dir/..."],
+                false,
+                false,
+                &["dag", "./src/v2/"],
+                &[]
+            ),
+            TestRoute::Remote
+        );
+    }
+
+    #[test]
+    fn the_exemptions_run_here() {
+        let c = ["//test/claim/a_witness:all"];
+        assert_eq!(route(&c, true, false, &[], &[]), TestRoute::Local);
+        assert_eq!(route(&c, false, true, &[], &[]), TestRoute::Local);
+        assert_eq!(
+            route(&c, false, false, &[], &[("GUNBC_TEST_ROUTE", "local")]),
+            TestRoute::Local
+        );
+        assert_eq!(
+            route(&c, false, false, &[], &[("GUNBC_WORKSPACE_ROOT", "/tmp")]),
+            TestRoute::Local
+        );
+        assert_eq!(
+            route(&c, false, false, &[], &[("GITHUB_ACTIONS", "true")]),
+            TestRoute::Local
+        );
+        assert_eq!(
+            route(&["//gunbc/instruments:x"], false, false, &[], &[]),
+            TestRoute::Local
+        );
+    }
+
+    #[test]
+    fn what_remote_cannot_honour_refuses_instead_of_running_here() {
+        assert!(matches!(
+            route(
+                &["//test/claim/a:all", "//gunbc/instruments:x"],
+                false,
+                false,
+                &[],
+                &[]
+            ),
+            TestRoute::Refused(_)
+        ));
+        assert!(matches!(
+            route(
+                &["//test/claim/a:all"],
+                false,
+                false,
+                &["dag", "src/v1", "src/v2"],
+                &[]
+            ),
+            TestRoute::Refused(_)
+        ));
+        assert_eq!(
+            route(
+                &["//test/claim/a:all"],
+                false,
+                false,
+                &[],
+                &[("GITHUB_ACTIONS", "false"), ("GUNBC_TEST_ROUTE", "remote")]
+            ),
+            TestRoute::Remote
+        );
     }
 }
 

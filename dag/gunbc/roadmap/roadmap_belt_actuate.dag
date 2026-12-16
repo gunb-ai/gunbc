@@ -30,7 +30,7 @@ import gunbc.target_invocation {
   ClaimRouteLocatedLine, ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved,
   claim_route_located_line, claim_route_outcome_kind_pass,
 }
-import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, validation_identity_operand }
+import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, validation_identity_operand, native_validation_entry }
 import gunbc.roadmap.roadmap_attempt_metering {
   MeteringPersist, MeteringPersisted, MeteringAlreadyFinal, MeteringNotDue, MeteringPersistRefused, metering_persist_for_attempt,
   RosterAdmitted, RosterAdmissionRefused, MeteredReviewer, MeteredAuditor, metering_roster_admit,
@@ -381,9 +381,8 @@ import gunbc.compute.work_provider_local {
   compute_provide, compute_shared_os_isolation, ProvideResult, ProvideAttached, ProvideFresh, provide_result_document, provide_result_identity, provide_result_ending,
   provide_result_host_record, host_record_was_written, host_record_wire,
   HostRecordStatus,
-  compute_claim_operands, ComputeClaimOperandsBuilt, ComputeClaimOperandsRefused,
+  compute_claim_operands, compute_claim_test_args, ComputeClaimOperandsBuilt, ComputeClaimOperandsRefused,
 }
-import gunbc.gunbc_cli_command { WetBatch, gunbc_test_batch_invocation_words }
 import gunbc.compute.compute_producer_lease { compute_producer_leases, ComputeProducerLeasesReady, ComputeProducerLeasesUnready }
 import gunbc.roadmap.roadmap_refused_retry {
   RefusedRetryStanding, RefusedRetryOwed, RefusedRetryExhausted, RefusedRetryOperatorOnly, RefusedRetryUnreadable,
@@ -494,8 +493,9 @@ import gunbc.roadmap.roadmap_validation_oracle { ValidationRefusalCause,
   ValidationContractClosesNothing,
   ValidationNotAgentWork,
   validation_oracle_scopes,
-  validation_oracle_observe_from_source,
+  validation_oracle_observe_in_tree,
   validation_oracle_set_observe,
+  validations_for_observed_modules,
   validation_oracle_gate,
   validation_oracle_parse_pinned_identity_wire,
   validation_oracle_parse_pinned_revision_wire,
@@ -1219,13 +1219,10 @@ fn belt_oracle_observe_in_worktree(
   worktree: String,
   oracle: ValidationOracleRef,
 ) -> OracleObservation {
-  let read = Filesystem.Read(
-    path: join([worktree, "/", oracle.entry as String], ""),
-  )
-  validation_oracle_observe_from_source(
-    oracle: oracle,
-    source_read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
-  )
+  validation_oracle_observe_in_tree(oracle: oracle, read: fn(path) {
+    let file = Filesystem.Read(path: join([worktree, "/", path], ""))
+    filesystem_read_outcome(content: file.content, success: file.success, error: file.error)
+  })
 }
 
 fn belt_oracle_observations_in_worktree(
@@ -9083,7 +9080,7 @@ fn belt_validation_units(validations: List<ValidationOperation>) -> List<Validat
   fold(validations, init: [] as List<ValidationOperation>, f: fn(units, v) {
     match v {
       GunbcClaimValidation { entry, function: _ } =>
-        if count(belt_claims_of_entry(validations: units, entry: entry)) > 0 { units } else { units |> append(v) }
+        if !native_validation_entry(entry: entry as String) && count(belt_claims_of_entry(validations: units, entry: entry)) > 0 { units } else { units |> append(v) }
       _ => units |> append(v)
     }
   })
@@ -9153,8 +9150,7 @@ fn belt_claim_executed_line_count(document: String, entry: String, function: Non
 
 fn belt_claim_passed(document: String, entry: String, function: NonEmptyStr) -> Bool {
   let lines = belt_claim_located_lines(text: document, entry: entry, function: function)
-  count(filter(lines, line => belt_claim_located_line_is_execution(line: line))) == 1
-    && count(filter(lines, line => belt_claim_located_line_is_pass(line: line))) == 1
+  count(lines) == 1 && all(lines, line => belt_claim_located_line_is_pass(line: line))
 }
 
 fn belt_claim_stdout(document: String, entry: String, function: NonEmptyStr) -> String {
@@ -9268,7 +9264,7 @@ fn belt_run_bounded_validation_units(
               subject: subject,
               acc: acc,
               prior: prior,
-              covered: belt_claims_of_entry(validations: validations, entry: entry),
+              covered: if native_validation_entry(entry: entry as String) { [validation] } else { belt_claims_of_entry(validations: validations, entry: entry) },
               entry: entry,
               oracle_identity: oracle_identity,
               diff_window_path: diff_window_path,
@@ -9712,9 +9708,7 @@ fn belt_run_claim_through_compute(
     let command = ModeledValidationCommand {
       label: "gunbc-compute-claim" as NonEmptyStr,
       program: "gunbc" as FilePath,
-      args: invocation_words_bare(
-        words: gunbc_test_batch_invocation_words(operands: claim_operands, mode: WetBatch, source_roots: [])
-      ),
+      args: compute_claim_test_args(entry: entry as String, operands: claim_operands, hermetic: false, roots: []),
     }
     let wire = modeled_validation_command_wire(command: command)
     let result = compute_provide(target: TargetIsExecutingHost, instance: instance, owner: DispatchOwned { node_id: subject.node_identity as String, attempt_key: subject.attempt_key }, commit: subject.head_sha as String, op: op, isolation: compute_shared_os_isolation)
@@ -10636,15 +10630,24 @@ fn belt_verify_run_and_persist(
               },
             }
           ContractCloses { validations } =>
-            belt_run_validation_operations(
-              instance: instance,
-              subject: subject,
-              validations: validations,
-              worktree: worktree,
-              oracle_identity: identity,
-              diff_window_path: diff_window_path,
-              source_roots: contract_source_roots(contract: node.execution),
-            )
+            match validations_for_observed_modules(validations: validations, observations: observations) {
+              Absent => BeltValidationRun {
+                executed: ExecutedNothingRan { established_by: "the pinned test module has no unique member roster" },
+                verdict: ValidationRefused {
+                  cause: ValidationCommandRefused { program: "gunbc", reason: "the pinned test module has no unique member roster" },
+                },
+              }
+              Present { value: expanded } =>
+                belt_run_validation_operations(
+                  instance: instance,
+                  subject: subject,
+                  validations: expanded,
+                  worktree: worktree,
+                  oracle_identity: identity,
+                  diff_window_path: diff_window_path,
+                  source_roots: contract_source_roots(contract: node.execution),
+                )
+            }
         }
     }
     let receipt = VerificationReceipt {

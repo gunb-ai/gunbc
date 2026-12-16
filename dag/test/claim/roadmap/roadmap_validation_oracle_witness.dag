@@ -95,7 +95,8 @@ import gunbc.roadmap.roadmap_validation_oracle {
   ValidationNotRun,
   validation_oracle_source_identity,
   validation_oracle_declaration_count,
-  validation_oracle_observe_from_source,
+  validations_for_observed_modules,
+  validation_oracle_observe_from_source, validation_oracle_observe_in_tree,
   validation_oracle_set_observe,
   OracleSetObservation,
   OracleSetObserved,
@@ -227,6 +228,83 @@ fn gate_refusal_key(gate: ValidationOracleGate) -> String {
   }
 }
 
+fn observe_owed_module(source: String) -> OracleObservation {
+  validation_oracle_observe_from_source(
+    oracle: ValidationOracleRef { entry: "dag/test/claim/example.dag" as FilePath, function: "all" as NonEmptyStr },
+    source_read: FilesystemReadSucceeded { content: source },
+  )
+}
+
+test fn a_named_test_data_check_pins_only_the_declared_name() -> Bool {
+  let claim = ValidationOracleRef { entry: "dag/test/claim/example.dag" as FilePath, function: "one" as NonEmptyStr }
+  let source = "module test.claim.example\ntest data one: Bool = true\n"
+  match validation_oracle_observe_from_source(oracle: claim, source_read: FilesystemReadSucceeded { content: source }) {
+    OracleFound { oracle, identity: _, members } => oracle.function == claim.function && count(members) == 0
+    _ => false
+  }
+  && match validation_oracle_observe_from_source(
+    oracle: claim, source_read: FilesystemReadSucceeded { content: "module test.claim.example\ntest data one_other: Bool = true\n" },
+  ) {
+    OracleMissing { oracle: _, detail: _ } => true
+    _ => false
+  }
+}
+
+test fn all_pins_the_module_including_each_test_body() -> Bool {
+  let source = "module test.claim.example\ntest fn one() -> Bool { true }\ntest data two: Bool = true\n"
+  match observe_owed_module(source: source) {
+    OracleFound { identity, oracle: _, members: _ } =>
+      match observe_owed_module(source: concat(source, "test fn three() -> Bool { false }\n")) {
+        OracleFound { identity: changed, oracle: _, members: _ } => identity.digest != changed.digest
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_module_claim_requires_one_pinned_roster_and_executes_its_members() -> Bool {
+  let source = "module test.claim.example\ntest fn one() -> Bool { true }\nfn helper() -> Bool { false }\ntest data two: Bool = true\n"
+  let row = observe_owed_module(source: source)
+  let entry = "dag/test/claim/example.dag" as FilePath
+  let whole = GunbcClaimValidation { entry: entry, function: "all" as NonEmptyStr }
+  let named = GunbcClaimValidation { entry: entry, function: "one" as NonEmptyStr }
+  match validations_for_observed_modules(validations: [whole], observations: [row]) {
+    Present { value: ops } =>
+      join(map(ops, op => match op {
+        GunbcClaimValidation { entry: path, function } => if path == entry { function as String } else { "" }
+        _ => ""
+      }), ",") == "one,two"
+    Absent => false
+  }
+    && match validations_for_observed_modules(validations: [whole, named], observations: []) { Absent => true  _ => false }
+    && match validations_for_observed_modules(validations: [whole], observations: [row, row]) { Absent => true  _ => false }
+    && match validations_for_observed_modules(validations: [named], observations: [row]) {
+      Present { value: ops } => count(ops) == 1
+      Absent => false
+    }
+}
+
+test fn all_requires_marked_tests_and_unambiguous_names() -> Bool {
+  let start = "module test.claim.example\n"
+  let marked = "test fn one() -> Bool { true }\n"
+  match observe_owed_module(source: concat(start, "fn all() -> Bool { true }\n")) {
+    OracleMissing { oracle: _, detail: _ } => true
+    _ => false
+  }
+  && match observe_owed_module(source: join([start, marked, marked], "")) {
+    OracleAmbiguous { declaration_count, oracle: _ } => declaration_count == 2
+    _ => false
+  }
+  && match observe_owed_module(source: concat(start, "test fn all() -> Bool { true }\n")) {
+    OracleAmbiguous { declaration_count: _, oracle: _ } => true
+    _ => false
+  }
+  && match observe_owed_module(source: join([start, "import test.other { support }\n", marked], "")) {
+    OracleDependsOnUnpinnedOracle { oracle: _, imports: _ } => true
+    _ => false
+  }
+}
+
 test fn diff_touching_only_the_subject_verifies_clean() -> Bool {
   match gate_for(
     source_readable: true,
@@ -346,6 +424,44 @@ fn witness_source_importing_only_subject_modules() -> String {
     "  count(frontier_rows()) > 0\n",
     "\}\n",
   ], "")
+}
+
+fn observe_helper_tree(leaf: String) -> OracleObservation {
+  validation_oracle_observe_in_tree(
+    oracle: ValidationOracleRef { entry: "src/v2/test/claim/subject.dag" as FilePath, function: "all" as NonEmptyStr },
+    read: fn(path) {
+      if path == "src/v2/test/claim/subject.dag" {
+        FilesystemReadSucceeded { content: "module v2.test.claim.subject\nimport v2.test.fixture.bridge { holds }\ntest fn one() -> Bool { holds() }\n" }
+      } else if path == "src/v2/test/fixture/bridge.dag" {
+        FilesystemReadSucceeded { content: "module v2.test.fixture.bridge\nimport test.fixture.leaf { answer }\nfn holds() -> Bool { answer() }\n" }
+      } else if path == "dag/test/fixture/leaf.dag" && leaf != "" {
+        FilesystemReadSucceeded { content: leaf }
+      } else {
+        FilesystemReadRefused { error: path }
+      }
+    },
+  )
+}
+
+test fn an_imported_helpers_own_import_moves_the_pin_without_adding_a_selected_test() -> Bool {
+  let first = observe_helper_tree(leaf: "module test.fixture.leaf\nfn answer() -> Bool { true }\ntest fn other() -> Bool { false }\n")
+  let second = observe_helper_tree(leaf: "module test.fixture.leaf\nfn answer() -> Bool { false }\ntest fn other() -> Bool { false }\n")
+  match first {
+    OracleFound { identity: earlier, oracle: _, members } => match second {
+      OracleFound { identity: later, oracle: _, members: _ } =>
+        earlier.digest != later.digest && join(map(members, m => m as String), ",") == "one"
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn a_missing_or_misplaced_transitive_helper_stops_validation() -> Bool {
+  all(["", "module test.fixture.other\nfn answer() -> Bool { true }\n"], source =>
+    match observe_helper_tree(leaf: source) {
+      OracleDependsOnUnpinnedOracle { imports, oracle: _ } => join(imports, ",") == "test.fixture.leaf"
+      _ => false
+    })
 }
 
 test fn oracle_importing_test_helpers_refuses_as_unpinned_dependency() -> Bool {
