@@ -25,9 +25,9 @@ import extdeps.mikrotik.routeros {
   RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsRouterboardWire, RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool,
   routeros_factory_admin_username, routeros_long_term_channel,
 }
-import extdeps.network.mikrotik_rb5009 { rb5009_facts, rb5009_factory_internet_port, rb5009_factory_lan_bridge }
+import extdeps.network.mikrotik_rb5009 { rb5009_facts, rb5009_factory_internet_port, rb5009_factory_lan_bridge, rb5009_factory_setup_address }
 import gunbc.fleet.site_router_site {
-  SiteRouterSite, site_router_01, site_routers, site_router_lan_rest_base, site_router_lan_host, site_router_lan_interface_address, site_router_lan_overlaps,
+  SiteRouterSite, site_router_01, site_routers, site_router_lan_rest_base, site_router_lan_interface_address, site_router_lan_overlaps,
 }
 import gunbc.fleet.site_router_credential {
   SiteRouterCredentialReady, SiteRouterCredentialRefused, read_site_router_credential, read_site_router_tailscale_auth_key,
@@ -556,7 +556,7 @@ fn inspect_router_01() -> ProcessExit uses net: Network {
         GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } =>
           site_router_exit(line: site_router_inspection_line(i: inspection), ok: true)
         GoalObservationRefused { subject: _, goal: _, request: _, cause: _ } =>
-          site_router_exit(line: concat(site_router_inspection_line(i: inspection), site_router_access_hint(site: site_router_01)), ok: false)
+          site_router_exit(line: concat(site_router_inspection_line(i: inspection), site_router_access_hint()), ok: false)
         _ => site_router_exit(line: site_router_inspection_line(i: inspection), ok: false)
       }
     }
@@ -663,10 +663,10 @@ fn container_mode_is_the_only_deviation(i: SiteRouterInspection) -> Bool {
   }
 }
 
-fn site_router_access_hint(site: SiteRouterSite) -> String {
+fn site_router_access_hint() -> String {
   join([
     " (a factory RB5009 blocks all access on its internet port, ", rb5009_factory_internet_port as String,
     "; enable the REST service and admit the reader there, or reach it from another port at ",
-    site_router_lan_host(site: site) as String, ")",
+    rb5009_factory_setup_address as String, ")",
   ], "")
 }
