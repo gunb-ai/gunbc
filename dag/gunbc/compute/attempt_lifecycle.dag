@@ -1,6 +1,6 @@
 module gunbc.compute.attempt_lifecycle
 
-import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs, Seconds }
+import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs, Seconds, Timestamp }
 import std.measure { Kibibyte, kibibyte, kibibyte_count }
 import std.content_hash { content_hash_of_value, compare_content_hash, ContentHashEqual, ContentHash }
 import std.durable_compare_and_set {
@@ -25,8 +25,8 @@ import extdeps.languages.json.parse {
   json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
   JsonString, JsonNumber,
 }
-import std.temporal_effect { HeldLease, LeaseEpoch, HeldLeaseObservedState, LeaseRunningExpected, EffectAttemptIntent }
-import std.scoped_authorization { OperatorGrant }
+import std.temporal_effect { HeldLease, LeaseEpoch, HeldLeaseObservedState, LeaseRunningExpected, EffectAttemptIntent, authorization_request_for_attempt }
+import std.scoped_authorization { OperatorGrant, AuthorizationPermitted, AuthorizationRefused, AuthorizationRefusalCause, AuthorizationIntentMismatch, authorize_granted }
 import std.durable_exclusive_hold {
   DurableHoldSubject, DurableHoldRef, DurableHoldOwnerRef, DurableHoldHolderReport,
   durable_hold_recovery_assess, HoldRecoveryEligible, HoldRecoveryRefused,
@@ -1027,21 +1027,24 @@ fn attempt_fence_owner_refusal(claim: DurableHoldSubject?, hold: DurableHoldRef,
           Absent => false
         } {
         Present { value: AttemptFenceWrongSubject }
-      } else if !(match compare_content_hash(left: lease.epoch.owner_fingerprint, right: epoch_of(c).owner_fingerprint) { ContentHashEqual => true _ => false }) ||
-        !(match compare_content_hash(left: lease.epoch.resource_fingerprint, right: epoch_of(c).resource_fingerprint) { ContentHashEqual => true _ => false }) ||
-        (lease.epoch.lease_key as String) != (epoch_of(c).lease_key as String) {
-        Present { value: AttemptFenceWrongOwner }
-      } else if match fence_generation_verdict(
-          current: hold_fence_of(hold: hold, generation: c.generation),
-          presented: hold_fence_of(hold: lease.epoch.lease_key as DurableHoldRef, generation: lease.epoch.generation),
-        ) {
-          FenceGenerationStale { presented: _, current: _ } => true
-          _ => false
-        } {
-        Present { value: AttemptFenceWrongEpoch }
-      } else if !(match lease.observed { LeaseRunningExpected => true _ => false }) {
-        Present { value: AttemptFenceLeaseNotObserved }
-      } else { none }
+      } else {
+        let derived = epoch_of(c)
+        if !(match compare_content_hash(left: lease.epoch.owner_fingerprint, right: derived.owner_fingerprint) { ContentHashEqual => true _ => false }) ||
+          !(match compare_content_hash(left: lease.epoch.resource_fingerprint, right: derived.resource_fingerprint) { ContentHashEqual => true _ => false }) ||
+          (lease.epoch.lease_key as String) != (derived.lease_key as String) {
+          Present { value: AttemptFenceWrongOwner }
+        } else if match fence_generation_verdict(
+            current: hold_fence_of(hold: hold, generation: c.generation),
+            presented: hold_fence_of(hold: lease.epoch.lease_key as DurableHoldRef, generation: lease.epoch.generation),
+          ) {
+            FenceGenerationStale { presented: _, current: _ } => true
+            _ => false
+          } {
+          Present { value: AttemptFenceWrongEpoch }
+        } else if !(match lease.observed { LeaseRunningExpected => true _ => false }) {
+          Present { value: AttemptFenceLeaseNotObserved }
+        } else { none }
+      }
   }
 }
 
@@ -1151,9 +1154,8 @@ type EffectAttemptAdmission
   = EffectAttemptAdmitted { kind: EffectAttemptKind, intent_hash: ContentHash }
   | EffectAttemptRefusedForeignAttempt { detail: NonEmptyStr }
   | EffectAttemptRefusedMissingAuthorization { kind: EffectAttemptKind }
-  | EffectAttemptRefusedAuthorizationMismatch { presented: NonEmptyStr, bound: NonEmptyStr }
   | EffectAttemptRefusedKindMismatch { bound: EffectAttemptKind, presenting: EffectAttemptKind }
-  | EffectAttemptRefusedIntentMismatch { bound: ContentHash, presenting: ContentHash }
+  | EffectAttemptRefusedByAuthorization { cause: AuthorizationRefusalCause }
 
 fn effect_attempt_kind_tag(kind: EffectAttemptKind) -> String {
   match kind {
@@ -1164,20 +1166,31 @@ fn effect_attempt_kind_tag(kind: EffectAttemptKind) -> String {
   }
 }
 
-fn effect_attempt_admit(bound: EffectAttemptBinding, presenting: EffectAttemptPresenting) -> EffectAttemptAdmission {
+fn effect_attempt_admit(bound: EffectAttemptBinding, presenting: EffectAttemptPresenting, observed_at: Timestamp) -> EffectAttemptAdmission {
   if !((bound.work_attempt.principal as String) == (presenting.work_attempt.principal as String) && (bound.work_attempt.key as String) == (presenting.work_attempt.key as String)) {
     EffectAttemptRefusedForeignAttempt { detail: "the effect attempt is presented under an attempt identity other than the one record it is bound to" }
+  } else if effect_attempt_kind_tag(kind: presenting.kind) != effect_attempt_kind_tag(kind: bound.kind) {
+    EffectAttemptRefusedKindMismatch { bound: bound.kind, presenting: presenting.kind }
   } else { match presenting.authorization {
     Absent => EffectAttemptRefusedMissingAuthorization { kind: bound.kind }
-    Present { value: grant } =>
-      if (grant.escalation_id as String) != (bound.authorization.escalation_id as String) || (grant.attempt as String) != (bound.authorization.attempt as String) {
-        EffectAttemptRefusedAuthorizationMismatch { presented: grant.escalation_id, bound: bound.authorization.escalation_id }
-      } else if effect_attempt_kind_tag(kind: presenting.kind) != effect_attempt_kind_tag(kind: bound.kind) {
-        EffectAttemptRefusedKindMismatch { bound: bound.kind, presenting: presenting.kind }
-      } else if !(match compare_content_hash(left: bound.intent.intent_hash, right: presenting.intent.intent_hash) { ContentHashEqual => true _ => false }) || (bound.intent.target as String) != (presenting.intent.target as String) {
-        EffectAttemptRefusedIntentMismatch { bound: bound.intent.intent_hash, presenting: presenting.intent.intent_hash }
-      } else {
-        EffectAttemptAdmitted { kind: bound.kind, intent_hash: bound.intent.intent_hash }
+    Present { value: grant } => {
+      let request = authorization_request_for_attempt(
+        intent: presenting.intent,
+        escalation_id: grant.escalation_id,
+        scopes: grant.scopes,
+        subject: presenting.work_attempt.principal,
+        purpose: effect_attempt_kind_tag(kind: presenting.kind) as NonEmptyStr,
+        destructive: match presenting.kind { EffectCancellation => true _ => false },
+      )
+      match authorize_granted(grant: grant, request: request, observed_at: observed_at) {
+        AuthorizationPermitted { grant: _ } =>
+          if (bound.intent.target as String) != (presenting.intent.target as String) {
+            EffectAttemptRefusedByAuthorization { cause: AuthorizationIntentMismatch { requested: presenting.intent.intent_hash, granted: bound.intent.intent_hash } }
+          } else {
+            EffectAttemptAdmitted { kind: bound.kind, intent_hash: bound.intent.intent_hash }
+          }
+        AuthorizationRefused { cause: c } => EffectAttemptRefusedByAuthorization { cause: c }
       }
+    }
   } }
 }

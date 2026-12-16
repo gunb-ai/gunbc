@@ -9,7 +9,8 @@ import std.durable_exclusive_hold {
 }
 import std.measure { kibibyte }
 import product.fabric.identity { FabricIdentity, DemandKey, ExecutionAttemptKey, WorkKey, fabric_identity_eq }
-import std.scoped_authorization { OperatorGrant, AttemptIdentity }
+import std.scoped_authorization { OperatorGrant, AttemptIdentity, AuthorizationScope, AuthorizedAction, AuthorizationAttemptMismatch, AuthorizationIntentMismatch }
+import std.effect_grant { Write, NamespacePosition, ServiceOpTree }
 import gunbc.durable_handoff_host { host_request_submit, HostRequestAccepted, host_request_directories }
 import gunbc.compute.durable_attempt_controller {
   ControllerAttemptOpened, ControllerAttemptReattached, ControllerAttemptOpeningRefused, ControllerDelegation,
@@ -32,7 +33,7 @@ import gunbc.compute.attempt_lifecycle {
   attempt_record_initial, attempt_record_with_lineage, attempt_record_reference, attempt_record_wire,
   effect_attempt_admit, EffectAttemptBinding, EffectAttemptPresenting, EffectAttemptAdmitted,
   EffectAttemptRefusedForeignAttempt, EffectAttemptRefusedMissingAuthorization, EffectAttemptRefusedKindMismatch,
-  EffectAttemptRefusedIntentMismatch, EffectSubmission, EffectPublication,
+  EffectAttemptRefusedByAuthorization, EffectSubmission, EffectPublication,
 }
 import extdeps.languages.json.emit { json_object, json_kv, json_string, json_int, serialize_json }
 import std.measure { hardware_thread_count }
@@ -542,6 +543,22 @@ fn slim_wire() -> String {
   }
 }
 
+fn legacy_envelope_v1(attempt_key: String, work_wire: String, attempt_wire: String) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "schema", value: json_string(s: "gunbc.controller_attempt/1")),
+    json_kv(key: "request", value: json_string(s: "r")),
+    json_kv(key: "attempt_key", value: json_string(s: attempt_key)),
+    json_kv(key: "work", value: json_string(s: work_wire)),
+    json_kv(key: "attempt", value: json_string(s: attempt_wire)),
+    json_kv(key: "claim_kind", value: json_string(s: "free")),
+    json_kv(key: "claim_hold", value: json_string(s: "")),
+    json_kv(key: "claim_owner", value: json_string(s: "")),
+    json_kv(key: "claim_epoch", value: json_int(n: 0)),
+    json_kv(key: "waiting", value: json_string(s: controller_wait_wire(waiting: none))),
+    json_kv(key: "cancellation", value: json_string(s: "")),
+  ]))
+}
+
 fn spliced_envelope(request: String, schema: String, work_wire: String, attempt_wire: String) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "schema", value: json_string(s: schema)),
@@ -629,7 +646,7 @@ test fn a_legacy_schema_envelope_is_refused_by_its_typed_name() -> Bool {
       let lawful_record = attempt_record_initial(principal: work.id.principal, work_key: work.id.key as NonEmptyStr,
         attempt_key: "execution-one" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1024),
         opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "ok" })
-      let legacy = spliced_envelope(request: "r", schema: "gunbc.controller_attempt/1", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: lawful_record))
+      let legacy = legacy_envelope_v1(attempt_key: "r7-legacy-attempt-key", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: lawful_record))
       let current = spliced_envelope(request: "r", schema: "gunbc.controller_attempt/2", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: lawful_record))
       let malformed = spliced_envelope(request: "r", schema: "gunbc.controller_attempt/3", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: lawful_record))
       (match controller_attempt_wire_read(text: legacy, principal: "gunbc" as NonEmptyStr) {
@@ -679,19 +696,25 @@ test fn an_effect_attempt_authorized_for_one_intent_cannot_be_replayed_for_anoth
     Absent => false
     Present { value: d } => {
       let id = controller_attempt_identity(r: d.initial)
-      let intent = EffectAttemptIntent { attempt_id: "r7-effect" as NonEmptyStr, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), target: "r7-target" as NonEmptyStr, created_at: "2026-12-16T00:00:00Z" }
-      let grant = OperatorGrant { escalation_id: "r7-esc" as NonEmptyStr, scopes: [], subject: "r7-subject" as NonEmptyStr, purpose: "r7-purpose" as NonEmptyStr, attempt: "r7-attempt" as AttemptIdentity, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), granted_by: "operator" as NonEmptyStr, granted_at: "2026-12-16T00:00:00Z", expires_at: "2026-12-17T00:00:00Z" }
+      let scope = AuthorizationScope { verb: Write, resource: NamespacePosition { tree: ServiceOpTree { service: "compute" }, path: ["attempts", "r7"] }, action: ("effect.submit" as NonEmptyStr) as AuthorizedAction }
+      let intent = EffectAttemptIntent { attempt_id: "r7-attempt" as NonEmptyStr, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), target: "r7-target" as NonEmptyStr, created_at: "2026-12-16T00:00:00Z" }
+      let grant = OperatorGrant { escalation_id: "r7-esc" as NonEmptyStr, scopes: [scope], subject: "r7-subject" as NonEmptyStr, purpose: "r7-purpose" as NonEmptyStr, attempt: "r7-attempt" as AttemptIdentity, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), granted_by: "operator" as NonEmptyStr, granted_at: "2026-12-16T00:00:00Z", expires_at: "2026-12-17T00:00:00Z" }
       let bound = EffectAttemptBinding { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: grant }
-      let same = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: Present { value: grant } })
-      let cross = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: EffectAttemptIntent { attempt_id: "r7-effect" as NonEmptyStr, intent_hash: content_hash_of_value(value: "r7-other-intent" as NonEmptyStr), target: "r7-target" as NonEmptyStr, created_at: "2026-12-16T00:00:00Z" }, authorization: Present { value: grant } })
-      let missing = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: none })
-      let other_kind = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectPublication, intent: intent, authorization: Present { value: grant } })
-      let foreign = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: FabricIdentity { principal: "r7-foreign" as NonEmptyStr, key: "r7-foreign-key" as ExecutionAttemptKey }, kind: EffectSubmission, intent: intent, authorization: Present { value: grant } })
+      let observed = "2026-12-16T12:00:00Z"
+      let same = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: Present { value: grant } }, observed_at: observed)
+      let cross = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: EffectAttemptIntent { attempt_id: "r7-attempt" as NonEmptyStr, intent_hash: content_hash_of_value(value: "r7-other-intent" as NonEmptyStr), target: "r7-target" as NonEmptyStr, created_at: "2026-12-16T00:00:00Z" }, authorization: Present { value: grant } }, observed_at: observed)
+      let missing = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: none }, observed_at: observed)
+      let other_kind = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectPublication, intent: intent, authorization: Present { value: grant } }, observed_at: observed)
+      let foreign = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: FabricIdentity { principal: "r7-foreign" as NonEmptyStr, key: "r7-foreign-key" as ExecutionAttemptKey }, kind: EffectSubmission, intent: intent, authorization: Present { value: grant } }, observed_at: observed)
+      let intent_attempt_swapped = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: EffectAttemptIntent { attempt_id: "r7-intruder" as NonEmptyStr, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), target: "r7-target" as NonEmptyStr, created_at: "2026-12-16T00:00:00Z" }, authorization: Present { value: grant } }, observed_at: observed)
+      let grant_intent_swapped = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: Present { value: OperatorGrant { escalation_id: "r7-esc" as NonEmptyStr, scopes: [scope], subject: "r7-subject" as NonEmptyStr, purpose: "r7-purpose" as NonEmptyStr, attempt: "r7-attempt" as AttemptIdentity, intent_hash: content_hash_of_value(value: "r7-forged-intent" as NonEmptyStr), granted_by: "operator" as NonEmptyStr, granted_at: "2026-12-16T00:00:00Z", expires_at: "2026-12-17T00:00:00Z" } } }, observed_at: observed)
       (match same { EffectAttemptAdmitted { kind: _, intent_hash: _ } => true _ => false }) &&
-        (match cross { EffectAttemptRefusedIntentMismatch { bound: _, presenting: _ } => true _ => false }) &&
+        (match cross { EffectAttemptRefusedByAuthorization { cause: AuthorizationIntentMismatch { requested: _, granted: _ } } => true _ => false }) &&
         (match missing { EffectAttemptRefusedMissingAuthorization { kind: _ } => true _ => false }) &&
         (match other_kind { EffectAttemptRefusedKindMismatch { bound: _, presenting: _ } => true _ => false }) &&
-        (match foreign { EffectAttemptRefusedForeignAttempt { detail: _ } => true _ => false })
+        (match foreign { EffectAttemptRefusedForeignAttempt { detail: _ } => true _ => false }) &&
+        (match intent_attempt_swapped { EffectAttemptRefusedByAuthorization { cause: AuthorizationAttemptMismatch { requested: _, granted: _ } } => true _ => false }) &&
+        (match grant_intent_swapped { EffectAttemptRefusedByAuthorization { cause: AuthorizationIntentMismatch { requested: _, granted: _ } } => true _ => false })
     }
   }
 }
