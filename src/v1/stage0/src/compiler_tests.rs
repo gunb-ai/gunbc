@@ -6898,6 +6898,95 @@ mod compiler_tests {
         assert!(!receipt.contains("LeafAmbiguous:Optional"), "{receipt}");
     }
 
+    #[test]
+    fn optional_patterns_keep_the_scrutinee_declaration() {
+        use crate::std_target_representation::{VariantParentIdentity, VariantParentKey};
+        use crate::v1_compiler_artifact::RenderTarget;
+        use crate::v1_compiler_compile::{
+            compile_to_resolved, emit_resolved_for_target, SourceFile,
+        };
+        use crate::v1_std_core::{arm_pattern, match_arm_nodes, MatchPattern};
+        use std::rc::Rc;
+
+        for (declaration, subject, owner, present, absent) in [
+            (
+                "",
+                "Int?",
+                "std.optional",
+                "Some(",
+                "std::option::Option::None",
+            ),
+            (
+                "",
+                "Optional<Int>",
+                "std.optional",
+                "Some(",
+                "std::option::Option::None",
+            ),
+            (
+                "type Optional = Present { value: Int } | Absent",
+                "Optional",
+                "p",
+                "crate::p::Optional::Present",
+                "crate::p::Optional::Absent",
+            ),
+        ] {
+            let content = format!("module p\n{declaration}\nfn read(c: {subject}) -> Int {{ match c {{ Present {{ value: v }} => v Absent => 0 }} }}\n");
+            let file = SourceFile {
+                path: "p.dag".into(),
+                content,
+            };
+            let result = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));
+            assert!(
+                result.diagnostics.is_empty(),
+                "{subject} {:?}",
+                result.diagnostics
+            );
+            let read = result.graph.as_ref().unwrap().modules[0]
+                .items
+                .last()
+                .unwrap();
+            let arms = match_arm_nodes(read.body.clone().unwrap());
+            assert_eq!(arms.len(), 2);
+            for arm in arms.iter() {
+                let pat = arm_pattern(arm.clone());
+                let MatchPattern::VariantPattern {
+                    parent_identity, ..
+                } = pat.as_ref()
+                else {
+                    panic!("{pat:?}")
+                };
+                let VariantParentIdentity::VariantParentIdentified { key } =
+                    parent_identity.as_ref()
+                else {
+                    panic!("{pat:?}")
+                };
+                let VariantParentKey::VariantParentDeclaration { declaration } = key.as_ref()
+                else {
+                    panic!("{pat:?}")
+                };
+                assert_eq!(declaration.module_path, owner, "{subject}");
+                assert_eq!(declaration.decl_name, "Optional");
+            }
+            let emitted = emit_resolved_for_target(result, RenderTarget::Rust);
+            assert!(
+                emitted.diagnostics.is_empty(),
+                "{subject} {:?}",
+                emitted.diagnostics
+            );
+            let rust = &emitted
+                .files
+                .iter()
+                .find(|f| f.path == "src/p.rs")
+                .unwrap()
+                .content;
+            assert!(
+                rust.contains(present) && rust.contains(absent),
+                "{subject}\n{rust}"
+            );
+        }
+    }
+
     // A COPRODUCT NAMED Optional EMITS AS ITS OWN ENUM. still-raven-321's fixture,
     // fixtures/native_emission_controls_optional_collision.dag, is a non-kernel declaration that shares
     // the kernel mint's leaf. Host-Option is decided by declaration (v1.compiler.emit_rust
