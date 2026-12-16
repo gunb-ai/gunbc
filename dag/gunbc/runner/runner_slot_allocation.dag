@@ -829,29 +829,31 @@ fn committed_width_with_serving(f: HostWidthFacts, serving: Optional<ByteSize>, 
             MemoryDenominatorEstablished =>
               match host_ruled_ci_width(host: f.host) {
                 Present { value: ruled } => RunnerWidthDerived { slots: ruled }
-                Absent => {
-              if host_transitional_ci_slot_count(host: f.host) > 0 && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(envelope: byte_size(runner_memory_envelope_bytes_of(f: f)), authored_slots: f.authored_slots, transitional_count: host_transitional_ci_slot_count(host: f.host), rows: rows)) == 0 {
-                RunnerWidthUnresolved {
-                  cause: WidthSlotShapeInadmissible {
-                    reason: "the host declares a transitional CI slot but its envelope leaves no remainder to grant it (the envelope cannot hold the authored charge, or the remainder after the whole fleet-width slots is zero), so the slot is refused rather than committed at MemoryMax zero" as NonEmptyStr,
-                  },
-                }
-              } else {
-              match f.cpu {
-                CpuWidthOfferAbsent { host: h } =>
-                  RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: h } }
-                CpuWidthCensusAbsent { host: h } =>
-                  RunnerWidthUnresolved { cause: WidthCpuCensusAbsent { host: h } }
-                CpuWidthOverCommitted { host: h, threads: t, withheld: w } =>
-                  RunnerWidthUnresolved { cause: WidthCpuOverCommitted { host: h, threads: t, withheld: w } }
-                CpuWidthDerived { slots: by_cpu } =>
-                  RunnerWidthDerived { slots: derived_runner_slots_of_over(f: f, by_cpu: by_cpu, rows: rows) }
-              }
-              }
-                }
+                Absent => committed_width_by_envelope(f: f, rows: rows)
               }
           }
       }
+  }
+}
+
+fn committed_width_by_envelope(f: HostWidthFacts, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
+  if host_transitional_ci_slot_count(host: f.host) > 0 && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(envelope: byte_size(runner_memory_envelope_bytes_of(f: f)), authored_slots: f.authored_slots, transitional_count: host_transitional_ci_slot_count(host: f.host), rows: rows)) == 0 {
+    RunnerWidthUnresolved {
+      cause: WidthSlotShapeInadmissible {
+        reason: "the host declares a transitional CI slot but its envelope leaves no remainder to grant it (the envelope cannot hold the authored charge, or the remainder after the whole fleet-width slots is zero), so the slot is refused rather than committed at MemoryMax zero" as NonEmptyStr,
+      },
+    }
+  } else {
+    match f.cpu {
+      CpuWidthOfferAbsent { host: h } =>
+        RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: h } }
+      CpuWidthCensusAbsent { host: h } =>
+        RunnerWidthUnresolved { cause: WidthCpuCensusAbsent { host: h } }
+      CpuWidthOverCommitted { host: h, threads: t, withheld: w } =>
+        RunnerWidthUnresolved { cause: WidthCpuOverCommitted { host: h, threads: t, withheld: w } }
+      CpuWidthDerived { slots: by_cpu } =>
+        RunnerWidthDerived { slots: derived_runner_slots_of_over(f: f, by_cpu: by_cpu, rows: rows) }
+    }
   }
 }
 

@@ -5,7 +5,7 @@ import gunbc.runner.runner_slot_allocation { host_ci_width_is_ruled_zero, host_w
   microvm_slot_charge_is_owed, microvm_slot_charge_is_owed_for, microvm_slot_realization_rows,
   microvm_slots_releasing_their_charge, microvm_slots_releasing_their_charge_over,
   authored_microvm_slots_charge_over, memory_admitted_width_of_envelope_over,
-  transitional_ci_slot_memory_max_of_envelope_over, committed_width_of_over, committed_width_with_serving,
+  transitional_ci_slot_memory_max_of_envelope_over, committed_width_of_over, committed_width_with_serving, committed_width_by_envelope,
   srv1_microvm_shakedown_slot_realization, srv1_microvm_revision_job_slot_realization }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, gunbc_runner_slot_memory_max, host_build_pool_reservation, ruled_seats_driven_pool, CpuQuotaResolved, SlotCpuQuotaUnbounded }
 import gunbc.runner.runner_host_deploy {
@@ -679,19 +679,16 @@ test fn an_unobserved_microvm_realization_keeps_the_charge_and_only_a_positive_a
 
 test fn a_live_microvm_controller_restores_the_charge_and_srv1s_width_falls_back() -> Bool {
   let f = host_width_facts(host: operator_host_srv1)
-  let envelope = runner_memory_envelope_bytes_of(f: f)
   let authored = host_authored_microvm_slots(host: operator_host_srv1)
   let realized = srv1_realized_rows()
-  memory_admitted_width_of_envelope_over(envelope: byte_size(envelope), authored_slots: authored, rows: realized) == 0
-    && host_memory_admitted_width(host: operator_host_srv1) == 5
-    && match committed_width_of_over(f: f, rows: realized) {
-      RunnerWidthUnresolved { cause: WidthSlotShapeInadmissible { reason: _ } } => true
-      _ => false
-    }
-    && match gunbc_runner_committed_width(host: operator_host_srv1) {
-      RunnerWidthDerived { slots: w } => w == 6
-      RunnerWidthUnresolved { cause: _ } => false
-    }
+  let fleet = byte_size_count(b: gunbc_runner_slot_memory_max)
+  let unrealized_charge = byte_size_count(b: authored_microvm_slots_charge_over(slots: authored, rows: microvm_slot_realization_rows))
+  let envelope = unrealized_charge + 3 * fleet + fleet / 2
+  byte_size_count(b: authored_microvm_slots_charge_over(slots: authored, rows: realized)) > envelope
+    && memory_admitted_width_of_envelope_over(envelope: byte_size(envelope), authored_slots: authored, rows: realized) == 0
+    && memory_admitted_width_of_envelope_over(envelope: byte_size(envelope), authored_slots: authored, rows: microvm_slot_realization_rows) == 5
+    && width_is_refused_as_inadmissible(r: committed_width_by_envelope(f: f, rows: realized))
+    && committed_width_is(host: operator_host_srv1, expected: 4)
     && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(
       envelope: byte_size(envelope), authored_slots: authored, transitional_count: 1, rows: realized))
       < byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(
@@ -729,7 +726,7 @@ test fn a_transitional_slot_with_no_envelope_remainder_is_refused_by_name_not_co
   let live = srv1_realized_rows()
   let exact_envelope = byte_size_count(b: authored_microvm_slots_charge_over(slots: host_authored_microvm_slots(host: operator_host_srv1), rows: live)) + 2 * byte_size_count(b: gunbc_runner_slot_memory_max)
   !width_is_refused_as_inadmissible(r: committed_width_of(f: real))
-    && width_is_refused_as_inadmissible(r: committed_width_of_over(f: over, rows: live))
+    && width_is_refused_as_inadmissible(r: committed_width_by_envelope(f: over, rows: live))
     && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(envelope: byte_size(exact_envelope), authored_slots: host_authored_microvm_slots(host: operator_host_srv1), transitional_count: 1, rows: live)) == 0
 }
 
