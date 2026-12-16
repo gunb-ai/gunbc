@@ -1,0 +1,95 @@
+module test.claim.emit.bound_propagation_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.types { Bool, Int, List, String }
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
+
+import v1.compiler.infer_emit_info { CallForwardingPairing, CallForwardingSite }
+
+import v1.compiler.emit_rust {
+  BoundFixpointCaller,
+  v1_fn_bound_fixpoint_recomputation_stats,
+  v1_fn_bound_fold_table
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+test data four_link_chain_reenqueues_the_deep_caller: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module bound_propagation.four_link\n\ntype Box<T> {\n  inner: T\n}\n\nfn d_leaf<T>(a: Box<T>, b: Box<T>) -> Bool {\n  a.inner == b.inner\n}\n\nfn c_h3<T>(a: Box<T>, b: Box<T>) -> Bool {\n  d_leaf(a: a, b: b)\n}\n\nfn b_h2<T>(a: Box<T>, b: Box<T>) -> Bool {\n  c_h3(a: a, b: b)\n}\n\nfn a_h1<T>(a: Box<T>, b: Box<T>) -> Bool {\n  b_h2(a: a, b: b)\n}\n")), "src/bound_propagation_four_link.rs", ["fn a_h1<T: Clone + PartialEq>", "fn b_h2<T: Clone + PartialEq>", "fn c_h3<T: Clone + PartialEq>"], ["fn a_h1<T: Clone>", "fn b_h2<T: Clone>", "fn c_h3<T: Clone>"])
+
+test data late_relay_forwards_only_after_reenqueue: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module bound_propagation.late_relay\n\ntype Box<T> {\n  inner: T\n}\n\nfn eq_leaf<T>(a: Box<T>, b: Box<T>) -> Bool {\n  a.inner == b.inner\n}\n\nfn relay_d<T>(a: Box<T>, b: Box<T>) -> Bool {\n  eq_leaf(a: a, b: b)\n}\n\nfn relay_c<T>(a: Box<T>, b: Box<T>) -> Bool {\n  relay_d(a: a, b: b)\n}\n\nfn relay_b<T>(a: Box<T>, b: Box<T>) -> Bool {\n  relay_c(a: a, b: b)\n}\n\nfn relay_a<T>(a: Box<T>, b: Box<T>) -> Bool {\n  relay_b(a: a, b: b)\n}\n")), "src/bound_propagation_late_relay.rs", ["fn relay_a<T: Clone + PartialEq>", "fn relay_b<T: Clone + PartialEq>", "fn relay_c<T: Clone + PartialEq>"], ["fn relay_a<T: Clone>", "fn relay_b<T: Clone>", "fn relay_c<T: Clone>"])
+
+fn wrap_pair(callee_arg: String, caller_arg: String) -> CallForwardingPairing {
+  CallForwardingPairing {
+    has_actual: false,
+    callee_param_type_name: "Box",
+    callee_param_type_arg_names: [callee_arg],
+    arg_type_name: "Box",
+    arg_type_arg_names: [caller_arg],
+    callee_arrow_names: [],
+    arg_arrow_names: []
+  }
+}
+
+fn site_to(callee_name: String, callee_generic: String, callee_arg: String, caller_arg: String) -> CallForwardingSite {
+  CallForwardingSite {
+    callee_name: callee_name,
+    callee_generic_param_names: [callee_generic],
+    pairings: [wrap_pair(callee_arg: callee_arg, caller_arg: caller_arg)]
+  }
+}
+
+fn one_site_caller(generics: List<String>, callee_name: String, callee_generic: String, callee_arg: String, caller_arg: String) -> BoundFixpointCaller {
+  BoundFixpointCaller { generic_param_names: generics, sites: [site_to(callee_name: callee_name, callee_generic: callee_generic, callee_arg: callee_arg, caller_arg: caller_arg)] }
+}
+
+fn bound_fixpoint_callers() -> Map<String, BoundFixpointCaller> {
+  empty_map()
+    |> map_insert("aa_consumer", one_site_caller(generics: ["X"], callee_name: "zz_provider", callee_generic: "R", callee_arg: "R", caller_arg: "X"))
+    |> map_insert("idle", one_site_caller(generics: ["V"], callee_name: "seed_leaf2", callee_generic: "U", callee_arg: "U", caller_arg: "V"))
+    |> map_insert("zz_provider", one_site_caller(generics: ["R"], callee_name: "seed_leaf", callee_generic: "T", callee_arg: "T", caller_arg: "R"))
+}
+
+fn bound_fixpoint_seed() -> Map<String, List<String>> {
+  empty_map()
+    |> map_insert("seed_leaf", ["T"])
+    |> map_insert("seed_leaf2", ["U"])
+}
+
+fn row_spine(row: List<String>) -> String {
+  row |> fold(init: "|", f: (acc, x) => concat(acc, concat(x, "|")))
+}
+
+fn row_of(table: Map<String, List<String>>, key: String) -> List<String> {
+  match map_get(table, key) {
+    Present { value: r } => r
+    Absent => []
+  }
+}
+
+test fn worklist_recomputes_only_the_inheriting_callers() -> Bool {
+  let stats = v1_fn_bound_fixpoint_recomputation_stats(callers: bound_fixpoint_callers(), seed: bound_fixpoint_seed(), fuel: 8)
+  stats.recomputations < stats.naive_recomputations
+    && stats.recomputations == 4
+    && stats.naive_recomputations == 9
+}
+
+test fn worklist_table_equals_the_fold_table() -> Bool {
+  let stats = v1_fn_bound_fixpoint_recomputation_stats(callers: bound_fixpoint_callers(), seed: bound_fixpoint_seed(), fuel: 8)
+  let fold = v1_fn_bound_fold_table(callers: bound_fixpoint_callers(), seed: bound_fixpoint_seed(), fuel: 8)
+  row_spine(row_of(stats.table, "aa_consumer")) == "|X|"
+    && row_spine(row_of(stats.table, "idle")) == "|V|"
+    && row_spine(row_of(stats.table, "zz_provider")) == "|R|"
+    && row_spine(row_of(stats.table, "seed_leaf")) == "|T|"
+    && row_spine(row_of(stats.table, "seed_leaf2")) == "|U|"
+    && row_spine(row_of(stats.table, "aa_consumer")) == row_spine(row_of(fold, "aa_consumer"))
+    && row_spine(row_of(stats.table, "idle")) == row_spine(row_of(fold, "idle"))
+    && row_spine(row_of(stats.table, "zz_provider")) == row_spine(row_of(fold, "zz_provider"))
+}

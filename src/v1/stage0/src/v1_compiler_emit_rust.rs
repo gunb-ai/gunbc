@@ -22436,43 +22436,65 @@ pub fn v1_fn_bound_total(table: Rc<HashMap<String, Rc<Vec<String>>>>) -> i64 {
         })
 }
 
-pub fn v1_fn_bound_fixpoint(
-    mut __tco_loop_names: Rc<Vec<String>>,
-    mut __tco_loop_fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
-    mut __tco_loop_fn_leaf_identity: Rc<HashMap<String, String>>,
-    mut __tco_loop_forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
-    mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    mut __tco_loop_table: Rc<HashMap<String, Rc<Vec<String>>>>,
-    mut __tco_loop_fuel: i64,
-) -> Rc<HashMap<String, Rc<Vec<String>>>> {
-    {
-        loop {
-            #[allow(unused_mut)]
-            let mut names = __tco_loop_names;
-            #[allow(unused_mut)]
-            let mut fn_decl_items = __tco_loop_fn_decl_items;
-            #[allow(unused_mut)]
-            let mut fn_leaf_identity = __tco_loop_fn_leaf_identity;
-            #[allow(unused_mut)]
-            let mut forwarding = __tco_loop_forwarding;
-            #[allow(unused_mut)]
-            let mut source_indices = __tco_loop_source_indices;
-            #[allow(unused_mut)]
-            let mut table = __tco_loop_table;
-            #[allow(unused_mut)]
-            let mut fuel = __tco_loop_fuel;
-            if (fuel.clone() <= 0) {
-                return table.clone();
-            }
-            let next = names.iter().cloned().fold(
-                table.clone(),
-                |acc: Rc<HashMap<String, Rc<Vec<String>>>>, n: String| match v1_rt::map_get(
-                    &fn_decl_items,
-                    n.clone(),
-                ) {
-                    Some(item) => match item.body.clone() {
-                        std::option::Option::None => acc.clone(),
-                        Some(_) => {
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BoundFixpointCaller {
+    pub generic_param_names: Rc<Vec<String>>,
+    pub sites: Rc<Vec<Rc<CallForwardingSite>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BoundFixpointSweep {
+    pub table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    pub dirty: Rc<HashMap<String, bool>>,
+    pub recomputations: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BoundFixpointStats {
+    pub table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    pub recomputations: i64,
+    pub naive_recomputations: i64,
+}
+
+pub fn v1_fn_bound_forwarding_sites_for(
+    name: String,
+    fn_leaf_identity: Rc<HashMap<String, String>>,
+    forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
+) -> Rc<Vec<Rc<CallForwardingSite>>> {
+    match v1_rt::map_get(&fn_leaf_identity, name.clone()) {
+        Some(incumbent_identity) => match v1_rt::map_get(&forwarding, incumbent_identity.clone()) {
+            Some(forwarding_for_incumbent) => forwarding_for_incumbent.sites.clone(),
+            std::option::Option::None => Rc::new(vec![]),
+        },
+        std::option::Option::None => Rc::new(vec![]),
+    }
+}
+
+pub fn v1_fn_bound_build_callers(
+    names: Rc<Vec<String>>,
+    fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    fn_leaf_identity: Rc<HashMap<String, String>>,
+    forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, Rc<BoundFixpointCaller>>> {
+    names.iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<BoundFixpointCaller>>(),
+        |acc: Rc<HashMap<String, Rc<BoundFixpointCaller>>>, n: String| match v1_rt::map_get(
+            &fn_decl_items,
+            n.clone(),
+        ) {
+            Some(item) => match item.body.clone() {
+                std::option::Option::None => acc.clone(),
+                Some(_) => {
+                    let sites = v1_fn_bound_forwarding_sites_for(
+                        n.clone(),
+                        fn_leaf_identity.clone(),
+                        forwarding.clone(),
+                    );
+                    if ((sites.clone().len() as i64) == 0) {
+                        acc.clone()
+                    } else {
+                        {
                             let generics = Rc::new({
                                 let mut __result = Vec::new();
                                 for p in function_type_params(item.params.clone()).iter().cloned() {
@@ -22483,63 +22505,422 @@ pub fn v1_fn_bound_fixpoint(
                                 }
                                 __result
                             });
-                            let sites = match v1_rt::map_get(&fn_leaf_identity, n.clone()) {
-                                Some(incumbent_identity) => {
-                                    match v1_rt::map_get(&forwarding, incumbent_identity.clone()) {
-                                        Some(forwarding_for_incumbent) => {
-                                            forwarding_for_incumbent.sites.clone()
-                                        }
-                                        std::option::Option::None => Rc::new(vec![]),
-                                    }
-                                }
-                                std::option::Option::None => Rc::new(vec![]),
-                            };
-                            let forwarded = v1_call_forwarding_bound_param_names_from_relation(
-                                generics.clone(),
-                                sites.clone(),
+                            v1_rt::rc_map_insert(
                                 acc.clone(),
-                            );
-                            let existing = match v1_rt::map_get(&acc, n.clone()) {
-                                Some(e) => e.clone(),
-                                std::option::Option::None => Rc::new(vec![]),
-                            };
-                            let merged =
-                                crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
-                                    existing.clone(),
-                                    forwarded.clone(),
-                                );
-                            if ((merged.clone().len() as i64) > 0) {
-                                v1_rt::rc_map_insert(acc.clone(), n.clone(), merged.clone())
-                            } else {
-                                acc.clone()
+                                n.clone(),
+                                Rc::new(BoundFixpointCaller {
+                                    generic_param_names: generics.clone(),
+                                    sites: sites.clone(),
+                                }),
+                            )
+                        }
+                    }
+                }
+            },
+            std::option::Option::None => acc.clone(),
+        },
+    )
+}
+
+pub fn v1_fn_bound_forwarded_for_caller(
+    caller: Rc<BoundFixpointCaller>,
+    callee_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
+) -> Rc<Vec<String>> {
+    v1_call_forwarding_bound_param_names_from_relation(
+        caller.generic_param_names.clone(),
+        caller.sites.clone(),
+        callee_bounds,
+    )
+}
+
+pub fn v1_fn_bound_consumers(
+    callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+) -> Rc<HashMap<String, Rc<Vec<String>>>> {
+    Rc::new(v1_rt::sorted_map_keys(&callers))
+        .iter()
+        .cloned()
+        .fold(
+            v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+            |acc: Rc<HashMap<String, Rc<Vec<String>>>>, caller_name: String| match v1_rt::map_get(
+                &callers,
+                caller_name.clone(),
+            ) {
+                std::option::Option::None => acc.clone(),
+                Some(caller) => caller.sites.clone().iter().cloned().fold(
+                    acc.clone(),
+                    |inner: Rc<HashMap<String, Rc<Vec<String>>>>, site: Rc<CallForwardingSite>| {
+                        match v1_rt::map_get(&inner, site.callee_name.clone()) {
+                            std::option::Option::None => v1_rt::rc_map_insert(
+                                inner.clone(),
+                                site.callee_name.clone(),
+                                Rc::new(vec![caller_name.clone()]),
+                            ),
+                            Some(prior) => {
+                                if {
+                                    let mut __found = false;
+                                    for p in prior.iter().cloned() {
+                                        if (p.clone() == caller_name.clone()) {
+                                            __found = true;
+                                            break;
+                                        }
+                                    }
+                                    __found
+                                } {
+                                    inner.clone()
+                                } else {
+                                    v1_rt::rc_map_insert(
+                                        inner.clone(),
+                                        site.callee_name.clone(),
+                                        v1_rt::concat(
+                                            prior.clone(),
+                                            Rc::new(vec![caller_name.clone()]),
+                                        ),
+                                    )
+                                }
                             }
                         }
                     },
+                ),
+            },
+        )
+}
+
+pub fn v1_fn_bound_any_dirty(dirty: Rc<HashMap<String, bool>>) -> bool {
+    {
+        let mut __found = false;
+        for v in Rc::new(v1_rt::map_values(&dirty)).iter().cloned() {
+            if v.clone() {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    }
+}
+
+pub fn v1_fn_bound_sweep_round(
+    order: Rc<Vec<String>>,
+    callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+    consumers: Rc<HashMap<String, Rc<Vec<String>>>>,
+    state: Rc<BoundFixpointSweep>,
+) -> Rc<BoundFixpointSweep> {
+    order.iter().cloned().fold(
+        Rc::new(BoundFixpointSweep {
+            table: state.table.clone(),
+            dirty: state.dirty.clone(),
+            recomputations: 0,
+        }),
+        |acc: Rc<BoundFixpointSweep>, n: String| {
+            let n_dirty = match v1_rt::map_get(&acc.dirty.clone(), n.clone()) {
+                Some(d) => d.clone(),
+                std::option::Option::None => false,
+            };
+            if (n_dirty.clone() == false) {
+                acc.clone()
+            } else {
+                match v1_rt::map_get(&callers, n.clone()) {
+                    std::option::Option::None => Rc::new(BoundFixpointSweep {
+                        table: acc.table.clone(),
+                        dirty: v1_rt::rc_map_insert(acc.dirty.clone(), n.clone(), false),
+                        recomputations: acc.recomputations.clone(),
+                    }),
+                    Some(caller) => {
+                        let forwarded =
+                            v1_fn_bound_forwarded_for_caller(caller.clone(), acc.table.clone());
+                        let existing = match v1_rt::map_get(&acc.table.clone(), n.clone()) {
+                            Some(e) => e.clone(),
+                            std::option::Option::None => Rc::new(vec![]),
+                        };
+                        let merged =
+                            crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                                existing.clone(),
+                                forwarded.clone(),
+                            );
+                        let cleared = Rc::new(BoundFixpointSweep {
+                            table: acc.table.clone(),
+                            dirty: v1_rt::rc_map_insert(acc.dirty.clone(), n.clone(), false),
+                            recomputations: v1_rt::int_add(acc.recomputations.clone(), 1),
+                        });
+                        if ((merged.clone().len() as i64) == (existing.clone().len() as i64)) {
+                            cleared.clone()
+                        } else {
+                            {
+                                let consumers_of_n = match v1_rt::map_get(&consumers, n.clone()) {
+                                    Some(c) => c.clone(),
+                                    std::option::Option::None => Rc::new(vec![]),
+                                };
+                                consumers_of_n.iter().cloned().fold(
+                                    Rc::new(BoundFixpointSweep {
+                                        table: v1_rt::rc_map_insert(
+                                            acc.table.clone(),
+                                            n.clone(),
+                                            merged.clone(),
+                                        ),
+                                        dirty: cleared.dirty.clone(),
+                                        recomputations: cleared.recomputations.clone(),
+                                    }),
+                                    |inner: Rc<BoundFixpointSweep>, consumer: String| {
+                                        let inner = v1_rt::take_owned(inner);
+                                        Rc::new(BoundFixpointSweep {
+                                            table: inner.table,
+                                            dirty: v1_rt::rc_map_insert(
+                                                inner.dirty,
+                                                consumer.clone(),
+                                                true,
+                                            ),
+                                            recomputations: inner.recomputations,
+                                        })
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+pub fn v1_fn_bound_sweep(
+    mut __tco_loop_order: Rc<Vec<String>>,
+    mut __tco_loop_callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+    mut __tco_loop_consumers: Rc<HashMap<String, Rc<Vec<String>>>>,
+    mut __tco_loop_dirty_seed: Rc<HashMap<String, bool>>,
+    mut __tco_loop_table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    mut __tco_loop_fuel: i64,
+    mut __tco_loop_recomputations: i64,
+) -> Rc<BoundFixpointStats> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut order = __tco_loop_order;
+            #[allow(unused_mut)]
+            let mut callers = __tco_loop_callers;
+            #[allow(unused_mut)]
+            let mut consumers = __tco_loop_consumers;
+            #[allow(unused_mut)]
+            let mut dirty_seed = __tco_loop_dirty_seed;
+            #[allow(unused_mut)]
+            let mut table = __tco_loop_table;
+            #[allow(unused_mut)]
+            let mut fuel = __tco_loop_fuel;
+            #[allow(unused_mut)]
+            let mut recomputations = __tco_loop_recomputations;
+            if (fuel.clone() <= 0) {
+                return Rc::new(BoundFixpointStats {
+                    table: table.clone(),
+                    recomputations: recomputations.clone(),
+                    naive_recomputations: 0,
+                });
+            }
+            let swept = v1_fn_bound_sweep_round(
+                order.clone(),
+                callers.clone(),
+                consumers.clone(),
+                Rc::new(BoundFixpointSweep {
+                    table: table.clone(),
+                    dirty: dirty_seed.clone(),
+                    recomputations: 0,
+                }),
+            );
+            if v1_fn_bound_any_dirty(swept.dirty.clone()) {
+                {
+                    let __tco_0 = order;
+                    let __tco_1 = callers;
+                    let __tco_2 = consumers;
+                    let __tco_3 = swept.dirty.clone();
+                    let __tco_4 = swept.table.clone();
+                    let __tco_5 = v1_rt::int_sub(fuel, 1);
+                    let __tco_6 = v1_rt::int_add(recomputations, swept.recomputations.clone());
+                    __tco_loop_order = __tco_0;
+                    __tco_loop_callers = __tco_1;
+                    __tco_loop_consumers = __tco_2;
+                    __tco_loop_dirty_seed = __tco_3;
+                    __tco_loop_table = __tco_4;
+                    __tco_loop_fuel = __tco_5;
+                    __tco_loop_recomputations = __tco_6;
+                    continue;
+                }
+            } else {
+                break Rc::new(BoundFixpointStats {
+                    table: swept.table.clone(),
+                    recomputations: v1_rt::int_add(
+                        recomputations.clone(),
+                        swept.recomputations.clone(),
+                    ),
+                    naive_recomputations: 0,
+                });
+            }
+        }
+    }
+}
+
+pub fn v1_fn_bound_fold_reference(
+    mut __tco_loop_order: Rc<Vec<String>>,
+    mut __tco_loop_callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+    mut __tco_loop_table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    mut __tco_loop_fuel: i64,
+    mut __tco_loop_recomputations: i64,
+) -> Rc<BoundFixpointStats> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut order = __tco_loop_order;
+            #[allow(unused_mut)]
+            let mut callers = __tco_loop_callers;
+            #[allow(unused_mut)]
+            let mut table = __tco_loop_table;
+            #[allow(unused_mut)]
+            let mut fuel = __tco_loop_fuel;
+            #[allow(unused_mut)]
+            let mut recomputations = __tco_loop_recomputations;
+            if (fuel.clone() <= 0) {
+                return Rc::new(BoundFixpointStats {
+                    table: table.clone(),
+                    recomputations: 0,
+                    naive_recomputations: recomputations.clone(),
+                });
+            }
+            let next = order.iter().cloned().fold(
+                table.clone(),
+                |acc: Rc<HashMap<String, Rc<Vec<String>>>>, n: String| match v1_rt::map_get(
+                    &callers,
+                    n.clone(),
+                ) {
                     std::option::Option::None => acc.clone(),
+                    Some(caller) => {
+                        let forwarded =
+                            v1_fn_bound_forwarded_for_caller(caller.clone(), acc.clone());
+                        let existing = match v1_rt::map_get(&acc, n.clone()) {
+                            Some(e) => e.clone(),
+                            std::option::Option::None => Rc::new(vec![]),
+                        };
+                        let merged =
+                            crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                                existing.clone(),
+                                forwarded.clone(),
+                            );
+                        if ((merged.clone().len() as i64) > 0) {
+                            v1_rt::rc_map_insert(acc.clone(), n.clone(), merged.clone())
+                        } else {
+                            acc.clone()
+                        }
+                    }
                 },
             );
             if (v1_fn_bound_total(next.clone()) == v1_fn_bound_total(table.clone())) {
-                break next.clone();
+                break Rc::new(BoundFixpointStats {
+                    table: next.clone(),
+                    recomputations: 0,
+                    naive_recomputations: v1_rt::int_add(
+                        recomputations.clone(),
+                        (order.clone().len() as i64),
+                    ),
+                });
             } else {
                 {
-                    let __tco_0 = names;
-                    let __tco_1 = fn_decl_items;
-                    let __tco_2 = fn_leaf_identity;
-                    let __tco_3 = forwarding;
-                    let __tco_4 = source_indices;
-                    let __tco_5 = next.clone();
-                    let __tco_6 = v1_rt::int_sub(fuel, 1);
-                    __tco_loop_names = __tco_0;
-                    __tco_loop_fn_decl_items = __tco_1;
-                    __tco_loop_fn_leaf_identity = __tco_2;
-                    __tco_loop_forwarding = __tco_3;
-                    __tco_loop_source_indices = __tco_4;
-                    __tco_loop_table = __tco_5;
-                    __tco_loop_fuel = __tco_6;
+                    let __tco_0 = order.clone();
+                    let __tco_1 = callers;
+                    let __tco_2 = next.clone();
+                    let __tco_3 = v1_rt::int_sub(fuel, 1);
+                    let __tco_4 = v1_rt::int_add(recomputations, (order.clone().len() as i64));
+                    __tco_loop_order = __tco_0;
+                    __tco_loop_callers = __tco_1;
+                    __tco_loop_table = __tco_2;
+                    __tco_loop_fuel = __tco_3;
+                    __tco_loop_recomputations = __tco_4;
                     continue;
                 }
             }
         }
+    }
+}
+
+pub fn v1_fn_bound_fixpoint_recomputation_stats(
+    callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+    seed: Rc<HashMap<String, Rc<Vec<String>>>>,
+    fuel: i64,
+) -> Rc<BoundFixpointStats> {
+    {
+        let order = Rc::new(v1_rt::sorted_map_keys(&callers));
+        let consumers = v1_fn_bound_consumers(callers.clone());
+        let dirty_seed = order.iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, bool>(),
+            |acc: Rc<HashMap<String, bool>>, n: String| v1_rt::rc_map_insert(acc, n.clone(), true),
+        );
+        let swept = v1_fn_bound_sweep(
+            order.clone(),
+            callers.clone(),
+            consumers,
+            dirty_seed,
+            seed.clone(),
+            fuel.clone(),
+            0,
+        );
+        let naive = v1_fn_bound_fold_reference(
+            order.clone(),
+            callers.clone(),
+            seed.clone(),
+            fuel.clone(),
+            0,
+        );
+        Rc::new(BoundFixpointStats {
+            table: swept.table.clone(),
+            recomputations: swept.recomputations.clone(),
+            naive_recomputations: naive.naive_recomputations.clone(),
+        })
+    }
+}
+
+pub fn v1_fn_bound_fold_table(
+    callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+    seed: Rc<HashMap<String, Rc<Vec<String>>>>,
+    fuel: i64,
+) -> Rc<HashMap<String, Rc<Vec<String>>>> {
+    v1_fn_bound_fold_reference(
+        Rc::new(v1_rt::sorted_map_keys(&callers)),
+        callers.clone(),
+        seed,
+        fuel,
+        0,
+    )
+    .table
+    .clone()
+}
+
+pub fn v1_fn_bound_fixpoint(
+    names: Rc<Vec<String>>,
+    fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    fn_leaf_identity: Rc<HashMap<String, String>>,
+    forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    fuel: i64,
+) -> Rc<HashMap<String, Rc<Vec<String>>>> {
+    {
+        let callers = v1_fn_bound_build_callers(
+            names,
+            fn_decl_items,
+            fn_leaf_identity,
+            forwarding,
+            source_indices,
+        );
+        let order = Rc::new(v1_rt::sorted_map_keys(&callers));
+        let consumers = v1_fn_bound_consumers(callers.clone());
+        let dirty_seed = order.iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, bool>(),
+            |acc: Rc<HashMap<String, bool>>, n: String| v1_rt::rc_map_insert(acc, n.clone(), true),
+        );
+        let swept = v1_fn_bound_sweep(
+            order.clone(),
+            callers.clone(),
+            consumers,
+            dirty_seed,
+            table,
+            fuel,
+            0,
+        );
+        swept.table.clone()
     }
 }
 

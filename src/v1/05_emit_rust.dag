@@ -8876,6 +8876,211 @@ fn v1_fn_bound_total(table: Map<String, List<String>>) -> Int {
   map_values(table) |> fold(init: 0, f: (acc, l) => acc + (l |> count))
 }
 
+type BoundFixpointCaller {
+  generic_param_names: List<String>
+  sites: List<CallForwardingSite>
+}
+
+type BoundFixpointSweep {
+  table: Map<String, List<String>>
+  dirty: Map<String, Bool>
+  recomputations: Int
+}
+
+type BoundFixpointStats {
+  table: Map<String, List<String>>
+  recomputations: Int
+  naive_recomputations: Int
+}
+
+fn v1_fn_bound_forwarding_sites_for(
+  name: String,
+  fn_leaf_identity: Map<String, String>,
+  forwarding: Map<String, FnCallForwarding>
+) -> List<CallForwardingSite> {
+  match map_get(fn_leaf_identity, name) {
+    Present { value: incumbent_identity } =>
+      match map_get(forwarding, incumbent_identity) {
+        Present { value: forwarding_for_incumbent } => forwarding_for_incumbent.sites
+        Absent => []
+      }
+    Absent => []
+  }
+}
+
+fn v1_fn_bound_build_callers(
+  names: List<String>,
+  fn_decl_items: Map<String, Node>,
+  fn_leaf_identity: Map<String, String>,
+  forwarding: Map<String, FnCallForwarding>,
+  source_indices: Map<String, NewlineIndex>
+) -> Map<String, BoundFixpointCaller> {
+  names |> fold(init: empty_map(), f: (acc, n) =>
+    match map_get(fn_decl_items, n) {
+      Present { value: item } =>
+        match item.body {
+          Absent => acc
+          Present { value: _ } =>
+            let sites = v1_fn_bound_forwarding_sites_for(name: n, fn_leaf_identity: fn_leaf_identity, forwarding: forwarding)
+            if (sites |> count) == 0 {
+              acc
+            } else {
+              let generics = function_type_params(params: item.params) |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
+              map_insert(acc, n, BoundFixpointCaller { generic_param_names: generics, sites: sites })
+            }
+        }
+      Absent => acc
+    }
+  )
+}
+
+fn v1_fn_bound_forwarded_for_caller(caller: BoundFixpointCaller, callee_bounds: Map<String, List<String>>) -> List<String> {
+  v1_call_forwarding_bound_param_names_from_relation(
+    generic_param_names: caller.generic_param_names,
+    sites: caller.sites,
+    callee_bounds: callee_bounds
+  )
+}
+
+fn v1_fn_bound_consumers(callers: Map<String, BoundFixpointCaller>) -> Map<String, List<String>> {
+  sorted_map_keys(callers) |> fold(init: empty_map(), f: (acc, caller_name) =>
+    match map_get(callers, caller_name) {
+      Absent => acc
+      Present { value: caller } =>
+        caller.sites |> fold(init: acc, f: (inner, site) =>
+          match map_get(inner, site.callee_name) {
+            Absent => map_insert(inner, site.callee_name, [caller_name])
+            Present { value: prior } =>
+              if (prior |> any(p => p == caller_name)) { inner } else { map_insert(inner, site.callee_name, concat(prior, [caller_name])) }
+          }
+        )
+    }
+  )
+}
+
+fn v1_fn_bound_any_dirty(dirty: Map<String, Bool>) -> Bool {
+  dirty |> map_values |> any(v => v)
+}
+
+fn v1_fn_bound_sweep_round(
+  order: List<String>,
+  callers: Map<String, BoundFixpointCaller>,
+  consumers: Map<String, List<String>>,
+  state: BoundFixpointSweep
+) -> BoundFixpointSweep {
+  order |> fold(init: BoundFixpointSweep { table: state.table, dirty: state.dirty, recomputations: 0 }, f: (acc, n) =>
+    let n_dirty = match map_get(acc.dirty, n) {
+      Present { value: d } => d
+      Absent => false
+    }
+    if n_dirty == false {
+      acc
+    } else {
+      match map_get(callers, n) {
+        Absent => BoundFixpointSweep { table: acc.table, dirty: map_insert(acc.dirty, n, false), recomputations: acc.recomputations }
+        Present { value: caller } =>
+          let forwarded = v1_fn_bound_forwarded_for_caller(caller: caller, callee_bounds: acc.table)
+          let existing = match map_get(acc.table, n) {
+            Present { value: e } => e
+            Absent => []
+          }
+          let merged = v1_union_bound_param_names(base: existing, extra: forwarded)
+          let cleared = BoundFixpointSweep { table: acc.table, dirty: map_insert(acc.dirty, n, false), recomputations: acc.recomputations + 1 }
+          if (merged |> count) == (existing |> count) {
+            cleared
+          } else {
+            let consumers_of_n = match map_get(consumers, n) {
+              Present { value: c } => c
+              Absent => []
+            }
+            consumers_of_n |> fold(init: BoundFixpointSweep { table: map_insert(acc.table, n, merged), dirty: cleared.dirty, recomputations: cleared.recomputations }, f: (inner, consumer) =>
+              BoundFixpointSweep { table: inner.table, dirty: map_insert(inner.dirty, consumer, true), recomputations: inner.recomputations }
+            )
+          }
+      }
+    }
+  )
+}
+
+fn v1_fn_bound_sweep(
+  order: List<String>,
+  callers: Map<String, BoundFixpointCaller>,
+  consumers: Map<String, List<String>>,
+  dirty_seed: Map<String, Bool>,
+  table: Map<String, List<String>>,
+  fuel: Int,
+  recomputations: Int
+) -> BoundFixpointStats {
+  if fuel <= 0 {
+    return BoundFixpointStats { table: table, recomputations: recomputations, naive_recomputations: 0 }
+  }
+  let swept = v1_fn_bound_sweep_round(order: order, callers: callers, consumers: consumers, state: BoundFixpointSweep { table: table, dirty: dirty_seed, recomputations: 0 })
+  if v1_fn_bound_any_dirty(swept.dirty) {
+    v1_fn_bound_sweep(
+      order: order,
+      callers: callers,
+      consumers: consumers,
+      dirty_seed: swept.dirty,
+      table: swept.table,
+      fuel: fuel - 1,
+      recomputations: recomputations + swept.recomputations
+    )
+  } else {
+    BoundFixpointStats { table: swept.table, recomputations: recomputations + swept.recomputations, naive_recomputations: 0 }
+  }
+}
+
+fn v1_fn_bound_fold_reference(
+  order: List<String>,
+  callers: Map<String, BoundFixpointCaller>,
+  table: Map<String, List<String>>,
+  fuel: Int,
+  recomputations: Int
+) -> BoundFixpointStats {
+  if fuel <= 0 {
+    return BoundFixpointStats { table: table, recomputations: 0, naive_recomputations: recomputations }
+  }
+  let next = order |> fold(init: table, f: (acc, n) =>
+    match map_get(callers, n) {
+      Absent => acc
+      Present { value: caller } =>
+        let forwarded = v1_fn_bound_forwarded_for_caller(caller: caller, callee_bounds: acc)
+        let existing = match map_get(acc, n) {
+          Present { value: e } => e
+          Absent => []
+        }
+        let merged = v1_union_bound_param_names(base: existing, extra: forwarded)
+        if (merged |> count) > 0 { map_insert(acc, n, merged) } else { acc }
+    }
+  )
+  if v1_fn_bound_total(table: next) == v1_fn_bound_total(table: table) {
+    BoundFixpointStats { table: next, recomputations: 0, naive_recomputations: recomputations + (order |> count) }
+  } else {
+    v1_fn_bound_fold_reference(order: order, callers: callers, table: next, fuel: fuel - 1, recomputations: recomputations + (order |> count))
+  }
+}
+
+fn v1_fn_bound_fixpoint_recomputation_stats(
+  callers: Map<String, BoundFixpointCaller>,
+  seed: Map<String, List<String>>,
+  fuel: Int
+) -> BoundFixpointStats {
+  let order = sorted_map_keys(callers)
+  let consumers = v1_fn_bound_consumers(callers: callers)
+  let dirty_seed = order |> fold(init: empty_map(), f: (acc, n) => map_insert(acc, n, true))
+  let swept = v1_fn_bound_sweep(order: order, callers: callers, consumers: consumers, dirty_seed: dirty_seed, table: seed, fuel: fuel, recomputations: 0)
+  let naive = v1_fn_bound_fold_reference(order: order, callers: callers, table: seed, fuel: fuel, recomputations: 0)
+  BoundFixpointStats { table: swept.table, recomputations: swept.recomputations, naive_recomputations: naive.naive_recomputations }
+}
+
+fn v1_fn_bound_fold_table(
+  callers: Map<String, BoundFixpointCaller>,
+  seed: Map<String, List<String>>,
+  fuel: Int
+) -> Map<String, List<String>> {
+  v1_fn_bound_fold_reference(order: sorted_map_keys(callers), callers: callers, table: seed, fuel: fuel, recomputations: 0).table
+}
+
 fn v1_fn_bound_fixpoint(
   names: List<String>,
   fn_decl_items: Map<String, Node>,
@@ -8885,44 +9090,18 @@ fn v1_fn_bound_fixpoint(
   table: Map<String, List<String>>,
   fuel: Int
 ) -> Map<String, List<String>> {
-  if fuel <= 0 {
-    return table
-  }
-  let next = names |> fold(init: table, f: (acc, n) =>
-    match map_get(fn_decl_items, n) {
-      Present { value: item } =>
-        match item.body {
-          Absent => acc
-          Present { value: _ } =>
-            let generics = function_type_params(params: item.params) |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
-            let sites = match map_get(fn_leaf_identity, n) {
-              Present { value: incumbent_identity } =>
-                match map_get(forwarding, incumbent_identity) {
-                  Present { value: forwarding_for_incumbent } => forwarding_for_incumbent.sites
-                  Absent => []
-                }
-              Absent => []
-            }
-            let forwarded = v1_call_forwarding_bound_param_names_from_relation(
-              generic_param_names: generics,
-              sites: sites,
-              callee_bounds: acc
-            )
-            let existing = match map_get(acc, n) {
-              Present { value: e } => e
-              Absent => []
-            }
-            let merged = v1_union_bound_param_names(base: existing, extra: forwarded)
-            if (merged |> count) > 0 { map_insert(acc, n, merged) } else { acc }
-        }
-      Absent => acc
-    }
+  let callers = v1_fn_bound_build_callers(
+    names: names,
+    fn_decl_items: fn_decl_items,
+    fn_leaf_identity: fn_leaf_identity,
+    forwarding: forwarding,
+    source_indices: source_indices
   )
-  if v1_fn_bound_total(table: next) == v1_fn_bound_total(table: table) {
-    next
-  } else {
-    v1_fn_bound_fixpoint(names: names, fn_decl_items: fn_decl_items, fn_leaf_identity: fn_leaf_identity, forwarding: forwarding, source_indices: source_indices, table: next, fuel: fuel - 1)
-  }
+  let order = sorted_map_keys(callers)
+  let consumers = v1_fn_bound_consumers(callers: callers)
+  let dirty_seed = order |> fold(init: empty_map(), f: (acc, n) => map_insert(acc, n, true))
+  let swept = v1_fn_bound_sweep(order: order, callers: callers, consumers: consumers, dirty_seed: dirty_seed, table: table, fuel: fuel, recomputations: 0)
+  swept.table
 }
 
 fn rust_body_is_bare_self_call(name: String, body: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
