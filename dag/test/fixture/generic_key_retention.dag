@@ -1,7 +1,7 @@
 module test.fixture.generic_key_retention
 
 import std.types { Bool, Int, List, Map, String }
-import std.algebra { Cons, Empty, empty_map, list_head, map_insert, map_lookup, map_support_keys }
+import std.algebra { Cons, Empty, MapIntroductionEntry, empty_map, list_head, map_insert, map_lookup, map_support_keys }
 import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
 import std.optional { Present, Absent }
 import v2.std.node {
@@ -511,6 +511,28 @@ fn kgr_probe_single_key_rank_is_written(m: Map<KgrProbeKey, Int>) -> Bool {
 
 fn kgr_int_is_seven(n: Int) -> Bool {
   n == 7
+}
+
+fn kgr_entry_key_is_first_field<K, V>(entry: MapIntroductionEntry<K, V>) -> K {
+  entry.key
+}
+
+fn kgr_entries_put<K>(entries: List<MapIntroductionEntry<K, Int>>, key: K, m: Map<K, Int>) -> Map<K, Int> {
+  match list_head(xs: entries) {
+    Present { value: e } => map_insert(m: m, key: kgr_entry_key_is_first_field(entry: e), value: 1)
+    Absent => map_insert(m: m, key: key, value: 0)
+  }
+}
+
+fn kgr_entries_put_keeps_the_entry_key_demand() -> Bool {
+  let entries = Cons {
+    head: MapIntroductionEntry { key: 41, value: 7 },
+    tail: Cons { head: MapIntroductionEntry { key: 42, value: 8 }, tail: Empty }
+  }
+  match map_lookup(m: kgr_entries_put(entries: entries, key: 41, m: empty_map()), key: 41) {
+    Present { value: found } => found == 1
+    Absent => false
+  }
 }
 
 fn kgr_string_keyed_write_under_list_element<T>(xs: List<T>, first: T, key: String, rank_of: fn(T) -> Bool) -> Map<String, Bool> {

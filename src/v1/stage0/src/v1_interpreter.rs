@@ -15286,7 +15286,7 @@ mod key_retention_call_entry_tests {
         let demands = kgr_demand_of("kgr_string_keyed_write_under_list_element");
         assert!(
             demands.is_empty(),
-            "a List<T> parameter must not lend T to a String-keyed map write: demand {demands:?}"
+            "neither the List<T> element nor the fn(T) -> Bool parameter may lend T to a String-keyed map write: demand {demands:?}"
         );
     }
 
@@ -15297,6 +15297,21 @@ mod key_retention_call_entry_tests {
             demands,
             vec!["K".to_string()],
             "the genuine generic method-write on a Map<K, Int> keeps its binder demand"
+        );
+    }
+
+    #[test]
+    fn entry_list_key_keeps_the_demand_and_the_write_answers() {
+        let (value, _peak) = kgr_run("kgr_entries_put_keeps_the_entry_key_demand");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the entry-record first field must reach the map write as the key"
+        );
+        let demands = kgr_demand_of("kgr_entries_put");
+        assert_eq!(
+            demands,
+            vec!["K".to_string()],
+            "a key carried through a List of entry records keeps its demand"
         );
     }
 }
