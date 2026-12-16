@@ -10,7 +10,7 @@ import std.nat { Nat, nat_min, nat_ceil_div }
 import std.list { first_where }
 import std.checked_arithmetic { checked_int_to_nat }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_intent { fleet_intent_known_hosts, compute_host_cpu_threads, CpuThreadsMeasured, CpuThreadsCensusUnread }
+import gunbc.fleet.fleet_intent { fleet_intent_supplied_hosts, compute_host_cpu_threads, CpuThreadsMeasured, CpuThreadsCensusUnread }
 import gunbc.live_deploy.serving_child_observations { user_work_request_footprint_of, user_work_serving_census_headroom }
 
 type RestrictedCompileLimits {
@@ -75,7 +75,7 @@ fn restricted_compile_concurrency_of(limits: RestrictedCompileLimits, pool: Byte
 }
 
 fn restricted_compile_cpu_budget_for(host: HostIdentity) -> HardwareThreadCount? {
-  match first_where(fleet_intent_known_hosts, h => h.identity == host) {
+  match first_where(fleet_intent_supplied_hosts, h => h.identity == host) {
     Absent => none
     Present { value: h } =>
       match compute_host_cpu_threads(host: h) {
