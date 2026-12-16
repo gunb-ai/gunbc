@@ -15317,9 +15317,7 @@ mod key_retention_call_entry_tests {
 
     #[test]
     fn unrelated_product_under_string_keyed_write_gets_no_retention_demand() {
-        let (value, _peak) = kgr_run(
-            "kgr_payload_value_write_keeps_ordinary_behaviour",
-        );
+        let (value, peak) = kgr_run("kgr_payload_value_write_keeps_ordinary_behaviour");
         assert!(
             matches!(value, Value::Bool(true)),
             "the Payload value must answer through the ordinary bridge and the tail loop must answer through ordinary eligibility"
@@ -15329,7 +15327,7 @@ mod key_retention_call_entry_tests {
             demands.is_empty(),
             "a two-field product whose first argument happens to be generic may never lend its binder to a String-keyed write: demand {demands:?}"
         );
-        let (caller_value, _caller_peak) =
+        let (caller_value, caller_peak) =
             kgr_run("kgr_payload_generic_caller_answers_through_the_ordinary_bridge");
         assert!(
             matches!(caller_value, Value::Bool(true)),
@@ -15339,6 +15337,14 @@ mod key_retention_call_entry_tests {
         assert!(
             caller_demands.is_empty(),
             "the generic caller must not inherit a key demand from an unrelated two-field payload parameter: demand {caller_demands:?}"
+        );
+        assert_eq!(
+            peak, 0,
+            "the payload write and its tail loop kept ordinary execution: no hidden retention parameter, so no retention frame is installed and ordinary tail-call eligibility is unchanged"
+        );
+        assert_eq!(
+            caller_peak, 0,
+            "the payload write from a generic caller installs no retention frame either"
         );
     }
 
@@ -15354,6 +15360,10 @@ mod key_retention_call_entry_tests {
             demands,
             vec!["K".to_string()],
             "with no generic map parameter in sight, only the entry record may carry the key demand"
+        );
+        assert!(
+            _peak >= 1,
+            "the entry record's key demand must be consequential: the call entry installed no retention frame"
         );
     }
 }

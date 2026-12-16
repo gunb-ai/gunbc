@@ -604,19 +604,12 @@ fn kgr_payload_generic_caller_answers_through_the_ordinary_bridge() -> Bool {
   kgr_payload_write_under_generic_caller(p: KgrPayload { item: "name", tag: 3 })
 }
 
-fn kgr_entry_only_put<K>(seed: Map<Int, Int>, entries: List<MapIntroductionEntry<K, Int>>) -> Map<Int, Int> {
-  match list_head(xs: entries) {
-    Present { value: e } => map_entry_insert(acc: seed, entry: e)
-    Absent => seed
-  }
+fn kgr_entry_only_put<K>(seed: Map<Int, Int>, entry: MapIntroductionEntry<K, Int>) -> Map<Int, Int> {
+  map_entry_insert(acc: seed, entry: entry)
 }
 
 fn kgr_entry_only_put_arises_and_answers() -> Bool {
-  let entries = Cons {
-    head: MapIntroductionEntry { key: 41, value: 1 },
-    tail: Empty
-  }
-  match map_lookup(m: kgr_entry_only_put(seed: empty_map(), entries: entries), key: 41) {
+  match map_lookup(m: kgr_entry_only_put(seed: empty_map(), entry: MapIntroductionEntry { key: 41, value: 1 }), key: 41) {
     Present { value: one } => one == 1
     Absent => false
   }
