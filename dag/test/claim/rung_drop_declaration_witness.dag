@@ -24,6 +24,9 @@ import gunbc.rung_drop.floor_cost_high_cpu_withheld { floor_cost_high_cpu_withhe
 import gunbc.rung_drop.emitted_bytes_witness_required_lane { emitted_bytes_witness_required_lane }
 import gunbc.rung_drop.required_gate_bankruptcy { required_gate_bankruptcy }
 import gunbc.rung_drop.text_boundary_identity_wall { text_boundary_identity_wall }
+import gunbc.rung_drop.compile_dag_diagnostic_census_seed_route_retirement {
+  removed_member_claim_restoration_obligations, receipt_join_capability_obligations,
+}
 
 data control_rung_drop: RungDrop = RungDrop {
   identity: "control.identity" as NonEmptyStr,
@@ -207,4 +210,30 @@ test fn the_regen_population_is_the_required_phases_that_regenerate() -> Bool {
   regenerating_phase_names(phases: [ParsePhase, GeneratedArtifactPhase, FloorPhase]) == ["generated-artifact"]
     && length(xs: regenerating_phase_names(phases: [ParsePhase, FloorPhase])) == 0
     && regenerating_phase_names(phases: required_ci_phases) == ["generated-artifact"]
+}
+
+test fn census_route_removed_claim_roster_is_complete_unique_and_verdict_bound() -> Bool {
+  let rows = removed_member_claim_restoration_obligations()
+  let floor_rows = filter(rows, r => (r.owner as String) == "test.claim.guarantee_floor_class_probe_witness")
+  let corpus_rows = filter(rows, r => (r.owner as String) == "test.claim.guarantee_probe_corpus_witness")
+  let no_other_owners = count(floor_rows) + count(corpus_rows) == count(rows)
+  let all_before_pinned = all(rows, r => string_contains(s: r.before, pattern: "HELD at pre-delete revision b01c7011698"))
+  let all_capability_named = all(rows, r => string_contains(s: r.capability, pattern: "row_count/rows_all"))
+  let claims_unique = all(rows, r => count(filter(rows, o => (o.claim as String) == (r.claim as String))) == 1)
+  count(rows) == 57 && count(floor_rows) == 18 && count(corpus_rows) == 39
+    && no_other_owners && all_before_pinned && all_capability_named && claims_unique
+}
+
+test fn census_route_receipt_join_obligations_bind_six_rostered_claims() -> Bool {
+  let obligations = receipt_join_capability_obligations()
+  let removed = removed_member_claim_restoration_obligations()
+  let floor_rows = filter(obligations, o => (o.owner as String) == "test.claim.guarantee_floor_class_probe_witness")
+  let corpus_rows = filter(obligations, o => (o.owner as String) == "test.claim.guarantee_probe_corpus_witness")
+  let every_obligation_binds_a_rostered_claim = all(obligations, o =>
+    count(filter(removed, r => (r.owner as String) == (o.owner as String) && (r.claim as String) == (o.claim as String))) == 1)
+  let every_capability_names_the_join = all(obligations, o =>
+    string_contains(s: o.capability, pattern: "build_v1_compile_receipt") && string_contains(s: o.capability, pattern: "census_verdict"))
+  let claims_unique = all(obligations, o => count(filter(obligations, x => (x.claim as String) == (o.claim as String))) == 1)
+  count(obligations) == 6 && count(floor_rows) == 3 && count(corpus_rows) == 3
+    && every_obligation_binds_a_rostered_claim && every_capability_names_the_join && claims_unique
 }
