@@ -39,6 +39,8 @@ import gunbc.compute.remote_build_wire {
   remote_build_request_payload_byte_limit,
 }
 import std.retry_law { RetryHintDelay }
+import gunbc.compute.remote_build_serve { remote_build_candidate_for_host }
+import gunbc.compute.restricted_compile_serve { restricted_compile_serve_cli }
 import std.measure { second_count }
 import gunbc.compute.remote_build {
   RemoteBuildProbe, ProbeReady, ProbeUnreachable, remote_build_probe_from_exit,
@@ -604,4 +606,33 @@ test fn the_restricted_probe_offers_no_held_snapshot() -> Bool {
     FrontDoorAnswer { ending: ServeReady, detail } => detail == join([concat("remote-build: the front door is ready on ", w_serving_host()), remote_build_raw_payload_capability()], "\n")
     _ => false
   }
+}
+
+fn w_request_turn_on(host: String) -> RemoteBuildFrontDoorTurn {
+  remote_build_serve_front_door_turn(
+    host: host,
+    serve_binary: w_bin,
+    repo_root: w_repo,
+    leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds,
+    accept_instant: w_accept_instant,
+    raw_command: Present { value: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag") },
+    principal: w_principal_admitted(),
+    ask_admission: _ => w_admission_admitted(),
+  )
+}
+
+fn w_serve_cli_text(host: String) -> String {
+  match restricted_compile_serve_cli(host: host, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, command_seconds: "") {
+    CliWirePrintable { bytes, exit: _ } => bytes
+    _ => ""
+  }
+}
+
+test fn a_host_in_its_measuring_standing_is_served_and_a_host_neither_rostered_nor_measuring_is_not() -> Bool {
+  (match w_request_turn_on(host: "host-e2d4b7") { FrontDoorHandOffToChild { hand_off: _ } => true  _ => false })
+    && (match w_request_turn_on(host: "srv1") { FrontDoorAnswer { ending: ServeHostCannotServe, detail: d } => contains(haystack: d, needle: "srv1")  _ => false })
+    && (match remote_build_candidate_for_host(host: "host-e2d4b7") { Present { value: c } => c.host as String == "host-e2d4b7"  Absent => false })
+    && (match remote_build_candidate_for_host(host: "srv1") { Present { value: _ } => false  Absent => true })
+    && string_contains(s: w_serve_cli_text(host: "host-e2d4b7"), pattern: "no usable per-command time")
+    && string_contains(s: w_serve_cli_text(host: "srv1"), pattern: "host is not a restricted compile host")
 }

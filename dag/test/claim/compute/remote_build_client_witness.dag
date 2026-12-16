@@ -36,7 +36,8 @@ import gunbc.compute.remote_build {
   HostLegOverran, HostOutcomeUnknown, remote_build_answer_moves_on,
   HostWorkInFlight, HostRefusedRequest, remote_build_reattach_opens, remote_build_reattach_reading, remote_build_delivery_of,
   ReattachStillRunning, ReattachBehindCapacity, ReattachSettled,
-  RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
+  RemoteBuildHostPin, PinRostered, PinMeasuring, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
+  remote_build_measuring_candidates, remote_build_pinned_route_placement,
 }
 import gunbc.compute.remote_build_hosts {
   remote_build_serving_hosts,
@@ -53,7 +54,8 @@ import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.remote_build { RemoteBuildHostAnswer, HostCannotServe, remote_build_answer_from_exit }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, remote_build_raw_payload_capability, remote_build_probe_accepts_raw_payload, RestrictedCompileShape, RestrictedShapeRefused }
 import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
-import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work, restricted_compile_host_admitted_measuring }
+import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
 import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
 import gunbc.compute.test_run {
   snapshot_commit_tree_args, compute_snapshot_author_name, compute_snapshot_author_email,
@@ -229,6 +231,7 @@ test fn a_rostered_pin_walks_exactly_that_one_host() -> Bool {
              PinRostered { host } =>
                host == target
                  && remote_build_pinned_candidates(pin: Present { value: carrier }) |> map(c => c.host as String) == [target as String]
+             PinMeasuring { host: _ } => false
              PinOffRoster { pin: _, roster: _ } => false
            }
          }
@@ -245,13 +248,14 @@ test fn an_enrolled_host_off_the_roster_pin_refuses_naming_the_pin_and_the_roste
   let roster = remote_build_serving_hosts() |> map(h => h as String)
   let candidate_only = fleet_enrollments
     |> map(e => e.host as String)
-    |> filter(h => !any(roster, r => r == h))
+    |> filter(h => !any(roster, r => r == h) && !restricted_compile_host_admitted_measuring(host: h as HostIdentity))
   match candidate_only |> first {
     Absent => false
     Present { value: off } => match remote_build_host_pin(text: off) {
       Absent => false
       Present { value: carrier } => match carrier {
         PinRostered { host: _ } => false
+        PinMeasuring { host: _ } => false
         PinOffRoster { pin: p, roster: r } =>
           p == off
             && count(remote_build_pinned_candidates(pin: Present { value: carrier })) == 0
@@ -268,6 +272,7 @@ test fn an_unrostered_host_pin_is_refused_and_walks_nothing() -> Bool {
     Absent => false
     Present { value: carrier } => match carrier {
       PinRostered { host: _ } => false
+      PinMeasuring { host: _ } => false
       PinOffRoster { pin: p, roster: _ } =>
         p == "srv-not-a-rostered-host" && count(remote_build_pinned_candidates(pin: pin)) == 0
     }
@@ -832,4 +837,59 @@ test fn the_receipt_names_the_capacity_wait_only_when_a_host_answered_full() -> 
   let b = serialize_json(v: remote_build_run_json(r: w_run(results: [spent])))
   !a.contains("capacity_wait")
     && b.contains("\"capacity_wait\"") && b.contains("\"ended\": \"bound-spent\"") && b.contains("\"waits\": \"2\"") && b.contains("\"waited_seconds\": \"1064\"")
+}
+
+test fn a_measuring_pin_admits_only_a_host_in_its_measuring_standing_and_no_walk_reaches_it() -> Bool {
+  let unpinned = remote_build_pinned_candidates(pin: none) |> map(c => c.host as String)
+  let measuring = match remote_build_host_pin(text: operator_host_e2d4b7 as String) {
+    Present { value: PinMeasuring { host } } =>
+      host == operator_host_e2d4b7
+        && (remote_build_pinned_candidates(pin: Present { value: PinMeasuring { host: host } }) |> map(c => c.host as String)) == [operator_host_e2d4b7 as String]
+    _ => false
+  }
+  let measured = match remote_build_host_pin(text: operator_host_srv14 as String) {
+    Present { value: PinRostered { host } } => host == operator_host_srv14
+    _ => false
+  }
+  let unintended = match remote_build_host_pin(text: "srv1") {
+    Present { value: PinOffRoster { pin: p, roster: r } } => string_contains(s: remote_build_pin_refusal(pin: p, roster: r), pattern: "measuring standing")
+    _ => false
+  }
+  measuring && measured && unintended
+    && !any(unpinned, h => h == operator_host_e2d4b7 as String)
+    && restricted_compile_host_admitted_measuring(host: operator_host_e2d4b7)
+    && !restricted_compile_host_admitted_measuring(host: operator_host_srv14)
+    && count(remote_build_measuring_candidates(host: operator_host_srv14)) == 0
+    && count(remote_build_measuring_candidates(host: "srv1" as HostIdentity)) == 0
+}
+
+test fn a_measuring_pin_places_only_the_restricted_request_on_its_host() -> Bool {
+  let pin = Present { value: PinMeasuring { host: operator_host_e2d4b7 } }
+  match w_route_request(dedicated: false) {
+    Absent => false
+    Present { value: compile } =>
+      match w_route_request(dedicated: true) {
+        Absent => false
+        Present { value: dedicated } =>
+          (match remote_build_pinned_route_placement(request: compile, host: operator_host_e2d4b7, pin: pin) { Absent => true  Present { value: _ } => false })
+            && (match remote_build_pinned_route_placement(request: w_claims_of(r: compile), host: operator_host_e2d4b7, pin: pin) { Absent => true  Present { value: _ } => false })
+            && (match remote_build_pinned_route_placement(request: dedicated, host: operator_host_e2d4b7, pin: pin) {
+                  Present { value: HostRouteDoesNotServe { detail } } => string_contains(s: detail, pattern: "serves only the restricted compile request")
+                  _ => false
+                })
+            && w_door_serves(r: compile) && !w_door_serves(r: dedicated)
+      }
+  }
+}
+
+test fn a_measuring_pin_waits_the_measuring_ceiling_and_the_roster_keeps_its_own() -> Bool {
+  let pin = Present { value: PinMeasuring { host: operator_host_e2d4b7 } }
+  let outer = restricted_compile_command_seconds_maximum()
+  outer > 2135
+    && (second_count(s: remote_build_pre_seat_budget(pin: pin)) as Int) == outer
+    && (second_count(s: remote_build_reattach_window(pin: pin)) as Int) == (compute_reservation_term_seconds as Int) + outer
+    && remote_build_reattach_deadline(started: 1000, pin: pin) == 1000 + (compute_reservation_term_seconds as Int) + outer
+    && second_count(s: remote_build_pre_seat_budget(pin: Present { value: PinRostered { host: operator_host_srv14 } })) == 2135
+    && second_count(s: remote_build_pre_seat_budget()) == 2135
+    && remote_build_reattach_rounds(pin: pin) > remote_build_reattach_rounds()
 }
