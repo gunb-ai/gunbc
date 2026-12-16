@@ -190,8 +190,12 @@ test fn source_prose_blocks_an_otherwise_approved_change() -> Bool {
 
 test fn a_check_that_already_passes_blocks_acceptance() -> Bool {
   let p = plan()
-  any(p.calls, c => c.id == "consumption" && string_contains(s: c.brief, pattern: "Would the test pass on that route without the work?"))
-    && criterion_blocks(p: p, key: "consumption", reason: "test passed on the required route before work started")
+  any(p.calls, c => c.id == "consumption"
+    && string_contains(s: c.brief, pattern: "Compare the intended outcome with the production path")
+    && string_contains(s: c.brief, pattern: "Would the test pass on that route without the work?")
+    && string_contains(s: c.brief, pattern: "passing after it")
+    && string_contains(s: c.brief, pattern: "controlled reversal"))
+    && criterion_blocks(p: p, key: "consumption", reason: "the passing check cannot distinguish a fixed answer from an observed value")
 }
 
 fn stated_departure_text(reason: String) -> String {

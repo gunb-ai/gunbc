@@ -222,6 +222,24 @@ test fn conformance_reader_text_does_not_affect_plan_revision() -> Bool {
   }
 }
 
+test fn the_cardinality_review_reaches_presence_layers_and_bounds() -> Bool {
+  match review_criterion_by_key(key: "conformance-cardinality-absence") {
+    Absent => false
+    Present { value: c } => {
+      let brief = review_brief(criterion: c, node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "x", base_sha: "a", head_sha: "b", verification_detail: "p")
+      all([
+        "std.optional::Optional",
+        "std.algebra::FreeMonoid",
+        "std.algebra::FreeSemigroup",
+        "v2.std.optional_layers::type_node_occupancy_read",
+        "v2.std.optional_layers::wrap_type_node_occupancy",
+        "v2.std.inhabitance::declared_type_inhabitance",
+        "v2.std.cardinality::NatLeWitness",
+      ], home => string_contains(s: brief, pattern: home))
+    }
+  }
+}
+
 test fn every_conformance_domain_is_a_criterion_whose_brief_names_its_homes() -> Bool {
   review_criteria_homes_match_their_algebra()
     && all(conformance_domains, d => match review_criterion_by_key(key: d.key) {

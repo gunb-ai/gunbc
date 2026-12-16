@@ -1,7 +1,7 @@
 module gunbc.tailscale_acl_emit
 import extdeps.languages.json.emit { JsonKeyValue, JsonValue, json_array, json_kv, json_object, serialize_json }
 import std.types { NonEmptyStr }
-import extdeps.tailscale.acl { TailscaleAclPolicy, TailscaleGrant, TailscaleNodeAttr, TailscaleSshRule, TailscaleTagOwnerRow, render_tailscale_acl_selector }
+import extdeps.tailscale.acl { TailscaleAclPolicy, TailscaleGrant, TailscaleNodeAttr, TailscaleRouteApprover, TailscaleSshRule, TailscaleTagOwnerRow, render_tailscale_acl_selector }
 
 
 fn selector_array_json(items: List<TailscaleAclSelector>) -> JsonValue {
@@ -40,11 +40,18 @@ fn tag_owner_json(row: TailscaleTagOwnerRow) -> JsonKeyValue {
   json_kv(key: row.tag, value: string_array_json(items: row.owners))
 }
 
+fn route_approver_json(row: TailscaleRouteApprover) -> JsonKeyValue {
+  json_kv(key: row.route, value: string_array_json(items: row.approvers))
+}
+
 fn tailscale_acl_policy_json(policy: TailscaleAclPolicy) -> JsonValue {
   json_object(members: [
     json_kv(key: "grants", value: json_array(elements: policy.grants |> map(g => grant_json(g: g)))),
     json_kv(key: "ssh", value: json_array(elements: policy.ssh |> map(r => ssh_rule_json(r: r)))),
     json_kv(key: "nodeAttrs", value: json_array(elements: policy.node_attrs |> map(n => node_attr_json(n: n)))),
     json_kv(key: "tagOwners", value: json_object(members: policy.tag_owners |> map(row => tag_owner_json(row: row)))),
+    json_kv(key: "autoApprovers", value: json_object(members: [
+      json_kv(key: "routes", value: json_object(members: policy.route_approvers |> map(row => route_approver_json(row: row)))),
+    ])),
   ])
 }
