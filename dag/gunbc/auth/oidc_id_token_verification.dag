@@ -587,7 +587,7 @@ fn oidc_optional_picture(doc: JsonValue) -> OidcIdTokenOptionalPicture {
 
 
 type DerOctets
-  = DerOctets { octets: List<UInt8> }
+  = DerOctets { octets: List<std.integer.UInt8> }
   | DerRefused { reason: String }
 
 fn der_length_bytes(len: Int) -> DerOctets {
@@ -604,14 +604,14 @@ fn der_length_bytes(len: Int) -> DerOctets {
   }
 }
 
-fn der_tlv(tag: Int, content: List<UInt8>) -> DerOctets {
+fn der_tlv(tag: Int, content: List<std.integer.UInt8>) -> DerOctets {
   match der_length_bytes(len: count(content)) {
     DerRefused { reason: r } => DerRefused { reason: r }
     DerOctets { octets: len_bytes } => DerOctets { octets: concat([tag], concat(len_bytes, content)) }
   }
 }
 
-fn der_integer(content: List<UInt8>) -> DerOctets {
+fn der_integer(content: List<std.integer.UInt8>) -> DerOctets {
   match content.first() {
     Absent => DerRefused { reason: "a DER integer is empty" }
     Present { value: first } =>
@@ -623,19 +623,19 @@ fn der_integer(content: List<UInt8>) -> DerOctets {
   }
 }
 
-fn der_sequence(content: List<UInt8>) -> DerOctets {
+fn der_sequence(content: List<std.integer.UInt8>) -> DerOctets {
   der_tlv(tag: 48, content: content)
 }
 
-fn der_bitstring(content: List<UInt8>) -> DerOctets {
+fn der_bitstring(content: List<std.integer.UInt8>) -> DerOctets {
   der_tlv(tag: 3, content: concat([0], content))
 }
 
-fn der_rsa_algorithm_identifier() -> List<UInt8> {
+fn der_rsa_algorithm_identifier() -> List<std.integer.UInt8> {
   [48, 13, 6, 9, 42, 134, 72, 134, 247, 13, 1, 1, 1, 5, 0]
 }
 
-fn der_rs256_public_key(modulus: List<UInt8>, exponent: List<UInt8>) -> DerOctets {
+fn der_rs256_public_key(modulus: List<std.integer.UInt8>, exponent: List<std.integer.UInt8>) -> DerOctets {
   match der_integer(content: modulus) {
     DerRefused { reason: r } => DerRefused { reason: r }
     DerOctets { octets: n_int } =>
@@ -666,7 +666,7 @@ fn rsa_spki_of_jwk(key: JwkRsaPublicKey) -> DerOctets {
   }
 }
 
-fn rsa_public_key_pem(spki: List<UInt8>) -> String {
+fn rsa_public_key_pem(spki: List<std.integer.UInt8>) -> String {
   join(
     [
       "-----BEGIN PUBLIC KEY-----\n",

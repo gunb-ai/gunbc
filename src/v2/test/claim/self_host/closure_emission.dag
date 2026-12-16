@@ -551,15 +551,14 @@ test fn a_nested_nullary_arm_in_a_record_field_emits_its_parents_arm_holds() -> 
   )
 }
 
-test fn a_match_with_a_nullary_arm_pattern_refuses_for_want_of_production_match_tokens_holds() -> Bool {
-  match ce_emit(
-    ingest: [ce_read(source: ce_nested_arm_match_source, id: ^ce_nested_arm_match_read, path: "src/v2/test/ce_nested_arm_match.dag")],
-    entry: "v2.test.ce_nested_arm_match"
-  ).outcome {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: e, diagnostics: _ } =>
-      ce_arm_is_refused_with(arm: ce_arm_of(e: e, name: "v2.test.ce_nested_arm_match"), reason: ^target_lex_rule_literal_not_found)
-  }
+test fn a_match_with_a_nullary_arm_pattern_emits_its_parents_arm_holds() -> Bool {
+  ce_nested_arm_emitted_contains(
+    source: ce_nested_arm_match_source,
+    id: ^ce_nested_arm_match_read,
+    path: "src/v2/test/ce_nested_arm_match.dag",
+    module: "v2.test.ce_nested_arm_match",
+    pattern: "CeTsiScheme::Https =>"
+  )
 }
 
 test fn a_nested_reference_to_a_nullary_arrow_constant_is_not_spelled_as_an_arm_holds() -> Bool {
