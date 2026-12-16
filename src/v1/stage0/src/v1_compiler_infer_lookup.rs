@@ -804,7 +804,17 @@ pub fn census_qualified_return_type(
                 typed
             }
         } else {
-            raw_return.clone()
+            if (crate::v1_compiler_infer_env::qualified_all_but_last(
+                crate::v1_std_core::authored_name_at(
+                    type_env.source_indices.clone(),
+                    raw_return.clone(),
+                ),
+            ) != "".to_string())
+            {
+                error_type()
+            } else {
+                raw_return.clone()
+            }
         }
     }
 }

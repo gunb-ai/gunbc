@@ -15256,21 +15256,15 @@ pub fn annotate_pattern_parent_enums(
                             resolved_scrut_node.clone(),
                         );
                         let optional_cardinality_subject =
-                            ((resolved_scrut_node.return_cardinality.clone()
-                                == Cardinality::CardOptional)
-                                && (scrutinee_name.clone() != "Optional".to_string()));
-                        let optional_coproduct_subject = (((scrutinee_name.clone() == "Optional".to_string()) || crate::v1_compiler_infer_patterns::scrutinee_is_std_optional_identity(resolved_scrut_node.clone(), scope.type_env.clone())) && ((variant_name.clone() == "Present".to_string()) || (variant_name.clone() == "Absent".to_string())));
+                            (resolved_scrut_node.return_cardinality.clone()
+                                == Cardinality::CardOptional);
+                        let bare_optional_arm = (((variant_name.clone() == "Present".to_string()) || (variant_name.clone() == "Absent".to_string())) && (optional_cardinality_subject.clone() || crate::v1_compiler_infer_patterns::scrutinee_is_std_optional_identity(resolved_scrut_node.clone(), scope.type_env.clone())));
+                        let qualified_optional_constructor = (optional_cardinality_subject.clone() && crate::v1_compiler_infer_patterns::qualified_constructor_is_std_optional(variant_name.clone(), scope.type_env.clone()));
                         let witness_container_subject =
                             (is_witness_type_name(scrutinee_name.clone())
                                 && ((variant_name.clone() == "Holds".to_string())
                                     || (variant_name.clone() == "Violates".to_string())));
-                        let qualified_optional_constructor = (optional_cardinality_subject.clone() && crate::v1_compiler_infer_patterns::qualified_constructor_is_std_optional(variant_name.clone(), scope.type_env.clone()));
-                        if (((optional_cardinality_subject.clone()
-                            || optional_coproduct_subject.clone())
-                            && ((variant_name.clone() == "Present".to_string())
-                                || (variant_name.clone() == "Absent".to_string())))
-                            || qualified_optional_constructor.clone())
-                        {
+                        if (bare_optional_arm.clone() || qualified_optional_constructor.clone()) {
                             Rc::new(PatternParentReading {
                                 parent_enum: Some("Optional".to_string()),
                                 identity: kernel_mint_parent_identity(kernel_optional_mint_name()),
