@@ -299,6 +299,7 @@ pub fn write_emitted_workspace(
 ) -> Result<EmittedWorkspace, String> {
     let realized = realize(files, edges, rust_crates, bin_name)?;
     write_files(root, &realized.files)?;
+    write_projected_emitted_lock(root, &realized.files)?;
     let top_package = realized.build.top_package.to_string();
     let modules = realized
         .build
@@ -312,8 +313,269 @@ pub fn write_emitted_workspace(
         module_dir: root.join(&*realized.module_dir),
         modules,
         crate_count: realized.build.rows.len(),
-        files: realized.files.iter().map(|f| f.path.to_string()).collect(),
+        files: realized
+            .files
+            .iter()
+            .map(|f| f.path.to_string())
+            .chain(std::iter::once("Cargo.lock".to_string()))
+            .collect(),
     })
+}
+
+struct EmittedManifest {
+    package: String,
+    version: String,
+    path_deps: Vec<String>,
+    registry_deps: Vec<String>,
+}
+
+struct CommittedPackage {
+    name: String,
+    version: String,
+    body: String,
+    dep_names: Vec<String>,
+}
+
+fn toml_unquote(value: &str) -> String {
+    value.trim().trim_matches('"').to_string()
+}
+
+fn dep_key_and_kind(line: &str) -> Option<(String, bool)> {
+    let eq = line.find('=')?;
+    let key = line[..eq].trim().trim_matches('"').to_string();
+    Some((key, line[eq + 1..].contains("path =")))
+}
+
+fn parse_emitted_manifest(path: &str, text: &str) -> Option<EmittedManifest> {
+    if path != "Cargo.toml" && !path.ends_with("/Cargo.toml") {
+        return None;
+    }
+    let mut package = String::new();
+    let mut version = String::new();
+    let mut path_deps = Vec::new();
+    let mut registry_deps = Vec::new();
+    let mut section = String::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') {
+            section = line.to_string();
+            continue;
+        }
+        match section.as_str() {
+            "[package]" => {
+                if let Some(v) = line.strip_prefix("name = ") {
+                    package = toml_unquote(v);
+                } else if let Some(v) = line.strip_prefix("version = ") {
+                    version = toml_unquote(v);
+                }
+            }
+            "[dependencies]" => {
+                if let Some((key, is_path)) = dep_key_and_kind(line) {
+                    if is_path {
+                        path_deps.push(key);
+                    } else {
+                        registry_deps.push(key);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if package.is_empty() {
+        return None;
+    }
+    Some(EmittedManifest {
+        package,
+        version,
+        path_deps,
+        registry_deps,
+    })
+}
+
+fn parse_committed_lock(text: &str) -> Vec<CommittedPackage> {
+    let mut blocks: Vec<Vec<String>> = Vec::new();
+    let mut current: Option<Vec<String>> = None;
+    for line in text.lines() {
+        if line.trim() == "[[package]]" {
+            if let Some(b) = current.take() {
+                blocks.push(b);
+            }
+            current = Some(Vec::new());
+        } else if let Some(b) = current.as_mut() {
+            b.push(line.to_string());
+        }
+    }
+    if let Some(b) = current.take() {
+        blocks.push(b);
+    }
+    let mut out = Vec::new();
+    for body_lines in blocks {
+        let mut name = String::new();
+        let mut version = String::new();
+        let mut dep_names = Vec::new();
+        let mut in_deps = false;
+        for l in &body_lines {
+            let t = l.trim();
+            if t == "dependencies = [" {
+                in_deps = true;
+                continue;
+            }
+            if in_deps {
+                if t == "]" {
+                    in_deps = false;
+                } else {
+                    let token = t.trim_end_matches(',').trim_matches('"');
+                    dep_names.push(token.split(' ').next().unwrap_or(token).to_string());
+                }
+                continue;
+            }
+            if let Some(v) = t.strip_prefix("name = ") {
+                name = toml_unquote(v);
+            } else if let Some(v) = t.strip_prefix("version = ") {
+                version = toml_unquote(v);
+            }
+        }
+        if !name.is_empty() {
+            out.push(CommittedPackage {
+                body: body_lines.join("\n"),
+                dep_names,
+                name,
+                version,
+            });
+        }
+    }
+    out
+}
+
+fn render_lock_package(name: &str, version: &str, deps: &[String]) -> String {
+    let mut s = format!("[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n");
+    if !deps.is_empty() {
+        s.push_str("dependencies = [\n");
+        for d in deps {
+            s.push_str(&format!(" \"{d}\",\n"));
+        }
+        s.push_str("]\n");
+    }
+    s
+}
+
+/// THE EMITTED CRATE'S DEPENDENCY LOCK, PROJECTED FROM THE COMMITTED REPOSITORY Cargo.lock —
+/// never a fresh `cargo` resolve (the un-pinned resolve is what made two builds of one emitted
+/// source give different executable identities). Every registry package is copied from the
+/// committed lock at the version and checksum that single authority pins, restricted to the
+/// emitted workspace's dependency closure. A demanded dependency the committed lock does not
+/// carry is a located refusal at emission, not a resolve.
+fn project_emitted_cargo_lock(
+    files: &im::Vector<Rc<crate::v1_std_core::TextFile>>,
+    committed: &str,
+) -> Result<String, String> {
+    let mut manifests: Vec<EmittedManifest> = Vec::new();
+    for f in files.iter() {
+        if let Some(m) = parse_emitted_manifest(&f.path, &f.content) {
+            manifests.push(m);
+        }
+    }
+    if manifests.is_empty() {
+        return Err(refusal(
+            "LockNoManifests",
+            "the emitted workspace holds no Cargo.toml to project a lock from",
+        ));
+    }
+    let member_names: Vec<String> = manifests.iter().map(|m| m.package.clone()).collect();
+    let committed_pkgs = parse_committed_lock(committed);
+    let mut by_name: std::collections::BTreeMap<String, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (i, p) in committed_pkgs.iter().enumerate() {
+        by_name.entry(p.name.clone()).or_default().push(i);
+    }
+
+    let mut selected: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+    let mut queue: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+    for m in &manifests {
+        for d in &m.registry_deps {
+            if member_names.iter().any(|n| n == d) {
+                continue;
+            }
+            queue.push_back(d.clone());
+        }
+    }
+    while let Some(name) = queue.pop_front() {
+        let idxs = by_name.get(&name).cloned().unwrap_or_default();
+        if idxs.is_empty() {
+            return Err(refusal(
+                "EmittedDependencyUnlocked",
+                format!(
+                    "the emitted crate demands `{name}`, but the committed repository Cargo.lock \
+                     carries no such package; the emitted lock projects the committed lock rather \
+                     than resolving a new one"
+                ),
+            ));
+        }
+        for i in idxs {
+            if selected.insert(i) {
+                for d in &committed_pkgs[i].dep_names {
+                    queue.push_back(d.clone());
+                }
+            }
+        }
+    }
+
+    let mut entries: Vec<(String, String, String)> = Vec::new();
+    for m in &manifests {
+        let mut deps: Vec<String> = m
+            .path_deps
+            .iter()
+            .chain(m.registry_deps.iter())
+            .cloned()
+            .collect();
+        deps.sort();
+        entries.push((
+            m.package.clone(),
+            m.version.clone(),
+            render_lock_package(&m.package, &m.version, &deps),
+        ));
+    }
+    for i in &selected {
+        let p = &committed_pkgs[*i];
+        entries.push((
+            p.name.clone(),
+            p.version.clone(),
+            format!("[[package]]\n{}\n", p.body.trim_end()),
+        ));
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+
+    let mut out = String::from(
+        "# This file is automatically @generated by Cargo.\n\
+         # It is not intended for manual editing.\n\
+         version = 4\n",
+    );
+    for (_, _, rendered) in &entries {
+        out.push('\n');
+        out.push_str(rendered.trim_end());
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// Read the committed repository Cargo.lock (the one version authority), project it over the
+/// emitted workspace's dependency closure, and write the result beside the emitted Cargo.toml so
+/// the `--locked` build and fetch resolve from it instead of a fresh resolve.
+fn write_projected_emitted_lock(
+    root: &Path,
+    files: &im::Vector<Rc<crate::v1_std_core::TextFile>>,
+) -> Result<(), String> {
+    let committed = std::fs::read_to_string(super::process_workspace_root().join("Cargo.lock"))
+        .map_err(|e| refusal("CommittedLockUnreadable", e))?;
+    let lock = project_emitted_cargo_lock(files, &committed)?;
+    let path = root.join("Cargo.lock");
+    std::fs::write(&path, lock).map_err(|e| {
+        refusal(
+            "WorkspaceLockNotWritten",
+            format!("{}: {e}", path.display()),
+        )
+    })?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -563,6 +825,95 @@ mod tests {
         assert!(
             inline_targets("pub fn a() { crate::NonEmptyVec::new(); crate::fx_zz::f(); }\n")
                 .is_empty()
+        );
+    }
+
+    fn text_file(path: &str, content: &str) -> Rc<crate::v1_std_core::TextFile> {
+        Rc::new(crate::v1_std_core::TextFile {
+            path: path.to_string(),
+            content: content.to_string(),
+        })
+    }
+
+    fn two_manifest_workspace() -> im::Vector<Rc<crate::v1_std_core::TextFile>> {
+        vec![
+            text_file(
+                "Cargo.toml",
+                "[package]\nname = \"emitted_top\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+                 [workspace]\nmembers = [\"src/v1/v2-emitted-runtime\"]\n\n\
+                 [dependencies]\nlibc = \"0.2\"\nserde_json = \"1\"\n\
+                 v2-emitted-runtime = { path = \"src/v1/v2-emitted-runtime\" }\n",
+            ),
+            text_file(
+                "src/v1/v2-emitted-runtime/Cargo.toml",
+                "[package]\nname = \"v2-emitted-runtime\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+                 [dependencies]\n",
+            ),
+        ]
+        .into_iter()
+        .collect()
+    }
+
+    fn fixture_committed_lock() -> String {
+        "# This file is automatically @generated by Cargo.\n\
+         # It is not intended for manual editing.\n\
+         version = 4\n\n\
+         [[package]]\nname = \"libc\"\nversion = \"0.2.186\"\n\
+         source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
+         checksum = \"LIBCCHECKSUM\"\n\n\
+         [[package]]\nname = \"serde_core\"\nversion = \"1.0.219\"\n\
+         source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
+         checksum = \"CORECHECKSUM\"\n\n\
+         [[package]]\nname = \"serde_json\"\nversion = \"1.0.140\"\n\
+         source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
+         checksum = \"JSONCHECKSUM\"\ndependencies = [\n \"serde_core\",\n]\n\n\
+         [[package]]\nname = \"zz-unreachable-extra\"\nversion = \"9.9.9\"\n\
+         source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
+         checksum = \"EXTRACHECKSUM\"\n"
+            .to_string()
+    }
+
+    #[test]
+    fn the_emitted_lock_projects_the_committed_closure_at_the_pinned_checksums() {
+        let lock = project_emitted_cargo_lock(&two_manifest_workspace(), &fixture_committed_lock())
+            .expect("the base demand is covered by the committed lock");
+        assert!(lock.contains("version = 4"), "{lock}");
+        // Every demanded package keeps the committed version and checksum (one authority).
+        assert!(
+            lock.contains("name = \"serde_json\"") && lock.contains("checksum = \"JSONCHECKSUM\""),
+            "{lock}"
+        );
+        assert!(
+            lock.contains("name = \"libc\"") && lock.contains("checksum = \"LIBCCHECKSUM\""),
+            "{lock}"
+        );
+        // A transitive dependency of a demanded crate is carried too.
+        assert!(
+            lock.contains("name = \"serde_core\"") && lock.contains("checksum = \"CORECHECKSUM\""),
+            "{lock}"
+        );
+        // The projection is RESTRICTED to the closure: an unreachable committed package is dropped.
+        assert!(!lock.contains("zz-unreachable-extra"), "{lock}");
+        // Workspace members carry their own package entries naming their direct dependencies.
+        assert!(lock.contains("name = \"emitted_top\""), "{lock}");
+        assert!(lock.contains("name = \"v2-emitted-runtime\""), "{lock}");
+    }
+
+    #[test]
+    fn a_demand_the_committed_lock_does_not_carry_refuses_rather_than_resolving() {
+        let files: im::Vector<Rc<crate::v1_std_core::TextFile>> = vec![text_file(
+            "Cargo.toml",
+            "[package]\nname = \"emitted_top\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+             [dependencies]\nzz-async-only = \"1\"\n",
+        )]
+        .into_iter()
+        .collect();
+        let refusal = project_emitted_cargo_lock(&files, &fixture_committed_lock())
+            .expect_err("an async-only demand is not in the committed lock");
+        assert!(refusal.contains("zz-async-only"), "{refusal}");
+        assert!(
+            refusal.contains("projects the committed lock rather than resolving"),
+            "{refusal}"
         );
     }
 }

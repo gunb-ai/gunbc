@@ -1177,7 +1177,14 @@ fn probe_cargo_fetch_command(
 ) -> std::process::Command {
     let mut fetch = std::process::Command::new(build.get_program());
     fetch
-        .args(["fetch", "--color", "never", "--manifest-path"])
+        .args([
+            "fetch",
+            "--color",
+            "never",
+            "--locked",
+            "--offline",
+            "--manifest-path",
+        ])
         .arg(crate_dir.join("Cargo.toml"))
         .current_dir(crate_dir);
     for (key, value) in build.get_envs() {
@@ -3039,6 +3046,7 @@ fn probe_cargo_build_flags() -> Vec<String> {
         // The fetch is its own spawn (`probe_cargo_fetch_command`); the build may not touch the
         // network, so no transport outcome can reach the build's verdict.
         "--offline".to_string(),
+        "--locked".to_string(),
         // The structured stream is what `read_cargo_json` joins on: warnings are counted per
         // package from `compiler-message` records, never by scanning text.
         "--message-format".to_string(),
@@ -3444,6 +3452,7 @@ mod tests {
             "rustc",
         );
         assert!(invocation.argv.iter().any(|a| a == "--offline"));
+        assert!(invocation.argv.iter().any(|a| a == "--locked"));
         assert!(invocation
             .argv
             .windows(2)
@@ -3455,6 +3464,18 @@ mod tests {
                 .next()
                 .map(|a| a.to_string_lossy().to_string()),
             Some("fetch".to_string())
+        );
+        let fetch_args: Vec<String> = fetch
+            .get_args()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        assert!(
+            fetch_args.iter().any(|a| a == "--locked"),
+            "the fetch must resolve from the projected lock, not re-resolve: {fetch_args:?}"
+        );
+        assert!(
+            fetch_args.iter().any(|a| a == "--offline"),
+            "the fetch must not touch the network: {fetch_args:?}"
         );
         assert_eq!(
             env_of(&fetch, RUSTC_ENV),
