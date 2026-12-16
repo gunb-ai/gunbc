@@ -19634,22 +19634,14 @@ Rc::new(InferResult {
                                             match infer_variant_constructor_call(texpr.occurrence_identity.clone(), func_name.clone(), call_args.clone(), span.clone(), crate::v1_std_core::node_name_span(texpr.clone()), scope.clone(), expected.clone()) {
     Some(ctor_result) => ctor_result.clone(),
     std::option::Option::None => {
-                                                let data_value_decl = match (*call_target.clone()).clone() {
+                                                let data_value_gate = match (*call_target.clone()).clone() {
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { binding: b, .. } => if local_binding_callably_admitted(b.clone(), scope.clone()) {
                                                     std::option::Option::None
                                                 } else {
-                                                    match b.resolved.type_annotation.clone() {
-    Some(_) => Some(Rc::new(BorrowedCensusDecl {
-    owner_module_path: scope.module_name.clone(),
-    node: b.resolved.clone(),
-})),
-    std::option::Option::None => std::option::Option::None,
-}
+                                                    Some(true)
                                                 },
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
-    _ => crate::v1_compiler_infer_lookup::census_data_item_decl(scope.type_env.clone(), func_name.clone()),
-};
-let data_value_gate = match data_value_decl.clone() {
+    _ => match crate::v1_compiler_infer_lookup::census_data_item_decl(scope.type_env.clone(), func_name.clone()) {
     Some(dvd) => {
                                                     let data_callable = data_declared_callability(scope.type_env.clone(), dvd.clone());
 match data_callable.clone() {
@@ -19658,6 +19650,7 @@ match data_callable.clone() {
 }
 },
     std::option::Option::None => std::option::Option::None,
+},
 };
 match data_value_gate.clone() {
     Some(_) => Rc::new(InferResult {
