@@ -155,10 +155,6 @@ fn ts_for_of(var_name: String, iterable: TsExpr, body: TsStmt) -> TsStmt {
   ForOf { var_name: var_name, iterable: iterable, body: body }
 }
 
-data try_statement_grounding_note: String = "ECMAScript TryStatement, in the shape this emitter can actually construct: a block, one binding catch parameter, one handler block. The optional finally clause and the parameter-less catch form are NOT admitted, because nothing constructs them and an arm nobody builds is an arm nobody has proven serializes.
-
-WHY IT LANDED: a constructor can throw. The Generic Sensor specification says so by name — constructing a sensor outside a secure context, or where the permissions policy forbids it, raises SecurityError, and there is no interrogable property that answers the question first. Without a catch the emitted probe would fault mid-handler and the page would keep displaying 'not yet run': an unanswered question standing where a REFUSAL was observed. That is the empty-observation narrow (gunbc.design_argument::fail_closed) at the exact seam this lane exists to keep honest, so the grammar grows one arm rather than the probe pretending the throw cannot happen."
-
 fn ts_try(body: TsStmt, catch_param: String, handler: TsStmt) -> TsStmt {
   Try { body: body, catch_param: catch_param, handler: handler }
 }
