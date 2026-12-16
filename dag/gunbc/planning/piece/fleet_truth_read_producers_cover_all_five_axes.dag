@@ -1,6 +1,6 @@
 module gunbc.planning.piece.fleet_truth_read_producers_cover_all_five_axes
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests }
+import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
 import gunbc.planning.piece.fleet_truth_per_host_read { fleet_truth_per_host_read }
 
 data fleet_truth_read_producers_cover_all_five_axes: Piece = Piece {
@@ -8,10 +8,14 @@ data fleet_truth_read_producers_cover_all_five_axes: Piece = Piece {
   name: "Each refused axis of the per-host read has a producer on the converge route",
   produces: [
     creates(module_path: "extdeps.pci.lspci"),
+    creates(module_path: "test.claim.fleet.five_axis_read_producers_witness"),
     changes(module_path: "gunbc.fleet.fleet_host_truth_observe", decl_name: "host_truth_observe_pci_refusal"),
     changes(module_path: "gunbc.fleet.fleet_host_truth_observe", decl_name: "host_truth_observe_unit_refusal"),
     changes(module_path: "gunbc.fleet.fleet_host_truth_observe", decl_name: "host_truth_observe_identity_refusal"),
   ],
   needs: [fleet_truth_per_host_read.id],
-  checks: [seed_tests(module_path: "test.claim.fleet.fleet_host_truth_observe_witness", anchor: "RED_a_host_with_no_readable_data_is_refused_not_admitted")],
+  checks: [
+    owed_tests(module_path: "test.claim.fleet.five_axis_read_producers_witness"),
+    seed_tests(module_path: "test.claim.fleet.fleet_host_truth_observe_witness", anchor: "RED_a_host_with_no_readable_data_is_refused_not_admitted"),
+  ],
 }

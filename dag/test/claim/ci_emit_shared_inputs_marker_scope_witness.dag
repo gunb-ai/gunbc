@@ -1,0 +1,54 @@
+module test.claim.ci_emit_shared_inputs_marker_scope_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module_at,
+  manifest_fixture,
+  row_with_emitted_text
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data marker_a_source: String = "module cis.marker_a\n\ntype Status = AlphaReady | BetaReady\n\ndata probe_a: Bool = true\n"
+data marker_b_source: String = "module cis.marker_b\n\ntype Status = GammaReady | DeltaReady\n\ndata probe_b: Bool = true\n"
+data no_marker_source: String = "module cis.no_marker\n\ntype Status { count: Int }\n\ndata probe_c: Bool = true\n"
+data entry_source: String = "module cis.entry\n\nimport cis.marker_a { probe_a }\nimport cis.marker_b { probe_b }\nimport cis.no_marker { probe_c }\n\nfn use_a() -> Bool { probe_a }\n\nfn use_b() -> Bool { probe_b }\n\nfn use_c() -> Bool { probe_c }\n"
+
+fn shared_spelling_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("cis/marker_a.dag", marker_a_source),
+      inline_fixture_module_at("cis/marker_b.dag", marker_b_source),
+      inline_fixture_module_at("cis/no_marker.dag", no_marker_source),
+      inline_fixture_module_at("cis/entry.dag", entry_source)
+    ],
+    "cis/entry.dag"
+  )
+}
+
+test data module_a_carries_only_its_own_markers: CompileFixtureRow =
+  row_with_emitted_text(
+    shared_spelling_manifest(),
+    "src/cis_marker_a.rs",
+    ["pub struct AlphaReady;", "pub struct BetaReady;"],
+    ["pub struct GammaReady;", "pub struct DeltaReady;"]
+  )
+
+test data module_b_carries_only_its_own_markers: CompileFixtureRow =
+  row_with_emitted_text(
+    shared_spelling_manifest(),
+    "src/cis_marker_b.rs",
+    ["pub struct GammaReady;", "pub struct DeltaReady;"],
+    ["pub struct AlphaReady;", "pub struct BetaReady;"]
+  )
+
+test data no_marker_module_carries_no_marker_from_any_sibling: CompileFixtureRow =
+  row_with_emitted_text(
+    shared_spelling_manifest(),
+    "src/cis_no_marker.rs",
+    ["pub struct Status"],
+    ["pub struct AlphaReady;", "pub struct BetaReady;", "pub struct GammaReady;", "pub struct DeltaReady;"]
+  )
