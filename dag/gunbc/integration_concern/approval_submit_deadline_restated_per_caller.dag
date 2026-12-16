@@ -1,8 +1,11 @@
 module gunbc.integration_concern.approval_submit_deadline_restated_per_caller
 
+import std.types { CommitSha }
+import std.optional { Absent }
 import std.algebra { FreeSemigroup }
+import gunbc.guarantee_stall { climbs_when }
 import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, SuspectedFork, approval_submit_deadline_restated_per_caller_authorities }
+import gunbc.integration_concern { CitesDeclaration, CitesHistorical, ConcernSighting, ExistingHome, HistoricalDeclaration, IntegrationConcern, PreservedObligation, SuspectedFork, Triaged, approval_submit_deadline_restated_per_caller_authorities }
 
 data approval_submit_deadline_restated_per_caller: IntegrationConcern = IntegrationConcern {
   identity: "approval_submit_deadline_restated_per_caller",
@@ -18,6 +21,7 @@ data approval_submit_deadline_restated_per_caller: IntegrationConcern = Integrat
       decl_ref(module_path: "gunbc.auth.approved_gcp_access", decl_name: "approved_gcp_file_request"),
       decl_ref(module_path: "gunbc.auth.branch_run_grant", decl_name: "branch_run_grant_request_wet"),
       decl_ref(module_path: "gunbc.fleet.printer_operator_approval", decl_name: "approve_and_print"),
+      decl_ref(module_path: "gunbc.tailscale_tailnet_converge_run", decl_name: "tailnet_file_and_wait"),
     ],
   },
   question: "Is the 30 s submit_timeout every caller passes to approval_file_stored_request one decision -- how long any caller waits for the approval broker to accept a submission -- or several? It is 30 s at six sites: three per-module rows and three inline literals (a seventh, the printer hold release, was deleted on 2026-11-09). Equal values are a reason to ask, not a finding: if the broker's admission latency changed, would all six change together? If so the decision gets one owner, and callers may still pass it explicitly, including a tighter remaining budget.",
@@ -31,6 +35,26 @@ data approval_submit_deadline_restated_per_caller: IntegrationConcern = Integrat
       account: "Found while writing the DESIGN worked example on durations: git grep for submit_timeout at this revision lists the seven sites named above, every one second(count: 30).",
     },
     tail: [],
+    },
+    ConcernSighting {
+      revision: "9eed5bd94d8b3d8c2417522f3e52f2aff01735b7",
+      evidence: FreeSemigroup {
+        head: CitesHistorical { declaration: HistoricalDeclaration { at: "9eed5bd94d8b3d8c2417522f3e52f2aff01735b7" as CommitSha, module_path: "gunbc.tailscale_tailnet_converge_run", decl_name: "tailnet_approval_submit_timeout" } },
+        tail: [CitesDeclaration { declaration: decl_ref(module_path: "gunbc.tailscale_tailnet_converge_run", decl_name: "tailnet_file_and_wait") }],
+      },
+      account: "git grep for submit_timeout at this revision lists a seventh live site the original sighting did not have: the tailnet converger's tailnet_approval_submit_timeout row, added at this revision by #17592. It is second(count: 30) and passes to the same approval_file_stored_request, so it joined the family; the count in the question above is the count at 8d22701ad6ca.",
+    },
+    tail: [],
   },
-  disposition: Open,
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_submit_timeout") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request"),
+        control: Absent,
+        statement: "callers keep the submit_timeout parameter, so a caller that gains a reason of its own -- a tighter remaining budget, a slower broker of its own -- passes its own Second instead of the shared row. The consolidation removes the restatement of one number at seven callers, not the caller's ability to disagree with it.",
+      },
+    ],
+    next: climbs_when(capability: "two records. First, the Integrated record itself on main, at the squash sha of the consolidation that moved the deadline to gunbc.auth.approval_gate::approval_submit_timeout, with the four per-module rows superseded at 0cd98f3e2490fb96c9baaca134e38361a6886144. Second, the deadline stops being expressible as zero and stops crossing into the transport unvalidated: Second is Nat-counted, so second(count: 0) is writable and reaches curl as --max-time 0, which curl reads as no timeout at all, and PostJsonFromFile takes max_seconds as a NonEmptyStr with no range -- unit, range and transport sentinel are three obligations of their own"),
+  },
 }
