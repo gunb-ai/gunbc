@@ -34,10 +34,11 @@ use crate::std_termination::ProportionalDivisor::{DivideByTwo, StrictlyLarger};
 pub use crate::std_termination::{PositiveDescentAmount, ProportionalDivisor};
 pub use crate::std_types::SourceSpan;
 use crate::v1_compiler_artifact::RenderTarget::Dag;
+use crate::v1_compiler_artifact::RustEmitOutputForm::{StandaloneAssembly, WorkspaceFinalFiles};
 use crate::v1_compiler_artifact::RustModuleRenderSelection::RenderEveryModule;
 pub use crate::v1_compiler_artifact::{
     default_artifact_plan, selected_artifact_plan, Artifact, ArtifactPlan, RenderTarget,
-    RustModuleRenderSelection,
+    RustEmitOutputForm, RustModuleRenderSelection,
 };
 pub use crate::v1_compiler_complexity::{
     build_complexity_report, empty_complexity_report, ComplexityReport, ComplexityViolation,
@@ -1039,6 +1040,7 @@ pub fn emit_artifact(
                     typed.clone(),
                     artifact.module_selection.clone(),
                     partition_rows,
+                    artifact.output_form.clone(),
                 )
             }
             crate::v1_compiler_artifact::RenderTarget::Python => {
@@ -3525,6 +3527,7 @@ pub fn compile_sources_selected(
         target,
         selection,
         partition_rows,
+        RustEmitOutputForm::StandaloneAssembly,
     )
 }
 
@@ -3740,6 +3743,21 @@ pub fn emit_resolved_for_target(
         target,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
         generated_partition_crate_rows(),
+        RustEmitOutputForm::StandaloneAssembly,
+    )
+}
+
+pub fn emit_resolved_for_target_in_output_form(
+    resolved: Rc<ResolvedPipelineResult>,
+    target: RenderTarget,
+    output_form: RustEmitOutputForm,
+) -> Rc<PipelineResult> {
+    emit_resolved_for_target_selected(
+        resolved,
+        target,
+        Rc::new(RustModuleRenderSelection::RenderEveryModule),
+        generated_partition_crate_rows(),
+        output_form,
     )
 }
 
@@ -3748,6 +3766,7 @@ pub fn emit_resolved_for_target_selected(
     target: RenderTarget,
     selection: Rc<RustModuleRenderSelection>,
     partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    output_form: RustEmitOutputForm,
 ) -> Rc<PipelineResult> {
     match emittable_graph(resolved.clone()) {
         std::option::Option::None => Rc::new(PipelineResult {
@@ -3775,6 +3794,7 @@ pub fn emit_resolved_for_target_selected(
                 }),
                 target,
                 selection,
+                output_form,
             );
             let _ = v1_rt::trace_mark("compile.emit.begin".to_string());
             let emit_result = emit_from_artifact_plan_with_partition_rows(

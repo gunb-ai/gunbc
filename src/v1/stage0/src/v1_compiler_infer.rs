@@ -209,7 +209,6 @@ pub use crate::v1_compiler_infer_access::{
     check_index_access_node, check_slice_access_node, AccessCheckResultNode,
 };
 pub use crate::v1_compiler_infer_cycle::detect_type_cycles_kahn;
-pub use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling;
 use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::*;
 use crate::v1_compiler_infer_emit_info::TypeRepr::{EnumRepr, StructRepr};
 use crate::v1_compiler_infer_emit_info::TypeSummaryLookup::{
@@ -225,6 +224,7 @@ pub use crate::v1_compiler_infer_emit_info::{
     EmitGraphInfo, EmitInfoBuildState, TypeRepr, TypeSummary, TypeSummaryIndex, TypeSummaryLookup,
     TypeSummaryQuestion,
 };
+pub use crate::v1_compiler_infer_emit_info::{DataVariantWireSpelling, FnCallForwarding};
 pub use crate::v1_compiler_infer_env::empty_type_env;
 use crate::v1_compiler_infer_env::GlobalBareLookupState::{
     GlobalBareAmbiguousBinding, GlobalBareUniqueBinding,
@@ -441,6 +441,8 @@ use crate::v1_std_core::MethodSemantics::{
 use crate::v1_std_core::ParsedModuleItemKind::{
     ModuleItemDataValue, ModuleItemFunction, ModuleItemTypeDeclaration, NotAModuleItem,
 };
+pub use crate::v1_std_core::SelectedCalleeKind;
+use crate::v1_std_core::SelectedCalleeKind::*;
 use crate::v1_std_core::ServiceConfigField::{
     SvcAuth, SvcAuthInput, SvcAuthSource, SvcEndpoint, SvcRateLimit,
 };
@@ -19666,6 +19668,10 @@ match data_value_gate.clone() {
     typed: semantic_expr_error_node(v1_rt::concat(v1_rt::concat("non-callable data value applied: '".to_string(), func_name.clone()), "'".to_string()), span.clone()),
     emissions: infer_emissions_concat(arg_emissions.clone(), infer_emissions_of_diagnostics(Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::NonCallableDataValueApplied {
     name: func_name.clone(),
+    selected_kind: match (*call_target.clone()).clone() {
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => SelectedCalleeKind::LocalBinding,
+    _ => SelectedCalleeKind::ModuleData,
+},
     span: span.clone(),
 }), scope.module_name.clone())]))),
 }),
@@ -45405,6 +45411,7 @@ pub fn emit_graph_info_build_state(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<Emit
                 ),
             fn_decl_items: v1_rt::rc_empty_map::<String, Rc<Node>>(),
             fn_decl_identity_items: v1_rt::rc_empty_map::<String, Rc<Node>>(),
+            fn_decl_leaf_identity: v1_rt::rc_empty_map::<String, String>(),
             structural_alias_fn_surface_names: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
             structural_alias_direct_fn_names: v1_rt::rc_empty_set::<String>(),
         });
@@ -45445,6 +45452,7 @@ pub fn emit_graph_info_build_state(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<Emit
             type_decl_items: built_raw.type_decl_items.clone(),
             fn_decl_items: built_raw.fn_decl_items.clone(),
             fn_decl_identity_items: built_raw.fn_decl_identity_items.clone(),
+            fn_decl_leaf_identity: built_raw.fn_decl_leaf_identity.clone(),
             structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names.clone(),
             structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names.clone(),
         })
@@ -45476,8 +45484,11 @@ pub fn build_value_ref_graph_info(
             data_variant_wire_spellings: base.data_variant_wire_spellings.clone(),
             fn_decl_items: base.fn_decl_items.clone(),
             fn_decl_identity_items: base.fn_decl_identity_items.clone(),
+            fn_decl_leaf_identity: base.fn_decl_leaf_identity.clone(),
             fn_map_key_bounds: base.fn_map_key_bounds.clone(),
             fn_equality_bounds: base.fn_equality_bounds.clone(),
+            fn_call_forwarding: v1_rt::rc_empty_map::<String, Rc<FnCallForwarding>>(),
+            fn_call_forwarding_sites: Rc::new(vec![]),
             recursive_type_set: base.recursive_type_set.clone(),
             fielded_variants: base.fielded_variants.clone(),
             positional_payload_variants: base.positional_payload_variants.clone(),
@@ -45558,8 +45569,11 @@ pub fn build_emit_graph_info(
             ),
             fn_decl_items: built.fn_decl_items.clone(),
             fn_decl_identity_items: built.fn_decl_identity_items.clone(),
+            fn_decl_leaf_identity: built.fn_decl_leaf_identity.clone(),
             fn_map_key_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
             fn_equality_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+            fn_call_forwarding: v1_rt::rc_empty_map::<String, Rc<FnCallForwarding>>(),
+            fn_call_forwarding_sites: Rc::new(vec![]),
             recursive_type_set: all_recursive.clone(),
             fielded_variants: variant_shapes.fielded.clone(),
             positional_payload_variants: variant_shapes.positional_payload.clone(),

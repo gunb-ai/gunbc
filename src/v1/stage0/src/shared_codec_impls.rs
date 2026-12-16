@@ -637,9 +637,14 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
                 receiver_type.encode(enc);
                 span.encode(enc);
             }
-            Self::NonCallableDataValueApplied { name, span } => {
+            Self::NonCallableDataValueApplied {
+                name,
+                selected_kind,
+                span,
+            } => {
                 enc.byte(14);
                 name.encode(enc);
+                selected_kind.encode(enc);
                 span.encode(enc);
             }
             Self::MethodExistenceUndecided {
@@ -1397,6 +1402,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CompilerDiagnostic
             }),
             14 => Ok(Self::NonCallableDataValueApplied {
                 name: crate::shared_codec::SharedCodec::decode(dec)?,
+                selected_kind: crate::shared_codec::SharedCodec::decode(dec)?,
                 span: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
             15 => Ok(Self::MethodExistenceUndecided {
@@ -3721,6 +3727,32 @@ impl crate::shared_codec::SharedCodec for crate::std_occurrence_identity::Scoped
             scope: crate::shared_codec::SharedCodec::decode(dec)?,
             occurrence: crate::shared_codec::SharedCodec::decode(dec)?,
         })
+    }
+}
+
+impl crate::shared_codec::SharedCodec for crate::v1_std_core::SelectedCalleeKind {
+    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
+        match self {
+            Self::ModuleData => {
+                enc.byte(0);
+            }
+            Self::LocalBinding => {
+                enc.byte(1);
+            }
+        }
+    }
+    fn decode(
+        dec: &mut crate::shared_codec::Decoder<'_>,
+    ) -> Result<Self, crate::shared_codec::DecodeError> {
+        match dec.tag(2, "crate::v1_std_core::SelectedCalleeKind")? {
+            0 => Ok(Self::ModuleData),
+            1 => Ok(Self::LocalBinding),
+            t => Err(crate::shared_codec::DecodeError::UnknownTag {
+                at: 0,
+                tag: t,
+                decoding: "crate::v1_std_core::SelectedCalleeKind",
+            }),
+        }
     }
 }
 
