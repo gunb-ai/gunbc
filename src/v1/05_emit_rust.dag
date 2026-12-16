@@ -4661,11 +4661,11 @@ fn signature_type_reference_occurrences(item: Node, source_indices: Map<String, 
   if item.module_item_kind != ModuleItemFunction { [] } else {
     concat(function_value_params(params: item.params) |> map(p => param_node_type_expr(n: p)), [resolved_type(n: item)])
       |> flat_map(t => signature_type_reference_nodes(n: t, source_indices: source_indices))
-      |> filter(n => n.span.file == item.span.file)
+      |> filter(n => n.span.file == item.span.file && n.connective == NoConnective && n.children |> count == 0)
       |> flat_map(n => match n.ident_span {
         Present { value: sp } =>
           let nm = authored_name_at(source_indices: source_indices, node: n)
-          if nm == "" || string_contains(s: nm, pattern: ".") { [] } else { [reference_derived_name_occurrence(name: nm, span: sp)] }
+          if nm == "" || string_contains(s: nm, pattern: ".") || sp.file != item.span.file || sp.end <= sp.start { [] } else { [reference_derived_name_occurrence(name: nm, span: sp)] }
         Absent => []
       })
   }
