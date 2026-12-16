@@ -529,7 +529,8 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
         let sited = &entry[refusal_span.start as usize..refusal_span.end as usize];
         assert_eq!(
             sited, "Leaf",
-            "{label}: the sited span must be exactly the bare spelling, not a wider node and not the module head: {message}"
+            "{label}: the sited span must be exactly the bare spelling, not a wider node and not the module head; sited span was (file {:?}, start {}, end {}) -> {:?}: {}",
+            refusal_span.file, refusal_span.start, refusal_span.end, sited, message
         );
         assert!(
             sites.contains(&(line, col)),
