@@ -25,6 +25,7 @@ import v2.cli.reference_check {
   shared_input_member_cause,
   shared_input_phase_count,
   shared_input_retained_inputs,
+  check_references,
   check_references_front_end,
   reference_walk_state,
   ReferenceWalk,
@@ -396,6 +397,20 @@ fn siv_ret_peak_census_phase_tag_count() -> Int {
   }
 }
 
+fn siv_ret_peak_read_events() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => shared_input_census_phase_tag_count(view: w.view, allowed: ["read"])
+  }
+}
+
+fn siv_ret_peak_tokenize_events() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => shared_input_census_phase_tag_count(view: w.view, allowed: ["tokenize"])
+  }
+}
+
 fn siv_ret_members() -> Int {
   match siv_ret_walk() {
     Absent => -1
@@ -407,6 +422,8 @@ test fn candidates_are_retained_at_peak_and_non_candidates_are_dropped_during_th
   siv_ret_members() == 6
     && siv_ret_peak_lexes() == 3
     && siv_ret_peak_sources() == 3
+    && siv_ret_peak_read_events() == 6
+    && siv_ret_peak_tokenize_events() == 3
     && siv_ret_peak_lex_present(name: siv_ret_caller)
     && siv_ret_peak_lex_present(name: siv_ret_extra_a)
     && siv_ret_peak_lex_present(name: siv_ret_extra_b)
@@ -441,4 +458,14 @@ test fn an_unread_cited_module_carries_the_readers_cause_in_the_production_repor
   string_contains(s: text, pattern: "cited module not read:")
     && string_contains(s: text, pattern: "gunbc.siv_unread_missing")
     && string_contains(s: text, pattern: "is absent")
+}
+
+data reg_root: String = "fixtures/shared_input_view_candidate_regression/dag"
+
+fn reg_report_text() -> String {
+  check_references(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: reg_root }, tail: Empty }).text
+}
+
+test fn a_misspelled_run_step_target_behind_an_unrelated_hash_string_is_reported() -> Bool {
+  string_contains(s: reg_report_text(), pattern: "gunbc.regression_never_declared_home")
 }
