@@ -251,9 +251,6 @@ data reference_derived_edge_source_disposition: Disposition = Scaffold {
   }
 }
 
-
-
-
 fn module_declaration_facts_via_read(module_name: String) -> List<ModuleDeclarationFact> {
   fold_list(
     xs: module_declaration_readings(module_names: list_snoc_item(xs: [], item: module_name)),
@@ -298,7 +295,6 @@ fn dependency_resolution_facts_accounted_live(
     exclude_substrings: exclude_substrings
   )
 }
-
 
 fn dependency_edges_from_import_facts(edges: List<ImportResolutionFact>) -> List<ModuleDependencyEdge> {
   list_reverse(xs: fold_list(
@@ -647,14 +643,6 @@ fn load_reference_derived_pool(
   )
 }
 
-// READABILITY IS A PROPERTY OF THIS ROOT, NOT OF ITS PATH. The fold reports the root it is
-// handed as unreadable exactly when qualified_name_from_module_node rejects it -- the same
-// per-root predicate the pool builder applies to every located root. Consulting a
-// path-keyed pool map instead (qn_by_path) loses that per-root fidelity on duplicate input
-// paths: a readable root followed by a headerless root at one path keeps qn_by_path[path]
-// present, and the headerless item would then be folded as readable (0) where the deleted
-// collector walk counted it (1). Testing the root itself preserves the old behaviour in both
-// orders without re-introducing either dead per-importer walk.
 fn sites_for_reference_edge_fold(
   pool: ReferenceDerivedPool,
   path: String,
@@ -1735,9 +1723,6 @@ fn keyed_import_find_row(rows: List<List<String>>, path: String) -> Optional<Lis
   }
 }
 
-
-
-
 type KeyedImportClosureState {
   reached: FreeMonoid<String>
   visited: FreeMonoid<String>
@@ -2023,6 +2008,5 @@ data construction_justification: ConstructionJustification = ConstructionJustifi
 data reference_derived_edge_source_dissolve_on: DissolutionCondition = unbound_dissolution(description: "NAMESPACE-XL STAGE XL-6 swaps dependency_resolution_facts_live onto this producer; until then the live edge source stays the import/reference union and this body stays the unused swap target")
 
 data reference_derived_parse_tree_site_oracle_frontier: DissolutionCondition = unbound_dissolution(description: "The PARSE-tree site oracle (v2.test.claim.reference_derived_graph_call_arg_tree ca_parse_site_count) reports no site for a qualified spelling in TYPE position or as a BODY VALUE outside a call, while the production route over the normalized tree now derives the edge for both (positive controls: type_position_only_is_present_in_normalized_tree_holds, body_value_outside_call_is_present_in_normalized_tree_holds, flipped 2026-09-19 when gunbc#11574 Named type and data declarations at the graft). The same holds for a qualified spelling as a CALL ARGUMENT (positive controls call_argument_only_reference_is_present_in_normalized_tree_holds and v2.test.claim.reference_derived_graph_production_ingest production_route_call_argument_reference_yields_edge_holds, flipped 2026-10-01 once call-argument values lowered whole with their named labels conserved; the retired reference_derived_call_contents_frontier carried this row until then). Instruments still green on the absence: type_position_only_is_missing_from_parse_tree_today_holds, body_value_outside_call_is_missing_from_parse_tree_today_holds, call_argument_only_reference_is_missing_from_parse_tree_today_holds. Why the parse-only oracle misses those spellings is UNMEASURED (gunbc.design_argument::epistemic_humility: a read obligation, not a fact): the discriminator is walking ca_parse_site_count and the production collector over the same fixture and naming the first node at which they diverge. Closes when that walk lands and the parse-tree rows either flip or are retired with the oracle.")
-
 
 data reference_derived_bare_field_type_frontier: DissolutionCondition = unbound_dissolution(description: "Bare field type spelling survives residual reconstruct (not a silent drop). Named skip of field_decl_block type_decl is gunbc.recurring_failure_mode.type_decl_field_decl_block_not_named_at_graft. Instruments: v2.test.claim.reference_derived_graph_production_ingest production_route_bare_field_type_site_is_present_holds, production_tree_field_fixture_wrapper_name_survives_today_holds, production_tree_field_fixture_field_name_survives_today_holds, production_tree_field_fixture_field_type_survives_today_holds. Positive controls: production_route_bare_param_type_in_field_fixture_is_present_holds, production_tree_field_fixture_param_type_atom_is_present_holds, production_route_bare_local_type_position_site_is_present_holds.")
