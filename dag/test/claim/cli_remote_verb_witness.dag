@@ -56,6 +56,24 @@ test fn the_remote_binding_supplies_the_entry_parameters_by_name() -> Bool {
     && b.receipt.path == ".gunbc-remote-receipts"
 }
 
+fn bootstrap_origin_of(verb: String) -> List<CliBootstrapSourceOrigin> {
+  gunbc_cli_subcommands()
+    |> filter(sub => sub.verb == verb)
+    |> flat_map(sub => match sub.realization {
+      CliInvokesBootstrapDagOperation { binding: b } => [b.source_origin]
+      CliInvokesBoundTargetProducer => []
+      CliDelegatesToHostFn { symbol: _ } => []
+      CliRetainedHostKernel => []
+      CliRefusesUnwired { successor: _ } => []
+      CliKnownOperationNoRealization { operation: _ } => []
+    })
+}
+
+test fn the_remote_client_runs_from_the_running_binarys_sources_while_build_runs_from_the_callers() -> Bool {
+  bootstrap_origin_of(verb: "remote") == [RunningBinarySources {}]
+    && bootstrap_origin_of(verb: "build") == [CallerWorktreeSources {}]
+}
+
 fn operand_doc(verb: String, field: String) -> String {
   join(gunbc_cli_subcommands() |> filter(sub => sub.verb == verb) |> flat_map(sub => sub.operands) |> filter(o => o.field == field) |> flat_map(o => o.doc), " ")
 }

@@ -124,6 +124,9 @@ import gunbc.cli_dispatch_surface {
   CliArmRealization,
   BootstrapSuccessorOperation,
   CliBootstrapDagOperationBinding,
+  CliBootstrapSourceOrigin,
+  CallerWorktreeSources,
+  RunningBinarySources,
   CliDelegatesToHostFn,
   CliInvokesBootstrapDagOperation,
   CliInvokesBoundTargetProducer,
@@ -20984,8 +20987,16 @@ fn cli_option_rust_type(opt: CliOptionRow) -> String {
   }
 }
 
+fn bootstrap_dag_operation_launcher(origin: CliBootstrapSourceOrigin) -> String {
+  match origin {
+    CallerWorktreeSources {} => "run_bootstrap_dag_operation"
+    RunningBinarySources {} => "run_bootstrap_dag_operation_from_running_binary"
+  }
+}
+
 fn emit_bootstrap_dag_operation_match_arm(sub: CliSubcommandRow, binding: CliBootstrapDagOperationBinding, crate_name: String) -> String {
   let operation = admitted_bootstrap_operation_declaration(identity: binding.operation)
+  let launcher = bootstrap_dag_operation_launcher(origin: binding.source_origin)
   let fields = modeled_subcommand_bound_fields(sub: sub)
   let binds = fields |> join(separator: ", ")
   let roots = binding.source_roots |> map(root => concat("\"", root, "\".to_string()")) |> join(separator: ", ")
@@ -20999,7 +21010,7 @@ fn emit_bootstrap_dag_operation_match_arm(sub: CliSubcommandRow, binding: CliBoo
       "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");"
     } else { concat(
       "(Commands::", sub.variant, " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n",
-      "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::cli_run::run_bootstrap_dag_operation(\n",
+      "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::cli_run::", launcher, "(\n",
       "            &[", roots, "],\n",
       "            &crate::cli_run::bootstrap_declaration_entry(\"", operation.module_path, "\"),\n",
       "            \"", operation.module_path, "\",\n",

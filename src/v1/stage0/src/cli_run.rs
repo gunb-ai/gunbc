@@ -2269,6 +2269,9 @@ pub enum WorkspaceRootBasis {
     /// The spawning unit named it through `GUNBC_WORKSPACE_ROOT`: a release locus, which is not a
     /// checkout, so neither rule above is consulted and a locus that is not one refuses.
     Spawned,
+    /// A bootstrap operation whose sources are the running binary's bound it to the slice exported
+    /// for its resolve (`bind_process_workspace_root_to_binary_slice`); no other rule is consulted.
+    BinarySourceSlice,
 }
 
 impl WorkspaceRootBasis {
@@ -2277,6 +2280,7 @@ impl WorkspaceRootBasis {
             WorkspaceRootBasis::Declared => "declared",
             WorkspaceRootBasis::Discovered => "discovered",
             WorkspaceRootBasis::Spawned => "spawned",
+            WorkspaceRootBasis::BinarySourceSlice => "binary-slice",
         }
     }
 }
@@ -2336,6 +2340,35 @@ pub fn bind_process_workspace_root(
     let _ = PROCESS_WORKSPACE_ROOT.set((root.clone(), basis));
     bind_checkout_root(root.clone());
     Ok((root, basis))
+}
+
+/// Bind the process workspace root to the slice exported for a resolve of the running binary's own
+/// sources (`load_entry_from_binary_slice`). Every module the resolve reads is keyed relative to this
+/// root, so the slice's keys are the checkout's own spellings (`dag/...`, `src/v2/...`) and the stored
+/// program names no temporary path. REFUSES when either root cell was already bound to another
+/// directory: a process that has keyed anything against one root cannot resolve against another.
+pub(crate) fn bind_process_workspace_root_to_binary_slice(
+    slice_root: &Path,
+    source_roots: &[String],
+) -> Result<(), String> {
+    source_roots_admitted_under(slice_root, source_roots)?;
+    let _ = PROCESS_WORKSPACE_ROOT.set((
+        slice_root.to_path_buf(),
+        WorkspaceRootBasis::BinarySourceSlice,
+    ));
+    bind_checkout_root(slice_root.to_path_buf());
+    let process_bound = PROCESS_WORKSPACE_ROOT.get().map(|(root, _)| root.as_path());
+    let checkout_bound = CHECKOUT_ROOT.get().map(PathBuf::as_path);
+    if process_bound != Some(slice_root) || checkout_bound != Some(slice_root) {
+        return Err(format!(
+            "the workspace root was already bound ({} / {}) before the running binary's source \
+             slice at {} could be bound; nothing was resolved",
+            process_bound.map_or("unbound".to_string(), |p| p.display().to_string()),
+            checkout_bound.map_or("unbound".to_string(), |p| p.display().to_string()),
+            slice_root.display()
+        ));
+    }
+    Ok(())
 }
 
 /// The discovery half of [`resolve_process_workspace_root`], without the panic, so the boundary
@@ -14528,37 +14561,15 @@ pub fn load_entry_for_functions(
                     scope.scope,
                     resolved_program_store::program_path(root, &key).display()
                 );
-                eprintln!(
-                    "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
-                );
-                // TWO PHASES, TIMED FROM THE TOP. `stored_program_lookup` runs from `resolve_started`
-                // -- the same origin the miss path's inclusive resolve row is measured from -- so it
-                // carries everything the reuse actually paid to find its product: the scope fold, the
-                // read-set check (which RE-READS every file the recorded resolve read, recomputing
-                // each content digest), and the read and decode of the stored product itself.
-                // `stored_program_load` then covers handing that graph to the evaluator. Neither
-                // borrows a resolve name, and no zeroed closure_* row stands in for work that did not
-                // happen; the two names a claim reads for "it resolved anyway" stay absent by
-                // construction, which is the fact the receipt is asked to show.
-                let lookup_inclusive = resolve_started.elapsed();
-                let load_started = std::time::Instant::now();
-                let closure_files = record.source_indices.len();
-                let ctx =
-                    make_eval_context(record.graph.as_ref(), record.source_indices, execution_mode);
-                report_reuse_pre_entry_phases(
-                    lookup_inclusive,
-                    load_started.elapsed(),
+                return Ok(load_stored_program(
+                    record,
+                    resolve_started,
                     source_roots,
-                    Some(closure_files),
-                );
-                return Ok((record.graph, ctx));
+                    execution_mode,
+                ));
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
-                return Err(LoadEntryRefusal::Store(format!(
-                    "refusing the stored entry {}: {cause}. Nothing was resolved and the entry was \
-                     not rewritten; remove that file to let the next run resolve and store again",
-                    entry.display()
-                )));
+                return Err(stored_entry_refusal(&entry, &cause));
             }
             resolved_program_store::Lookup::Denied(mismatch) => {
                 return Err(LoadEntryRefusal::WrongAccount(mismatch));
@@ -14590,37 +14601,275 @@ pub fn load_entry_for_functions(
     // published create-new, then its manifest, then the family budget is held. A commit that cannot
     // complete is named and the run proceeds -- the run resolved correctly.
     if let Some((root, scope)) = store_slot.as_ref() {
-        match resolved_program_store::commit(
+        report_store_commit(
             root,
-            &workspace_root,
-            scope,
-            recorded,
-            &graph,
-            &source_indices,
-        ) {
-            resolved_program_store::Commit::Stored {
-                key,
-                bytes,
-                facts,
-                evicted,
-            } => eprintln!(
-                "[resolved-program] committed entry key={key} bytes={bytes} read_set_facts={facts} \
-                 evicted={evicted} path={}",
-                resolved_program_store::program_path(root, &key).display()
+            resolved_program_store::commit(
+                root,
+                &workspace_root,
+                scope,
+                recorded,
+                &graph,
+                &source_indices,
             ),
-            resolved_program_store::Commit::Occupied { key } => eprintln!(
-                "[resolved-program] entry key={key} published by another writer; its entry stands"
-            ),
-            resolved_program_store::Commit::Refused { cause } => eprintln!(
-                "[resolved-program] commit refused: {cause}; the run proceeds with its own resolve"
-            ),
-            resolved_program_store::Commit::Denied(mismatch) => eprintln!(
-                "[resolved-program] commit refused: {mismatch}; the run proceeds with its own resolve"
-            ),
-        }
+            "",
+        );
     }
     let ctx = make_eval_context(graph.as_ref(), source_indices, execution_mode);
     Ok((graph, ctx))
+}
+
+/// The running binary's source slice, read from the object store of the checkout the process runs in
+/// (its working directory, which is also the checkout the operation acts on). Prints one
+/// `[client-source]` line naming the revision and the trees, and says so when the binary was built
+/// beside uncommitted edits: those edits are not a revision, so they are not part of the slice, and
+/// the client runs from the commit they were made on.
+fn running_binary_source_slice(
+    build_identity: &str,
+    source_roots: &[String],
+) -> Result<(PathBuf, resolved_program_store::BinarySourceSlice), String> {
+    let repo = std::env::current_dir()
+        .map_err(|e| format!("the working directory could not be read: {e}"))?;
+    let revision = resolved_program_store::binary_source_revision(build_identity)?;
+    let slice = resolved_program_store::observe_binary_source_slice(&repo, revision, source_roots)?;
+    let trees = slice
+        .roots
+        .iter()
+        .map(|(root, tree)| format!("{root}={tree}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    eprintln!(
+        "[client-source] the running binary's sources: revision={} {trees} closure={}",
+        resolved_program_store::binary_source_object(&slice.revision),
+        slice.closure
+    );
+    if let resolved_program_store::BinarySourceRevision::CommitBuiltDirty { commit } =
+        &slice.revision
+    {
+        eprintln!(
+            "[client-source] the binary was built beside uncommitted edits ({build_identity}); they \
+             are not a revision, so the client runs from {commit}'s committed sources. To run an \
+             edited client, commit the edit and rebuild, or run its entry with `gunbc run`"
+        );
+    }
+    Ok((repo, slice))
+}
+
+/// THE REUSE ARM'S LOAD, shared by both loaders: hand a stored program to the evaluator and print the
+/// reuse receipt.
+///
+/// TWO PHASES, TIMED FROM THE TOP. `stored_program_lookup` runs from `resolve_started`
+/// -- the same origin the miss path's inclusive resolve row is measured from -- so it
+/// carries everything the reuse actually paid to find its product: the scope fold, the
+/// read-set check where the key needs one (a worktree scope RE-READS every file the recorded
+/// resolve read, recomputing each content digest; a binary slice reads its trees from the object
+/// store instead), and the read and decode of the stored product itself.
+/// `stored_program_load` then covers handing that graph to the evaluator. Neither
+/// borrows a resolve name, and no zeroed closure_* row stands in for work that did not
+/// happen; the two names a claim reads for "it resolved anyway" stay absent by
+/// construction, which is the fact the receipt is asked to show.
+fn load_stored_program(
+    record: resolved_program_store::ResolvedProgramRecord,
+    resolve_started: std::time::Instant,
+    source_roots: &[String],
+    execution_mode: v1_interpreter::ExecutionMode,
+) -> (
+    Rc<v1_compiler_compile::ResolvedGraph>,
+    v1_interpreter::InterpContext,
+) {
+    eprintln!("[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions");
+    let lookup_inclusive = resolve_started.elapsed();
+    let load_started = std::time::Instant::now();
+    let closure_files = record.source_indices.len();
+    let ctx = make_eval_context(record.graph.as_ref(), record.source_indices, execution_mode);
+    report_reuse_pre_entry_phases(
+        lookup_inclusive,
+        load_started.elapsed(),
+        source_roots,
+        Some(closure_files),
+    );
+    (record.graph, ctx)
+}
+
+/// A stored entry that cannot be read, verified or decoded: the run refuses and nothing is rewritten.
+fn stored_entry_refusal(entry: &Path, cause: &str) -> LoadEntryRefusal {
+    LoadEntryRefusal::Store(format!(
+        "refusing the stored entry {}: {cause}. Nothing was resolved and the entry was not \
+         rewritten; remove that file to let the next run resolve and store again",
+        entry.display()
+    ))
+}
+
+/// Print a miss path's commit. A commit that cannot complete is named and the run proceeds: the run
+/// resolved correctly. `origin` is appended to the committed line.
+fn report_store_commit(root: &Path, commit: resolved_program_store::Commit, origin: &str) {
+    match commit {
+        resolved_program_store::Commit::Stored {
+            key,
+            bytes,
+            facts,
+            evicted,
+        } => eprintln!(
+            "[resolved-program] committed entry key={key} bytes={bytes} read_set_facts={facts} \
+             evicted={evicted}{origin} path={}",
+            resolved_program_store::program_path(root, &key).display()
+        ),
+        resolved_program_store::Commit::Occupied { key } => eprintln!(
+            "[resolved-program] entry key={key} published by another writer; its entry stands"
+        ),
+        resolved_program_store::Commit::Refused { cause } => eprintln!(
+            "[resolved-program] commit refused: {cause}; the run proceeds with its own resolve"
+        ),
+        resolved_program_store::Commit::Denied(mismatch) => eprintln!(
+            "[resolved-program] commit refused: {mismatch}; the run proceeds with its own resolve"
+        ),
+    }
+}
+
+/// THE RUNNING BINARY'S OWN PROGRAM, RESOLVED FROM ITS SOURCE SLICE (gunbc.cli_dispatch_surface
+/// `RunningBinarySources`). The same resolve and the same store as [`load_entry_for_functions`], with
+/// the two facts the worktree supplied there supplied by the binary instead: the sources are the
+/// slice `observe_binary_source_slice` read at the binary's revision, and the program's key is
+/// completed by that slice before any resolve (`resolved_program_store::lookup_addressed`), so a hit
+/// loads with no source tree on disk and no read set re-observed. A miss exports the slice, binds the
+/// workspace root to it, resolves, commits the program under the slice's address, and removes the
+/// export before evaluation: evaluation reads the program, never the files it was resolved from,
+/// which the hit arm shows by having none. The caller's worktree is untouched: it stays the process's
+/// working directory, which is where the operation finds the payload it sends.
+fn load_entry_from_binary_slice(
+    repo: &Path,
+    slice: &resolved_program_store::BinarySourceSlice,
+    source_roots: &[String],
+    entry_file: &str,
+    functions: &[String],
+    execution_mode: v1_interpreter::ExecutionMode,
+    resolved_program_store_root: Option<&Path>,
+) -> Result<
+    (
+        Rc<v1_compiler_compile::ResolvedGraph>,
+        v1_interpreter::InterpContext,
+    ),
+    LoadEntryRefusal,
+> {
+    let resolve_started = std::time::Instant::now();
+    let scope = resolved_program_store::binary_slice_scope(
+        crate::closure_identity::carried_compiler_identity(),
+        source_roots,
+        entry_file,
+        functions,
+    );
+    if let Some(root) = resolved_program_store_root {
+        match resolved_program_store::lookup_addressed(root, &scope, &slice.closure) {
+            resolved_program_store::Lookup::Hit {
+                record,
+                key,
+                closure,
+                ..
+            } => {
+                eprintln!(
+                    "[resolved-program] reuse key={key} compiler={} closure={closure} scope={} \
+                     origin=binary-slice path={}",
+                    scope.compiler,
+                    scope.scope,
+                    resolved_program_store::program_path(root, &key).display()
+                );
+                return Ok(load_stored_program(
+                    record,
+                    resolve_started,
+                    source_roots,
+                    execution_mode,
+                ));
+            }
+            resolved_program_store::Lookup::Corrupt { entry, cause } => {
+                return Err(stored_entry_refusal(&entry, &cause));
+            }
+            resolved_program_store::Lookup::Denied(mismatch) => {
+                return Err(LoadEntryRefusal::WrongAccount(mismatch));
+            }
+            resolved_program_store::Lookup::Miss => {
+                eprintln!(
+                    "[resolved-program] miss compiler={} scope={} closure={} origin=binary-slice \
+                     store={}",
+                    scope.compiler,
+                    scope.scope,
+                    slice.closure,
+                    root.display()
+                );
+                demand_acquire::read_set_collect_begin();
+            }
+        }
+    }
+    let exported =
+        resolved_program_store::export_binary_source_slice(repo, slice).map_err(|cause| {
+            LoadEntryRefusal::Resolve(format!(
+                "the running binary's source slice could not be exported: {cause}"
+            ))
+        })?;
+    let resolved = resolve_and_commit_binary_slice(
+        &exported,
+        slice,
+        &scope,
+        source_roots,
+        entry_file,
+        functions,
+        resolve_started,
+        resolved_program_store_root,
+    );
+    resolved_program_store::remove_exported_slice(&exported);
+    let (graph, source_indices) = resolved?;
+    let ctx = make_eval_context(graph.as_ref(), source_indices, execution_mode);
+    Ok((graph, ctx))
+}
+
+/// The miss arm of [`load_entry_from_binary_slice`] over an exported slice: bind the workspace root
+/// to it, resolve, report, and commit the program under the slice's address. Split out so the export
+/// is removed on every path out of it.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn resolve_and_commit_binary_slice(
+    exported: &Path,
+    slice: &resolved_program_store::BinarySourceSlice,
+    scope: &resolved_program_store::ProgramScope,
+    source_roots: &[String],
+    entry_file: &str,
+    functions: &[String],
+    resolve_started: std::time::Instant,
+    resolved_program_store_root: Option<&Path>,
+) -> Result<
+    (
+        Rc<v1_compiler_compile::ResolvedGraph>,
+        Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+    ),
+    LoadEntryRefusal,
+> {
+    bind_process_workspace_root_to_binary_slice(exported, source_roots)
+        .map_err(LoadEntryRefusal::Resolve)?;
+    let resolved = resolve_entry_graph_demand_acquired_scoped(source_roots, entry_file, functions);
+    let recorded = if resolved_program_store_root.is_some() {
+        demand_acquire::read_set_collect_take()
+    } else {
+        None
+    };
+    report_pre_entry_phases(
+        resolve_started.elapsed(),
+        source_roots,
+        resolved.as_ref().ok().map(|(_, si)| si.len()),
+    );
+    let (graph, source_indices) = resolved.map_err(LoadEntryRefusal::Resolve)?;
+    if let Some(root) = resolved_program_store_root {
+        report_store_commit(
+            root,
+            resolved_program_store::commit_addressed(
+                root,
+                exported,
+                scope,
+                slice,
+                recorded,
+                &graph,
+                &source_indices,
+            ),
+            " origin=binary-slice",
+        );
+    }
+    Ok((graph, source_indices))
 }
 
 /// Why a named function loaded by [`load_entry_for_functions`] produced no value. Three causes,
@@ -14793,6 +15042,63 @@ pub fn run_bootstrap_dag_operation(
     entry_path: &str,
     declaration_module: &str,
     declaration_name: &str,
+    public_operands: Vec<(String, String)>,
+    receipt_parameter: &str,
+    receipt_root: &str,
+) -> ! {
+    run_bootstrap_dag_operation_from(
+        BootstrapSourceOrigin::CallerWorktree,
+        source_roots,
+        entry_path,
+        declaration_module,
+        declaration_name,
+        public_operands,
+        receipt_parameter,
+        receipt_root,
+    )
+}
+
+/// The same launcher for a row whose `source_origin` is `RunningBinarySources`: the operation's
+/// program is resolved from the running binary's source slice and keyed by it
+/// ([`load_entry_from_binary_slice`]), while the caller's worktree stays the working directory the
+/// operation acts on. A separate entry point rather than a new parameter, so a dispatch emitted before
+/// the origin existed still names a launcher that builds.
+pub fn run_bootstrap_dag_operation_from_running_binary(
+    source_roots: &[String],
+    entry_path: &str,
+    declaration_module: &str,
+    declaration_name: &str,
+    public_operands: Vec<(String, String)>,
+    receipt_parameter: &str,
+    receipt_root: &str,
+) -> ! {
+    run_bootstrap_dag_operation_from(
+        BootstrapSourceOrigin::RunningBinary,
+        source_roots,
+        entry_path,
+        declaration_module,
+        declaration_name,
+        public_operands,
+        receipt_parameter,
+        receipt_root,
+    )
+}
+
+/// Where a bootstrap operation's program is resolved from: the realization of
+/// gunbc.cli_dispatch_surface `CliBootstrapSourceOrigin`, selected by the emitted dispatch.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum BootstrapSourceOrigin {
+    CallerWorktree,
+    RunningBinary,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_bootstrap_dag_operation_from(
+    origin: BootstrapSourceOrigin,
+    source_roots: &[String],
+    entry_path: &str,
+    declaration_module: &str,
+    declaration_name: &str,
     mut public_operands: Vec<(String, String)>,
     receipt_parameter: &str,
     receipt_root: &str,
@@ -14833,13 +15139,38 @@ pub fn run_bootstrap_dag_operation(
             std::process::exit(cause.exit_status());
         }
     };
-    let ctx = match load_entry_for_functions(
-        source_roots,
-        entry_path,
-        std::slice::from_ref(&qualified_declaration),
-        v1_interpreter::ExecutionMode::Wet,
-        store.as_deref(),
-    ) {
+    let loaded = match origin {
+        BootstrapSourceOrigin::CallerWorktree => load_entry_for_functions(
+            source_roots,
+            entry_path,
+            std::slice::from_ref(&qualified_declaration),
+            v1_interpreter::ExecutionMode::Wet,
+            store.as_deref(),
+        ),
+        BootstrapSourceOrigin::RunningBinary => {
+            let (repo, slice) = match running_binary_source_slice(seed_identity, source_roots) {
+                Ok(found) => found,
+                Err(cause) => {
+                    eprintln!(
+                        "REFUSED: bootstrap operation `{qualified_declaration}` runs from the running \
+                         binary's sources and could not read them: {cause}. Nothing was resolved or \
+                         sent"
+                    );
+                    std::process::exit(2);
+                }
+            };
+            load_entry_from_binary_slice(
+                &repo,
+                &slice,
+                source_roots,
+                entry_path,
+                std::slice::from_ref(&qualified_declaration),
+                v1_interpreter::ExecutionMode::Wet,
+                store.as_deref(),
+            )
+        }
+    };
+    let ctx = match loaded {
         Ok((_graph, ctx)) => ctx,
         Err(cause) => {
             let what = match cause {
