@@ -1,0 +1,331 @@
+module test.claim.parse_verdict_digest_demand_witness
+
+import std.types { Bool, List, String }
+import std.algebra { length }
+import std.optional { Absent, Optional, Present, optional_present }
+import gunbc.parse_population_refusals { RefusalClass }
+import gunbc.parse_verdict_schema {
+  ParseVerdictStanding,
+  Reused,
+  MissIdentityAbsent,
+  MissIdentityMismatch,
+  MissEntryAbsent,
+  MissDigestUnseen,
+  parse_verdict_stored_accepted_line,
+}
+import v2.std.read_set { DigestAcceptsAbsent, DigestAcceptsUnreadable, ReadSetDigestAccepts }
+import v2.cli.parse_verdict_reuse {
+  ParseVerdictBase,
+  parse_verdict_receipt_lines,
+}
+import v2.cli.population_verbs {
+  PopulationBegun,
+  PopulationDeclarationDuplicated,
+  PopulationParse,
+  ParseReceipts,
+  ParseVerdictReuse,
+  PublishReceipts,
+  ReportCounts,
+  ReportReuseCounts,
+  parse_verdict_reuse_off,
+  parse_verdict_reuse_requested,
+  population_parse_accepted,
+  population_parse_begin,
+  population_parse_digest_demand,
+  NoDigestSettled,
+  WalkNeedsComparison,
+  WalkNeedsPublication,
+  population_parse_standing,
+}
+
+data fixture_compiler: String = "digest-demand-fixture-compiler"
+data fixture_other_compiler: String = "digest-demand-other-compiler"
+data fixture_source_key: String = "digest-demand-fixture-compiler-population-digest"
+
+data fixture_recorded_key: String = "dag:dd/recorded.dag"
+data fixture_recorded_digest: String = "d-recorded"
+
+data fixture_unsealed_key: String = "dag:dd/unsealed.dag"
+
+fn recording() -> String {
+  parse_verdict_stored_accepted_line(
+    module_path: fixture_recorded_key,
+    source_digest: fixture_recorded_digest,
+    compiler: fixture_compiler
+  )
+}
+
+fn base_of(i_base: Optional<String>, receipt_lines_v: ReadSetDigestAccepts) -> ParseVerdictBase {
+  ParseVerdictBase {
+    source: optional_present(value: fixture_source_key),
+    i_base: i_base,
+    receipt_lines: receipt_lines_v
+  }
+}
+
+fn reuse_of(base: Optional<ParseVerdictBase>) -> ParseVerdictReuse {
+  match base {
+    Absent => parse_verdict_reuse_off()
+    Present { value: b } => parse_verdict_reuse_requested(base: b)
+  }
+}
+
+fn begun_with(classes: List<RefusalClass>, receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationParse {
+  match population_parse_begin(classes: classes, receipts: receipts, reuse: reuse) {
+    PopulationBegun { tally: tally } => tally
+    PopulationDeclarationDuplicated { keys: _ } => begun_with(classes: [], receipts: receipts, reuse: reuse)
+  }
+}
+
+fn begun_empty(receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationParse {
+  begun_with(classes: [], receipts: receipts, reuse: reuse)
+}
+
+fn demand_not_needed(tally: PopulationParse, key: String) -> Bool {
+  match population_parse_digest_demand(tally: tally, key: key) {
+    NoDigestSettled { standing: _ } => true
+    WalkNeedsComparison { sealed: _ } => false
+    WalkNeedsPublication => false
+  }
+}
+
+fn demand_needed(tally: PopulationParse, key: String) -> Bool {
+  match population_parse_digest_demand(tally: tally, key: key) {
+    NoDigestSettled { standing: _ } => false
+    WalkNeedsComparison { sealed: _ } => true
+    WalkNeedsPublication => true
+  }
+}
+
+fn demand_consistent(tally: PopulationParse, key: String, digest: String) -> Bool {
+  match population_parse_digest_demand(tally: tally, key: key) {
+    NoDigestSettled { standing: demand_standing } =>
+      let full_standing = population_parse_standing(tally: tally, key: key, source_digest: digest)
+      match demand_standing {
+        Absent => match full_standing {
+          Absent => true
+          Present { value: _ } => false
+        }
+        Present { value: ds } => match full_standing {
+          Present { value: fs } => fs == ds
+          Absent => false
+        }
+      }
+    WalkNeedsComparison { sealed: _ } => false
+    WalkNeedsPublication => false
+  }
+}
+
+fn standing_is(standing: Optional<ParseVerdictStanding>, expected: ParseVerdictStanding) -> Bool {
+  match standing {
+    Present { value: got } => got == expected
+    Absent => false
+  }
+}
+
+fn no_standing(standing: Optional<ParseVerdictStanding>) -> Bool {
+  match standing {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+
+test fn report_counts_never_requests_a_digest() -> Bool {
+  let tally = begun_empty(receipts: ReportCounts, reuse: parse_verdict_reuse_off())
+  demand_not_needed(tally: tally, key: fixture_recorded_key)
+    && demand_not_needed(tally: tally, key: fixture_unsealed_key)
+    && no_standing(population_parse_standing(tally: tally, key: fixture_recorded_key, source_digest: fixture_recorded_digest))
+    && demand_consistent(tally: tally, key: fixture_recorded_key, digest: fixture_recorded_digest)
+}
+
+test fn reuse_counts_with_no_base_never_requests_a_digest() -> Bool {
+  let tally = begun_empty(receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: reuse_of(Absent))
+  demand_not_needed(tally: tally, key: fixture_recorded_key)
+    && no_standing(population_parse_standing(tally: tally, key: fixture_recorded_key, source_digest: fixture_recorded_digest))
+    && demand_consistent(tally: tally, key: fixture_recorded_key, digest: fixture_recorded_digest)
+}
+
+test fn reuse_counts_with_absent_identity_never_requests_a_digest() -> Bool {
+  let tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(i_base: Absent, receipt_lines_v: DigestAcceptsAbsent) })
+  )
+  demand_not_needed(tally: tally, key: fixture_recorded_key)
+    && standing_is(
+         population_parse_standing(tally: tally, key: fixture_recorded_key, source_digest: fixture_recorded_digest),
+         MissIdentityAbsent
+       )
+    && demand_consistent(tally: tally, key: fixture_recorded_key, digest: fixture_recorded_digest)
+}
+
+test fn reuse_counts_with_mismatched_identity_never_requests_a_digest() -> Bool {
+  let tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(i_base: optional_present(value: fixture_other_compiler), receipt_lines_v: DigestAcceptsAbsent) })
+  )
+  demand_not_needed(tally: tally, key: fixture_recorded_key)
+    && standing_is(
+         population_parse_standing(tally: tally, key: fixture_recorded_key, source_digest: fixture_recorded_digest),
+         MissIdentityMismatch
+       )
+    && demand_consistent(tally: tally, key: fixture_recorded_key, digest: fixture_recorded_digest)
+}
+
+test fn reuse_counts_with_absent_recording_never_requests_a_digest() -> Bool {
+  let tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(i_base: optional_present(value: fixture_compiler), receipt_lines_v: DigestAcceptsAbsent) })
+  )
+  demand_not_needed(tally: tally, key: fixture_recorded_key)
+    && standing_is(
+         population_parse_standing(tally: tally, key: fixture_recorded_key, source_digest: fixture_recorded_digest),
+         MissEntryAbsent
+       )
+    && demand_consistent(tally: tally, key: fixture_recorded_key, digest: fixture_recorded_digest)
+}
+
+test fn reuse_counts_with_unreadable_recording_never_requests_a_digest() -> Bool {
+  let tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(
+      i_base: optional_present(value: fixture_compiler),
+      receipt_lines_v: DigestAcceptsUnreadable { line: "malformed-line" }
+    ) })
+  )
+  demand_not_needed(tally: tally, key: fixture_recorded_key)
+    && standing_is(
+         population_parse_standing(tally: tally, key: fixture_recorded_key, source_digest: fixture_recorded_digest),
+         MissDigestUnseen
+       )
+    && demand_consistent(tally: tally, key: fixture_recorded_key, digest: fixture_recorded_digest)
+}
+
+test fn reuse_counts_with_unsealed_path_never_requests_a_digest() -> Bool {
+  let tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(
+      i_base: optional_present(value: fixture_compiler),
+      receipt_lines_v: parse_verdict_receipt_lines(text: recording(), current_compiler: fixture_compiler)
+    ) })
+  )
+  demand_not_needed(tally: tally, key: fixture_unsealed_key)
+    && standing_is(
+         population_parse_standing(tally: tally, key: fixture_unsealed_key, source_digest: "d-unsealed"),
+         MissDigestUnseen
+       )
+    && demand_consistent(tally: tally, key: fixture_unsealed_key, digest: "d-unsealed")
+}
+
+test fn reuse_counts_with_sealed_path_requires_a_digest() -> Bool {
+  let tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(
+      i_base: optional_present(value: fixture_compiler),
+      receipt_lines_v: parse_verdict_receipt_lines(text: recording(), current_compiler: fixture_compiler)
+    ) })
+  )
+  demand_needed(tally: tally, key: fixture_recorded_key)
+}
+
+test fn a_changed_module_under_a_matching_identity_requires_a_digest_and_reports_miss_digest_unseen() -> Bool {
+  let tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(
+      i_base: optional_present(value: fixture_compiler),
+      receipt_lines_v: parse_verdict_receipt_lines(text: recording(), current_compiler: fixture_compiler)
+    ) })
+  )
+  let changed_digest = "d-content-changed-since-publication"
+  demand_needed(tally: tally, key: fixture_recorded_key)
+    && standing_is(
+         population_parse_standing(tally: tally, key: fixture_recorded_key, source_digest: changed_digest),
+         MissDigestUnseen
+       )
+}
+
+test fn an_unchanged_module_under_a_matching_identity_requires_a_digest_and_reuses() -> Bool {
+  let tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(
+      i_base: optional_present(value: fixture_compiler),
+      receipt_lines_v: parse_verdict_receipt_lines(text: recording(), current_compiler: fixture_compiler)
+    ) })
+  )
+  demand_needed(tally: tally, key: fixture_recorded_key)
+    && standing_is(
+         population_parse_standing(tally: tally, key: fixture_recorded_key, source_digest: fixture_recorded_digest),
+         Reused
+       )
+}
+
+test fn publish_receipts_always_requires_a_digest() -> Bool {
+  let tally = begun_empty(receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off())
+  demand_needed(tally: tally, key: fixture_recorded_key)
+    && demand_needed(tally: tally, key: fixture_unsealed_key)
+}
+
+test fn all_miss_outcomes_are_distinct_and_each_is_consistent_with_the_validator() -> Bool {
+  let cold_tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(i_base: Absent, receipt_lines_v: DigestAcceptsAbsent) })
+  )
+  let mismatch_tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(i_base: optional_present(value: fixture_other_compiler), receipt_lines_v: DigestAcceptsAbsent) })
+  )
+  let absent_rec_tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(i_base: optional_present(value: fixture_compiler), receipt_lines_v: DigestAcceptsAbsent) })
+  )
+  let corrupt_tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(
+      i_base: optional_present(value: fixture_compiler),
+      receipt_lines_v: DigestAcceptsUnreadable { line: "bad" }
+    ) })
+  )
+  let unsealed_tally = begun_empty(
+    receipts: ReportReuseCounts { compiler: fixture_compiler },
+    reuse: reuse_of(Present { value: base_of(
+      i_base: optional_present(value: fixture_compiler),
+      receipt_lines_v: parse_verdict_receipt_lines(text: recording(), current_compiler: fixture_compiler)
+    ) })
+  )
+  standing_is(
+    population_parse_standing(tally: cold_tally, key: fixture_recorded_key, source_digest: fixture_recorded_digest),
+    MissIdentityAbsent
+  )
+    && standing_is(
+         population_parse_standing(tally: mismatch_tally, key: fixture_recorded_key, source_digest: fixture_recorded_digest),
+         MissIdentityMismatch
+       )
+    && standing_is(
+         population_parse_standing(tally: absent_rec_tally, key: fixture_recorded_key, source_digest: fixture_recorded_digest),
+         MissEntryAbsent
+       )
+    && standing_is(
+         population_parse_standing(tally: corrupt_tally, key: fixture_recorded_key, source_digest: fixture_recorded_digest),
+         MissDigestUnseen
+       )
+    && standing_is(
+         population_parse_standing(tally: unsealed_tally, key: fixture_unsealed_key, source_digest: "d-x"),
+         MissDigestUnseen
+       )
+}
+
+test fn a_publish_receipts_acceptance_with_no_digest_publishes_no_stored_line() -> Bool {
+  let pub_tally = begun_empty(receipts: PublishReceipts { compiler: fixture_compiler }, reuse: reuse_of(Absent))
+  let accepted = population_parse_accepted(tally: pub_tally, key: fixture_recorded_key, source_digest: Absent)
+  accepted.parsed == 0
+    && length(xs: accepted.accepted_receipts) == 0
+    && length(xs: accepted.refusals) == 1
+}
+
+test fn a_publish_receipts_acceptance_with_a_digest_publishes_one_stored_line() -> Bool {
+  let pub_tally = begun_empty(receipts: PublishReceipts { compiler: fixture_compiler }, reuse: reuse_of(Absent))
+  let accepted = population_parse_accepted(tally: pub_tally, key: fixture_recorded_key, source_digest: Present { value: fixture_recorded_digest })
+  accepted.parsed == 1
+    && length(xs: accepted.accepted_receipts) == 1
+    && length(xs: accepted.refusals) == 0
+}
