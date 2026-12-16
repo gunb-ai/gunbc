@@ -19640,12 +19640,15 @@ Rc::new(InferResult {
                                             match infer_variant_constructor_call(texpr.occurrence_identity.clone(), func_name.clone(), call_args.clone(), span.clone(), crate::v1_std_core::node_name_span(texpr.clone()), scope.clone(), expected.clone()) {
     Some(ctor_result) => ctor_result.clone(),
     std::option::Option::None => {
-                                                let data_value_gate = match (*call_target.clone()).clone() {
-    crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { binding: b, .. } => if local_binding_callably_admitted(b.clone(), scope.clone()) {
+                                                let data_value_gate = if true {
                                                     std::option::Option::None
                                                 } else {
-                                                    {
-                                                        let local_declared = data_declared_callability(scope.type_env.clone(), Rc::new(BorrowedCensusDecl {
+                                                    match (*call_target.clone()).clone() {
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { binding: b, .. } => if local_binding_callably_admitted(b.clone(), scope.clone()) {
+                                                        std::option::Option::None
+                                                    } else {
+                                                        {
+                                                            let local_declared = data_declared_callability(scope.type_env.clone(), Rc::new(BorrowedCensusDecl {
     owner_module_path: scope.module_name.clone(),
     node: b.resolved.clone(),
 }));
@@ -19654,12 +19657,12 @@ match local_declared.clone() {
     std::option::Option::None => Some(true),
 }
 }
-                                                },
+                                                    },
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => Some(true),
     _ => match crate::v1_compiler_infer_lookup::census_data_item_decl(scope.type_env.clone(), func_name.clone()) {
     Some(dvd) => {
-                                                    let data_callable = data_declared_callability(scope.type_env.clone(), dvd.clone());
+                                                        let data_callable = data_declared_callability(scope.type_env.clone(), dvd.clone());
 match data_callable.clone() {
     Some(_) => std::option::Option::None,
     std::option::Option::None => Some(true),
@@ -19667,7 +19670,8 @@ match data_callable.clone() {
 },
     std::option::Option::None => std::option::Option::None,
 },
-};
+}
+                                                };
 match data_value_gate.clone() {
     Some(_) => Rc::new(InferResult {
     typed: semantic_expr_error_node(v1_rt::concat(v1_rt::concat("non-callable data value applied: '".to_string(), func_name.clone()), "'".to_string()), span.clone()),
@@ -33069,9 +33073,9 @@ pub fn call_target_for_direct_call(
                                         })
                                     }
                                     std::option::Option::None => {
-                                        Rc::new(CallTargetOutcome::SelectedNonCallableData {
-                                            name: func_name.clone(),
-                                            selected_decl: dd.clone(),
+                                        Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+                                            sig: s.clone(),
+                                            declared: d.clone(),
                                         })
                                     }
                                 }
@@ -33163,9 +33167,9 @@ pub fn call_target_for_direct_call(
     sig: s.clone(),
     declared: d.clone(),
 }),
-    std::option::Option::None => Rc::new(CallTargetOutcome::SelectedNonCallableData {
-    name: func_name.clone(),
-    selected_decl: dd.clone(),
+    std::option::Option::None => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+    sig: s.clone(),
+    declared: d.clone(),
 }),
 },
     _ => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
