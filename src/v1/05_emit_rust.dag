@@ -4769,7 +4769,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
     dying_base_sites: emit_info.dying_base_sites
   }
   let module_contract_imports = contracts_imports_for_module(module_name: authored_name(env: scope.type_env, node: m), typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index)
-  let phantom_zst_marker_list = collect_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: emit_info)
+  let phantom_zst_marker_list = typed_modules |> flat_map(tm => collect_phantom_zst_markers(items: tm.items, env: tm.type_env, emit_info: emit_info))
   let scoped_data_items = augment_scoped_data_item_index_with_imports(
     scoped: build_scoped_data_item_index(typed_module: typed_module, data_items: data_items),
     imports: module_contract_imports,

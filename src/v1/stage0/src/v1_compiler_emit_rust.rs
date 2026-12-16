@@ -11574,11 +11574,21 @@ pub fn emit_module_full(
             scope.type_env.source_indices.clone(),
             module_index.clone(),
         );
-        let phantom_zst_marker_list = collect_phantom_zst_markers(
-            typed_module.items.clone(),
-            scope.type_env.clone(),
-            emit_info.clone(),
-        );
+        let phantom_zst_marker_list = Rc::new({
+            let mut __result = Vec::new();
+            for tm in typed_modules.iter().cloned() {
+                __result.extend(
+                    (*collect_phantom_zst_markers(
+                        tm.items.clone(),
+                        tm.type_env.clone(),
+                        emit_info.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
         let scoped_data_items = augment_scoped_data_item_index_with_imports(
             build_scoped_data_item_index(typed_module.clone(), data_items.clone()),
             module_contract_imports.clone(),
