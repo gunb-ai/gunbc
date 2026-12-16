@@ -39220,16 +39220,29 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                         path: rust_tn.clone(),
                     })
                 } else {
-                    rust_witness_variant_ctor_path(
-                        rust_tn.clone(),
-                        ctor_name.clone(),
-                        effective_parent.clone(),
-                        resolved_type.clone(),
-                        fields.clone(),
-                        shared_types.clone(),
-                        emit_info.clone(),
-                        si.clone(),
-                    )
+                    if ((effective_parent.clone() == std::option::Option::None)
+                        && crate::v1_compiler_infer_types::is_product_type(resolved_type.clone()))
+                    {
+                        Rc::new(WitnessCtorPathVerdict::WitnessCtorPathResolved {
+                            path: rust_qualified_type_reference_spelling(
+                                resolved_type.clone(),
+                                ctor_name.clone(),
+                                si.clone(),
+                                scope.type_env.clone(),
+                            ),
+                        })
+                    } else {
+                        rust_witness_variant_ctor_path(
+                            rust_tn.clone(),
+                            ctor_name.clone(),
+                            effective_parent.clone(),
+                            resolved_type.clone(),
+                            fields.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                            si.clone(),
+                        )
+                    }
                 };
                 let display_tn = match (*ctor_verdict.clone()).clone() {
     crate::v1_compiler_emit_rust::WitnessCtorPathVerdict::WitnessCtorPathResolved { path: p, .. } => p.clone(),

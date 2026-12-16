@@ -1103,10 +1103,7 @@ mod compiler_tests {
             let sources = im::vector![
                 file("a.dag", "module a\ntype UserId { number: Int }\n".into()),
                 file("b.dag", "module b\ntype UserId { number: Int }\n".into()),
-                file(
-                    "p.dag",
-                    format!("module p\n{imports}\nfn read(id: {name}) -> {name} {{ id }}\n")
-                ),
+                file("p.dag", format!("module p\n{imports}\nfn read(id: {name}) -> {name} {{ id }}\nfn issue() -> a.UserId {{ a.UserId {{ number: 1 }} }}\n")),
             ];
             let resolved = compile_to_resolved(Rc::new(sources));
             let emitted = emit_resolved_for_target(resolved, RenderTarget::Rust);
@@ -1135,6 +1132,10 @@ mod compiler_tests {
                     .content;
                 assert!(
                     rust.contains("fn read(id: crate::a::UserId) -> crate::a::UserId"),
+                    "{imports}\n{rust}"
+                );
+                assert!(
+                    rust.lines().any(|s| s.trim() == "crate::a::UserId {"),
                     "{imports}\n{rust}"
                 );
             }
