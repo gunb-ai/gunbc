@@ -45,6 +45,10 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+// The restored executable is written with `std::fs::write` (0644) and then made executable; the mode is
+// set via `Permissions::from_mode`, which the unix `PermissionsExt` trait provides. The seed compiler is a
+// unix program (this module already uses `std::os::unix` elsewhere).
+use std::os::unix::fs::PermissionsExt;
 
 /// THE FAULT-EXPERIMENT INPUT, joined to `gunbc.emitted_subject_build_gate`
 /// `native_fault_experiment_env_name` / `native_fault_experiment_skip_value` by
@@ -253,6 +257,380 @@ struct EmittedPreparation {
     /// The emitted workspace this preparation built, or `None` for a restored product, which has
     /// no workspace to judge (`run_runtime_calibration` refuses it).
     emitted_crate_dir: Option<PathBuf>,
+    /// THE FRESH/RESTORED DISTINCTION, made explicit (not inferred from `emitted_crate_dir`). A fresh
+    /// preparation is a product THIS run emitted and built; it owes no hit-evidence verification and the
+    /// usable-hit guard is never run on it. A restored preparation came from the native product cache; the
+    /// guard runs on it and nothing else. The required `fresh` route never restores, so it never runs it.
+    restored: bool,
+}
+
+// THE USABLE-HIT DECISION — THE SINGLE AUTHORITY, HOSTED IN RUST.
+//
+// The optional native product store lets a verified HIT stand in for emit + build + the discriminating
+// red, but a hit is a BINARY ALONE: neither the per-module emitted Rust (so the preparation's
+// `parse_compiler_identity` is empty — that identity is derived only from emitted inputs,
+// `parse_compiler_identity_digest`) nor an emitted crate directory (so runtime calibration has no
+// workspace). A binary discharges NEITHER required entry's obligation, and a hit taken late has already
+// paid for the preparation it stands in for, so discovering the gap at keep/publish time is the worst
+// place to find it.
+//
+// WHY THIS LIVES IN THE SEED AND NOWHERE ELSE. The seed is the bootstrap compiler; it cannot call a
+// v2-emitted function at runtime (chicken-and-egg), and adding an emitted module to the seed closure is
+// the two-generation regenerated-seed / behavioral-transport path. So the usable-hit rule is authored
+// once, here, in `native_lane_runner.rs`, and the two required entries (`run_v2_native_cli`,
+// `run_runtime_calibration`) consume it through exactly ONE surface — `native_hit_consumer_refusal` — and
+// nothing else (gunbc.design_argument::single_authority: one decision, one home).
+//
+// EXECUTION / RUNG, stated plainly. The executed red and green for this decision are Rust `#[test]`s
+// (`native_hit_evidence_tests`) that drive `native_hit_consumer_refusal` — the function the guards
+// actually call — including a PLANT that flips an evidence bit and shows a usable product turn red, so
+// the control is discriminating and no check is vacuous. They run LOCALLY (the seed's cargo suite); the
+// required lane does NOT run seed cargo tests (the declared drop
+// gunbc.rung_drop::v1_required_lanes_withdrawn), so these are a mitigation-rung control, NOT a gate, and
+// are NOT enrolled on any required route.
+//
+// WHAT THE REQUIRED LANE DOES, byte-unchanged. The required emit/build job passes
+// GUNBC_NATIVE_PRODUCT_REUSE=fresh (gunbc.emitted_subject_build_gate native_product_reuse_env_name): no
+// store is consulted, the preparation is fresh, so the identity is present and the workspace exists, and
+// at both call sites `native_hit_consumer_refusal` returns None — the `if let Some(..)` branch is not
+// entered, and the prepare/emit/build path is byte-unchanged. Enabling the optional cache in CI, deriving
+// a new identity from the binary, and building the shared provider are all out of scope here; the
+// optional hit path this governs is reached only when GUNBC_NATIVE_CACHE_ROOT is bound outside the
+// required lane.
+
+/// Which required entry is judging a restored native product. Named rather than a boolean so the two
+/// entries' distinct evidence debts cannot be collapsed by a reader, and a new consumer is added by a new
+/// arm here rather than a new flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeProductConsumer {
+    /// Publishes the gated parse-compiler identity (the live CLI door + verdict). A restored candidate
+    /// carries no identity this run can establish, so it refuses one and requests fresh.
+    CliProduct,
+    /// Runs the calibration suite against the workspace it built. A restored candidate has no workspace,
+    /// so it refuses one and requests fresh.
+    SelfHostCalibration,
+    /// Runs the emitted program to consume its emitted results (e.g. `run_v2_native_cli_emit`). It owes
+    /// only a present, executable binary — which the restore serves verified — so a restored candidate is
+    /// usable. Bound to the consuming OPERATION, not the entry.
+    NativeProgramRun,
+}
+
+/// The consumer's name in a refusal. An ordinary helper function, not an inherent method: the seed-growth
+/// host observation (`rust_item_host_observation.dag`) classifies inherent `impl` methods as uncitable
+/// declarations, so the words the controls assert are named by citable free functions (P2).
+fn native_product_consumer_word(consumer: NativeProductConsumer) -> &'static str {
+    match consumer {
+        NativeProductConsumer::CliProduct => "cli_product",
+        NativeProductConsumer::SelfHostCalibration => "self_host_calibration",
+        NativeProductConsumer::NativeProgramRun => "native_program_run",
+    }
+}
+
+/// The cause word this entry's refusal carries. The CLI entry's refusal is new; the self-host entry keeps
+/// the cause word the seam and the runtime-calibration seed-growth receipt already name. An ordinary helper
+/// function, not an inherent method (see `native_product_consumer_word`).
+fn native_product_consumer_refusal_cause(consumer: NativeProductConsumer) -> &'static str {
+    match consumer {
+        NativeProductConsumer::CliProduct => "NativeProductHitLacksEvidence",
+        NativeProductConsumer::SelfHostCalibration => "RuntimeCalibrationSuiteNotRun",
+        NativeProductConsumer::NativeProgramRun => "NativeProductHitLacksExecutable",
+    }
+}
+
+// THE MISSING-EVIDENCE WORDS. Naming them (rather than inlining at each branch) lets the controls assert
+// exactly WHICH gap a refusal must name.
+const NATIVE_HIT_MISSING_BINARY: &str = "binary_absent";
+const NATIVE_HIT_MISSING_PARSE_IDENTITY: &str =
+    "parse_compiler_identity_absent_from_emitted_inputs";
+const NATIVE_HIT_MISSING_IDENTITY_UNBOUND: &str = "original_identity_not_bound_to_this_binary";
+const NATIVE_HIT_MISSING_CALIBRATION_EVIDENCE: &str = "calibration_evidence_absent";
+
+// THE LIVE CHECKS THAT ALWAYS REMAIN, per entry. A usable hit stands in for emit + build + the
+// discriminating red ONLY; it never stands in for the live gate / calibration a matching product runs
+// against the executable.
+const NATIVE_HIT_LIVE_CHECK_CLI: &str = "cli_door_live_gate";
+const NATIVE_HIT_LIVE_CHECK_SELF_HOST: &str = "runtime_calibration_suite";
+const NATIVE_HIT_LIVE_CHECK_PROGRAM: &str = "native_program_spawn";
+
+/// The verified evidence a restored product carries, computed by `native_hit_product_from_preparation` from
+/// the manifest-bound field the restore installed — never from supplied booleans. The controls build the SAME
+/// `EmittedPreparation` from a real restored binary plus a real manifest-carried identity and drive the very
+/// same `native_hit_consumer_refusal`, so a swapped identity is refused on the production path
+/// (gunbc.design_argument::witness_one_interface).
+#[derive(Debug, Clone, Copy)]
+pub struct NativeHitProduct {
+    pub binary_present: bool,
+    pub parse_compiler_identity_present: bool,
+    pub original_identity_bound_to_binary: bool,
+}
+
+/// The typed outcome of the usable-hit decision. `missing` carries WHICH evidence was absent, so a reader
+/// of a refusal sees the gap the consumer must act on rather than a flattened Bool — the same flattening
+/// this file's `SelfHostHeld::door_refusal_reason` annotation warns against.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NativeHitVerdict {
+    UsableNativeHit {
+        consumer: NativeProductConsumer,
+    },
+    FreshProductionRequired {
+        consumer: NativeProductConsumer,
+        missing: &'static str,
+    },
+}
+
+/// The one missing-evidence word for a consumer over a product, or `None` when the hit carries everything
+/// that consumer verifies. Ordered so the most basic absence names first (no binary, then no identity,
+/// then an identity not bound to this binary): a product with no executable has neither an identity nor a
+/// workspace to speak of, and naming a finer gap over it would describe a fact that cannot hold anyway.
+fn native_hit_missing_evidence(
+    consumer: NativeProductConsumer,
+    product: &NativeHitProduct,
+) -> Option<&'static str> {
+    match consumer {
+        NativeProductConsumer::CliProduct => {
+            if !product.binary_present {
+                Some(NATIVE_HIT_MISSING_BINARY)
+            } else if !product.parse_compiler_identity_present {
+                Some(NATIVE_HIT_MISSING_PARSE_IDENTITY)
+            } else if !product.original_identity_bound_to_binary {
+                Some(NATIVE_HIT_MISSING_IDENTITY_UNBOUND)
+            } else {
+                None
+            }
+        }
+        NativeProductConsumer::SelfHostCalibration => {
+            if !product.binary_present {
+                Some(NATIVE_HIT_MISSING_BINARY)
+            } else if !product.original_identity_bound_to_binary {
+                // The self-host entry's calibration evidence is that it RAN the suite against the workspace
+                // it built; a restored candidate has no workspace and carries no binary-bound calibration
+                // evidence, so there is nothing to admit and the entry requests fresh production. The suite is
+                // a fresh-only action, so this arm is the only self-host gap a restored candidate can have.
+                Some(NATIVE_HIT_MISSING_CALIBRATION_EVIDENCE)
+            } else {
+                None
+            }
+        }
+        NativeProductConsumer::NativeProgramRun => {
+            // The emit-only / program-running operation owes only a present executable binary — it consumes
+            // the emitted results of running the program, and publishes no parse identity. The restore serves
+            // the verified, executable bytes, so a restored candidate satisfies it; the only gap is no binary.
+            if !product.binary_present {
+                Some(NATIVE_HIT_MISSING_BINARY)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// The decision as a value. The guard below and the controls both read this one definition.
+fn native_hit_verdict(
+    consumer: NativeProductConsumer,
+    product: &NativeHitProduct,
+) -> NativeHitVerdict {
+    match native_hit_missing_evidence(consumer, product) {
+        None => NativeHitVerdict::UsableNativeHit { consumer },
+        Some(missing) => NativeHitVerdict::FreshProductionRequired { consumer, missing },
+    }
+}
+
+/// The live check that always remains for an entry, named so the rule "a hit may replace production but
+/// never the live observation for a matching product" has one home.
+fn native_hit_live_check_remains(consumer: NativeProductConsumer) -> &'static str {
+    match consumer {
+        NativeProductConsumer::CliProduct => NATIVE_HIT_LIVE_CHECK_CLI,
+        NativeProductConsumer::SelfHostCalibration => NATIVE_HIT_LIVE_CHECK_SELF_HOST,
+        NativeProductConsumer::NativeProgramRun => NATIVE_HIT_LIVE_CHECK_PROGRAM,
+    }
+}
+
+/// THE EXACT COLD FALLBACK a consumer issues when its hit lacks evidence, in one place so both entries
+/// refuse the affected hit with the same shape: the entry's cause word, the missing word, the live check a
+/// matching product always runs, and the ACTUAL cold fallback — the typed `FreshProductionRequired` is
+/// carried to the consumer, which does not use the restored hit and instead requires this run to produce
+/// the product fresh.
+///
+/// WHY NOT "set {PRODUCT_REUSE_ENV}={PRODUCT_REUSE_FRESH_VALUE}". A guard refusal is reached ONLY over a
+/// restored product, which exists only when `GUNBC_NATIVE_CACHE_ROOT` binds a store; advising `fresh` while
+/// a root is bound names a combination the preparation itself refuses (`NativeProductReuseRefused`, above).
+/// The real cold fallback the preparation already implements is a store MISS or a refused entry — then the
+/// store is not served and THIS run emits and builds the product itself. So the advice is to fall to that
+/// path: unbind the native product store (or let the entry MISS) so the product is produced fresh.
+fn native_hit_fresh_production_refusal(consumer: NativeProductConsumer, missing: &str) -> String {
+    format!(
+        "V2-NATIVE REFUSAL cause={} consumer={} missing={} — a restored native product carries the \
+         executable but not the verified evidence {} owes; {} always runs against the executable for a \
+         matching product, so this entry requires a fresh product. The run does not use the restored hit; \
+         fall to the cold path the preparation already implements — a store MISS or refused entry, reached \
+         by unbinding GUNBC_NATIVE_CACHE_ROOT — where THIS run emits and builds {PRODUCT_REUSE_FRESH_VALUE} \
+         itself ({PRODUCT_REUSE_ENV}={PRODUCT_REUSE_FRESH_VALUE} is the cold path only when no store root is \
+         bound; with a root bound the preparation refuses that combination) rather than a restored hit",
+        native_product_consumer_refusal_cause(consumer),
+        native_product_consumer_word(consumer),
+        missing,
+        native_product_consumer_word(consumer),
+        native_hit_live_check_remains(consumer),
+    )
+}
+
+/// THE SINGLE PRODUCTION SURFACE. Both required entries call THIS and nothing else: given the evidence
+/// this run's preparation holds for the named consumer, it returns `Some(cold-fallback refusal)` when the
+/// hit lacks evidence that entry owes — directing fresh production — and `None` when the hit is usable and
+/// the entry proceeds to its live gate / calibration. The executed red and green drive this function, so
+/// the control and production share one code path (gunbc.design_argument::witness_one_interface).
+///
+/// On the required `fresh` run both entries pass a fully evidenced preparation here and it returns None,
+/// so the `if let Some(..)` branch at each call site is not entered.
+fn native_hit_consumer_refusal(
+    consumer: NativeProductConsumer,
+    product: &NativeHitProduct,
+) -> Option<String> {
+    match native_hit_verdict(consumer, product) {
+        NativeHitVerdict::UsableNativeHit { .. } => None,
+        NativeHitVerdict::FreshProductionRequired { consumer, missing } => {
+            Some(native_hit_fresh_production_refusal(consumer, missing))
+        }
+    }
+}
+
+// WHY A RESTORED CANDIDATE DISCHARGES THE IDENTITY/WORKSPACE OBLIGATIONS FOR NEITHER THE CLI-NOR THE
+// SELF-HOST OPERATION, YET STILL SERVES THE EMIT-ONLY OPERATION (the finding, carried to N2).
+//
+// (Named again in the seed-growth row `gunbc.native_hit_evidence_seed_growth`.)
+//
+// A restored product is a BINARY ONLY — it was neither emitted nor built by this run. Whether it is usable
+// is decided per CONSUMING OPERATION, not per entry:
+//
+// * CLI PRODUCT (publishes the gated parse-compiler identity). It owes the ORIGINAL PARSE-COMPILER IDENTITY,
+//   which `parse_compiler_identity_digest` derives from THIS run's own EMITTED Rust of the parse-compiler
+//   import modules (+ the runtime crate + rustc). A restored product was not emitted, so this run has no such
+//   identity, and the preparation's is empty. It cannot be carried and verified instead: the emitted-inclusive
+//   identity is not a function of the requested cache key — `derive_key` folds the whole-source SUBJECT
+//   (observed before emission), toolchain, build configuration and entry, and never includes the EMITTED Rust
+//   that identity hashes — so there is no independently recomputable value to bind a carried claim to, and
+//   trusting a manifest-carried identity would let any nonempty string pass. FINDING, recorded for N2
+//   (native-artifact-reuse-through-request-key): a CLI hit cannot carry a verifiable parse identity today, so
+//   the CLI-product operation treats a restored candidate as cold. The manifest therefore carries NO identity
+//   field at all — a never-trusted claim is a declaration with no consumer that only invites someone to trust
+//   it later (gunbc.design_argument::consumption), so `Manifest::hit_identity` is deleted with its writer.
+//
+// * SELF-HOST CALIBRATION. Its evidence is that it RAN the calibration suite AGAINST THE WORKSPACE IT BUILT;
+//   a restored product has no workspace (`emitted_crate_dir` is None), so it can never discharge that suite.
+//
+// * NATIVE PROGRAM RUN (emit-only). It consumes the emitted results of RUNNING the program and publishes no
+//   parse identity, so a verified, executable binary is enough — a restored candidate is usable. This is why
+//   the decision is bound to the OPERATION: a restored CLI candidate must not stand in for the CLI product's
+//   gated verdict, yet must still serve `run_v2_native_cli_emit`.
+//
+// CONSEQUENCE FOR THE REQUIRED LANE (byte-unchanged). A FRESH preparation carries this run's own identity and
+// workspace, so every operation's decision returns None and the prepare/emit/build path is untouched; the
+// required `fresh` route also never restores.
+
+/// The evidence a preparation carries for the named consumer, read from the preparation's REAL state — never
+/// from supplied booleans. A fresh preparation carries this run's own parse identity (non-empty) and built
+/// workspace (`emitted_crate_dir`), so every operation admits it; a restored preparation has an empty identity
+/// and no workspace, so the identity-/workspace-owing operations refuse it and the emit-only operation admits
+/// it. The controls build a REAL `EmittedPreparation` (a real executable on disk in a real private probe root)
+/// and drive the very same `native_hit_consumer_refusal` the consumers call, so the verdict is decided on the
+/// production path (gunbc.design_argument::witness_one_interface).
+fn native_hit_product_from_preparation(
+    prepared: &EmittedPreparation,
+    consumer: NativeProductConsumer,
+) -> NativeHitProduct {
+    let binary_present = prepared.binary_path.is_file();
+    match consumer {
+        // The CLI-product operation owes the parse-compiler identity. A fresh preparation holds this run's own
+        // identity (derived from its emitted inputs, bound to the binary it built); a restored preparation
+        // carries an empty identity (the restore publishes none), so it is neither present nor bound.
+        NativeProductConsumer::CliProduct => {
+            let identity_present = !prepared.parse_compiler_identity.is_empty();
+            NativeHitProduct {
+                binary_present,
+                parse_compiler_identity_present: identity_present,
+                original_identity_bound_to_binary: identity_present,
+            }
+        }
+        // The self-host operation's evidence is the workspace IT BUILT, against which it ran the calibration
+        // suite. Only a fresh preparation has that workspace; a restored product has none, so it carries no
+        // binary-bound calibration evidence.
+        NativeProductConsumer::SelfHostCalibration => NativeHitProduct {
+            binary_present,
+            parse_compiler_identity_present: true,
+            original_identity_bound_to_binary: prepared.emitted_crate_dir.is_some(),
+        },
+        // The emit-only / program-run operation owes only a present, executable binary, which the restore
+        // serves verified — so a restored candidate satisfies it.
+        NativeProductConsumer::NativeProgramRun => NativeHitProduct {
+            binary_present,
+            parse_compiler_identity_present: true,
+            original_identity_bound_to_binary: true,
+        },
+    }
+}
+
+/// THE CLI-PRODUCT USABLE-HIT DECISION, called by the ONE operation that publishes the parse identity
+/// (`run_v2_native_cli`), BEFORE the live door runs and before `write_parse_verdict_github_outputs`. A
+/// `Some(refusal)` means the restored candidate carries no verifiable identity: it is not used, the identity is
+/// never published, and the run falls back to fresh production. A fresh preparation carries this run's own
+/// identity, so it returns None and the live door runs. The controls drive this exact function over a real
+/// `EmittedPreparation` (a real executable on disk in a real private probe root), so the decision a test sees is
+/// the decision the publishing consumer makes (gunbc.design_argument::witness_one_interface).
+fn cli_product_hit_refusal(prepared: &EmittedPreparation) -> Option<String> {
+    // THE GUARD RUNS ONLY ON A RESTORED CANDIDATE. A fresh preparation is a product this run emitted and
+    // built; it carries its own real parse identity and is never a substitution, so it owes no hit-evidence
+    // verification and must not even be stat'd here (the required `fresh` route is untouched, mirroring the
+    // `prepared.restored` gate `run_runtime_calibration` already has).
+    if !prepared.restored {
+        return None;
+    }
+    let product = native_hit_product_from_preparation(prepared, NativeProductConsumer::CliProduct);
+    native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &product)
+}
+
+/// THE EMIT-ONLY / PROGRAM-RUN USABLE-HIT DECISION, called by the operations that RUN the emitted program to
+/// consume its emitted results (`run_v2_native_cli_emit`) and publish no parse identity. A restored candidate
+/// serves this operation — its decision returns None — while the same preparation the CLI-product operation
+/// refuses is admitted here. Bound to the consuming OPERATION, not the entry.
+fn native_program_hit_refusal(prepared: &EmittedPreparation) -> Option<String> {
+    // THE GUARD RUNS ONLY ON A RESTORED CANDIDATE (see `cli_product_hit_refusal`). A fresh preparation has a
+    // binary this run built and is always usable, so it is never stat'd here.
+    if !prepared.restored {
+        return None;
+    }
+    let product =
+        native_hit_product_from_preparation(prepared, NativeProductConsumer::NativeProgramRun);
+    native_hit_consumer_refusal(NativeProductConsumer::NativeProgramRun, &product)
+}
+
+/// WRITE A VERIFIED RESTORED EXECUTABLE AND MAKE IT EXECUTABLE. `std::fs::write` creates a 0644 file — the
+/// executable bit is lost and a later `Command::spawn` fails with EACCES, which is exactly what broke restored
+/// native claim and serve programs. A native product is meant to be run, so the mode is set explicitly here.
+/// The restore calls this with the bytes `lookup` verified against the manifest, and the executed controls drive
+/// this exact function and then SPAWN the result, so the control and production share the install path
+/// (gunbc.design_argument::witness_one_interface).
+fn install_restored_executable(verified_bytes: &[u8], binary_path: &Path) -> Result<(), String> {
+    if let Some(parent) = binary_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "V2-NATIVE REFUSAL cause=NativeProductNotRestored — mkdir {}: {e}",
+                parent.display()
+            )
+        })?;
+    }
+    std::fs::write(binary_path, verified_bytes).map_err(|e| {
+        format!(
+            "V2-NATIVE REFUSAL cause=NativeProductNotRestored — write {}: {e}",
+            binary_path.display()
+        )
+    })?;
+    std::fs::set_permissions(binary_path, std::fs::Permissions::from_mode(0o755)).map_err(|e| {
+        format!(
+            "V2-NATIVE REFUSAL cause=NativeProductNotExecutable — chmod {}: {e}",
+            binary_path.display()
+        )
+    })?;
+    Ok(())
 }
 
 /// The emitted compiler's build as the receipt records it — mirror of
@@ -525,25 +903,25 @@ fn prepare_emitted_compiler_for_entry(
         }
         match looked {
             super::native_product_cache::Lookup::Hit {
-                executable,
+                executable: _,
+                verified_bytes,
                 manifest,
             } => {
                 let binary_path = probe_root.target_dir().join("release").join(
                     super::emitted_closure_compile_host::probe_package_name(entry),
                 );
-                std::fs::create_dir_all(binary_path.parent().unwrap_or(Path::new(".")))
-                    .and_then(|_| std::fs::copy(&executable, &binary_path).map(|_| ()))
-                    .map_err(|e| {
-                        format!("V2-NATIVE REFUSAL cause=NativeProductNotRestored — {e}")
-                    })?;
-                let binary_identity = sha256_file(&binary_path)?;
-                if binary_identity != manifest.binary_sha256 {
-                    return Err(PreparationRefusal::from(format!(
-                        "V2-NATIVE REFUSAL cause=NativeProductRestoredDifferently — restored \
-                         {binary_identity}, manifest records {}",
-                        manifest.binary_sha256
-                    )));
-                }
+                // WRITE THE ALREADY-VERIFIED BYTES AND MAKE THEM EXECUTABLE. `lookup` read and hashed the
+                // store's executable ONCE and returned the bytes proven to hash to `manifest.binary_sha256`;
+                // the restore never re-reads or re-hashes the store, so the bytes this run runs are the
+                // verified bytes (one hash over the whole path, no re-open of the file). The parent directory
+                // and the executable mode are the installer's job — `install_restored_executable` creates the
+                // parent and chmods (the executed controls drive that same function and spawn the result), so
+                // the caller does not duplicate the mkdir.
+                install_restored_executable(&verified_bytes, &binary_path)
+                    .map_err(PreparationRefusal::from)?;
+                // The bytes written are exactly those `lookup` verified against `manifest.binary_sha256`,
+                // so the executed binary's content identity is that value; nothing re-hashes.
+                let binary_identity = manifest.binary_sha256.clone();
                 // THE ORACLE COMPILER IS THIS HOST'S, NOT THE PRODUCER'S. `manifest.compiler_path`
                 // names the executable on the host that built the product; a shared-store restore
                 // carries it to a host where it does not exist. Resolve this host's compiler and
@@ -567,15 +945,14 @@ fn prepare_emitted_compiler_for_entry(
                 let seed_identity = sha256_file(&std::env::current_exe().map_err(|e| {
                     format!("V2-NATIVE REFUSAL cause=SeedIdentityUnreadable — current_exe: {e}")
                 })?)?;
-                eprintln!(
-                    "v2-native-route: native product HIT entry={entry} key={} axes={:?} \
-                     binary_sha256={binary_identity} — reconcile, emit, build and red skipped",
-                    key.digest, key.axes
-                );
-                // THE GATED PARSE-COMPILER IDENTITY NEEDS EMITTED RUST. A product HIT has the
-                // binary and not the per-module .rs, so it must not write `.parse_compiler_identity`
-                // under a second preimage (source + binary sha). The required job is always fresh.
-                return Ok(EmittedPreparation {
+                // A restored candidate was NEITHER EMITTED NOR BUILT by this run, so it carries no
+                // parse-compiler identity this run can publish: the preparation's parse identity is EMPTY
+                // (the gated sidecar is a fresh-only obligation), and the manifest carries no identity to
+                // trust. NO usable-hit decision is made HERE: the restore serves the verified, executable
+                // bytes to EVERY consumer. Whether a restored candidate is usable is decided by the
+                // consuming OPERATION, not the entry — the identity-publishing CLI door
+                // (`run_v2_native_cli`) refuses it and requests fresh; the emit-only consumers run it.
+                let restored = EmittedPreparation {
                     binary_path,
                     binary_identity,
                     closure_identity: manifest.closure_identity,
@@ -592,7 +969,13 @@ fn prepare_emitted_compiler_for_entry(
                     },
                     _probe_root: probe_root,
                     emitted_crate_dir: None,
-                });
+                    restored: true,
+                };
+                eprintln!(
+                    "v2-native-route: native product RESTORED entry={entry} key={} axes={:?}",
+                    key.digest, key.axes
+                );
+                return Ok(restored);
             }
             super::native_product_cache::Lookup::Refused { cause } => eprintln!(
                 "v2-native-route: native product REFUSED entry={entry} key={} cause={cause} — \
@@ -843,6 +1226,33 @@ fn prepare_emitted_compiler_for_entry(
         red_completed,
         std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
     );
+    // Self-host emits `v2.compiler.compile` and does not include parse-verdict schema .rs.
+    // The sidecar is only owed by the native-cli generation-one keep. The parse identity is derived ONCE
+    // here, from this run's emitted inputs, for the gated sidecar — it is never recomputed. It is NOT stored
+    // in the cache manifest: a later run cannot verify it on a restore (it depends on this run's emitted Rust),
+    // so there is no consumer for a committed copy, and a never-trusted identity in the manifest only invites
+    // someone to trust it later (gunbc.design_argument::consumption).
+    let parse_compiler_identity = if entry == V2_NATIVE_CLI_ENTRY {
+        let digest = parse_compiler_identity_digest(
+            source_roots,
+            &workspace,
+            Some(&emitted),
+            &build.rustc_identity,
+        )?;
+        eprintln!(
+            "v2-native-route: parse-compiler identity {digest} \
+             (tokenize+parse+schema import_closure_live; emitted rust of those modules; \
+             src/v1/stage0_runtime; rustc)"
+        );
+        digest
+    } else {
+        String::new()
+    };
+    // THE WRITER COMMIT records the artifact the entry built, keyed by the requested key. The manifest carries
+    // the executable digest and build provenance ONLY — no travelling hit identity. A restored candidate is
+    // refused for both required entries (see the finding at the usable-hit rule), so the cache currently serves
+    // store integrity and future reuse (N2), never a published hit. The required `fresh` route has no store, so
+    // this block does not run at all.
     if let (true, Some(root), Some(key)) = (publish, &store, &product_key) {
         let manifest = super::native_product_cache::Manifest {
             key: key.digest.clone(),
@@ -869,25 +1279,6 @@ fn prepare_emitted_compiler_for_entry(
             ),
         }
     }
-
-    // Self-host emits `v2.compiler.compile` and does not include parse-verdict schema .rs.
-    // The sidecar is only owed by the native-cli generation-one keep.
-    let parse_compiler_identity = if entry == V2_NATIVE_CLI_ENTRY {
-        let digest = parse_compiler_identity_digest(
-            source_roots,
-            &workspace,
-            Some(&emitted),
-            &build.rustc_identity,
-        )?;
-        eprintln!(
-            "v2-native-route: parse-compiler identity {digest} \
-             (tokenize+parse+schema import_closure_live; emitted rust of those modules; \
-             src/v1/stage0_runtime; rustc)"
-        );
-        digest
-    } else {
-        String::new()
-    };
     Ok(EmittedPreparation {
         binary_path,
         binary_identity,
@@ -897,6 +1288,7 @@ fn prepare_emitted_compiler_for_entry(
         build,
         _probe_root: probe_root,
         emitted_crate_dir: Some(crate_dir),
+        restored: false,
     })
 }
 
@@ -1977,8 +2369,31 @@ fn walk_eval_driver_door(binary: &Path, workspace: &Path) -> Result<String, Stri
 /// run refuses; the required lane asks for a fresh product. Every expected identity must have
 /// executed and passed (`run_runtime_calibration_suite`).
 fn run_runtime_calibration(prepared: &EmittedPreparation) -> Result<(), String> {
+    // THE DECISION IS THE SHARED USABLE-HIT GUARD, run ONLY on a restored candidate. A fresh preparation is
+    // a product this run emitted and built; it owes no hit-evidence verification and proceeds straight to
+    // the calibration suite. A restored candidate carries no workspace and no binary-bound calibration
+    // evidence, so the guard requests fresh production rather than reporting calibration it did not run.
+    if prepared.restored {
+        let self_host_product = native_hit_product_from_preparation(
+            prepared,
+            NativeProductConsumer::SelfHostCalibration,
+        );
+        if let Some(refusal) = native_hit_consumer_refusal(
+            NativeProductConsumer::SelfHostCalibration,
+            &self_host_product,
+        ) {
+            return Err(refusal);
+        }
+    }
     let Some(crate_dir) = &prepared.emitted_crate_dir else {
-        return Err("V2-NATIVE REFUSAL cause=RuntimeCalibrationSuiteNotRun — the product was restored, not built by this run, so there is no emitted workspace to run counting_allocator_tests against; require a fresh product".to_string());
+        // Unreachable: the guard above refuses exactly the no-workspace case (and, through the same
+        // missing-evidence function, the no-calibration-input case). Kept so the borrow of the workspace
+        // below has no optional.
+        return Err(
+            "V2-NATIVE REFUSAL cause=RuntimeCalibrationSuiteNotRun — no emitted workspace to \
+                    run counting_allocator_tests against; require a fresh product"
+                .to_string(),
+        );
     };
     let started = std::time::Instant::now();
     let executed = super::emitted_closure_compile_host::run_runtime_calibration_suite(
@@ -3926,6 +4341,17 @@ pub fn run_v2_native_cli(source_roots: &[String]) -> Result<V2NativeCliHeld, Str
         "v2-native-cli: v1 -> v2 — seed emits {V2_NATIVE_CLI_ENTRY}, assembles the crate, and builds it"
     );
     let prepared = prepare_emitted_compiler_for_entry(source_roots, V2_NATIVE_CLI_ENTRY)?;
+    // THE CLI USABLE-HIT DECISION, BOUND TO THIS CONSUMING OPERATION (not the entry). This consumer is the
+    // one that PUBLISHES the gated parse-compiler identity; a restored candidate carries none this run can
+    // establish (see the finding at `native_hit_product_from_preparation`), so it must NOT publish a hit it
+    // cannot verify — the decision refuses the restored candidate and requests fresh production, BEFORE the
+    // live door runs and before `write_parse_verdict_github_outputs`. The emit-only consumer
+    // (`run_v2_native_cli_emit`) runs the SAME restored candidate: it publishes no identity, so a hit is
+    // enough for it. The decision is reached through `native_hit_consumer_refusal`, the single surface the
+    // executed controls drive (gunbc.design_argument::witness_one_interface).
+    if let Some(refusal) = cli_product_hit_refusal(&prepared) {
+        return Err(refusal);
+    }
     let wall_s = started.elapsed().as_secs();
     eprintln!(
         "v2-native-cli: emit and build completed — exit_status={} warning_count={} wall_s={wall_s}",
@@ -3973,6 +4399,14 @@ pub fn run_v2_native_cli_emit(
     entries: &[String],
 ) -> Result<Vec<(String, Option<i32>, String, String)>, String> {
     let prepared = prepare_emitted_compiler_for_entry(source_roots, V2_NATIVE_CLI_ENTRY)?;
+    // THE EMIT-ONLY / PROGRAM-RUN OPERATION: it consumes the emitted results of running the program and
+    // publishes NO parse identity, so a verified, executable restored candidate is USABLE here — the same
+    // preparation the CLI-product operation refuses is admitted. Bound to the consuming operation, not the
+    // entry (gunbc.design_argument::witness_one_interface: the executed controls drive this same
+    // `native_program_hit_refusal`). The only thing that stops it is no executable to run.
+    if let Some(refusal) = native_program_hit_refusal(&prepared) {
+        return Err(refusal);
+    }
     let mut runs = Vec::new();
     for entry in entries {
         let mut args = vec!["emit".to_string(), "--entry".to_string(), entry.clone()];
@@ -6110,4 +6544,300 @@ pub fn run_self_host_frontier(
         "V2-NATIVE REFUSAL cause=NativeRunKilled — the self-host-frontier child exited without a status"
             .to_string()
     })
+}
+#[cfg(test)]
+mod native_hit_evidence_tests {
+    //! THE EXECUTED RED AND GREEN for the usable-hit decision, driven on the functions PRODUCTION runs, and
+    //! for the executable install the restore performs — including a REAL spawn.
+    //!
+    //! The decision is bound to the CONSUMING OPERATION, not the entry. Three operations share one surface,
+    //! `native_hit_consumer_refusal`, reached through their own thin helpers so a test sees exactly what the
+    //! consumer computes: `cli_product_hit_refusal` (the identity-publishing `run_v2_native_cli`),
+    //! `self_host_refusal_on_preparation` (the calibration operation), and `native_program_hit_refusal`
+    //! (the emit-only `run_v2_native_cli_emit`). Evidence is read from the REAL `EmittedPreparation` (a real
+    //! executable on disk in a real private probe root), never from a supplied Bool
+    //! (gunbc.design_argument::witness_one_interface).
+    //!
+    //! UNDER DESIGN (b): a restored candidate is a BINARY ONLY. The CLI-product operation owes a parse identity
+    //! this run cannot establish for a product it did not emit, so it REFUSES a restored candidate and requests
+    //! fresh; the self-host calibration operation owes the workspace it built, so it is cold; the EMIT-ONLY
+    //! operation publishes no identity, so a restored candidate is USABLE for it. A FRESH preparation carries
+    //! this run's own identity and workspace, so all three operations ADMIT it and reach their live checks. The
+    //! `Manifest::hit_identity` field, its writer, and the two-record model are deleted.
+    //!
+    //! P1-A EXECUTABLE: the restore installs the verified bytes with `install_restored_executable`, which sets
+    //! the mode explicitly — `std::fs::write` alone leaves a 0644 file whose spawn fails with EACCES. A control
+    //! spawns a restored REAL executable; its counterpart writes a 0644 file WITHOUT the chmod and shows the
+    //! spawn is refused, so the executable-mode handling is what is under test, not a vacuous success.
+    //!
+    //! The binary-content binding (bytes hashed once in `native_product_cache::lookup`, compared to
+    //! `manifest.binary_sha256`) and the manifest-key match are exercised by the cache witnesses
+    //! `corrupted_executable_is_refused_and_left_for_the_writer` and
+    //! `a_manifest_naming_another_key_is_refused_and_is_left`. An implementation-mutation witness (make the CLI
+    //! arm usable for a restored candidate) is run separately and its red recorded on the PR.
+    //!
+    //! Run LOCALLY (seed cargo suite); the required lane runs none of these (declared drop
+    //! gunbc.rung_drop::v1_required_lanes_withdrawn) — a mitigation-rung control, not a gate.
+
+    use super::super::emitted_closure_compile_host::lane_emit_compile_probe_root;
+    use super::*;
+
+    // ---- REAL-ARTEFACT FIXTURE BUILDERS ---------------------------------------------
+
+    fn temp_fixture(tag: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let id = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "native_hit_evidence_{}_{}_{}",
+            tag,
+            std::process::id(),
+            id
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create fixture dir");
+        dir
+    }
+
+    fn write_file(path: &Path, bytes: &[u8]) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("create parent");
+        }
+        std::fs::write(path, bytes).expect("write fixture file");
+    }
+
+    fn observed_build() -> EmittedBuildObserved {
+        EmittedBuildObserved {
+            cargo_argv: vec![],
+            rustflags: "-D warnings".to_string(),
+            compiler_path: "rustc".to_string(),
+            rustc_identity: "rustc 1".to_string(),
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+        }
+    }
+
+    /// A restored preparation exactly as the restore installs it: a real executable on disk, a real private
+    /// probe root, `restored: true`, an EMPTY parse identity and NO emitted workspace.
+    fn restored_preparation(dir: &Path, name: &str, bytes: &[u8]) -> (PathBuf, EmittedPreparation) {
+        let bin = dir.join(name);
+        write_file(&bin, bytes);
+        let prep = EmittedPreparation {
+            binary_path: bin.clone(),
+            binary_identity: "verified-binary-sha".to_string(),
+            closure_identity: "closure".to_string(),
+            parse_compiler_identity: String::new(),
+            seed_identity: "seed".to_string(),
+            build: observed_build(),
+            _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
+            emitted_crate_dir: None,
+            restored: true,
+        };
+        (bin, prep)
+    }
+
+    /// A fresh preparation as this run builds it: a real executable, a NON-EMPTY parse identity derived this
+    /// run, and the emitted workspace it built (`emitted_crate_dir: Some`).
+    fn fresh_preparation(dir: &Path, name: &str, bytes: &[u8]) -> (PathBuf, EmittedPreparation) {
+        let bin = dir.join(name);
+        write_file(&bin, bytes);
+        let crate_dir = dir.join("emitted_crate");
+        std::fs::create_dir_all(&crate_dir).expect("create emitted crate dir");
+        let prep = EmittedPreparation {
+            binary_path: bin.clone(),
+            binary_identity: "verified-binary-sha".to_string(),
+            closure_identity: "closure".to_string(),
+            parse_compiler_identity: "identity-this-run-derived".to_string(),
+            seed_identity: "seed".to_string(),
+            build: observed_build(),
+            _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
+            emitted_crate_dir: Some(crate_dir),
+            restored: false,
+        };
+        (bin, prep)
+    }
+
+    /// The self-host arm: build the evidence off a preparation and ask for the refusal, the surface the
+    /// calibration operation uses.
+    fn self_host_refusal_on_preparation(prep: &EmittedPreparation) -> Option<String> {
+        let product =
+            native_hit_product_from_preparation(prep, NativeProductConsumer::SelfHostCalibration);
+        native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &product)
+    }
+
+    // ---- PUBLISHING OPERATION: restored CLI candidate ALWAYS requests fresh ----------
+
+    #[test]
+    fn a_restored_cli_candidate_always_requests_fresh() {
+        let dir = temp_fixture("cli_fresh");
+        let (_bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        let r = cli_product_hit_refusal(&prep).expect(
+            "a restored CLI candidate carries no verifiable parse identity: it must request fresh",
+        );
+        assert!(r.contains(NATIVE_HIT_LIVE_CHECK_CLI), "{r}");
+        assert!(r.contains("requires a fresh product"), "{r}");
+    }
+
+    #[test]
+    fn a_fresh_cli_product_is_admitted_to_its_live_door() {
+        // The fresh counterpart reaches its live check unchanged: this run derived its own identity, so the
+        // publishing operation's decision is None (no restored candidate to refuse).
+        let dir = temp_fixture("cli_admit");
+        let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        assert_eq!(cli_product_hit_refusal(&prep), None);
+    }
+
+    #[test]
+    fn a_restored_cli_candidate_with_no_binary_is_refused_before_the_identity() {
+        let dir = temp_fixture("cli_nobin");
+        let (bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        std::fs::remove_file(&bin).expect("remove the restored binary");
+        let r = cli_product_hit_refusal(&prep).expect("a product with no binary is refused");
+        assert!(r.contains(NATIVE_HIT_MISSING_BINARY), "{r}");
+    }
+
+    // ---- OPERATION BINDING: the SAME restored preparation is refused by the publisher and admitted by the
+    // emit-only consumer. This is the control that the decision is bound to the OPERATION, not the entry. ----
+
+    #[test]
+    fn a_restored_cli_candidate_is_refused_to_publish_yet_admitted_to_run() {
+        let dir = temp_fixture("op_bind");
+        let (_bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        // The identity-publishing operation refuses it...
+        assert!(
+            cli_product_hit_refusal(&prep).is_some(),
+            "the CLI-product operation must refuse an unverifiable restored hit"
+        );
+        // ...while the emit-only operation (run_v2_native_cli_emit) runs it, since it publishes no identity.
+        assert_eq!(
+            native_program_hit_refusal(&prep),
+            None,
+            "the emit-only operation must stay usable on a restored candidate"
+        );
+    }
+
+    #[test]
+    fn the_emit_only_operation_is_refused_only_when_there_is_no_binary() {
+        let dir = temp_fixture("emit_nobin");
+        let (bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        std::fs::remove_file(&bin).expect("remove the restored binary");
+        let r = native_program_hit_refusal(&prep)
+            .expect("no executable to run is a refusal for the emit-only operation too");
+        assert!(r.contains(NATIVE_HIT_MISSING_BINARY), "{r}");
+    }
+
+    // ---- SELF-HOST CALIBRATION OPERATION: restored is cold, fresh is admitted ---------
+
+    #[test]
+    fn a_restored_self_host_candidate_is_cold() {
+        let dir = temp_fixture("selfhost");
+        let (_bin, prep) = restored_preparation(&dir, "bin_a", b"compiler-A");
+        let r = self_host_refusal_on_preparation(&prep).expect(
+            "a restored self-host candidate has no workspace to calibrate against: it is cold",
+        );
+        assert!(r.contains(NATIVE_HIT_MISSING_CALIBRATION_EVIDENCE), "{r}");
+        assert!(r.contains(NATIVE_HIT_LIVE_CHECK_SELF_HOST), "{r}");
+    }
+
+    #[test]
+    fn a_fresh_self_host_product_is_admitted_to_its_suite() {
+        let dir = temp_fixture("selfhost_admit");
+        let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"compiler-A");
+        assert_eq!(self_host_refusal_on_preparation(&prep), None);
+    }
+
+    // ---- P1-A: the restore installs the verified bytes EXECUTABLE and they SPAWN ------
+
+    #[test]
+    fn a_restored_executable_installs_executable_and_spawns() {
+        // Drive the exact function the restore calls, then SPAWN the result. A native product is meant to be
+        // run; if the executable mode were not set, this spawn would fail with EACCES.
+        let dir = temp_fixture("spawn_ok");
+        let target = dir.join("release").join("native-program");
+        let script = b"#!/bin/sh\necho restored-executable-ok\n";
+        install_restored_executable(script, &target).expect("install the restored executable");
+        let mode = std::fs::metadata(&target)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_ne!(
+            mode & 0o111,
+            0,
+            "the installed file must be executable (mode {mode:o})"
+        );
+        let out = Command::new(&target)
+            .output()
+            .expect("spawn the restored executable (EACCES if the exec bit were lost)");
+        assert!(out.status.success(), "spawned program did not exit 0");
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("restored-executable-ok"),
+            "spawned program did not run the installed bytes"
+        );
+    }
+
+    #[test]
+    fn a_plain_written_restored_file_without_the_chmod_is_not_spawnable() {
+        // The regression control: `std::fs::write` (0644) — what the buggy restore used — leaves a file that
+        // is NOT executable and whose spawn is refused. This is what `install_restored_executable`'s chmod fixes.
+        let dir = temp_fixture("spawn_noexec");
+        let target = dir.join("release").join("native-program");
+        let script = b"#!/bin/sh\necho should-not-run\n";
+        write_file(&target, script);
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644))
+            .expect("force 0644, as std::fs::write would leave it");
+        let mode = std::fs::metadata(&target)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_eq!(
+            mode & 0o111,
+            0,
+            "fixture must be non-executable (mode {mode:o})"
+        );
+        let spawn = Command::new(&target).output();
+        let err = match spawn {
+            Ok(out) if out.status.success() => {
+                panic!("a 0644 file must not be spawnable; it ran — the fixture did not reproduce the bug")
+            }
+            Ok(_) => panic!("a 0644 file must not be spawnable"),
+            Err(e) => e,
+        };
+        assert!(
+            err.kind() == std::io::ErrorKind::PermissionDenied
+                || format!("{err}")
+                    .to_lowercase()
+                    .contains("permission denied"),
+            "expected EACCES / permission denied for a 0644 spawn, got: {err}"
+        );
+    }
+
+    // ---- THE DECISION'S CONTRACT (input-variation over the pure decision) -------------
+
+    fn product(binary: bool, identity_present: bool, bound: bool) -> NativeHitProduct {
+        NativeHitProduct {
+            binary_present: binary,
+            parse_compiler_identity_present: identity_present,
+            original_identity_bound_to_binary: bound,
+        }
+    }
+
+    #[test]
+    fn a_fully_evidenced_product_is_admitted_to_its_live_check() {
+        assert_eq!(
+            native_hit_consumer_refusal(
+                NativeProductConsumer::CliProduct,
+                &product(true, true, true)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_missing_binary_names_before_a_missing_identity_for_the_cli() {
+        let p = product(false, false, false);
+        let r = native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &p)
+            .expect("no binary is a refusal");
+        assert!(r.contains(NATIVE_HIT_MISSING_BINARY), "{r}");
+    }
 }

@@ -1,123 +1,55 @@
 module test.claim.prose_row_introduction_witness
 
-import std.types { Bool, Int, String, List }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.prose_row_frontier {
-  ProseRowRef,
-  ProseRowDiffObservation, ProseRowsObserved, ProseRowDiffUnreadable,
-  prose_row_diff_observation, prose_rows_introduced,
-  prose_rows_render,
-  prose_row_decl_name,
-}
-import gunbc.instruments.prose_row_introduction_gate { prose_row_introduction_verdict }
+import std.types { Bool, String }
+import std.process { ExitSuccess, ExitFailure }
+import gunbc.prose_row_frontier { ProseRowObservation, string_data_observation }
+import gunbc.instruments.prose_row_introduction_gate { prose_row_introduction_verdict, prose_row_receipt_content }
 
-fn diff_header(path: String) -> String {
-  concat(
-    "diff --git a/",
-    concat(path, concat(" b/", concat(path, concat("\nindex 1111111..2222222 100644\n--- a/", concat(path, concat("\n+++ b/", concat(path, "\n@@ -3,0 +4 @@\n")))))))
-  )
+fn observe(out: String, success: Bool) -> ProseRowObservation {
+  string_data_observation(stdout: out, success: success, stderr: "")
 }
 
-fn added_line(name: String) -> String {
-  concat("+data ", concat(name, ": String = \"prose\"\n"))
-}
-
-fn removed_line(name: String) -> String {
-  concat("-data ", concat(name, ": String = \"prose\"\n"))
-}
-
-data probe_path: String = "dag/extdeps/auth/probe.dag"
-
-data other_probe_path: String = "dag/extdeps/auth/moved_probe.dag"
-
-data far_probe_path: String = "dag/gunbc/probe.dag"
-
-fn observe(diff_text: String) -> ProseRowDiffObservation {
-  prose_row_diff_observation(diff_text: diff_text)
-}
-
-fn refused_of(diff_text: String) -> List<ProseRowRef> {
-  match observe(diff_text: diff_text) {
-    ProseRowDiffUnreadable { reason: _ } => []
-    ProseRowsObserved { added: added, removed: removed } =>
-      prose_rows_introduced(added: added, removed: removed)
-  }
-}
-
-fn verdict_refuses(diff_text: String) -> Bool {
-  match prose_row_introduction_verdict(observation: observe(diff_text: diff_text)) {
+fn refused(out: String, success: Bool) -> Bool {
+  match prose_row_introduction_verdict(observation: observe(out: out, success: success)) {
     ExitSuccess => false
     ExitFailure { code: _, reason: _ } => true
   }
 }
 
-data introduction_diff: String = concat(diff_header(path: probe_path), added_line(name: "probe_note"))
+data unread_row: String = "unread\tdag/gunbc/example.dag\taccount\n"
+data clean: String = "checked-string-data\t0\n"
+data one: String = "checked-string-data\t1\n"
 
-test fn prose_row_introduced_is_refused() -> Bool {
-  prose_rows_render(rows: refused_of(diff_text: introduction_diff)) == "dag/extdeps/auth/probe.dag probe_note"
-    && verdict_refuses(diff_text: introduction_diff)
+test fn unread_data_names_the_file_and_the_declaration() -> Bool {
+  let result = concat(unread_row, one)
+  refused(out: result, success: false)
+    && prose_row_receipt_content(observation: observe(out: result, success: false))
+       == "disposition\tpath\tdecl_name\nrefused\tdag/gunbc/example.dag\taccount"
 }
 
-data edit_diff: String = concat(
-  diff_header(path: probe_path),
-  concat(removed_line(name: "probe_note"), added_line(name: "probe_note"))
-)
-
-test fn prose_row_edited_in_place_is_not_an_introduction() -> Bool {
-  (refused_of(diff_text: edit_diff) |> count) == 0
-    && !verdict_refuses(diff_text: edit_diff)
+test fn a_clean_result_requires_the_check_to_run() -> Bool {
+  !refused(out: clean, success: true)
+    && refused(out: "", success: true)
+    && refused(out: clean, success: false)
 }
 
-data move_diff: String = concat(
-  concat(diff_header(path: probe_path), removed_line(name: "probe_note")),
-  concat(diff_header(path: other_probe_path), added_line(name: "probe_note"))
-)
-
-test fn prose_row_moved_between_files_is_not_an_introduction() -> Bool {
-  (refused_of(diff_text: move_diff) |> count) == 0
-    && !verdict_refuses(diff_text: move_diff)
+test fn missing_or_duplicate_totals_refuse() -> Bool {
+  refused(out: unread_row, success: false)
+    && refused(out: concat(clean, clean), success: true)
 }
 
-data far_diff: String = concat(diff_header(path: far_probe_path), added_line(name: "probe_note"))
-
-test fn prose_row_introduced_anywhere_is_refused() -> Bool {
-  prose_rows_render(rows: refused_of(diff_text: far_diff)) == "dag/gunbc/probe.dag probe_note"
-    && verdict_refuses(diff_text: far_diff)
+test fn a_truncated_or_malformed_finding_is_unreadable() -> Bool {
+  let missing = observe(out: one, success: false)
+  let malformed = observe(out: concat("unread\tfile\n", one), success: false)
+  let expected = "disposition\tpath\tdecl_name\nunreadable\t\t"
+  prose_row_receipt_content(observation: missing) == expected
+    && prose_row_receipt_content(observation: malformed) == expected
 }
 
-data rename_diff: String = concat(
-  diff_header(path: probe_path),
-  concat(removed_line(name: "old_probe_note"), added_line(name: "new_probe_note"))
-)
-
-test fn prose_row_renamed_is_an_introduction() -> Bool {
-  prose_rows_render(rows: refused_of(diff_text: rename_diff)) == "dag/extdeps/auth/probe.dag new_probe_note"
+test fn a_runner_cannot_claim_success_with_a_finding() -> Bool {
+  refused(out: concat(unread_row, one), success: true)
 }
 
-test fn only_the_prose_row_idiom_is_recognised() -> Bool {
-  match prose_row_decl_name(line: "data probe_note: String = \"prose\"") {
-    Absent => false
-    Present { value: name } =>
-      name == "probe_note"
-        && match prose_row_decl_name(line: "data probe: String = \"value\"") { Absent => true  Present { value: _ } => false }
-        && match prose_row_decl_name(line: "data probe_note: Int = 3") { Absent => true  Present { value: _ } => false }
-        && match prose_row_decl_name(line: "  data probe_note: String = \"indented\"") { Absent => true  Present { value: _ } => false }
-  }
-}
-
-data headerless_diff: String = "@@ -3,0 +4 @@\n+data probe_note: String = \"prose\"\n"
-
-test fn hunks_without_a_file_header_refuse_rather_than_reading_as_clean() -> Bool {
-  match observe(diff_text: headerless_diff) {
-    ProseRowDiffUnreadable { reason: _ } => verdict_refuses(diff_text: headerless_diff)
-    ProseRowsObserved { added: _, removed: _ } => false
-  }
-}
-
-test fn an_empty_diff_observes_nothing_and_admits() -> Bool {
-  match observe(diff_text: "") {
-    ProseRowDiffUnreadable { reason: _ } => false
-    ProseRowsObserved { added: added, removed: removed } =>
-      (added |> count) == 0 && (removed |> count) == 0 && !verdict_refuses(diff_text: "")
-  }
+test fn unrelated_runner_output_does_not_change_the_count() -> Bool {
+  !refused(out: concat("running tests\n", clean), success: true)
 }
