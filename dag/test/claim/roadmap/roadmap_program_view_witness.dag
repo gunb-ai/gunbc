@@ -26,7 +26,7 @@ import gunbc.roadmap.roadmap_program_view {
   V1ProgramViewResult, ProgramViewDerived, ProgramViewRefused,
   ProgramViewRefusalCause, FinishLineNodeUnresolved, FrontGateUnresolved,
   DuplicateAcceptanceReceipt, DuplicateProgramNodeId,
-  program_view,
+  program_view, program_parent_index, program_parent_ids_index,
 }
 
 fn fx_ticket(headline: String) -> TicketFields {
@@ -327,6 +327,17 @@ test fn witness_red_duplicate_node_ids_refuse_projection() -> Bool {
         })
     ProgramViewDerived { view: _ } => false
   }
+}
+
+test fn changing_one_parent_updates_only_the_dependent_node() -> Bool {
+  let shared = fx_edge(child: "left", parent: "base")
+  let adjacent = fx_edge(child: "right", parent: "base")
+  let before = program_parent_index(edges: [shared, adjacent, fx_edge(child: "left", parent: "first")])
+  let after = program_parent_index(edges: [shared, adjacent, fx_edge(child: "left", parent: "second")])
+  join(program_parent_ids_index(index: before, node: "left"), ",") == "base,first"
+    && join(program_parent_ids_index(index: after, node: "left"), ",") == "base,second"
+    && join(program_parent_ids_index(index: after, node: "right"), ",") == "base"
+    && count(program_parent_ids_index(index: after, node: "base")) == 0
 }
 
 test fn witness_unmet_parents_block_startability() -> Bool {

@@ -598,8 +598,12 @@ fn expected_roadmap_md() -> String {
   ))
 }
 
-fn roadmap_drifted(committed: String) -> Bool {
-  !(committed == expected_roadmap_md())
+fn roadmap_drifted(committed: String, projection: RoadmapAuthorityProjection? = none) -> Bool {
+  let expected = match projection {
+    Present { value: proj } => expected_roadmap_md_for_projection(proj: proj)
+    Absent => expected_roadmap_md()
+  }
+  !(committed == expected)
 }
 
 fn accepted_node_ids_projection(

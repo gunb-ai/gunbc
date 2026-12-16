@@ -78,6 +78,16 @@ pub enum Commands {
         #[arg(long)]
         toolchain: String,
     },
+    /// Print the build-slice identity of a checkout, and the one this binary carries.
+    /// Two lines: `checkout <identity>` derived over the checkout's seed build inputs, and
+    /// `carried <identity>` stamped into this executable at build. They are the two sides of
+    /// the freshness equality `gunbc test` judges, from the one derivation that equality uses,
+    /// so a caller keys a binary store on the checkout line instead of re-spelling the hash.
+    BuildSliceIdentity {
+        /// Root of the checkout whose build slice is derived (the workspace root holding Cargo.toml)
+        #[arg(long)]
+        checkout: String,
+    },
     /// Run a seed build or verification operation.
     Stage0 {
         /// Operation followed by its path operands.
@@ -227,6 +237,7 @@ pub trait CliDispatchHost {
         args: Vec<String>,
     ) -> !;
     fn compiler_identity_verb(&self, subject_root: String, toolchain: String) -> !;
+    fn build_slice_identity_verb(&self, checkout: String) -> !;
     fn stage0_verb(
         &self,
         operation_and_paths: Vec<String>,
@@ -289,6 +300,9 @@ pub fn dispatch<H: CliDispatchHost>(
             },
             _,
         ) => __gunbc_dispatch_executor_0.compiler_identity_verb(subject_root, toolchain),
+        (Commands::BuildSliceIdentity { checkout }, _) => {
+            __gunbc_dispatch_executor_0.build_slice_identity_verb(checkout)
+        }
         (
             Commands::Stage0 {
                 operation_and_paths,
