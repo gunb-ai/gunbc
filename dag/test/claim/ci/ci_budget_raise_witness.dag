@@ -5,6 +5,7 @@ import std.nat { Nat }
 import std.optional { Present, Absent, Optional }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
 import std.measure { Minute, minute, minute_count, second_count, minute_to_second, measure_le }
+import v2.std.diagnostic { Accepted }
 import extdeps.github.actions { Step, RunStep, UsesStep }
 import gunbc.design_ruling { DesignRuling, serve_entry_verdict_step_raised_to_45_minutes, mtcollins1_bmc_cold_reset_step_raised_to_67_minutes }
 import gunbc.ci.ci_budget_raise {
@@ -99,7 +100,7 @@ test fn the_cold_reset_step_is_admitted_and_emitted_at_67_under_its_signed_grant
     && minutes_equal(x: mtcollins1_bmc_cold_reset_step_timeout_minutes(), n: 67)
     && measure_le(a: mtcollins1_bmc_cold_reset_allowance(), b: minute_to_second(m: mtcollins1_bmc_cold_reset_step_timeout_minutes()))
     && match fleet_converge_mtcollins1_bmc_cold_reset_step() {
-         RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: t } =>
+         Accepted { diagnostics: _, value: RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: t } } =>
            match t { Present { value: v } => v == 67  Absent => false }
          _ => false
        }

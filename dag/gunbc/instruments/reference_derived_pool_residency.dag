@@ -273,11 +273,12 @@ fn producer_over_manifest() -> std.process.ProcessExit {
 
 
 fn pool_and_fold(
-  roots: List<String>,
+  importer_roots: List<String>,
+  pool_roots: List<String>,
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   items: List<v2.lens.module_graph.LocatedModuleRoot>
 ) -> std.process.ProcessExit {
-  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items)
+  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items, pool_roots: pool_roots)
   let _pool_peak = mark_peak(stage: "pool")
   let _lines = mark_pool(pool: pool, items: items)
   let fold = std.algebra.fold_list(
@@ -287,7 +288,7 @@ fn pool_and_fold(
     ),
     empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.empty_reference_derived_edge_fold),
     cons: fn(acc, fact) {
-      v2.lens.module_graph.append_outcome_edge_folds(acc: acc, more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, pool: pool))
+      v2.lens.module_graph.append_outcome_edge_folds(acc: acc, more: v2.lens.module_graph.emit_reference_edges_for_importer(path: fact.path, pool: pool))
     }
   )
   let edges_outcome = v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
@@ -307,11 +308,12 @@ fn pool_and_fold(
 }
 
 fn fold_outcome(
-  roots: List<String>,
+  importer_roots: List<String>,
+  pool_roots: List<String>,
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   items: List<v2.lens.module_graph.LocatedModuleRoot>
 ) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
-  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items)
+  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items, pool_roots: pool_roots)
   let _lines = mark_pool(pool: pool, items: items)
   let fold = std.algebra.fold_list(
     xs: filter(
@@ -322,7 +324,7 @@ fn fold_outcome(
     cons: fn(acc, fact) {
       v2.lens.module_graph.append_outcome_edge_folds(
         acc: acc,
-        more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, pool: pool)
+        more: v2.lens.module_graph.emit_reference_edges_for_importer(path: fact.path, pool: pool)
       )
     }
   )
@@ -330,7 +332,7 @@ fn fold_outcome(
 }
 
 fn mark_pool(pool: v2.lens.module_graph.ReferenceDerivedPool, items: List<v2.lens.module_graph.LocatedModuleRoot>) -> Bool {
-  let _trees_line = mark(field: "carrier_trees_keys", value: to_string(value: count_keys(m: pool.trees)))
+  let _roots_line = mark(field: "carrier_pool_roots_len", value: to_string(value: std.algebra.length(xs: pool.pool_roots)))
   let _nodes_line = mark(
     field: "carrier_trees_subtree_nodes",
     value: to_string(value: retained_tree_nodes(items: items))
@@ -618,7 +620,7 @@ fn discovery_external_provider() -> std.process.ProcessExit {
               v2.std.diagnostic.Rejected { diagnostics: _ } =>
                 std.process.exit_failure(reason: "rdpr: the single-consumer subject refused to load")
               v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
-                pool_and_fold(roots: manifest_importer_roots, facts: seeds, items: items)
+                pool_and_fold(importer_roots: manifest_importer_roots, pool_roots: closure_roots, facts: seeds, items: items)
             }
           }
         }
@@ -701,7 +703,7 @@ fn discovery_refusal_names_provider() -> std.process.ProcessExit {
                 std.process.exit_failure(reason: "rdpr: the reduced population refused to locate; control void")
               }
               v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
-                match fold_outcome(roots: closure_roots, facts: seeds, items: items) {
+                match fold_outcome(importer_roots: closure_roots, pool_roots: closure_roots, facts: seeds, items: items) {
                   v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
                     let _edges_line = mark(field: "edges_with_provider_missing", value: to_string(value: std.algebra.length(xs: edges)))
                     let _digest_line = mark(field: "edge_digest", value: edge_projection_digest(edges: edges))
@@ -766,7 +768,7 @@ fn producer_over_discovered(
         v2.std.diagnostic.Rejected { diagnostics: _ } =>
           std.process.exit_failure(reason: "rdpr: the discovered population refused to load")
         v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
-          pool_and_fold(roots: importer_roots, facts: importers, items: items)
+          pool_and_fold(importer_roots: importer_roots, pool_roots: roots, facts: importers, items: items)
       }
     }
   }
@@ -889,7 +891,7 @@ fn producer_closure() -> std.process.ProcessExit {
             v2.std.diagnostic.Rejected { diagnostics: _ } =>
               std.process.exit_failure(reason: "rdpr: the closure subject refused to load")
             v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
-              pool_and_fold(roots: closure_roots, facts: facts, items: items)
+              pool_and_fold(importer_roots: closure_roots, pool_roots: closure_roots, facts: facts, items: items)
           }
         }
       }

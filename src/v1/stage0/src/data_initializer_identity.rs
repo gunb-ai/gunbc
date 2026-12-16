@@ -27,7 +27,8 @@ use crate::v1_compiler_infer_env::{lookup_binding_by_name_local, lookup_type};
 use crate::v1_compiler_infer_items::{item_kind, ItemKind, TypedModule};
 use crate::v1_compiler_infer_types::normalize_access_type_node;
 use crate::v1_interpreter::{
-    sorted_fields, str_value, InterpContext, InterpError, InterpResult, Value,
+    run_in_context_with_args, sorted_fields, str_value, InterpContext, InterpError, InterpResult,
+    Value,
 };
 use crate::v1_std_core::{
     authored_name_at, field_init_node_name_at, field_init_node_value, field_node_name_at,
@@ -652,57 +653,108 @@ fn projection_node_with_named_edges(
     projection_node_record(ctx, projection_kind, children)
 }
 
+/// THE ONE PRODUCER WRITES THE CARRIER THROUGH THE CORPUS, not a Rust copy.
+/// `v2.std.qualified_name.canonical_introduction_reference` is the resolver's own
+/// mint of a declaration reference (OccurrenceSynthetic, marked DeclarationReferenceKind);
+/// the dotted text crosses to a QualifiedName via `qualified_name_from_dotted_string`,
+/// the existing dotted authority. This helper only *calls* them -- it mints nothing.
+/// On any refusal (function absent from the running corpus, dotted parse refusing)
+/// it returns None, and the CALLING marshal turns that into a located refusal
+/// projection (DataInitializerConstructorResolutionRefusedProjection) -- never a
+/// silently-omitted carrier and never an answer-by-name.
+fn mint_introduction_reference(ctx: &InterpContext, dotted: &str) -> Option<Value> {
+    let dotted_value = str_value(dotted);
+    let parsed = run_in_context_with_args(
+        ctx,
+        "v2.std.qualified_name.qualified_name_from_dotted_string",
+        &[(Some("dotted".to_string()), dotted_value)],
+        false,
+    )
+    .ok()?;
+    // The parser answers Optional<QualifiedName>: take the Present witness, refuse Absent.
+    // Symbol equality is the interpreter's own: compare through ctx.sym, never ad-hoc strs.
+    let present_key = ctx.sym("Present");
+    let value_key = ctx.sym("value");
+    let qn = match &parsed {
+        Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } if *variant_name == present_key => fields
+            .iter()
+            .find(|(k, _)| *k == value_key)
+            .map(|(_, v)| v.clone())?,
+        _ => return None,
+    };
+    run_in_context_with_args(
+        ctx,
+        "v2.std.qualified_name.canonical_introduction_reference",
+        &[(Some("t".to_string()), qn)],
+        false,
+    )
+    .ok()
+}
+
 fn marshal_declaration_identity_node(
     ctx: &InterpContext,
     id: &ResolvedDeclarationLocator,
 ) -> Value {
-    projection_node_with_named_edges(
-        ctx,
-        "DeclarationIdentityProjection",
-        &[
-            (
-                "qualified_name".to_string(),
-                projection_atom_identity_node(ctx, &id.qualified_name),
-            ),
-            (
-                "name".to_string(),
-                projection_atom_identity_node(ctx, &id.name),
-            ),
-            (
-                "module_path".to_string(),
-                projection_atom_identity_node(ctx, &id.module_path),
-            ),
-            (
-                "rel_path".to_string(),
-                projection_atom_identity_node(ctx, &id.rel_path),
-            ),
-        ],
-    )
+    // The identity NAMES a declaration: its `qualified_name` child is the SAME carrier the corpus
+    // producers write -- the resolver's own mint (see mint_introduction_reference), not an atom.
+    // The `name`/`module_path`/`rel_path` atoms are RENDERING for diagnostics only: no read keys
+    // on them. If the mint refuses, this marshal returns the located refusal
+    // projection rather than a carrier-less node.
+    // A failed mint is a LOCATED REFUSAL at the marshal (stern, #18075 review): the
+    // identity node is never marshalled with a silently-omitted carrier.
+    let reference = match mint_introduction_reference(ctx, &id.qualified_name) {
+        Some(reference) => reference,
+        None => return constructor_resolution_refused_projection(ctx),
+    };
+    let mut edges: Vec<(String, Value)> = Vec::new();
+    edges.push(("qualified_name".to_string(), reference));
+    edges.push((
+        "name".to_string(),
+        projection_atom_identity_node(ctx, &id.name),
+    ));
+    edges.push((
+        "module_path".to_string(),
+        projection_atom_identity_node(ctx, &id.module_path),
+    ));
+    edges.push((
+        "rel_path".to_string(),
+        projection_atom_identity_node(ctx, &id.rel_path),
+    ));
+    projection_node_with_named_edges(ctx, "DeclarationIdentityProjection", &edges)
 }
 
 fn marshal_variant_identity_node(ctx: &InterpContext, id: &ResolvedVariantLocator) -> Value {
-    projection_node_with_named_edges(
-        ctx,
-        "VariantDeclarationIdentityProjection",
-        &[
-            (
-                "parent_qualified_name".to_string(),
-                projection_atom_identity_node(ctx, &id.parent.qualified_name),
-            ),
-            (
-                "variant_name".to_string(),
-                projection_atom_identity_node(ctx, &id.arm.name),
-            ),
-            (
-                "parent_type".to_string(),
-                marshal_declaration_identity_node(ctx, &id.parent),
-            ),
-            (
-                "arm".to_string(),
-                marshal_declaration_identity_node(ctx, &id.arm),
-            ),
-        ],
-    )
+    // Canonical shape (same children the corpus producer writes): the parent and arm
+    // `*_qualified_name` children are carriers minted by the one producer; `variant_name`
+    // is RENDERING only; `parent_type`/`arm` are the declaration identity nodes.
+    let parent_reference = match mint_introduction_reference(ctx, &id.parent.qualified_name) {
+        Some(reference) => reference,
+        None => return constructor_resolution_refused_projection(ctx),
+    };
+    let arm_reference = match mint_introduction_reference(ctx, &id.arm.qualified_name) {
+        Some(reference) => reference,
+        None => return constructor_resolution_refused_projection(ctx),
+    };
+    let mut edges: Vec<(String, Value)> = Vec::new();
+    edges.push(("parent_qualified_name".to_string(), parent_reference));
+    edges.push(("arm_qualified_name".to_string(), arm_reference));
+    edges.push((
+        "variant_name".to_string(),
+        projection_atom_identity_node(ctx, &id.arm.name),
+    ));
+    edges.push((
+        "parent_type".to_string(),
+        marshal_declaration_identity_node(ctx, &id.parent),
+    ));
+    edges.push((
+        "arm".to_string(),
+        marshal_declaration_identity_node(ctx, &id.arm),
+    ));
+    projection_node_with_named_edges(ctx, "VariantDeclarationIdentityProjection", &edges)
 }
 
 fn marshal_constructor_identity_node(
@@ -731,28 +783,35 @@ fn marshal_value_identity_node(
     resolution: &DataInitializerValueResolution,
 ) -> Value {
     match resolution {
-        DataInitializerValueResolution::Resolved(v) => projection_node_with_named_edges(
-            ctx,
-            "ResolvedVariantValueProjection",
-            &[
-                (
-                    "parent_qualified_name".to_string(),
-                    projection_atom_identity_node(ctx, &v.parent.qualified_name),
-                ),
-                (
-                    "variant_name".to_string(),
-                    projection_atom_identity_node(ctx, &v.arm.name),
-                ),
-                (
-                    "parent_type".to_string(),
-                    marshal_declaration_identity_node(ctx, &v.parent),
-                ),
-                (
-                    "arm".to_string(),
-                    marshal_declaration_identity_node(ctx, &v.arm),
-                ),
-            ],
-        ),
+        DataInitializerValueResolution::Resolved(v) => {
+            // Canonical shape: `parent_qualified_name`/`arm_qualified_name` are carriers minted
+            // by the one producer; `variant_name` is RENDERING only.
+            let parent_reference = match mint_introduction_reference(ctx, &v.parent.qualified_name)
+            {
+                Some(reference) => reference,
+                None => return constructor_resolution_refused_projection(ctx),
+            };
+            let arm_reference = match mint_introduction_reference(ctx, &v.arm.qualified_name) {
+                Some(reference) => reference,
+                None => return constructor_resolution_refused_projection(ctx),
+            };
+            let mut edges: Vec<(String, Value)> = Vec::new();
+            edges.push(("parent_qualified_name".to_string(), parent_reference));
+            edges.push(("arm_qualified_name".to_string(), arm_reference));
+            edges.push((
+                "variant_name".to_string(),
+                projection_atom_identity_node(ctx, &v.arm.name),
+            ));
+            edges.push((
+                "parent_type".to_string(),
+                marshal_declaration_identity_node(ctx, &v.parent),
+            ));
+            edges.push((
+                "arm".to_string(),
+                marshal_declaration_identity_node(ctx, &v.arm),
+            ));
+            projection_node_with_named_edges(ctx, "ResolvedVariantValueProjection", &edges)
+        }
         DataInitializerValueResolution::NotVariantValue => {
             projection_node_with_named_edges(ctx, "NotVariantValueProjection", &[])
         }
