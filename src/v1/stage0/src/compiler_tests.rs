@@ -737,6 +737,66 @@ mod compiler_tests {
     }
 
     #[test]
+    fn record_construction_checks_keep_source_and_declaration_order() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic::{FieldNotFound, MissingField};
+        use std::rc::Rc;
+
+        let check = |content: &str| {
+            let file = SourceFile {
+                path: "p.dag".into(),
+                content: content.into(),
+            };
+            let result = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));
+            result
+                .diagnostics
+                .iter()
+                .map(|e| match e.diagnostic.as_ref() {
+                    FieldNotFound { field, .. } => ("unknown", field.clone()),
+                    MissingField { field, .. } => ("missing", field.clone()),
+                    other => panic!("unexpected diagnostic {other:?}"),
+                })
+                .collect::<Vec<_>>()
+        };
+        let errors = check("module p\ntype Pair { a: Int, b: String }\nfn make() -> Pair { Pair { d: 1, c: 1 } }\n");
+        assert_eq!(
+            errors,
+            [
+                ("unknown", "d".to_string()),
+                ("unknown", "c".to_string()),
+                ("missing", "a".to_string()),
+                ("missing", "b".to_string()),
+            ]
+        );
+        let empty = check("module p\ntype Choice = Reset | Add { n: Int }\nfn make() -> Choice { Reset { n: 1 } }\n");
+        assert_eq!(empty, [("unknown", "n".to_string())]);
+    }
+
+    #[test]
+    fn a_lambda_field_before_its_sibling_keeps_its_type_and_position() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::{authored_name_at, field_init_node_value, InferredNode};
+        use std::rc::Rc;
+
+        let file = SourceFile {
+            path: "p.dag".into(),
+            content: "module p\ntype Apply<T> { seed: T, run: fn(T) -> T }\nfn make() -> Apply<Int> { Apply { run: x => x, seed: 1 } }\n".into(),
+        };
+        let result = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let items = &result.graph.as_ref().unwrap().modules[0].items;
+        let fields = &items[1].body.as_ref().unwrap().children;
+        let name = |node| authored_name_at(result.source_indices.clone(), node);
+        assert_eq!(name(fields[0].clone()), "run");
+        assert_eq!(name(fields[1].clone()), "seed");
+        let lambda = field_init_node_value(fields[0].clone());
+        match lambda.children[0].inferred.as_deref() {
+            Some(InferredNode::Resolved { node }) => assert_eq!(name(node.clone()), "Int"),
+            other => panic!("expected a resolved lambda parameter, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn repeated_members_refuse_at_the_second_name_in_the_same_owner() {
         use crate::v1_compiler_compile::{front_end_sources, SourceFile};
         use crate::v1_std_core::CompilerDiagnostic::ParseError;
