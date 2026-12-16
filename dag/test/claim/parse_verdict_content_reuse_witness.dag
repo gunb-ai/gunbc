@@ -25,6 +25,7 @@ import v2.cli.population_verbs {
   PopulationDeclarationDuplicated,
   PopulationParse,
   ParseVerdictReuse,
+  ReportReuseCounts,
   population_parse_begin,
   population_parse_counted,
   population_parse_standing,
@@ -57,7 +58,7 @@ fn reuse_of(i_base: Optional<String>, text: Optional<String>) -> ParseVerdictReu
 }
 
 fn tally_of(reuse: ParseVerdictReuse, classes: List<RefusalClass>) -> PopulationParse {
-  match population_parse_begin(classes: classes, compiler: optional_present(value: fixture_compiler_identity), reuse: reuse) {
+  match population_parse_begin(classes: classes, receipts: ReportReuseCounts { compiler: fixture_compiler_identity }, reuse: reuse) {
     PopulationBegun { tally: tally } => tally
     PopulationDeclarationDuplicated { keys: _ } => tally_of(reuse: parse_verdict_reuse_off(), classes: classes)
   }
@@ -88,7 +89,7 @@ test fn one_changed_module_reuses_every_unchanged_module_and_counts_both() -> Bo
     standing: standing_of(reuse: reuse, key: "dag:c/two.dag", digest: "d-two")
   )
   parse_verdict_reuse_counts_text(counts: after_one.reuse.counts)
-    == "parse-verdict reuse: source=content-reuse-fixture-compiler-population-digest reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=1 miss_declared_refused=0"
+    == "parse-verdict reuse: source=content-reuse-fixture-compiler-population-digest reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=1 miss_declared_refused=0 digests_computed=0"
 }
 
 test fn a_declared_refused_module_reuses_nothing_even_on_an_exact_line() -> Bool {
