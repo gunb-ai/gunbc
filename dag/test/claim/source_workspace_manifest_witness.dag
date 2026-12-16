@@ -1,0 +1,251 @@
+module test.claim.source_workspace_manifest_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.types { Bool, List, NonEmptyStr, String }
+import std.optional { Absent, Present }
+import gunbc.source_layout {
+  LayoutTree, LayoutNamespaceRoot, LayoutTreeDag, LayoutTreeV2,
+  layout_governed_roots, layout_namespace_roots, layout_tree_directory,
+}
+import gunbc.layout_namespace_row { LayoutNamespaceRow }
+import gunbc.source_workspace_manifest {
+  ComposedWorkspace, DirectoryContents, SourceWorkspaceManifest,
+  composed_namespace_conflicts, composed_workspace_is_bound, directory_contents,
+  discover_source_workspace_manifest, gunbc_source_workspace_manifest,
+  manifest_declared_namespaces, manifest_declares_namespace, manifest_source_bundle,
+  manifest_tree_directories, source_workspace_manifest_file_name,
+  ComposedWorkspaceUnbound, ComposedWorkspaceUnknown, NamespaceDeclaredByTwoWorkspaces,
+  ManifestFound, ManifestNotFound, ManifestSearchIncomplete,
+  SourceBundle, SourceBundleRefused,
+}
+import gunbc.planning.piece { id_in }
+import gunbc.planning.piece.harness_runs_in_the_workspace { harness_runs_in_the_workspace }
+import gunbc.planning.piece.source_workspace_manifest { source_workspace_manifest }
+import gunbc.planning.piece.workspace_derived_source_roots { workspace_derived_source_roots }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data unrelated_root_file_name: String = "MODULE.dag"
+
+fn supplied_manifest(name: String, trees: List<LayoutTree>, namespaces: List<String>) -> SourceWorkspaceManifest {
+  SourceWorkspaceManifest {
+    name: name as NonEmptyStr,
+    trees: trees,
+    namespace_roots: [],
+    namespace_rows: [LayoutNamespaceRow { repository: name, namespaces: namespaces }],
+    composed: [],
+  }
+}
+
+fn composed_by_revision(name: String, revision: String) -> ComposedWorkspace {
+  ComposedWorkspace {
+    name: name as NonEmptyStr,
+    revision: Present { value: revision as NonEmptyStr },
+    local_override: Absent,
+  }
+}
+
+fn same_members(left: List<String>, right: List<String>) -> Bool {
+  all(left, item => any(right, other => other == item))
+    && all(right, item => any(left, other => other == item))
+}
+
+fn namespace_root_key(row: LayoutNamespaceRoot) -> String {
+  concat(
+    row.namespace,
+    concat(":", concat(layout_tree_directory(tree: row.tree), concat(":", if row.elides_namespace { "elides" } else { "keeps" })))
+  )
+}
+
+test fn the_manifest_agrees_with_the_layout_authority_it_will_replace() -> Bool {
+  same_members(
+    left: manifest_tree_directories(manifest: gunbc_source_workspace_manifest),
+    right: layout_governed_roots()
+  )
+    && same_members(
+      left: map(gunbc_source_workspace_manifest.namespace_roots, row => namespace_root_key(row: row)),
+      right: map(layout_namespace_roots(), row => namespace_root_key(row: row))
+    )
+    && manifest_declares_namespace(
+      manifest: gunbc_source_workspace_manifest,
+      namespace: "gunbc.source_layout"
+    )
+    && !same_members(
+      left: manifest_tree_directories(manifest: supplied_manifest(
+        name: "one-tree-only",
+        trees: [LayoutTreeDag {}],
+        namespaces: ["gunbc.source_layout"],
+      )),
+      right: layout_governed_roots()
+    )
+}
+
+test fn discovery_takes_the_nearest_directory_holding_the_manifest() -> Bool {
+  let manifest_name = source_workspace_manifest_file_name as String
+  match discover_source_workspace_manifest(
+    from_directory: "/checkout/gunbc/dag/gunbc",
+    ancestors: ["/checkout/gunbc/dag", "/checkout/gunbc", "/checkout", "/"],
+    listings: [
+      DirectoryContents { directory: "/checkout/gunbc/dag/gunbc", files: ["source_layout.dag"] },
+      DirectoryContents { directory: "/checkout/gunbc/dag", files: ["gunbc", "planning"] },
+      DirectoryContents { directory: "/checkout/gunbc", files: [manifest_name, "dag", "src"] },
+      DirectoryContents { directory: "/checkout", files: [manifest_name] },
+      DirectoryContents { directory: "/", files: [] },
+    ]
+  ) {
+    ManifestFound { directory: found } => found == "/checkout/gunbc"
+    _ => false
+  }
+}
+
+test fn discovery_outside_every_workspace_refuses_naming_where_it_searched() -> Bool {
+  match discover_source_workspace_manifest(
+    from_directory: "/srv/scratch/work",
+    ancestors: ["/srv/scratch", "/srv", "/"],
+    listings: [
+      DirectoryContents { directory: "/srv/scratch/work", files: ["out"] },
+      DirectoryContents { directory: "/srv/scratch", files: ["work"] },
+      DirectoryContents { directory: "/srv", files: ["scratch"] },
+      DirectoryContents { directory: "/", files: [] },
+    ]
+  ) {
+    ManifestNotFound { searched_from: searched } => searched == "/srv/scratch/work"
+    _ => false
+  }
+}
+
+test fn discovery_refuses_a_directory_whose_contents_it_never_read() -> Bool {
+  match discover_source_workspace_manifest(
+    from_directory: "/checkout/gunbc",
+    ancestors: ["/checkout"],
+    listings: [DirectoryContents { directory: "/checkout", files: [] }]
+  ) {
+    ManifestSearchIncomplete { directory: unread } => unread == "/checkout/gunbc"
+    _ => false
+  }
+}
+
+test fn a_root_file_named_otherwise_is_not_a_workspace_root() -> Bool {
+  source_workspace_manifest_file_name as String != unrelated_root_file_name
+    && match discover_source_workspace_manifest(
+      from_directory: "/checkout/gunbc",
+      ancestors: ["/checkout"],
+      listings: [
+        DirectoryContents { directory: "/checkout/gunbc", files: [unrelated_root_file_name] },
+        DirectoryContents { directory: "/checkout", files: [unrelated_root_file_name] },
+      ]
+    ) {
+      ManifestNotFound { searched_from: searched } => searched == "/checkout/gunbc"
+      _ => false
+    }
+}
+
+test fn the_bundle_is_the_manifests_trees_plus_the_composed_workspaces_trees() -> Bool {
+  let root = SourceWorkspaceManifest {
+    name: "repo-a" as NonEmptyStr,
+    trees: [LayoutTreeV2 {}, LayoutTreeDag {}],
+    namespace_roots: [],
+    namespace_rows: [LayoutNamespaceRow { repository: "repo-a", namespaces: ["gunbc.repo_a"] }],
+    composed: [composed_by_revision(name: "repo-b", revision: "0123456789abcdef0123456789abcdef01234567")],
+  }
+  let composed = supplied_manifest(
+    name: "repo-b",
+    trees: [LayoutTreeDag {}],
+    namespaces: ["extdeps.repo_b"],
+  )
+  match manifest_source_bundle(manifest: root, known: [root, composed]) {
+    SourceBundle { directories: directories } =>
+      directories == concat(
+        manifest_tree_directories(manifest: root),
+        manifest_tree_directories(manifest: composed)
+      )
+    _ => false
+  }
+}
+
+test fn a_composed_workspace_is_bound_by_revision_or_local_override_neither_nor_both() -> Bool {
+  let pinned = composed_by_revision(name: "repo-b", revision: "0123456789abcdef0123456789abcdef01234567")
+  let overridden = ComposedWorkspace {
+    name: "repo-c" as NonEmptyStr,
+    revision: Absent,
+    local_override: Present { value: "/home/dev/repo-c" },
+  }
+  let unbound = ComposedWorkspace {
+    name: "repo-d" as NonEmptyStr,
+    revision: Absent,
+    local_override: Absent,
+  }
+  let doubly_bound = ComposedWorkspace {
+    name: "repo-e" as NonEmptyStr,
+    revision: Present { value: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr },
+    local_override: Present { value: "/home/dev/repo-e" },
+  }
+  composed_workspace_is_bound(composed: pinned)
+    && composed_workspace_is_bound(composed: overridden)
+    && !composed_workspace_is_bound(composed: unbound)
+    && !composed_workspace_is_bound(composed: doubly_bound)
+    && match manifest_source_bundle(
+      manifest: SourceWorkspaceManifest {
+        name: "repo-a" as NonEmptyStr,
+        trees: [LayoutTreeDag {}],
+        namespace_roots: [],
+        namespace_rows: [],
+        composed: [unbound],
+      },
+      known: []
+    ) {
+      SourceBundleRefused { cause: ComposedWorkspaceUnbound { name: refused } } =>
+        refused == ("repo-d" as NonEmptyStr)
+      _ => false
+    }
+}
+
+test fn a_composed_workspace_no_manifest_names_refuses_naming_it() -> Bool {
+  let root = SourceWorkspaceManifest {
+    name: "repo-a" as NonEmptyStr,
+    trees: [LayoutTreeDag {}],
+    namespace_roots: [],
+    namespace_rows: [],
+    composed: [composed_by_revision(name: "repo-absent", revision: "0123456789abcdef0123456789abcdef01234567")],
+  }
+  match manifest_source_bundle(manifest: root, known: [root]) {
+    SourceBundleRefused { cause: ComposedWorkspaceUnknown { name: refused } } =>
+      refused == ("repo-absent" as NonEmptyStr)
+    _ => false
+  }
+}
+
+test fn two_composed_workspaces_declaring_one_namespace_refuse_naming_both() -> Bool {
+  let first = supplied_manifest(name: "repo-b", trees: [LayoutTreeDag {}], namespaces: ["extdeps.shared"])
+  let second = supplied_manifest(
+    name: "repo-c",
+    trees: [LayoutTreeDag {}],
+    namespaces: ["extdeps.shared", "extdeps.own"],
+  )
+  let disjoint = supplied_manifest(name: "repo-d", trees: [LayoutTreeDag {}], namespaces: ["extdeps.disjoint"])
+  match composed_namespace_conflicts(resolved: [first, second]) {
+    Present { value: NamespaceDeclaredByTwoWorkspaces { namespace: namespace, first: left, second: right } } =>
+      namespace == "extdeps.shared" && left == ("repo-b" as NonEmptyStr) && right == ("repo-c" as NonEmptyStr)
+    _ => false
+  }
+    && match composed_namespace_conflicts(resolved: [first, disjoint]) {
+      Absent => true
+      _ => false
+    }
+}
+
+test fn a_namespace_no_row_declares_is_not_declared_by_the_manifest() -> Bool {
+  let manifest = supplied_manifest(name: "repo-a", trees: [LayoutTreeDag {}], namespaces: ["gunbc.fleet"])
+  manifest_declares_namespace(manifest: manifest, namespace: "gunbc.fleet")
+    && !manifest_declares_namespace(manifest: manifest, namespace: "gunbc.not_declared")
+    && manifest_declared_namespaces(manifest: manifest) == ["gunbc.fleet"]
+    && match directory_contents(listings: [], directory: "/checkout") {
+      Absent => true
+      _ => false
+    }
+}
+
+test fn the_model_names_the_pieces_that_will_read_it() -> Bool {
+  id_in(ids: harness_runs_in_the_workspace.needs, id: source_workspace_manifest.id)
+    && id_in(ids: workspace_derived_source_roots.needs, id: harness_runs_in_the_workspace.id)
+}
