@@ -27049,8 +27049,6 @@ fn eval_emit_host_run_transport_builtin(
 /// component stays the key. Opt-in; only the declared /tmp/gunbc_ scratch prefix
 /// (std.emit_on_demand root authority) is rebased, so an arbitrary caller path never silently
 /// moves. SINGLE authority for every host op on the native-cache namespace: the cached run
-/// transport AND emit_host_native_cache_evict share this mapping, so eviction targets the
-/// workspace the transport warms (a fork here silently un-evicts).
 ///
 /// NO HOST-GLOBAL DEFAULT. With GUNBC_NATIVE_CACHE_ROOT unset the namespace used to land at its
 /// literal /tmp/gunbc_ spelling: one directory shared by every user and every runner instance on
@@ -27064,10 +27062,23 @@ fn eval_emit_host_run_transport_builtin(
 /// ("current package believes it's in a workspace when it's not"), measured. The content-hash
 /// components are untouched, so this moves WHERE and never WHAT. With neither variable set the
 /// namespace refuses rather than falling back to /tmp.
-fn native_cache_rebase_workspace_dir(workspace_dir: String) -> InterpResult<String> {
-    let configured = std::env::var("GUNBC_NATIVE_CACHE_ROOT")
+pub(crate) fn native_cache_base_root() -> Option<String> {
+    configured_native_cache_root().or_else(|| {
+        native_cache_user_root(
+            std::env::var("XDG_CACHE_HOME").ok().as_deref(),
+            std::env::var("HOME").ok().as_deref(),
+        )
+    })
+}
+
+fn configured_native_cache_root() -> Option<String> {
+    std::env::var("GUNBC_NATIVE_CACHE_ROOT")
         .ok()
-        .filter(|root| !root.trim().is_empty());
+        .filter(|root| !root.trim().is_empty())
+}
+
+fn native_cache_rebase_workspace_dir(workspace_dir: String) -> InterpResult<String> {
+    let configured = configured_native_cache_root();
     let root = match configured {
         Some(root) => root,
         None if native_cache_namespace_rest(&workspace_dir).is_none() => return Ok(workspace_dir),
@@ -27165,41 +27176,6 @@ mod native_cache_root_tests {
 }
 
 /// Evict one native-cache workspace (the witness content-change/cold legs' evictor). Beside
-/// the cached transport so both sides of the lifecycle read the SAME rebase mapping; a
-/// shell.Remove on the .dag-composed /tmp path would miss a rebased workspace and leave it
-/// falsely warm. Wet-only like the transport's other host effects; an absent workspace is a
-/// no-op success (idempotent).
-fn eval_emit_host_native_cache_evict_builtin(
-    workspace_dir_arg: Option<&Value>,
-    ctx: &InterpContext,
-) -> InterpResult<Value> {
-    ctx.effect_observation_count
-        .set(ctx.effect_observation_count.get().wrapping_add(1));
-    if ctx.execution_mode.is_hermetic() {
-        return Err(InterpError::HostEffectRefused {
-            operation: "emit_host_native_cache_evict".to_string(),
-            ground: EffectRefusalGround::FilesystemRemoval,
-        });
-    }
-    let workspace_dir =
-        free_monoid_to_string(workspace_dir_arg.ok_or_else(|| InterpError::TypeError {
-            msg: "emit_host_native_cache_evict requires a workspace_dir argument".to_string(),
-        })?)
-        .ok_or_else(|| InterpError::TypeError {
-            msg: "emit_host_native_cache_evict: workspace_dir must be String".to_string(),
-        })?;
-    let workspace_dir = native_cache_rebase_workspace_dir(workspace_dir)?;
-    match std::fs::remove_dir_all(&workspace_dir) {
-        Ok(()) => Ok(Value::Bool(true)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Bool(true)),
-        Err(e) => Err(InterpError::host_io(
-            "emit_host_native_cache_evict: remove",
-            std::path::Path::new(&workspace_dir),
-            &e,
-        )),
-    }
-}
-
 fn eval_emit_host_run_transport_cached_builtin(
     admission_arg: Option<&Value>,
     workspace_dir_arg: Option<&Value>,
@@ -28810,11 +28786,6 @@ macro_rules! v1_builtin_arms {
                 $positional.get(3).copied(),
                 $positional.get(4).copied(),
                 $positional.get(5).copied(),
-                $ctx,
-            )?)),
-
-            arm "free_call.emit_host_native_cache_evict" { "emit_host_native_cache_evict" } => Ok(Some(eval_emit_host_native_cache_evict_builtin(
-                $positional.first().copied(),
                 $ctx,
             )?)),
 
