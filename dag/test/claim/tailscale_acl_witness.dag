@@ -3,16 +3,12 @@ module test.claim.tailscale_acl_witness
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The emitted policy against the operator-reported fixture is test.claim.tailscale_acl_reported_reconcile_witness's
-// subject alone: since 2026-12-07 the model leads that report by the derived serving ports, and that witness
-// states the lead exactly. A second byte-equality here would assert the opposite of the first.
-
 fn witness_operator_policy_row_counts() -> Bool {
   let policy = operator_tailscale_acl_policy
   (length(policy.grants) == 6)
     && (length(policy.ssh) == 3)
     && (length(policy.node_attrs) == 1)
-    && (length(policy.tag_owners) == 3)
+    && (length(policy.tag_owners) == 4)
 }
 
 fn witness_tag_ci_quarantine_spine() -> Bool {
@@ -50,6 +46,7 @@ fn witness_dusk_serving_api_only() -> Bool {
     ssh: operator_tailscale_acl_policy.ssh,
     node_attrs: operator_tailscale_acl_policy.node_attrs,
     tag_owners: operator_tailscale_acl_policy.tag_owners,
+    route_approvers: operator_tailscale_acl_policy.route_approvers,
   }
   dusk_serving_reached_by_dashboard_api_only(policy: operator_tailscale_acl_policy)
     && !dusk_serving_reached_by_dashboard_api_only(policy: wider)

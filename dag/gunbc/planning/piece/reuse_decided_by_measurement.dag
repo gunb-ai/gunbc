@@ -1,0 +1,15 @@
+module gunbc.planning.piece.reuse_decided_by_measurement
+
+import gunbc.planning.piece { Piece, pid, changes, creates, seed_tests, owed_tests }
+import gunbc.planning.piece.native_artifact_reuse_through_request_key { native_artifact_reuse_through_request_key }
+
+data reuse_decided_by_measurement: Piece = Piece {
+  id: pid(s: "reuse-decided-by-measurement"),
+  name: "Serve or recompute is decided from measured cost, with no exemption roster",
+  produces: [changes(module_path: "std.materialization_ladder", decl_name: "group_redundant_verdict"), creates(module_path: "test.claim.measured_reuse_choice_witness")],
+  needs: [native_artifact_reuse_through_request_key.id],
+  checks: [
+    owed_tests(module_path: "test.claim.measured_reuse_choice_witness"),
+    seed_tests(module_path: "test.claim.materialization_ladder_witness", anchor: "obligation_without_provider_is_typed_refusal"),
+  ],
+}

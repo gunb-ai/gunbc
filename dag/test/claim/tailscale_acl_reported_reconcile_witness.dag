@@ -1,24 +1,5 @@
 module test.claim.tailscale_acl_reported_reconcile_witness
 
-// Scope-1: bring the ACL MODEL up to the policy the operator reported after the 2026-11-18 admin-console
-// hand changes, and show the emitted policy equals a FIXTURE transcribed from that report (there is no live
-// policy read -- this is model-equals-the-reported-report, not model-equals-live).
-//
-// This module is self-contained with EXPLICIT imports (it does not rely on bare-name proximity
-// resolution -- see gunbc.recurring_failure_mode.bare_name_resolved_by_proximity_standing_in_for_resolution).
-//
-// REPORTED FACT (operator report, 2026-11-18, not a live read): the operator added, in the admin console,
-//   - tagOwners: tag:serving -> [autogroup:admin]
-//   - grant: src [tag:dashboard] -> dst [tag:serving], ip [tcp:18081-18083]
-// The model carries both. Since 2026-12-07 the MODEL LEADS THE REPORT by exactly one declared change: the
-// dashboard->serving grant's ports are derived from the router roster
-// (gunbc.serving.router_dev_policy::router_dev_upstream_ports) instead of the reported literal range, so they
-// now reach srv3 (18080) and srv4 (18443) as well as h11. The fixture is NOT rewritten to the model: it is a
-// transcription of what the operator reported, and rewriting it would make it a copy of the model (a change
-// detector). Instead the witness below shows the model equals the report EXCEPT for that one grant's ports.
-// The lead closes when the tailnet is converged and read back (the fleet-converge mode tailnet_policy_apply's
-// readback, not this fixture).
-
 import std.algebra { length }
 import std.types { NonEmptyStr, String }
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -43,18 +24,8 @@ import gunbc.tailscale_tailnet_converge {
   tailnet_policy_plan,
 }
 
-// The policy the operator REPORTED on 2026-11-18 is recorded byte-for-byte in this reference fixture,
-// transcribed by hand from that report. The policy plan (gunbc.tailscale_tailnet_converge tailnet_policy_plan,
-// the same decision the fleet-converge mode tailnet_policy_plan prints against the live tailnet) is run against
-// it here; it is NOT read from the live tailnet. The model matching this fixture shows the model matches the report.
-// ONE LATER EDIT, NOT A REPORT: on 2026-12-06 the tag:ci-dispatch -> tag:ci tcp:22 grant and the tag:ci-dispatch
-// tag-owner row were removed from the model and from this fixture together, by ruling (gunbc.design_ruling
-// remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06); the operator removes
-// both from the live policy after that change lands.
 data tailscale_acl_reported_reference_path: String = "dag/test/fixture/tailscale_acl_reference.json"
 
-// THE SERVING TAG IS ADMIN-OWNED in the model, matching the tagOwners row the operator reported. Internal red control:
-// a row that instead put autogroup:member on tag:serving fails the second conjunct.
 test fn a_operator_acl_serving_tag_is_admin_owned() -> Bool {
   let admin_rows = filter(operator_tailscale_acl_policy.tag_owners, r =>
     (r.tag == tag_serving)
@@ -66,9 +37,6 @@ test fn a_operator_acl_serving_tag_is_admin_owned() -> Bool {
   (length(admin_rows) == 1) && (length(member_rows) == 0)
 }
 
-// THE DASHBOARD -> SERVING GRANT IS IN THE MODEL, exactly once, on the router roster's ports, with no wildcard
-// source reaching tag:serving. Internal red control: a second tag:serving row, a wildcard source, or ports
-// other than the roster's fails it.
 test fn a_operator_acl_has_dashboard_to_serving_port_grant() -> Bool {
   let roster_ports = router_dev_upstream_ports(roster: router_dev_host_roster())
   let serving_rows = filter(operator_tailscale_acl_policy.grants, g => g.dst == [sel_tag_serving()])
@@ -81,11 +49,8 @@ test fn a_operator_acl_has_dashboard_to_serving_port_grant() -> Bool {
     && (length(wildcard_src) == 0)
 }
 
-// THE REPORTED SERVING GRANT: the port RANGE the operator added by hand on 2026-11-18, spelled as reported.
 data reported_serving_port_range: NonEmptyStr = "tcp:18081-18083"
 
-// The model with ONE change undone: its dashboard -> tag:serving grant put back on the reported range. Every
-// other grant, ssh rule, node attribute and tag owner is the model's own, unchanged.
 fn model_with_the_reported_serving_grant() -> TailscaleAclPolicy {
   TailscaleAclPolicy {
     grants: map(operator_tailscale_acl_policy.grants, g =>
@@ -97,6 +62,7 @@ fn model_with_the_reported_serving_grant() -> TailscaleAclPolicy {
     ssh: operator_tailscale_acl_policy.ssh,
     node_attrs: operator_tailscale_acl_policy.node_attrs,
     tag_owners: operator_tailscale_acl_policy.tag_owners,
+    route_approvers: operator_tailscale_acl_policy.route_approvers,
   }
 }
 
@@ -117,7 +83,6 @@ fn change_is_a_changed_member(c: TailnetPolicyMemberDiff, key: String) -> Bool {
   }
 }
 
-// The plan differs from the report in exactly one top-level member, and that member is `grants`.
 fn plan_differs_in_grants_only(plan: TailnetPolicyPlan) -> Bool {
   match plan {
     TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: cs } =>
@@ -137,14 +102,6 @@ fn plan_live_unreadable(plan: TailnetPolicyPlan) -> Bool {
   }
 }
 
-// THE MODEL LEADS THE OPERATOR-REPORTED FIXTURE BY EXACTLY THE SERVING GRANT'S PORTS. Four facts, each a
-// discriminator: (1) the policy plan of the emitted policy against the report DIFFERS, in the `grants` member
-// and no other (the lead is real, so a model edited back to the literal reds here, and so does any drift in
-// another member); (2) the model with only that grant's ports put back plans IN SYNC with the fixture and
-// renders byte-for-byte to it (nothing else drifted -- any other change reds here); and (3) the derived ports
-// reach the two engines the reported range missed, srv3 on 18080 and srv4 on 18443. The fixture is a hand
-// transcription of the 2026-11-18 report, NOT a live read. Internal red control (the "blind" check): the plan
-// against the empty string is LiveUnreadable, never in sync.
 test fn a_acl_model_leads_the_reported_fixture_by_the_serving_ports_only() -> Bool {
   let read = Filesystem.Read(path: tailscale_acl_reported_reference_path)
   let undone = concat(serialize_json(v: tailscale_acl_policy_json(policy: model_with_the_reported_serving_grant())), "\n")

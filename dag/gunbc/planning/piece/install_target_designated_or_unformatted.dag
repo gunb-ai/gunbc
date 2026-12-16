@@ -1,0 +1,19 @@
+module gunbc.planning.piece.install_target_designated_or_unformatted
+
+import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece.install_refusal_through_generated_workflow { install_refusal_through_generated_workflow }
+
+data install_target_designated_or_unformatted: Piece = Piece {
+  id: pid(s: "install-target-designated-or-unformatted"),
+  name: "The install writes only its designated medium or an unformatted disk",
+  produces: [changes(module_path: "gunbc.host.network_install", decl_name: "admit_target_disk_contents")],
+  needs: [install_refusal_through_generated_workflow.id],
+  checks: [
+    seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_a_disk_that_is_not_the_one_dispatched_refuses"),
+    seed_tests(module_path: "test.claim.provisioning.install_target_disk_witness", anchor: "a_glob_shaped_serial_is_not_a_disk_identity"),
+    seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_the_capture_that_reported_nothing_admits_the_erase"),
+    seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_content_that_was_seen_refuses_the_erase"),
+    seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_a_single_reader_admits_nothing"),
+    seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_contents_read_from_a_different_artifact_refuse"),
+  ],
+}

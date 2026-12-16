@@ -25,19 +25,6 @@ import v2.std.node { Symbol, content_hash }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// `v2.std.grammar` `NotPredicate` IS FORD'S `!e`: IT SUCCEEDS WITHOUT CONSUMING WHERE `e` FAILS, AND
-// DERIVES NO TREE. These claims hold it to that over hand grammars small enough for the floor's
-// per-claim budget:
-//   * STOP: `(!(a b) a)* (a b)*` over `a a a b` accepts, and the same grammar with the predicate
-//     removed refuses, because `a*` then eats the `a` that `a b` needed -- the shape of a match-arm
-//     statement body reading the next arm's head as one more statement. The pair is the
-//     discriminator: only the predicate separates them.
-//   * NO TREE: `!c a` over `a` builds the same tree as `a`, in both directions -- the parse trees
-//     share a content hash, and emitting the predicate's tree against its own grammar yields one
-//     terminal.
-// The dag grammar's use -- v2.extdeps.languages.dag dag_grammar_match_arm_stmt_body_expr -- is
-// round-tripped by the `match_statement_body_*` cases of gunbc.instruments.dag_emit_real_grammar_round_trips.
-
 fn np_token(class: Symbol, start: Int) -> Token {
   Token { class: class, lexeme: std.algebra.Empty, file: ^np_file, start: start, end: start + 1 }
 }
@@ -115,10 +102,6 @@ test fn a_not_predicate_derives_no_tree_holds() -> Bool {
   }
 }
 
-// EMIT READS THE PREDICATE BACKWARD. The tree the guarded stop grammar parses from `a a a b` is
-// emitted against that same grammar: the walk passes each `(!(a b) a)` item through
-// v2.std.grammar grammar_emit_sequence's predicate rule and the predicate's own arm (no terminal), and
-// yields the four terminals the source had -- the predicate costs no token in either direction.
 test fn a_not_predicate_guarded_tree_emits_its_tokens_back_holds() -> Bool {
   match np_parse(root: np_stop_grammar(guard: true), tokens: np_stop_tokens) {
     Rejected { diagnostics: _ } => false

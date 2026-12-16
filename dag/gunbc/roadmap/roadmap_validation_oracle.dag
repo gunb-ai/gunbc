@@ -2,6 +2,10 @@ module gunbc.roadmap.roadmap_validation_oracle
 
 import std.types { String, NonEmptyStr, Bool, Int, List, FilePath }
 import std.algebra { trim }
+import std.list { first_duplicate_by_key }
+import gunbc.compute.test_selection { module_path_of, test_declaration_names }
+import gunbc.source_layout { layout_module_storage_path }
+import gunbc.roadmap.roadmap_review_criteria { imported_module_names_from_source, ImportsOf, ImportsUnread }
 import std.content_hash {
   ContentHash,
   Fnv1a64Structural,
@@ -97,89 +101,16 @@ import extdeps.languages.json.emit {
   serialize_json,
 }
 
-// The single authority for WHAT a verification run is run AGAINST, kept separate from whether that
-// run passed. Verify used to be hardcoded pending, so a finished agent left an uncommitted diff and
-// a human ran the receipts by hand; running them automatically is only worth anything if the thing
-// being run cannot be edited by the agent whose work it judges. That is what this module models:
-// the oracle a declared validation names, its observed identity, and the pin captured before the
-// agent started. Per-oracle identity is std.content_hash.Fnv1a64Structural —
-// content_hash_tagged_structural and content_hash_atom, the same fnv1a64 structural authority v1's
-// surface fingerprints and v2's node hashing already use — and the ordered set fold combines those
-// structurals into one ContentHash for the pin seam; cryptographic families are unwritable on
-// OracleFound.identity (review 45483). Pin expected-versus-observed is extdeps.pin via
-// admit_pin_integrity: this module supplies the SUBJECT and the OBSERVATION and borrows the
-// adjudication.
-
-data validation_oracle_grain_note: String = "WHY THE PINNED IDENTITY IS THE ENTRY FILE AND NOT THE NAMED DECLARATION ALONE, recorded because the narrower grain is the intuitive choice and it is UNSOUND for this purpose. A declared validation names an entry E and a function F, executed as `gunbc test` of that claim's label. Pinning only F's declaration text would leave every helper, data row, and fixture in E editable by the agent whose work F judges — and a witness is overwhelmingly assertions ABOUT values declared beside it, so weakening a fixture weakens the oracle just as effectively as weakening the assertion. The digest is therefore over the whole entry file. Going FURTHER — pinning the entry's whole import closure — is equally wrong in the opposite direction: the subject under test is IN that closure (a frontier witness imports the frontier it tests), so a closure pin would refuse the very diff the node exists to produce. The entry file is the boundary that separates oracle from subject, and it is not an arbitrary one: the corpus already enforces it structurally, because a `test fn` outside a `*_test.dag` file is a naming-hygiene violation at the floor. So the pin's grain rides an existing wall rather than inventing a line. THE RESIDUE THIS GRAIN LEAVES IS NOT DEFERRED — it is made unreachable, and validation_oracle_unpinned_dependency_note owns that decision, its measurement, and its lane. An earlier version of this note ended here with a dissolve-on and shipped the hole; review 45278 was right that a fail-open in the feature's own safety property cannot be a declared scaffold, and the correction is recorded there rather than re-spelled here."
-
-// The declaration count is a LINE-START scan over the entry source, and its limits are stated
-// rather than discovered. A top-level .dag declaration is unindented, so requiring the line to
-// BEGIN with a declaration keyword followed by `<name>(` or `<name><` excludes the common false
-// positive — the same identifier appearing inside one of this corpus's large note strings — without
-// pretending to be a parse. Both keywords are enumerated because a claim entry point is
-// overwhelmingly `test fn` while its helpers are `fn`, and either may be the function a contract
-// names; matching only the bare keyword reported every witness entry as a missing oracle, which is
-// how this was found — the paired green/red controls went red together, which a scanner that
-// recognised nothing would also produce, and that is precisely why the non-vacuity control sits
-// beside them. It is used for exactly one decision, how MANY declarations answer to the contract's
-// name, because that count is what separates three genuinely different states with three different
-// remedies: none is a missing oracle, one is the oracle, and more than one means the contract does
-// not determine which declaration the claim runner will pick. That last state is not hypothetical
-// here — this substrate accepts a duplicate top-level declaration silently and fn names are not
-// module-scoped — so the arm has a real producer rather than being coverage by illusion.
-// dissolve-on: feature:cited-symbol-resolution — the same trigger extdeps.pin already names; when
-// identifiers resolve against the containment tree, this scan is replaced by that resolution and
-// the ambiguity arm is answered structurally instead of textually.
-
 type ValidationOracleRef {
   entry: FilePath
   function: NonEmptyStr
 }
 
-// Three arms because three remedies. OracleFound carries the identity that the pin is adjudicated
-// against. OracleMissing means the entry source was obtained and the contract's function is NOT
-// declared in it, or the source could not be obtained at all; the host's own reason travels in
-// `detail` rather than being reclassified here. Those two causes share an arm deliberately and the
-// sharing is bounded: neither can green, both stop the line, and the located detail says which one
-// happened. What is NOT claimed is that this arm distinguishes a deleted file from an unreadable
-// one — the Filesystem.Read surface reports success plus a message and exposes no typed absence, so
-// inventing that distinction from an error string would be a classification this module cannot
-// decide. dissolve-on: feature:filesystem-read-typed-absence — the read surface carries absent as
-// its own arm, and OracleMissing splits along it. OracleAmbiguous is the count>1 state above.
-
-// review 45278, and the reviewer was right that a declared residue is not good enough HERE. The
-// entry-file pin closes the direct attack — an agent editing the witness that judges it — but a
-// witness may import assertions and fixtures from OTHER test modules, and those are oracle, not
-// subject. dag/test/claim/scm_compatibility_shape_witness_test.dag is the measured specimen: it
-// imports four test.claim modules, so weakening test.claim.scm.scm_compatibility_git_witness would
-// green Verify without moving the pinned digest. That is the same fail-open the pin exists to
-// close, reached one import away, and shipping it behind a dissolve-on would have been exactly the
-// unmarked-scaffold move gunbc.design_argument::fail_closed forbids — a green that means nothing for 125 of the
-// corpus's 928 witness files (measured, not estimated).
-//
-// So the residue is made UNREACHABLE rather than deferred: an oracle whose entry imports a
-// test-side module REFUSES, typed and counted, instead of verifying against a partially pinned
-// oracle. This is deliberately the cheaper of the two remedies the review named. The complete fix —
-// pinning the whole oracle-side dependency partition — needs a transitive import closure, and
-// computing one here would mint a SECOND import resolver beside the containment tree the namespace
-// lane is making the single naming authority (gunbc.design_argument::single_authority). Refusing needs only the module
-// NAME, which the import line already states, so it forks nothing.
-//
-// What this does NOT catch, stated because the boundary is real: a test helper that is not named as
-// a test module — a plain fn file under a non-test module path — is structurally indistinguishable
-// from a subject module here, so it neither refuses nor is pinned. Closing that requires the same
-// partition as the complete fix.
-//
-// LANE, because a trigger with no owner is a park and the review was right to say so: this
-// dissolves on v2.compiler.source_authority's derived path-module rows (the module identity vs
-// storage thread in DESIGN's open threads), which is what makes an entry's closure computable
-// without a second resolver. When those rows land, the oracle-side partition is pinned in full and
-// these refusals become verifications.
-
 type OracleObservation
   = OracleFound {
       oracle: ValidationOracleRef,
       identity: Fnv1a64Structural,
+      members: List<NonEmptyStr>,
     }
   | OracleMissing {
       oracle: ValidationOracleRef,
@@ -196,29 +127,11 @@ type OracleObservation
 
 data validation_oracle_test_module_prefixes: List<String> = ["test.", "v2.test."]
 
-fn validation_oracle_import_target(line: String) -> String {
-  if !starts_with(s: line, prefix: "import ") {
-    ""
-  } else {
-    let rest = substring(s: line, start: 7, end: string_length(s: line))
-    match split(s: rest, delimiter: " ") |> first {
-      Present { value: head } => head
-      Absent => ""
-    }
-  }
-}
-
 fn validation_oracle_import_is_oracle_side(module_path: String) -> Bool {
   any(
     validation_oracle_test_module_prefixes,
     prefix => starts_with(s: module_path, prefix: prefix),
   )
-}
-
-fn validation_oracle_unpinned_dependencies(source: String) -> List<String> {
-  split(s: source, delimiter: "\n")
-    |> map(line => validation_oracle_import_target(line: line))
-    |> filter(m => validation_oracle_import_is_oracle_side(module_path: m))
 }
 
 data validation_oracle_identity_tag: NonEmptyStr = "gunbc.validation-oracle/v1"
@@ -238,7 +151,7 @@ fn validation_oracle_declaration_line_matches(
   line: String,
   function: NonEmptyStr,
 ) -> Bool {
-  any(
+  starts_with(s: line, prefix: join(["test data ", function as String, ":"], "")) || any(
     validation_oracle_declaration_keywords,
     keyword => starts_with(
       s: line,
@@ -263,11 +176,84 @@ fn validation_oracle_declaration_count(
   ))
 }
 
+type OracleInputs {
+  paths: List<String>
+  identity: Fnv1a64Structural
+  unpinned: List<String>
+}
+
+fn oracle_input_missing(inputs: OracleInputs, name: String) -> OracleInputs {
+  OracleInputs { paths: inputs.paths, identity: inputs.identity, unpinned: concat(inputs.unpinned, [name]) }
+}
+
+fn pin_oracle_helper(
+  name: String,
+  path: String,
+  inputs: OracleInputs,
+  read: fn(String) -> FilesystemReadOutcome,
+) -> OracleInputs {
+  if any(inputs.paths, seen => seen == path) { inputs }
+  else {
+    match read(path) {
+      FilesystemReadRefused { error: _ } => oracle_input_missing(inputs: inputs, name: name)
+      FilesystemReadSucceeded { content } => match module_path_of(content: content) {
+        Absent => oracle_input_missing(inputs: inputs, name: name)
+        Present { value: declared } =>
+          if declared != name { oracle_input_missing(inputs: inputs, name: name) }
+          else {
+            let next = OracleInputs {
+              paths: concat(inputs.paths, [path]),
+              identity: content_hash_combine_structural(
+                left: inputs.identity,
+                right: content_hash_tagged_structural(
+                  tag: path as NonEmptyStr,
+                  payload: validation_oracle_source_identity(source: content),
+                ),
+              ),
+              unpinned: inputs.unpinned,
+            }
+            pin_oracle_imports(path: path, source: content, inputs: next, read: read)
+          }
+      }
+    }
+  }
+}
+
+fn pin_oracle_imports(
+  path: String,
+  source: String,
+  inputs: OracleInputs,
+  read: fn(String) -> FilesystemReadOutcome,
+) -> OracleInputs {
+  match imported_module_names_from_source(file: path, source: source) {
+    ImportsUnread { cause: _ } => oracle_input_missing(inputs: inputs, name: path)
+    ImportsOf { modules } => fold(modules, init: inputs, f: fn(acc, name) {
+      if !validation_oracle_import_is_oracle_side(module_path: name) { acc }
+      else {
+        match layout_module_storage_path(module: name) {
+          Absent => oracle_input_missing(inputs: acc, name: name)
+          Present { value: helper } => pin_oracle_helper(name: name, path: helper, inputs: acc, read: read)
+        }
+      }
+    })
+  }
+}
+
 fn validation_oracle_observe_from_source(
   oracle: ValidationOracleRef,
   source_read: FilesystemReadOutcome,
 ) -> OracleObservation {
-  match source_read {
+  validation_oracle_observe_in_tree(oracle: oracle, read: fn(path) {
+    if path == (oracle.entry as String) { source_read }
+    else { FilesystemReadRefused { error: path } }
+  })
+}
+
+fn validation_oracle_observe_in_tree(
+  oracle: ValidationOracleRef,
+  read: fn(String) -> FilesystemReadOutcome,
+) -> OracleObservation {
+  match read(oracle.entry as String) {
     FilesystemReadRefused { error } =>
       OracleMissing {
         oracle: oracle,
@@ -279,10 +265,17 @@ fn validation_oracle_observe_from_source(
         ], ""),
       }
     FilesystemReadSucceeded { content: source } => {
-      let declarations = validation_oracle_declaration_count(
-        source: source,
-        function: oracle.function,
-      )
+      let whole = (oracle.function as String) == "all"
+      let names = if whole { test_declaration_names(content: source) } else { [] }
+      let declarations = if whole { count(names) } else {
+        validation_oracle_declaration_count(source: source, function: oracle.function)
+      }
+      let ambiguous = if whole {
+        match first_duplicate_by_key(xs: concat(["all"], names), key: name => name) {
+          Present { value: _ } => true
+          Absent => false
+        }
+      } else { declarations > 1 }
       if declarations == 0 {
         OracleMissing {
           oracle: oracle,
@@ -290,44 +283,41 @@ fn validation_oracle_observe_from_source(
             "validation oracle source at ",
             oracle.entry as String,
             " declares no ",
-            oracle.function as String,
+            if whole { "marked tests" } else { oracle.function as String },
           ], ""),
         }
-      } else if declarations > 1 {
+      } else if ambiguous {
         OracleAmbiguous {
           oracle: oracle,
           declaration_count: declarations,
         }
       } else {
-        let unpinned = validation_oracle_unpinned_dependencies(source: source)
-        if count(unpinned) > 0 {
+        let inputs = pin_oracle_imports(
+          path: oracle.entry as String,
+          source: source,
+          inputs: OracleInputs {
+            paths: [oracle.entry as String],
+            identity: validation_oracle_source_identity(source: source),
+            unpinned: [],
+          },
+          read: read,
+        )
+        if count(inputs.unpinned) > 0 {
           OracleDependsOnUnpinnedOracle {
             oracle: oracle,
-            imports: unpinned,
+            imports: inputs.unpinned,
           }
         } else {
           OracleFound {
             oracle: oracle,
-            identity: validation_oracle_source_identity(source: source),
+            identity: inputs.identity,
+            members: map(names, name => name as NonEmptyStr),
           }
         }
       }
     }
   }
 }
-
-// Not every declared validation names an oracle this pin can cover, and the ones that do not REFUSE
-// rather than verifying unpinned. A gunbc claim validation names an exact entry file and function,
-// so its oracle is a modeled artifact with an observable identity. A cargo test or a rustfmt check
-// does not: the first names a filter over a Rust test corpus whose extent is decided by cargo at
-// run time, the second names a tool whose oracle is its own formatting rules. Both have real
-// oracles; neither has one this module can observe today. Verifying them anyway would hand back a
-// green whose meaning is 'the agent's own edits passed the agent's own tests', which is precisely
-// the fail-open this lane exists to close, so the honest answer is a typed, counted refusal that
-// names the validation that could not be pinned. dissolve-on:
-// feature:validation-oracle-nondag-subjects — a cargo test target and a formatter's rule set each
-// carry an observable identity, at which point these become OraclePinnable rows and this arm loses
-// its producers.
 
 type OraclePinScope
   = OraclePinnable { oracle: ValidationOracleRef }
@@ -377,7 +367,6 @@ fn validation_oracle_scopes(
   }
 }
 
-// A contract may declare several validations, so the pinned fact is one identity over the ORDERED set of their oracles, folded left with content_hash_combine_structural under a tag. One digest rather than a list keeps the persisted pin a single value with a single home, and ordering is the contract's own declaration order, which is already the order the validations run in — so the fold introduces no ordering decision of its own. Any oracle moving moves the combined identity, which is the property the pin needs; WHICH one moved is recovered from the per-oracle observations carried beside the refusal, not from the digest.
 type OracleSetObservation
   = OracleSetObserved {
       identity: ContentHash,
@@ -392,7 +381,7 @@ fn validation_oracle_observation_identity(
   observation: OracleObservation,
 ) -> Fnv1a64Structural? {
   match observation {
-    OracleFound { oracle: _, identity } => Present { value: identity }
+    OracleFound { oracle: _, identity, members: _ } => Present { value: identity }
     OracleMissing { oracle: _, detail: _ } => none
     OracleAmbiguous { oracle: _, declaration_count: _ } => none
     OracleDependsOnUnpinnedOracle { oracle: _, imports: _ } => none
@@ -403,7 +392,7 @@ fn validation_oracle_observation_ref(
   observation: OracleObservation,
 ) -> ValidationOracleRef {
   match observation {
-    OracleFound { oracle, identity: _ } => oracle
+    OracleFound { oracle, identity: _, members: _ } => oracle
     OracleMissing { oracle, detail: _ } => oracle
     OracleAmbiguous { oracle, declaration_count: _ } => oracle
     OracleDependsOnUnpinnedOracle { oracle, imports: _ } => oracle
@@ -414,6 +403,33 @@ fn validation_oracle_refs(
   observations: List<OracleObservation>,
 ) -> List<ValidationOracleRef> {
   map(observations, o => validation_oracle_observation_ref(observation: o))
+}
+
+fn validations_for_observed_modules(
+  validations: List<ValidationOperation>,
+  observations: List<OracleObservation>,
+) -> List<ValidationOperation>? {
+  fold(validations, init: Present { value: [] as List<ValidationOperation> }, f: (acc, op) => match acc {
+    Absent => none
+    Present { value: prior } => match op {
+      GunbcClaimValidation { entry, function } =>
+        if (function as String) != "all" { Present { value: concat(prior, [op]) } }
+        else {
+          let modules = filter(observations, row => match row {
+            OracleFound { oracle, members, identity: _ } =>
+              oracle.entry == entry && oracle.function == function && count(members) > 0
+            _ => false
+          })
+          match modules.first() {
+            Present { value: OracleFound { members, oracle: _, identity: _ } } =>
+              if count(modules) != 1 { none }
+              else { Present { value: concat(prior, map(members, name => GunbcClaimValidation { entry: entry, function: name })) } }
+            _ => none
+          }
+        }
+      _ => Present { value: concat(prior, [op]) }
+    }
+  })
 }
 
 fn validation_oracle_first_incomplete(
@@ -455,15 +471,6 @@ fn validation_oracle_set_observe(
       }
   }
 }
-
-// The typed verdict stored beside the attempt and projected into the Verify lamp. Passed and Failed
-// are the two ANSWERS a run can produce — the claim runner exits nonzero when its Bool entry
-// returns false, so a red witness is data this module adjudicates, not a fault. Every other outcome
-// is a REFUSAL that names its own cause, and no arm widens: there is no arm that runs the
-// validation without a satisfied pin, no arm that treats an unobservable oracle as a pass, and no
-// arm that treats a refusal as a red. The distinction between a refusal and a red is the whole
-// point of the second oracle control — a deleted witness must not read as a failing witness,
-// because the remedies are opposite: one restores the oracle, the other fixes the subject.
 
 type ValidationRefusalCause
   = ValidationContractUnspecified
@@ -514,19 +521,6 @@ type ValidationRefusalCause
       cause: ChangeWindowPreparationRefusal,
     }
 
-// review 45271. ValidationNotRun exists so that the ABSENCE of a receipt stops being a state the
-// verification seam has to interpret. The seam previously asked `is the receipt text empty` and got
-// `""` from three different worlds — no file, an unreadable file, and an empty one — then RAN THE
-// VALIDATION AND OVERWROTE whatever was there. Absent and unreadable have opposite correct actions
-// (run it; stop and do not touch the evidence), so collapsing them let an I/O fault regenerate a
-// verdict against a worktree the agent may have moved since. The fix is construction rather than a
-// better classifier, because the Filesystem.Read surface exposes no typed absence and deciding it
-// from an error string would be a guess: dispatch WRITES this verdict beside the attempt during
-// state initialization, exactly as it already writes an empty provider-events.jsonl so that
-// stream's absence is meaningful. After that, a receipt is always present, so a failed read is
-// unambiguously a fault and refuses. The Verify lamp reads this as pending — which makes its
-// pending state evidence-backed rather than inferred from nothing.
-
 type ValidationVerdict
   = ValidationNotRun
   | ValidationPassed {
@@ -544,7 +538,7 @@ fn validation_oracle_incomplete_cause(
   observation: OracleObservation,
 ) -> ValidationRefusalCause {
   match observation {
-    OracleFound { oracle: _, identity: _ } =>
+    OracleFound { oracle: _, identity: _, members: _ } =>
       ValidationPinReceiptUnreadable {
         detail: "a found oracle is not an incomplete observation; this arm is unreachable by construction of validation_oracle_set_observe",
       }
@@ -568,7 +562,6 @@ fn validation_oracle_incomplete_cause(
   }
 }
 
-// The pin adjudication is extdeps.pin's admit_pin_integrity and nothing else — this module builds the Pin and reads its answer, so expected-versus-observed has one home. Only expected_identity crosses the disk seam between dispatch and verification, because it is the only fact that cannot be re-derived at verification time: the subject comes from the node's own execution contract, the selection is ExactPin by construction (a dispatch pin records an identity OBSERVED from the freshly created worktree, never one resolved from a moving reference), and the version is the revision that worktree was created at, which is captured beside the identity for the same reason. Re-deriving the subject rather than persisting it is deliberate and it fails closed: if the contract changed between dispatch and verification, the re-derived oracle no longer matches the stored identity and the run refuses, which is the correct answer — the pin recorded at dispatch is no longer the pin the contract now names.
 fn validation_oracle_parse_pinned_identity_wire(text: String) -> ContentHash? {
   if text == "" {
     none
@@ -653,14 +646,6 @@ fn validation_oracle_pin_refusal_cause(
 type ValidationOracleGate
   = ValidationOracleAdmitted { identity: ContentHash }
   | ValidationOracleGateRefused { cause: ValidationRefusalCause }
-
-// The one place a validation run becomes permitted. It is a GATE rather than a check beside the
-// runner because the run is an effect: the only way to reach the exec is through an Admitted answer
-// carrying the identity that admitted it, so there is no code path that runs the declared command
-// with an unsatisfied pin. That is weaker than making the bad state unwritable in the type system
-// and it is not claimed to be more — a caller could ignore this fn — but it removes the shape where
-// a run happens first and its pin is consulted afterwards, which is the shape that greens an
-// agent's edits to its own witness.
 
 fn validation_oracle_gate(
   contract: WorkItemExecutionContract,
@@ -877,14 +862,6 @@ fn validation_refusal_cause_detail(cause: ValidationRefusalCause) -> String {
   }
 }
 
-// THE CHANGE-WINDOW REFUSAL, WRITTEN AND READ BACK ARM FOR ARM. A change-window refusal is where a
-// verification receipt most often carries its cause -- the affected-set window is prepared just before
-// the command is submitted -- and the four arms ask for four different remedies (re-observe the merge
-// base, re-derive the target generation, re-resolve the head object id, re-write the window receipt),
-// so the arm is the fact and the rendered sentence is only its display. The two observation-carrying
-// arms carry their observation's own arm and scalar fields; the OBSERVED arm of each observation sum
-// is refused at the parse, because an observation that succeeded is not a refusal -- which is the same
-// stance change_window_preparation_refusal_detail takes when it labels that arm unreachable.
 fn git_merge_base_observation_fields(observation: GitMergeBaseObservation) -> JsonValue {
   match observation {
     GitMergeBaseObserved { target: _, target_generation: _, base: _, head: _ } =>
@@ -993,7 +970,6 @@ fn git_merge_base_observation_decode(fields: JsonValue) -> GitMergeBaseObservati
             Present { value: GitMergeBaseOutputMalformed { stdout: stdout } }
         }
       } else {
-        // "observed" and any word nobody emits: a merge base that WAS observed is not a refusal.
         none
       }
   }
@@ -1144,14 +1120,6 @@ fn change_window_preparation_refusal_decode(
   }
 }
 
-// THE CAUSE'S OWN FIELDS, written beside the cause's kind. A cause is NOT its rendering: the reader
-// that forks on WHICH refusal it is (gunbc.roadmap.roadmap_refused_retry refused_retry_run, the belt's
-// verification reason) needs the fields the cause carries, and a rendered sentence cannot be parsed
-// back into them without guessing -- the old decoder filled a `ValidationCommandRefused` with
-// program "unknown" and an oracle cause with entry "unknown", which reads as a refusal whose fields
-// several hops away might once have named. So the emitter writes each arm's own fields, and
-// validation_refusal_cause_decode reads exactly those back. A refused document whose fields do not
-// carry what its kind carries does not parse.
 fn validation_refusal_cause_fields(cause: ValidationRefusalCause) -> JsonValue {
   match cause {
     ValidationContractUnspecified => json_object(members: [])
@@ -1229,9 +1197,6 @@ fn validation_refusal_cause_fields(cause: ValidationRefusalCause) -> JsonValue {
   }
 }
 
-// ONE FIELD OF THE CAUSE. Absent, not-a-string, duplicated or not-an-object are all the same answer
-// to this reader -- the cause's field is not there, and a cause whose field is not there is not a
-// cause (validation_refusal_cause_decode refuses it rather than filling a placeholder).
 fn validation_cause_fields_are_object(fields: JsonValue) -> Bool {
   match fields {
     JsonObject { members: _ } => true
@@ -1249,11 +1214,6 @@ fn validation_refusal_cause_field(
   }
 }
 
-// THE IMPORTS FIELD IS THE LIST ON THE WIRE, AS THE LIST IT IS -- a JSON array, one string per
-// element. Absent, not-an-array, or a non-string element is `none`: inventing an empty import list
-// for a cause that never carried one would be the empty host record of the cause world, a value
-// that reads as present while carrying no fact (a refused import list refuses the receipt, it does
-// not become a list nobody asked for).
 fn validation_refusal_cause_imports(fields: JsonValue) -> List<String>? {
   match json_object_unique_member(v: fields, key: "imports") {
     JsonMemberFound { value: JsonArray { elements } } =>
@@ -1262,9 +1222,6 @@ fn validation_refusal_cause_imports(fields: JsonValue) -> List<String>? {
   }
 }
 
-// Every element must be a string. The count guard is what makes the unreachable arm below harmless:
-// an element that is not a string keeps the filtered list shorter than the input, and a shorter list is
-// `none` -- no reader ever sees the filler, because no filler is ever read.
 fn validation_refusal_cause_import_items(elements: List<JsonValue>) -> List<String>? {
   let texts = map(
     filter(elements, i => match i { JsonString { value: _ } => true  _ => false }),
@@ -1277,14 +1234,6 @@ fn validation_refusal_cause_import_items(elements: List<JsonValue>) -> List<Stri
   }
 }
 
-// THE CAUSE, READ BACK AS THE CLOSED SUM IT IS. Every arm of ValidationRefusalCause the emitter can
-// write is reconstructed here from its own fields; anything else -- an unknown kind word, a kind
-// missing a field it carries, fields that are not an object at all, an unparseable hash -- is
-// `none`, which the receipt reader reports as "this refusal does not parse". There is no arm that
-// yields a refusal with placeholder fields: a placeholder is the empty host record of the cause
-// world, a value that reads as present while carrying no fact. THE CAUSE FIELDS MUST BE AN OBJECT
-// FOR EVERY ARM, even the fieldless ones -- a cause carrying `null` where its fields belong is not
-// a fieldless cause, it is a cause whose fields were lost.
 fn validation_refusal_cause_decode(
   cause_kind: String,
   cause_fields: JsonValue,
@@ -1537,15 +1486,6 @@ fn validation_verdict_detail(verdict: ValidationVerdict) -> String {
   }
 }
 
-// ONE VALIDATION COMMAND'S EXIT, AS THE VERDICT THE VERIFY STEP RECORDS.
-//
-// The status is read in the vocabulary of the command that produced it (gunbc.roadmap.roadmap_execution_contract
-// validation_command_exit_reading); this function only says what each reading becomes. An observation that held
-// passes; one that did not hold is the candidate's FAILED verdict; and the absence of an observation REFUSES with
-// the command and its own stderr as the cause -- never failed, because nothing about the candidate was observed,
-// and never passed, because a refusal is not a widening (gunbc.design_argument::fail_closed). `passed_command` is
-// what a pass records (the belt joins it onto the validations that already passed); a failure or refusal names
-// the one command that produced it.
 fn validation_command_exit_verdict(
   validation: ValidationOperation,
   command: ModeledValidationCommand,
@@ -1581,21 +1521,6 @@ fn validation_command_exit_verdict(
 
 data validation_receipt_schema: NonEmptyStr = "roadmap-validation-receipt/v1"
 
-// The persisted verdict used to be identified by its LEADING BYTES: the emitter always writes
-// schema then verdict first, so a reader required the document to START with the byte prefix this
-// same emitter derives for a given verdict. That defeated the attack it was built for - a reader
-// that SCANS for the word `passed` is satisfied from any value position, so a refusal whose detail
-// carries the word reads as a pass, and no nested value can occupy a document prefix. It was honest
-// about its ceiling and it has now been reached: a prefix recovers only LEADING members, so every
-// field after the second is unreadable, which is why the receipt could be identified but never
-// actually read. The reader below parses the document into a JsonValue and reads schema and verdict
-// as MEMBERS. That subsumes the positional guarantee rather than weakening it - a `passed` sitting
-// in a detail string is a different member and cannot be mistaken for the verdict, because the
-// reader asks for the verdict by name instead of asking where the bytes fall - and it lifts the
-// ceiling, so the exact-head subject fields the Verify rework adds become readable by the same
-// mechanism with no new decoder.
-
-// Why the identity members are read with json_object_unique_member rather than a find-first: RFC 8259 permits duplicate names and does not say which wins, so a document carrying two verdict members is well-formed JSON with no committed answer. A reader that takes the first or the last silently picks one, and last-wins in particular means appending a second verdict to a refusal turns it into a pass. Duplication is therefore refused here, not resolved, and the same rule extends unchanged to head_sha, attempt_key and node_identity when Verify adds them - which is the point of putting the exactly-once rule in this decoder rather than in the generic parser.
 data validation_receipt_verdict_keys: List<String> = ["not_run", "passed", "failed", "refused"]
 
 type ValidationReceiptMember
@@ -1674,7 +1599,7 @@ fn validation_oracle_observation_json(
   observation: OracleObservation,
 ) -> JsonValue {
   match observation {
-    OracleFound { oracle, identity } =>
+    OracleFound { oracle, identity, members: _ } =>
       json_object(members: [
         json_kv(key: "entry", value: json_string(s: oracle.entry as String)),
         json_kv(key: "function", value: json_string(s: oracle.function as String)),
@@ -1728,12 +1653,6 @@ fn validation_receipt_json(
       key: "detail",
       value: json_string(s: validation_verdict_detail(verdict: verdict)),
     ),
-    // THE CAUSE TRAVELS WITH THE REFUSAL. A reader of this document asks WHICH refusal, because the
-    // remedies fork on it, and a verdict word plus a rendered detail string is not a cause: the detail
-    // is prose and no consumer parses it back (gunbc.roadmap.roadmap_verification_receipt
-    // verification_receipt_text_classify refuses a refused verdict that carries neither member). So
-    // the emitter writes the cause's own kind and detail beside the word -- written here, at the one
-    // place that knows the typed cause, rather than left for a producer to remember.
     json_kv(
       key: "cause_kind",
       value: json_string(s: match verdict {
@@ -1771,15 +1690,6 @@ fn validation_receipt_json(
   ]))
 }
 
-// WHAT THE LEGACY ATTEMPT-LEVEL RECEIPT RECORDS, as a field. The verdict word alone is two facts
-// collapsed into one string: for a refusal the fact that matters is WHICH refusal, and the word
-// `refused` says nothing about it. This is the same closed sum the live verdict uses, reached through
-// the cause the document names -- so a receipt that says `refused` and carries no cause does not
-// parse (see validation_receipt_decode_document), rather than reaching its reader as a refusal whose
-// cause several hops away might once have named.
-// The document's `detail` member is NOT part of this record. It is presentation the emitter writes
-// and no consumer parses back (the same rule gunbc.roadmap.roadmap_verification_receipt states for
-// its own receipt); carrying it here would let a rendered sentence stand in for the typed fact.
 type LegacyAttemptReceiptRecord
   = LegacyAttemptNotRun
   | LegacyAttemptPassed
@@ -1810,8 +1720,6 @@ fn legacy_attempt_record_detail(record: LegacyAttemptReceiptRecord) -> String {
   }
 }
 
-// THE CAUSE, IF THIS RECORD IS A REFUSAL. The reader that forks on it (the belt's bounded retry, the
-// operator's reason) asks here; it never recovers a cause from rendered text.
 fn legacy_attempt_refusal_cause(record: LegacyAttemptReceiptRecord) -> ValidationRefusalCause? {
   match record {
     LegacyAttemptRefused { cause } => Present { value: cause }
@@ -1859,14 +1767,6 @@ fn validation_receipt_decode_document(doc: JsonValue) -> ValidationReceiptDecode
                 },
               }
             } else {
-              // A REFUSAL WITHOUT ITS CAUSE DOES NOT PARSE. This is the node's red control at the
-              // reader that actually consumes this document (gunbc.roadmap.roadmap_verification_receipt
-              // verification_receipt_text_classify, which hands the record to the belt and to the
-              // verification segment). Before this, `{"schema": ..., "verdict": "refused"}` -- with no
-              // cause member at all, and with an empty host record behind it -- decoded, and the belt
-              // could only refuse the document without ever saying WHICH refusal it was refusing. The
-              // cause is read through the closed set of kinds the emitter writes
-              // (validation_refusal_cause_decode), so a cause word nobody produces is not a cause.
               match validation_receipt_string_member(doc: doc, key: "cause_kind") {
                 ValidationReceiptMemberUnreadable { reason: r } =>
                   ValidationReceiptUndecodable {

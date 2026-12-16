@@ -15,11 +15,6 @@ import std.predictive_claim {
   begin_predictive_model, record_conversation_prediction_test,
 }
 
-// First consumer: the machine-intake review of the 32-DIMM experiment. Execute with
-// gunbc run --source-root dag --source-root src/v2 --entry
-// dag/gunbc/machine_intake/mtcollins1_memory_prediction.dag --function memory_prediction_cli
-// The report carries the model and its derived standing together, never a bare supported Bool.
-// The census attachment is a declared frontier: #10965 is unmerged, so it is not imported here.
 type MemoryPredictionConsumerFrontier {
   pending_change: NonEmptyStr
   intended_attachment: NonEmptyStr
@@ -43,8 +38,6 @@ type MemoryTrainingObservation
   | FullPopulationTrainingObserved
   | TrainingObservationUnavailable
 
-// This is a report of the operator conversation, not a captured hardware artifact or a
-// preregistration. No timestamp, digest, exact slot layout, or preregistered deadline is invented.
 type MemoryExperimentConversationReport {
   message_id: NonEmptyStr
   prediction_reported_before_outcome: Bool
@@ -70,7 +63,6 @@ data memory_prediction_testing_obligation: AdversarialTestingObligation = Advers
   next_discriminator: "Before the operator touches the next population, commit its exact configuration, predicted observation, falsifier, observation window and confound assessment. Retain an independent receipt that publication preceded power-up. A full-population training receipt falsifies the unconditional failure prediction; a restart alone cannot attribute a cause. Continue testing edges after every surviving test and every narrowed revision.",
 }
 
-// Named parameter typing is forced by generic_lambda_parameter_receiver_evidence_stall.
 fn memory_configuration_in_prediction(configuration: MemoryTestConfiguration) -> Bool {
   configuration.populated_dimms == 32 && configuration.channel_count == 16
     && configuration.minimum_simultaneous_violations >= 7

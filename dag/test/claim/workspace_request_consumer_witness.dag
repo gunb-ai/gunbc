@@ -63,8 +63,6 @@ test fn live_unplanned_request_selects_preparation_without_extending_lease() -> 
   }
 }
 
-// A fresh reader reconstructs the obligation from persisted state. No offers, controller or host
-// are supplied: expiry before planning has no capacity dependency.
 test fn persisted_expired_request_settles_after_reader_restart_without_offers() -> Bool {
   let directory = shell.Mktemp.Dir()
   let passed = if !directory.success { false } else { match fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: directory.path as String)) {
@@ -123,9 +121,6 @@ test fn waiting_reason_is_durable_but_cannot_refresh_readiness_or_overwrite_reti
   passed && cleaned.success
 }
 
-// Owner discovery is the enrolled roster. A customer enrolled after the operator has its live
-// request discovered; the same store reconciled over the operator alone -- the former fixed
-// owner -- reports Idle, which is the obligation the single-owner consumer silently missed.
 test fn enrolled_roster_discovers_a_customer_request_the_operator_pass_misses() -> Bool {
   let directory = shell.Mktemp.Dir()
   let operator = PrincipalRef { authority: "google-oidc", namespace: "accounts", subject: "operator-test" }

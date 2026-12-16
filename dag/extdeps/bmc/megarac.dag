@@ -23,15 +23,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// AMI MEGARAC, THE PROPRIETARY BMC FIRMWARE STACK - subject authority:
-// extdeps.firmware.megarac.subject. SCOPE DISCIPLINE, PER GRAIN: rows in this module answer at the
-// FAMILY grain and each states its basis - a published vendor default, or the
-// guaranteed-across-builds floor. Anything observed on one shipping build only (Redfish absence,
-// firmware revision, service roster) is a BUILD-scoped fact and lives with the build binding
-// (extdeps.ampere.mt_collins_product_brief.bmc for the Foxconn Mt. Collins build), never promoted
-// here. The REST operation rows below are the SP-X interface shape as executed on that build - the
-// one place a single-build execution grounds a family-grain row - and carry that provenance
-// explicitly.
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef {
     declaration: DeclarationRef {
@@ -47,37 +38,13 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 data megarac_vendor: Vendor<Hardware> = ami
 
 
-// The family answer is the PUBLISHED default - which is what FactoryLogin's
-// published_password field means - admin/admin being AMI's widely published MegaRAC
-// default; the Foxconn Mt. Collins build observation (its bmc binding module) is
-// corroboration, not the basis.
-//
-// THIS IS THE ONE CREDENTIAL A WORKFLOW TESTS, NOT THE FIRST OF SEVERAL
-// (NO-FALLBACK-0). It used to read "the first credential to TRY", which describes an
-// ordered search: try this, and on refusal try the next. There is no next. An ODM
-// build may ship differently, and a refusal here is a TERMINAL, typed fact about
-// this unit - the build shipped other credentials, or they have already been rotated
-// - which ends the attempt and is carried by a workflow-layer intake receipt. It is
-// neither an error to force past nor a cue to guess again: a second credential
-// attempted after the first is refused is exactly the fallback this model exists to
-// refuse, and it is also how a fleet locks itself out.
 data megarac_factory_login: FactoryLogin = FactoryLogin {
   username: "admin",
   published_password: "admin",
 }
 
-// The family FLOOR: protocols guaranteed across MegaRAC builds. IPMI v2 lanplus
-// (chassis, sensors, SEL, FRU, SOL, bootdev) is universal to the product line; Redfish
-// is advertised by AMI but shipped per ODM build, so its presence is a BUILD-scoped
-// observation carried on the build's binding module, never asserted or denied here.
-// A Redfish-assuming workflow must read the build row or probe.
 data megarac_supported_protocols_floor: List<BmcProtocol> = [Ipmi]
 
-// ---------------------------------------------------------------------------------------------
-// THE PROPRIETARY REST SURFACE (SP-X style), as executed. Session auth: POST /api/session
-// with form-encoded username/password; the JSON reply carries CSRFToken, and every
-// subsequent request presents the session cookie plus header X-CSRFTOKEN.
-// ---------------------------------------------------------------------------------------------
 type MegaRacApiOperation {
   http_method: NonEmptyStr
   path: NonEmptyStr
@@ -132,17 +99,6 @@ data megarac_op_fan_get_fan_info: MegaRacApiOperation = MegaRacApiOperation {
   contract_note: "cited, not executed by this repository (operator-session curl only); not a megarac_api_operations row; same UI bundle; JSON list of id, fan_number, fan_speed, fan_pwm; UI labels speed as PWM percentage",
 }
 
-// gunbc.design_argument::consumption frontier: megarac_op_fan_get_manager_status and megarac_op_fan_get_fan_info. Consumer: a
-// wet fold that opens a MegaRAC session, GETs those two paths, and closes the session — the
-// inhabitance claim that turns gunbc.machine_intake.megarac_fan_mode_observation receipts into
-// a reading of the route, not only of the answer. Until that fold exists, megarac.FanControl
-// is not declared: a shell transport with no caller is the dangling pub. The boot-job
-// fan_policy_phase still runs the IPMI SDR series (gunbc_ci_mtcollins1_fan_observe_invoke).
-
-// UI-CITED FAN ROWS (THE TWO GETs ABOVE AND THE TWO POSTs BELOW), NOT MEMBERS OF megarac_api_operations.
-// That list is the SP-X shape this repository's code has executed. The two fan GETs were run only by an
-// operator session's curl (2026-10-14 21:50Z, 22:09Z, 22:23Z), never by repository code; the POSTs are read from the served UI bundle and have no wet caller in this repository
-// (megarac_fan_converge_route stays Unbound until one exists). A cited path is not an executed POST.
 data megarac_op_fan_set_manager_status: MegaRacApiOperation = MegaRacApiOperation {
   http_method: "POST",
   path: "/api/fan_control/set_manager_status",
@@ -155,20 +111,6 @@ data megarac_op_fan_set_fan_speed: MegaRacApiOperation = MegaRacApiOperation {
   contract_note: "FanControlView updateFanPWMs in source.min.js (gzip sha256 prefix ee9b14cbf7141b78): JSON.stringify fan_pwm_all r where r is the string from select#fan_all_speed (example fan_pwm_all: \"25\"); no per-fan write; UI offers 20..100 step 5; takes effect only while manager_disabled is 1; success handler re-reads get_fan_info; not yet executed by this repository; not a megarac_api_operations row",
 }
 
-// THE EXECUTED HEADLESS BOOT-FROM-ISO SEQUENCE (Foxconn Mt. Collins build, 2026-08-29): export the
-// ISO directory over NFS to the BMC address; PUT media config; wait for the daemon's own retry
-// interval while the images listing goes from refusing to listing the image; POST start-media WITH
-// image_redirection:1; ipmitool chassis bootdev cdrom then power reset. Execution receipts
-// available without any screen: the NFS server's read counter (bulk reads then quiet = image
-// loaded), the configurations row (redirection_status/session_index), and the boot CPU's power
-// rails rising while the second socket idles.
-//
-// THE WAIT IS AN ASYNCHRONOUS PENDING STATE, NOT PERMISSION TO POLL UNTIL GREEN
-// (NO-FALLBACK-1). Read as prose, "wait for the listing to change" and "keep asking until it
-// agrees" are the same sentence, and only one of them is admissible. The bound, the terminal
-// exits and the rule that no later observation overwrites a terminal one are modelled in
-// gunbc.machine_intake.mount_establishment, which is where they belong: what our polling saw is
-// a receipt of OUR attempt, never a fact this vendor module owns.
 data megarac_api_operations: List<MegaRacApiOperation> = [
   megarac_op_session_login,
   megarac_op_media_config,
@@ -178,11 +120,6 @@ data megarac_api_operations: List<MegaRacApiOperation> = [
   megarac_op_media_status,
 ]
 
-// THE PARAMETER THE START-MEDIA CONTRACT CALLS REQUIRED, AS A TYPE. megarac_op_media_start
-// says the body MUST carry image_redirection:1 or the firmware refuses with opaque codes;
-// a profile for a MegaRAC build therefore carries this as a typed route fact, and a
-// remote-media binding can only be constructed from the Enabled arm
-// (extdeps.bmc.virtual_media MegaRacRemoteMediaParams.image_redirection).
 type MegaRacImageRedirection
   = MegaRacImageRedirectionEnabled
   | MegaRacImageRedirectionUnset
@@ -196,81 +133,21 @@ fn megarac_image_redirection_wire(r: MegaRacImageRedirectionRequired) -> NonEmpt
   }
 }
 
-// FIRMWARE IDENTITY 0.32: the Foxconn Mt. Collins build these rows were executed against. Status-code
-// meanings are cited on megarac_redirection_status_of_wire.
 data megarac_firmware_0_32: BmcFirmwareReleaseIdentity = bmc_firmware_release_identity_of_wire(
   family: AmiMegaRac,
   wire: "0.32",
 )
 
-// FIRMWARE IDENTITY 0.45.3: the build the BMC has run since the 2026-10-02 reflash. Only the IDENTITY
-// lives here, because which versions AMI ships is AMI's fact. What we established about this build — the
-// capability row, the run that exercised it, and how the version string came to be known (an operator
-// read of the web UI, not a machine read) — is a receipt in the observing layer, at
-// gunbc.host.bmc_release_capability_catalog (gunbc.design_argument::single_authority; review 81149).
-// THE VENDOR'S PAGE LABEL, AND NOTHING MORE. "0.45.3" is what the vendor's release page SAYS this build
-// is called; it is not what the controller reports. The controller reports APP `0.45 03000000`, and the
-// release identity that flows through the platform is DERIVED from those bytes (below, and in
-// gunbc.host.bmc_release_capability_catalog for the capability row). NO production site keys anything on
-// this datum any more: it survives as the page's wording, cited by comments and by witnesses that demand
-// the label is NOT a key of any table here.
 data megarac_firmware_0_45_3: BmcFirmwareReleaseIdentity = bmc_firmware_release_identity_of_wire(
   family: AmiMegaRac,
   wire: "0.45.3",
 )
 
-// THE RELEASE THE CONTROLLER REPORTS, DECLARED THE WAY THIS MODULE DECLARES EVERY UPSTREAM RELEASE. The
-// controller's APP hpm cell answers `0.45 03000000`: a raw release of "0.45" with NO semantic version, and
-// the auxiliary bytes are deliberately not folded into a patch number. So the release whose redirection
-// codes are catalogued below is raw "0.45" -- NOT the vendor page's label "0.45.3", which is what the
-// vendor's page CALLS this build and which no caller ever carries.
-//
-// WHETHER A PARTICULAR UNIT'S BUILD IS THIS RELEASE is an observation this repository makes, and it stays
-// in the observing layer: gunbc.host.bmc_release_capability_catalog megarac_committed_hpm_check_identity
-// walks the retained stdout through the parser and answers with its causes. The JOIN between that read and
-// the identity declared here is a CLAIM, not a parse inside the vendor model --
-// test.claim.machine_intake.megarac_media_0_45_3_witness
-// w_the_committed_read_lands_on_the_release_the_media_table_catalogues -- so the vendor table does not
-// vanish because one committed capture fails to parse, and this module reads no machine's receipt.
 data megarac_firmware_0_45_reported: BmcFirmwareReleaseIdentity = bmc_firmware_release_identity_of_wire(
   family: AmiMegaRac,
   wire: "0.45",
 )
 
-// THE BMC IS THE NFS CLIENT. settings/media/general carries the NFS server, source path and
-// share type; the host sees a virtual CD. PXE is not a term of this route. The required
-// image_redirection fact is MegaRacImageRedirectionRequired / megarac_op_media_start.
-// REDIRECTION_STATUS. The codes that this
-// decoder names are the ones committed observations actually returned on firmware 0.32:
-// 0 stopped (gunbc.runner_host_media_independence_receipt mtcollins1_independence_evidence), 1 started
-// and 100 connecting (gunbc.machine_intake.mtcollins1_diskless_boot_receipt
-// mtcollins1_diskless_boot_artifact_path, and
-// gunbc.machine_intake.mtcollins1_memory_census_observation mtcollins1_media_redirection_samples).
-// Connecting is presenting: the same unit booted GRUB from a session that still read 100.
-// Any other numeric code on a catalogued firmware is an uncatalogued wire, not a named denial.
-// A firmware identity this row
-// does not catalog refuses rather than inheriting 0.32's numbers.
-// ON 0.45.3 ONLY 1 IS CATALOGUED, because only 1 has been read there: boot run 38789347052
-// (gunbc.host.bmc_release_capability_catalog megarac_run_38789347052_evidence, executed after the
-// 2026-10-02 reflash; artifacts/bmc/mtcollins1-boot-run-38789347052/mtcollins1-boot-diagnostics.txt)
-// read redirection_status 1 on the started census session, three times. 0 is NOT carried over from 0.32
-// (its 0.45 meaning is a row reading, below). 100 IS NOW CATALOGUED ON 0.45, BUT NOT BY INHERITANCE FROM 0.32:
-// it rests on this release's own vendor rendering (megarac_redirection_status_of_wire, the 0.45 arm). Boot run
-// 40038339650 read 19 on a
-// session left over from an earlier attempt; what 19 means is unread, and it stays uncatalogued.
-// CODE 16 IS NOT IN THIS WIRE TABLE, and must not be added to it: 16 was never read as a bare code, it was
-// read as a ROW -- that status beside the no-session marker -- so its meaning lives in
-// megarac_redirection_status_of_row below, keyed to that triple and to this release only. A caller holding
-// the row reads through that fold; a caller holding only a wire gets the uncatalogued answer, which is
-// exactly what the evidence supports. CODE 0 ON THIS RELEASE IS THE SAME CASE: its meaning (not active, NOT
-// stopped) was read only as a row beside the no-session marker, so it too lives in that fold and the
-// wire table keeps answering a bare 0 on this release as uncatalogued.
-// NOT ACTIVE IS NOT STOPPED. RedirectionNotActive is the vendor's own rendering of a row whose status the
-// controller's UI labels with its status-0 string and whose session cell it renders "N/A": a row carrying no
-// live redirection session, and NOTHING more. It does not say the medium was stopped by anyone, that a
-// device was ejected, or that no image is configured -- the vendor's page renders stopped as its own label
-// ("Stopped"), and the status-0 string is a different one. Only megarac_redirection_status_of_row returns
-// it, and only on the triple it is grounded for (below).
 type MegaRacRedirectionStatus
   = RedirectionStopped
   | RedirectionStartedConnectionAccepted
@@ -298,31 +175,6 @@ fn megarac_redirection_status_of_wire(
     }
     RedirectionStatusKnown { firmware: firmware, status: status }
   } else if bmc_firmware_release_identity_eq(a: firmware, b: megarac_firmware_0_45_reported) {
-    // THE BUILD THE CONTROLLER REPORTS, NOT THE PAGE'S NAME FOR IT. Keyed on the release the controller
-    // reports, because that is the identity a boot carries for this controller once it has read
-    // its own build -- keying this arm on the operator's page label instead would leave a boot that reads
-    // "0.45" unable to tell a STARTED session from a stopped one, attach refusing on every row.
-    // Grounded by boot run 40258937016, which read redirection_status 1 on the session it then
-    // established (session_index 0, cd_error_code 0 before any write and at ready) in the same run that
-    // machine-read this build, and by run 38789347052, whose session read 1 on the build the capability
-    // row's machine read establishes. 0 is NOT carried over from 0.32, and 16/19 stay codes this
-    // release's catalogue does not name.
-    // 100 IS CONNECTING ON THIS RELEASE, ON THE VENDOR'S OWN RENDERING AND NOT ON 0.32'S NUMBERS. The
-    // controller's served UI asset (/source.min.js, 6609861 octets, read by fleet-converge run 42783677276,
-    // artifacts/bmc/mtcollins1-ui-status-asset-observation-run-42783677276) draws a row's status with
-    // `"100"==r&&(l=!0,...html(a.t("lmedia:status_"+r)))` at octet 3180635 -- the 100 branch, keyed on the wire
-    // alone and exempt from the lmedia:halted ("Stopped") prefix every other code but 0 and 1 takes
-    // (`1!=r&&0!=r&&100!=r&&` at octet 3180332) -- and the English catalogue block of the same asset spells
-    // lmedia:status_100 " Starting.." (octet 5488482). Boot 10 (run 42756688400) read it on the wanted image
-    // beside the no-session marker, right after an accepted StartMedia. THE STANDING IS TYPED, NOT STATED
-    // HERE: megarac_0_45_redirection_100_ground names the reading's `standing` field, which is
-    // TranscribedUncited with its read obligation (a Candidate-grade catalogue label, no operator reading of a
-    // 100 row). That is enough for THIS arm because of what Connecting can do downstream: it only WAITS.
-    // Readiness is established by a Started row with a bound session and by nothing else
-    // (gunbc.machine_intake.megarac_media_attach readiness_standing), so a row at 100 is pending inside the
-    // bounded window and, if it never moves, the attempt refuses as MegaRacReadinessTimedOut ("did not reach
-    // Started with a bound session"). It cannot admit Started. What it DOES change: an attempt's end stops a
-    // connecting row of its own image, where an uncatalogued one was left attached.
     let status = if wire == 1 {
       RedirectionStartedConnectionAccepted
     } else if wire == 100 {
@@ -336,53 +188,14 @@ fn megarac_redirection_status_of_wire(
   }
 }
 
-// THE GROUND OF THE 0.45 ARM FOR 100, AS A REFERENCE. The reading lives downstream, in the observing layer, and
-// this module points at it and never imports it (extdeps.external_authority, the ObservedReceipt law); the
-// reference is to the reading's typed standing, so the arm's evidence grade is one resolvable symbol, and
-// test.claim.machine_intake.megarac_media_0_45_3_witness joins this row to that standing.
 data megarac_0_45_redirection_100_ground: DeclarationRef = decl_field_ref(
   module_path: "gunbc.machine_intake.megarac_media_row_reading",
   decl_name: "mtcollins1_ui_status_100_rendering",
   field_name: "standing",
 )
 
-// THE NO-SESSION MARKER, AS THIS CONTROLLER REPORTS IT. A media row carries the redirection SESSION index
-// beside its status, and this controller answers 255 there when NO redirection session is active: boot run
-// 40258937016's end-of-attempt rows read session_index 255 on the CD row left from the attempt, while the
-// session that same run STARTED read session_index 0 (handoff_media, same capture:
-// artifacts/bmc/mtcollins1-boot-run-40258937016/mtcollins1-boot-diagnostics.txt). So 255 marks "no
-// session" and a smaller index marks a live one. Read on the release the controller reports as raw
-// "0.45"; the marker is not claimed for any other release.
 data megarac_no_redirection_session_index: Int = 255
 
-// WHAT A CODE MEANS FOR A ROW, AND ONLY AS FAR AS THE VENDOR ATTESTS IT. This fold has one arm per read
-// TRIPLE it holds VENDOR evidence for, and the arm's guards are the shape of that evidence: release, wire and
-// session marker. An arm fires only on the combination that was read; everything else falls to the wire table
-// above, which is the only other place a code becomes a state.
-// WHAT IS NOT CLAIMED, and the SHAPE of this fold is what keeps the claim inside its evidence: 16 beside an
-// ACTIVE session index is not this state -- the only started session read at this build carried index 0
-// (boot_run_40258937016_started_session_marker) with status started -- so it stays an uncatalogued wire; 16
-// on any other release stays uncatalogued (0.32 never returned 16); and a row whose reading did not carry a
-// session index is not promoted either. test.claim.machine_intake.megarac_media_0_45_3_witness pins each of
-// those separations.
-// CODE 0 BESIDE THE NO-SESSION MARKER ON THIS RELEASE IS NOT ACTIVE -- AND IS NOT STOPPED. The vendor's own
-// served UI renders the media table client-side, and its row renderer (the asset read by fleet-converge run
-// 42592868662, gunbc.machine_intake.megarac_media_row_reading mtcollins1_ui_media_row_rendering) does three
-// things this arm rests on: a status of 0 is rendered with the catalogue string lmedia:status_0, which the
-// English catalogue block of that same asset spells "~"; a status of 16 is rendered with the separate
-// lmedia:halted string ("Stopped") followed by lmedia:status_16 (" - Device Ejected"); and the session cell is
-// rendered by `255==s?"N/A":s`, so the UI's "N/A" IS the wire's 255. On 2026-11-09 the operator read
-// mtcollins1's Image Redirection page and recorded the CD/DVD instance 0 row as Redirection Status "~",
-// Session Index "N/A" (gunbc.machine_intake.megarac_media_row_reading
-// mtcollins1_cd_row_status_zero_ui_attestation), the row boot runs 41573858366 and 42663208460 machine-read
-// as status 0 beside session_index 255. So the vendor's own words for that pair are "~" with no session,
-// which is RedirectionNotActive: no redirection session is live on the row. "~" is not the vendor's word for
-// stopped and is not read as one (gunbc.design_argument::epistemic_humility): the vendor has a word for
-// stopped and did not use it here.
-// WHAT IS NOT CLAIMED: 0 beside a live session index, or beside a session index the reading did not carry,
-// is not this state -- the session rule is what makes "no session" a reading, so without the marker the
-// code stays an uncatalogued wire; and 0 on any other release answers whatever that release's wire table
-// says (0.32: Stopped, from its own committed reads), never this arm.
 fn megarac_redirection_status_of_row(
   firmware: BmcFirmwareReleaseIdentity,
   wire: Int,
@@ -392,8 +205,6 @@ fn megarac_redirection_status_of_row(
     Present { value: i } => i == megarac_no_redirection_session_index
     Absent => false
   }
-  // EVERYTHING THIS FOLD HOLDS NO READING FOR IS ANSWERED BY THE WIRE TABLE, and the wire table is the only
-  // other place a code becomes a state.
   let by_wire_table = megarac_redirection_status_of_wire(firmware: firmware, wire: wire)
   if bmc_firmware_release_identity_eq(a: firmware, b: megarac_firmware_0_45_reported) && wire == 16 && no_session {
     RedirectionStatusKnown { firmware: firmware, status: RedirectionStopped }
@@ -405,11 +216,6 @@ fn megarac_redirection_status_of_row(
 }
 
 
-// A SESSION IS PRESENTING MEDIA ONLY WHILE STARTED OR CONNECTING. Stopped is known not
-// presenting; so is not-active, as its own arm, because "no session is live" is a weaker reading than
-// "stopped" and a consumer that needs the stronger one must be able to tell them apart. Uncatalogued
-// firmware and uncatalogued wire are not "not presenting": they are unread, and a Bool false here would
-// license StartMedia.
 type MegaRacRedirectionPresentationStanding
   = RedirectionPresenting
   | RedirectionKnownStopped
@@ -432,14 +238,6 @@ fn megarac_redirection_presentation_standing(
   }
 }
 
-// EVENT LOG SHAPE. The web log and ipmitool are two layouts. GenID1/GenID2 on the standard-event
-// template are manufacturer bytes; they have no Sender constructor. Ampere's published producer
-// layout for those manufacturer bytes is extdeps.ampere.oem_sel.
-//
-// gunbc.design_argument::consumption frontier: megarac_web_event_log_layout and megarac_ipmi_sel_layout. Consumer: the PreOs
-// OEM-decode / SEL axis in gunbc.machine_intake.pre_os_observation_capabilities on gunbc#11110
-// (this PR does not mint that file). Until that lands, a web-log empty SelData row cannot be
-// refused as a preserved IPMI payload, and the two layouts remain unjoined to a decoder.
 type MegaRacEventLogLayout
   = MegaRacWebEventLogOemEmptySelData
   | MegaRacIpmiSelPayloadPreserved
@@ -448,74 +246,8 @@ data megarac_web_event_log_layout: MegaRacEventLogLayout = MegaRacWebEventLogOem
 
 data megarac_ipmi_sel_layout: MegaRacEventLogLayout = MegaRacIpmiSelPayloadPreserved
 
-// THE OPERATIONS ABOVE ARE A DESCRIPTION; THESE ARE THE OPERATIONS. megarac_api_operations records
-// paths and contract notes and carries no transport, so nothing in this repository could invoke the
-// MegaRAC media surface — the first attach against a Mt. Collins unit was therefore driven by a
-// hand-written shell script, which is exactly the unmodeled realization gunbc.design_argument::how_to_work names. These rows
-// make that surface reachable from a workflow.
-//
-// SESSION AUTH IS COOKIE-AND-HEADER, NOT netrc, which is why these cannot reuse the redfish.Http
-// shape beside them. POST /api/session returns a CSRFToken in its body and sets a session cookie;
-// every subsequent request must present BOTH the cookie jar and an X-CSRFTOKEN header.
-//
-// THE JAR PATH BEING A PARAMETER DOES NOT MAKE AN ATTEMPT OWN ITS JAR, and an earlier revision of
-// this note claimed it did. A parameter permits a per-attempt path; it does not require one, and
-// the first production caller passed a fixed literal — so two concurrent attempts shared one bearer
-// file, which is the opposite of what the note asserted. Ownership is a property of the CALLER's
-// allocation, and the caller is where it has to be established.
-//
-// A SESSION THAT IS NEVER CLOSED IS A LEAKED REMOTE RESOURCE. CloseSession exists because the
-// controller's session table is finite and this lane exhausted a service's sessions by opening one
-// per probe and closing none. Every operation sequence that opens a session owes a close on every
-// exit, including refusals — an operation that failed still allocated the session that carried it.
-//
-// EVERY CALL IS BOUNDED BY ITS CALLER'S max_time, WRITES INCLUDED (side-chat review 5331991982). A
-// write that runs out of time has an UNCERTAIN effect -- the controller may have applied it -- so the
-// writes also return curl's exit code as a typed value (22: --fail-with-body received a complete HTTP
-// error response; 28: timed out; others: transport) and its stderr, and the caller keeps that answer
-// rather than reading a missing HTTP answer as a refusal.
-//
-// THE CREDENTIAL IS READ FROM A CALLER FILE ON OpenSession AND NOWHERE ELSE. curl --data-urlencode
-// password@FILE keeps the secret out of argv; every later call carries only the cookie. THE FILE IS
-// THE PASSWORD BYTES EXACTLY: curl(1) documents name@file as URL-encoding the file's content
-// INCLUDING any newline, so a file ending in \n posts password=...%0A and the controller refuses the
-// login as a wrong password with no hint (review 68456). The caller's prelude writes the Secret
-// Manager payload bytes verbatim (base64-decoded, no trailer), so the contract lives on the stored
-// payload: it is minted without a trailing newline, and boot 22 (run 35447067113) is the executed
-// positive control that the stored bytes log in.
-//
-// StartMedia's json_body MUST CARRY image_redirection AND ITS ABSENCE IS OPAQUE. The contract note
-// on the operation row above records that omitting it makes the firmware refuse with opaque
-// codes; every executed attach carries it. The body
-// is a caller parameter rather than a baked literal because image_index is resolved by READING the
-// images listing, never assumed, and megarac_image_redirection_wire is the authority for the field
-// itself.
-//
-// THE CSRF TOKEN IS A SECOND BEARER SECRET AND IT IS DELIVERED BY FILE, NOT ARGV. Every request
-// after OpenSession presents X-CSRFTOKEN, and it used to ride argv as "-H" "X-CSRFTOKEN: {token}".
-// Any argv word is readable by every job sharing the runner slot's pid namespace (/proc is not
-// mounted hidepid and /proc/<pid>/cmdline is world-readable), and boot 10 (run 42756688400) printed
-// three such tokens into its job log through the v1 failed-operation printer. The repair is the same
-// one already applied twice in this module for the login password and the Redfish netrc: the secret
-// goes in a 0600 file the caller owns and curl reads it back -- here with `-H @FILE`. curl(1) reads
-// each LINE of an @-file as one header (curl >= 7.55), so the file the caller stages holds exactly
-// the one header line; megarac_csrf_header_content is the single authority for that line. The token
-// value never reaches argv on any operation.
-//
-// CENSUS: nothing else in this service puts a Cookie or an Authorization header on argv. The session
-// cookie travels in a jar via `-c {cookie_jar}` on OpenSession and `-b {cookie_jar}` on every later
-// call -- a file path parameter, not the secret bytes -- and the only other credential-bearing word
-// is `password@{password_file}` on OpenSession, already file-delivered. There is no netrc/Authorization
-// Basic on these web operations (that shape belongs to redfish.Http, beside which these cannot reuse
-// it, as the note above records). So after this change the ONLY argv-bearing secret in megarac.Media
-// is gone: the CSRF header is `@{csrf_header_file}`.
 data megarac_csrf_header_file_name: PathSegment = "megarac-csrf" as PathSegment
 
-// The single authority for the CSRF header file's content: one header line `X-CSRFTOKEN: <token>`
-// and its terminating newline, which is the line curl(1) reads back from an @-file and sends as the
-// request header. Callers pass this as the Secret to gunbc.auth.private_secret_file's
-// with_private_secret_file; the dry realization's session-validity check parses the token back out
-// of the modeled file so a wrong token, an absent file, or a closed session all answer 401.
 fn megarac_csrf_header_content(token: String) -> String {
   concat("X-CSRFTOKEN: ", concat(token, "\n"))
 }
@@ -629,38 +361,6 @@ service megarac.Media {
     }
   }
 
-  // THE UI SURFACE, READ-ONLY. SP-X renders the virtual-media table client-side: the status a human
-  // reads is a code-to-label lookup inside a JavaScript asset the BMC serves. These two operations are how
-  // those bytes enter the corpus, so the status-0 label is GROUNDED in committed bytes rather than
-  // inferred from a guess about what the UI must say. Both are `readonly` -- no media action, no session
-  // write, and nothing reachable through them can spell one.
-  //
-  // WHY A PATH PARAMETER HERE AND A BAKED LITERAL IN EVERY OTHER OPERATION ABOVE. A baked path is that
-  // command's identity, and an argv carrying a literal a caller could set is policy leaking into the
-  // interface (gunbc.design_argument::single_authority), which is why the media operations bake theirs. The asset path is a different kind of
-  // thing: not policy, but a fact ABOUT THE BOX, knowable only by reading the page that references it.
-  // What bounds it is the model, not the caller: a page path is a repository-baked candidate row, and an
-  // asset path must be one the observation DERIVED from the committed page bytes --
-  // ui_asset_path_admission in gunbc.machine_intake.mtcollins1_ui_status_asset_observation refuses
-  // anything else, a caller-invented path included -- and the shape guard it calls,
-  // ui_asset_path_shape_refusal, is what rejects a path walking out of the web root or becoming
-  // another origin.
-  //
-  // --compressed (curl(1)): sends Accept-Encoding for the encodings this curl was built with and decodes the
-  // answer. The controller serves its pages as gzip members (run 42374970825: RFC 1952 headers, ID2 lost to U+FFFD, on /,
-  // /index.html and /viewer.html), so without it the String capture held deflate data and every script-reference
-  // counter read compressed bytes as zero. The content-encoding the server named is not read back: %header{}
-  // needs curl 7.84 and this module pins 7.68.
-  //
-  // BODY THEN STATUS, IN THE HOUSE SHAPE. The write-out is
-  // extdeps.tools.curl.curl_http_code_after_newline_write_out_format spelled exactly as the configurations
-  // GET above spells it, and the caller reads the status with
-  // extdeps.tools.curl.classify_curl_http_code_after_newline -- the last newline-delimited line, not a
-  // trailing-three-character guess -- so a 200, a 401 and an unreachable host are three distinguishable
-  // receipts rather than one empty string. NO CONTENT TYPE IS ASKED FOR: it would be a field no claim
-  // consumes. HTML-ness is shown by the markers the page fold requires and JavaScript-ness by the path the
-  // page itself named, both of which are checked against committed bytes rather than against a header the
-  // server could answer differently on another request.
   operation GetUiResource {
     requires Network
     input { bmc_host: NonEmptyStr, cookie_jar: NonEmptyStr, csrf_header_file: NonEmptyStr, path: NonEmptyStr, max_time: NonEmptyStr }
@@ -676,16 +376,3 @@ service megarac.Media {
   }
 
 }
-
-// THE RELEASE CAPABILITY CATALOG LIVES IN THE OBSERVING LAYER, at
-// gunbc.host.bmc_release_capability_catalog -- never here, and never in extdeps.bmc.capability either
-// (which models the PROTOCOL capability surface, not what a named build of ours established). Review
-// 83380. A capability row is not an AMI fact: it is what OUR
-// automation established about a build — which controls a named fleet-converge run of ours exercised,
-// where OUR artifacts landed, which PR of ours carried them, and whether a human read a web UI page.
-// gunbc.design_argument::single_authority puts observations this repository makes in the OBSERVING layer, "not facts of the
-// observed upstream", and a missing observation is a downstream coverage obligation, "never an
-// `Unobserved` property inside the upstream module" — so neither the rows, the run receipt, the version
-// standing, nor a 'not exercised at this build' default belongs here. What stays upstream is what AMI
-// actually states: the release identities (megarac_firmware_0_32, megarac_firmware_0_45_3) and the
-// protocol surface above. Review 81149, finding 1.

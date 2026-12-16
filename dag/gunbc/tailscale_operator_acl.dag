@@ -17,15 +17,10 @@ import extdeps.tailscale.acl {
 }
 import gunbc.serving.router_dev_policy { router_dev_host_roster, router_dev_upstream_ports }
 import gunbc.tailscale_acl_emit { tailscale_acl_policy_json }
+import extdeps.tailscale.acl { TailscaleRouteApprover, tag_site_router }
+import gunbc.fleet.fleet_asset_identity { router_01 }
+import gunbc.fleet.site_router_tailnet { site_router_advertised_routes }
 
-// THE OPERATOR'S TAILNET POLICY, COMPOSED IN THE LAYER THAT OWNS ITS FACTS. extdeps.tailscale.acl owns the
-// policy language's shapes and spellings; which ports the dashboard plane reaches on tag:serving is a fact of
-// this fleet's router, so the composition that needs it lives here (gunbc.design_argument::single_authority:
-// policy in extdeps is a layer inversion). The serving grant's ports are DERIVED from the router roster
-// (gunbc.serving.router_dev_policy::router_dev_upstream_ports) -- the literal tcp:18081-18083 that stood in
-// extdeps reached only h11's first three engines and none of srv3 (18080) or srv4 (18443), which is why the
-// router fell back to LAN addresses that the 2026-12-03 renumber then moved.
-// #gunbc.design_ruling::tailnet_serving_acl_admin_console_additions_2026_11_18
 fn operator_tailscale_acl_grants() -> List<TailscaleGrant> {
   [
     member_baseline_grant(),
@@ -37,15 +32,18 @@ fn operator_tailscale_acl_grants() -> List<TailscaleGrant> {
   ]
 }
 
+fn operator_tailscale_acl_route_approvers() -> List<TailscaleRouteApprover> {
+  map(site_router_advertised_routes(router: router_01), r => TailscaleRouteApprover { route: r, approvers: [tag_site_router] })
+}
+
 data operator_tailscale_acl_policy: TailscaleAclPolicy = {
   grants: operator_tailscale_acl_grants(),
   ssh: operator_tailscale_acl_ssh(),
   node_attrs: operator_tailscale_acl_node_attrs(),
   tag_owners: operator_tailscale_acl_tag_owners(),
+  route_approvers: operator_tailscale_acl_route_approvers(),
 }
 
-// The emitted policy document: one JSON object and a trailing newline, the bytes the diff-print and apply
-// routes compare against the tailnet's own.
 fn expected_tailscale_acl_json() -> String {
   concat(serialize_json(v: tailscale_acl_policy_json(policy: operator_tailscale_acl_policy)), "\n")
 }

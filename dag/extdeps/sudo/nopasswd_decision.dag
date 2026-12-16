@@ -16,45 +16,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// SUDO'S OWN DECISION FOR ONE (PRINCIPAL, RUN-AS, ARGV), asked rather than reconstructed, INCLUDING THE
-// AUTHENTICATION IT WILL REQUIRE. The earlier reader (extdeps.sudo.nopasswd_execute_probe_check_op
-// sudo_nopasswd_grant_list_admits_probe) parsed the text of `sudo -n -l` line by line, which cannot see
-// the RUN-AS of an entry or the ORDER of entries (last match wins). `sudo -n -ll -u RUNAS ARGV...`
-// (sudo_list_command_as) has sudo evaluate both and never executes the command.
-//
-// LISTING IS PERMISSION, NOT PASSWORDLESSNESS. RECORDED EXTERNAL FACT (gunbc.design_argument::epistemic_humility), executed by the review's
-// side chat against real sudo 1.9.16p2 in an isolated chroot over synthetic sudoers
-// `Defaults listpw=any, timestamp_timeout=0` + `probe ALL=(root) NOPASSWD: /usr/bin/false, PASSWD: /usr/bin/true`:
-// `sudo -n -l -u root /usr/bin/true` exited 0 printing `/usr/bin/true`, while `sudo -n -u root /usr/bin/true`
-// exited 1 "a password is required". `listpw` governs authentication for LISTING, not execution; the
-// same holds with a later PASSWD override and with listpw=never. So an exit 0 that names the argv is
-// never coverage by itself. The long form prints the selected entry's effective options; the recorded
-// reading is `Options: !authenticate` for the genuine NOPASSWD entry and `Options: authenticate` for the
-// PASSWD one on that version.
-//
-// SECOND RECORDED VERSION, Sudo version 1.9.15p5 (Ubuntu noble's package, 1.9.15p5-3ubuntu5.24.04.4). Three
-// observations, each with its own place:
-// (1) NOPASSWD and Denied arms, observed on srv1 by session bright-moth-475 on 2026-10-19 (read-only listings,
-//     nothing executed). The production-shape read is ghrunner listing its own grants, as the plan runs it:
-//     `sudo -n -u ghrunner sudo -n -ll -u root /usr/bin/install -d -m 00755 -o ghrunner -g ghrunner /var/lib/gunbc/fleet-converge`
-//     exited 0 printing `Options: !authenticate` in the layout above; the same self-listing for `/usr/bin/true`
-//     exited 1 with empty stdout. Corroboration, a separate read: `sudo -n -ll -U ghrunner -u root <the install argv>`
-//     run as root gave identical stdout.
-// (2) PASSWD arm and listpw facts, executed by session sunny-gull-750 on 2026-10-19 against real sudo 1.9.15p5
-//     in a debootstrap noble chroot on a BuildBuddy remote runner (not a fleet host), over the same synthetic
-//     sudoers as the 1.9.16p2 record, listing principal `probe` via su: `sudo -n -ll -u root /usr/bin/true` exited 0
-//     printing `Options: authenticate` and `/usr/bin/false` printed `Options: !authenticate`, both in the layout above;
-//     `sudo -n -l -u root /usr/bin/true` exited 0 while `sudo -n -u root /usr/bin/true` exited 1 "a password is required",
-//     with listpw=any and with listpw=never. The listing is permission, not passwordlessness, on this version too.
-// The list below is one row per recorded version; a version is added only with its own recorded output.
-//
-// THE ANSWER HAS ONE COVERAGE ARM (gunbc.design_argument::fail_closed). Admits: exit 0, a sudo version inside the SUPPORTED RANGE, exactly
-// one listed entry (two means precedence is not established), whose run-as covers the query, that
-// lists the exact argv, and whose options carry `!authenticate`. NeedsPassword: the same reading with
-// the `authenticate` option. Denied: exit 1 (documented for a command the policy does not permit; the
-// stderr is carried). Unobserved: everything else -- an unspawned program, any other status, an
-// unreadable or out-of-range version, an output that does not parse into exactly that shape, and an
-// absent binary (typed as its own cause, never a missing grant). Authentication by omission is NOT assumed.
 type SudoDecisionQuery {
   runas: NonEmptyStr
   argv: List<NonEmptyStr>
@@ -66,13 +27,10 @@ type SudoDecision
   | SudoDecisionDenied { reason: String }
   | SudoDecisionUnobserved { cause: NonEmptyStr }
 
-// THE VERSION THE LISTING WAS READ UNDER: a premise of the reading, part of the subject identity.
 type SudoVersionRead
   = SudoVersionObserved { banner: NonEmptyStr }
   | SudoVersionUnobserved { cause: NonEmptyStr }
 
-// THE LITERALS OF THE RECORDED LONG-LISTING INTERPRETATION. Each is an external fact about one sudo
-// family and changes only with a recorded output.
 data sudo_supported_version_banners: List<String> = ["Sudo version 1.9.16p2", "Sudo version 1.9.15p5"]
 data sudo_listing_entry_marker: String = "Sudoers entry:"
 data sudo_listing_runas_label: String = "RunAsUsers:"
@@ -140,8 +98,6 @@ fn sudo_decision_from_run(query: SudoDecisionQuery, version: SudoVersionRead, ou
   }
 }
 
-// THE VALUES OF EVERY LINE THAT STARTS WITH LABEL (a line starts with the label exactly when splitting on
-// the label leaves two pieces and the first is blank).
 fn sudo_listing_field_values(lines: List<String>, label: String) -> List<String> {
   flat_map(lines, l => {
     let pieces = split(s: l, delimiter: label)
@@ -168,7 +124,6 @@ fn sudo_listing_unparsed(why: String) -> SudoListingReading {
   SudoListingUnparsed { cause: concat("sudo -n -ll output not understood: ", why) as NonEmptyStr }
 }
 
-// THE EFFECTIVE AUTHENTICATION OF THE ONE SELECTED ENTRY, or why it is not established.
 fn sudo_listing_reading(query: SudoDecisionQuery, stdout: String) -> SudoListingReading {
   let lines = map(split(s: stdout, delimiter: "\n"), l => trim(s: l))
   let entries = length(xs: sudo_listing_field_values(lines: lines, label: sudo_listing_entry_marker))

@@ -5,8 +5,6 @@ import extdeps.external_authority { ExternalAuthority, ExternalModelScope, Exter
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.uri { Uri, Https }
 
-// OpenBSD netcat, the `nc` Debian and Ubuntu ship as netcat-openbsd: its own upstream, not GNU netcat or
-// ncat, whose flags differ (-N in particular is OpenBSD's).
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -26,10 +24,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// CONNECT TO A UNIX-DOMAIN STREAM SOCKET AND SHUT DOWN THE WRITE SIDE AT END OF INPUT: -U names a Unix
-// socket path instead of a host and port, and -N calls shutdown(2) on the socket after EOF on stdin, so
-// the peer reads end-of-file while nc keeps reading the peer's reply until the peer closes (nc(1)).
-// The arguments only; the program path is the caller's.
 fn nc_unix_stream_half_close_arguments(socket_path: NonEmptyStr) -> List<String> {
   ["-N", "-U", socket_path as String]
 }

@@ -29,7 +29,8 @@ import gunbc.roadmap.roadmap_model {
 }
 import gunbc.roadmap.roadmap_spawner { dispatch_brief_template }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager, occurrence_unit_launch_manager_route }
-import gunbc.roadmap.roadmap_status { node_title, line_ticket }
+import gunbc.roadmap.roadmap_status { ticket_outputs, ticket_needs, ticket_checks, node_title, line_ticket }
+import gunbc.design_argument { source_prose_guidance, plan_check_guidance }
 import gunbc.roadmap.roadmap_dispatch_orientation { dispatch_orientation_preamble }
 import gunbc.roadmap.roadmap_alignment {
   AlignmentResolution, AlignmentReady, AlignmentUnresolved, alignment_refusal_reason,
@@ -315,23 +316,6 @@ data dispatch_tmux_process_fingerprint_observation_dissolution_trigger: Disposit
 
 data dispatch_git_remote_ref: String = gunbc_merge_target_ref as String
 data dispatch_tmux_session_prefix: String = "gunbc-dispatch-"
-// NAMED FINDING (U4 live drive, macOS, 2026-07-25): pane_current_command is the kernel process name
-// (p_comm) — symlinks resolve and exec -a cannot fake it, which is exactly the anti-spoof property
-// R5 wants — BUT a REAL running claude CLI on this macOS reported its VERSION STRING (2.1.220) as
-// p_comm, not claude (node process.title). So the Converged green path may not fire on real workers
-// until the fingerprint a real srv1 spawned session reports is READ, not guessed. The refuse arms
-// are unaffected (they are the safety half and were proven live four ways). DECIDE-BY-RECEIPT: run
-// tmux list-panes on srv1 beside a live dispatch session; if it reports claude this row stands; if
-// it reports a version-or-node name, this row becomes the observed value (or an accepted set) — a
-// data edit, never a code change.
-
-// Provider choice is resolved by gunbc.dispatch_selection from a per-instance inventory, not a
-// host-wide constant. dispatch_actuator_selection projects the srv1-live Automatic selection for
-// the callers that carry no instance; instance-aware dispatch uses dispatch_selection_for_instance.
-// Production Codex inventory standing is declared-unobserved at selection time; wet probe-derived
-// standing is reserved for dashboard readiness
-// (dispatch_production_standing_unobserved_refusal_note). Each DispatchCliProvider variant owns
-// argv, preflight, and expected pane fingerprint together at this call site.
 
 fn provider_kind_to_dispatch_cli(kind: ProviderKind) -> DispatchCliProvider {
   match kind {
@@ -341,13 +325,6 @@ fn provider_kind_to_dispatch_cli(kind: ProviderKind) -> DispatchCliProvider {
   }
 }
 
-// THE HARNESS HAS NO ProviderKind, AND THAT IS THE ANSWER RATHER THAN A GAP TO FILL.
-//
-// This map used to be a total bijection because every executor was a vendor. It no longer is, and
-// the honest return is a coproduct: asking "which external vendor kind is the gunbc harness" has no
-// answer, and inventing one -- reusing CodexCliProvider, minting a fourth kind in extdeps -- would
-// put the harness into the credential, entitlement and rate-limit machinery it has none of, where
-// every one of those facts would have to be fabricated to get a verdict.
 type DispatchProviderKindForCli
   = DispatchProviderKindIs { kind: ProviderKind }
   | DispatchExecutorHasNoVendorKind { executor: String }
@@ -368,24 +345,6 @@ fn dispatch_cli_to_provider_kind(provider: DispatchCliProvider) -> DispatchProvi
   }
 }
 
-// THE MODEL IS A REQUIRED FIELD OF THIS ARM, and that is the whole wall for the second spawn route.
-// review 62268 found the first cut of this change threaded a model into the argv rows but not into
-// this carrier, so gunbc.roadmap.roadmap_belt_actuate belt_resolved_spawn_plan -- the OTHER caller of
-// the spawn plan (now dispatch_spawn_commands_for_launch) -- had no model to supply; CI agreed, refusing at
-// belt_resolved_spawn_plan with `missing required argument model`. Passing
-// ProviderAccountDefaultModel there to make it compile would have been the absorbing fallback
-// gunbc.design_argument::fail_closed names: a silent widen that reports the account default for a selection that
-// resolved something else, which is precisely the class this change exists to close.
-//
-// Because the field is required and has no default, no construction of this arm can omit a model:
-// the belt route and the dispatch route both carry one or neither compiles. That is why there is no
-// belt-path witness for the drop -- the RED is not authorable, so a check here would be the
-// permanently-green decoration gunbc.design_argument::guarantee_ladder warns against rather than a wall. The argv-grain red
-// stays enrolled below, where the forbidden state IS writable.
-//
-// THIS CARRIER NAMES NO ATTEMPT AND HOLDS NO CREDENTIAL. Its callers without an attempt -- the
-// provider label, the process fingerprint, the tmux scope, the preflight fact -- ask only who would
-// execute; an attempt that is being launched is selected through DispatchAttemptSelection below.
 type DispatchActuatorSelection
   = DispatchActuatorSelectionOk {
       provider: DispatchCliProvider
@@ -395,9 +354,6 @@ type DispatchActuatorSelection
     }
   | DispatchActuatorSelectionRefused { reason: NonEmptyStr }
 
-// AN ATTEMPT BEING LAUNCHED IS SELECTED INTO A SEALED PREPARED LAUNCH (gunbc.dispatch_attempt_launch
-// PreparedAttemptLaunch): the executor is the launch's, never a second field, and the selection
-// receipt contributes only what it alone resolved -- effort, model and the process fingerprint.
 fn snapshot_executor_provider(executor: SnapshotExecutor) -> DispatchCliProvider {
   match executor {
     ClaudeFromSnapshot => ClaudeCodeProvider
@@ -428,11 +384,6 @@ type DispatchAttemptSelection
   = DispatchAttemptPrepared { prepared: PreparedAttemptLaunch }
   | DispatchAttemptSelectionRefused { reason: NonEmptyStr }
 
-// The one preparation producer the mint admits: the requested attempt, the selection that answered,
-// and the launch preparation built for it. Two independent inputs meet here and are joined once: the
-// executor the selection resolved must be the executor the launch prepared (a draw that took the wrong
-// executor's snapshot refuses rather than launching under the receipt's name), and the launch's attempt
-// must be the requested one (prepare_attempt_launch).
 fn attempt_selection_launching(
   requested: DispatchAttempt,
   selection: DispatchActuatorSelection,
@@ -457,41 +408,8 @@ fn attempt_selection_launching(
   }
 }
 
-// The actuator's sole projection of gunbc.dispatch_selection for legacy call sites. Refusal
-// propagates typed — no Codex substitute, no ReasoningMedium default, no actuator-local process
-// fingerprint (gunbc.design_argument::fail_closed; review 47676). Process fingerprints are consumed from the selection
-// kernel via resolved_process_fingerprint, never re-declared here (gunbc.design_argument::single_authority).
-
-// THE HARNESS IS THE DEFAULT SELECTION (DCH-3, operator direction 2026-09-02: the dedicated harness
-// is to be the only and default harness). Two things about the shape of this are deliberate.
-//
-// IT REFUSES RATHER THAN FALLING BACK. When the backend is not serving, this returns the harness's
-// own typed cause and stops. Reaching for a vendor would be the absorbing fallback gunbc.design_argument::fail_closed
-// names -- a degradation wearing the fail-closed label -- and it would also be a fiction today,
-// because vendor selection cannot resolve at all: every declared offer is built with an unobserved
-// standing and eligibility requires an observed one. There is no fallback to lose.
-//
-// THE EFFORT AXIS IS NOT THE HARNESS'S. ReasoningEffort is a vendor CLI's knob and the harness has
-// no equivalent; a value is supplied here only because DispatchActuatorSelection carries the field
-// for the three vendor arms. It is stated as the neutral middle rather than derived, and the honest
-// reading is that this field does not apply to this executor. Removing it from the tuple is DCH-4's
-// work, when the vendor arms that need it are deleted -- doing it now would be a wide refactor of a
-// type whose other consumers still require the field.
 data harness_selection_process_fingerprint: NonEmptyStr = "gunbc" as NonEmptyStr
 
-// THE PIN IS GONE BECAUSE THE EVENT IT WAS WAITING FOR HAPPENED. This field pinned the one model the
-// roster observed, and the annotation standing here said in as many words that when the harness grew
-// per-route model identity, that identity would replace the single constant. It has: the harness now
-// binds its model from the route that grants the seat, so before placement there is no single
-// identity to report, and reporting one route's would be a claim about where the turn will land that
-// this function does not make.
-//
-// SO THE ARM IS THE ACCOUNT DEFAULT, WHICH IS THE ONE THAT IS TRUE. On the three vendor arms, model
-// is what will be SENT to the process -- it becomes --model on the argv, or it is the default and no
-// flag is passed. The harness worker is this repository's own binary and has no --model flag at all,
-// so "no flag" was always the accurate transmission answer and the pin was only ever a report. What
-// is lost with it is a REPORT, not an instruction, and the report now lives where it is observed:
-// gunbc.harness.harness_backend's roster carries one model per serving route.
 fn dispatch_harness_selection() -> DispatchActuatorSelection {
   match harness_observe_roster() {
     HarnessRosterServing { serving: _, declined: _, unresolved: _ } =>
@@ -508,12 +426,6 @@ fn dispatch_harness_selection() -> DispatchActuatorSelection {
   }
 }
 
-// WHAT THESE SELECTORS TAKE IS AN EXPECTATION, NOT A SIZE. The parameter used to be a hand-authored
-// NodeSizing read off the roadmap node; it is now gunbc.dispatch_selection
-// SizingProfileExpectation, which a caller with a task derives from that task and a caller without
-// one (a harness probe) states as absent. The harness arm ignores it for the same reason it always
-// did -- there is one harness and nothing to choose -- and says so here rather than leaving a silent
-// unused parameter.
 fn dispatch_actuator_selection(sizing_expectation: SizingProfileExpectation) -> DispatchActuatorSelection {
   dispatch_harness_selection()
 }
@@ -539,15 +451,6 @@ fn dispatch_actuator_vendor_selection(
   }
 }
 
-// ASKING THE VENDOR SELECTOR FOR A NON-VENDOR EXECUTOR REFUSES. This function's entire body is the
-// vendor machinery -- inventory, entitlement, limit buckets -- and the harness has none of the
-// facts it reads. Routing the harness through it would require inventing an account and a quota to
-// get a verdict, so the executor without a vendor kind refuses here and is selected by its own
-// path instead.
-//
-// THE SELECTION IS JUDGED ON THE INSTANCE BEING DISPATCHED ON (side-chat finding, 2026-10-05). There
-// is no form that names an instance for its caller: a dispatch passes the one it carries, so a srv2
-// request sees srv2's offers rather than refusing against srv1's.
 fn dispatch_actuator_selection_for_provider_on(
   instance: HostDashboardInstance,
   provider: DispatchCliProvider,
@@ -582,20 +485,6 @@ fn dispatch_actuator_selection_for_provider_on(
   }
 }
 
-// THE OPERATOR NAMES THE EXECUTOR, OR THE DEFAULT STANDS (operator ruling via swift-ibex-601,
-// 2026-10-05). Belt dispatch selects the harness unconditionally (dispatch_actuator_selection);
-// the vendor selector above had no production caller, so no dispatched attempt could reach a vendor
-// CLI. An explicit request is the smallest honest door: it names one vendor, routes through the
-// SAME dispatch_actuator_selection_for_provider every vendor arm already answers through, and
-// inherits its refusals -- an offer that is absent, or whose standing (credential, entitlement,
-// per-window usage limits) does not admit the draw, refuses typed, and is never replaced by the
-// harness. Absence of a request is ExecutorDefault, never a vendor.
-//
-// DECLARED FRONTIER, NOT CODE: automatic selection between the harness and a vendor is a std.decision
-// select_realization over funded axes (cost, usage-window headroom, latency, quality). Its trigger is
-// a grounded funded-axis policy once limit, latency and quality readings exist for at least two
-// providers; until then nothing here chooses on the operator's behalf. A harness refusal therefore
-// stays a refusal. Headless Claude is reached by `?executor=claude`, not by widening the default.
 type DispatchExecutorRequest
   = ExecutorDefault
   | ExecutorVendor { provider: DispatchCliProvider }
@@ -609,10 +498,6 @@ data dispatch_replay_request_prefix: String = "replay:"
 
 data dispatch_vendor_executor_roster: List<DispatchCliProvider> = [ClaudeCodeProvider, CodexDispatchProvider, CursorDispatchProvider]
 
-// The wire word is dispatch_provider_label, the label the belt already reports a provider under, so
-// a request and a report spell one provider one way. The empty word is no request. The harness label
-// is the default executor named explicitly, not a vendor. Any other word is a typed refusal naming
-// the accepted set -- never the default, which would run a turn somewhere the operator did not ask.
 fn decode_dispatch_executor_request(word: String) -> DispatchExecutorRequestDecode {
   if starts_with(s: word, prefix: dispatch_replay_request_prefix) {
     match recording_id_decode(text: substring(s: word, start: string_length(s: dispatch_replay_request_prefix), end: string_length(s: word))) {
@@ -643,22 +528,6 @@ fn decode_dispatch_executor_request(word: String) -> DispatchExecutorRequestDeco
   }
 }
 
-// ONE CREDENTIAL SNAPSHOT PER ATTEMPT, FROM ADMISSION TO CHILD LOAD (side-chat finding, 2026-10-05).
-// The custody file is mutable: a custody converge can replace version A with B at any moment. If the
-// standing trip read the custody file and the spawn read it again, a replacement between the two
-// would run B under A's admission. So the attempt copies the custody bytes ONCE, owner-only, to a path
-// derived from the attempt identity (instance, node, attempt key, provider); the standing trip reads
-// that snapshot and keeps it, and the spawned child reads the SAME snapshot and the shell removes it
-// before exec. A replacement after the copy cannot reach the child, and a missing snapshot exits 78
-// before the provider starts -- the launch refuses; it never falls back to the custody file.
-// THE SELECTION IS THE TAKE'S ONLY PRODUCTION CALLER, AND THE LAUNCH READS ITS ATTEMPT FROM WHAT IT
-// TOOK. A path re-derived at the spawn names the file whether or not any take wrote it, which is what
-// an instance-less spawn route here once launched against; and a snapshot checked against an attempt
-// supplied beside it is a comparison every launch leg had to remember. So the take is given the
-// attempt the belt requested, the sealed value carries it (gunbc.dispatch_credential_snapshot
-// TakenCredentialSnapshot), the prepared launch is minted only when that attempt is the requested one
-// (gunbc.dispatch_attempt_launch prepare_attempt_launch), and the launch reads its attempt from it.
-// The path here is where the production take writes, derived from that same attempt.
 fn dispatch_credential_snapshot_path_for_attempt(attempt: DispatchAttempt, executor: SnapshotExecutor) -> NonEmptyStr {
   join([
     dashboard_instance_dispatch_attempt_state_root(instance: attempt.instance) as String,
@@ -667,8 +536,6 @@ fn dispatch_credential_snapshot_path_for_attempt(attempt: DispatchAttempt, execu
   ], "") as NonEmptyStr
 }
 
-// A selection that refuses after its take discards the snapshot it took; a discard that does not
-// occupy it with a tombstone is appended to the refusal, never dropped.
 fn selection_refused_discarding(reason: NonEmptyStr, snapshot: TakenCredentialSnapshot) -> DispatchAttemptSelection {
   match credential_discard_taken_attempt(snapshot: snapshot) {
     CredentialSnapshotTombstoned => DispatchAttemptSelectionRefused { reason: reason }
@@ -677,17 +544,6 @@ fn selection_refused_discarding(reason: NonEmptyStr, snapshot: TakenCredentialSn
   }
 }
 
-// THE EXPLICIT CLAUDE DRAW OBSERVES BEFORE IT SELECTS. The declared Claude row's standing admits no
-// draw, so selection over it would always refuse; this snapshots the credential, runs the standing
-// trip under that snapshot, projects the CLI's own report (gunbc.claude_code_limit_standing),
-// substitutes it into the declared row of THIS instance's inventory, and selects. An exhausted usage
-// window, a rejected token or an unreadable trip refuses the dispatch typed, naming why -- it never
-// falls back to the harness, never spawns a turn that would fail for a reason already known, and
-// discards the snapshot it took. The trip runs only here, on an operator's explicit request.
-//
-// The tool environment is supplied as Ready because this is reached only after the spawn's
-// environment admission (belt_actuate_spawn_for_instance EnvironmentAdmitted); the trip itself does
-// not observe the worktree.
 data claude_code_standing_trip_fact_id: RecordedFactId = "claude-code-standing-trip" as RecordedFactId
 
 fn claude_standing_trip_command(path: NonEmptyStr) -> ClaudeCodeEnvWrapping {
@@ -701,8 +557,6 @@ fn claude_standing_trip_command(path: NonEmptyStr) -> ClaudeCodeEnvWrapping {
   )
 }
 
-// THE TRIP BORROWS THE SNAPSHOT: it reads the sealed value the take returned and keeps the file for the
-// launch (PosixShKeepFile), and the instance whose offer it observes is the snapshot's own attempt's.
 fn claude_observed_standing_from_snapshot(snapshot: TakenCredentialSnapshot) -> ProviderStanding {
   let path = taken_credential_snapshot_path(snapshot: snapshot)
   match claude_standing_trip_command(path: path) {
@@ -735,9 +589,6 @@ fn claude_observed_standing_from_snapshot(snapshot: TakenCredentialSnapshot) -> 
   }
 }
 
-// WHERE THE CLAUDE CREDENTIAL IS HELD, which is a different fact from a snapshot of it: this names the
-// mutable custody file the take copies FROM, so it has its own carrier rather than reusing the
-// snapshot's (one name, two meanings is the fork gunbc.design_argument::single_authority forbids).
 type ClaudeCredentialCustody
   = ClaudeCustodyBound { custody: SnapshotCustodyDeclaration }
   | ClaudeCustodyUnbound { reason: NonEmptyStr }
@@ -810,11 +661,6 @@ fn dispatch_actuator_claude_selection_observed(
   }
 }
 
-// THE CODEX AND CURSOR DRAWS OBSERVE BEFORE THEY SELECT, as the Claude draw does: the declared row's
-// standing admits no draw, so each request runs its custody-bound observation
-// (gunbc.worker_turn_standing), substitutes it into the declared row and selects over that. A rejected
-// credential, an exhausted codex bucket, a busy codex lock or a credential held on another host
-// therefore refuses typed before any spawn.
 fn codex_offer_provider_instance(inventory: ProviderInventory) -> ProviderInstance? {
   fold(inventory.offers, init: none, f: (acc, offer) =>
     match acc {
@@ -829,13 +675,6 @@ fn codex_offer_provider_instance(inventory: ProviderInventory) -> ProviderInstan
   )
 }
 
-// THE CODEX DRAW binds the custody CODEX_HOME directory itself, not a copy: a copied auth.json would
-// fork the refresh token, and the issuer refuses a reused one. So the shared one-snapshot rule
-// (dispatch_credential_snapshot_path_for_attempt) is met by the directory and its flock instead --
-// admission observes it under the lock, the turn runs in it under the lock, and nothing else ever
-// writes it but codex under that lock. A turn that runs between admission and this attempt's spawn
-// may move the bucket the admission read; the spawn still binds the same credential, and a bucket
-// exhausted in that window fails the turn as the CLI reports it.
 fn codex_observed_inventory(instance: HostDashboardInstance) -> ProviderInventory {
   let inventory = provider_inventory_for_instance(instance: instance)
   inventory_with_codex_state_root(
@@ -873,10 +712,6 @@ fn worker_turn_selection_of(
   }
 }
 
-// THE CURSOR DRAW takes the attempt's credential snapshot first (shared rule above): the status probe
-// borrows that snapshot and keeps it, and the spawn loads the same snapshot and removes it before exec.
-// A refused draw discards the snapshot it took, as the Claude draw does; after selection the belt owns
-// the discard (gunbc.roadmap.roadmap_belt_actuate belt_snapshot_owned_outcome).
 fn cursor_selection_observed(attempt: DispatchAttempt, sizing_expectation: SizingProfileExpectation) -> DispatchAttemptSelection {
   if (attempt.instance.host_identity as String) != (snapshot_custody_declaration(executor: CursorFromSnapshot).host as String) {
     DispatchAttemptSelectionRefused {
@@ -913,7 +748,6 @@ fn cursor_selection_observed(attempt: DispatchAttempt, sizing_expectation: Sizin
   }
 }
 
-// THE HARNESS IS AN ATTEMPT'S DEFAULT EXECUTOR, and it reads no snapshot.
 fn dispatch_harness_attempt_selection(attempt: DispatchAttempt, sizing_expectation: SizingProfileExpectation) -> DispatchAttemptSelection {
   attempt_selection_launching(
     requested: attempt,
@@ -948,9 +782,6 @@ fn dispatch_actuator_worker_turn_selection_observed(
   }
 }
 
-// THE BELT SELECTS FOR THE ATTEMPT IT OWNS: the attempt is given here once, and every arm returns a
-// launch built from it -- a snapshot the draw took for it, or the attempt itself with an executor that
-// reads none.
 fn dispatch_actuator_selection_for_request(
   attempt: DispatchAttempt,
   request: DispatchExecutorRequest,
@@ -974,10 +805,6 @@ fn dispatch_actuator_selection_for_request(
   }
 }
 
-// THE REPLAY EXECUTOR IS ADMITTED ON THE LAB INSTANCE ONLY, and a request for it anywhere else is a typed
-// refusal, never the harness or a vendor in its place. The instance is the attempt's own, so the gate reads
-// the same value the launch is built from. Replay has no model, so effort and model are the harness's
-// not-applicable answers; its process fingerprint is the gunbc binary it runs under.
 type DispatchReplayInstanceAdmission
   = ReplayAdmittedOnInstance
   | ReplayRefusedOffLab { instance_id: String }
@@ -1020,13 +847,6 @@ data dispatch_codex_exec_spec: CodexExecSpec = CodexExecSpec {
   json_events: true,
   persist_session: true,
 }
-// Codex dispatch is unattended but not unrestricted: workspace-write permits implementation inside
-// the attempt worktree; approval never returns blocked operations to the agent instead of hanging
-// on an invisible prompt; --json exposes the provider event stream in the pane; persisted sessions
-// preserve the provider transcript after the process exits. Attempt capture retains the complete
-// JSONL stream, while workflow observation consumes a separately validated bounded projection.
-// Spawned and session-present remain actuator/process observations only — never a claim that the
-// provider completed successfully.
 
 fn dispatch_provider_label(provider: DispatchCliProvider) -> String {
   match provider {
@@ -1045,26 +865,14 @@ type HostExecArgv {
 
 type DispatchBriefFields {
   node_id: String
-  displaced_cost: String
-  current_state: String
-  first_slice: String
-  red_control: String
-  out_of_scope: String
-  handback: String
+  name: String
+  produces: String
+  needs: String
+  checks: String
   paths: String
   commands_to_run: String
   expected_artifact: String
 }
-
-// DispatchBriefFields contains only fields consumed by fill_dispatch_brief. Sizing remains typed on
-// RoadmapNode and is projected only where rendered.
-
-// The template's workflow slots are REAL fields when the node is a TicketLine (remodel W2: the
-// template was always the spec of the schema — its slot names became TicketFields), and honest
-// stubs only on the legacy prose frontier: a legacy row's brief still repeats the title where a
-// fact should be, which is exactly the burn-down pressure W2-bulk answers. A ticket node's brief
-// carries its own displaced cost, current state, first slice, RED, scope, and hand-back conditions;
-// paths come from the node's carriers.
 
 type TmuxSessionScope {
   session_name: NonEmptyStr
@@ -1096,12 +904,6 @@ type DispatchLeasePlan
   | DrainStaleThenSpawn
   | RefuseForeignSession
 
-// THE PERMIT CARRIES THE MODEL BESIDE THE EFFORT. It carried effort alone, which is the same drop
-// this change closes everywhere else: a permit that names one provider control and not the other is
-// the shape the next author copies, and it is harmless today only because nothing in production
-// consumes this gate. Adding the field now costs one line and removes the trap; the alternative --
-// deleting the gate as the unconsumed surface it is -- is a separate gunbc.design_argument::consumption question, and
-// leaving a known-incomplete shape standing while that is decided is the worse of the two.
 type DispatchRequestGate
   = DispatchPermitted {
       session_name: String
@@ -1121,19 +923,6 @@ type DispatchLiveSession {
   worker: WorkerObservation
 }
 
-// The configured provider instance is known from the actuator plan, not guessed from one process
-// command. dispatch_provider_instance_for is total over the same closed DispatchCliProvider choice
-// that owns argv and expected process fingerprint: Claude consumes claude_cli_program; Codex
-// consumes codex_cli_program. The tmux observation does not read hostname, version, state/auth
-// directory, credential storage, or service identity, so each stays explicitly Unobserved; filling
-// any from deployment prose would fabricate live evidence. A later provider-instance probe replaces
-// those arms independently.
-
-// THE HARNESS'S EXECUTABLE IS OUR OWN BINARY, which is the one fact that makes the whole executor
-// arm cheap: the worker is `gunbc run` against a .dag entry in the attempt's own checkout, so there
-// is no runtime to install, no bundle to place and no version to reconcile. The three vendor arms
-// name programs that must already exist on the host; this one names the binary that is already
-// executing the dispatch.
 fn dispatch_provider_executable(provider: DispatchCliProvider) -> NonEmptyStr {
   match provider {
     ClaudeCodeProvider => claude_cli_program as NonEmptyStr
@@ -1146,14 +935,6 @@ fn dispatch_provider_executable(provider: DispatchCliProvider) -> NonEmptyStr {
 
 data gunbc_harness_program: String = "gunbc"
 
-// THE DOMAIN IS NARROWED RATHER THAN THE ANSWER FABRICATED. This projects a VENDOR session's
-// provider instance, and every field it fills is a vendor fact -- kind, executable, credential
-// storage. The gunbc harness has no vendor kind, so rather than handing this function an executor
-// it cannot answer for and inventing a placeholder kind to get past the type, the parameter becomes
-// the vendor kind itself: asking it about the harness is now unwritable instead of wrong.
-//
-// Nothing lost a caller. Every call site in the tree passes a literal vendor provider, so the
-// narrowing is a rename at those sites and a wall at the one that does not exist yet.
 fn dispatch_provider_instance_for_kind(
   kind: ProviderKind,
 ) -> ProviderInstance {
@@ -1178,11 +959,6 @@ fn dispatch_provider_instance_for_kind(
   }
 }
 
-// AN EXECUTOR WITH NO VENDOR INSTANCE ANSWERS ABSENT, which this Optional already meant and now
-// has a second way to be reached. The gunbc harness has no vendor ProviderInstance to observe -- no
-// account, no credential storage, no separately versioned runtime -- and Absent says exactly that.
-// The alternative was to invent one so the shape stayed populated, which would put a fabricated
-// vendor row into every session observation downstream.
 fn dispatch_provider_instance() -> ProviderInstance? {
   match dispatch_actuator_selection(sizing_expectation: NoDerivedSizingExpectation) {
     DispatchActuatorSelectionOk { provider, effort: _, model: _, process_fingerprint: _ } =>
@@ -1230,35 +1006,11 @@ fn dispatch_tmux_session_name(node_id: RoadmapNodeId) -> String {
   concat(dispatch_tmux_session_prefix, node_id)
 }
 
-// Dispatch is ATTEMPT-grain (U1, the redispatch fix, 2026-07-25; the operator's accidental spawn
-// was the live receipt): branch and worktree carry an attempt key derived from (node_id x the
-// attempt's ORDINAL) through std.content_hash; the Claude provider also derives its required
-// session-id from that key, while Codex mints its own persisted thread identity and does not yet
-// join it back to the attempt. A stopped attempt's debris therefore never collides with the next
-// spawn, and NOTHING is deleted to make way. The tmux session name deliberately STAYS node-grain:
-// it is what observe/reconcile key on, so already-live detection, kill, and tick idempotency are
-// untouched.
-//
-// THE ORDINAL IS MINTED BY AN EXCLUSIVE DURABLE FILE HOLD, NOT READ FROM THE CLOCK. The key used to be
-// content_hash(node_id x the second-granular probed_at), so two spawns of one node inside one second
-// derived ONE identity and the collision surfaced only at the git step. Now the identity is the
-// outcome of dispatch_attempt_identity_mint: an exclusive file hold in the SEALED attempt identity
-// store (gunbc.roadmap.roadmap_attempt_identity_store_root attempt_identity_claim), keyed by
-// attempt_identity_slot_key(node_id, ordinal), whose acquisition IS the claim on that ordinal -- an
-// occupied slot or a lost race moves to the next ordinal, and any other outcome refuses the claim. Two
-// same-second spawns create two different ordinals, so a same-second duplicate has no spelling; the
-// clock observation is carried in the hold's owner text (when it was minted) and is no longer an input
-// to the identity. A clock
-// refusal still refuses the spawn (step attempt-clock), never an unknown-stamped attempt, and a
-// mint the host refuses refuses the spawn (step attempt-identity).
-
 
 type DispatchAttemptIdentity
   = DispatchAttemptMinted { attempt_key: String, ordinal: Int }
   | DispatchAttemptIdentityRefused { detail: String }
 
-// The claim is the sealed store's (gunbc.roadmap.roadmap_attempt_identity_store_root): an exclusive hold slot
-// per (node, ordinal), the next ordinal on an occupied one, a typed refusal on any other outcome.
 fn dispatch_attempt_identity_mint(store: AttemptIdentityStore, node_id: RoadmapNodeId, minted_at: String) -> DispatchAttemptIdentity {
   match attempt_identity_claim(store: store, node_id: node_id as String, minted_at: minted_at, ordinal: 1) {
     AttemptIdentityClaimed { ordinal } => DispatchAttemptMinted { attempt_key: dispatch_attempt_key(node_id: node_id, ordinal: ordinal), ordinal: ordinal }
@@ -1266,9 +1018,6 @@ fn dispatch_attempt_identity_mint(store: AttemptIdentityStore, node_id: RoadmapN
   }
 }
 
-// THE ORDER'S MINT (gunbc.roadmap.roadmap_attempt_identity_store_root attempt_identity_claim_first_for_order):
-// ordinal 1 only, no advance, the order named in the slot's owner text. Reachable only from the belt's
-// order spawn, which runs it only for a StartInitial decision under an OperatorOrder cause.
 fn dispatch_attempt_identity_mint_for_order(store: AttemptIdentityStore, node_id: RoadmapNodeId, minted_at: String, order_id: NonEmptyStr) -> DispatchAttemptIdentity
   admit_callers: [
     decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_dispatch_attempt_identity_mint_for_order"),
@@ -1279,11 +1028,6 @@ fn dispatch_attempt_identity_mint_for_order(store: AttemptIdentityStore, node_id
     AttemptIdentityClaimRefused { detail } => DispatchAttemptIdentityRefused { detail: detail }
   }
 }
-
-// Verification validates the committed head in a DETACHED checkout, never the mutable
-// implementation worktree the agent may still be editing. The path is head-addressed beside the
-// attempt worktree so multiple heads per attempt each retain their own immutable tree without
-// colliding on the branch checkout.
 
 fn dispatch_verification_checkout_path_for_instance(
   instance: HostDashboardInstance,
@@ -1302,16 +1046,6 @@ fn dispatch_verification_checkout_path_for_instance(
   ], "")
 }
 
-// THE WIRE LOG DIRECTORY (harness-conversation-log-forking): per-round request/response bytes
-// persist beside the provider events file under "<events>.wire/"; provisioning it here is what
-// makes the harness's round writes land instead of degrading to turn.wire_log_unwritable.
-// THE PROCESS FINGERPRINT THE SPAWN'S SELECTION CHOSE, written at state initialization beside the
-// attempt key. Live-session observation and stop judge a tmux session against what THIS attempt
-// spawned, read here, rather than against whatever the default selection would choose now: once an
-// operator can name a vendor executor (DispatchExecutorRequest), a Claude attempt's pane is not the
-// harness's, and re-selecting at observation time would also hide a live session the moment its
-// provider's standing stopped admitting new draws. An attempt with no such file predates the record
-// and keeps the default-selection scope it was always observed under.
 fn dispatch_actuator_selection_process_fingerprint(selection: DispatchActuatorSelection) -> NonEmptyStr? {
   match selection {
     DispatchActuatorSelectionOk { provider: _, effort: _, model: _, process_fingerprint } => Present { value: process_fingerprint }
@@ -1320,82 +1054,6 @@ fn dispatch_actuator_selection_process_fingerprint(selection: DispatchActuatorSe
 }
 
 
-// THE ALIGNMENT BINDING PATH: the resolved chain's fingerprint, written at state initialization
-// beside the attempt key and turn (gunbc.roadmap.roadmap_alignment owns the binding's shape; this
-// module only names its address in the attempt state directory).
-// The attempt's verification evidence sits beside its admission receipt and its event stream, in
-// the same attempt-state directory and keyed by the same attempt key. That placement is what lets a
-// Publication step find the evidence for the revision it is about to publish without being told
-// where to look: the attempt identity already addresses everything else the attempt produced, and a
-// verification record filed anywhere else would need a second index.
-
-// The oracle pin is TWO one-fact files beside the attempt's other evidence, not one record needing
-// a grammar. That follows the directory's existing shape — attempt-key, spawn-failure.txt and
-// provider-events.jsonl are each one fact in one file — and it is what lets the verification side
-// read a value back without a JSON parser, which this seam does not have. Only these two facts
-// cross the disk seam because they are the only two that cannot be re-derived at verification time:
-// what the oracle's content WAS before the agent started, and which revision that content came
-// from. The subject, the selection, and the declared command are all re-derived from the node's own
-// execution contract, so persisting them would be a second home for a fact that already has one.
-
-// THE HEAD IS IN THE PATH, BECAUSE ONE ATTEMPT PUBLISHES MORE THAN ONCE. The ratified Review loop
-// is head A -> findings -> worker correction -> head B, all inside a single implementation attempt.
-// A single attempt-level receipt file has only bad answers to that: overwrite and lose A's real
-// receipt, leave it and misreport B forever, or invent an update convention nobody else follows.
-//
-// Addressing by head makes the rounds independent rather than competing. Writing B's receipt cannot
-// destroy A's, a reader asking about A gets A, and idempotence has an honest key - re-running for a
-// head that already has a receipt is a no-op, while a new head is a new round by construction
-// rather than by remembering to bump something.
-//
-// This is also what lets the subject check stay a check rather than becoming the only defence. Even
-// with per-head addressing a receipt can be copied or retained, so publication_evidence_for still
-// compares all six subject fields; the path narrows what can be found and the comparison decides
-// what counts.
-
-data publication_receipt_directory_is_named_once_note: String = "The directory is its own function because a reader has to establish that a receipt is ABSENT, and the only honest way to do that is to list the directory it would be in and not find it there. Filesystem.Read reports the same failure for a file that does not exist and one that cannot be read (review 46148), so absence inferred from a failed read is a guess; absence established by a successful listing is a fact. That makes the directory a load-bearing address rather than a path fragment, so it is named here once and the receipt path is built from it."
-
-// EVERY OTHER RECEIPT ON THIS ROW HAS A `current` SPELLING AND THIS ONE DELIBERATELY DOES NOT. The
-// alias exists so a reader that knows only a node can find the live attempt's evidence without
-// first reading the attempt key. Publication cannot be reached that way: its address contains the
-// head, and a reader that does not know the head has no path to build regardless of which attempt
-// directory it starts from.\n\nSo the alias would buy nothing and cost the thing this lane is for.
-// A reader holding a head already had to establish it, and establishing a head means reading the
-// attempt - at which point the attempt-keyed path is available and the alias is a second spelling
-// of it. Keeping it would have made the symlink an alternative route to a file whose identity is a
-// head, which is how a receipt for one attempt gets read as evidence for another.
-
-// VERIFICATION AND PUBLICATION SHARE THE HEAD × WINDOW GRAIN. One implementation attempt may be
-// verified at head A under window W1 and again at the same head under window W2 after the target
-// branch advances. Attempt-level files would either overwrite A or let A's verdict stand for B. The
-// verification directory therefore mirrors publication at the finer grain:
-// attempt/<attempt>/verification/<head>.<window_identity>.json for immutable receipts, plus a
-// mutable current-selection pointer at verification/<head>.current-selection.json that names which
-// window identity is selected for dashboard observation. DISSOLVE-ON: the legacy attempt-level
-// validation-receipt.json path deletes once its last belt consumer is gone.
-
-// THE REVIEW DIRECTORY: the reviewer's verdict per head, its event stream, its request scratch and
-// its stdout, all beside the attempt's verification directory and prepared with it. It is the ONLY
-// path the reviewer's unit may write, which is how "you may not change the tree" is a wall rather
-// than a sentence (gunbc.harness.harness_review_guidance CapabilityWithheld ChangeTheTree).
-// Every review artifact is addressed by head AND criterion: one reviewer per criterion, so one verdict,
-// one event stream, one scratch and one log per criterion, never shared between them.
-
-// THE REVIEWER'S UNIT: the worker's confinement with ONE writable path, the review directory. The
-// worktree it reads is under the instance root and stays read-only to it, so a reviewer that tried
-// to fix what it was judging gets a refused write, not a contribution. Its WorkingDirectory is the
-// controller's repo root, as the worker's is: `gunbc run` refuses a source root outside its process
-// root (the first reviewer, 2026-09-05, exited 101 on exactly that with the worktree as its cwd), and
-// the worktree reaches the harness as the argument that sets its tools' directory, tool and subject
-// named separately (gunbc_harness_spawn_argv).
-//
-// THE EXIT RECORD REPLACES RemainAfterExit FOR THE REVIEWER AND AUDITOR (bold-bee-114 ruling,
-// 2026-10-06), for the worker's reason (dispatch_worker_unit_properties): a reviewer finishing is the
-// event the attempt's next obligation waits on, and a unit that stays `active (exited)` never stops,
-// so its stop hook could not fire at that moment. With an exit hook the unit stops with its process
-// and its record carries the exit; the belt reads a collected reviewer from that record
-// (gunbc.roadmap.roadmap_belt_actuate belt_review_process).
-// RemainAfterExit is gone from every role.
 fn dispatch_review_unit_properties(
   instance: HostDashboardInstance,
   working_directory: String,
@@ -1405,17 +1063,6 @@ fn dispatch_review_unit_properties(
   launch_route: UnitLaunchManagerRoute,
 ) -> List<SystemdRunProperty> {
   concat(worker_root_equivalent_socket_denial_properties(), concat(dispatch_model_driven_privilege_confinement_properties(launch_route: launch_route), concat([
-    // THE REVIEW-ROLE UNIT'S OWN MEMORY BUDGET -- the same figure admission reserves against the user-work
-    // slice, enforced as this unit's cap so the two can never disagree. A reviewer and an auditor run the
-    // gunbc compiler (`gunbc run` under the harness), and the worker-session cap was never honest for that:
-    // the srv1 lab ran the worker figure (8 GiB) under a kernel-observed peak of ~9-10 GiB anon RSS, so the
-    // slice memcg -- not the unit's own cap -- did the killing (37 slice-level kills 2026-11-12 18:50-19:15Z).
-    // A review-role unit that overshoots is now taken by its OWN cap loudly, and admission
-    // (roadmap_belt_actuate belt_review_cohort_admission) has already reserved this many bytes for it --
-    // reserved room the enforced cap cannot exceed is the whole safety argument. The WORKER unit keeps its
-    // session cap in dispatch_worker_unit_properties; the review role's number is
-    // roadmap_dashboard_instance belt_reviewer_memory_max, declared beside the obligation budget for the
-    // same reason (#16361): each job's memory is a fact about that job, not one number moved around.
     NamedUnitSetting { property: MemoryMax, value: to_string(value: byte_size_count(instance.belt_reviewer_memory_max)) as NonEmptyStr },
     NamedUnitSetting { property: WorkingDirectoryProperty, value: working_directory as NonEmptyStr },
     NamedUnitSetting { property: StandardOutputProperty, value: join(["append:", log_path], "") as NonEmptyStr },
@@ -1459,17 +1106,6 @@ fn gunbc_harness_review_argv(
   ]
 }
 
-// THE REVIEWER'S ATTEMPT IDENTITY IS MINTED HERE, as the worker's and auditor's are, with the
-// criterion key appended: fourteen reviewer lanes share one node id and attempt key, and each
-// lane's identity must stay distinct. Every piece is a safe path segment by construction, which the
-// fleet ssh context's safe-segment law (gunbc.fleet.fleet_known_hosts_anchor fleet_ssh_attempt_identity)
-// demands of the attempt identity it consumes as a path segment -- the pre-fix reviewer built it
-// from the absolute verdict path and every lane's seat bind refused before any ssh leg.
-// THE BELT LAYER RUNS THE RESOLVED PROGRAM, not the spelling: the instance toolchain declares where
-// systemd-run lives, and that declaration is the only thing the invoking host is allowed to assert
-// about an unobserved host's program location (extdeps.exec.command
-// program_spelling_is_an_observation_claim). The option and command words are untouched -- they are
-// the one projection's; only the head is substituted.
 fn dispatch_unit_exec_argv(command: ArgvCommand, resolved_program: FilePath) -> HostExecArgv {
   host_exec_argv(program: resolved_program as String, args: systemd_run_command_argument_words(command: command))
 }
@@ -1511,15 +1147,8 @@ fn dispatch_review_unit_command(
   )
 }
 
-// THE AUDIT DIRECTORY, the auditor's only writable path, beside review/. One auditor per head, so its
-// artifacts are addressed by head alone.
-
 data gunbc_harness_auditor_function: String = "harness_auditor_cli"
 
-// Each launch writes its events to its OWN per-launch path (head-hash for the auditor): a path shared across launches let a later launch rewrite an earlier one's
-// stream, which erased that launch's token usage from the per-attempt metering — the metering
-// reader opens exactly these per-launch paths (roadmap_attempt_metering), so the writer and the
-// reader must name the same path expression, which the actuator witness pins on both sides.
 fn dispatch_audit_unit_command(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
@@ -1562,9 +1191,6 @@ fn dispatch_audit_unit_command(
 }
 
 
-// THE PROVIDER-EVENT PROJECTION OVER ONE EVENTS FILE. The current-attempt projection names the file
-// through the node's current pointer; a reader of a named attempt names it by the attempt's own key.
-// One argv, two addressings.
 fn dispatch_events_projection_argv_at(
   instance: HostDashboardInstance,
   events_path: String,
@@ -1592,25 +1218,6 @@ fn dispatch_branch_name(node_id: RoadmapNodeId, attempt_key: String) -> String {
   join(["dispatch/", node_id as String, "-a", attempt_key], "")
 }
 
-// Lease and tmux classification witnesses pin an explicit process fingerprint via
-// dispatch_tmux_session_scope_for_process_fingerprint and
-// classify_dispatch_request_for_process_fingerprint — they prove ownership classification and
-// ready-frontier gating, not production selection standing. Production paths use
-// dispatch_actuator_selection and refuse while standing axes block eligibility.
-
-// Production admission onto the live-session list routes through dispatch_tmux_session_scope, which
-// projects dispatch_actuator_selection. Standing refusal yields Absent and the tmux row is omitted
-// — ordinary non-running presentation, never a Codex substitute or partial row. Wire projection for
-// already-admitted sessions uses dispatch_tmux_session_scope_for_live_session: Codex routes through
-// dispatch_actuator_selection and refuses when process fingerprint is unobserved; Claude/Cursor
-// still pin their observed fixture fingerprints.
-
-// One planted refusal specimen for production standing-blocked projection: tmux row
-// gunbc-dispatch-panel-a while production dispatch_actuator_selection refuses. Actuator admission
-// (dispatch_live_sessions_from_entries), classify_dispatch_request, and sessions wire
-// (belt_sessions_json_value over Observed live) must all derive no eligible provider — omit the
-// row, never Null-deref or Codex substitute.
-
 fn fixture_projection_standing_refusal_tmux_entry() -> TmuxLsEntry {
   TmuxLsEntry {
     session_name: "gunbc-dispatch-panel-a",
@@ -1629,13 +1236,6 @@ fn dispatch_tmux_session_scope_for_process_fingerprint(
   }
 }
 
-// THE SELECTION IS CARRIED HERE TOO, for the reason classify_dispatch_request states above: a
-// projection that performs its own live selection cannot be witnessed hermetically, and this one
-// sits under the live-sessions fold, so the standing-refusal specimen reached http.Client.Get
-// through THREE independent routes rather than one. Threading the resolved selection through the
-// fold makes all three judge the SAME specimen, which is also the more correct shape -- the previous
-// code made one live read per entry per clause, so a roster that changed mid-fold could return rows
-// for one entry and not another with nothing recording that they disagreed.
 fn dispatch_tmux_session_scope(
   node_id: RoadmapNodeId,
   selection: DispatchActuatorSelection,
@@ -1654,41 +1254,23 @@ fn dispatch_tmux_session_scope(
 
 fn carrier_paths_label(carriers: List<Pointer>, repo: String) -> String {
   if count(carriers) == 0 {
-    concat("dag/gunbc/roadmap/roadmap_dispatch_actuator.dag (repo=", concat(repo, ")"))
+    concat("no file hint declared (repo=", concat(repo, ")"))
   } else {
     join(map(carriers, p => p.path), " · ")
   }
 }
 
-fn dispatch_slot_fields(node: RoadmapNode, repo: String) -> DispatchBriefFields {
-  let title = node_title(item: node.line)
-  match line_ticket(item: node.line) {
-    Present { value: t } =>
-      DispatchBriefFields {
-        node_id: node.node,
-        displaced_cost: t.displaced_cost,
-        current_state: t.current_state,
-        first_slice: t.first_slice,
-        red_control: t.red_control,
-        out_of_scope: t.out_of_scope,
-        handback: t.handback,
-        paths: carrier_paths_label(carriers: node.carriers, repo: repo),
-        commands_to_run: "",
-        expected_artifact: "",
-      }
-    Absent =>
-      DispatchBriefFields {
-        node_id: node.node,
-        displaced_cost: title,
-        current_state: title,
-        first_slice: title,
-        red_control: "drop modeled argv row and witness goes red",
-        out_of_scope: "see parent roadmap dispatch plan",
-        handback: "node not ready, foreign lease, or unsupported repo",
-        paths: carrier_paths_label(carriers: node.carriers, repo: repo),
-        commands_to_run: "",
-        expected_artifact: "",
-      }
+fn dispatch_slot_fields(node: RoadmapNode, repo: String, validation: String = "") -> DispatchBriefFields {
+  let ticket = line_ticket(item: node.line)
+  DispatchBriefFields {
+    node_id: node.node,
+    name: node_title(item: node.line),
+    produces: match ticket { Present { value: t } => ticket_outputs(t: t)  Absent => "" },
+    needs: match ticket { Present { value: t } => ticket_needs(t: t)  Absent => "" },
+    checks: match ticket { Present { value: t } => ticket_checks(t: t)  Absent => "" },
+    paths: carrier_paths_label(carriers: node.carriers, repo: repo),
+    commands_to_run: validation,
+    expected_artifact: "implementation diff plus receipts from the declared validation operations",
   }
 }
 
@@ -1696,57 +1278,26 @@ fn dispatch_brief_fields_for_environment(
   node: RoadmapNode,
   environment: DispatchHostEnvironment,
 ) -> DispatchBriefFields {
-  let validation = execution_contract_validation_summary(
-    contract: node.execution,
-    environment: environment,
+  let repo = match node.dispatch {
+    Dispatchable { repo, acceptance: _ } => repo
+    NotDispatchable => ""
+  }
+  dispatch_slot_fields(
+    node: node, repo: repo,
+    validation: execution_contract_validation_summary(contract: node.execution, environment: environment),
   )
-  match node.dispatch {
-  Dispatchable { repo, acceptance: _ } => {
-    let f = dispatch_slot_fields(node: node, repo: repo)
-    DispatchBriefFields {
-      node_id: f.node_id,
-      displaced_cost: f.displaced_cost,
-      current_state: f.current_state,
-      first_slice: f.first_slice,
-      red_control: f.red_control,
-      out_of_scope: f.out_of_scope,
-      handback: f.handback,
-      paths: f.paths,
-      commands_to_run: validation,
-      expected_artifact: "implementation diff plus receipts from the declared validation operations",
-    }
-  }
-  NotDispatchable => {
-    let f = dispatch_slot_fields(node: node, repo: "")
-    DispatchBriefFields {
-      node_id: f.node_id,
-      displaced_cost: f.displaced_cost,
-      current_state: f.current_state,
-      first_slice: f.first_slice,
-      red_control: f.red_control,
-      out_of_scope: f.out_of_scope,
-      handback: f.handback,
-      paths: f.paths,
-      commands_to_run: validation,
-      expected_artifact: "implementation diff plus receipts from the declared validation operations",
-    }
-  }
-  }
 }
 
 fn fill_dispatch_brief(template: String, fields: DispatchBriefFields) -> String {
   template
     .replace(from: "<node_id>", to: fields.node_id)
-    .replace(from: "<displaced cost / what it unblocks>", to: fields.displaced_cost)
-    .replace(from: "<explicitly out of scope>", to: fields.out_of_scope)
-    .replace(from: "<prove current state / reproduce the gap>", to: fields.current_state)
-    .replace(from: "<first implementation slice>", to: fields.first_slice)
-    .replace(from: "<perturbation that goes red>", to: fields.red_control)
-    .replace(from: "<execution on the real path>", to: fields.commands_to_run)
-    .replace(from: "<named hand-back conditions>", to: fields.handback)
+    .replace(from: "<produces>", to: fields.produces)
+    .replace(from: "<needs>", to: fields.needs)
+    .replace(from: "<checks>", to: fields.checks)
     .replace(from: "<paths>", to: fields.paths)
-    .replace(from: "<repro/verify commands>", to: fields.commands_to_run)
-    .replace(from: "<what comes back even if the fix does not land>", to: fields.expected_artifact)
+    .replace(from: "<commands>", to: fields.commands_to_run)
+    .replace(from: "<artifact>", to: fields.expected_artifact)
+    .replace(from: "<name>", to: fields.name)
 }
 
 fn filled_dispatch_brief_for_node(instance: HostDashboardInstance, node: RoadmapNode) -> String {
@@ -1755,16 +1306,12 @@ fn filled_dispatch_brief_for_node(instance: HostDashboardInstance, node: Roadmap
   )
 }
 
-// EVERY DISPATCHED BRIEF CARRIES THE SHARED ORIENTATION PREAMBLE EXACTLY ONCE, then the node's own
-// ticket fields. The node-specific approach is the row's first_slice (the template's first-slice
-// slot), the same text the alignment check reads as current_approach, so the brief and the periodic
-// on-track check answer to one carrier. There is no separate per-node plan section: the centering
-// plan was a planning input and is deleted (operator ruling 2026-11-29, gunbc.design_ruling
-// centering_is_a_periodic_check_not_a_planning_input). The preamble is read from its single authority
-// (gunbc.roadmap.roadmap_dispatch_orientation) at the one join site per brief assembly -- this
-// function -- so "exactly once" is construction, and the orientation witness counts occurrences.
 fn dispatch_brief_with_orientation(fields: DispatchBriefFields) -> String {
   join([
+    source_prose_guidance,
+    "\n",
+    plan_check_guidance,
+    "\n",
     dispatch_orientation_preamble,
     "\n\n",
     fill_dispatch_brief(template: dispatch_brief_template, fields: fields),
@@ -1862,39 +1409,10 @@ type DispatchProviderInnerArgv
   | CodexProviderOffCustodyHost { reason: NonEmptyStr }
   | ClaudeProviderCredentialUnbound { reason: NonEmptyStr }
 
-// THE WORKER-TURN CREDENTIALS LIVE ON ONE HOST EACH (gunbc.cursor_harness_credential,
-// gunbc.codex_harness_credential), so a Cursor or Codex spawn on any other instance host refuses here
-// rather than running against an ambient login. On the custody host, codex runs with CODEX_HOME set to
-// the custody directory, never the instance's ambient login, and the run holds its flock for its whole
-// life.
-
 fn provider_off_custody_host_reason(provider_label: String, custody_host: HostIdentity, instance_host: NonEmptyStr) -> NonEmptyStr {
   join([provider_label, " worker-turn credential is held only on ", custody_host as String, "; this instance runs on ", instance_host as String], "") as NonEmptyStr
 }
 
-// THE HARNESS SPAWN. The worker is this repository's own binary running a .dag entry, so there is
-// no runtime to install, no provider home to seed and no version to reconcile against a committed
-// lock -- most of what the three vendor arms above exist to arrange.
-//
-// THE TOOL COMES FROM THE CONTROLLER, THE SUBJECT IS THE WORKTREE, and conflating them was a real
-// defect caught by the first wet dispatch. The argv originally passed relative source roots, so the
-// worker resolved its own modules out of the attempt's checkout and died with `entry file does not
-// exist` -- the worktree is branched from the base ref, which does not carry the harness.
-//
-// Repointing the base ref would have made that particular run work and left the error in place,
-// because the error is not about which ref: a harness that must exist inside the tree it is editing
-// cannot be used to work ON the harness (an attempt could break its own worker mid-turn), cannot
-// start from any base ref predating it, and would silently change VERSION with the subject under
-// edit. So the entry and source roots are absolute paths under the instance's repo_root -- the
-// controller's own checkout, fixed for the process's life -- while the worktree reaches the worker
-// as the argument that sets its tools' working directory. Tool and subject, named separately.
-// THE WORKER ATTEMPT IDENTITY, minted here from the safe pieces the spawner already holds — the
-// spawn argv and the alignment binding (gunbc.roadmap.roadmap_belt_actuate) both name it, so the
-// mint is one function: the unit's --arg and the attempt state's binding file cannot drift apart.
-// node id plus attempt key is the same uniqueness (the key hashes the id and the spawn instant) in
-// a form that is a safe path segment by construction.
-// Length-prefixed identity parts (main #13208): each part becomes "<len>.<part>" so a part
-// carrying a separator still yields a safe path segment.
 fn dispatch_launch_identity(kind: String, parts: List<String>) -> String {
   join([kind, ":", join(map(parts, p => join([to_string(string_length(s: p)), ".", p], "")), ".")], "")
 }
@@ -1911,10 +1429,6 @@ fn dispatch_worker_attempt_identity(node_id: String, attempt_key: String) -> Str
   join(["worker:", node_id, "-", attempt_key], "")
 }
 
-// attempt_identity IS MINTED HERE FROM THE SAFE PIECES THE SPAWNER ALREADY HOLDS. The worker and
-// auditor used to build it from the worktree, events and verdict paths -- all absolute, all
-// rejected by the fleet ssh context's safe-segment law, so every seat bind on a host needing that
-// context refused before any ssh leg (measured 2026-09-16 on srv2).
 fn gunbc_harness_spawn_argv(
   function: String,
   gunbc_program: String,
@@ -1954,10 +1468,6 @@ fn gunbc_harness_spawn_argv(
 
 data gunbc_harness_worker_entry: String = "dag/gunbc/harness/harness_cli.dag"
 
-// WHICH INVOCATION OF THE ATTEMPT'S WORKER A SPAWN STARTS (gunbc.plans.harness_session_lifecycle S3):
-// the first, which begins a conversation, or the Nth resume, which continues the SAME conversation
-// from its last validated state. They are two entries of the one harness module and two exit-record
-// roles, so a resume's end is never read as the first run's.
 type DispatchWorkerRun
   = DispatchWorkerFirst
   | DispatchWorkerResumed { ordinal: Int }
@@ -1975,12 +1485,6 @@ fn dispatch_worker_run_function(run: DispatchWorkerRun) -> String {
   }
 }
 
-// THE REF A WORKTREE-ADD STARTS FROM. A first attempt branches from the instance's base ref; a
-// CONTINUED attempt (the operator's CONTINUE) branches from the HEAD OF THE EXISTING BRANCH it keeps
-// -- the general restore that re-adds a reaped worktree under a still-live branch does it from that
-// branch, so the prior attempt's committed work is the new attempt's base and is never started over.
-// Only START FRESH abandons the branch and returns to the base ref behind a new lineage generation
-// (ruling gunbc.design_ruling dispatch_is_continue_or_start_fresh).
 fn dispatch_worker_run_start_ref(run: DispatchWorkerRun, base_ref: String) -> String {
   match run {
     DispatchWorkerFirst => base_ref
@@ -1997,14 +1501,6 @@ fn dispatch_worker_run_role(run: DispatchWorkerRun) -> AttemptUnitRole {
   }
 }
 
-// THE PLACEMENT FIGURE THIS RUN OPENS UNDER, THE SINGLE SOURCE FOR IT. A first placement and a
-// branch-continued worker open the base unit (ordinal 0, byte-identical to before this change); a resumed
-// worker opens the ordinal its continuation decision carried. It is a projection of the SAME run the exit
-// role and the harness function come from, so the unit's name (attempt_exit_unit_for_role of the role), its
-// exit role and the slot it opens (session_unit of this figure) are keyed on ONE figure. A resume carrying an
-// ordinal that is not a positive placement index is INADMISSIBLE -- a resume is the second-or-later placement
-// (the first is not a resume) -- so it is refused here rather than clamped to 0: clamping would name the unit
-// under the resumed role while opening the base-unit slot, the exact fork this projection exists to prevent.
 fn dispatch_worker_run_placement_ordinal(run: DispatchWorkerRun) -> Int? {
   match run {
     DispatchWorkerResumed { ordinal } => if ordinal >= 1 { Present { value: ordinal } } else { Absent }
@@ -2013,19 +1509,6 @@ fn dispatch_worker_run_placement_ordinal(run: DispatchWorkerRun) -> Int? {
   }
 }
 
-// A LAUNCH FOR A SNAPSHOT NO TAKE WROTE HAS NO EXPRESSION HERE. Before the snapshot was a carried
-// value, a selection that took none (the instance-less fold, the vendor selectors) still produced a
-// Claude or Cursor argv naming the derived path, and the only refusal was the wrapper's exit 78 after a
-// worktree, a session and a unit had been staged; after it was carried, the spawn still refused three
-// combinations at runtime. The launch is now the sealed prepared launch, whose alternatives make the
-// executor and the snapshot one fact (gunbc.dispatch_attempt_launch AttemptLaunch).
-// THE CLAUDE PROCESS RECEIVES THE CREDENTIAL THE SELECTION JUDGED: the snapshot the selection TOOK
-// (a gunbc.dispatch_credential_snapshot TakenCredentialSnapshot, which only the take can build), read
-// into the child's environment by the grammar-emitted wrapper of gunbc.claude_code_credential and
-// removed before exec -- never argv, which the process table exposes, and never the mutable custody
-// file. A credential the roster names no custody for, and an API-key or profile-tree credential, refuse
-// typed rather than falling back to the ambient ~/.claude profile, which is a profile on disk and not
-// the authority to act.
 fn claude_inner_argv_for_credential(
   credential: ClaudeCredentialRef,
   snapshot: TakenCredentialSnapshot,
@@ -2228,58 +1711,6 @@ fn tmux_spawn_argv(session_name: String, worktree_path: String, claude_argv: Lis
   )
 }
 
-// tmux pipe-pane is the one foreign-executor seam in attempt capture: upstream requires a
-// shell-command payload. TmuxPipeCommand bounds that residue. The earlier session-environment
-// design was rejected by live execution because pipe processes did not inherit tmux set-environment
-// values and created no file. Staging order is state directory -> idle exact-shell pane ->
-// default-shell -> remain-on-exit -> quoted pipe -> typed provider respawn, so the first provider
-// byte and a fast nonzero exit are both observable. The payload itself is no longer constructed
-// here: gunbc.dispatch_pipe_pane_emit builds it as a bash AST and renders it through the signed
-// serializer (review 44063), which is why this module now imports an EMISSION rather than joining a
-// command: a serializer refusal has no command to hand back, so
-// dispatch_spawn_commands_for_launch refuses the whole plan instead of staging one (review
-// 44113).
-
-// THE PUBLICATION DIRECTORY IS PREPARED WITH THE ATTEMPT DIRECTORY, IN ONE install -d, and the
-// reason it is here rather than on the write path is that the write path cannot create it. The
-// Filesystem.Write intrinsic is a bare write with no parent creation, and it emits its
-// `[file] write <path>` trace BEFORE attempting -- so a publication receipt written into a
-// directory that does not exist logs exactly like a successful write and fails with ENOENT, which
-// is how this went unnoticed. Measured on srv1 2026-08-19: zero of twelve attempt directories had
-// a publication/ subdirectory, and every publish pass reported failed while the journal showed the
-// write line for each one.
-//
-// It is not a deploy member either, and that distinction is the whole design point. The receipts
-// directory (gunbc.host.host_layout instance_receipts_dir) IS bootstrapped at apply time because there
-// is exactly one per instance; a publication directory belongs to an ATTEMPT, which is minted at
-// runtime long after any apply, so a deploy member could only ever create directories that do not
-// exist yet. The attempt's own prepare step is the earliest moment the path is known.
-//
-// install -d takes a list, so this is the same single command with a second directory rather than
-// a new step -- the attempt directory and the one subdirectory it is required to contain come into
-// existence together, and publication_receipt_directory_is_named_once_note's requirement that a
-// reader be able to LIST the directory holds from attempt birth instead of from first publish.
-// The worker/ child (path_parent_directory of the AttemptWorkerLog member) is
-// in this same list: the belt runs attempt_state_prepare_argvs_for_instance as step
-// attempt-state-prepare, then belt_attempt_state_initialize_for_instance writes
-// launch-identity.json, then the unit starts. ReadWritePaths has no '-' prefix, so a missing
-// worker/ is NAMESPACE 226 rather than a silent drop of the write grant (Manager B).
-//
-// THE MODES FOLLOW WHO ENTERS EACH DIRECTORY, keyed on the instance's worker identity. Under
-// WorkerIsServiceUser the worker IS the owner, so every directory is owner-only and the command is the
-// one install -d it always was. Under WorkerDedicatedAccount the worker is a foreign uid in the shared
-// attempt group, and its handed set (dispatch_worker_handed_set) enters exactly three of these: it
-// traverses the attempt directory, writes worker/ (its scratch directory and stdout parent), and writes
-// the wire log directory inside worker/, where the harness persists each round's request and response
-// bytes (the AttemptDirectoryWire directory). An owner-only attempt directory was refused at the
-// worker-traversal step on the srv1 lab, 2026-10-24 (1000:1003 0700, no execute bit for the worker);
-// the wire directory was first filed with the stages below as owner-only, which the same lab refused
-// at the worker's first round. So the attempt directory is group-traversable and setgid, which keeps
-// the group the attempt-state root hands down for the children made inside it; worker/ and the wire
-// directory are group-writable setgid; the publication, verification, review and audit stages, which
-// the worker never enters, stay owner-only. The attempt directory is never group-writable: the worker
-// must not replace launch-identity.json or a stage directory beside it. One install -d per mode,
-// attempt directory first, so each child is made inside a parent that already carries its group.
 fn attempt_state_install_argv(instance: HostDashboardInstance, mode: DeclaredDirectoryMode, paths: List<String>) -> HostExecArgv {
   host_exec_argv(
     program: dispatch_capability_program(
@@ -2336,20 +1767,6 @@ fn attempt_current_pointer_argv_for_instance(
 }
 
 
-// THE WORKER'S UNIT PROPERTIES, and every one of them answers something the tmux path either could
-// not express or had to fabricate. MemoryMax is the enforceable cgroup bound `gunbc run` requires
-// before it will size its typed-module cache -- without it the worker refuses, which is exactly the
-// failure this container replaces. It is the session's PLACEMENT GRANT (gunbc.roadmap.roadmap_session_placement),
-// applied through the same grant-to-unit fold the compute provider uses
-// (gunbc.compute.unit_bounds compute_grant_unit_properties), so the memory the ledger counts and the
-// memory the cgroup enforces are one figure; it used to be the instance ceiling read directly. WorkingDirectory is the controller checkout for the reason
-// dispatch_pane_working_directory states (harness: repo_root). ReadWritePaths starts with this
-// attempt's worktree, not that cwd: a harness worker that ran from /source used to carve /source
-// writable (bright-moth-475 on 13942, live unit ReadWritePaths). StandardOutput and StandardError append to the attempt's
-// own events path, so capture is a unit property rather than a quoted shell payload piped through
-// a terminal multiplexer. ExecStopPost is the attempt's exit record (gunbc.roadmap.roadmap_attempt_exit_spool
-// attempt_exit_hook): one create-only mkdir whose name carries the manager's stop-time facts, written
-// at the moment the worker's process ends -- the event the capture obligation is invoked on.
 fn dispatch_worker_unit_properties(
   instance: HostDashboardInstance,
   working_directory: String,
@@ -2373,53 +1790,6 @@ fn dispatch_worker_unit_properties(
   )
 }
 
-// THE UNIT NO LONGER OUTLIVES ITS PROCESS; THE EXIT RECORD DOES (reversal of the 2026-09-05 choice,
-// bold-bee-114 ruling 2026-10-06 on dogfood intervention #4). A transient unit whose main process
-// exits 0 is collected by the manager and reads LoadState=not-found a moment later. On 2026-09-05 the
-// observer read not-found as "never ran", so a SUCCESSFUL worker was the one case the belt could not
-// commit or verify (attempt ce21f99eb2e82ec1), and RemainAfterExit=yes was added to keep the unit
-// loaded as `active (exited)` with its ExecMainStatus readable.
-//
-// That kept the exit observable only as manager MEMORY -- lost on a reboot, a manager restart or a
-// reap -- and, because a RemainAfterExit unit never stops when its process ends, it made a stop hook
-// impossible: ExecStopPost would run at teardown, not at exit, so nothing could be invoked BY the
-// exit. The exit record replaces it. The hook writes it at exit, on disk, under the instance root,
-// carrying the same facts ExecMainStatus did plus the manager's result and whether the process
-// exited or was signaled. The observer reads the unit while it is loaded and the record once it is
-// not (attempt_worker_unit_observation), and a unit that is gone with NO record is reported as
-// exactly that -- never as a worker that did not run.
-
-// THE PER-ATTEMPT PRIVATE GIT ENTRY, AS A GRANTED SUBTREE (WORKER-ROOT-EQUIVALENT-3). This is where
-// a linked worktree's OWN git state lives -- HEAD, index(+.lock), logs/HEAD, ORIG_HEAD,
-// COMMIT_EDITMSG -- so a worker that can write the three shared subtrees and not this one still
-// cannot commit (measured: `index.lock`: Permission denied on the first commit, in
-// .git/worktrees/<key>). It joins the three at the ONE place both the attempt key and the spawn are
-// known, which is also why it is not in dashboard_git_worker_directory_children: no apply of an
-// instance knows the attempts in advance.
-//
-// TWO MEASURED FACTS SHAPE IT.
-//
-// ONE: THE ENTRY IS OWNED BY THE INSTANCE'S PRINCIPAL, so the re-group must be performed by that same
-// account -- by `git worktree add`, which on the lab is a spawn command of the serve and runs as
-// instance.directory_owner.user (measured on srv1, 2026-10-17: the serve is a system unit running as
-// that account, all 185 .git/worktrees/<key> entries are owned by it, and `getent group gunbc-attempt`
-// shows it as a member). An earlier cut of this comment said the entry was root-owned and that only a
-// root step could re-group it; that was read off a BuildBuddy runner whose uid is 0, not off the lab
-// (gunbc.design_argument::epistemic_humility: name where a figure or a principal was measured), and it implied a privilege the lab
-// deploy does not use. WHAT THE FACT STILL REQUIRES is unchanged and still load-bearing: the re-group
-// has to be done by the ENTRY'S OWNER, and it cannot be left to the worker -- chgrp to a group the
-// caller is not a member of is restricted, and the worker is not the entry's owner. Hence the step is
-// part of THIS actuator's spawn sequence, run between the worktree add and the unit start, under the
-// same principal that just created the entry. Asserting it is still the only thing that makes the
-// worker's first commit possible.
-//
-// TWO: the grant must be RECURSIVE over the entry, because the commit writes an existing file (its
-// index, its HEAD) and creates new subdirectories (logs/, and the reflog file inside logs/) that have
-// to inherit the group; the mode this demands -- the declared arm at 02770 on directories, 0664 on the
-// files the sweep walks -- is exactly what core.sharedRepository=group
-// makes git ask for. It also says the entry must NOT be pre-created by hand: git silently renames an entry that
-// already exists (probe becomes probe1) and the grant plus the unit's ReadWritePaths= would then point
-// at a directory git is not using.
 fn dispatch_attempt_worker_git_entry_directories(instance: HostDashboardInstance, attempt_worktree: String) -> List<OwnedDirectoryTarget> {
   match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
@@ -2441,15 +1811,6 @@ fn dispatch_attempt_worker_git_entry_directories(instance: HostDashboardInstance
   }
 }
 
-// THE ROOT-OWNED MIGRATION OF THAT ENTRY, beside the spawn that creates it: same bounded walk, same
-// group, run as the step right after `git worktree add` and before the unit starts. Without it the
-// entry is root:root 0700 and the confined unit cannot write a single file inside it.
-// THE PROJECTION THE SPAWN RUNS UNDER. The actuator's host steps are (program, args) pairs executed by
-// the belt under the principal that runs the actuator itself -- on the lab, the account the serve runs
-// as, which is the account `git worktree add` runs as and the owner of the entry just created. That
-// identity is why this needs no privilege the deploy does not already have; an earlier cut of this
-// comment called it root, read off a BuildBuddy runner whose uid is 0 rather than off the lab (DESIGN
-// 4d). argv_words, not this module, decides that argv[0] is the program.
 fn dispatch_git_owned_host_step_argv(command: ArgvCommand) -> HostExecArgv {
   let words = argv_words(command: command)
   match words.first() {
@@ -2458,12 +1819,6 @@ fn dispatch_git_owned_host_step_argv(command: ArgvCommand) -> HostExecArgv {
   }
 }
 
-// THE PROOF THE ENTRY WAS GRANTED: the same bounded walk the apply runs over the repository's subtrees,
-// over this attempt's private git entry. The spawn decides on it with
-// gunbc.roadmap.roadmap_dashboard_instance dashboard_git_subtree_readback_is_granted_under -- one
-// figure, so the actuator, the apply and the claims cannot disagree -- and REFUSES to start the unit on
-// an empty, unreadable, or wrong-moded receipt rather than starting a worker that would fail its first
-// commit with a permission error nobody named.
 fn dispatch_attempt_worker_git_entry_readback_command(
   instance: HostDashboardInstance,
   attempt_worktree: String,
@@ -2475,19 +1830,11 @@ fn dispatch_attempt_worker_git_entry_readback_command(
   )
 }
 
-// THE GRANT AND ITS PROOF, AS ONE VALUE THE SPAWN CARRIES OR DOES NOT. The readback proves the grant
-// this spawn made, so it cannot be owed where no grant was made: a service-user worker owns its entry
-// and gets neither (dispatch_attempt_worker_git_entry_migration returns no step for it), and a readback
-// carried beside an empty grant made every service-user spawn refuse at worker-git-entry-readback. One
-// optional for both makes a grant without its proof unwritable here.
 type DispatchWorkerGitEntryGrant {
   commands: List<HostExecArgv>
   readback: HostExecArgv
 }
 
-// THE SPAWN'S ENTRY GRANT, decided on the worker arm once. THE PRODUCTION BINDING of the group is the
-// caller's: dispatch_spawn_commands_for_launch passes the declared row, the same row the belt's readback
-// gate compares the walk against -- one declaration, both halves of the grant-and-prove pair.
 fn dispatch_attempt_worker_git_entry_grant(
   instance: HostDashboardInstance,
   attempt_worktree: String,
@@ -2509,16 +1856,6 @@ fn dispatch_attempt_worker_git_entry_grant(
   }
 }
 
-// THE WORKTREE IS THE DEDICATED WORKER'S TO EDIT. `git worktree add` checks the attempt's worktree out as the service
-// user under its umask, so every directory under the top is 2755 and every file 0644: the worker (a member of the
-// attempt group, not the owner) can read the checkout and edit nothing in it. The srv1 lab's first full session
-// found exactly that -- 851 of 852 directories and all 10362 files without group write -- and its model wrote its
-// change beside the tree instead. So the spawn grants group write over the whole checkout (directories setgid, so a
-// file the worker creates keeps the attempt group) and then proves it, refusing to start the unit while any entry
-// lacks the grant. The checkout's `.git` file is pruned: it names the attempt's git directory, and the worker must
-// never be able to repoint it. Unlike the shared object store, granting write on FILES here is right: this checkout
-// is the attempt's alone, so a file the worker rewrites in place is its own work, never another attempt's base. A
-// service-user worker owns the checkout and gets no step. The group is the caller's parameter, as below.
 fn dispatch_attempt_worker_worktree_grant(
   instance: HostDashboardInstance,
   attempt_worktree: String,
@@ -2545,12 +1882,6 @@ fn dispatch_attempt_worker_worktree_grant(
   }
 }
 
-// THE SPAWN'S OWN GRANT OF THE PER-ATTEMPT ENTRY. THE GROUP IS A PARAMETER LIKE EVERY OTHER GRANT IN
-// THIS SLICE: the token is a host fact the caller owns, the production caller below binds the row
-// fleet_posix_accounts declares, and a witness on a host without that account supplies the token it can
-// resolve. NO DEFAULT -- and the dry pairing claim
-// the_production_route_names_the_declared_group_in_every_grant_command asserts the PRODUCTION route names
-// the declared group, so the substituted spelling is never the only route that runs.
 fn dispatch_attempt_worker_git_entry_migration(
   instance: HostDashboardInstance,
   attempt_worktree: String,
@@ -2559,22 +1890,6 @@ fn dispatch_attempt_worker_git_entry_migration(
   match dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount => [
-      // THE ENTRY'S TOP IS INSTALLED, NOT MERELY SWEPT, and the distinction is the round-3 finding the
-      // wet witness used to hide: `git worktree add` CREATES .git/worktrees/<key> under the instance
-      // principal's umask (~0755, group briansrls), and a sweep only ADDS bits -- chgrp + g+w + g+s on a
-      // 0755 top lands it at a mode the readback's exact top leg refuses, never at the declared one.
-      // install -d -o -g -m is the one primitive that states all three ownership fields absolutely
-      // (measured on this host: an EXISTING node:node 0755 dir was restated to node:<group> at the -m
-      // mode given it, file
-      // contents and children untouched), so the spawn converges the entry to the same declared arm the
-      // deploy converges the three shared tops to, and the grant is IDEMPOTENT: re-spawning an attempt
-      // re-states the mode instead of refusing. The arm is the shared authority's non-sticky directory --
-      // a sticky entry top would EPERM the instance principal's own checkout entries against the worker
-      // (the argument at the sweep below) -- and the group is the caller's parameter like every other
-      // grant in this slice, NO DEFAULT, with the production pairing claim asserting the declared group.
-      // The admitted builder is the SAME word builder the deploy route's owned_directory_install_argv
-      // uses (coreutils_install_directory_owned_arguments), so a witness that execs this step execs the
-      // deploy's install.
       install_directory_owned_argv_command(
         mode: declared_directory_mode(m: DirectoryOwnerGroupWritableSetgid),
         owner: instance.directory_owner.user,
@@ -2585,28 +1900,12 @@ fn dispatch_attempt_worker_git_entry_migration(
         target: dispatch_attempt_private_git_dir(instance: instance, attempt_worktree: attempt_worktree),
         group: group,
         owner: instance.directory_owner.user as String,
-        // NOTHING UNDER THE ENTRY IS CONFINED: a worktree private gitdir holds commondir, gitdir,
-        // index, HEAD, ORIG_HEAD, COMMIT_EDITMSG and logs/. It has no pack, no info, no hooks, so the
-        // prune group is empty -- and the builder then emits NO prune words at all rather than an
-        // empty OR-group, which find would refuse as a syntax error.
         pruned: [],
       ),
       dashboard_git_worker_subtree_chmod_command(
         target: dispatch_attempt_private_git_dir(instance: instance, attempt_worktree: attempt_worktree),
         pruned: [],
-        // ITS FILES DO GET g+w, and only its files: the entry holds a reflog of its own (logs/HEAD),
-        // which the worker's commit OPENS IN APPEND MODE, and a reflog left at git's own read-only mode
-        // dies with "unable to append: Permission denied" (measured, git 2.47.3). Its index and HEAD are
-        // replaced by rename and would need only the directory's write -- so this is the whole of the
-        // extra, one subtree's files, and not a sweep that makes a base object group-writable.
         files_group_writable: dashboard_git_worker_entry_writes_files_in_place(),
-        // NO STICKY BIT HERE, and it is the one granted subtree where getting it wrong would BREAK the
-        // feature rather than weaken it: the instance principal's `git worktree add` checks the entry
-        // out, so its index and HEAD are entries OWNED BY THAT ACCOUNT inside a directory the attempt
-        // group writes, and the worker's first `git add` renames index.lock OVER index -- a rename of an
-        // entry whose owner is somebody else, which +t refuses with EPERM. The objects/ argument does
-        // not transfer: nothing under this entry is confined, and no maintenance step writes or deletes
-        // through it.
         sticky: false,
         owner: instance.directory_owner.user as String,
       ),
@@ -2614,32 +1913,10 @@ fn dispatch_attempt_worker_git_entry_migration(
   }
 }
 
-// THE SHARED-REPOSITORY POSTURE, WRITTEN BEFORE THE WORKTREE IS ADDED, by the instance's own
-// principal step
-// and in this order, both measured:
-//   core.sharedRepository=group  git creates the fan-out directory, the ref file and the reflog with
-//                                the group bits set (0444/0664/2775). Set AFTER `git worktree add` and
-//                                it is already too late for that entry: the private entry's files
-//                                were created at 0644 and 0755 under the umask and the group write
-//                                dies on the worker's first index.lock.
-//   gc.auto=0, maintenance.auto=false  hand the automatic repack to the named maintenance job
-//                                (dashboard_git_maintenance_exec_commands). `git commit` spawns
-//                                `git maintenance run --auto`, whose sweep reaches for
-//                                packed-refs.lock IN .git ITSELF -- confined. The commit survives it
-//                                (exit 0, stderr noise) and that noise is what these two keys buy
-//                                out, not a grant to the confined path.
 fn dispatch_repository_shared_posture_commands(instance: HostDashboardInstance) -> List<ArgvCommand> {
   dashboard_ensure_git_shared_repository_posture(instance: instance)
 }
 
-// THE ONE MIGRATION THAT IS NOT IDEMPOTENT-AS-USUAL, and why that is fine: the walk re-groups and
-// re-modes whatever exists, so re-running it after an attempt has committed only re-asserts what git
-// already created under the shared posture. Its readback is dispatch_worker_git_subtree_readback.
-// THE READBACK, PER GRANTED SUBTREE, as the argv that produces the receipt: one `stat` of the
-// directory and one walk of the files under it. The model does not claim a migration worked because
-// it was issued; the claim compares THESE readings against
-// dashboard_git_worker_directory_mode_is_granted / dashboard_git_worker_file_mode_is_granted, and the
-// state srv1 measured (0775, no setgid) fails them.
 fn dispatch_worker_git_subtree_readback_command(target: String, pruned: List<String>) -> ArgvCommand {
   find_subtree_mode_readback_command(
     target: target,
@@ -2678,15 +1955,6 @@ type DispatchSessionContainerPlan
   = DispatchSessionContainerReady { container: DispatchSessionContainer }
   | DispatchSessionContainerUnavailable { step: NonEmptyStr, detail: String }
 
-// WHICH CONTAINER HOLDS THE ATTEMPT, decided per provider with no default arm, so a new provider
-// must state which one it needs rather than inheriting whichever was written first.
-//
-// The harness arm REFUSES on a host whose toolchain declares no systemd-run instead of falling back
-// to tmux. That is deliberate and it is the gunbc.design_argument::fail_closed rule rather than a preference: the tmux
-// path is precisely where this worker cannot get an enforceable memory bound, so a fallback would
-// not be a degraded success, it would be a guaranteed HostBudgetUnreadable wearing the shape of a
-// spawn that worked. macbook_local_toolchain answers `none` here because macOS has no systemd at
-// all, which is why the field is optional rather than a path every toolchain must invent.
 fn dispatch_systemd_unit_container_plan(
   instance: HostDashboardInstance,
   node_id: String,
@@ -2717,10 +1985,6 @@ fn dispatch_systemd_unit_container_plan(
         role: worker_role,
         role_token: attempt_unit_role_token(role: worker_role),
       ) {
-        // THE UNIT IS NAMED BY THE SAME AUTHORITY THAT WRITES THE EXIT RECORD FOR THAT ROLE, so the unit
-        // started and the record its stop writes are one name by construction: the first placement's is the
-        // unchanged dispatch name; a resume's carries its role token. A non-worker role arm is unreachable
-        // here (the caller hands the worker's role), but it stays exhaustive.
         AttemptExitUnitRefusedName { admission, role_token: _ } =>
           match admission {
             SystemdUnitNameStemEmpty =>
@@ -3066,41 +2330,10 @@ fn tmux_kill_session_argv_for_instance(
   )
 }
 
-// review 44113. Building the spawn plan can FAIL, so the builder returns a sum rather than a record
-// it might have to fake. The one failure today is the tmux pipe-pane payload: it is emitted through
-// the bash backend, and a serializer refusal has no honest command to put in tmux_event_pipe.
-// Answering with a placeholder would make an un-emittable intent indistinguishable from a
-// serialized one at the dispatch site (gunbc.design_argument::fail_closed). The refusal names the step that could not be
-// built, and the belt maps it onto the SpawnFailed carrier it already has, so a plan that cannot be
-// built never becomes a plan that gets run.
-
 type DispatchSpawnPlan
   = DispatchSpawnReady { commands: DispatchSpawnCommands }
   | DispatchSpawnRefused { step: NonEmptyStr, detail: String }
 
-// THE SESSION CONTAINER IS A REALIZATION, NOT A FACT ABOUT DISPATCH, and this coproduct is where
-// that stops being a claim in prose. A dispatched attempt needs four things from whatever holds its
-// process: it must outlive the request that started it, its output must be captured, its liveness
-// must be observable, and it must be killable. tmux supplies all four -- but the REASON it was
-// chosen is that claude and codex are interactive terminal programs and need a pty, which is a fact
-// about those two providers rather than about dispatch.
-//
-// The gunbc harness worker is `gunbc run`, a non-interactive batch process. For it tmux supplies
-// nothing it needs and two things it cannot tolerate: tmux places every pane in its own transient
-// scope (tmux-spawn-<uuid>.scope, memory.max=max), so the worker escapes the serving unit's cgroup
-// and `gunbc run` REFUSES to plan -- HostBudgetUnreadable, measured on srv2-deploy -- and pane
-// capture requires a shell-command payload, which extdeps.tmux's own annotation names as the one
-// foreign-executor seam in attempt capture.
-//
-// A transient systemd unit supplies the same four properties with no pty, and supplies as ordinary
-// unit properties the two things the tmux path had to invent or could not express: MemoryMax, which
-// makes the budget enforceable BY CONSTRUCTION rather than by a check that fails, and Result plus
-// ExecMainStatus, which is the terminal state that distinguishes a finished worker from a crashed
-// or reaped one.
-//
-// The unit is named per ATTEMPT rather than per node, so two attempts on one node cannot collide --
-// the failure the tmux path shows as `duplicate session`, where a dead pane blocks the next
-// dispatch and nothing reaps it.
 type DispatchSessionContainer
   = TmuxSessionContainer {
       spawn: HostExecArgv
@@ -3113,32 +2346,13 @@ type DispatchSessionContainer
 
 type DispatchSpawnCommands {
   worktree_add: HostExecArgv
-  // THE PER-ATTEMPT GRANT OF THE WORKTREE'S PRIVATE GIT ENTRY, and the walk that proves it. They ride
-  // in the same bundle as worktree_add so the spawn that creates the entry is the only spawn that can
-  // grant it, and the actuator sequences them: add, grant, read back, and only then the unit start.
-  // ONE OPTIONAL FOR BOTH (dispatch_attempt_worker_git_entry_grant): absent for a service-user worker,
-  // which owns its entry, so a proof is owed exactly where a grant was made.
   worker_git_entry_grant: DispatchWorkerGitEntryGrant?
-  // THE CHECKOUT'S GRANT AND ITS PROOF (dispatch_attempt_worker_worktree_grant): empty for a service-user worker.
   worker_worktree_grant: List<HostExecArgv>
   attempt_state_prepare: List<HostExecArgv>
   attempt_current_pointer: HostExecArgv
   session_container: DispatchSessionContainer
 }
 
-// EVERY ATTEMPT BRANCHES FROM THE INSTANCE'S BASE REF with the node brief alone: there is no second
-// origin (gunbc.plans.harness_session_lifecycle, slice S1 -- a session is never continued by a new
-// attempt, so nothing about a spawn depends on a predecessor).
-// THE ALIGNMENT GATE IS THE FIRST GATE, before destination, brief, or any command: the spawn
-// fold consumes the ONE resolution the caller derived from gunbc.roadmap.roadmap_alignment, and an
-// Unresolved chain refuses with zero commands — no worktree, no state, no session. The review
-// finding this closes (2026-09-26): ambiguity and undeclared rows used to render prose telling
-// the worker to "mention the drift" while execution proceeded; now the typed refusal IS the
-// spawn answer, and the refusal reason names the fork or the row.
-// THE PLAN IS FOR THE PREPARED LAUNCH'S ATTEMPT: the instance, node and key every path below is built
-// from, and the executor whose argv it carries, are read from the one sealed value
-// (gunbc.dispatch_attempt_launch PreparedAttemptLaunch), so the worktree, the state and the credential
-// the child reads are one attempt's by construction.
 fn dispatch_spawn_commands_for_launch(
   prepared: PreparedAttemptLaunch,
   session_uuid: String,
@@ -3156,9 +2370,6 @@ fn dispatch_spawn_commands_for_launch(
   }
 }
 
-// ONLY THE HARNESS HAS A SESSION TO RESUME: its conversation and wire log are the validated state a
-// resume continues. A resume asked of any other provider would start that provider's worker from the
-// brief again, which is the fresh conversation a resume is defined not to be, so it is refused.
 fn dispatch_worker_run_admitted(run: DispatchWorkerRun, provider: DispatchCliProvider) -> String? {
   match run {
     DispatchWorkerFirst => none
@@ -3501,22 +2712,6 @@ fn classify_dispatch_request_for_process_fingerprint(
   }
 }
 
-// THE SELECTION IS A PARAMETER, NOT AN EFFECT THIS CLASSIFIER PERFORMS. It used to call
-// dispatch_actuator_selection itself, and since DCH-3 pointed that at the harness the call reached
-// harness_observe_roster -> http.Client.Get, an operation with no mock_response. A classifier that
-// performs I/O cannot be witnessed hermetically BY CONSTRUCTION, and that is exactly what happened:
-// witness_projection_standing_refusal_specimen_holds could not reach its subject on the floor, and
-// nothing noticed for six days because the changed-witness lane enrols only witnesses in CHANGED
-// files and nothing had touched that file since.
-//
-// Carrying the selection rather than re-deriving it is the same move this module now makes for the
-// model and already made for effort and the process fingerprint (gunbc.design_argument::minimize_redundancy: carry, rewire or share
-// the first value). It costs the caller nothing -- the one production shape already has a selection
-// in hand -- and it makes the refusal-propagation arm testable with a constructed refusal instead of
-// a live roster read. The alternative considered and rejected was giving http.Client.Get a
-// fail-closed mock_response like its bounded siblings: one line, but it flips every Get consumer
-// under the floor from "cannot run" to "runs and refuses", a corpus-wide change of meaning that this
-// witness's repair has no business making.
 fn classify_dispatch_request(
   instance: HostDashboardInstance,
   node: RoadmapNode,
@@ -3697,35 +2892,12 @@ fn dispatch_live_sessions_from_entries(
   )
 }
 
-// U3 (result surfacing): the attempt branches ARE the results ledger — every spawn mints
-// dispatch/<node>-a<key> (U1), so listing refs/heads/dispatch/ observes every attempt ever made,
-// including pre-attempt-grain LEGACY branches (attempt_key empty — the operator's accidental
-// ts-authority-converge spawn is one), which are real attempts and render as such, never filtered
-// as noise. Parse discriminates by the LAST -a segment being exactly 16 chars (the content-hash key
-// width); a node id that itself ends in -a<16 chars> would misparse — accepted and named, not
-// papered over: node ids are roadmap-authored and none has that shape. Empty-node branches are
-// rejected before constructing DispatchAttemptRef, whose node and branch are non-empty by
-// construction; malformed debris cannot invalidate the whole attempts projection. v0 renders branch
-// NAMES (copyable, true), never tree links that would be dead until a push — a dead link is a
-// fabricated result; the PR half lands when push/PR state is observed, not guessed.
-
 type DispatchAttemptRef {
   node_id: NonEmptyStr
   branch: NonEmptyStr
   attempt_key: String
 }
 
-// THE ATTEMPT'S EVIDENCE, HALF FROM THE BRANCH AND HALF FROM THE LAB'S RECORDS. The five process
-// standings (worktree, provider instance, process identity, transcript, terminal outcome) are what a
-// `git for-each-ref` of refs/heads/dispatch/ can and cannot observe, so each stays a NAMED refusal to
-// infer, with its reason. The four outcome standings (change, audit, review, publication) are NOT
-// knowable from the branch at all: they are what the lab wrote into the attempt's own record directory
-// while it ran, so they arrive through the caller's read of those records (gunbc.roadmap.roadmap_belt_actuate
-// belt_attempt_recorded_outcome_for_instance) and are carried here unchanged. This function used to build
-// them as constants from the branch name, which is why on 2026-12-10 every one of the 81 attempts the
-// report served read the same thing regardless of what its worker had done. An outcome the lab never
-// recorded now arrives as unrecorded, and an outcome the read could not establish arrives as unreadable:
-// neither is a value this module is allowed to invent.
 fn dispatch_attempt_evidence(attempt: DispatchAttemptRef, recorded: AttemptRecordedOutcome) -> AttemptEvidence {
   AttemptEvidence {
     node_id: attempt.node_id,
@@ -3808,28 +2980,6 @@ fn git_for_each_ref_dispatch_argv_for_instance(
     args: ["for-each-ref", "--format=%(refname:short)", "refs/heads/dispatch/"],
   )
 }
-
-// R5 owned-only teardown, session grain: a live dispatch session is teardown-eligible (OUR process)
-// ONLY when its lease verdict is Converged (running with our expected process fingerprint) or
-// Drifted (our fingerprint, stale lease — reap-able stale-ours, matching
-// decision_for_dispatch_lease_verdict's DrainStale). Conflict (foreign process), Inaccessible,
-// UnknownRefused, Absent are NOT owned. Name-only tmux-ls observation yields
-// UnknownRefused/Inaccessible only, so teardown FAIL-CLOSED-REFUSES until the observation carries a
-// process fingerprint — correct R5 (no ownership proof, no reap). This owned-ness judgment lives
-// HERE (the actuator owns lease/ownership classification, gunbc.design_argument::single_authority) as a Bool; gunbc.roadmap.roadmap_belt lifts
-// the Bool into gunbc.ownership.Ownership for the reconcile teardown gate, so the belt never
-// imports ObservationVerdict.
-
-// U4 (stop from the UI): the pane read is the scaffold's declared dissolution — tmux list-panes -a
-// with the cited format variables yields (session_name, pane_current_command) per pane, and
-// pane_current_command IS the process-fingerprint evidence the lease classification was built to
-// consume. The observation upgrade is total over its inputs: a session whose pane row is found
-// observes as SessionObserved (fingerprint in hand — Converged only for the process fingerprint
-// dispatch_actuator_selection resolved, Conflict for anything else wearing the name, e.g. a
-// hand-made sleep); a session visible in ls but absent from the pane read stays SessionNameObserved
-// (honest partial — UnknownRefused downstream, still no reap). The stop gate is the R5 table as a
-// typed decision: owned stops; everything else refuses with the verdict's own reason, and refusing
-// to kill what we cannot prove ours is the point, not a limitation.
 
 type TmuxPaneEntry {
   session_name: String
@@ -3933,71 +3083,12 @@ fn dispatch_session_cleanup_detail(
   }
 }
 
-// Session presence, pane/process lifecycle, and cleanup authority are independent facts. A running
-// process is stop-eligible only when its observed command matches the provider fingerprint. A dead
-// remain-on-exit pane is clear-eligible from the exact dead/status observation because no live
-// process can be killed; its last command is historical evidence and is never re-used as a running
-// ownership fingerprint. A present session with an absent/refused pane observation remains
-// cleanup-refused. The wire therefore says stop, clear, or unavailable mechanically from
-// DispatchSessionCleanup instead of presenting every tmux container as a live agent.
-
-// THE UNIT-BACKED ATTEMPT'S PROCESS EVIDENCE, answering the same question the pane answers for a
-// tmux-backed one. The Agent obligation deliberately needs BOTH a terminal provider event and a
-// compatible process exit -- provider_execution_reconcile_process refuses a turn.completed whose
-// process exited nonzero as conflicting terminal evidence -- so emitting events was never going to
-// be sufficient on its own. This is the second source, not a second opinion.
-//
-// LoadState IS READ FIRST AND IT IS THE ONLY HONEST ABSENCE. A unit the user manager never heard of
-// answers ActiveState `inactive` with a successful exit, which is indistinguishable from a unit
-// that ran and stopped -- so deciding absence from ActiveState would report every finished attempt
-// as one that never started. `not-found` is the manager saying it has no such unit, and it is the
-// only reading that means absent. That premise needs RemainAfterExit on the unit (see
-// dispatch_worker_unit_properties): without it a unit that exited 0 IS collected and reads
-// not-found, which is how every successful worker was read as never having run until 2026-09-05.
-//
-// SUBSTATE, NOT ACTIVESTATE, DECIDES RUNNING. With RemainAfterExit the unit stays ActiveState=active
-// after its process has exited, so ActiveState cannot separate a working process from a finished
-// one; SubState can -- `running` while the main process lives, `exited` once it has gone, `failed`
-// or `dead` for the retained failure and the stopped unit. Every other SubState is a transition
-// (start-pre, stop-sigterm, auto-restart) and counts as live, because a unit in transition has no
-// final exit to report yet.
-//
-// A REFUSED READ IS NOT AN ABSENT UNIT. Every capture refusal maps to WorkerProcessUnobserved
-// carrying its cause, never to WorkerProcessAbsent: "the manager says no such unit" and "I could
-// not ask the manager" are different facts with different remedies, and collapsing them would let
-// a broken transport read as a worker that never ran.
 type AttemptUnitObservation
   = AttemptUnitAbsent
   | AttemptUnitActive
   | AttemptUnitFinished { exit_status: String }
   | AttemptUnitUnreadable { reason: String }
 
-// THE READ IS A DIRECT SERVICE CALL, NOT A ROUTED HOST OPERATION, and the reason is the import
-// graph rather than preference. gunbc.systemctl_show_read routes through gunbc.host.host_operation_exec,
-// which depends on gunbc.host.host_effect, which reaches this module through
-// live_deploy.candidate -> roadmap_belt -> roadmap_belt_actuate. Importing the routed read here is
-// a cycle, and the acyclicity law is the one structural rule the import graph has. The transport
-// indirection buys local-vs-ssh dispatch, which this observation does not need: the belt runs on
-// the host whose units it is reading, so the local manager IS the subject.
-// WHICH MANAGER RUNS AN ATTEMPT UNIT, in the one place that reads its route. The attempt units are
-// created on the SYSTEM manager (attempt_system_unit_launch goes through systemctl on the host), so a
-// unit named with the gunbc-attempt- prefix is read there and everything else is read through the user
-// manager. This is the test attempt_unit_property routes its read with, and the same route the
-// settlement reads its holder standing with: which manager a not-found reading came from is part of the
-// holder's identity, so it may not be spelled twice.
-// THE ROUTE IS READ FROM THE DECLARED PREFIX ROW (roadmap_attempt_occurrence
-// occurrence_unit_launch_manager_route), not from a prefix spelled here. The row is the single owner of
-// the rule, and it is a typed answer: a name no launcher claims has NO route (Absent), and a route that
-// must decide what a not-found reading came from takes that typed form rather than a Bool defaulting
-// the unclaimed names to the user side, because guessing a manager is how a reading from the wrong
-// manager would come to look like evidence about the holder. WHAT THE ROUTE DOES NOT DECIDE:
-// ADMISSIBILITY (branch review 2026-11-07, mgr ruling msg_2b3b7c0c, root of the srv1 lease wedges).
-// The prefix USED to decide which session placement a not-found reading could be admitted for, and that
-// is what wedged the srv1 leases: a name is not a launch fact. Admissibility is now the recorded launch
-// manager's call (roadmap_session_placement session_launch_manager_admissible). The Bool the settlement
-// gated on (attempt_unit_manager_is_system) is DELETED here -- the prefix rule's owner is
-// occurrence_unit_launch_manager_route, and what it still serves is ROUTING: which manager's answer a
-// reading is, which is also the half the recorded fact is compared against.
 fn attempt_unit_route(unit: NonEmptyStr) -> UnitLaunchManagerRoute? {
   occurrence_unit_launch_manager_route(unit: unit as String)
 }
@@ -4058,35 +3149,13 @@ fn attempt_unit_substate_has_exited(substate: String) -> Bool {
   substate == "exited" || substate == "failed" || substate == "dead"
 }
 
-// THE WORKER UNIT'S OBSERVATION: the manager while the unit is loaded, the exit record once it is
-// not. The worker unit no longer carries RemainAfterExit (dispatch_worker_unit_properties), so a
-// worker that exited 0 is collected and the manager answers not-found; its stop hook wrote the exit
-// record first (ExecStopPost runs before the unit leaves the manager), so a collected worker is read
-// from that record, carrying the same status ExecMainStatus carried.
-//
-// A COLLECTED UNIT WITH NO RECORD IS NOT A WORKER THAT NEVER RAN (bold-bee-114, 2026-10-06, condition
-// 1). Dispatch's own start receipt separates the two: the G5 placement record is written immediately
-// before every worker unit is started (gunbc.roadmap.roadmap_belt_actuate belt_session_container_create), so
-// an attempt with a placement record and no exit record had a unit that ended without its hook
-// writing -- a failed hook, which is reported as indeterminate and located, never as absence
-// (condition 2). Only an attempt with NO placement record answers absent: it never had a unit,
-// which is the vendor (tmux) population and the attempt whose spawn never reached the unit start.
 type AttemptUnitStartStanding
   = AttemptUnitStartRecorded
   | AttemptUnitNeverStarted
   | AttemptUnitStartUnread { reason: String }
 
-// A SIGNALED WORKER IS READ AS systemd's ExecMainStatus READ IT: the signal number. That is the
-// reading every consumer of WorkerProcessExited saw before this change, preserved exactly so no
-// consumer's decision moves; the record keeps the distinction (AttemptProcessSignaled) and a
-// signaled arm on WorkerProcessEvidence is the named follow-up
-// (trigger: the next change to a WorkerProcessExited consumer's decision).
 fn attempt_unit_from_exit_record(unit: NonEmptyStr, record: AttemptExitRecordObservation, start: AttemptUnitStartStanding) -> AttemptUnitObservation {
   match record {
-    // The end is recorded (the hook ran) but its status was never substituted into the name, so the
-    // OUTCOME is unobserved. This names the record's WRITER as defective; it is not evidence about
-    // whether the process still runs -- that question is answered from the manager's standing, never
-    // from the shape of an artifact.
     AttemptExitRecordWriterUnsubstituted { entries, variables } =>
       AttemptUnitUnreadable { reason: join(["unit ", unit as String, " is not loaded and its exit record names the stop variables unexpanded (", join(variables, ", "), "), so its end is recorded but its status is not: ", join(entries, ", ")], "") }
     AttemptExitRecordUnreadable { reason } =>
@@ -4224,9 +3293,6 @@ fn live_session_row_with_process(
   }
 }
 
-// A node whose current attempt recorded the fingerprint its spawn selected (see
-// the AttemptProcessFingerprint member) is judged against that record; a node
-// with no record falls back to the default selection's scope, exactly as before the record existed.
 type RecordedAttemptFingerprint {
   node_id: String
   fingerprint: NonEmptyStr

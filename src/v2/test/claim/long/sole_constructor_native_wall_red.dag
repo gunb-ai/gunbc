@@ -1,11 +1,3 @@
-// sole_constructor_native_wall_red -- REAL-PATH INHABITANCE for
-// v2.compiler.infer infer_sole_constructor_diags.
-//
-// Native ingest (parse -> assemble -> lower -> infer) over a two-module fixture. The hermetic
-// judge lives in src/v2/test/claim/sole_constructor_native_wall.dag. This file is in the
-// long home because the interpreter's parse of even a trivial source dominates the armed
-// new-witness budget.
-
 module v2.test.claim.long.sole_constructor_native_wall_red
 
 import extdeps.communication.medium { Lossless, Medium }
@@ -242,7 +234,7 @@ fn wall_emission_all_members_emitted(located: ClosureEmissionLocated) -> Bool {
           false
         } else {
           match m {
-            ClosureMemberEmitted { module: _, text: _ } => true
+            ClosureMemberEmitted { module: _, text: _, references: _ } => true
             ClosureMemberRefused { module: _, diagnostics: _ } => false
           }
         }
@@ -261,7 +253,7 @@ fn wall_emission_has_reason(located: ClosureEmissionLocated, reason: Symbol) -> 
           true
         } else {
           match m {
-            ClosureMemberEmitted { module: _, text: _ } => false
+            ClosureMemberEmitted { module: _, text: _, references: _ } => false
             ClosureMemberRefused { module: _, diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
           }
         }
@@ -436,9 +428,6 @@ test fn closure_emission_refuses_imported_sealed_construction_holds() -> Bool {
   )
 }
 
-// NATIVE-ROUTE ALIAS CHASE (before: empty closure_declarations, infer_reason_sole_constructor_modifiers_unreadable
-// or infer_reason_declaration_identity_unavailable on bcb's ExitFailure { code: 1 }; after: every member emits,
-// because aca.ExitFailure chases to aca.ProcessExit.ExitFailure and the coproduct is unsealed).
 test fn closure_emission_admits_imported_unsealed_variant_alias_holds() -> Bool {
   wall_emission_all_members_emitted(
     located: wall_emit(

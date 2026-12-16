@@ -25,15 +25,10 @@ import gunbc.compute.restricted_compile_setup {
   restricted_compile_serve_binary_scratch, restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable,
   RestrictedCompileSetupStep, SetupServeBinaryBuild, SetupServeBinary, ServeBinaryFromApplyArgument, ServeBinaryFromTheBuild,
   restricted_compile_apply_serve_binary_refusal, restricted_compile_setup_step_line,
+  restricted_compile_bootstrap_build_for, restricted_compile_bootstrap_cli, BundleBuildReady, BundleBuildRefused,
 }
-
-// THE SERVE BINARY'S ONE PRODUCER PER ARCHITECTURE (gunbc.design_ruling
-// remote_build_x86_serve_binary_built_with_the_bundle_operator_accepted_2026_12_11). The first claim is the real path: ken's
-// architecture from the fabric executor class, his approved bundle -- the x86_64 build row -- and limits from the
-// route's standing, his times from the time rule, and the build from the producer row. The plan claims supply the
-// rows the plan reads for a host that is not on the restricted row yet, and run the plan's own fold over them.
-
-// ── THE REAL PATH: KEN BUILDS WITH THE x86_64 BUILD ROW ─────────────────────────────────────────────
+import gunbc.cli_wire { CliWirePrintable }
+import std.process { ExitSuccess, ExitFailure }
 
 fn w_refused(r: String?, part: String) -> Bool {
   match r { Present { value: reason } => string_contains(s: reason, pattern: part)  Absent => false }
@@ -69,11 +64,6 @@ fn w_real_build(host: HostIdentity) -> RestrictedCompileServeBinaryBuild {
 
 data w_x86_bundle_root: String = "/opt/gunbc-compile/bundle/v1-416a20162f34-x86_64-unknown-linux-gnu"
 
-// ken's build is the bundle's cargo and config from the x86_64 build row, locked and offline, run by root's manager
-// as the service account in his service checkout, with the x86_64 rustc and linker, bounded by the approved memory
-// with no swap and by the per-command time his units carry; its cargo words are the request build's own, and the
-// installed binary is the build's output. RED: an x86_64 host reading the aarch64 row, or the request build changing
-// without this one, or no build at all.
 test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
   let account = remote_build_serving_account(host: operator_host_e2d4b7)
   let instance = remote_build_serving_instance(host: operator_host_e2d4b7)
@@ -105,8 +95,6 @@ test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
   }
 }
 
-// An aarch64 host keeps its producer: srv3's real standing selects the aarch64 row, and no build is planned there, so
-// the install takes the binary root names at apply. RED: the producer row moving aarch64 onto the host build.
 test fn an_aarch64_host_is_not_its_serve_binarys_producer() -> Bool {
   (match w_real_build(host: operator_host_srv3) { ServeBinaryNotBuiltHere => true  _ => false })
     && match restricted_compile_standing_for_host(host: operator_host_srv3) {
@@ -122,8 +110,6 @@ test fn an_aarch64_host_is_not_its_serve_binarys_producer() -> Bool {
     }
 }
 
-// ── THE PRODUCER ROW ────────────────────────────────────────────────────────────────────────────────
-
 fn w_selected(table: List<RestrictedCompileServeBinaryProducerRow>, x86: Bool) -> String {
   match restricted_compile_serve_binary_producer_in(table: table, architecture: if x86 { X86_64 } else { Aarch64 }) {
     ServeBinaryProducerSelected { producer } => match producer { ServeBinaryNamedAtApply => "named"  ServeBinaryBuiltWithTheBundle => "built" }
@@ -132,8 +118,6 @@ fn w_selected(table: List<RestrictedCompileServeBinaryProducerRow>, x86: Bool) -
   }
 }
 
-// The real row: x86_64 builds, aarch64 is named at apply. No row for an architecture, and two rows for it, are each
-// a refusal and never a pick. RED: an x86_64 row that names its binary at apply, or a table read as a default.
 test fn each_architecture_has_exactly_one_serve_binary_producer() -> Bool {
   let x86_built = RestrictedCompileServeBinaryProducerRow { architecture: X86_64, producer: ServeBinaryBuiltWithTheBundle }
   let x86_named = RestrictedCompileServeBinaryProducerRow { architecture: X86_64, producer: ServeBinaryNamedAtApply }
@@ -143,8 +127,6 @@ test fn each_architecture_has_exactly_one_serve_binary_producer() -> Bool {
     && w_selected(table: [x86_built], x86: false) == "undeclared"
     && w_selected(table: [x86_built, x86_named], x86: true) == "ambiguous"
 }
-
-// ── THE PLAN AND THE APPLY'S ARGUMENT ───────────────────────────────────────────────────────────────
 
 data w_times: RemoteBuildRenderedTimes = RemoteBuildRenderedTimes { leg_ceiling: second(count: 2135), command_seconds: 707 }
 
@@ -161,6 +143,7 @@ fn w_plan(build: RestrictedCompileServeBinaryBuild) -> List<RestrictedCompileSet
     ledger: [],
     keys: Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" },
     slice: user_work_slice_unit_file_for_host_ceiling(memory_max: byte_size(count: 8589934592)),
+    slice_memory_max: byte_size(count: 8589934592),
     bundle: w_x86_bundle,
     units: [],
     resolved_program_runs: [],
@@ -210,10 +193,6 @@ fn w_order(steps: List<RestrictedCompileSetupStep>, scratch: String) -> WScan {
   })
 }
 
-// The plan carries the build where the producer is the host: the account's scratch among its directories, then the
-// build, then the install taking the build's output -- and the install from the argument where it is not. A build
-// the plan cannot write refuses the whole plan. RED: the build dropped from the plan, the install reading the
-// argument on a building host, or the build ordered after the install.
 test fn the_plan_builds_before_it_installs_where_the_host_is_the_producer() -> Bool {
   match w_x86_build() {
     ServeBinaryBuildPlanned { scratch, command: _, built } => {
@@ -231,9 +210,6 @@ test fn the_plan_builds_before_it_installs_where_the_host_is_the_producer() -> B
   }
 }
 
-// serve_binary= follows the plan: required by absolute path where the install reads it, refused where the host
-// builds, because a named binary beside the built one is a second producer. RED: an argument admitted on a building
-// host, or an install from the argument with none given.
 test fn the_apply_refuses_a_named_binary_where_the_host_builds_its_own() -> Bool {
   let building = w_plan(build: w_x86_build())
   let naming = w_plan(build: ServeBinaryNotBuiltHere)
@@ -243,4 +219,63 @@ test fn the_apply_refuses_a_named_binary_where_the_host_builds_its_own() -> Bool
     && w_admitted(r: restricted_compile_apply_serve_binary_refusal(steps: naming, serve_binary_source: "/srv/gunbc"))
     && w_refused(r: restricted_compile_apply_serve_binary_refusal(steps: naming, serve_binary_source: ""), part: "by absolute path")
     && w_refused(r: restricted_compile_apply_serve_binary_refusal(steps: naming, serve_binary_source: "srv/gunbc"), part: "by absolute path")
+}
+
+data w_root_checkout: String = "/root/gunbc-checkout"
+data w_root_stage: String = "/root/gunbc-stage"
+
+test fn the_bootstrap_renders_kens_bundle_build_as_root_from_roots_checkout_into_roots_stage() -> Bool {
+  match restricted_compile_standing_for_host(host: operator_host_e2d4b7) {
+    RestrictedCompileUnapproved { reason: _ } => false
+    RestrictedCompileApproved { bundle, limits } =>
+      match w_real_build(host: operator_host_e2d4b7) {
+        ServeBinaryBuildPlanned { scratch: _, command: serve, built: _ } =>
+          match restricted_compile_bootstrap_build_for(checkout: w_root_checkout, stage: w_root_stage, bundle: bundle, limits: limits, command_seconds: 2320) {
+            BundleBuildRefused { reason: _ } => false
+            BundleBuildReady { command, built } =>
+              built == concat(w_root_stage, "/target/release/gunbc")
+                && (match command |> first { Present { value: w } => w == "systemd-run"  Absent => false })
+                && !w_has_containing(words: command, part: "User=")
+                && w_has_containing(words: serve, part: "User=")
+                && w_has_containing(words: command, part: concat("WorkingDirectory=", w_root_checkout))
+                && w_has_containing(words: command, part: concat("CARGO_TARGET_DIR=", concat(w_root_stage, "/target")))
+                && w_has_containing(words: command, part: concat("HOME=", w_root_stage))
+                && w_has_containing(words: command, part: "MemorySwapMax=0")
+                && w_has_containing(words: command, part: "RuntimeMaxSec=2320")
+                && w_has_containing(words: command, part: "gunbc-compile-bootstrap-build")
+                && w_ends_with(xs: command, tail: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))
+                && w_ends_with(xs: serve, tail: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))
+                && count(command) + 1 == count(serve)
+          }
+        _ => false
+      }
+  }
+}
+
+test fn the_bootstrap_cli_prints_kens_build_and_the_gunbc_it_leaves() -> Bool {
+  match restricted_compile_bootstrap_cli(host: operator_host_e2d4b7 as String, checkout: w_root_checkout, stage: w_root_stage) {
+    CliWirePrintable { bytes, exit } =>
+      (match exit { ExitSuccess => true  ExitFailure { code: _, reason: _ } => false })
+        && starts_with(s: bytes, prefix: "MEASURING STANDING: host host-e2d4b7")
+        && string_contains(s: bytes, pattern: "\n'systemd-run' ")
+        && string_contains(s: bytes, pattern: concat(concat("\nbuilt: ", w_root_stage), "/target/release/gunbc\n"))
+    _ => false
+  }
+}
+
+fn w_bootstrap_refused(host: String, checkout: String, stage: String, part: String) -> Bool {
+  match restricted_compile_bootstrap_cli(host: host, checkout: checkout, stage: stage) {
+    CliWirePrintable { bytes: _, exit } => match exit {
+      ExitFailure { code, reason } => code == 2 && string_contains(s: reason, pattern: part)
+      ExitSuccess => false
+    }
+    _ => false
+  }
+}
+
+test fn the_bootstrap_refuses_a_relative_path_another_producers_architecture_and_an_unintended_host() -> Bool {
+  w_bootstrap_refused(host: operator_host_e2d4b7 as String, checkout: "root/gunbc-checkout", stage: w_root_stage, part: "absolute paths")
+    && w_bootstrap_refused(host: operator_host_e2d4b7 as String, checkout: w_root_checkout, stage: "", part: "absolute paths")
+    && w_bootstrap_refused(host: operator_host_srv3 as String, checkout: w_root_checkout, stage: w_root_stage, part: "built elsewhere and staged")
+    && w_bootstrap_refused(host: "srv1", checkout: w_root_checkout, stage: w_root_stage, part: "not an intended restricted compile host")
 }

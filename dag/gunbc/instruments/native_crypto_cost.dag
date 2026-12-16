@@ -14,19 +14,6 @@ import extdeps.apple.app_attest { verify_attestation, verify_assertion, base64_o
 import extdeps.standards.rfc_6979 { rfc6979_a25_p256_public_key, rfc6979_a25_message_sample, rfc6979_a25_p256_sha256_sample_signature }
 import gunbc.instruments.app_attest_sample_rows { ios_14_4_sample, assertion_expectation, AppAttestSample, owed_attestation_holds, owed_assertion_holds }
 
-// THE NATIVE CRYPTO COST ROWS: how long, natively, each verifier on the approval broker's per-request
-// path takes, in ONE process, so one remote dispatch itemizes the whole chain. The rows are consumed
-// by gunbc.instruments.native_crypto_vectors, whose `gunbc test //gunbc/instruments:native-crypto-vectors`
-// emits the closure, builds it release and runs it; nothing is interpreted. They ride that label
-// rather than a new one because a label is also a row in the seed's hand-written registry
-// (target_invocation_host), and a cost reading does not earn a seed-growth debt row.
-//
-// EACH ROW IS THE ELAPSED NANOSECONDS between two observed_monotonic_nanos readings (the seam
-// std.realization_measurement ObserveElapsedAtSubject names) around ONE call, and `held` says the
-// call answered what it owes (the verdict), so a fast wrong answer is a not_held row and not a
-// number. Rows are joined by identity against the declared roster, as the vectors instrument does.
-// The numbers are observations of the host that ran it; this program holds no threshold, and the
-// change that moves a cost quotes the before/after rows this program prints.
 type CostRow {
   identity: String
   held: Bool
@@ -37,7 +24,6 @@ fn octet_run(n: Int, acc: List<Int>) -> List<Int> {
   if n <= 0 { acc } else { octet_run(n: n - 1, acc: acc |> list_push((n * 7) % 251)) }
 }
 
-// ── sha2 over N octets: three sizes, so a quadratic shape shows as a ratio and not a guess.
 fn sha256_row(n: Int) -> CostRow {
   let message = octet_run(n: n, acc: [])
   let t0 = observed_monotonic_nanos(concat("sha256-start-", to_string(n)))
@@ -46,7 +32,6 @@ fn sha256_row(n: Int) -> CostRow {
   CostRow { identity: concat("sha256_over_", concat(to_string(n), "_octets")), held: count(digest) == 32, nanos: nanosecond(count: t1 - t0) }
 }
 
-// ── the field: 200 chained Montgomery multiplications and 50 doublings / additions on P-256.
 fn fmul_chain(a: BigNat, n: Int) -> BigNat {
   fold(octet_run(n: n, acc: []), init: a, f: (acc, _) => curve_fmul(c: p256_curve, a: acc, b: a))
 }
@@ -84,7 +69,6 @@ fn point_add_row() -> CostRow {
   CostRow { identity: "p256_point_addition_x50", held: !jacobian_is_infinity(p: out), nanos: nanosecond(count: t1 - t0) }
 }
 
-// ── the scalar multiplication the verifier does: (n-1)*G + (n-2)*G, full-width scalars.
 fn scalar_row() -> CostRow {
   let g = p256_affine(x: p256_gx, y: p256_gy)
   let one = bignat_one()
@@ -104,7 +88,6 @@ fn scalar_row() -> CostRow {
   }
 }
 
-// ── extdeps.crypto.signature verify_signature (P-256) over the RFC 6979 A.2.5 sample vector.
 fn verify_signature_row() -> CostRow {
   match base64_of(octets: rfc6979_a25_p256_public_key, url_safe: true) {
     Absent => CostRow { identity: "signature_verify_p256", held: false, nanos: nanosecond(count: 0) }
@@ -130,9 +113,6 @@ fn signature_verified(v: SignatureVerification) -> Bool {
   }
 }
 
-// ── extdeps.apple.app_attest over Apple's iOS 14.4 sample: the whole fold, as the broker runs it.
-// The sample carries no extensions map, so the fold's owed verdict is the success arm (AppAttestSample
-// owed_attestation / owed_assertion). `held` is that exact owed verdict, so a refusal is not_held.
 fn attestation_rows(s: AppAttestSample) -> List<CostRow> {
   let t0 = observed_monotonic_nanos("verify-attestation-start")
   let whole = verify_attestation(object: s.attestation, e: s.expectation)
@@ -157,9 +137,6 @@ fn attestation_rows(s: AppAttestSample) -> List<CostRow> {
   }
 }
 
-// ── the pieces inside one Montgomery multiplication, 1000 calls each on 11 limbs (P-256's field
-// width): a copied accumulator or a quadratic list op shows as one piece costing more than its
-// share of montgomery_step. `held` is the piece's arithmetic answer (its limb count).
 fn limb_run(w: Int) -> List<Int> {
   fold(octet_run(n: w, acc: []), init: [], f: (acc, o) => acc |> list_push(16777000 - o))
 }

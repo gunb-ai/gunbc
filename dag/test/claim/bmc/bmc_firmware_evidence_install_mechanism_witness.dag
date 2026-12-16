@@ -66,16 +66,6 @@ fn solution_refuses_at_profile_lookup_not_run(solution: BootDeliverySolution) ->
   }
 }
 
-// THE PROJECTION HAS NO SOLVER OF ITS OWN (machine-intake ruling 3 §3). Every
-// host whose firmware release is catalogued — srv1/srv2 attested at 2.07.00,
-// srv3/srv4 observed at 3.22.00 — refuses at the same place: nothing on the
-// install path observes the endpoint's served surfaces or runs a profile
-// lookup, and the projection may not manufacture an access context from the
-// catalog row (ruling 2 answer (a)). The capability-only solver that used to
-// answer NbdProxyVirtualMediaInstall for srv1/srv2 and srv3's board default,
-// and PxeHttpInstall by absence for anything else, is deleted; the refusal is
-// the honest per-host answer until a bound BootDeliverySolution reaches these
-// consumers.
 test fn every_catalogued_host_refuses_at_profile_lookup_not_run() -> Bool {
   solution_refuses_at_profile_lookup_not_run(solution: srv1_boot_delivery_solution)
     && solution_refuses_at_profile_lookup_not_run(solution: srv2_boot_delivery_solution)
@@ -83,7 +73,6 @@ test fn every_catalogued_host_refuses_at_profile_lookup_not_run() -> Bool {
     && solution_refuses_at_profile_lookup_not_run(solution: srv4_boot_delivery_solution)
 }
 
-// The refusal names the host's OWN evidence endpoint, not a default one.
 test fn profile_lookup_refusal_names_the_evidence_endpoint() -> Bool {
   match srv4_boot_delivery_solution {
     BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: AccessContextProfileLookupNotRun { endpoint: e } } } =>
@@ -95,8 +84,6 @@ test fn profile_lookup_refusal_names_the_evidence_endpoint() -> Bool {
   }
 }
 
-// Provenance is carried structurally, not by a comment: srv1/srv2 inhabit the attested arm and
-// srv3/srv4 the observed arm, so a recollection cannot be read back as a Redfish observation.
 test fn srv1_srv2_are_attested_and_srv3_srv4_are_observed() -> Bool {
   match srv1_bmc_firmware_evidence {
     BmcFirmwareEvidenceAttested { attestation: _ } =>
@@ -120,9 +107,6 @@ test fn srv1_srv2_are_attested_and_srv3_srv4_are_observed() -> Bool {
   }
 }
 
-// RED CONTROL — an endpoint with no evidence must refuse with the missing fact,
-// NOT reach the access step (whose refusal would name a lookup that could not
-// even have been keyed) and NOT substitute the board's shipped roster.
 test fn unobserved_endpoint_refuses_with_absent_evidence_before_the_access_step() -> Bool {
   match bmc_firmware_capability_standing(
     evidence: BmcFirmwareEvidenceUnobserved { endpoint: unknown_endpoint },
@@ -135,9 +119,6 @@ test fn unobserved_endpoint_refuses_with_absent_evidence_before_the_access_step(
   }
 }
 
-// RED CONTROL — a firmware version one patch off a catalogued row must refuse, not match the
-// nearest row. 2.07.00 is the only version carrying CapabilityNbdProxyVirtualMedia; answering
-// for 2.07.01 from that row would grant a capability nobody observed.
 test fn uncatalogued_version_refuses_rather_than_matching_nearest() -> Bool {
   match bmc_firmware_capability_standing(
     evidence: BmcFirmwareEvidenceAttested {
@@ -157,9 +138,6 @@ test fn uncatalogued_version_refuses_rather_than_matching_nearest() -> Bool {
   }
 }
 
-// POSITIVE CONTROL for the lookup itself — the catalogued version resolves to the row whose
-// capabilities the fleet actually depends on, so the refusals above are discriminating rather
-// than the function refusing everything.
 test fn catalogued_version_resolves_to_its_own_row() -> Bool {
   match bmc_firmware_capability_row_for(
     firmware: asrock_altrad8ud_openbmc_2_07_00_capabilities.firmware,
@@ -221,8 +199,6 @@ data attested_2_07_00_evidence: BmcFirmwareEvidence = BmcFirmwareEvidenceAtteste
   },
 }
 
-// RED CONTROL for the manager-flagged duplicate-match defect. Two catalog rows for one version
-// is a contradiction; answering from whichever was authored first would render it as a verdict.
 test fn duplicate_catalog_rows_for_one_version_refuse_as_ambiguous() -> Bool {
   match bmc_firmware_capability_row_for(
     firmware: asrock_altrad8ud_openbmc_2_07_00_capabilities.firmware,

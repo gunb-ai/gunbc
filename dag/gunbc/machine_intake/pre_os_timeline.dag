@@ -20,9 +20,6 @@ import gunbc.fleet_observation.capture_chunk { ChunkOccurrence, ContinuityNotEst
 import gunbc.machine_intake.pre_os_replay { pre_os_committed_envelope, pre_os_same_source_generation, pre_os_bound_envelope, pre_os_chunk_continuity, PreOsEnvelopeKey, pre_os_envelope_key, pre_os_occurrence_index, PreOsSelCursor, PreOsSelIngestion, pre_os_ingest_sel }
 import gunbc.machine_intake.pre_os_observer { PreOsMilestones, pre_os_milestones, pre_os_host_userspace_boot, pre_os_firmware_boot_selection, pre_os_boot_assessment, pre_os_training_assessment }
 
-// Parser selection is an observation request, not a success goal. A platform
-// without SEL can supply only console observations. No reported-source list is
-// interpreted as a complete required-evidence roster.
 type PreOsSourceFormat = PreOsSelSnapshot | PreOsConsoleText
 
 type PreOsReplayObservation {
@@ -33,9 +30,6 @@ type PreOsReplayObservation {
 
 fn pre_os_utf8_size(text: String) -> ByteSize { byte_size(count: count(bytes_octets(b: utf8_encode_bytes(s: text)))) }
 
-// Only immutable artifact bytes verified against the envelope's digest and byte
-// count enter replay through this effectful reader. Unsupported hash families
-// refuse explicitly; a structural fingerprint is not an artifact checksum.
 fn pre_os_read_observation(envelope: ObservationEnvelope, format: PreOsSourceFormat) -> PreOsReplayObservation {
   let payload = match envelope.chunk.payload_digest {
     Sha256Hash(digest) => match read_verified_memory_capture(path: envelope.chunk.artifact_ref, expected_sha256: digest.hex as NonEmptyStr) {
@@ -52,8 +46,6 @@ fn pre_os_read_observation(envelope: ObservationEnvelope, format: PreOsSourceFor
   PreOsReplayObservation { envelope: envelope, format: format, payload: payload }
 }
 
-// A DRAM cycle marker is not a firmware boot id. These anchors name captured
-// cycles only; neither one-to-one boot mapping nor a kernel UUID is presumed.
 type PreOsCapturedCycleAnchor { occurrence: ChunkOccurrence, stream_offset: StreamPosition }
 type PreOsCapturedCycleReading {
   anchor: ObservationAttempt<PreOsCapturedCycleAnchor, PreOsRefusal>
@@ -62,15 +54,6 @@ type PreOsCapturedCycleReading {
   milestones: PreOsMilestones
   firmware_selection: ObservationAttempt<NonEmptyStr, NonEmptyStr>
 }
-// THE CYCLE SCAN IS CARRIED FORWARD, NOT RE-FOLDED PER ROW (review 66670, gunbc.design_argument::how_to_work: a
-// quadratic fold is always fixed). `closed` holds every cycle whose end has been seen, newest
-// first; `tail` is the text since the last cycle marker -- the OPEN cycle when `open_anchor` is
-// present, the pre-marker prefix otherwise -- and `tail_offset` is the stream position of its
-// first byte. A new chunk extends only the tail: cycles it closes are read once and pushed, the
-// open cycle is re-read over its own text (its milestones can change until it closes), and the
-// closed cycles are never re-derived. Because the tail carries everything since the last marker,
-// a marker that straddles two chunks is found when its second half arrives, exactly as a split of
-// the whole span would find it.
 type PreOsCycleScan {
   closed: List<PreOsCapturedCycleReading>
   tail: String
@@ -80,8 +63,6 @@ type PreOsCycleScan {
 
 type PreOsConsoleSpan { chunks: List<PreOsReplayObservation>, payload: String, composition: ObservationAttempt<String, PreOsRefusal>, scan: PreOsCycleScan }
 
-// Check each supplied range through its carrier and keep the refusal at the
-// preceding/current chunk location. No isolation silently discards its cause.
 fn pre_os_composable_payload(observation: PreOsReplayObservation) -> ObservationAttempt<String, PreOsRefusal> {
   match pre_os_committed_envelope(envelope: observation.envelope) {
     ObservationRefused { cause } => ObservationRefused { cause: cause }
@@ -135,15 +116,12 @@ fn pre_os_console_span(previous: PreOsConsoleSpan?, current: PreOsReplayObservat
   }
 }
 
-// A span that starts (or restarts) at this chunk scans from the chunk's own first byte.
 fn pre_os_fresh_span(current: PreOsReplayObservation, text: String, composition: ObservationAttempt<String, PreOsRefusal>, host_mac: Eui48Address) -> PreOsConsoleSpan {
   let empty = PreOsCycleScan { closed: [], tail: "", tail_offset: current.envelope.chunk.range.first, open_anchor: none }
   PreOsConsoleSpan { chunks: [current], payload: text, composition: composition,
     scan: pre_os_scan_extend(scan: empty, chunks: [current], text: text, host_mac: host_mac) }
 }
 
-// A byte position cannot be compared with an anchor in another source stream.
-// Preserve that refusal, rather than treating it as a nonmatching chunk.
 fn pre_os_cycle_anchor(chunks: List<PreOsReplayObservation>, at: StreamPosition) -> ObservationAttempt<PreOsCapturedCycleAnchor, PreOsRefusal> {
   match chunks.first() {
     Absent => ObservationRefused { cause: pre_os_text_refusal(text: "cycle marker is outside the supplied source ranges") }
@@ -176,8 +154,6 @@ fn pre_os_cycle_reading(anchor: ObservationAttempt<PreOsCapturedCycleAnchor, Pre
   }
 }
 
-// One marker part becomes one cycle: its anchor is at the marker, its text follows the marker,
-// and the scan's next tail begins after that text.
 type PreOsScanStep { closed: List<PreOsCapturedCycleReading>, offset: StreamPosition, open_anchor: ObservationAttempt<PreOsCapturedCycleAnchor, PreOsRefusal>?, open_text: String, open_offset: StreamPosition }
 
 fn pre_os_scan_extend(scan: PreOsCycleScan, chunks: List<PreOsReplayObservation>, text: String, host_mac: Eui48Address) -> PreOsCycleScan {
@@ -208,7 +184,6 @@ fn pre_os_scan_extend(scan: PreOsCycleScan, chunks: List<PreOsReplayObservation>
   }
 }
 
-// The cycles a span holds: every closed cycle in order, then the open one read over its text so far.
 fn pre_os_captured_cycles(span: PreOsConsoleSpan, host_mac: Eui48Address) -> List<PreOsCapturedCycleReading> {
   let closed = reverse(span.scan.closed)
   match span.scan.open_anchor {
@@ -232,12 +207,6 @@ type PreOsTimelineRow {
 
 type PreOsTimelineFold { seen: Map<PreOsEnvelopeKey, Bool>, rows: List<PreOsTimelineRow>, cursors: Map<SourceMachineBinding, PreOsSelCursor?>, console_spans: Map<SourceMachineBinding, PreOsConsoleSpan?> }
 
-// Output rows prepend and reverse once. Occurrence and source indexes avoid
-// searching the input or all active sources again for each row. An absent active
-// cursor/span clears only reusable state; its refusal remains in the output row.
-// No clock is read. A SEL observation remains unassociated with console cycles,
-// even if its receive timestamp is very close. Input order is replay order, not
-// a claimed total chronology across source clock domains.
 fn pre_os_machine_timeline(machine: NonEmptyStr, observations: List<PreOsReplayObservation>, host_mac: Eui48Address, inventory_question: ObservationAttempt<PreOsInventoryQuestion, NonEmptyStr>) -> List<PreOsTimelineRow> {
   let envelopes = map(observations, o => o.envelope)
   let occurrences = pre_os_occurrence_index(envelopes: envelopes)
@@ -351,17 +320,10 @@ fn pre_os_machine_timeline(machine: NonEmptyStr, observations: List<PreOsReplayO
   reverse(result.rows)
 }
 
-// The published view is derived, never a second handwritten ledger authority.
-// Supplied commit and continuity carriers do not measure durable storage.
-// This replay boundary receives no executed guarantee measurement at a declared
-// persistence subject grain, so it cannot report a rung, including mitigatable.
-// A future consumer must supply that measurement before establishing a rung.
 data pre_os_replay_persistence_rung: ObservationAttempt<GuaranteeRung, NonEmptyStr> = ObservationRefused {
   cause: "replay supplies no executed persistence guarantee measurement",
 }
 
-// Render the typed assessment beside retention; do not infer a rung from a
-// supplied commit standing or publish structural proof of durable storage.
 fn pre_os_timeline_view(rows: List<PreOsTimelineRow>) -> String {
   join(map(rows, row => concat(to_string(row.observation.envelope), "\nassociation=", to_string(row.association),
     "\nconsole_composition=", to_string(row.console_composition),
@@ -371,8 +333,6 @@ fn pre_os_timeline_view(rows: List<PreOsTimelineRow>) -> String {
     "\nconfiguration=", to_string(row.configuration), "\npresent_admission=", to_string(row.present_admission))), "\n\n")
 }
 
-// The acquisition boundary supplies envelopes; this observer reads their
-// artifacts, assesses them, and returns the derived view without actuation.
 type PreOsReplayRequest { envelope: ObservationEnvelope, format: PreOsSourceFormat }
 
 fn replay_pre_os_machine(machine: NonEmptyStr, requests: List<PreOsReplayRequest>, host_mac: Eui48Address, inventory_question: ObservationAttempt<PreOsInventoryQuestion, NonEmptyStr>) -> List<PreOsTimelineRow> {
@@ -380,9 +340,6 @@ fn replay_pre_os_machine(machine: NonEmptyStr, requests: List<PreOsReplayRequest
   pre_os_machine_timeline(machine: machine, observations: observations, host_mac: host_mac, inventory_question: inventory_question)
 }
 
-// The production absence route obtains the byte standing from acquisition and
-// reads the exact artifact named by that envelope before asking the inventory
-// question. Callers cannot provide an unrelated payload or a silence flag here.
 fn replay_pre_os_diagnostic_absence(envelope: ObservationEnvelope, question: PreOsInventoryQuestion, diagnostic: NonEmptyStr) -> GoalAssessment<NonEmptyStr, NonEmptyStr, NonEmptyStr, PreOsRefusal> {
   let observation = pre_os_read_observation(envelope: envelope, format: PreOsConsoleText)
   match observation.payload {

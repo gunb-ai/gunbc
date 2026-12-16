@@ -20,9 +20,6 @@ import gunbc.runner.runner_disk_reclaim {
   admit_reclaim_observation, ReclaimObservationAdmitted, ReclaimObservationRefused,
 }
 
-// The memory half arrived on main with #8947 and the reclaim half on this branch; both are kept
-// rather than either side winning the add/add, because they assert about different subjects and
-// resolving a conflict by choosing one would silently delete the other's coverage.
 fn parsecheck_holds() -> Bool {
   memory_model_holds() && reclaim_model_holds()
 }
@@ -34,13 +31,6 @@ fn memory_model_holds() -> Bool {
     && srv1_memory_population.rows.length() == 1
 }
 
-// Git work refuses on a busy slot and proceeds on an idle one, while diagnostic rotation proceeds
-// regardless -- the asymmetry IS the safety argument, so both directions are asserted. An
-// unobserved slot refuses rather than assuming either answer. The pack gate is exercised at its
-// boundary (46 admits, 8 does not, against a floor of 8). A managed path is owned and a foreign
-// occupant is not, so the reconcile refuses instead of deleting somebody else's unit. Differing
-// content at one path is a CHANGE to one member rather than two, which keeps a schedule edit from
-// becoming a teardown-and-recreate with no reclaim in between.
 fn reclaim_model_holds() -> Bool {
   let gc = IdleSlotGitRepack { min_packs: reclaim_repack_min_packs, timeout: reclaim_repack_timeout }
   let rotate = DiagLogRotation { max_age: reclaim_diag_max_age }
@@ -66,11 +56,6 @@ fn reclaim_model_holds() -> Bool {
     && observation_arms_hold()
 }
 
-// An unreadable unit REFUSES the whole plan rather than shrinking the roster to what could be read.
-// The discriminating pair matters: the same observation list is admitted when the third entry is a
-// genuine absence and refused when it is unreadable, so the arm does the work rather than the count.
-// If absence and unreadability were folded together -- as the cap observer folds them -- both calls
-// would return Admitted and this claim would go green while the distinction was gone.
 fn observation_arms_hold() -> Bool {
   let member = ReclaimMember {
     unit_path: "/etc/systemd/system/gunbc-runner-reclaim.timer",
@@ -98,9 +83,6 @@ fn observation_arms_hold() -> Bool {
   admitted && refused
 }
 
-// The entry returns ProcessExit so the exit code IS the verdict. A Bool-returning entry makes the
-// host refuse to map a verdict to an exit status, and the refusal text reads identically whether the
-// function returned true or false -- so a truncated log cannot distinguish a pass from a failure.
 fn parsecheck_main() -> ProcessExit {
   if parsecheck_holds() {
     ExitSuccess

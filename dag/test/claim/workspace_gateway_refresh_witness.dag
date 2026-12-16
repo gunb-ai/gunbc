@@ -14,7 +14,6 @@ import test.claim.fabric.fabric_storage_fixture {
   FabricWetStoreReady, FabricWetStoreUnready,
 }
 
-// Synthetic SSH observations exercise the actual durable publication/read path, not live access.
 fn gateway_refresh_cycle(store: FabricStorageBinding) -> Bool {
   let slot = srv1_microvm_shakedown_slot()
   match workspace_gateway_subject(slot: slot) {
@@ -54,8 +53,6 @@ fn gateway_refresh_cycle(store: FabricStorageBinding) -> Bool {
 }
 
 test fn refresh_failure_withdraws_success_delayed_success_cannot_revive_and_new_refresh_recovers() -> Bool {
-  // THE STORE IS OPENED THROUGH THE ONE MINT over the declared chain and an isolated instance of a
-  // temporary directory -- the recorded witness route, not a store directory this claim picks.
   let scenario = fabric_wet_scenario(template: "/tmp/gunbc_gateway_refresh.XXXXXX" as NonEmptyStr)
   let passed = match scenario {
     FabricWetScenarioUnready { detail: _ } => false

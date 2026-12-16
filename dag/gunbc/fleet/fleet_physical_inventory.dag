@@ -28,7 +28,7 @@ import extdeps.rack.navepoint { navepoint_18u_open_frame_catalog }
 import extdeps.power.eaton_tripp_lite { eaton_tripp_lite_rs_1215_family_catalog }
 import extdeps.cooling.dynatron { dynatron_w1_catalog }
 import extdeps.cpu.ampere { altra_max_m12830_catalog }
-import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_02, gpu_board_03, gpu_board_04, gpu_board_05, gpu_board_06, gpu_board_07, gpu_board_08, gpu_board_09, gpu_board_10, gpu_board_14, gpu_board_15, gpu_board_16, dgx_spark_01, dgx_spark_02, dgx_spark_03, dgx_spark_04, dgx_spark_05, dgx_spark_06, dgx_spark_07, dgx_spark_08, chassis_01, chassis_02, chassis_03, chassis_04, switch_01, printer_01, printer_02, ams_01, pdu_01, pi_controller, cooler_01, cooler_02 }
+import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_02, gpu_board_03, gpu_board_04, gpu_board_05, gpu_board_06, gpu_board_07, gpu_board_08, gpu_board_09, gpu_board_10, gpu_board_14, gpu_board_15, gpu_board_16, dgx_spark_01, dgx_spark_02, dgx_spark_03, dgx_spark_04, dgx_spark_05, dgx_spark_06, dgx_spark_07, dgx_spark_08, chassis_01, chassis_02, chassis_03, chassis_04, switch_01, router_01, printer_01, printer_02, ams_01, pdu_01, pi_controller, cooler_01, cooler_02 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_6ce85c, operator_host_e2d4b7, operator_host_ba61f9 }
 import gunbc.fleet.fleet_intent { srv3_baseboard, srv4_baseboard, srv4_memory_population }
 import product.cooling_qualification { InstalledCoolingRealization }
@@ -71,13 +71,6 @@ import product.installed_bom_reconcile {
   processor_reconcile_verdict,
 }
 
-// SPATIAL-0 owned inventory bindings: extdeps rows cite vendor facts; this module binds allocated
-// PhysicalAssetIdentity and HostIdentity instances to catalog declarations and rack residence.
-// Mounting/shelf/U position stay UNOBSERVED until read or supplied. Amazon order IDs/URLs are
-// procurement provenance, never asset identity. Nominal declared rackmount total 4+4+2+2+1+1 = 14U
-// of 18U is arithmetic on catalog rack_units plus operator-declared 1U shelf for the desktop
-// switch, not an observation. Raspberry Pi catalog identity remains unauthored until exact
-// model/revision is observed.
 data operator_site: SiteIdentity = "operator-lab" as SiteIdentity
 data rack_01: RackIdentity = "rack-01" as RackIdentity
 
@@ -91,25 +84,6 @@ data operator_switch_shelf_units: RackUnit = rack_unit(1)
 
 
 
-// THE SIX host_srv ROWS THAT STOOD HERE WERE A SECOND AUTHORING OF AN IDENTITY THAT ALREADY HAD ONE.
-// They declared "srv1" through "srv6" as HostIdentity, byte-for-byte the values
-// gunbc.fleet.fleet_host_identity already declares as operator_host_srv1 through operator_host_srv6.
-// Two names, one concept, one set of values -- the gunbc.design_argument::single_authority nicknaming violation, and the reason
-// nothing ever caught it is that the two agreed EXACTLY. Any check anyone thought to write would
-// have compared them and passed. A fork of VALUES rather than of behaviour is invisible to
-// comparison, and these two authorings were never once in the same scope, so no site existed at
-// which the duplication could have been noticed at all.
-//
-// THE BRAND DID NOT HELP, AND THE REASON IS SHARPER THAN THE BRAND BEING WEAK. HostIdentity is a
-// branded NonEmptyStr and BOTH authorings used it. A brand constrains what a value IS; it cannot
-// require that a value be authored ONCE, because nothing compels a would-be author to reach for an
-// existing declaration rather than write a new one of the same type. The brand made both
-// declarations look deliberate.
-//
-// WHAT THIS MODULE OWNS IS PHYSICAL FACTS, NOT IDENTITY. The rows below key spatial facts, chassis
-// containment, cooling realizations, and DIMM and processor expectations BY host -- the identity is
-// an INDEX into this module's facts, never a fact this module establishes. That is why the repoint
-// is mechanical and why no verdict moves: nothing here reads a property OF the identity.
 data srv1_chassis_asset: PhysicalAsset = PhysicalAsset {
   identity: chassis_01,
   catalog: DeclarationRef {
@@ -132,6 +106,17 @@ data switch_01_asset: PhysicalAsset = PhysicalAsset {
   procurement: none,
 }
 
+data router_01_asset: PhysicalAsset = PhysicalAsset {
+  identity: router_01,
+  catalog: DeclarationRef {
+    module_path: "extdeps.network.mikrotik_rb5009",
+    decl_name: "rb5009_facts",
+    field: WholeDeclaration,
+  },
+  physical_serial: none,
+  procurement: none,
+}
+
 data pdu_01_asset: PhysicalAsset = PhysicalAsset {
   identity: pdu_01,
   catalog: DeclarationRef {
@@ -143,12 +128,6 @@ data pdu_01_asset: PhysicalAsset = PhysicalAsset {
   procurement: none,
 }
 
-// THE FIRST PRINTER, PHYSICALLY RECEIVED AND ON THE OPERATOR LAN. The serial was read off the
-// machine by the operator on 2026-09-04 and CORROBORATES an individuation the operator label
-// already established -- it does not establish one, which is why the row was admissible before it
-// was known and why filling it moved no admission. The machine is independently individuated by
-// being the sole BBL FTPS responder on the operator segment, and that observation lives with the
-// endpoint row rather than here.
 data printer_01_asset: PhysicalAsset = PhysicalAsset {
   identity: printer_01,
   catalog: DeclarationRef {
@@ -160,8 +139,6 @@ data printer_01_asset: PhysicalAsset = PhysicalAsset {
   procurement: none,
 }
 
-// printer-02 was physically received and observed on the operator LAN on 2026-09-04. Its operator
-// label establishes the durable individuation; serial 0300CA660400324 corroborates that binding.
 data printer_02_asset: PhysicalAsset = PhysicalAsset {
   identity: printer_02,
   catalog: DeclarationRef {
@@ -173,15 +150,6 @@ data printer_02_asset: PhysicalAsset = PhysicalAsset {
   procurement: none,
 }
 
-// THE AMS LITE IS ITS OWN ASSET, WITH ITS OWN SERIAL, AND IT IS NOT A PRINTER. It ships separately,
-// carries a separate serial the operator read off it, and gunbc.design_argument::single_authority already made it a
-// separate extdeps subject because its feed-path exclusions are not the machine's print grades. The
-// same split holds for the physical row: folding it into printer_01_asset would give one identity to
-// two objects that can be separated, replaced, or moved to printer-02 independently.
-//
-// It is deliberately absent from owned_printer_inventory. That roster is joined by
-// admit_printer_asset, whose catalog check admits only the A1 mini module, so an AMS row there would
-// be refused -- correctly, and for the right reason.
 data ams_01_asset: PhysicalAsset = PhysicalAsset {
   identity: ams_01,
   catalog: DeclarationRef {
@@ -230,17 +198,7 @@ data fleet_host_spatial_facts: List<HostSpatialFacts> = [
   },
 ]
 
-// FleetOnce wifi-first-relay-standing human burden row is intentionally absent here —
-// std.human_intervention authority is gunbc#7950; this module imports it and authors the burden
-// row when that PR merges, not as a fourth fork of the carrier.
 data srv1_measured_wireless_note: String = "srv1 fleet controller measured WirelessAdapterAbsent: docker0 enP3p3s0f0 enP3p3s0f1 enP3p5s0 enx62a53617b395 lo tailscale0 veth*, no nmcli wireless interface — so no current fleet host can associate with a DGX OOBE hotspot without a dedicated relay."
-
-// srv3/srv4 Dynatron W1 installation, previously carried as a prose note stating it was "not yet
-// modeled as a separate PhysicalAsset row". It is now exactly that: two cooler assets citing the
-// vendor catalog declaration, bound to their hosts through HostContainsComponent — the same
-// containment arm every other host component uses. product.cooling_qualification consumes these
-// rows to reach a catalog verdict, and gunbc.bmc.bmc_fan_converge requires that verdict before any
-// host may claim a thermally qualified fan configuration.
 
 data srv3_cooler_asset: PhysicalAsset = PhysicalAsset {
   identity: cooler_01,
@@ -269,26 +227,6 @@ data installed_cooler_containments: List<PhysicalContainment> = [
   HostContainsComponent { host: operator_host_srv4, component: cooler_02 },
 ]
 
-// ---- GPU BOARDS (gunbc.plans.gpu_card_host_program (deleted 2026-11-08) row N6b, card residence, in its first form: a card
-// as an asset with its board catalog row and serial, contained in its host). The slot each card sits in is
-// row N6a's extension of PhysicalContainment and is not carried yet, so the slot facts read so far stay in
-// the annotation beside the row they belong to.
-
-// srv1's RTX PRO 6000 Blackwell Workstation Edition. Read on srv1 2026-10-30 (nvidia-smi: name, serial
-// 1792726101367, 97887 MiB, power limit 600 W, VBIOS 98.02.81.00.07, PCI 0005:01:00.0); IT NO LONGER SAT
-// THERE: on 2026-11-07 that address read the Max-Q below (gpu_board_04), and the operator then stated the
-// Workstation card was installed beside it with no power cable, so it did not enumerate and its slot was
-// unread. THAT IS SUPERSEDED -- on 2026-11-08 the card enumerates on srv1 as GPU1, UUID
-// GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750, PCI 0004:01:00.0, serial 1792726101367 (matching this asset),
-// VBIOS 98.02.81.00.07, 97887 MiB, ECC off, power range 150..600 W with a default limit of 600 W and a
-// limit of 300 W in force; nvidia-smi draws 275.9 W on it under serving load, so its power cable is
-// connected. The typed reading is gunbc.fleet.gpu_device_observation's gpu_board_01 row; the cap that put
-// 300 W on a 600 W default card is gunbc.fleet.gpu_power_cap_boot_state. The operator's
-// purchase is PNY VCNRTXPRO6000B-PB, PNY's SKU of this NVIDIA board. THE SLOT RUNS IT AT PCIe 4.0: the card
-// advertises 32 GT/s x16 (PCIe 5.0), its upstream port 0004:00:01.0 is an Ampere Altra root port (rev 04)
-// whose LnkCap and LnkSta both read 16 GT/s x16 (lspci -vv, 2026-11-08), so the link runs PCIe 4.0 x16 on
-// this host. WHICH PHYSICAL SLOT IT SITS IN IS STILL UNREAD: no software reading names a slot label, and the
-// 2026-10-30 address is not one.
 data gpu_board_01_asset: PhysicalAsset = PhysicalAsset {
   identity: gpu_board_01,
   catalog: DeclarationRef {
@@ -300,19 +238,6 @@ data gpu_board_01_asset: PhysicalAsset = PhysicalAsset {
   procurement: none,
 }
 
-// The operator's two Radeon AI PRO R9700 cards (2026-10-30): Gigabyte's AI TOP 32G board
-// (extdeps.gpu.gigabyte), carrying AMD's GPU. Their serials and board revision are unread. The operator's purchase
-// listing (2026-11-12) names MPN GV-R9700AI TOP-32GD and UPC 889523052266, condition "Used" -- the MPN is the one
-// gigabyte_r9700_ai_top_32g_board_facts carries. No procurement receipt is recorded, so procurement stays none.
-//
-// BOTH ARE IN host-6ce85c (h11-a16) SINCE 2026-11-12, replacing that host's A16s (operator 2026-11-12: "I have 2x
-// of these installed"; the A16 "was not working well"). The plan's decision D3 ("will probably go in a new host",
-// 2026-10-30) is superseded. ONLY ONE ENUMERATES: the 2026-11-12 reading finds a single 1002:7551 function, at
-// 0000:83:00.0. Neither serial is recorded and the device exposes none through sysfs, so the two rows are told
-// apart by that reading: gpu_board_02 is DEFINED as the R9700 that enumerates at 0000:83:00.0 and gpu_board_03 as
-// the installed one that does not; a later serial read binds physical_serial to these definitions. The device
-// readings are gunbc.fleet.gpu_device_observation's two host-6ce85c rows (02: VBIOS 113-R9700AT-F50, behind root
-// port 0000:80:01.1, which runs the link at PCIe 3.0 x16; 03: GpuDeviceNotEnumerated).
 data gpu_board_02_asset: PhysicalAsset = PhysicalAsset {
   identity: gpu_board_02,
   catalog: DeclarationRef {
@@ -335,19 +260,6 @@ data gpu_board_03_asset: PhysicalAsset = PhysicalAsset {
   procurement: none,
 }
 
-// srv1's RTX PRO 6000 Blackwell Max-Q Workstation Edition, re-read on srv1 2026-11-08 (nvidia-smi: name
-// "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition", UUID GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3,
-// serial 1793526019879, 97887 MiB, VBIOS 98.02.6A.00.03, ECC off, limit 300 W with a default limit of 300 W
-// and a 250..325 W range, driver 580.178.04, kernel 7.0.0-42-generic). Its device binding -- UUID, PCI
-// function, power-limit range -- is the typed reading in gunbc.fleet.gpu_device_observation, not restated
-// here. It read 0005:01:00.0 on 2026-11-07 and 0001:01:00.0 on 2026-11-08; its upstream port then reads
-// 0001:00:01.0, an Ampere Altra root port (rev 04) whose LnkCap and LnkSta both read 16 GT/s x16, while the
-// endpoint itself advertises 32 GT/s x16, so the link runs PCIe 4.0 x16. The address change is a
-// re-enumeration of the domains, NOT a read move: whether the card was physically moved between 2026-11-07
-// and 2026-11-08 is unread, so its slot stays unread (the 2026-11-07 "installed by the operator in the slot
-// the Workstation card left" statement is the operator's account of the seating, not a read). Not the rented
-// Vast Max-Q of gunbc.plans.gpu_card_host_program (deleted 2026-11-08)
-// (that census row stays OutsideBound): this one is owned. Its procurement is unrecorded.
 data gpu_board_04_asset: PhysicalAsset = PhysicalAsset {
   identity: gpu_board_04,
   catalog: DeclarationRef {
@@ -359,11 +271,6 @@ data gpu_board_04_asset: PhysicalAsset = PhysicalAsset {
   procurement: none,
 }
 
-// srv4's two RTX 2000 Ada Generation cards, read on srv4 2026-11-07 15:35Z by the fleet survey
-// (jolly-moth-61; nvidia-smi over ssh from srv1): serial 1423925043073 at 00000000:01:00.0 (VBIOS
-// 95.07.4D.00.05) and serial 1794724026635 at 00000004:01:00.0 (VBIOS 95.07.47.00.19), each power limit
-// 40 W, min 30 W, max 70 W, default 70 W (typed in gunbc.fleet.gpu_device_observation). This discharges the census row's unconfirmed host for these two
-// cards (gpu_card_host_program decision D0, for this row). Procurement unrecorded.
 data gpu_board_05_asset: PhysicalAsset = PhysicalAsset {
   identity: gpu_board_05,
   catalog: DeclarationRef {
@@ -386,67 +293,6 @@ data gpu_board_06_asset: PhysicalAsset = PhysicalAsset {
   procurement: none,
 }
 
-// srv14/butch's four NVIDIA A2 cards, read on butch 2026-11-10 by the session over ssh (nvidia-smi,
-// driver 595.91.07; all four report name "NVIDIA A2", 15356 MiB, power limit 35 W with min 35 / max 60 /
-// default 60 W, current cap 35 W). The board model is cited to extdeps.gpu.nvidia_a2; the per-card
-// binding (UUID, PCI function, power-limit range) is a typed row in gunbc.fleet.gpu_device_observation and is
-// NOT restated here. The cards were physically removed from butch on 2026-11-17 to be sold, so their four rows
-// left the current-state list -- but they were not deleted and not demoted into this comment: a dated reading
-// is a receipt and receipts keep a typed carrier (gunbc.design_argument::source_annotations -- "Nothing may
-// depend on a comment for correctness", an annotation "must not restate what the declaration says", and "the
-// project reserves the right to delete any comment at any time"). They are held, field for field, in
-// #gunbc.fleet.gpu_device_observation::retired_gpu_device_observations, which no current-state consumer folds;
-// the claim witness_the_retired_butch_a2_readings_survive_typed_in_no_current_state_list is what keeps that
-// list intact. The settable range (35 floor, 60 default, 60 ceiling) is ALSO carried independently of these
-// cards in extdeps.gpu.nvidia_a2, kept distinct from the product page's 40-60 W TDP envelope, so a future A2
-// read has a product-side floor to check itself against even after these cards are gone. Physical slot
-// (dmidecode -t 9 designation whose bus address is the card's upstream
-// Altra root port): gpu-board-07 in PCIE5, gpu-board-08 in PCIE4, gpu-board-09 in PCIE7, gpu-board-10 in
-// PCIE6. These four slots are exactly product.printed_chassis.card_installation a2_altra_installation's
-// "A2 row on the ALTRAD8UD" (PCIE4/5/6/7) -- that installation names the slots the duct is designed for
-// but carries no host; the host binding is the HostContainsComponent row below. HostContainsComponent has
-// no slot field, so the card<->slot association lives only across the two models (this asset + the duct
-// installation), joined by host = operator_host_srv14; the gap is stated, not papered over. SINCE 2026-11-17
-// THAT JOIN IS VACUOUS: the joining HostContainsComponent row is gone with the cards, so those four slots on
-// butch are EMPTY and nothing in the model binds a card to them. The installation and duct records themselves
-// STAND -- a2_altra_installation is a product/thermal record of what those slots accept (its consumers are
-// product.printed_chassis.group_cooling_plan and group_duct, which compute slot geometry and never read a
-// host's population), and duct_a2_row_altra_d is a physical asset the operator still holds; they describe a
-// capacity, not a claim that butch is populated. Procurement
-// unrecorded (operator-owned cards already seated at install, 2026-10-30).
-//
-// 2026-11-17: THE FOUR A2s LEFT srv14 (butch) AND ARE BEING SOLD. Operator report, 2026-11-17: ALL FOUR
-// NVIDIA A2 cards have been physically removed from butch and will be sold; butch is CI only, no serving.
-// The operator's session read the same standing at 2026-11-16T22:36Z: strata-pool@a/@b inactive,
-// a2-power-cap.service FAILED, no NVIDIA driver loaded. The four HostContainsComponent rows that put
-// gpu_board_07..10 in operator_host_srv14 are therefore GONE from installed_gpu_board_containments below,
-// and gpu_board_07_asset..gpu_board_10_asset KEEP their identity rows: the cards still exist, so
-// gunbc.fleet.fleet_asset_identity keeps them — a card moves between hosts, and where it sits is only ever
-// a containment row here (fleet_asset_identity's own rule, fleet_asset_identity.dag:35-36).
-//
-// WHERE THE REMOVAL IS RECORDED. Two carriers, and only one of them is prose. The machine-readable half is the
-// typed row below, butch_a2s_removed_pending_sale: a DissolutionCondition is what this corpus already uses to
-// record a dated, operator-cited state that awaits a human act, and it is a typed carrier rather than a comment,
-// which is what gunbc.design_argument::source_annotations demands of a receipt. The physical fact itself is
-// carried by the model's own mechanism: the inventory's home for a card that is owned but not in a host is the
-// ABSENCE of its containment row, stated at the list below ("Only installed cards are contained; an owned card
-// with no row here is in inventory, not in a host"), and deleting those four rows is itself machine-visible.
-// What is left in prose is only irreducible rationale -- why the construction has this shape -- which is what an
-// annotation is permitted to hold.
-//
-// THE HOLE THAT REMAINS, stated rather than papered over. There is no disposal STANDING to set on these boards:
-// PhysicalAsset is { identity, catalog, physical_serial, procurement } and has no condition, standing, or
-// disposition field, and product.inventory's lot-keyed InventoryEvent (QuantitySold / QuantityDisposed /
-// QuantityRemoved) cannot carry them -- each is recorded `procurement: none`, so naming a lot would attribute
-// the sale to a purchase nobody observed, the same refusal gunbc.spark.dgx_procurement makes when it keeps sold
-// DGX sparks as typed DgxSparkDisposedUnit rows with an OperatorAllocation citing the operator decision instead
-// of faking an inventory QuantitySold. PROPOSED HOME for a reviewer or a later dispatch to rule on, NOT adopted
-// here because the brief for this change says to propose rather than invent: a typed asset-disposition row in
-// THIS module keyed by PhysicalAssetIdentity, mirroring DgxSparkDisposedUnit's shape (asset, former host,
-// disposition RemovedFromHost / PendingSale / Sold, dated operator citation). A new standing needs a ruling and
-// a consumer before it can be trusted to stay honest (gunbc.design_argument::consumption). Until it is ruled on,
-// the four boards sit as owned identities with no containment edge, which is what the model reads, correctly, as
-// held and unseated -- and the pending-sale state is carried by the typed row below, not by this comment.
 data butch_a2s_removed_pending_sale: DissolutionCondition = unbound_dissolution(
   description: "The four NVIDIA A2 boards gpu_board_07, gpu_board_08, gpu_board_09 and gpu_board_10 were physically removed from butch (operator_host_srv14) on 2026-11-17 and are pending sale, per the operator's report of 2026-11-17 ('ALL FOUR NVIDIA A2 cards have been physically removed from butch and will be sold; butch is CI only, no serving'), corroborated by the operator's session read at 2026-11-16T22:36Z (strata-pool@a/@b inactive, a2-power-cap.service FAILED, no NVIDIA driver loaded). They remain owned assets of the operator with no containment edge in any host, and their last seated readings are held typed in gunbc.fleet.gpu_device_observation::retired_gpu_device_observations. DISSOLVES -- i.e. these four asset rows and their identities in gunbc.fleet.fleet_asset_identity leave the fleet -- only on the completed sale of the cards, which is an operator-owned act to be witnessed; until it is, they are inventory, not hardware in a box, and neither their absence from installed_gpu_board_containments nor their presence in gpu_board_assets may be 'tidied up' by deleting the other." as NonEmptyStr
 )
@@ -495,20 +341,6 @@ data gpu_board_10_asset: PhysicalAsset = PhysicalAsset {
   procurement: none,
 }
 
-// ken (host-e2d4b7), three NVIDIA GPU functions read ON THE CARDS 2026-11-18 (artifacts/host-
-// observations/ken-gpu-read-2026-11-18/gpu_identity_query.txt: bus id, GPU UUID and serial per function;
-// SHA256SUMS in that directory). WHAT THE READ DOES NOT ESTABLISH, stated rather than glossed: the read
-// covers identity -- serial, UUID, bus function -- while the MODEL of each card is still the operator's
-// report -- and on a read that now corroborates it: with domain-prefixed sysfs paths each of the three
-// functions reads vendor=0x10de device=0x1e37 class=0x030200 (unit_read2.txt in the receipt directory), and
-// 1e37 is the pci_device_id of the catalog row these assets bind to. An earlier attempt in the same session
-// used un-prefixed paths and failed; both attempts are in the receipts. What is still the report's alone is
-// the MODEL NAME: no read of a board label or product name was taken. The operator reported TWO Tesla T10 in
-// this box (gunbc.machine_intake.
-// supermicro_h11ssl_unit3_intake_observation::supermicro_h11ssl_unit3_gpu_report), while the unit enumerates
-// THREE driver-visible NVIDIA functions whose power ranges are identical to one another. The register row
-// gunbc.integration_concern::h11ssl_unit3_three_gpu_functions_against_two_reported_cards carries the
-// count discrepancy. Procurement unrecorded.
 data gpu_board_11_asset: PhysicalAsset = PhysicalAsset {
   identity: gpu_board_11,
   catalog: DeclarationRef {
@@ -542,22 +374,6 @@ data gpu_board_13_asset: PhysicalAsset = PhysicalAsset {
   procurement: none,
 }
 
-// john (host-ba61f9), three NVIDIA GPU functions read ON THE CARDS 2026-11-28 (artifacts/host-observations/
-// john-gpu-power-2026-11-28/: gpu_identity_power_query.csv for name, UUID, serial and bus function,
-// gpu_pci_device_id_query.csv for the PCI device ids; SHA256SUMS pins both). Each catalog binding below stands on
-// the read device id AND the driver's own name agreeing with the bound row: 0x1db1 "Tesla V100-SXM2-16GB" is
-// extdeps.gpu.nvidia_v100's SXM2 16 GB row, 0x15f8 "Tesla P100-PCIE-16GB" is extdeps.gpu.nvidia_p100's PCIe 16 GB
-// row. The V100 is an SXM2 module the operator runs in a PCIe slot as a blower card; how it is carried is not read.
-//
-// gpu_board_16 (0x1df0, "Tesla PG500-216") HAS NO ASSET ROW HERE, AND THAT IS DELIBERATE. PhysicalAsset binds a
-// board catalog row, and none exists for this board: NVIDIA's driver appendix names device 1df0 "Tesla PG500-216"
-// (extdeps.nvidia.linux_driver_supported_chips) and pci.ids names it "GV100GL [Tesla PG500-216]", and neither
-// states its memory or board power -- the two figures a GpuBoardCatalogFacts row must carry. Binding it to the
-// SXM2 32 GB row (device 1db5) would assert a different board; authoring a row from the card's own 32768 MiB
-// report would put an observation inside an upstream module. So the board has its identity, its containment and
-// its device row (which is everything the cap derivation reads) and no catalog binding. TRIGGER: an NVIDIA or
-// OEM document stating the PG500-216's memory and board power is read, a row is authored in
-// extdeps.gpu.nvidia_v100, and gpu_board_16_asset is added binding it.
 data gpu_board_14_asset: PhysicalAsset = PhysicalAsset {
   identity: gpu_board_14,
   catalog: DeclarationRef {
@@ -582,37 +398,22 @@ data gpu_board_15_asset: PhysicalAsset = PhysicalAsset {
 
 data gpu_board_assets: List<PhysicalAsset> = [gpu_board_01_asset, gpu_board_02_asset, gpu_board_03_asset, gpu_board_04_asset, gpu_board_05_asset, gpu_board_06_asset, gpu_board_07_asset, gpu_board_08_asset, gpu_board_09_asset, gpu_board_10_asset, gpu_board_11_asset, gpu_board_12_asset, gpu_board_13_asset, gpu_board_14_asset, gpu_board_15_asset]
 
-// Only installed cards are contained; an owned card with no row here is in inventory, not in a host.
 data installed_gpu_board_containments: List<PhysicalContainment> = [
   HostContainsComponent { host: operator_host_srv1, component: gpu_board_01 },
   HostContainsComponent { host: operator_host_srv1, component: gpu_board_04 },
   HostContainsComponent { host: operator_host_srv4, component: gpu_board_05 },
   HostContainsComponent { host: operator_host_srv4, component: gpu_board_06 },
-  // gpu_board_07..10 (butch's four NVIDIA A2s) had rows here naming operator_host_srv14. They were taken
-  // out of butch physically on 2026-11-17 and are to be sold, per the operator report of 2026-11-17; the
-  // operator's session read corroborated the standing at 2026-11-16T22:36Z (no NVIDIA driver loaded,
-  // a2-power-cap.service FAILED, strata-pool@a/@b inactive). Their identity rows stay in
-  // gunbc.fleet.fleet_asset_identity and their asset rows above -- the cards still exist, they are simply
-  // no longer contained in any host. The dated record is above gpu_board_07_asset.
   HostContainsComponent { host: operator_host_6ce85c, component: gpu_board_02 },
   HostContainsComponent { host: operator_host_6ce85c, component: gpu_board_03 },
-  // ken's three cards, read on the cards 2026-11-18 as above. The residence is what the read establishes:
-  // three driver-enumerated functions inside one host. No physical slot is claimed for any of them.
   HostContainsComponent { host: operator_host_e2d4b7, component: gpu_board_11 },
   HostContainsComponent { host: operator_host_e2d4b7, component: gpu_board_12 },
   HostContainsComponent { host: operator_host_e2d4b7, component: gpu_board_13 },
-  // john's three cards, read on the cards 2026-11-28 as above: three driver-enumerated functions inside one host.
-  // No physical slot is claimed for any of them.
   HostContainsComponent { host: operator_host_ba61f9, component: gpu_board_14 },
   HostContainsComponent { host: operator_host_ba61f9, component: gpu_board_15 },
   HostContainsComponent { host: operator_host_ba61f9, component: gpu_board_16 },
 ]
 
 
-// srv1/srv2 carry no cooler asset row: their installed cooling is UNOBSERVED — not absent, and
-// not assumed compatible. installed_cooling_verdict_for_host reaches InstalledCoolingUnobserved
-// for them, which admits fan observation and refuses thermal qualification, so the coverage
-// obligation stays loud instead of defaulting to a pass.
 data installed_cooling_realizations: List<InstalledCoolingRealization> = [
   InstalledCoolingRealization {
     host: operator_host_srv3,
@@ -632,8 +433,6 @@ data installed_cooling_realizations: List<InstalledCoolingRealization> = [
 
 data rack_01_catalog_units: RackUnit = navepoint_18u_open_frame_catalog.rack_units
 
-// measure_add<Q, S> admits only operands of the SAME quantity and scale, so this sum is
-// dimensionally checked by construction — a Millimeter or a bare count cannot enter it.
 fn fleet_nominal_rackmount_arithmetic_holds() -> Bool {
   let declared = measure_add(
     a: measure_add(
@@ -651,74 +450,10 @@ fn fleet_nominal_rackmount_arithmetic_holds() -> Bool {
     ),
     b: eaton_tripp_lite_rs_1215_family_catalog.rack_units,
   )
-  // Structural '==' on RackUnit = Measure<Length, RackUnitHeight, Nat>. The rule judges the arguments
-  // written at that use (v1.compiler.infer::equality_argument_by_target) and admits them for the reason the
-  // emitted derive covers them: Length and RackUnitHeight are unit-variant markers, which the emitter gives
-  // the full derive roster (v1.compiler.infer::is_unit_variant_phantom_argument), and Nat is a by-target
-  // scalar. The measure_count stopgap (gunbc#15175 interim, #16045) is gone; the discriminating controls are
-  // test.claim.self_host_equality_admission_witness.
   declared == nominal_rackmount_units_declared
     && rack_01_catalog_units == navepoint_18u_open_frame_catalog.rack_units
 }
 
-// ---------------------------------------------------------------------------
-// INSTALLED DIMM AND PROCESSOR BILLS OF MATERIALS: what is expected, what has
-// actually been observed, and the refusal between them.
-//
-// The expectations below are the operator's stated belief about each host's
-// population, and they are NO LONGER UNIFORM: srv1, srv3 and srv4 expect the
-// eight-stick Samsung population cited in extdeps.memory.samsung, while srv2
-// alone still expects the SK Hynix part, because its 64 GiB install failed
-// memory training and was reverted. They are authored as expectations and
-// nothing else: no PhysicalAsset row binds an installed DIMM here, because
-// binding an asset would assert that somebody read a part number off a slot,
-// and for the per-slot grain nobody has.
-//
-// THIS BLOCK PREVIOUSLY DESCRIBED A UNIFORM HYNIX EXPECTATION REFUTED ON srv3
-// BY A 7+1 MIXED POPULATION. That was true of the 2026-07-16 reads and is now
-// history: the 2026-08-22 upgrade replaced srv3's mixed population outright.
-// The description is corrected rather than kept beside the new rows, because
-// prose that contradicts the rows under it is what the next reader believes.
-//
-// The rows are still never edited to match an observation. An expectation
-// rewritten to fit what was seen records nothing and makes a divergence
-// invisible; when the fleet moved, the expectations moved because the OPERATOR
-// changed what is expected, not because the observation disagreed.
-// ---------------------------------------------------------------------------
-
-// TWO SRV1 ROWS HAD TO BE EDITED TO MOVE ONE FACT, AND THAT IS A REPORTED DEFECT RATHER THAN A
-// REPAIRED ONE (2026-08-22). This list and the inline expectations inside fleet_dimm_verdicts
-// below are byte-identical copies of the same four expectations, and no PRODUCTION consumer reads
-// this list -- the live reconcile reads the inline copies. So the copies drift independently, and
-// the 2026-08-22 srv1 upgrade was landed against the verdict copies while this one kept naming the
-// Hynix part. Review caught it; the closure compile could not, because a stale-but-well-typed
-// catalog reference is a data disagreement rather than a type error.
-//
-// A DRIFT WITNESS CANNOT BE WRITTEN AGAINST THE VERDICTS, and that is the strongest argument for
-// fixing this by construction. The obvious cheap guard -- assert each row here equals the inline
-// copy -- has nothing to compare against: dimm_reconcile_verdict CONSUMES its expectation, and
-// DimmReconcileVerdict retains only host, counts and discrepancies, so the inline expectation is
-// not recoverable from fleet_dimm_verdicts by any reader. Validation is not merely weaker than
-// construction here; it is unavailable.
-//
-// NOT DISSOLVED HERE, DELIBERATELY. The construction fix is to derive the verdicts FROM this list
-// so srv1 has one row and the drift has no representation (gunbc.design_argument::fail_closed). That is the right change
-// and it is not this one: the module uses no map or pipeline idiom anywhere, so deriving would
-// mean introducing one on judgement, and an unconsumed declaration in this corpus may still be
-// read by a lens over the Node tree, which a name grep cannot rule out.
-//
-// AND A THIRD OBSTACLE, WHICH IS THE ONE THAT ACTUALLY DECIDES THE SHAPE: deriving the verdicts
-// means joining each expectation to its observation BY HOST, so the join needs an arm for a host
-// with no matching observation -- and the two candidate arms already in DimmReconcileVerdict are
-// both wrong for it. DimmObservationAbsent says an observation was sought and the host has none;
-// a lookup that found no row says the join could not be performed. Those have different owners and
-// opposite repairs, and collapsing them is exactly the not-applicable-versus-malformed conflation
-// DESIGN names -- an arm downstream of a lookup that returned Absent is not-applicable and needs
-// its own reason. So the join wants a new typed arm, which is a modeling decision about the
-// product-layer reconcile type and not a mechanical rewrite of this module.
-//
-// Three questions want an answer before the fork is removed, and none is answerable from inside
-// this diff.
 data fleet_dimm_expectations: List<HostDimmExpectation> = [
   HostDimmExpectation { host: operator_host_srv1, catalog: m393a8g40d40_crb0q_catalog, stick_count: 8 },
   HostDimmExpectation { host: operator_host_srv2, catalog: hma82gr7afr4n_vk_catalog, stick_count: 8 },
@@ -746,12 +481,6 @@ data srv4_dimm_observation: HostDimmObservation = DimmPopulationObserved {
   rows: srv4_memory_population.rows,
 }
 
-// EACH HOST'S EXPECTATION IS NAMED because it has more than one consumer. It was previously
-// inline in fleet_dimm_verdicts below, and the witness that reads these same live observations
-// re-authored its own copy -- so when srv1's population moved from Hynix to Samsung, the
-// production row moved and the witness copy did not, and the required floor went red on two
-// claims whose subject had not changed at all. A second authoring of one fact is the defect;
-// naming the row is what removes the place for the copy to live.
 data srv1_dimm_expectation: HostDimmExpectation = HostDimmExpectation { host: operator_host_srv1, catalog: m393a8g40d40_crb0q_catalog, stick_count: 8 }
 
 data srv2_dimm_expectation: HostDimmExpectation = HostDimmExpectation { host: operator_host_srv2, catalog: hma82gr7afr4n_vk_catalog, stick_count: 8 }
@@ -767,12 +496,6 @@ data fleet_dimm_verdicts: List<DimmReconcileVerdict> = [
   dimm_reconcile_verdict(expectation: srv4_dimm_expectation, observation: srv4_dimm_observation),
 ]
 
-// THE PROCESSOR HALF IS UNOBSERVED ON EVERY HOST. gunbc.fleet.fleet_intent's
-// fleet_intent_cpu already cites altra_max_m12830_catalog as the fleet
-// processor, and every other in-tree consumer agrees with it, but that is a
-// modeled intent rather than a per-host reading of what is in the socket. The
-// four rows below say so, and they are what a dmidecode -t processor receipt
-// dissolves.
 data fleet_processor_expectations: List<HostProcessorExpectation> = [
   HostProcessorExpectation { host: operator_host_srv1, catalog: altra_max_m12830_catalog },
   HostProcessorExpectation { host: operator_host_srv2, catalog: altra_max_m12830_catalog },
@@ -808,54 +531,6 @@ data fleet_processor_verdicts: List<ProcessorReconcileVerdict> = [
   ),
 ]
 
-// ---------------------------------------------------------------------------
-// THE 64 GiB DIMM LOT: thirty-two sticks, delivered, part number read.
-//
-// The lot went on the ledger before anybody had read its part number, because
-// the supply commitment was real then and a planner that could not see it would
-// have kept treating the old populations as the fleet's memory ceiling. THE READ
-// OBLIGATION IS NOW DISCHARGED: the sticks arrived, the label was read, and the
-// cited catalog row exists, so the catalog identity is CatalogRowExact naming
-// extdeps.memory.samsung m393a8g40d40_crb0q_catalog. What the lot still does NOT
-// claim is anything nobody has established: the landed cost is LandedCostUnsettled
-// because the lot has not settled, and the receipt is ReceiptHeldPrivately per the
-// operator's 2026-08-19 ruling that purchase provenance and money are private-tree
-// facts. No price and no order identity appear here, and after the landed-cost
-// split in product.inventory there is no field for either to hide in.
-//
-// CatalogRowExact MEANS 'CITED', NOT 'RESOLVED' -- see product.inventory
-// catalog_ref_resolution_is_unchecked_note. The DeclarationRef below was checked
-// against the tree by hand when it was authored; nothing in the substrate checks
-// it, and that stays true until feature:cited-symbol-resolution lands.
-//
-// THE LEDGER RECORDS RECEIPT AND STOPS THERE, AND THE REMAINING GAP IS DECLARED
-// RATHER THAN GUESSED. All thirty-two sticks arrived, so LotReceived is authored:
-// modeling delivered hardware as AwaitingReceipt was a known-false state, and a
-// known-false state does not become acceptable by being annotated. What is NOT
-// yet recorded is qualification and installation -- eight sticks in each of srv1,
-// srv3 and srv4, and srv2's eight installed, failed and removed -- so the balance
-// reports thirty-two received and unqualified, which is conservative and true:
-// no stick carries a recorded qualification event, whatever three hosts are
-// currently doing with them.
-//
-// THOSE EVENTS ARE NOT AUTHORED HERE, for two reasons that are obligations and
-// not preferences. QuantityInstalled requires a PhysicalAssetIdentity per stick;
-// the Redfish reads observed eight distinct serials per host but this session did
-// not record them, so authoring the event would mean minting identities for
-// physical objects whose real identifiers exist and were not captured -- inventing
-// what could have been read (gunbc.design_argument::fail_closed). And srv2's eight sticks have no
-// established disposition: a host that fails training does not make its modules
-// defective, so whether they are available spare or quarantined-for-srv2 is an
-// operator judgment about parts nobody has retested, not something to infer from
-// the host's failure. QuantityQualified's split depends on that same answer.
-//
-// DISSOLVE-ON: one Redfish read per upgraded host capturing per-DIMM SerialNumber,
-// plus an operator disposition for srv2's eight. Until then the per-host figures
-// stay an INTENT below, which is what they still are -- the intent was met for
-// three hosts and not the fourth, and the ledger says so by being silent rather
-// than by asserting a reservation nobody can back.
-// ---------------------------------------------------------------------------
-
 data fleet_lot_allocation_seed: InventoryLotAllocator = inventory_lot_allocator_initial()
 
 data dimm_lot_64gib_32x_identity: InventoryLotIdentity = mint_inventory_lot_identity(alloc: fleet_lot_allocation_seed).id
@@ -882,11 +557,6 @@ data dimm_lot_64gib_32x_ledger: List<InventoryEvent> = [
   LotReceived { lot: dimm_lot_64gib_32x_identity, quantity: 32 },
 ]
 
-// The intended destination of the lot, one row per host. This is an INTENT and
-// says so in its name: it commits nothing in the ledger, holds no stock, and
-// is not consulted by any balance. It exists so the eight-per-host plan is a
-// typed fact rather than prose, and it is discharged - not restated - by the
-// QuantityReserved events that follow receipt and qualification.
 type FleetLotAllocationIntent {
   lot: InventoryLotIdentity
   host: HostIdentity
@@ -911,21 +581,10 @@ fn intended_allocation_total(rows: List<FleetLotAllocationIntent>) -> Nat {
   }
 }
 
-// The intent may not promise more sticks than the lot holds. This is a check
-// rather than a construction wall, and the honest reason is that the lot and
-// the intent rows are separately authored data with no shared constructor to
-// seal; the ledger's own over-reservation refusal is the structural wall, and
-// it takes effect the moment these intents become reservations.
 fn dimm_lot_intent_fits_the_lot() -> Bool {
   intended_allocation_total(rows: dimm_lot_64gib_32x_intended_allocation)
     <= dimm_lot_64gib_32x.quantity_acquired
 }
-
-// Procurement grain is independent of LAN arrival grain. One vendor receipt
-// cannot establish another acquisition's SKU or a serial-to-host binding.
-// Receipt facts and capability gaps are carried by gunbc.recurring_failure_mode
-// inventory_history_has_no_dated_evidence, inventory_order_cancellation_is_unrepresentable
-// and inventory_receipt_cannot_identify_assets.
 
 data dgx_spark_micro_center_lot_identity: InventoryLotIdentity = mint_inventory_lot_identity(alloc: fleet_lot_allocator_after_dimm_lot).id
 
@@ -936,7 +595,6 @@ data dgx_spark_ebay_pair_lot_identity: InventoryLotIdentity = mint_inventory_lot
 data fleet_lot_allocator_after_dgx_spark_ebay: InventoryLotAllocator = mint_inventory_lot_identity(alloc: fleet_lot_allocator_after_dgx_spark_micro_center).alloc
 
 
-// An exact catalog citation is scoped to its evidenced acquisition.
 data dgx_spark_micro_center_catalog_reference: DeclarationRef = DeclarationRef {
   module_path: "extdeps.systems.nvidia",
   decl_name: "nvidia_dgx_spark_4tb_catalog",
@@ -974,8 +632,6 @@ data dgx_spark_ebay_pair_lot_ledger: List<InventoryEvent> = [
   LotReceived { lot: dgx_spark_ebay_pair_lot_identity, quantity: dgx_spark_ebay_pair_lot.quantity_acquired },
 ]
 
-// Inventory labels are allocated in the order the six serials were relayed from
-// the receipt. They do not claim host-slot order. The receipt identity stays private.
 fn dgx_spark_micro_center_asset(identity: PhysicalAssetIdentity, serial: NonEmptyStr) -> PhysicalAsset {
   PhysicalAsset {
     identity: identity,
@@ -999,9 +655,6 @@ data dgx_spark_procurement_ledgers: List<InventoryLotEvidence> = [
   InventoryLotEvidence { lot: dgx_spark_ebay_pair_lot, events: dgx_spark_ebay_pair_lot_ledger },
 ]
 
-// THE EIGHT DGX SPARK ASSETS PROCURED AND RECEIVED, not the units held today: four were sold on 2026-10-07,
-// recorded as typed dispositions at gunbc.spark.dgx_procurement dgx_spark_disposed_units. Which four serials
-// they were is not observed (these labels do not claim host-slot order), so no sale is booked against a lot.
 data dgx_spark_asset_identities: List<PhysicalAssetIdentity> = [
   dgx_spark_01, dgx_spark_02, dgx_spark_03, dgx_spark_04,
   dgx_spark_05, dgx_spark_06, dgx_spark_07, dgx_spark_08,

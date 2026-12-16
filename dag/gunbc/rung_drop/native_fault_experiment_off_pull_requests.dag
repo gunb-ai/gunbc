@@ -5,19 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-// DECLARED 2026-10-06, operator-approved (CI short-term relief, docs/plans/ci-end-to-end-accounting.md (deleted 2026-11-08)).
-// The emit-build lane's two instruments (//gunbc/instruments:self-host and :v2-native-cli) each run
-// the native fault-and-restoration rebuild (emitted_closure_compile_host build_with_discriminating_red,
-// called from native_lane_runner): one injected type error, cargo required to fail alone on a
-// diagnostic naming it, bytes restored, a second cargo run. On pull_request events the workflow now
-// passes GUNBC_NATIVE_FAULT_EXPERIMENT=skip_pull_request (gunbc.emitted_subject_build_gate), and the
-// runner states the skip in the run log. Every other event passes `run`, including merge_group, push
-// to main, workflow_dispatch and schedule. The remaining controls still run on pull requests: the
-// emit, the build, the census pair, the door, the refusal and filesystem controls.
-//
-// THE TRIGGER IS THE CAPABILITY, NOT THE ARTIFACT. Re-enabling the step on pull requests retires
-// nothing by itself; what restores the rung is the experiment running exactly when it can matter.
-
 data native_fault_experiment_off_pull_requests_population: FreeSemigroup<String> = FreeSemigroup { head: "pull_request runs of the emit-build lane of gunbc.witness.compiler_gate_workflow, for //gunbc/instruments:self-host and //gunbc/instruments:v2-native-cli: the fault-and-restoration rebuild is skipped, so a fingerprint alias or replayed cached verdict standing in for a real compile of the emitted crate is caught at merge_group, not per push", tail: [] }
 
 data native_fault_experiment_off_pull_requests: RungDrop = RungDrop {

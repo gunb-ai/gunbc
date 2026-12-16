@@ -19,13 +19,6 @@ import v2.compiler.body_lowering_fold { body_lower_rename_fresh_type_variables }
 import v2.std.node { type_binder_conj_conforms }
 import v2.std.type_binder { binder_conj_names }
 
-// A TYPE APPLICATION AGAINST ITS DECLARATION'S BINDERS (v2.std.type_binder type_application_conformance,
-// consumed by v2.compiler.resolve resolve_type_application). Each specimen is one inline source over the
-// real assembly route; the kinded declaration mirrors std.machine_constraints MachineWidth, whose
-// `<bits: WidthResolution>` is the corpus's use. Controls: a conforming kinded argument, a literal and an
-// unkinded parameter are accepted; a non-conforming argument refuses at the argument; an application whose
-// argument count differs from its declaration's binders refuses -- including one applied to a declaration
-// that binds none.
 data tak_artifact: Artifact = Artifact {
   kind: SourceFile,
   id: ^type_application_kind_artifact,
@@ -72,15 +65,10 @@ fn tak_kind_foreign_variant() -> Outcome<ResolvedTree> { tak_assemble(src: conca
 fn tak_kind_kernel_type() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type UsesInt = Width<Int>\n")) }
 fn tak_unkinded() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type UsesPlain = Plain<Foreign>\n")) }
 fn tak_arity_over() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type TooMany = Plain<Foreign, Alien>\n")) }
-// Parameter names that sort OPPOSITE to their authored order, each with its own kind: a binder Conj is
-// canonicalized by label, so pairing through its stored edges would judge Zk against AKind.
 fn tak_order_authored() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type InOrder = Pair<Zk, Ak>\n")) }
 fn tak_order_swapped() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type Swapped = Pair<Ak, Zk>\n")) }
 fn tak_arity_nongeneric() -> Outcome<ResolvedTree> { tak_assemble(src: concat(tak_prelude(), "type NotGeneric = Other<Foreign>\n")) }
 
-// A kinded parameter whose kind admits Nat literals is ONE declaration with two readings: the type
-// argument at an application and the value a body names (A0-1). RED on main: the body read of `bits` is
-// NoSuchVariable.
 fn tak_body_reads_kinded_parameter() -> Outcome<ResolvedTree> {
   tak_assemble(src: concat(tak_prelude(), "fn width_of<bits: Resolution>() -> Resolution {\n  bits\n}\n"))
 }
@@ -117,10 +105,6 @@ test fn tak_arguments_swapped_against_authored_order_refuse() -> Bool {
   tak_refuses_with(o: tak_order_swapped(), reason: ^resolve_reason_type_argument_kind_not_inhabited)
 }
 
-// An UNKINDED parameter admits types only. The old claim here asserted `Plain<Foreign>` ACCEPTED, which
-// was wrong: Foreign is a variant (a constructor), and an unkinded position has no kind that admits one.
-// It refuses as the category mismatch it is -- the name exists, in the wrong category -- never as an
-// unbound name and never accepted. The control is the same position given a type.
 test fn tak_unkinded_parameter_refuses_a_variant_as_a_category_mismatch() -> Bool {
   tak_refuses_with(o: tak_unkinded(), reason: ^resolve_reason_reference_category_mismatch)
 }
@@ -129,15 +113,10 @@ test fn tak_unkinded_parameter_accepts_a_type() -> Bool {
   tak_accepts(o: tak_assemble(src: concat(tak_prelude(), "type UsesPlainType = Plain<Other>\n")))
 }
 
-// A name with NO candidate at all stays unbound: category mismatch is the answer for a name that exists in
-// another category, not for a name that binds nothing.
 test fn tak_unkinded_parameter_with_an_undeclared_name_reads_unbound() -> Bool {
   tak_refuses_with(o: tak_assemble(src: concat(tak_prelude(), "type UsesMissing = Plain<Nowhere>\n")), reason: ^resolve_reason_unbound_symbol)
 }
 
-// No current kind admits both a type and a variant: only a coproduct kind resolves, and it admits its
-// variants alone. A kind naming a record admits no variant and keeps type eligibility at its position, so
-// a type argument reaches the conformance verdict (kind_unresolved) instead of being excluded by category.
 test fn tak_record_kind_keeps_type_eligibility() -> Bool {
   tak_refuses_with(
     o: tak_assemble(src: concat(tak_prelude(), "type Rec {\n  field: Int\n}\n\ntype Wr<b: Rec>\n\ntype UsesRec = Wr<Other>\n")),
@@ -153,11 +132,6 @@ test fn tak_application_of_a_non_generic_declaration_refuses() -> Bool {
   tak_refuses_with(o: tak_arity_nongeneric(), reason: ^resolve_reason_type_application_arity_mismatch)
 }
 
-// THE VERDICT AT ITS OWN INTERFACE, over supplied binders and a supplied judgment (gunbc.design_argument::single_authority: a
-// witness discriminates at one interface; the specimens above are this boundary's inhabitance claims on
-// the real route). A literal the judgment leaves unjudged is admitted, never refused -- the frontier
-// std.machine_constraints machine_width_literal_roster_frontier declares -- and an arity mismatch is
-// decided before any kind is judged.
 fn tak_atom(id: Symbol) -> Node {
   Node { kind: TypeNode { connective: Atom { identity: id } }, children: [], occurrence_id: OccurrenceSynthetic }
 }
@@ -178,9 +152,6 @@ fn tak_kinded_binders() -> Node {
   tak_set(binders: [tak_binder(name: ^bits, kind: ^Resolution)])
 }
 
-// `<z: ZKind, a: AKind>` with its binder edges STORED IN LABEL ORDER (a, z) -- what content hashing's
-// canonical sequence is -- and the declared order (z, a) minted from the authored list. Built by
-// taking the authored set's order edge and re-sequencing only the binder edges.
 fn tak_pair_binders_label_sorted() -> Node {
   let authored = tak_set(binders: [tak_binder(name: ^z, kind: ^ZKind), tak_binder(name: ^a, kind: ^AKind)])
   let order_edges = fold(authored.children, init: Empty, f: fn(acc, e) {
@@ -193,7 +164,6 @@ fn tak_pair_binders_label_sorted() -> Node {
   Node { kind: TypeNode { connective: Conj }, children: concat([tak_binder(name: ^a, kind: ^AKind), tak_binder(name: ^z, kind: ^ZKind)], order_edges), occurrence_id: OccurrenceSynthetic }
 }
 
-// The supplied judgment: an argument inhabits a kind exactly when it is that kind's one variant.
 fn tak_pair_judge(argument: Node, kind: Node) -> KindInhabitance {
   let expected = if node_same_occurrence(a: kind, b: tak_atom(id: ^ZKind)) { tak_atom(id: ^Zk) } else { tak_atom(id: ^Ak) }
   if node_same_occurrence(a: argument, b: expected) { ArgumentInhabitsKind } else { ArgumentOutsideKind }
@@ -228,14 +198,6 @@ test fn tak_arity_is_decided_before_kind() -> Bool {
   }
 }
 
-// A FUNCTION VALUE'S BINDER SET STAYS ONE FACT ACROSS POSITIONING (the #13038 regression, reverted by
-// #13293). A function value's fresh type variables are minted unpositioned and then renamed to their
-// position (v2.compiler.body_lowering_fold body_lower_rename_fresh_type_variables). Renaming the binder labels
-// while leaving the set's declared-order edge naming the old variables made every lambda and fold step
-// malformed at post-normalize. Supplied at the renamer's interface: an unkinded set over two
-// unpositioned variables, renamed, must still conform and declare the renamed names in authored order.
-// The route through the real assembly is held by v2.test.claim.body_type_annotation_refusal
-// btar_unannotated_fn_literal_is_not_erased and the fold_encoding claims.
 fn tak_unkinded_binder(name: Symbol) -> Edge {
   Edge { label: Authored { name: name }, target: tak_atom(id: name), declaration: NotADeclaration }
 }
@@ -249,15 +211,11 @@ test fn tak_renamed_function_value_binder_set_keeps_its_declared_order() -> Bool
   type_binder_conj_conforms(t: renamed) && (binder_conj_names(conj: renamed) == [^p_y, ^p_ret])
 }
 
-// The unrenamed name is left alone: a set whose binders the map does not name comes back conforming
-// and unchanged in its declared order.
 test fn tak_binder_set_outside_the_rename_map_is_unchanged() -> Bool {
   let kept = body_lower_rename_fresh_type_variables(node: tak_set(binders: [tak_unkinded_binder(name: ^T)]), renames: tak_position_renames(), arrow_body: false)
   type_binder_conj_conforms(t: kept) && (binder_conj_names(conj: kept) == [^T])
 }
 
-// A kinded type parameter and a value parameter of ONE arrow sharing a spelling share one index key, so
-// the later insert would overwrite the earlier declaration. It refuses, located at the type-parameter set.
 test fn tak_kinded_type_param_sharing_a_value_parameter_spelling_refuses() -> Bool {
   tak_refuses_with(
     o: tak_assemble(src: concat(tak_prelude(), "fn clash<bits: Resolution>(bits: Int) -> Int {\n  bits\n}\n")),

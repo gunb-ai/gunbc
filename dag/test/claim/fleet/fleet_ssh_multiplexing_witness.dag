@@ -28,11 +28,6 @@ import test.claim.typed_remote_file_write_fleet_ssh_fixture {
   fixture_multiplex_directory_path,
 }
 
-// KEY-SESSION LEGS SHARE ONE AUTHENTICATED CONNECTION PER (CONTEXT, TARGET), the route's answer to
-// srv1 run 38767890891 (two of five slot legs reset at kex past sshd MaxStartups). Every fleet key
-// leg, the runner-host-file converge legs included (gunbc.fleet.fleet_bootstrap_principal_session),
-// is shaped by shape_fleet_ssh_exec, so the claims are on its argv and on the job teardown.
-
 data base_key: NonEmptyStr = "AAAAC3NzaC1lZDI1NTE5AAAAIHERMETICWITNESSFIXTUREKEYMATERIAL0"
 data other_key: NonEmptyStr = "AAAAC3NzaC1lZDI1NTE5AAAAIHERMETICWITNESSFIXTUREKEYMATERIAL1"
 
@@ -75,7 +70,6 @@ fn shaped_line(t0: SshTarget?) -> String {
   }
 }
 
-// The three options are ssh OPTIONS, before the endpoint: after it they would be remote words.
 test fn w_the_fleet_key_leg_multiplexes_over_one_master() -> Bool {
   let t = target(endpoint: "srv1", principal: "ubuntu")
   let line = shaped_line(t0: t)
@@ -86,8 +80,6 @@ test fn w_the_fleet_key_leg_multiplexes_over_one_master() -> Bool {
     && contains(line, "-o ControlPersist=60 srv1 -- id -un")
 }
 
-// MASTER REUSE: every leg of one context to one target names the same socket, so the second leg
-// rides the first's master; another endpoint or principal is another master.
 test fn w_legs_to_one_target_reuse_one_socket_and_other_targets_do_not() -> Bool {
   let srv1 = base_path(t: target(endpoint: "srv1", principal: "ubuntu"))
   srv1 != ""
@@ -96,7 +88,6 @@ test fn w_legs_to_one_target_reuse_one_socket_and_other_targets_do_not() -> Bool
     && srv1 != base_path(t: target(endpoint: "srv1", principal: "node"))
 }
 
-// The socket sits in the job-owned directory, never a relative or shared location.
 test fn w_the_socket_lives_in_the_job_owned_directory() -> Bool {
   starts_with(s: base_path(t: target(endpoint: "srv1", principal: "ubuntu")), prefix: concat(fixture_multiplex_directory_path as String, "/"))
 }
@@ -108,8 +99,6 @@ fn differs_from_base(other: FleetSshExecutionContext?) -> Bool {
   a != "" && b != "" && a != b
 }
 
-// REDS: a socket shared across any of these would hand a leg a session authenticated under a trust
-// anchor or key it did not pin; each drops one fact from the digest's discriminating power.
 test fn red_two_attempts_never_share_a_control_socket() -> Bool {
   differs_from_base(other: context_at(attempt_raw: "mux-witness-b", rental: false, content_salt: "", key_material: base_key))
 }
@@ -126,7 +115,6 @@ test fn red_two_credentials_never_share_a_control_socket() -> Bool {
   differs_from_base(other: context_at(attempt_raw: "mux-witness-a", rental: false, content_salt: "", key_material: other_key))
 }
 
-// THE SOCKET NAME HAS FIXED LENGTH, whatever the attempt, so the directory decision bounds it once.
 test fn w_the_socket_name_length_is_independent_of_the_attempt() -> Bool {
   let t = target(endpoint: "srv1", principal: "ubuntu")
   let short = path_of(context: context_at(attempt_raw: "a", rental: false, content_salt: "", key_material: base_key), t: t)
@@ -143,8 +131,6 @@ fn is_ready(p: FleetSshMultiplexPreparation) -> Bool {
   }
 }
 
-// THE DIRECTORY DECISION over supplied readback facts: created or adopted at 700 by the
-// RUNNER_TEMP owner is ready; anything else refuses, so no context and no leg.
 test fn w_an_owner_only_job_directory_is_admitted() -> Bool {
   is_ready(p: fleet_ssh_multiplex_directory_admitted(path: fleet_ssh_multiplex_directory_path_for(runner_temp: "/home/runner/work/_temp"), created: true, mode_text: "700", owner: "runner", runner_temp_owner: "runner"))
 }
@@ -164,9 +150,6 @@ test fn red_a_directory_too_deep_for_sun_path_refuses() -> Bool {
   ))
 }
 
-// RED: sun_path is a byte array, so a directory whose characters fit but whose UTF-8 bytes do not
-// refuses. A slash and 43 two-byte characters are 44 characters and 87 bytes: by character count
-// the socket fits (44 + 1 + 32 + 17 = 94 <= 107), by bytes it does not (87 + 1 + 32 + 17 = 137).
 data non_ascii_runner_temp: String = "/ééééééééééééééééééééééééééééééééééééééééééé"
 
 test fn red_a_non_ascii_directory_that_fits_by_characters_but_not_bytes_refuses() -> Bool {
@@ -176,7 +159,6 @@ test fn red_a_non_ascii_directory_that_fits_by_characters_but_not_bytes_refuses(
     && !is_ready(p: fleet_ssh_multiplex_directory_admitted(path: path, created: true, mode_text: "700", owner: "runner", runner_temp_owner: "runner"))
 }
 
-// The password session never multiplexes: it carries ControlPath none explicitly.
 test fn w_the_password_session_disables_sharing() -> Bool {
   contains(join(serialize_ssh_client_options(options: fleet_ssh_password_client_options(trust: [], principal: "ubuntu" as NonEmptyStr)), " "), "-o ControlPath=none")
 }

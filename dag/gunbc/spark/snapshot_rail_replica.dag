@@ -16,30 +16,6 @@ import gunbc.spark.fabric_blob_peer {
 }
 import gunbc.spark.spark_file_blob { spark_file_blob_handler }
 
-// ── A HUB-CACHE SNAPSHOT REPLICATED SPARK TO SPARK OVER THE FABRIC RAIL (rulings of valiant-crab-775,
-// 2026-10-03) ──────────────────────────────────────────────────────────────────────────────────────────
-//
-// NO NEW TRANSPORT AND NO NEW IDENTITY. gunbc.spark.fabric_blob_peer already moves a content-addressed blob
-// between Sparks over the rail: the holder serves its blob root read-only from an rsync daemon bound to its
-// rail address, the target pulls `<sha256 hex>` and gunbc.spark.spark_file_blob publishes it only when its
-// digest equals the name. The Hub cache is ALREADY content-addressed the same way: every LFS weight file
-// under `snapshots/<revision>/` is a symlink into `blobs/<sha256>`. So a shard's blob identity is the
-// sha256 the Hub itself named it by, and a checkpoint replica is that same blob move, once per file.
-//
-// THE THREE STEPS, each on the host it concerns:
-//   1. on the SOURCE (a peer whose own `hf cache verify` already passed -- the caller's admissibility
-//      rule), read the snapshot's file -> blob map and expose each blob in the fabric blob root under its
-//      sha256 by HARD LINK (no bytes copied; a cross-filesystem link refuses rather than copying);
-//   2. on the TARGET, acquire every blob through fabric_blob_peer (each digest-checked on arrival);
-//   3. on the TARGET, place each published blob into the Hub cache by hard link and recreate the
-//      snapshot's symlink; the caller then runs the same `hf cache verify` the Hub path ends with.
-// A few small non-LFS files (config and tokenizer JSON) are cached under git-sha1 names, not sha256. Their
-// sha256 is read on the verified source and they travel the same way under it; the final verify covers
-// them like every other file.
-//
-// A LOCAL-DIRECTORY PLACEMENT IS NOT A CACHE OF BLOBS and refuses here: its files are not named by digest,
-// so there is no identity to pull by without a manifest this module does not have.
-
 type SnapshotFileEntry {
   rel_path: NonEmptyStr
   cache_blob: NonEmptyStr
@@ -87,8 +63,6 @@ fn is_sha256_name(name: String) -> Bool {
   }
 }
 
-// ONE LINE PER SNAPSHOT ENTRY: `<relative path>\t<link target>`. Every entry of a Hub snapshot is a symlink
-// into `blobs/`; a line of any other shape refuses the map rather than being skipped.
 fn snapshot_entry_of(line: String) -> SnapshotFileEntry? {
   let parts = split(s: line, delimiter: "\t")
   if length(parts) != 2 { none } else {
@@ -147,11 +121,6 @@ fn read_snapshot_file_map(ctx: SparkMaterializeContext, paths: SnapshotHubPaths)
   }
 }
 
-// STEP 1, ON THE SOURCE: every blob appears in the fabric blob root under its sha256, by hard link, through
-// extdeps.huggingface.hub hub_repo_blob_hard_link_argv: the model directory's blobs/<name> may be a SYMLINK
-// into the hub-level shared store or a regular file, per file, and the argv dereferences either to the
-// real bytes rather than linking a dangling pointer. On the target the file is placed as a regular file in the
-// model's blobs/, a layout hf also reads; its `hf cache verify` stays the oracle.
 fn expose_snapshot_blobs(ctx: SparkMaterializeContext, paths: SnapshotHubPaths, entries: List<SnapshotFileEntry>) -> String? {
   match spark_remote_run(ctx: ctx, argv: ["mkdir", "-p", fabric_blob_root as String]) {
     RemoteUnreachable { cause: c, reach: _ } => Present { value: c }
@@ -170,12 +139,10 @@ fn expose_one(ctx: SparkMaterializeContext, paths: SnapshotHubPaths, x: Snapshot
   }
 }
 
-// THE FIRST NON-EMPTY CAUSE, or none. A step's cause is "" when it succeeded.
 fn first_failure(causes: List<String>) -> String? {
   first(filter(causes, c => c != ""))
 }
 
-// STEP 3, ON THE TARGET: one published blob into the Hub cache, and its snapshot link.
 fn place_snapshot_entry(ctx: SparkMaterializeContext, paths: SnapshotHubPaths, e: SnapshotFileEntry) -> String {
   let blob_in_cache = join([paths.repo_dir as String, "/blobs/", e.cache_blob as String], "")
   let link = join([paths.snapshot_dir as String, "/", e.rel_path as String], "")
@@ -208,9 +175,6 @@ fn entry_line(e: SnapshotFileEntry, o: AcquisitionOutcome) -> String {
   }
 }
 
-// THE WHOLE REPLICA: source ctx, target ctx, the snapshot. The caller has already read the source's own
-// verify as passing (that is what makes it admissible) and runs the target's verify afterwards; a refusal
-// at any step names it.
 fn replicate_snapshot_over_rail(source: SparkMaterializeContext, target: SparkMaterializeContext, snapshot: ModelSnapshotDesired) -> SnapshotRailReplica {
   match snapshot_hub_paths(snapshot: snapshot) {
     Absent => SnapshotReplicaRefused { step: "replica-placement" as NonEmptyStr, cause: "only a pinned Hub-cache snapshot is content-addressed; a local-directory placement has no blob identity to pull by" }

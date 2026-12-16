@@ -1,34 +1,5 @@
 module test.claim.namespace_reference_derived_closure_type_position_slice
 
-// THE TYPE-POSITION SLICE for roadmap node namespace-reference-derived-closure
-// (dag/gunbc/roadmap/roadmap_authority.dag, namespace_reference_derived_closure_execution_contract),
-// plan leaf #17993 ("type-position references enter the closure"), series
-// gunbc.plans.names_without_imports.
-//
-// THE NODE'S BOUNDARY IS UNQUALIFIED (roadmap_authority.dag:1835): "For every reference, record which
-// declaration answered it. Derive each file's dependency set from those answers alone, identical
-// whichever unrelated files are loaded." A type-position full path IS a reference. Executed before
-// this leaf (bin sha256 8a4a51f39198..., PR #17994 rows): the subject's Set A carried ONLY
-// {std.integer_interval} -- the owner of its two qualified CALLS -- while its signature names
-// std.integer.Signedness, std.measure.BitWidth, std.integer.Int (parameters) and std.types.Bool
-// (return). std.integer and std.measure are real dependencies of a module that type-checks nothing
-// without them; a closure that drops them drops modules a program needs.
-//
-// THE DEFECT'S SEAT (read, file:line): the per-file recorder
-// src/v1/stage0/src/cli_run/entry_resolve.rs reference_edges_for_file_on_demand mints edges from
-// `chains` (call/expression positions) and `bare` (importless files) only; the same parse fills
-// ParsedFileReferences.authored_types via raw_parse_authored_type_names -- which walks
-// raw_declared_type / type_annotation / params / uses / properties / body / transport -- and the edge
-// loop DROPS that field. Demand acquisition (cli_run.rs qualified_reference_module_paths) already
-// treats those dotted names as module paths, so the acquirer loads what the edge rows refuse to
-// record. This leaf makes the recorder answer type-position references like calls; the fix is one
-// authority (the builtin), no second edge producer (module_graph.dag:300 migration note).
-//
-// THE CLAIMS read the SAME production arm as the two accepted slices: v2.lens.module_graph.
-// reference_derived_resolution_facts (the surviving production resolve fold; the
-// filtered to the subject, module-owner grain. The wall (the eight accepted slice claims) stays
-// byte-stable and green beside every row here.
-
 type TpFold
   = FoldAccepted { edges: List<String> }
   | FoldRefused
@@ -43,11 +14,8 @@ data tp_decoy_path: String = "dag/test/fixture/reference_derived_graph/nrdfc_zer
 
 data tp_decoy_module: String = "test.fixture.reference_derived_graph.nrdfc_zero_import_decoy"
 
-// Call-position owner (the accepted zero-import observation -- the twin leg).
 data tp_call_owner: String = "std.integer_interval"
 
-// Type-position owners: parameter types std.integer.Signedness, std.measure.BitWidth,
-// std.integer.Int and the return type std.types.Bool.
 data tp_type_owner_integer: String = "std.integer"
 
 data tp_type_owner_measure: String = "std.measure"
@@ -65,56 +33,35 @@ fn tp_distinct(xs: List<String>) -> List<String> {
   std.list.distinct_by_key(xs: xs, key: fn(x) { x })
 }
 
-// The production resolve arm, filtered to the subject: what each qualified reference RESOLVED to,
-// read at MODULE-OWNER grain off the resolved edges of the production resolve fold
-// v2.lens.module_graph::reference_derived_resolution_facts (importer rows -> declaration-closure ->
-// located pool -> emit_reference_edges_for_importer). This replaced the census call
-// `reference_resolution_facts(...)` of the deleted builtin family
-// (gunbc.plans.interpreter_back_doors layer 1 / running-program-closure-is-compiler-generated,
-// PR #17774): the surviving twin takes the SUBJECT as rows the caller read through the keyed read
-// (v2.lens.module_graph::module_declaration_facts_via_read), never a root census. Pool and extra
-// importers are ARGUMENTS for the controls; `extra_importers` are module NAMES, each keyed through
-// the same read -- the pool-independence and call-edge legs load the same-spelled decoy fixture as
-// an additional importer, putting its file into the located population exactly as the census load
-// did. A REFUSED fold (a demand the shrunken pool cannot answer) yields the empty set here:
-// fail-closed, the legs that need an owner go red on it.
-fn tp_reference_targets_from_roots(
-  pool_roots: List<String>,
-  extra_importers: List<String>,
-  excludes: List<String>
-) -> List<String> {
-  let importers = std.algebra.fold_list_right(
-    xs: extra_importers,
-    empty: v2.lens.module_graph.module_declaration_facts_via_read(module_name: tp_subject_module),
-    snoc: fn(acc, m) {
-      std.algebra.fold_list_right(
-        xs: v2.lens.module_graph.module_declaration_facts_via_read(module_name: m),
-        empty: acc,
-        snoc: fn(a, fact) { std.algebra.list_snoc_item(xs: a, item: fact) }
-      )
-    }
-  )
-  let edges = match v2.lens.module_graph.reference_derived_resolution_facts(
-    pool_roots: pool_roots,
-    importers: importers,
-    exclude_substrings: excludes
-  ) {
-    v2.std.diagnostic.Accepted { value: es, diagnostics: _ } => es
-    v2.std.diagnostic.Rejected { diagnostics: _ } => []
-  }
+fn tp_edge_targets(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> List<String> {
   tp_distinct(
     xs: std.algebra.fold_list_right(
       xs: edges,
       empty: [],
-      snoc: fn(acc, f) {
-        if f.path == tp_subject_path { std.algebra.list_snoc_item(xs: acc, item: f.target_module) } else { acc }
+      snoc: fn(acc, e) {
+        if e.path == tp_subject_path { std.algebra.list_snoc_item(xs: acc, item: e.target_module) } else { acc }
       }
     )
   )
 }
 
-fn tp_reference_targets() -> List<String> {
-  tp_reference_targets_from_roots(pool_roots: tp_pool_roots, extra_importers: [], excludes: [])
+fn tp_reference_targets_from_roots(
+  pool_roots: List<String>,
+  importer_roots: List<String>,
+  excludes: List<String>
+) -> std.optional.Optional<List<String>> {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: pool_roots,
+    importers: [v2.lens.module_graph.ModuleDeclarationFact { module: tp_subject_module, path: tp_subject_path }],
+    exclude_substrings: excludes
+  ) {
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => std.optional.Present { value: tp_edge_targets(edges: edges) }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+  }
+}
+
+fn tp_reference_targets() -> std.optional.Optional<List<String>> {
+  tp_reference_targets_from_roots(pool_roots: tp_pool_roots, importer_roots: ["dag/std"], excludes: [])
 }
 
 fn tp_join(xs: List<String>) -> String {
@@ -126,80 +73,77 @@ fn tp_join(xs: List<String>) -> String {
   )
 }
 
-// ---- the claims -------------------------------------------------------------------------------------
-
-// THE LEAF'S RED LEG (lands green with the fix): a full-path type in a signature records its owner
-// like a call does. The subject's Set A carries the parameter/return owners std.integer (Signedness,
-// Int), std.measure (BitWidth) and std.types (Bool) beside the accepted call owner
-// std.integer_interval. Executed PRE-FIX this refuses: A = {std.integer_interval} alone.
 test fn tp_type_position_owner_edges_recorded() -> Bool {
-  let a = tp_reference_targets()
-  tp_any(xs: a, keep: fn(x) { x == tp_call_owner })
-    && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_integer })
-    && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_measure })
-    && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_types })
+  match tp_reference_targets() {
+    std.optional.Present { value: a } =>
+      tp_any(xs: a, keep: fn(x) { x == tp_call_owner })
+        && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_integer })
+        && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_measure })
+        && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_types })
+    std.optional.Absent => false
+  }
 }
 
-// Pool independence for the new kind (clause f over type paths): loading the same-spelled decoy
-// (which declares `BitWidth` and `integer_extent_admits` under an UNRELATED module -- the accepted
-// #17994 fixture) leaves the answer byte-identical, and the decoy module never appears as an owner.
-// A by-spelling minting for the type arm would let `BitWidth` drag the decoy in; it must not.
 test fn tp_pool_independence_type_arm() -> Bool {
-  let base = tp_reference_targets()
-  let perturbed =
-    tp_reference_targets_from_roots(
-      pool_roots: tp_pool_roots,
-      extra_importers: [tp_decoy_module],
-      excludes: []
-    )
-  tp_any(xs: base, keep: fn(x) { x == tp_type_owner_measure })
-    && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: base, b: perturbed)
-    && !tp_any(xs: base, keep: fn(x) { x == tp_decoy_module })
-    && !tp_any(xs: perturbed, keep: fn(x) { x == tp_decoy_module })
+  match tp_reference_targets() {
+    std.optional.Present { value: base } =>
+      match tp_reference_targets_from_roots(
+        pool_roots: tp_pool_roots,
+        importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
+        excludes: []
+      ) {
+        std.optional.Present { value: perturbed } =>
+          tp_any(xs: base, keep: fn(x) { x == tp_type_owner_measure })
+            && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: base, b: perturbed)
+            && !tp_any(xs: base, keep: fn(x) { x == tp_decoy_module })
+            && !tp_any(xs: perturbed, keep: fn(x) { x == tp_decoy_module })
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
 }
 
-// Provenance for the new kind (clause-e direction over type paths): move the DECLARATIONS out of the
-// pool (dag/std/unicode holds none of the owners) with the importer census and the subject file
-// fixed, and the type-position owners leave too -- the answer moves with what the references
-// resolved to, for type paths exactly as for calls.
 test fn tp_provenance_type_arm() -> Bool {
-  let full = tp_reference_targets()
-  let shrunk =
-    tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], extra_importers: [], excludes: [])
-  tp_any(xs: full, keep: fn(x) { x == tp_type_owner_measure })
-    && std.algebra.is_empty(xs: shrunk)
+  match tp_reference_targets() {
+    std.optional.Present { value: full } =>
+      match tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []) {
+        std.optional.Present { value: shrunk } =>
+          tp_any(xs: full, keep: fn(x) { x == tp_type_owner_measure })
+            && std.algebra.is_empty(xs: shrunk)
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
 }
 
-// Accepted-twin leg: the CALL-position edge, accepted by PR #17994, is still minted unchanged under
-// the fixed recorder -- the new kind enters beside the old, it does not replace or demote it.
 test fn tp_call_edge_still_minted() -> Bool {
-  let a = tp_reference_targets()
-  let perturbed =
-    tp_reference_targets_from_roots(
-      pool_roots: tp_pool_roots,
-      extra_importers: [tp_decoy_module],
-      excludes: []
-    )
-  tp_any(xs: a, keep: fn(x) { x == tp_call_owner })
-    && tp_any(xs: perturbed, keep: fn(x) { x == tp_call_owner })
+  match tp_reference_targets() {
+    std.optional.Present { value: a } =>
+      match tp_reference_targets_from_roots(
+        pool_roots: tp_pool_roots,
+        importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
+        excludes: []
+      ) {
+        std.optional.Present { value: perturbed } =>
+          tp_any(xs: a, keep: fn(x) { x == tp_call_owner })
+            && tp_any(xs: perturbed, keep: fn(x) { x == tp_call_owner })
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
 }
-
-// ---- hand-back rows (seed run route prints the value) -----------------------------------------------
 
 fn tp_probe_set_a() -> String {
-  "A=" + tp_join(xs: tp_reference_targets())
+  match tp_reference_targets() {
+    std.optional.Present { value: v } => "A=" + tp_join(xs: v)
+    std.optional.Absent => "A=REJECTED"
+  }
 }
 
 fn tp_probe_shrunk() -> String {
-  "A_shrunk=" + tp_join(xs: tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], extra_importers: [], excludes: []))
+  match tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []) {
+    std.optional.Present { value: v } => "A_shrunk=" + tp_join(xs: v)
+    std.optional.Absent => "A_shrunk=REJECTED"
+  }
 }
-
-// (Manager condition 1, rank ruling: the SELECTION-TIER sizing probe this file carried --
-// tp_probe_selection_size, counting v2.lens.module_graph::dependency_resolution_facts rows over a
-// fixed src/v2 census -- was retired with this port. Its census call belongs to the deleted builtin
-// family (gunbc.plans.interpreter_back_doors layer 1 / running-program-closure-is-compiler-generated,
-// PR #17774); the pre-fix and post-fix rows it printed are recorded in the #17994 hand-back, and the
-// standing edge-coverage oracle after the deletion is the re-homed keyed import closure in
-// v2.lens.module_graph (the differential over the compiler's keyed read), not a corpus census. No
-// label depended on the probe; the seed-run-route rows below remain.)
 

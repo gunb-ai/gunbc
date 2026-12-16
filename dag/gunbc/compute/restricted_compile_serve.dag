@@ -31,6 +31,7 @@ import gunbc.cli_wire { CliWireResponse }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.compute.host_capacity { restricted_compile_slots_for_host, host_capacity_build_seat, compute_reserve, compute_release, ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused, ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused, TermSeconds }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_admitted_measuring }
 import gunbc.compute.remote_build_wire { RemoteBuildServeEnding, ServeServed, RemoteBuildRestrictedShape, remote_build_claim_standing_members,
   ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeHostCannotServe, remote_build_serve_answer,
   remote_build_ssh_command_variable, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused,
@@ -72,7 +73,8 @@ import gunbc.target_invocation {
   ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_located_line,
   claim_route_termination, invocation_exit_status, claim_route_verdict_word,
   ClaimRouteEvalStepStanding, ClaimEvalStepsUnjudged,
-  claim_route_eval_step_standing_of_line, claim_route_verdict_under_eval_step_standing,
+  claim_route_eval_step_standing_of_line,
+  ClaimRouteJudgement, claim_route_judgement, claim_route_finding, claim_route_finding_termination,
 }
 import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, claim_identity_operand }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_array, serialize_json }
@@ -104,31 +106,6 @@ import gunbc.compute.restricted_compile_source_subject {
 }
 import gunbc.host.host_disk_observation { HostDiskObservation, DiskObserved, DiskObservationRefused, DiskUnobserved, host_disk_free_space_argv, host_disk_observation_of_df }
 
-// THE RESTRICTED COMPILE ROUTE'S REQUEST ENTRY: ONE BUNDLE, ONE SHARED-OS COMPILE OF ONE FILE, BUILT BY ROOT'S UNIT.
-//
-// The front door (gunbc.compute.remote_build_serve_front_door) has already checked the request's whole
-// format against the restricted shape before asking for capacity, and hands off here. This entry checks
-// it again after a full decode, imports the bundle into a fresh repository with hooks and host Git
-// configuration off, reads the build environment, finds what the submitted tree derives to in the result
-// store or else admits the tree from git's own listing and records the derivation
-// (gunbc.compute.restricted_compile_source_subject), keys the request with the build environment
-// and no compiler cache, serves a stored complete result if one exists, and otherwise reserves the
-// build slot, sends the archive to root's socket through a transient unit of its own user manager, and
-// stores the answer only when both markers are present, the build succeeded and the environment did not
-// change. It never calls the general provider (gunbc.compute.work_provider_local compute_provide), which
-// is closed on this host.
-//
-// THE ROUTE IS OFF UNTIL THE CUTOVER. remote_build_host_is_restricted_compile reads a host row that is
-// empty on main, and restricted_compile_standing_for_host refuses until the host's architecture has an
-// approved bundle and the final limits are approved rows; either refuses here before anything runs.
-
-// ── THE HOST'S STANDING ─────────────────────────────────────────────────────────────────────────────
-//
-// WHICH BUNDLE A HOST RUNS IS ITS ARCHITECTURE'S, and the architecture is the fabric executor class's one answer
-// (gunbc.fabric.fabric_executor_class executor_host_architecture), the same row placement admits a request
-// against. A host the class has not classified has no bundle: it refuses here, never takes the first bundle.
-// The setup and check modes ask the same question through this function, so the three never disagree about a
-// host's bundle.
 fn restricted_compile_standing_for_host(host: HostIdentity) -> RestrictedCompileStanding {
   match executor_host_architecture(host: host) {
     HostArchitectureUnclassified { host: h } => RestrictedCompileUnapproved { reason: join(["the fabric executor class has not classified host ", h as String, ", so no bundle is its architecture's (gunbc.fabric.fabric_executor_class executor_execution_class_roster)"], "") }
@@ -136,25 +113,6 @@ fn restricted_compile_standing_for_host(host: HostIdentity) -> RestrictedCompile
   }
 }
 
-// ── THE ANSWER ──────────────────────────────────────────────────────────────────────────────────────
-//
-// WHAT THE CONNECTION RETURNED, READ BY ITS STEP LABELS AND ITS TWO MARKERS. The unit's first line names the
-// unit itself (its cgroup, gunbc.compute.restricted_compile_units restricted_compile_attribution_command),
-// which restricted_compile_answer_unit reads for the release and the reading below requires and skips; an
-// answer that does not open with it is no result. Then the unit prints one label line
-// (`start-step <name>`) before each start check and the unpack (gunbc.compute.restricted_compile_units
-// restricted_compile_step_label_command); then the unit's invocation id (32 lowercase hex digits), the
-// build's output, and last the manager's account of how the unit ended (SERVICE_RESULT, EXIT_CODE,
-// EXIT_STATUS, printed by ExecStopPost=). Three readings:
-//   - every label, in the unit's own order, then both markers: the build ran, and it ended as the end
-//     marker says -- decoded once, here, into the manager's own vocabulary (RestrictedUnitEnding), so no
-//     consumer compares the three words again and none can read a killed process as an exit;
-//   - some labels, in order, and no start marker after them: the step named by the LAST label failed, so
-//     the unit stopped before reading the source. The manager leaves EXIT_CODE and EXIT_STATUS unset when
-//     a start step fails (measured on systemd 255.4), so what follows the labels is the step's own output
-//     and the one result line, carried as the detail;
-//   - anything else -- no label and no start marker, labels out of order, an answer cut off or at the
-//     output bound -- is no result, never a compile failure, because the end of it may be missing.
 type RestrictedCompileAnswer
   = RestrictedCompileAnswered { invocation: String, body: String, ending: RestrictedUnitEnding }
   | RestrictedCompileStartRefused { step: String, detail: String }
@@ -164,12 +122,6 @@ fn restricted_compile_is_invocation_id(s: String) -> Bool {
   content_hash_validate_lower_hex_length(text: s, expected_hex_digits: 32)
 }
 
-// HOW THE BUILD UNIT ENDED, IN ITS MANAGER'S OWN VOCABULARY: the service's result (extdeps.systemd.service_exec
-// ServiceResult) and how its main process ended -- an exit WITH a status, or a signal (gunbc.roadmap.roadmap_attempt_exit_spool
-// AttemptProcessEnd, decoded by attempt_process_end_of). A process the manager reports `killed` carries a signal and no
-// status, so a killed unit has no exit to report and none can be printed for it. The end markers were three strings
-// until the 2026-12-08 launch check: an out-of-memory kill (oom-kill killed TERM) was then answered as "the unit
-// exited 0" -- the TRANSFER unit's exit, read in place of the build unit's ending the answer had carried all along.
 type RestrictedUnitEnding {
   result: ServiceResult
   end: AttemptProcessEnd
@@ -186,7 +138,6 @@ fn restricted_unit_ending_of_markers(service_result: String, exit_code: String, 
   }
 }
 
-// The ending as the manager's result word and the process end (exit(N) or signal(NAME), the seat stop record's spelling).
 fn restricted_unit_ending_wire(ending: RestrictedUnitEnding) -> String {
   join([service_result_wire_label(result: ending.result), " ", seat_stop_record_end_wire(end: ending.end)], "")
 }
@@ -198,22 +149,14 @@ fn restricted_unit_exited_with(ending: RestrictedUnitEnding, status: Int) -> Boo
   }
 }
 
-// THE UNIT SUCCEEDED exactly when the manager says so on both: result success, and the main process exited 0.
 fn restricted_unit_succeeded(ending: RestrictedUnitEnding) -> Bool {
   (match ending.result { ServiceResultSuccess => true  _ => false }) && restricted_unit_exited_with(ending: ending, status: 0)
 }
 
-// THE UNIT WAS KILLED AT ITS OWN MEMORY GRANT: the manager's result is oom-kill. This is the local provider's reading of
-// the same word (gunbc.compute.work_provider_local compute_unit_ending EndingOomKill), and like it, it is the grant
-// exceeded whatever the main process's end says.
 fn restricted_unit_over_memory_grant(ending: RestrictedUnitEnding) -> Bool {
   match ending.result { ServiceResultOomKill => true  _ => false }
 }
 
-// A UNIT THAT ENDED WITHOUT A RESULT, AS THE REFUSAL IT IS. An out-of-memory kill is the grant exceeded, at the one grant
-// this route gives a build (the approved limits' MemoryMax): there is no larger reservation to retry under, and the
-// answer says so. Any other ending that is not a result is reported as that ending -- the result word and the process's
-// exit or signal -- never as an exit status the process did not have.
 fn restricted_unit_ending_refusal(ending: RestrictedUnitEnding, op: WorkOperation, limits: RestrictedCompileLimits) -> WorkInfrastructureRefusal {
   if restricted_unit_over_memory_grant(ending: ending) {
     UnitMemoryGrantExceeded {
@@ -235,8 +178,6 @@ fn restricted_compile_line_at(lines: List<String>, i: Int) -> String {
   match lines |> skip(n: i) |> first { Present { value: l } => l  Absent => "" }
 }
 
-// THE LEADING LABEL LINES, AS STEP NAMES: the run of lines at the start that carry the label word, and
-// stops at the first that does not -- a label printed later, inside the build's output, is not one.
 type RestrictedCompileLabelScan {
   names: List<String>
   open: Bool
@@ -254,12 +195,9 @@ fn restricted_compile_leading_step_names(lines: List<String>) -> List<String> {
 }
 
 fn restricted_compile_names_are_prefix(names: List<String>, expected: List<String>) -> Bool {
-  // Each name is one line of the answer, so it holds no newline and the joined texts compare the lists.
   count(names) <= count(expected) && join(names, "\n") == join(take_prefix(expected, count(names)), "\n")
 }
 
-// THE BUILD UNIT THE ANSWER NAMES, from its first line, or none: an answer that does not open with a unit
-// this socket started names no unit, and no unit's end can then be confirmed.
 fn restricted_compile_answer_unit(text: String) -> NonEmptyStr? {
   match split(s: text, delimiter: "\n") |> first {
     Absent => none
@@ -321,17 +259,6 @@ fn restricted_compile_answer_succeeded(a: RestrictedCompileAnswer) -> Bool {
   }
 }
 
-// ── THE BUILD ENVIRONMENT ───────────────────────────────────────────────────────────────────────────
-//
-// THE ENVIRONMENT DIGEST NAMES WHAT THE BUILD RAN AGAINST: the unit files root installed (compared with
-// the rendered ones, so a drift refuses), the bundle's manifest, every installed package and its
-// version, the kernel release, the running systemd version, and the serving program's sha256 -- the one
-// its identity file records (gunbc.compute.remote_build_serve read_serve_binary_identity), which the
-// setup's apply writes from the sha256 of the binary it installed (gunbc.compute.restricted_compile_setup
-// rcs_serve_binary). An absent or unreadable identity file, or a sha256 that is not 64 lowercase hex
-// digits, leaves the environment unread. It is read before the build and again after; a change or a
-// failed read refuses the save. Package versions stand for the host tools' bytes:
-// the accepted risk gunbc.integration_concern.restricted_compile_key_names_package_versions_not_tool_bytes.
 type RestrictedCompileEnvironment
   = RestrictedCompileEnvironmentRead { digest: Sha256Digest }
   | RestrictedCompileEnvironmentUnread { reason: String }
@@ -345,7 +272,6 @@ fn restricted_compile_exec_text(what: String, e: ComputeExec) -> String? {
   }
 }
 
-// PURE: the preimage of the environment digest, length-prefixed field by field.
 fn restricted_compile_environment_preimage(units: List<RestrictedCompileUnitText>, bundle_manifest: String, packages: String, kernel: String, systemd: String, serving_program: Sha256Digest) -> String {
   join(concat(
     map(units, u => concat(length_prefixed_encode(s: u.name as String), length_prefixed_encode(s: u.text))),
@@ -353,7 +279,6 @@ fn restricted_compile_environment_preimage(units: List<RestrictedCompileUnitText
   ), "")
 }
 
-// PURE: the serving program's sha256 from its identity reading, or why there is none.
 type RestrictedCompileServingProgram
   = RestrictedCompileServingProgramRead { sha256: Sha256Digest }
   | RestrictedCompileServingProgramUnread { reason: String }
@@ -411,20 +336,10 @@ fn restricted_compile_environment_read_host(workdir: String, bundle: RestrictedC
   }
 }
 
-// ── THE TOOLCHAIN AND THE KEY ───────────────────────────────────────────────────────────────────────
-
 type RestrictedCompileToolchain
   = RestrictedCompileToolchainObserved { toolchain: WorkToolchainIdentity }
   | RestrictedCompileToolchainRefused { reason: String }
 
-// PURE: the bundle's rustc and cargo, the service tree with no local changes, and the environment, in;
-// the restricted execution identity, or a located refusal, out. No reading may be empty and the service
-// tree must be clean, because a key with a hole names a different computation than it claims.
-//
-// THE RUSTC THAT RAN MUST BE THE APPROVED BUILD'S TRIPLE. The key takes its target from rustc's own host: line,
-// and the host was handed the bundle for its architecture (restricted_compile_standing_for_host); a folder whose
-// rustc reports another host is not that bundle, whatever its name, so it refuses rather than key a result for a
-// triple nobody approved for this host.
 fn restricted_compile_rustc_host_is(host: String, bundle_triple: TargetTriple) -> Bool {
   match parse_rust_target_triple(spelling: host) { Present { value: t } => t == bundle_triple  Absent => false }
 }
@@ -476,15 +391,6 @@ fn restricted_compile_toolchain_decide(rustc: ComputeExec, cargo: ComputeExec, s
   }
 }
 
-// ── THE CONSUMPTION RECORD ──────────────────────────────────────────────────────────────────────────
-//
-// WRITTEN AS A NEW VERSION, NEVER IN PLACE. One slot per request identity under the instance's own
-// records root; each write expects the generation it read (or absence), so a write that fails -- a full
-// disk, a store refusal -- leaves the previous version whole and is reported, never retried as if it
-// landed. A write that LOST A RACE is not a failure of the record: another attempt of the same identity
-// appended first, so this write re-reads the slot and expects the generation it now sees, a bounded
-// number of times. The generation a write lands at is returned, because the attempt's open record
-// (below) takes its ordinal from it.
 type RestrictedCompileRecordWrite
   = RestrictedCompileRecordWritten { generation: Int }
   | RestrictedCompileRecordUnwritten { reason: String }
@@ -495,8 +401,6 @@ fn restricted_compile_records_root(instance: HostDashboardInstance) -> String {
   concat(instance.instance_root as String, "/restricted-compile-consumption")
 }
 
-// PURE: the version a write expects is the one it read -- absence, or the generation it saw -- so a write
-// that loses a race or finds a newer version is refused by the store rather than landing over it.
 fn restricted_compile_consumption_expectation(readable: CasReadableSlot<NonEmptyStr>) -> CasExpectation {
   match readable {
     CasReadableAbsent => ExpectSlotAbsent
@@ -529,25 +433,6 @@ fn restricted_compile_consumption_write_try(root: NonEmptyStr, identity: NonEmpt
   }
 }
 
-// ── THE ATTEMPT AND ITS RESERVATION REFERENCE ───────────────────────────────────────────────────────
-//
-// THE RESERVATION REFERENCE NAMES AN ATTEMPT, NOT A WORK IDENTITY (gunbc.compute.work_provider_local
-// compute_reservation_reference, whose law this route inhabits). The capacity ledger refuses any
-// reference it has ever held, Released included, so a reference spelled from the identity alone let one
-// request for an identity -- a build that failed, or whose result was not stored -- refuse every later
-// request for it, forever, as a ledger refusal. The identity stays in the reference; the attempt is the
-// ordinal beside it.
-//
-// THE ORDINAL IS MINTED BY AN EXCLUSIVE CREATE, NOT READ FROM A CLOCK OR A COUNT: before any capacity is
-// asked for, the attempt appends an open record to the identity's consumption slot, and the generation
-// that compare-and-set lands at is the ordinal. Two attempts of one identity cannot land one generation,
-// so they cannot spell one reference. The shared provider's attempt store is not reused: its records carry
-// a launch deadline and a unit name its recovery acts on, and this route's unit is the socket's, so that
-// recovery would act on a unit that is not its. The slot's directory is named in the reference, as the
-// law requires of every reference minted outside the flat attempts root, so an ordinal won here can never
-// equal one won there. An attempt whose reservation is then refused has still advanced the slot, so the
-// next attempt takes the next ordinal; and the slot's generations are never reclaimed, so an ordinal is
-// never reused while the records root stands.
 data restricted_compile_reference_discriminator: String = "#restricted-compile#"
 
 fn restricted_compile_reservation_reference(identity: NonEmptyStr, ordinal: Int) -> NonEmptyStr {
@@ -558,9 +443,6 @@ type RestrictedCompileAttempt
   = RestrictedCompileAttemptOpened { ordinal: Int, reference: NonEmptyStr, reservation: ComputeReservation }
   | RestrictedCompileAttemptUnopened { reason: String }
 
-// The open record says only that an attempt opened: its reference is the slot's key and the generation
-// it landed at, so writing the reference into it would be a second spelling of that fact. `reserve` is
-// the route's own reservation, supplied, so a claim can run this exact step against a scratch ledger.
 fn restricted_compile_attempt(records_root: NonEmptyStr, identity: NonEmptyStr, reserve: fn(NonEmptyStr) -> ComputeReservation) -> RestrictedCompileAttempt {
   match restricted_compile_consumption_write(root: records_root, identity: identity, content: "attempt opened" as NonEmptyStr) {
     RestrictedCompileRecordUnwritten { reason } => RestrictedCompileAttemptUnopened { reason: reason }
@@ -571,13 +453,6 @@ fn restricted_compile_attempt(records_root: NonEmptyStr, identity: NonEmptyStr, 
   }
 }
 
-// ── RELEASE ─────────────────────────────────────────────────────────────────────────────────────────
-//
-// CAPACITY IS RELEASED ONLY WHEN THIS REQUEST'S BUILD IS PROVABLY OVER: the transfer unit has stopped (its
-// waiting systemd-run returned), the answer named the build's own unit, the system manager does not show
-// that unit, and that unit's cgroup is empty or gone. If any of the four cannot be shown, the reservation
-// is kept until its term ends. Several builds run at once, so the question is always about this
-// request's own unit: another request's build still running neither keeps this charge nor releases it.
 type RestrictedCompileBuildEnd
   = RestrictedCompileBuildOver
   | RestrictedCompileBuildUnconfirmed { reason: String }
@@ -623,29 +498,17 @@ fn restricted_compile_build_end(workdir: String, transfer_returned: Bool, unit: 
   }
 }
 
-// ── HOW MANY AT ONCE, ON THIS HOST ──────────────────────────────────────────────────────────────────
-//
-// THE HOST'S ONE COUNT: the seats its ledger is appropriated for (gunbc.compute.host_capacity
-// restricted_compile_slots_for_host, which build_pool_ruled_seat_count_for_host answers for every restricted
-// host). The rendered units carry the same count, so the environment digest compares against units for this
-// many builds. A count of zero is refused by the units, so the environment is unread and nothing is built.
 fn restricted_compile_instance_slots(instance: HostDashboardInstance) -> Nat {
   restricted_compile_slots_for_host(host: instance.host_identity as HostIdentity)
 }
 
-// WHAT ONE REQUEST RESERVES: the host's seat, one request's whole footprint
-// (gunbc.compute.host_capacity host_capacity_build_seat), in the ledger's unit.
 fn restricted_compile_reservation_request(host: HostIdentity) -> Kibibyte {
   kibibyte_from_byte_size_floor(b: host_capacity_build_seat(host: host))
 }
 
-// THE FREE DISK ONE ADMISSION REQUIRES: the per-build floor for every build that may run at once, so a
-// build admitted beside the others still finds its floor when they have all written theirs.
 fn restricted_compile_disk_floor_for(limits: RestrictedCompileLimits, slots: Nat) -> ByteSize {
   byte_size(count: byte_size_count(b: limits.free_disk_floor) * slots)
 }
-
-// ── THE ENTRY ───────────────────────────────────────────────────────────────────────────────────────
 
 fn restricted_compile_refused(text: String) -> CliWireResponse {
   remote_build_serve_answer(ending: ServeRequestRefused, text: concat("restricted-compile: ", text))
@@ -655,13 +518,8 @@ fn restricted_compile_cannot_serve(text: String) -> CliWireResponse {
   remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("restricted-compile: ", text))
 }
 
-// THE PER-COMMAND TIME ARRIVES AS AN ARGUMENT, rendered by setup into the forced command from the time rule
-// (gunbc.compute.remote_build_wire remote_build_command_seconds_argument), so this entry never loads the rule. A
-// word that is not a whole number refuses here; one of zero or above its maximum refuses when the units are rendered
-// with it (gunbc.compute.restricted_compile_units restricted_compile_unit_texts), before any build -- and those
-// rendered units must equal the installed ones, which setup rendered with the same value.
 fn restricted_compile_serve_cli(host: String, leg_ceiling: String, accept_instant: String, command_seconds: String = "", staged_payload: String? = none) -> CliWireResponse {
-  if !remote_build_host_is_restricted_compile(host: host as HostIdentity) {
+  if !remote_build_host_is_restricted_compile(host: host as HostIdentity) && !restricted_compile_host_admitted_measuring(host: host as HostIdentity) {
     restricted_compile_cannot_serve(text: concat("host is not a restricted compile host: ", host))
   } else {
     match parse_int(s: trim(s: command_seconds)) {
@@ -694,9 +552,6 @@ fn restricted_compile_serve_standing(host: String, leg_ceiling: String, command_
   }
 }
 
-// THE REQUEST, CHECKED TWICE: the restricted shape on the raw words, then the full decode, and the two
-// must agree on the operation's own words -- the compile and its entry, or the claims and every module and
-// function in order. Each word is one request word and holds no space, so the joined texts compare the lists.
 fn restricted_compile_work_admitted(work: RemoteBuildWork, shaped: List<String>) -> Bool {
   isolation_material(profile: work.isolation) == isolation_material(profile: compute_shared_os_isolation)
     && join(remote_build_operation_words(op: work.operation), " ") == join(shaped, " ")
@@ -740,13 +595,6 @@ fn restricted_compile_serve_shaped(instance: HostDashboardInstance, wall: Remote
   }
 }
 
-// THE FRESH REPOSITORY'S GIT: env -i, so no inherited variable reaches it; no system or global
-// configuration; hooks pointed at nothing; and EVERY transport refused (protocol.allow=never). The bundle
-// needs none: it is imported with `git bundle verify` and `git bundle unbundle`, which read the staged
-// file directly, and the ref is set from unbundle's own report (gunbc.compute.remote_build_serve
-// remote_build_bundle_unbundled). Measured on git 2.43.0 under exactly this configuration: verify and
-// unbundle succeed, and a missing, empty or non-bundle file refuses with exit 1 before any object is
-// written. No fetch runs, so nothing here configures one.
 fn restricted_compile_git(repo: String) -> RemoteBuildServingGit {
   RemoteBuildServingGit {
     program: env_absolute_program().invocation as String,
@@ -774,7 +622,6 @@ fn restricted_compile_in_scratch(instance: HostDashboardInstance, work: RemoteBu
     ComputeExecOk { stdout, stderr: _ } => {
       let scratch = trim(s: stdout)
       let answer = restricted_compile_in_repository(instance: instance, work: work, bundle_path: bundle_path, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch)
-      // THE PRIVATE DIRECTORY GOES WHATEVER THE REQUEST ANSWERED; one that cannot be removed is a loud fact.
       match compute_exec(program: env, workdir: parent, args: ["rm", "-rf", "--one-file-system", "--", scratch]) {
         ComputeExecOk { stdout: _, stderr: _ } => answer
         ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the request's private directory could not be removed after it was answered: ", stderr))
@@ -794,7 +641,6 @@ fn restricted_compile_in_repository(instance: HostDashboardInstance, work: Remot
       match remote_build_verified_bundle_import(git: git, work: work, bundle_path: bundle_path) {
         SourceDeliveryRefused { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
         SourceDelivered =>
-          // THE SUBJECT'S PROVENANCE IS THE COMMIT'S TREE, as on the shared route, never the commit id.
           match remote_build_serving_git_exec(git: git, args: git_rev_parse_tree_args(repository_dir: repo, revision: commit_hex)) {
             ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the submitted commit's tree could not be read: ", stderr))
             ComputeExecOk { stdout: tree_hex, stderr: _ } =>
@@ -808,11 +654,6 @@ fn restricted_compile_in_repository(instance: HostDashboardInstance, work: Remot
   }
 }
 
-// THE ENVIRONMENT IS READ, AND THE TOOLCHAIN KEYED, BEFORE THE SUBMITTED TREE IS LISTED, because what the tree
-// derives to is keyed on them (std.materialization_provider SourceSubjectRequest): the serving program and
-// service tree decide admission, the declared composition and the manifest encoding; the installed git writes
-// the checked-out bytes; the approved bundle's manifest names the Cargo.lock the tree is checked against.
-// None of these readings depends on the tree, so reading them first changes no answer.
 fn restricted_compile_with_environment(instance: HostDashboardInstance, work: RemoteBuildWork, tree: GitObjectId, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, git: RemoteBuildServingGit, src: String) -> CliWireResponse {
   match restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance)) {
     RestrictedCompileEnvironmentUnread { reason } => restricted_compile_cannot_serve(text: concat("the build environment could not be read: ", reason))
@@ -858,8 +699,6 @@ fn restricted_compile_with_environment(instance: HostDashboardInstance, work: Re
 
 data restricted_compile_entry_undeclared_text: String = "the entry, or a claim module, is not a regular file of the submitted tree's declared source"
 
-// WHAT THE REQUEST NAMES IN THE TREE: the compile's entry, or each claim module. Every one is a regular file of
-// the declared source, or the request is refused before anything is reserved.
 fn restricted_compile_operation_entries(work: RemoteBuildWork) -> List<String> {
   match work.operation {
     RemoteCompileEntry { entry } => [entry as String]
@@ -871,11 +710,6 @@ fn restricted_compile_entries_declared(work: RemoteBuildWork, paths: List<String
   all(restricted_compile_operation_entries(work: work), e => any(paths, p => p == e))
 }
 
-// A TREE NOT YET DERIVED UNDER THIS KEY: listed, every entry admitted, narrowed to the declared source, checked
-// out, digested and checked against the approved Cargo.lock, exactly as before the record existed. Only a
-// derivation that completed is recorded, and only when the environment read again afterwards is the one it was
-// keyed under -- a change while the tree was derived means the record would name readings it was not made under,
-// so the request refuses rather than record or build under a stale key.
 fn restricted_compile_derived(instance: HostDashboardInstance, work: RemoteBuildWork, tree: GitObjectId, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, git: RemoteBuildServingGit, src: String, observed: WorkToolchainIdentity, before: Sha256Digest, store: ComputeStore, subject_request: ArtifactRequest) -> CliWireResponse {
   let commit_hex = git_object_id_wire_hex(oid: work.commit) as String
   match remote_build_serving_git_exec(git: git, args: git_ls_tree_recursive_z_args(tree_ish: commit_hex as NonEmptyStr)) {
@@ -915,21 +749,10 @@ fn restricted_compile_derived(instance: HostDashboardInstance, work: RemoteBuild
   }
 }
 
-// THE DECLARED SOURCE, AFTER ADMISSION. Every entry of the submitted tree is admitted first, so a link or
-// gitlink anywhere still refuses the whole tree; only then is the admitted set narrowed to the declared
-// source composition (gunbc.compute.work_provider_local compute_subject_in_declared_source), the same
-// composition the subject manifest is computed over. A file outside it -- repository metadata such as
-// .gitattributes -- is never keyed, archived or built, so it cannot refuse the manifest either.
 fn restricted_compile_declared_files(files: List<RestrictedCompileSourceFile>) -> List<RestrictedCompileSourceFile> {
   filter(files, f => compute_subject_in_declared_source(path: f.path as String))
 }
 
-// THE CHECKOUT, AS ORDERED STEPS: the private source directory made, the commit's tree read into the fresh
-// repository's index, the two excepted links removed from that index so they are never created, and
-// every remaining entry -- exactly the admitted files -- written under the source directory. Every git
-// step names that directory as its work tree, and git refuses a --work-tree that does not exist, so the
-// directory step comes first. The steps run in order and the first that fails stops the checkout, with
-// its own stderr in the refusal.
 type RestrictedCompileCheckoutStep
   = CheckoutMakeSourceDirectory
   | CheckoutGitStep { what: String, args: List<String> }
@@ -948,7 +771,6 @@ fn restricted_compile_checkout_step_is_directory(st: RestrictedCompileCheckoutSt
   match st { CheckoutMakeSourceDirectory => true  CheckoutGitStep { what: _, args: _ } => false }
 }
 
-// PURE: the directory is made exactly once, and before every git step.
 fn restricted_compile_checkout_order_admitted(steps: List<RestrictedCompileCheckoutStep>) -> Bool {
   match steps |> first {
     Absent => false
@@ -1015,8 +837,6 @@ fn restricted_compile_keyed(bundle: RestrictedCompileBundle, src: String, paths:
   }
 }
 
-// THE SUBMITTED TOOLCHAIN REQUIREMENT, READ FROM THE CHECKED-OUT TREE AND ADMITTED AGAINST THE OBSERVED ONE.
-// Derived or found, the source subject reaches here with the tree checked out under src.
 fn restricted_compile_admitted(instance: HostDashboardInstance, work: RemoteBuildWork, tree: GitObjectId, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, known: RestrictedCompileSourceSubject, observed: WorkToolchainIdentity, before: Sha256Digest, store: ComputeStore) -> CliWireResponse {
   let toolchain_file = Filesystem.Read(path: concat(src, "/rust-toolchain.toml"))
   match work_toolchain_requirement(toolchain_file: if toolchain_file.success { Present { value: toolchain_file.content } } else { none }, target_triple: observed.target_triple) {
@@ -1054,9 +874,6 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
   }
 }
 
-// ONE REQUEST, ONE SEAT, ONE UNIT, whatever its operation: the free disk is read, an attempt is opened under the
-// request's identity, the seat is reserved under the attempt's reference, the unit runs, the seat is released
-// once the unit's end is confirmed, and the consumption is recorded. `build` is the operation's own run.
 fn restricted_compile_seated(instance: HostDashboardInstance, work: RemoteBuildWork, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, identity: String, build: fn(Int) -> RestrictedCompileBuilt) -> CliWireResponse {
   let slots = restricted_compile_instance_slots(instance: instance)
   let disk_floor = restricted_compile_disk_floor_for(limits: limits, slots: slots)
@@ -1065,12 +882,6 @@ fn restricted_compile_seated(instance: HostDashboardInstance, work: RemoteBuildW
     RestrictedCompileDiskBelowFloor { path, available } =>
       remote_build_serve_answer(ending: ServeHostFull, text: join(["restricted-compile: the free disk at ", path, " (", to_string(value: byte_size_count(b: available)), " bytes) is below the floor of ", to_string(value: byte_size_count(b: disk_floor)), " bytes for ", to_string(value: slots), " builds at once"], ""))
     RestrictedCompileDiskAdmitted =>
-      // ONE REQUEST TAKES ONE SEAT, AND THE SEAT IS THE REQUEST'S WHOLE FOOTPRINT: build unit, serving
-      // process and door (gunbc.compute.host_capacity host_capacity_build_seat). The ledger is
-      // appropriated for exactly the host's count of seats, so it admits that many at once and refuses
-      // the next as full.
-      // The attempt is opened first and the seat is reserved under the attempt's reference, so a released
-      // or abandoned attempt never refuses the next one for the same identity.
       match restricted_compile_attempt(
         records_root: restricted_compile_records_root(instance: instance) as NonEmptyStr,
         identity: identity as NonEmptyStr,
@@ -1110,14 +921,6 @@ fn restricted_compile_seated(instance: HostDashboardInstance, work: RemoteBuildW
   }
 }
 
-// ── FREE DISK ───────────────────────────────────────────────────────────────────────────────────────
-//
-// A NEW BUILD IS ADMITTED ONLY ABOVE THE FREE-DISK FLOOR (the plan's section 5), read before any capacity
-// is reserved, on every file system a build writes to: the request's private directory under the
-// instance, and the host's /tmp and /var/tmp, where the unit's private temporary directories are made
-// (gunbc.compute.restricted_compile_units restricted_compile_unit_temporary_roots). The read is df's
-// available bytes (gunbc.host.host_disk_observation host_disk_free_space_argv); one that fails or does
-// not parse refuses, never reads as room.
 type RestrictedCompileDiskReading {
   path: String
   observation: HostDiskObservation
@@ -1137,7 +940,6 @@ fn restricted_compile_disk_verdict(r: RestrictedCompileDiskReading, floor: ByteS
   }
 }
 
-// PURE: the first reading that is unread or below the floor refuses; no reading at all refuses too.
 fn restricted_compile_disk_admission(readings: List<RestrictedCompileDiskReading>, floor: ByteSize) -> RestrictedCompileDiskAdmission {
   if count(readings) == 0 {
     RestrictedCompileDiskUnread { path: "", reason: "no file system was read" }
@@ -1163,17 +965,8 @@ fn restricted_compile_disk_readings(instance: HostDashboardInstance) -> List<Res
   })
 }
 
-// ── THE ANSWER TO THE CLIENT ────────────────────────────────────────────────────────────────────────
-//
-// A FAILED BUILD'S OUTPUT TRAVELS IN THE ANSWER. The request's private directory is removed before the
-// client reads anything (restricted_compile_in_scratch), and only a complete success is stored, so a
-// failed build's output has no other place to be read from: the answer carries the outcome document,
-// then this heading, then the output exactly as the unit returned it (bounded by the output limit).
 data restricted_compile_failed_output_heading: String = "--- the build's output, as the unit returned it ---"
 
-// WHERE A BUILD'S LOG IS, as the outcome document's log path: after the document in the answer for a
-// failed build, in the private store's log payload for a stored success. Never a path under the request's
-// private directory, which is gone by the time anyone reads the document.
 data restricted_compile_failed_log_locator: String = "answer:after-document"
 data restricted_compile_stored_log_locator: String = "store:compute-work-log"
 
@@ -1181,8 +974,6 @@ fn restricted_compile_failed_answer_text(document: String, output: String) -> St
   join([document, restricted_compile_failed_output_heading, output], "\n")
 }
 
-// A START STEP THAT FAILED IS THE HOST'S REFUSAL, NOT THE SUBMITTED CODE'S: the unit stopped before reading
-// the source, so the client is told the host cannot serve, and which step said so.
 fn restricted_compile_start_refusal_text(step: String, detail: String) -> String {
   join(["the build unit stopped at its start step ", step, " before reading the source", if trim(s: detail) == "" { "" } else { concat(": ", detail) }], "")
 }
@@ -1196,11 +987,6 @@ fn restricted_compile_build_answer(instance: HostDashboardInstance, work: Remote
   }
 }
 
-// WHAT ONE BUILD LEFT BEHIND: whether the transfer returned (the release's first condition), how the
-// client is answered, and the consumption line the record keeps. The build ends one of three ways: a
-// result the shared answer path settles (a stored success, or no result for an infrastructure cause); a
-// failed build, whose output goes back in the answer; or a start step that stopped the unit before it read
-// the source, named.
 type RestrictedCompileBuildEnding
   = RestrictedCompileBuildSettled { result: ProvideResult }
   | RestrictedClaimsSettled { modules: List<RestrictedClaimModuleResult>, output: String }
@@ -1214,19 +1000,11 @@ type RestrictedCompileBuilt {
   consumption: String
 }
 
-// THE BUILD DID NOT PRODUCE A RESULT, with the cause typed by where it stopped: preparing the submitted
-// source (CheckoutUnavailable), rendering the transfer (UnitLaunchRefused), or an answer the unit's ending
-// does not classify (UnitEndingUnclassifiable) -- never read as the submitted code failing.
 fn restricted_compile_infrastructure(identity: String, subject: WorkSubject, op: WorkOperation, transfer_returned: Bool, unit: NonEmptyStr?, cause: WorkInfrastructureRefusal, detail: String) -> RestrictedCompileBuilt {
   let outcome = WorkRefusedByInfrastructure { identity: identity, cause: cause }
   RestrictedCompileBuilt { transfer_returned: transfer_returned, unit: unit, ending: RestrictedCompileBuildSettled { result: ProvideFresh { outcome: outcome, document: work_outcome_wire(o: outcome, subject: subject, op: op), host_record: HostRecordWritten } }, consumption: concat("no result: ", detail) }
 }
 
-// THE RUN ONE UNIT PERFORMS. A compile is one operation under one identity; a claim run is the set of claim
-// modules the store did not already hold, each its own operation, request and identity (the local route's
-// key: gunbc.compute.work_provider_local compute_work_identity over RunClaims), run together in ONE process,
-// with the modules the store did hold carried beside them. The attempt, the seat and the transfer unit are
-// named by the run's identity, which for a claim run is the set's (restricted_claim_attempt_identity).
 type RestrictedCompileRun
   = RestrictedCompileEntryRun { entry: FilePath, subject: WorkSubject, op: WorkOperation, identity: String, request: ArtifactRequest }
   | RestrictedClaimRunSet { subject: WorkSubject, toolchain: AdmittedToolchain, identity: String, members: List<RestrictedClaimRunMember>, attached: List<RestrictedClaimModuleResult> }
@@ -1245,10 +1023,6 @@ fn restricted_compile_run_path_text(run: RestrictedCompileRun) -> String {
   }
 }
 
-// THE CLAIMS FILE: one line per member, in request order, holding that member's labels separated by one space, so the
-// claim line runs one `gunbc test` per member (gunbc.compute.restricted_compile_units restricted_compile_main_commands).
-// Each label was derived by the label authority from a decoded module and function (restricted_claim_module_labels), so
-// each begins //test/claim/, none can be read as an option, and none holds a blank or a quote xargs would read.
 fn restricted_compile_run_claims_text(run: RestrictedCompileRun) -> String {
   match run {
     RestrictedCompileEntryRun { entry: _, subject: _, op: _, identity: _, request: _ } => ""
@@ -1260,21 +1034,17 @@ fn restricted_claim_members_claims_text(members: List<RestrictedClaimRunMember>)
   join(map(members, m => concat(join(m.labels, " "), "\n")), "")
 }
 
-// THE RUN PRODUCED NO RESULT: a compile's one infrastructure outcome, or one per claim module that ran -- each its
-// own document under its own operation, so no module is reported under another's key.
-// The cause is a function of each operation it refuses, because a grant exceeded names the operation's class.
-fn restricted_compile_run_infrastructure(run: RestrictedCompileRun, transfer_returned: Bool, unit: NonEmptyStr?, cause: fn(WorkOperation) -> WorkInfrastructureRefusal, detail: String) -> RestrictedCompileBuilt {
+fn restricted_compile_run_infrastructure(run: RestrictedCompileRun, transfer_returned: Bool, unit: NonEmptyStr?, cause: fn(WorkOperation) -> WorkInfrastructureRefusal, detail: String, output: String = "") -> RestrictedCompileBuilt {
   match run {
     RestrictedCompileEntryRun { entry: _, subject, op, identity, request: _ } =>
       restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: transfer_returned, unit: unit, cause: cause(op), detail: detail)
     RestrictedClaimRunSet { subject, toolchain: _, identity: _, members, attached } => {
       let refused = map(members, m => restricted_claim_module_refused(subject: subject, member: m, cause: cause(m.op)))
-      RestrictedCompileBuilt { transfer_returned: transfer_returned, unit: unit, ending: RestrictedClaimsSettled { modules: concat(attached, refused), output: "" }, consumption: concat("no result: ", detail) }
+      RestrictedCompileBuilt { transfer_returned: transfer_returned, unit: unit, ending: RestrictedClaimsSettled { modules: concat(attached, refused), output: output }, consumption: concat("no result: ", detail) }
     }
   }
 }
 
-// ONE CLAIM MODULE REFUSED BY INFRASTRUCTURE: its own document under its own operation, nothing stored.
 fn restricted_claim_module_refused(subject: WorkSubject, member: RestrictedClaimRunMember, cause: WorkInfrastructureRefusal) -> RestrictedClaimModuleResult {
   let outcome = WorkRefusedByInfrastructure { identity: member.identity, cause: cause }
   RestrictedClaimModuleResult { entry: member.entry, result: ProvideFresh { outcome: outcome, document: work_outcome_wire(o: outcome, subject: subject, op: member.op), host_record: HostRecordWritten }, verdicts: [], consumption: "" }
@@ -1284,8 +1054,6 @@ fn restricted_compile_run_unprepared(run: RestrictedCompileRun, detail: String) 
   restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: none, cause: _ => CheckoutUnavailable { detail: detail }, detail: detail)
 }
 
-// THE BUILD UNIT ENDED, AND NOT WITH A RESULT THIS RUN READS (pure): every operation of the run is refused by the
-// ending itself (restricted_unit_ending_refusal), and nothing is stored.
 fn restricted_compile_run_ended_without_result(run: RestrictedCompileRun, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits) -> RestrictedCompileBuilt {
   restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: unit, cause: op => restricted_unit_ending_refusal(ending: ending, op: op, limits: limits), detail: concat("the unit ended ", restricted_unit_ending_wire(ending: ending)))
 }
@@ -1302,8 +1070,6 @@ fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWo
   let made = compute_exec(program: env, workdir: scratch, args: ["mkdir", "-m", "0700", request_dir])
   let wrote_identity = Filesystem.Write(path: concat(request_dir, "/identity"), content: restricted_compile_identity_file_text(build_manifest_hex: build_manifest.hex as NonEmptyStr))
   let wrote_path = Filesystem.Write(path: concat(request_dir, "/path"), content: restricted_compile_run_path_text(run: run))
-  // EXACTLY ONE OF THE TWO OPERATION FILES HOLDS ITEMS: a compile's path file, or a claim run's claims file, so
-  // root's other operation line runs nothing (gunbc.compute.restricted_compile_units restricted_compile_main_commands).
   let wrote_claims = Filesystem.Write(path: concat(request_dir, "/claims"), content: restricted_compile_run_claims_text(run: run))
   let wrote_receipt = Filesystem.Write(path: join([src, "/", restricted_compile_tree_receipt_member()], ""), content: restricted_compile_tree_receipt_text(commit_hex: git_object_id_wire_hex(oid: work.commit), build_manifest_hex: build_manifest.hex as NonEmptyStr))
   let wrote_list = Filesystem.Write(path: list_path, content: restricted_compile_member_list_text(members: members))
@@ -1341,7 +1107,6 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedC
       let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
       let unchanged = match after { RestrictedCompileEnvironmentRead { digest } => digest.hex == before.hex  RestrictedCompileEnvironmentUnread { reason: _ } => false }
       match reading {
-        // NO ENDING WAS READ, so the only exit known is the TRANSFER unit's, and it is reported as that unit's.
         RestrictedCompileNoResult { reason } => restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: compute_exec_exit_code(e: ran), cause: concat("the transfer returned no ending of the build unit: ", reason) }, detail: reason)
         RestrictedCompileStartRefused { step, detail } =>
           RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the unit stopped at start step ", step) }
@@ -1364,13 +1129,13 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedC
               match restricted_claim_run_outcomes(members: members, body: body, ending: ending) {
                 RestrictedClaimRunEndedWithoutAnswer { ending: e } => restricted_compile_run_ended_without_result(run: run, unit: build_unit, ending: e, limits: limits)
                 RestrictedClaimRunNoResult { exit_status, reason } =>
-                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_status, cause: reason }, detail: reason)
+                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_status, cause: reason }, detail: reason, output: body)
                 RestrictedClaimRunDecided { modules } => {
                   let results = map(modules, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m))
                   RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedClaimsSettled { modules: concat(attached, results), output: body }, consumption: concat(consumption, join(map(results, r => r.consumption), "")) }
                 }
                 RestrictedClaimRunCutShortUnread { ending: e, reason } =>
-                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => restricted_unit_ended_without_result(ending: e), detail: reason)
+                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => restricted_unit_ended_without_result(ending: e), detail: reason, output: body)
                 RestrictedClaimRunCutShort { finished, killed, not_run } => {
                   let results = concat(
                     map(finished, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m)),
@@ -1396,9 +1161,6 @@ fn compute_exec_exit_code(e: ComputeExec) -> Int {
   }
 }
 
-// ONLY A COMPLETE SUCCESS IS STORED, under the full key, in this instance's private store; never the gunbc
-// program the build made, which stays inside the discarded unit. Whether it was stored is a typed fact,
-// and a refusal carries the store's own cause, rendered by the store's vocabulary.
 type RestrictedCompileStoreCommit
   = RestrictedCompileStored
   | RestrictedCompileNotStored { detail: String }
@@ -1422,11 +1184,6 @@ fn restricted_compile_store_commit(store: ComputeStore, request: ArtifactRequest
   }
 }
 
-// A RESULT THAT WAS NOT STORED IS NOT SERVED. The answer a client is given is what a later request for the
-// same identity attaches to, so "served" for a result nothing stored told the client it had what the next
-// request could not find. The settlement is the shared provider's (gunbc.compute.work_provider_local
-// compute_settled_record): a refused commit is the work refused by infrastructure, StoreUnavailable, with
-// the store's cause, and the attempt's charge is released as usual, so the client's retry builds again.
 fn restricted_compile_stored_result(identity: String, subject: WorkSubject, op: WorkOperation, outcome: WorkOutcome, document: String, stored: RestrictedCompileStoreCommit) -> ProvideResult {
   match stored {
     RestrictedCompileStored => ProvideFresh { outcome: outcome, document: document, host_record: HostRecordWritten }
@@ -1444,23 +1201,10 @@ fn restricted_compile_stored_consumption(stored: RestrictedCompileStoreCommit) -
   }
 }
 
-// THE TRANSFER UNIT IS THE ATTEMPT'S, named by the identity's prefix and the attempt's ordinal, so two
-// attempts of one identity never ask the system manager for one unit name.
 fn restricted_compile_transfer_unit(identity: String, ordinal: Int) -> NonEmptyStr {
   join(["gunbc-compile-transfer-", substring(s: identity, start: 0, end: 16), "-", to_string(value: ordinal)], "") as NonEmptyStr
 }
 
-// ── A HERMETIC CLAIM RUN ────────────────────────────────────────────────────────────────────────────
-//
-// The operator approved it on 2026-12-07 (gunbc.design_ruling
-// restricted_compile_hermetic_claims_operator_approved_2026_12_07): after building gunbc from the submitted
-// source, root's fixed unit runs `gunbc test --source-root dag --source-root src/v2 --hermetic` over the labels
-// this service derives, instead of the one-file compile. Everything before the unit -- the door, the decode, the
-// source admission, the toolchain, the seat -- is the compile's; what differs is which modules are looked up and
-// run, what the claims file holds, how the answer's body is read, and what is stored.
-
-// ONE CLAIM MODULE TO RUN: its entry, its operation and the local route's identity for it, and the labels the
-// label authority derives from its functions (gunbc.instruments.claim_operand claim_identity_operand).
 type RestrictedClaimRunMember {
   entry: String
   op: WorkOperation
@@ -1468,10 +1212,6 @@ type RestrictedClaimRunMember {
   labels: List<String>
 }
 
-// ONE CLAIM'S VERDICT, as the run printed it: the label, the verdict, the closed outcome kind, the eval-step standing
-// the run judged and the located line itself. A module served from the store carries HELD with no outcome kind and no
-// standing, because only a module whose every claim held and was admitted is ever stored and its lines were not printed
-// by this run.
 type RestrictedClaimVerdict {
   label: String
   verdict: ClaimRouteVerdict
@@ -1486,13 +1226,6 @@ type RestrictedClaimModuleDecided {
   verdicts: List<RestrictedClaimVerdict>
 }
 
-// A RUN THAT ENDED WITHOUT AN ANSWER carries its ending, which is the refusal (restricted_unit_ending_refusal); a run
-// that answered, with lines that are not this request's answer, carries the exit the unit's process gave.
-//
-// A RUN CUT SHORT AT THE MEMORY LIMIT is read module by module (restricted_claim_run_cut_short): the modules that ran to
-// the end before the kill, each decided only from a complete answer; the one module whose run was killed; and the
-// modules that never started. A cut-short answer whose lines do not read that way is no result for any of its modules,
-// reported as the ending the manager gave.
 type RestrictedClaimRunOutcomes
   = RestrictedClaimRunEndedWithoutAnswer { ending: RestrictedUnitEnding }
   | RestrictedClaimRunNoResult { exit_status: Int, reason: String }
@@ -1500,8 +1233,6 @@ type RestrictedClaimRunOutcomes
   | RestrictedClaimRunCutShort { finished: List<RestrictedClaimModuleDecided>, killed: RestrictedClaimRunMember, not_run: List<RestrictedClaimRunMember> }
   | RestrictedClaimRunCutShortUnread { ending: RestrictedUnitEnding, reason: String }
 
-// ONE MODULE'S PART OF THE ANSWER: its result as the provider settles it, its verdicts, and what the consumption
-// record says about it.
 type RestrictedClaimModuleResult {
   entry: String
   result: ProvideResult
@@ -1509,11 +1240,6 @@ type RestrictedClaimModuleResult {
   consumption: String
 }
 
-// THE UNIT'S ENDING DECIDES WHETHER THE LINES ARE A RESULT AT ALL. The claim line is root's xargs, which exits 0
-// when `gunbc test` exited 0 and 123 when it exited 1 to 125 (xargs(1), EXIT STATUS); the claim route exits 1 when
-// a claim did not hold and 2 when one is unobserved, so 123 is a run that answered. Every other ending -- a signal,
-// an out-of-memory kill, a timeout, xargs' own 124 to 127 -- is no result, because the run did not finish
-// answering. The answer's status is returned, so the reading of the lines is checked against the exit the process gave.
 data restricted_claim_run_xargs_command_failed_status: Int = 123
 
 fn restricted_claim_run_ended_with_an_answer(ending: RestrictedUnitEnding) -> Int? {
@@ -1526,9 +1252,6 @@ fn restricted_claim_run_ended_with_an_answer(ending: RestrictedUnitEnding) -> In
   }
 }
 
-// EACH LOCATED LINE, WITH THE STANDING IT CARRIES. The claim run asks the route to judge each held claim's eval steps
-// against the required floor (gunbc.compute.restricted_compile_units restricted_compile_claim_command), so a HELD line
-// without a standing word was not judged, and reads as unjudged rather than as admitted.
 fn restricted_claim_located_verdicts(body: String) -> List<RestrictedClaimVerdict> {
   let none_yet: List<RestrictedClaimVerdict> = []
   fold(split(s: body, delimiter: "\n"), init: none_yet, f: (acc, l) =>
@@ -1550,26 +1273,10 @@ fn restricted_claim_verdicts_of(verdicts: List<RestrictedClaimVerdict>) -> List<
   map(verdicts, v => v.verdict)
 }
 
-// THE VERDICTS A MODULE IS DECIDED BY: each claim's verdict under its eval-step standing
-// (gunbc.target_invocation claim_route_verdict_under_eval_step_standing), so a HELD claim whose standing blocks, or was
-// not judged, does not make its module a success.
-fn restricted_claim_standing_verdicts_of(verdicts: List<RestrictedClaimVerdict>) -> List<ClaimRouteVerdict> {
-  map(verdicts, v => claim_route_verdict_under_eval_step_standing(verdict: v.verdict, standing: v.eval_step_standing))
+fn restricted_claim_judgements_of(verdicts: List<RestrictedClaimVerdict>) -> List<ClaimRouteJudgement> {
+  map(verdicts, v => claim_route_judgement(verdict: v.verdict, standing: v.eval_step_standing))
 }
 
-// A CLAIM RUN'S BODY, READ (pure). The body is the build's output followed by the claim run's, and only located
-// lines (gunbc.target_invocation claim_route_located_line) are read; the build's output is never mistaken for one.
-//   - every requested label is answered by EXACTLY ONE located line, and no located line answers a label the
-//     request did not derive: the route prints one line per operand, so any other count means the lines are not
-//     that route's answer to this request, and that is no result, never a verdict;
-//   - the ending and the lines agree: 0 exactly when every claim held, 123 exactly when one did not -- a disagreement
-//     is no result;
-//   - each module's outcome is WorkSucceeded when every one of its claims held and its eval-step standing admits it, and
-//     otherwise WorkFailed with the exit the claim route gives those verdicts (gunbc.target_invocation
-//     claim_route_termination) once each is read under its standing (restricted_claim_standing_verdicts_of): 1 when one
-//     did not hold, 2 when one is unobserved, or held over its budget, or held unjudged. 123 says only that a claim did
-//     not hold or was unobserved, so the exit is re-derived. The ending is checked against the verdicts as printed,
-//     because the route's own exit does not read the standing.
 fn restricted_claim_run_outcomes(members: List<RestrictedClaimRunMember>, body: String, ending: RestrictedUnitEnding) -> RestrictedClaimRunOutcomes {
   let labels = flat_map(members, m => m.labels)
   let located = restricted_claim_located_verdicts(body: body)
@@ -1594,19 +1301,6 @@ fn restricted_claim_run_outcomes(members: List<RestrictedClaimRunMember>, body: 
   }
 }
 
-// A RUN KILLED AT THE UNIT'S MEMORY LIMIT, READ MODULE BY MODULE (pure). The claim line's xargs writes a module's trace
-// line (gunbc.compute.restricted_compile_units restricted_compile_claim_trace_line) before that module's run starts and
-// only after the previous module's run exited, and the kill stopped the unit (OOMPolicy=stop), so:
-//   - the modules whose trace line is in the answer are the modules that started, and they are the first s of the
-//     request in order, each traced once -- any other pattern is not this unit's answer;
-//   - when none started, the kill was the build's, and the ending refuses every module (RestrictedClaimRunEndedWithoutAnswer);
-//   - the last module that started is the one whose run was killed: only one module's run is in the unit at a time, and a
-//     module whose run exited would have been followed by the next one's trace line or by the unit's own end. It is never
-//     decided, whatever lines it printed;
-//   - every module before it exited, and is decided only when its answer is complete: each of its labels answered by
-//     exactly one located line. An exited module whose answer is not complete makes the whole answer unread;
-//   - the modules after it never started, and no located line may answer one of them, nor any label the request did not
-//     derive.
 fn restricted_claim_run_cut_short(members: List<RestrictedClaimRunMember>, body: String, ending: RestrictedUnitEnding) -> RestrictedClaimRunOutcomes {
   let lines = split(s: body, delimiter: "\n")
   let traced = map(members, m => count(lines |> filter(l => l == restricted_compile_claim_trace_line(labels: m.labels))))
@@ -1646,7 +1340,7 @@ fn restricted_claim_run_cut_short(members: List<RestrictedClaimRunMember>, body:
 
 fn restricted_claim_module_decided(member: RestrictedClaimRunMember, located: List<RestrictedClaimVerdict>) -> RestrictedClaimModuleDecided {
   let verdicts = located |> filter(v => any(member.labels, w => w == v.label))
-  let status = invocation_exit_status(t: claim_route_termination(verdicts: restricted_claim_standing_verdicts_of(verdicts: verdicts)))
+  let status = invocation_exit_status(t: claim_route_finding_termination(finding: claim_route_finding(judgements: restricted_claim_judgements_of(verdicts: verdicts))))
   RestrictedClaimModuleDecided {
     member: member,
     outcome: if status == 0 {
@@ -1658,9 +1352,6 @@ fn restricted_claim_module_decided(member: RestrictedClaimRunMember, located: Li
   }
 }
 
-// ONLY A MODULE WHOSE EVERY CLAIM HELD IS STORED, under the local route's key for its RunClaims operation, with its
-// own located lines as its log -- the compile's policy (restricted_compile_store_commit, "only a complete success is
-// stored"), and only when the environment read after the run is the one the key was made under.
 fn restricted_claim_module_settled(subject: WorkSubject, toolchain: AdmittedToolchain, store: ComputeStore, unchanged: Bool, decided: RestrictedClaimModuleDecided) -> RestrictedClaimModuleResult {
   let m = decided.member
   let document = work_outcome_wire(o: decided.outcome, subject: subject, op: m.op)
@@ -1680,9 +1371,6 @@ fn restricted_claim_outcome_is_stored(o: WorkOutcome) -> Bool {
   }
 }
 
-// THE LABELS OF ONE DECODED MODULE, derived by the label authority, or none when it refuses one. The decode already
-// refused every function the authority refuses (gunbc.compute.remote_build remote_build_decode_claims), so none
-// here is a request that disagrees with its own decode, and it refuses rather than guess a label.
 fn restricted_claim_module_labels(claim_module: RemoteClaimModule) -> List<String>? {
   let none_yet: List<String> = []
   let start: List<String>? = Present { value: none_yet }
@@ -1698,12 +1386,6 @@ fn restricted_claim_module_labels(claim_module: RemoteClaimModule) -> List<Strin
   )
 }
 
-// THE ATTEMPT IDENTITY OF A CLAIM RUN. The attempt record, the reservation reference and the transfer unit each
-// need one name per run (restricted_compile_attempt, restricted_compile_reservation_reference,
-// restricted_compile_transfer_unit); a claim run is a SET of module runs, so its name is the sha256 of a scope word
-// and the members' identities, each length-prefixed (std.judgment_contract length_prefixed_encode) and in sorted
-// order, so the same set in any order is one attempt and any other set is another. It names an attempt and is never
-// a result key: every result is stored under its module's own key.
 data restricted_claim_attempt_scope: String = "restricted-compile-claim-run-attempt"
 
 fn restricted_claim_attempt_identity(identities: List<String>) -> String {
@@ -1716,9 +1398,6 @@ type RestrictedClaimLookup
   | RestrictedClaimLookupMissing { member: RestrictedClaimRunMember }
   | RestrictedClaimLookupRefused { detail: String }
 
-// EACH MODULE IS LOOKED UP FIRST, under its own key. A stored module is served from the store; only the modules
-// the store does not hold go into the claims file. Only a success is ever stored, so a stored module that is not
-// one is refused rather than served.
 fn restricted_claim_module_lookup(store: ComputeStore, subject: WorkSubject, toolchain: AdmittedToolchain, claim_module: RemoteClaimModule) -> RestrictedClaimLookup {
   let op = remote_build_claim_module_operation(claim_module: claim_module)
   let request = ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: compute_shared_os_isolation }
@@ -1762,12 +1441,6 @@ fn restricted_compile_claims_served_or_built(instance: HostDashboardInstance, wo
   }
 }
 
-// THE CLAIMS ANSWER. One JSON document: the operation, and for each module its entry, its outcome document (the
-// local route's own, whose op kind is `claims`, so it cannot be read as a compile's) and its claims, each with label,
-// verdict and outcome kind. The ending is the modules': served when every module succeeded, ended unsuccessfully
-// when one did not, and any other ending a module carries -- no result, the store refusing -- as itself. When a
-// claim did not hold, the unit's whole output follows the document under the failed build's heading, as a failed
-// compile's does, because the request's private directory is gone before the client reads anything.
 fn restricted_compile_claims_ending(modules: List<RestrictedClaimModuleResult>) -> RemoteBuildServeEnding {
   let endings = map(modules, m => remote_build_ending_of_provide(r: m.result))
   match endings |> filter(e => match e { ServeServed => false  ServeWorkEndedUnsuccessfully => false  _ => true }) |> first {
@@ -1776,10 +1449,6 @@ fn restricted_compile_claims_ending(modules: List<RestrictedClaimModuleResult>) 
   }
 }
 
-// ONE CLAIM IN THE CLAIMS DOCUMENT: its label, its verdict as printed, its outcome kind, and its eval-step standing --
-// the standing word under the route's own key, and beside a judged one the steps and the budget it was judged against.
-// A HELD claim whose standing blocks is the typed over-budget answer: its verdict stays the one the claim gave, and the
-// standing says why its module was not stored.
 fn restricted_claim_verdict_json(v: RestrictedClaimVerdict) -> JsonValue {
   json_object(members: concat(
     concat(

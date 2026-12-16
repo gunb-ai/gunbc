@@ -136,13 +136,29 @@ test fn claim_validation_projects_exact_typed_argv() -> Bool {
   ) {
     ValidationCommandBuilt { command: command } =>
       command.program == ("/opt/gunbc/bin/gunbc" as FilePath)
-        && join(command.args, " ") == "test --source-root dag --source-root src/v2 //test/claim/example_test:example_holds"
+        && join(command.args, " ") == "test --source-root dag --source-root src/v2 --source-root src/v1 //test/claim/example_test:example_holds"
     ValidationCommandCapabilityUnrealized => false
     ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => false
   }
 }
 
-// The 'unspecified is a refusal state' claim moved to where the decision lives: roadmap_dispatch_environment_witness_test proves ExecutionContractUnspecified and an empty-validation contract each refuse with their own located reason. Restating it here through the deleted execution_contract_is_specified predicate only re-asserted the coproduct's own shape, and rewriting it as a match of a literal against itself would have been vacuous. What is worth pinning here is the CONSTRUCTOR's output, which nothing else covers.
+test fn native_validation_uses_the_native_compilers_roots() -> Bool {
+  match validation_operation_command(
+    validation: GunbcClaimValidation {
+      entry: "src/v2/test/claim/example_test.dag" as FilePath,
+      function: "example_holds" as NonEmptyStr,
+    },
+    environment: claim_runner_environment(),
+    source_roots: PublicWorktreeLayout,
+  ) {
+    ValidationCommandBuilt { command: command } =>
+      command.program == ("/opt/gunbc/bin/gunbc" as FilePath)
+        && join(command.args, " ") == "test //v2/test/claim/example_test:example_holds"
+    ValidationCommandCapabilityUnrealized => false
+    ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => false
+  }
+}
+
 test fn claim_contract_declares_exactly_one_claim_validation() -> Bool {
   match gunbc_claim_execution_contract(
     entry: "dag/test/claim/example_test.dag" as FilePath,
@@ -189,10 +205,6 @@ test fn non_agent_work_does_not_await_closing_validation_authoring() -> Bool {
     )
 }
 
-// The claim-entrypoints-cutover control: an entry outside the claim universe
-// produces ValidationCommandSubjectUnnameable, not ValidationCommandCapabilityUnrealized.
-// A contract naming a non-claim entry is a typed refusal with the subject's identity
-// and reason, not a host missing a runner.
 test fn claim_validation_outside_the_claim_universe_refuses_unnameable() -> Bool {
   match validation_operation_command(
     validation: GunbcClaimValidation {

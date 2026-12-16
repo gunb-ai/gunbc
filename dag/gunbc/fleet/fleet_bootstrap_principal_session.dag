@@ -7,10 +7,6 @@ import std.algebra { trim }
 import std.content_hash { serialize_content_hash }
 import extdeps.shell
 
-// The transports are NOT imported here any more: a consumer of a fleet principal leg cannot reach a
-// sink directly at all, only through the armed-leg exec helpers in the fleet authority, which return
-// the model sum (review 96994). What is imported is the sum, its arms, the wire-refusal text, and the
-// constructor that re-mints a COMPLETED leg's record from that arm's fields.
 import extdeps.ssh.session {
   SshSessionExecResult,
   SshSessionExecOutcome,
@@ -44,52 +40,10 @@ import gunbc.host.host_cli_dependency {
   host_dependency_absent_wire,
 }
 
-// WHICH SESSION REACHES A PRINCIPAL IS ONE FACT, AND IT WAS TWO.
-//
-// The corpus shaped fleet SSH legs two ways and let each consumer pick: shape_fleet_ssh_exec (key,
-// BatchMode, PasswordAuthentication=no) and shape_fleet_ssh_password_exec (password-only, BatchMode
-// off, sshpass -f). Both are correct shapers. What was missing is the fact that decides BETWEEN them,
-// so the choice was made per call site -- and two modules made it differently for the SAME principal:
-//
-//   gunbc.spark.managed_access_apply      privileged_leg       briansrls over the PASSWORD session
-//   gunbc.spark.model_snapshot_materialize spark_remote_run    briansrls over the PASSWORD session
-//   gunbc.spark.grant_privileged_operation run_privileged_step briansrls over the KEY session
-//   gunbc.typed_remote_file_write, gunbc.typed_argv_exec       briansrls over the KEY session
-//                                                             (whenever a caller names it)
-//
-// MEASURED CONSEQUENCE, not a hypothetical. mode=spark_grants refused on all four of srv9-srv12 on
-// 2026-09-11 (runs 34575801880 srv12, 34579018156 srv9, 34579022921 srv10, 34579027462 srv11), every
-// leg with `briansrls@<ip>: Permission denied (publickey,password)` and the run's own receipt printing
-// `-o PreferredAuthentications=publickey -o PasswordAuthentication=no -o User=briansrls`. The
-// administrator password was materialized and correct; the transport never offered it. The grant
-// installer was gated on briansrls holding the fleet key -- and no route in this corpus installs the
-// fleet key for briansrls. It only ever worked on srv5-srv8 because that key was placed there BY HAND.
-// So the fork was not merely untidy: it made a modeled convergence depend on an unmodeled provisioning
-// accident, and the accident was invisible for as long as the hosts that had it were the only hosts
-// anyone ran against.
-//
-// THE REPAIR IS A SINGLE AUTHORITY, NOT A THIRD SHAPER. The session is derived from the principal
-// here, once; consumers ask for a leg and never choose a shaper. A call site that wanted the key
-// session for the bootstrap principal is no longer expressible, because no call site selects a
-// session at all -- correctness by construction rather than a check that the right shaper was passed
-// (gunbc.design_argument::fail_closed).
 type FleetSshPrincipalSession
   = FleetSshKeySession
   | FleetSshPasswordSession
 
-// THE DERIVATION, and the asymmetry in it is the point. The bootstrap principal is the account a unit
-// arrives with -- created by the vendor first-boot wizard, holding a password and no fleet key -- so
-// the only credential that reaches it is the administrator password. Every OTHER principal on a fleet
-// host is one this repository created and keyed itself (gunbc-automation through
-// gunbc.spark.managed_access_apply), so the key session is what reaches those. That is why this is a
-// total function with no Unobserved arm: it is not an observation of a host, it is a consequence of
-// which account model created the account.
-//
-// THE BOOTSTRAP PASSWORD IS SCOPED TO THE ACCESS AUTHORITY THAT REQUIRES IT, NOT TO A USERNAME. The
-// account model above describes the FLEET's hosts; a rented host that happens to log in as the same
-// name is not that account and declares its own key, so it must not be diverted onto the fleet's
-// administrator password. The authority is read from the trust policy the leg already holds: the
-// fleet's hosts are anchored by the fleet's registry, a rental's by its own rows.
 fn fleet_ssh_session_for_principal(principal: NonEmptyStr, trust: FleetOpenSshTrustPolicy) -> FleetSshPrincipalSession {
   if (principal as String) == (fleet_bootstrap_principal_login() as String)
     && (serialize_content_hash(hash: trust.anchor.registry_identity) as String) == (serialize_content_hash(hash: fleet_known_hosts_registry_identity()) as String) {
@@ -99,37 +53,12 @@ fn fleet_ssh_session_for_principal(principal: NonEmptyStr, trust: FleetOpenSshTr
   }
 }
 
-// WHERE THE ADMINISTRATOR CREDENTIAL IS HELD, rehomed from gunbc.spark.grant_privileged_operation
-// because the password session is its only consumer and the dependency ran the wrong way: the module
-// that EXECUTES a password leg cannot import the module that merely named the file without closing a
-// cycle. The reasoning that put a PATH in the environment instead of the secret is unchanged and is
-// reproduced because it is the load-bearing half: an environment variable holding the credential is
-// readable by every child process the run spawns and is printed by any diagnostic that dumps the
-// environment -- and this repository's receipts do dump argv. A path is not the secret; whoever cannot
-// read the file learns nothing from knowing where it was.
 data fleet_bootstrap_credential_path_env: NonEmptyStr = "GUNBC_SPARK_BOOTSTRAP_CREDENTIAL_FILE" as NonEmptyStr
 
-// READ AT THE MOMENT OF USE, NEVER CARRIED. The path is not threaded through
-// FleetSshExecutionContext or added as a parameter to every typed remote operation, and that is a
-// decision rather than an omission: a password leg is reached from inside generic machinery
-// (gunbc.typed_argv_exec, gunbc.typed_remote_file_write) whose callers have no business holding a
-// credential path, and widening their signatures would put one in the hands of every caller of a
-// typed remote write. The ambient read is the same discipline the rehomed declaration above already
-// stated -- the path is read when it is needed and never before.
 type FleetBootstrapCredentialPath
   = FleetBootstrapCredentialPathReady { path: NonEmptyStr }
   | FleetBootstrapCredentialPathAbsent { cause: NonEmptyStr }
 
-// WHERE THIS RUN HOLDS THE CREDENTIAL, which is a fact about the RUN and not about the principal. Two
-// provenances exist and both are legitimate: a self-hosted runner has the file written for it by the
-// job prelude and names it in the environment, while an operator-workstation entry resolves the secret
-// itself and materializes its own owner-only file. Carrying that as a locus is what lets the SESSION
-// stay a single derived fact: a caller says where its credential is, never which transport to use, so
-// supplying a file cannot smuggle back the choice this module exists to remove.
-// The third arm is for a leg that needs none: a key-session leg carries no password, and saying so is
-// better than handing it a path it will ignore. A password leg given this arm REFUSES with a located
-// cause rather than reaching for an ambient file, so "this run holds no bootstrap credential" stays a
-// statement the caller made rather than something the session guessed.
 type FleetBootstrapCredentialLocus
   = BootstrapCredentialFileHeld { path: NonEmptyStr }
   | BootstrapCredentialInRunEnvironment
@@ -177,55 +106,11 @@ fn read_fleet_bootstrap_credential_path() -> FleetBootstrapCredentialPath {
   }
 }
 
-// A LEG THAT DID NOT RUN IS NOT A LEG THAT FAILED, so this is a typed outcome and not an
-// SshSessionExecResult carrying success:false. Minting an exec result for an invocation that was never
-// made is the fabricated-plausible-output failure gunbc.design_argument::fail_closed forbids outright: a caller folding over
-// exit codes would read "the host rejected us" where the truth is "this run holds no credential for
-// this principal", and those have different remedies.
 type FleetPrincipalLegOutcome
   = FleetPrincipalLegRan { session: FleetSshPrincipalSession, result: SshSessionExecResult }
   | FleetPrincipalLegOverran { session: FleetSshPrincipalSession, deadline: Second }
   | FleetPrincipalLegRefused { cause: NonEmptyStr }
 
-// WHAT A PASSWORD LEG NEEDS BEFORE IT CAN RUN, in one place, because it is two facts and both
-// password arms below needed both. The credential path was already resolved here twice; the HOST
-// PREREQUISITE was resolved nowhere, and that is the gap this type closes.
-//
-// ssh.PasswordFileSsh's transport argv begins with `sshpass`, so a runner without that binary does
-// not open a degraded session -- the process is never spawned, and what surfaces is the exec
-// error `failed to execute 'sshpass': No such file or directory` from inside a leg whose every
-// other word is about a REMOTE host. Measured on runners srv3 and srv4 under mode=spark_grants
-// while srv1 and srv2 carried the binary. That error is a true statement and the wrong diagnosis
-// at the point anyone reads it: it is a LOCAL PATH gap wearing a remote session's vocabulary, so
-// the reader's next move is to go debug the far side. Refusing first turns it into the same shape
-// the missing-credential arm already has -- a leg that did NOT run, with a cause naming the
-// binary and its install source.
-//
-// The enrolled requirement is gunbc.host.host_cli_dependency password_session_host_cli_requirements;
-// this module observes it and never installs it. Converging the runner is the installer's job and
-// enrolling a dependency is not a licence to mutate a host mid-leg.
-//
-// THE OBSERVATION IS A PARAMETER, NOT AN AMBIENT READ, and that split is a correctness fix rather
-// than a style one. The first cut had open_fleet_password_leg observe PATH inline, which made every
-// caller of the password arm PATH-dependent -- including
-// the_bootstrap_principal_leg_reaches_the_password_transport_by_execution, a HERMETIC witness whose
-// subject is which TRANSPORT the principal derivation selects. On a host without sshpass that
-// witness refused before reaching either mock and went red, turning a session-selection witness
-// into a host-placement test: it would have passed on srv1/srv2 and failed on srv3/srv4, i.e. flaky
-// by which runner picked the job up, while appearing to measure something else entirely. Measured
-// red on this container before the split.
-//
-// fleet_password_leg_from_host_observation is therefore the pure decision, total over an injected
-// observation, and open_fleet_password_leg is the thin wet wrapper that supplies the real one. The
-// discriminator hands it a satisfied prerequisite; a separate witness hands it a present absence to
-// prove the refusal. Both are hermetic, and neither can be moved by the PATH of the host that runs
-// them.
-//
-// THE HOST PREREQUISITE IS CHECKED FIRST, and on a runner missing both binary and credential that
-// changes which cause the caller reads. That ordering is deliberate: the absent binary is the
-// unconditional one -- materializing a credential on this runner would still not let the leg run,
-// while installing sshpass leaves a credential gap that a later step can close -- so naming it
-// first names the blocker whose repair is a precondition of the other's mattering.
 type FleetPasswordLegPrerequisite
   = PasswordLegPrerequisiteReady { password_file: NonEmptyStr }
   | PasswordLegPrerequisiteRefused { cause: NonEmptyStr }
@@ -265,9 +150,6 @@ fn fleet_password_leg_from_host_observation(
   }
 }
 
-// THE ONE EXEC EVERY CONSUMER CALLS, stdin-bearing. The key arm is byte-for-byte what the call sites
-// did before; the password arm is what gunbc.spark.managed_access_apply privileged_leg already did,
-// now reached by derivation instead of by the author remembering.
 fn exec_as_fleet_principal_with_stdin(
   context: FleetSshExecutionContext,
   target: SshTarget,
@@ -305,8 +187,6 @@ fn exec_as_fleet_principal_with_stdin_observed(
   )
 }
 
-// THE SAME EXECS OVER EITHER LEG (gunbc.fleet.fleet_known_hosts_anchor FleetRemoteLeg): the bare-word entries above
-// and below are these with a bare leg, and a POSIX-quoted leg runs against its proof's target through the same arms.
 fn exec_fleet_remote_leg_with_stdin(
   context: FleetSshExecutionContext,
   leg: FleetRemoteLeg,
@@ -333,22 +213,11 @@ fn exec_fleet_remote_leg_with_stdin_observed(
   let session = fleet_ssh_session_for_principal(principal: target.principal, trust: context.trust)
   match session {
     FleetSshKeySession => {
-      // THE DEADLINE COMES FROM THE LEG, armed at the one place a fleet leg is armed; this file
-      // neither computes it nor may omit it. The deadline the model REPORTS is the value the sink
-      // echoed on its SessionOverran arm, decoded once at the fleet authority; what we ASK the sink to
-      // enforce travels on the same armed leg.
-      // THE FLEET PATH RETURNS THE SUM AND NOTHING ELSE. The helper arms the leg from its kind, runs
-      // the sink and decodes once at extdeps.ssh.session ssh_session_exec_outcome; the wire record
-      // never reaches this file, so a leg killed at its ceiling cannot be read as if the host had
-      // answered (review 96994). The deadline REPORTED is the value the sink echoed, not a locally
-      // rebuilt wall, and a wire inconsistency refuses.
       match fleet_ssh_exec_key_leg_with_stdin(context: context, leg: leg, stdin_payload: stdin_payload) {
         SessionOverran { deadline: d } => FleetPrincipalLegOverran { session: session, deadline: d }
         SessionWireInconsistent { fault: f } =>
           FleetPrincipalLegRefused { cause: ssh_session_exec_wire_refusal_text(fault: f) as NonEmptyStr }
         SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
-          // The leg COMPLETED, so the record handed on is re-minted from that arm's own fields and
-          // carries no overrun to read; the two illegal wire shapes cannot be built here at all.
           FleetPrincipalLegRan {
             session: session,
             result: ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
@@ -359,10 +228,6 @@ fn exec_fleet_remote_leg_with_stdin_observed(
       match fleet_password_leg_from_host_observation(absence: absence, credential: credential) {
         PasswordLegPrerequisiteRefused { cause: c } => FleetPrincipalLegRefused { cause: c }
         PasswordLegPrerequisiteReady { password_file: p } => {
-          // THE SAME CEILING AS THE KEY ARM: armed from the leg, so the password transport is never
-          // the one that forgot it (review 96706, review 96976).
-          // THE SAME CEILING AS THE KEY ARM AND THE SAME SUM IN RETURN: the password transport is
-          // neither the one that forgot the deadline nor the one that hides an overrun.
           match fleet_ssh_exec_password_leg_with_stdin(
             trust: context.trust, password_file: p, leg: leg, stdin_payload: stdin_payload,
           ) {
@@ -370,8 +235,6 @@ fn exec_fleet_remote_leg_with_stdin_observed(
             SessionWireInconsistent { fault: f } =>
               FleetPrincipalLegRefused { cause: ssh_session_exec_wire_refusal_text(fault: f) as NonEmptyStr }
             SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
-          // The leg COMPLETED, so the record handed on is re-minted from that arm's own fields and
-          // carries no overrun to read; the two illegal wire shapes cannot be built here at all.
           FleetPrincipalLegRan {
             session: session,
             result: ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
@@ -382,11 +245,6 @@ fn exec_fleet_remote_leg_with_stdin_observed(
   }
 }
 
-// THE NO-STDIN LEG. It is a separate entry rather than the above with an empty payload because the two
-// reach DIFFERENT upstream operations (ssh.Session.ExecPortableWords vs ...WithStdin), and collapsing
-// them would change which operation a migrated call site invokes -- a behaviour change smuggled into a
-// transport repair. The password arm has no such pair upstream, so it passes an empty payload through
-// the stdin operation, which is the only shape sshpass -f offers.
 fn exec_as_fleet_principal(
   context: FleetSshExecutionContext,
   target: SshTarget,
@@ -406,16 +264,11 @@ fn exec_fleet_remote_leg(
   let session = fleet_ssh_session_for_principal(principal: target.principal, trust: context.trust)
   match session {
     FleetSshKeySession => {
-      // THE DEADLINE COMES FROM THE LEG (fleet_ssh_armed_key_leg); the reported deadline is the
-      // sink's echo.
-      // THE SUM ONLY -- see the with-stdin leg above.
       match fleet_ssh_exec_key_leg(context: context, leg: leg) {
         SessionOverran { deadline: d } => FleetPrincipalLegOverran { session: session, deadline: d }
         SessionWireInconsistent { fault: f } =>
           FleetPrincipalLegRefused { cause: ssh_session_exec_wire_refusal_text(fault: f) as NonEmptyStr }
         SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
-          // The leg COMPLETED, so the record handed on is re-minted from that arm's own fields and
-          // carries no overrun to read; the two illegal wire shapes cannot be built here at all.
           FleetPrincipalLegRan {
             session: session,
             result: ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
@@ -429,10 +282,6 @@ fn exec_fleet_remote_leg(
   }
 }
 
-// THE FRESH-CONNECTION KEY LEG: the same key session, on a connection of its own rather than the run's
-// multiplexed master (gunbc.fleet.fleet_known_hosts_anchor FleetSshFreshConnection), for a readback whose
-// question is whether a new login authenticates. A password session has no master to avoid, so a target
-// that resolves to one refuses rather than answering for a different route.
 fn exec_as_fleet_principal_on_fresh_connection(
   context: FleetSshExecutionContext,
   target: SshTarget,
@@ -442,7 +291,6 @@ fn exec_as_fleet_principal_on_fresh_connection(
   let session = fleet_ssh_session_for_principal(principal: target.principal, trust: context.trust)
   match session {
     FleetSshKeySession => {
-      // THE SUM ONLY -- see the with-stdin leg above.
       match fleet_ssh_exec_key_leg_on_fresh_connection(
         context: context, leg: FleetBareWordLeg { target: target, words: words, kind: kind },
       ) {
@@ -450,8 +298,6 @@ fn exec_as_fleet_principal_on_fresh_connection(
         SessionWireInconsistent { fault: f } =>
           FleetPrincipalLegRefused { cause: ssh_session_exec_wire_refusal_text(fault: f) as NonEmptyStr }
         SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
-          // The leg COMPLETED, so the record handed on is re-minted from that arm's own fields and
-          // carries no overrun to read; the two illegal wire shapes cannot be built here at all.
           FleetPrincipalLegRan {
             session: session,
             result: ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
@@ -463,16 +309,6 @@ fn exec_as_fleet_principal_on_fresh_connection(
   }
 }
 
-// THE TRUST-ONLY ENTRY, for a caller that holds a trust POLICY and no credential binding. A key leg
-// cannot be shaped from that -- shape_fleet_ssh_exec derives its credential options from the binding --
-// so the key arm here REFUSES rather than reaching for one, which is the honest shape: a caller with no
-// credential binding can talk to the bootstrap principal and to nobody else, and now says so in a
-// located refusal instead of a compile-time impossibility nobody wrote down.
-//
-// It exists so gunbc.spark.model_snapshot_materialize spark_remote_run reads the session fact like
-// every other consumer instead of naming shape_fleet_ssh_password_exec_trusting itself. That leg was
-// already correct; what it was missing is that its correctness was its own, not derived, which is how
-// the grant installer managed to be wrong about the same principal.
 fn exec_as_fleet_principal_trusting_with_stdin(
   trust: FleetOpenSshTrustPolicy,
   target: SshTarget,
@@ -495,7 +331,6 @@ fn exec_as_fleet_principal_trusting_with_stdin(
       match open_fleet_password_leg(credential: credential) {
         PasswordLegPrerequisiteRefused { cause: c } => FleetPrincipalLegRefused { cause: c }
         PasswordLegPrerequisiteReady { password_file: p } => {
-          // THE SUM ONLY -- see the with-stdin leg above.
           match fleet_ssh_exec_password_leg_with_stdin(
             trust: trust,
             password_file: p,
@@ -506,8 +341,6 @@ fn exec_as_fleet_principal_trusting_with_stdin(
             SessionWireInconsistent { fault: f } =>
               FleetPrincipalLegRefused { cause: ssh_session_exec_wire_refusal_text(fault: f) as NonEmptyStr }
             SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
-          // The leg COMPLETED, so the record handed on is re-minted from that arm's own fields and
-          // carries no overrun to read; the two illegal wire shapes cannot be built here at all.
           FleetPrincipalLegRan {
             session: session,
             result: ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),

@@ -11,6 +11,7 @@ import extdeps.gunbc
 import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
 import product.host_identity { HostIdentity }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_admitted_measuring }
 import gunbc.compute.remote_build_wire {
   RemoteBuildServeEnding, ServeReady, ServeRequestRefused, ServeHostCannotServe, ServeHostFull, ServeServed,
   ServeWorkEndedUnsuccessfully, ServeWorkInFlight, remote_build_leg_is_probe, remote_build_serve_answer,
@@ -49,73 +50,10 @@ import std.measure { byte_size_count }
 import gunbc.live_deploy.serving_child_observations { serving_child_slice_unit_name }
 import std.algebra { trim }
 
-// THE FRONT DOOR: the entry sshd RUNS, which answers the probe and hands everything else to the
-// serving entry.
-//
-// WHY A LEG PAID 240 SECONDS FOR A CONSTANT, AND WHY THE FIX IS AN ENTRY AND NOT A CACHE.
-// `gunbc run` resolves the requested entry's demand-acquired import closure before it runs any
-// function (src/v1/stage0/src/main.rs run_verb -> cli_run::resolve_entry_graph_demand_acquired_scoped,
-// reported as resolve_entry_graph_inclusive). The engine already scopes that resolve to the ENTRY
-// MODULE: it owes the bodies of what the requested function reaches, and no more. The route paid
-// 248,554 ms over 895 modules at 3.8 GiB for a probe that prints a constant because the probe's
-// words and the probe's answer were declared inside the request module -- so the probe's demand
-// graph included fetch, the seed build, the provider and the ledger, and the probe entry was the
-// request module (srv1, 2026-11-25, calm-wren-314). The fix is therefore the engine's own
-// boundary, used correctly: put the probe behind a door whose closure stops at the probe
-// (gunbc.design_argument::demand_before_materialization -- the cost was the demand graph, so the
-// answer removes the demand rather than caching its result, suppressing a deletion signal, or
-// holding a process open to amortize it).
-//
-// WHAT THE DOOR ESTABLISHES BEFORE IT ANSWERS A PROBE, and what it does not. It answers only after
-// (a) the host is on the serving row -- gunbc.compute.remote_build_hosts remote_build_serving_hosts,
-// the SAME row the roster's serving instances are built from, so this is not a second standing --
-// and (b) the process's own ACCOUNT half of the principal judgment admits it
-// (gunbc.compute.remote_build_serve_principal remote_build_serve_probe_principal: this uid is the
-// declared remote-build account, its declared supplementary groups are held, the ledger group is
-// held by its declared gid). What it does NOT check is the LEDGER half -- whether /etc/group lists
-// the host's ledger service user as a member -- because that is the host's ledger standing, a fact a
-// reservation needs and a reachability answer does not (clever-raven-401, 2026-11-25). Narrowing it
-// away is only admissible because a request refused for that reason still arrives at the serving
-// entry, which answers ServeHostCannotServe, which the client reads as "try the next host"
-// (gunbc.compute.remote_build remote_build_answer_of_ending) -- never as an unknown outcome that
-// stops the walk. The claim pair
-// dag/test/claim/compute/remote_build_serve_front_door_witness.dag pins exactly that: the same
-// reading of /etc/group that the request path refuses, the probe answers ready, and the ending the
-// client would see is one that moves the request on.
-//
-// THE HAND-OFF IS A RUN, NOT AN INTERPRETATION. The door never decodes a request, never reads the
-// ledger, and never decides an ending for a request: for anything that is not the probe it runs the
-// serving entry with the forced command's own argv (gunbc.compute.remote_build_wire
-// remote_build_serve_hand_off -- the same rendering the authorized_keys line uses) and forwards that
-// child's answer bytes and exit code UNCHANGED. Two properties are held:
-//   * the bytes and the code the client reads for a served, refused or full answer are the child's,
-//     so the ending vocabulary has one author, the serving entry; and
-//   * the client's own command never travels to the child: the child's request arrives only as the
-//     inherited SSH_ORIGINAL_COMMAND, which sshd set and the door does not re-send. The door reads
-//     that variable to recognize the probe and for nothing else, so a client cannot aim the hand-off
-//     at anything -- the child is fixed data in the wire module, never an argument.
-//
-// THE ONE LOSS, STATED. There is no stdio-inheriting seam in this repository's tool vocabulary
-// (every shell seam captures: extdeps.shell.exec, extdeps.gunbc, gunbc.compute.work_provider_local),
-// so the child's stderr arrives here captured rather than on the channel. It is forwarded into the
-// bytes the door prints EXACTLY WHEN IT IS EVIDENCE -- whenever the child did not answer with a
-// receipt the client parses (no header at all, or an ending whose body is a refusal detail). For the
-// three endings whose body IS the provider's document the child's stderr is dropped, because folding
-// it in would corrupt the receipt the client reads from that body. Nothing the client DECIDES on is
-// lost: it decides on the header and the exit code, both forwarded verbatim.
-//
-// THE COST OF THE DOOR ITSELF, measured rather than claimed: the tally in
-// dag/test/claim/compute/remote_build_serve_front_door_witness.dag. Its import closure is a census of this
-// file's imports, and the discriminating control is that importing the request module here -- the one
-// module this door exists to keep out -- turns that claim red.
-
-// ── THE TURN: what the door does with one connection ────────────────────────────────────────────────
 type RemoteBuildFrontDoorTurn
   = FrontDoorAnswer { ending: RemoteBuildServeEnding, detail: String }
   | FrontDoorHandOffToChild { hand_off: RemoteBuildHandOff }
 
-// THE DECISION, PURE: the connection's own facts in, the door's turn out. Everything effectful is the
-// caller's, so the whole front door -- probe answers and hand-off alike -- is readable without a host.
 fn remote_build_serve_front_door_turn(
   host: String,
   serve_binary: String,
@@ -125,16 +63,9 @@ fn remote_build_serve_front_door_turn(
   accept_instant: String,
   raw_command: String?,
   principal: RemoteBuildServePrincipal,
-  // LAZY, AND DELIBERATELY SO (review 99441): the ledger is asked ONLY at the hand-off gate below.
-  // The probe arm returns before this is ever called, so a probe never resolves the capacity subject,
-  // opens the capacity store or scans the seat-charge map -- a demand an arm does not consume is not
-  // paid for by that arm (gunbc.design_argument::minimize_redundancy).
   ask_admission: fn(String) -> RemoteBuildDoorAdmission,
 ) -> RemoteBuildFrontDoorTurn {
   if serve_binary == "" || repo_root == "" || host == "" || leg_ceiling == "" || command_seconds == "" {
-    // The words came from the roster through remote_build_serve_front_door_run_words and arrived
-    // emptied. This host cannot serve what it was not told to run; the walk moves on rather than the
-    // door guessing a path or running a request it cannot bound (gunbc.design_argument::fail_closed).
     FrontDoorAnswer {
       ending: ServeHostCannotServe,
       detail: "remote-build: the front door was rendered without a binary, a checkout, a host, a leg ceiling or a per-command time",
@@ -144,17 +75,12 @@ fn remote_build_serve_front_door_turn(
       ending: ServeHostCannotServe,
       detail: "remote-build: the front door was given a binary or a checkout that is not a path",
     }
-  } else if !remote_build_host_is_serving(host: host as HostIdentity) {
-    // The same sentence the serving entry gives for this fact, so one fact has one spelling however
-    // many entries read it; the ending is the one that moves the request to the next host.
+  } else if !remote_build_host_is_serving(host: host as HostIdentity) && !restricted_compile_host_admitted_measuring(host: host as HostIdentity) {
     FrontDoorAnswer {
       ending: ServeHostCannotServe,
       detail: concat("remote-build: the roster has no serving instance for host ", host),
     }
-  } else if !remote_build_host_is_restricted_compile(host: host as HostIdentity) {
-    // EVERY SERVING HOST SERVES THE RESTRICTED COMPILE ROUTE. The shared serving route left with the old route
-    // (gunbc.design_ruling remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04),
-    // so a rostered host that is not on the restricted row has no entry to hand a request to; the walk moves on.
+  } else if !remote_build_host_is_restricted_compile(host: host as HostIdentity) && !restricted_compile_host_admitted_measuring(host: host as HostIdentity) {
     FrontDoorAnswer {
       ending: ServeHostCannotServe,
       detail: concat("remote-build: host is not on the restricted compile row: ", host),
@@ -169,27 +95,11 @@ fn remote_build_serve_front_door_turn(
         if remote_build_leg_is_probe(raw: raw) {
           remote_build_restricted_probe_answer(host: host, principal: principal)
         } else if (match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason: _ } => true  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => false  RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => false }) {
-          // THE RESTRICTED SHAPE IS CHECKED BEFORE CAPACITY. A restricted compile host serves one request
-          // shape (gunbc.compute.remote_build_wire remote_build_restricted_request_shape); anything else is
-          // refused here, as the request's own fault, before the ledger is asked or a child is booted.
           FrontDoorAnswer {
             ending: ServeRequestRefused,
             detail: concat("remote-build: this host serves only the restricted compile request: ", match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason } => reason  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => ""  RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => "" }),
           }
         } else {
-          // THE PRE-HAND-OFF ADMISSION, asked before anything is booted and consulted before
-          // anything is handed off. A seat is an open charge in the pool's own ledger; a pool whose
-          // open charges already reach its declared seat count cannot take another child through a
-          // resolve-to-OOM, and the OOM that came from that boot is the fact this gate closes
-          // (gunbc.live_deploy.serving_child_observations). Only an admitted verdict boots; every
-          // refusal is an answer, minted in the ONE capacity vocabulary the request path also uses
-          // (gunbc.compute.remote_build_wire) -- the same capacity-limited body with its retry
-          // allowance, so a door that refuses speaks exactly like a host that is full. Fail-closed:
-          // a ledger the door cannot read never hands off (gunbc.design_argument::fail_closed);
-          // the ending is the room/readiness class, which moves the request on rather than
-          // refusing it outright. This gate is the pre-check that stops the boot pile-up; the
-          // child's own ledger compare-and-set remains the exclusion between concurrent
-          // acquisitions, unchanged.
           match ask_admission(host) {
             DoorAdmitted { held: _, seats: _ } => FrontDoorHandOffToChild {
               hand_off: remote_build_serve_hand_off(
@@ -226,12 +136,6 @@ fn remote_build_serve_front_door_turn(
   }
 }
 
-// THE PROBE'S ANSWER, from the account half alone. Admitted answers ready; every refusal is
-// ServeHostCannotServe, the one ending in this vocabulary that the client reads as "this host is not
-// serving, ask the next one". It is never an absence: an absent probe answer is what a wedged host leaves
-// behind, and it costs the whole walk. A restricted compile host imports every request into a fresh private
-// repository and keeps nothing between requests, so the answer lists no snapshot and the client sends the
-// whole bundle every time; it advertises the raw byte envelope, the only one it accepts.
 fn remote_build_restricted_probe_answer(host: String, principal: RemoteBuildServePrincipal) -> RemoteBuildFrontDoorTurn {
   match principal {
     RemoteBuildServePrincipalRefused { reason } => FrontDoorAnswer {
@@ -245,40 +149,12 @@ fn remote_build_restricted_probe_answer(host: String, principal: RemoteBuildServ
   }
 }
 
-// THE PRE-HAND-OFF ADMISSION.
-//
-// WHAT THE DOOR ASKS THE POOL BEFORE IT BOOTS A CHILD. A seat is an open charge in the pool's
-// own ledger (gunbc.compute.host_capacity compute_seat_charge_scans: a ScanOpen still inside its term is
-// held, every other scan is not), and the pool's size is the declared seat count the ledger's appropriation
-// divides by (host_capacity_pool_slots_for_home -- the same read that sizes the reservation, one
-// authority for both questions). The door holds no policy of its own: it counts open charges
-// against declared seats and nothing else.
-//
-// WHY AN UNREADABLE LEDGER REFUSES RATHER THAN ADMITTING. An empty pool and an unreadable pool
-// look identical to a reader that guesses; only the ledger knows which it is. Admitting on a
-// guess is exactly how a full pool got another child booted into a resolve-to-OOM, so the
-// fail-closed direction is refusal (gunbc.design_argument::fail_closed), in the room/readiness
-// ending that moves the request to the next host rather than refusing the request itself.
-//
-// THE WET READER IS remote_build_serve_front_door_admission; the turn above is pure and asks for the
-// verdict through a THUNK the CLI fills, so every arm is decidable in the witness without a host and
-// the probe arm never reaches the ledger at all (review 99441: an effectful demand with no consumer
-// on the arm that pays for it). What the entry statically carries is declared, not smuggled: the
-// seat ledger (gunbc.compute.host_capacity) rides every leg of this door. The instrument for what
-// the entry carries is the door's own `gunbc run --entry ... --function ...` [pre-entry] counters
-// (demand_acquired_modules, resolve_entry_graph_inclusive ms); the figures are read there, never
-// transcribed here. What stays BANNED at the door is the systemctl/host-effect machinery for the
-// hand-off diagnostic -- the same counters showed it far past the ceiling the slice-diagnostic
-// comment refuses to cross, and a probe re-read of that instrument must catch any regression.
 type RemoteBuildDoorAdmission
   = DoorAdmitted { held: Nat, seats: Nat }
   | DoorPoolFull { held: Nat, seats: Nat }
   | DoorLedgerUnreadable { detail: String }
   | DoorSubjectUnresolved { detail: String }
 
-// ASK THE LEDGER. The instance is the roster's own serving instance for this host -- the same
-// mint the request path uses -- so the subject, the store and the seat count all come from the
-// host's declared rows, never from arguments the caller could steer.
 fn remote_build_serve_front_door_admission(host: String) -> RemoteBuildDoorAdmission {
   match host_capacity_subject(instance: remote_build_serving_instance(host: host as HostIdentity), pool: ComputeBuildPool) {
     ComputeSubjectHostUnresolved { host: h } => DoorSubjectUnresolved { detail: join(["host ", h as String, " has no capacity home"], "") }
@@ -293,10 +169,6 @@ fn remote_build_serve_front_door_admission(host: String) -> RemoteBuildDoorAdmis
               match now_epoch_seconds() {
                 Absent => DoorLedgerUnreadable { detail: "the host clock could not be read as epoch seconds, so which open charges are still inside their term is not established" }
                 Present { value: now } => {
-              // HELD IS WHAT IS OPEN AND STILL INSIDE ITS TERM, by the ledger's own answer per reference --
-              // never a directory listing. A charge past its term no longer holds memory: its unit ran under
-              // RuntimeMaxSec and systemd evicted it, and the build pool's law counts it free from then
-              // (gunbc.compute.host_capacity compute_build_release_law) -- the same answer the ledger fold gives.
               let held = length(map_keys(m: scans) |> filter(k => match scans.get(k) {
                 Present { value: s } => match s { ScanOpen { acquired_at: _, expires_at: until } => now < until  _ => false }
                 Absent => false
@@ -314,9 +186,6 @@ fn remote_build_serve_front_door_admission(host: String) -> RemoteBuildDoorAdmis
   }
 }
 
-// ── THE REQUEST PAYLOAD ─────────────────────────────────────────────────────────────────────────────
-//
-// Admit length before starting work. StageStdin reads at most the limit and one excess byte.
 type RemoteBuildDoorPayload
   = DoorPayloadAdmitted
   | DoorPayloadRefused { ending: RemoteBuildServeEnding, detail: String }
@@ -343,7 +212,6 @@ fn remote_build_front_door_read_payload(hand_off: RemoteBuildHandOff, command: S
   }
 }
 
-// THE RAW ENVELOPE NAMES ITS BYTE COUNT, which is both the staging limit and the count the stage must reach.
 fn remote_build_front_door_stage_payload(hand_off: RemoteBuildHandOff, required: Int, deadline_epoch_s: Int) -> CliWireResponse {
   let dir = Filesystem.AcquireProcessStage(pool: remote_build_payload_stage_pool)
   let root = dir.directory
@@ -362,8 +230,6 @@ fn remote_build_front_door_stage_payload(hand_off: RemoteBuildHandOff, required:
 
 fn remote_build_front_door_settle_stage(answer: CliWireResponse, root: String, removed: Bool) -> CliWireResponse {
   if removed { return answer }
-  // The failed Remove operation reports its path on the host. Preserve machine-readable receipts
-  // byte-for-byte. Other printable answers can carry a diagnostic without changing their outcome.
   match answer {
     CliWirePrintable { bytes, exit } => if remote_build_answer_body_is_a_receipt(stdout: bytes) { answer } else {
       CliWirePrintable { bytes: join([bytes, "\nremote-build: could not remove payload staging ", root, "\n"], ""), exit: exit }
@@ -372,24 +238,7 @@ fn remote_build_front_door_settle_stage(answer: CliWireResponse, root: String, r
   }
 }
 
-// ── THE ENTRY SSHD RUNS ─────────────────────────────────────────────────────────────────────────────
-//
-// THE FORCED COMMAND'S OWN ARGS. The serving binary and the checkout are what the roster says they
-// are (gunbc.compute.remote_build_serving_identity remote_build_serving_instance), rendered into this command by
-// remote_build_serve_front_door_run_words beside the serving entry's own words. They are arguments
-// because whoever renders the forced command already chooses them -- the authorized_keys line spells
-// both today -- and the door must not guess them. THE HAND-OFF TARGET IS NOT AN ARGUMENT: which entry
-// and which function the child runs are fixed data in the wire module, so no caller can aim the
-// serving route at an arbitrary module.
-// THE PER-COMMAND TIME DEFAULTS TO EMPTY so a forced command installed before it existed is answered, not refused
-// by the runner for a missing argument: the door's own check then declines with ServeHostCannotServe, a headed
-// answer the client moves on from, until the host's next setup renders the word.
 fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_root: String, leg_ceiling: String, command_seconds: String = "") -> CliWireResponse {
-  // THE ACCEPT INSTANT IS THE DOOR'S OWN HOST CLOCK, read once at the moment it accepts. It is host-local
-  // (no cross-host skew), and it rides to the request entry so the entry can subtract the wait from the
-  // ceiling at each unit launch. If the door cannot read its clock it cannot bound the request, so it
-  // declines with the room/readiness ending (the request moves to the next host) rather than running
-  // something it has no way to stop (gunbc.design_argument::fail_closed).
   match clock_unix_millis_read() {
     ClockUnixMillisRefused { detail } =>
       remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("remote-build: the front door cannot read its clock to bound the request: ", detail))
@@ -421,8 +270,6 @@ fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_ro
   }
 }
 
-// RUN THE SERVING ENTRY AND GET OUT OF THE WAY. The child's stdout is the answer; its exit code is
-// this process's exit code; its stderr travels only where it is evidence (see the note above).
 fn remote_build_serve_front_door_hand_off(hand_off: RemoteBuildHandOff, path: String) -> CliWireResponse {
   let child = gunbc.WitnessBin.RunFromFile(
     workdir: hand_off.workdir as FilePath,
@@ -440,14 +287,6 @@ fn remote_build_serve_front_door_hand_off(hand_off: RemoteBuildHandOff, path: St
 
 fn remote_build_serving_child_answer(code: Int, stdout: String, stderr: String) -> CliWireResponse {
   let receipts = remote_build_answer_body_is_a_receipt(stdout: stdout)
-  // WHEN THE CHILD DIES WITHOUT ANSWERING, THE DOOR RECORDS THE SLICE'S OWN ACCOUNT. A child that
-  // exits with no header and a non-zero code gave the client nothing and left the host with no
-  // account either -- which is how an in-slice OOM stayed invisible across two proof runs. The
-  // door reads the slice's current usage and its memory.events straight from the cgroup's own
-  // interface files under the slice's nested cgroup directory (the nesting rule is extdeps.systemd's),
-  // and prepends it as evidence, not verdict:
-  // the numbers say what the cgroup saw; naming the cause stays the observer's job. A read that
-  // cannot be made says so; it never blocks the answer the child did produce.
   let headerless = match remote_build_ending_of_answer(stdout: stdout) { Absent => true  Present { value: _ } => false }
   let diagnostic = if code == 0 || !headerless {
     ""
@@ -465,10 +304,6 @@ fn remote_build_serving_child_answer(code: Int, stdout: String, stderr: String) 
   }
 }
 
-// ARE THOSE BYTES A DOCUMENT THE CLIENT PARSES? The three endings whose body becomes a receipt
-// (gunbc.compute.remote_build remote_build_answer_of_ending) must go out byte-exact; everywhere else
-// the child's stderr is the only account of what happened, and the client's own refusal text reads
-// body and stderr together. One reading of the header, from the wire module, both sides.
 fn remote_build_answer_body_is_a_receipt(stdout: String) -> Bool {
   match remote_build_ending_of_answer(stdout: stdout) {
     Present { value: e } => e == ServeServed || e == ServeWorkEndedUnsuccessfully || e == ServeWorkInFlight
@@ -476,17 +311,7 @@ fn remote_build_answer_body_is_a_receipt(stdout: String) -> Bool {
   }
 }
 
-// THE SLICE'S ACCOUNT, one line, minted only when the child left no answer of its own. Every arm
-// is data: a refusal to read is recorded as a refusal, never as silence and never as a number
-// that was not observed. THE READ IS THE CGROUP'S OWN INTERFACE FILES, read the same plain way the
-// rest of this module reads nothing heavier than a file: the door may not import the systemctl or
-// host-effect machinery, because the PROBE leg runs this same entry and those imports would widen
-// the probe's demand closure past 800 modules again (gunbc.design_argument::demand_before_materialization);
-// the names of these files belong to extdeps.linux.cgroup_v2_memory, never here).
 fn remote_build_serve_front_door_slice_diagnostic(unit: NonEmptyStr) -> String {
-  // THE SLICE'S CGROUP DIRECTORY IS NESTED, NOT FLAT: systemd places a dashed slice under its
-  // ancestors (gunbc.slice/gunbc-user.slice/gunbc-user-work.slice), and extdeps.systemd holds that
-  // rule -- the door borrows it, it does not re-derive it (gunbc.design_argument::single_authority).
   match systemd_slice_cgroup_path(mount_point: cgroup_v2_mount_point, slice: unit) {
     SliceNameNotASlice { spelling: s } => concat("remote-build door diagnostic: (refused: not-a-slice-name ", s, ")")
     SliceCgroupPath { path: dir } => {

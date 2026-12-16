@@ -7,115 +7,8 @@ import gunbc.fleet.fleet_posix_accounts {
   fleet_posix_restricted_compile_user, fleet_posix_restricted_compile_supplementary_groups, fleet_posix_restricted_compile_home,
 }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
 
-// THE HOSTS THAT SERVE REMOTE BUILDS, AS THE ONE ROW BOTH SIDES OF THE SHARE READ. A serving host runs
-// the restricted compile account (gunbc.fleet.fleet_posix_accounts fleet_posix_restricted_compile_user) beside the
-// operator's service user, and both reserve memory in the host's ONE capacity ledger. Two facts follow from
-// this module's rows, and each is read at its own row rather than restated:
-//   - gunbc.compute.host_capacity host_capacity_home_for_host resolves that host's ledger to the host-scoped
-//     home instead of walking a dashboard instance, and gunbc.compute.remote_build puts the host's serving
-//     instance on the roster -- both read THIS list, the live dispatch gate; AND
-//   - gunbc.compute.host_capacity groups that host's ledger directories to the ledger group so the
-//     remote-build account can write them (compute_ledger_sharing) -- since 2026-11-20 that one reads the
-//     CANDIDATE row below, not this one. Keying a POSIX posture on dispatch eligibility was a fork: a host
-//     taken off the dispatch gate while its serving account, its capacity home and its ledger content are
-//     still on the disk needs that ledger to stay group-reachable, and the serving setup's own area rows
-//     already use the shared posture for a candidate. The account witness
-//     the_shared_ledger_grants_exactly_its_two_areas is the claim that caught it, when srv1 left this list.
-// It sits below both modules because host_capacity cannot import the roster (the roster reaches the
-// provider, which reaches host_capacity).
-//
-// ADMISSION IS FAIL-CLOSED: A HOST IS ON THIS LIST ONLY WHEN ITS LEDGER HOME ALREADY EXISTS ON DISK,
-// created and read back. gunbc.design_argument::fail_closed ("every path succeeds fully or fails with a
-// typed, located diagnostic") and gunbc.design_argument::replacement_migration ("atomic describes the
-// authority transition"): if a host were listed before its /opt/gunbc/compute/capacity existed, dispatch
-// would resolve a ledger in a directory nothing made, and -- worse -- the host's OWN dashboard instances
-// would start resolving their ledger to /opt/gunbc via host_capacity_home_for_host and the host's live
-// compute provider would refuse, because the host home is not there yet. So the row and the directory
-// are landed in ONE change: the converger that CREATES and READS BACK the home is the thing that adds
-// the row. That converger is remote-build PR 5 (a separate child, gunbc.compute-serve-setup); it adopts
-// srv1's existing home and creates the others.
-//
-// WHO IS LISTED, AND ON WHAT EVIDENCE. srv1 -- its home already existed (its dashboard instance lives at
-// /opt/gunbc, so it does not migrate). srv3 and srv4 -- admitted once the old route's serving converger
-// (deleted 2026-12-06; its successor is gunbc.compute.restricted_compile_setup) had created their account, ledger home, store, checkout,
-// rustup, toolchain and serve binary and re-observed each host settled. Listing them carves one CI runner
-// slot on each into its build pool (gunbc.runner.runner_slot_desired host_build_pool_reservation): they
-// carry no dashboard instance to hold their own reservation. srv2 is NOT listed: its runner is down and its
-// serving setup is unobserved. Its ledger switch from /home/briansrls to the host home is the converger's
-// actuation -- no in-flight reservation carries across the switch, so it should happen when srv2 has no
-// builds in flight.
-//
-// FOLLOW-UP, NOT INVENTED HERE. bobo (srv15) has the operator's interest but not yet a place on this list (butch
-// (srv14), once beside it here, is now admitted), and the new Supermicro is being modeled in another lane (still-fox-404):
-//   - bobo (srv15): the next step is its OS, not its key.
-//     #gunbc.fleet.fleet_intent_network::host_lan_address answers nothing for srv15 and it has no row in
-//     #gunbc.fleet.fleet_enrollment::fleet_enrollments, so it is outside
-//     #gunbc.fleet.fleet_enrollment::runner_executor_hosts -- no address to dial, no host a run could be
-//     pinned to. A scanned row joins
-//     #gunbc.fleet.fleet_host_key_enrollment::fleet_host_key_enrollments once an installed bobo has an
-//     address and a live runner, and not before.
-//  - butch (srv14): the 192 GiB serving reservation that held it off this list was DISCHARGED on 2026-11-24 --
-//    both retirement triggers landed and the operator ruled the release (gunbc.design_ruling::
-//    srv14_serving_memory_charge_retirement_operator_approved_2026_11_24; dissolved_frontier marker in
-//    gunbc.serving.serving_reservation). Its pool figure asks for no authoring, because
-//    #gunbc.runner.runner_slot_allocation::gunbc_runner_committed_width derives it from butch's own read host
-//    facts; the candidate row (#gunbc.compute.remote_build_hosts::remote_build_serving_candidate_hosts), observe,
-//    converge, and this row -- the order srv3 and srv4 took -- were taken in that order, and the roster row
-//    is now landed (BUTCH ADMITTED, below).
-//   - the Supermicro joins when it has both an identity with an anchored row and a declared pool.
-// Each joins by adding a row here the day it has an on-disk ledger home, an anchored row and a real pool
-// figure -- never before.
-//
-// LEAVING, 2026-11-20, AND WHY A ROW IS NOT A PERMANENT FACT. A row here promises that the host SERVES WHAT
-// THE ROW PROMISES, and the promise is only good as the read-back that admitted it (the integration concern
-// below: admission follows an on-disk home, proven by re-observation). srv1's last such read-back is its
-// 08:57Z serving converge, and the promise has moved since: its pinned checkout predates 2387c5493bb9, so it
-// judges a `gate <label>` request with the ENTRY route's grammar and returns that route's refusal (the class
-// is filed in the failure-mode shelf as a_stale_serving_host_re_reads_a_verb_it_does_not_know_as_another_operations_operand,
-// PR #16797 -- named in prose, not with a @ref marker, because a marker to a declaration that is not on main
-// yet fails the marked-reference step of the required gate),
-// and its build pool holds a seat whose holder was killed before recording an exit, so it admits no work at
-// all. Listing it makes the client's first candidate a host that cannot serve the request -- and a typed
-// request-refusal is terminal in remote_build_next_step, so the request never reaches a host that could.
-// Removal states what is true and costs no capacity: srv1 carries its own ledger, so its build pool was never
-// carved (host_build_pool_is_carved stays false with the row or without it) and its slice ceiling is the
-// standing user-work pool either way. Its ledger keeps its group-shared posture: the posture belongs to the
-// CANDIDATE row below, not to this one, because the serving account, the capacity home and an unsettled seat are
-// still on that disk (host_capacity compute_ledger_sharing_carrier, and the account witness
-// a_suspended_host_is_still_a_provisioned_candidate).
-// RETURN, NAMED SO IT IS NOT RE-ADMITTED ON A GUESS: a serving converge on srv1 at or after 2387c5493bb9 --
-// the same run that executes the seat-recovery leg -- and the row comes back in the change that converge's
-// read-back proves. Nothing here re-adds it on hope.
-// KEN (host-e2d4b7) RETIRED, 2026-12-04 (gunbc.design_ruling remote_build_ken_retired_no_x86_remote_builds_2026_12_04).
-// ken left both rows -- this dispatch gate and the candidate row below -- in one change, together with his ruled
-// pool row (gunbc.runner.runner_slot_desired ruled_build_pool_reservations), because each without the others is a
-// fault: off dispatch alone, his slice ceiling would fall through to the standing user-work pool, well over what
-// his serving charge leaves; off the pool row alone, the roster would admit a host with no pool. The restricted
-// compile bundle is aarch64-only and ken is x86, so with him gone the route places no x86 work: an x86-only request
-// refuses at placement (no host admits it), which is the ruled state, not a gap. His on-host serving setup (the
-// account, its keys, the capacity home and its ledger, the slice drop-in) was removed on 2026-12-12 by an
-// operator-ruled hand step (D9), with a read-back on ken over his anchored administrator target finding none of it
-// left. That read-back is held outside this repository, so it stands here as a report, not a receipt; nothing here
-// re-renders the setup.
-// THAT RETIREMENT IS LIFTED, 2026-12-11 (gunbc.design_ruling remote_build_x86_restricted_compile_operator_approved_2026_12_11):
-// the bundle is now one approved build per target triple (gunbc.compute.restricted_compile_units
-// restricted_compile_approved_bundles), and ken returns to these rows only through his own changes -- his bundle, his
-// pool, his setup and launch check -- each on the read-back that admits it. Until then he is on none of them.
-// BUTCH (srv14) ADMITTED, on the same three reads, each its own: (1) its serving home exists -- settle
-// converge run 46222110898 (fleet-converge remote_build_serving_converge, executor srv1, subject srv14, at
-// b5c1a735c2a, after #17269 stopped an unread slice folding into a cap) applied its last four writes (the bin
-// dir, the checkout, the serve binary and its identity) and re-read every required item met, and observe run
-// 46231015835 at c436b77cfbf read it again settled, host adopted unchanged; (2) its execution-class row is
-// ExecutionClassObserved Aarch64 on that run's host.arch read (gunbc.fabric.fabric_executor_class); (3) its
-// build pool is RULED, not carved: the operator's 192 GiB release (gunbc.runner.runner_slot_desired
-// ruled_build_pool_reservations, srv14_serving_memory_charge_retirement_operator_approved_2026_11_24) named
-// the pool and no count, so admission converts it by the capacity ruling's standing rule into six
-// footprint-sized seats (gunbc.compute.host_capacity ruled_pool_seat_count_from_footprint), and the slice
-// follows the pool. Its CI width stays the ruled zero (#17005). Reachability from the node that issues a
-// pinned client compile to butch:22 is that compile's own precondition, not a
-// roster gate, exactly as ken's tailnet SSH gap is not.
 fn remote_build_serving_hosts() -> List<HostIdentity> {
   [
     "srv3" as HostIdentity,
@@ -123,52 +16,10 @@ fn remote_build_serving_hosts() -> List<HostIdentity> {
     operator_host_srv14,
   ]
 }
-// THE CANDIDATE ROW: WHICH HOSTS THE SERVING SETUP IS PROVISIONED ON. Deliberately NOT the live dispatch gate
-// above (-> remote_build_host_rows -> the fabric roster), which admits a host only after its serving setup has
-// converged: admitting a host before its /opt/gunbc/compute/capacity home, store and account exist is fail-open
-// (review 95791). The restricted compile setup must still render a host that is not yet rostered, so it takes
-// its candidate set from THIS row (gunbc.compute.restricted_compile_setup serving_forced_command_line): the hosts
-// it sets up and that are then admitted to the live roster one-by-one (each only after its home/store/account
-// are created and read back).
-//
-// IT MOVED HERE FROM the old route's serving setup module (deleted 2026-12-06) ON 2026-11-20 so the two rows of one distinction
-// are read in one module, and because host_capacity cannot import the setup module (the setup reaches
-// host_capacity) yet must answer the ledger-posture question from one row rather than from a copy of it.
-//
-// THE LEDGER POSTURE IS KEYED HERE, NOT ON THE DISPATCH GATE: gunbc.compute.host_capacity
-// compute_ledger_sharing_carrier groups a candidate's host-home ledger for the remote-build account, because the
-// account, the home and the ledger's own content outlive a dispatch suspension. srv1 is that host today: off the
-// dispatch gate, still provisioned, and its ledger still holds a seat whose holder never recorded an exit. A host
-// leaves THIS row only when the serving route is withdrawn from it -- account removed, home dealt with, ledger
-// content settled.
 fn remote_build_serving_candidate_hosts() -> List<HostIdentity> {
-  // ken (operator_host_e2d4b7) left this row with the dispatch row above (KEN RETIRED): the serving route is
-  // withdrawn from him by ruling, and his account, home and ledger are dealt with by the host change that follows.
-  //
-  // srv1 and srv2 left this row on 2026-12-06 (gunbc.design_ruling
-  // remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06). Both were already off
-  // the dispatch row; they stayed here only because the old route's account was provisioned on them. Their ledgers
-  // are no longer group-shared for that account; the account itself is removed by a host change.
-  //
-  // butch (operator_host_srv14) joined the CANDIDATE set first, on the footing ken had then: admitted for the
-  // OBSERVE/CONVERGE arms so a peer executor (srv1) could create its /opt/gunbc/compute/capacity serving home.
-  // Candidacy did not put butch on remote_build_serving_hosts; his roster join (step 6) is the separate row
-  // above, earned on settle receipt 46222110898 and observe 46231015835.
-  // Unlike ken (x86, which built its own serve binary), butch IS arm64 with a real converge path
-  // run by the peer, and its Strata serving engines were retired BY THE OPERATOR'S HAND -- recorded as
-  // ServingUnitBootState UnitDisabled in gunbc.serving.serving_reservation::srv14_serving_unit_boot_states --
-  // so its reserved serving charge is released and its build pool is what that released charge frees
-  // (gunbc.compute.remote_build). Grounded in host reads, not the ruling row alone: run 45173386343
-  // (fleet-converge remote_build_serving_observe host=srv1 subject_host=srv14) read butch over the tailnet --
-  // known_hosts anchor materialized + content-verified, 'enrolled host=srv14
-  // endpoint=butch.tailecbe08.ts.net provenance=scanned-first-contact' -- proving it joined and is reachable;
-  // the boot_states rows are the retirement read.
-  [operator_host_srv3, operator_host_srv4, operator_host_srv14]
+  [operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7]
 }
 
-// IS THE SERVING ROUTE PROVISIONED ON THIS HOST, whatever its dispatch standing? The question the ledger
-// posture asks (host_capacity compute_ledger_sharing_carrier) and the question the serving setup's observe
-// arm asks are the same question, so both ask it here rather than re-deriving membership.
 fn remote_build_host_is_serving_candidate(host: HostIdentity) -> Bool {
   any(remote_build_serving_candidate_hosts(), h => h == host)
 }
@@ -177,34 +28,12 @@ fn remote_build_host_is_serving(host: HostIdentity) -> Bool {
   remote_build_serving_hosts() |> any(h => h as String == host as String)
 }
 
-// ── THE RESTRICTED COMPILE ROUTE'S HOSTS ─────────────────────────────────────────────────────────────
-//
-// A HOST ON THIS ROW SERVES ONE THING: a bundle-delivered, shared-OS compile of one checked entry, built and
-// run inside the fixed socket-activated unit (gunbc.compute.restricted_compile_units) under the start rule
-// gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01. Every other request it
-// answers ServeRequestRefused (gunbc.compute.remote_build_wire remote_build_restricted_request_shape), its
-// probe reports no retained snapshots, and the shared provider refuses to run on it
-// (gunbc.compute.work_provider_local compute_provide). It stays on remote_build_serving_hosts, which is
-// what admits its capacity home and its roster candidate: this row narrows what the host serves, it does
-// not add a second roster.
-//
-// THE ROW IS THE CUTOVER. Before the approved cutover this list is empty; the change that adds a host is
-// the step the cutover performs, so nothing on main turns the route on for a host by itself.
 fn remote_build_restricted_compile_hosts() -> List<HostIdentity> {
   [operator_host_srv14, operator_host_srv4, operator_host_srv3]
 }
 
-// THE HOSTS THE ROUTE IS FOR, in cutover order: butch first (on the row since its cutover), then srv4,
-// then srv3, each with its own measurement and launch check (gunbc.design_ruling
-// remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04). Being
-// INTENDED admits a host to the route's root setup and check (gunbc.compute.restricted_compile_setup
-// restricted_compile_host_admitted) and sets the CPU ceiling the one rendered unit must fit on every intended
-// host (gunbc.compute.restricted_compile_units restricted_compile_limit_maximums); it does NOT turn the route on.
-// The row above is still the cutover: a host serves restricted compiles only once its own change adds it there,
-// and the row never names a host this list does not (test.claim.compute.restricted_compile_witness
-// the_restricted_route_names_its_intended_hosts_and_is_approved).
 fn remote_build_restricted_compile_intended_hosts() -> List<HostIdentity> {
-  [operator_host_srv14, operator_host_srv4, operator_host_srv3]
+  [operator_host_srv14, operator_host_srv4, operator_host_srv3, operator_host_e2d4b7]
 }
 
 fn remote_build_host_is_restricted_compile_intended(host: HostIdentity) -> Bool {
@@ -215,12 +44,6 @@ fn remote_build_host_is_restricted_compile(host: HostIdentity) -> Bool {
   remote_build_restricted_compile_hosts() |> any(h => h as String == host as String)
 }
 
-// WHICH ACCOUNT SERVES A HOST, AND WHICH GROUPS IT HOLDS -- ONE ANSWER for the principal check, the
-// client's login and the serving instance. Every serving host is served by the restricted compile account:
-// the remote-build account that served the old route left with it (gunbc.design_ruling
-// remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04). A host off
-// the restricted row is refused at its door (gunbc.compute.remote_build_serve_front_door), so no request is
-// served under this account on such a host.
 type RemoteBuildServingAccount {
   user: PosixUser
   home: String

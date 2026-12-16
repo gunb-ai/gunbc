@@ -22,45 +22,10 @@ import gunbc.instruments.claim_operand {
 }
 import std.witness_admission { OfflineLocalRecipe, witness_consumer_cadence_eq }
 
-// THE LOCAL RECIPE IS THE CONSUMER OF RECORD FOR AN OFFLINE-CLASSIFIED WITNESS, AND
-// UNTIL THIS MODULE IT WAS PROSE. gunbc.ci.ci_layer_roots witness_admission_offline_note
-// names six paired notes as the Phase 0(b) admission invariant and ends "Dissolves when
-// each row graduates to a scheduled CI consumer or deletes". Every one of those six
-// carried its recipe as a sentence inside a String. A sentence cannot fail: nothing
-// resolves the entry path it names, nothing checks the functions it lists, and no
-// cadence runs it -- so the consumer an operator-ruled CI exclusion STANDS ON can rot
-// to nothing with no signal at all. That is gunbc.design_argument::source_annotations read from the inside:
-// a recipe is a machine-consumed fact and belongs in a typed carrier.
-//
-// WHAT THIS CARRIER IS AND IS NOT. It is the authority for WHAT THE RECIPE IS -- the
-// entry, the functions, the execution mode -- so that the recipe becomes a thing a
-// consumer can read, join and refuse over. It is NOT a claim that the recipe ran: no
-// row here asserts a verdict, and offline_recipe_consumer_defects below carries the
-// separate, dated, declared population of recipes MEASURED not to produce one.
-// Typed authority for the documented OfflineLocalRecipe consumers named in gunbc.ci.ci_layer_roots
-// witness_admission_offline_note -- five of the six policies it enumerates, the sixth deliberately
-// absent for the reason identity_captured_navigation_recipe_absence_note states. Replaces the prose
-// recipe sentence in each paired note as the authority for the invocation; the notes keep their
-// rationale and cite this carrier for the command. The rows carry no measurement -- a recipe row is
-// a declaration, not a receipt -- and the measured non-executing population is the separate
-// declared roster offline_recipe_consumer_defects.
-
-// A recipe names either ONE entry file, or a directory HOME whose residents each take
-// the same invocation shape. long_lane_exclusion_note is the second kind: test/claim/long/
-// is a home with thirteen-plus residents and no fixed entry, so a row that stored one
-// entry for it would be inventing a subject the note does not have.
 type RecipeSubject
   = RecipeEntry { path: NonEmptyStr }
   | RecipeHome { path_prefix: NonEmptyStr }
 
-// Which functions the invocation names. There is no whole-entry arm, and its absence is
-// a fact about the tool rather than a modelling preference: claim_batch REFUSES an
-// invocation carrying neither --function nor --functions ("--entry <e> has no --function
-// or --functions", measured by execution on 7fbbb84202), so a recipe that names an entry
-// and no function does not run. RecipeCallerChosen is the <fn> / <csv> template form --
-// the recipe fixes the entry and the caller picks the function -- and it is a distinct
-// state from RecipeFunctions rather than an empty name list, which would make "the caller
-// chooses" and "this recipe names nothing" indistinguishable at the carrier.
 type RecipeSelection
   = RecipeFunctions { names: List<NonEmptyStr> }
   | RecipeCallerChosen
@@ -166,10 +131,6 @@ fn recipe_subject_path(subject: RecipeSubject) -> NonEmptyStr {
   }
 }
 
-// THE JOIN THAT MAKES A RECIPE ROW LOAD-BEARING RATHER THAN DECORATIVE: a recipe is the
-// consumer an exclusion row's classification points at, so a recipe whose subject no
-// OfflineLocalRecipe exclusion row covers is either a recipe for a witness per-PR
-// discovery already runs, or a subject that moved out from under its own policy.
 fn exclusion_row_covers_recipe_subject(row: WitnessExclusionRow, path: NonEmptyStr) -> Bool {
   witness_consumer_cadence_eq(a: row.classification, b: OfflineLocalRecipe)
     && string_contains(s: path, pattern: row.pattern)
@@ -210,15 +171,6 @@ fn offline_local_recipes_all_offline_classified() -> Bool {
   )
 }
 
-// THE ONLY EMPTINESS LEFT TO CHECK IS THE LIST, AND THAT IS NOT AN OVERSIGHT. policy, the
-// two subject paths and every function name are NonEmptyStr, so an empty one is refused at
-// typecheck -- measured: a `""` literal at such a field fails with `expected
-// Product(NonEmptyStr), got Primitive(String)` while a non-empty literal compiles. A
-// runtime `!= ""` beside that would be a second representation of a constraint the carrier
-// already holds (gunbc.design_argument::fail_closed), and its RED would be unauthorable, which is worse
-// than absent because it reads as coverage. A LIST, by contrast, can still be empty: no
-// refinement on the element type says anything about how many elements there are, so the
-// one surviving check is the one whose red a fixture can still author.
 fn recipe_row_well_formed(row: OfflineLocalRecipeRow) -> Bool {
   match row.selection {
     RecipeCallerChosen => true
@@ -234,12 +186,6 @@ fn offline_local_recipes_well_formed() -> Bool {
   recipes_well_formed_in(recipes: offline_local_recipes)
 }
 
-// THE FOUR POLICIES gunbc.ci.ci_layer_roots witness_admission_offline_note enumerates (the
-// lever_a_local_receipt_witness pair went with its subject module in read-set convergence P0,
-// gunbc.plans.read_set_convergence C3). Every
-// recipe row belongs to exactly one of them, and every one of them owns at least one
-// recipe row -- so a note that loses its recipe, or a recipe naming a policy nobody
-// declared, is refused here rather than discovered by a person typing a command.
 data offline_recipe_policies: List<NonEmptyStr> = [
   "wet_integration_offline_note",
   "enforcement_coverage_exclusion_note",
@@ -271,54 +217,6 @@ fn every_recipe_names_a_declared_policy() -> Bool {
   )
 }
 
-// FIVE POLICIES, NOT THE SIX witness_admission_offline_note NAMES, AND THE SIXTH'S ABSENCE
-// IS AN ACTIONED DISSOLUTION RATHER THAN AN OVERSIGHT. That note's dissolution reads
-// "graduates to a scheduled CI consumer or deletes"; for
-// identity_captured_navigation_roster_gate_exclusion_note the DELETE arm is the one being
-// taken, by another lane and under its own operator ruling (gunbc#9206, session
-// stern-bear-21: the zero-member exclusion row is deleted rather than repaired, and the
-// stale offline recipe prose goes with it). Its recipe is measured unrunnable on this
-// tree -- the entry it names,
-// src/v2/test/claim/identity_captured_navigation/roster_gate.dag, does not exist, and
-// claim_batch refuses rather than answering, the tests having moved under long/ -- so
-// minting a corrected row here would recreate, as typed data, prose that has already been
-// ruled NOT coverage. A recipe row is the statement that a local consumer exists; for that
-// policy the ruling is that none should.
-// identity_captured_navigation_roster_gate_exclusion_note was the sixth policy in
-// gunbc.ci.ci_layer_roots witness_admission_offline_note before gunbc#9206 and deliberately owns NO
-// row here: its exclusion row and recipe prose are deleted by gunbc#9206 under an operator ruling
-// for that lane, which is the DELETE arm of the same dissolution this carrier actions for the other
-// five. Measured on 7fbbb84202 by execution: the documented entry path does not exist and
-// claim_batch refuses; at the relocated path the witness executes and answers false. Neither fact
-// is repaired here, because repairing a recipe ruled not-coverage would restore the thing the
-// ruling removes.
-
-// THE FIRST ARM OF THE DECLARED DISSOLUTION HAS NO TARGET, AND SAYING SO IS PART OF
-// ACTIONING IT. "Graduates to a scheduled CI consumer" was written when scheduled cadences
-// existed. Since the floor cut (611fd02770, #8283, 2026-08-15) main carries one required
-// workflow whose floor is a hermetic fold; falsifier.yml and the per-PR wet batch are gone,
-// and gunbc.witness.witness_deferral_freeze records that four of the five admissible cadences
-// execute nothing. So no row here can take the graduation arm today: the arm is not
-// declined on cost grounds, it names a destination that does not exist. That is why this
-// carrier's contribution is the OTHER thing a stalled row owes under DESIGN.md section
-// gunbc.design_argument::guarantee_ladder (no untracked stall) -- a next-rung trigger and an observable state -- rather than a graduation nobody
-// can perform.
-data offline_recipe_graduation_arm_note: String = "NEXT-RUNG TRIGGER for every row in offline_local_recipes: a scheduled executor that reads this carrier and runs its rows on a cadence. Until one exists, the recipes are consumed by a person typing them, which is the state the defect roster below exists to make visible. This note is not a proposal to build that executor and does not authorize one."
-
-// A DEFECT ROW IS A MEASUREMENT AND SAYS SO. Everything above is a declaration that stays
-// true until someone edits it; a row here is the opposite -- a dated observation of a
-// specific commit -- so it carries the commit it was taken on and the trigger that ends it.
-// The two causes are NOT one state. An unrunnable recipe produces no verdict at all and can
-// be mistaken for silence; an uncollected verdict is a witness that runs, answers FALSE,
-// and hands that answer to nothing -- a real failure signal discarded. Their remedies
-// differ (restore a consumer vs. collect an existing one), so they are separate arms.
-// THE FUNCTION LIVES INSIDE THE ARM THAT NEEDS IT. An uncollected verdict is always some
-// named witness's verdict; an unrunnable recipe may be unrunnable by its SHAPE, in which
-// case there is no function to name. Carried as a row field those two would share one
-// String and an author could leave it empty on either arm, so the rule "an uncollected
-// verdict must name a witness" would have to be a check. Carried here it is the carrier's
-// shape: RecipeVerdictUncollected has no spelling without a function, and RecipeUnrunnable
-// has no place to put one.
 type RecipeConsumerDefect
   = RecipeUnrunnable { detail: NonEmptyStr }
   | RecipeVerdictUncollected { function: NonEmptyStr, detail: NonEmptyStr }
@@ -343,10 +241,6 @@ data offline_recipe_consumer_defects: List<OfflineRecipeDefectRow> = [
   }
 ]
 
-// Emptiness is unwritable here for the same reason as above, and the function/arm pairing
-// is now the carrier's shape rather than a rule. What is left is the one thing no
-// refinement can decide: whether the policy a defect names is a policy this carrier
-// declares.
 fn recipe_defect_row_well_formed(row: OfflineRecipeDefectRow) -> Bool {
   policy_is_declared(policy: row.policy)
 }
@@ -359,9 +253,6 @@ fn offline_recipe_consumer_defects_well_formed() -> Bool {
   offline_recipe_defect_rows_well_formed_in(rows: offline_recipe_consumer_defects)
 }
 
-// A defect row must name a subject this carrier actually carries a recipe for -- otherwise
-// it is a measurement of something no policy claims, and it would survive the deletion of
-// the recipe it is about.
 fn defect_row_subject_has_a_recipe_in(
   recipes: List<OfflineLocalRecipeRow>,
   row: OfflineRecipeDefectRow
@@ -400,32 +291,6 @@ fn every_defect_row_has_a_recipe() -> Bool {
   )
 }
 
-// THE ARGV IS DERIVED FROM THE ROW, WHICH IS THE WHOLE POINT OF THE ROW. A recipe carried
-// as prose has to be re-typed by hand at every use and re-edited by hand at every move;
-// rendered from the carrier it has exactly one authority, and the source roots come from
-// gunbc.ci.ci_layer_roots witness_layer_roots rather than being spelled again here. A HOME
-// subject has no argv of its own -- there is no entry to name -- so it returns the empty
-// argv and its residents render through recipe_argv_for_entry, which is the honest shape:
-// the recipe genuinely is a template until a resident is chosen.
-// THE PROGRAM WORD AND THE WORDS, BOTH FROM THE MODULES THAT OWN THEM. The recipe documents a command
-// a person runs offline; its first word is the release binary and the rest are the CLI module's words.
-// `claim_batch` is gone from both: the verb is `test`, the program is `gunbc.cli_invoke`'s
-// `gunbc_bin_name`, and the operand/mode/root words come from
-// `gunbc.gunbc_cli_command.gunbc_test_batch_invocation_words` -- the same function the admitted
-// `ArgvCommand` realization renders from, so a documented recipe and a machine-checked command cannot
-// drift into two spellings of one interface.
-//
-// THREE OUTCOMES, NOT ONE LIST. An empty argv used to mean two different things at once: "this row has
-// no subject yet" (RecipeHome, RecipeCallerChosen) and, indistinguishably, anything else that failed to
-// produce words. A recipe is a promise about a command someone will type, so the states are separated:
-// built, nothing chosen yet, or REFUSED with the operand and the reason. The legacy binary exited 2 on
-// an `--entry` with no `--function` (`src/v1/stage0/src/bin/claim_batch.rs`: "has no --function or
-// --functions"), so a `RecipeCallerChosen` row never had a runnable command either; it keeps the
-// "nothing chosen yet" state rather than acquiring a `:all` form the legacy route refused to offer --
-// inventing one here would be a caller widening its request, which the plan's section 2 forbids. And
-// `Record` refuses: it names a fixture store this row type does not carry, and `gunbc test` refuses
-// `--record` without one, so the recipe must not promise a command it cannot name. (No row uses Record
-// today: `grep -n "mode: " <this file>` gives 9 Wet and 5 Hermetic.)
 type RecipeArgv
   = RecipeArgvBuilt { argv: List<String> }
   | RecipeArgvNothingChosen { subject: NonEmptyStr, reason: NonEmptyStr }
@@ -435,11 +300,6 @@ type RecipeMode
   = RecipeModeGranted { mode: TestBatchMode }
   | RecipeModeUnsupported { mode_word: NonEmptyStr, reason: NonEmptyStr }
 
-// THE ROW'S MODE, RENDERED AS THE ROUTE'S MODE. `std.execution_mode::ExecutionMode` stays the row's
-// vocabulary -- the roster does not change for a caller migration -- and this is the one place that maps
-// it onto the batch mode the words are built from. `Hermetic` and `Wet` map through; `Record` has no
-// batch form available here because the row carries no store, and a silent Hermetic fallback for a row
-// that asked to record would run a different subject than the one the roster describes.
 fn recipe_batch_mode(mode: ExecutionMode) -> RecipeMode {
   match mode {
     Hermetic => RecipeModeGranted { mode: HermeticBatch }
@@ -455,11 +315,6 @@ type RecipeOperands
   = RecipeOperandsBuilt { operands: List<String> }
   | RecipeOperandsRefused { operand: NonEmptyStr, reason: NonEmptyStr }
 
-// ONE OPERAND PER RESIDENT NAME, THROUGH THE ROUTE'S OWN IDENTITY RULE. The row still carries a module
-// path and function names; what changes is that the words produced are labels admitted by
-// `claim_identity_operand`, the function `gunbc test`'s pooled builder admits rows through. A row that
-// names something outside the claim universe therefore refuses here, where the row is, with the reason,
-// instead of producing a documented command whose child only exits 2 later.
 fn recipe_operand_words(entry: NonEmptyStr, names: List<NonEmptyStr>) -> RecipeOperands {
   fold(
     names,
@@ -522,11 +377,6 @@ fn recipe_argv_for_entry(row: OfflineLocalRecipeRow, entry: NonEmptyStr) -> Reci
   }
 }
 
-// THE ENTRY, SPOTTED AS A LABEL. The argv no longer carries `--entry <path>.dag`; it carries labels, and
-// the label for a function of this module begins with this prefix. Built the same way
-// `claim_identity_operand` builds a label -- replace, not slice, for the reason recorded there -- so the
-// two cannot disagree about what "names this entry" means. An entry outside the claim universe yields a
-// prefix no label can start with, which is the correct false.
 fn entry_label_prefix(entry: NonEmptyStr) -> String {
   let rest = entry.replace(from: "dag/test/claim/", to: "")
   let package_path = rest.replace(from: ".dag", to: "").replace(from: "/", to: ".")

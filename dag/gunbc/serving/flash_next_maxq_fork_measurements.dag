@@ -7,16 +7,6 @@ import std.dissolution { DissolutionCondition, unbound_dissolution }
 import gunbc.serving.flash_next_topology { ServingTopology, topology_tp, topology_dp, width_one, width_two, width_four }
 import gunbc.serving.flash_next_quant_matrix { WarmAdmission, WarmNotYetAdmitted, bench_v2_records_trigger, HypothesisStanding, HypothesisFalsified }
 
-// MEASURED RTX PRO 6000 ROWS on the production fork (lil-serve/b12x), CSF NVFP4 weights, FP8 KV, MTP-3, GPU-only cache
-// (CACHE_MODE=vram), max-num-seqs 64. A different stack from the upstream-0.32.0 rows of flash_next_quant_matrix, so it has its own
-// module; the layout is the existing ServingTopology. Throughput rows are not yet warm-admitted (same trigger as the matrix).
-// A level that does not fit or collapses is capacity evidence, never a zero.
-//
-// Review 84774 (flat-scalar unit fields): rates, durations, energies and byte-rates in this module
-// carry std.measure carriers instead of a bare Nat whose scale lives only in the field name. The
-// stored literals are the figures the operator relayed from the fork's logs; the mint helpers below
-// convert each print unit exactly (GB/s to bytes/s, seconds to the carrier's scale), so no figure is
-// renormalised and every unit lives in the type.
 type ForkCard = ForkMaxQ300 | ForkServer600
 
 fn fork_card_eq(a: ForkCard, b: ForkCard) -> Bool {
@@ -34,8 +24,6 @@ fn layout(tp: PositiveMeasureCount, dp: PositiveMeasureCount) -> ServingTopology
   ServingTopology { tensor_parallel: tp, data_parallel: dp, expert_parallel: false }
 }
 
-// 1. KV POOLS as printed by the engine, per replica. TP2 stores the weights once across two cards, so its pool is larger than the
-// sum of two replicas.
 type ForkKvPool {
   card: ForkCard
   topology: ServingTopology
@@ -54,13 +42,10 @@ fn fork_kv_pool(card: ForkCard, topology: ServingTopology) -> Nat? {
     if fork_card_eq(a: p.card, b: card) && topology_eq(a: p.topology, b: topology) { Present { value: p.pool_tokens_per_replica } } else { acc })
 }
 
-// The pool of a layout as a multiple of the single-card pool (a ratio, so it rides
-// std.measure's Permille beside Percent/BasisPoint/PartsPerMillion — review 84973).
 fn pool_ratio_permille(pool: Nat, single: Nat) -> Permille? {
   if single == 0 { none } else { Present { value: permille(count: pool * 1000 / single) } }
 }
 
-// 2. THROUGHPUT LEVELS: aggregate tok/s at a concurrency and context, or the reason there is no number.
 type ForkLevelOutcome
   = ForkLevelMeasured { aggregate_tokens_per_second: TokensPerSecond, collapsed: Bool }
   | ForkLevelDoesNotFit { cause: NonEmptyStr }
@@ -110,16 +95,12 @@ fn fork_level_aggregate(card: ForkCard, topology: ServingTopology, context: Nat,
     } else { acc })
 }
 
-// 3. THE TP1 DECODE COLLAPSE at 16k context: 636 tok/s at B8, then 363 and 262 at B16 and B32 (p99 inter-token gap above 300 ms).
-// The cudagraph capture size was the hypothesis; a rerun with capture 256 gave 641/396/271 and FALSIFIED it. The cause is unknown
-// and specific to this fork at TP1.
 data collapse_capture_size_falsifying_evidence: NonEmptyStr = "rerun with cudagraph capture size 256 gave 641/396/271 tok/s at B8/B16/B32, the same collapse" as NonEmptyStr
 
 data collapse_capture_size_hypothesis: HypothesisStanding = HypothesisFalsified { evidence: collapse_capture_size_falsifying_evidence }
 
 data collapse_open_cause: NonEmptyStr = "TP1 decode collapse above B8 at 16k context on the fork; cause not established" as NonEmptyStr
 
-// 4. PREFILL AND FILL (tok/s; inter-token gap in microseconds). The fill test is flat: p50 3,400 us from 0 to 98 percent pool fill.
 type ForkPrefillReading {
   label: NonEmptyStr
   tokens_per_second: TokensPerSecond
@@ -134,8 +115,6 @@ data fork_prefill_readings: List<ForkPrefillReading> = [
 
 data fork_fill_flat_gap_microseconds: Microsecond = microsecond(count: 3400)
 
-// 5. OPEN-LOOP SEATS at 175k context: S sessions resident, duty cycle in basis points, then what the fleet delivers.
-// An oversubscribed pool is a boundary row (no aggregate), not a throughput.
 type OpenLoopRow {
   card: ForkCard
   topology: ServingTopology
@@ -173,8 +152,6 @@ data fork_open_loop_rows: List<OpenLoopRow> = [
   tp2_eviction_cascade(duty: 8000, p95: 355000),
 ]
 
-// The sustainable TP2 seat count at 175k lies between a measured-good 12 and the roughly 20 the pool holds; 16 and 20 were not
-// measured (the client lacked retry), 25 (91 percent of the pool) is the over-subscription boundary.
 type SeatBracket {
   measured_sustainable: Nat
   upper_estimate: Nat
@@ -191,9 +168,6 @@ fn oversubscribed_rows(rows: List<OpenLoopRow>) -> Nat {
   count(rows |> filter(r => r.oversubscribed))
 }
 
-// 6. THE TWO-CARD INTERCONNECT (PCIe, NODE topology, P2P on): the fork uses its B12X_PCIE all-reduce for TP.
-// The PCIe figures the operator relayed print as GB/s (decimal); the Bandwidth carrier holds bytes
-// per second exactly, so the mint converts the print unit once, here.
 type InterconnectReading {
   copy_bandwidth: Bandwidth
   allreduce_floor_nanoseconds: Nanosecond
@@ -210,7 +184,6 @@ data two_card_pcie_interconnect: InterconnectReading = InterconnectReading {
   p2p_enabled: true,
 }
 
-// 7. UNOBSERVED: the four-card host never came up, so TP4 and EP4 have no row; power caps were refused on every host.
 type ForkUnobserved {
   topology: ServingTopology
   cause: NonEmptyStr

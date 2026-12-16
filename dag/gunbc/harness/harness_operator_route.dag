@@ -25,28 +25,11 @@ import gunbc.serving.turn_admission { ServingCoTenancyClass, InteractiveQualityS
 import gunbc.harness.harness_operator_credential { OperatorCredentialFile, operator_route_credential_file, operator_route_certificate_file, operator_strata_credential_file, operator_strata_certificate_file }
 import std.list { list_member }
 
-// THE OPERATOR-RUN ENDPOINT: a serving process the OPERATOR runs, reached from the harness host over pinned HTTPS
-// (today the srv1 OpenResty fabric router, gunbc-router; formerly a rented GPU pod behind an ssh -L tunnel, retired). It is neither a fleet seat (this repository launches no engine and
-// holds no replica) nor a hosted quota (no per-request lease; the server bounds itself), so it is its own
-// route kind rather than a FabricGroup or a hosted row (gunbc.serving.serving_enrollment names a route
-// identity that is not a FabricGroup as the trigger for exactly this).
-//
-// THE RULING THAT PUTS THE HARNESS'S DEFAULT REQUIREMENT HERE. The operator said, 2026-10-11: "could you just
-// make our harness pick this pod, and for our dispatch to pick the harness instead of the claude backend".
-// It is recorded as gunbc.design_ruling harness_default_requirement_places_on_operator_endpoint and it
-// OVERRULES the earlier rule that AnyAdmittedModel lands only on a fleet seat. The placement cites it from
-// operator_placement_ruling below.
 data operator_placement_ruling: DeclarationRef = decl_ref(
   module_path: "gunbc.design_ruling",
   decl_name: "harness_default_requirement_places_on_operator_endpoint",
 )
 
-// THE ADDRESS THE HARNESS DIALS is the router host's TAILNET NAME (gunbc.fleet.fleet_tailnet fleet_tailnet_name over
-// its registry row, the one tailnet-name authority) at the listener's port (gunbc.serving.router_dev_policy
-// router_dev_srv1_site). The listener's bind address is a different fact, the server's, and is not dialed: the
-// client follows the host's name, so a host address change needs no edit here (operator, 2026-12-04: the route
-// moves to the tailnet name, not an IP). The listener's certificate names that host; this module adds only the
-// scheme and the route's pinned certificate (below).
 fn operator_router_origin() -> NonEmptyStr {
   join([
     "https://",
@@ -56,9 +39,6 @@ fn operator_router_origin() -> NonEmptyStr {
   ], "") as NonEmptyStr
 }
 
-// THE SERVER CERTIFICATE A ROUTE PINS, by the SHA-256 of its DER encoding (the `openssl x509 -fingerprint -sha256`
-// reading; the certificate structure itself is extdeps.standards.rfc_5280's, not re-modeled here). Only the
-// fingerprint is part of the pin decision: expiry and chain are enforced by curl (exit 60), never by this value.
 type PinnedServerCertificate {
   sha256_fingerprint: NonEmptyStr
 }
@@ -67,16 +47,11 @@ fn pinned_server_certificate_canonical(text: String) -> String {
   http_ascii_fold(s: trim(s: text))
 }
 
-// WHETHER THE CERTIFICATE A HOST PRESENTED IS THE PINNED ONE. Total on any text: an unreadable or empty
-// fingerprint is a different certificate, never a pass.
 fn pinned_server_certificate_is_pinned(pinned: PinnedServerCertificate, presented: String) -> Bool {
   let p = pinned_server_certificate_canonical(text: presented)
   p != "" && p == pinned_server_certificate_canonical(text: pinned.sha256_fingerprint as String)
 }
 
-// THE ROUTER'S LISTENER CERTIFICATE (self-signed; `openssl x509 -fingerprint -sha256` of srv1:~/router/tls/cert.pem,
-// read 2026-11-04; re-signed 2026-12-04 with the same key, adding the tailnet and current LAN addresses beside the old
-// LAN address). The deployment's value, pinned here and enforced on every request and probe.
 data operator_router_certificate: PinnedServerCertificate = PinnedServerCertificate {
   sha256_fingerprint: "F9:F4:6C:61:3C:2F:D7:1D:9B:07:59:1D:D2:AC:C8:35:F5:BE:4D:7D:81:D9:C7:23:34:0B:2B:48:D0:B0:E3:4F" as NonEmptyStr,
 }
@@ -93,30 +68,15 @@ fn operator_models_url(route: HarnessOperatorRoute) -> NonEmptyStr? {
   operator_endpoint_url(route: route, path: route.models_path)
 }
 
-// The URL a turn POSTs to: the existing chat-completions POST (harness_wire) is reused, only its target
-// is this route's.
 fn operator_chat_completions_url(route: HarnessOperatorRoute) -> NonEmptyStr? {
   operator_endpoint_url(route: route, path: route.chat_completions_path)
 }
 
-// THE QUALITY FLOOR. A route that answers at a quantization the caller does not choose is a different quality
-// product, and it must not be silent. The floor admits only the class that tolerates it; the other class REFUSES
-// with the consequence named (each route row states its own).
 type OperatorQualityFloor {
   admitted_class: ServingCoTenancyClass
   consequence: NonEmptyStr
 }
 
-// ONE ROW TYPE FOR EVERY OPERATOR ROUTE, keyed by the unit the policy names (the shape the lab integration
-// branch bright-moth-475/lab-dev took; the fabric-router row and the srv4-strata row are its two rows, and a
-// unit with no row is a typed refusal at bind time, never a fallback). The credential and the pinned certificate's file are D2's datum
-// (gunbc.harness.harness_operator_credential), read through OperatorCredentialFile and never respelled; where
-// lab-dev carries credential_relative_path / credential_identifier / certificate_* inline, that single datum
-// wins.
-//
-// DECLARED GAP (frontier): the ceiling is carried, not yet enforced by an admission step. Trigger: a
-// route-keyed occupancy pool (serving_enrollment's named growth surface) that counts open turns per route and
-// refuses the one past the ceiling with a typed cause.
 type HarnessOperatorRoute {
   unit: HarnessServingUnit
   origin: NonEmptyStr
@@ -130,10 +90,6 @@ type HarnessOperatorRoute {
   quality_floor: OperatorQualityFloor
 }
 
-// THE LAB'S OWN FAN-OUT BOUND ON THE ROUTER, a policy and not a reading. The router's upstream rows
-// (gunbc.serving.router_dev_policy router_dev_first_party) declare their own caps and an overflow
-// pool; the lab chooses to hold well under them so that one lab's workers cannot crowd the router's other
-// clients. No live reading of the router's occupancy is claimed.
 data router_concurrency_budget_policy: PoolBudgetPolicy = PoolBudgetPolicy {
   value: 8,
   reason: "the lab bounds its own fan-out on the srv1 fabric router at 8 concurrent turns, a policy below the sum of the router's declared upstream caps (gunbc.serving.router_dev_policy router_dev_first_party), chosen so the lab cannot crowd the router's other clients; it is not a reading of the router's occupancy" as NonEmptyStr,
@@ -155,72 +111,22 @@ data harness_router_operator_route: HarnessOperatorRoute = HarnessOperatorRoute 
   },
 }
 
-// THE SRV4 DEPLOYMENT'S OWN RECORDS, beside the route row they describe and NOT in
-// extdeps.strata.strata_server: DESIGN external_upstreams puts observations this repository makes in the
-// observing layer, never among the upstream's facts. Only the engine-level wire facts live upstream-side.
-
-// The TLS port the srv4 engine is served on in the lab deploy (18443, the same convention the srv1 router
-// listener uses -- that one is a DIFFERENT host's listener, at gunbc.serving.router_dev_policy
-// router_dev_srv1_site, so it is not a second namer for this one). This is the HOST OPERATOR's deployment
-// choice, not an engine default and not a source figure, so it is a plain row whose citation is the lab
-// deploy record -- the origin the lab route row and the qualification URL were read from -- rather than a
-// figure standing on the engine operator's word.
 data strata_srv4_https_port: Port = 18443
 
-// THE SRV4 STRATA ORIGIN, BUILT AND NEVER REPEATED (DESIGN 3: one place per fact; the nicknaming mode).
-// The engine's own HTTPS port on srv4, reached WITHOUT the pool front (the engine serves its own TLS,
-// self-signed, so the fingerprint below is the only thing standing between a wrong answer and a stranger).
-// The host is named by its TAILNET NAME, composed at the one tailnet site (gunbc.fleet.fleet_tailnet
-// fleet_tailnet_name, the same composition operator_router_origin uses for srv1), and the port from
-// strata_srv4_https_port immediately above. It was the LAN address (gunbc.fleet.fleet_intent_network
-// srv4_host_lan_endpoint, 192.168.1.196) because the self-signed certificate's SAN lists that address; the
-// 2026-12-03 LAN renumber took .196 away from srv4, so the route then addressed a location that was no longer
-// the machine (gunbc.recurring_failure_mode::a_fleet_route_keyed_by_an_unanchored_address_outlives_its_address).
-// THE CERTIFICATE HAS NOT FOLLOWED YET: read 2026-12-07 off the listener, its SAN is DNS:srv4, DNS:srv4-daily,
-// IP:192.168.1.196 -- no tailnet name -- so until srv4's listener is re-signed with srv4.tailecbe08.ts.net (as
-// srv1's router listener was on 2026-12-04) and operator_srv4_strata_certificate below is re-pinned, curl refuses
-// the handshake (exit 60, OperatorCertificateNotVerifiedForHost). That is a loud, typed refusal at the right
-// boundary, where the LAN origin it replaces failed by reaching whatever now holds .196.
-// WHICH ENGINE THIS ROUTE ADDRESSES, stated because the layout now answers it (2026-11-09). srv4's layout
-// (gunbc.serving.serving_layout srv4_layout) grants ONE replica that splits its layers across BOTH RTX 2000 Ada
-// cards: one process, one listener, one endpoint. So the operator route fronts one engine and needs no second
-// address, no per-replica port and no fallback — "no fallback" is not a policy chosen here, it is what a fleet of
-// one replica means. The same claim is made on the router side by srv4's single naming row
-// (gunbc.serving.router_dev_policy router_dev_srv4_namings), and gunbc.instruments.router_proxy_falsifier case
-// "srv4_projects_one_tls_endpoint_because_its_layout_grants_one_replica" holds it: the row set is one because the
-// LAYOUT grants one replica, so if srv4 is ever laid out per card the projection emits a row per replica and this
-// route must then say WHICH replica it fronts — a change this comment will have become false for, which is the
-// point of writing it down.
 data operator_srv4_strata_origin: NonEmptyStr = join(
   ["https://" as String, join(map(fleet_tailnet_name(machine: fleet_machine_srv4), label => (label as String)), "."), ":" as String, to_string(strata_srv4_https_port) as String],
   "",
 ) as NonEmptyStr
 
-// srv4's self-signed strata-server certificate, as OBSERVED AND RECORDED BY THE LAB on its deploy (the
-// integration branch's qualification commit 2844ea32). PinnedServerCertificate carries no expiry field; the
-// recorded expiry is the gated figure strata_srv4_certificate_not_after immediately below, whose
-// read obligation binds the renewal to rotate fingerprint and date together. Nothing read the host from this
-// session: until the lab renews, the recorded fingerprint is the pin.
 data operator_srv4_strata_certificate: PinnedServerCertificate = PinnedServerCertificate {
   sha256_fingerprint: "E8:1A:D5:74:EB:0D:AB:6A:67:A9:03:90:92:A2:CE:43:08:74:C6:38:FF:38:91:B7:8B:E3:56:87:8E:59:41:8B" as NonEmptyStr,
 }
 
-// The certificate's stated expiry, as RECORDED BY THE LAB on its deploy (the qualification commit 2844ea32
-// noted not_after 2028-10-27). It sits HERE, beside the fingerprint it rotates with: not in a comment,
-// because PinnedServerCertificate has no expiry field and a dissolution condition carried only as
-// commentary is the failure DESIGN 4c names; and not in the upstream module, because it is this
-// repository's observation of one deployment, which external_upstreams keeps in the observing layer. Until
-// a live openssl-style reading backs it, row_field_grounded refuses -- and the renewal that rotates the
-// fingerprint above must rotate this row with it, which is the obligation the read carries.
 data strata_srv4_certificate_not_after: RowField<NonEmptyStr> = FromCitedFigure {
   value: "2028-10-27" as NonEmptyStr,
   standing: TranscribedUncited { read_obligation: "read the not_after off the certificate the srv4 strata listener presents, and rotate it with the fingerprint when the lab renews" as NonEmptyStr },
 }
 
-// THE SRV4 ROUTE'S CONCURRENCY POLICY: the number is the srv4 engine operator's word -- the engine admits
-// two open turns and answers the third with 429 (session eager-lynx-183, 2026-10-28) -- adopted here as
-// the harness's own ceiling because it is below every cap the route could otherwise inherit. The value
-// lives here alone; the qualification's live burst reading supersedes it when that slice lands.
 data strata_concurrency_budget_policy: PoolBudgetPolicy = PoolBudgetPolicy {
   value: 2,
   reason: "the srv4 engine admits two open turns and answers the third with 429 (eager-lynx-183, 2026-10-28), adopted as the harness's ceiling; below the two-card pool's concurrency high, so the engine's cap binds" as NonEmptyStr,
@@ -229,50 +135,25 @@ data strata_concurrency_budget_policy: PoolBudgetPolicy = PoolBudgetPolicy {
 data harness_strata_operator_route: HarnessOperatorRoute = HarnessOperatorRoute {
   unit: Qwen38FlashNextIq3sOnSrv4Strata,
   origin: operator_srv4_strata_origin,
-  // The engine is reached WITHOUT the pool front: the paths belong to the engine itself (extdeps), and no
-  // router or front sits between the harness and it.
   models_path: strata_models_path,
   chat_completions_path: strata_chat_completions_path,
   pinned_certificate: operator_srv4_strata_certificate,
   group_wire: "operator:srv4-strata" as NonEmptyStr,
   credential: operator_strata_credential_file,
   certificate: operator_strata_certificate_file,
-  // The engine's own admission, not a pool-wide figure: it admits two open turns and 429s the third
-  // (max_queue=0), the lab's policy below the cap the engine could otherwise inherit.
   concurrency_ceiling: strata_concurrency_budget_policy.value,
-  // The same ruling as the router row, stated for this row: the quantization is the caller's not to choose
-  // (IQ3_S is what the daily engine serves), so a quality-sensitive turn is refused here, not silently
-  // answered.
   quality_floor: OperatorQualityFloor {
     admitted_class: BatchQualityTolerant,
     consequence: "the operator route on srv4 is the daily strata engine: it answers at IQ3_S quantization, which the caller does not choose; it is not the fleet's GLM-5.3-Flash, so a quality-sensitive (interactive) turn is REFUSED here, and a batch turn placed here is answered by it knowingly" as NonEmptyStr,
   },
 }
 
-// THE POLICY FACT: which unit the operator route runs. A POLICY, not a type and not a mechanism (DESIGN 3):
-// naming it is the whole decision, and main keeps the fabric router. The lab's srv4-strata fork of the
-// operator route reduces to this one value set to Qwen38FlashNextIq3sOnSrv4Strata.
-//
-// DISSOLVES into std.decision select_realization over the route rows once serving offers reach
-// product.fabric.selection select_supply (the frontier gunbc.plans.fabric_serving_router names, trigger
-// flex_select_supply_consumer_frontier). Until then this datum is the honest name of a chosen-by-hand
-// fact, and it must NOT grow a second selection algebra beside select_supply (DESIGN 3d).
 data harness_operator_unit_policy: HarnessServingUnit = Qwen38FlashNextOnFabricRouter
 
-// THE TYPED CAUSE A MISSING ROW CARRIES, built in the route's own module so the refusal's words are the
-// declaration's, not the caller's: it names the unit and says plainly that no row carries it.
 fn operator_route_refusal_detail(unit: HarnessServingUnit) -> String {
   join(["the operator route policy names ", harness_serving_unit_wire(unit: unit) as String, " and no route row carries it; the bind is refused rather than served by another route"], "")
 }
 
-// THE KEYED LOOKUP EVERY AUTHORITY OVER "WHICH OPERATOR ROUTE" GOES THROUGH: the seat binds, and
-// gunbc.harness.harness_backend's roster and standing probe, all resolve HERE, so a policy flip moves binds,
-// roster and probe together. It REPLACED a single constant (data harness_operator_route = the router row),
-// which was uprooted rather than left beside this lookup: a surviving alias of one route was a second
-// authority for one fact -- binds could follow the policy while the roster kept observing the router
-// (DESIGN 3 one-place-per-fact, and the delete-first default for replacement migrations, DESIGN 3). A unit
-// the policy names that has no row here REFUSES with its typed cause at bind, placement and observation;
-// there is no fallback to the fabric router (DESIGN 5).
 fn operator_route_for_unit(unit: HarnessServingUnit) -> HarnessOperatorRoute? {
   match unit {
     Qwen38FlashNextOnFabricRouter => Present { value: harness_router_operator_route }
@@ -301,19 +182,6 @@ fn operator_class_admission(route: HarnessOperatorRoute, class: ServingCoTenancy
   }
 }
 
-// ── THE CREDENTIAL: a file path read into a Bearer header, never inlined ────────────────────────
-//
-// A HARNESS THE SERVICE MANAGER STARTED WITH THE FILE HANDED IN READS IT THERE, NOT FROM A HOME. The route's
-// custody is a 0600 file under $HOME of the user running the harness (the credential's relative_path). A
-// dedicated worker account (gunbc.roadmap.roadmap_deployment_stage WorkerDedicatedAccount) is the untrusted
-// principal and has no home, so that custody cannot be its own. Its unit is handed the file by the manager
-// (systemd.exec(5) LoadCredential=, from a root-owned credstore copy the deploy makes as the service user:
-// gunbc.roadmap.dispatch_worker_unit_confinement dispatch_worker_credentials, installed by
-// gunbc.live_deploy.apply_legs credstore_copy_legs) under the credential's identifier,
-// in the per-invocation directory the manager names in $CREDENTIALS_DIRECTORY, owned by the unit's user and
-// removed when the unit stops. The two locations are not tried in turn: a process the manager handed a
-// credentials directory reads only that directory, so a unit started without this route's credential refuses
-// naming the missing file there and never falls through to a home.
 type OperatorCredentialCustody
   = OperatorCredentialHandedByManager { directory: NonEmptyStr }
   | OperatorCredentialInHome { home: NonEmptyStr }
@@ -326,7 +194,6 @@ fn operator_credential_custody() -> OperatorCredentialCustody {
   )
 }
 
-// The precedence over the two readings, apart from the environment read so a claim can supply them.
 fn operator_credential_custody_of(credentials_directory: String?, home: String?) -> OperatorCredentialCustody {
   match credentials_directory {
     Present { value: d } => if d == "" { OperatorCredentialUnlocated } else { OperatorCredentialHandedByManager { directory: d as NonEmptyStr } }
@@ -350,8 +217,6 @@ fn operator_credential_path(route: HarnessOperatorRoute) -> NonEmptyStr? {
   operator_custody_file_path(custody: operator_credential_custody(), file: route.credential)
 }
 
-// The header line a request carries, from the key file's text. Trailing newlines are the file's, not the
-// key's; an empty file is refused rather than sent as `Bearer `.
 fn operator_header_line_from_key_text(text: String) -> NonEmptyStr? {
   let key = trim(s: text)
   if key == "" { none } else { Present { value: ninfer_authorization_header_line(key: key as NonEmptyStr) as NonEmptyStr } }
@@ -359,19 +224,14 @@ fn operator_header_line_from_key_text(text: String) -> NonEmptyStr? {
 
 data operator_custody_unlocated_detail: String = "neither CREDENTIALS_DIRECTORY nor HOME is set"
 
-// The route's pinned server certificate, located through D2's datum (route.certificate), never respelled.
 fn operator_certificate_path(route: HarnessOperatorRoute) -> NonEmptyStr? {
   operator_custody_file_path(custody: operator_credential_custody(), file: route.certificate)
 }
 
-// WHERE THE PINNED FILES SIT: beside the header file, in the same fresh 0700 directory the header dir names.
 fn operator_header_sibling(header_file: NonEmptyStr, name: String) -> NonEmptyStr {
   join([join(list_init(xs: split(s: header_file as String, delimiter: "/")), "/"), "/", name], "") as NonEmptyStr
 }
 
-// THE PIN PLAN: the two files the pin lives in, one spelling. The route writes the certificate to ca_file,
-// fingerprints and extracts the public key FROM ca_file, writes pubkey_file, and curl is handed exactly these two
-// (--cacert, --pinnedpubkey), so the checked bytes are the trusted bytes by construction.
 type OperatorPinPlan {
   ca_file: NonEmptyStr
   pubkey_file: NonEmptyStr
@@ -384,9 +244,6 @@ fn operator_pin_plan(header_file: NonEmptyStr) -> OperatorPinPlan {
   }
 }
 
-// THE ARGUMENTS EACH PINNED REQUEST IS HANDED, built once and purely. Both call sites (the turn's POST and the
-// probe) take every field of the effect call from these records, and the claims materialize the real client
-// argv from the same records, so a call site cannot spell a path the claims did not see.
 type OperatorPinnedPostRequest {
   url: NonEmptyStr
   request_body_file: NonEmptyStr
@@ -435,10 +292,6 @@ type OperatorHeaderOpen
   = OperatorHeaderOpened { header_dir: NonEmptyStr, header_file: NonEmptyStr }
   | OperatorHeaderRefused { detail: String }
 
-// THE CERTIFICATE IS PINNED BEFORE A REQUEST EXISTS. The custody PEM's fingerprint must equal the route's pinned
-// one; a different certificate refuses here, so no request -- and no byte of any request -- is built for it. The
-// refusal is fail-closed on every unreadable step too: an openssl that did not run, or printed nothing, is not
-// a match. An unreachable or mismatched router refuses and never falls back to another route (gunbc.design_argument::fail_closed).
 type OperatorCertificatePin
   = OperatorCertificatePinned { certificate_pem: String, public_key_pem: String }
   | OperatorCertificateRefused { detail: String }
@@ -450,8 +303,6 @@ fn operator_certificate_pin_decision(pinned: PinnedServerCertificate, fingerprin
   }
 }
 
-// THE CERTIFICATE IS READ ONCE; THE BYTES CHECKED ARE THE BYTES CURL TRUSTS. The file is read a single time,
-// copied into the private temp directory, and the fingerprint and the public key are taken from THAT copy.
 type OperatorCertificateText
   = OperatorCertificateTextRead { certificate_pem: String }
   | OperatorCertificateTextRefused { detail: String }
@@ -483,8 +334,6 @@ fn operator_pin_staged_certificate(route: HarnessOperatorRoute, staged: NonEmpty
   }
 }
 
-// The key is read from its file into a 0600 header file in a fresh temp directory (curl -H @file), beside the
-// pinned certificate and public key curl is given. A refusal after the directory exists removes it.
 fn operator_open_header(route: HarnessOperatorRoute) -> OperatorHeaderOpen {
   match operator_credential_path(route: route) {
     Absent => OperatorHeaderRefused { detail: join([operator_custody_unlocated_detail, ", so the operator endpoint's credential file cannot be located"], "") }
@@ -541,11 +390,6 @@ fn operator_close_header(header_dir: NonEmptyStr) -> Bool {
   removed.success
 }
 
-// WHAT A ROUND CAN FAIL WITH THAT IS NOT AN ENGINE REFUSAL: the certificate refusals, curl's peer verification
-// failing in the handshake, before any request byte. CurlPeerFailedVerification is the chain, the expiry or the
-// host name (a missing IP SAN) failing against the trusted anchor, not a different certificate: typed apart so a
-// SAN defect is never read as "not the pinned certificate". CurlPinnedPubkeyMismatch is the pin itself firing.
-// Neither is retried or routed elsewhere.
 type OperatorRoundFault
   = OperatorCertificateNotPinned { curl_exit: Int }
   | OperatorCertificateNotVerifiedForHost { curl_exit: Int }
@@ -569,11 +413,6 @@ fn operator_round_fault_text(fault: OperatorRoundFault) -> String {
   }
 }
 
-// ── WHAT A PROBE ESTABLISHED, as supplied readings ─────────────────────────────────────────────
-//
-// THE PROBE IS ONE AUTHORISED GET OF THE ROUTE'S MODELS PATH. The router answers 401 to an unauthorised one, so a
-// rejected key is a distinct reading from a router that did not answer, and a certificate that is not the pinned
-// one is a third: none of them is "no model serving".
 type OperatorModelsReading
   = OperatorFrontUnanswered { url: String }
   | OperatorFrontCertificateRefused { url: String, fault: OperatorRoundFault }

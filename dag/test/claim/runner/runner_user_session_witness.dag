@@ -19,9 +19,6 @@ import gunbc.runner.runner_user_session {
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import extdeps.filesystem.filesystem_io { Filesystem }
 
-// THE ROW AND THE CONVERGE'S ADMISSION READ ONE FACT (gunbc.runner.runner_host_deploy
-// runner_job_user_session_hosts). Each control below is paired: the host the row names, and a host it does not.
-
 test fn the_user_session_row_names_srv4_and_not_srv1() -> Bool {
   runner_job_user_session_on(host: operator_host_srv4)
     && !runner_job_user_session_on(host: operator_host_srv1)
@@ -41,7 +38,6 @@ test fn the_converge_admits_a_row_host_and_refuses_any_other() -> Bool {
   admitted && refused
 }
 
-// The effect is loginctl_enable_linger_argv over the job user, elevated; no second spelling of the verb.
 test fn the_linger_effect_is_the_loginctl_row_elevated() -> Bool {
   let words = argv_words(command: user_session_enable_linger_command(job_user: "ghrunner" as NonEmptyStr))
   let linger = loginctl_enable_linger_argv(subject: "ghrunner" as NonEmptyStr)
@@ -50,7 +46,6 @@ test fn the_linger_effect_is_the_loginctl_row_elevated() -> Bool {
     && string_contains(s: join(words, " "), pattern: "sudo -n")
 }
 
-// The readback is the job's own route: as the job user, the bus bound to /run/user/<uid>.
 test fn the_readback_runs_as_the_job_user_over_its_runtime_bus() -> Bool {
   let line = join(argv_words(command: user_session_readback_command(job_user: "ghrunner" as NonEmptyStr, uid: 1001)), " ")
   string_contains(s: line, pattern: "-u ghrunner")
@@ -66,7 +61,6 @@ test fn a_manager_reached_over_the_bus_holds() -> Bool {
   }
 }
 
-// The refusal the fleet runner gave before this converge (instrument-dispatch run 40176427408) is not an answer.
 test fn a_client_that_reaches_no_bus_is_not_converged() -> Bool {
   match user_session_answer_of(exit_code: 1, stderr: "Failed to connect to bus: No medium found") {
     UserSessionAnswered => false
@@ -74,7 +68,6 @@ test fn a_client_that_reaches_no_bus_is_not_converged() -> Bool {
   }
 }
 
-// LINGER IS READ FROM LOGIND'S RECORD, not inferred from a manager the converge itself just started.
 test fn the_linger_readback_is_loginctl_show_user_for_the_job_user() -> Bool {
   join(argv_words(command: loginctl_show_user_linger_command(subject: "ghrunner" as NonEmptyStr)), " ") == "loginctl show-user ghrunner --property=Linger"
 }
@@ -93,7 +86,6 @@ test fn linger_yes_reads_enabled_and_linger_no_reads_disabled() -> Bool {
   yes && no
 }
 
-// An account logind holds no record of is not lingering; an answer that says neither is unread, never "enabled".
 test fn an_unknown_account_reads_disabled_and_anything_else_unread() -> Bool {
   let unknown = match loginctl_linger_reading(exit_code: 1, stdout: "", stderr: "Failed to get user: User ID 1001 is not logged in or lingering") {
     LoginctlLingerEnabled => false
@@ -108,7 +100,6 @@ test fn an_unknown_account_reads_disabled_and_anything_else_unread() -> Bool {
   unknown && garbled
 }
 
-// A REFUSAL PAST ADMISSION STILL WRITES THE RECEIPT the upload step requires, and still refuses.
 test fn a_refused_path_writes_its_receipt_and_refuses() -> Bool {
   let _made = shell.Mkdir.Parents(path: "target" as FilePath)
   let exit = user_session_receipt_then(host: "srv4" as NonEmptyStr, job_user: "ghrunner" as NonEmptyStr, lines: ["refused: the fleet SSH context: witness"], holds: false)

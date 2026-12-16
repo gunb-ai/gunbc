@@ -1,7 +1,9 @@
 module test.claim.roadmap.session_placement_wet_witness
 
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import gunbc.durable_cas_file_store { SlotStore, file_slot_store, cas_file_slot_path }
+import gunbc.durable_cas_file_store { SlotStore, file_slot_store, cas_file_slot_path, DerivedPayloadAdmitted, admit_cas_attempt_for_derived_payload, DefaultAccessCreateOnly, slot_commit }
+import std.durable_compare_and_set { ExpectSlotAbsent, CasCommitted }
+import test.claim.compute.attempt_lifecycle_legacy_fixture { legacy_attempt_record_json, legacy_attempt_identity, legacy_attempt_reference }
 import gunbc.roadmap.roadmap_session_attempt_slots_cutover {
   ReplacedAttemptSlotsRoot, declare_replaced_attempt_slots_root, attempt_slots_carry, attempt_slots_census,
   attempt_slots_carry_for_instance, attempt_slots_census_for_instance, replaced_attempt_slots_root_for,
@@ -14,6 +16,7 @@ import gunbc.roadmap.roadmap_session_attempt_slots_cutover {
   AttemptSlotsCensusSourceProvenAbsent, AttemptSlotsCensusSourceUnreadable, AttemptSlotsCensusKeysRefused,
   AttemptSlotsCensusEntry, AttemptSlotsCensusCounts, attempt_slots_census_buckets_sum_to_total,
   AttemptSlotsSlotReading, SlotRead, SlotAbsent, SlotUnreadable,
+  attempt_slot_payload_bytes, AttemptSlotPayloadBytes, SlotPayloadHeld,
   AttemptSlotsPayloadRelation, PayloadsIdentical, PayloadsDifferent, PayloadRelationUndecided,
   attempt_slots_cutover_pass_for_instance, attempt_slots_cutover_record_path, attempt_slots_cutover_record_schema,
   attempt_slots_cutover_record_mint,
@@ -21,8 +24,6 @@ import gunbc.roadmap.roadmap_session_attempt_slots_cutover {
   AttemptSlotsCutoverPassOutcome, AttemptSlotsCutoverRecorded, AttemptSlotsCutoverRecordUnwritten,
   AttemptSlotsCensusRowRefused,
 }
-// The executing route's record write, so the row that witnesses the record exercises the SAME function the
-// belt tick calls -- a witness that wrote the file itself would witness a different act.
 import gunbc.roadmap.roadmap_belt_actuate { belt_attempt_slots_cutover_record_write, belt_slots_cutover_pass_outcome, BeltPassRecorded }
 import gunbc.roadmap.dispatch_worker_unit_confinement { session_process_bounds }
 import extdeps.shell
@@ -56,6 +57,7 @@ import gunbc.compute.work_class_grant { WorkClassAgentSession, GrantAtCeiling, C
 import gunbc.compute.work_provider_local { compute_layout, compute_unit_properties }
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, AttemptReserved, AttemptLaunching, AttemptTerminal,
+  attempt_record_reference, attempt_record_identity, attempt_record_wire, attempt_record_initial, DirectInvocation,
   AttemptSlotReading, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
     attempt_open, attempt_begin_launch, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
     attempt_slot_keys, AttemptSlotKeysListed, attempt_terminate, AttemptRecovered,
@@ -90,13 +92,6 @@ fn witness_cas_generation(n: Int) -> CasGeneration {
   }
 }
 
-// G5 WET CONTROLS (side-chat ruling on #13074 at b4d4a42): the settlement PASS run for real over a
-// slot store and records directory the witness creates with shell.Mktemp.DirWithTemplate, interrupted
-// at each point the ruling names, plus the foreign-record negative. Every transition is a real
-// compare-and-set against a real generation-file store; the ledger is a file store under the same
-// directory, so a release proposes against a real (empty) partition. On the required floor's
-// local-repo wet lane (v2.workflow.local_repo_wet_terminal local_repo_wet_schedule), every test fn in
-// this file, with the exclusion row in gunbc.ci.ci_layer_roots naming the temp-directory write.
 
 data node_a: String = "g5-node-a"
 data key_a: String = "feedfacefeedface"
@@ -121,20 +116,10 @@ fn fresh_dir(tag: String) -> String {
   shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_g5_", tag, ".XXXXXX"], "")).path
 }
 
-// THE LEDGER IS REAL AND THE SEAT IS REAL (side-chat ruling on #13074 at c6d50f1): every control
-// that claims a release first charges the attempt's own reference through the production seam,
-// gunbc.compute.host_capacity compute_reserve_against, over a file-store ledger in the witness's own
-// directory, and counts a release only when the ledger answers ComputeReleased -- an empty partition
-// answering NothingToRelease or a refusal can never read as a returned seat.
 fn subject_at(dir: String) -> ComputeCapacitySubject {
   host_capacity_subject_in(requesting: instance_at(dir: dir), host_home: host_capacity_carrier_of(instance: instance_at(dir: dir)), pool: AgentSessionPool { slots: 4 }).subject
 }
 
-// THE SESSION SLOT STORE UNDER A DIRECTORY THE TEST OWNS: the production mint
-// (gunbc.roadmap.roadmap_session_attempt_slots_root session_attempt_slots_store) over an instance rooted in
-// the witness's directory, its slot directory created the way the instance directory row would, so the store
-// is minted from a real listing of that directory exactly as the belt's is. The records directory stays the
-// witness's directory: it is a path, not a slot store (gunbc.roadmap.roadmap_session_placement SessionPlacementStores).
 fn instance_at(dir: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "session-wet" as NonEmptyStr),
@@ -162,21 +147,10 @@ fn slot_store_at(dir: String) -> SlotStore? {
   }
 }
 
-// THE LEDGER IS OBTAINED THROUGH THE ONE MINT (the standing the route's own mint returns): a store that is
-// not standing yields no stores record, and this witness then fails -- it is the inhabitance claim that the
-// real capacity ledger produces the shape the hermetic placement witness asserts.
-// THE FIXTURE INSTANCE IS A COMPLETE ONE. A real instance has its exit spool's five stage directories;
-// the production reader lists them, and a missing stage is an UNREADABLE listing, not an empty spool --
-// which is exactly the difference between "no exit record for this attempt" and "I could not look". The
-// fixture prepares the spool through the production route, so a witness never settles a seat on the
-// strength of a directory it forgot to create.
-// THE LEDGER'S AREAS ARE PROVISIONED THROUGH THE PRODUCTION ROWS (compute_capacity_directories); the mint only observes them.
 fn capacity_provisioned(dir: String) -> Bool {
   all(compute_capacity_directories(instance: instance_at(dir: dir)), d => shell.Mkdir.Parents(path: owned_directory_path(t: d)).success)
 }
 
-// THE FIXTURE'S APPROPRIATION, spelled once: it is what the fixture ledger is minted with and what
-// reserve_real charges. The settlement's own fold ceiling is the production one, spelled in production.
 data fixture_appropriation: Kibibyte = kibibyte(count: 1048576)
 
 fn stores_at(dir: String) -> SessionPlacementStores? {
@@ -202,10 +176,6 @@ fn stores_at(dir: String) -> SessionPlacementStores? {
   }
 }
 
-// THE SAME SLOT, WITH NO SEAT IN THE LEDGER FOR ITS REFERENCE: the acquisition instant that would bind
-// a not-found reading to this hold simply is not there. This is the shape a wedge takes when the
-// reservation never landed -- and the settlement must keep the slot rather than free it, because a
-// missing instant is not an old one.
 fn launched_without_a_ledger_seat(dir: String) -> Bool {
   let rec = slot_a(opened: 99999999999)
   match slot_store_at(dir: dir) {
@@ -213,7 +183,7 @@ fn launched_without_a_ledger_seat(dir: String) -> Bool {
     Present { value: slots } =>
       match attempt_open(store: slots, record: rec) {
         AttemptAdvanced { state: _, generation: g1 } =>
-          match attempt_begin_launch(store: slots, reference: rec.reference as NonEmptyStr, expected: g1) {
+          match attempt_begin_launch(store: slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g1) {
             AttemptAdvanced { state: _, generation: _ } => true
             AttemptLostRace { expected: _, observed: _ } => false
             AttemptTransitionRefused { detail: _ } => false
@@ -235,8 +205,6 @@ fn reserve_real(dir: String) -> LeaseGrant? {
   }
 }
 
-// THE LEDGER STILL HOLDS THE REFERENCE iff a release proposed now returns it. Destructive, so it is
-// each control's LAST read.
 fn ledger_still_holds(dir: String) -> Bool {
   match compute_capacity_store(subject: subject_at(dir: dir)) {
     ComputeCapacityStoreUnready { area: _, detail: _ } => false
@@ -300,8 +268,6 @@ fn slot_a(opened: EpochSecs) -> AttemptRecord {
   session_attempt_record(node_id: node_a, attempt_key: key_a, unit: unit_a() as NonEmptyStr, granted: kibibyte(count: 8388608), now: opened)
 }
 
-// ONE REFERENCE, TWO ATTEMPTS. The slot is opened under unit_a() but belongs to a DIFFERENT attempt than
-// the old root's slot under that same reference -- the shape a reference-only carry cannot resolve.
 fn colliding_slot(opened: EpochSecs) -> AttemptRecord {
   session_attempt_record(node_id: node_b, attempt_key: key_b, unit: unit_a() as NonEmptyStr, granted: kibibyte(count: 8388608), now: opened)
 }
@@ -347,7 +313,6 @@ fn observe_a(slot: AttemptSlotReading, record: FilesystemFileObservation, releas
 fn rec_name() -> String { session_placement_record_basename(node_id: node_a, attempt_key: key_a, ordinal: 0) }
 fn rel_name() -> String { session_placement_release_basename(node_id: node_a, attempt_key: key_a, ordinal: 0) }
 
-// ── THE PASS, WET ──────────────────────────────────────────────────────────────────────────────
 fn lifecycle_absent(u: NonEmptyStr) -> UnitLifecycle { UnitTerminatedCauseUnknown { detail: "the system manager has no such unit" } }
 fn lifecycle_running(u: NonEmptyStr) -> UnitLifecycle { UnitStillRunning { detail: "the unit is active" } }
 
@@ -393,9 +358,6 @@ fn done_settlement(s: SessionSettlement) -> Bool {
   }
 }
 
-// THE SLOT'S OWN ACCOUNT OF WHY IT CLOSED. The retirement writes its statement into the slot record, and
-// that record is what a later reader trusts; the settlement outcome is only the echo. A row that asserted
-// only the echo would let the record's claim drift.
 fn slot_terminal_detail(dir: String) -> String {
   match slot_store_at(dir: dir) {
     Absent => ""
@@ -438,7 +400,7 @@ fn launched_ok(dir: String, rec: AttemptRecord) -> Bool {
     Present { value: slots } =>
       match attempt_open(store: slots, record: rec) {
         AttemptAdvanced { state: _, generation: g } =>
-          match attempt_begin_launch(store: slots, reference: rec.reference as NonEmptyStr, expected: g) {
+          match attempt_begin_launch(store: slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g) {
             AttemptAdvanced { state: _, generation: _ } => true
             AttemptLostRace { expected: _, observed: _ } => false
             AttemptTransitionRefused { detail: _ } => false
@@ -454,14 +416,6 @@ fn release_text(dir: String) -> String {
   if r.success { r.content } else { "" }
 }
 
-// CONTROL 0, SETUP AND THE FIRST LIFECYCLE WRITE ADDRESS ONE STORE (side-chat finding on #14944 at
-// 28b521fe493: SessionPlacementStores carried slots_root beside slots, so a record could set up A and write
-// to B). Here setup is the instance directory row, gunbc.roadmap.roadmap_session_attempt_slots_root
-// session_attempt_slots_directory, and the store is minted from the same declaration
-// (session_attempt_slots_store). The control creates exactly the row's path and nothing else, mints the store
-// from the instance, and opens a slot through it: the slot lands in the directory setup created. The directory is
-// absent before setup, so a mint that read some other path is Unready and a write that went elsewhere is not
-// listed here: either leaves this control red.
 fn attempt_exit_inbox_dir(instance_root: String) -> Optional<String> {
   spool_role_path(store: spool_open(kind: SpoolAttemptExit, instance_root: instance_root), role: RolePending)
 }
@@ -485,9 +439,6 @@ test fn setup_and_the_first_lifecycle_write_address_the_same_store() -> Bool {
   absent_before && set_up && wrote && after.success && string_contains(s: after.entries, pattern: unit_a())
 }
 
-// CONTROL 1, ACQUIRE -> NO PLACEMENT RECORD: the slot opened before the reservation is all that
-// survives. Inside its declared window the seat is kept; past it, with no unit, the slot is closed and
-// the seat released by reference, with a durable release record that binds no grant.
 test fn a_slot_with_no_placement_record_is_kept_in_window_and_released_after() -> Bool {
   let dir = fresh_dir(tag: "c1")
   match stores_at(dir: dir) {
@@ -505,7 +456,6 @@ test fn a_slot_with_no_placement_record_is_kept_in_window_and_released_after() -
   }
 }
 
-// CONTROL 2, A MALFORMED SLOT: an unreadable slot keeps its seat and leaves a durable note naming why.
 test fn an_unreadable_slot_keeps_its_seat_and_writes_a_note() -> Bool {
   let dir = fresh_dir(tag: "c2")
   match stores_at(dir: dir) {
@@ -519,10 +469,6 @@ test fn an_unreadable_slot_keeps_its_seat_and_writes_a_note() -> Bool {
   }
 }
 
-// CONTROL 3, PLACEMENT RECORD -> NO UNIT START: the real writer's record and a Reserved slot past its
-// window release the seat, and the release record is read back through the real reader, which
-// accepts it only as bound to the recorded grant identity and fence (a release naming another grant
-// or fence reads Unreadable there, as the pure control above shows).
 test fn a_recorded_placement_whose_unit_never_started_is_released_bound_to_its_grant() -> Bool {
   let dir = fresh_dir(tag: "c3")
   match stores_at(dir: dir) {
@@ -558,8 +504,6 @@ test fn a_recorded_placement_whose_unit_never_started_is_released_bound_to_its_g
   }
 }
 
-// CONTROL 4, UNIT START -> CONTROLLER TERMINATION: a Launching slot is kept while its unit runs and
-// released once the unit is gone.
 test fn a_launched_session_is_kept_while_running_and_released_when_ended() -> Bool {
   let dir = fresh_dir(tag: "c4")
   match stores_at(dir: dir) {
@@ -574,9 +518,6 @@ test fn a_launched_session_is_kept_while_running_and_released_when_ended() -> Bo
   }
 }
 
-// FINDING 3, WET NEGATIVE: attempt B's placement record planted at attempt A's path, A's unit absent.
-// Settlement releases A's own reference (the slot's key) -- never B's -- and binds no grant, because
-// the record at that path is foreign to A.
 test fn a_foreign_placement_record_cannot_release_another_attempts_grant() -> Bool {
   let dir = fresh_dir(tag: "f3")
   match stores_at(dir: dir) {
@@ -601,13 +542,6 @@ test fn a_foreign_placement_record_cannot_release_another_attempts_grant() -> Bo
 }
 
 
-// ── THE POST-GATE FAILURE (side-chat ruling on #13074 at c6d50f1) ──────────────────────────────
-//
-// The production sequence the ruling named: a REAL reservation, the slot opened Reserved at G1, the
-// launch gate advancing it to Launching at G2, and the unit start failing -- after which the spawn
-// wrapper calls session_placement_abandon with the grant it held BEFORE the gate, i.e. at G1. These
-// controls call session_placement_abandon_at with exactly that stale grant (the same function the
-// wrapper reaches, with the unit observation planted), and read the ledger afterwards.
 fn launched_with_real_seat(dir: String) -> SessionPlacementGrant? {
   match reserve_real(dir: dir) {
     Absent => none
@@ -618,7 +552,7 @@ fn launched_with_real_seat(dir: String) -> SessionPlacementGrant? {
         Present { value: slots } =>
           match attempt_open(store: slots, record: rec) {
             AttemptAdvanced { state: _, generation: g1 } =>
-              match attempt_begin_launch(store: slots, reference: rec.reference as NonEmptyStr, expected: g1) {
+              match attempt_begin_launch(store: slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g1) {
                 AttemptAdvanced { state: _, generation: _ } => Present { value: real_grant(dir: dir, lease: lease, slot: rec, generation: g1) }
                 AttemptLostRace { expected: _, observed: _ } => none
                 AttemptTransitionRefused { detail: _ } => none
@@ -645,9 +579,6 @@ fn slot_is_launching(dir: String) -> Bool {
 
 fn lifecycle_unreadable(u: NonEmptyStr) -> UnitLifecycle { UnitLifecycleUnknown { detail: "systemctl --user show refused" } }
 
-// DISCRIMINATING RED: with the unit ACTIVE, and again with it UNREADABLE, the stale-generation abandon
-// releases NOTHING -- the slot stays Launching and the ledger still holds the reference. (At c6d50f1
-// this released the seat: the G1 close lost and compute_release_on ran anyway.)
 test fn a_post_gate_failure_with_a_live_or_unreadable_unit_keeps_the_real_seat() -> Bool {
   let dir_active = fresh_dir(tag: "pa")
   let active = match launched_with_real_seat(dir: dir_active) {
@@ -678,9 +609,6 @@ test fn a_post_gate_failure_with_a_live_or_unreadable_unit_keeps_the_real_seat()
   active && unknown
 }
 
-// POSITIVE CONTROL ON THE SAME ROUTE: with the unit ENDED (absent, or finished), the stale-generation
-// abandon re-reads the slot, closes it from G2, and the ledger reports ComputeReleased -- not
-// NothingToRelease, not a refusal -- after which nothing is left to return.
 test fn a_post_gate_failure_with_an_ended_unit_returns_the_real_seat_from_the_current_generation() -> Bool {
   let dir = fresh_dir(tag: "pe")
   match launched_with_real_seat(dir: dir) {
@@ -698,27 +626,7 @@ test fn a_post_gate_failure_with_an_ended_unit_returns_the_real_seat_from_the_cu
 }
 
 
-// ── THE SRV1 2026-10-28 WEDGE: AN EXIT ARTIFACT WHOSE VARIABLES WERE NEVER SUBSTITUTED ──────────
-//
-// bright-moth-475's read-only report (msg_972744b7, evidence msg_b047eec6): attempt 6ea61c671002a6d4's
-// worker unit left NO expanded exit record. Its only worker artifact is a spool entry named by the
-// hook's own path with all four stop variables still spelled literally, which the drain refused as
-// undecodable; gunbc.roadmap.roadmap_session_placement read that refusal as "the holder's end is
-// unknown" and has held a 22 GiB seat since. These controls run the PRODUCTION pass
-// (session_placement_settle_pass_at: the real reader, the real spool listing, a real ledger charge) over
-// a Launching slot whose launch deadline has NOT expired, so nothing here ages out -- the only thing
-// that can free the seat is what the reader concludes about the holder.
-//
-// WHAT THE CONTROLS DO NOT DO: they do not read a systemd manager. The one fact the witness needs from
-// the manager is the unit's standing, and it seeds that through the production seam
-// (session_worker_unit_lifecycle_with_standing, loaded: AttemptUnitAbsent) instead of asking the host's
-// systemctl about a unit the fixture invented. Every path the pass touches -- slot store, ledger, spool
-// -- is derived from the fixture instance's root, which is a mktemp directory (fresh_dir). The pass that
-// DOES read the manager (session_worker_unit_lifecycle_for_instance, through session_placement_settle_pass)
-// is the production route; it is not what these controls run, and no unit is created, started or stopped
-// here.
 
-// A Launching slot whose launch deadline is still in the future: the pass cannot be reaching for age.
 fn launched_with_unexpired_deadline(dir: String) -> Bool {
   match reserve_real(dir: dir) {
     Absent => false
@@ -729,7 +637,7 @@ fn launched_with_unexpired_deadline(dir: String) -> Bool {
         Present { value: slots } =>
           match attempt_open(store: slots, record: rec) {
             AttemptAdvanced { state: _, generation: g1 } =>
-              match attempt_begin_launch(store: slots, reference: rec.reference as NonEmptyStr, expected: g1) {
+              match attempt_begin_launch(store: slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g1) {
                 AttemptAdvanced { state: _, generation: _ } => true
                 AttemptLostRace { expected: _, observed: _ } => false
                 AttemptTransitionRefused { detail: _ } => false
@@ -742,9 +650,6 @@ fn launched_with_unexpired_deadline(dir: String) -> Bool {
   }
 }
 
-// THE ARTIFACT IS SEEDED FROM THE HOOK'S OWN PARTS, not hand-written: the path the unit's ExecStopPost
-// creates, with each stop variable left in the "${NAME}" spelling a daemon-reload made the manager pass
-// through literally to the hook's earlier form (the spelling the readers refuse).
 fn unsubstituted_exit_entry_path(inbox: String) -> String {
   join(attempt_exit_entry_parts(inbox: inbox, node_id: node_a, attempt_key: key_a, role: AttemptWorkerRole) |> map(p => match p {
     ExecLiteral { text } => text
@@ -759,7 +664,6 @@ fn plant_unsubstituted_worker_exit_entry(instance_root: String) -> Bool {
   }
 }
 
-// A spool entry planted by name, for the controls that need a specific one.
 fn plant_worker_exit_entry(instance_root: String, entry_name: String) -> Bool {
   match attempt_exit_inbox_dir(instance_root: instance_root) {
     Absent => false
@@ -767,12 +671,6 @@ fn plant_worker_exit_entry(instance_root: String, entry_name: String) -> Bool {
   }
 }
 
-// THE PASS RUNS FOR REAL -- slot store, records directory, ledger, matcher, spool listing -- with ONLY
-// the service manager's standing seeded. A unit is a fact of the manager, not a file: this floor may run
-// where no manager exists at all, and the condition the srv1 lease met (LoadState=not-found in the
-// manager that ran it) is planted here as AttemptUnitAbsent, which is what that read returns. The
-// clock is pinned to epoch 1 so no arm of the pass can be reading age: in Launching the trigger is the
-// observation alone, and the slot's declared deadline is a century ahead.
 fn settle_with_unit_absent(dir: String, stores: SessionPlacementStores, evidence: SessionHolderEvidenceReading) -> SessionSettlement {
   let instance = instance_at(dir: dir)
   settlement_of(p: session_placement_settle_pass_at(
@@ -783,17 +681,8 @@ fn settle_with_unit_absent(dir: String, stores: SessionPlacementStores, evidence
   ))
 }
 
-// THE HOLDER'S IDENTITY FOR THESE CONTROLS. The acquisition instant is READ FROM THE FIXTURE LEDGER --
-// the same pool the settlement releases through, over the fixture's own store -- never invented; the
-// rows offset the boot from it, so a row can say "this boot began 100000000 seconds after the hold was
-// acquired" without naming any clock. What the witness DOES seed is the host's boot and the manager's
-// InvocationID standing: those are facts of the kernel and the service manager, and no file a fixture
-// writes can be one. Production reads the same texts through session_holder_evidence, which takes them
-// from Filesystem.Read and from systemctl.
 data fixture_boot_id_text: String = "11111111-1111-1111-1111-111111111111"
 data fixture_boot_margin: EpochSecs = 100000000
-// Closer to the acquisition than the declared skew bound (session_holder_boot_skew_bound_seconds), so
-// the order is a typed refusal rather than a verdict.
 data fixture_boot_within_skew: EpochSecs = 60
 
 fn fixture_acquisition_at(stores: SessionPlacementStores) -> EpochSecs? {
@@ -818,8 +707,6 @@ fn holder_evidence_boot_at(stores: SessionPlacementStores, boot_started_at: Epoc
   }
 }
 
-// A boot that began after the hold was acquired, by a margin no declared skew bound approaches: the
-// holder cannot have survived.
 fn holder_evidence_after_acquisition(stores: SessionPlacementStores, margin: EpochSecs, invocation_text: String) -> SessionHolderEvidenceReading {
   match fixture_acquisition_at(stores: stores) {
     none => SessionHolderEvidenceRefused { detail: "the fixture ledger holds no acquisition for this unit to bind the reading to" }
@@ -827,7 +714,6 @@ fn holder_evidence_after_acquisition(stores: SessionPlacementStores, margin: Epo
   }
 }
 
-// A boot that began before the hold was acquired: the host is in the same boot the seat was taken in.
 fn holder_evidence_before_acquisition(stores: SessionPlacementStores, margin: EpochSecs, invocation_text: String) -> SessionHolderEvidenceReading {
   match fixture_acquisition_at(stores: stores) {
     none => SessionHolderEvidenceRefused { detail: "the fixture ledger holds no acquisition for this unit to bind the reading to" }
@@ -840,20 +726,6 @@ fn holder_evidence_before_acquisition(stores: SessionPlacementStores, margin: Ep
 fn holder_observed_dead(stores: SessionPlacementStores) -> SessionHolderEvidenceReading { holder_evidence_after_acquisition(stores: stores, margin: fixture_boot_margin, invocation_text: "") }
 
 
-// THE WEDGE, END TO END. Before this change the unsubstituted artifact answered for the HOLDER: the
-// reader said UnitLifecycleUnknown, so every pass kept the seat and nothing could ever end it. Now the
-// artifact is read as what it is -- a defect of its WRITER -- and the pass decides on the standing of
-// the unit in the manager that ran it, which this witness seeds as not-found (AttemptUnitAbsent) and
-// nothing else: the seat is released ONCE, from the generation the slot actually holds, and the next
-// pass has nothing to do.
-//
-// WHAT MAKES THE NOT-FOUND READING ADMISSIBLE HERE: the reading is bound to the holder's identity
-// before it is allowed to free anything (session_absent_unit_lifecycle, over
-// gunbc.systemd_unit_invocation_liveness unit_reboot_holder_liveness) -- the manager that ran the unit
-// has no such unit, AND the host's boot began after the instant the LEDGER acquired this hold. The
-// witness seeds that boot as a century after the acquisition it made in the fixture ledger, so the
-// declared skew bound is nowhere near the reason. The rfm row
-// hold_recovered_by_age_not_observed_holder_death SITE 5 states the rule and its rung.
 test fn an_unsubstituted_exit_artifact_settles_the_real_seat_once_and_the_next_pass_does_nothing() -> Bool {
   let dir = fresh_dir(tag: "unsub")
   match stores_at(dir: dir) {
@@ -870,13 +742,6 @@ test fn an_unsubstituted_exit_artifact_settles_the_real_seat_once_and_the_next_p
   }
 }
 
-// THE SAME ARTIFACT, THE SAME NOT-FOUND STANDING, WITHOUT THE BINDING. This is the control that keeps the
-// wedge row honest: everything is identical except that the boot this reading was taken from began BEFORE
-// the ledger acquired the hold, so the conjunction fails and the holder may still be running. The seat is
-// kept, the slot stays Launching, the ledger charge stays, and a second pass behaves the same way. A
-// defective writer plus a not-found reading taken in the boot the hold was acquired in is not death proof: it is a broken writer
-// and a reading that cannot be ordered against the hold. (The rfm row
-// hold_recovered_by_age_not_observed_holder_death SITE 5 states the rule this row refuses to bend.)
 test fn an_unsubstituted_exit_artifact_with_a_not_found_reading_in_a_boot_that_predates_the_acquisition_keeps_the_seat_and_the_slot() -> Bool {
   let dir = fresh_dir(tag: "unsubbound")
   match stores_at(dir: dir) {
@@ -893,8 +758,6 @@ test fn an_unsubstituted_exit_artifact_with_a_not_found_reading_in_a_boot_that_p
   }
 }
 
-// CONTROL, SEEDED THE SAME WAY: a substituted exit record settles the seat exactly as it did before
-// this change -- the new arm did not move the healthy path.
 test fn a_substituted_exit_record_still_settles_the_real_seat_as_it_did() -> Bool {
   let dir = fresh_dir(tag: "subs")
   match stores_at(dir: dir) {
@@ -908,9 +771,6 @@ test fn a_substituted_exit_record_still_settles_the_real_seat_as_it_did() -> Boo
   }
 }
 
-// DISCRIMINATING RED: an undecodable artifact that does NOT spell a stop variable still keeps the seat,
-// and the slot stays Launching. The new arm is about an unsubstituted hook, not a blanket rule that any
-// malformed name means the holder is gone.
 test fn an_undecodable_artifact_that_is_not_an_unsubstituted_hook_still_keeps_the_seat() -> Bool {
   let dir = fresh_dir(tag: "bogus")
   match stores_at(dir: dir) {
@@ -924,17 +784,6 @@ test fn an_undecodable_artifact_that_is_not_an_unsubstituted_hook_still_keeps_th
   }
 }
 
-// THE SPOOL REFUSES THE WRITER, NOT ONLY THE READER. The Oct-28 artifact reached the spool through a
-// path that carried the stop hook's `$` protected from the service manager's own expansion, and the put
-// route is where a modeled caller could do the same thing: it takes the entry name as TEXT (the belt's
-// vendor-pane route, a replay, a hand call). A name still carrying `${NAME}` is refused there and
-// nothing is created, so the artifact cannot be reproduced by any modeled route -- and the reader arm
-// (AttemptExitRecordWriterUnsubstituted) is what refuses to read one that already exists on a host.
-// THE SAME ARTIFACT, THE SAME NOT-FOUND UNIT, AND A BOOT THAT PREDATES THE ACQUISITION: the seat is
-// kept. This is the row that separates this change from recovering a hold because the evidence is old
-// (gunbc.recurring_failure_mode hold_recovered_by_age_not_observed_holder_death): the unit is gone from
-// the manager, the artifact is defective, and it STILL does not free the seat, because the host is in
-// the same boot the hold was acquired in and the process could still be running.
 test fn a_not_found_unit_in_the_boot_the_hold_was_acquired_in_keeps_the_seat() -> Bool {
   let dir = fresh_dir(tag: "sameboot")
   match stores_at(dir: dir) {
@@ -948,12 +797,6 @@ test fn a_not_found_unit_in_the_boot_the_hold_was_acquired_in_keeps_the_seat() -
   }
 }
 
-// THE MANAGER STILL REPORTS THE RUN: the standing says an InvocationID is live, so the same process is
-// up whatever the name lookup answered, and the seat is kept even though the boot moved. The two
-// readings come from the same manager in production (session_holder_evidence admits on the
-// recorded launch manager -- session_launch_manager_admissible -- and reads the standing with
-// attempt_unit_property, which routes by attempt_unit_route); this row seeds both to show
-// the conjunction refuses when either half fails.
 test fn a_unit_that_still_reports_an_invocation_id_keeps_the_seat() -> Bool {
   let dir = fresh_dir(tag: "invlive")
   match stores_at(dir: dir) {
@@ -967,9 +810,6 @@ test fn a_unit_that_still_reports_an_invocation_id_keeps_the_seat() -> Bool {
   }
 }
 
-// THE BOOT AND THE ACQUISITION TOO CLOSE TO ORDER: 60 seconds apart against a declared skew bound of
-// 120, so the order is a typed refusal (BootOrderUndecided) and the seat is kept. A pass may not round
-// two whole-second readings into a verdict about whether a process survived a reboot.
 test fn a_boot_too_close_to_the_acquisition_to_order_keeps_the_seat() -> Bool {
   let dir = fresh_dir(tag: "skew")
   match stores_at(dir: dir) {
@@ -983,9 +823,6 @@ test fn a_boot_too_close_to_the_acquisition_to_order_keeps_the_seat() -> Bool {
   }
 }
 
-// NO ACQUISITION IN THE LEDGER FOR THIS REFERENCE: the instant the hold was taken cannot be read, so the
-// not-found reading cannot be bound to the holder, and the seat is kept. A missing instant is not an old
-// one, and a pass that treated it as one would free any seat whose ledger term had been dropped.
 test fn a_not_found_unit_with_no_ledger_acquisition_to_bind_to_keeps_the_seat() -> Bool {
   let dir = fresh_dir(tag: "noacq")
   match stores_at(dir: dir) {
@@ -1005,8 +842,6 @@ test fn the_spool_put_refuses_a_name_whose_stop_variables_were_never_substituted
   match attempt_exit_inbox_dir(instance_root: dir) {
    Absent => false
    Present { value: inbox } =>
-      // The hook's own parts, with the inbox stripped: the entry name exactly as a stop hook
-      // created it under a reload, variables unexpanded.
       match entry_name_under(inbox: inbox, word: unsubstituted_exit_entry_path(inbox: inbox)) {
         Absent => false
         Present { value: name } =>
@@ -1023,11 +858,6 @@ test fn the_spool_put_refuses_a_name_whose_stop_variables_were_never_substituted
   }
 }
 
-// THE STAGE srv1's ARTIFACT ACTUALLY SITS IN. A stop hook writes into inbox; the drain moves an entry it
-// refuses into refused/, and that is where all three unexpanded names survive on srv1 (mtimes 1793168222,
-// 1792013607, 1791862703). The production observer enumerates every declared stage, so an entry the drain
-// refused is still what the settle pass reads -- the diagnosis of the wedged seat depends on exactly that,
-// so it is witnessed here instead of cited from a directory listing.
 test fn the_production_observer_reads_the_refused_stage_where_srv1s_artifact_sits() -> Bool {
   let dir = fresh_dir(tag: "refusedstage")
   let prepared = attempt_exit_spool_prepare(instance_root: dir)
@@ -1044,8 +874,6 @@ test fn the_production_observer_reads_the_refused_stage_where_srv1s_artifact_sit
     })
 }
 
-// The entry name the renderer produced, with the inbox directory it was rendered under removed. The
-// renderer emits "<inbox>/<name>", and the spool's put takes the name alone.
 fn entry_name_under(inbox: String, word: String) -> String? {
   let prefix = join([inbox, "/"], "")
   if starts_with(s: word, prefix: prefix) {
@@ -1055,17 +883,6 @@ fn entry_name_under(inbox: String, word: String) -> String? {
   }
 }
 
-// ── B: A SLOT LEFT BEHIND BY A MOVED ROOT ──────────────────────────────────────────────────────
-// The Oct-14 leak is not a lifecycle question. Its slot sits under the root the WRE-1b re-root
-// (#14633) abandoned, and the settle pass enumerates the current declaration's store and nothing
-// else, so no pass can ever see it -- the charge is kept by invisibility, not by a decision. The
-// cutover module carries such a slot into the one store the pass reads; the pass then decides on the
-// evidence it ALREADY admits. Nothing here settles because a carry happened.
-//
-// The witness moves a root inside the directory it owns, so the row it CARRIES is its own. The host's
-// declared row is read too -- as data, by name, in the_declared_row_... test -- but no test runs the
-// carry against it: that row's old root is a real path on the host, and running it is the operator's
-// authorized step, not a witness's.
 fn old_slots_dir(dir: String) -> String { join([dir, "/orphan-state/session-attempts"], "") }
 
 fn old_store(dir: String) -> SlotStore? {
@@ -1081,9 +898,6 @@ fn moved_row(dir: String) -> ReplacedAttemptSlotsRoot {
   )
 }
 
-// A row whose INSTANCE is not the one the handed store answers for. Carrying another instance's
-// orphans into this instance's seats would use one instance's declaration as authority over another
-// instance's store, so the carry refuses at the row level and never reaches a reference.
 fn row_naming_another_instance(dir: String) -> ReplacedAttemptSlotsRoot {
   declare_replaced_attempt_slots_root(
     instance_id: "instance-the-store-is-not" as NonEmptyStr,
@@ -1092,9 +906,6 @@ fn row_naming_another_instance(dir: String) -> ReplacedAttemptSlotsRoot {
   )
 }
 
-// AN UNREADABLE SEAT, PLANTED THE WAY THE STORE NAMES IT: the store's own file naming (key "."
-// generation), with content that is not an attempt record. This is how the census and the carry are
-// shown the case they must answer with a typed unreadable rather than with a default.
 fn plant_undecodable_slot(root: String, reference: String) -> Bool {
   let _made = shell.Mkdir.Parents(path: root as FilePath)
   Filesystem.Write(path: cas_file_slot_path(root: root as NonEmptyStr, key: reference as NonEmptyStr, generation: cas_generation_first()), content: "not an attempt record").success
@@ -1128,8 +939,6 @@ fn carry_refused_at(c: AttemptSlotsCarry, reference: String) -> Bool {
   }
 }
 
-// A ROW-LEVEL REFUSAL IS NOT AN OUTCOME ABOUT A REFERENCE. The carry never got as far as one, and
-// reporting it as if it had (an instance id in a reference field) would read as a seat decision.
 fn carry_row_names_another_instance(c: AttemptSlotsCarry) -> Bool {
   match c {
     AttemptSlotsCarryRowRefused { refusal: AttemptSlotsRowNamesAnotherInstance { row_instance: _, store_instance: _ } } => true
@@ -1171,8 +980,6 @@ fn census_relation_is_different(c: AttemptSlotsCensus, reference: String) -> Boo
   any(census_entries(c: c), e => ((e.reference as String) == reference) && (e.payload_relation == PayloadsDifferent))
 }
 
-// THE CENSUS HAS NO UNCOUNTED CATEGORY. Every entry sits in exactly one bucket, so the buckets add back
-// up to the total. This is the property the four hand-written predicates used to leave unguaranteed.
 fn census_buckets_add_up(c: AttemptSlotsCensus) -> Bool {
   match census_counts(c: c) {
     Present { value: k } => attempt_slots_census_buckets_sum_to_total(counts: k)
@@ -1180,12 +987,6 @@ fn census_buckets_add_up(c: AttemptSlotsCensus) -> Bool {
   }
 }
 
-// THE ORPHAN: opened and launched in the OLD store, exactly as the Oct-14 attempt was (its slot is
-// generation 2, state Launching, under the pre-re-root root).
-// THE ORPHAN, SEEDED THE WAY THE HOST HAS IT. The seat is held in the ledger the current store's subject
-// owns -- that IS the leak: an acquired reference with no release, 22 GiB, blocking placement -- and the
-// slot that could release it exists ONLY under the root the re-root abandoned. Nothing here writes a slot
-// into the current store: that is what the carry is for.
 fn orphan_launched(dir: String) -> Bool {
   match reserve_real(dir: dir) {
     Absent => false
@@ -1207,19 +1008,6 @@ fn orphan_launched(dir: String) -> Bool {
   }
 }
 
-// THE ORPHANED LEASE, MADE VISIBLE AGAIN -- the Oct-14 shape. Its slot sits only under the root the
-// re-root abandoned, so no settle pass can ever see it: the pass enumerates the current store, and that
-// store is the whole authority (gunbc.design_argument::single_authority). The carry moves the slot into that store in one modeled step
-// and decides nothing about the holder; the pass then settles it on the evidence it already admits (the
-// manager has no such unit and it left no exit record).
-//
-// THE CARRY IS IDEMPOTENT ACROSS THE PASS ADVANCING THE SLOT. After the release, the current store's copy
-// is terminal and the old root's copy is still Launching, so the two payloads differ BY CONSTRUCTION. The
-// second carry still reports AlreadyCarried, because both sides name the SAME attempt -- a byte comparison
-// would report a refusal on every future run of the frontier step, which reads as an unresolved problem
-// and asks the operator to decide something already decided. The census reports that difference as a fact
-// (in_both_different), which is also why nothing may read the old root again and why retiring it is a
-// separate step with its own authorization.
 test fn a_slot_left_behind_by_a_moved_root_is_carried_into_the_store_the_pass_reads() -> Bool {
   let dir = fresh_dir(tag: "cutover")
   let seeded = orphan_launched(dir: dir)
@@ -1259,8 +1047,6 @@ test fn a_slot_left_behind_by_a_moved_root_is_carried_into_the_store_the_pass_re
   && match counts_before { Present { value: k } => (k.total == 1) && (k.only_in_old == 1) && (k.in_both_identical == 0) && (k.in_both_different == 0) && (k.either_side_unreadable == 0)  Absent => false }
   && census_buckets_add_up(c: census_before)
   && carried(c: carry_first, reference: unit_a())
-  // Right after the carry both stores hold the SAME bytes: the carry copied the slot, it did not rewrite
-  // it, and nothing has advanced either side yet.
   && match counts_after_carry { Present { value: k } => (k.total == 1) && (k.only_in_old == 0) && (k.in_both_identical == 1) && (k.in_both_different == 0)  Absent => false }
   && census_buckets_add_up(c: census_after_carry)
   && released_unit(s: settle_first) == (unit_a() as String)
@@ -1268,25 +1054,12 @@ test fn a_slot_left_behind_by_a_moved_root_is_carried_into_the_store_the_pass_re
   && already_carried(c: carry_second, reference: unit_a())
   && !carried(c: carry_second, reference: unit_a())
   && done_settlement(s: settle_second)
-  // The pass advanced the copy in the store it owns; the abandoned root keeps the pre-settle payload.
   && census_relation_is_different(c: census_after, reference: unit_a())
   && match counts_after { Present { value: k } => (k.total == 1) && (k.only_in_old == 0) && (k.in_both_identical == 0) && (k.in_both_different == 1)  Absent => false }
   && census_buckets_add_up(c: census_after)
   && !ledger_still_holds(dir: dir)
 }
 
-// THE SECOND TICK IS THE ONE PRODUCTION RUNS MOST. The pass is bound unconditionally in the belt tick --
-// roadmap_belt_actuate binds belt_attempt_slots_cutover_pass before the match on
-// belt_tick_wholesale_of(standing) that decides TickPassesWithheld versus TickPassesRun, and the outcome is
-// carried into the receipt in both arms -- so from the first deploy onward EVERY tick censuses and carries.
-// The first tick moves the slot; every tick after it must be a no-op that still leaves the tick Recorded.
-// This row drives the belt's own record-write function twice over the same declared row and asks for the
-// five facts that claim needs: the first pass carries, the second reports already-carried and carries
-// nothing, the census still buckets the two copies as identical (so the second pass wrote no slot), the
-// standing the receipt reads -- through belt_slots_cutover_pass_outcome, the mapper the tick itself uses --
-// is Recorded on both passes, never Deferred and never Refused, and the GENERATION the first carry reported
-// is still the generation the store holds after the second, which is the only one of the five that can see
-// a write at all.
 test fn a_second_cutover_pass_over_the_same_root_carries_nothing_and_the_tick_stays_recorded() -> Bool {
   let dir = fresh_dir(tag: "cutover-twice")
   let seeded = orphan_launched(dir: dir)
@@ -1295,14 +1068,6 @@ test fn a_second_cutover_pass_over_the_same_root_carries_nothing_and_the_tick_st
     Present { value: s } => {
       let census_first = attempt_slots_census(target: s.slots, moved: moved_row(dir: dir))
       let carry_first = attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
-      // TWO READS OF ONE FACT, AT TWO POINTS: does the live store hold unit_a() at the generation the FIRST
-      // carry reported? This one is written after the first carry's let and before every later pass let, and
-      // it is demanded by the conjunct after the first pass's outcome assertions -- before any conjunct
-      // touches carry_second, since touching carry_second is what RUNS the second pass. So the read lands
-      // between the two passes whether the runtime runs a let where it is written or where it is first
-      // demanded (review 91388 could not confirm which; this position does not care). If the second pass
-      // re-publishes, the generation moves and only after_second_pass can see it; if the first carry
-      // misreports what it wrote, only this one can.
       let after_first_pass = store_holds_reported_generation(store: s.slots.slots, c: carry_first, reference: unit_a())
       let outcome_first = belt_attempt_slots_cutover_record_write(
         stores: s,
@@ -1312,19 +1077,11 @@ test fn a_second_cutover_pass_over_the_same_root_carries_nothing_and_the_tick_st
       let carry_second = attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
       let record_second = attempt_slots_cutover_record_mint(instance_id: "session-wet" as NonEmptyStr, census: census_second, carry: carry_second)
       let outcome_second = belt_attempt_slots_cutover_record_write(stores: s, record: record_second)
-      // The census the NEXT tick will see, taken after the second pass. The two censuses above are the
-      // inputs each pass read; this one is the state the second pass left behind, and it is the only one
-      // that can answer "did the second pass write anything".
       let census_after_two = attempt_slots_census(target: s.slots, moved: moved_row(dir: dir))
       let path = attempt_slots_cutover_record_path(stores: s, instance_id: "session-wet" as NonEmptyStr)
-      // THE LATER OF THE TWO READS. Placed here -- after every pass let in this block -- so that it observes
-      // the store after both passes under EITHER evaluation order: if a let runs where it is written, the
-      // passes above it have already run; if it runs where it is first demanded, the conjunct that demands
-      // it is below them too.
       let after_second_pass = store_holds_reported_generation(store: s.slots.slots, c: carry_first, reference: unit_a())
       let read_back = Filesystem.Read(path: path as FilePath)
       seeded
-      // First tick: the abandoned slot moves into the store the settle pass enumerates.
       && carried(c: carry_first, reference: unit_a())
       && !already_carried(c: carry_first, reference: unit_a())
       && slot_is_launching(dir: dir)
@@ -1333,29 +1090,9 @@ test fn a_second_cutover_pass_over_the_same_root_carries_nothing_and_the_tick_st
            _ => false
          })
       && (match belt_slots_cutover_pass_outcome(outcome: outcome_first) { BeltPassRecorded => true  _ => false })
-      // THE FIRST PASS WROTE WHAT IT SAID IT WROTE, at the generation it said. Demanded here, before any
-      // conjunct reads carry_second, so this is the store between the two passes.
       && after_first_pass
-      // Second tick: the same reference answers already-carried, and nothing is carried.
       && already_carried(c: carry_second, reference: unit_a())
       && !carried(c: carry_second, reference: unit_a())
-      // LABELS CANNOT SEE A WRITE. The two lines above are what the carry SAYS; this is what the store
-      // KNOWS. The generation the FIRST carry reported it wrote must still be the generation the live
-      // store holds after the SECOND pass, and the second report must claim no move at all. Without this,
-      // an already-carried arm that re-published the payload "to record that the re-run happened" would
-      // report identical labels and every assertion below would stay green.
-      // THE MUTATION THIS EXISTS TO CATCH: in attempt_slots_carry_one, let the same-identity arm commit the
-      // payload again under ExpectSlotGeneration at the generation it just read, then answer AlreadyCarried
-      // exactly as it does now. Labels unchanged, generation up: after_first_pass stays green (the first
-      // pass wrote the generation it reported) and after_second_pass goes red, alone. Beside it,
-      // a_slot_left_behind_by_a_moved_root_is_carried_into_the_store_the_pass_reads stays green, because
-      // that row describes a first carry, not a re-run.
-      // Both numbers come out of the first carry's own outcome, and both store sides are real reads.
-      // PLACEMENT IS THE WHOLE POINT, AND IT WAS LEARNED THE HARD WAY: a first version asked the PRE-carry
-      // census whether it held that generation. It never can -- the target side does not exist until a
-      // carry writes it -- so the clause was UNSATISFIABLE and this row went red at 31b3fa305bbb on a
-      // fixture error rather than on the pass's behaviour. A clause that can never be true witnesses no
-      // more than one that is always true; both are the same defect seen from opposite ends.
       && (carry_carried_arms(c: carry_second) == 0)
       && census_only_old_holds(c: census_first, reference: unit_a())
       && (match carry_report_of(c: carry_first) {
@@ -1365,18 +1102,12 @@ test fn a_second_cutover_pass_over_the_same_root_carries_nothing_and_the_tick_st
              _ => false
            })
          })
-      // No slot was written by the second pass: read the state IT left behind, and both sides still bucket
-      // as identical bytes, with nothing unreadable and nothing newly only-in-the-old-root.
       && (match census_counts(c: census_after_two) {
            Present { value: k } => (k.total == 1) && (k.only_in_old == 0) && (k.in_both_identical == 1) && (k.in_both_different == 0) && (k.either_side_unreadable == 0)
            Absent => false
          })
       && census_buckets_add_up(c: census_after_two)
-      // THE SAME GENERATION, NOW: the second pass ran and did not publish, so the store still reports the
-      // generation the first pass named. This is the only clause that can see a write by the second pass.
       && after_second_pass
-      // The tick's standing on the second pass is Recorded, not Deferred or Refused; the record now on disk
-      // is the SECOND pass's reading, and it renders as listed plus reported.
       && (match belt_slots_cutover_pass_outcome(outcome: outcome_second) { BeltPassRecorded => true  _ => false })
       && (match outcome_second {
            AttemptSlotsCutoverRecorded { path: p2, record: r2 } =>
@@ -1394,15 +1125,6 @@ test fn a_second_cutover_pass_over_the_same_root_carries_nothing_and_the_tick_st
   }
 }
 
-// THE CENSUS IS WHAT THE OPERATOR READS BEFORE A CARRY. A slot it cannot read must appear as a slot it
-// cannot read -- not as "absent", and not as "the two payloads differ". It used to be policed a second
-// way, "never as generation 0"; that row lost the clause because THE INVALID STATE BECAME
-// UNCONSTRUCTIBLE -- the reading has no generation field, so no line can report a generation it did not
-// observe (gunbc.design_argument::guarantee_ladder's top rung: the wrong answer has no constructor, rather than a test that hopes to
-// catch one). What is asserted here still has a RED: an unreadable side reports unreadable on both sides
-// and the payload relation stays undecided. The counts
-// are typed data the census computed, so the operator's question ("how much is only in the old root?")
-// is answered by the instrument rather than by a number transcribed into a declaration.
 test fn the_census_reports_a_slot_it_cannot_read_as_unreadable_and_counts_it() -> Bool {
   let dir = fresh_dir(tag: "censusunreadable")
   let seeded = orphan_launched(dir: dir)
@@ -1429,11 +1151,6 @@ test fn the_census_reports_a_slot_it_cannot_read_as_unreadable_and_counts_it() -
     }
 }
 
-// THE CARRY IS A CUTOVER, NOT AN OVERWRITE. One reference carries one attempt, and the reference alone
-// never says which one it is: srv1 has attempts present under BOTH roots, and a reference that collides
-// with a DIFFERENT attempt is exactly where nothing may choose a winner. Here the current store's slot
-// under unit_a() belongs to node_b/key_b while the old root's slot under that same reference belongs to
-// node_a/key_a. The carry refuses, and the live slot is untouched.
 test fn the_carry_refuses_to_overwrite_a_different_attempt_under_the_same_reference() -> Bool {
   let dir = fresh_dir(tag: "cutovercollide")
   let seeded_old = orphan_launched(dir: dir)
@@ -1450,10 +1167,9 @@ test fn the_carry_refuses_to_overwrite_a_different_attempt_under_the_same_refere
     Absent => false
     Present { value: slots } =>
       match attempt_slot_read(store: slots, reference: unit_a() as NonEmptyStr) {
-        // Untouched: still the current store's attempt, still Launching, still opened at 500.
         AttemptSlotHeld { record, generation: _ } =>
           (record.opened_at == 500)
-          && (record.identity == session_attempt_identity(node_id: node_b, attempt_key: key_b))
+          && (attempt_record_identity(r: record) == session_attempt_identity(node_id: node_b, attempt_key: key_b))
           && match record.state { AttemptLaunching => true  _ => false }
         AttemptSlotAbsent => false
         AttemptSlotUnreadable { detail: _ } => false
@@ -1461,10 +1177,6 @@ test fn the_carry_refuses_to_overwrite_a_different_attempt_under_the_same_refere
   }
 }
 
-// A SEAT THE CURRENT STORE CANNOT DECODE IS NOT AN EMPTY SEAT. Reading it as "no slot here" is what
-// would let a carry write beside it and destroy the only evidence of what occupies a live seat. The
-// census reports the same seat as unreadable on the target side, and the relation as undecided rather
-// than as "these two differ".
 test fn the_carry_refuses_to_write_over_a_seat_the_current_store_cannot_decode_and_writes_nothing() -> Bool {
   let dir = fresh_dir(tag: "cutoverunreadable")
   let seeded = orphan_launched(dir: dir)
@@ -1491,9 +1203,6 @@ test fn the_carry_refuses_to_write_over_a_seat_the_current_store_cannot_decode_a
   }
 }
 
-// A ROW IS NOT A PATH THE CALLER CHOSE, AND IT IS NOT AUTHORITY OVER ANOTHER INSTANCE'S STORE. The
-// target of a carry is the live store the declaration mints; a row naming an instance that store does
-// not answer for is refused at the row level, before any reference is read.
 test fn a_row_naming_an_instance_the_store_is_not_is_refused_and_writes_nothing() -> Bool {
   let dir = fresh_dir(tag: "cutoverrow")
   let seeded = orphan_launched(dir: dir)
@@ -1513,12 +1222,6 @@ test fn a_row_naming_an_instance_the_store_is_not_is_refused_and_writes_nothing(
   }
 }
 
-// THE DECLARED ROW, MEETING A STORE IT DOES NOT ANSWER FOR. Same refusal as the row above, but reached
-// through the DECLARATION instead of a synthetic row: the instance id is the one the declaration carries,
-// and the store is a fixture store that answers for another instance. The refusal must arrive AT THE TOP
-// LEVEL -- a wrapper that folded it into a success report would hide a refusal inside a PASS, which is
-// exactly the bug this row holds shut. And because the row check runs before the old store is opened, the
-// declared root on srv1 is never touched by this test.
 test fn the_declared_row_meeting_a_store_of_another_instance_is_refused_at_the_top_level() -> Bool {
   let dir = fresh_dir(tag: "cutoverdecl")
   let lookup = replaced_attempt_slots_root_for(instance_id: srv1_dashboard_lab_id)
@@ -1536,9 +1239,6 @@ test fn the_declared_row_meeting_a_store_of_another_instance_is_refused_at_the_t
   }
 }
 
-// THE DECLARED ROWS ARE THE ONLY WAY IN. An instance with no row is refused BY NAME: the census and
-// the carry both answer which instance has no declaration, and neither goes looking for a root. This is
-// the arm that keeps the cutover from becoming a second authority that enumerates historical stores.
 test fn an_instance_with_no_declared_row_is_refused_by_name_and_reads_nothing() -> Bool {
   let dir = fresh_dir(tag: "cutovernorow")
   let seeded = orphan_launched(dir: dir)
@@ -1563,12 +1263,6 @@ test fn an_instance_with_no_declared_row_is_refused_by_name_and_reads_nothing() 
     }
 }
 
-// THE HOST'S ROW IS READ AS DATA, NOT RUN. The declared srv1 row must name the instance the pass reads
-// and a root that is NOT the live one (a row that agreed with the live root would census a store against
-// itself). The frontier is read both ways: while the run instrument is absent the row reads Pending --
-// ahead of its cut, not dangling -- and once that declaration appears it reads fired-still-present, the
-// state that says the row itself still has to be retired. The fold reads the row's TRIGGER; the seam ref
-// is passed alongside so the present set is the one the row's own subject would resolve against.
 test fn the_declared_row_names_the_instance_the_pass_reads_and_the_root_it_left_behind() -> Bool {
   let lookup = replaced_attempt_slots_root_for(instance_id: srv1_lab_dashboard_instance().instance_id)
   let live_root = session_attempt_slots_path(instance: srv1_lab_dashboard_instance()) as String
@@ -1580,12 +1274,6 @@ test fn the_declared_row_names_the_instance_the_pass_reads_and_the_root_it_left_
   }
 }
 
-// THE PASS RUNS AGAINST A STORE FOR A DIFFERENT INSTANCE, AND SAYS SO IN ITS RECORD. The executing route
-// looks the replaced root up by instance, so a row declared for one instance can never census another
-// instance's slots into this store; the pass is total and returns the record that names BOTH refusals, and
-// the record it writes is the same values it read (the renderers carry the arm, they do not re-encode a
-// kind), so a record cannot disagree with the census it came from. The write is the belt's own function --
-// what a tick calls -- over the fixture's records directory, and the file read back is the evidence.
 test fn the_cutover_pass_refuses_another_instances_row_and_writes_a_record_that_names_both_refusals() -> Bool {
   let dir = fresh_dir(tag: "cutover-cross")
   match stores_at(dir: dir) {
@@ -1618,12 +1306,6 @@ test fn the_cutover_pass_refuses_another_instances_row_and_writes_a_record_that_
   }
 }
 
-// THE STATE A COMPLETED CUTOVER ENDS IN, TOLD APART FROM A BROKEN ONE. The replaced root of this fixture
-// was NEVER CREATED -- no row called old_store here, so the directory does not exist -- and the census and
-// the carry answer it as proven absent, not as "could not be listed". That distinction is what the reading
-// arm (SlotStoreAbsent, CasSlotKeysAbsent) exists to carry, and the collapse mutant is what keeps it honest:
-// fold a missing listing back into a refusal and this row goes red. Nothing is carried, nothing is written,
-// and the store the pass reads still holds no slot for that reference.
 test fn a_replaced_root_that_was_never_created_is_proven_absent_to_census_and_carry_and_carries_nothing() -> Bool {
   let dir = fresh_dir(tag: "cutover-absent")
   let stores = stores_at(dir: dir)
@@ -1651,22 +1333,10 @@ test fn a_replaced_root_that_was_never_created_is_proven_absent_to_census_and_ca
     })
 }
 
-// THE CHARGE WAS RETURNED BEFORE ANY PASS COULD REACH THE SLOT, SO THE SLOT IS RETIRED AS BOOKKEEPING.
-// This is the state a real lease reached on 2026-11-04: the ledger's own release ran while the slot sat
-// under a root no pass enumerates, which removed the acquisition instant the holder-death evidence reads
-// (session_holder_evidence refuses when compute_seat_acquisition_at finds no term), so the ordinary close
-// can never fire for it. The settle pass answers that state with SettleRetireUncharged: the slot is taken
-// terminal at the generation READ FROM THE SLOT, no compute_release_on call is made (there is nothing left
-// to return, and a second release would be a claim about a charge the ledger already closed), and the
-// detail makes no holder-death claim. Three rows, so a red one names which half broke: the reading, the
-// retirement, and the pass afterwards.
 fn retire_fixture_charge(stores: SessionPlacementStores) -> ComputeSeatCharge {
   compute_seat_charge_returned(store: stores.store, partition: stores.partition, reference: unit_a())
 }
 
-// The partition's generation as a plain count, so a row can ask whether the pass WROTE anything: a release
-// or a settle appends an event, and an event moves the generation. 0 means the reading itself failed, which
-// is a reason to fail the row, not to pass it.
 fn retire_fixture_generation(stores: SessionPlacementStores) -> Int {
   match retire_fixture_charge(stores: stores) {
     SeatChargeReturned { generation: g, reference: _, acquired_at: _, returned_at: _, by: _ } => cas_generation_count(g: g)
@@ -1682,11 +1352,6 @@ test fn a_charge_returned_before_any_pass_reached_the_slot_is_read_from_the_part
   let released = match stores {
     Absent => false
     Present { value: s } =>
-      // THE LEDGER DOOR, NOT THE SETTLE ROUTE. What ran on srv1 on 2026-11-04 was a release of the
-      // reference in the capacity partition; it wrote no placement record for the slot. Reaching the same
-      // ledger state through session_settle_release would ALSO write a settled-release placement record,
-      // which is a different state and would send the next pass down the "closed and released" arm instead
-      // of the one under test. So the release goes straight to gunbc.compute.host_capacity.compute_release_on.
       ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, release_law: agent_session_release_law, writers: s.writers, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
   }
   let charge = match stores {
@@ -1694,14 +1359,9 @@ test fn a_charge_returned_before_any_pass_reached_the_slot_is_read_from_the_part
     Present { value: s } => retire_fixture_charge(stores: s)
   }
   charged && opened && released
-    // the ledger release did NOT touch the slot: it is still the launching record no pass could reach
     && slot_is_launching(dir: dir)
     && (match charge {
       SeatChargeReturned { reference: r, acquired_at: a, returned_at: b, by: ReturnedByRelease { reason: why_returned }, generation: g } =>
-        // The return is at or after the acquisition: the fixture's release lands in the same clock second as
-        // its acquire, and a row that demanded a strictly later second would be asserting the fixture's
-        // scheduling, not anything the product promised. WHAT makes this positive evidence is that the
-        // history carries an acquisition AND a release naming this reference, with that release's own reason.
         (r == unit_a()) && (b >= a) && (cas_generation_count(g: g) > 0)
           && string_contains(s: why_returned, pattern: "witness: the ledger release")
       _ => false
@@ -1716,19 +1376,12 @@ test fn an_orphan_whose_charge_the_ledger_already_returned_is_retired_as_bookkee
   let released = match stores {
     Absent => false
     Present { value: s } =>
-      // THE LEDGER DOOR, NOT THE SETTLE ROUTE. What ran on srv1 on 2026-11-04 was a release of the
-      // reference in the capacity partition; it wrote no placement record for the slot. Reaching the same
-      // ledger state through session_settle_release would ALSO write a settled-release placement record,
-      // which is a different state and would send the next pass down the "closed and released" arm instead
-      // of the one under test. So the release goes straight to gunbc.compute.host_capacity.compute_release_on.
       ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, release_law: agent_session_release_law, writers: s.writers, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
   }
   let before = match stores {
     Absent => 0
     Present { value: s } => retire_fixture_generation(stores: s)
   }
-  // Bound BEFORE `first`: the row's claim is about the state the pass FOUND. Bind it after and the claim is
-  // about the state the pass LEFT, which is the wrong assertion (and the pass leaves the slot terminal).
   let launching_when_found = slot_is_launching(dir: dir)
   let first = match stores {
     Absent => SessionSettlementRefused { unit: unit_a(), detail: "no fixture stores" }
@@ -1745,20 +1398,11 @@ test fn an_orphan_whose_charge_the_ledger_already_returned_is_retired_as_bookkee
       _ => false
     })
     && slot_is_terminal(dir: dir)
-    // WHAT THE SLOT RECORD SAYS ABOUT ITSELF: the record, not the outcome echo, is what the next reader
-    // trusts. It must name the return it relied on and must not claim the holder died.
     && string_contains(s: slot_terminal_detail(dir: dir), pattern: "retired as bookkeeping")
     && string_contains(s: slot_terminal_detail(dir: dir), pattern: "no holder-death claim")
-    // NOTHING WAS WRITTEN TO THE LEDGER: the retirement closed the slot and stopped. Had it released again,
-    // the partition would carry another event and this generation would have moved.
     && (after == before)
 }
 
-// THE PASS AFTER THE RETIREMENT OWES NOTHING. The retired slot is terminal and NO settled-release record
-// was ever written for it, which is exactly the state the pre-existing terminal arm read as "we still owe a
-// release" -- it would have called compute_release_on for a charge the ledger closed, and for this reference
-// the acquisition instant is gone, so that call could not even be fenced on it. The terminal arm now reads
-// the same charge reading: returned means Done, with the missing release record named as the residue.
 test fn a_slot_already_retired_as_bookkeeping_reports_done_and_owes_no_second_release() -> Bool {
   let dir = fresh_dir(tag: "retire-then-done")
   let stores = stores_at(dir: dir)
@@ -1767,11 +1411,6 @@ test fn a_slot_already_retired_as_bookkeeping_reports_done_and_owes_no_second_re
   let released = match stores {
     Absent => false
     Present { value: s } =>
-      // THE LEDGER DOOR, NOT THE SETTLE ROUTE. What ran on srv1 on 2026-11-04 was a release of the
-      // reference in the capacity partition; it wrote no placement record for the slot. Reaching the same
-      // ledger state through session_settle_release would ALSO write a settled-release placement record,
-      // which is a different state and would send the next pass down the "closed and released" arm instead
-      // of the one under test. So the release goes straight to gunbc.compute.host_capacity.compute_release_on.
       ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, release_law: agent_session_release_law, writers: s.writers, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
   }
   let first = match stores {
@@ -1800,11 +1439,6 @@ test fn a_slot_already_retired_as_bookkeeping_reports_done_and_owes_no_second_re
     && (before > 0) && (after == before)
 }
 
-// THE CONTROL THAT KEEPS THE RETIREMENT FROM BEING A CLEANUP SWEEP. A slot whose acquisition the ledger has
-// never recorded is NOT retired: the condition is a POSITIVE acquisition-then-return in the partition's own
-// history (compute_seat_charge_returned walks the event chain in append order and closes the still-open
-// acquisition), never the mere absence of a hold -- a slot planted before its acquire is recorded is a
-// launch/acquire ordering, not an orphan. It is kept, and the keep reason names what was not shown.
 test fn a_slot_whose_charge_was_never_acquired_is_kept_and_not_retired() -> Bool {
   let dir = fresh_dir(tag: "charge-never-acquired")
   let stores = stores_at(dir: dir)
@@ -1827,13 +1461,6 @@ test fn a_slot_whose_charge_was_never_acquired_is_kept_and_not_retired() -> Bool
     && !slot_is_terminal(dir: dir)
 }
 
-// A CHARGE CAN BE BACK WHILE THE HOLDER IS STILL OBSERVABLY ALIVE, and that is a DIFFERENT defect from the
-// 2026-10-28 lease. The settlement must not treat the two alike: closing the slot of a holder the manager
-// reports alive would burn the only handle on that seat and leave a ledger line as the only trace of it. So
-// the charge reading is consulted only where the holder cannot be dated at all (UnitLifecycleUnknown); a
-// live holder is kept, with the keep naming what is actually wrong -- a release issued while the holder
-// lived. This row is the guard on that boundary: it is the one shape where a returned charge must NOT
-// retire anything.
 test fn a_launching_slot_whose_holder_is_observed_alive_is_kept_even_though_the_ledger_already_returned_its_charge() -> Bool {
   let dir = fresh_dir(tag: "alive-holder-charge-returned")
   let stores = stores_at(dir: dir)
@@ -1866,17 +1493,10 @@ test fn a_launching_slot_whose_holder_is_observed_alive_is_kept_even_though_the_
   charged && opened && released && charge_back
     && slot_is_launching(dir: dir)
     && kept(s: s)
-    // The phrase is the model's own, capitals and all: the arm writes "the holder is OBSERVED ALIVE" because
-    // that is the reading it is refusing to overrule, and string_contains is case-sensitive.
     && string_contains(s: keep_text, pattern: "holder is OBSERVED ALIVE")
     && !slot_is_terminal(dir: dir)
 }
 
-// THE ORDINARY CLOSE STILL OWNS THE ORDINARY CASE. A slot whose charge is STILL HELD is closed by
-// terminate-and-release on the holder's death, never by the retirement: the charge reading says held, the
-// settlement is ReleaseAttempted, the ledger shows the charge returned by that release, and the slot is
-// terminal. If the retirement arm ever fired here it would be releasing nothing for a lease that was still
-// held, which is the leak this whole change exists to close.
 test fn a_slot_whose_charge_is_still_held_is_closed_by_the_ordinary_terminate_and_release() -> Bool {
   let dir = fresh_dir(tag: "charge-still-held")
   let stores = stores_at(dir: dir)
@@ -1900,11 +1520,6 @@ test fn a_slot_whose_charge_is_still_held_is_closed_by_the_ordinary_terminate_an
 }
 
 
-// ── THE OPERATOR-DIRECTED SETTLE (gunbc.roadmap.operator_session_lease_release, PR #15813) ──────────
-//
-// The operator route runs the pass's own admission and execution (session_operator_settle_one) over PLANTED
-// stores: a real file slot store and a real file ledger in the witness's directory. Every verdict below is read
-// from the typed SessionSettlement, the slot's generation and the ledger, never from a rendered line.
 
 fn slot_generation_count(dir: String) -> Int {
   match slot_store_at(dir: dir) {
@@ -1925,7 +1540,6 @@ fn operator_settle(dir: String) -> SessionSettlement {
   }
 }
 
-// POSITIVE: an admitted launching slot is terminated at the generation read and its seat released.
 test fn an_operator_settle_terminates_an_admitted_launching_slot_and_returns_its_seat() -> Bool {
   let dir = fresh_dir(tag: "op1")
   match launched_with_real_seat(dir: dir) {
@@ -1939,9 +1553,6 @@ test fn an_operator_settle_terminates_an_admitted_launching_slot_and_returns_its
   }
 }
 
-// A SLOT KEYED UNDER ONE NAME THAT RECORDS ANOTHER ATTEMPT is the shape the pass refuses to touch. The operator
-// route performs NEITHER transition NOR release: generation unchanged, still launching, seat still in the
-// ledger, no release record.
 test fn an_operator_settle_of_an_inconsistently_bound_slot_transitions_and_releases_nothing() -> Bool {
   let dir = fresh_dir(tag: "op2")
   match reserve_real(dir: dir) {
@@ -1956,8 +1567,6 @@ test fn an_operator_settle_of_an_inconsistently_bound_slot_transitions_and_relea
   }
 }
 
-// ABSENT FROM THE CURRENT STORE REFUSES, with no ledger call: the seat the ledger holds stays held and no
-// release record is written.
 test fn an_operator_settle_of_a_slot_absent_from_the_current_store_refuses_without_touching_the_ledger() -> Bool {
   let dir = fresh_dir(tag: "op3")
   match reserve_real(dir: dir) {
@@ -1969,8 +1578,6 @@ test fn an_operator_settle_of_a_slot_absent_from_the_current_store_refuses_witho
   }
 }
 
-// A LOST CAS RACE: the decision reads the slot at generation g; the slot then moves; executing the decision
-// refuses and releases nothing.
 test fn an_operator_settle_whose_slot_moved_between_read_and_terminate_releases_nothing() -> Bool {
   let dir = fresh_dir(tag: "op4")
   match launched_with_real_seat(dir: dir) {
@@ -1999,9 +1606,6 @@ test fn an_operator_settle_whose_slot_moved_between_read_and_terminate_releases_
   }
 }
 
-// A REFUSED LEDGER RELEASE IS A NONZERO COMMAND OUTCOME, whatever line is rendered: the exit is decided from
-// the type, and a refused release after a closed slot is exactly the case the rendered-prefix test missed.
-// Nothing-to-release (the ledger holds no seat) is success because the desired state holds.
 test fn the_command_outcome_is_decided_from_the_settlement_type() -> Bool {
   let refused = SessionSettlementReleaseAttempted { unit: "u", freed: ComputeReleaseRefused { detail: "ledger refused" }, detail: "slot terminated" }
   let nothing = SessionSettlementReleaseAttempted { unit: "u", freed: ComputeNothingToRelease { detail: "no seat" }, detail: "slot terminated" }
@@ -2011,8 +1615,6 @@ test fn the_command_outcome_is_decided_from_the_settlement_type() -> Bool {
     && operator_release_succeeded(s: SessionSettlementDone { unit: "u", why: "closed and released" })
 }
 
-// REAL ROUTE FOR NOTHING-TO-RELEASE: an admitted slot whose reservation never landed is closed and the ledger
-// answers NothingToRelease; the command succeeds.
 test fn an_operator_settle_of_a_slot_with_no_ledger_seat_closes_the_slot_and_succeeds() -> Bool {
   let dir = fresh_dir(tag: "op5")
   if !launched_without_a_ledger_seat(dir: dir) { false } else {
@@ -2021,18 +1623,6 @@ test fn an_operator_settle_of_a_slot_with_no_ledger_seat_closes_the_slot_and_suc
   }
 }
 
-// ============================================================================================
-// TWO THINGS THE ROWS ABOVE CANNOT SEE, both from the operator's requirement that a carry over a
-// replaced root be safe to run at all on a host with more than one slot in it:
-//   (a) what a carry does when some references in the abandoned root cannot be read -- does it stop,
-//       skip them in silence, or carry the rest and NAME each one it refused;
-//   (b) whether a re-run WROTE anything, as opposed to reporting the labels it would report whether or
-//       not it wrote. Labels cannot see a write; a generation number can.
-// (b) is folded into a_second_cutover_pass_over_the_same_root_carries_nothing_and_the_tick_stays_recorded
-// below, which is the row the belt tick actually executes: keeping two re-run rows over the same root
-// would put one fact in two places. The generation anchor and the two-orphan shape are sharp-otter-429's
-// design from gunbc#15739, carried here; #15739 closes as superseded.
-// ============================================================================================
 
 data node_c: String = "g5-node-c"
 data key_c: String = "000000000000000c"
@@ -2057,9 +1647,6 @@ fn slot_b(opened: EpochSecs) -> AttemptRecord {
   session_attempt_record(node_id: node_b, attempt_key: key_b, unit: unit_b() as NonEmptyStr, granted: kibibyte(count: 8388608), now: opened)
 }
 
-// THE SECOND ORPHAN, under its own reference and its own attempt, in the root the re-root abandoned.
-// Seeded the way the host has it: the attempt's own transitions write the bytes, generation 1 opened,
-// generation 2 Launching -- the only writer whose bytes the reader accepts.
 fn orphan_launched_b(dir: String) -> Bool {
   match old_store(dir: dir) {
     Absent => false
@@ -2077,8 +1664,6 @@ fn orphan_launched_b(dir: String) -> Bool {
   }
 }
 
-// HOW MANY REFERENCES THE CARRY CLAIMS IT MOVED. A re-run that moves nothing reports none -- whatever
-// its per-reference labels say. The count is over the arms, not over names.
 fn carry_carried_arms(c: AttemptSlotsCarry) -> Int {
   match carry_report_of(c: c) {
     Absent => 0
@@ -2086,15 +1671,6 @@ fn carry_carried_arms(c: AttemptSlotsCarry) -> Int {
   }
 }
 
-// THE LIVE STORE HOLDS THIS REFERENCE AT EXACTLY THIS GENERATION, and at no other. The number is the
-// store's own, read back through the census the cutover computed -- never one the fixture typed in.
-// THE GENERATION ANCHOR IS THE STORE, NOT THE CENSUS. The census is the operator's summary of what a
-// carry is about to act on; what a carry must be checked against is what the store holds, read through
-// attempt_lifecycle's own read (attempt_slot_read answers AttemptSlotAbsent or AttemptSlotUnreadable, and
-// neither is "this reference at this generation", so both answer false rather than inventing a number).
-// The comparison goes through the carrier's extractor rather than == on the branded carrier, which is
-// how std.durable_compare_and_set compares them itself: cas_expectation_admits matches the
-// ExpectSlotGeneration arm as cas_generation_count(g: g) == cas_generation_count(g: v.generation).
 fn store_generation_matches(store: SlotStore, reference: String, expected: CasGeneration) -> Bool {
   match attempt_slot_read(store: store, reference: reference as NonEmptyStr) {
     AttemptSlotHeld { record: _, generation: g } => cas_generation_count(g: g) == cas_generation_count(g: expected)
@@ -2102,19 +1678,6 @@ fn store_generation_matches(store: SlotStore, reference: String, expected: CasGe
   }
 }
 
-// THE GENERATION THE PASS REPORTED IT WROTE, checked against whatever the store holds AT THE POINT THIS IS
-// DEMANDED. The reported number comes out of the pass's own outcome, never out of the fixture, and the
-// store side is a real read: read it once between two passes and once after, and the two answers differ
-// exactly when a pass wrote. (Reading a file where it is demanded is how this file sequences state at
-// all -- see launching_when_found and the slot_is_launching / slot_is_terminal pairs elsewhere.)
-// WHY THE ARGUMENT IS THE PLAIN STORE, NOT THE SEALED ONE. This helper wraps the read seam
-// gunbc.compute.attempt_lifecycle attempt_slot_read, which is declared over SlotStore, so the wrapper keeps
-// that declaration and the callers project the sealed store that SessionPlacementStores.slots carries (the
-// seal, 2e74dfc2 #14972) down to it with `.slots.slots` -- the same projection this file already makes for
-// attempt_slot_keys and attempt_slot_read, and the same one production makes when census hands
-// attempt_slots_census_entry its target.slots. Passing the sealed store itself is what refused to close this
-// whole file ("declared 'Product(SlotStore)', produced 'Product(SessionAttemptSlotsStore)')") from c92bda9a
-// (#15949), which wrote the call against the pre-seal world, until this row.
 fn store_holds_reported_generation(store: SlotStore, c: AttemptSlotsCarry, reference: String) -> Bool {
   match carry_report_of(c: c) {
     Absent => false
@@ -2125,16 +1688,12 @@ fn store_holds_reported_generation(store: SlotStore, c: AttemptSlotsCarry, refer
   }
 }
 
-// THE OLD ROOT HOLDS IT (readable or not) AND THE LIVE STORE DOES NOT: the refused reference is left
-// exactly where it was. This is the difference between a carry that stopped at a problem, which is a
-// fact an operator can act on, and a carry that deleted the problem, which is data loss.
 fn census_only_old_holds(c: AttemptSlotsCensus, reference: String) -> Bool {
   count(filter(census_entries(c: c), e => ((e.reference as String) == reference)
     && match e.source { SlotAbsent => false  SlotRead { state: _, payload: _ } => true  SlotUnreadable { detail: _ } => true }
     && match e.target { SlotAbsent => true  SlotRead { state: _, payload: _ } => false  SlotUnreadable { detail: _ } => false })) == 1
 }
 
-// BOTH SIDES HOLD THE SAME BYTES: the carry copied the slot and rewrote nothing.
 fn census_relation_is_identical(c: AttemptSlotsCensus, reference: String) -> Bool {
   any(census_entries(c: c), e => (e.reference as String) == reference && match e.payload_relation { PayloadsIdentical => true  PayloadsDifferent => false  PayloadRelationUndecided => false })
 }
@@ -2157,7 +1716,6 @@ test fn a_carry_that_refuses_one_reference_still_carries_the_others_and_names_th
   && seeded_b
   && planted_c
   && planted_d
-  // One outcome per reference the old root listed: four, not three, not two, not one.
   && match carry_report_of(c: carry) { Present { value: report } => count(report.outcomes) == 4  Absent => false }
   && carried(c: carry, reference: unit_a())
   && carried(c: carry, reference: unit_b())
@@ -2165,8 +1723,6 @@ test fn a_carry_that_refuses_one_reference_still_carries_the_others_and_names_th
   && carry_refused_at(c: carry, reference: unit_d())
   && !carried(c: carry, reference: unit_c())
   && !carried(c: carry, reference: unit_d())
-  // The two readable references now sit in BOTH stores with the same bytes. Each unreadable one sits in
-  // the old root only -- unreadable, not absent: the carry neither deleted it nor carried a guess.
   && census_relation_is_identical(c: census, reference: unit_a())
   && census_relation_is_identical(c: census, reference: unit_b())
   && census_source_is_unreadable(c: census, reference: unit_c())
@@ -2180,14 +1736,6 @@ test fn a_carry_that_refuses_one_reference_still_carries_the_others_and_names_th
     }
 }
 
-// ---------------------------------------------------------------------------
-// RED (manager msg_04c6b93a, the "never miss a resumed worker" census): THE CENSUS ENUMERATES EVERY HELD
-// ORDINAL OF ONE ATTEMPT. The first placement's base unit (ordinal 0) and a RESUMED placement's unit
-// (ordinal 1) are two held slots under the SAME attempt identity with distinct references -- the resumed
-// placement is a FRESH slot beside the first, which is exactly what GAP1 unblocks. The census reads BOTH;
-// a resumed worker is never missed by stop/reconcile/the double-dispatch gate, and an ordinal is derived
-// from each slot's read-back reference (never reconstructed), so a resume cannot hide.
-// ---------------------------------------------------------------------------
 fn unit_a_resumed(ordinal: Int) -> String {
   match session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: ordinal) {
     Present { value: u } => u as String
@@ -2218,23 +1766,13 @@ test fn the_census_enumerates_the_base_and_the_resumed_ordinal_of_one_attempt() 
   }
 }
 
-// ---------------------------------------------------------------------------
-// A RESUMED WORKER'S EXIT, FROM THE REQUEST THAT STARTS IT TO THE OBLIGATION IT OWES. Each run's entry name
-// is read out of the stop hook the launcher derives for a real start request, with the manager's four stop
-// variables substituted the way the manager does, and is written into the fixture's real spool. The
-// attempt's real slots say which run is current. The production observer, provider reconciliation and
-// obligation derivation answer. Only the manager's answer about a unit is supplied, for the reason the
-// settlement controls above give. No claim supplies an exit.
-// ---------------------------------------------------------------------------
 data resumed_stream_open: String = "{\"type\":\"thread.started\",\"thread_id\":\"t-1\"}\n{\"type\":\"turn.started\"}\n"
 data resumed_stream_completed: String = join([resumed_stream_open, "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":3}}\n"], "")
 
-// The role a run's record is written under, spelled here rather than read from the launcher.
 fn written_worker_role(ordinal: Int) -> AttemptUnitRole {
   if ordinal == 0 { AttemptWorkerRole } else { AttemptWorkerResumedRole { ordinal: ordinal } }
 }
 
-// The path a run's hook creates once its stop variables hold these values: the spool's own parts for the role.
 fn substituted_entry_path(inbox: String, role: AttemptUnitRole, invocation: String, result: String, status: String) -> String {
   join(attempt_exit_entry_parts(inbox: inbox, node_id: node_a, attempt_key: key_a, role: role) |> map(p => match p {
     ExecLiteral { text } => text
@@ -2248,8 +1786,6 @@ fn substituted_entry_path(inbox: String, role: AttemptUnitRole, invocation: Stri
   }), "")
 }
 
-// What the launcher derives for run `ordinal`, and the entry its hook names once the manager runs it: absent
-// unless the launcher starts the run's own unit with the spool's hook for the run's own role.
 fn launched_run_entry(dir: String, ordinal: Int, invocation: String, result: String, status: String) -> String? {
   let instance = instance_at(dir: dir)
   let role = written_worker_role(ordinal: ordinal)
@@ -2290,7 +1826,6 @@ fn launched_run_exits(dir: String, ordinal: Int, invocation: String, result: Str
   }
 }
 
-// The slots of the first run and of resume 1, opened in the attempt's own store, beside a prepared exit spool.
 fn first_run_and_resume_slots(dir: String) -> Bool {
   attempt_exit_spool_prepare(instance_root: dir) && match stores_at(dir: dir) {
     Absent => false
@@ -2309,7 +1844,6 @@ fn observed_run(dir: String, ordinal: Int, loaded: AttemptUnitObservation) -> At
   attempt_worker_unit_observe_with_manager(instance: instance_at(dir: dir), node_id: node_a, attempt_key: key_a, ordinal: ordinal, loaded_of: u => loaded)
 }
 
-// What the belt owes for the attempt's current run; "no current run" when the slots do not say.
 fn owed_by_current_run(dir: String, loaded: AttemptUnitObservation, stream: String) -> String {
   let current = match stores_at(dir: dir) {
     Absent => none
@@ -2342,9 +1876,6 @@ fn run_is_unreadable(o: AttemptUnitObservation) -> Bool {
   }
 }
 
-// THE FIRST RUN EXITED 1 AND RESUME 1 EXITED 0: the completed session owes its capture. RED when the
-// launcher records the resume under the first run's role (two records for one subject, so the exit is
-// unreadable and nothing is owed).
 test fn a_resume_that_exits_zero_after_a_failed_first_run_owes_its_capture() -> Bool {
   let dir = fresh_dir(tag: "resume-owes")
   first_run_and_resume_slots(dir: dir)
@@ -2353,11 +1884,6 @@ test fn a_resume_that_exits_zero_after_a_failed_first_run_owes_its_capture() -> 
     && owed_by_current_run(dir: dir, loaded: AttemptUnitAbsent, stream: resumed_stream_completed) == "capture"
 }
 
-// RESUME 1 HAS NOT ENDED, so the first run's exit 1 owes nothing: not while its unit is loaded, and not
-// between its slot and its unit, when the manager knows no such unit. RED in that second reading when the
-// observer takes the attempt's latest record: exit 1 on an unfinished stream reads as a failed provider,
-// and capture is owed for a run that is about to start. The last row is the positive control: the same
-// stream and the same absent unit owe capture once resume 1 has its own exit 1.
 test fn a_resume_that_has_not_ended_owes_nothing_on_the_first_runs_exit() -> Bool {
   let dir = fresh_dir(tag: "resume-running")
   first_run_and_resume_slots(dir: dir)
@@ -2370,8 +1896,6 @@ test fn a_resume_that_has_not_ended_owes_nothing_on_the_first_runs_exit() -> Boo
     && owed_by_current_run(dir: dir, loaded: AttemptUnitAbsent, stream: resumed_stream_open) == "capture"
 }
 
-// TWO RECORDS FOR ONE RUN STILL REFUSE, for the resume and for the first run. The readable control is the
-// resume's single record, read before its second one is written.
 test fn two_records_for_one_worker_run_still_refuse() -> Bool {
   let dir = fresh_dir(tag: "resume-duplicate")
   first_run_and_resume_slots(dir: dir)
@@ -2385,8 +1909,6 @@ test fn two_records_for_one_worker_run_still_refuse() -> Bool {
     && run_is_unreadable(o: observed_run(dir: dir, ordinal: 0, loaded: AttemptUnitAbsent))
 }
 
-// SETTLEMENT READS THE RECORD OF THE UNIT IT IS ASKED ABOUT: the first run's exit settles the first run's
-// unit and not resume 1's, and resume 1's exit then settles its own without changing the first run's.
 fn settled_run(dir: String, ordinal: Int) -> UnitLifecycle {
   session_worker_unit_lifecycle_with_standing(
     instance: instance_at(dir: dir),
@@ -2420,14 +1942,6 @@ test fn each_worker_unit_settles_on_its_own_record() -> Bool {
     })
 }
 
-// ── THE REAL WRITER AND THE REAL READER OF THE START RECEIPT ─────────────────────────────────────────────
-//
-// The spawn's own abandonment (session_placement_abandon_at, reason "spawn did not complete" -- the call
-// gunbc.roadmap.roadmap_belt_actuate belt_spawn_release_unless_spawned makes) over a real slot store and a real
-// ledger seat, then the production reader (session_placement_observe_at) and start-standing read. A spawn that
-// failed before its placement record was written reads back never-started (srv1 lab 2026-12-04, attempt
-// a3b722c0019fd9e1: slot reserved -> terminal, release present, no record); the same abandonment after the record
-// was written reads back started, because the record precedes the launch gate and the start request.
 fn wet_start_never_started(s: AttemptUnitStartStanding) -> Bool {
   match s {
     AttemptUnitNeverStarted => true
@@ -2500,4 +2014,154 @@ test fn a_spawn_abandoned_after_its_placement_record_reads_back_started() -> Boo
         }
       }
   }
+}
+
+
+fn commit_legacy_slot(store: SlotStore, key: NonEmptyStr, bytes: NonEmptyStr) -> Bool {
+  match admit_cas_attempt_for_derived_payload(key: key, expected: ExpectSlotAbsent, proposed: bytes) {
+    DerivedPayloadAdmitted { verified: v } =>
+      match slot_commit(store: store, publication: DefaultAccessCreateOnly, verified: v) {
+        CasCommitted { committed: _ } => true
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_retained_legacy_slot_is_attributed_by_its_keys_and_does_not_starve_a_current_attempt() -> Bool {
+  let dir = fresh_dir(tag: "census-legacy")
+  let unit_b = match session_unit_wire(node_id: node_b, attempt_key: key_b, ordinal: 0) {
+    Present { value: u } => u as String
+    Absent => ""
+  }
+  let b_rec = session_attempt_record(node_id: node_b, attempt_key: key_b, unit: unit_b as NonEmptyStr, granted: kibibyte(count: 8388608), now: 99999999999)
+  match stores_at(dir: dir) {
+    Absent => false
+    Present { value: s } =>
+      commit_legacy_slot(store: s.slots.slots, key: legacy_attempt_reference as NonEmptyStr, bytes: legacy_attempt_record_json as NonEmptyStr)
+        && (match attempt_open(store: s.slots.slots, record: b_rec) { AttemptAdvanced { state: _, generation: _ } => true _ => false })
+        && (match session_worker_ordinals_in_store(stores: s, node_id: "witnessnode", attempt_key: "attempta") {
+             SessionWorkerOrdinals { ordinals } => count(ordinals) == 1 && any(ordinals, o => o == 0)
+             SessionWorkerOrdinalsUnobservable { detail: _ } => false
+           })
+        && (match session_worker_ordinals_in_store(stores: s, node_id: node_b, attempt_key: key_b) {
+             SessionWorkerOrdinals { ordinals } => count(ordinals) == 1 && any(ordinals, o => o == 0)
+             SessionWorkerOrdinalsUnobservable { detail: _ } => false
+           })
+  }
+}
+
+fn plant_legacy_bytes(root: String, reference: String, bytes: String) -> Bool {
+  let _made = shell.Mkdir.Parents(path: root as FilePath)
+  Filesystem.Write(path: cas_file_slot_path(root: root as NonEmptyStr, key: reference as NonEmptyStr, generation: cas_generation_first()), content: bytes).success
+}
+
+test fn the_carry_moves_a_retained_legacy_slot_byte_identical_without_reencoding() -> Bool {
+  let dir = fresh_dir(tag: "carry-legacy")
+  let planted = plant_legacy_bytes(root: old_slots_dir(dir: dir), reference: legacy_attempt_reference, bytes: legacy_attempt_record_json)
+  let carry = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  planted
+    && carried(c: carry, reference: legacy_attempt_reference)
+    && match slot_store_at(dir: dir) {
+         Absent => false
+         Present { value: slots } =>
+           match attempt_slot_payload_bytes(store: slots, reference: legacy_attempt_reference as NonEmptyStr) {
+             SlotPayloadHeld { bytes: b } => b == legacy_attempt_record_json
+             _ => false
+           }
+       }
+}
+
+test fn a_repeated_legacy_carry_of_the_same_bytes_is_already_carried_not_refused() -> Bool {
+  let dir = fresh_dir(tag: "carry-legacy-repeat")
+  let planted = plant_legacy_bytes(root: old_slots_dir(dir: dir), reference: legacy_attempt_reference, bytes: legacy_attempt_record_json)
+  let first = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  let second = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  planted
+    && carried(c: first, reference: legacy_attempt_reference)
+    && already_carried(c: second, reference: legacy_attempt_reference)
+    && match slot_store_at(dir: dir) {
+         Absent => false
+         Present { value: slots } =>
+           match attempt_slot_payload_bytes(store: slots, reference: legacy_attempt_reference as NonEmptyStr) {
+             SlotPayloadHeld { bytes: b } => b == legacy_attempt_record_json
+             _ => false
+           }
+       }
+}
+
+fn current_record_bytes(principal: String, work_key: String, reference: String, why: String) -> String {
+  attempt_record_wire(r: attempt_record_initial(
+    principal: principal as NonEmptyStr, work_key: work_key as NonEmptyStr, attempt_key: reference as NonEmptyStr,
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100,
+    state: AttemptReserved, owner: DirectInvocation { why: why }))
+}
+
+test fn a_current_carry_of_an_equal_work_key_under_a_different_principal_is_not_already_carried() -> Bool {
+  let reference = "attempt-p3b"
+  let source_bytes = current_record_bytes(principal: "principal-a", work_key: "shared-work-key", reference: reference, why: "src")
+  let target_bytes = current_record_bytes(principal: "principal-b", work_key: "shared-work-key", reference: reference, why: "tgt")
+  let dir = fresh_dir(tag: "carry-p3b-principal")
+  let planted = plant_legacy_bytes(root: old_slots_dir(dir: dir), reference: reference, bytes: source_bytes)
+  let seeded = match stores_at(dir: dir) {
+    Absent => false
+    Present { value: s } => commit_legacy_slot(store: s.slots.slots, key: reference as NonEmptyStr, bytes: target_bytes as NonEmptyStr)
+  }
+  let carry = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  let refused = planted && seeded && carry_refused_at(c: carry, reference: reference)
+  let seat_kept = match slot_store_at(dir: dir) {
+    Absent => false
+    Present { value: slots } => match attempt_slot_payload_bytes(store: slots, reference: reference as NonEmptyStr) {
+      SlotPayloadHeld { bytes: b } => b == target_bytes
+      _ => false
+    }
+  }
+  let dir2 = fresh_dir(tag: "carry-p3b-same")
+  let planted2 = plant_legacy_bytes(root: old_slots_dir(dir: dir2), reference: reference, bytes: target_bytes)
+  let seeded2 = match stores_at(dir: dir2) {
+    Absent => false
+    Present { value: s } => commit_legacy_slot(store: s.slots.slots, key: reference as NonEmptyStr, bytes: target_bytes as NonEmptyStr)
+  }
+  let carry2 = match stores_at(dir: dir2) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir2))
+  }
+  refused && seat_kept && planted2 && seeded2 && already_carried(c: carry2, reference: reference)
+}
+
+test fn a_legacy_carry_over_a_seat_binding_a_different_attempt_refuses_and_writes_nothing() -> Bool {
+  let dir = fresh_dir(tag: "carry-legacy-conflict")
+  let other = "{\"identity\": \"witnessnode:attemptz\", \"reference\": \"gunbc-attempt-witnessnode-attemptz.service\", \"unit\": \"gunbc-attempt-witnessnode-attemptz.service\", \"granted_kib\": 1048576, \"opened_at\": 1800, \"launch_deadline\": 9999999999, \"state\": \"reserved\", \"owner_kind\": \"direct\", \"owner_node\": \"\", \"owner_key\": \"legacy witness\", \"detail\": \"\"}"
+  let planted = plant_legacy_bytes(root: old_slots_dir(dir: dir), reference: legacy_attempt_reference, bytes: legacy_attempt_record_json)
+  let seeded = match stores_at(dir: dir) {
+    Absent => false
+    Present { value: s } => commit_legacy_slot(store: s.slots.slots, key: legacy_attempt_reference as NonEmptyStr, bytes: other as NonEmptyStr)
+  }
+  let carry = match stores_at(dir: dir) {
+    Absent => AttemptSlotsCarryNoDeclaredRow { instance_id: "no-store" as NonEmptyStr }
+    Present { value: s } => attempt_slots_carry(target: s.slots, moved: moved_row(dir: dir))
+  }
+  planted
+    && seeded
+    && carry_refused_at(c: carry, reference: legacy_attempt_reference)
+    && match slot_store_at(dir: dir) {
+         Absent => false
+         Present { value: slots } =>
+           match attempt_slot_payload_bytes(store: slots, reference: legacy_attempt_reference as NonEmptyStr) {
+             SlotPayloadHeld { bytes: b } => b == other
+             _ => false
+           }
+       }
 }

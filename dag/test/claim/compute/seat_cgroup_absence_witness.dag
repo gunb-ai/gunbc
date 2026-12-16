@@ -1,20 +1,5 @@
 module test.claim.compute.seat_cgroup_absence_witness
 
-// THE ABSENT SEAT CGROUP AS THE GENERIC END PROOF, claimed at the three interfaces it earns.
-// PURE MAPPING: the per-parent standings to the fold's proof, with the controls the review demanded
-// -- a POPULATED cgroup anywhere preserves the charge, and ANY parent that could not be enumerated
-// voids the whole census rather than shrinking it (fail_closed: a located diagnostic, never a
-// release).
-// WET OBSERVER: a fake unified tree planted under a /tmp root each claim owns. The decisive control
-// (review 99011): a seat whose cgroup stands in the HISTORICAL app.slice placement -- where the
-// derived slice path would answer ENOENT -- must PRESERVE, never end: absence is established only by
-// successful enumeration over every documented placement parent, so a listing that never saw the
-// unit cannot free it while its processes run.
-// THE FOLD: unit_lifecycle_decide with the cgroup reading supplied at its boundary -- not-found + no
-// stop record + kernel-gone cgroup ends the seat; populated or unobservable keeps it unknown; a live
-// population outranks the proof; and the proof stays silent when the hook DID record the end and
-// when the manager never answered at all.
-
 import std.types { Bool, String, NonEmptyStr, FilePath }
 import std.nat { Nat }
 import std.algebra { string_contains }
@@ -60,7 +45,6 @@ fn plant_usrd(root: String) -> Bool {
   shell.Mkdir.Parents(path: usrd(root) as FilePath).success
 }
 
-// Plant <root>/user.slice/user-<uid>.slice/user@<uid>.service/<parent>/<unit><kind>/cgroup.events
 fn plant_unit_kind(root: String, parent: String, unit: String, kind: String, body: String) -> Bool {
   let dir = join([usrd(root), "/", parent, "/", unit, kind], "")
   let made = shell.Mkdir.Parents(path: dir as FilePath).success
@@ -73,8 +57,6 @@ fn plant_unit(root: String, parent: String, unit: String, body: String) -> Bool 
     root: root, parent: parent, unit: unit,
     kind: user_work_scope_service_unit_suffix as String, body: body)
 }
-
-// ── THE PURE MAPPING (fixed supplied standings) ───────────────────────────────────────────────
 
 fn an_absent_seat_cgroup_proves_the_end() -> Bool {
   match seat_cgroup_end_proof_from_parents(root: "/x/user@1005.service", standings: [
@@ -96,8 +78,6 @@ fn an_empty_seat_cgroup_proves_the_end() -> Bool {
   }
 }
 
-// THE RED CONTROL: a standing, populated cgroup anywhere is PRESERVED -- whichever slice the seat was
-// ever placed in, however convinced the manager is that it lost the unit.
 fn a_populated_seat_cgroup_is_preserved() -> Bool {
   match seat_cgroup_end_proof_from_parents(root: "/x/user@1005.service", standings: [
     ParentHasUnitPopulated { parent: "/x/user@1005.service/gunbc-user-work.slice", detail: "processes remain" },
@@ -108,8 +88,6 @@ fn a_populated_seat_cgroup_is_preserved() -> Bool {
   }
 }
 
-// THE VOIDING CONTROL: one unreadable parent voids the census, it does not shrink it -- even beside
-// evidence that would otherwise settle the seat either way.
 fn an_unobservable_standing_never_ends_the_seat() -> Bool {
   match seat_cgroup_end_proof_from_parents(root: "/x/user@1005.service", standings: [
     ParentUnobservable { parent: "/x/user@1005.service/app.slice", detail: "EACCES" },
@@ -133,8 +111,6 @@ fn an_unobservable_standing_never_ends_the_seat() -> Bool {
       _ => false
     }
 }
-
-// ── THE OBSERVER OVER PLANTED TREES (wet: real directories and reads, no mocks) ───────────────
 
 fn the_observer_reports_an_absent_unit_absent() -> Bool {
   let root = witness_root(kind: "absent")
@@ -165,10 +141,6 @@ fn the_observer_reports_a_drained_unit_empty() -> Bool {
       }
 }
 
-// THE REVIEW 99011 CONTROL: a seat launched before the slice binding -- or by any route that skipped
-// it -- lives under the manager's default app.slice placement. The derived slice path there answers
-// ENOENT, and the OLD single-path observer would have called that an end. The census must instead
-// read the listing that DOES name the unit and preserve the charge.
 fn a_seat_in_the_historical_app_slice_is_still_seen() -> Bool {
   let root = witness_root(kind: "historical")
   plant_usrd(root: root)
@@ -179,10 +151,6 @@ fn a_seat_in_the_historical_app_slice_is_still_seen() -> Bool {
       }
 }
 
-// THE REVIEW 99036 CONTROL: the historical floor-demand recipe wrapped with systemd-run --user
-// --scope, so its unit directory carries the .scope suffix. A containment check that only ever
-// looked for ".service" would list the parent successfully, name nothing, report "contained
-// nowhere", and RELEASE A RUNNING SCOPE SEAT. A live scope seat must PRESERVE, in either parent.
 fn a_live_scope_seat_in_the_slice_is_still_running() -> Bool {
   let root = witness_root(kind: "scope-live")
   plant_usrd(root: root)
@@ -207,7 +175,6 @@ fn a_live_scope_seat_in_the_default_app_slice_is_still_running() -> Bool {
       }
 }
 
-// The drained SCOPE seat must still END: the fix enumerates kinds, it does not widen the proof.
 fn a_drained_scope_seat_is_seen_ended() -> Bool {
   let root = witness_root(kind: "scope-drained")
   plant_usrd(root: root)
@@ -220,8 +187,6 @@ fn a_drained_scope_seat_is_seen_ended() -> Bool {
       }
 }
 
-// THE WRONG-SPELLING / UNREADABLE-ROOT GUARD: with no user@ directory to enumerate, the unit file is
-// certainly missing too -- and this claim requires the UNOBSERVABLE arm, never the ended one.
 fn a_missing_manager_directory_is_unobservable_not_absent() -> Bool {
   let root = witness_root(kind: "no-root")
   match observe_seat_cgroup(mount: root as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-any" as NonEmptyStr) {
@@ -240,9 +205,6 @@ fn garbage_events_are_unreadable_not_ended() -> Bool {
       }
 }
 
-// THE DOCUMENTED PLACEMENT SET, pinned: the candidate list is exactly the two parents unit_bounds
-// documents. A silent removal -- dropping app.slice, say -- would re-open the review 99011 hole, and
-// this claim is what turns that into a red witness.
 fn the_placement_set_names_the_documented_parents() -> Bool {
   join(seat_cgroup_candidate_parents(), "|") == concat(user_work_slice_unit_name as String, concat("|", "app.slice"))
     && match first_where(seat_unit_kinds(), keep: k => k == user_work_scope_service_unit_suffix as String) {
@@ -257,15 +219,12 @@ fn the_placement_set_names_the_documented_parents() -> Bool {
       == "gunbc-compute-ab12.scope"
 }
 
-// THE DERIVATION PINNED TO THE PLACEMENT RULE, one exact string for the declared-slice placement.
 fn the_derivation_matches_the_placement_rule() -> Bool {
   seat_unit_cgroup_prefix(mount: "/sys/fs/cgroup" as NonEmptyStr, uid: 1005) as String
     == "/sys/fs/cgroup/user.slice/user-1005.slice/user@1005.service/gunbc-user-work.slice"
     && seat_unit_cgroup_dir(mount: "/sys/fs/cgroup" as NonEmptyStr, uid: 1005, unit: "gunbc-compute-ab12" as NonEmptyStr) as String
       == "/sys/fs/cgroup/user.slice/user-1005.slice/user@1005.service/gunbc-user-work.slice/gunbc-compute-ab12"
 }
-
-// ── THE FOLD, with the cgroup reading supplied at its boundary ────────────────────────────────
 
 fn not_found() -> UnitPropertyReading {
   UnitPropertyReading { queried: true, value: "not-found" }
@@ -312,8 +271,6 @@ fn an_absent_unit_with_an_unobservable_seat_cgroup_keeps_its_charge() -> Bool {
 }
 
 fn a_live_population_outranks_the_seat_cgroup_end_proof() -> Bool {
-  // THE ORDERING CONTROL: occupied processes outrank every end proof -- the fold must consult the
-  // population FIRST, so a stale or wrong end proof can never free a live seat.
   match unit_lifecycle_decide(o: UnitLifecycleObservations {
     load_state: not_found(),
     stop_record: SeatStopRecordNone,
@@ -328,8 +285,6 @@ fn a_live_population_outranks_the_seat_cgroup_end_proof() -> Bool {
 }
 
 fn the_cgroup_proof_stays_silent_when_the_hook_recorded_the_end() -> Bool {
-  // THE FOUND ARM STILL SPEAKS FIRST, and its detail stays the hook's own account -- an ended-seat
-  // proof must not leak into (or override) the reading that was already sufficient.
   match unit_lifecycle_decide(o: UnitLifecycleObservations {
     load_state: not_found(),
     stop_record: SeatStopRecordFound { invocation_id: "i-1", end: "2026-11-26T00:00:00Z" },
@@ -345,7 +300,6 @@ fn the_cgroup_proof_stays_silent_when_the_hook_recorded_the_end() -> Bool {
 }
 
 fn the_cgroup_proof_stays_silent_when_the_manager_did_not_answer() -> Bool {
-  // THE OTHER GUARD IN THE FOLD: without the manager's not-found reading the cgroup alone is nothing.
   match unit_lifecycle_decide(o: UnitLifecycleObservations {
     load_state: unasked(),
     stop_record: SeatStopRecordNone,

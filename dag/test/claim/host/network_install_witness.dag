@@ -1,26 +1,3 @@
-// test.claim.host.network_install_witness — the witnesses PXE 2c's plan item asks for.
-//
-// Four of them are named by the plan, and each is driven by a DISCRIMINATING RED plus a REAL-INPUT POSITIVE
-// CONTROL, per the plan's own rule ("every witness names the change that would flip it"). The four are:
-//   no edge binding means no PATCH              → w_no_edge_binding_plans_no_boot_step, with its red's twin
-//   an unread or stale disk reading withholds   → w_the_stale_reading_withholds_the_install_at_its_own_deadline
-//   a seed whose match names no single disk     → w_a_model_only_reading_names_no_disk_to_erase
-//   a repeat dispatch refuses                   → w_a_completed_install_refuses_the_second_dispatch
-// plus the ordering, journal-decoding, contents, hold, completion and settle claims that make those four mean
-// what they claim rather than merely pass.
-//
-// WHAT A WITNESS MAY NOT DEPEND ON. srv15's arrival population row and standing grant land on another branch
-// (PXE 1d-a), so no claim here reads the COMMITTED arrival population: every membership claim drives the
-// supplied-population form, which is the shape admit_arrival_subject_in was made public for. A claim that said
-// "the committed population refuses srv15" would be a claim about a date, and would flip under this file when
-// 1d-a lands. The BMC standing these claims drive is srv15's, and it is MINTED RATHER THAN WRITTEN:
-// BmcSecureStanding has one admission (gunbc.machine_intake.bmc_secure.derive_bmc_secure), so the fixture
-// below builds a rotation observation for srv15's own controller endpoint and hands it to that admission,
-// which is the same shape machine_intake_bmc_secure_witness uses for its own unit. It is a supplied value,
-// not a committed fact — srv15 has no standing committed, because the account-state read that would mint
-// one is PXE 1d-c and has not run — and w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing
-// is the claim that keeps that distinction from rotting: the production entry reads committed inputs, and
-// they refuse srv15 today.
 module test.claim.host.network_install_witness
 
 import std.types { List, NonEmptyStr, String, EpochMs, Milliseconds }
@@ -87,6 +64,8 @@ import gunbc.fleet.site_pxe_edge_converge {
 import gunbc.provisioning.install_target_disk { TargetDiskReading, DiskReported, NotRead, LsblkBlockReport }
 
 import gunbc.host.install_boot_subject {
+  InstallBootSubjectAdmitted, InstallBootSubjectRefused, admit_install_boot_subject,
+  install_boot_subject_host, install_boot_subject_controller,
   ArrivalNotAdmitted,
   ControllerNotBound,
   ControllerHasNoAccount,
@@ -156,24 +135,14 @@ import extdeps.bmc.ipmitool_observed_output {
   ipmitool_bootparam5_cdrom_efi_next_boot,
 }
 
-// ── FIXTURES ────────────────────────────────────────────────────────────────────────────────────
-
-// THE ARTIFACT THE IDENTITY ROW NAMES, and the one the contents reports below are read from. Passing it in
-// rather than reading it back off the report is what makes the contents precondition mean something: the erase
-// is authorized by ONE capture, serial, model and blankness all from the same file.
 data identity_artifact: NonEmptyStr = "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt"
 
-// The unit these claims drive. NOT a fleet host: it exists only as a supplied population row, which is the
-// shape gunbc.machine_intake.arrival_subject was written to accept.
 data install_unit: HostIdentity = operator_host_srv15
 
 data dispatch_owner: NonEmptyStr = "run-2c-0001"
 
 data expected_serial: NonEmptyStr = "25466Q801557"
 
-// The srv15 capture's own numbers, used as data rather than as an assertion about srv15: 2026-10-29T00:00Z,
-// the earliest instant artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt supports, and the
-// 30-day window gunbc.fleet.machine_target_disk_observations carries.
 data reading_instant: EpochMs = 1793232000000
 data window: Milliseconds = 2592000000
 
@@ -181,8 +150,6 @@ fn door_effects() -> List<StandingGrantEffect> {
   [StandingArrivalArchive, StandingArrivalFirmwareQualification]
 }
 
-// A LABELLED FIXTURE, in the grain test.claim.machine_intake.arrival_subject_witness uses: the ruling text
-// says it is a fixture, so nothing here can be mistaken for an operator authorization.
 fn fixture_grant(host: HostIdentity) -> StandingOperatorGrant {
   StandingOperatorGrant {
     identity: "network-install-fixture-grant" as NonEmptyStr,
@@ -214,7 +181,6 @@ fn fixture_producer() -> Bool {
   true
 }
 
-// A DISK READING WITH A SERIAL — the shape the 2026-10-29 srv15 capture reported (serial and model both).
 fn reported_disk(host: HostIdentity, read_at: EpochMs) -> TargetDiskReading {
   DiskReported {
     host: host,
@@ -227,8 +193,6 @@ fn reported_disk(host: HostIdentity, read_at: EpochMs) -> TargetDiskReading {
   }
 }
 
-// THE SAME DISK AS THE FLEET READING IT, minus the serial — what the 2026-10-16 srv14 capture actually
-// printed (a model for every disk, a serial for none).
 fn model_only_disk(host: HostIdentity, read_at: EpochMs) -> TargetDiskReading {
   DiskReported {
     host: host,
@@ -264,9 +228,6 @@ fn staged_binding() -> NetworkInstallBindingEvidence {
   }
 }
 
-// mtcollins1's COMMITTED managed-host rows, which is where a BmcSecureStanding comes from in this file: it is
-// minted only by its own admission, so a fixture of it would be an invented authorization rather than a test
-// input. The claim below is that the row is there to read.
 fn mtcollins1_rows() -> Optional<ManagedHost> {
   match managed_host_binding_for(host: operator_host_mtcollins1 as NonEmptyStr) {
     ManagedHostFound { host: h, control: _ } => Present { value: h }
@@ -293,8 +254,6 @@ fn mtcollins1_controller() -> Optional<BmcControllerEndpoint> {
   }
 }
 
-// AN UNBOUND CONTROLLER: the same secured standing, with no access observation behind it. This is the shape
-// srv15 is in until its BMC account-state read lands.
 fn unobserved_access() -> BmcAccessObservationStanding {
   match mtcollins1_controller() {
     Absent => BmcAccessUnobserved { endpoint: missing_controller_endpoint() }
@@ -313,33 +272,6 @@ fn secured_standing() -> Optional<BmcSecureStanding> {
   }
 }
 
-// ── THE SUPPLIED srv15 BMC STANDING ─────────────────────────────────────────────────────────────
-//
-// WHY A SUPPLIED STANDING AND NOT A COMMITTED ONE. A BmcSecureStanding is minted only by its own
-// admission: it is the record that a managed credential was created on a named controller, that the
-// credential which shipped with the image was retired, and that every addressable LAN channel was probed
-// with that retired credential and refused it. srv15 has no such record committed — its BMC account-state
-// read is PXE 1d-c and has not run, and gunbc.machine_intake.bmc_secure keeps this unit's standing
-// frontier unbound until that read lands. So the PRODUCTION entry refuses srv15, and says so; that is the
-// claim named below, and it is not relaxed by anything here.
-//
-// What the admitted-path claims need is not a committed standing but an ADMITTED one: they test what the
-// install gates DO with a standing — bind it, check the endpoint against the controller they were told to
-// drive, name its account in the receipt — and for that a standing has to exist. It is therefore built the
-// only way it can be built, through derive_bmc_secure over a supplied rotation observation, exactly as
-// dag/test/claim/machine_intake/machine_intake_bmc_secure_witness.dag builds its own unit's.
-//
-// WHAT THIS BLOCK DOES NOT CLAIM. No probe was run against srv15's BMC; nothing here is a reading. The
-// credential epoch, channel numbers, LAN addresses and published user id are the SHAPE the admission
-// requires (an accepted bootstrap probe, an applied rotation, an accepted managed probe, a census with
-// addressable LAN members all refusing the published credential, and that account retired), not facts about
-// the unit. The one fact taken from the fleet is the ENDPOINT, and dispatch passes it in from srv15's
-// committed write-controller row rather than restating it, so the standing and the row can never end up
-// naming different controllers.
-
-// The unit label for the credential subject. srv15_baseboard carries a catalog row and a BMC endpoint but
-// no board serial, and the install gates carry the standing's unit without comparing it to anything, so
-// this is the witness's label for the unit rather than a claim about the silicon.
 data srv15_witness_unit_serial: NonEmptyStr = "ALTRAD8UD1L2T-000451"
 
 data srv15_witness_assembly: AssemblyManifest = AssemblyManifest {
@@ -347,18 +279,11 @@ data srv15_witness_assembly: AssemblyManifest = AssemblyManifest {
   components: [],
 }
 
-// What srv15's controller answers, per the standing frontier's own description of this unit
-// (ALTRAD8UD-1L2T under OpenBMC 3.22.00). It is carried because the admission's subject requires a
-// firmware manifest, not because any gate below reads it.
 data srv15_witness_firmware_manifest: FirmwareManifest = FirmwareManifest {
   entries: [FirmwareEntry { component: "bmc" as NonEmptyStr, version: "3.22.00" as NonEmptyStr }],
   configuration_digests: [],
 }
 
-// Minted as the kind-qualified record (gunbc.machine_intake.subject: the key carries WHICH
-// authority grounded it; srv15 is a physical board, so BoardUnitKey — the same mint shape
-// dag/test/claim/host/physical_machine_binding_witness.dag uses). A bare `as UnitKey` cast of
-// the serial no longer holds at runtime now that the key is a record, not a branded string.
 data srv15_witness_unit_key: UnitKey = UnitKey { kind: BoardUnitKey, value: srv15_witness_unit_serial }
 
 data srv15_witness_subject: QualificationSubject = qualification_subject_of(
@@ -372,8 +297,6 @@ data srv15_witness_intake_subject: MachineIntakeSubject = MachineIntakeSubject {
   attempt_id: "intake-srv15-20261110-0001" as IntakeAttemptId,
 }
 
-// A digest OF THE LABEL, so a refusal can name which reading was missing without a byte pretending to be
-// a capture. Same convention machine_intake_bmc_secure_witness uses for its supplied evidence.
 fn srv15_witness_evidence(label: NonEmptyStr) -> EvidenceRef {
   EvidenceRef { label: label, digest: content_hash_of_value(value: label as String) }
 }
@@ -421,9 +344,6 @@ fn srv15_published_access(channel: IpmiChannelNumber) -> IpmiUserChannelAccess {
   ipmi_user_channel_access(channel: channel, user: srv15_published_user, privilege: IpmiPrivilegeAdministrator)
 }
 
-// The census the admission reads: two addressable LAN members (the controller answers on its one address,
-// reachable on both LAN channels) and the published user still carrying administrator on both — which is
-// the exposure, and the retirement plus the probes below are what close it.
 data srv15_channel_census: IpmiControllerChannelCensus = ipmi_controller_channel_census(
   members: [
     srv15_lan_member(channel: srv15_lan_channel, address: srv15_lan_address),
@@ -443,8 +363,6 @@ data srv15_published_retired: PublishedCredentialAccountObservation = PublishedC
   evidence: srv15_witness_evidence(label: "srv15-user-list-absent"), observed_at: 1793200009000
 }
 
-// THE STANDING, THROUGH ITS OWN ADMISSION. Nothing in this file writes a BmcSecureStanding record directly;
-// if derive_bmc_secure refuses, every admitted-path claim below goes red, which is the point.
 fn srv15_secured_standing(endpoint: BmcControllerEndpoint) -> BmcSecureStanding {
   derive_bmc_secure(
     subject: srv15_witness_intake_subject,
@@ -477,11 +395,6 @@ fn srv15_secured_standing(endpoint: BmcControllerEndpoint) -> BmcSecureStanding 
   )
 }
 
-// THE ACCESS OBSERVATION THE JOIN NEEDS BESIDE IT, for the same endpoint: bmc_control_binding joins an
-// observed endpoint to a secured one and refuses a pair that names two controllers, so an admitted dispatch
-// requires both halves. Only the endpoint is read by that join; what is written beside it here is the
-// minimum the type asks for, and — note this plainly — successful_write_surfaces is EMPTY, because no write
-// has been performed on srv15's controller. That is what the install run itself has to establish.
 data srv15_observed_firmware: BmcFirmwareReleaseIdentity = BmcFirmwareReleaseIdentity {
   family: OpenBmc,
   raw_version: "3.22.00" as NonEmptyStr,
@@ -491,15 +404,6 @@ data srv15_observed_firmware: BmcFirmwareReleaseIdentity = BmcFirmwareReleaseIde
 data srv15_observed_identity: BmcObservedIdentity = BmcObservedIdentity {
   board: BoardFruRead { fru: BoardFruIdentity {
     manufacturer: "ASRock Rack" as NonEmptyStr,
-    // WHAT THE BOARD'S FRU AREA SAYS IS A STRING, NOT OUR AUTHORITY FOR THE BOARD. The reference on the
-    // catalog row (BaseboardCatalogRow.model, a BoardAuthorityRef) names which board srv15 is; the receipt's
-    // product field carries the text the board reports. srv15 has no FRU capture on main --
-    // artifacts/bmc/srv15-inband-recovery-2026-10-29/ holds Redfish JSON, efibootmgr, host identity and a PXE
-    // discovery, never an `ipmitool fru print` -- so nothing here may be claimed as READ from this machine:
-    // the licensed text is the catalog row's own label, and the claim below pins that it is that row's label.
-    // Corroboration, not a read of srv15: the same model's in-band print
-    // (artifacts/bmc/altrad8ud-1l2t-6-fru-full-2026-11-11/fru_print_0.txt, butch/srv14, 2026-11-11) reports
-    // `Board Product: ALTRAD8UD-1L2T`, the label without the vendor prefix our catalog carries.
     product: srv15_baseboard.catalog.model_label,
     part_number: none,
   } },
@@ -527,8 +431,6 @@ fn srv15_access_observation(endpoint: BmcControllerEndpoint) -> BmcAccessObserva
   } }
 }
 
-// srv15's COMMITTED controller, read off the row the fleet authored rather than restated here. Its absence
-// would be a fleet-intent change, and dispatch below refuses loudly in that case rather than inventing one.
 fn srv15_install_controller() -> Optional<BmcControllerEndpoint> {
   match bmc_write_controller_row(host: operator_host_srv15) {
     Absent => Absent
@@ -536,8 +438,6 @@ fn srv15_install_controller() -> Optional<BmcControllerEndpoint> {
   }
 }
 
-// The supplied standing, but only when its own admission admits it: a refusal there must surface as a
-// refusal in the claims below, never as a standing that was conjured into existence.
 fn srv15_admitted_standing_for(endpoint: BmcControllerEndpoint) -> Optional<BmcSecureStanding> {
   match srv15_secured_standing(endpoint: endpoint).outcome {
     BmcSecured { endpoint: _, reference: _, evidence: _, latest_admitted_probe_at: _, published_credential: _ } =>
@@ -546,9 +446,6 @@ fn srv15_admitted_standing_for(endpoint: BmcControllerEndpoint) -> Optional<BmcS
   }
 }
 
-// THE COMMITTED STANDING, which is what a production entry is allowed to read: it comes from the managed-host
-// row, and srv15 has none. Present would mean 1d-c had landed, and the claim below would then have to be
-// re-written to demand the live receipt rather than quietly kept.
 fn srv15_committed_standing() -> Optional<BmcSecureStanding> {
   match srv15_committed_rows() {
     Absent => Absent
@@ -556,7 +453,6 @@ fn srv15_committed_standing() -> Optional<BmcSecureStanding> {
   }
 }
 
-// srv15's managed-host rows as the fleet committed them — the same lookup the production entry performs.
 fn srv15_committed_rows() -> Optional<ManagedHost> {
   match managed_host_binding_for(host: operator_host_srv15 as NonEmptyStr) {
     ManagedHostFound { host: h, control: _ } => Present { value: h }
@@ -568,8 +464,6 @@ fn srv15_committed_rows() -> Optional<ManagedHost> {
   }
 }
 
-// ONE CALL, EVERY GATE. The gates this file drives are the first four, so the arguments past them are fixed at
-// their admitting values; what a claim varies is named.
 fn dispatch(
   journal: NetworkInstallJournalReading,
   hold: NetworkInstallHoldReading,
@@ -578,9 +472,6 @@ fn dispatch(
   reading: TargetDiskReading,
   decided_at: EpochMs
 ) -> NetworkInstallDispatch {
-  // srv15's controller endpoint is READ from its committed write-controller row, and the standing is minted
-  // for that same endpoint, so the pair the join checks cannot name two different controllers. A refused
-  // derivation shows up as a located refusal rather than an invented standing.
   match srv15_install_controller() {
     Absent => NetworkInstallDispatchRefused { cause: JournalUnreadable { host: install_unit, serial: expected_serial, detail: "srv15's committed BMC write-controller row is absent, so there is no endpoint to mint the standing this witness drives against; see w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing" } }
     Present { value: controller } => match srv15_admitted_standing_for(endpoint: controller) {
@@ -611,12 +502,7 @@ fn dispatch(
   }
 }
 
-// THE SAME DISPATCH, WITH ONLY THE OS OBSERVATION VARIED, so the positive/negative pair above compares one
-// fact against the same everything-else.
 fn dispatch_with_os(os_observation: NetworkInstallOsObservation) -> NetworkInstallDispatch {
-  // srv15's controller endpoint is READ from its committed write-controller row, and the standing is minted
-  // for that same endpoint, so the pair the join checks cannot name two different controllers. A refused
-  // derivation shows up as a located refusal rather than an invented standing.
   match srv15_install_controller() {
     Absent => NetworkInstallDispatchRefused { cause: JournalUnreadable { host: install_unit, serial: expected_serial, detail: "srv15's committed BMC write-controller row is absent, so there is no endpoint to mint the standing this witness drives against; see w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing" } }
     Present { value: controller } => match srv15_admitted_standing_for(endpoint: controller) {
@@ -654,11 +540,6 @@ fn mtcollins_access_or_unobserved() -> BmcAccessObservationStanding {
   }
 }
 
-// ── THE PLAN'S FOURTH OBLIGATION: A REPEAT DISPATCH REFUSES, BEFORE ANY BMC WRITE ────────────────
-
-// A completed install for THIS (unit, disk) refuses the dispatch with the cause that says so, naming the
-// instant it completed. "Before any BMC write" is a property of the ordering, witnessed below: this refusal is
-// returned without a controller ever being consulted.
 test fn w_a_completed_install_refuses_the_second_dispatch() -> Bool {
   match dispatch(
     journal: JournalSlotCompleted { completed_at: 1793300000000 },
@@ -675,9 +556,6 @@ test fn w_a_completed_install_refuses_the_second_dispatch() -> Bool {
   }
 }
 
-// RED DISCRIMINATOR: with the journal read as Absent, the SAME inputs do not refuse for completion. Reverting
-// the journal gate to nothing (or reading the slot as absent on a read error) flips this and the claim above
-// together; passing them both is what shows the refusal came from the slot and not from elsewhere.
 test fn w_the_same_dispatch_is_not_refused_for_completion_when_the_slot_is_absent() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -693,8 +571,6 @@ test fn w_the_same_dispatch_is_not_refused_for_completion_when_the_slot_is_absen
   }
 }
 
-// AN UNREADABLE JOURNAL REFUSES, and so does a payload that is not what we wrote. Fail-closed on both: a
-// store that will not answer is not evidence that no install completed.
 test fn w_an_unreadable_or_malformed_journal_refuses() -> Bool {
   match dispatch(
     journal: JournalSlotUnreadable { detail: "cas root unreadable" },
@@ -710,7 +586,6 @@ test fn w_an_unreadable_or_malformed_journal_refuses() -> Bool {
   }
 }
 
-// THE JOURNAL DECODER, which is the difference between "installed" and "a stranger wrote this key".
 test fn w_the_journal_decoder_reads_only_what_we_write() -> Bool {
   match network_install_journal_reading(payload: Absent) {
     JournalSlotAbsent => match network_install_journal_reading(payload: Present { value: "1793300000000" }) {
@@ -736,17 +611,12 @@ test fn w_the_journal_decoder_reads_only_what_we_write() -> Bool {
   }
 }
 
-// THE SLOT KEY IS THE IDENTITY, which is why a replaced disk is not blocked by the old disk's completion and
-// why no payload parser is needed.
 test fn w_the_slot_key_carries_the_unit_and_the_disk() -> Bool {
   let a = network_install_journal_slot_key(host: install_unit, serial: "25466Q801557" as NonEmptyStr)
   let b = network_install_journal_slot_key(host: install_unit, serial: "ANOTHER-SERIAL" as NonEmptyStr)
   (a as String) != (b as String) &&
-    // THE KEY IS THE IDENTITY, spelled out: the separator between the unit and the disk is what keeps two
-    // pairings from naming one slot, so the expected spelling is written here rather than recomputed.
     (a as String) == "network-install-completion/srv15/25466Q801557" &&
     match network_install_journal_reading(payload: Present { value: "0" }) {
-      // "0" is not a generation, so a slot claiming it is malformed rather than "installed at the epoch".
       JournalSlotMalformed { payload: _ } => true
       JournalSlotAbsent => false
       JournalSlotCompleted { completed_at: _ } => false
@@ -754,11 +624,6 @@ test fn w_the_slot_key_carries_the_unit_and_the_disk() -> Bool {
     }
 }
 
-// ── THE PLAN'S FIRST OBLIGATION: NO EDGE BINDING MEANS NO PATCH ──────────────────────────────────
-
-// A client the edge is not serving gets NO BOOT PLAN AT ALL — not a plan whose Set step is skipped, which is
-// what "no PATCH" has to mean: the Redfish boot override is a PATCH, and a dispatch that never builds a
-// BootOncePlan cannot issue one.
 test fn w_no_edge_binding_plans_no_boot_step() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -773,9 +638,6 @@ test fn w_no_edge_binding_plans_no_boot_step() -> Bool {
   }
 }
 
-// A BINDING THAT WAS WRITTEN BUT NOT READ BACK IS NOT A BINDING, and neither is a write that failed: three
-// ways the staging can fail, all three refused. The positive control below is the same call with the file
-// read back as written.
 test fn w_a_binding_that_did_not_read_back_plans_no_boot_step() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -794,9 +656,6 @@ test fn w_a_binding_that_did_not_read_back_plans_no_boot_step() -> Bool {
   }
 }
 
-// ── THE HOLD: TWO DISPATCHES CANNOT BOTH BOOT ONE MACHINE ────────────────────────────────────────
-
-// Another owner holds the unit → refuse, whatever the other inputs say.
 test fn w_a_hold_held_by_another_dispatch_refuses() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -811,9 +670,6 @@ test fn w_a_hold_held_by_another_dispatch_refuses() -> Bool {
   }
 }
 
-// POSITIVE CONTROL FOR THE HOLD: the SAME hold, owned by THIS dispatch, is not a refusal — that is re-entry
-// after a crashed run, and it must not be locked out by its own hold. The comparison is by owner, so the
-// refusal above cannot be an artifact of "any hold refuses".
 test fn w_holding_the_unit_myself_is_not_a_refusal() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -838,9 +694,6 @@ test fn w_holding_the_unit_myself_is_not_a_refusal() -> Bool {
   }
 }
 
-// THE ORDERING, witnessed rather than asserted: a completed journal refuses even when another dispatch also
-// holds the unit, so the journal is read FIRST and a repeat cannot hide behind a hold, and a hold refuses even
-// when the binding is absent, so a concurrent dispatch is reported as the concurrency it is.
 test fn w_the_journal_is_read_before_the_hold_and_the_binding() -> Bool {
   match dispatch(
     journal: JournalSlotCompleted { completed_at: 1793300000000 },
@@ -856,11 +709,6 @@ test fn w_the_journal_is_read_before_the_hold_and_the_binding() -> Bool {
   }
 }
 
-// ── THE PLAN'S SECOND OBLIGATION: AN UNREAD OR STALE READING WITHHOLDS THE INSTALL ───────────────
-
-// THE FLEET ROW GOES STALE AT THE INSTANT IT IS DECIDED, NOT AT ONE IT CARRIES: the same reading admits at
-// read_at+window and withholds one millisecond later. This is the shape 2a's handoff warns about — a frozen
-// decided_at anywhere in the run would make both halves of this claim pass forever.
 test fn w_the_stale_reading_withholds_the_install_at_its_own_deadline() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -885,7 +733,6 @@ test fn w_the_stale_reading_withholds_the_install_at_its_own_deadline() -> Bool 
   }
 }
 
-// A READING NEVER TAKEN withholds the install: NotRead is a fact about the world, and the run refuses on it.
 test fn w_a_never_read_disk_withholds_the_install() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -900,11 +747,6 @@ test fn w_a_never_read_disk_withholds_the_install() -> Bool {
   }
 }
 
-// ── THE PLAN'S THIRD OBLIGATION: A MATCH THAT NAMES NO SINGLE DISK REFUSES ───────────────────────
-
-// A MODEL-ONLY READING — exactly what the 2026-10-16 srv14 capture reported — names a class of disks, not one
-// disk, and the run refuses. This is the seed-selector refusal at the authorization layer: nothing downstream
-// gets to render a match with no serial.
 test fn w_a_model_only_reading_names_no_disk_to_erase() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -919,8 +761,6 @@ test fn w_a_model_only_reading_names_no_disk_to_erase() -> Bool {
   }
 }
 
-// A DISPATCH FOR THE WRONG DISK REFUSES: the run names the disk it means, and an admitted reading for a
-// DIFFERENT disk is not a licence to erase it. Discriminates against "install onto whatever is in the bay".
 test fn w_a_disk_that_is_not_the_one_dispatched_refuses() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -943,12 +783,6 @@ test fn w_a_disk_that_is_not_the_one_dispatched_refuses() -> Bool {
   }
 }
 
-// ── THE CONTENTS PRECONDITION: WHAT IS ON THE DISK ABOUT TO BE ERASED ────────────────────────────
-
-// THE ADMITTING ARM, named for what was read: both readers, no partition table, no filesystem, and the same
-// artifact the serial and model came from. This is the srv15 capture's actual shape (host_identity.txt:72-76
-// shows the target with no child partition; secureboot_disk_bootorder.txt:3-8 shows sfdisk printing no
-// partition table).
 test fn w_the_capture_that_reported_nothing_admits_the_erase() -> Bool {
   match admit_target_disk_contents(
     report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
@@ -959,8 +793,6 @@ test fn w_the_capture_that_reported_nothing_admits_the_erase() -> Bool {
   }
 }
 
-// A PARTITION TABLE, OR ANY FILESYSTEM, REFUSES: the disk has content and this workflow does not erase content
-// nobody read as disposable.
 test fn w_content_that_was_seen_refuses_the_erase() -> Bool {
   match admit_target_disk_contents(
     report: contents_report(partition_table: true, filesystems: [], readers: both_readers()),
@@ -977,8 +809,6 @@ test fn w_content_that_was_seen_refuses_the_erase() -> Bool {
   }
 }
 
-// ONE READER IS NOT ENOUGH, in either direction: `lsblk` alone never enumerates a partition table it was not
-// asked for, and `sfdisk` alone reports no filesystems. Nothing was swept, so nothing is admitted.
 test fn w_a_single_reader_admits_nothing() -> Bool {
   match admit_target_disk_contents(
     report: contents_report(partition_table: false, filesystems: [], readers: [LsblkBlockDeviceReport]),
@@ -998,9 +828,6 @@ test fn w_a_single_reader_admits_nothing() -> Bool {
   }
 }
 
-// THE CONTENTS MUST BE THE CONTENTS OF THE DISK THIS INSTALL PINNED. A report from a different artifact — a
-// stale capture, or someone else's blank disk — refuses with its own cause, naming both sides. Red: delete the
-// artifact comparison and the borrowed report admits, which is how a disk nobody looked at gets erased.
 test fn w_contents_read_from_a_different_artifact_refuse() -> Bool {
   match admit_target_disk_contents(
     report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
@@ -1020,10 +847,6 @@ test fn w_contents_read_from_a_different_artifact_refuse() -> Bool {
   }
 }
 
-// ── COMPLETION IS WRITTEN ONLY AFTER THE INSTALL AND THE WITHDRAWAL BOTH HOLD ─────────────────────
-
-// A FAILED INSTALL STAYS RETRYABLE: no read-back, no completion record — so the host is not locked out of a
-// retry by a journal entry for an install that never happened.
 test fn w_an_unread_install_records_no_completion() -> Bool {
   match admit_network_install_completion(
     host: install_unit,
@@ -1040,9 +863,6 @@ test fn w_an_unread_install_records_no_completion() -> Bool {
   }
 }
 
-// A BINDING STILL BEING SERVED RECORDS NO COMPLETION — the case that would otherwise leave a host with a live
-// installer binding and an "already installed" journal entry, which is the worst residue this workflow could
-// produce.
 test fn w_a_binding_still_served_records_no_completion() -> Bool {
   match admit_network_install_completion(
     host: install_unit,
@@ -1059,8 +879,6 @@ test fn w_a_binding_still_served_records_no_completion() -> Bool {
   }
 }
 
-// THE POSITIVE CONTROL: both facts hold, the record mints, and what it writes is the completion instant — the
-// only thing the payload carries, because the slot key already names the unit and the disk.
 test fn w_a_verified_install_and_withdrawal_records_the_completion() -> Bool {
   match admit_network_install_completion(
     host: install_unit,
@@ -1078,10 +896,6 @@ test fn w_a_verified_install_and_withdrawal_records_the_completion() -> Bool {
   }
 }
 
-// ── THE MEMBERSHIP GATE, DRIVEN WITH A SUPPLIED POPULATION ───────────────────────────────────────
-
-// A WIRE WITH NO ARRIVAL ROW IS NOT BOOTED, and the refusal carries the arrival admission's own cause rather
-// than a flattened string. The population is supplied, so this claim does not depend on PXE 1d-a landing.
 test fn w_a_wire_with_no_arrival_row_is_never_booted() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -1096,11 +910,6 @@ test fn w_a_wire_with_no_arrival_row_is_never_booted() -> Bool {
   }
 }
 
-// THE COMMITTED BMC EVIDENCE IS READ, NOT INVENTED: mtcollins1's managed-host rows exist and its controller is
-// bound. The dispatch above drives srv15, whose standing is minted through its own admission; mtcollins1's
-// rows are what this file reads rather than writes, and they are the counter-example that keeps the minted
-// standing honest — a standing has a shape, and it comes from a real admission. If this ever flips, every
-// BMC-side claim above has silently changed meaning, so it is asserted rather than assumed.
 test fn w_the_committed_controller_this_file_drives_is_bound() -> Bool {
   match mtcollins1_standing() {
     Absent => false
@@ -1111,15 +920,31 @@ test fn w_the_committed_controller_this_file_drives_is_bound() -> Bool {
   }
 }
 
-// WHAT A PRODUCTION ENTRY ACTUALLY READS TODAY — and it is not the fixture above. srv15's BMC standing is
-// minted here because its account-state read (PXE 1d-c) has not run; an entry may not mint one, it may only
-// read the committed one, and there is none. So the honest wet path today REFUSES, naming the missing standing
-// and the dependency: that is gunbc.host.network_install_ci's job and its receipt, not this file's.
-//
-// DISCRIMINATING: it fails if srv15's write-controller row stops being committed (then the refusal below would
-// be about the wrong thing), if a committed standing for srv15 ever LANDS (then this claim's premise is gone
-// and the entry must be pointed at the committed row rather than this claim being edited green), or if the
-// minted standing is refused, or if it is minted for a controller other than the one the fleet committed.
+test fn only_the_controller_bound_to_the_arrival_can_supply_the_boot_subject() -> Bool {
+  match srv15_install_controller() {
+    Absent => false
+    Present { value: controller } => match srv15_admitted_standing_for(endpoint: controller) {
+      Absent => false
+      Present { value: secured } => {
+        let other = missing_controller_endpoint()
+        all([controller, other], intended => match admit_install_boot_subject(
+          population: population_of(host: install_unit), managed: [], subject: install_unit,
+          intended_controller: intended, observed: srv15_access_observation(endpoint: controller),
+          secured: secured, board: Present { value: srv15_baseboard.catalog.model },
+          route: ByPerWriteApproval, capability_row: install_capability_row(), qualification: Absent,
+        ) {
+          InstallBootSubjectAdmitted { subject } =>
+            intended.host == controller.host && install_boot_subject_host(subject: subject) == install_unit
+              && install_boot_subject_controller(subject: subject).host == controller.host
+          InstallBootSubjectRefused { cause: ControllerIsNotTheBoundOne { subject, wanted, bound } } =>
+            intended.host != controller.host && subject == install_unit && wanted.host == other.host && bound.host == controller.host
+          _ => false
+        }) && other.host != controller.host
+      }
+    }
+  }
+}
+
 test fn w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing() -> Bool {
   match srv15_install_controller() {
     Absent => false
@@ -1138,10 +963,6 @@ test fn w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing() -> B
   }
 }
 
-// ── THE THREE GATES THE FOUR PLAN OBLIGATIONS DEPEND ON BUT DO NOT NAME ─────────────────────────
-
-// A BINDING WHOSE WRITE FAILED REFUSES like an absent one: the run does not boot a client into a file it is not
-// sure exists. Together with the two other binding claims this covers all four ways staging can fail.
 test fn w_a_binding_whose_write_failed_plans_no_boot_step() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -1159,8 +980,6 @@ test fn w_a_binding_whose_write_failed_plans_no_boot_step() -> Bool {
   }
 }
 
-// A HOLD THAT CANNOT BE READ REFUSES: "I could not tell whether someone else is installing this machine" is
-// not "nobody is". The comparison is against the FREE reading, which the admitted claims above all use.
 test fn w_an_unreadable_hold_refuses() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -1175,11 +994,6 @@ test fn w_an_unreadable_hold_refuses() -> Bool {
   }
 }
 
-// A UNIT POSITIVELY RUNNING AN OS IS NOT REINSTALLED BY THIS WORKFLOW. The refusal is on the POSITIVE
-// observation only — InstalledOsNotObserved is what an in-flight install looks like from the outside, and
-// refusing on that would make the workflow unable to install anything. Discriminating red: an operator who
-// decided "unreadable means not installed" would make the unreadable reading admit, which is exactly how a
-// half-installed machine gets wiped twice; so this claim pairs the two.
 test fn w_an_observed_installed_os_refuses_and_an_unreadable_observation_does_not() -> Bool {
   match dispatch(
     journal: JournalSlotAbsent,
@@ -1199,8 +1013,6 @@ test fn w_an_observed_installed_os_refuses_and_an_unreadable_observation_does_no
   }
 }
 
-// A REFUSED RUN STILL LEAVES A RECEIPT, saying it refused and that nothing was reset: the audit artifact of a
-// run that booted nothing is the interesting one.
 test fn w_a_refused_run_still_writes_a_receipt_saying_nothing_was_reset() -> Bool {
   let receipt = network_install_refused_receipt(
     host: install_unit,
@@ -1212,25 +1024,10 @@ test fn w_a_refused_run_still_writes_a_receipt_saying_nothing_was_reset() -> Boo
     network_install_receipt_lines(receipt: receipt).length() == 13
 }
 
-// ─────────── THE ROUTE'S WORD, RE-NAMED FOR THE INSTALL ───────────
-//
-// The destructive step is gated INSIDE gunbc.machine_intake.oob_boot_handoff, by that module's own
-// boot_readback_verdict over the `chassis bootparam get 5` answer it took itself. 2c adds NO second judgment
-// over those bytes (manager ruling msg_51c06c2f): the install continuation is what 2c decides, from the route's
-// outcome arms. These claims pin that one mapping — which arm lets the install proceed, and that a withheld
-// boot carries the controller's OWN words into the receipt. The withheld cases are driven over COMMITTED stdout
-// renderings from extdeps.bmc.ipmitool_observed_output and cross-checked against the route's own verdict, so a
-// mapping that quietly let an unconfirmed boot through fails here instead of on a unit.
-
-// THE ONE BOOT INTENT the workflow can have, taken from the caller that drives the route.
 fn install_selection() -> IpmiBootSelection {
   uefi_once_boot_selection(device: IpmiBootPxe)
 }
 
-// THE RELEASE ROW THE ROUTE RE-CHECKS. Its firmware identity is the one the COMMITTED observation of a real
-// controller reports (mtcollins1's, the only BMC-observed unit with committed rows), and the two capabilities
-// are the ones the boot needs — the route refuses a row whose release lacks either, so this is an input the
-// route can still say no to, not a fixture asserting its own pass.
 fn install_release_identity() -> BmcFirmwareReleaseIdentity {
   match mtcollins1_rows() {
     Absent => BmcFirmwareReleaseIdentity {
@@ -1256,14 +1053,10 @@ fn install_capability_row() -> BmcFirmwareReleaseCapabilityRow {
   }
 }
 
-// THE SELECTED-DEVICE TEXT THE ROUTE USES for the one selection it can make, taken from the model's own
-// rendering rather than typed by hand, so the receipt line a claim asserts is the line the run would print.
 fn install_selected_text() -> NonEmptyStr {
   ipmi_boot_expected_device_rendering(selection: install_selection())
 }
 
-// A RECEIPT FOR A WITHHELD BOOT, shaped as the wet entry shapes it: nothing installed, nothing journaled, the
-// binding withdrawn, and the controller's answer kept verbatim.
 fn withheld_boot_receipt(readback: String) -> NetworkInstallRunReceipt {
   NetworkInstallRunReceipt {
     host: install_unit,
@@ -1282,10 +1075,6 @@ fn withheld_boot_receipt(readback: String) -> NetworkInstallRunReceipt {
   }
 }
 
-// THE MAPPING IS TOTAL AND ONLY ONE ARM PROCEEDS. The issued control is the single arm that lets the install
-// go on; each of the ten others withholds. The discriminating red: hand any withheld arm back as
-// InstallBootProceeds and this claim fails — including the arms whose names sound benign, because "the chassis
-// never showed the transition" is exactly a boot that did not happen.
 test fn w_the_issued_control_is_the_only_arm_that_lets_the_install_proceed() -> Bool {
   let selected = install_selected_text()
   let arms: List<OobBootHandoffOutcome> = [
@@ -1317,8 +1106,6 @@ test fn w_the_issued_control_is_the_only_arm_that_lets_the_install_proceed() -> 
   }
 }
 
-// ONE ARM, ONE ANSWER, as a named function so the quantified claim above reads as a statement about arms
-// rather than about lambda syntax.
 fn arm_withholds(arm: OobBootHandoffOutcome) -> Bool {
   match network_install_boot_verdict(outcome: arm) {
     InstallBootWithheld { reason: _, readback: _ } => true
@@ -1326,11 +1113,6 @@ fn arm_withholds(arm: OobBootHandoffOutcome) -> Bool {
   }
 }
 
-// A READ-BACK THE ROUTE WOULD NOT CONFIRM WITHHOLDS THE INSTALL, AND ITS WORDS SURVIVE VERBATIM. All three
-// committed renderings are real `bootparam get 5` outputs whose bytes the model can read: one says Boot Flag
-// Invalid, one is valid but names no boot device, one is a valid EFI CD/DVD one-shot — which is the device-not-
-// pxe case, the one that would install from the wrong medium if the install went ahead on it. Each fails the
-// route's OWN verdict against the pxe selection, and each withholds the install through the mapping.
 fn case_withholds(readback: String, sel: IpmiBootSelection) -> Bool {
   match boot_readback_verdict(readback: readback, selection: sel) {
     BootReadbackConfirmed => false
@@ -1354,10 +1136,6 @@ test fn w_a_read_back_the_route_would_not_confirm_withholds_the_install() -> Boo
   all(cases, readback => case_withholds(readback: readback, sel: sel))
 }
 
-// THE POSITIVE CONTROL IS THE ROUTE'S OWN CONFIRMATION, NOT MY SAY-SO: a read-back assembled from the model's
-// four expected renderings for the pxe selection is one the route CONFIRMS, and that is the run whose install
-// proceeds. The red: assemble it with the persistence rendering swapped for the persistent one, so the route
-// says NotOneShot, and the proceed branch must not be reachable.
 test fn w_the_install_proceeds_only_on_a_read_back_the_route_confirms() -> Bool {
   let sel = install_selection()
   let confirmed = concat("Boot parameter version: 1\nBoot parameter 5 is valid/unlocked\n Boot Flags :\n   - ", ipmi_boot_expected_flag_rendering(selection: sel) as String, "\n   - ", ipmi_boot_expected_persistence_rendering(selection: sel) as String, "\n   - ", ipmi_boot_expected_mode_rendering(selection: sel) as String, "\n   - Boot Device Selector : ", ipmi_boot_expected_device_rendering(selection: sel) as String, "\n")
@@ -1374,9 +1152,6 @@ test fn w_the_install_proceeds_only_on_a_read_back_the_route_confirms() -> Bool 
   }
 }
 
-// A WITHHELD BOOT STILL LEAVES A RECEIPT, and it says three things no operator wants to reconstruct from logs:
-// nothing was booted, nothing was journaled, and what the controller actually answered. The count is pinned so a
-// dropped field shows up as a failed claim rather than a silently thinner artifact.
 test fn w_a_withheld_boot_still_writes_a_receipt_carrying_the_controllers_words() -> Bool {
   let words = ipmitool_bootparam5_valid_after_bootdev_none
   let receipt = withheld_boot_receipt(readback: words)
@@ -1387,18 +1162,6 @@ test fn w_a_withheld_boot_still_writes_a_receipt_carrying_the_controllers_words(
     all(lines, line => !starts_with(s: line, prefix: "boot_readback=") || line == concat("boot_readback=", words))
 }
 
-// ───────────────── THE DERIVED REQUEST, AND WHY AN INSTALLED HOST IS SAFE TWICE OVER ─────────────────
-//
-// These two claims are the half that moved here from test.claim.fleet.site_pxe_edge_converge_witness when the
-// standing install-request list was deleted (2026-11-11, ruling msg_40c346af): PXE 0's witness now witnesses
-// that the STANDING converge serves nothing, and what it used to witness about the production request — that it
-// binds bobo's measured NIC exactly once — is witnessed here, against the request this module derives.
-
-// THE REQUEST THIS MODULE DERIVES FOR BOBO BINDS HIS MEASURED NIC EXACTLY ONCE, nothing withheld and no gate
-// cause: the arm64 chain, the disk serial and model the 2026-10-29 capture reported, decided inside the window
-// that reading carries. RED: drop bobo's NIC row and the list is empty (0 bindings); break the serial, and the
-// admission withholds instead of binding (the withheld count is non-zero) — which is the same refusal the disk
-// claims above pin from the other side.
 test fn w_bobo_s_derived_request_binds_his_nic_exactly_once() -> Bool {
   let admissions = map(
     network_install_requests_for(host: operator_host_srv15),
@@ -1409,23 +1172,11 @@ test fn w_bobo_s_derived_request_binds_his_nic_exactly_once() -> Bool {
     length(site_pxe_edge_request_bindings(admissions: admissions)) == 1
 }
 
-// AN INSTALLED HOST IS PROTECTED TWICE, AND THE SECOND PROTECTION IS THE ONE THAT MATTERS. Butch has no
-// install-client binding, so there is nothing at the edge to stage for him and the workflow cannot even name a
-// file — that is protection one, and it is a row, which means it is a thing someone could add by accident. So
-// it is not the protection anyone relies on: even with a binding staged and a disk admitted, a POSITIVE
-// observation that the machine is running an OS refuses the dispatch. Both halves are asserted here, and the
-// second is the reason a mistyped row does not cost a machine its disk.
 test fn w_an_installed_host_is_protected_by_more_than_an_absent_row() -> Bool {
   match network_install_client_for(host: operator_host_srv14) {
     Absent =>
       length(network_install_requests_for(host: operator_host_srv14)) == 0 &&
         match network_install_client_for(host: install_unit) {
-          // THE ARM THAT MUST HOLD IS THE PRESENT ONE, and the file's own docstring says so: srv15's binding is
-          // committed, its request is staged, its disk is admitted — and the dispatch still refuses on a
-          // positive installed-OS observation. The old body asserted this against an ABSENT row, which is the
-          // protection the claim exists to deny (and which the committed ledger has not said since
-          // network_install_client_bindings gained srv15's row): an absent row is a thing someone can add or
-          // remove by accident, so it cannot be the reason a machine keeps its disk.
           Present { value: _ } =>
             length(network_install_requests_for(host: install_unit)) == 1 && match dispatch_with_os(
               os_observation: InstalledOsObserved {
@@ -1441,15 +1192,6 @@ test fn w_an_installed_host_is_protected_by_more_than_an_absent_row() -> Bool {
   }
 }
 
-// THE FRU RECEIPT RESOLVES TO srv15's CATALOG ROW, AND IT IS AN EXPECTED STRING, NOT A READ.
-// Before this change the receipt's product was written from srv15_baseboard.catalog.model -- a
-// BoardAuthorityRef, a structured declaration reference, put into a NonEmptyStr position. That is the class
-// the declared-type wall (PR #16699) refuses, the third instance left on main after PR #16717 cleared five
-// and this change cleared two, and it closed all 34 claims of this entry. The row's label is the honest
-// value while srv15 has no FRU capture of its own; this claim pins both halves: the product equals the label
-// OF srv15's catalog row (not another board's), and reading it back is not presented as a capture -- the
-// string is licensed by the catalog, and an FRU read of srv15 would be a different fact needing its own
-// artifact.
 test fn the_fixture_fru_product_resolves_to_srv15s_catalog_row() -> Bool {
   match srv15_observed_identity.board {
     BoardFruRead { fru: fru } => fru.product == srv15_baseboard.catalog.model_label

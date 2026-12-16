@@ -1,0 +1,20 @@
+module gunbc.planning.piece.ci_front_end_inputs
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece.ci_reference_target_parse { ci_reference_target_parse }
+
+data ci_front_end_inputs: Piece = Piece {
+  id: pid(s: "ci-front-end-inputs"),
+  name: "Reference check reads its walk and verdict inputs through one shared view",
+  produces: [
+    creates(module_path: "test.claim.shared_input_view"),
+    creates(module_path: "test.claim.shared_input_view_route_control"),
+    creates(module_path: "test.claim.live_context_overlay_identity"),
+  ],
+  needs: [ci_reference_target_parse.id],
+  checks: [
+    owed_tests(module_path: "test.claim.shared_input_view"),
+    owed_tests(module_path: "test.claim.shared_input_view_route_control"),
+    owed_tests(module_path: "test.claim.live_context_overlay_identity"),
+  ],
+}

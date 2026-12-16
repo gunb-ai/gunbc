@@ -20,25 +20,6 @@ import extdeps.filesystem.filesystem_io {
   filesystem_create_new,
 }
 
-// THE FILE TRANSPORT OF THE MODELED CHUNK PLANE.
-//
-// std.fabric_blob is the interface of the blob plane; the placement policy
-// (gunbc.fabric.fabric_blob_placement) says WHERE a chunk of a given address lives -- the workspace
-// plane's key is fabric_workspace_chunk_key, "chunks/" + the address's own spelling. This module is
-// the file realization of exactly that policy, the sibling of gunbc.fabric.fabric_blob_r2 for the
-// file-backed root the wet instruments use: it adds no name of its own (the key is the policy's, and
-// an address whose spelling is not a 64-digit lower-hex SHA-256 mints no path), and it reads nothing
-// through a name it cannot re-verify. A get that fetches bytes digests THE CAPTURED CONTENT -- the
-// exact bytes it would return -- with the plane's own digest family, and refuses when those bytes do
-// not answer to the address the caller asked for; the digest and the byte count are never taken from
-// a second observation of the pathname, so the returned bytes are always the verified bytes -- the
-// same discipline fabric_storage_object_from_read holds for the object plane. A put digests its
-// supplied content BEFORE any create-new, so a refused put publishes nothing and the canonical name
-// stays free for a correct retry; the writer's honesty is enforced rather than trusted. This is
-// completion of ONE modeled route (interface + placement + transport), not a
-// second one: the R2 transport and this transport answer the same std.fabric_blob outcomes over the
-// same addresses and keys.
-
 type FabricBlobFilePutVerdict
   = FabricBlobFileStored { address: FabricBlobAddress, path: NonEmptyStr }
   | FabricBlobFilePutRefused { address: FabricBlobAddress, cause: NonEmptyStr }
@@ -48,8 +29,6 @@ type FabricBlobFileAnswer
   | FabricBlobFileMissing { address: FabricBlobAddress }
   | FabricBlobFileFault { address: FabricBlobAddress, cause: NonEmptyStr }
 
-// THE ADDRESS IS THE WHOLE NAME. The spelling is validated through the digest family's own admission
-// before it composes a path, so no caller can steer a chunk name at another area of the root.
 fn fabric_chunk_file_admissible(address: FabricBlobAddress) -> Bool {
   match sha256_hex_digest(hex: fabric_blob_object_name(address: address) as String) {
     Present { value: _ } => true
@@ -61,7 +40,6 @@ fn fabric_chunk_file_path(root: NonEmptyStr, address: FabricBlobAddress) -> Stri
   join([root as String, "/", fabric_workspace_chunk_key(address: address) as String], "")
 }
 
-// THE DIGEST OF A FILE THE PLANE WROTE, off the same transport std.fabric_blob's mint uses.
 fn fabric_chunk_file_digest(path: String) -> String? {
   let observed = crypto.Sha256Sum.File(path: path)
   if observed.success == false {
@@ -85,10 +63,6 @@ fn fabric_chunk_hex_eq(a: String, b: String) -> Bool {
   }
 }
 
-// PUTTING A CHUNK. The address must be the staged reading's own (the caller proves it holds the
-// bytes it claims to place), the reading must fit the workspace plane's bound, and the bytes that
-// LAND must digest back to the address -- a put cannot plant bytes under a false name. An occupied
-// chunk name holding THESE bytes is already stored (idempotent); one holding OTHER bytes is refused.
 fn fabric_blob_file_put(root: NonEmptyStr, address: FabricBlobAddress, reading: FabricBlobReading, content: NonEmptyStr) -> FabricBlobFilePutVerdict {
   if !fabric_chunk_file_admissible(address: address) {
     FabricBlobFilePutRefused { address: address, cause: "the address spelling is not a 64-digit lower-hex SHA-256; no chunk name is minted from it" }
@@ -97,18 +71,8 @@ fn fabric_blob_file_put(root: NonEmptyStr, address: FabricBlobAddress, reading: 
   } else if !fabric_blob_fits(size: fabric_blob_reading_size(reading: reading), bound: fabric_workspace_object_bound()) {
     FabricBlobFilePutRefused { address: address, cause: "the reading exceeds the workspace chunk bound" }
   } else if !fabric_chunk_hex_eq(a: sha256_hex_of_text(text: content as String), b: fabric_blob_object_name(address: address) as String) {
-    // VERIFY BEFORE PUBLISHING. The content argument is what will LAND under the canonical name, so
-    // ITS OWN digest -- computed over exactly these supplied bytes, not over any path -- is checked
-    // against the address BEFORE a create-new runs. A refused put therefore publishes nothing: the
-    // canonical name stays free and a correct retry can still store its chunk.
     FabricBlobFilePutRefused { address: address, cause: "the supplied content does not digest to the address it would be published under; nothing is published" }
   } else {
-    // THE AREA BOOTSTRAPS ITSELF. In production the chunks' area is the R2 bucket's prefix, which
-    // needs no directory; over a file-backed root the area is the placement policy's own prefix
-    // beneath that root. No deployed instance declares it as a managed directory (the chunks do not
-    // live on any host's disk), so the transport makes the area before its create-new -- the same
-    // rows a fixture walks with `Mkdir.Parents`, derived from fabric_workspace_chunk_prefix itself,
-    // never a second name for the same plane.
     let dir = join([root as String, "/", fabric_workspace_chunk_prefix as String], "") as NonEmptyStr
     if !shell.Mkdir.Parents(path: dir).success {
       FabricBlobFilePutRefused { address: address, cause: "the chunks' area could not be made beneath the store's root" }
@@ -146,8 +110,6 @@ fn fabric_blob_file_put(root: NonEmptyStr, address: FabricBlobAddress, reading: 
   }
 }
 
-// READING A CHUNK BY ADDRESS. Absence, unreadability and content that does not answer to the address
-// are three separate answers; none of them is ever delivered as content.
 fn fabric_blob_file_get(root: NonEmptyStr, address: FabricBlobAddress) -> FabricBlobFileAnswer {
   if !fabric_chunk_file_admissible(address: address) {
     FabricBlobFileFault { address: address, cause: "the address spelling is not a 64-digit lower-hex SHA-256; nothing is asked of the plane" }
@@ -162,10 +124,6 @@ fn fabric_blob_file_get(root: NonEmptyStr, address: FabricBlobAddress) -> Fabric
       FilesystemExactPathKindUnrecognized { path: _, observed: o, error: _ } =>
         FabricBlobFileFault { address: address, cause: concat("chunk read failure kind unrecognized: ", o) as NonEmptyStr }
       FilesystemExactPathRead { path: _, content: c } =>
-        // VERIFY WHAT WAS CAPTURED, NOT WHAT THE NAME POINTS AT NOW. The digest and the byte count
-        // are computed over the exact content this read captured -- the bytes that would be
-        // returned -- so a name whose bytes do not answer to its address is a fault, and the
-        // captured bytes are never delivered under a digest taken from some other observation.
         if !fabric_chunk_hex_eq(a: sha256_hex_of_text(text: c), b: fabric_blob_object_name(address: address) as String) {
           FabricBlobFileFault { address: address, cause: "the bytes captured under this name do not digest to the address the name carries; they are not delivered" }
         } else {

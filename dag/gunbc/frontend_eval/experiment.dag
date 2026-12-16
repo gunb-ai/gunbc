@@ -7,13 +7,6 @@ import extdeps.zhipu.glm_5_3_flash { GlmReasoningEffort, GlmEffortLow, GlmEffort
 import gunbc.frontend_eval.attempt_arm { EvalArm, LowEffortBare, MaxEffortBare, LowEffortTools, LowEffortToolsCard, eval_arm_key }
 import gunbc.frontend_eval.serving_identity { RealizedServing }
 
-// ONE COHORT, FOUR TREATMENTS. Everything the arms SHARE -- which model, which snapshot, which
-// compiler judged, which driver bytes ran the loop, which task set, which prompt template, the
-// decode configuration -- is one cohort identity; what an arm VARIES -- reasoning effort, tools,
-// card -- is its treatment. A table may fold rows from one cohort only, and each arm's treatment
-// must be the treatment its name promises: an arm called LowEffortTools whose manifest carries
-// ToolsAbsent is a label contradicting its facts, and the admission below refuses it rather than
-// rendering a green table over it (side-chat review, 2026-09-14).
 type CardIdentity
   = CardAbsent
   | CardPresent { sha256: NonEmptyStr }
@@ -36,9 +29,6 @@ type EvalCohort {
   max_tokens: TokenCount
 }
 
-// THE EFFORT IS THE GLM AUTHORITY'S OWN VALUE, never a string: on this model an unrecognised
-// effort resolves to max silently, so a free-text field would make the most expensive typo the
-// one nothing could see. The wire value is DERIVED from it where a driver needs it.
 type EvalTreatment {
   arm: EvalArm
   effort: GlmReasoningEffort
@@ -74,7 +64,6 @@ fn effort_is(e: GlmReasoningEffort, expected: GlmReasoningEffort) -> Bool {
   glm_5_3_flash_reasoning_effort_wire(effort: e) == glm_5_3_flash_reasoning_effort_wire(effort: expected)
 }
 
-// THE FOUR ADMITTED TREATMENTS, as laws over the manifest rather than as names.
 fn treatment_matches_arm(t: EvalTreatment) -> Bool {
   match t.arm {
     LowEffortBare => effort_is(e: t.effort, expected: GlmEffortLow) && tools_present(t: t.tools) == false && card_present(c: t.card) == false
@@ -94,8 +83,6 @@ fn tools_eq(a: ToolSurfaceIdentity, b: ToolSurfaceIdentity) -> Bool {
   }
 }
 
-// THE CARD ARM MUST CARRY THE SAME TOOLS AS THE TOOLS ARM, or the decisive comparison (tools vs
-// tools plus card) varies two things at once.
 fn card_arm_shares_tools(experiments: List<EvalExperiment>) -> Bool {
   let tools_arm = experiments |> filter(e => eval_arm_key(arm: e.treatment.arm) == eval_arm_key(arm: LowEffortTools))
   let card_arm = experiments |> filter(e => eval_arm_key(arm: e.treatment.arm) == eval_arm_key(arm: LowEffortToolsCard))

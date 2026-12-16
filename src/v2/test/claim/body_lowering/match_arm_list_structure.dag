@@ -14,26 +14,6 @@ import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, fold_
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE ARM LIST IS LOWERED WHOLE, IN SOURCE ORDER, WITH EACH PATTERN ON ITS OWN BODY.
-//
-// THE SUBJECT IS ONE PRODUCER BOUNDARY: v2.compiler.body_lowering_fold body_lower_match_arms_optional
-// over a match's parse capture. Its input is supplied -- a four-arm source is tokenized and parsed
-// (no normalize runs), the match capture is found, and the producer is called on it directly.
-//
-// WHY THIS IS NOT THE CONSERVATION CONTROL AGAIN. v2.test.claim.namespace_xl0.reference_conservation
-// the_third_match_arm_is_conserved_holds and v2.test.claim.body_lowering.single_arm_match
-// three_arm_match_keeps_every_arm_holds assert that every authored atom reaches the tree. That stays
-// green under a producer that reorders arms or cross-wires a body onto the wrong pattern, because
-// every atom is still present. These claims read the lowered arm list itself: its exact length, the
-// pattern of each arm in source order, and the body each pattern is wired to. The four patterns and
-// four bodies are all distinct spellings, so a swap of two arms and a swap of two bodies each change
-// an observed pair.
-//
-// THE MALFORMED LATER ARM. The same parse is supplied again with its THIRD arm capture replaced by an
-// atom that is not an arm. A reader that stops at the first element it cannot read and returns the
-// arms before it would answer a two-arm list and Accept; the producer must refuse instead. The first
-// arm being well-formed is what makes this the LATER-element case.
-
 data mals_source: String = "module m\n\ntype MalsT = MalsA | MalsB | MalsC | MalsD\n\nfn mals_probe(t: MalsT, mals_wa: Int, mals_wb: Int, mals_wc: Int, mals_wd: Int) -> Int {\n  match t {\n    MalsA => mals_wa\n    MalsB => mals_wb\n    MalsC => mals_wc\n    MalsD => mals_wd\n  }\n}\n"
 
 fn mals_parsed(source: String) -> Optional<Node> {
@@ -48,7 +28,6 @@ fn mals_parsed(source: String) -> Optional<Node> {
   }
 }
 
-// Every node emitted by `production`, in pre-order (source order for this grammar).
 fn mals_emitted(root: Node, production: Symbol) -> FreeMonoid<Node> {
   let own = match parse_production_emitted_identity_optional(node: root) {
     Present { value: e } => if e == production { Cons { head: root, tail: Empty } } else { Empty }
@@ -64,7 +43,6 @@ fn mals_first_emitted(root: Node, production: Symbol) -> Optional<Node> {
   }
 }
 
-// The lowered arm list the producer answers for the first match in `tree`.
 type MalsArms
   = MalsArmsRefused
   | MalsArmsAbsent
@@ -86,8 +64,6 @@ fn mals_arms_of(tree: Node) -> MalsArms {
   }
 }
 
-// The first atom spelling in a subtree, in pre-order: a lowered pattern or body is an atom or a
-// reference wrapper around one.
 fn mals_first_atom(n: Node) -> Optional<Symbol> {
   match node_atom_identity_optional(node: n) {
     Present { value: s } => optional_present(value: s)
@@ -110,7 +86,6 @@ fn mals_core_child(n: Node, marker: CoreEdgeLabel) -> Optional<Node> {
   })
 }
 
-// One arm read as (pattern spelling, body spelling); Absent if either side has no atom.
 type MalsPair { pattern: Symbol, body: Symbol }
 
 fn mals_pair(arm: Node) -> Optional<MalsPair> {
@@ -139,7 +114,6 @@ fn mals_pair_is(arm: Node, pattern: Symbol, body: Symbol) -> Bool {
   }
 }
 
-// The well-formed specimen, lowered once and shared by the claims below.
 fn mals_lowered() -> MalsArms {
   match mals_parsed(source: mals_source) {
     Absent => MalsArmsAbsent
@@ -147,7 +121,6 @@ fn mals_lowered() -> MalsArms {
   }
 }
 
-// THE SUPPLIED MALFORMED CAPTURE: the parse with its third arm capture replaced by a bare atom.
 fn mals_replace(n: Node, target: Node, replacement: Node) -> Node {
   if node_same_occurrence(a: n, b: target) {
     replacement

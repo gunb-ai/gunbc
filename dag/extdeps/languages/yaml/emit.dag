@@ -26,22 +26,11 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// THE WRITER FOR THE SUBSET extdeps.languages.yaml.ingest READS. Its contract is the reader's,
-// turned around: for every value it emits, ingest_yaml_source(emitted) == IngestedYaml(value), and
-// a value it cannot write with that meaning is refused with the path to it, never written as
-// something else. Which strings go plain is decided by the reader's own predicates
-// (yaml_string_reads_back_plain, yaml_string_reads_back_as_plain_key), so the two cannot disagree
-// about what plain text means.
-
 type YamlEmitResult
   = EmittedYaml { text: String }
   | YamlEmitRefused { path: String, reason: String }
 
 data yaml_protocol: LayoutProtocol = LayoutProtocol { indent_unit: "  " }
-
-// ---------------------------------------------------------------------------------------------
-// WHAT CAN BE WRITTEN
-// ---------------------------------------------------------------------------------------------
 
 fn yaml_path_key(path: String, key: String) -> String {
   if path == "" { key } else { join([path, ".", key], "") }
@@ -59,11 +48,6 @@ fn yaml_lexeme_reads_back(v: YamlValue) -> Bool {
   }
 }
 
-// WHETHER A MULTI-LINE STRING CAN BE WRITTEN AS A LITERAL BLOCK THE READER TAKES BACK UNCHANGED.
-// The literal detects its indentation from its first non-empty line, so that line may not begin
-// with a space; the reader refuses a line that ends in whitespace or whose leading whitespace holds
-// a tab; and a string of line breaks alone has no content line to carry them. Every other string
-// is written double-quoted with its line breaks escaped, which the reader also takes back unchanged.
 fn yaml_literal_block_holds(s: String) -> Bool {
   let first = fold(split(s: s, delimiter: "\n"), init: "", f: (acc, l) => if acc == "" { l } else { acc })
   if (replace(s, "\n", "") == "") || string_contains(s: s, pattern: "\t") || starts_with(s: first, prefix: " ") {
@@ -119,16 +103,10 @@ fn yaml_emit_check_entries(entries: List<YamlKeyValue>, index: Int, path: String
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// SCALARS
-// ---------------------------------------------------------------------------------------------
-
 fn yaml_double_quoted_text(s: String) -> String {
   concat(concat("\"", replace(replace(replace(s, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n")), "\"")
 }
 
-// A single-line string as a value in block context: plain when the reader reads it back plain,
-// `''` when empty, double-quoted otherwise.
 fn emit_inline_scalar_text(s: String) -> String {
   if s == "" {
     "''"
@@ -143,7 +121,6 @@ fn emit_key_text(k: String) -> String {
   if yaml_string_reads_back_as_plain_key(k: k) { k } else { yaml_double_quoted_text(s: k) }
 }
 
-// In a flow sequence a plain entry may not contain a flow indicator either (section 7.3.3).
 fn emit_flow_scalar_text(s: String) -> String {
   if (s != "") && yaml_string_reads_back_plain(s: s) && !string_contains(s: s, pattern: ",") && !string_contains(s: s, pattern: "[") && !string_contains(s: s, pattern: "]") && !string_contains(s: s, pattern: "{") && !string_contains(s: s, pattern: "}") {
     s
@@ -192,17 +169,10 @@ fn emit_flow_sequence(elements: List<YamlValue>) -> String {
   join(["[", join(map(elements, e => emit_flow_entry(v: e)), ", "), "]"], "")
 }
 
-// ---------------------------------------------------------------------------------------------
-// BLOCKS
-// ---------------------------------------------------------------------------------------------
-
 fn nested_body_doc(body: Doc) -> Doc {
   doc_nest(levels: 1, body: doc_concat(parts: [DocLine, body]))
 }
 
-// A LITERAL BLOCK SCALAR CARRIES ITS FINAL LINE BREAKS IN ITS CHOMPING INDICATOR (section 8.1.1.2):
-// `|-` for none, `|` for exactly one, `|+` for more. The body is every line of the string before
-// the chomped breaks, empty lines included; an empty line renders as a bare newline.
 fn multiline_block_doc(prefix: String, s: String) -> Doc {
   let header = if ends_with(s: s, suffix: "\n\n") { "|+" } else if ends_with(s: s, suffix: "\n") { "|" } else { "|-" }
   let body = if ends_with(s: s, suffix: "\n") { substring(s: s, start: 0, end: s.length() - 1) } else { s }
@@ -214,8 +184,6 @@ fn multiline_block_doc(prefix: String, s: String) -> Doc {
   ])
 }
 
-// A string in block context after `prefix`: a literal block when the reader takes it back from
-// one, otherwise one line (plain, `''` or double-quoted).
 fn string_doc(prefix: String, s: String) -> Doc {
   if string_contains(s: s, pattern: "\n") && yaml_literal_block_holds(s: s) {
     multiline_block_doc(prefix: prefix, s: s)
@@ -278,12 +246,6 @@ fn block_sequence_doc(elements: List<YamlValue>) -> Doc {
   doc_concat(parts: map(elements, e => block_sequence_element_doc(e: e)))
 }
 
-// ---------------------------------------------------------------------------------------------
-// DOCUMENT
-// ---------------------------------------------------------------------------------------------
-
-// The reader takes a document whose root is a non-empty block mapping or block sequence, so that
-// is what the writer writes.
 fn yaml_root_doc_refusal(v: YamlValue) -> String {
   match v {
     YamlMapping { entries: ents } => if (ents |> count) == 0 { "an empty mapping has no block form, and a document root must be a block collection" } else { "" }

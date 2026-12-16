@@ -3,10 +3,6 @@ module gunbc.roadmap.roadmap_goal_audit_role
 import std.types { String, Bool, List }
 import gunbc.roadmap.roadmap_review_role { CriterionReviewEvidence, review_reconcile, review_all_approved, ReviewReconciliation }
 
-// THE GOAL AUDIT REUSES THE REVIEW'S VERDICT CARRIER AND RECONCILIATION -- same JSON shape, same
-// decoder, same standing fold over a one-element roster -- because a verdict about a head is one
-// concept whatever role wrote it (gunbc.design_argument::minimize_redundancy). What differs is the question and the evidence
-// (gunbc.harness.harness_goal_audit_guidance), the brief below, and where the file lives.
 data goal_audit_criterion_key: String = "goal-audit"
 
 fn goal_audit_reconcile(evidence: List<CriterionReviewEvidence>) -> ReviewReconciliation {
@@ -17,11 +13,6 @@ fn goal_audit_approved(evidence: List<CriterionReviewEvidence>) -> Bool {
   review_all_approved(evidence: evidence)
 }
 
-// THE BRIEF CARRIES THE NODE'S PURPOSE, NEVER THE WORKER'S INSTRUCTIONS. Headline and boundary are the
-// approved goal; displaced cost is why it exists; handback is what the node itself said should stop
-// the work; the acceptance command and the belt's verification detail are the evidence the goal was
-// measured by; the review reconciliation is what the design reviewers concluded. The worker's
-// first_slice is deliberately absent, so the audit cannot inherit a narrowing the brief introduced.
 fn goal_audit_brief(
   node_id: String,
   headline: String,

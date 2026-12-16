@@ -20,21 +20,6 @@ import gunbc.gpu_market.availability {
   gpu_availability_rows_named,
 }
 
-// A DATED OBSERVATION OF ONE MARKETPLACE LISTING OF GPU HARDWARE, AND WHAT IT CAN BE JOINED TO. The listing
-// is a receipt this repository makes about a marketplace, so it lives here in the observing layer, never
-// in an extdeps row: a price is not a property of NVIDIA's product.
-//
-// WHAT WAS SOLD IS PART OF THE FACT. A complete laptop, the laptop's mainboard, a removable module and a
-// converted PCIe board can all carry one GPU and have different host costs, deployment work, resale value
-// and failure modes, so the acquisition form is a field and listings are never pooled across it.
-// SOLD AND ACTIVE ARE DIFFERENT EVIDENCE. A sold listing is a price someone paid; an active listing is a
-// price someone asks. Price ranges are taken over sold listings only.
-//
-// WHERE THE DATA COMES FROM. extdeps.ebay.browse models eBay's Browse API, which returns ACTIVE listings:
-// gpu_listing_from_browse maps one of its item summaries to an observation. Sold prices come from eBay's
-// Marketplace Insights API, which is restricted and which this repository does not model, or from the
-// operator's own export; eBay's search pages refuse this repository's scripted reads (HTTP 403,
-// 2026-10-28). So no sold observation is authored here: gpu_listing_sold_data_frontier names what lands one.
 type ListingKind = SoldListing { sold_on: Iso8601CivilDate } | ActiveListing
 
 type ListingAcquisitionForm
@@ -49,8 +34,6 @@ type ListingAcquisitionForm
 
 type ListingCondition = ListingNew | ListingUsed | ListingRefurbished | ListingForParts
 
-// WHICH HARDWARE THE LISTING IS OF, as the observer identified it. A listing whose title the observer could
-// not tie to a catalogue board or a named market product is ListingUnidentified, and is never joined.
 type ListingHardware
   = ListedCatalogBoard { board: GpuBoardAdmission }
   | ListedMarketProduct { name: NonEmptyStr }
@@ -72,9 +55,6 @@ type GpuListingObservation {
   location: String?
 }
 
-// ── FROM AN eBay BROWSE ITEM ──────────────────────────────────────────────────────────────────────
-
-// "127.63" as micros: digits, an optional point, at most six fraction digits. Anything else is unread.
 fn listing_decimal_micros(text: String) -> MoneyAmountMicro? {
   let parts: List<String> = text.split(delimiter: ".")
   let whole: String = match parts { Cons { head: w, tail: _ } => w  _ => "" }
@@ -95,9 +75,6 @@ fn listing_zeros(n: Int) -> String {
   if n <= 0 { "" } else { concat("0", listing_zeros(n: n - 1)) }
 }
 
-// eBay's condition ids for the four conditions this module distinguishes (eBay "Item condition ID and
-// name values": 1000 New, 2500 Seller refurbished, 3000 Used, 7000 For parts or not working). Any other id
-// is not read as one of them.
 fn listing_condition_of_ebay_id(id: String) -> ListingCondition? {
   if id == "1000" { Present { value: ListingNew } }
   else if id == "2500" { Present { value: ListingRefurbished } }
@@ -110,9 +87,6 @@ type BrowseListingRead
   = BrowseListingObserved { observation: GpuListingObservation }
   | BrowseListingUnread { field: NonEmptyStr }
 
-// One Browse search hit as an ACTIVE listing observation. The observer supplies what Browse cannot: the
-// date of the read, the hardware the title is of, and what form was offered. Shipping is read only from
-// a single fixed-cost option; several options, or a calculated one, leave it Absent rather than picked.
 fn gpu_listing_from_browse(item: BrowseItemSummary, observed_on: Iso8601CivilDate, marketplace: MarketplaceEnum, hardware: ListingHardware, acquisition: ListingAcquisitionForm) -> BrowseListingRead {
   match item.price {
     Absent => BrowseListingUnread { field: "price" }
@@ -160,26 +134,17 @@ fn listing_single_fixed_shipping(item: BrowseItemSummary) -> MoneyAmountMicro? {
   }
 }
 
-// ── THE JOIN ──────────────────────────────────────────────────────────────────────────────────────
-
-// Why a listing is not joined, or what a joined listing contradicts.
 type GpuListingRefusal
   = ListingHardwareUnidentified
   | ListingQuantityZero
   | ListingFormContradictsBoard { acquisition: ListingAcquisitionForm }
 
-// A joined listing may still contradict an availability READING: a bare board listed for a product whose
-// reading is cloud-only. That is not refused (a physical board on the market is exactly the evidence that
-// would retire the reading) but carried, so the price is never read without it.
 type GpuListingNote = ListingAgainstAvailabilityReading { availability: GpuAvailability }
 
 type GpuListingJoin
   = GpuListingJoined { observation: GpuListingObservation, identity_name: NonEmptyStr, unit_landed: MoneyAmountMicro?, role: GpuMarketRole?, notes: List<GpuListingNote> }
   | GpuListingRefused { observation: GpuListingObservation, refusal: GpuListingRefusal }
 
-// Whether a listing's form can be the board's attachment. A PCIe board is sold as a bare board, inside a
-// workstation, or for parts; an MXM module bare or for parts; a soldered GPU only inside a laptop, on its
-// mainboard, or on a conversion board; an SXM module only inside a system or for parts.
 fn listing_form_fits_board(form: ListingAcquisitionForm, board: GpuBoardAdmission) -> Bool {
   match gpu_board_admission_facts(admission: board).attachment {
     PcieAddInBoard { link: _ } => match form { BarePcieBoard => true  CompleteWorkstation => true  PartsOnly => true  _ => false }
@@ -204,7 +169,6 @@ fn listing_bare_form(form: ListingAcquisitionForm) -> Bool {
   match form { BarePcieBoard => true  BareMxmModule => true  BareDgffModule => true  _ => false }
 }
 
-// What one listing costs per unit with shipping, when the listing states its shipping.
 fn listing_unit_landed(o: GpuListingObservation) -> MoneyAmountMicro? {
   match o.shipping {
     Present { value: s } => Present { value: money_amount_micro(count: (money_amount_micro_count(m: o.price) + money_amount_micro_count(m: s)) / o.quantity) }
@@ -235,8 +199,6 @@ fn gpu_listing_join(o: GpuListingObservation) -> GpuListingJoin {
   }
 }
 
-// ── DATED PRICE RANGES ────────────────────────────────────────────────────────────────────────────
-
 type GpuListingWindow { from: Iso8601CivilDate, to: Iso8601CivilDate }
 
 fn listing_day(d: Iso8601CivilDate) -> Int { iso8601_days_from_civil(y: d.year, m: d.month, d: d.day) }
@@ -248,9 +210,6 @@ fn listing_sold_within(o: GpuListingObservation, w: GpuListingWindow) -> Bool {
   }
 }
 
-// One range per (product, acquisition form, condition, currency) over the window's SOLD listings that
-// joined and state their shipping. A listing with a note carries it into its range, so a cloud-only
-// product's bare-board range is never read without the contradiction it records.
 type GpuListingPriceRange {
   identity_name: NonEmptyStr
   acquisition: ListingAcquisitionForm
@@ -318,7 +277,6 @@ fn gpu_listing_price_ranges(observations: List<GpuListingObservation>, window: G
   fold(observations |> map(o => gpu_listing_join(o: o)), init: [], f: (acc, j) => listing_range_add(ranges: acc, j: j, w: window))
 }
 
-// gunbc.design_argument::consumption declared frontier.
 data gpu_listing_sold_data_frontier: DissolutionCondition = unbound_dissolution(
   description: "TRIGGER: a dated sold-listing observation lands from a producer this repository runs: an eBay Marketplace Insights reader (an access grant eBay restricts, then a model beside extdeps.ebay.browse), or a typed import of the operator's own sold-listing export. SUFFICIENT FOR: gpu_listing_price_ranges has real sold rows to range over; until then its executing route is test.claim.gpu_market_listing_witness over supplied observations, and the one real producer, gpu_listing_from_browse, yields only active listings." as NonEmptyStr
 )

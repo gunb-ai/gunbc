@@ -40,37 +40,10 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE DOOR'S CLAIMS, over inline ingests. The ingest a scenario supplies is what the acquirer
-// (v2.compiler.module_acquisition) hands the door: the modules some import, member binding or
-// qualified reference requested and nothing else. The acquirer's own claims discriminate what it
-// reads; these discriminate what the door does with what it was given, at that one interface:
-//   - an acquired closure is emitted as one typed arm per member, in acquisition order;
-//   - a file in the ingest that does not parse refuses the emission, because a module whose text
-//     cannot be read cannot be a member;
-//   - one module identity declared by two files refuses the emission at both files;
-//   - an entry the ingest does not hold was not acquired for it and is refused, never replaced by
-//     some other module;
-//   - a member whose body does not lower is that member's typed arm, kept beside the others;
-//   - a name the ingest does not bind is its member's typed arm, and the closure is never widened
-//     to hold the module that would have bound it.
-// Each scenario's whole emission is a NULLARY PRODUCER, because the front end, resolution and
-// emission of even a two-module corpus cost more than a new witness may spend (the measured reason
-// v2.test.claim.reference_closure and cross_module_reference_resolution share theirs): the real
-// door runs once at preparation and every claim reads the carrier it produced.
-//
-// THE INHABITANCE CLAIM for these supplied ingests is not a claim in this file: the real producer of
-// the ingest is the acquirer reading the repository through the layout, and the door that composes
-// the two on the real files is executed by every subject step of the required gate
-// (gunbc.emitted_subject_build_gate emitted_subject_build_rows), where deleting the acquirer or the
-// door makes the emitted compiler fail to build.
-
 data ce_entry_source: String = "module v2.test.ce_entry\n\nimport std.types { Bool }\n\nfn ce_entry_fn(p: Bool) -> Bool { v2.test.ce_member.ce_member_fn(p: p) }\n"
 
 data ce_member_source: String = "module v2.test.ce_member\n\nimport std.types { Bool }\n\nfn ce_member_fn(p: Bool) -> Bool { p }\n"
 
-// F1/F2: an importer over a module that IS in the closure (import-free, non-generic), and one over a
-// module that is NOT. Both import by name, so import admission must find (or fail to find) the target
-// among the closure's roots.
 data ce_base_source: String = "module v2.test.ce_base\n\ntype CeBase = CeBaseA | CeBaseB\n"
 
 data ce_importer_source: String = "module v2.test.ce_importer\n\nimport v2.test.ce_base { CeBase }\n\nfn ce_importer_fn(p: CeBase) -> CeBase { p }\n"
@@ -81,26 +54,16 @@ data ce_unbound_name_source: String = "module v2.test.ce_unbound_name\n\nimport 
 
 data ce_logic_source: String = "module v2.std.logic\n\ntype Bool = True | False\n"
 
-// Two files declaring ONE module identity with INDEPENDENT declarations: the case most likely to pass
-// silently, since neither file's declarations collide with the other's.
 data ce_duplicate_a_source: String = "module v2.test.ce_duplicate\n\nimport std.types { Bool }\n\nfn ce_duplicate_a(p: Bool) -> Bool { p }\n"
 
 data ce_duplicate_b_source: String = "module v2.test.ce_duplicate\n\nimport std.types { Bool }\n\nfn ce_duplicate_b(p: Bool) -> Bool { p }\n"
 
 data ce_unparseable_source: String = "module v2.test.ce_unparseable\nfn ce_broken( -> Int { x }\n"
 
-// A member whose body does not lower: the entry reaches it, so the refusal is a member's.
 data ce_refusing_entry_source: String = "module v2.test.ce_refusing_entry\n\nfn ce_refusing_entry_fn(p: Bool) -> Bool { v2.test.ce_refusing_member.ce_refusing_fn(p: p) }\n"
 
 data ce_refusing_member_source: String = "module v2.test.ce_refusing_member\n\nfn ce_refusing_fn(p: Bool) -> Bool { if p { p } }\n"
 
-// The let-BINDER variant of the shape: a member whose body binds an else-less `if` with an expression arm
-// to a named binder `x`, and whose tail DEMANDS `x` -- so the function's return owes the binder a value.
-// The tail (`if p { p }` as the whole body) is guarded by `a_closure_member_whose_body_does_not_lower_is_its_own_typed_refusal_holds`
-// (refused at TARGET); this fixture guards the CONSUMER that owes the *binder* a value, the shape the
-// native-census statement_if_lowering lane admits at resolve but the emission route refuses -- at the INFER
-// stage, with `infer_branch_else_less_as_value` (executed, invocation 5a263a14), a different stage from the
-// tail guard because the binder value is consumed at typing while the tail value is consumed at realization.
 data ce_binder_entry_source: String = "module v2.test.ce_binder_entry\n\nfn ce_binder_entry_fn(p: Bool) -> Bool { v2.test.ce_binder_member.ce_binder_fn(p: p) }\n"
 
 data ce_binder_member_source: String = "module v2.test.ce_binder_member\n\nfn ce_binder_fn(p: Bool) -> Bool {\n  let x = if p { p }\n  x\n}\n"
@@ -178,8 +141,6 @@ fn ce_emission_member_body_refuses() -> ClosureEmissionLocated {
   )
 }
 
-// The let-binder variant: entry reaches a member whose body binds an else-less `if` to `x` and demands `x`
-// as its tail, so the return owes the binder a value. Same target/serialize route as the tail guard.
 fn ce_emission_binder_body_refuses() -> ClosureEmissionLocated {
   ce_emit(
     ingest: [
@@ -191,8 +152,6 @@ fn ce_emission_binder_body_refuses() -> ClosureEmissionLocated {
   )
 }
 
-// The entry names a module the ingest does not hold. A hand-built ingest can be short of what its
-// entry needs, though the acquirer's cannot be; the door must say so at the member and not repair it.
 fn ce_emission_unbound_name() -> ClosureEmissionLocated {
   ce_emit(
     ingest: [
@@ -260,14 +219,12 @@ fn ce_arm_is_emitted(m: ClosureMemberEmission) -> Bool {
   }
 }
 
-// How many arms the carrier holds for one module identity. A member owes exactly one.
 fn ce_arm_count(e: ClosureEmission, name: String) -> Int {
   fold_list(xs: e.modules, empty: 0, cons: fn(n, m) {
     if ce_arm_module(m: m) == name { n + 1 } else { n }
   })
 }
 
-// The arm a member's identity carries, if the carrier holds one.
 fn ce_arm_of(e: ClosureEmission, name: String) -> Optional<ClosureMemberEmission> {
   list_find_first(xs: e.modules, predicate: fn(m) { ce_arm_module(m: m) == name })
 }
@@ -297,11 +254,6 @@ fn ce_arm_is_refused(arm: Optional<ClosureMemberEmission>) -> Bool {
   }
 }
 
-// DIRECTION 1. An acquired closure is emitted whole: the members are exactly the ingest's, and every
-// member -- entry, member and v2.std.logic -- has EXACTLY ONE arm, so a duplicated arm or a missing one
-// reds. Whether a member's arm is Emitted or a typed Refused is the emit stages' answer, not the door's
-// (on this tree an ordinary fn can still answer translate_rejected_grounding_not_derived, v2.compiler.infer's
-// grounding frontier), and a refusal is carried as the member's arm rather than stopping the others.
 test fn an_acquired_closure_is_emitted_as_exactly_one_arm_per_member_holds() -> Bool {
   match ce_emission_clean().outcome {
     Rejected { diagnostics: _ } => false
@@ -314,8 +266,6 @@ test fn an_acquired_closure_is_emitted_as_exactly_one_arm_per_member_holds() -> 
   }
 }
 
-// DIRECTION 2. A file in the ingest that does not parse refuses the emission: its declarations are
-// unreadable, so it cannot be a member and nothing it declares can be bound.
 test fn a_file_in_the_closure_that_does_not_parse_refuses_the_emission_holds() -> Bool {
   match ce_emission_unparseable_file().outcome {
     Accepted { value: _, diagnostics: _ } => false
@@ -323,10 +273,6 @@ test fn a_file_in_the_closure_that_does_not_parse_refuses_the_emission_holds() -
   }
 }
 
-// DIRECTION 3. A module identity declared by two files refuses the emission at the wall that sees the
-// whole ingest, even when the two files' declarations are independent, and it LOCATES BOTH FILES
-// because a collision is a two-place fact. The acquirer cannot produce such an ingest (it reads one
-// file per requested name), so this is the door's input contract for a hand-built one.
 test fn two_files_declaring_one_module_refuse_the_emission_at_both_files_holds() -> Bool {
   let located = ce_emission_duplicate_module()
   match located.outcome {
@@ -344,8 +290,6 @@ test fn two_files_declaring_one_module_refuse_the_emission_at_both_files_holds()
   }
 }
 
-// DIRECTION 4. An entry the ingest does not hold was not acquired for it. The refusal is located at
-// the entry's locus and states why; the door never emits some other module in its place.
 test fn an_entry_the_ingest_does_not_hold_is_refused_as_not_acquired_holds() -> Bool {
   match ce_emission_entry_not_acquired().outcome {
     Accepted { value: _, diagnostics: _ } => false
@@ -353,10 +297,6 @@ test fn an_entry_the_ingest_does_not_hold_is_refused_as_not_acquired_holds() -> 
   }
 }
 
-// DIRECTION 5. A member whose body does not lower is THAT MEMBER'S typed arm, at its own cause:
-// resolution and emission answer per member, so one member's refusal neither aborts the others nor
-// disappears into a whole-emission failure. The carrier is accepted, and the refused arm is the
-// refusing module's (v2.compiler.body_lowering_fold body_lower_fn_decl_to_arrow refuses the else-less `if`).
 test fn a_closure_member_whose_body_does_not_lower_is_its_own_typed_refusal_holds() -> Bool {
   match ce_emission_member_body_refuses().outcome {
     Rejected { diagnostics: _ } => false
@@ -367,13 +307,6 @@ test fn a_closure_member_whose_body_does_not_lower_is_its_own_typed_refusal_hold
   }
 }
 
-// The let-BINDER variant of DIRECTION 5. The consumer that owes the NAMED BINDER a value refuses the
-// else-less `if` bound to it, at that member's own arm -- the guard the native-census statement_if_lowering
-// lane cannot exercise (it stops at resolve, where the module admits; the binder's no-value refusal fires
-// at INFER, during emission/typing). Executed reason is ^infer_branch_else_less_as_value (invocation
-// 5a263a14) -- the stage differs from the tail guard above (which refuses at TARGET), because the tail value
-// is consumed at realization while the binder value is consumed at typing. Red if the consumer stops
-// refusing or the reason changes, so it is not a tautology.
 test fn a_closure_member_whose_let_binder_is_an_else_less_if_is_its_own_typed_refusal_holds() -> Bool {
   match ce_emission_binder_body_refuses().outcome {
     Rejected { diagnostics: _ } => false
@@ -414,10 +347,6 @@ fn ce_reasons_agree(a: Optional<Symbol>, b: Optional<Symbol>) -> Bool {
   }
 }
 
-// A consumer that must state ONE located cause (the CLI's failing status) reads the first refusal in
-// acquisition order. It is derived here a second way -- the first refused arm of the carrier -- and the
-// two causes must be the same member's, so a first-refusal that skipped an arm or took the last one
-// reds; and the refusal count is the number of refused arms, at least the refusing member's.
 test fn the_first_refusal_of_a_closure_is_the_first_refused_arms_cause_holds() -> Bool {
   match ce_emission_member_body_refuses().outcome {
     Rejected { diagnostics: _ } => false
@@ -427,9 +356,6 @@ test fn the_first_refusal_of_a_closure_is_the_first_refused_arms_cause_holds() -
   }
 }
 
-// DIRECTION 6. A name the ingest does not bind is its member's typed refusal, and the closure stays
-// exactly what the ingest holds: the door does not go and read the module that would have bound it
-// (a hand-built ingest short of its entry's needs is a defect at the supplier, never widened here).
 test fn a_name_the_ingest_does_not_bind_refuses_its_member_and_never_widens_the_closure_holds() -> Bool {
   match ce_emission_unbound_name().outcome {
     Rejected { diagnostics: _ } => false
@@ -440,9 +366,6 @@ test fn a_name_the_ingest_does_not_bind_refuses_its_member_and_never_widens_the_
   }
 }
 
-// F1 (T4 S2). An importer over a module the closure holds resolves its import against the CLOSURE's
-// roots and is emitted; the import-free base is its own arm. Before the closure-wide context every
-// importer answered resolve_module_not_found whatever it imported.
 test fn an_importer_over_a_module_the_closure_holds_is_emitted_holds() -> Bool {
   match ce_emission_import_present().outcome {
     Rejected { diagnostics: _ } => false
@@ -452,8 +375,6 @@ test fn an_importer_over_a_module_the_closure_holds_is_emitted_holds() -> Bool {
   }
 }
 
-// F2 (control). An import of a module absent from the closure still refuses resolve_module_not_found,
-// at that member: sharing the closure's roots must not widen what an import may bind.
 test fn an_import_of_a_module_absent_from_the_closure_still_refuses_resolve_module_not_found_holds() -> Bool {
   match ce_emission_import_absent().outcome {
     Rejected { diagnostics: _ } => false
@@ -462,8 +383,6 @@ test fn an_import_of_a_module_absent_from_the_closure_still_refuses_resolve_modu
   }
 }
 
-// ONE PARSED ROW AGAINST ONE CARRIER ARM: the same module identity, and exactly one of `emitted` /
-// `refused`, the one the arm is.
 fn ce_row_matches(row: JsonValue, arm: ClosureMemberEmission) -> Bool {
   let emitted = match json_field_string(obj: row, key: "emitted") { FieldRead { value: _ } => true
     _ => false }
@@ -477,7 +396,6 @@ fn ce_row_matches(row: JsonValue, arm: ClosureMemberEmission) -> Bool {
     && (emitted == ce_arm_is_emitted(m: arm))
 }
 
-// Two lists, position by position: equal length and every position agrees.
 fn ce_rows_match(rows: FreeMonoid<JsonValue>, arms: FreeMonoid<ClosureMemberEmission>) -> Bool {
   match rows {
     Empty => match arms { Empty => true
@@ -502,10 +420,6 @@ fn ce_names_match(names: FreeMonoid<String>, members: FreeMonoid<QualifiedName>)
   }
 }
 
-// THE CODEC ROUND TRIP AT IDENTITY GRAIN: the rendering parses back through the codec's other
-// direction, the entry and the ORDERED member identities come back equal, and row by row the modules
-// come back as the same identities, each with exactly one of emitted/refused matching its arm. A
-// serializer that repeated one name, dropped an arm, or swapped emitted for refused reds here.
 fn ce_round_trip_holds(e: ClosureEmission, spans: SpanIndex) -> Bool {
   match parse_json_document(s: closure_emission_json(emission: e, spans: spans)) {
     JsonDocumentUnreadable { gap: _ } => false
@@ -533,7 +447,6 @@ test fn the_emission_renders_through_its_codec_and_reads_back_the_same_identitie
   }
 }
 
-// The parsed row the rendering holds for one module identity, if any.
 fn ce_row_of(located: ClosureEmissionLocated, name: String) -> Optional<JsonValue> {
   match located.outcome {
     Rejected { diagnostics: _ } => Absent
@@ -569,9 +482,6 @@ fn ce_field_int_present(obj: JsonValue, key: String) -> Bool {
   }
 }
 
-// RED (emit per-module diagnostic). A member refused on an unbound name renders, beside the unchanged
-// `refused` reason, a `diagnostic` carrying the reason, the SPELLING the author wrote, and the authored
-// file and byte range -- as fields, so a population of refusals groups by spelling without parsing a sentence.
 test fn a_refused_row_carries_the_unbound_spelling_and_its_authored_position_holds() -> Bool {
   match ce_row_of(located: ce_emission_unbound_symbol(), name: "v2.test.ce_unbound_name") {
     Absent => false
@@ -589,7 +499,6 @@ test fn a_refused_row_carries_the_unbound_spelling_and_its_authored_position_hol
   }
 }
 
-// A refusal with no unbound mention says so with an explicit absence, not an invented spelling.
 test fn a_refused_row_without_an_unbound_mention_has_an_explicit_absent_spelling_holds() -> Bool {
   match ce_row_of(located: ce_emission_import_absent(), name: "v2.test.ce_absent_importer") {
     Absent => false
@@ -604,7 +513,6 @@ test fn a_refused_row_without_an_unbound_mention_has_an_explicit_absent_spelling
   }
 }
 
-// CONTROL. An emitting member's row is unchanged: `emitted` and no `diagnostic`.
 test fn an_emitted_row_carries_no_diagnostic_holds() -> Bool {
   match ce_row_of(located: ce_emission_import_present(), name: "v2.test.ce_importer") {
     Absent => false
@@ -616,9 +524,6 @@ test fn an_emitted_row_carries_no_diagnostic_holds() -> Bool {
   }
 }
 
-// NESTED NULLARY COPRODUCT ARMS (R1). A marked declaration reference reached through a record field or a
-// match arm is projected by the same facts-aware rule as an arrow body, so a nullary arm spells as its
-// parent's arm there too. The arrow-body spelling `CeTsiScheme::Https` is the oracle for the nested ones.
 data ce_nested_arm_record_source: String = "module v2.test.ce_nested_arm_record\n\ntype CeTsiScheme = Https | Http\n\ntype CeTsiUri { scheme: CeTsiScheme }\n\ndata ce_nested_arm_record_uri: CeTsiUri = CeTsiUri { scheme: Https }\n"
 
 data ce_nested_arm_match_source: String = "module v2.test.ce_nested_arm_match\n\ntype CeTsiScheme = Https | Http\n\nfn ce_nested_arm_flip(s: CeTsiScheme) -> CeTsiScheme { match s { Https => Http Http => Https } }\n"
@@ -646,26 +551,16 @@ test fn a_nested_nullary_arm_in_a_record_field_emits_its_parents_arm_holds() -> 
   )
 }
 
-// DECLARED PIN of today's production behaviour, not the target one. A match whose arm pattern is a
-// nullary coproduct arm refuses `target_lex_rule_literal_not_found`: the production Rust lex
-// (`rust_production_lex_rules`) has no rule for `rust_token_unwired_match` or `rust_token_unwired_fat_arrow`;
-// those exist only in `rust_staging_match_additional_lex_rules`. The pattern-position recognition itself is
-// held by `v2.test.claim.emit.nested_arm_pattern_position`. TRIGGER: the production match-emission wiring
-// (rustc-validated rules), which flips this to the positive assertion that the emission contains
-// `CeTsiScheme::Https =>`; this pin then goes red on purpose and is rewritten, not deleted.
-test fn a_match_with_a_nullary_arm_pattern_refuses_for_want_of_production_match_tokens_holds() -> Bool {
-  match ce_emit(
-    ingest: [ce_read(source: ce_nested_arm_match_source, id: ^ce_nested_arm_match_read, path: "src/v2/test/ce_nested_arm_match.dag")],
-    entry: "v2.test.ce_nested_arm_match"
-  ).outcome {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: e, diagnostics: _ } =>
-      ce_arm_is_refused_with(arm: ce_arm_of(e: e, name: "v2.test.ce_nested_arm_match"), reason: ^target_lex_rule_literal_not_found)
-  }
+test fn a_match_with_a_nullary_arm_pattern_emits_its_parents_arm_holds() -> Bool {
+  ce_nested_arm_emitted_contains(
+    source: ce_nested_arm_match_source,
+    id: ^ce_nested_arm_match_read,
+    path: "src/v2/test/ce_nested_arm_match.dag",
+    module: "v2.test.ce_nested_arm_match",
+    pattern: "CeTsiScheme::Https =>"
+  )
 }
 
-// RED. A marked reference to a nullary ARROW constant is not an arm: the facts-aware rule must not spell it
-// `CeTsiScheme::ce_nested_arm_k`. The row either refuses or spells something else; it never becomes an arm.
 test fn a_nested_reference_to_a_nullary_arrow_constant_is_not_spelled_as_an_arm_holds() -> Bool {
   let module = "v2.test.ce_nested_arm_const"
   match ce_row_of(

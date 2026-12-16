@@ -28,6 +28,38 @@ use v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment;
 
 const ENVIRONMENT_MODULE_PATH: &str = "dag/extdeps/languages/dag/syntax.dag";
 
+#[test]
+fn comment_policy_belongs_to_the_revision_being_parsed() {
+    use std::rc::Rc;
+    use v1_compiler::v1_compiler_compile::{
+        parse_revision_declarations_with_environment, SourceFile,
+    };
+    use v1_compiler::v1_std_core::diagnostic_to_message;
+
+    let live = dag_parse_environment();
+    let mut wire = serde_json::to_value(&*live).unwrap();
+    assert!(wire
+        .as_object_mut()
+        .unwrap()
+        .remove("source_comment_ban")
+        .is_some());
+    let old = decode_environment_wire(&wire, "pre-ban", OperatorRowAuthority::Declared).unwrap();
+    let files = Rc::new(im::vector![Rc::new(SourceFile {
+        path: "probe.dag".into(),
+        content: "module gunbc.roadmap.probe\n// legacy\ndata x: Int = 1".into(),
+    })]);
+    let before = parse_revision_declarations_with_environment(files.clone(), old);
+    assert!(before.diagnostics.is_empty());
+    assert_eq!(before.modules.len(), 1);
+    let after = parse_revision_declarations_with_environment(files, live);
+    assert!(after.modules.is_empty());
+    assert_eq!(after.diagnostics.len(), 1);
+    assert_eq!(
+        diagnostic_to_message(after.diagnostics[0].diagnostic.clone()),
+        "source_comment_forbidden"
+    );
+}
+
 /// The environment decoded from live-tree source equals the one compiled into this binary.
 ///
 /// Whole-value equality rather than a field probe: every item form, every operator row with its
@@ -256,15 +288,12 @@ fn the_kernel_guard_compares_names_not_bytes() {
     }
 
     // The set is not declared at all: refuse as an unreadable KERNEL SET, never substitute.
-    let renamed = original.replacen("data kernel_type_set:", "data zz_kernel_type_set:", 1);
+    let renamed = original.replace("kernel_type_set", "zz_kernel_type_set");
     assert_ne!(
         original, renamed,
         "the probe could not find the kernel set declaration"
     );
-    let unreadable_rev = commit_variant(
-        "kernel set undeclared",
-        &renamed.replace("map_get(kernel_type_set,", "map_get(zz_kernel_type_set,"),
-    );
+    let unreadable_rev = commit_variant("kernel set undeclared", &renamed);
     match kernel_set_serves_both(&scratch, &unreadable_rev, &baseline) {
         Err(EnvironmentLoadRefusal::KernelSetNotReadable { revision, cause }) => {
             assert_eq!(

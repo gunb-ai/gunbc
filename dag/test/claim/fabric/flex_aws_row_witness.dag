@@ -21,9 +21,6 @@ import product.fabric.flex_aws_row {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// SUPPLIED: one region's observation in the shapes the CLI projection yields (the readers are witnessed
-// in test.claim.cloud.aws_cli_projection_witness). The 2xlarge figures are the g7e page's; the GPU name
-// is the one DescribeInstanceTypes answered, which product.fabric.flex_aws_row flex_aws_gpu_names maps.
 fn w_type(name: String, vcpus: Int, ram_mib: Int, gpus: Int, nvme_gb: Int?) -> AwsEc2InstanceTypeInfo {
   AwsEc2InstanceTypeInfo {
     instance_type: name as NonEmptyStr,
@@ -72,12 +69,10 @@ fn w_walls(c: FlexAwsCandidate?) -> String {
   match c { Present { value: x } => join(map(x.walls, w => flex_aws_wall_wire(w: w)), ",")  Absent => "MISSING" }
 }
 
-// Every offered (zone, size) is two candidates, spot and on-demand, each against its own quota.
 test fn each_offering_is_a_spot_and_an_on_demand_candidate() -> Bool {
   length(w_candidates(names: w_names)) == 4
 }
 
-// The 2xlarge on spot clears every wall and is priced per GPU, rounded up to the micro.
 test fn a_conforming_spot_size_is_clear_and_priced_per_gpu() -> Bool {
   match w_find(cs: w_candidates(names: w_names), t: "g7e.2xlarge", spot: true) {
     Present { value: c } => (length(c.walls) == 0) && (match c.per_gpu_hour_micros { Present { value: m } => m == 1234500  Absent => false })
@@ -85,8 +80,6 @@ test fn a_conforming_spot_size_is_clear_and_priced_per_gpu() -> Bool {
   }
 }
 
-// REDs, each by its named wall: the same size on-demand meets a zero quota and an unread price; a size
-// with no local NVMe and too little RAM is walled on both; an unmapped GPU name walls a conforming size.
 test fn every_unmet_constraint_is_a_named_wall() -> Bool {
   (w_walls(c: w_find(cs: w_candidates(names: w_names), t: "g7e.2xlarge", spot: false)) == "quota-below-vcpus quota=0 needs=8,on-demand-price-unobserved")
     && (w_walls(c: w_find(cs: w_candidates(names: w_names), t: "x.small", spot: true)) == "no-local-nvme,host-ram-below-floor mib=16384,spot-price-unobserved")

@@ -8,15 +8,6 @@ import v2.std.grammar { node_atom_identity_optional }
 import v2.std.decl_index { DataItem, DeclFact, FnItem, OtherItem, ServiceItem, TypeItem }
 import std.optional { optional_present, optional_absent, Optional, Present, Absent }
 
-// Resolved parent/arm projection for DataItem rows — qualified_name, module_path, rel_path, and
-// name locator grain (not occurrence identity). Host bridge marshals projection Node trees from
-// typechecked subjects; parse-pool decl_facts rows use PoolDeclarationIdentity only.
-// Authored LitStr values in the initializer (every shape: bare literal, record field, list
-// element, concat argument, string-interp fragment) are attached as named edges whose
-// intern spelling is `v2.std.decl_facts_skeleton` `authored_string_literal_edge_name`
-// so constructor-spelling atom walks stay structural while lexeme-keyed discovery still
-// reads the target atoms. Not `DataInitDecl.literal_fp`.
-
 fn projection_kind_lexeme_optional(node: Node) -> Optional<String> {
   match node.kind {
     v2.std.node.TypeNode { connective: Atom { identity: sym } } =>
@@ -57,19 +48,30 @@ fn projection_named_child_atom_lexeme(node: Node, label: String) -> Optional<Str
   }
 }
 
-fn declaration_identity_qualified_name_optional(node: Node) -> Optional<String> {
-  projection_named_child_atom_lexeme(node: node, label: "qualified_name")
+fn projection_reference_path_optional(node: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+  v2.std.qualified_name.declaration_reference_path_optional(node: node)
 }
 
-fn variant_declaration_parent_qualified_name_optional(node: Node) -> Optional<String> {
-  projection_named_child_atom_lexeme(node: node, label: "parent_qualified_name")
+fn projection_named_child_reference_path_optional(node: Node, label: String) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match projection_named_child_optional(node: node, label: label) {
+    Present { value: child } => projection_reference_path_optional(node: child)
+    Absent => optional_absent()
+  }
+}
+
+fn declaration_identity_qualified_name_optional(node: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+  projection_named_child_reference_path_optional(node: node, label: "qualified_name")
+}
+
+fn variant_declaration_parent_qualified_name_optional(node: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+  projection_named_child_reference_path_optional(node: node, label: "parent_qualified_name")
 }
 
 fn variant_declaration_name_optional(node: Node) -> Optional<String> {
   projection_named_child_atom_lexeme(node: node, label: "variant_name")
 }
 
-fn record_constructor_parent_qualified_name_optional(record: Node) -> Optional<String> {
+fn record_constructor_parent_qualified_name_optional(record: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
   match projection_named_child_optional(node: record, label: "constructor_identity") {
     Present { value: ctor } =>
       match projection_named_child_optional(node: ctor, label: "parent_type") {
@@ -123,8 +125,8 @@ fn value_projection_is_not_variant_value(node: Node) -> Bool {
   }
 }
 
-fn resolved_variant_parent_qualified_name_optional(node: Node) -> Optional<String> {
-  projection_named_child_atom_lexeme(node: node, label: "parent_qualified_name")
+fn resolved_variant_parent_qualified_name_optional(node: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+  projection_named_child_reference_path_optional(node: node, label: "parent_qualified_name")
 }
 
 fn resolved_variant_name_optional(node: Node) -> Optional<String> {
@@ -145,10 +147,7 @@ fn ambiguous_candidate_projection_count(node: Node) -> Int {
 }
 
 type PoolDeclarationIdentity {
-  qualified_name: String
-  name: String
-  module_path: String
-  rel_path: String
+  declaration_identity: v2.std.qualified_name.QualifiedName
 }
 
 type ResolvedDeclarationLocator {
@@ -158,39 +157,17 @@ type ResolvedDeclarationLocator {
   rel_path: String
 }
 
-fn resolved_declaration_locators_equal(
-  a: ResolvedDeclarationLocator,
-  b: ResolvedDeclarationLocator
-) -> Bool {
-  a.qualified_name == b.qualified_name
-    && a.name == b.name
-    && a.module_path == b.module_path
-    && a.rel_path == b.rel_path
-}
 
 type DeclFactLookup
   = DeclFactMissing
   | DeclFactUnique { fact: DeclFact }
   | DeclFactAmbiguous { candidates: List<DeclFact> }
 
-fn decl_fact_module_path_from_qualified_name(fact: DeclFact) -> String {
-  let suffix = concat(".", fact.name)
-  let qn_len = string_length(s: fact.qualified_name)
-  let suffix_len = string_length(s: suffix)
-  if qn_len >= suffix_len
-    && substring(s: fact.qualified_name, start: qn_len - suffix_len, end: qn_len) == suffix {
-    substring(s: fact.qualified_name, start: 0, end: qn_len - suffix_len)
-  } else {
-    ""
-  }
-}
 
-fn pool_declaration_identity_from_fact(fact: DeclFact) -> PoolDeclarationIdentity {
-  PoolDeclarationIdentity {
-    qualified_name: fact.qualified_name,
-    name: fact.name,
-    module_path: decl_fact_module_path_from_qualified_name(fact: fact),
-    rel_path: fact.rel_path,
+fn pool_declaration_identity_from_fact(fact: DeclFact) -> Optional<PoolDeclarationIdentity> {
+  match decl_fact_qualified_path_optional(fact: fact) {
+    Absent => optional_absent()
+    Present { value: carrier } => optional_present(value: PoolDeclarationIdentity { declaration_identity: carrier })
   }
 }
 
@@ -198,32 +175,40 @@ fn pool_declaration_identities_equal(
   a: PoolDeclarationIdentity,
   b: PoolDeclarationIdentity
 ) -> Bool {
-  a.qualified_name == b.qualified_name
-    && a.name == b.name
-    && a.module_path == b.module_path
-    && a.rel_path == b.rel_path
+  a.declaration_identity == b.declaration_identity
 }
 
 fn decl_fact_matches_pool_declaration_identity(
   fact: DeclFact,
   identity: PoolDeclarationIdentity
 ) -> Bool {
-  pool_declaration_identities_equal(
-    a: pool_declaration_identity_from_fact(fact: fact),
-    b: identity
-  )
+  match decl_fact_qualified_path_optional(fact: fact) {
+    Absent => false
+    Present { value: held } => held == identity.declaration_identity
+  }
 }
 
-fn decl_fact_lookup_by_qualified_name(qn: String, facts: List<DeclFact>) -> DeclFactLookup {
+fn decl_fact_qualified_path_optional(fact: DeclFact) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match projection_named_child_optional(node: fact.node, label: "declaration_identity") {
+    Present { value: ident } => declaration_identity_qualified_name_optional(node: ident)
+    Absent => optional_absent()
+  }
+}
+
+fn decl_fact_lookup_by_qualified_path(path: v2.std.qualified_name.QualifiedName, facts: List<DeclFact>) -> DeclFactLookup {
   fold(facts, init: DeclFactMissing, f: fn(acc, fact) {
-    if fact.qualified_name != qn {
-      acc
-    } else {
-      match acc {
-        DeclFactMissing => DeclFactUnique { fact: fact }
-        DeclFactUnique { fact: first } => DeclFactAmbiguous { candidates: list_snoc_item(xs: list_snoc_item(xs: std.algebra.Empty, item: first), item: fact) }
-        DeclFactAmbiguous { candidates: xs } => DeclFactAmbiguous { candidates: list_snoc_item(xs: xs, item: fact) }
-      }
+    match decl_fact_qualified_path_optional(fact: fact) {
+      Absent => acc
+      Present { value: held } =>
+        if held != path {
+          acc
+        } else {
+          match acc {
+            DeclFactMissing => DeclFactUnique { fact: fact }
+            DeclFactUnique { fact: first } => DeclFactAmbiguous { candidates: list_snoc_item(xs: list_snoc_item(xs: std.algebra.Empty, item: first), item: fact) }
+            DeclFactAmbiguous { candidates: xs } => DeclFactAmbiguous { candidates: list_snoc_item(xs: xs, item: fact) }
+          }
+        }
     }
   })
 }
@@ -249,8 +234,8 @@ fn decl_fact_lookup_by_pool_declaration_identity(
   })
 }
 
-fn decl_fact_optional_by_qualified_name(qn: String, facts: List<DeclFact>) -> Optional<DeclFact> {
-  match decl_fact_lookup_by_qualified_name(qn: qn, facts: facts) {
+fn decl_fact_optional_by_qualified_path(path: v2.std.qualified_name.QualifiedName, facts: List<DeclFact>) -> Optional<DeclFact> {
+  match decl_fact_lookup_by_qualified_path(path: path, facts: facts) {
     DeclFactUnique { fact: fact } => optional_present(value: fact)
     DeclFactMissing => optional_absent()
     DeclFactAmbiguous { candidates: _ } => optional_absent()
@@ -289,6 +274,26 @@ fn decl_fact_lookup_candidate_count(lookup: DeclFactLookup) -> Int {
   }
 }
 
+fn decl_fact_lookup_unique_optional(lookup: DeclFactLookup) -> Optional<DeclFact> {
+  match lookup {
+    DeclFactUnique { fact: fact } => optional_present(value: fact)
+    DeclFactMissing => optional_absent()
+    DeclFactAmbiguous { candidates: _ } => optional_absent()
+  }
+}
+
+fn decl_fact_lookup_first_candidate(lookup: DeclFactLookup) -> Optional<DeclFact> {
+  match lookup {
+    DeclFactAmbiguous { candidates: cands } =>
+      match std.algebra.list_head(xs: cands) {
+        Present { value: first } => optional_present(value: first)
+        Absent => optional_absent()
+      }
+    DeclFactMissing => optional_absent()
+    DeclFactUnique { fact: _ } => optional_absent()
+  }
+}
+
 fn data_initializer_is_constructor_resolution_refused_projection(node: Node) -> Bool {
   match projection_kind_lexeme_optional(node: node) {
     Present { value: k } => k == "DataInitializerConstructorResolutionRefusedProjection"
@@ -310,7 +315,7 @@ fn data_initializer_is_plain_record_projection(node: Node) -> Bool {
   }
 }
 
-fn plain_record_parent_qualified_name_optional(record: Node) -> Optional<String> {
+fn plain_record_parent_qualified_name_optional(record: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
   match projection_named_child_optional(node: record, label: "parent_type") {
     Present { value: parent } => declaration_identity_qualified_name_optional(node: parent)
     Absent => optional_absent()
@@ -331,45 +336,11 @@ fn data_initializer_is_nullary_projection(node: Node) -> Bool {
   }
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// THE READER ENTRY FOR COMPILER-OUTPUT PROJECTION ROWS
-// (gunbc.plans.interpreter_back_doors, node://resolved-data-initializer-projection-is-compiler-output).
-//
-// WHO HANDS THESE ROWS OVER. One producer: v2.compiler.data_initializer_projection resolves a module and
-// mints, for each of its `data` declarations, the projection node this module reads. Its carrier
-// (ResolvedInitializerProjections) is sole_constructor and its module and read key are derived inside the
-// producer from the resolution and the layout law, so the rows below arrive ONLY as the projection the
-// compiler itself wrote for the subject it resolved — never a hand-built list. This module imports nothing
-// from v2.compiler: the compiler imports the shapes named here, exactly as the host marshal in
-// src/v1/stage0/src/data_initializer_identity.rs does, so the direction of dependency stays std <- compiler.
-//
-// WHAT ADMISSION HERE DOES NOT SAY. data_initializer_projection_structural_admit answers a STRUCTURAL
-// question — is this a DataItem row whose node carries a recognised projection kind — and it can be
-// satisfied by a hand-built row of the right shape. It is not a provenance claim, and this module is not
-// where provenance can be answered: only the compiler's carrier knows which rows it wrote, so
-// "is this row the producer's" is v2.compiler.data_initializer_projection's
-// resolved_initializer_projection_provenance_admit, which composes this judgement with the carrier's rows.
-//
-// WHY THE KEYED READ CANNOT PRODUCE THEM. The name-keyed read (v2.compiler.module_file_read
-// module_source_read) stops at parse and normalize: constructor -> parent type and variant identity,
-// projection kind and value identity are what a resolver DECIDES, and nothing below resolve has them. So
-// the keyed read carries structure and never these rows, and a consumer that wants them must take the
-// compiler's resolved output — that hand-off is the whole subject of this node.
-//
-// NO FIRST-MATCH READER PASSES HERE. projection_named_child_optional above picks the FIRST edge carrying a
-// label: co-location, not one occurrence. The partial structural predicates in
-// test.claim.decl_facts_reflection_witness rely on that for what they check (they say PARTIAL in their own
-// ledger), and the limitation is not carried forward: every reader in this section counts the labelled edges
-// and refuses a duplicate rather than choosing one. The producer mints each label exactly once, so a
-// duplicated label is a defect in the subject — which is what the duplicated arm is for.
-// ────────────────────────────────────────────────────────────────────────────
-
 type ProjectionNamedChild
   = ProjectionChildUnique { node: Node }
   | ProjectionChildMissing
   | ProjectionChildDuplicated { count: Int }
 
-// ONE LABEL, AT MOST ONCE: count the edges carrying `label` and answer Unique only when the count is one.
 fn projection_named_child_count(node: Node, label: String) -> Int {
   fold(node_labeled_child_edges(node: node), init: 0, f: fn(acc, e) {
     if named_edge_sort_key(e: e) == label {
@@ -416,8 +387,6 @@ fn projection_child_is_unique(child: ProjectionNamedChild) -> Bool {
   }
 }
 
-// THE UNIQUE CHAIN STEP: a labelled child that must itself be an Atom whose lexeme is wanted. Absent on
-// missing, duplicated, or a non-atom target — a duplicate never resolves to "the first one".
 fn projection_unique_child_atom_lexeme(node: Node, label: String) -> Optional<String> {
   match projection_named_child(node: node, label: label) {
     ProjectionChildUnique { node: child } => projection_atom_lexeme_optional(node: child)
@@ -426,8 +395,14 @@ fn projection_unique_child_atom_lexeme(node: Node, label: String) -> Optional<St
   }
 }
 
-// THE UNIQUE CHAIN, TWO STEPS: `outer_label` on `node`, then `inner_label` on that child. Every step is
-// unique-or-absent, so a chain answers only when each identity occurs exactly once.
+fn projection_unique_child_reference_path_optional(node: Node, label: String) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match projection_named_child(node: node, label: label) {
+    ProjectionChildUnique { node: child } => projection_reference_path_optional(node: child)
+    ProjectionChildMissing => optional_absent()
+    ProjectionChildDuplicated { count: _ } => optional_absent()
+  }
+}
+
 fn projection_unique_child_chain_atom_lexeme(
   node: Node,
   outer_label: String,
@@ -440,17 +415,11 @@ fn projection_unique_child_chain_atom_lexeme(
   }
 }
 
-// ---- UNIQUE-GRANDCHILD IDENTITY READERS ----
-// The record-constructor readers above (record_constructor_parent_qualified_name_optional,
-// record_constructor_variant_name_optional) walk constructor_identity -> parent_type / constructor and take
-// the first labelled edge at each step. These are their unique-match counterparts: identity grain, one
-// occurrence, no first-match.
-
-fn unique_record_constructor_parent_qualified_name_optional(record: Node) -> Optional<String> {
+fn unique_record_constructor_parent_qualified_name_optional(record: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
   match projection_named_child(node: record, label: "constructor_identity") {
     ProjectionChildUnique { node: ctor } =>
       match projection_named_child(node: ctor, label: "parent_type") {
-        ProjectionChildUnique { node: parent } => projection_unique_child_atom_lexeme(node: parent, label: "qualified_name")
+        ProjectionChildUnique { node: parent } => projection_unique_child_reference_path_optional(node: parent, label: "qualified_name")
         _ => optional_absent()
       }
     _ => optional_absent()
@@ -468,24 +437,21 @@ fn unique_record_constructor_variant_name_optional(record: Node) -> Optional<Str
   }
 }
 
-fn unique_resolved_variant_parent_qualified_name_optional(node: Node) -> Optional<String> {
-  projection_unique_child_atom_lexeme(node: node, label: "parent_qualified_name")
+fn unique_resolved_variant_parent_qualified_name_optional(node: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+  projection_unique_child_reference_path_optional(node: node, label: "parent_qualified_name")
 }
 
 fn unique_resolved_variant_name_optional(node: Node) -> Optional<String> {
   projection_unique_child_atom_lexeme(node: node, label: "variant_name")
 }
 
-fn unique_plain_record_parent_qualified_name_optional(record: Node) -> Optional<String> {
+fn unique_plain_record_parent_qualified_name_optional(record: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
   match projection_named_child(node: record, label: "parent_type") {
-    ProjectionChildUnique { node: parent } => projection_unique_child_atom_lexeme(node: parent, label: "qualified_name")
+    ProjectionChildUnique { node: parent } => projection_unique_child_reference_path_optional(node: parent, label: "qualified_name")
     _ => optional_absent()
   }
 }
 
-// A field's projection, present exactly once. `record_field_projection_optional` takes the first edge
-// carrying the field name; a record that spells the field twice is not a record with two readings, it is a
-// defect, and this answers Absent on it.
 fn unique_record_field_projection_optional(record: Node, label: String) -> Optional<Node> {
   match projection_named_child(node: record, label: label) {
     ProjectionChildUnique { node: target } => optional_present(value: target)
@@ -498,20 +464,11 @@ fn projection_named_child_is_unique_at(node: Node, label: String) -> Bool {
   projection_child_is_unique(child: projection_named_child(node: node, label: label))
 }
 
-// ---- ROW ADMISSION ----
-// The reader's input contract, stated as a judgement the reader makes rather than one a caller asserts.
-// A row is admissible when it is a `data` row carrying a node whose projection kind is one this module
-// already recognises. Anything else is refused BY NAME, so a hand-built row (a TypeItem row, or a node
-// whose Atom is not a recognised projection kind) cannot be read as a projection.
-
 type DataInitializerProjectionRow
   = ProjectionRowAdmitted { fact: DeclFact }
   | ProjectionRowKindNotDataItem { qualified_name: String, item: String }
   | ProjectionRowKindUnrecognized { qualified_name: String, projection_kind: Optional<String> }
 
-// THE RECOGNISED PROJECTION KINDS, ONE LIST: exactly the kinds the compiler's producer mints and the host
-// marshal marshals. Not a lookup — a name test over a node this module already reads with the predicates
-// below, so no second owner of the kinds appears.
 fn projection_node_kind_is_recognised(node: Node) -> Bool {
   data_initializer_is_record_projection(node: node)
     || data_initializer_is_plain_record_projection(node: node)
@@ -543,13 +500,11 @@ fn decl_fact_is_data_item(fact: DeclFact) -> Bool {
   }
 }
 
-// ADMISSION AND LOOKUP IN ONE STEP: the row for `qn` out of the carrier's rows, admitted, or the reason it
-// is not a projection row (absent, ambiguous, or refused above). Never a first match.
-fn data_initializer_projection_row_for_qualified_name(
+fn data_initializer_projection_row_for_qualified_path(
   facts: List<DeclFact>,
-  qn: String
+  path: v2.std.qualified_name.QualifiedName
 ) -> Optional<DeclFact> {
-  match decl_fact_lookup_by_qualified_name(qn: qn, facts: facts) {
+  match decl_fact_lookup_by_qualified_path(path: path, facts: facts) {
     DeclFactUnique { fact: fact } =>
       match data_initializer_projection_structural_admit(fact: fact) {
         ProjectionRowAdmitted { fact: admitted } => optional_present(value: admitted)

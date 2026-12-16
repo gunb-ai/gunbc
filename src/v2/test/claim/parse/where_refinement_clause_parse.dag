@@ -139,17 +139,6 @@ fn where_refinement_locus_exit(root: Node) -> ProcessExit {
   }
 }
 
-// THE SHARE POINT. The bare source is the one both the carry claim and the normalize-graft
-// claim parse, and the required floor evaluates each claim in its own frame, so its
-// tokenize+parse was re-derived once per demanding claim: the floor's own cost receipt (main run
-// 34556223550, required_floor_claim_cost.tsv) shows both rows INTERRUPTED at the 500ms per-claim
-// CPU ceiling before reaching a verdict. This nullary producer is enrolled WARM in
-// v2.workflow.floor_pure_producer_share: the floor forces it once during strict preparation,
-// outside every per-claim budget, and each claim is handed the parse tree; normalize stays per
-// claim. The brand and range sources are each read by exactly one claim, so they are not
-// shared -- a single-consumer warm row would be the per-claim budget relocated, not a
-// recurrence removed -- and the three-source conjunction they used to ride in is instead
-// three rows, each exercising one source.
 fn where_refinement_bare_parsed() -> Outcome<Node> {
   where_refinement_tokenize_parse(
     text: where_refinement_positive_bare_source,

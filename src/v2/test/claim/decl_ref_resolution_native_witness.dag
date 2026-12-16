@@ -20,19 +20,6 @@ import v2.std.diagnostic { Accepted, Outcome, Rejected, outcome_accepted, bind_o
 import v2.std.resolution_policy { ImportScoped }
 import v2.test.claim.name_resolve.admission_fail_closed { fc_admitted, fc_module_root_export }
 
-// The native DeclarationRef resolver, executed on the real ResolutionContext path over a one-module
-// fixture whose module `fc_import_a_seg` declares `fc_export_a_sym`. Positive control: the declared
-// reference resolves. Discriminating REDs: an invented declaration and an invented module are each
-// refused with their own typed arm, and a test-witness module the ingest did not read is counted
-// ModuleAbsent: the arm is decided by the ingest's module roots, never by the spelling `test`.
-//
-// CONTESTED BINDINGS (the raw-slot defect): a position bound by two declaring claimants keeps ONE raw
-// node, so a resolver reading the storage slot would call it Resolved. The second context is a real
-// ingest through native_test_context_from_ingest: `v2.ncr_double` imports `NcrTwin` from two homes
-// and `v2.ncr_shadow` declares and imports it; each refuses as Contested naming every claimant, while
-// a uniquely declared name and a name reached through a re-export relay resolve under their HOME's
-// declaring path (the positive controls).
-
 fn dr_context() -> Outcome<ResolutionContext> {
   bind_outcome(o: fc_admitted(n: fc_module_root_export(seg: ^fc_import_a_seg, export_sym: ^fc_export_a_sym)), f: fn(root) {
     resolution_context(
@@ -144,12 +131,6 @@ test fn re_exported_name_resolves_under_its_home_not_the_relay() -> Bool {
   }
 }
 
-// AMBIGUOUS VERSUS CONTESTED, DECIDED BY EXECUTION. The retired host resolver's Ambiguous arm fired on
-// two declaration rows for one qualified name. This is that population on the native path: ONE module
-// declaring the same type name twice. It never reaches the resolver as two claimants: the ingest
-// refuses the file (one file refusal), so its module is not among the roots and the reference is
-// ModuleAbsent. The host arm's population is therefore refused one stage earlier, not renamed, and
-// Contested stays the arm for the other population (two claimants at a binding position, above).
 data dr_duplicate_declaration_source: String = "module v2.dr_dup\n\nimport std.types { Bool }\n\ntype DrTwin = Bool\n\ntype DrTwin = Bool\n"
 
 data dr_duplicate_ingest: SourceRootIngest = Cons {
@@ -173,11 +154,6 @@ test fn duplicate_declaration_is_refused_at_ingest_not_contested() -> Bool {
   }
 }
 
-// THE LIVE-TREE CONTEXT CLOSES OVER ONE RE-EXPORT HOP. The census cites a module by name and builds
-// the context from those modules only; a cited relay declares nothing, and its name resolves under the
-// HOME it imports it from. `v2.ncr_relay` is cited alone: its home `v2.ncr_home_a` is not a target, it
-// is reached because the relay imports it. Without the hop the home is not in the roots and the
-// reference cannot resolve under its home.
 data dr_relay_ingest: SourceRootIngest = Cons { head: ncr_relay_read(), tail: Cons { head: ncr_home_a_read(), tail: Empty } }
 
 fn dr_live_resolution(targets: List<String>, names: List<String>, ref: DeclarationRef) -> Optional<DeclarationRefResolution> {

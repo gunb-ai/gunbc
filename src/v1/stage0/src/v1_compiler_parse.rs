@@ -8,11 +8,14 @@ use self::ErasedSourceScopeKind::*;
 use self::ExpectedToken::*;
 use self::OperationRequiresDeclaration::*;
 use self::ParsedExtentAt::*;
+use self::ParsedMemberRole::*;
 use self::ParsedOccurrenceRole::*;
 use self::ParserCallIdentity::*;
 use self::ParserHelperIdentity::*;
 use self::ParserResultWitness::*;
-pub use crate::extdeps_languages_dag_syntax::dag_parse_environment;
+pub use crate::extdeps_languages_dag_syntax::{
+    dag_parse_environment, module_refuses_source_comments,
+};
 pub use crate::std_algebra::FreeMonoid;
 use crate::std_import_statement::ImportStatementParseCause::{
     ImportParseInstrumentAnomaly, ImportStatementMalformed, ModuleDeclarationPathMalformed,
@@ -105,8 +108,8 @@ pub use crate::v1_std_core::{
     unlocated_cause_phrase, variant_node_fields, variant_node_name_at, with_required_cardinality,
     Cardinality, CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData,
     ExprErrorKind, FieldAccessSpine, InferredNode, InternResult, InternTable, MatchPattern,
-    NewlineIndex, Node, OperationModifier, ParsedModuleItemKind, SpanLocation, StringPart, Token,
-    TokenShape, UnaryOpKind,
+    ModuleTokens, NewlineIndex, Node, OperationModifier, ParsedModuleItemKind, SpanLocation,
+    StringPart, Token, TokenShape, UnaryOpKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -4133,7 +4136,7 @@ pub fn parse_context_for_tokens(
 }
 
 pub fn parse_with_table_at(
-    tokens: Rc<Vec<Rc<Token>>>,
+    input: Rc<ModuleTokens>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
     occurrence_base: Rc<AuthoredTokenOrdinalSpace>,
@@ -4147,14 +4150,18 @@ pub fn parse_with_table_at(
                 intern_table.authored_token_ordinals.clone(),
             );
         let ctx = parse_context_for_tokens(
-            tokens.clone(),
+            input.tokens.clone(),
             source_indices,
             intern_table.clone(),
             occurrence_base.clone(),
             heads_only,
             env,
         );
-        let r = parse_module(token_stream_new(tokens.clone()), ctx);
+        let r = parse_module(
+            token_stream_new(input.tokens.clone()),
+            ctx,
+            input.first_comment_at.clone(),
+        );
         if has_err(r.err.clone()) {
             {
                 let occurrence_transport = occurrence_transport_from_parse_context(r.ctx.clone());
@@ -4224,14 +4231,14 @@ pub fn parse_with_table_at(
 }
 
 pub fn parse_with_table_in_occurrence_scope(
-    tokens: Rc<Vec<Rc<Token>>>,
+    input: Rc<ModuleTokens>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
     occurrence_allocator: OccurrenceIdAllocator,
     env: Rc<ParseEnvironment>,
 ) -> Rc<ParseWithTableResult> {
     parse_with_table_at(
-        tokens,
+        input,
         source_indices,
         intern_table,
         crate::std_occurrence_identity::authored_token_ordinal_space_from_allocator(
@@ -4243,12 +4250,12 @@ pub fn parse_with_table_in_occurrence_scope(
 }
 
 pub fn parse_with_table(
-    tokens: Rc<Vec<Rc<Token>>>,
+    input: Rc<ModuleTokens>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
 ) -> Rc<ParseWithTableResult> {
     parse_with_table_at(
-        tokens,
+        input,
         source_indices,
         intern_table.clone(),
         intern_table.authored_token_ordinals.clone(),
@@ -4258,12 +4265,12 @@ pub fn parse_with_table(
 }
 
 pub fn parse_heads_with_table(
-    tokens: Rc<Vec<Rc<Token>>>,
+    input: Rc<ModuleTokens>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
 ) -> Rc<ParseWithTableResult> {
     parse_with_table_at(
-        tokens,
+        input,
         source_indices,
         intern_table.clone(),
         intern_table.authored_token_ordinals.clone(),
@@ -4283,11 +4290,11 @@ pub fn parse_with_table_ready_module_path(parsed: Rc<ParseWithTableResult>) -> O
 }
 
 pub fn parse(
-    tokens: Rc<Vec<Rc<Token>>>,
+    input: Rc<ModuleTokens>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<ParseResult> {
     parse_with_table(
-        tokens,
+        input,
         source_indices,
         crate::v1_std_core::empty_intern_table(),
     )
@@ -4295,7 +4302,11 @@ pub fn parse(
     .clone()
 }
 
-pub fn parse_module(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ModuleResult> {
+pub fn parse_module(
+    tokens: Rc<TokenStream>,
+    ctx: Rc<ParseContext>,
+    first_comment_at: Option<Rc<SourceSpan>>,
+) -> Rc<ModuleResult> {
     {
         let tokens = skip_newlines(tokens.clone());
         let start_span = token_span(token_stream_first(tokens.clone()));
@@ -4336,6 +4347,36 @@ pub fn parse_module(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Module
             });
         }
         let mod_name = r.name.clone();
+        let comment_error = match first_comment_at.clone() {
+            Some(at) => {
+                if crate::extdeps_languages_dag_syntax::module_refuses_source_comments(
+                    ctx.env.clone(),
+                    mod_name.clone(),
+                ) {
+                    Some(parse_error(
+                        "source_comment_forbidden".to_string(),
+                        at.clone(),
+                    ))
+                } else {
+                    std::option::Option::None
+                }
+            }
+            std::option::Option::None => std::option::Option::None,
+        };
+        if has_err(comment_error.clone()) {
+            return Rc::new(ModuleResult {
+                module: crate::v1_std_core::module_node(
+                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                    mod_name.clone(),
+                    Rc::new(vec![]),
+                    Rc::new(vec![]),
+                    start_span.clone(),
+                ),
+                tokens: r.tokens.clone(),
+                ctx: ctx.clone(),
+                err: comment_error.clone(),
+            });
+        }
         let mod_name_span = r.span.clone();
         let tokens = skip_newlines(r.tokens.clone());
         let r = parse_imports(tokens.clone(), ctx.clone());
@@ -5930,11 +5971,7 @@ pub fn parse_type_body_after_eq(
                         err: rv.err.clone(),
                     });
                 }
-                let rest = parse_more_variants_acc(
-                    rv.tokens.clone(),
-                    rv.ctx.clone(),
-                    Rc::new(vec![rv.variant.clone()]),
-                );
+                let rest = parse_variant_list(rv.clone());
                 if has_err(rest.err.clone()) {
                     return Rc::new(ItemResult {
                         item: dummy.clone(),
@@ -6028,12 +6065,7 @@ pub fn parse_type_body_after_eq(
                                         err: r.err.clone(),
                                     });
                                 }
-                                let first_variant = r.variant.clone();
-                                let rest = parse_more_variants_acc(
-                                    r.tokens.clone(),
-                                    r.ctx.clone(),
-                                    Rc::new(vec![first_variant.clone()]),
-                                );
+                                let rest = parse_variant_list(r.clone());
                                 if has_err(rest.err.clone()) {
                                     return Rc::new(ItemResult {
                                         item: dummy.clone(),
@@ -7133,10 +7165,28 @@ pub fn parse_variant_fields(
     }
 }
 
+pub fn parse_variant_list(first: Rc<VariantResult>) -> Rc<VariantsResult> {
+    {
+        let initial = v1_rt::rc_empty_map::<String, Rc<SourceSpan>>();
+        let seen = v1_rt::rc_map_insert(
+            initial.clone(),
+            first.variant.name.clone(),
+            crate::v1_std_core::node_name_span(first.variant.clone()),
+        );
+        parse_more_variants_acc(
+            first.tokens.clone(),
+            first.ctx.clone(),
+            Rc::new(vec![first.variant.clone()]),
+            seen,
+        )
+    }
+}
+
 pub fn parse_more_variants_acc(
     mut __tco_loop_tokens: Rc<TokenStream>,
     mut __tco_loop_ctx: Rc<ParseContext>,
     mut __tco_loop_acc: Rc<Vec<Rc<Node>>>,
+    mut __tco_loop_seen: Rc<HashMap<String, Rc<SourceSpan>>>,
 ) -> Rc<VariantsResult> {
     {
         loop {
@@ -7146,6 +7196,8 @@ pub fn parse_more_variants_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
+            #[allow(unused_mut)]
+            let mut seen = __tco_loop_seen;
             tokens = skip_newlines(tokens.clone());
             match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectPipe))).clone() {
                 crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
@@ -7173,13 +7225,30 @@ pub fn parse_more_variants_acc(
                             err: r2.err.clone(),
                         });
                     }
+                    let duplicate = duplicate_member_error(
+                        ctx.clone(),
+                        seen.clone(),
+                        r.name.clone(),
+                        r.span.clone(),
+                        ParsedMemberRole::VariantDeclarationName,
+                    );
+                    if has_err(duplicate.clone()) {
+                        return Rc::new(VariantsResult {
+                            variants: Rc::new(vec![]),
+                            tokens: r2.tokens.clone(),
+                            ctx: r2.ctx.clone(),
+                            err: duplicate.clone(),
+                        });
+                    }
                     {
                         let __tco_0 = r2.tokens.clone();
                         let __tco_1 = r2.ctx.clone();
                         let __tco_2 = v1_rt::rc_list_push(acc, r2.variant.clone());
+                        let __tco_3 = v1_rt::rc_map_insert(seen, r.name.clone(), r.span.clone());
                         __tco_loop_tokens = __tco_0;
                         __tco_loop_ctx = __tco_1;
                         __tco_loop_acc = __tco_2;
+                        __tco_loop_seen = __tco_3;
                         continue;
                     }
                 }
@@ -7921,13 +7990,19 @@ pub fn maybe_optional(
 }
 
 pub fn parse_field_list(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<FieldsResult> {
-    parse_field_list_acc(tokens, ctx, Rc::new(vec![]))
+    parse_field_list_acc(
+        tokens,
+        ctx,
+        Rc::new(vec![]),
+        v1_rt::rc_empty_map::<String, Rc<SourceSpan>>(),
+    )
 }
 
 pub fn parse_field_list_acc(
     mut __tco_loop_tokens: Rc<TokenStream>,
     mut __tco_loop_ctx: Rc<ParseContext>,
     mut __tco_loop_acc: Rc<Vec<Rc<Node>>>,
+    mut __tco_loop_seen: Rc<HashMap<String, Rc<SourceSpan>>>,
 ) -> Rc<FieldsResult> {
     {
         loop {
@@ -7937,6 +8012,8 @@ pub fn parse_field_list_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
+            #[allow(unused_mut)]
+            let mut seen = __tco_loop_seen;
             tokens = skip_newlines(tokens.clone());
             let tok = token_stream_first(tokens.clone());
             if ((tok_is_rbrace(tok.clone()) || tok_is_rparen(tok.clone()))
@@ -7960,6 +8037,22 @@ pub fn parse_field_list_acc(
                             err: r.err.clone(),
                         });
                     }
+                    let span = crate::v1_std_core::node_name_span(r.field.clone());
+                    let duplicate = duplicate_member_error(
+                        ctx.clone(),
+                        seen.clone(),
+                        r.field.name.clone(),
+                        span.clone(),
+                        ParsedMemberRole::FieldDeclarationName,
+                    );
+                    if has_err(duplicate.clone()) {
+                        return Rc::new(FieldsResult {
+                            fields: Rc::new(vec![]),
+                            tokens: r.tokens.clone(),
+                            ctx: r.ctx.clone(),
+                            err: duplicate.clone(),
+                        });
+                    }
                     tokens = r.tokens.clone();
                     let e = eat(tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                     tokens = skip_newlines(match (*e.clone()).clone() {
@@ -7974,9 +8067,12 @@ pub fn parse_field_list_acc(
                         let __tco_0 = tokens;
                         let __tco_1 = r.ctx.clone();
                         let __tco_2 = v1_rt::rc_list_push(acc, r.field.clone());
+                        let __tco_3 =
+                            v1_rt::rc_map_insert(seen, r.field.name.clone(), span.clone());
                         __tco_loop_tokens = __tco_0;
                         __tco_loop_ctx = __tco_1;
                         __tco_loop_acc = __tco_2;
+                        __tco_loop_seen = __tco_3;
                         continue;
                     }
                 } else {
@@ -18671,24 +18767,13 @@ pub fn parse_field_init_list_acc(
                     });
                 }
                 let key = r.field.name.clone();
-                let duplicate = match v1_rt::map_get(&seen, key.clone()) {
-                    Some(first_span) => {
-                        if (key.clone() == "_".to_string()) {
-                            std::option::Option::None
-                        } else {
-                            Some(parse_error(
-                                duplicate_field_init_message(
-                                    ctx.clone(),
-                                    key.clone(),
-                                    first_span.clone(),
-                                    r.field.span.clone(),
-                                ),
-                                r.field.span.clone(),
-                            ))
-                        }
-                    }
-                    std::option::Option::None => std::option::Option::None,
-                };
+                let duplicate = duplicate_member_error(
+                    ctx.clone(),
+                    seen.clone(),
+                    key.clone(),
+                    r.field.span.clone(),
+                    ParsedMemberRole::FieldInitializerName,
+                );
                 if has_err(duplicate.clone()) {
                     return Rc::new(FieldInitsResult {
                         fields: Rc::new(vec![]),
@@ -18722,28 +18807,72 @@ pub fn parse_field_init_list_acc(
     }
 }
 
-pub fn duplicate_field_init_message(
-    ctx: Rc<ParseContext>,
-    field: String,
-    first: Rc<SourceSpan>,
-    again: Rc<SourceSpan>,
-) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat("duplicate field '".to_string(), field.clone()),
-                    "' in record literal: first at ".to_string(),
-                ),
-                field_init_position(ctx.clone(), first),
-            ),
-            ", again at ".to_string(),
-        ),
-        field_init_position(ctx.clone(), again),
-    )
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum ParsedMemberRole {
+    FieldDeclarationName,
+    VariantDeclarationName,
+    FieldInitializerName,
 }
 
-pub fn field_init_position(ctx: Rc<ParseContext>, span: Rc<SourceSpan>) -> String {
+pub fn duplicate_member_error(
+    ctx: Rc<ParseContext>,
+    seen: Rc<HashMap<String, Rc<SourceSpan>>>,
+    name: String,
+    span: Rc<SourceSpan>,
+    role: ParsedMemberRole,
+) -> Option<Rc<ErrorNode>> {
+    match v1_rt::map_get(&seen, name.clone()) {
+        std::option::Option::None => std::option::Option::None,
+        Some(first) => {
+            if ((role.clone() == ParsedMemberRole::FieldInitializerName)
+                && (name.clone() == "_".to_string()))
+            {
+                std::option::Option::None
+            } else {
+                {
+                    let subject = match role.clone() {
+                        crate::v1_compiler_parse::ParsedMemberRole::FieldDeclarationName => {
+                            v1_rt::concat(
+                                v1_rt::concat("duplicate field '".to_string(), name.clone()),
+                                "' in declaration".to_string(),
+                            )
+                        }
+                        crate::v1_compiler_parse::ParsedMemberRole::VariantDeclarationName => {
+                            v1_rt::concat(
+                                v1_rt::concat("duplicate variant '".to_string(), name.clone()),
+                                "' in declaration".to_string(),
+                            )
+                        }
+                        crate::v1_compiler_parse::ParsedMemberRole::FieldInitializerName => {
+                            v1_rt::concat(
+                                v1_rt::concat("duplicate field '".to_string(), name.clone()),
+                                "' in record literal".to_string(),
+                            )
+                        }
+                    };
+                    Some(parse_error(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(subject.clone(), ": first at ".to_string()),
+                                    member_position(ctx.clone(), first.clone()),
+                                ),
+                                ", again at ".to_string(),
+                            ),
+                            member_position(ctx.clone(), span.clone()),
+                        ),
+                        span.clone(),
+                    ))
+                }
+            }
+        }
+    }
+}
+
+pub fn member_position(ctx: Rc<ParseContext>, span: Rc<SourceSpan>) -> String {
     match (*crate::v1_std_core::locate_span(span, ctx.source_indices.clone())).clone() {
         crate::v1_std_core::SpanLocation::Located { at: at, .. } => v1_rt::concat(
             v1_rt::concat(int_to_string(at.start_line.clone()), ":".to_string()),
@@ -19996,3 +20125,9 @@ pub struct ParserHelperSkipNewlines;
 pub struct ParserHelperSkipContinuationNewlines;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ParserHelperWith;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FieldDeclarationName;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct VariantDeclarationName;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FieldInitializerName;

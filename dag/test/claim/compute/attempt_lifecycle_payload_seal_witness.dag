@@ -4,11 +4,11 @@ import std.types { Bool, Int, String }
 import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, CensusVerdict, census_exit}
 import std.process { ProcessExit }
 
-data probe_hdr: String = "module probe_begin_launch_arg\nimport gunbc.durable_cas_file_store { SlotStore }\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.compute.attempt_lifecycle { AttemptRecord, AttemptTransition, attempt_begin_launch }\n"
+data probe_hdr: String = "module probe_begin_launch_arg\nimport gunbc.durable_cas_file_store { SlotStore }\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.compute.attempt_lifecycle { AttemptRecord, AttemptTransition, attempt_begin_launch, attempt_record_reference }\n"
 
 data payload_resupply_source: String = probe_hdr + "fn resupply(store: SlotStore, rec: AttemptRecord, g: CasGeneration) -> AttemptTransition {\n  attempt_begin_launch(store: store, record: rec, expected: g)\n}\n"
 
-data lawful_begin_launch_source: String = probe_hdr + "fn resupply(store: SlotStore, rec: AttemptRecord, g: CasGeneration) -> AttemptTransition {\n  attempt_begin_launch(store: store, reference: rec.reference as NonEmptyStr, expected: g)\n}\n"
+data lawful_begin_launch_source: String = probe_hdr + "fn resupply(store: SlotStore, rec: AttemptRecord, g: CasGeneration) -> AttemptTransition {\n  attempt_begin_launch(store: store, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g)\n}\n"
 
 data commit_probe_imports: String = "module probe_commit_bytes_caller\nimport gunbc.durable_cas_file_store { SlotStore }\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasExpectation, ExpectSlotAbsent }\nimport gunbc.compute.attempt_lifecycle { AttemptState, AttemptReserved, AttemptTransition, attempt_commit_bytes, attempt_open, AttemptRecord }\n"
 
@@ -22,11 +22,6 @@ data foreign_codec_rewrites_snapshot_source: String = foreign_codec_imports + "f
 
 data lawful_credential_open_source: String = "module probe_lawful_credential_open\nimport std.types { NonEmptyStr }\nimport gunbc.compute.attempt_lifecycle { AttemptTransition }\nimport gunbc.dispatch_credential_acquisition { CredentialAcquisitionRecord, CredentialAcquisitionStore, credential_open }\nfn lawful(credentials: CredentialAcquisitionStore, rec: CredentialAcquisitionRecord) -> AttemptTransition {\n  credential_open(credentials: credentials, record: rec)\n}\n"
 
-// THE PAIR VERDICT, not a difference of Ints. The old helper collapsed two censuses into `h - s`, guarded
-// only by the sentinel checks `h >= 0 && s >= 0`: a census that never ran carried `-1` through those
-// guards as a number, and the pair's refusal surfaced as `0 - 1000` -- indistinguishable from a real
-// delta of -1000 that some future hostile source might genuinely produce. The typed pair refuses with
-// EACH census's own cause when either never ran, and only judges a delta when BOTH did.
 fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> CensusVerdict {
   census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: safe), holds: holds)
 }
@@ -58,14 +53,6 @@ test fn a_credential_open_wrapper_is_not_an_unadmitted_payload_call() -> Process
   census_exit(census_verdict(census: blocking_subject_census(source: lawful_credential_open_source, wanted_class: "ConstructorCallAdmissionRefused", wanted_subject: "attempt_open_payload"), holds: fn(n) { n == 0 }))
 }
 
-// THE LAWFUL CONTROLS COMPILE CLEAN, not only free of the one class each RED keys on (review 85261): a
-// control whose body failed to resolve would still answer zero for that class. Each control's blocking
-// census is judged against its own header alone, so the shared closure cancels and any blocking row the
-// body adds is a defect in the control. Measured (one remote dispatch): both controls and both headers
-// count 0 blocking rows, and a body calling an undefined function counts 2, so this check refuses a
-// control that does not resolve. Removing the headers' store imports did NOT raise a row: a bare name
-// resolves corpus-wide here, so the imports are declared for the reader and the census does not depend
-// on them.
 test fn the_lawful_controls_add_no_blocking_diagnostic() -> ProcessExit {
   census_verdict_all(verdicts: [
     blocking_delta(hostile: lawful_begin_launch_source, safe: probe_hdr, holds: fn(n) { n <= 0 }),

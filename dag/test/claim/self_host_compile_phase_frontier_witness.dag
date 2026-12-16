@@ -177,40 +177,6 @@ fn fixture_board(resolve_ids: List<String>, typeck_ids: List<String>) -> RustcPh
   }
 }
 
-// The required witness executes over the persisted series, not a fixture or a copied count. The
-// genesis is the only row today; once a successor is appended this same call validates the link and
-// applies the phase/identity ratchet to the latest validated pair.
-// ASKED THROUGH THE STANDING RATHER THAN THROUGH THE RATCHET, and the two are not the same
-// question by a hair: `CompilePhaseFrontierValidated` is `PhaseBoardSeriesHeld` AND a latest
-// receipt existing, so this asserts strictly MORE than it did. The extra conjunct cannot go green
-// where the old one went red -- a held series with no latest would now refuse here, which is the
-// fail-closed direction.
-//
-// IT ALSO STOPS BEING THE MOST EXPENSIVE ROW IN THE CORPUS. Asking the ratchet directly re-derived
-// the whole fold in this claim's own frame; asking the standing reads the value
-// `v2.workflow.floor_pure_producer_share` already holds. Measured on this branch: 427ms on the
-// absent arm and 461ms with the share enrolled but this row still folding for itself -- the single
-// highest row in a 3499-row corpus at 92% of the 500ms ceiling.
-//
-// WHAT THIS ROW NOW TRUSTS, STATED PRECISELY, BECAUSE AN EARLIER REVISION OF THIS COMMENT OVERCLAIMED
-// IT. It said this row's safety rested on
-// `the_persisted_standing_accessor_agrees_with_the_general_fold_on_the_named_series` acting as the
-// corpus's cache cross-check, which would make the share tier's correctness depend on one test in
-// one module. That is the wrong home for that fact and it is not where it lives.
-//
-// THE SERVE IS THE TIER'S OWN GUARANTEE. `v2.workflow.floor_pure_producer_share` keys every entry on
-// FN-NODE IDENTITY plus a content hash of the full argument row and serves only after the stored
-// argument row verifies structurally equal in portable form, a hash collision degrading to
-// recompute rather than to a wrong value. For a NULLARY producer the argument row is empty, so a
-// wrong serve would mean one declaration's value returned under another declaration's node
-// identity. That invariant is the tier's, it carries the tier's own evidence, and re-asserting it
-// here would be a second authority for it.
-//
-// SO THE WITNESS BELOW GUARDS A DIFFERENT HAZARD, AND THE TWO WERE CONFLATED. Its subject is
-// AUTHORING: whether `current_compile_phase_frontier_standing` names the series its name claims.
-// That is decidable without the cache and is not a statement about serving at all. Its removal is
-// an ordinary loss of a discriminating red -- which is a real loss -- and not a silent conversion of
-// a verified share into an unverified one.
 test fn current_persisted_compile_phase_frontier_holds() -> Bool {
   match current_compile_phase_frontier_standing() {
     CompilePhaseFrontierValidated { latest: _ } => true
@@ -292,8 +258,6 @@ test fn a_line_relocation_cannot_close_an_open_regression() -> Bool {
   }
 }
 
-// FALSIFIER 1: a phase already closed at zero cannot regain an identity. The refusal names both
-// the phase and the exact identity so a red never degrades into an unexplained Bool.
 test fn a_planted_regression_in_a_closed_phase_refuses_and_names_it() -> Bool {
   match phase_ratchet(
     previous: fixture_board(resolve_ids: [], typeck_ids: ["E0308\tsrc/a.rs:1:1\tmismatch"]),
@@ -305,8 +269,6 @@ test fn a_planted_regression_in_a_closed_phase_refuses_and_names_it() -> Bool {
   }
 }
 
-// FALSIFIER 2: new identities inside the currently reached phase are a regression even when no
-// earlier phase reopens.
 test fn a_planted_count_increase_in_the_reached_phase_refuses_and_names_it() -> Bool {
   match phase_ratchet(
     previous: fixture_board(resolve_ids: [], typeck_ids: ["a"]),
@@ -328,8 +290,6 @@ test fn a_smaller_population_at_the_same_reached_phase_holds() -> Bool {
   }
 }
 
-// A count-only ratchet would accept this swap. Identity grain must refuse the newly introduced
-// diagnostic even though the reached-phase count did not change.
 test fn a_same_count_identity_swap_refuses_the_added_identity() -> Bool {
   match phase_ratchet(
     previous: fixture_board(resolve_ids: [], typeck_ids: ["a"]),
@@ -363,17 +323,6 @@ test fn milestone_render_never_calls_an_unreached_phase_zero() -> Bool {
 }
 
 
-// ---------------------------------------------------------------------------
-// The census fold, which is the path the published projection actually reads.
-//
-// Every test above builds its board by hand. That grain is real but it is not the grain the ledger
-// renders: a persisted receipt carries RAW IDENTITY ROWS and the board is re-derived from them by
-// `phase_board_from_census_identities`. That fold owned an unshared copy of the row layout and read
-// the wrong field, so every identity came back unattributable, every checked phase counted zero,
-// and the projection published "typeck PASSES / borrowck PASSES" over a census of typeck errors.
-// The rows below are produced by `rustc_diagnostic_row` itself, so the serializer and the census
-// reader are held to one layout by execution rather than by a comment.
-
 fn census_probe_row(code: String, message: String) -> String {
   rustc_diagnostic_row(d: RustcCodedDiagnostic {
     identity: RustcCoded { code: code },
@@ -391,9 +340,6 @@ fn census_fold(raw: List<String>) -> PersistedPhaseBoardFold {
   phase_board_from_census_identities(parse_observation: clean_parse_observation(), raw_identities: raw)
 }
 
-// THE DISCRIMINATING RED. A census carrying one typeck identity must attribute it to typeck, and
-// the rendered milestone line must not call that phase passed. Reading any other field of the row
-// as the error code makes this identity unattributable, which renders "typeck PASSES".
 test fn a_typeck_census_identity_is_attributed_to_typeck_and_never_renders_passes() -> Bool {
   let fold = census_fold(raw: [census_probe_row(code: "E0308", message: "mismatched types")])
   render_phase_board(board: fold.board)
@@ -402,8 +348,6 @@ test fn a_typeck_census_identity_is_attributed_to_typeck_and_never_renders_passe
     && fold.board.partition_complete
 }
 
-// The accepted positive control: a census with nothing in it is the one state in which every phase
-// may honestly say PASSES, so the wall above is not simply "never say PASSES".
 test fn an_empty_census_still_renders_every_phase_as_passing() -> Bool {
   let fold = census_fold(raw: [])
   render_phase_board(board: fold.board)
@@ -411,9 +355,6 @@ test fn an_empty_census_still_renders_every_phase_as_passing() -> Bool {
     && fold.board.partition_complete
 }
 
-// The second arm of the same defect: an identity the error index does not place is not evidence
-// that the phases are clean. While any identity is unattributed, a zero count establishes nothing
-// about the phase and must not be rendered as a pass.
 test fn an_unattributed_census_identity_forbids_every_phase_from_claiming_passes() -> Bool {
   let fold = census_fold(raw: [census_probe_row(code: "E9999", message: "not in the error index")])
   !fold.board.partition_complete
@@ -422,9 +363,6 @@ test fn an_unattributed_census_identity_forbids_every_phase_from_claiming_passes
     && string_contains(s: render_phase_board(board: fold.board), pattern: "census partition incomplete")
 }
 
-// The published board itself, over the persisted genesis census rather than a fixture. Its whole
-// population is attributed, and the count is joined to the persisted identity list rather than
-// compared to a number copied out of a run.
 test fn the_persisted_genesis_census_is_fully_attributed_to_its_phases() -> Bool {
   let fold = census_fold(raw: genesis_5006ddc6_raw_error_diagnostic_identities)
   match board_row(board: fold.board, phase: Typeck) {
@@ -440,14 +378,6 @@ test fn the_persisted_genesis_census_is_fully_attributed_to_its_phases() -> Bool
   }
 }
 
-// The end-to-end claim, asserted on the exact string the ledger projection publishes: the standing
-// the document renders must agree with the latest validated receipt's census. This row was born as
-// the frontier-state pin `the_published_frontier_standing_does_not_claim_typeck_or_borrowck_passed`,
-// asserting the red state while the census carried typeck errors. Receipt 3's census is EMPTY --
-// the emitted closure's cargo check reports zero error diagnostics, furthest phase borrowck -- so
-// per gunbc.design_argument::guarantee_ladder (dissolution on climb) the guard flips to its permanent regression control: the rendered standing must
-// now claim typeck and borrowck passed, and any future receipt whose census re-enters either phase
-// renders "N remaining" here and reds this row.
 test fn the_published_frontier_standing_claims_typeck_and_borrowck_passed() -> Bool {
   match current_compile_phase_frontier_standing() {
     CompilePhaseFrontierValidated { latest: latest } => {
@@ -461,9 +391,6 @@ test fn the_published_frontier_standing_claims_typeck_and_borrowck_passed() -> B
   }
 }
 
-// The digest is named an IDENTITY of the census, and a census is a set: cargo's diagnostic stream
-// and rustfmt's refusal list carry no ordering guarantee, so a reordered-but-identical census must
-// fold to the same digest or receipt_population_coherent refuses a receipt that in fact agrees.
 test fn the_census_digest_is_invariant_under_reordering_of_either_population() -> Bool {
   let forward = phase_census_digest(
     parse_refused_files: ["src/a.rs", "src/b.rs"],
@@ -476,10 +403,6 @@ test fn the_census_digest_is_invariant_under_reordering_of_either_population() -
   forward == reversed
 }
 
-// Separation controls. A digest that separated on CARDINALITY alone would pass an added/removed
-// pair, so the load-bearing case is substitution at equal cardinality: one identity swapped, count
-// unchanged. Alongside it, a value moved between the two populations must still separate, which is
-// what makes the segments separate rather than one canonicalized pool.
 test fn the_census_digest_separates_added_removed_and_substituted_identities() -> Bool {
   let base = phase_census_digest(
     parse_refused_files: ["src/a.rs"],
@@ -508,12 +431,6 @@ test fn the_census_digest_separates_added_removed_and_substituted_identities() -
     && added != removed
 }
 
-// Duplicate handling is EXPLICIT and the decision is typed refusal upstream, not silent set-dedup
-// inside the digest. Collapsing duplicates here would make a duplicated population indistinguishable
-// from a clean one, hiding a population defect behind a digest that still looked well-formed. The
-// digest therefore separates them, and phase_board_from_census_identities refuses the duplicated
-// population by folding a deduplicated total that no longer equals the raw count -- which is the
-// exact equality receipt_population_coherent checks.
 test fn a_duplicated_census_population_is_not_silently_collapsed_to_a_set() -> Bool {
   let clean = phase_census_digest(
     parse_refused_files: [],
@@ -530,8 +447,6 @@ test fn a_duplicated_census_population_is_not_silently_collapsed_to_a_set() -> B
   clean != duplicated && duplicated_fold.board.total_error_diagnostics != 2
 }
 
-// The digest carries its own algorithm identity, so a value folded under the retired emission-order
-// procedure and one folded over the canonical set can never be compared as bare hashes.
 test fn the_census_digest_carries_the_algorithm_that_produced_it() -> Bool {
   let produced = phase_census_digest(parse_refused_files: [], raw_identities: ["src/b.rs:2:2\tE0425\tunresolved"])
   produced.algorithm == CanonicalIdentitySetV1
@@ -539,28 +454,6 @@ test fn the_census_digest_carries_the_algorithm_that_produced_it() -> Bool {
        != census_identity_domain_separator(algorithm: CanonicalIdentitySetV1)
 }
 
-// The refused-file population had no duplicate wall at all until this predicate was wired into
-// receipt_population_coherent: rustfmt refusing one path twice would double-count the Parse row and
-// carry the repeat into the digest. This is the discriminating pair for that wall.
-// THE SORT IS LOAD-BEARING FOR CORRECTNESS, NOT FOR TIDINESS, AND NOTHING PINNED THAT.
-//
-// `deduplicate_identities` decides membership by comparing against the LAST KEPT element only. That
-// is sound exactly because the input was sorted first, which puts equal identities adjacent -- so the
-// sort is not a presentation choice that happens to precede the fold, it is the precondition the
-// one-element comparison depends on. Delete `|> sort_by(identity => identity)` and the fold silently
-// stops collapsing duplicates that are separated by any other identity, while continuing to collapse
-// adjacent ones: a dedup that works on the easy inputs and quietly fails on the real ones.
-//
-// THE SUBJECT IS CHOSEN SO THE MUTANT CANNOT PASS. ["b", "a", "b"] holds a duplicate that is NOT
-// adjacent in encounter order; the sorted fold answers ["a", "b"], and the same fold without its sort
-// answers ["b", "a", "b"] -- three elements, both `b`s surviving. The all-adjacent case is asserted
-// beside it as the positive control that the mutant still passes, which is what makes the first arm
-// the discriminating one rather than the pair merely being two examples.
-//
-// WHY THIS AND NOT AN ORDER ASSERTION: encounter order is unobservable through either consumer --
-// `canonical_identity_set` sorts the result and `census_population_is_duplicate_free` reads only the
-// count -- so pinning the output ORDER would assert a property no caller can distinguish. What IS
-// observable through both is whether a duplicate survives, and that is what this holds.
 test fn deduplication_collapses_a_non_adjacent_duplicate_and_not_only_an_adjacent_one() -> Bool {
   count(deduplicate_identities(identities: ["b", "a", "b"])) == 2
     && count(deduplicate_identities(identities: ["b", "b", "a"])) == 2
@@ -575,9 +468,6 @@ test fn a_repeated_population_entry_is_refused_rather_than_collapsed() -> Bool {
     && census_population_is_duplicate_free(identities: [])
 }
 
-// Board identity is the phase-partitioned SET, not the order cargo or rustfmt emitted it. This is
-// stronger than digest invariance: the rows themselves compare equal, so receipt coherence and any
-// future structural board consumer cannot accidentally recover encounter order as semantics.
 test fn phase_boards_are_invariant_under_population_reordering() -> Bool {
   let a = census_probe_row(code: "E0308", message: "alpha")
   let b = census_probe_row(code: "E0599", message: "beta")
@@ -602,8 +492,6 @@ test fn phase_boards_are_invariant_under_population_reordering() -> Bool {
     && diagnostic_forward.unplaced_identities == diagnostic_reversed.unplaced_identities
 }
 
-// Positive control: canonicalization preserves identity content rather than reducing a board to
-// phase cardinalities. Substituting one identity at equal cardinality must still change the board.
 test fn phase_boards_separate_equal_cardinality_identity_substitutions() -> Bool {
   let a = census_probe_row(code: "E0308", message: "alpha")
   let b = census_probe_row(code: "E0599", message: "beta")
@@ -611,9 +499,6 @@ test fn phase_boards_separate_equal_cardinality_identity_substitutions() -> Bool
   census_fold(raw: [a, b]).board != census_fold(raw: [substituted, b]).board
 }
 
-// A module that enters the emitted closure between receipts carries diagnostics that are neither
-// relocations nor regressions. The cause is admitted only when the predecessor board holds NO
-// identity in that file: the claim is checkable against the persisted census, not taken on faith.
 test fn a_new_emitted_module_disposition_is_admitted_only_for_a_file_the_predecessor_never_saw() -> Bool {
   let previous = fixture_board(resolve_ids: [], typeck_ids: ["src/old.rs:1:1\tE0308\tmismatch"])
   let current = fixture_board(resolve_ids: [], typeck_ids: ["src/new_module.rs:4:7\tE0308\tmismatch"])
@@ -630,9 +515,6 @@ test fn a_new_emitted_module_disposition_is_admitted_only_for_a_file_the_predece
   )
 }
 
-// The RED control on the same plant: claiming new-module exposure for a file the predecessor
-// already had an identity in must refuse -- otherwise the cause would launder ordinary
-// regressions in existing modules as corpus growth.
 test fn a_new_emitted_module_disposition_refuses_a_file_the_predecessor_already_reported() -> Bool {
   let previous = fixture_board(resolve_ids: [], typeck_ids: ["src/old.rs:1:1\tE0308\tmismatch"])
   let current = fixture_board(resolve_ids: [], typeck_ids: ["src/old.rs:9:9\tE0599\tno method"])
@@ -649,18 +531,6 @@ test fn a_new_emitted_module_disposition_refuses_a_file_the_predecessor_already_
   )
 }
 
-// PINS THE WIRING, NOT THE PREDICATE. census_population_is_duplicate_free already has a direct
-// probe, but nothing drove receipt_population_coherent with a duplicated population, so DELETING
-// the conjunct outright left every witness green -- the wall executed as a predicate and unexecuted
-// as a wall, failing in the direction of simply not being there.
-//
-// The subject is a duplicated refused_files list, and that choice is load-bearing. A duplicated
-// raw_error_diagnostic_identities would also break the separate
-// total_error_diagnostics == count(raw_error_diagnostic_identities) conjunct, so the probe would
-// stay red with the duplicate conjunct deleted and would pin nothing. Duplicated refused_files
-// breaks ONLY the duplicate wall: the board rows derive from the same list on both sides so they
-// still agree, and the error totals concern identities rather than refused paths. So this witness
-// goes red exactly when the wall is removed.
 fn duplicated_refusal_receipt() -> CompilePhaseFrontierReceipt {
   let parse = RustfmtParseObservation {
     producer: "fixture-rustfmt",
@@ -706,9 +576,6 @@ test fn a_receipt_whose_refused_population_repeats_a_path_is_refused_by_coherenc
   !receipt_population_coherent(receipt: duplicated_refusal_receipt())
 }
 
-// Positive control for the probe above: the SAME receipt shape with the repeat removed must be
-// coherent. Without it, a receipt that failed for any unrelated reason would satisfy the refusal
-// assertion and the probe would pin nothing.
 fn clean_refusal_receipt() -> CompilePhaseFrontierReceipt {
   let parse = RustfmtParseObservation {
     producer: "fixture-rustfmt",
@@ -754,16 +621,10 @@ test fn the_same_receipt_without_the_repeat_is_coherent() -> Bool {
   receipt_population_coherent(receipt: clean_refusal_receipt())
 }
 
-// THE LIVE-COVERAGE JOIN, AND THESE FOUR PROBES ARE ITS ENROLLED EVIDENCE. The judgment gates
-// nothing today -- see the module annotation on compile_phase_frontier_coverage for why an
-// actuated arm would refuse every merge -- so these fixtures are the only thing that executes it,
-// and they stay enrolled when the measurement surface that actuates it arrives.
 fn fixture_tree_at(hex: String) -> FloorDiscoveryTreeId {
   floor_discovery_tree_id(object_id: GitSha1ObjectId { digest: Sha1Digest { hex: hex } })
 }
 
-// The tree clean_refusal_receipt names. Written once so the covered and stale probes cannot drift
-// apart into agreeing for a reason other than the one under test.
 fn fixture_receipt_tree_hex() -> String { "2222222222222222222222222222222222222222" }
 
 test fn a_receipt_naming_the_tree_under_judgment_covers_it() -> Bool {
@@ -776,9 +637,6 @@ test fn a_receipt_naming_the_tree_under_judgment_covers_it() -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED. Same validated series, a different tree under judgment -- which is the
-// ordinary state of every merge, since the live tree moves and receipts are authored rarely. If
-// this answered Covered the judgment would be a decoration that reports coverage it never checked.
 test fn a_receipt_naming_a_different_tree_is_stale_against_the_tree_under_judgment() -> Bool {
   match compile_phase_frontier_coverage(
     series: [clean_refusal_receipt()],
@@ -791,9 +649,6 @@ test fn a_receipt_naming_a_different_tree_is_stale_against_the_tree_under_judgme
   }
 }
 
-// THE UNOBSERVED ARM REFUSES RATHER THAN WIDENS. A caller with no tree identity gets a typed
-// refusal; answering Covered there is the absorbing fallback, and answering Stale would be a
-// fabricated comparison against a subject nobody observed.
 test fn an_unobserved_tree_under_judgment_refuses_rather_than_covering() -> Bool {
   match compile_phase_frontier_coverage(series: [clean_refusal_receipt()], subject_tree: none) {
     FrontierCoverageRefused { reason: _ } => true
@@ -801,10 +656,6 @@ test fn an_unobserved_tree_under_judgment_refuses_rather_than_covering() -> Bool
   }
 }
 
-// AN INVALID SERIES MAY NOT COVER ANYTHING, EVEN WHEN THE TREES MATCH. duplicated_refusal_receipt
-// names the SAME tree as the clean one and is refused by receipt_population_coherent, so a
-// coverage judgment that compared tree identities before validating the series would answer
-// Covered here. This is the probe that pins the ordering.
 test fn an_incoherent_series_refuses_coverage_of_the_tree_it_names() -> Bool {
   match compile_phase_frontier_coverage(
     series: [duplicated_refusal_receipt()],
@@ -825,21 +676,6 @@ test fn an_empty_series_refuses_coverage_rather_than_reporting_none_needed() -> 
   }
 }
 
-// THE CONSOLIDATED ACCESSOR NAMES THE SAME SUBJECT AS THE SPELLING IT REPLACED.
-//
-// gunbc.self_host_compile_phase_frontier current_compile_phase_frontier_standing exists so that
-// "the standing of THE persisted series" has one home instead of being re-spelled at five call
-// sites. That consolidation has exactly one way to go wrong and it goes wrong SILENTLY: the
-// accessor binds a DIFFERENT series -- a truncated one, a fixture one, a second data declaration
-// added later -- and every consumer keeps compiling and keeps answering, about the wrong subject.
-// No existing claim in either consuming closure would notice, because they all read the accessor
-// and would agree with each other about the wrong thing.
-//
-// So this asserts the identity the rewire assumed, against the general function it delegates to,
-// applied to the series by name. It is not a restatement of the delegation: it is authored one
-// layer above it and it is the only executing place the two spellings are compared. Rebind the
-// accessor to `self_host_compile_phase_frontier_receipts |> skip(n: 1)` -- the perturbation this
-// module's sibling live-gate witnesses already use -- and this reds while nothing else does.
 test fn the_persisted_standing_accessor_agrees_with_the_general_fold_on_the_named_series() -> Bool {
   current_compile_phase_frontier_standing()
     == compile_phase_frontier_standing(series: self_host_compile_phase_frontier_receipts)

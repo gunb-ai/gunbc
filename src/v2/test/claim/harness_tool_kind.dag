@@ -11,8 +11,6 @@ import gunbc.harness.harness_tool_kind {
   harness_tool_item_read,
 }
 
-// THE ITEM KIND IS ONE DECLARATION READ IN BOTH DIRECTIONS, so each tool's kind reads back as that
-// tool and no other. The tag is this file's exhaustive discriminator over the read.
 fn item_read_tag(item_type: String) -> String {
   match harness_tool_item_read(item_type: item_type) {
     ItemIsHarnessToolUse { tool: t } =>
@@ -61,8 +59,6 @@ test fn an_item_type_the_harness_does_not_own_is_left_to_its_owner() -> Bool {
     && item_read_tag(item_type: "agent_message") == "not-a-tool-use"
 }
 
-// THE WIRE NAME IS ONE SPELLING READ IN BOTH DIRECTIONS: each tool's forward name reads back as
-// that tool, and a name no tool spells is a refusal that keeps the name it was given.
 fn wire_read_tag(read: HarnessToolRead) -> String {
   match read {
     HarnessToolRecognized { tool: t } =>

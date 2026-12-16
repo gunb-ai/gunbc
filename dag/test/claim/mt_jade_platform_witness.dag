@@ -141,9 +141,6 @@ fn handshake_includes_slave_start(chain: List<PlatformSequencingHandshake>) -> B
   })
 }
 
-// THE SUBJECT SCOPE NAMES THE PLATFORM ROW AND CITES THE OCP DOCUMENT. A module that models facts
-// without declaring which declaration they are about is the floating-island shape extdeps exists
-// to refuse.
 test fn w_the_model_scope_points_at_the_reference_platform_row() -> Bool {
   external_subject_ref_eq(
     a: mt_jade_model_scope.subject,
@@ -159,7 +156,6 @@ test fn w_the_model_scope_points_at_the_reference_platform_row() -> Bool {
     && (mt_jade_model_scope.first_citation.uri.locator as String) == "www.opencompute.org/documents/open-compute-specification-mt-jade-rev-1-0-pdf-1"
 }
 
-// THE PLATFORM MODULE MUST CARRY THE SAME TYPED SUBJECT EDGE, NOT ONLY A SHARED URI IMPORT.
 test fn w_the_platform_module_carries_a_typed_subject_edge() -> Bool {
   (mt_jade_platform_subject.marketing_name as String) == (mt_jade_reference_platform.marketing_name as String)
     && match mt_jade_platform_subject.revision {
@@ -173,7 +169,6 @@ test fn w_the_platform_module_carries_a_typed_subject_edge() -> Bool {
     && mt_jade_platform_subject.publication_date.day == mt_jade_reference_platform.publication_date.day
 }
 
-// THE LICENCE TERMS AND APPENDIX EXCLUSION ARE LOAD-BEARING FOR PUBLIC REPOSITORY ADMISSION.
 test fn w_the_specification_license_excludes_non_normative_appendices() -> Bool {
   match mt_jade_specification_license {
     Owfa1_0FinalSpecificationAgreement {} => true
@@ -190,7 +185,6 @@ test fn w_the_specification_license_excludes_non_normative_appendices() -> Bool 
     && fold(mt_jade_excluded_non_normative_appendices, init: 0, f: fn(acc, _a) { acc + 1 }) == 2
 }
 
-// THE PUBLISHER FETCH REFUSAL AND THE INGESTED TEXT PATH ARE TWO OBSERVATIONS, NOT ONE.
 test fn w_the_publisher_citation_provenance_records_the_refused_fetch() -> Bool {
   match mt_jade_publisher_citation_read_receipt.provenance {
     DocumentLocatorFetchRefused { http_status: code, detail: _ } => code == 403
@@ -217,7 +211,6 @@ test fn w_platform_facts_ground_on_operator_supplied_text() -> Bool {
     && (mt_jade_ingested_citation_read_receipt.subject.decl_name as String) == "mt_jade_reference_platform"
 }
 
-// SECTION 7.2/7.3: 428 BY 479.36 MM OUTLINE AND ILM4926 SOCKET ON A DUAL-SOCKET 32-DIMM BOARD.
 test fn w_the_motherboard_outline_and_socket_facts_are_carried() -> Bool {
   micrometer_count(m: mt_jade_motherboard_mechanical.outline_width) == 428000
     && micrometer_count(m: mt_jade_motherboard_mechanical.outline_depth) == 479360
@@ -227,7 +220,6 @@ test fn w_the_motherboard_outline_and_socket_facts_are_carried() -> Bool {
     && megatransfers_per_second_count(r: mt_jade_dimm_speed_at_two_dpc) == 3200
 }
 
-// SECTION 7.10.3 NAMES SEVEN RAILS IN ORDER, STARTING AT VDD_SOC AND ENDING AT VDD3V3_SOC.
 test fn w_the_processor_power_rail_sequence_matches_the_spec() -> Bool {
   length(xs: processor_power_rail_enable_order) == 7
     && (processor_power_rail_name(rail: VddSoc) as String) == "VDD_SOC"
@@ -235,14 +227,12 @@ test fn w_the_processor_power_rail_sequence_matches_the_spec() -> Bool {
     && soc_pwrgd_minimum_system_clock_cycles == 32
 }
 
-// THE MASTER AND SLAVE SOCKET NAMES ARE DISTINCT ROLES, NOT TWO LABELS FOR ONE SOCKET.
 test fn w_the_socket_roles_are_named_distinctly() -> Bool {
   (processor_socket_role_name(role: MasterSocket) as String) == "socket0 master"
     && (processor_socket_role_name(role: SlaveSocket) as String) == "socket1 slave"
     && (processor_socket_role_name(role: MasterSocket) as String) != (processor_socket_role_name(role: SlaveSocket) as String)
 }
 
-// SLAVE-SOCKET FIRMWARE START IS GATED THROUGH THE CPLD WITH A ONE-MICROSECOND ALERT3 PULSE.
 test fn w_the_slave_start_handshake_names_the_cpld_and_the_pulse_width() -> Bool {
   handshake_includes_slave_start(chain: platform_sequencing_handshake_chain)
     && microsecond_count(m: slave_socket_alert3_pulse_width) == 1
@@ -252,7 +242,6 @@ test fn w_the_slave_start_handshake_names_the_cpld_and_the_pulse_width() -> Bool
     )
 }
 
-// THE CPLD ROLE SET INCLUDES THE THREE FUNCTIONS THE SPEC SPREADS ACROSS GPIO, JTAG AND RESET.
 test fn w_the_board_cpld_responsibilities_cover_gpio_jtag_and_perst() -> Bool {
   length(xs: mt_jade_board_cpld_responsibilities) == 7
     && list_contains_cpld_role(rows: mt_jade_board_cpld_responsibilities, wanted: PciePerstDecodeFromCpuGpio)
@@ -261,7 +250,6 @@ test fn w_the_board_cpld_responsibilities_cover_gpio_jtag_and_perst() -> Bool {
     && list_contains_cpld_role(rows: mt_jade_board_cpld_responsibilities, wanted: GlobalTimerClockGeneration)
 }
 
-// THE CLOCK TREE NAMES THE RENESAS GENERATORS AT 100 MHZ AND KEEPS THE CPLD TIMER DERIVATION SEPARATE.
 test fn w_the_clock_tree_names_the_cited_generators_and_the_cpld_divider() -> Bool {
   length(xs: mt_jade_clock_tree) == 6
     && clock_tree_contains_part_number(nodes: mt_jade_clock_tree, part: "9FGV1006B")
@@ -271,7 +259,6 @@ test fn w_the_clock_tree_names_the_cited_generators_and_the_cpld_divider() -> Bo
     && hertz_count(h: mt_jade_cpld_timer_clock.output_frequency) == 25000000
 }
 
-// REFERENCE PART ROWS CARRY THE AST2500 BMC AND THE CLOCK GENERATORS AS PRECEDENT, EACH CITING THE OCP AUTHORITY.
 test fn w_reference_parts_name_the_bmc_and_clock_generators() -> Bool {
   length(xs: mt_jade_reference_parts) == 9
     && reference_part_roles_include(rows: mt_jade_reference_parts, wanted: BaseboardManagementController)
@@ -282,7 +269,6 @@ test fn w_reference_parts_name_the_bmc_and_clock_generators() -> Bool {
     })
 }
 
-// THE BMC REFERENCE PART JOINS THE ASPEED CHIP AUTHORITY, NOT ONLY OCP PROSE LABELS.
 test fn w_mt_jade_bmc_chip_catalog_joins_the_aspeed_ast2500_authority() -> Bool {
   (mt_jade_bmc_chip_catalog.ordering_part_number as String) == "AST2500"
     && mt_jade_bmc_chip_catalog == aspeed_ast2500_catalog

@@ -16,6 +16,7 @@ import std.materialization_store_grant { WitnessScratchRoot }
 import gunbc.compute.attempt_lifecycle {
   DirectInvocation,
   AttemptRecord, AttemptReserved, AttemptLaunching, AttemptTerminal, AttemptRecovered,
+  attempt_record_with_state,
   AttemptSlotReading, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
   attempt_open, attempt_begin_launch, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedCauseUnknown, UnitStillRunning, UnitLifecycleUnknown,
@@ -47,17 +48,7 @@ fn witness_cas_generation(n: Int) -> CasGeneration {
   }
 }
 
-// G5 WITNESSES (side-chat ruling on #13074 at b4d4a42). Three groups:
-//   - the reader's BINDING: a record or release that belongs to another attempt or fence is refused;
-//   - the settlement DECISION over a slot, pure;
-//   - (the settlement PASS run for real over a temporary store is in
-//     test.claim.roadmap.session_placement_wet_witness, on the required floor's local-repo wet lane,
-//     because it creates a directory -- an effect the hermetic route has no arm for).
-// The inhabitance claim: the bytes the real writer produces (session_placement_record_write) are what
-// the real reader and the real settlement read back as this attempt's grant.
 
-// The claims are about WHICH SETTINGS the unit binds; rendering the typed properties back to their
-// wire words here is a test observation, not a builder -- nothing hands these words to systemd-run.
 fn property_words(props: List<SystemdRunProperty>) -> List<String> {
   props |> map(p => match systemd_run_property_assignment(property: p) {
     SystemdRunPropertyAssignmentReady { assignment: a } => a
@@ -155,13 +146,6 @@ fn observe_a(slot: AttemptSlotReading, record: FilesystemFileObservation, releas
 fn rec_name() -> String { session_placement_record_basename(node_id: node_a, attempt_key: key_a, ordinal: 0) }
 fn rel_name() -> String { session_placement_release_basename(node_id: node_a, attempt_key: key_a, ordinal: 0) }
 
-// THE SESSION-MEMORY POOL IS THE INSTANCE'S BELT WIDTH, AND ITS APPROPRIATION FOLLOWS AUTOMATICALLY.
-// session_placement_pool sizes the AgentSessionPool from the SAME per-instance figure the belt's launch
-// admission carries (HostDashboardInstance.belt_max_concurrent), so srv1-live gets belt_max_concurrent_default
-// slots and the srv1 lab gets srv1_lab_belt_max_concurrent. host_capacity_pool_appropriation then reserves
-// dispatch_worker_memory_max x slots, so the lab's appropriation is the WIDER pool's -- it follows, it is not
-// set separately. A single shared belt constant would make both pools equal slots AND both appropriations
-// equal, so every claim here is the RED sensor: a shared constant (or a hand-written pool size) fails it.
 test fn the_session_pool_is_the_instance_belt_width_and_the_appropriation_follows() -> Bool {
   let live = srv1_live_dashboard_instance()
   let lab = srv1_lab_dashboard_instance()
@@ -171,24 +155,14 @@ test fn the_session_pool_is_the_instance_belt_width_and_the_appropriation_follow
   let lab_slots = nat_to_int(n: host_capacity_pool_slots(pool: lab_pool))
   let live_approp = nat_to_int(n: kibibyte_count(k: host_capacity_pool_appropriation(instance: live, pool: live_pool)))
   let lab_approp = nat_to_int(n: kibibyte_count(k: host_capacity_pool_appropriation(instance: lab, pool: lab_pool)))
-  // THE DISCRIMINATORS: the lab's pool is strictly wider and the appropriations differ. A shared belt
-  // constant -- or a hand-written pool size -- makes both pairs equal and fails here.
-  // The slots are compared in Int (the pool's slots are a Nat; the belt figure is a Nat; both cross the
-  // total nat_to_int so the equality is a single Int comparison, not an Int-vs-Nat mix).
   live_slots == nat_to_int(n: belt_max_concurrent_default)
     && lab_slots == nat_to_int(n: srv1_lab_belt_max_concurrent)
     && live_slots != lab_slots
     && live_approp != lab_approp
-    // THE APPROPRIATION IS EACH INSTANCE'S OWN WORKER CAP TIMES ITS OWN SLOTS, read from the instance's
-    // dispatch_worker_memory_max (the authority), not a copied figure: a policy edit moves both sides.
-    // Granting against the compute ceiling instead fails for the lab (8 GiB cap vs the 22 GiB ceiling).
-    // The old proportional-to-slots premise held only while one field was both ceilings.
     && live_approp == nat_to_int(n: kibibyte_count(k: kibibyte_from_byte_size_floor(b: live.dispatch_worker_memory_max))) * live_slots
     && lab_approp == nat_to_int(n: kibibyte_count(k: kibibyte_from_byte_size_floor(b: lab.dispatch_worker_memory_max))) * lab_slots
 }
 
-// POSITIVE CONTROL AND INHABITANCE: the real encoder's record, released against the same grant and
-// fence, reads back as Observed with the grant identity, the amount, the properties and the release.
 test fn a_bound_placement_reads_back_its_slot_grant_and_release() -> Bool {
   match observe_a(slot: held(rec: slot_a(opened: 1000)), record: planted(name: rec_name(), content: record_bytes(node_id: node_a, attempt_key: key_a)), released: planted(name: rel_name(), content: release_for(node_id: node_a, attempt_key: key_a, grant_identity: "evt-7", fence: "7"))) {
     SessionPlacementObserved { slot: _, grant, returned } =>
@@ -222,9 +196,6 @@ fn release_unreadable_naming(r: SessionReleaseObservation, needle: String) -> Bo
   }
 }
 
-// DISCRIMINATING RED (finding 3): attempt B's placement record at attempt A's path is FOREIGN; a
-// release naming the right reference but a different fence is not this grant's release; no slot is
-// Absent.
 test fn a_record_or_release_from_another_attempt_or_fence_is_refused() -> Bool {
   let foreign = match observe_a(slot: held(rec: slot_a(opened: 1000)), record: planted(name: rec_name(), content: record_bytes(node_id: node_b, attempt_key: key_b)), released: missing(name: rel_name())) {
     SessionPlacementForeign { unit, detail } => unit == unit_a() && string_contains(s: detail, pattern: node_b)
@@ -252,7 +223,6 @@ test fn a_record_or_release_from_another_attempt_or_fence_is_refused() -> Bool {
 
 fn releases(d: SessionSettleDecision) -> Bool {
   match d {
-    // A retirement as bookkeeping issues no release -- that is the whole point of it.
     SettleRetireUncharged { record: _, generation: _, attempt: _, returned_at: _, by: _, ledger_generation: _, trigger_reading: _ } => false
     SettleTerminateAndRelease { record: _, generation: _, attempt: _, reason: _ } => true
     SettleReleaseOnly { record: _, attempt: _, reason: _ } => true
@@ -262,11 +232,9 @@ fn releases(d: SessionSettleDecision) -> Bool {
 }
 
 fn launching(rec: AttemptRecord) -> AttemptRecord {
-  AttemptRecord { identity: rec.identity, reference: rec.reference, unit: rec.unit, granted: rec.granted, opened_at: rec.opened_at, launch_deadline: rec.launch_deadline, state: AttemptLaunching, owner: rec.owner }
+  attempt_record_with_state(r: rec, state: AttemptLaunching)
 }
 
-// THE DECISION: Reserved frees only after its declared window, Launching only when the unit has
-// ended; an unreadable slot, an unobservable unit, or a slot read under another unit's key is kept.
 test fn settlement_releases_only_a_closed_window_or_an_ended_unit() -> Bool {
   let k = unit_a() as NonEmptyStr
   let rec = slot_a(opened: 1000)
@@ -279,9 +247,6 @@ test fn settlement_releases_only_a_closed_window_or_an_ended_unit() -> Bool {
     && !releases(d: session_settle_decide(key: unit_b() as NonEmptyStr, slot: held(rec: rec), lifecycle: UnitTerminatedCauseUnknown { detail: "absent" }, now: 99999, release_settled: false, charge: SeatChargeNeverAcquired { reference: unit_b() as NonEmptyStr }))
 }
 
-// THE UNIT CARRIES THE GRANT, THROUGH THE SHARED FOLD: MemoryMax is the granted amount (not the
-// instance ceiling), with the session's CPU and task bounds; the compute provider's unit, from the
-// same fold, carries no process bounds.
 test fn the_worker_unit_is_capped_at_its_grant_by_the_compute_fold() -> Bool {
   let inst = srv2_deploy_dashboard_instance()
   let props = property_words(props: dispatch_worker_unit_properties(instance: inst, working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: kibibyte(count: 1024), process_bounds: session_process_bounds, exit_hook: "mkdir -- /i/attempt-exit-spool/inbox/n+k+x" as NonEmptyStr, launch_route: UnitRunOnSystemManager))
@@ -299,9 +264,6 @@ fn observe_record(content: String) -> SessionPlacementObservation {
   observe_a(slot: held(rec: slot_a(opened: 1000)), record: planted(name: rec_name(), content: content), released: missing(name: rel_name()))
 }
 
-// AN INSTANT IS RE-ADMITTED, NOT CAST (review 74749): a record whose granted_at is negative is not a
-// placement with a pre-1970 grant, it is unreadable -- and the same bytes with the instant restored
-// read back (positive control on the same record).
 test fn a_negative_instant_in_a_placement_record_is_unreadable() -> Bool {
   let good = record_bytes(node_id: node_a, attempt_key: key_a)
   let bad = join(good.split(delimiter: "\"granted_at\": 1000"), "\"granted_at\": -1")
@@ -398,25 +360,6 @@ test fn an_overlong_node_id_is_an_unreadable_worker_unit_observation() -> Bool {
   }
 }
 
-// == THE RECORDED LAUNCH MANAGER, NOT THE UNIT NAME, ADMITS A HOLDER READING =====================
-// (branch review 2026-11-07, mgr ruling msg_2b3b7c0c.) THE DEFECT THESE ROWS KILL: the unit NAME's
-// prefix decided whether a not-found reading could be admitted as evidence about a session lease, so a
-// lease whose name claimed no launcher -- or claimed a different manager than the one that ran it --
-// could neither be admitted nor refused on any fact, and its seat wedged. The prefix now only ROUTES
-// the reading; the manager RECORDED on the placement record decides, and a lease that predates the
-// receipt is admitted only by value, on the legacy list.
-//
-// THE CLAIM, ONCE: admissibility is (recorded manager, manager the reading came from, legacy list), and
-// every refusal NAMES THE FACT THAT IS MISSING. THE RED SENSORS, ONE PER INTERFACE:
-//   - unrecorded and off the list => refused, naming the missing receipt;
-//   - a refused holder route answers the lifecycle UNKNOWN, carrying that reason, so the charge stands;
-//   - the two listed pre-receipt leases => admitted and LABELLED legacy;
-//   - recorded user manager meeting a system-manager reading => refused, naming BOTH managers;
-//   - a recorded manager plus a name no launcher claims => still refused: no name grants by itself;
-//   - the record's own wire: a present value round-trips, an ABSENT field still parses (the pre-receipt
-//     records must stay readable), and a value naming neither manager fails closed.
-// PURE CONTROLS: no session store, no systemd manager, no host file. These rows are AUTHORED ONLY --
-// CI does not execute the claim witnesses, and no control here reads any srv1 lease.
 
 data unlisted_lease_reference: String = "gunbc-attempt-g5-unlisted-lease.service"
 data unclaimed_unit_reference: String = "not-a-unit-any-launcher-claims.service"
@@ -441,9 +384,6 @@ test fn an_unrecorded_lease_off_the_legacy_list_refuses_and_names_the_missing_re
   }
 }
 
-// THE CHARGE STANDS ON THE REFUSAL. The refusal reaches the settlement as the UNKNOWN lifecycle -- the
-// arm the pass keeps the slot on -- and the unknown carries the admissibility reason. A red here would
-// be a release of a lease whose holder was never established, or a seat kept with no stated reason.
 test fn the_refused_admission_answers_unknown_and_carries_its_reason() -> Bool {
   let verdict = session_launch_manager_admissible(
     reading: recorded_fact(manager: Absent),
@@ -464,15 +404,12 @@ test fn the_refused_admission_answers_unknown_and_carries_its_reason() -> Bool {
   }
 }
 
-// ADMITTED BY VALUE AND LABELLED. Each listed reference is admitted through the Legacy arm (never
-// Granted), and its route is still the one the prefix row states -- routing, not deciding.
 fn listed_reference_is_admitted_as_legacy(r: String) -> Bool {
   match session_launch_manager_admissible(
     reading: recorded_fact(manager: Absent),
     route: attempt_unit_route(unit: r as NonEmptyStr),
     reference: r as NonEmptyStr,
   ) {
-    // ADMITTED, LABELLED, AND THE ROUTE IS STILL THE ONE THE PREFIX ROW STATES (routing, not deciding).
     ManagerAdmissionLegacy { reference: listed } => (listed as String) == r && match attempt_unit_route(unit: r as NonEmptyStr) {
       Present { value: UnitRunOnSystemManager } => true
       Present { value: UnitRunOnUserManager } => false
@@ -489,9 +426,6 @@ test fn each_lease_listed_as_predating_the_receipt_is_admitted_and_labelled_lega
     && length(admitted) == length(session_legacy_recorded_manager_absent_references)
 }
 
-// THE PAIR THE OLD RULE COLLAPSED INTO ONE NAME. The record says the user manager ran it; the reading
-// was taken on the system manager. Refused, naming BOTH, because two managers' answers are not one
-// holder's death.
 test fn a_recorded_user_manager_meeting_a_system_manager_reading_refuses_naming_both() -> Bool {
   match session_launch_manager_admissible(
     reading: recorded_fact(manager: Present { value: UnitRunOnUserManager }),
@@ -506,9 +440,6 @@ test fn a_recorded_user_manager_meeting_a_system_manager_reading_refuses_naming_
   }
 }
 
-// THE NAME NO LONGER GRANTS. A recorded system manager admitted against the system manager's own
-// reading; the SAME recorded fact against a name no launcher claims is refused -- the prefix cannot
-// supply the missing half in either direction.
 test fn the_recorded_fact_admits_and_no_name_grants_without_it() -> Bool {
   let granted = match session_launch_manager_admissible(
     reading: recorded_fact(manager: Present { value: UnitRunOnSystemManager }),
@@ -532,8 +463,6 @@ test fn the_recorded_fact_admits_and_no_name_grants_without_it() -> Bool {
   granted && unclaimed
 }
 
-// A record whose launch manager the caller states, for the wire controls below: the fields are copied
-// from the real writer's record so the bytes are the writer's shape, not an invention of this file.
 fn record_with_manager(manager: UnitLaunchManagerRoute?) -> SessionPlacementRecord {
   let base = session_placement_record_of(host: host, grant: grant_for(node_id: node_a, attempt_key: key_a, slot: slot_a(opened: 1000)), launch_manager: UnitRunOnSystemManager, unit_properties: ["MemoryMax=8589934592"])
   SessionPlacementRecord { schema: base.schema, node_id: base.node_id, attempt_key: base.attempt_key, host: base.host, unit: base.unit, reference: base.reference, grant_identity: base.grant_identity, fence_generation: base.fence_generation, granted_at: base.granted_at, expires_at: base.expires_at, partition: base.partition, amount: base.amount, class_grant: base.class_grant, launch_manager: manager, unit_properties: base.unit_properties }
@@ -550,9 +479,6 @@ test fn a_record_written_with_its_launch_manager_round_trips_the_fact() -> Bool 
   }
 }
 
-// THE PRE-RECEIPT RECORD STAYS READABLE. Bumping the schema string or requiring the field would turn the
-// two srv1 leases into UNREADABLE records and keep their seats for the wrong reason, so an absent field
-// parses and answers Unrecorded -- which is what sends it to the legacy list rather than to a refusal.
 test fn a_record_without_the_launch_manager_field_still_parses_and_answers_unrecorded() -> Bool {
   let acc = session_placement_record_decode(doc: session_placement_record_json(r: record_with_manager(manager: Absent)))
   match acc.record {
@@ -564,8 +490,6 @@ test fn a_record_without_the_launch_manager_field_still_parses_and_answers_unrec
   }
 }
 
-// A PRESENT VALUE THAT NAMES NEITHER MANAGER FAILS CLOSED, naming the field: half a manager is not the
-// system one, and a record that half-names its launcher cannot be admitted on it.
 test fn a_launch_manager_naming_no_manager_refuses_the_record_and_names_the_field() -> Bool {
   let text = join([
     "{\"schema\":\"", session_placement_schema, "\",\"node_id\":\"g5-node-a\",\"attempt_key\":\"feedfacefeedface\",\"host\":\"", host, "\",\"unit\":\"gunbc-attempt-n-k\",\"reference\":\"gunbc-attempt-n-k\",\"grant_identity\":\"evt-1\",\"fence_generation\":1,\"granted_at\":1000,\"expires_at\":15400,\"partition\":\"session-memory-srv2\",\"amount_kib\":8388608,\"class_grant\":\"agent-session\",\"launch_manager\":\"banana\",\"unit_properties\":[]}",
@@ -582,13 +506,6 @@ test fn a_launch_manager_naming_no_manager_refuses_the_record_and_names_the_fiel
   }
 }
 
-// ---------------------------------------------------------------------------
-// RED (manager msg_d6e6711c / review 94227 item 6): a slot reference binds to an attempt ONLY when it is
-// one of that attempt's OWN unit names, proven by the builder reproducing it byte-for-byte. The first
-// placement (ordinal 0) stays byte-identical to today's base name; a resume's name round-trips back to its
-// own ordinal; and a reference naming a DIFFERENT attempt's unit -- here on the SAME node -- is FOREIGN even
-// if a slot claims this identity, because no builder of (this node, this attempt) reproduces it.
-// ---------------------------------------------------------------------------
 fn unit_a_resumed(ordinal: Int) -> String {
   match session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: ordinal) {
     Present { value: u } => u as String
@@ -607,28 +524,15 @@ test fn a_resumed_reference_round_trips_and_a_foreign_name_is_refused() -> Bool 
   let res2 = unit_a_resumed(ordinal: 2)
   let foreign_base = unit_other_same_node(ordinal: 0)
   let foreign_res3 = unit_other_same_node(ordinal: 3)
-  // the first placement is byte-identical to today's base name and reads back as ordinal 0
   session_reference_ordinal(reference: base, node_id: node_a, attempt_key: key_a) == Present { value: 0 }
-    // a resumed name round-trips to its own ordinal (the builder reproduces it byte-for-byte) and differs
-    // from the base, so the resumed slot and the first placement's never collide
     && session_reference_ordinal(reference: res2, node_id: node_a, attempt_key: key_a) == Present { value: 2 }
     && res2 != base
     && session_reference_is_this_attempt_unit(reference: base, node_id: node_a, attempt_key: key_a)
-    // a different attempt's unit on the SAME node -- base or resumed -- is FOREIGN: the byte-equal re-render
-    // under (node_a, key_a) fails, so a slot that claims this identity but names that unit cannot bind it
     && !session_reference_is_this_attempt_unit(reference: foreign_base, node_id: node_a, attempt_key: key_a)
     && !session_reference_is_this_attempt_unit(reference: foreign_res3, node_id: node_a, attempt_key: key_a)
-    // they are genuinely distinct names, not empty/absent artifacts that would pass trivially
     && foreign_res3 != base
     && foreign_res3 != res2
 }
-// THE DURABLE INSTANT IS THE RECORD'S GRANTED AT, OR NOTHING. The continuation's boot-after-hold proof
-// for a seat the settlement has already RELEASED re-asks the boot authority against the instant the
-// launch took the seat, read from the immutable placement record. A recorded record hands over, verbatim,
-// the epoch it was granted at -- the very instant the live ledger dropped at release. A record that is
-// absent, unreadable, or foreign hands over NOTHING: the successor rule that a missing instant is not an
-// old one forbids guessing one, so those arms refuse and the prior worker stays joined -- never a zero
-// the current boot would trivially postdate, which would call a live worker dead.
 test fn the_durable_instant_is_the_record_granted_at_verbatim() -> Bool {
   let rec = record_with_manager(manager: Present { value: UnitRunOnSystemManager })
   match session_durable_hold_instant(grant: SessionGrantRecorded { record: rec }) {
@@ -653,10 +557,6 @@ test fn the_durable_instant_refuses_an_unrecorded_unreadable_or_foreign_record()
   unrecorded_ok && unreadable_ok && foreign_ok
 }
 
-// A SessionHolderEvidenceReading whose standing is "no such unit" (an empty InvocationID on the recorded
-// boot) and whose boot began at the given instant, bound to the given acquisition instant -- exactly the
-// reading session_holder_evidence_bound produces and the durable reader hands to the single boot-after-hold
-// authority. Building it here lets the route's decision be green BY EXECUTION, not just specified.
 data durable_fixture_boot_id: String = "11111111-1111-1111-1111-111111111111"
 
 fn durable_bound(boot_started_at: EpochSecs, acquired_at: EpochSecs) -> SessionHolderEvidenceReading {
@@ -668,9 +568,6 @@ fn durable_bound(boot_started_at: EpochSecs, acquired_at: EpochSecs) -> SessionH
     acquired_at: acquired_at } }
 }
 
-// THE ROUTE REACHES THE DEATH VERDICT FOR A RELEASED, REBOOT-KILLED WORKER. A unit the system manager
-// does not have, in a boot that began long after the hold was acquired, is HolderObservedDead -- the very
-// verdict that unblocks re-dispatch of the two lab nodes whose seat the settlement already freed.
 test fn the_durable_bound_reads_a_reboot_absent_unit_as_dead() -> Bool {
   match session_durable_from_bound(bound: durable_bound(boot_started_at: 1000000, acquired_at: 100), holder_unit: unit_a() as NonEmptyStr) {
     HolderObservedDead { evidence: _ } => true
@@ -679,9 +576,6 @@ test fn the_durable_bound_reads_a_reboot_absent_unit_as_dead() -> Bool {
   }
 }
 
-// THE DISCRIMINATING RED CASE: a boot that began BEFORE the hold proves nothing (the worker may be the one
-// that started in this very boot), so it is unobservable -- NEVER dead. If the conjunction were loosened to
-// call any not-found unit dead, this row goes red.
 test fn the_durable_bound_before_the_hold_is_unobservable_never_dead() -> Bool {
   match session_durable_from_bound(bound: durable_bound(boot_started_at: 100, acquired_at: 1000000), holder_unit: unit_a() as NonEmptyStr) {
     HolderObservedDead { evidence: _ } => false
@@ -690,8 +584,6 @@ test fn the_durable_bound_before_the_hold_is_unobservable_never_dead() -> Bool {
   }
 }
 
-// A standing/boot that could not be bound (the live reader's refusal) yields unobservable, never a dead
-// verdict fabricated from nothing.
 test fn the_durable_bound_that_refused_is_unobservable_never_dead() -> Bool {
   match session_durable_from_bound(bound: SessionHolderEvidenceRefused { detail: "no acquisition for this holder" }, holder_unit: unit_a() as NonEmptyStr) {
     HolderObservedDead { evidence: _ } => false
@@ -700,9 +592,6 @@ test fn the_durable_bound_that_refused_is_unobservable_never_dead() -> Bool {
   }
 }
 
-// THE LAUNCHER GATE IS ENFORCED, NOT SKIPPED: a unit the launch recorded on the user manager (or that no
-// launcher claims -- the same refusal the authority hands back) is refused before any boot is read, so a
-// vendor pane is never called dead; a system-manager unit proceeds to the boot-after-hold check.
 test fn the_durable_admission_gate_refuses_a_non_system_unit_and_proceeds_for_a_system_one() -> Bool {
   let refused = match session_durable_admission_verdict(admitted: ManagerAdmissionRefused { detail: "the launch recorded the unit on the user manager" }) {
     Absent => false
@@ -719,14 +608,8 @@ test fn the_durable_admission_gate_refuses_a_non_system_unit_and_proceeds_for_a_
   refused && proceed
 }
 
-// ── THE START RECEIPT IS THE PLACEMENT RECORD, NOT THE HELD SLOT ─────────────────────────────────────────
-//
-// The slot is opened at acquisition, before any host step of the spawn; the record is written later, just ahead of
-// the launch gate and the start request. srv1 lab 2026-12-04 (attempt a3b722c0019fd9e1): slot reserved -> terminal
-// ("spawn did not complete"), a release receipt bound to the grant, no record -- and the reader called it started.
-// These claims run the production observation fold over planted readings and the production start-standing read.
 fn closed(rec: AttemptRecord) -> AttemptRecord {
-  AttemptRecord { identity: rec.identity, reference: rec.reference, unit: rec.unit, granted: rec.granted, opened_at: rec.opened_at, launch_deadline: rec.launch_deadline, state: AttemptTerminal { verdict: AttemptRecovered, detail: "spawn did not complete" }, owner: rec.owner }
+  attempt_record_with_state(r: rec, state: AttemptTerminal { verdict: AttemptRecovered, detail: "spawn did not complete" })
 }
 
 fn spawn_release() -> FilesystemFileObservation {
@@ -751,16 +634,11 @@ fn start_recorded(s: AttemptUnitStartStanding) -> Bool {
   }
 }
 
-// DISCRIMINATING RED (on main a held slot read as started): a closed slot with no placement record never started
-// its unit -- with the spawn's own release receipt, and equally without one (the receipt is not what proves it).
 test fn a_closed_slot_whose_spawn_never_wrote_its_placement_record_never_started_its_unit() -> Bool {
   never_started(s: session_worker_start_standing(observation: observe_a(slot: held(rec: closed(rec: slot_a(opened: 1000))), record: missing(name: rec_name()), released: spawn_release())))
     && never_started(s: session_worker_start_standing(observation: observe_a(slot: held(rec: closed(rec: slot_a(opened: 1000))), record: missing(name: rec_name()), released: missing(name: rel_name()))))
 }
 
-// CONTROLS: the same "spawn did not complete" release beside a placement record is still read as started (the
-// record precedes the launch gate, so the spawn may have enqueued its start); an open slot with no record --
-// Reserved (a spawn in flight) or Launching -- is never read as never-started; an unreadable record is not either.
 test fn a_recorded_placement_or_an_open_slot_is_never_read_as_never_started() -> Bool {
   start_recorded(s: session_worker_start_standing(observation: observe_a(slot: held(rec: closed(rec: slot_a(opened: 1000))), record: planted(name: rec_name(), content: record_bytes(node_id: node_a, attempt_key: key_a)), released: spawn_release())))
     && start_recorded(s: session_worker_start_standing(observation: observe_a(slot: held(rec: slot_a(opened: 1000)), record: missing(name: rec_name()), released: missing(name: rel_name()))))
@@ -768,13 +646,6 @@ test fn a_recorded_placement_or_an_open_slot_is_never_read_as_never_started() ->
     && !never_started(s: session_worker_start_standing(observation: observe_a(slot: held(rec: closed(rec: slot_a(opened: 1000))), record: planted(name: rec_name(), content: "{\"schema\":"), released: spawn_release())))
 }
 
-// ── THE CURRENT WORKER IS THE HIGHEST ORDINAL NOT PROVEN NEVER STARTED ─────────────────────────────────────────
-//
-// A spent ordinal is not a worker. srv1 lab 2026-12-07 (claim-all-operand-has-one-answer-closing-contract,
-// 85e26d85788e48f7): the base unit exited 1; the resume's slot (ordinal 1) closed when its reservation was refused,
-// before any placement record, so its unit never existed -- and the one-worker read named ordinal 1, so the process
-// channel observed a unit that was never started instead of the base worker that had exited. The per-ordinal start
-// standings are supplied as values (the real reader over real records is session_placement_wet_witness's subject).
 fn ordinal_start(o: Int, started: List<Int>, unread: List<Int>) -> AttemptUnitStartStanding {
   if any(started, s => s == o) { AttemptUnitStartRecorded } else if any(unread, u => u == o) { AttemptUnitStartUnread { reason: "the record could not be read" } } else { AttemptUnitNeverStarted }
 }
@@ -786,18 +657,11 @@ fn current_is(reading: Int?, expected: Int) -> Bool {
   }
 }
 
-// DISCRIMINATING RED (on main the highest spent ordinal was the current worker): a resume whose slot closed before
-// its placement record replaced nothing, so the base worker -- or the latest resume that may have started -- is
-// the one observed.
 test fn a_resume_that_never_started_its_unit_is_not_the_current_worker() -> Bool {
   current_is(reading: session_current_worker_ordinal_over(reading: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => ordinal_start(o: o, started: [0], unread: [])), expected: 0)
     && current_is(reading: session_current_worker_ordinal_over(reading: SessionWorkerOrdinals { ordinals: [2, 0, 1] }, start_of: o => ordinal_start(o: o, started: [0, 1], unread: [])), expected: 1)
 }
 
-// CONTROLS: a resume that may have started -- its placement recorded or its slot still open (both read
-// AttemptUnitStartRecorded), or its record unreadable -- stays the current worker, so an in-flight resume is never
-// read through to its predecessor; when every held ordinal is proven never started there is no run to prefer and
-// the highest is read as before; no slot is the base name; an unreadable slot set names no worker.
 test fn a_resume_that_may_have_started_stays_the_current_worker() -> Bool {
   current_is(reading: session_current_worker_ordinal_over(reading: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => ordinal_start(o: o, started: [0, 1], unread: [])), expected: 1)
     && current_is(reading: session_current_worker_ordinal_over(reading: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => ordinal_start(o: o, started: [0], unread: [1])), expected: 1)

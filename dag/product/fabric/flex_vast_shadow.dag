@@ -61,10 +61,6 @@ import std.optional { Absent, Present }
 import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 import std.list { first_where }
 
-// Read-only Vast observation plus M0 admission recorded as a shadow receipt. The create and destroy
-// writes live in product.fabric.flex_vast_loop; writes are gated on Wet AND a readable instance list
-// AND not over cap.
-
 data flex_search_offers_inhabitance_frontier: DissolutionCondition = unbound_dissolution(description: "DECLARED FRONTIER (gunbc.design_argument::witness_one_interface pairing): an inhabitance claim that live vast_ai.SearchOffers Search emits VastAiOffer (ExactDecimal money, gpu_ram in MB), using flex_vast_api_read_grant on the Vast API key SecretRef. TRIGGER: that grant is issued and a wet readonly Search executes. SUFFICIENT FOR deleting this row once that claim is enrolled. NOT satisfied by supplied-value fixtures.")
 
 type FlexWriteDecision
@@ -97,8 +93,6 @@ type FlexChargesPageTurn {
   page: VastAiCharges
 }
 
-// Unobserved is zero pages. Complete is terminal only after token-chained
-// pages whose unique instance ids match total. Partial still has next_token.
 type FlexInstancesStanding
   = FlexInstancesUnobserved
   | FlexInstancesPartial { next_token: String, observed: List<VastAiInstance>, total: Int }
@@ -137,7 +131,6 @@ fn flex_mint_complete_instances(rows: List<VastAiInstance>, total: Int) -> FlexI
   }
 }
 
-// The complete roster narrowed to the instances a predicate keeps; the sole constructor stays here.
 fn flex_roster_restrict(roster: FlexInstancesStanding, keep: fn(VastAiInstance) -> Bool) -> FlexInstancesStanding {
   match roster {
     FlexInstancesComplete { roster: complete } =>
@@ -387,21 +380,15 @@ fn flex_vast_api_read_grant(target: SecretRef) -> SecretAccessGrant {
   secret_accessor_grant(target: target)
 }
 
-// 3.00 USD/hr (raised from 1.34 by the operator 2026-10-16; covers two Flash-Next cards at about 1.40/h each). Policy authority: gunbc.design_ruling flex_fleet_cap_raised_to_three_dollars.
 data flex_trial_fleet_rate_cap: MoneyPerHour = MoneyPerHour {
   amount: money_amount_micro(count: 3000000),
   currency: Usd,
 }
 
-// The ruling the cap's amount is read from; test.claim.fabric.flex_vast_shadow_witness resolves it in
-// gunbc.design_ruling design_rulings and judges its text against the amount.
 data flex_trial_fleet_rate_cap_authority: DeclarationRef = decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_fleet_cap_raised_to_three_dollars")
 
 data flex_trial_total: MoneyAmountMicro = money_amount_micro(count: 50000000)
 
-// The instant the trial's charges are read from: 2026-10-16T00:00Z, the day the operator set the trial's cap
-// and total. Only rows under our label count (flex_vast_loop flex_spent), so an earlier start could only add
-// rows that are not ours; a later one could hide ours, so it is never moved later.
 data flex_trial_charges_from: EpochMs = 1792108800000
 
 data flex_trial_policy: FlexPolicy = FlexPolicy {
@@ -419,29 +406,14 @@ data flex_delay_unvalued: MoneyPerSecond = MoneyRate {
 
 data flex_objective: DemandObjective = debt_payoff_objective
 
-// The recipe the flex tier realizes is a POLICY fact, selected here and resolved through
-// product.fabric.serving_recipe: the image, port, disk, model id, card classes and driver floor are
-// the recipe's, not literals of this loop. Consumer: flex_offer_in_shadow_field, which walks the
-// Vast roster against it. The first flex recipe is Flash-Next (ruling flex_first_recipe_is_flash_next);
-// the 27B-on-ninfer recipe stays modelled in serving_recipe and is not selected.
 data flex_serving_recipe: ServingRecipe = serving_recipe_flash_next_lab_vllm
 
-// THE VAST REALIZATION OF A RECIPE IS ONE JOINT FACT: the image a rented Vast card boots and the host
-// filters the operator's template searches with are read together from one Vast template, so they live in
-// one row. The image is a Vast fact, not a recipe fact (an owned card has no image); the disk is the
-// recipe's (flex_serving_template reads recipe.disk), never restated here. Every figure is an OPERATOR-ACCOUNT
-// READ of the Vast template (see read_on), and the filter thresholds are operator policy under the cited ruling.
-// A recipe with no row here has no Vast realization; a row with no filters admits no offer (flex_offer_screen_by_recipe).
 type FlexVastHostFilters {
   cuda_max_good_min: Nat
   cpu_ram_min: ByteSize
   gpu_ram_min: ByteSize
   inet_down_min: Bandwidth
   verified: Bool
-  // The GPUs one rental carries. A Vast offer is a whole machine rented at one price (extdeps.cloud.vast_ai
-  // num_gpus), so a 4-GPU machine's min_bid is four cards' price; a recipe that serves on one card
-  // admits only one-card machines. The first live flex_pass (run 39214273788) admitted x2, x4 and x8
-  // machines into the field without it.
   gpu_count: Nat
 }
 
@@ -453,9 +425,6 @@ type FlexHostImageRow {
   ruling: DeclarationRef
 }
 
-// Flash-Next, read from the operator's Vast account 2026-10-18 (template "flash-next lil v2"): the image is
-// digest-pinned; cuda_max_good >= 13 is the CUDA major the recipe's driver floor derives from
-// (cuda_13_0_driver_requirement), so the filter and the floor cannot disagree.
 data flex_flash_next_vast_filters: FlexVastHostFilters = FlexVastHostFilters {
   cuda_max_good_min: cuda_13_0_driver_requirement.toolkit_major,
   cpu_ram_min: mebibyte_to_byte_size(m: mebibyte(count: 128000)),
@@ -513,9 +482,6 @@ type FlexTemplateRealization
   | FlexTemplateImageUnread
   | FlexTemplateServedIdUnread
 
-// The Vast create body for a recipe. A recipe whose host image or served model id is unread refuses
-// to realize rather than defaulting one. Consumer: the wet create path
-// (product.fabric.flex_vast_loop flex_create_request).
 fn flex_serving_template(recipe: ServingRecipe) -> FlexTemplateRealization {
   match flex_host_image(recipe: recipe) {
     Absent => FlexTemplateImageUnread
@@ -542,8 +508,6 @@ fn vast_gpu_ram_bytes(gpu_ram_mb: Int) -> ByteSize? {
   }
 }
 
-// Vast's spelling of each named PRO 6000 edition. ONE table mapping an offer's name to the catalog row (ingest). The spellings were observed in the
-// 2026-10-18 operator read-only search; a name outside the table maps to no row rather than a guess.
 type FlexVastEditionName {
   gpu_name: String
   catalog: GpuDeviceCatalogRow
@@ -555,10 +519,6 @@ data flex_vast_pro_6000_editions: List<FlexVastEditionName> = [
   FlexVastEditionName { gpu_name: "RTX PRO 6000 Max-Q", catalog: nvidia_rtx_pro_6000_max_q_catalog },
 ]
 
-// THE SEARCH QUERY is the realization's filter fact, so the search and the screen read the same numbers. It names no
-// gpu_name: the template filters alone return the PRO 6000 editions and the class screen excludes other 96 GB cards
-// (H200, B200), as the 2026-10-18 operator read-only search showed. A recipe with no filters has no query.
-// Consumer: the dry pass's search (product.fabric.flex_vast_loop) and test.claim.fabric.flex_vast_shadow_witness.
 fn flex_vast_offer_query(recipe: ServingRecipe) -> VastAiOfferQuery? {
   match flex_host_row(recipe: recipe) {
     Absent => none
@@ -582,7 +542,6 @@ fn flex_vast_offer_query(recipe: ServingRecipe) -> VastAiOfferQuery? {
   }
 }
 
-// INGEST: a Vast gpu_name to the cited catalog row it names; the PRO 6000 editions come from the table above.
 fn flex_vast_gpu_catalog_row(gpu_name: String) -> GpuDeviceCatalogRow? {
   if string_contains(s: gpu_name, pattern: "RTX PRO 6000") {
     match first_where(flex_vast_pro_6000_editions, e => e.gpu_name == gpu_name) {
@@ -600,9 +559,6 @@ fn flex_vast_gpu_catalog_row(gpu_name: String) -> GpuDeviceCatalogRow? {
   }
 }
 
-// An offer's card is the catalog product its name selects; a name that names no single edition is no card.
-// VRAM does not confirm the name: the minimum usable VRAM is the realization's operator-policy filter
-// (flex_offer_meets_filters), which replaced the 1 GiB name/VRAM tolerance.
 fn flex_offer_card_facts(offer: VastAiOffer) -> ServingCardFacts? {
   match vast_gpu_ram_bytes(gpu_ram_mb: offer.gpu_ram) {
     Absent => none
@@ -617,11 +573,6 @@ fn flex_offer_card_facts(offer: VastAiOffer) -> ServingCardFacts? {
   }
 }
 
-// An offer is a member of the shadow field with a STANDING (gunbc.design_argument::epistemic_humility). A screen resting on an uncited
-// figure (a recipe whose driver floor is TranscribedUncited) admits the offer as ESTIMATED, never
-// established: the standing travels with it, and product.fabric.flex_vast_loop flex_entry_wall refuses a wet
-// create on it. The verdict is provisional on both sides: an uncited screen that would reject is Estimated
-// with provisional_member false, never an established exclusion.
 type FlexShadowFieldEntry
   = ShadowEntryEstablished
   | ShadowEntryEstimated { provisional_member: Bool, standings: List<CitedFigureStanding> }
@@ -638,8 +589,6 @@ fn flex_optional_decimal_at_least(d: ExactDecimal?, min: Int) -> Bool {
   }
 }
 
-// The realization's host filters applied to the offer exactly as the Vast template searches with them. An
-// unread field fails the filter: absence is not a pass.
 fn flex_offer_meets_filters(offer: VastAiOffer, host: VastAiOfferHostResources, filters: FlexVastHostFilters) -> Bool {
   host.id == offer.id
     && flex_optional_decimal_at_least(d: offer.cuda_max_good, min: filters.cuda_max_good_min)
@@ -650,7 +599,6 @@ fn flex_offer_meets_filters(offer: VastAiOffer, host: VastAiOfferHostResources, 
     && (offer.num_gpus == (filters.gpu_count as Int))
 }
 
-// Consumer: flex_offer_in_shadow_field (the roster walk), and through it product.fabric.flex_vast_loop flex_entry_wall.
 fn flex_offer_screen_by_recipe(offer: VastAiOffer, host: VastAiOfferHostResources, recipe: ServingRecipe) -> FlexShadowFieldEntry {
   match flex_host_row(recipe: recipe) {
     Absent => ShadowEntryExcluded
@@ -678,11 +626,6 @@ fn flex_offer_screen_by_recipe(offer: VastAiOffer, host: VastAiOfferHostResource
   }
 }
 
-// INTERRUPTIBLE IS THE SEARCH THAT FOUND THE OFFER, NOT is_bid. A live read-only search from srv1 on
-// 2026-10-18 (type bid) answered 63 offers, every one with is_bid false, and a running interruptible
-// rental under ctrl-bidder also read is_bid false; so is_bid does not mark an offer as rentable at a bid
-// price, and screening on it excluded every bid offer. search_type is the query the offer was returned for
-// (extdeps.cloud.vast_ai VastAiOfferQuery); only a bid search's offers are interruptible candidates.
 fn flex_interruptible_rentable(offer: VastAiOffer, search_type: String) -> Bool {
   (search_type == vast_ai_search_type_bid) && offer.rentable && !offer.rented
 }
@@ -695,16 +638,6 @@ fn flex_offer_in_shadow_field(offer: VastAiOffer, host: VastAiOfferHostResources
   }
 }
 
-// ---- THE QUOTE OF ONE SHADOW-FIELD OFFER, as select_supply and the create walls take it: the recipe's cost
-// per accepted unit on this card, at the offer's bid floor (min_bid, the least an interruptible rental can
-// cost an hour) plus the recipe's disk at the host's storage rate.
-// Vast prices storage in dollars per GB-month (extdeps.cloud.vast_ai: storage_cost $/GB-month); the hourly
-// rate divides by the hours in a billing month, which no cited Vast page states. That figure is
-// TranscribedUncited, so a quote resting on it is Estimated (refused as an established price, gunbc.design_argument::epistemic_humility)
-// and names what would ground it. GB to GiB is exact (2^30 / 10^9).
-// The billing month is a DURATION, and a zero month is unrepresentable: the period is one second more than
-// a Second-valued predecessor (the encoding std.rational NonzeroNatFraction uses for its denominator), so
-// the hourly division below has no zero case to check.
 type FlexStorageBillingMonth {
   period_less_one_second: Second
   standing: CitedFigureStanding
@@ -721,7 +654,6 @@ data flex_vast_storage_billing_month: FlexStorageBillingMonth = FlexStorageBilli
   },
 }
 
-// Bytes in a decimal gigabyte, from std.measure's Giga exponent (Vast's storage_cost is per GB).
 fn flex_bytes_per_gigabyte() -> Int? {
   match scale_exponent(s: Giga) {
     Absent => none
@@ -729,8 +661,6 @@ fn flex_bytes_per_gigabyte() -> Int? {
   }
 }
 
-// $/GB-month to $/GiB-hour, rounded up: x * (bytes per GiB / bytes per GB) * (seconds per hour / seconds
-// per billing month). Every factor is std.measure's own; the month is the one uncited figure.
 fn flex_offer_disk_rate(offer: VastAiOffer, month: FlexStorageBillingMonth) -> ServingDiskRate? {
   match exact_decimal_to_money_amount_micro_ceil(d: offer.storage_cost) {
     DecimalMoneyConverted { amount: per_gb_month } =>
@@ -816,9 +746,6 @@ fn flex_vast_offer_key(offer: VastAiOffer) -> OfferKey {
   flex_vast_offer_key_of_id(id: offer.id)
 }
 
-// Search-offers does not carry start, transition, opportunity, readiness, a cited
-// region, or a use permit. Those stay unestablished: this adapter never copies a
-// caller CandidateOffer (id, shape, availability, consequences, evidence).
 type VastOfferCandidateStanding
   = VastCandidateDerived { candidates: List<FlexScreenedCandidate<NonEmptyStr>> }
   | VastCandidateConsequencesUnestablished { offer_key: OfferKey, missing: List<NonEmptyStr> }
@@ -841,15 +768,8 @@ fn flex_candidates_from_vast_offer(
   }
 }
 
-// THE ACCOUNT the flex tier rents under: the operator's Vast account, the one the custody key
-// (gunbc.flex_vast_credential) authenticates as. Read 2026-10-18 from srv1 as the creator_id of the
-// operator's private template under that key; ctrl shares this account, isolated by label.
 data flex_vast_account: ProviderAccountObservationIdentity = "739031" as ProviderAccountObservationIdentity
 
-// THE ADMISSION AN OFFER CAN HAVE BEFORE ANY BID ATTEMPT IS BUILT. search-offers carries none of the
-// consequences a bid attempt needs (flex_candidates_from_vast_offer), so an offer whose candidates are
-// unestablished is refused with the missing facts named, exactly as flex_shadow_bid refuses it; an offer
-// whose candidates are derived has no admission until an attempt is built (none, never a guess).
 fn flex_offer_admission_unattempted(offer: VastAiOffer, account: ProviderAccountObservationIdentity) -> FlexBidAdmission? {
   match flex_candidates_from_vast_offer(offer: offer, machine: flex_machine_key_for_offer(account: account, offer: offer)) {
     VastCandidateConsequencesUnestablished { offer_key: k, missing: ms } =>
@@ -1027,7 +947,6 @@ fn flex_reconcile_acquisition(
     FlexInstancesPartial { next_token: _, observed: _, total: _ } => FlexReconcileNeedsExhaustedRoster
     FlexInstancesComplete { roster: complete } =>
       let instances = complete.instances
-  // Answered create matches contract id only. Lost or refused may match the machine.
   match standing {
     FlexCreateAnswered { instance_id: id, machine_id: _, ask_id: _ } =>
       match flex_find_instance(instances: instances, lookup: FlexLookupContractId { id: id }) {
@@ -1067,4 +986,3 @@ fn flex_record_pass(
     write: flex_write_decision(policy: policy, roster: roster),
   }
 }
-

@@ -5,21 +5,6 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.compute.host_capacity { compute_root }
 
-// THE PER-IDENTITY WORK DIRECTORY AND THE TWO FILES THE PRODUCER LEAVES IN IT. work/<identity>/ holds the checkout,
-// the output directory and the cargo target (all scratch of one run, owned by gunbc.compute.work_provider_local)
-// and two files:
-//
-//   consumption -- THE HOST RECORD, a plain text file the producer writes once when it settles. It is the only
-//     durable carrier of the capacity standing, the peak sample and the attempt settlement for this host, so it is a
-//     store, sealed in place here with NO change to its bytes (ruling stern-ram-763 2026-10-24, plain-file record
-//     stores). Moving it onto SlotStore is a FormatConsolidation follow-up, not done here.
-//   log -- the unit's captured stdout and stderr, written and read within one run: the producer writes it, then the
-//     materialization commit reads it back into the store record (compute_store_commit), which is the durable copy.
-//     Nothing reads it after the run, so it is scratch within one run (ruling M1, NotAStore); its path is carried
-//     in the outcome as a located reading and is derived here rather than spelled.
-//
-// The record is minted from the declaration, the instance's compute root and the identity; no mint takes a path.
-
 type ComputeWorkDeclaration { member: NonEmptyStr, consumption: NonEmptyStr, log: NonEmptyStr }
 
 data compute_work_slots: ComputeWorkDeclaration = ComputeWorkDeclaration {

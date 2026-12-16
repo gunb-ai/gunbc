@@ -32,10 +32,6 @@ type WorkspaceCommissioningReconciliation
   | WorkspaceCommissioningComplete
   | WorkspaceCommissioningReconciliationRefused { reason: String }
 
-// This is a mode of the installed slot controller, not another readiness writer. Its caller must
-// finish the fresh host, purpose, history, runtime and sanitation admission before entering here.
-// systemd serializes that slot's controller incarnation; preparation CAS additionally fences the
-// durable phase. Every successful effect is followed by a fresh read on the next step.
 fn workspace_commissioning_reconcile(admitted: WorkspaceCommissionedSlot,
   provenance: WorkspaceCommissioningProvenance, network: SlotNetworkSanitationSubject, execution: WorkspaceExecutorControllerPermit) -> WorkspaceCommissioningReconciliation
   admit_callers: [decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "workspace_slot_dispatch_directive")]

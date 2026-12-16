@@ -13,17 +13,6 @@ import std.optional { Absent, Optional, Present }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A BARE `node` STATEMENT IS AN EXPRESSION, EVEN WHEN THE NEXT LINE BEGINS WITH A NAME
-// (v2.extdeps.languages.dag dag_grammar_let_sugar_head_expr). The node let-sugar head is
-// `node name :` / `node name =`; a two-token guard `node name` also excluded a bare `node` value
-// followed by the next match arm or an `if`, and five corpus files refused (among them
-// src/v2/std/node.dag). The shapes are the regression's own: an arm `=> node` before the next arm,
-// and `node` before an `if`. Each takes the expression route (no let_expr); the sugar `node y = 1`
-// still takes the let route (one let_expr). The first two fragments keep the regression's shapes
-// (a1: an arm body `node` before an arm that begins with a name; a3: a `node` statement before an
-// `if`) at their smallest: the old two-token guard `node name` refuses both. Each claim pays ONE
-// parse, entering the grammar at the production under test: `match_expr` for the arm sequence,
-// `fn_body` for the statement spine. Only the prepared grammar is shared, by declared demand.
 data bns_arm_source: String = "match o {\n  S => node\n  L => x\n}"
 data bns_if_source: String = "{\n  node\n  if c { 1 }\n}"
 data bns_sugar_source: String = "{\n  node y = 1\n  y\n}"
@@ -60,7 +49,6 @@ fn bns_lets(root: Node) -> Int {
   fold(root.children, init: here, f: fn(acc, e) { acc + bns_lets(root: e.target) })
 }
 
-// Accepted, holding exactly `lets` let_expr nodes.
 fn bns_route(text: String, file: Symbol, production: Symbol, lets: Int) -> Bool {
   match bns_parse(text: text, file: file, production: production) {
     Present { value: tree } => bns_lets(root: tree) == lets

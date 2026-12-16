@@ -43,8 +43,6 @@ fn receipt(peak: Int, high: Int) -> FloorRunCgroupPeakReceipt {
   }
 }
 
-// THE KIND IS DECIDED BY THE PEAK AGAINST THE LINE IT WAS TAKEN UNDER, in both directions, with
-// the boundary on the pin side: a peak exactly at its line was being held there.
 test fn a_peak_under_its_line_is_uncensored_and_a_peak_at_or_over_it_is_a_pin() -> Bool {
   let under = match floor_peak_reading_kind(receipt: receipt(peak: 99, high: 100)) {
     UncensoredPeak { peak: p } => byte_size_count(b: p) == 99
@@ -65,8 +63,6 @@ test fn a_peak_under_its_line_is_uncensored_and_a_peak_at_or_over_it_is_a_pin() 
   under && at && over && unmeasured
 }
 
-// THE CHARGE CEILING IS THE LARGEST PEAK, PINS INCLUDED, AND AN UNMEASURED RECEIPT CONTRIBUTES
-// ZERO RATHER THAN REFUSING THE FOLD: absence of a reading is not a charge.
 test fn the_charge_ceiling_is_the_largest_peak_across_receipts() -> Bool {
   byte_size_count(b: floor_cgroup_charge_ceiling(receipts: [
     receipt(peak: 7, high: 100),
@@ -77,8 +73,6 @@ test fn the_charge_ceiling_is_the_largest_peak_across_receipts() -> Bool {
     && byte_size_count(b: floor_cgroup_charge_ceiling(receipts: [] as List<FloorRunCgroupPeakReceipt>)) == 0
 }
 
-// THE PRODUCTION ROWS: the sizing input is the uncensored receipt's peak and is classified
-// uncensored; the charge ceiling is the 2026-09-19 pin's peak, which is the larger.
 test fn the_charge_ceiling_is_the_pin_and_the_sizing_input_is_the_uncensored_receipt() -> Bool {
   let sizing_input_kind = match floor_peak_reading_kind(receipt: gunbc_floor_uncensored_demand_receipt) {
     UncensoredPeak { peak: p } => byte_size_count(b: p) == byte_size_count(b: gunbc_floor_measured_peak_observation)
@@ -93,10 +87,6 @@ test fn the_charge_ceiling_is_the_pin_and_the_sizing_input_is_the_uncensored_rec
   gunbc_floor_measured_peak_is_uncensored() && sizing_input_kind && ceiling_is_the_pin
 }
 
-// THE WORK'S MEMORY REQUIREMENT IS THE HELD-SET PEAK AND NOTHING WHILE THAT PEAK IS
-// UNMEASURED. Both arms driven: an unmeasured standing yields no requirement, a fixture receipt
-// yields its peak exactly, and the Work's envelope carries whatever the production standing
-// yields -- so the route from standing to Work is executed in either state.
 test fn the_work_memory_requirement_is_the_held_set_peak_or_absent() -> Bool {
   let unmeasured = match floor_memory_requirement_of(standing: HeldSetUnmeasured { instrument: "fixture" }) {
     Absent => true
@@ -128,8 +118,6 @@ fn beat(n: Int, anon: Int, file: Int, shmem: Int, unevictable: Int, stall: Int) 
   seamed_beat(n: n, seam: SeamUnrecorded, anon: anon, file: file, shmem: shmem, unevictable: unevictable, stall: stall)
 }
 
-// THE RATE OF A BEAT THAT READ ONE, for claims that assert a specific figure. StallUnread answers
-// false rather than matching any n: "we could not tell" is not a reading, so it cannot equal one.
 fn stall_rate_is(b: FloorMemoryStatBeat, n: Int) -> Bool {
   match b.stall {
     StallUnread => false
@@ -147,8 +135,6 @@ fn seamed_beat(n: Int, seam: FloorSeam, anon: Int, file: Int, shmem: Int, unevic
   }
 }
 
-// A FIXTURE RUN OF THREE BEATS: beat 1 unstalled with a large cache, beat 2 the held-set peak and
-// stalling, beat 3 falling back. Held set at beat 2 = 900 + 90 + 4 + 3 + 2 + 1 + 0 = 1000.
 fn fixture_receipt() -> FloorHeldSetReceipt {
   FloorHeldSetReceipt {
     run_id: "fixture",
@@ -165,10 +151,6 @@ fn fixture_receipt() -> FloorHeldSetReceipt {
   }
 }
 
-// THE HELD-SET RULE IS NON-OVERLAPPING: shmem is added in place of file, unevictable is not a term,
-// reclaimable slab is not a term. Beat 2 of the fixture carries unevictable 30 and slab_reclaimable
-// 1000 precisely so a rule that summed either would red here, and the reclaimable cache is file
-// less shmem.
 test fn the_held_set_rule_counts_disjoint_terms_only() -> Bool {
   let b2 = beat(n: 2, anon: 900, file: 100, shmem: 90, unevictable: 30, stall: 9)
   let cache = match beat_reclaimable_cache(b: b2) {
@@ -182,9 +164,6 @@ test fn the_held_set_rule_counts_disjoint_terms_only() -> Bool {
   held && cache
 }
 
-// THE RED FOR THE CHECKED SUM: a torn beat whose anon alone sits at the representable bound
-// overflows on the first added term, and the receipt that carries it stands as
-// HeldSetReceiptUnrepresentable rather than as a small demand.
 test fn a_beat_whose_held_set_cannot_be_represented_makes_the_receipt_torn() -> Bool {
   let torn = FloorMemoryStatBeat {
     beat: 1, seam: SeamUnrecorded, charge: byte_size(0),
@@ -212,9 +191,6 @@ test fn a_beat_whose_held_set_cannot_be_represented_makes_the_receipt_torn() -> 
   sum_refuses && standing_is_torn && requirement_absent
 }
 
-// THE RED FOR THE TYPED SUBTRACTION: a torn line with shmem = file + 1 refuses rather than
-// flooring the cache to zero, and that refusal reaches the shape as its own arm (see
-// runner_microvm_witness_test a_torn_beat_with_more_shmem_than_file_refuses_the_allowance).
 test fn a_beat_with_more_shmem_than_file_refuses_the_cache_subtraction() -> Bool {
   match beat_reclaimable_cache(b: beat(n: 1, anon: 800, file: 100, shmem: 101, unevictable: 0, stall: 0)) {
     MeasureSubtrahendExceedsMinuend => true
@@ -222,8 +198,6 @@ test fn a_beat_with_more_shmem_than_file_refuses_the_cache_subtraction() -> Bool
   }
 }
 
-// THE DISTINGUISHED BEATS ARE DERIVED FROM THE LIST: the peak is the largest held set, the last
-// unstalled beat is the highest zero-stall beat before it, and an empty list yields neither.
 test fn the_peak_and_last_unstalled_beats_are_derived_from_the_raw_beats() -> Bool {
   let r = fixture_receipt()
   let peak = match receipt_peak_beat(r: r) {
@@ -245,12 +219,6 @@ test fn the_peak_and_last_unstalled_beats_are_derived_from_the_raw_beats() -> Bo
   peak && unstalled && none_on_empty
 }
 
-// THE PRODUCTION RECEIPT IS WHAT THE INSTRUMENT SAID, JOINED TO THE CITED PRODUCER READINGS:
-// four raw beats transcribed from run 35419304682's own lines; the derived peak is beat 14 with
-// held set 26725773568 and its stall clause at 6 per minute; beat 15's clause reads 66940, the
-// thrash the prose cites; the last unstalled beat is 13 with 1895120896 bytes of file. A partial
-// run, the held set within the cell's memory_max, and the cache under one percent of the charge
-// at the peak.
 test fn the_production_receipt_joins_its_typed_beats_to_the_cited_producer_readings() -> Bool {
   let r = gunbc_floor_memory_stat_receipt_2026_09_19
   let peak_ok = match receipt_held_set_peak(r: r) {
@@ -274,10 +242,6 @@ test fn the_production_receipt_joins_its_typed_beats_to_the_cited_producer_readi
   !r.run_completed && r.beats_sampled > 0 && count(r.beats) == 4 && peak_ok && thrash_beat_ok && unstalled_ok
 }
 
-// THE PIN WAS TAKEN UNDER THE ROW OF ITS DAY, which gunbc.floor.floor_demand now carries as its own
-// envelope rows: the live gunbc.runner.runner_slot_desired moved on 2026-10-09 with the v1 withdrawal, and
-// the floor no longer runs in any slot, so joining its receipts to the live row would assert a
-// relation between a dead instrument and a slot it never inhabited.
 test fn the_pin_receipt_was_armed_at_the_declared_throttle_line() -> Bool {
   match gunbc_floor_throttle_pin_receipt_2026_09_19 {
     FloorRunCgroupPeakMeasured { run_id: _, runner_unit: _, cgroup_peak: _, armed_memory_high: h, floor_outcome: _ } =>
@@ -298,8 +262,6 @@ test fn gibibyte_grain_rounds_up_and_leaves_a_whole_gibibyte_alone() -> Bool {
   grain_of(n: 1) == g && grain_of(n: g) == g && grain_of(n: g + 1) == 2 * g && grain_of(n: 0) == 0
 }
 
-// THE RED FOR THE CHECKED ROUND-UP: a count within grain - 1 of the representable bound has no
-// representable ceiling and refuses instead of wrapping to a small multiple of the grain.
 test fn a_count_at_the_representable_bound_has_no_gibibyte_ceiling() -> Bool {
   match round_up_to_gibibyte_grain(bytes: byte_size(int_inclusive_max())) {
     GrainUnrepresentable { cause: _ } => true
@@ -307,9 +269,6 @@ test fn a_count_at_the_representable_bound_has_no_gibibyte_ceiling() -> Bool {
   }
 }
 
-// THE STORAGE FIGURE IS THE ROUNDED SUM OF ITS COMPONENTS, two of which are foreign-architecture
-// proxies; the sum is under two gibibytes and the requirement is exactly two, which is the grain
-// doing its job rather than a number chosen.
 test fn the_floor_storage_requirement_is_the_rounded_component_sum() -> Bool {
   let two = byte_size_count(b: gibibyte_to_byte_size(gibibyte(count: 2)))
   let total = match storage_components_total(components: gunbc_floor_storage_components) {
@@ -347,12 +306,6 @@ test fn the_warm_wall_receipt_is_a_warm_reading_under_the_lane_timeout() -> Bool
       < second_count(gunbc_floor_job_wall_receipt_2026_09_19.whole_job_wall)
 }
 
-// THE PEAK'S SEAM IS THE SEAM OF THE BEAT THAT ESTABLISHED THE PEAK, NOT OF THE FIRST OR THE LAST
-// BEAT. The fixture puts the largest held set in the MIDDLE beat and gives all three DIFFERENT
-// seams, so a fold that reported the first beat's seam, the last beat's seam, or the seam of the
-// beat with the largest charge rather than the largest held set reds here. Beat 2 carries the
-// largest anon and therefore the largest held set; beat 3 carries a larger CHARGE via its file
-// bytes, which is the discriminator between the two quantities.
 test fn the_peak_seam_names_the_beat_that_established_the_peak_not_the_largest_charge() -> Bool {
   let r = FloorHeldSetReceipt {
     run_id: "fixture",
@@ -377,15 +330,6 @@ test fn the_peak_seam_names_the_beat_that_established_the_peak_not_the_largest_c
   }
 }
 
-// A PEAK BEAT THAT CARRIES NO SEAM REFUSES ATTRIBUTION RATHER THAN NAMING ONE. Both non-seam arms
-// are exercised, because they arise for different reasons and a fold that passed either one
-// through would let an un-attributed peak read as attributed -- which is the whole failure this
-// carrier exists to prevent.
-// EACH ARM IS ASSERTED BY IDENTITY, not merely "it refused". The three receipts below fail for
-// three different reasons, and an earlier revision of this witness greened on any refusal at all
-// -- so a fold that answered one cause for every case passed it (review 69719). The beat number
-// is asserted too: a cause that names the wrong beat is a located diagnostic pointing at the
-// wrong place, which is worse than an unlocated one.
 test fn a_peak_beat_without_a_seam_refuses_rather_than_naming_a_phase() -> Bool {
   let unrecorded = FloorHeldSetReceipt {
     run_id: "fixture", runner_unit: "fixture", beat_cadence: second(count: 60), beats_sampled: 1,
@@ -418,19 +362,6 @@ test fn a_peak_beat_without_a_seam_refuses_rather_than_naming_a_phase() -> Bool 
   a && b2 && c
 }
 
-// THE FLIP HAS HAPPENED, AND THIS IS THE REGRESSION CONTROL IT BECAME (gunbc.design_argument::guarantee_ladder (dissolution on climb)). This claim
-// was written expecting RED: it asserted that the standing receipt could NOT attribute its peak,
-// because every beat of the 2026-09-19 receipt was transcribed from a line printed before the
-// instrument carried a seam. Its stated trigger was a dated successor taken under the
-// seam-carrying instrument replacing it as gunbc_floor_held_set_standing's input. That successor
-// is gunbc_floor_memory_stat_receipt_2026_09_21, and it landed, so the claim does not retire --
-// it changes polarity and now asserts that the standing receipt IS attributable.
-//
-// WHAT MOVED, cited on the flip as gunbc.design_argument::guarantee_ladder (dissolution on climb) requires: the standing's input, from the 2026-09-19
-// receipt to the 2026-09-21 one, taken on CI run 35652545009 -- and again on 2026-09-23 to
-// gunbc_floor_memory_stat_receipt_2026_09_23 (run 35815214135), whose peak lands during
-// publication rather than the claim fold. The 2026-09-21 attribution stays asserted below it, so
-// both receipts' readings remain executed.
 test fn the_standing_receipt_attributes_its_peak_to_a_named_seam() -> Bool {
   let standing = match gunbc_floor_held_set_standing() {
     HeldSetMeasured { receipt: r, peak: _ } => r.run_id == gunbc_floor_memory_stat_receipt_2026_09_23.run_id
@@ -455,12 +386,6 @@ test fn the_standing_receipt_attributes_its_peak_to_a_named_seam() -> Bool {
   standing && now && before
 }
 
-// THE UNCENSORED ARM IS INHABITED BY A REAL RECEIPT, AND BY THE ROUTE THE LEAF SWAP OPENED. The
-// 2026-09-23 run's slot DECLARES swap (its policy alone would censor), so reaching
-// PeakIsUncensoredSampledMaximum on its real rows is evidence that the peak beat's own leaf swap
-// reading decided it. Asserting the ROUTE as well as the answer: the same receipt with the peak
-// beat's swap unread falls back to the policy, which alone answers the censoring cause, so a green here
-// cannot come from some other mechanism reaching the same verdict (gunbc.design_argument::single_authority's pairing rule).
 test fn the_2026_09_23_receipt_reads_an_uncensored_sampled_maximum_through_its_leaf_swap() -> Bool {
   let real = match receipt_peak_reading_standing(r: gunbc_floor_memory_stat_receipt_2026_09_23) {
     PeakIsUncensoredSampledMaximum => true
@@ -480,11 +405,6 @@ test fn the_2026_09_23_receipt_reads_an_uncensored_sampled_maximum_through_its_l
   }
 }
 
-// THE SUPERSEDED RECEIPT STILL REFUSES, AND KEEPING THIS IS THE POINT OF RETAINING IT. The flip
-// above would otherwise leave SeamUnrecorded with no executed red anywhere: the arm would still
-// exist, still be reachable in principle, and nothing would run it. This claim is that execution,
-// over the real 2026-09-19 rows rather than a fixture, which is what makes it evidence that a
-// pre-instrument receipt cannot be read as attributed.
 test fn the_superseded_2026_09_19_receipt_still_cannot_attribute_its_peak() -> Bool {
   match receipt_peak_seam(r: gunbc_floor_memory_stat_receipt_2026_09_19) {
     PeakSeamUnattributable { cause: PeakBeatSeamUnrecorded { beat: _ } } => true
@@ -492,12 +412,6 @@ test fn the_superseded_2026_09_19_receipt_still_cannot_attribute_its_peak() -> B
   }
 }
 
-// NEITHER RECEIPT READS A DEMAND, AND THE STANDING SAYS WHICH REASON APPLIES TO WHICH. The
-// 2026-09-19 run refused in preparation and never completed; the 2026-09-21 run completed its
-// fold but its PEAK BEAT was already stalling at 11 faults/min. Two different censoring
-// mechanisms, reported as two different causes, over the two real receipts -- so a reader who
-// wants an uncensored figure is told what would have to change to get one rather than handed a
-// number that looks like a demand.
 test fn neither_standing_receipt_reads_an_uncensored_demand() -> Bool {
   let old_one = match receipt_peak_reading_standing(r: gunbc_floor_memory_stat_receipt_2026_09_19) {
     PeakIsLowerBound { cause: RunDidNotComplete } => true
@@ -510,11 +424,6 @@ test fn neither_standing_receipt_reads_an_uncensored_demand() -> Bool {
   old_one && new_one
 }
 
-// THE POSITIVE CONTROL FOR PeakIsUncensoredSampledMaximum, so the arm that would let a figure SIZE something is not
-// a permanently unreachable decoration. A completed run whose peak beat did not stall, under a
-// policy that cannot spill, reads a demand. Since 2026-09-23 a real receipt also reaches this arm
-// (by the leaf-swap route, asserted above); this supplied-input control keeps the POLICY route to
-// it executed, which no real receipt exercises.
 test fn a_completed_unstalled_run_without_swap_reads_an_uncensored_sampled_maximum() -> Bool {
   let clean = FloorHeldSetReceipt {
     run_id: "fixture", runner_unit: "fixture", beat_cadence: second(count: 60), beats_sampled: 1,
@@ -528,12 +437,6 @@ test fn a_completed_unstalled_run_without_swap_reads_an_uncensored_sampled_maxim
   }
 }
 
-// AN UNREAD STALL IS NOT AN UNSTALLED BEAT, IN BOTH FOLDS THAT ASK. The instrument emits `na` for
-// a stall window that did not read, so a receipt can carry StallUnread; treating it as zero would
-// make "we could not tell" evidence of calm, and the guest's cache allowance is derived from the
-// last UNSTALLED beat -- so a beat nobody observed would size a guest. Both predicates answer
-// false, which is the fail-closed direction, and this claim drives both rather than trusting that
-// one implies the other.
 test fn an_unread_stall_is_neither_stalled_nor_unstalled() -> Bool {
   let unread = FloorMemoryStatBeat {
     beat: 1, seam: SeamClaimEvaluationFold, charge: byte_size(100),
@@ -545,11 +448,6 @@ test fn an_unread_stall_is_neither_stalled_nor_unstalled() -> Bool {
   !beat_stall_is_zero(b: unread) && !beat_stall_is_positive(b: unread)
 }
 
-// A TORN RECEIPT REPORTS ReceiptTorn, NOT ReceiptHasNoBeats. review 69767: this fold used to route
-// through receipt_peak_beat, which collapses the unrepresentable arm into Absent, so a receipt
-// that plainly HAS beats was reported as having none -- a located cause naming something untrue,
-// and ReceiptTorn was unreachable from this fold. There was no claim over the torn case here,
-// which is exactly why it passed.
 test fn a_torn_receipt_reading_standing_names_the_tear_not_an_absence() -> Bool {
   let torn_beat = FloorMemoryStatBeat {
     beat: 7, seam: SeamClaimEvaluationFold, charge: byte_size(0),
@@ -568,11 +466,6 @@ test fn a_torn_receipt_reading_standing_names_the_tear_not_an_absence() -> Bool 
   }
 }
 
-// THE FOUR ARMS THAT HAD NO CLAIM, DRIVEN. Found by auditing every arm of the two cause
-// coproducts against the folds that produce them, after review 69767 caught the second instance
-// in a session of a fold collapsing an arm nothing claimed. An arm a fold can produce and no
-// claim can reach is green by construction, which is the same defect the reviewer found twice --
-// so the audit is the repair, not another individual fix.
 test fn an_unreadable_seam_on_the_peak_beat_is_its_own_cause() -> Bool {
   let r = FloorHeldSetReceipt {
     run_id: "fixture", runner_unit: "fixture", beat_cadence: second(count: 60), beats_sampled: 1,
@@ -585,9 +478,6 @@ test fn an_unreadable_seam_on_the_peak_beat_is_its_own_cause() -> Bool {
   }
 }
 
-// AN UNREAD STALL ON THE PEAK BEAT IS REPORTED AS SUCH, not silently accepted as calm. Without
-// this arm a beat whose stall window did not read would reach the swap test and could answer
-// PeakIsUncensoredSampledMaximum -- a figure allowed to SIZE a guest, resting on a beat nobody observed.
 test fn a_peak_beat_whose_stall_did_not_read_is_not_a_demand() -> Bool {
   let unread_peak = FloorMemoryStatBeat {
     beat: 9, seam: SeamClaimEvaluationFold, charge: byte_size(100),
@@ -606,11 +496,6 @@ test fn a_peak_beat_whose_stall_did_not_read_is_not_a_demand() -> Bool {
   }
 }
 
-// THE TWO SWAP ARMS, WHICH DIFFER IN HOW THE CEILING WAS OBTAINED AND NOT ONLY IN ITS VALUE.
-// SwapMaxDeclaredUnread cites a row; SwapMaxRead is an instrument that read the file. Both censor
-// a peak, and each reports its own cause, so a reader is told whether the ceiling behind the
-// censoring was READ or merely DECLARED -- which is the distinction gunbc.design_argument::epistemic_humility exists to keep.
-// A read ceiling of zero is not censoring at all, and that boundary is driven here too.
 test fn both_swap_arms_censor_and_a_read_zero_ceiling_does_not() -> Bool {
   let declared = FloorHeldSetReceipt {
     run_id: "fixture", runner_unit: "fixture", beat_cadence: second(count: 60), beats_sampled: 1,
@@ -643,13 +528,6 @@ test fn both_swap_arms_censor_and_a_read_zero_ceiling_does_not() -> Bool {
   a && b && c
 }
 
-// A BEAT WHOSE SEAM MOVED WHILE IT WAS SAMPLED ATTRIBUTES TO NEITHER PHASE, AND CARRIES BOTH.
-// The instrument reads the seam slot before and after it reads procfs; when they differ, the
-// beat's memory was sampled ACROSS a phase boundary and belongs wholly to neither side. Reporting
-// either one would be a confident label on memory that was not taken under it -- and a transition
-// beat is exactly the one a reader most wants to trust, since it is where a phase's cost gets
-// attributed. The claim asserts BOTH endpoints survive into the cause, because a transition that
-// forgot which two phases it sat between would be no more useful than an unattributed beat.
 test fn a_beat_whose_seam_moved_during_the_sample_attributes_to_neither_phase() -> Bool {
   let moved = FloorMemoryStatBeat {
     beat: 5, seam: SeamMovedDuringSample { before: "strict-preparation", after: "discovery-authority" },
@@ -670,12 +548,6 @@ test fn a_beat_whose_seam_moved_during_the_sample_attributes_to_neither_phase() 
   }
 }
 
-// THE LEAF'S OWN SWAP AT THE PEAK DECIDES BEFORE THE POLICY DOES, IN BOTH DIRECTIONS. A slot whose
-// policy COULD swap censors its peak only while nothing says whether it DID; a peak beat that read
-// the leaf's memory.swap.current as zero held its whole anonymous set resident at that instant, so
-// the policy's might-have is answered, and a non-zero reading censors under its own cause naming
-// the bytes. The same declared-swap receipt is driven three ways so the only thing that moves the
-// verdict is the beat's swap field -- and SwapUnread falls through to the policy, not to a zero.
 fn declared_swap_receipt_with_peak_swap(sw: BeatSwap) -> FloorHeldSetReceipt {
   let b = seamed_beat(n: 1, seam: SeamClaimEvaluationFold, anon: 900, file: 100, shmem: 90, unevictable: 0, stall: 0)
   FloorHeldSetReceipt {
@@ -707,10 +579,6 @@ test fn a_leaf_swap_reading_at_the_peak_decides_before_the_declared_policy() -> 
   zero && spilled && unread
 }
 
-// THE PLANNING SEAM'S TWO SPELLINGS ARE TWO CONSTRUCTORS. `arm-set-planning` (every beat taken
-// before gunbc#12130) reads as SeamArmSetPlanning and `interface-consumer-planning` (at and after)
-// as SeamInterfaceConsumerPlanning: the wider phase's memory is never ingested as the narrower one,
-// and an unknown token reads as absent rather than as a neighbour.
 test fn the_two_planning_seam_tokens_read_as_distinct_constructors() -> Bool {
   let old = match floor_seam_of_token(token: "arm-set-planning") {
     Present { value: s } => match s {

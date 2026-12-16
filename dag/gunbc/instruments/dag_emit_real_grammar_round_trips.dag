@@ -10,19 +10,6 @@ import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Outcome, Rejected, bin
 import v2.std.fn_index { non_empty_diagnostics_list }
 import v2.std.node { Node, content_hash, symbol_lexeme }
 
-// THE DAG TARGET'S REAL-GRAMMAR ROUND TRIPS, AS A NAMED INSTRUMENT. `gunbc test
-// //gunbc/instruments:dag-emit-real-grammar-round-trips` emits this closure, builds it and runs it
-// natively. Each case is the real route over one construct: ingest the source through
-// dag_prepared_grammar and parse_module_prepared, emit the parse tree by reading dag_grammar_root
-// backward (v2.extdeps.languages.dag dag_emit_parse_tree), ingest the emitted text again, and
-// require the identical tree (v2.std.node content_hash, which does not read occurrence ids).
-//
-// WHY AN INSTRUMENT AND NOT FLOOR CLAIMS. Two real parses of any of these constructs exceed the
-// required floor's per-claim eval-step budget, and several cross its wall clock. The floor keeps one
-// real round trip, over a one-line data declaration, as its inhabitance claim
-// (v2.test.claim.execution.dag_grammar_backward_round_trip). The loss of the rest from the floor is the
-// declared drop gunbc.rung_drop.dag_emit_real_grammar_round_trips_off_floor, whose population IS
-// dag_emit_real_grammar_round_trip_expected_identities below. Run by name; not a merge gate.
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 
 type DagEmitRoundTripCase {
@@ -36,7 +23,6 @@ type DagEmitRoundTripRow {
   observed: String
 }
 
-// The grammar is prepared once per round trip and both ingests read it.
 fn dag_round_trip_parse(prepared: PreparedGrammar, text: String) -> Outcome<Node> {
   bind_outcome(
     o: tokenize_prepared(text: text, file: ^dag_emit_round_trip_source, prepared: dag_prepared_lex()),
@@ -53,8 +39,6 @@ fn dag_round_trip_refused(stage: String, d: NonEmptyDiagnostics) -> String {
   fold(non_empty_diagnostics_list(d: d), init: concat(stage, " refused:"), f: fn(acc, x) { concat(acc, concat(" ", symbol_lexeme(sym: x.reason))) })
 }
 
-// WHAT HAPPENED, as one observation: `same` when the re-ingested tree equals the ingested one, the
-// refusing stage and its reasons otherwise, or `trees differ` with the emitted text.
 fn dag_round_trip_observed(text: String) -> String {
   match dag_prepared_grammar() {
     Rejected { diagnostics: d } => dag_round_trip_refused(stage: "grammar preparation", d: d)
@@ -79,8 +63,6 @@ fn dag_round_trips(text: String) -> Bool {
   dag_round_trip_observed(text: text) == "same"
 }
 
-// Module paths avoid keywords: `module rt.let` refuses at the first ingest (KeywordAsPathSegment) because `let` is not a
-// path segment, which is not this instrument's subject.
 data dag_emit_real_grammar_round_trip_cases: List<DagEmitRoundTripCase> = [
   DagEmitRoundTripCase { identity: "fn_declaration", source: "module rt.fn_decl\nfn add(x: Int, y: Int) -> Int { x + y }\n" },
   DagEmitRoundTripCase { identity: "record_type", source: "module rt.record_type\ntype Point { x: Int, y: Int }\n" },
@@ -99,9 +81,6 @@ data dag_emit_real_grammar_round_trip_cases: List<DagEmitRoundTripCase> = [
   DagEmitRoundTripCase { identity: "none_literal", source: "module rt.none_literal\nfn f() -> Int? { none }\n" }
 ]
 
-// THE EXPECTED IDENTITIES, DECLARED RATHER THAN DERIVED FROM THE CASES, so a case removed from the
-// list above leaves its identity rostered with no row, and the run is no observation rather than a
-// smaller green. This list is also the declared drop's population.
 data dag_emit_real_grammar_round_trip_expected_identities: List<String> = [
   "fn_declaration",
   "record_type",

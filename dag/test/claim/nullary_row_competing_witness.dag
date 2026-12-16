@@ -8,18 +8,6 @@ import v2.std.node_reflection { coproduct_nullary_inhabitants }
 import test.claim.nullary_row_competing_alpha { AlphaSum }
 import test.claim.nullary_row_competing_beta { BetaSum }
 
-// EXACT ARM SEQUENCE, IN DECLARATION ORDER -- NOT LENGTH PLUS MEMBERSHIP. The corpus enforces GLOBAL
-// uniqueness of coproduct arm names (`VariantCollision` refuses two sums sharing an arm name anywhere
-// in the closure), so the two sums' spellings are disjoint: AlphaSum declares `Idle | Busy | Other` and
-// BetaSum declares `BetaIdle | BetaBusy`. A check of count plus membership would therefore accept a
-// list of two `BetaIdle` values -- a duplicated arm is a realization defect it cannot see. These
-// witnesses instead compare the TAG SEQUENCE positionally against each sum's declared arm sequence,
-// transcribed in declaration order, so a duplicate, a reorder, a drop or a cross-sum arm all fail
-// (`^competing_identity_mismatch` is the wildcard every tag function falls to, so a wrong-identity arm
-// fails at its position, not by absence). The competing VALUE binding that an unbound arm reference
-// would capture -- a module-scope value spelled exactly like an arm -- is exercised in
-// test.claim.nullary_row_competing_trap, the sibling module, where no pattern reads arm spellings.
-
 fn beta_discriminant(value: BetaSum) -> Symbol {
   ^BetaIdle
 }
@@ -45,8 +33,6 @@ fn alpha_tag(value: AlphaSum) -> Symbol {
   }
 }
 
-// POSITIONAL COMPARISON AGAINST THE DECLARED SEQUENCE. Two equal-length lists of tags agree only if
-// every position agrees; a repeated arm shifts a position and the wildcard tag fails the equality.
 fn tag_sequence_matches(actual: List<Symbol>, expected: List<Symbol>) -> Bool {
   match actual {
     Cons { head: a, tail: rest } =>

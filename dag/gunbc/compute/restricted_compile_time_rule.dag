@@ -6,7 +6,7 @@ import std.measure { Hertz, hertz_count, ClockTickCount, clock_tick_count, clock
 import std.nat { Nat, nat_ceil_div }
 import std.checked_arithmetic { checked_int_to_nat }
 import product.host_identity { HostIdentity }
-import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_intended_hosts, remote_build_restricted_compile_hosts }
+import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_intended_hosts, remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArchitecture, HostArchitectureKnown, HostArchitectureUnclassified }
 import extdeps.toolchain.types { Architecture, Aarch64, X86_64, architecture_diagnostic_name }
 import gunbc.fleet.fleet_fan_tier_policy { host_selected_clock_cap, cooling_subject_for }
@@ -14,40 +14,8 @@ import gunbc.fleet.fleet_cpu_heat_rejection { ProcessorKnown, ProcessorUnread }
 import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
 import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes }
 
-// THE RESTRICTED COMPILE ROUTE'S TIME LIMITS: ONE RULE OVER REPO FACTS (gunbc.design_ruling
-// restricted_compile_time_limits_are_a_rule_2026_12_07). Both limits are the work one cold build does ON THE HOST'S
-// ARCHITECTURE, in clock cycles, divided by a host's clock, times one margin, and the longest over a set of hosts:
-//   build unit time (per command)  = margin x build_work(arch) / clock, longest over the intended hosts of that arch
-//   client request ceiling         = margin x (setup_work + build_work)(arch) / clock, longest over the cutover row
-// The build time is taken over the intended hosts of one architecture because root installs one unit text on every
-// intended host of that architecture (the text already differs between architectures: its linker and its program
-// interpreter's directory, gunbc.compute.restricted_compile_units restricted_compile_bundle_platform_for). The
-// request ceiling is taken over the cutover row (gunbc.compute.remote_build_hosts remote_build_restricted_compile_hosts)
-// because those are the hosts a client can be placed on. A host without a clock refuses rather than guess, and a
-// result above the lease-derived per-command maximum
-// (gunbc.compute.restricted_compile_units restricted_compile_command_seconds_maximum) refuses.
-//
-// WORK IS READ PER ARCHITECTURE AND NEVER BORROWED (gunbc.design_ruling
-// remote_build_x86_time_rule_measure_first_operator_approved_2026_12_12). An architecture whose work has not been
-// read on one of its own hosts is UNMEASURED, and a host of it stands in the MEASURING standing: setup renders its
-// units at the outer bound so its launch check can run, its launch check does not hold, the client is not offered it,
-// and a cutover row naming it refuses the client's ceiling. No factor relates one architecture's work to another's.
-//
-// THIS IS SETUP-SIDE ON THE HOST. The limits are setup-time facts: setup derives them here and renders them into the
-// unit text (TimeoutStartSec) and the forced command (gunbc.compute.remote_build_wire RemoteBuildRenderedTimes), so
-// they follow a clock change at the next setup. The front door and the serving child receive them as arguments and
-// never import this module, so they do not load the clock policy on every request. The client is the one other
-// consumer: it derives the same request ceiling for its re-attach window
-// (gunbc.compute.remote_build_client remote_build_pre_seat_budget), which agrees with the host only at the same
-// revision of these facts.
-
-// THE ONE MARGIN. It covers builds running at once (eight at once on butch took 1.4x one alone) and run-to-run
-// variance; nothing else is added for contention.
 data restricted_compile_time_margin: Nat = 2
 
-// ONE RECORDED READ OF A BUILD'S WORK, IN CLOCK CYCLES (seconds x clock). The read names the instrument and the
-// run that produced it. It changes only when the build itself changes -- the toolchain or the approved bundle --
-// never to tune a limit.
 type RestrictedCompileWorkRead {
   cycles: ClockTickCount
   read: NonEmptyStr
@@ -63,8 +31,6 @@ data restricted_compile_setup_work: RestrictedCompileWorkRead = RestrictedCompil
   read: "a request's wall before and after its build unit (the client's whole wall less the unit's span) of the same three srv4 builds at 2.0 GHz, 2026-12-07 (run srv4-cutover/headroom b1-b3: 457.8, 446.1 and 449.4 s, mean 451.1 s), times 2.0 GHz. It is what a client really waits through outside the build: the probe, the transfer over the network and the front door, on a host carrying runner load. The largest read: butch, driven on the host itself with no network transfer, read 459 to 477 Gcycles (butch-concurrency/run3 at 3.0 GHz, run8-cap at 1.6 GHz), against srv4's 902. The count falls as the clock falls, so dividing it by a lower clock errs long, the safe side. Re-read only when the toolchain, the approved bundle or the request route changes.",
 }
 
-// THE WORK READ FOR EACH ARCHITECTURE THE ROUTE KNOWS. A read is taken on a host of that architecture, with the
-// approved bundle built for it; until one is, the row says what would read it.
 type RestrictedCompileArchitectureWork
   = RestrictedCompileWorkMeasured { build: RestrictedCompileWorkRead, setup: RestrictedCompileWorkRead }
   | RestrictedCompileWorkUnmeasured { read_obligation: NonEmptyStr }
@@ -82,7 +48,6 @@ data restricted_compile_work_by_architecture: List<RestrictedCompileArchitecture
   },
 ]
 
-// A HOST'S STANDING UNDER THE RULE: measured, measuring, or not one the rule can speak for.
 type RestrictedCompileHostWork
   = RestrictedCompileHostMeasured { host: HostIdentity, architecture: Architecture, build: RestrictedCompileWorkRead, setup: RestrictedCompileWorkRead }
   | RestrictedCompileHostMeasuring { host: HostIdentity, architecture: Architecture, read_obligation: NonEmptyStr }
@@ -92,9 +57,6 @@ fn restricted_compile_host_work(host: HostIdentity) -> RestrictedCompileHostWork
   restricted_compile_host_work_in(table: restricted_compile_work_by_architecture, host: host, architecture: executor_host_architecture(host: host))
 }
 
-// The host's architecture is the one placement admits against (gunbc.fabric.fabric_executor_class
-// executor_host_architecture), the same answer the bundle is selected by, so a host is never timed as one
-// architecture and built as the other.
 fn restricted_compile_host_work_in(table: List<RestrictedCompileArchitectureWorkRow>, host: HostIdentity, architecture: HostArchitecture) -> RestrictedCompileHostWork {
   match architecture {
     HostArchitectureUnclassified { host: _ } => RestrictedCompileHostWorkUndeclared { host: host, reason: join(["the fabric executor class has not classified host ", host as String, ", so no architecture's work applies to it"], "") }
@@ -116,8 +78,14 @@ fn restricted_compile_host_work_in(table: List<RestrictedCompileArchitectureWork
   }
 }
 
-// THE CLOCK A HOST IS HELD TO: the fan tier policy's selected cap when it has one, else the processor's nominal
-// clock from its catalog row. Neither -- no cap and no known processor -- is no clock.
+fn restricted_compile_host_admitted_measuring(host: HostIdentity) -> Bool {
+  remote_build_host_is_restricted_compile_intended(host: host) && match restricted_compile_host_work(host: host) {
+    RestrictedCompileHostMeasuring { host: _, architecture: _, read_obligation: _ } => true
+    RestrictedCompileHostMeasured { host: _, architecture: _, build: _, setup: _ } => false
+    RestrictedCompileHostWorkUndeclared { host: _, reason: _ } => false
+  }
+}
+
 fn restricted_compile_host_clock(host: HostIdentity) -> Hertz? {
   match host_selected_clock_cap(host: host) {
     Present { value: cap } => Present { value: cap }
@@ -133,7 +101,6 @@ fn restricted_compile_host_clock(host: HostIdentity) -> Hertz? {
   }
 }
 
-// THE SLOWEST CLOCK AMONG HOSTS, or the first host with no clock, or no host at all.
 type RestrictedCompileClock
   = RestrictedCompileSlowestClock { host: HostIdentity, clock: Hertz }
   | RestrictedCompileHostUnclocked { host: HostIdentity }
@@ -166,7 +133,6 @@ type RestrictedCompileSeconds
   | RestrictedCompileSecondsUnmeasured { host: HostIdentity, architecture: Architecture, read_obligation: NonEmptyStr }
   | RestrictedCompileSecondsWorkUndeclared { host: HostIdentity, reason: String }
 
-// margin x cycles / clock, rounded up, refused above the maximum.
 fn restricted_compile_seconds_at(cycles: ClockTickCount, clock: RestrictedCompileClock, maximum: Int) -> RestrictedCompileSeconds {
   match clock {
     RestrictedCompileSlowestClock { host: _, clock: c } =>
@@ -180,7 +146,6 @@ fn restricted_compile_seconds_at(cycles: ClockTickCount, clock: RestrictedCompil
   }
 }
 
-// WHICH PART OF THE WORK A LIMIT COVERS: the build unit's, or the whole request's.
 type RestrictedCompileWorkPart = RestrictedCompileBuildPart | RestrictedCompileRequestPart
 
 fn restricted_compile_part_cycles(part: RestrictedCompileWorkPart, build: RestrictedCompileWorkRead, setup: RestrictedCompileWorkRead) -> ClockTickCount {
@@ -190,7 +155,6 @@ fn restricted_compile_part_cycles(part: RestrictedCompileWorkPart, build: Restri
   }
 }
 
-// ONE HOST'S SECONDS for a part: its own architecture's work over its own clock, or why there are none.
 fn restricted_compile_host_seconds(table: List<RestrictedCompileArchitectureWorkRow>, host: HostIdentity, part: RestrictedCompileWorkPart, maximum: Int) -> RestrictedCompileSeconds {
   match restricted_compile_host_work_in(table: table, host: host, architecture: executor_host_architecture(host: host)) {
     RestrictedCompileHostMeasured { host: h, architecture: _, build, setup } =>
@@ -200,8 +164,6 @@ fn restricted_compile_host_seconds(table: List<RestrictedCompileArchitectureWork
   }
 }
 
-// THE LONGEST OVER HOSTS, in list order: the first host that cannot be timed answers for the set, and no host at all
-// is unclocked. Seconds fall as the clock rises, so the longest is the slowest host's, as one clock fold gave before.
 fn restricted_compile_seconds_over(table: List<RestrictedCompileArchitectureWorkRow>, hosts: List<HostIdentity>, part: RestrictedCompileWorkPart, maximum: Int) -> RestrictedCompileSeconds {
   fold(hosts, init: RestrictedCompileSecondsUnclocked { clock: RestrictedCompileNoHost }, f: (acc, h) => restricted_compile_longer(acc: acc, next: restricted_compile_host_seconds(table: table, host: h, part: part, maximum: maximum)))
 }
@@ -218,7 +180,6 @@ fn restricted_compile_longer(acc: RestrictedCompileSeconds, next: RestrictedComp
   }
 }
 
-// The intended hosts that share the host's architecture, with the host itself: one unit text is installed on each.
 fn restricted_compile_same_architecture_hosts(hosts: List<HostIdentity>, host: HostIdentity) -> List<HostIdentity> {
   match executor_host_architecture(host: host) {
     HostArchitectureUnclassified { host: _ } => [host]
@@ -242,20 +203,10 @@ fn restricted_compile_build_seconds_for_host(host: HostIdentity) -> RestrictedCo
   restricted_compile_build_seconds_for(table: restricted_compile_work_by_architecture, intended: remote_build_restricted_compile_intended_hosts(), host: host)
 }
 
-// THE CLIENT'S REQUEST CEILING: the longest over the hosts it can be placed on. A cutover host whose architecture is
-// unmeasured refuses it, so a host cannot be cut over before its work is read.
 fn restricted_compile_request_seconds() -> RestrictedCompileSeconds {
   restricted_compile_request_seconds_over(table: restricted_compile_work_by_architecture, cutover: remote_build_restricted_compile_hosts())
 }
 
-// WHAT SETUP RENDERS: both times, the outer bound for a host still being measured, or why it refuses. Setup refuses
-// rather than render a unit or a forced command without a time the rule derived or the measuring standing names.
-//
-// THE MEASURING STANDING'S TIMES ARE THE OUTER BOUND, NOT A PROVISIONAL FACTOR. Every derived time must already be
-// at or under the lease-derived per-command maximum (restricted_compile_seconds_at refuses above it, and the units
-// refuse to render above it), so that maximum is the bound the route already holds every build to. It is not an
-// estimate of the unmeasured architecture's work and nothing is scaled from another architecture's read. It is the
-// time the launch check's measuring requests run under, on a host no client is offered.
 type RestrictedCompileTimes
   = RestrictedCompileTimesDerived { times: RemoteBuildRenderedTimes }
   | RestrictedCompileTimesMeasuring { times: RemoteBuildRenderedTimes, host: HostIdentity, architecture: Architecture, read_obligation: NonEmptyStr }
@@ -285,7 +236,6 @@ fn restricted_compile_measuring_times() -> RemoteBuildRenderedTimes? {
   }
 }
 
-// The measuring standing as one line, for setup's print and the launch check's finding.
 fn restricted_compile_measuring_line(host: HostIdentity, architecture: Architecture, read_obligation: NonEmptyStr) -> String {
   join(["MEASURING STANDING: host ", host as String, " is ", architecture_diagnostic_name(arch: architecture) as String, ", whose build work is unmeasured; its units carry the outer bound (", to_string(value: restricted_compile_command_seconds_maximum()), " s) and it is not admitted: no client is offered it and the cutover row may not name it until the read is committed. Read obligation: ", read_obligation as String], "")
 }

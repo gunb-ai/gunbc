@@ -1,0 +1,14 @@
+module gunbc.planning.piece.v1_interpreter_delete
+
+import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece.v1_emitter_delete { v1_emitter_delete }
+import gunbc.planning.piece.v1_interpreter_primitive_dispatch_authority { v1_interpreter_primitive_dispatch_authority }
+import gunbc.planning.piece.native_production_admission { native_production_admission }
+
+data v1_interpreter_delete: Piece = Piece {
+  id: pid(s: "v1-interpreter-delete"),
+  name: "The old runner is deleted; products build, run cold, run warm without it",
+  produces: [creates(module_path: "test.claim.v1_interpreter_absent_witness")],
+  needs: [v1_emitter_delete.id, v1_interpreter_primitive_dispatch_authority.id, native_production_admission.id],
+  checks: [owed_tests(module_path: "test.claim.v1_interpreter_absent_witness")],
+}

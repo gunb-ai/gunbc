@@ -26,34 +26,11 @@ import gunbc.roadmap.roadmap_program_view {
   V1ProgramViewResult, ProgramViewDerived, ProgramViewRefused,
   ProgramViewRefusalCause, FinishLineNodeUnresolved, FrontGateUnresolved,
   DuplicateAcceptanceReceipt, DuplicateProgramNodeId,
-  program_view,
+  program_view, program_parent_index, program_parent_ids_index,
 }
 
-// SMALL SYNTHETIC BUSINESS WITNESSES for gunbc.roadmap.roadmap_program_view (operator verdict 2026-08-05):
-// every oracle is PLANTED on a hand-authored fixture graph — never copied from the live roadmap
-// tree (gunbc.design_argument::fail_closed). Covers acceptance algebra (receipt moves primary constraint; accepted
-// mid-chain collapses depth), dependency hold (unmet parents block startability), duplicate receipt
-// and duplicate node identity refusal, in-flight overlay, merged-PR and contract non-acceptance,
-// misspelled finish-line/gate refusal, proposed-plane absence, and derived front/constraint facts
-// on the fixture. Live-corpus wiring — that the real roadmap authority projects and every finish
-// line and gate resolves — is ONE separately classified receipt in
-// test.claim.roadmap.roadmap_program_view_live_corpus_receipt (falsifier substrate long lane), not counted
-// here.
-
 fn fx_ticket(headline: String) -> TicketFields {
-  TicketFields {
-    headline: headline,
-    brief: "fixture brief",
-    displaced_cost: "fixture",
-    current_state: "fixture",
-    first_slice: "fixture",
-    red_control: "fixture red control",
-    out_of_scope: "fixture",
-    handback: "fixture handback",
-    updates: [],
-    authored_on: "2026-08-02",
-    last_verified_on: "2026-08-02",
-  }
+  TicketFields { headline: headline, produces: [], needs: [], checks: [] }
 }
 
 fn fx_node_custom(
@@ -350,6 +327,17 @@ test fn witness_red_duplicate_node_ids_refuse_projection() -> Bool {
         })
     ProgramViewDerived { view: _ } => false
   }
+}
+
+test fn changing_one_parent_updates_only_the_dependent_node() -> Bool {
+  let shared = fx_edge(child: "left", parent: "base")
+  let adjacent = fx_edge(child: "right", parent: "base")
+  let before = program_parent_index(edges: [shared, adjacent, fx_edge(child: "left", parent: "first")])
+  let after = program_parent_index(edges: [shared, adjacent, fx_edge(child: "left", parent: "second")])
+  join(program_parent_ids_index(index: before, node: "left"), ",") == "base,first"
+    && join(program_parent_ids_index(index: after, node: "left"), ",") == "base,second"
+    && join(program_parent_ids_index(index: after, node: "right"), ",") == "base"
+    && count(program_parent_ids_index(index: after, node: "base")) == 0
 }
 
 test fn witness_unmet_parents_block_startability() -> Bool {

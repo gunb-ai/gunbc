@@ -51,8 +51,6 @@ test fn request_changes_carries_located_reasons() -> Bool {
   }
 }
 
-// DISCRIMINATING: the decoder refuses rather than guessing -- wrong schema, empty reasons, a bare
-// approve with no summary, non-JSON, and an unknown word are each undecodable.
 test fn malformed_verdicts_are_undecodable() -> Bool {
   let cases = [
     "{\"schema\":\"other/v1\",\"verdict\":\"approve\",\"summary\":\"x\"}",
@@ -64,9 +62,6 @@ test fn malformed_verdicts_are_undecodable() -> Bool {
   all(cases, c => match review_verdict_decode(text: c) { ReviewVerdictUndecodable { reason: _ } => true  ReviewVerdictDecoded { verdict: _ } => false })
 }
 
-// DISCRIMINATING: the reconciliation's dominance order. Reviews of different criteria disagree by
-// design; changes-requested fails the head naming its criterion, a cannot-judge blocks, a running
-// reviewer is active, an unstarted one is pending, and only all-approved completes.
 test fn the_reconciliation_orders_changes_over_blocks_over_running_over_pending_over_approved() -> Bool {
   let a = present(key: "closed-grounded-substrate", text: approve_text(summary: "fits"))
   let b = present(key: "fail-closed", text: changes_text(path: "dag/x.dag", reason: "an arm widens"))
@@ -88,8 +83,6 @@ test fn the_reconciliation_orders_changes_over_blocks_over_running_over_pending_
     && !review_all_approved(evidence: [])
 }
 
-// Every design-grounded criterion names a proposition the modeled argument carries; the roster is
-// entailed by gunbc.design_argument, not asserted beside it.
 test fn every_review_criterion_is_grounded_in_the_design_argument() -> Bool {
   review_criteria_grounded_in_the_argument() && count(review_criteria) >= 5
     && (match review_criterion_by_key(key: "single-authority") { Present { value: _ } => true  Absent => false })
@@ -109,9 +102,6 @@ test fn the_brief_carries_the_criterion_the_diff_range_and_the_check_and_the_ver
   }
 }
 
-// THE CONFORMANCE ANSWER IS THREE-VALUED AND ONLY THE UNSTATED DIVERGENCE REQUESTS CHANGES (
-// gunbc.design_argument::conformance). The stated divergence is admitted and keeps its reason; the instruction rendered for a
-// conformance criterion says all three, while the yes/no instruction says neither.
 test fn a_stated_divergence_is_admitted_and_an_unstated_one_requests_changes() -> Bool {
   let stated = conformance_answer_verdict(a: DivergesStated { reason: "the lease home cannot express a sub-second deadline" })
   let unstated = conformance_answer_verdict(a: DivergesUnstated { reasons: [ReviewReason { path: "dag/x.dag", reason: "a sleep where a HeldLease was available" }] })
@@ -123,13 +113,6 @@ test fn a_stated_divergence_is_admitted_and_an_unstated_one_requests_changes() -
     && !string_contains(s: review_answer_instruction(a: YesIsADefect), pattern: "one of three ways")
 }
 
-// EVERY CONFORMANCE DOMAIN IS A REVIEWER WITH ITS HOMES IN THE BRIEF; no yes/no criterion carries a
-// home, and the discriminating half is the negation: the fail-closed brief names no home at all.
-// EVERY CONFORMANCE DOMAIN CARRIES A NON-EMPTY LABEL AND OWNS LINE FOR THE DESIGN.MD PROJECTION, AND
-// AT LEAST ONE BOUNDARY. The gunbc.design_argument::conformance roster is projected from these rows rather than hand-authored, so an
-// empty label would produce a blank heading, an empty owns line would leave the reader without the
-// domain's responsibility, and a domain with no stated boundary gives the reader no way to tell it
-// from its neighbours.
 test fn every_conformance_domain_carries_a_label_owns_and_boundary() -> Bool {
   count(conformance_domains) > 0
     && all(conformance_domains, d => match review_criterion_by_key(key: d.key) {
@@ -192,11 +175,6 @@ fn rendered_domain(d: ConformanceDomain) -> String {
   serialize_markdown_source(doc: MarkdownDocument { blocks: conformance_domain_section(d: d) })
 }
 
-// THE gunbc.design_argument::conformance ROSTER IS PROJECTED FROM CONFORMANCE_DOMAINS, NOT HAND-AUTHORED. The
-// synthetic-domain proof constructs a domain that does not exist in the production roster and proves
-// the renderer produces exactly the expected output for it: one ConformanceDomain row → exactly one
-// DESIGN subsection, with its homes grouped and one per line, rather than the weaker "today's
-// document mentions today's domains."
 test fn a_synthetic_conformance_domain_produces_exactly_one_design_section() -> Bool {
   let expected = join([
     "### synthetic test domain\n\n",
@@ -210,8 +188,6 @@ test fn a_synthetic_conformance_domain_produces_exactly_one_design_section() -> 
   rendered_domain(d: synthetic_domain(label: "synthetic test domain", owns: "this domain exists only to prove the renderer is a pure function of its input")) == expected
 }
 
-// THE PRODUCTION DOMAINS ARE ALSO PROJECTED, SO ADDING A DOMAIN CREATES BOTH A DESIGN SECTION AND A
-// REVIEW CRITERION, AND CHANGING A HOME CHANGES BOTH.
 test fn production_conformance_domains_appear_in_generated_design() -> Bool {
   let md = expected_design_md()
   string_contains(s: md, pattern: "## Reference: conformance domains")
@@ -221,10 +197,6 @@ test fn production_conformance_domains_appear_in_generated_design() -> Bool {
     )
 }
 
-// THE PLAN REVISION IS UNAFFECTED BY THE READER-FACING FIELDS. review_criterion_identity_text hashes
-// key, question, tells, answer algebra and homes; label, owns, boundaries and group wording are not
-// ReviewCriterion fields, so rewording them cannot invalidate a prior observation. Two domains
-// differing only there render differently but share one criterion identity.
 test fn label_and_owns_change_projection_but_not_criterion_identity() -> Bool {
   let domain_a = synthetic_domain(label: "label A", owns: "owns A")
   let domain_b = synthetic_domain(label: "label B", owns: "owns B")
@@ -250,6 +222,24 @@ test fn conformance_reader_text_does_not_affect_plan_revision() -> Bool {
   }
 }
 
+test fn the_cardinality_review_reaches_presence_layers_and_bounds() -> Bool {
+  match review_criterion_by_key(key: "conformance-cardinality-absence") {
+    Absent => false
+    Present { value: c } => {
+      let brief = review_brief(criterion: c, node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "x", base_sha: "a", head_sha: "b", verification_detail: "p")
+      all([
+        "std.optional::Optional",
+        "std.algebra::FreeMonoid",
+        "std.algebra::FreeSemigroup",
+        "v2.std.optional_layers::type_node_occupancy_read",
+        "v2.std.optional_layers::wrap_type_node_occupancy",
+        "v2.std.inhabitance::declared_type_inhabitance",
+        "v2.std.cardinality::NatLeWitness",
+      ], home => string_contains(s: brief, pattern: home))
+    }
+  }
+}
+
 test fn every_conformance_domain_is_a_criterion_whose_brief_names_its_homes() -> Bool {
   review_criteria_homes_match_their_algebra()
     && all(conformance_domains, d => match review_criterion_by_key(key: d.key) {
@@ -267,33 +257,20 @@ test fn every_conformance_domain_is_a_criterion_whose_brief_names_its_homes() ->
     })
 }
 
-// THE ENVIRONMENT-REFUSED CLASSIFIER (the route-out gate, symmetric to verification's refusal cause).
-// A review refusal is an ENVIRONMENT refusal only when NO criterion spoke AND every reviewer ended
-// without a verdict -- the srv1 218/CAPABILITIES case (all 17 reviewers died before writing). Anything
-// else -- a real verdict, an unreadable/cannot-judge/unobserved/running reviewer, or no criteria at all
-// -- is about the candidate and keeps the operator-only disposition. fail_closed: never guess an
-// environment cause, because an environment classification is what unlocks the re-run.
-
 fn died(key: String) -> CriterionStanding {
   CriterionReviewerExitedWithoutVerdict { key: key, exit_code: 218 }
 }
 
 test fn review_refusal_every_reviewer_died_is_infrastructure() -> Bool {
-  // The primitive itself: an ended-without-verdict standing is the environment signature; a verdict is not.
   standing_ended_without_verdict(s: died("a"))
     && standing_ended_without_verdict(s: CriterionReviewerSignaledWithoutVerdict { key: "b", signal: 9 })
     && !standing_ended_without_verdict(s: CriterionApproved { key: "c", summary: "ok" })
     && review_refusal_cause_class(standings: [died("a"), died("b")]) == RefusalCauseInfrastructure
     && review_refusal_cause_class(standings: [CriterionReviewerSignaledWithoutVerdict { key: "a", signal: 9 }]) == RefusalCauseInfrastructure
-    // RED CONTROL: a mix of died and signaled is still "nobody spoke" -- infrastructure.
     && review_refusal_cause_class(standings: [died("a"), CriterionReviewerSignaledWithoutVerdict { key: "b", signal: 9 }]) == RefusalCauseInfrastructure
 }
 
 test fn review_refusal_one_real_verdict_is_candidate() -> Bool {
-  // A SUBSTANTIVE non-approve verdict is the review SPEAKING about the candidate: with or without
-  // environment deaths beside it, the review stays candidate-refused -- the operator decides, never a
-  // re-run (fail_closed). Cannot-judge is the reviewer's refusal on the candidate's merits; an
-  // undecodable/unreadable verdict's bytes are never re-run away.
   review_refusal_cause_class(standings: [CriterionChangesRequested { key: "a", reasons: [] as List<ReviewReason> }]) == RefusalCauseCandidate
     && review_refusal_cause_class(standings: [CriterionChangesRequested { key: "a", reasons: [] as List<ReviewReason> }, died("b")]) == RefusalCauseCandidate
     && review_refusal_cause_class(standings: [CriterionCannotJudge { key: "a", reason: "cannot judge" }, died("b")]) == RefusalCauseCandidate
@@ -302,13 +279,7 @@ test fn review_refusal_one_real_verdict_is_candidate() -> Bool {
 }
 
 test fn review_refusal_approvals_with_environment_deaths_is_infrastructure() -> Bool {
-  // THE #16401 FOLLOW-UP (srv1 2026-11-13): approvals beside environment deaths, with NOTHING objecting,
-  // is an ENVIRONMENT refusal -- some reviewers spoke (approved), the rest died before speaking, so a
-  // re-run is owed and the approvals carry forward. #16401 read ANY produced verdict as "about the
-  // candidate" and joined the item forever (v1-interpreter-primitive-dispatch-authority, 1c7eac6839e69d42
-  // r1: 2 approved, 15 OOM-killed), though nothing objected to the work.
   review_refusal_cause_class(standings: [CriterionApproved { key: "a", summary: "ok" }, died("b")]) == RefusalCauseInfrastructure
-    // RED CONTROL: several approvals, several deaths, no substantive objection -> still environment.
     && review_refusal_cause_class(standings: [
       CriterionApproved { key: "a", summary: "ok" },
       CriterionApproved { key: "b", summary: "ok" },
@@ -318,8 +289,6 @@ test fn review_refusal_approvals_with_environment_deaths_is_infrastructure() -> 
 }
 
 test fn review_refusal_unobserved_or_silent_or_cannot_judge_or_empty_is_candidate() -> Bool {
-  // fail_closed: a reviewer we cannot observe, one still running/awaiting, a cannot-judge judgment, or
-  // no criteria at all is never classified as an environment death.
   review_refusal_cause_class(standings: [CriterionReviewerUnobserved { key: "a", reason: "no record" }, died("b")]) == RefusalCauseCandidate
     && review_refusal_cause_class(standings: [CriterionReviewerRunning { key: "a" }]) == RefusalCauseCandidate
     && review_refusal_cause_class(standings: [CriterionAwaitingReviewer { key: "a" }]) == RefusalCauseCandidate
@@ -327,13 +296,6 @@ test fn review_refusal_unobserved_or_silent_or_cannot_judge_or_empty_is_candidat
     && review_refusal_cause_class(standings: [] as List<CriterionStanding>) == RefusalCauseCandidate
 }
 
-// AN ENVIRONMENT END WAITS FOR THE CRITERIA THAT HAVE NOT ENDED (srv1 lab
-// roadmap-diagnostic-empty-text-naming-closing-contract a6759d6959e607a4, 2026-12-05). The round's cohort
-// admission launched 12 of 19 criteria; 5 approved, 7 reviewers ended at a 504/429 provider front, and 7
-// were never launched. The fold refused the review at the first death, Refused settled the review
-// obligation, so the 7 were never launched and the refusal was classified over standings that never
-// finished -- CONTINUE joined and review resume refused, each pointing at the other. The standings are
-// supplied here at the fold's interface; RED on the pre-fix fold, which returns Refused for the lab shape.
 test fn an_environment_end_waits_for_the_criteria_that_have_not_ended() -> Bool {
   let approved = CriterionApproved { key: "fail-closed", summary: "ok" }
   let ended = CriterionReviewerExitedWithoutVerdict { key: "minimize-redundancy", exit_code: 1 }
@@ -345,23 +307,13 @@ test fn an_environment_end_waits_for_the_criteria_that_have_not_ended() -> Bool 
     && string_contains(s: lab.detail, pattern: "conformance-observability: awaiting reviewer")
     && string_contains(s: lab.detail, pattern: "minimize-redundancy: reviewer exited 1 without a verdict")
     && (match with_running.state { WorkflowSegmentActive => true  _ => false })
-    // CONTROL: once every criterion has ended, the same environment end refuses -- and that refusal is
-    // the environment class the resume re-runs.
     && (match review_reconcile_standings(standings: [approved, ended]).state { WorkflowSegmentRefused => true  _ => false })
     && review_refusal_cause_class(standings: [approved, ended]) == RefusalCauseInfrastructure
-    // CONTROLS: a block that already decides the class still refuses at once, and changes still fail at
-    // once, whatever has not ended beside them.
     && (match review_reconcile_standings(standings: [CriterionCannotJudge { key: "single-authority", reason: "x" }, ended, unlaunched]).state { WorkflowSegmentRefused => true  _ => false })
     && (match review_reconcile_standings(standings: [CriterionReviewerUnobserved { key: "single-authority", reason: "no record" }, unlaunched]).state { WorkflowSegmentRefused => true  _ => false })
     && (match review_reconcile_standings(standings: [CriterionChangesRequested { key: "single-authority", reasons: [] as List<ReviewReason> }, ended, unlaunched]).state { WorkflowSegmentFailed => true  _ => false })
 }
 
-// CONTINUE AND REVIEW RESUME READ ONE FACT. Continuation reads the review SEGMENT and then the class;
-// resume reads the class alone. They agree only if every environment class is a Refused segment and
-// every Refused segment classified as the candidate's is withheld by at least one criterion that has
-// ENDED (spoke or could not be read) -- so the class is already decided and no criterion the belt still
-// owes could turn it into the environment's. Checked over every pairing of the standings the lab state
-// mixed, plus the speaking and unreadable ones; RED on the pre-fix fold at [ended, awaiting].
 test fn the_environment_class_and_the_refused_segment_agree() -> Bool {
   let kinds = [
     CriterionApproved { key: "a", summary: "ok" },
@@ -381,10 +333,6 @@ test fn the_environment_class_and_the_refused_segment_agree() -> Bool {
   })
 }
 
-// THE RESUME'S REFUSAL NAMES WHAT WITHHOLDS THE RE-RUN, read from the same partition as the class. The
-// lab shape is withheld by an unlaunched criterion, so it must say the review is not finished and name
-// it -- never "a reviewer produced a verdict". CONTROLS: a reviewer that spoke is named as speaking; an
-// unreadable verdict is named as unreadable; an environment-only refusal has nothing withholding it.
 test fn a_review_rerun_refusal_names_what_withholds_it() -> Bool {
   let approved = CriterionApproved { key: "fail-closed", summary: "ok" }
   let ended = CriterionReviewerExitedWithoutVerdict { key: "minimize-redundancy", exit_code: 1 }
@@ -404,7 +352,6 @@ test fn a_review_rerun_refusal_names_what_withholds_it() -> Bool {
 }
 
 test fn the_approval_predicate_is_precise() -> Bool {
-  // An approval carries; a changes-requested / cannot-judge / undecodable / unreadable record does not.
   review_receipt_is_approval(text: approve_text(summary: "ok"))
     && !review_receipt_is_approval(text: changes_text(path: "a", reason: "no"))
     && review_receipt_present_is_approval(receipt: ReviewReceiptPresent { text: approve_text(summary: "ok") })
@@ -413,9 +360,6 @@ test fn the_approval_predicate_is_precise() -> Bool {
 }
 
 test fn a_recorded_approval_is_carried_forward() -> Bool {
-  // An approval recorded in a PRIOR round (here: the newest prior round was an environment death with no
-  // verdict, the one before that approved) is carried forward, verbatim, so the re-run re-launches only
-  // the criteria still lacking a verdict -- not the ~10 GiB reviewer that already approved.
   match review_carried_approval(prior_receipts: [ReviewReceiptAbsent, ReviewReceiptPresent { text: approve_text(summary: "meets the goal") }]) {
     ReviewReceiptPresent { text } => text == approve_text(summary: "meets the goal")
     _ => false
@@ -423,9 +367,6 @@ test fn a_recorded_approval_is_carried_forward() -> Bool {
 }
 
 test fn no_substantive_record_is_carried_forward() -> Bool {
-  // ONLY an approval carries -- fail_closed: a changes-requested / cannot-judge / undecodable / unreadable
-  // earlier record never silently marks a criterion satisfied, and nothing recorded carries to Absent so
-  // the criterion is re-run (the all-died #16401 case is unchanged).
   (match review_carried_approval(prior_receipts: [ReviewReceiptPresent { text: changes_text(path: "a", reason: "nope") }]) { ReviewReceiptAbsent => true _ => false })
     && (match review_carried_approval(prior_receipts: [ReviewReceiptPresent { text: "not json at all" }]) { ReviewReceiptAbsent => true _ => false })
     && (match review_carried_approval(prior_receipts: [ReviewReceiptUnreadable { detail: "eio" }, ReviewReceiptAbsent]) { ReviewReceiptAbsent => true _ => false })
@@ -433,7 +374,6 @@ test fn no_substantive_record_is_carried_forward() -> Bool {
 }
 
 test fn review_round_indices_below_enumerates_earlier_rounds() -> Bool {
-  // The carry-forward scan reads every round BELOW the one being censused, none at or above it.
   review_round_indices_below(round: 0) == ([] as List<Int>)
     && review_round_indices_below(round: 1) == ([0] as List<Int>)
     && review_round_indices_below(round: 3) == ([0, 1, 2] as List<Int>)

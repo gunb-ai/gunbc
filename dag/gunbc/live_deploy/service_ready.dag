@@ -31,16 +31,6 @@ type UnitDiagnosis =
     UnitDiagnosisUnavailable
   | UnitDiagnosisCaptured { text: String }
 
-// UnitDiagnosis is a coproduct, not a String with a reserved 'unavailable' value, and the
-// distinction is the whole point of the field. A sentinel string makes 'nothing was captured' and
-// 'the unit literally emitted the sentinel text' the SAME representation -- an illegal state that
-// is representable, and one an equality test would silently misclassify the day a captured stdout
-// happened to match. That is precisely the state-space conflation this module's diagnosis note
-// invokes against folding unit_diagnosis into last_probe, so encoding absence as a magic string
-// here would have contradicted the field's own reason for existing (caught in review of PR 7038,
-// review 41182). Absence is a variant; rendering matches on it; no comparison against a magic value
-// exists anywhere.
-
 type ServiceNotReady {
   unit: NonEmptyStr
   endpoint: NonEmptyStr
@@ -49,84 +39,12 @@ type ServiceNotReady {
   unit_diagnosis: UnitDiagnosis
 }
 
-// unit_diagnosis carries the UNIT's own account of itself (systemctl status: Active state, main-PID
-// exit code, recent journal lines), captured once when the poll bound is exhausted. It is a
-// SEPARATE fact from last_probe and must not be folded into it: last_probe is what the health
-// endpoint said (a curl-level observation from outside), unit_diagnosis is what the service said (a
-// process-level observation from inside). Conflating them is the state-space conflation gunbc.design_argument::single_authority
-// names -- 'the endpoint refused connection' and 'the process exited 1 while compiling' are
-// different states whose remedies differ, and only the second locates the defect. Motivating
-// incident: the srv1 deploy refused with ServiceNotReady on every run from belt B's merge (PR 6940)
-// onward, and because the refusal carried only the curl exit the cause stayed unlocated for the
-// whole window -- the line stopped, typed, but nobody could see WHY. gunbc serve has four distinct
-// exit paths (source load, blocking diagnostics, no graph, bind failure) and the probe alone cannot
-// tell them apart.
-
-// THIRD CALIBRATION, 2026-09-04, AND THE SAME SHAPE AS THE SECOND: the corpus grew and the bound
-// did not. The first deploy through `gunbc converge --mode deploy` on srv1 that reached the readiness
-// gate refused ServiceNotReady at 120s while the unit was still typechecking; the unit's own journal
-// then reads `Started` at 15:49:28 and `gunbc serve listening on 0.0.0.0:8080` at 15:53:07 -- 219s,
-// a SUCCESSFUL start, with `resolved 611 sources` at 97s and the typecheck phase after it. The July
-// observations were 35-39s over 2,356 files; the serve now resolves 611 sources of a larger corpus and
-// typechecks them, so the dominant term moved from load to typecheck and grew about five-fold. The
-// expectation is set above the one measured start, the margin factor is unchanged, and the
-// dissolution trigger below still names the only real fix: demand-scoping the load and typecheck to
-// the entry's closure, at which point this number falls back to seconds without touching the margin.
-// FOURTH CALIBRATION, 2026-12-03, THE SAME SHAPE AGAIN: the bound stayed at 240 s while the serve's
-// load-plus-typecheck grew about five-fold, so every deploy that reached the readiness gate refused a
-// start that was succeeding. The srv1 journals, Started to `http-ingress listening`, all successful:
-// the lab unit (gunbc-srv1-lab-codex-feedback-v0) 1048 s on 2026-11-30 04:38, 1070 s on 11-30 11:18,
-// 1007 s on 12-02 21:26 and 1070 s on 12-03 05:42; the production unit (gunbc-roadmap) 1107 s on 12-02
-// 21:26. The expectation is set just above the slowest of the five (as the earlier calibrations set it
-// above their one measured start), the margin factor is unchanged, and the dissolution trigger is still
-// the only real fix: demand-scoping the serve's load and typecheck to the entry's closure.
 data live_deploy_roadmap_unit_expected_startup: Second = second(count: 1200)
 
-// THE BROKER'S OWN EXPECTED STARTUP, DECLARED BESIDE THE ROADMAP'S SO THE TWO CANNOT BE CONFUSED,
-// AND NOW MEASURED. The first declaration was 60 s, a policy budget with no measured subject,
-// supported only by the argument that the broker serves four routes that consult no roadmap. That
-// argument was about the ROUTES and said nothing about the CLOSURE the serve loads and typechecks
-// at boot, and the closure is what the startup is made of. At 60 s x 3 the dark install refused
-// every run (fleet-converge runs 36348731046 and 36357582561: not listening across the whole
-// window). The broker then never listened at all: its 931-module closure reached the whole deploy
-// emitter and v2 compiler, and was OOM-killed at its slice after 90 min of typecheck.
-//
-// THE MEASUREMENT, after the closure cuts landed (main 6b6c35de65; gunbc#12449 cut the emitter
-// edge, gunbc#12480 and siblings cut the shell-text and fleet-revision edges): srv1 journal of
-// gunbc-approval-broker, Started 11:14:47, `resolved 422 sources` 11:16:19, listening 11:17:50.
-// That is 183 s start to listen, NRestarts=0, /livez 200. Following the roadmap's calibration practice
-// (a measured 219 s declared as 240 s), the expectation is set just above the one measured start
-// and the shared margin factor is unchanged. One observation is a thin basis, stated as such
-// (gunbc.design_argument::epistemic_humility). The next dark install's journal is the second reading, and a slower one
-// refuses loudly at the bound rather than being admitted on a lucky probe.
-//
-// MEMORY HEADROOM IS THE THINNER MARGIN AND IS NOT THIS DECLARATION'S TO FIX. The same boot
-// peaked at 9,171,927,040 B (about 8.54 GiB) against the slice's MemoryHigh
-// (gunbc.live_deploy.slice_bounds approval_broker_slice_memory_high, 9 GiB). It fits, but a closure
-// that grows by a few percent is reclaim-throttled and then OOM-killed, which presents here as
-// "not listening at the bound". The slice size is an operator decision. The durable fix is the
-// same as this number's: demand-scope the serve's load and typecheck to the entry closure.
-//
-// THE MARGIN FACTOR BELOW IS SHARED RATHER THAN RESTATED, because the uncertainty it encodes is a
-// property of polling a unit through a restart -- scheduling, disk, a cold page cache -- and not a
-// property of which unit is restarting.
 data approval_broker_expected_startup: Second = second(count: 200)
 
 data live_deploy_service_ready_poll_bound_margin_factor: Int = 3
 
-// THE BROKER'S OWN READBACK POLL BOUND, DERIVED ONCE HERE. The roadmap has its own bound
-// (live_deploy_service_ready_poll_bound above); the broker's is THIS one, declared beside its own
-// expected_startup so the two cannot be confused. It is the broker's measured-to-listen expected
-// startup scaled by the shared poll margin factor -- the window the dark-install readback polls
-// /livez for the broker to bind after its unit restart. It is the single authority for that window:
-// the readback's attempt count (gunbc.live_deploy.apply approval_broker_readback_poll_attempts) and
-// the CI step budget that runs the install
-// (gunbc.fleet.fleet_workflow_steps gunbc_ci_approval_broker_dark_install_step_timeout) are
-// BOTH consumers of this figure, not separate products of expected_startup and the margin -- one
-// derivation per gunbc.design_argument::earliest_unjustified_boundary. Giving the broker startup its own declared bound rather than
-// inheriting the live-deploy step tier is the point: run 40630763823 restarted the broker at
-// 04:56:17 and killed the step at the inherited 30-minute cap at 04:58:17, ~160 s into a 200 s
-// startup, so the broker died mid-boot and never bound 8085.
 data approval_broker_readback_poll_bound: Second = second(
   count: second_count(s: approval_broker_expected_startup) * live_deploy_service_ready_poll_bound_margin_factor
 )
@@ -143,70 +61,8 @@ THIS IS NOT THE ABSORBING FALLBACK. The test gunbc.design_argument::fail_closed 
 
 DISSOLUTION TRIGGER. This bound is sized around a cost-shape defect, not a fact of the service: gunbc serve pays a corpus-scale load to serve an entry-scale closure (26x the sources it needs). When load_sources_for_entry / build_module_index are demand-scoped to the entry's closure, startup returns to roughly compile time alone and expected_startup drops back to single digits with the margin factor unchanged. Until then this is a loud, measured, receipt-carrying interim -- not a resting place."
 
-// THE TWO MEASURED PHASES OF ONE COLD DEPLOY, AS ROWS, EACH WITH ITS REPRODUCIBLE PRODUCER.
-//
-// WHY THEY LIVE HERE. This module owns the readiness wait, and both figures are facts about the cost
-// that wait exists to observe: the fold work that must finish BEFORE any probe can begin, and the cold
-// compile the restarted unit pays before it binds the port. They are declared where the wait is
-// bounded so the relation between them and the bound is checkable rather than remembered, and each is
-// READ BY A CLAIM in gunbc.live_deploy's witness (the poll bound is at least the cold-compile window,
-// and the pre-wait legs are not funded by the wait's own budget) -- a measured row nothing reads is a
-// number parked in a comment, which is the thing this node exists to stop.
-//
-// WHAT THEY ARE NOT, STATED SO NO ONE HAS TO GUESS. Neither figure is a start bound for
-// gunbc.live_deploy.emit::live_deploy_belt_pair_delivery_unit_file, and no bound is composed here.
-// That unit's ExecStart is gunbc.live_deploy.release_pair_deliver_cli::release_pair_deliver_once_cli,
-// whose route performs discovery, fetch, source placement, verification, planning, placement and a
-// restart whose return is the restart command's exit; it runs NEITHER the dashboard apply fold that
-// produced these two figures NOR any readiness poll, and the unit it restarts is Type=simple, which
-// systemd considers started once its process forks. Summing these terms into that unit's
-// TimeoutStartSec would price an operation that does not execute them. Composing a start bound for a
-// host-side delivery is deferred to the change that connects a delivered pair to what the serve unit
-// actually launches -- see the note in this node's roadmap row -- and that change will price the
-// phases ITS route executes, reading these rows only where it genuinely pays them.
-//
-// THE FIGURE AND ITS PRODUCER, reproducible. fleet-converge run 45322329169, job 138208015742 --
-//   gh api repos/gunb-ai/gunbc/actions/jobs/138208015742                    (step 15 began 05:24:57Z)
-//   gh api --allow-escape-sequences repos/gunb-ai/gunbc/actions/jobs/138208015742/logs
-//     (grep the fold's own probe stream for "healthz": first probe 06:02:43.3262518Z; and the
-//      reconcile line "compile.reconcile done in 18 minutes" at 05:46:37.7801993Z)
-// 2266 s is the step-start-to-first-probe window, read in this session from those two records.
-//
-// WHAT IT IS MADE OF, so it is not mistaken for overhead: the fold's own compile reconcile logged
-// "compile.reconcile done in 18 minutes" with phase=resolve_entry_graph_inclusive ms=1305440, and the
-// source trees were then installed one RunArgv per file. Those two are named open root-cause follow-ups
-// (the 18-minute compile reconcile and the per-file source installs, recorded at
-// gunbc.design_ruling::srv1_dashboard_deploy_step_timeout_raised); this row prices them, it does not
-// justify them, and when either is fixed this figure falls with them.
 data live_deploy_dashboard_apply_legs_before_readiness: std.measure.Second = std.measure.second(count: 2266)
 
-// THE COLD-COMPILE WINDOW THE WAIT HAS TO BE ABLE TO OBSERVE, AS A ROW.
-// WHY THIS EXISTS BESIDE live_deploy_roadmap_unit_expected_startup: that row is the calibration the
-// poll bound is DERIVED from, and its figures are the unit's whole Started-to-listening span read at
-// the revisions they were taken. This row is a different subject -- the cold compile the cancelled fold
-// of roadmap frontier deploy-apply-deadline-covers-cold-start was measuring against, at the revision
-// that plan carried (44808cbe) -- and the poll bound has to cover IT, not merely the later journals, or
-// the fold can be cut off by its own budget while a deploy that would succeed is still compiling.
-//
-// WHAT THE 900 s IS, PRECISELY, because the difference matters. fleet-converge run 45322329169, job
-// 138208015742:
-//   gh api repos/gunb-ai/gunbc/actions/jobs/138208015742
-//     -- the deploy step began 05:24:57Z and was cancelled at 06:10:27Z;
-//   gh api --allow-escape-sequences repos/gunb-ai/gunbc/actions/jobs/138208015742/logs
-//     -- the fold's own probe stream: 136 probes to http://127.0.0.1:8080/healthz, every one exit=7
-//        (connection refused), from 06:02:43.3262518Z to 06:10:24.1247083Z -- so the unit had been
-//        restarted at ~06:02:43Z and had not bound the port when the step died.
-// Both halves read in this session. The record also shows healthz ANSWERING at 06:17:40Z reporting
-// revision 44808cbe, which is read from the roadmap row rather than re-derived here.
-//
-// THAT ANSWER IS NOT A READY-TIME. 06:17:40Z is the first answer this record contains, not an
-// established first moment of readiness: anything between the last refused probe and that answer could
-// have bound the port. What the pair of observations gives is a restart-to-observed-answer WINDOW of
-// about 897 s, and a window bounds the cost from above without measuring it. So this row is a measured
-// ceiling on the cold compile at that revision, and the compile-duration AUTHORITY stays
-// live_deploy_roadmap_unit_expected_startup, whose figure is read off the unit's own journal (the
-// Started-to-"http-ingress listening" span, 1007 s to 1107 s on the two days after this run) -- the
-// same cost shape at a later revision, measured directly rather than bracketed.
 data live_deploy_dashboard_cold_compile_before_healthz: std.measure.Second = std.measure.second(count: 900)
 
 data live_deploy_service_ready_poll_bound: Second = second(
@@ -224,30 +80,9 @@ data live_deploy_host_sleep_generalization_dissolution_trigger: Disposition = Sc
   }
 }
 
-// Slice 3 readiness poll paces via extdeps.tools.sleep.Delay.Seconds (executor-local modeled sleep
-// authority). General HostSleep duration host_effect variant is deferred —
-// live_deploy_host_sleep_generalization_dissolution_trigger; BootOnceReadBackSleep dissolves as
-// a consumer when HostSleep lands.
-
 data live_deploy_service_ready_unit_authority: NonEmptyStr = gunbc_roadmap_unit_name
 
 data live_deploy_service_ready_endpoint_authority: NonEmptyStr = roadmap_site_health_path
-
-// The capture is performed by the DEPLOY ENTRY
-// (readiness.live_deploy_poll_until_service_ready_for_deploy), never by the recursive poller, and
-// that placement is load-bearing rather than stylistic. The poller is driven directly by claim
-// witnesses; the deploy access it is handed carries an SshShell transport pointed at srv1, so
-// performing the capture inside the poller's exhaustion branch made a hermetic refusal-shape
-// witness attempt a LIVE cross-host SSH from whatever runner executed the corpus. That is
-// non-hermetic by construction and it duly behaved differently per environment -- green locally,
-// and on srv2-03 it returned a value that blew a downstream match (PR 7038, first CI run). So the
-// recursive poller stays free of the capture effect and builds its refusal with
-// UnitDiagnosisUnavailable, which is the honest statement at that point: nothing has been captured
-// yet. The entry, which only the real deploy reaches, performs the capture once on the refusal and
-// rebuilds it through service_not_ready_with_captured_diagnosis. Rendering matches the variant and
-// emits the segment only for UnitDiagnosisCaptured, so exactly one unit_diagnosis segment ever
-// appears, it is never a placeholder masquerading as an observation, and there is ONE rendering
-// authority rather than a second copy of the format string at the entry.
 
 fn service_not_ready_reason(refusal: ServiceNotReady) -> String {
   let base = concat(
@@ -305,4 +140,3 @@ fn service_not_ready_refusal_at_poll_bound(last_probe: String, unit_diagnosis: U
     unit_diagnosis: unit_diagnosis,
   }
 }
-

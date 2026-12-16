@@ -16,6 +16,9 @@ import extdeps.filesystem.filesystem_io {
 import std.types { Bool, Int, NonEmptyStr, String, FilePath }
 import std.algebra { trim }
 import std.measure { kibibyte, kibibyte_count }
+import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, DemandKey }
+import product.fabric.execution { ExecutionAttemptLineage, InfrastructureRetry, Attempt, InitialAttempt }
+import product.fabric.demand { ObservationReceiptRef }
 import std.durable_compare_and_set { CasGeneration, cas_generation_count, cas_generation_first }
 import gunbc.compute.work_provider_local {
   compute_shared_os_isolation, ComputeLayout, ComputeStore, ComputeMaterialization, ComputeRecomputed, compute_open_attempt, compute_refused_after_open, NoComputeDependency, ComputeMemoized,
@@ -58,30 +61,33 @@ import gunbc.compute.attempt_lifecycle {
   AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   attempt_open, attempt_begin_launch, attempt_terminate, attempt_transition_advanced, attempt_transition_wire,
   attempt_state_wire, attempt_record_wire, attempt_record_decode, compute_pre_launch_ceiling_seconds,
+  attempt_record_initial, attempt_record_reference, attempt_record_identity, attempt_record_with_lineage,
+  legacy_attempt_record_decode, attempt_legacy_reference, attempt_legacy_identity, attempt_record_state,
   UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedFailure, UnitTerminatedCauseUnknown,
   UnitStillRunning, UnitLifecycleUnknown, unit_lifecycle_ended, unit_lifecycle_wire,
   RecoveryTrigger, RecoveryMayTerminate, RecoveryTooEarly, RecoveryUnitNotEnded, RecoveryTerminalRecordMayRelease,
   recovery_trigger, recovery_trigger_fires, recovery_trigger_wire,
 }
+import test.claim.compute.attempt_lifecycle_legacy_fixture { legacy_attempt_record_json, legacy_attempt_identity, legacy_attempt_reference, malformed_current_principal_nonstring, malformed_current_principal_duplicated }
+import extdeps.languages.json.emit { JsonValue, JsonObject, serialize_json_object }
+import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
 
-// WET CONTROLS FOR THE ATTEMPT LIFECYCLE. Every transition below is a real compare-and-set against
-// a real generation-file store in a real temporary directory. The exclusion being asserted is the
-// one the operating system performs on the write, not one this witness arranges.
 
 fn fresh_root() -> String {
   shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_attempt.XXXXXX").path
 }
 
 fn record_for(reference: String) -> AttemptRecord {
-  AttemptRecord {
-    identity: "abcdef0123456789",
-    reference: reference,
+  attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr,
+    work_key: "abcdef0123456789" as NonEmptyStr,
+    attempt_key: reference as NonEmptyStr,
     unit: join(["gunbc-compute-abcdef0123456789-", reference], ""),
     granted: kibibyte(count: 27262976),
     opened_at: 1800,
     launch_deadline: 2000,
     state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
-  }
+  )
 }
 
 fn generation_of(r: AttemptSlotReading) -> Int {
@@ -108,8 +114,6 @@ fn held_record(r: AttemptSlotReading) -> AttemptRecord {
   }
 }
 
-// THE WORK RECORDS UNDER A DIRECTORY THE TEST OWNS: the production mint over an instance rooted in the witness's own
-// directory, the per-identity directory created so the log a fixture writes lands where the provider reads it.
 fn fixture_records(root: String) -> ComputeWorkRecords {
   let records = compute_work_records(instance: instance_at(root: root), identity: "fixture")
   let made = shell.Mkdir.Parents(path: compute_work_dir(records: records) as FilePath)
@@ -117,10 +121,6 @@ fn fixture_records(root: String) -> ComputeWorkRecords {
 }
 
 
-// THE ATTEMPT STORE UNDER A DIRECTORY THE TEST OWNS: the production mint for the flat compute seat
-// (gunbc.compute.compute_attempt_slots_root compute_seat_store) over an instance rooted in the witness's own
-// directory, its directory created the way the provider creates it, so the store every control below drives is
-// minted from a real observation of a declared directory.
 fn instance_at(root: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "attempt-lifecycle-wet" as NonEmptyStr),
@@ -156,13 +156,6 @@ fn lost_race(t: AttemptTransition) -> Bool {
   }
 }
 
-// CRITERION 3, ORDER ONE: THE TERMINAL TRANSITION WINS AND THE LAUNCH IS REFUSED BEFORE IT SPAWNS.
-//
-// This is the interleaving that produces an unbacked launch if the two steps are not one: the
-// attempt reserves, recovery decides it is dead and terminates it, and THEN the producer -- which
-// has been paused somewhere between reserving and spawning -- goes to launch. With a gate, the
-// producer's compare-and-set is refused against a generation that has moved, and it learns this
-// BEFORE it spawns rather than after. The refusal is the store's, not a check this witness wrote.
 test fn a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet() -> Bool {
   let root = fresh_root()
   let ok = a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet_cell(root: root as NonEmptyStr)
@@ -176,11 +169,11 @@ fn a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet_cell(root: No
   Present { value: slots } => {
   let record = record_for(reference: "attempt-terminate-first")
   let opened = attempt_open(store: slots, record: record)
-  let after_open = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let terminated = attempt_terminate(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: after_open), verdict: AttemptRecovered, detail: "the producer never launched")
-  let after_terminal = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let late_launch = attempt_begin_launch(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: after_open))
-  let final_read = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
+  let after_open = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let terminated = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: after_open), verdict: AttemptRecovered, detail: "the producer never launched")
+  let after_terminal = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let late_launch = attempt_begin_launch(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: after_open))
+  let final_read = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
   attempt_transition_advanced(t: opened)
     && generation_of(r: after_open) == 1
     && state_word_of(r: after_open) == "reserved"
@@ -193,13 +186,6 @@ fn a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet_cell(root: No
   }
 }
 
-// CRITERION 3, ORDER TWO: THE LAUNCH WINS AND RECOVERY IS REFUSED.
-//
-// The mirror, and it is the half that keeps the gate from being a one-way wall: a producer that HAS
-// advanced to launching owns the attempt, and a recovery arriving afterwards must not be able to
-// declare it terminal behind its back -- that is how a live unit's memory gets handed away. Same
-// mechanism, opposite winner, and the loser is again refused by precondition rather than by
-// noticing.
 test fn a_launch_that_won_refuses_a_recovery_arriving_behind_it() -> Bool {
   let root = fresh_root()
   let ok = a_launch_that_won_refuses_a_recovery_arriving_behind_it_cell(root: root as NonEmptyStr)
@@ -213,11 +199,11 @@ fn a_launch_that_won_refuses_a_recovery_arriving_behind_it_cell(root: NonEmptySt
   Present { value: slots } => {
   let record = record_for(reference: "attempt-launch-first")
   let opened = attempt_open(store: slots, record: record)
-  let after_open = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let launched = attempt_begin_launch(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: after_open))
-  let after_launch = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let late_recovery = attempt_terminate(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: after_open), verdict: AttemptRecovered, detail: "arrived after the launch")
-  let final_read = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
+  let after_open = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let launched = attempt_begin_launch(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: after_open))
+  let after_launch = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let late_recovery = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: after_open), verdict: AttemptRecovered, detail: "arrived after the launch")
+  let final_read = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
   attempt_transition_advanced(t: opened)
     && attempt_transition_advanced(t: launched)
     && state_word_of(r: after_launch) == "launching"
@@ -228,10 +214,6 @@ fn a_launch_that_won_refuses_a_recovery_arriving_behind_it_cell(root: NonEmptySt
   }
 }
 
-// CRITERION 2: THE BINDING IS READ, NOT RECONSTRUCTED. The unit name recovery would act on comes
-// out of the record the attempt wrote, and it survives the round trip through the store bytes. A
-// recovery deriving the name from the identity would be a second authority for the binding, and a
-// wrong derivation stops somebody else's unit.
 test fn the_unit_binding_is_read_back_from_the_record_the_attempt_wrote() -> Bool {
   let root = fresh_root()
   let ok = the_unit_binding_is_read_back_from_the_record_the_attempt_wrote_cell(root: root as NonEmptyStr)
@@ -245,21 +227,18 @@ fn the_unit_binding_is_read_back_from_the_record_the_attempt_wrote_cell(root: No
   Present { value: slots } => {
   let record = record_for(reference: "attempt-binding")
   let opened = attempt_open(store: slots, record: record)
-  let read_back = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
+  let read_back = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
   let recovered = held_record(r: read_back)
   attempt_transition_advanced(t: opened)
     && recovered.unit == record.unit
-    && recovered.identity == record.identity
-    && recovered.reference == record.reference
+    && attempt_record_identity(r: recovered) == attempt_record_identity(r: record)
+    && attempt_record_reference(r: recovered) == attempt_record_reference(r: record)
     && kibibyte_count(k: recovered.granted) == 27262976
-    && recovered.unit != record.identity
+    && recovered.unit != attempt_record_identity(r: record)
   }
   }
 }
 
-// A SLOT KEYED ON ONE REFERENCE THAT DECODES ANOTHER MUST NOT ADVANCE. The store key is the
-// reservation; the record.reference is the binding the attempt wrote. Skipping that check would
-// let begin_launch rewrite a foreign record under the expected generation.
 test fn begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key() -> Bool {
   let root = fresh_root()
   let ok = begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key_cell(root: root)
@@ -273,7 +252,7 @@ fn begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key_cell(root: 
   Present { value: slots } => {
   let planted = Filesystem.Write(
     path: join([flat_dir(root: root), "/attempt-mismatch.1"], ""),
-    content: "{\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-other\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+    content: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-other\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
   let t = attempt_begin_launch(store: slots, reference: "attempt-mismatch" as NonEmptyStr, expected: cas_generation_first())
   planted.success
     && (match t {
@@ -285,10 +264,6 @@ fn begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key_cell(root: 
   }
 }
 
-// CRITERION 6: THE TERMINAL GENERATION CARRIES WHY, AND THE EARLIER GENERATIONS STILL EXIST. The
-// store is generation-suffixed and append-only, so settling does not erase what it settled -- a
-// reader can still see the attempt was reserved and launched before it ended. Recovery that
-// overwrote its own evidence would be indistinguishable from an attempt that had never run.
 test fn settling_records_why_and_does_not_erase_what_it_settled() -> Bool {
   let root = fresh_root()
   let ok = settling_records_why_and_does_not_erase_what_it_settled_cell(root: root as NonEmptyStr)
@@ -302,28 +277,25 @@ fn settling_records_why_and_does_not_erase_what_it_settled_cell(root: NonEmptySt
   Present { value: slots } => {
   let record = record_for(reference: "attempt-history")
   let opened = attempt_open(store: slots, record: record)
-  let g1 = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let launched = attempt_begin_launch(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: g1))
-  let g2 = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let settled = attempt_terminate(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: g2), verdict: AttemptWorkEnded { ending: WorkEndedFailed }, detail: "unit terminated-failure, exit 101")
-  let g3 = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
+  let g1 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let launched = attempt_begin_launch(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: g1))
+  let g2 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let settled = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: g2), verdict: AttemptWorkEnded { ending: WorkEndedFailed }, detail: "unit terminated-failure, exit 101")
+  let g3 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
   let terminal = held_record(r: g3)
   attempt_transition_advanced(t: opened) && attempt_transition_advanced(t: launched) && attempt_transition_advanced(t: settled)
     && generation_of(r: g1) == 1 && generation_of(r: g2) == 2 && generation_of(r: g3) == 3
     && kibibyte_count(k: held_record(r: g2).granted) == 27262976
     && held_record(r: g2).unit == record.unit
     && (match terminal.state { AttemptTerminal { verdict: v, detail: d } => attempt_verdict_wire(v: v) == "failed" && string_contains(s: d, pattern: "exit 101")  AttemptReserved => false  AttemptLaunching => false })
-    && Filesystem.Read(path: join([flat_dir(root: root as String), "/", record.reference, ".1"], "")).success
-    && Filesystem.Read(path: join([flat_dir(root: root as String), "/", record.reference, ".2"], "")).success
-    && string_contains(s: Filesystem.Read(path: join([flat_dir(root: root as String), "/", record.reference, ".1"], "")).content, pattern: "reserved")
-    && string_contains(s: Filesystem.Read(path: join([flat_dir(root: root as String), "/", record.reference, ".2"], "")).content, pattern: "launching")
+    && Filesystem.Read(path: join([flat_dir(root: root as String), "/", attempt_record_reference(r: record), ".1"], "")).success
+    && Filesystem.Read(path: join([flat_dir(root: root as String), "/", attempt_record_reference(r: record), ".2"], "")).success
+    && string_contains(s: Filesystem.Read(path: join([flat_dir(root: root as String), "/", attempt_record_reference(r: record), ".1"], "")).content, pattern: "reserved")
+    && string_contains(s: Filesystem.Read(path: join([flat_dir(root: root as String), "/", attempt_record_reference(r: record), ".2"], "")).content, pattern: "launching")
   }
   }
 }
 
-// CRITERION 1: FOUR STATES, AND THE TWO THAT MUST NEVER FREE CAPACITY ARE SEPARATE ARMS CARRYING
-// WHY. Still-running and unknown are not one "not ended" bucket: one waits, the other is
-// investigated, and a reader told only "could not establish" has nothing to act on.
 test fn the_union_keeps_every_arm_either_list_carried_and_each_refuses_as_before() -> Bool {
   unit_lifecycle_ended(u: UnitTerminatedSuccess { detail: "exit 0" })
     && unit_lifecycle_ended(u: UnitTerminatedFailure { detail: "exit 101" })
@@ -335,12 +307,6 @@ test fn the_union_keeps_every_arm_either_list_carried_and_each_refuses_as_before
     && string_contains(s: unit_lifecycle_wire(u: UnitLifecycleUnknown { detail: "the manager could not be read" }), pattern: "the manager could not be read")
 }
 
-// THE RECOVERY TRIGGER, AND THE ROW THAT MATTERS IS THE FIRST ONE. A producer that is alive and has
-// simply not reached its launch CAS yet sits in Reserved -- indistinguishable by OBSERVATION from a
-// dead one, because in Reserved there is no unit to observe. So recovery must not be able to enter
-// the race at all inside the window the producer declared; the gate decides who wins a race, and
-// this decides who may start one. Without it an impatient recovery kills a live attempt and the CAS
-// makes that outcome look correct.
 test fn recovery_cannot_fire_inside_the_window_the_producer_declared() -> Bool {
   let record = record_for(reference: "attempt-trigger")
   let unobservable = UnitLifecycleUnknown { detail: "no unit exists yet, which is what pre-launch looks like" }
@@ -354,21 +320,13 @@ test fn recovery_cannot_fire_inside_the_window_the_producer_declared() -> Bool {
     && string_contains(s: recovery_trigger_wire(t: early), pattern: "not dead")
 }
 
-// AND ONCE LAUNCHED THE TRIGGER IS THE OBSERVATION, WITH CRITERION 4 IN FULL. Only the three ended
-// arms may terminate a launched attempt; still-running and unknown keep the charge, and unknown is
-// the one that matters because it is what a lost launcher, an unreadable manager and a missing
-// cgroup all look like.
 test fn a_launched_attempt_is_recovered_only_on_an_ended_unit() -> Bool {
-  let launched = AttemptRecord {
-    identity: "abcdef0123456789", reference: "attempt-launched",
-    unit: "gunbc-compute-abcdef0123456789-attempt-launched", granted: kibibyte(count: 27262976),
-    opened_at: 1800, launch_deadline: 2000, state: AttemptLaunching, owner: DirectInvocation { why: "wet witness" },
-  }
-  let terminal = AttemptRecord {
-    identity: "abcdef0123456789", reference: "attempt-done",
-    unit: "gunbc-compute-abcdef0123456789-attempt-done", granted: kibibyte(count: 27262976),
-    opened_at: 1800, launch_deadline: 2000, state: AttemptTerminal { verdict: AttemptWorkEnded { ending: WorkEndedSucceeded }, detail: "done" }, owner: DirectInvocation { why: "wet witness" },
-  }
+  let launched = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: "abcdef0123456789" as NonEmptyStr, attempt_key: "attempt-launched" as NonEmptyStr, unit: "gunbc-compute-abcdef0123456789-attempt-launched", granted: kibibyte(count: 27262976), opened_at: 1800, launch_deadline: 2000, state: AttemptLaunching, owner: DirectInvocation { why: "wet witness" },
+  )
+  let terminal = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: "abcdef0123456789" as NonEmptyStr, attempt_key: "attempt-done" as NonEmptyStr, unit: "gunbc-compute-abcdef0123456789-attempt-done", granted: kibibyte(count: 27262976), opened_at: 1800, launch_deadline: 2000, state: AttemptTerminal { verdict: AttemptWorkEnded { ending: WorkEndedSucceeded }, detail: "done" }, owner: DirectInvocation { why: "wet witness" },
+  )
   recovery_trigger_fires(t: recovery_trigger(record: launched, lifecycle: UnitTerminatedSuccess { detail: "exit 0" }, now: 9999))
     && recovery_trigger_fires(t: recovery_trigger(record: launched, lifecycle: UnitTerminatedFailure { detail: "exit 101" }, now: 9999))
     && recovery_trigger_fires(t: recovery_trigger(record: launched, lifecycle: UnitTerminatedCauseUnknown { detail: "LoadState=not-found" }, now: 9999))
@@ -378,9 +336,6 @@ test fn a_launched_attempt_is_recovered_only_on_an_ended_unit() -> Bool {
     && string_contains(s: recovery_trigger_wire(t: recovery_trigger(record: terminal, lifecycle: UnitTerminatedSuccess { detail: "exit 0" }, now: 9999)), pattern: "released only once the unit is proven ended")
 }
 
-// CRITERION 4: A SLOT THAT CANNOT BE READ IS NOT AN EMPTY SLOT. The distinction has opposite
-// remedies and opposite hazards -- an unreadable slot read as absent lets a producer open a second
-// attempt over a live one, and lets recovery believe there is nothing to terminate.
 test fn an_undecodable_slot_is_unreadable_and_never_absent() -> Bool {
   let root = fresh_root()
   let ok = an_undecodable_slot_is_unreadable_and_never_absent_cell(root: root as NonEmptyStr)
@@ -396,9 +351,9 @@ fn an_undecodable_slot_is_unreadable_and_never_absent_cell(root: NonEmptyStr) ->
   let planted = Filesystem.Write(path: join([flat_dir(root: root as String), "/", reference, ".1"], ""), content: "this is not a json document at all")
   let reading = attempt_slot_read(store: slots, reference: reference as NonEmptyStr)
   let absent_reading = attempt_slot_read(store: slots, reference: "attempt-never-written" as NonEmptyStr)
-  let negative_instant = attempt_record_decode(text: "{\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":-5,\"launch_deadline\":100,\"state\":\"reserved\"}")
-  let negative_grant = attempt_record_decode(text: "{\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"unit\":\"u\",\"granted_kib\":-1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
-  let well_formed = attempt_record_decode(text: "{\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-fine\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+  let negative_instant = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"-5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":-5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+  let negative_grant = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":-1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+  let well_formed = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-fine\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
   planted.success
     && (match reading { AttemptSlotUnreadable { detail: d } => string_contains(s: d, pattern: "cannot decode")  AttemptSlotHeld { record: _, generation: _ } => false  AttemptSlotAbsent => false })
     && (match absent_reading { AttemptSlotAbsent => true  AttemptSlotHeld { record: _, generation: _ } => false  AttemptSlotUnreadable { detail: _ } => false })
@@ -409,15 +364,37 @@ fn an_undecodable_slot_is_unreadable_and_never_absent_cell(root: NonEmptyStr) ->
   }
 }
 
+test fn an_infrastructure_retry_that_does_not_cite_its_cause_is_refused() -> Bool {
+  let prior_key = "attempt-prior"
+  let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: prior_key as ExecutionAttemptKey }
+  let citing = attempt_record_with_lineage(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
+    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join([prior_key, "#oom-kill"], "") as ObservationReceiptRef },
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  )
+  let nonciting = attempt_record_with_lineage(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
+    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: "it-probably-died" as ObservationReceiptRef },
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  )
+  match attempt_record_decode(text: attempt_record_wire(r: citing)) {
+    Present { value: _ } =>
+      match attempt_record_decode(text: attempt_record_wire(r: nonciting)) {
+        Absent => true
+        Present { value: _ } => false
+      }
+    Absent => false
+  }
+}
+
 fn terminal_record_text(verdict_word: String) -> String {
-  join(["{\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-verdict\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"terminal:", verdict_word, "\",\"detail\":\"why\"}"], "")
+  join(["{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-verdict\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"terminal:", verdict_word, "\",\"detail\":\"why\"}"], "")
 }
 
 fn verdict_round_trips(v: AttemptVerdict) -> Bool {
-  let written = attempt_record_wire(r: AttemptRecord {
-    identity: "abcdef0123456789", reference: "attempt-verdict", unit: "u", granted: kibibyte(count: 1),
-    opened_at: 5, launch_deadline: 100, state: AttemptTerminal { verdict: v, detail: "why" }, owner: DirectInvocation { why: "wet witness" },
-  })
+  let written = attempt_record_wire(r: attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: "abcdef0123456789" as NonEmptyStr, attempt_key: "attempt-verdict" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptTerminal { verdict: v, detail: "why" }, owner: DirectInvocation { why: "wet witness" },
+  ))
   match attempt_record_decode(text: written) {
     Present { value: r } =>
       match r.state {
@@ -429,11 +406,6 @@ fn verdict_round_trips(v: AttemptVerdict) -> Bool {
   }
 }
 
-// A TERMINAL VERDICT IS A CLOSED SET AND A WORD OUTSIDE IT IS UNREADABLE, like an unknown state word
-// (review 70244). The positive half writes every verdict the two writers can produce through the
-// real record wire and reads it back; the RED half hands the real decode a misspelling and the word
-// this file itself used to write, "released", which no producer ever wrote -- both must come back
-// unreadable rather than as a terminal state some later reader trusts.
 test fn a_terminal_verdict_outside_the_closed_set_is_unreadable() -> Bool {
   verdict_round_trips(v: AttemptRecovered)
     && verdict_round_trips(v: AttemptWorkEnded { ending: WorkEndedSucceeded })
@@ -447,16 +419,6 @@ test fn a_terminal_verdict_outside_the_closed_set_is_unreadable() -> Bool {
     && (match attempt_record_decode(text: terminal_record_text(verdict_word: "")) { Present { value: _ } => false  Absent => true })
 }
 
-// THE SELF-DECLARED BOUND HAS A BOUND, AND AN OVER-LONG DECLARATION REFUSES RATHER THAN BEING
-// CLAMPED. The deadline is declared by the party it protects, so nothing in the gate alone stops a
-// producer declaring an hour -- and the cost of that does not land on the producer, it lands on
-// every other contender as a seat nobody may reclaim. That is gunbc.design_argument::fail_closed's externalization: an
-// accepted risk re-exported to another principal while the contract keeps its name.
-//
-// CLAMPING WOULD BE THE WIDEN. Admitting the attempt under a bound it did not ask for, and then
-// reclaiming its seat mid-checkout, is a safety limit's clothes on a silent narrowing of somebody
-// else's window. It refuses, and the refusal names both numbers so the author learns the ceiling
-// instead of meeting it as a mysterious reclaim.
 test fn an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped() -> Bool {
   let root = fresh_root()
   let ok = an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped_cell(root: root as NonEmptyStr)
@@ -469,22 +431,19 @@ fn an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped_cell(r
   Absent => false
   Present { value: slots } => {
   let base = record_for(reference: "attempt-greedy")
-  let greedy = AttemptRecord {
-    identity: base.identity, reference: base.reference, unit: base.unit, granted: base.granted,
-    opened_at: 1800, launch_deadline: 1800 + compute_pre_launch_ceiling_seconds + 1, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
-  }
-  let at_ceiling = AttemptRecord {
-    identity: base.identity, reference: "attempt-at-ceiling", unit: base.unit, granted: base.granted,
-    opened_at: 1800, launch_deadline: 1800 + compute_pre_launch_ceiling_seconds, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
-  }
-  let backwards = AttemptRecord {
-    identity: base.identity, reference: "attempt-backwards", unit: base.unit, granted: base.granted,
-    opened_at: 1800, launch_deadline: 1799, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
-  }
+  let greedy = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: attempt_record_identity(r: base) as NonEmptyStr, attempt_key: attempt_record_reference(r: base) as NonEmptyStr, unit: base.unit, granted: base.granted, opened_at: 1800, launch_deadline: 1800 + compute_pre_launch_ceiling_seconds + 1, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  )
+  let at_ceiling = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: attempt_record_identity(r: base) as NonEmptyStr, attempt_key: "attempt-at-ceiling" as NonEmptyStr, unit: base.unit, granted: base.granted, opened_at: 1800, launch_deadline: 1800 + compute_pre_launch_ceiling_seconds, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  )
+  let backwards = attempt_record_initial(
+    principal: "witness-principal" as NonEmptyStr, work_key: attempt_record_identity(r: base) as NonEmptyStr, attempt_key: "attempt-backwards" as NonEmptyStr, unit: base.unit, granted: base.granted, opened_at: 1800, launch_deadline: 1799, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  )
   let refused = attempt_open(store: slots, record: greedy)
   let admitted = attempt_open(store: slots, record: at_ceiling)
   let closed_window = attempt_open(store: slots, record: backwards)
-  let greedy_slot = attempt_slot_read(store: slots, reference: greedy.reference as NonEmptyStr)
+  let greedy_slot = attempt_slot_read(store: slots, reference: attempt_record_reference(r: greedy) as NonEmptyStr)
   !attempt_transition_advanced(t: refused)
     && attempt_transition_advanced(t: admitted)
     && !attempt_transition_advanced(t: closed_window)
@@ -497,19 +456,6 @@ fn an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped_cell(r
 }
 
 
-// THE LOSER OF A LAUNCH RACE MAY NOT REPORT THAT IT SETTLED THE SLOT (review 69967). This is the
-// reachable path: compute_run_leased returns its gate from compute_begin_launch, so a producer whose
-// launch CAS lost carries AttemptGateRefused into compute_settle_attempt, and the string that fold
-// produces is written into the operator-facing consumption receipt. Before the third arm existed the
-// refusal mapped to HostRecordWritten and the receipt read `attempt: settled in the attempt slot` for
-// a producer that settled nothing and observed nothing about the slot's final state.
-//
-// THE RACE IS REAL AND NOT DESCRIBED. Two producers open against one store; the winner advances the
-// generation, so the loser's begin_launch is refused BY THE STORE. The claim then asserts three
-// things that a two-armed carrier could not have kept apart: the winner says settled, the loser's
-// wire denies it and says who to believe instead, and the loser is NOT reported as a host-record
-// LOSS -- because it owed no record, and calling it a loss would manufacture an incident for an
-// operator to chase.
 fn layout_at(root: String) -> ComputeLayout {
   ComputeLayout {
     root: root, work_dir: root, checkout: root, out_dir: root,
@@ -555,15 +501,6 @@ fn the_loser_of_a_launch_race_never_reports_that_it_settled_the_slot_cell(root: 
 }
 
 
-// THE CEILING RETRY IS A NEW ATTEMPT AND IT ASKS THE GATE BEFORE IT SPAWNS. The retry's own slot --
-// compute_ceiling_retry_reference of the first attempt's reference -- is already held here by
-// another attempt, so the retry's open must be refused by the store and the retry must return
-// before a checkout or a unit exists. The refusal names the open, the held slot is untouched, and
-// the unused ceiling seat is returned through ComputeNothingToRelease rather than silently. Were
-// the retry route to skip compute_open_attempt, it would reach compute_run_leased and end as a
-// unit's outcome, never as this refusal.
-// A made-up source digest per tree: the tree's hex padded to a SHA-256's length, so two trees are two
-// digests. A tree whose hex does not pad to one reads as the all-zero digest.
 fn fixture_source_digest(tree: GitObjectId) -> Sha256Digest {
   match sha256_hex_digest(hex: join([git_object_id_wire_hex(oid: tree) as String, "000000000000000000000000"], "")) {
     Present { value: digest } => digest
@@ -586,9 +523,6 @@ fn fixture_toolchain(rustc: String) -> AdmittedToolchain {
   work_toolchain_admitted(requirement: WorkToolchainRequirement { target_triple: "fixture-triple" as NonEmptyStr, rustc_release_prefix: "fixt" as NonEmptyStr }, observed: observed)
 }
 
-// SLOT FIRST, THEN THE LEDGER (ruling on #13074). A slot already held under the retry's reference
-// refuses the open, and the reservation is reachable only from an open that succeeded -- so a held
-// slot can never leave a reservation behind. RED against a provider that reserves before opening.
 test fn the_ceiling_retry_opens_its_own_attempt_and_a_held_slot_refuses_it_before_spawn() -> Bool {
   let root = fresh_root()
   let ok = the_ceiling_retry_opens_its_own_attempt_and_a_held_slot_refuses_it_before_spawn_cell(root: root)
@@ -614,8 +548,6 @@ fn the_ceiling_retry_opens_its_own_attempt_and_a_held_slot_refuses_it_before_spa
   }
 }
 
-// A RESERVATION REFUSED UNDER AN OPEN SLOT CLOSES THE SLOT. RED against a refusal arm that reports and
-// leaves the slot reserved, which recovery would later have to settle with no reservation to find.
 test fn a_refused_reservation_closes_the_slot_it_was_taken_under() -> Bool {
   let root = fresh_root()
   let ok = a_refused_reservation_closes_the_slot_it_was_taken_under_cell(root: root)
@@ -646,22 +578,6 @@ fn a_refused_reservation_closes_the_slot_it_was_taken_under_cell(root: String) -
   }
 }
 
-// THE REAL ROUTE, ONCE (gunbc.design_argument::witness_one_interface pairing obligation for the pure decisions in
-// test.claim.compute.work_request_witness). A build's record is committed through
-// compute_store_commit with its two binaries staged beside the store root, read back through
-// compute_store_read as a served success, and resolved by compute_dependency_read into two VERIFIED
-// readings that live under the store root -- and the stages are gone. Deleting the byte-part
-// integration (committing without parts, or a dependent reading anything but the store's readings)
-// turns this red.
-//
-// AND THE RECORD ANSWERS ONLY THE QUESTION IT WAS STORED FOR. Each compute_store_read opens the
-// on-disk store afresh, which is what a later process does, so the served read is a reuse across
-// opens and not a value handed along in memory. Three further reads ask nearby questions of the same
-// store: the same tree under a toolchain whose rustc line differs by one character, a different
-// tree under the same toolchain, and a different operation. Each is ABSENT -- a miss that would
-// build -- and none is served the stored build. The toolchain line is carried whole in the
-// identity, so the one-character change moves the address; were it reduced to a fingerprint, this
-// arm is where a collision would be served as a hit.
 test fn a_build_record_round_trips_and_a_dependent_resolves_verified_binaries() -> Bool {
   let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
   let root = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: [LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: compute_work_artifact_kind, budget: byte_size(count: 1048576) }] }
@@ -705,11 +621,6 @@ test fn a_build_record_round_trips_and_a_dependent_resolves_verified_binaries() 
     && (match other_operation { ComputeStoreAbsent => true  _ => false })
 }
 
-// THE OWNED TARGET'S LIFETIME ENDS AT SETTLEMENT, AND ONLY AT A SETTLEMENT THAT LANDED. Both cells run
-// the production compute_settled_record, then compute_release_producer, against a real scratch store and a real target tree. Landed:
-// the record commits and the target is gone. Forced failure: the run log is never written, so the
-// store refuses the record, the outcome is a refusal naming the kept path, and the target is still
-// there. RED against a settlement that leaves the target, or one that removes it before the commit.
 fn target_lifetime_settle(root_path: String, write_log: Bool) -> ProvideResult {
   let layout = ComputeLayout {
     root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
@@ -746,18 +657,6 @@ test fn a_settlement_that_failed_keeps_the_owned_target_and_refuses_located() ->
     && (match r { ProvideFresh { outcome: _, document: doc, host_record: _ } => string_contains(s: doc, pattern: "is KEPT") && string_contains(s: doc, pattern: owned_cargo_target_dir(base_root: root_path, owner: "owned"))  ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => false })
 }
 
-// THE COMMIT IS ITS OWN FENCE: A SUPERSEDED PRODUCER'S LATE COMMIT IS REFUSED, AND THE SUCCESSOR'S RECORD STANDS. Two
-// producers of ONE memoized request settle through the production compute_settled_record and compute_release_producer
-// against one real scratch store, each with its own work directory, run log, staged binary and owned target. The
-// successor settles first and its record lands. The superseded producer -- whose term passed while it built, so its
-// successor reclaimed the identity and finished -- then settles a DIFFERENT complete result of the same request (another
-// output blob, another log). Settlement does not read the lease before committing (gunbc.compute.work_provider_local
-// ComputeSettlement), so what refuses the late producer is the store's own create-once commit under the request key:
-// the outcome is WorkRefusedByInfrastructure naming a different result already committed, the settlement owes no
-// target removal (its target is still there), and a fresh open of the store still serves the successor's document,
-// byte for byte. RED (mutation, run against this head): extdeps.realization.materialization_store_local
-// local_store_create_new writing with Filesystem.Write instead of WriteCreateNew -- a commit that overwrites -- makes
-// the late settlement land and the served record the late producer's, and this is false.
 fn fence_layout(root_path: String, who: String) -> ComputeLayout {
   ComputeLayout {
     root: root_path, work_dir: join([root_path, "/", who], ""), checkout: root_path, out_dir: root_path,
@@ -822,30 +721,6 @@ test fn a_superseded_producers_late_commit_is_refused_and_the_successors_record_
     && late_target_kept
 }
 
-// ── THE PRODUCTION SERVE-OR-PRODUCE DECISION, EXECUTED (side-chat review at 41a107ce81) ──────────
-//
-// The round trip above supplies its reads by hand: it never runs compute_provide_leaf, so deleting
-// that function's "serve the stored outcome" arm would leave it green. These run the function itself
-// against a scratch store. A build record committed through compute_store_commit is asked for again
-// by compute_provide_leaf, which must ATTACH to it -- the stored identity and document, the plain
-// host record of the first read -- and must not have entered production. Production's first act is
-// compute_ensure_dir on the work directory of this request's identity, so that directory is read
-// before and after the call and must be POSITIVELY ABSENT both times: an ancestor listed without the
-// next component in it. A failed write was the earlier probe, and a leftover probe file or a
-// permission refusal failed it the same way (side-chat review at d660cb13); an unreadable ancestor
-// or a directory already present before the call now fails the claim instead of passing it.
-//
-// RED against a leaf that routes a served read to compute_provide_produce: where the compute root
-// cannot be made the answer is a refusal and not an attachment, and where it can the work directory
-// exists and the walk reads it listed. No absent request is asked here: on a host whose compute root
-// exists that would reserve a seat and launch a real unit.
-//
-// WHAT THIS DOES NOT EXECUTE: the producer. The record is committed by the production commit function
-// from a supplied outcome, not by a unit that built it. THE PAIRED INHABITANCE CLAIM is
-// gunbc.instruments.compute_run_unit_cold cold_commit_and_attach: it runs the real compute_run_unit,
-// captures its declared outputs from the identity's owned target, commits that real outcome and
-// requires compute_provide_leaf to attach, on a host with a user unit manager (//gunbc/instruments:
-// compute-run-unit-cold). This supplied-outcome half may not stand without it.
 fn reuse_store(root_path: String) -> ComputeStore {
   ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: [LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: compute_work_artifact_kind, budget: byte_size(count: 1048576) }] }
 }
@@ -858,7 +733,6 @@ fn reuse_commit(root_path: String) -> Bool {
   reuse_commit_detail(root_path: root_path) == ""
 }
 
-// "" when the record was committed; otherwise what stopped it.
 fn reuse_commit_detail(root_path: String) -> String {
   let layout = ComputeLayout {
     root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
@@ -884,10 +758,6 @@ fn reuse_commit_detail(root_path: String) -> String {
   }
 }
 
-// Walks the path from "/" down. Each step is the filesystem authority's own entry-presence reading
-// over an admitted listing: a listed component descends, and any other reading -- established
-// absence, an indeterminate listing, a refused subject -- ends the walk with that reading. Only an
-// established absence counts as absent.
 type ReusePathWalk
   = ReuseWalkListing { at: String }
   | ReuseWalkDone { presence: FilesystemEntryPresence }
@@ -937,9 +807,6 @@ test fn the_production_leaf_attaches_to_a_committed_record_and_does_not_enter_pr
   committed && served
 }
 
-// THE SAME TWO HALVES AS TWO PROCESSES over one store root the caller names, so the second process
-// holds nothing the first computed: `gunbc run --function reuse_cold_cli --arg root=<dir>`, then
-// `--function reuse_warm_cli --arg root=<dir>`.
 fn reuse_cold_cli(root: String) -> ProcessExit {
   let detail = reuse_commit_detail(root_path: root)
   if detail == "" { ExitSuccess } else { ExitFailure { code: 1, reason: detail } }
@@ -949,15 +816,6 @@ fn reuse_warm_cli(root: String) -> ProcessExit {
   if reuse_served_without_production(root_path: root) { ExitSuccess } else { ExitFailure { code: 1, reason: "the stored build was not served by attachment, or production was entered" } }
 }
 
-// ── C6: A STORED BUILD IS REUSED ONLY WHILE ITS BYTES VERIFY; MISSING AND CORRUPT BYTES REFUSE ─────
-//
-// The record committed by reuse_commit is served and its dependency resolves (the positive control,
-// so a read that refused everything is red). Then the byte part the record names is damaged in the
-// store, and the same two production reads -- compute_store_read, which attach goes through, and
-// compute_dependency_read, which hands VerifiedBuildBinaries to a dependent -- must REFUSE. They must
-// not answer Absent: an Absent is "build it again", and a damaged record answering Absent would
-// silently rebuild over a store that is lying; a Served would hand a dependent bytes nobody checked.
-// The damaged path is the one the verified reading itself names, so no path is spelled here.
 fn reuse_request() -> ComputeWorkRequest {
   ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation }
 }
@@ -1001,8 +859,6 @@ test fn a_stored_binary_that_went_missing_refuses_and_is_not_served_or_rebuilt()
   committed && before && deleted && refused
 }
 
-// A declared output that was never produced cannot be committed: the staged file is absent, the
-// commit refuses, and no record exists afterwards (the read is Absent, not a success with a hole).
 test fn a_build_whose_declared_output_is_missing_commits_no_record() -> Bool {
   let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
   let layout = ComputeLayout {
@@ -1019,8 +875,6 @@ test fn a_build_whose_declared_output_is_missing_commits_no_record() -> Bool {
     layout: layout, op: work_default_build(), outcome: outcome,
     document: work_outcome_wire(o: outcome, subject: fixture_subject(tree: reuse_tree()), op: work_default_build()))
   let after = compute_store_read(store: reuse_store(root_path: root_path), req: reuse_request())
-  // Positive control: the same commit with the declared output staged lands, so the refusal above
-  // is the missing output and nothing else.
   let g2 = Filesystem.Write(path: join([root_path, "/w.gunbc"], ""), content: "gunbc-bytes")
   let recommitted = compute_store_commit(
     materialization: ComputeMaterialization { store: reuse_store(root_path: root_path), request: reuse_request(), plan: ComputeMemoized },
@@ -1033,10 +887,6 @@ test fn a_build_whose_declared_output_is_missing_commits_no_record() -> Bool {
     && (match recommitted { ComputeCommitted => true  _ => false })
 }
 
-// TERMINAL IS FINAL ON THE OLD PAYLOAD ROUTE. The attempt is settled once (recovered), then a second
-// terminate with a DIFFERENT verdict is presented at the CURRENT generation -- so it is not a lost
-// race, and the only thing that can refuse it is the lifecycle law. The record keeps the first verdict
-// and the generation does not move. The positive control is the first terminate on the identical path.
 test fn a_settled_attempt_refuses_a_second_terminal_on_the_payload_route() -> Bool {
   let root = fresh_root()
   let ok = a_settled_attempt_refuses_a_second_terminal_on_the_payload_route_cell(root: root as NonEmptyStr)
@@ -1050,15 +900,142 @@ fn a_settled_attempt_refuses_a_second_terminal_on_the_payload_route_cell(root: N
   Present { value: slots } => {
   let record = record_for(reference: "attempt-terminal-final")
   let opened = attempt_open(store: slots, record: record)
-  let g1 = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let first = attempt_terminate(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: g1), verdict: AttemptRecovered, detail: "settled once")
-  let g2 = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
-  let rewrite = attempt_terminate(store: slots, reference: record.reference as NonEmptyStr, expected: generation_of(r: g2), verdict: AttemptWorkEnded { ending: WorkEndedFailed }, detail: "a later rewrite")
-  let g3 = attempt_slot_read(store: slots, reference: record.reference as NonEmptyStr)
+  let g1 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let first = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: g1), verdict: AttemptRecovered, detail: "settled once")
+  let g2 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let rewrite = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: g2), verdict: AttemptWorkEnded { ending: WorkEndedFailed }, detail: "a later rewrite")
+  let g3 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
   attempt_transition_advanced(t: opened) && attempt_transition_advanced(t: first)
     && (match rewrite { AttemptTransitionRefused { detail: _ } => true _ => false })
     && state_word_of(r: g3) == "terminal:recovered"
     && generation_of(r: g2) == 2 && generation_of(r: g3) == 2
   }
+  }
+}
+
+test fn a_retry_opened_at_a_claim_owned_store_refuses_an_uncited_cause_and_leaves_the_slot_absent() -> Bool {
+  let root = fresh_root()
+  let ok = match flat_slots_at(root: root as String) {
+    Absent => false
+    Present { value: slots } => {
+      let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: "attempt-prior" as ExecutionAttemptKey }
+      let citing = attempt_record_with_lineage(
+        principal: "witness-principal" as NonEmptyStr, work_key: "work-citing" as NonEmptyStr, attempt_key: "attempt-citing" as NonEmptyStr,
+        lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-prior", "#oom-kill"], "") as ObservationReceiptRef },
+        unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
+      let nonciting = attempt_record_with_lineage(
+        principal: "witness-principal" as NonEmptyStr, work_key: "work-nonciting" as NonEmptyStr, attempt_key: "attempt-nonciting" as NonEmptyStr,
+        lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: "it-probably-died" as ObservationReceiptRef },
+        unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
+      let open_valid = attempt_open(store: slots, record: citing)
+      let open_bad = attempt_open(store: slots, record: nonciting)
+      let read_valid = attempt_slot_read(store: slots, reference: attempt_record_reference(r: citing) as NonEmptyStr)
+      let read_bad = attempt_slot_read(store: slots, reference: attempt_record_reference(r: nonciting) as NonEmptyStr)
+      (match open_valid { AttemptAdvanced { state: _, generation: _ } => true _ => false })
+        && (match open_bad { AttemptTransitionRefused { detail: _ } => true _ => false })
+        && (match read_valid { AttemptSlotHeld { record: _, generation: _ } => true _ => false })
+        && (match read_bad { AttemptSlotAbsent => true _ => false })
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
+}
+
+test fn a_retry_citing_its_prior_exactly_is_admitted() -> Bool {
+  let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: "attempt-1" as ExecutionAttemptKey }
+  let r = attempt_record_with_lineage(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
+    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-1", "#oom-kill"], "") as ObservationReceiptRef },
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
+  match attempt_record_decode(text: attempt_record_wire(r: r)) { Present { value: _ } => true Absent => false }
+}
+
+test fn a_retry_whose_receipt_shares_only_a_prefix_with_its_prior_is_refused() -> Bool {
+  let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: "attempt-1" as ExecutionAttemptKey }
+  let r = attempt_record_with_lineage(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
+    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-10", "#oom-kill"], "") as ObservationReceiptRef },
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
+  match attempt_record_decode(text: attempt_record_wire(r: r)) { Absent => true Present { value: _ } => false }
+}
+
+test fn a_retained_legacy_record_is_read_as_the_legacy_arm_not_invented_current() -> Bool {
+  match legacy_attempt_record_decode(text: legacy_attempt_record_json) {
+    Absent => false
+    Present { value: legacy } =>
+      attempt_legacy_reference(r: legacy) == legacy_attempt_reference
+        && attempt_legacy_identity(r: legacy) == legacy_attempt_identity
+        && match legacy.state { AttemptReserved => true _ => false }
+  }
+}
+
+test fn a_retained_legacy_record_is_refused_as_a_current_record() -> Bool {
+  match attempt_record_decode(text: legacy_attempt_record_json) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+test fn malformed_current_bytes_are_neither_legacy_nor_current() -> Bool {
+  (match legacy_attempt_record_decode(text: malformed_current_principal_nonstring) { Absent => true Present { value: _ } => false })
+    && (match attempt_record_decode(text: malformed_current_principal_nonstring) { Absent => true Present { value: _ } => false })
+    && (match legacy_attempt_record_decode(text: malformed_current_principal_duplicated) { Absent => true Present { value: _ } => false })
+    && (match attempt_record_decode(text: malformed_current_principal_duplicated) { Absent => true Present { value: _ } => false })
+}
+
+fn current_bytes_missing_principal() -> String? {
+  let wire = attempt_record_wire(r: record_for("attempt-missing-principal"))
+  match parse_json_document(s: wire) {
+    JsonDocumentUnreadable { gap: _ } => none
+    JsonDocumentParsed { value: doc } => match doc {
+      JsonObject { members } => {
+        let kept = members |> filter(m => m.key != "principal")
+        if count(members) - count(kept) == 1 {
+          Present { value: serialize_json_object(members: kept) }
+        } else {
+          none
+        }
+      }
+      _ => none
+    }
+  }
+}
+
+test fn a_current_record_missing_only_its_principal_is_refused_as_legacy() -> Bool {
+  match current_bytes_missing_principal() {
+    Absent => false
+    Present { value: stripped } => (match legacy_attempt_record_decode(text: stripped) { Absent => true Present { value: _ } => false })
+      && (match attempt_record_decode(text: stripped) { Absent => true Present { value: _ } => false })
+      && (match legacy_attempt_record_decode(text: legacy_attempt_record_json) { Present { value: _ } => true Absent => false })
+  }
+}
+
+test fn a_prior_key_containing_the_delimiter_is_refused_as_a_cause() -> Bool {
+  let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: "a#b" as ExecutionAttemptKey }
+  let r = attempt_record_with_lineage(
+    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
+    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["a#b", "#oom-kill"], "") as ObservationReceiptRef },
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
+  match attempt_record_decode(text: attempt_record_wire(r: r)) { Absent => true Present { value: _ } => false }
+}
+
+test fn a_record_with_three_distinct_principals_conerves_each_on_the_durable_codec() -> Bool {
+  let r = AttemptRecord {
+    attempt: Attempt {
+      id: FabricIdentity { principal: "attempt-principal" as NonEmptyStr, key: "attempt-retry" as ExecutionAttemptKey },
+      work: FabricIdentity { principal: "work-principal" as NonEmptyStr, key: "work-1" as WorkKey },
+      lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: "lineage-principal" as NonEmptyStr, key: "demand-1" as DemandKey } },
+      created_at: "5",
+    },
+    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100,
+    state: AttemptReserved, owner: DirectInvocation { why: "three distinct principals" },
+  }
+  match attempt_record_decode(text: attempt_record_wire(r: r)) {
+    Absent => false
+    Present { value: back } =>
+      (back.attempt.id.principal as String) == "attempt-principal"
+        && (back.attempt.work.principal as String) == "work-principal"
+        && (back.attempt.work.key as String) == "work-1"
+        && (match back.attempt.lineage { InitialAttempt { initiating_demand: d } => (d.principal as String) == "lineage-principal" _ => false })
   }
 }

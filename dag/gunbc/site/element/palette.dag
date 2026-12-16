@@ -13,11 +13,6 @@ import gunbc.design.palette { Swatch, swatch_paint }
 import gunbc.design.material { CssDecl, decl }
 import extdeps.languages.css.properties { CustomProperty }
 
-// The one palette of the internal tools frontend. Each slot is one custom property, and each
-// scheme answers every slot through a total match, so a slot defined for day and missing for
-// night does not compile. The values are ADOPTED: most read an upstream measurement by reference
-// (extdeps.google.issue_tracker), and the ones that depart from it or that the capture never
-// reached are spelled here with the reason, never written back into the upstream rows.
 type PaletteSlot
   = SlotText
   | SlotTextDim
@@ -101,20 +96,6 @@ fn palette_var(slot: PaletteSlot) -> String {
   join(["var(--", palette_slot_name(slot: slot), ")"], "")
 }
 
-// Day. Hover, highlight, pressed action and error come from the 2026-09-22 token row; the rest
-// from the 2026-10-04 measured row. SlotLink is a local adoption: the action colour on the grey
-// ground is 4.27:1 and fails AA at body size, so link-coloured text there takes the product's own
-// darker action colour (its hover value), which clears it. SlotOnAction is the label on a filled
-// button, which the product draws in the card colour. SlotClosedRow is the ground of a closed
-// relation row, read from the relation table's own measurement. The three status inks are house colours
-// (green ready, blue assigned, amber blocked) with no upstream counterpart; they moved here
-// from gunbc.site.status so the frontend has one palette.
-// The meter slots are the build meter's (gunbc.site.element.build_meter). The seven kind colours
-// are the ones the worker scene's prototype settled, one per operation kind. The worker paints are
-// the brand's stark colourway of the gunbai mark: ink on cream by day, stone on void by night
-// (gunb-ai/frontend legacy/moodboard.html, where gunbc.design.brand_mark's geometry was first authored); the light
-// and shade paints are that body colour's two neighbours, used for a one-pixel highlight and
-// shadow. The finish colour marks a published attempt's strip.
 fn palette_day(slot: PaletteSlot) -> Srgb8 {
   match slot {
     SlotText => issue_tracker_measured_palette_light.text
@@ -152,13 +133,6 @@ fn palette_day(slot: PaletteSlot) -> Srgb8 {
   }
 }
 
-// Night. Text, muted text, hairline, action, field, ground and card are the measured dark row.
-// The dark capture did not reach a hovered row, a selection, a pressed action or an error, so
-// those four keep the values the owner directed on 2026-09-23; they are local until a capture
-// shows them. A filled button's label takes the dark ground, the link needs no adjustment on the
-// dark ground, and code takes the text ink because the dark capture shows no inline code.
-// A closed relation row was not captured in the dark scheme either; it takes the same grey the
-// hovered row was given, which is the pairing the light capture shows.
 fn palette_night(slot: PaletteSlot) -> Srgb8 {
   match slot {
     SlotText => issue_tracker_measured_palette_dark.text
@@ -200,9 +174,6 @@ fn palette_color(night: Bool, slot: PaletteSlot) -> Srgb8 {
   if night { palette_night(slot: slot) } else { palette_day(slot: slot) }
 }
 
-// The ink for action-coloured text is contextual: it defaults to the link colour, which is safe
-// on both the ground and a card, and a card restores the product's action colour for its own
-// contents (gunbc.site.element.card). Elements read this property, never SlotAction, for text.
 data palette_action_ink_name: String = "issue-action-ink"
 
 fn palette_action_ink_var() -> String {

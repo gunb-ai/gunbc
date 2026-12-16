@@ -2,7 +2,7 @@ module gunbc.compute.durable_attempt_controller
 
 import std.types { String, NonEmptyStr, Bool, EpochSecs }
 import std.algebra { FreeSemigroup }
-import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, fabric_identity_eq }
+import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, fabric_identity_eq }
 import product.fabric.execution {
   ExecutionGrant, Receipt, ReceiptAdmission, ReceiptAdmissible, admit_receipt_for_grant, ExecutionReceipt,
 }
@@ -29,11 +29,12 @@ import product.fabric.work_restore {
 }
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, AttemptState, AttemptReserved, AttemptLaunching, AttemptTerminal, AttemptWorkEnded,
+  attempt_lineage_cites_its_cause,
   AttemptPayloadCodec, AttemptFencedCodec, AttemptPayloadReading, AttemptPayloadHeld, AttemptPayloadAbsent,
   AttemptPayloadUnreadable, AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   AttemptFencedAction, AttemptFencedPreparation, AttemptOwnerChange, attempt_fenced_prepare, attempt_record_wire,
   attempt_record_decode, attempt_record_with_state, attempt_member, attempt_member_int, attempt_payload_read,
-  attempt_open_payload,
+  attempt_open_payload, attempt_record_reference,
 }
 import extdeps.languages.json.emit { json_object, json_kv, json_string, json_int, serialize_json }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
@@ -41,11 +42,6 @@ import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, J
 
 
 
-// This record is the delegated request's one active ownership authority.
-// The immutable request slot stores only its initial intent/link. Its owner is
-// NOT copied into a second claim record. Executor admission and fencing consume committed
-// attempt intent;
-// this module does not spawn or equate a reservation with an ExecutionGrant.
 type ControllerAttempt sole_constructor {
   request: NonEmptyStr
   attempt_key: ExecutionAttemptKey
@@ -56,10 +52,6 @@ type ControllerAttempt sole_constructor {
   cancellation: NonEmptyStr?
 }
 
-// The service supplies principal independently of bytes being restored. Root is
-// trusted service configuration, not a pathname accepted from submitted work.
-// This interface assumes that authenticated ingress/storage boundary; it does
-// not claim that Work's consistency hash authenticates an attacker-written file.
 type ControllerStore sole_constructor {
   requests: SlotStore
   attempts: SlotStore
@@ -75,7 +67,6 @@ fn controller_store(root: NonEmptyStr, principal: NonEmptyStr) -> ControllerStor
 }
 
 fn controller_attempt_wire(r: ControllerAttempt) -> String {
-  // Preserve the canonical wire the fenced codec admits; no second serialization/hash.
   serialize_json(v: json_object(members: [
     json_kv(key: "schema", value: json_string(s: "gunbc.controller_attempt/1")),
     json_kv(key: "request", value: json_string(s: r.request as String)),
@@ -89,6 +80,10 @@ fn controller_attempt_wire(r: ControllerAttempt) -> String {
     json_kv(key: "waiting", value: json_string(s: controller_wait_wire(waiting: r.waiting))),
     json_kv(key: "cancellation", value: json_string(s: match r.cancellation { Absent => "" Present { value: why } => why as String })),
   ]))
+}
+
+fn controller_work_binding_broken(work_id: FabricIdentity<NonEmptyStr, WorkKey>, attempt_work: FabricIdentity<NonEmptyStr, WorkKey>) -> Bool {
+  !fabric_identity_eq(left: work_id, right: attempt_work)
 }
 
 fn controller_attempt_decode(text: String, principal: NonEmptyStr) -> ControllerAttempt? {
@@ -137,6 +132,7 @@ fn controller_attempt_decode(text: String, principal: NonEmptyStr) -> Controller
           WorkRestored { work } => match attempt_record_decode(text: attempt) {
             Absent => undecodable
             Present { value: record } =>
+              if controller_work_binding_broken(work_id: work.id, attempt_work: record.attempt.work) { undecodable } else
               if kind == "free" && hold == "" && owner == "" && epoch == 0 {
                 Present { value: ControllerAttempt { request: request as NonEmptyStr, attempt_key: attempt_key as ExecutionAttemptKey, work_wire: wire as NonEmptyStr, record: record, waiting: waiting, cancellation: if cancellation == "" { no_cancellation } else { Present { value: cancellation as NonEmptyStr } }, claim: none } }
               } else if kind == "held" && hold != "" && owner != "" {
@@ -161,7 +157,7 @@ fn controller_attempt_decode(text: String, principal: NonEmptyStr) -> Controller
   }
 }
 
-fn controller_reference(r: ControllerAttempt) -> String { r.record.reference }
+fn controller_reference(r: ControllerAttempt) -> String { attempt_record_reference(r: r.record) }
 fn controller_state(r: ControllerAttempt) -> AttemptState { r.record.state }
 fn controller_opened(r: ControllerAttempt) -> EpochSecs { r.record.opened_at }
 fn controller_deadline(r: ControllerAttempt) -> EpochSecs { r.record.launch_deadline }
@@ -199,9 +195,6 @@ fn controller_fenced_codec(delegation: ControllerDelegation, change: fn(Controll
   AttemptFencedCodec { payload: controller_bound_codec(delegation: delegation), claim_of: controller_claim, with_claim: controller_with_claim, change: change, advance: controller_advance }
 }
 
-// The link seals the CAS-selected initial intent. Losing a delegation race
-// returns the WINNER after exact request/payload comparison, never the loser's
-// proposed reference. Opening it repeatedly reconciles the existing attempt.
 type ControllerDelegation sole_constructor {
   store: ControllerStore
   initial: ControllerAttempt
@@ -220,8 +213,14 @@ fn controller_delegate(store: ControllerStore, request: HostAcceptedRequest, att
   } else { match work_restore(wire: request.payload as String, expected_principal: store.principal) {
     WorkRestoreRefused { cause: _ } => ControllerDelegationRefused { detail: "accepted payload is not a canonical supported Work" }
     WorkRestored { work } => {
+      if controller_work_binding_broken(work_id: work.id, attempt_work: proposed.attempt.work) {
+        ControllerDelegationRefused { detail: "the proposed attempt names a different Work than the accepted request carries" }
+      } else {
+      if !attempt_lineage_cites_its_cause(attempt: proposed.attempt) {
+        ControllerDelegationRefused { detail: "the proposed attempt is a retry whose cause receipt does not name its prior; refused before publication, both durable records stay absent" }
+      } else {
       let initial = ControllerAttempt { request: host_request_identity_wire(identity: request.identity) as NonEmptyStr, attempt_key: attempt_key, work_wire: request.payload,
-        record: AttemptRecord { identity: work.id.key as String, reference: proposed.reference, unit: proposed.unit, granted: proposed.granted,
+        record: AttemptRecord { attempt: proposed.attempt, unit: proposed.unit, granted: proposed.granted,
           opened_at: proposed.opened_at, launch_deadline: proposed.launch_deadline, state: AttemptReserved, owner: proposed.owner }, claim: none, waiting: none, cancellation: none }
       let bytes = controller_attempt_wire(r: initial) as NonEmptyStr
       match admit_cas_attempt(attempt: cas_attempt(key: controller_delegation_key(request: request), expected: ExpectSlotAbsent, proposed: bytes, proposed_content: content_hash_of_value(value: bytes))) {
@@ -241,12 +240,12 @@ fn controller_delegate(store: ControllerStore, request: HostAcceptedRequest, att
         }
         _ => ControllerDelegationRefused { detail: "request delegation is not slot-addressable" }
       }
+      }
+      }
     }
   } }
 }
 
-// Reattachment is an observation, not a new CAS commit. A restarted controller
-// must never mistake a previously Launching slot for a fresh launch permission.
 type ControllerAttemptOpening
   = ControllerAttemptOpened { generation: CasGeneration }
   | ControllerAttemptReattached { state: AttemptState, generation: CasGeneration }
@@ -269,17 +268,15 @@ fn controller_attempt_open(delegation: ControllerDelegation) -> ControllerAttemp
   }
 }
 fn controller_attempt_read(delegation: ControllerDelegation) -> AttemptPayloadReading<ControllerAttempt> {
-  attempt_payload_read(store: delegation.store.attempts, reference: delegation.initial.record.reference as NonEmptyStr,
+  attempt_payload_read(store: delegation.store.attempts, reference: attempt_record_reference(r: delegation.initial.record) as NonEmptyStr,
     codec: controller_bound_codec(delegation: delegation))
 }
 fn controller_attempt_prepare(delegation: ControllerDelegation, action: AttemptFencedAction, event: ControllerEvent? = none) -> AttemptFencedPreparation {
-  attempt_fenced_prepare(store: delegation.store.attempts, reference: delegation.initial.record.reference as NonEmptyStr,
+  attempt_fenced_prepare(store: delegation.store.attempts, reference: attempt_record_reference(r: delegation.initial.record) as NonEmptyStr,
     codec: controller_fenced_codec(delegation: delegation, change: fn(r) { match event { Absent => none Present { value: e } => controller_event_apply(r: r, event: e) } }), action: action)
 }
 
 
-// Mutations carry a typed event, never replacement payload bytes. Authorization
-// and the resulting event update share attempt_lifecycle's sealed proposal/CAS.
 type ControllerEvent
   = ControllerCapacityWaiting { source: DurableHoldSubject }
   | ControllerCapacityReleased { report: DurableHoldCompletionReport<NonEmptyStr> }
@@ -312,7 +309,6 @@ fn controller_wait_wire(waiting: DurableHoldSubject?) -> String {
   }
 }
 
-// Outer absence is decode failure; inner absence means no capacity wait.
 fn controller_wait_decode(text: String) -> Optional<Optional<DurableHoldSubject>> {
   let no_wait: DurableHoldSubject? = none
   let undecodable: Optional<Optional<DurableHoldSubject>> = none
@@ -364,11 +360,8 @@ fn controller_event_apply(r: ControllerAttempt, event: ControllerEvent) -> Contr
   }
 }
 
-// This is an obligation to the next owning authority, NOT a shell command or
-// evidence that anything launched/stopped. Lost acknowledgment and lost receipt
-// take the same durable Launching attempt back to the executor for observation.
 fn controller_next_obligation(r: ControllerAttempt) -> ControllerObligation {
-  let reference = r.record.reference as NonEmptyStr
+  let reference = attempt_record_reference(r: r.record) as NonEmptyStr
   match r.record.state {
     AttemptTerminal { verdict: _, detail: _ } => ControllerObserveQuiescence { reference: reference }
     AttemptLaunching => match r.cancellation {
@@ -384,8 +377,6 @@ fn controller_next_obligation(r: ControllerAttempt) -> ControllerObligation {
 
 
 fn controller_advance(r: ControllerAttempt, next: AttemptState) -> ControllerAttempt? {
-  // A terminal verdict needs admitted executor evidence, not a caller-supplied
-  // state. Cancellation reaches Terminal only through its typed event.
   match next {
     AttemptLaunching => match r.waiting {
       Present { value: _ } => none
@@ -399,10 +390,6 @@ fn controller_advance(r: ControllerAttempt, next: AttemptState) -> ControllerAtt
 }
 
 
-// The executor-side receipt binding owns the schema migration AND its real legacy producer.
-// Today's receipt
-// has no way to bind these three facts, so a matching attempt is necessary but
-// never sufficient. Do not invent an outcome from billable time/output digest.
 type ControllerReceiptMissing
   = ControllerReceiptMissingOutcome
   | ControllerReceiptMissingWork
@@ -414,9 +401,6 @@ type ControllerReceiptRefusal
   | ControllerReceiptNotExecution
   | ControllerReceiptBindingMissing { missing: FreeSemigroup<ControllerReceiptMissing> }
 
-// There is deliberately no accepted constructor until the executor-side receipt binding
-// can supply the
-// promised fields. This is a declared consumer frontier, not a silent default.
 fn controller_receipt_for_attempt(expected: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>, receipt: Receipt<NonEmptyStr>, grant: ExecutionGrant<NonEmptyStr>) -> ControllerReceiptRefusal {
   if !fabric_identity_eq(left: expected, right: receipt.attempt) || !fabric_identity_eq(left: expected, right: grant.context.attempt) {
     ControllerReceiptWrongAttempt

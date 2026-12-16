@@ -141,10 +141,6 @@ test fn w_neutralization_is_the_only_route_to_surfaced_text() -> Bool {
   subject_text_line_guard == "| "
 }
 
-// Observation dissolve: Quiet suppresses Ambient ShellTrace scaffolding, but stream disposition
-// follows divergence — Anomaly is never silenced by channel Suppressed (gunbc.design_argument::fail_closed). Verbose
-// still surfaces every stream (Full).
-
 test fn w_quiet_ambient_silent_but_divergence_still_surfaces() -> Bool {
   disp_is(d: shell_stream(verbosity: Quiet, expected: ExpectFailure, observed: ObservedSuccess),
           surface: true, counts: false, suppressed: false) &&
@@ -183,7 +179,6 @@ test fn w_shell_trace_stream_policy_projects_the_four_corners() -> Bool {
   p.subject_line_guard == "| "
 }
 
-// The two OutcomeIsData corners above both assert counts-not-surface, which on its own is the shape a rubber stamp would also have — so it is NOT the discriminating claim. The claim that discriminates is w_outcome_is_data_is_exit_invariant below: under ExpectSuccess and ExpectFailure the disposition FLIPS between the two observed poles, and under OutcomeIsData it must NOT, because the exit is an answer rather than a verdict. An implementation that quietly treated OutcomeIsData as an alias for ExpectSuccess would pass the corner assertions and fail this one.
 fn disp_surfaces(d: StreamDisposition) -> Bool {
   disp_is(d: d, surface: true, counts: false, suppressed: false)
 }
@@ -196,10 +191,6 @@ test fn w_outcome_is_data_is_exit_invariant() -> Bool {
   es_flips && ef_flips && oid_still
 }
 
-// The display grain is the fact Suppressed | Condensed | Full structurally cannot carry: those three
-// decide what becomes of one line, while the rollup grain decides whether a line exists at all.
-// Verbose keeps leaf grain because the operator asked to see the individual work; Normal and Quiet
-// fold to the batch, where the leaf identities live in the receipt artifact instead.
 test fn w_normal_folds_routine_work_to_batch_grain() -> Bool {
   match channel_policy(verbosity: Normal).routine_rollup_grain {
     Absent => false
