@@ -20,7 +20,7 @@
 //! operator-invoked instrument. Saying otherwise would claim a rung the merge path does not hold.
 
 use v1_compiler::cli_run::compile_entry_emission;
-use v1_compiler::v1_compiler_artifact::{RenderTarget, RustEmitOutputForm};
+use v1_compiler::v1_compiler_artifact::RenderTarget;
 
 use crate::helpers::workspace_root;
 
@@ -36,13 +36,7 @@ fn emit_probe() -> String {
         "src/v2".to_string(),
         "fixtures/grounded_shared_carrier".to_string(),
     ];
-    let run = compile_entry_emission(
-        &roots,
-        PROBE_ENTRY,
-        true,
-        RenderTarget::Rust,
-        RustEmitOutputForm::StandaloneAssembly,
-    );
+    let run = compile_entry_emission(&roots, PROBE_ENTRY, true, RenderTarget::Rust);
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
             "the probe entry must reach emission; disposition: {}",

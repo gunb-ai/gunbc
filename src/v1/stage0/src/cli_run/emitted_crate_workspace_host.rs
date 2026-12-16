@@ -101,9 +101,6 @@ pub fn run_emitted_crate_workspace(
         WORKSPACE_ENTRY,
         true,
         crate::v1_compiler_artifact::RenderTarget::Rust,
-        // The route realizes the emission as a partitioned workspace, so the two standalone bodies
-        // would be superseded and discarded; state the workspace form so each final file renders once.
-        crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
     );
     match &run.disposition {
         super::CompileDisposition::Completed { .. } => {}

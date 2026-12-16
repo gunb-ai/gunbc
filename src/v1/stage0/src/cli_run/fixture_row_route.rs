@@ -73,13 +73,6 @@ enum ParsedExpectation {
         includes: Vec<String>,
         excludes: Vec<String>,
     },
-    /// THE PRESENCE CONTROL. A clean compile that did NOT emit every named path is a `DidNotHold`
-    /// (the compile answered and the row is wrong), NOT the harness's `ReadPathNotEmitted` refusal
-    /// that `Text` raises on the same absence. This is the arm a claim whose WHOLE obligation is
-    /// "the route renders this body" writes: an unobserved leg counts on neither side and so can
-    /// never be the discriminating red, whereas a dropped render must be a disagreement. The
-    /// emitted-file list is read from the SAME single route compile `Text` uses (no second compile).
-    Paths { paths: Vec<String> },
     /// The compile's blocking diagnostic set is EXACTLY these `(class, subject)` pairs, over the
     /// compile that renders `rendered_path`.
     Refusal {
@@ -869,24 +862,6 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                     includes: str_list_field(ctx, expectation_fields, "includes")?,
                     excludes: str_list_field(ctx, expectation_fields, "excludes")?,
                 },
-                "EmittedPathsPresentExpected" => {
-                    let paths = str_list_field(ctx, expectation_fields, "paths")?;
-                    // AN EMPTY PRESENCE SET REFUSES AT PARSE, IT DOES NOT HOLD. `EmittedPathsPresentExpected
-                    // { paths: [] }` asserts "every one of nothing was emitted": it is vacuously `Held` on
-                    // ANY clean compile, so a fixture author who drops the last path (or leaves the list
-                    // empty) gets a green row that observes nothing -- the empty-observation narrow (the
-                    // same reason `run_required_v2_emission` refuses an empty roster). A presence obligation
-                    // must name at least one body, or there is no subject for the row.
-                    if paths.is_empty() {
-                        return Err(
-                            "`EmittedPathsPresentExpected.paths` is empty: a presence obligation that \
-                             names no path holds on any clean compile and observes nothing; name at least \
-                             one emitted path"
-                                .to_string(),
-                        );
-                    }
-                    ParsedExpectation::Paths { paths }
-                }
                 "RefusalExpected" => {
                     let rendered_path = str_field(ctx, expectation_fields, "rendered_path")?;
                     let rows_value = ctx
@@ -1500,17 +1475,6 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
                         arm: "census_pair".to_string(),
                     },
                 },
-                // THE PRESENCE ARM is authorable on the measure-armed route (the route-compiled
-                // single-module fixture), not on the hermetic manifest fold. The hermetic fold reads
-                // its emission through the projection/completed-emission arms, each of which names
-                // its own obligation; presence is the measure-armed `Text` arm's sibling and is
-                // refused here by name rather than silently rerouted.
-                ParsedExpectation::Paths { .. } => CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::ManifestArmUnsupported {
-                        module_count: check.modules.len(),
-                        arm: "paths".to_string(),
-                    },
-                },
             }
         }
         Acquisition::Single => {
@@ -1654,8 +1618,7 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                 | ParsedExpectation::CensusPair { .. }
                 | ParsedExpectation::CompletedEmission
                 | ParsedExpectation::ModuleCount { .. }
-                | ParsedExpectation::Projection { .. }
-                | ParsedExpectation::Paths { .. } => None,
+                | ParsedExpectation::Projection { .. } => None,
             };
             // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
             // compile unwind, and there is no honest way to manufacture a compiler panic from a fixture -- a
@@ -1762,43 +1725,6 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                     "arm=refusal expected=refused observed=clean_compile emitted={} file(s) \
                      expected_blocking={rows:?}",
                     files.len()
-                ),
-            }
-        }
-        // THE PRESENCE ARM: read the emitted-file list WHOLE from the SAME route compile, and ask
-        // only whether every named path was emitted. A clean compile that omitted one is a
-        // `DidNotHold` -- the compile answered and the row is wrong -- never the `ReadPathNotEmitted`
-        // refusal the text arm raises for a name that may simply be misspelled. A compile that
-        // refused is also `DidNotHold`: it rendered no body, so the obligation "the route renders
-        // this body" is not met; failing closed toward red is correct for a claim whose subject IS the
-        // render, and keeps an unobserved leg from counting on neither side.
-        (ParsedExpectation::Paths { paths }, FixtureCheckReadout::Compiled { files }) => {
-            let missing: Vec<&String> = paths
-                .iter()
-                .filter(|wanted| !files.iter().any(|(path, _)| path == *wanted))
-                .collect();
-            if missing.is_empty() {
-                CheckVerdict::Held {
-                    detail: format!(
-                        "arm=paths_present expected={paths:?} emitted={} file(s)",
-                        files.len()
-                    ),
-                }
-            } else {
-                CheckVerdict::DidNotHold {
-                    detail: format!(
-                        "arm=paths_present missing={missing:?} emitted={} file(s) observed={:?}",
-                        files.len(),
-                        files.iter().map(|(path, _)| path.clone()).collect::<Vec<String>>()
-                    ),
-                }
-            }
-        }
-        (ParsedExpectation::Paths { paths }, FixtureCheckReadout::Refused { rows }) => {
-            CheckVerdict::DidNotHold {
-                detail: format!(
-                    "arm=paths_present expected=clean_compile_emitting={paths:?} refused={:?}",
-                    located_rows(&rows)
                 ),
             }
         }

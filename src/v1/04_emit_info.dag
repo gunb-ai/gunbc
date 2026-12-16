@@ -458,37 +458,14 @@ fn empty_shared_types() -> SharedTypes {
   SharedTypes { leaf_shared: empty_set(), identity_shared: empty_set(), type_decl_items: empty_type_decl_index(), inconsistent_leaves: [], representation_keys: empty_set(), disagreeing_leaves: empty_set() }
 }
 
-type CallForwardingPairing {
-  has_actual: Bool
-  callee_param_type_name: String
-  callee_param_type_arg_names: List<String>
-  arg_type_name: String
-  arg_type_arg_names: List<String>
-  callee_arrow_names: List<String>
-  arg_arrow_names: List<String>
-}
-
-type CallForwardingSite {
-  callee_name: String
-  callee_generic_param_names: List<String>
-  pairings: List<CallForwardingPairing>
-}
-
-type FnCallForwarding {
-  sites: List<CallForwardingSite>
-}
-
 type EmitGraphInfo {
   type_summaries: TypeSummaryIndex
   type_decl_items: TypeDeclIndex
   data_variant_wire_spellings: Map<String, DataVariantWireSpelling>
   fn_decl_items: Map<String, Node>
   fn_decl_identity_items: Map<String, Node>
-  fn_decl_leaf_identity: Map<String, String>
   fn_map_key_bounds: Map<String, List<String>>
   fn_equality_bounds: Map<String, List<String>>
-  fn_call_forwarding: Map<String, FnCallForwarding>
-  fn_call_forwarding_sites: List<CallForwardingSite>
   recursive_type_set: Set<String>
   fielded_variants: Set<String>
   positional_payload_variants: Set<String>
@@ -535,7 +512,6 @@ type EmitInfoBuildState {
   type_decl_items: TypeDeclIndex
   fn_decl_items: Map<String, Node>
   fn_decl_identity_items: Map<String, Node>
-  fn_decl_leaf_identity: Map<String, String>
   structural_alias_fn_surface_names: Map<String, List<String>>
   structural_alias_direct_fn_names: Set<String>
 }
@@ -551,9 +527,6 @@ fn empty_emit_graph_info() -> EmitGraphInfo {
     fn_decl_identity_items: empty_map(),
     fn_map_key_bounds: empty_map(),
     fn_equality_bounds: empty_map(),
-    fn_call_forwarding: empty_map(),
-    fn_decl_leaf_identity: empty_map(),
-    fn_call_forwarding_sites: [],
     recursive_type_set: empty_set(),
     fielded_variants: empty_set(),
     positional_payload_variants: empty_set(),
@@ -599,9 +572,6 @@ fn emit_info_with_fn_type_context(emit_info: EmitGraphInfo, generic_param_names:
     fn_decl_identity_items: emit_info.fn_decl_identity_items,
     fn_map_key_bounds: emit_info.fn_map_key_bounds,
     fn_equality_bounds: emit_info.fn_equality_bounds,
-    fn_call_forwarding: emit_info.fn_call_forwarding,
-    fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity,
-    fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites,
     recursive_type_set: emit_info.recursive_type_set,
     fielded_variants: emit_info.fielded_variants,
     positional_payload_variants: emit_info.positional_payload_variants,
@@ -646,9 +616,6 @@ fn emit_info_with_fn_return(emit_info: EmitGraphInfo, fn_return_type: Node?) -> 
     fn_decl_identity_items: emit_info.fn_decl_identity_items,
     fn_map_key_bounds: emit_info.fn_map_key_bounds,
     fn_equality_bounds: emit_info.fn_equality_bounds,
-    fn_call_forwarding: emit_info.fn_call_forwarding,
-    fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity,
-    fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites,
     recursive_type_set: emit_info.recursive_type_set,
     fielded_variants: emit_info.fielded_variants,
     positional_payload_variants: emit_info.positional_payload_variants,
@@ -693,9 +660,6 @@ fn emit_info_with_expected_type(emit_info: EmitGraphInfo, expected_type: Node?) 
     fn_decl_identity_items: emit_info.fn_decl_identity_items,
     fn_map_key_bounds: emit_info.fn_map_key_bounds,
     fn_equality_bounds: emit_info.fn_equality_bounds,
-    fn_call_forwarding: emit_info.fn_call_forwarding,
-    fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity,
-    fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites,
     recursive_type_set: emit_info.recursive_type_set,
     fielded_variants: emit_info.fielded_variants,
     positional_payload_variants: emit_info.positional_payload_variants,
@@ -1119,7 +1083,6 @@ fn add_emit_item_summary(state: EmitInfoBuildState, module_name: String, item: N
       type_decl_items: type_decl_index_insert(index: state.type_decl_items, owner_module: module_name, decl_name: decl_name, item: item),
       fn_decl_items: state.fn_decl_items,
       fn_decl_identity_items: state.fn_decl_identity_items,
-      fn_decl_leaf_identity: state.fn_decl_leaf_identity,
       structural_alias_fn_surface_names: structural_alias_fn_surface_names,
       structural_alias_direct_fn_names: structural_alias_direct_fn_names
     }
@@ -1132,7 +1095,6 @@ fn add_emit_item_summary(state: EmitInfoBuildState, module_name: String, item: N
       type_decl_items: state.type_decl_items,
       fn_decl_items: map_insert(state.fn_decl_items, decl_name, item),
       fn_decl_identity_items: map_insert(state.fn_decl_identity_items, type_decl_identity(owner_module: module_name, decl_name: decl_name), item),
-      fn_decl_leaf_identity: map_insert(state.fn_decl_leaf_identity, decl_name, type_decl_identity(owner_module: module_name, decl_name: decl_name)),
       structural_alias_fn_surface_names: state.structural_alias_fn_surface_names,
       structural_alias_direct_fn_names: state.structural_alias_direct_fn_names
     }
@@ -1178,7 +1140,6 @@ fn add_emit_item_summary(state: EmitInfoBuildState, module_name: String, item: N
         type_decl_items: state.type_decl_items,
         fn_decl_items: state.fn_decl_items,
         fn_decl_identity_items: state.fn_decl_identity_items,
-        fn_decl_leaf_identity: state.fn_decl_leaf_identity,
         structural_alias_fn_surface_names: state.structural_alias_fn_surface_names,
         structural_alias_direct_fn_names: state.structural_alias_direct_fn_names
       }
