@@ -31904,10 +31904,11 @@ mod wall_deadline_kill_tests {
     use crate::v1_compiler_infer_items::ResolvedGraph;
 
     use super::{
-        configure_shell_process_group_for_wall_kill, declared_shell_leg_ceiling,
-        kill_shell_process_group, map_budget_error_to_witness_refusal, variant_value,
+        configure_shell_process_group_for_leg_bounds, configure_shell_process_group_for_wall_kill,
+        declared_shell_leg_ceiling, kill_shell_process_group, map_budget_error_to_witness_refusal,
+        start_parent_heartbeat, variant_value, wait_child_honoring_leg_bounds,
         wait_child_honoring_wall_deadline, Env, EvaluationClock, ExecutionMode, InterpContext,
-        InterpError, Value,
+        InterpError, LegBounds, LegSilence, LegTrip, ParentHeartbeat, Value,
     };
 
     fn wet_ctx() -> InterpContext {
