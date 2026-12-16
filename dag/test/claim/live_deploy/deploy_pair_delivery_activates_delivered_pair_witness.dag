@@ -285,7 +285,7 @@ fn receipt_empty_read_obs() -> PairReceiptObservation {
 fn receipt_disagree_obs() -> PairReceiptObservation {
   release_pair_receipt_observation(
     presence: present(receipt_path_b()),
-    read: ProcessOutputPresent { text: receipt_text(head_a_hex(), digest_b_hex()) },
+    read: FilesystemReadSucceeded { content: receipt_text(head_a_hex(), digest_b_hex()) },
     expected_head: head_b(),
     expected_digest: digest_b_hex() as NonEmptyStr
   )
@@ -1226,7 +1226,7 @@ test fn witness_duplicate_conflicting_receipt_refuses_at_the_candidate() -> Bool
 test fn witness_malformed_or_unreadable_receipt_admits_no_candidate() -> Bool {
   is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_malformed()))
     && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_unreadable()))
-    && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_not_read())
+    && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_not_read()))
     && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_empty_read()))
 }
 
