@@ -325,7 +325,6 @@ type ReferenceDerivedPool {
   pool_roots: List<String>
   roster: FreeMonoid<QualifiedName>
   qn_by_path: Map<String, QualifiedName>
-  context: Outcome<v2.compiler.name_resolve.ResolutionContext>
 }
 
 type LocatedModuleRoot {
@@ -640,19 +639,88 @@ fn edges_from_resolved_owners(
   )
 }
 
+fn reference_derived_pool_from_declared_facts(
+  declared: List<ModuleDeclarationFact>,
+  pool_roots: List<String>
+) -> ReferenceDerivedPool {
+  let base = fold_list(
+    xs: declared,
+    empty: empty_reference_derived_pool(),
+    cons: fn(pool, fact) {
+      match map_lookup_where_rejected_unreachable(m: pool.qn_by_path, key: fact.path) {
+        Present { value: _ } => pool
+        Absent =>
+          if fact.module == "" {
+            pool
+          } else {
+            let module_qn = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: fact.module)
+            ReferenceDerivedPool {
+              pool_roots: pool.pool_roots,
+              roster: list_snoc_item(xs: pool.roster, item: module_qn),
+              qn_by_path: map_insert(m: pool.qn_by_path, key: fact.path, value: module_qn)
+            }
+          }
+      }
+    }
+  )
+  ReferenceDerivedPool {
+    pool_roots: pool_roots,
+    roster: base.roster,
+    qn_by_path: base.qn_by_path
+  }
+}
+
 fn load_reference_derived_pool_from_observations(
   observations: List<ObservedSourceRead>,
   pool_roots: List<String>
 ) -> Outcome<ReferenceDerivedPool> {
-  let ingest = fold_list(
-    xs: observations,
-    empty: Empty,
-    cons: fn(acc, observation) { list_snoc_item(xs: acc, item: observation.witness) }
-  )
   bind_outcome(
-    o: located_roots_from_source_root_ingest(ingest: ingest),
-    f: fn(items) {
-      outcome_accepted(value: reference_derived_pool_from_located_roots(items: items, pool_roots: pool_roots))
+    o: fold_list(
+      xs: observations,
+      empty: outcome_accepted(value: empty_reference_derived_pool()),
+      cons: fn(acc, observation) {
+        bind_outcome(
+          o: acc,
+          f: fn(pool) {
+            bind_outcome(
+              o: source_root_ingest_from_source_refs(refs: [observation.witness]),
+              f: fn(ingest) {
+                bind_outcome(
+                  o: located_roots_from_source_root_ingest(ingest: ingest),
+                  f: fn(items) {
+                    outcome_accepted(
+                      value: fold_list(
+                        xs: items,
+                        empty: pool,
+                        cons: fn(partial, item) {
+                          match qualified_name_from_module_node(root: item.root) {
+                            Rejected { diagnostics: _ } => partial
+                            Accepted { value: module_qn, diagnostics: _ } =>
+                              ReferenceDerivedPool {
+                                pool_roots: pool_roots,
+                                roster: list_snoc_item(xs: partial.roster, item: module_qn),
+                                qn_by_path: map_insert(m: partial.qn_by_path, key: item.path, value: module_qn)
+                              }
+                          }
+                        }
+                      )
+                    )
+                  }
+                )
+              }
+            )
+          }
+        )
+      }
+    ),
+    f: fn(pool) {
+      outcome_accepted(
+        value: ReferenceDerivedPool {
+          pool_roots: pool_roots,
+          roster: pool.roster,
+          qn_by_path: pool.qn_by_path
+        }
+      )
     }
   )
 }
@@ -661,11 +729,8 @@ fn load_reference_derived_pool(
   declared: List<ModuleDeclarationFact>,
   pool_roots: List<String>
 ) -> Outcome<ReferenceDerivedPool> {
-  bind_outcome(
-    o: observe_declared_paths(declared: declared, pool_roots: pool_roots),
-    f: fn(observations) {
-      load_reference_derived_pool_from_observations(observations: observations, pool_roots: pool_roots)
-    }
+  outcome_accepted(
+    value: reference_derived_pool_from_declared_facts(declared: declared, pool_roots: pool_roots)
   )
 }
 
@@ -703,41 +768,144 @@ fn reference_edges_for_located_root_sites(
         unreadable_roots: collected.unreadable_roots
       }
     Present { value: module_qn } =>
-      match v2.lens.reference_deps.admission_from_module_root(root: root) {
-            Accepted { value: admission, diagnostics: _ } =>
-              match v2.compiler.name_resolve.resolve_in_context(context: pool.context, admission: admission).resolved {
-                Accepted { value: resolved, diagnostics: _ } =>
-                  ReferenceDerivedEdgeFold {
-                    edges: edges_from_resolved_owners(
-                      rel_path: path,
-                      owners: resolved_owner_dotted(resolved_root: resolved.root, roster: pool.roster, self_qn: module_qn)
-                    ),
-                    unreadable_roots: collected.unreadable_roots
-                  }
-                Rejected { diagnostics: _ } =>
-                  ReferenceDerivedEdgeFold {
-                    edges: no_reference_derived_edges,
-                    unreadable_roots: list_snoc_item(
-                      xs: collected.unreadable_roots,
-                      item: UnreadableModuleRoot { locus: v2.std.diagnostic.node_locus(node: root) }
-                    )
-                  }
-              }
-            Rejected { diagnostics: _ } =>
-              ReferenceDerivedEdgeFold {
-                edges: no_reference_derived_edges,
-                unreadable_roots: collected.unreadable_roots
-              }
+      match v2.lens.reference_deps.import_targets_from_parsed_module(root: root) {
+        Absent =>
+          ReferenceDerivedEdgeFold {
+            edges: no_reference_derived_edges,
+            unreadable_roots: collected.unreadable_roots
+          }
+        Present { value: targets } =>
+          ReferenceDerivedEdgeFold {
+            edges: fold_reference_sites_to_edges(
+              sites: collected.sites,
+              targets: targets,
+              roster: pool.roster,
+              self_qn: module_qn,
+              rel_path: path
+            ),
+            unreadable_roots: collected.unreadable_roots
+          }
       }
   }
 }
 
-fn no_reference_derived_context() -> Outcome<v2.compiler.name_resolve.ResolutionContext> {
-  outcome_rejected(
-    d: Diagnostic {
-      reason: ^reference_derived_pool_empty,
-      at: Textual { file: ^reference_derived_pool_empty, extent: WholeFile },
-      correction: Unavailable { reason: ExternalContractUnknown }
+type SiteImportWalkState {
+  p_rest: QualifiedName
+  t_rest: QualifiedName
+  aligned: Bool
+  found: Optional<String>
+}
+
+fn site_import_walk_step(
+  st: SiteImportWalkState,
+  sym: Symbol,
+  roster: FreeMonoid<QualifiedName>,
+  self_qn: QualifiedName
+) -> SiteImportWalkState {
+  match st.found {
+    Present { value: seen } => st
+    Absent =>
+      if !st.aligned {
+        st
+      } else {
+        match st.t_rest {
+          Empty => st
+          Cons { head: tsym, tail: ttail } =>
+            if !symbol_eq(a: tsym, b: sym) {
+              SiteImportWalkState { p_rest: st.p_rest, t_rest: st.t_rest, aligned: false, found: st.found }
+            } else {
+              match st.p_rest {
+                Empty =>
+                  SiteImportWalkState { p_rest: st.p_rest, t_rest: st.t_rest, aligned: false, found: st.found }
+                Cons { head: psym, tail: ptail } =>
+                  if !symbol_eq(a: psym, b: tsym) {
+                    SiteImportWalkState { p_rest: st.p_rest, t_rest: st.t_rest, aligned: false, found: st.found }
+                  } else {
+                    let candidate = list_append(left: ttail, right: ptail)
+                    match v2.std.qualified_name.qualified_name_owning_module(roster: roster, target: candidate) {
+                      Present { value: owner } =>
+                        if owner == self_qn {
+                          SiteImportWalkState { p_rest: ptail, t_rest: ttail, aligned: st.aligned, found: Absent }
+                        } else {
+                          SiteImportWalkState {
+                            p_rest: ptail,
+                            t_rest: ttail,
+                            aligned: st.aligned,
+                            found: Present { value: qualified_name_to_dotted_string(qn: owner) }
+                          }
+                        }
+                      Absent =>
+                        SiteImportWalkState { p_rest: ptail, t_rest: ttail, aligned: st.aligned, found: st.found }
+                    }
+                  }
+              }
+            }
+        }
+      }
+  }
+}
+
+fn import_prefixed_owner_dotted(
+  spelling: QualifiedName,
+  target: QualifiedName,
+  roster: FreeMonoid<QualifiedName>,
+  self_qn: QualifiedName
+) -> Optional<String> {
+  let walked = fold_list(
+    xs: target,
+    empty: SiteImportWalkState { p_rest: spelling, t_rest: target, aligned: true, found: Absent },
+    cons: fn(st, sym) { site_import_walk_step(st: st, sym: sym, roster: roster, self_qn: self_qn) }
+  )
+  walked.found
+}
+
+fn site_owner_dotted(
+  spelling: QualifiedName,
+  targets: FreeMonoid<QualifiedName>,
+  roster: FreeMonoid<QualifiedName>,
+  self_qn: QualifiedName
+) -> Optional<String> {
+  match v2.std.qualified_name.qualified_name_owning_module(roster: roster, target: spelling) {
+    Present { value: owner } =>
+      if owner == self_qn {
+        Absent
+      } else {
+        Present { value: qualified_name_to_dotted_string(qn: owner) }
+      }
+    Absent =>
+      fold_list(
+        xs: targets,
+        empty: Absent,
+        cons: fn(acc, target) {
+          match acc {
+            Present { value: seen } => Present { value: seen }
+            Absent =>
+              import_prefixed_owner_dotted(spelling: spelling, target: target, roster: roster, self_qn: self_qn)
+          }
+        }
+      )
+  }
+}
+
+fn fold_reference_sites_to_edges(
+  sites: FreeMonoid<ReferenceSite>,
+  targets: FreeMonoid<QualifiedName>,
+  roster: FreeMonoid<QualifiedName>,
+  self_qn: QualifiedName,
+  rel_path: String
+) -> List<ModuleDependencyEdge> {
+  fold_list(
+    xs: sites,
+    empty: no_reference_derived_edges,
+    cons: fn(acc, site) {
+      match site_owner_dotted(spelling: site.spelling, targets: targets, roster: roster, self_qn: self_qn) {
+        Absent => acc
+        Present { value: dotted } =>
+          snoc_reference_edge_unique(
+            acc: acc,
+            edge: ModuleDependencyEdge { path: rel_path, target_module: dotted, target_declared: true }
+          )
+      }
     }
   )
 }
@@ -746,24 +914,7 @@ fn empty_reference_derived_pool() -> ReferenceDerivedPool {
   ReferenceDerivedPool {
     pool_roots: [],
     roster: Empty,
-    qn_by_path: empty_map(),
-    context: no_reference_derived_context()
-  }
-}
-
-fn reference_derived_resolution_context(
-  roots: FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>
-) -> Outcome<v2.compiler.name_resolve.ResolutionContext> {
-  match v2.compiler.name_resolve.resolution_context(
-    lm: dag_language_model(),
-    roots: roots,
-    index: v2.std.cross_tree.resolution.source_root_index_empty(),
-    active_roots: Empty,
-    policy: v2.std.resolution_policy.default_name_resolution_policy()
-  ) {
-    Accepted { value: ctx, diagnostics: _ } =>
-      outcome_accepted(value: v2.compiler.name_resolve.closure_declarations_demand(shared: ctx).context)
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    qn_by_path: empty_map()
   }
 }
 
@@ -780,34 +931,21 @@ fn reference_derived_pool_from_located_roots(
           ReferenceDerivedPool {
             pool_roots: pool.pool_roots,
             roster: pool.roster,
-            qn_by_path: pool.qn_by_path,
-            context: pool.context
+            qn_by_path: pool.qn_by_path
           }
         Accepted { value: module_qn, diagnostics: _ } =>
           ReferenceDerivedPool {
             pool_roots: pool.pool_roots,
             roster: list_snoc_item(xs: pool.roster, item: module_qn),
-            qn_by_path: map_insert(m: pool.qn_by_path, key: item.path, value: module_qn),
-            context: pool.context
+            qn_by_path: map_insert(m: pool.qn_by_path, key: item.path, value: module_qn)
           }
-      }
-    }
-  )
-  let roots = fold_list(
-    xs: items,
-    empty: Empty,
-    cons: fn(acc, item) {
-      match item.tree {
-        Present { value: tree } => list_snoc_item(xs: acc, item: tree)
-        Absent => acc
       }
     }
   )
   ReferenceDerivedPool {
     pool_roots: pool_roots,
     roster: base.roster,
-    qn_by_path: base.qn_by_path,
-    context: reference_derived_resolution_context(roots: roots)
+    qn_by_path: base.qn_by_path
   }
 }
 
@@ -1488,7 +1626,7 @@ fn reference_derived_resolution_facts(
         )
       } else {
       bind_outcome(
-        o: load_reference_derived_pool_from_observations(observations: observations, pool_roots: pool_roots),
+        o: load_reference_derived_pool(declared: declared, pool_roots: pool_roots),
         f: fn(pool) {
           bind_outcome(
             o: fold_list(

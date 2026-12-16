@@ -71,6 +71,22 @@ type ImportRowsState
   = ImportRowsFailed { reason: Symbol }
   | ImportRowsOk { rows: List<Import> }
 
+fn import_targets_from_parsed_module(root: Node) -> Optional<FreeMonoid<QualifiedName>> {
+  match import_rows_from_parsed_module(root: root) {
+    ImportRowsFailed { reason: _ } => Absent
+    ImportRowsOk { rows: rows } =>
+      Present {
+        value: list_reverse(
+          xs: fold_list(
+            xs: rows,
+            empty: Empty,
+            cons: fn(acc, imp) { Cons { head: imp.target, tail: acc } }
+          )
+        )
+      }
+  }
+}
+
 fn import_rows_from_parsed_module(root: Node) -> ImportRowsState {
   let gathered = fold_list(
     xs: list_reverse(xs: collect_import_decl_nodes(n: root, acc: Empty)),
