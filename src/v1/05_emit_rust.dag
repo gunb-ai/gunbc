@@ -115,8 +115,11 @@ import gunbc.stage0.stage0_crate_partition_generated {
 import gunbc.stage0.stage0_executable_assembly_generated {
   generated_host_shell_partition_dependencies
 }
-import gunbc.stage0.stage0_partition_package_graph {
-  stage0_partition_row_is_module_bearing_package
+import gunbc.stage0.stage0_emitted_edge_admission {
+  Stage0PartitionModuleOwnerAmbiguous,
+  Stage0PartitionModuleOwnerMissing,
+  Stage0PartitionModuleOwnerOwned,
+  stage0_partition_module_owner_package_name
 }
 import gunbc.rust_decl_type_overlay { rust_decl_type_container_overlay_is_admitted }
 import gunbc.cli_dispatch_surface {
@@ -3645,14 +3648,6 @@ fn order_partial_lib_rs_mod_names(mod_names: List<String>) -> List<String> {
   )
 }
 
-fn lib_rs_module_is_partition_owned(partition_rows: List<GeneratedPartitionCrateRow>, mod_name: String) -> Bool {
-  partition_rows
-    |> any(row =>
-      stage0_partition_row_is_module_bearing_package(row: row)
-        && (row.modules |> any(m => m == mod_name))
-    )
-}
-
 fn stage0_package_name_to_crate_ident(package_name: String) -> String {
   replace(package_name, "-", "_")
 }
@@ -3666,7 +3661,11 @@ fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
 fn emit_lib_rs_from_paths(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<GeneratedPartitionCrateRow>) -> TextFile {
   let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
   let shell_names = if has_compiler_tests {
-    file_derived_names |> filter(n => !lib_rs_module_is_partition_owned(partition_rows: partition_rows, mod_name: n))
+    file_derived_names |> filter(n => match stage0_partition_module_owner_package_name(module_basename: n, rows: partition_rows) {
+      Stage0PartitionModuleOwnerOwned { package_name: _ } => false
+      Stage0PartitionModuleOwnerMissing { module_basename: _ } => true
+      Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => true
+    })
   } else {
     file_derived_names
   }
