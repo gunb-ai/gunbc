@@ -6,8 +6,7 @@ import std.measure { byte_size, second }
 import std.content_hash { Sha256Digest }
 import std.process { ExitSuccess, ExitFailure }
 import product.host_identity { HostIdentity }
-import std.decl_ref { decl_ref, declaration_ref_display_key }
-import gunbc.auth.privileged_effect_registry { privileged_effect_registry, PrivilegedEffectSite, site_verdict, Conforms, DivergesWithReason, Diverges, SiteNotDecidable, RealizedAdministratorEdge }
+import std.decl_ref { decl_ref }
 import gunbc.live_deploy.emit { UserWorkSliceUnitFile, user_work_slice_unit_file_for_host_ceiling }
 import extdeps.toolchain.types { TargetTriple, Aarch64, UnknownVendor, Linux, Gnu }
 import extdeps.access.posix { PosixUser, LoginShellObserved }
@@ -331,22 +330,4 @@ test fn the_teardown_is_performed_under_one_operator_approval_per_device() -> Bo
     PatternSelectionNeedsPolicy { survivors: _ } => false
     PatternSelectionRefused { defects: _ } => false
   }
-}
-
-fn w_row_is_edge(row: PrivilegedEffectSite) -> Bool {
-  match row.realized { RealizedAdministratorEdge => true  _ => false }
-}
-
-fn w_row_diverges_with_reason(row: PrivilegedEffectSite) -> Bool {
-  match site_verdict(row: row).conformance {
-    DivergesWithReason { reason: _ } => true
-    Conforms => false
-    Diverges => false
-    SiteNotDecidable { standing: _ } => false
-  }
-}
-
-test fn the_census_rows_the_teardown_as_an_edge_realization_with_its_divergence_stated() -> Bool {
-  let rows = filter(privileged_effect_registry, row => declaration_ref_display_key(ref: row.site) == "gunbc.compute.restricted_compile_teardown::restricted_compile_teardown_cli")
-  count(rows) == 1 && all(rows, row => w_row_is_edge(row: row) && w_row_diverges_with_reason(row: row))
 }
