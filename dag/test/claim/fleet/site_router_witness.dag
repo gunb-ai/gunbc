@@ -10,15 +10,25 @@ import std.goal_assessment {
   GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
 }
 import extdeps.transports.rest { RestTransportRefused }
-import extdeps.mikrotik.routeros { RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsRouterboardWire }
+import extdeps.mikrotik.routeros {
+  RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsRouterboardWire,
+  RouterOsBridgeWire, RouterOsAddressWire, RouterOsInterfaceListMemberWire, RouterOsVethWire, RouterOsBridgePortWire,
+  RouterOsContainerConfigWire, RouterOsContainerEnvWire, RouterOsContainerMountWire, RouterOsContainerWire,
+}
+import gunbc.fleet.site_router_tailnet {
+  SiteRouterTailnetWire, TailscaleContainerStopped, TailscaleContainerDiffers, TailscaleContainerMissing,
+  AddContainerBridge, AddContainerBridgeAddress, AddContainerBridgeToLan, AddContainerVeth, AddContainerVethToBridge,
+  SetContainerConfig, AddTailscaleEnv, AddTailscaleAuthKeyEnv, AddTailscaleStateMount, AddTailscaleContainer, StartTailscaleContainer,
+}
+import gunbc.tailscale_operator_acl { expected_tailscale_acl_json }
 import gunbc.fleet.fleet_asset_identity { router_01 }
 import gunbc.fleet.site_router {
   SiteRouterRead, SiteRouterReadTaken, SiteRouterReadRefused,
   SiteRouterObserveRefusal, SiteRouterUnread, EthernetFieldUnmodelled, PlatformFieldUnmodelled,
   SiteRouterPlatformWire,
-  SiteRouterDeviation, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, RouterBootFirmwareBehind, ContainerModeOff, EthernetCountDiffers,
+  SiteRouterDeviation, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, RouterBootFirmwareBehind, ContainerModeOff, EthernetCountDiffers, TailnetPartDiffers,
   site_router_intent, inspect_site_router,
-  SetRouterIdentity, UpgradeRouterOs, UpgradeRouterBootFirmware, decide_site_router,
+  SetRouterIdentity, UpgradeRouterOs, UpgradeRouterBootFirmware, ConvergeTailnetPart, decide_site_router,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -41,14 +51,70 @@ fn platform_with_firmware(current: String, available: String) -> SiteRouterPlatf
   platform_with(current: current, available: available, container: "true")
 }
 
+fn tailscale_container(status: String, image: String) -> RouterOsContainerWire {
+  RouterOsContainerWire {
+    id: "*1", name: Present { value: "tailscale" }, remote_image: Present { value: image },
+    interface: Present { value: "veth-tailscale" }, root_dir: Present { value: "containers/tailscale" },
+    envlists: Present { value: "tailscale" }, mountlists: Present { value: "tailscale" }, start_on_boot: Present { value: "true" },
+    status: Present { value: status }, running: Absent, stopped: Absent,
+  }
+}
+
+fn env(key: String, value: String) -> RouterOsContainerEnvWire {
+  RouterOsContainerEnvWire { list: "tailscale", key: key, value: Present { value: value } }
+}
+
+fn tailnet_with(containers: List<RouterOsContainerWire>) -> SiteRouterTailnetWire {
+  SiteRouterTailnetWire {
+    bridges: [RouterOsBridgeWire { name: "bridge" }, RouterOsBridgeWire { name: "containers" }],
+    addresses: [RouterOsAddressWire { address: "192.168.88.1/24", interface: "bridge" }, RouterOsAddressWire { address: "172.30.88.1/30", interface: "containers" }],
+    list_members: [RouterOsInterfaceListMemberWire { list: "LAN", interface: "bridge" }, RouterOsInterfaceListMemberWire { list: "LAN", interface: "containers" }],
+    veths: [RouterOsVethWire { name: "veth-tailscale", address: Present { value: "172.30.88.2/30" }, gateway: Present { value: "172.30.88.1" } }],
+    bridge_ports: [RouterOsBridgePortWire { bridge: "containers", interface: "veth-tailscale" }],
+    config: RouterOsContainerConfigWire { registry_url: Present { value: "https://registry-1.docker.io" }, tmpdir: Present { value: "containers/tmp" } },
+    envs: [
+      env(key: "TS_HOSTNAME", value: "router-01"), env(key: "TS_ROUTES", value: "192.168.88.0/24"),
+      env(key: "TS_USERSPACE", value: "true"), env(key: "TS_STATE_DIR", value: "/var/lib/tailscale"),
+      env(key: "TS_AUTH_ONCE", value: "true"), env(key: "TS_AUTHKEY", value: "tskey-auth-probe-secret"),
+    ],
+    mounts: [RouterOsContainerMountWire { list: "tailscale", src: "containers/tailscale-state", dst: "/var/lib/tailscale" }],
+    containers: containers,
+  }
+}
+
+fn tailnet_converged() -> SiteRouterTailnetWire {
+  tailnet_with(containers: [tailscale_container(status: "running", image: "tailscale/tailscale:v1.104.7")])
+}
+
+fn tailnet_bare() -> SiteRouterTailnetWire {
+  SiteRouterTailnetWire {
+    bridges: [RouterOsBridgeWire { name: "bridge" }],
+    addresses: [RouterOsAddressWire { address: "192.168.88.1/24", interface: "bridge" }],
+    list_members: [RouterOsInterfaceListMemberWire { list: "LAN", interface: "bridge" }],
+    veths: [], bridge_ports: [],
+    config: RouterOsContainerConfigWire { registry_url: Absent, tmpdir: Present { value: "" } },
+    envs: [], mounts: [], containers: [],
+  }
+}
+
 fn platform_with(current: String, available: String, container: String) -> SiteRouterPlatformWire {
+  platform_with_tailnet(current: current, available: available, container: container, tailnet: tailnet_converged())
+}
+
+fn platform_with_tailnet(current: String, available: String, container: String, tailnet: SiteRouterTailnetWire) -> SiteRouterPlatformWire {
   SiteRouterPlatformWire {
     free_hdd_space: "800000000",
     total_hdd_space: "1073741824",
     packages: [RouterOsPackageWire { name: "routeros", version: "7.20.8", disabled: "false" }],
     device_mode: RouterOsDeviceModeWire { mode: "advanced", container: container },
     routerboard: RouterOsRouterboardWire { current_firmware: current, upgrade_firmware: available },
+    tailnet: tailnet,
   }
+}
+
+fn read_with_tailnet(container: String, tailnet: SiteRouterTailnetWire) -> SiteRouterRead {
+  SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"),
+    platform: platform_with_tailnet(current: "7.24.8", available: "7.24.8", container: container, tailnet: tailnet) }
 }
 
 fn read(identity: String, version: String, ethernet: List<RouterOsEthernetWire>) -> SiteRouterRead {
@@ -179,6 +245,7 @@ test fn witness_an_unmodelled_device_mode_refuses_the_observation() -> Bool {
       free_hdd_space: "1", total_hdd_space: "1", packages: [],
       device_mode: RouterOsDeviceModeWire { mode: "advanced", container: "yes" },
       routerboard: RouterOsRouterboardWire { current_firmware: "7.24.8", upgrade_firmware: "7.24.8" },
+      tailnet: tailnet_converged(),
     },
   }
   match inspect_site_router(router: router_01, read: odd) {
@@ -248,4 +315,62 @@ test fn witness_container_mode_waits_for_the_pinned_release() -> Bool {
     Apply { plan: Cons { head: UpgradeRouterOs { channel: _, target_release: _ }, tail: Empty } } => true
     _ => false
   }
+}
+
+test fn witness_a_bare_router_plans_the_whole_tailscale_part_in_dependency_order() -> Bool {
+  match decide_site_router(i: inspect_site_router(router: router_01, read: read_with_tailnet(container: "true", tailnet: tailnet_bare()))) {
+    Apply { plan: cs } =>
+      length(xs: cs) == 14
+        && (match first(cs) { Present { value: ConvergeTailnetPart { change: AddContainerBridge { name: n } } } => (n as String) == "containers"  _ => false })
+        && any(cs, c => match c { ConvergeTailnetPart { change: AddTailscaleContainer { name: _, remote_image: i, interface: v, envlists: _, mountlists: _, root_dir: _, hostname: h } } =>
+              (i as String) == "tailscale/tailscale:v1.104.7" && (v as String) == "veth-tailscale" && (h as String) == "router-01"
+            _ => false })
+        && (match cs.skip(n: 13).first() { Present { value: ConvergeTailnetPart { change: AddTailscaleContainer { name: _, remote_image: _, interface: _, envlists: _, mountlists: _, root_dir: _, hostname: _ } } } => true  _ => false })
+        && any(cs, c => match c { ConvergeTailnetPart { change: AddTailscaleEnv { list: _, key: k, value: v } } => (k as String) == "TS_ROUTES" && (v as String) == "192.168.88.0/24"  _ => false })
+        && any(cs, c => match c { ConvergeTailnetPart { change: AddTailscaleAuthKeyEnv { list: _, key: _ } } => true  _ => false })
+        && any(cs, c => match c { ConvergeTailnetPart { change: AddContainerBridgeToLan { list: l, interface: i } } => (l as String) == "LAN" && (i as String) == "containers"  _ => false })
+    _ => false
+  }
+}
+
+test fn witness_a_stopped_container_is_started() -> Bool {
+  let r = read_with_tailnet(container: "true", tailnet: tailnet_with(containers: [tailscale_container(status: "stopped", image: "tailscale/tailscale:v1.104.7")]))
+  let deviation = match only_deviation(r: r) {
+    Present { value: TailnetPartDiffers { deviation: TailscaleContainerStopped { id: i } } } => i == "*1"
+    _ => false
+  }
+  let plan = match decide_site_router(i: inspect_site_router(router: router_01, read: r)) {
+    Apply { plan: Cons { head: ConvergeTailnetPart { change: StartTailscaleContainer { id: i } }, tail: Empty } } => i == "*1"
+    _ => false
+  }
+  deviation && plan
+}
+
+test fn witness_another_image_is_refused_rather_than_replaced() -> Bool {
+  let r = read_with_tailnet(container: "true", tailnet: tailnet_with(containers: [tailscale_container(status: "running", image: "tailscale/tailscale:latest")]))
+  match decide_site_router(i: inspect_site_router(router: router_01, read: r)) {
+    Refuse { reason: x } => contains(x as String, "remote-image") && contains(x as String, "tailscale/tailscale:latest")
+    _ => false
+  }
+}
+
+test fn witness_the_tailscale_part_waits_for_container_mode() -> Bool {
+  match only_deviation(r: read_with_tailnet(container: "false", tailnet: tailnet_bare())) {
+    Present { value: ContainerModeOff } => true
+    _ => false
+  }
+}
+
+test fn witness_the_auth_key_value_is_never_observed() -> Bool {
+  match inspect_site_router(router: router_01, read: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"))) {
+    GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: _ } =>
+      !contains(to_string(o), "tskey-auth-probe-secret") && contains(to_string(o), "TS_AUTHKEY") && contains(to_string(o), "TS_ROUTES")
+    _ => false
+  }
+}
+
+test fn witness_the_tailnet_policy_auto_approves_the_router_subnet_for_its_tag() -> Bool {
+  let policy = expected_tailscale_acl_json()
+  contains(policy, "\"autoApprovers\": {\"routes\": {\"192.168.88.0/24\": [\"tag:site-router\"]}}")
+    && contains(policy, "\"tag:site-router\": [\"autogroup:admin\"]")
 }

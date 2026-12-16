@@ -229,7 +229,7 @@ test fn the_observe_secret_role_has_one_spelling_across_both_models() -> Bool {
   (iam_bootstrap_role_name(role: BootstrapObserveSecret) as String) == secret_custody_observer_role
 }
 
-test fn the_operator_credential_only_secrets_are_exactly_the_router_password() -> Bool {
+test fn the_operator_credential_only_secrets_are_exactly_the_router_credentials() -> Bool {
   let only = filter(declared_secrets(), s => match secret_iam_owner(secret: s as NonEmptyStr) { Present { value: o } => match o { OperatorCredentialOnly { reason: _ } => true  BootstrapRostered => false  CeremonyTrustRoot { reason: _ } => false }  Absent => false })
-  count(only) == 1 && any(only, s => s == "router-01-admin-password")
+  count(only) == 2 && any(only, s => s == "router-01-admin-password") && any(only, s => s == "router-01-tailscale-auth-key")
 }
