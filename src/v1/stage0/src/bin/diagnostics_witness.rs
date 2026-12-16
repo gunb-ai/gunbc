@@ -11,8 +11,12 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use v1_compiler::cli_run::workspace_root;
+use v1_compiler::gunbc_namespace_cut_reference_derived_candidate::{
+    ReferenceDerivedCandidateDisposition, ReferenceDerivedCandidateRow,
+};
 use v1_compiler::v1_compiler_artifact::RenderTarget;
 use v1_compiler::v1_compiler_compile::{compile_sources, PipelineResult, SourceFile};
+use v1_compiler::v1_compiler_emit_rust::reference_derived_row_diagnostics;
 use v1_compiler::v1_std_core::{
     build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
     CompilerDiagnostic, ErrorNode,
@@ -522,6 +526,91 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
     }
 }
 
+/// AN UNSITED AMBIGUOUS LEAF IS A WALK DEFECT, NOT AN AMBIGUITY IN THE PROGRAM
+/// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
+///
+/// The site a refusal is sited at is carried BY THE ROW the walk produces
+/// (`ReferenceDerivedCandidateRow::occurrence`), so the row is where the invariant lives: a
+/// `CandidateLeafAmbiguous` row with no occurrence cannot have come from an authored reference,
+/// only from a walk that dropped the node it was holding. Such a row must be refused as an
+/// internal compiler error -- the author did not write an ambiguity, the compiler lost a witness --
+/// and must not be laundered into an `AmbiguousReference` at whatever span happens to be at hand.
+/// Both halves are asserted from ONE row shape and ONE disposition, so the branch is shown to be
+/// driven by the occurrence and by nothing else. The authored-token side end to end is covered by
+/// `ambiguous_reference_refusal_is_sited_at_the_occurrence`.
+fn unsited_ambiguous_leaf_is_refused_as_a_walk_defect() {
+    let module_span = Rc::new(SourceSpan {
+        file: "fixture/consumer.dag".to_string(),
+        start: 0,
+        end: 12,
+    });
+    let occurrence = Rc::new(SourceSpan {
+        file: "fixture/consumer.dag".to_string(),
+        start: 137,
+        end: 145,
+    });
+    let row = |at: Option<Rc<SourceSpan>>| {
+        Rc::new(ReferenceDerivedCandidateRow {
+            module_name: "test.fixture.consumer".to_string(),
+            name: "BitWidth".to_string(),
+            disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous),
+            occurrence: at,
+        })
+    };
+    let empty_registry = Rc::new(HashMap::new());
+
+    let sited = reference_derived_row_diagnostics(
+        Rc::new(im::vector![row(Some(occurrence.clone()))]),
+        empty_registry.clone(),
+        module_span.clone(),
+    );
+    let sited: Vec<_> = sited.iter().cloned().collect();
+    assert_eq!(
+        sited.len(),
+        1,
+        "a sited ambiguous leaf must produce exactly one diagnostic"
+    );
+    match &*sited[0].diagnostic {
+        CompilerDiagnostic::AmbiguousReference { name, span, .. } => {
+            assert_eq!(name, "BitWidth", "the sited refusal must name the spelling");
+            assert_eq!(
+                (span.file.as_str(), span.start, span.end),
+                (occurrence.file.as_str(), occurrence.start, occurrence.end),
+                "the sited refusal must be sited at the row's occurrence, not at the module head"
+            );
+        }
+        other => panic!("expected AmbiguousReference for a sited ambiguous leaf, got: {other:?}"),
+    }
+
+    let unsited = reference_derived_row_diagnostics(
+        Rc::new(im::vector![row(None)]),
+        empty_registry,
+        module_span.clone(),
+    );
+    let unsited: Vec<_> = unsited.iter().cloned().collect();
+    assert_eq!(
+        unsited.len(),
+        1,
+        "an unsited ambiguous leaf must still be refused, not silently dropped"
+    );
+    let message = diagnostic_to_message(unsited[0].diagnostic.clone());
+    assert!(
+        matches!(
+            &*unsited[0].diagnostic,
+            CompilerDiagnostic::InternalError { .. }
+        ),
+        "an unsited ambiguous leaf must be refused as an internal compiler error, got: {message}"
+    );
+    assert!(
+        message.contains("carries no authored occurrence"),
+        "the refusal must name the invariant it enforces, got: {message}"
+    );
+    assert!(
+        !message.contains("ambiguous reference"),
+        "an unsited row must not be reported to the author as an ambiguity they wrote, got: {message}"
+    );
+}
+
 fn suite_cases(suite: &str) -> Result<Vec<WitnessCase>, String> {
     match suite {
         SUITE_IMPORT_RESOLUTION => Ok(vec![
@@ -532,6 +621,10 @@ fn suite_cases(suite: &str) -> Result<Vec<WitnessCase>, String> {
             (
                 "ambiguous_reference_refusal_is_sited_at_the_occurrence",
                 ambiguous_reference_refusal_is_sited_at_the_occurrence,
+            ),
+            (
+                "unsited_ambiguous_leaf_is_refused_as_a_walk_defect",
+                unsited_ambiguous_leaf_is_refused_as_a_walk_defect,
             ),
         ]),
         SUITE_REEXPORT_SURFACE => Ok(vec![(
