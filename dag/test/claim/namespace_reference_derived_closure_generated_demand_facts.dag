@@ -1,0 +1,47 @@
+module test.claim.namespace_reference_derived_closure_generated_demand_facts
+
+
+data facts_subject_path: String = "dag/test/fixture/reference_derived_demand_entry.dag"
+data facts_self_path: String = "dag/test/claim/namespace_reference_derived_closure_generated_demand_facts.dag"
+data facts_unseen_path: String = "dag/test/fixture/argv_executable_position_probe.dag"
+data facts_owner_module: String = "std.coercion"
+
+fn facts_head(row: List<String>) -> String {
+  match std.algebra.list_at_optional(xs: row, index: 0) {
+    v2.std.optional.Present { value: v } => v
+    v2.std.optional.Absent => ""
+  }
+}
+
+fn facts_size(xs: List<String>) -> Int {
+  std.algebra.length(xs: xs)
+}
+
+fn facts_contains(xs: List<String>, item: String) -> Bool {
+  std.algebra.count_equal(xs: xs, item: item, eq: v2.std.text.string_eq) > 0
+}
+
+test fn crossing_module_yields_exactly_the_conversion_route_row() -> Bool {
+  match v2.lens.module_graph.keyed_provider_demand_fact_row(path: facts_subject_path) {
+    v2.std.optional.Present { value: row } =>
+      facts_head(row: row) == facts_subject_path
+        && facts_size(xs: row) == 2
+        && facts_contains(xs: row, item: facts_owner_module)
+    _ => false
+  }
+}
+
+test fn no_crossing_module_yields_synthesized_empty() -> Bool {
+  match v2.lens.module_graph.keyed_provider_demand_fact_row(path: facts_self_path) {
+    v2.std.optional.Present { value: row } =>
+      facts_head(row: row) == facts_self_path && facts_size(xs: row) == 1
+    _ => false
+  }
+}
+
+test fn never_typechecked_module_yields_no_row() -> Bool {
+  match v2.lens.module_graph.keyed_provider_demand_fact_row(path: facts_unseen_path) {
+    v2.std.optional.Absent => true
+    _ => false
+  }
+}
