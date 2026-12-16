@@ -1,0 +1,303 @@
+module test.claim.one_standard_library_witness
+
+import std.types { Bool, List, NonEmptyStr, String }
+import std.algebra { Cons, Empty, fold, for_all, is_empty, list_snoc_item }
+import std.optional { Absent, Optional, Present }
+import std.decl_ref { DeclarationRef, decl_ref }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.kernel_spelling { KernelDeclarationHomeAmbiguous, KernelDeclarationHomeDeclared, KernelDeclarationHomeUnlisted, kernel_declaration_home, kernel_spelling_int }
+import std.target_representation { checkpoint_row_migration_for, MigratedToExactBinding, ProvenUniqueKernelBinding, StillBareNameDebt }
+import gunbc.rust_source_type_bindings { checkpoint_row_migration_rows }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.extdeps.languages.dag { dag_int_algebra_inhabitance }
+import v2.std.diagnostic { Locus, node_locus }
+import v2.std.node { DeclarationReferenceKind, Node, node_same_occurrence, symbol_lexeme }
+import v2.std.qualified_name { qualified_name_from_dotted_string, resolved_reference_path_optional }
+import test.fixture.one_standard_library.rival_int_add { RivalPair, rival_pair_total }
+import test.fixture.osl_qualified_int_probe { OslPair, osl_bare_int_identity, osl_group, osl_is_zero, osl_pair_total, osl_sum_members, osl_uint_width_as_int }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data retained_integer_home: String = "std.integer"
+
+data collapsed_integer_home: String = "v2.std.integer"
+
+data planted_second_int_home: String = "test.fixture.one_standard_library.planted_second_int"
+
+data int_spelling: String = "Int"
+
+data retained_int_home_declaration: DeclarationRef = decl_ref(module_path: "std.integer", decl_name: "Int")
+
+data retained_integer_carrier_names: List<String> = ["Int", "int_add", "int_ordered_ring"]
+
+data int_checkpoint_dag_name: NonEmptyStr = "Int" as NonEmptyStr
+
+data retained_ordered_ring_dotted: String = "std.integer.int_ordered_ring"
+
+type OslHomeEvidence
+  = OslHomeUnread { home: String, cause: String }
+  | OslNoDeclaration { home: String }
+  | OslOneDeclaration { home: String, file: String, declaration: Node }
+  | OslSecondDeclarationInTree { home: String, file: String, site: Locus, second: Node }
+
+type OslHomePair {
+  home: String,
+  declaration: Node
+}
+
+type OslSurvey {
+  unread_home: Optional<String>,
+  declared: List<OslHomePair>
+}
+
+type OslConceptVerdict
+  = OslConceptHomeUnread { home: String }
+  | OslConceptHasNoHome
+  | OslConceptHasOneHome { home: String, declaration: Node }
+  | OslConceptHasSecondHome { homes: List<String>, site: Locus, second: Node }
+
+fn osl_declarations_named(bindings: List<ModuleRootBinding>, wanted: String) -> List<Node> {
+  fold(bindings, init: [], f: fn(acc, binding) {
+    if symbol_lexeme(sym: binding.name) == wanted && declaration_names_value(declaration: binding.declaration) {
+      Cons { head: binding.declaration, tail: acc }
+    } else {
+      acc
+    }
+  })
+}
+
+fn osl_home_evidence(home: String, name: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> OslHomeEvidence {
+  match home_module_read(home: home, prepared: prepared, lex: lex) {
+    HomeModuleUnread { home: h, file: _, cause: c } => OslHomeUnread { home: h, cause: c }
+    HomeModuleParsed { home: h, file: f, root: _, imported: _, bindings: bindings } =>
+      match osl_declarations_named(bindings: bindings, wanted: name) {
+        Empty => OslNoDeclaration { home: h }
+        Cons { head: first, tail: Cons { head: second, tail: _ } } =>
+          OslSecondDeclarationInTree { home: h, file: f, site: node_locus(node: second), second: second }
+        Cons { head: only, tail: _ } => OslOneDeclaration { home: h, file: f, declaration: only }
+      }
+  }
+}
+
+fn osl_survey(homes: List<String>, name: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> OslSurvey {
+  fold(homes, init: OslSurvey { unread_home: Absent, declared: [] }, f: fn(acc, home) {
+    match osl_home_evidence(home: home, name: name, prepared: prepared, lex: lex) {
+      OslOneDeclaration { home: h, file: _, declaration: d } =>
+        OslSurvey {
+          unread_home: acc.unread_home,
+          declared: list_snoc_item(xs: acc.declared, item: OslHomePair { home: h, declaration: d })
+        }
+      OslHomeUnread { home: h, cause: _ } =>
+        match acc.unread_home {
+          Present { value: _ } => acc
+          Absent => OslSurvey { unread_home: Present { value: h }, declared: acc.declared }
+        }
+      _ => acc
+    }
+  })
+}
+
+fn osl_concept_verdict(homes: List<String>, name: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> OslConceptVerdict {
+  match osl_survey(homes: homes, name: name, prepared: prepared, lex: lex) {
+    OslSurvey { unread_home: Present { value: unread }, declared: _ } => OslConceptHomeUnread { home: unread }
+    OslSurvey { unread_home: Absent, declared: Cons { head: _, tail: Cons { head: second, tail: _ } } } =>
+      OslConceptHasSecondHome {
+        homes: homes,
+        site: node_locus(node: second.declaration),
+        second: second.declaration
+      }
+    OslSurvey { unread_home: Absent, declared: Cons { head: only, tail: _ } } =>
+      OslConceptHasOneHome { home: only.home, declaration: only.declaration }
+    OslSurvey { unread_home: Absent, declared: _ } => OslConceptHasNoHome
+  }
+}
+
+fn osl_contains_name(names: List<String>, wanted: String) -> Bool {
+  fold(names, init: false, f: fn(acc, name) { acc || name == wanted })
+}
+
+fn osl_declaration_names(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<String> {
+  match home_module_read(home: home, prepared: prepared, lex: lex) {
+    HomeModuleUnread { home: _, file: _, cause: _ } => []
+    HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bindings } =>
+      fold(bindings, init: [], f: fn(acc, binding) {
+        if declaration_names_value(declaration: binding.declaration) {
+          Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
+        } else {
+          acc
+        }
+      })
+  }
+}
+
+test fn the_int_kernel_spelling_declares_one_home_at_the_retained_integer_home_holds() -> Bool {
+  match kernel_declaration_home(kernel: kernel_spelling_int) {
+    KernelDeclarationHomeDeclared { spelling: s, declaration: d } =>
+      s == int_spelling
+        && (d.module_path as String) == (retained_int_home_declaration.module_path as String)
+        && (d.decl_name as String) == (retained_int_home_declaration.decl_name as String)
+    KernelDeclarationHomeUnlisted { spelling: _ } => false
+    KernelDeclarationHomeAmbiguous { spelling: _, candidate_count: _ } => false
+  }
+}
+
+test fn the_collapsed_integer_home_declares_no_integer_concept_the_retained_home_declares_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  let retained_names = osl_declaration_names(home: retained_integer_home, prepared: prepared, lex: lex)
+  let collapsed_names = osl_declaration_names(home: collapsed_integer_home, prepared: prepared, lex: lex)
+  for_all(xs: retained_integer_carrier_names, predicate: fn(name) { osl_contains_name(names: retained_names, wanted: name) })
+    && !is_empty(xs: collapsed_names)
+    && for_all(xs: collapsed_names, predicate: fn(name) { !osl_contains_name(names: retained_names, wanted: name) })
+}
+
+test fn a_planted_second_int_declaration_is_refused_at_its_own_declaration_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  let retained_alone = osl_concept_verdict(homes: [retained_integer_home], name: int_spelling, prepared: prepared, lex: lex)
+  let planted_with_retained = osl_concept_verdict(
+    homes: [retained_integer_home, planted_second_int_home],
+    name: int_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  match retained_alone {
+    OslConceptHasOneHome { home: h, declaration: only } =>
+      h == retained_integer_home
+        && match planted_with_retained {
+          OslConceptHasSecondHome { homes: seen, site: _, second: s } =>
+            osl_contains_name(names: seen, wanted: planted_second_int_home)
+              && node_same_occurrence(a: s, b: only) == false
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn the_int_algebra_inhabitance_witness_names_the_retained_ordered_ring_holds() -> Bool {
+  match resolved_reference_path_optional(
+    node: dag_int_algebra_inhabitance().witness,
+    kind: DeclarationReferenceKind
+  ) {
+    Present { value: path } => path == qualified_name_from_dotted_string(dotted: retained_ordered_ring_dotted)
+    Absent => false
+  }
+}
+
+test fn the_int_checkpoint_row_carries_the_proven_unique_kernel_verdict_holds() -> Bool {
+  match checkpoint_row_migration_for(dag_name: int_checkpoint_dag_name, migrations: checkpoint_row_migration_rows()) {
+    Present { value: migration } =>
+      match migration.disposition {
+        ProvenUniqueKernelBinding { proof: _ } => true
+        StillBareNameDebt { reason: _, restoration_trigger: _ } => false
+        MigratedToExactBinding { bindings: _ } => false
+      }
+    Absent => false
+  }
+}
+
+test fn the_qualified_integer_spelling_binds_the_retained_integer_home_holds() -> Bool {
+  osl_pair_total(pair: OslPair { left: 2, right: 3 }) == 5
+    && osl_sum_members(values: [1, 2, 4]) == 7
+    && osl_is_zero(value: 0)
+    && !osl_is_zero(value: 1)
+    && osl_bare_int_identity(value: 3) == 3
+    && osl_uint_width_as_int(value: 4) == 4
+    && osl_group.op(6, 7) == 13
+}
+
+test fn a_rival_int_add_import_would_have_been_noticed_holds() -> Bool {
+  rival_pair_total(pair: RivalPair { left: 2, right: 3 }) != 5
+}
+
+data osl_byte_limb: Int = 256
+
+fn osl_limb_step_2() -> Int {
+  std.integer.int_mul(a: osl_byte_limb, b: osl_byte_limb)
+}
+
+fn osl_limb_step_4() -> Int {
+  std.integer.int_mul(a: osl_limb_step_2(), b: osl_limb_step_2())
+}
+
+fn osl_limb_step_6() -> Int {
+  std.integer.int_mul(a: osl_limb_step_4(), b: osl_limb_step_2())
+}
+
+fn osl_limb_step_7() -> Int {
+  std.integer.int_mul(a: osl_limb_step_6(), b: osl_byte_limb)
+}
+
+fn osl_digest_differs(left: Int, right: Int) -> Bool {
+  v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: left))
+    != v2.std.node.byte_offset_cache_key_fingerprint(key: v2.std.node.byte_offset_cache_key(i: right))
+}
+
+fn osl_answered_within_the_ceiling(i: Int) -> Bool {
+  match v2.std.node.byte_offset_cache_digest_authority(i: i) {
+    v2.std.node.ByteOffsetWithinCeiling { digest: _ } => true
+    _ => false
+  }
+}
+
+test fn the_integer_byte_offset_fold_discriminates_reachable_offsets_holds() -> Bool {
+  osl_digest_differs(left: osl_limb_step_2(), right: osl_limb_step_2() + 1)
+    && osl_digest_differs(left: osl_limb_step_4(), right: osl_limb_step_4() + 1)
+    && osl_digest_differs(left: osl_limb_step_6(), right: osl_limb_step_6() + 1)
+    && osl_digest_differs(left: osl_limb_step_7(), right: osl_limb_step_7() + 1)
+    && osl_digest_differs(left: osl_limb_step_7(), right: std.integer.int_mul(a: osl_limb_step_7(), b: 2))
+    && osl_digest_differs(left: osl_limb_step_7(), right: 0 - osl_limb_step_7())
+    && osl_digest_differs(left: osl_limb_step_2(), right: osl_limb_step_6())
+    && osl_digest_differs(
+      left: std.checked_arithmetic.int_inclusive_max(),
+      right: std.checked_arithmetic.int_inclusive_max() - 1
+    )
+}
+
+test fn the_integer_byte_offset_over_ceiling_branch_is_unreachable_within_the_carrier_holds() -> Bool {
+  let reachable = [
+    0,
+    1,
+    osl_byte_limb,
+    osl_limb_step_2(),
+    osl_limb_step_4(),
+    osl_limb_step_6(),
+    osl_limb_step_7(),
+    std.checked_arithmetic.int_inclusive_max(),
+    std.checked_arithmetic.int_inclusive_max() - 1,
+    0 - osl_limb_step_7()
+  ]
+  for_all(xs: reachable, predicate: fn(offset) { osl_answered_within_the_ceiling(i: offset) })
+    && match v2.std.node.byte_offset_cache_digest_nonneg_bounded_authority(i: osl_limb_step_4(), limbs_remaining: 2) {
+      v2.std.node.ByteOffsetOverCeiling { within_ceiling_digest: _, quotient: quotient } =>
+        quotient == osl_limb_step_2()
+      _ => false
+    }
+}
+
+test fn the_integer_multiplication_beyond_the_carrier_refuses_with_the_named_overflow_holds() -> Bool {
+  match std.checked_arithmetic.checked_int_multiply(a: osl_limb_step_7(), b: osl_byte_limb) {
+    std.checked_arithmetic.CheckedIntOverflow { cause: cause } =>
+      match cause.operation {
+        std.checked_arithmetic.IntegerMultiply =>
+          match cause.operands {
+            std.checked_arithmetic.BinaryOperands { lhs: lhs, rhs: rhs } =>
+              lhs == osl_limb_step_7() && rhs == osl_byte_limb
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_integer_multiplication_inside_the_carrier_is_ready_with_the_exact_product_holds() -> Bool {
+  match std.checked_arithmetic.checked_int_multiply(a: osl_limb_step_6(), b: osl_byte_limb) {
+    std.checked_arithmetic.CheckedIntReady { value: value } => value == osl_limb_step_7()
+    _ => false
+  }
+}
