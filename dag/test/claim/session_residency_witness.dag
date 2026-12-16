@@ -2,7 +2,7 @@ module test.claim.session_residency_witness
 
 import std.types { String, List }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_mtcollins1 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_srv15, operator_host_mtcollins1 }
 import gunbc.session_residency {
   SessionResidency,
   HostsInteractiveSessions,
@@ -18,6 +18,7 @@ import gunbc.session_residency {
   host_session_evidence,
   host_absence_is_operator_declared,
   operator_declared_absent_host_count,
+  session_residency_evidence_hosts,
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
@@ -70,6 +71,7 @@ test fn managed_host_absence_is_declared_not_observed() -> Bool {
     && host_absence_is_operator_declared(host: operator_host_srv4)
     && host_absence_is_operator_declared(host: operator_host_mtcollins1)
     && !host_absence_is_operator_declared(host: operator_host_srv14)
+    && !host_absence_is_operator_declared(host: operator_host_srv15)
     && !host_absence_is_operator_declared(host: operator_host_srv1)
     && !host_absence_is_operator_declared(host: operator_host_srv2)
     && operator_declared_absent_host_count() == 3
@@ -81,4 +83,13 @@ test fn butch_hosts_sessions_by_the_sessions_only_ruling() -> Bool {
       SessionsOperatorDeclaredPresent { ruling: r } => (r.reference.decl_name as String) == "butch_is_sessions_only_and_leaves_the_remote_build_roster_operator_ruled_2026_12_16"
       _ => false
     })
+}
+
+test fn bobo_hosts_sessions_by_its_sessions_only_ruling() -> Bool {
+  host_carries_interactive_sessions(host: operator_host_srv15)
+    && (match host_session_evidence(host: operator_host_srv15) {
+      SessionsOperatorDeclaredPresent { ruling: r } => (r.reference.decl_name as String) == "bobo_is_sessions_only_beside_butch_operator_ruled_2026_12_16"
+      _ => false
+    })
+    && any(session_residency_evidence_hosts(), h => (h as String) == (operator_host_srv15 as String))
 }

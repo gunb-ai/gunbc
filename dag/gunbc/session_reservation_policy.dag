@@ -5,7 +5,7 @@ import std.measure { ByteSize, byte_size, byte_size_count }
 import gunbc.fleet.fleet_intent_network {
   HostIdentity,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv14, operator_host_srv15 }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
 import gunbc.session_residency {
   SessionResidencyEvidence,
@@ -66,6 +66,8 @@ fn session_slice_memory_high_for(host: HostIdentity) -> ByteSize? {
     Present { value: srv2_session_slice_memory_high }
   } else if (host as String) == (operator_host_srv14 as String) {
     Present { value: srv14_session_slice_memory_high }
+  } else if (host as String) == (operator_host_srv15 as String) {
+    Present { value: srv15_session_slice_memory_high }
   } else {
     none
   }
@@ -116,6 +118,25 @@ data srv14_session_slice_memory_max: ByteSize = byte_size(244813135872)
 
 data srv14_session_slice_memory_high: ByteSize = byte_size(213674622976)
 
+data srv15_session_aggregate_read_2026_12_16: SessionDemandReceiptCitation = SessionDemandReceiptCitation {
+  observation_id: "local-cgroup-read-srv15-2026-12-16",
+  origin: OperatorCgroupRead { session: "bobo-sessions design (read-only probe of srv15)" },
+  collector_schema: "session-demand-cgroup-join-v1",
+  host: "srv15",
+  observed_at: "2026-12-16T15:16:23Z",
+  parent_cgroup: "/sys/fs/cgroup/sessions.slice",
+  metric: "cgroup presence (absent: no session container has run on this host)",
+}
+
+data srv15_session_aggregate_snapshot: SessionAggregateEvidence = SessionAggregateSnapshotObserved {
+  current: byte_size(0),
+  citation: srv15_session_aggregate_read_2026_12_16,
+}
+
+data srv15_session_slice_memory_max: ByteSize = byte_size(244813135872)
+
+data srv15_session_slice_memory_high: ByteSize = byte_size(213674622976)
+
 data srv2_session_slice_memory_max: ByteSize = byte_size(56908316672)
 
 data srv2_session_slice_memory_high: ByteSize = byte_size(49392123904)
@@ -158,6 +179,12 @@ fn authored_session_reservation_sizing(host: HostIdentity) -> HostSessionReserva
       bytes: srv14_session_slice_memory_max,
       evidence_floor: srv14_session_aggregate_snapshot,
       operator_reason: "operator ruling 2026-12-16 (gunbc.design_ruling butch_sessions_split_is_hard_ceilings_with_no_compile_pool_operator_ruled_2026_12_16): butch (srv14) is sessions-only with no compile pool, and sessions.slice takes 228 GiB / MemoryHigh 199 GiB (112/128 of the Max, rounded down), the largest whole GiB at which the host partition conserves on both memory and CPU (229 GiB and above take a 73-thread share, 81 threads with the reserve, on 80); a partition choice by rule, not a demand reading. The evidence floor is the 2026-12-16 read showing no sessions.slice at all, so the covering check holds trivially; it is superseded by the first memory.peak read after sessions are placed on butch",
+    }
+  } else if (host as String) == (operator_host_srv15 as String) {
+    ReservationAllowance {
+      bytes: srv15_session_slice_memory_max,
+      evidence_floor: srv15_session_aggregate_snapshot,
+      operator_reason: "operator ruling 2026-12-16 (gunbc.design_ruling bobo_is_sessions_only_beside_butch_operator_ruled_2026_12_16): bobo (srv15) is sessions-only beside butch under butch's rule, and sessions.slice takes 228 GiB / MemoryHigh 199 GiB (112/128 of the Max, rounded down), the largest whole GiB at which the host partition conserves on both memory and CPU on bobo's own 2026-12-16T15:16Z read (229 GiB and above take a 73-thread share, 81 threads with the reserve, on 80); a partition choice by rule, not a demand reading. The evidence floor is that read showing no sessions.slice cgroup at all, so the covering check holds trivially; it is superseded by the first memory.peak read after sessions are placed on bobo",
     }
   } else {
     ReservationSizingAbsent

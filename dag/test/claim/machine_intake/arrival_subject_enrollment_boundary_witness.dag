@@ -8,7 +8,7 @@ import gunbc.auth.standing_operator_grant {
   StandingOperatorGrant, StandingGrantHost, StandingGrantEffect, StandingDestructiveAuthorization, InterlockPending,
   StandingArrivalArchive, StandingArrivalFirmwareQualification,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv15 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv15, operator_host_mtjade1 }
 import gunbc.fleet.fleet_enrollment {
   fleet_enrollments, apply_mode_for_host, reach_policy_for_host, host_run_scoped_federation,
 }
@@ -18,30 +18,34 @@ import gunbc.machine_intake.arrival_subject {
   ArrivalSubjectIsManagedHostExecutorConfusion, ArrivalSubjectOutsideGrant, admit_arrival_subject_in,
 }
 
-fn bobo_fixture_grant(effects: List<StandingGrantEffect>) -> StandingOperatorGrant {
+fn arrival_fixture_grant(host: HostIdentity, effects: List<StandingGrantEffect>) -> StandingOperatorGrant {
   StandingOperatorGrant {
     identity: "arrival-boundary-fixture-grant" as NonEmptyStr,
     principal: "operator" as NonEmptyStr,
     ruled_at: "2026-11-11T00:00:00Z",
     ruling: StandingDestructiveAuthorization {
-      ruling_text: "fixture ruling: live arrival operations on srv15 (bobo), for the enrollment-boundary claim only" as NonEmptyStr,
-      effect_subject: "fixture arrival unit srv15 (bobo)" as NonEmptyStr,
+      ruling_text: join(["fixture ruling: live arrival operations on ", host as String, ", for the enrollment-boundary claim only"], "") as NonEmptyStr,
+      effect_subject: join(["fixture arrival unit ", host as String], "") as NonEmptyStr,
       interlock: InterlockPending { obligation: "fixture" as NonEmptyStr },
     },
-    scope: StandingGrantHost { host: operator_host_srv15 },
+    scope: StandingGrantHost { host: host },
     effects: effects,
   }
 }
 
-fn bobo_row(effects: List<StandingGrantEffect>) -> ArrivalConvergePopulationRow {
+fn arrival_row(host: HostIdentity, effects: List<StandingGrantEffect>) -> ArrivalConvergePopulationRow {
   ArrivalConvergePopulationRow {
-    host: operator_host_srv15,
-    producer: decl_ref(module_path: "test.claim.machine_intake.arrival_subject_enrollment_boundary_witness", decl_name: "bobo_fixture_producer"),
-    grant: bobo_fixture_grant(effects: effects),
+    host: host,
+    producer: decl_ref(module_path: "test.claim.machine_intake.arrival_subject_enrollment_boundary_witness", decl_name: "arrival_fixture_producer"),
+    grant: arrival_fixture_grant(host: host, effects: effects),
   }
 }
 
-fn bobo_fixture_producer() -> Bool {
+fn bobo_row(effects: List<StandingGrantEffect>) -> ArrivalConvergePopulationRow {
+  arrival_row(host: operator_host_srv15, effects: effects)
+}
+
+fn arrival_fixture_producer() -> Bool {
   true
 }
 
@@ -69,12 +73,16 @@ test fn bobo_without_its_own_door_effects_is_outside_the_grant() -> Bool {
   }
 }
 
+fn is_eric(h: HostIdentity) -> Bool {
+  host_identity_eq(a: h, b: operator_host_mtjade1)
+}
+
 test fn an_admitted_arrival_machine_gains_no_runner_and_no_managed_host_enrollment() -> Bool {
   let managed = map(managed_hosts(), m => m.host)
   let enrolled = map(fleet_enrollments, e => e.host)
-  match admit_arrival_subject_in(population: [bobo_row(effects: door_effects())], managed: managed, wire: operator_host_srv15 as String) {
+  match admit_arrival_subject_in(population: [arrival_row(host: operator_host_mtjade1, effects: door_effects())], managed: managed, wire: operator_host_mtjade1 as String) {
     ArrivalSubjectInPopulation { subject: _ } =>
-      !(any(managed, h => is_bobo(h: h))) && !(any(enrolled, h => is_bobo(h: h)))
+      !(any(managed, h => is_eric(h: h))) && !(any(enrolled, h => is_eric(h: h)))
     _ => false
   }
 }
@@ -90,12 +98,12 @@ test fn a_managed_bobo_is_confusion_not_an_arrival() -> Bool {
   }
 }
 
-test fn bobo_carries_no_enrollment_policy_to_inherit() -> Bool {
-  match apply_mode_for_host(host: operator_host_srv15) {
+test fn an_arrival_machine_carries_no_enrollment_policy_to_inherit() -> Bool {
+  match apply_mode_for_host(host: operator_host_mtjade1) {
     Present { value: _ } => false
-    Absent => match reach_policy_for_host(host: operator_host_srv15) {
+    Absent => match reach_policy_for_host(host: operator_host_mtjade1) {
       Present { value: _ } => false
-      Absent => match host_run_scoped_federation(host: operator_host_srv15) {
+      Absent => match host_run_scoped_federation(host: operator_host_mtjade1) {
         Present { value: _ } => false
         Absent => true
       }

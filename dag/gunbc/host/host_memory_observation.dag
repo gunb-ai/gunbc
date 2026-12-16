@@ -11,7 +11,7 @@ import std.decl_ref { DeclarationRef, WholeDeclaration, declaration_ref_display_
 import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
 import std.optional { Present, Absent }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_mtcollins1, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_srv15, operator_host_mtcollins1, operator_host_e2d4b7 }
 import extdeps.filesystem.filesystem_io {
   Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused,
 }
@@ -98,6 +98,21 @@ fn host_overhead_upper_bound_excluding_serving(
 data gunbc_ci_srv14_host_fixed_overhead: HostFixedOverhead = HostFixedOverheadMeasured {
   bytes: host_overhead_upper_bound_excluding_serving(read: srv14_memavailable_quiescent_read, engines: srv14_strata_engine_residency_at_read),
   provenance: "butch (srv14): /proc/meminfo MemTotal 262937528 kB (269248028672 B) minus MemAvailable high-water 259550704 kB (265779920896 B) at the post-retirement quiescent read = 3468107776 bytes (~3.23 GiB: kernel, base services, host-side caches), read over SSH by fleet-converge host_memory_observe run 45321352046 (peer-executor host=srv1 subject_host=srv14, artifact host-memory-quiescent-observe-receipt 14888746623) on 2026-11-24T03:58:42Z, after the operator hand-retired butch's two Strata engines (gunbc.design_ruling::butch_serving_retirement_is_operator_handled_2026_11_21; boot states gunbc.serving.serving_reservation::srv14_serving_unit_boot_states). The engines are now ABSENT (srv14_strata_engine_residency_at_read is empty), so the whole non-reclaimable residency at this instant IS the base overhead and nothing is subtracted for serving; the reservation that once charged them is retired in the same change. This supersedes the 2026-11-11 B3b pre-retirement bound (4842987520 B), which had subtracted the two engine cgroups' anon+shmem at a moment when they still ran. DISSOLVES when butch arms its first CI work: an arm-time high-water (HostMemAvailableObservation shape) then supersedes this quiescent bound, per gunbc_ci_host_memavailable_observation_note.",
+}
+
+data srv15_memavailable_quiescent_read: HostMemAvailableQuiescentRead = HostMemAvailableQuiescentRead {
+  host: operator_host_srv15,
+  account: "ubuntu",
+  read_at: "2026-12-16T15:16:23Z (read-only probe of bobo over ssh as ubuntu, host key strict-checked against the ed25519 key gunbc.fleet.fleet_host_key_enrollment anchors for srv15; a fresh install with no session, runner, compile or serving work on it, so the whole non-reclaimable residency at this instant is the base overhead)",
+  host_total: kibibyte_to_byte_size(k: kibibyte(count: 262937712)),
+  mem_available: kibibyte_to_byte_size(k: kibibyte(count: 259938556)),
+}
+
+data srv15_serving_engine_residency_at_read: List<ServingEngineCgroupResidency> = []
+
+data gunbc_ci_srv15_host_fixed_overhead: HostFixedOverhead = HostFixedOverheadMeasured {
+  bytes: host_overhead_upper_bound_excluding_serving(read: srv15_memavailable_quiescent_read, engines: srv15_serving_engine_residency_at_read),
+  provenance: "bobo (srv15): /proc/meminfo MemTotal 262937712 kB (269248217088 B) minus MemAvailable 259938556 kB (266177081344 B) at the 2026-12-16T15:16:23Z read = 3071135744 bytes (~2.86 GiB: kernel, base services, host-side caches) on a fresh Ubuntu 24.04.3 install with no workload and no serving engine, so nothing is subtracted for serving. A second read at 15:20:33Z gave MemAvailable 259940952 kB, 2396 kB higher; the 15:16 read is kept because it is the larger overhead, the conservative end for a partition that spends the remainder. DISSOLVES when sessions are placed on bobo: a quiescent high-water read after placement then supersedes this fresh-host bound, per gunbc_ci_host_memavailable_observation_note.",
 }
 
 data gunbc_ci_legacy_host_fixed_overhead: HostFixedOverhead = HostFixedOverheadAllowance {
@@ -277,6 +292,7 @@ fn measured_fixed_overhead_rows() -> List<MeasuredFixedOverheadRow> {
     MeasuredFixedOverheadRow { host: operator_host_srv3, overhead: gunbc_ci_managed_host_fixed_overhead },
     MeasuredFixedOverheadRow { host: operator_host_srv4, overhead: gunbc_ci_managed_host_fixed_overhead },
     MeasuredFixedOverheadRow { host: operator_host_srv14, overhead: gunbc_ci_srv14_host_fixed_overhead },
+    MeasuredFixedOverheadRow { host: operator_host_srv15, overhead: gunbc_ci_srv15_host_fixed_overhead },
   ]
 }
 
@@ -345,6 +361,11 @@ data gunbc_ci_srv14_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
   provenance: "srv14/butch /proc/meminfo MemTotal = 262937528 kB, read over SSH by the B3b bring-up (tidy-swift-586) 2026-11-11T10:35Z and re-read stable in five same-instant samples at 10:42Z; against the 8 x 32 GiB population B1 recorded in machine_intake (operator_host_srv14 256 GiB nominal)",
 }
 
+data gunbc_ci_srv15_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
+  bytes: byte_size(269248217088),
+  provenance: "srv15/bobo /proc/meminfo MemTotal = 262937712 kB, read over ssh by the read-only probe of 2026-12-16T15:16:23Z and re-read identical at 15:20:33Z; against the 4 x 64 GiB Samsung M393A8G40D40-CRB population dmidecode -t memory reported at the 15:20Z read (DDR4_A1, B1, E1, F1; gunbc.fleet.fleet_intent srv15_memory_population, 256 GiB nominal)",
+}
+
 data gunbc_ci_ken_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
   bytes: byte_size(134878527488),
   provenance: "host-e2d4b7 (ken) /proc/meminfo MemTotal = 131717312 kB, read over read-only bootstrap ssh (ubuntu@192.168.1.236, its unreserved DHCP lease) 2026-11-18T21:21Z; this hand-installed unit has never given a DIMM census (gunbc.fleet.fleet_intent::supermicro_h11ssl_unit3_host carries an empty memory census), so this kernel figure is the box's only usable-RAM standing on record and is not cross-checked against a DIMM inventory that was never read. RE-READ AT THE SAME ADDRESS 2026-11-19T22:18:37Z, /proc/meminfo MemTotal = 131717312 kB again, byte-identical: taken after the operator's serving trim (gunbc.design_ruling::ken_strata_memory_trim_buys_two_build_seats_2026_11_19), and MemTotal is the kernel's figure after its own reservations, so it does not move with load -- this fresh read CONFIRMS the priced envelope rather than replacing it. A quiescent MemAvailable, which does move with load, has still never been read on this unit.",
@@ -362,6 +383,7 @@ fn measured_usable_ram_rows() -> List<MeasuredUsableRamRow> {
     MeasuredUsableRamRow { host: operator_host_srv3, usable_ram: gunbc_ci_srv3_memtotal_measured },
     MeasuredUsableRamRow { host: operator_host_srv4, usable_ram: gunbc_ci_srv4_memtotal_measured },
     MeasuredUsableRamRow { host: operator_host_srv14, usable_ram: gunbc_ci_srv14_memtotal_measured },
+    MeasuredUsableRamRow { host: operator_host_srv15, usable_ram: gunbc_ci_srv15_memtotal_measured },
     MeasuredUsableRamRow { host: operator_host_e2d4b7, usable_ram: gunbc_ci_ken_memtotal_measured },
   ]
 }

@@ -14,6 +14,7 @@ import gunbc.fleet.fleet_intent {
   srv2_host,
   srv3_host,
   srv4_host,
+  srv15_host,
   fleet_host_memory_nominal_vs_usable_note,
   supermicro_h11ssl_unit3_host,
 }
@@ -186,6 +187,18 @@ data srv14_offer: ComputeOffer = ComputeOffer {
   cost_quote: none,
 }
 
+data srv15_offer: ComputeOffer = ComputeOffer {
+  provider: "gunbc-operator-srv15",
+  supply: ComputeSupplyFacts {
+    physical: srv15_host,
+    execution: fleet_intent_execution_surface(),
+    cost: Present { value: operator_owned_cost() },
+    observed_performance: [],
+  },
+  available_window: AvailabilityWindow { open: "always-open", close: none },
+  cost_quote: none,
+}
+
 data supermicro_h11ssl_unit3_offer: ComputeOffer = ComputeOffer {
   provider: "gunbc-operator-host-e2d4b7",
   supply: ComputeSupplyFacts {
@@ -198,7 +211,7 @@ data supermicro_h11ssl_unit3_offer: ComputeOffer = ComputeOffer {
   cost_quote: none,
 }
 
-data fleet_owned_compute_offer_catalog: List<ComputeOffer> = [srv1_offer, srv2_offer, srv3_offer, srv4_offer, mtcollins1_offer, srv14_offer, supermicro_h11ssl_unit3_offer]
+data fleet_owned_compute_offer_catalog: List<ComputeOffer> = [srv1_offer, srv2_offer, srv3_offer, srv4_offer, mtcollins1_offer, srv14_offer, srv15_offer, supermicro_h11ssl_unit3_offer]
 
 data fleet_intent_offers: List<ComputeOffer> = filter(
   fleet_owned_compute_offer_catalog,

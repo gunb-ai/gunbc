@@ -4,7 +4,7 @@ import std.types { Bool, String, List, NonEmptyStr, Int }
 import std.algebra { non_empty_append, non_empty_singleton, non_empty_to_list }
 import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv14, operator_host_srv15 }
 import gunbc.host.host_converge {
   SliceControlCaps,
   SliceControlNotOwed, SliceControlDerived, SliceControlRefused,
@@ -269,4 +269,39 @@ test fn butch_sessions_cpu_quota_is_7200_percent() -> Bool {
     SessionsSliceCpuQuotaDerived { threads: t } => hardware_thread_count_value(t: t) == 72
     SessionsSliceCpuQuotaRefused { cause: _ } => false
   }
+}
+
+fn bobo_share_at(pool: Int) -> Int {
+  match sessions_cpu_share(threads: hardware_thread_count(count: 80), reserve: hardware_thread_count(count: 8), host_ram: byte_size(269248217088), session_pool: byte_size(pool)) {
+    SessionsCpuShareDerived { threads: t } => hardware_thread_count_value(t: t)
+    SessionsCpuShareRefused { reason: _ } => 0 - 1
+  }
+}
+
+test fn bobos_228_gib_is_the_largest_split_that_conserves_its_cpu() -> Bool {
+  bobo_share_at(pool: 244813135872) == 72
+    && bobo_share_at(pool: 245886877696) == 0 - 1
+}
+
+fn is_bobo_sessions_slice(u: SliceControlUnit) -> Bool {
+  match u {
+    SessionsSliceControl { caps: c, cpu_quota: t } =>
+      (c.unit as String) == "sessions.slice"
+        && byte_size_count(b: c.memory_max) == 244813135872
+        && byte_size_count(b: c.memory_high) == 213674622976
+        && hardware_thread_count_value(t: t) == 72
+    UncappedSliceControl { caps: _ } => false
+  }
+}
+
+test fn bobo_sessions_slice_plan_derives_228_gib_199_gib_and_7200_percent() -> Bool {
+  (match sessions_slice_cpu_quota_for(host: operator_host_srv15) {
+    SessionsSliceCpuQuotaDerived { threads: t } => hardware_thread_count_value(t: t) == 72
+    SessionsSliceCpuQuotaRefused { cause: _ } => false
+  })
+    && (match slice_control_plan_for(host: operator_host_srv15) {
+      SliceControlPlanDerived { units: us } => count(filter(non_empty_to_list(xs: us), u => is_bobo_sessions_slice(u: u))) == 1
+      SliceControlPlanNotOwed => false
+      SliceControlPlanRefused { cause: _ } => false
+    })
 }
