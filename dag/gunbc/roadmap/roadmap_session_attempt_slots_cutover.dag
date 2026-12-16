@@ -19,7 +19,8 @@ import gunbc.durable_cas_file_store {
 import gunbc.compute.attempt_lifecycle {
   AttemptSlotKeysAbsent, attempt_slot_keys, AttemptSlotKeysListed, AttemptSlotKeysRefused,
   attempt_slot_read, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable,
-  attempt_record_state, AttemptState,
+  AttemptSlotLegacyReading, LegacySlotAbsent, LegacySlotHeld, LegacySlotNotLegacy, legacy_attempt_record_at, attempt_legacy_carry_identity, attempt_legacy_reference,
+  attempt_record_state, AttemptCarryIdentity, attempt_record_carry_identity, attempt_carry_identities_match, attempt_carry_identity_text, AttemptState,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id }
 import gunbc.roadmap.roadmap_session_attempt_slots_root {
@@ -381,49 +382,78 @@ fn attempt_slots_carry(target: SessionAttemptSlotsStore, moved: ReplacedAttemptS
 
 fn attempt_slots_carry_one(source: SlotStore, target: SlotStore, reference: NonEmptyStr) -> AttemptSlotsCarryOutcome {
   match attempt_slot_read(store: source, reference: reference) {
-    AttemptSlotUnreadable { detail: d } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the old slot is not a readable attempt record: ", d], "") }
+    AttemptSlotUnreadable { detail: d } =>
+      match legacy_attempt_record_at(store: source, reference: reference) {
+        LegacySlotHeld { legacy: legacy, generation: source_generation } =>
+          attempt_slots_carry_target_and_commit(source: source, target: target, reference: reference, source_identity: attempt_legacy_carry_identity(r: legacy), source_generation: source_generation)
+        LegacySlotAbsent => AttemptSlotsCarryRefused { reference: reference, detail: "the old store listed the reference but its slot could not be read" }
+        LegacySlotNotLegacy { detail: _ } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the old slot is not a readable attempt record: ", d], "") }
+      }
     AttemptSlotAbsent => AttemptSlotsCarryRefused { reference: reference, detail: "the old store listed the reference but its slot could not be read" }
     AttemptSlotHeld { record: source_record, generation: source_generation } =>
-      match attempt_slot_read(store: target, reference: reference) {
-        AttemptSlotHeld { record: target_record, generation: _ } =>
-          if target_record.identity == source_record.identity {
-            AttemptSlotsCarryAlreadyCarried { reference: reference }
-          } else {
-            AttemptSlotsCarryRefused {
-              reference: reference,
-              detail: join(["the current store holds a DIFFERENT attempt under this reference: it binds ", target_record.identity, " and the old root binds ", source_record.identity, "; one reference with two attempts is decided by the operator, not by a carry"], ""),
-            }
-          }
-        AttemptSlotUnreadable { detail: d } =>
-          AttemptSlotsCarryRefused { reference: reference, detail: join(["the current store holds bytes it cannot read under this reference; a carry does not overwrite an unreadable seat: ", d], "") }
-        AttemptSlotAbsent =>
-          match attempt_slot_payload_bytes(store: source, reference: reference) {
-            SlotPayloadUnreadable { detail: d } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the old slot decoded, but its bytes could not be read back: ", d], "") }
-            SlotPayloadAbsent => AttemptSlotsCarryRefused { reference: reference, detail: "the old slot decoded, but the store reports no bytes under it" }
-            SlotPayloadHeld { bytes: bytes } =>
-              match admit_cas_attempt_for_derived_payload(key: reference, expected: ExpectSlotAbsent, proposed: bytes as NonEmptyStr) {
-                DerivedPayloadKeyNotSlotAddressable { key: k } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the reference is not slot-addressable: ", k as String], "") }
-                DerivedPayloadAdmitted { verified: v } =>
-                  match slot_commit(store: target, publication: DefaultAccessCreateOnly, verified: v) {
-                    CasCommitted { committed: c } => AttemptSlotsCarried { reference: reference, source_generation: source_generation, target_generation: c.generation }
-                    CasPreconditionFailed { expected: _, observed: _ } =>
-                      match attempt_slot_read(store: target, reference: reference) {
-                        AttemptSlotHeld { record: raced, generation: _ } =>
-                          if raced.identity == source_record.identity {
-                            AttemptSlotsCarryAlreadyCarried { reference: reference }
-                          } else {
-                            AttemptSlotsCarryRefused { reference: reference, detail: "another attempt occupies this reference in the current store" }
-                          }
-                        AttemptSlotUnreadable { detail: d } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the write did not land, and the slot now under this reference cannot be read: ", d], "") }
-                        AttemptSlotAbsent => AttemptSlotsCarryRefused { reference: reference, detail: "the commit expected an absent slot and the store reports an absent slot; the write did not land" }
+      attempt_slots_carry_target_and_commit(source: source, target: target, reference: reference, source_identity: attempt_record_carry_identity(r: source_record), source_generation: source_generation)
+  }
+}
+
+type AttemptSlotsTargetIdentity
+  = TargetHeldIdentity { identity: AttemptCarryIdentity }
+  | TargetAbsent
+  | TargetUnreadable { detail: String }
+
+fn attempt_slots_target_identity(store: SlotStore, reference: NonEmptyStr) -> AttemptSlotsTargetIdentity {
+  match attempt_slot_read(store: store, reference: reference) {
+    AttemptSlotHeld { record: record, generation: _ } => TargetHeldIdentity { identity: attempt_record_carry_identity(r: record) }
+    AttemptSlotAbsent => TargetAbsent
+    AttemptSlotUnreadable { detail: current_detail } =>
+      match legacy_attempt_record_at(store: store, reference: reference) {
+        LegacySlotHeld { legacy: legacy, generation: _ } => TargetHeldIdentity { identity: attempt_legacy_carry_identity(r: legacy) }
+        LegacySlotAbsent => TargetUnreadable { detail: current_detail }
+        LegacySlotNotLegacy { detail: legacy_detail } => TargetUnreadable { detail: join([current_detail, "; and as legacy bytes: ", legacy_detail], "") }
+      }
+  }
+}
+
+fn attempt_slots_carry_target_and_commit(source: SlotStore, target: SlotStore, reference: NonEmptyStr, source_identity: AttemptCarryIdentity, source_generation: CasGeneration) -> AttemptSlotsCarryOutcome {
+  match attempt_slots_target_identity(store: target, reference: reference) {
+    TargetHeldIdentity { identity: target_identity } =>
+      if attempt_carry_identities_match(left: target_identity, right: source_identity) {
+        AttemptSlotsCarryAlreadyCarried { reference: reference }
+      } else {
+        AttemptSlotsCarryRefused {
+          reference: reference,
+          detail: join(["the current store holds a DIFFERENT attempt under this reference: it binds ", attempt_carry_identity_text(id: target_identity), " and the old root binds ", attempt_carry_identity_text(id: source_identity), "; one reference with two attempts is decided by the operator, not by a carry"], ""),
+        }
+      }
+    TargetUnreadable { detail: d } =>
+      AttemptSlotsCarryRefused { reference: reference, detail: join(["the current store holds bytes it cannot read under this reference; a carry does not overwrite an unreadable seat: ", d], "") }
+    TargetAbsent =>
+      match attempt_slot_payload_bytes(store: source, reference: reference) {
+        SlotPayloadUnreadable { detail: d } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the old slot decoded, but its bytes could not be read back: ", d], "") }
+        SlotPayloadAbsent => AttemptSlotsCarryRefused { reference: reference, detail: "the old slot decoded, but the store reports no bytes under it" }
+        SlotPayloadHeld { bytes: bytes } =>
+          match admit_cas_attempt_for_derived_payload(key: reference, expected: ExpectSlotAbsent, proposed: bytes as NonEmptyStr) {
+            DerivedPayloadKeyNotSlotAddressable { key: k } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the reference is not slot-addressable: ", k as String], "") }
+            DerivedPayloadAdmitted { verified: v } =>
+              match slot_commit(store: target, publication: DefaultAccessCreateOnly, verified: v) {
+                CasCommitted { committed: c } => AttemptSlotsCarried { reference: reference, source_generation: source_generation, target_generation: c.generation }
+                CasPreconditionFailed { expected: _, observed: _ } =>
+                  match attempt_slots_target_identity(store: target, reference: reference) {
+                    TargetHeldIdentity { identity: raced_identity } =>
+                      if attempt_carry_identities_match(left: raced_identity, right: source_identity) {
+                        AttemptSlotsCarryAlreadyCarried { reference: reference }
+                      } else {
+                        AttemptSlotsCarryRefused { reference: reference, detail: "another attempt occupies this reference in the current store" }
                       }
-                    CasStoreRefused { cause: c } => AttemptSlotsCarryRefused { reference: reference, detail: attempt_slots_carry_refused_detail(cause: c) }
+                    TargetUnreadable { detail: d } => AttemptSlotsCarryRefused { reference: reference, detail: join(["the write did not land, and the slot now under this reference cannot be read: ", d], "") }
+                    TargetAbsent => AttemptSlotsCarryRefused { reference: reference, detail: "the commit expected an absent slot and the store reports an absent slot; the write did not land" }
                   }
+                CasStoreRefused { cause: c } => AttemptSlotsCarryRefused { reference: reference, detail: attempt_slots_carry_refused_detail(cause: c) }
               }
           }
       }
   }
 }
+
 
 data attempt_slots_cutover_record_schema: String = "gunbc-attempt-slots-cutover-record/v1"
 
@@ -567,3 +597,4 @@ fn attempt_slots_cutover_record_json(record: AttemptSlotsCutoverPassRecord) -> J
     json_kv(key: "carry_outcomes", value: attempt_slots_carry_outcomes_json(carry: record.carry)),
   ])
 }
+
