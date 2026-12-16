@@ -1,0 +1,204 @@
+module test.claim.parse_verdict_digest_demand_production_witness
+
+import std.types { Bool, Int, List, String }
+import std.algebra { length, string_contains }
+import std.optional { Absent, Optional, Present }
+import gunbc.parse_population_refusals { RefusalClass }
+import gunbc.parse_verdict_schema { parse_verdict_stored_accepted_line }
+import std.content_hash { content_hash_atom }
+import v2.cli.parse_verdict_reuse { ParseVerdictBase, parse_verdict_receipt_lines }
+import v2.cli.population_verbs {
+  ParseReceipts,
+  ParseVerdictReuse,
+  PopulationBegun,
+  PopulationBegin,
+  PopulationDeclarationDuplicated,
+  PopulationParse,
+  PublishReceipts,
+  ReportCounts,
+  ReportReuseCounts,
+  parse_verdict_reuse_off,
+  parse_verdict_reuse_requested,
+  population_parse_begin,
+  population_parse_go,
+  population_parse_report,
+}
+import v2.cli.repository_layout { repository_storage_layout }
+import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, SourceStorageLayout, module_file, module_file_key }
+import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, PopulationMemberRead, PopulationMemberRefused, SourceRootBinding, acquisition_env, population_member }
+import v2.std.cross_tree.import_model { V2Tree }
+
+data fixture_compiler: String = "digest-demand-production-compiler"
+
+data fixture_module_a: String = "v2.std.cardinality"
+
+data fixture_module_b: String = "v2.std.read_set"
+
+data fixture_modules: List<String> = ["v2.std.cardinality", "v2.std.read_set"]
+
+fn layout() -> SourceStorageLayout {
+  repository_storage_layout()
+}
+
+fn bindings() -> List<SourceRootBinding> {
+  [SourceRootBinding { tree: V2Tree {}, host_directory: "src/v2" }]
+}
+
+fn key_of(name: String) -> String {
+  match module_file(layout: layout(), name: name) {
+    ModuleFileDerived { file: file } => module_file_key(file: file)
+    ModuleNameUnderivable { name: _, cause: _ } => ""
+  }
+}
+
+fn walk(receipts: ParseReceipts, reuse: ParseVerdictReuse, names: List<String>) -> Optional<PopulationParse> {
+  match acquisition_env(layout: layout(), bindings: bindings()) {
+    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+    AcquisitionEnvReady { env: env } =>
+      match population_parse_begin(classes: [], receipts: receipts, reuse: reuse) {
+        PopulationBegun { tally: tally } => Present { value: population_parse_go(env: env, pending: names, tally: tally) }
+        PopulationDeclarationDuplicated { keys: _ } => Absent
+      }
+  }
+}
+
+fn digests_of(walked: Optional<PopulationParse>) -> Int {
+  match walked {
+    Present { value: p } => p.reuse.counts.digests_computed
+    Absent => -1
+  }
+}
+
+fn parsed_of(walked: Optional<PopulationParse>) -> Int {
+  match walked {
+    Present { value: p } => p.parsed
+    Absent => -1
+  }
+}
+
+fn accepted_of(walked: Optional<PopulationParse>) -> Int {
+  match walked {
+    Present { value: p } => length(xs: p.accepted_receipts)
+    Absent => -1
+  }
+}
+
+fn sealed_line(name: String) -> String {
+  parse_verdict_stored_accepted_line(module_path: key_of(name), source_digest: concat("sealed-", name), compiler: fixture_compiler)
+}
+
+fn comparable_reuse() -> ParseVerdictReuse {
+  parse_verdict_reuse_requested(base: ParseVerdictBase {
+    source: Present { value: concat(fixture_compiler, "-population-digest") },
+    i_base: Present { value: fixture_compiler },
+    receipt_lines: parse_verdict_receipt_lines(text: concat(sealed_line(fixture_module_a), concat("\n", sealed_line(fixture_module_b))), current_compiler: fixture_compiler)
+  })
+}
+
+test fn the_report_counts_route_reads_both_members_and_computes_no_digest_holds() -> Bool {
+  let walked = walk(receipts: ReportCounts, reuse: parse_verdict_reuse_off(), names: fixture_modules)
+  parsed_of(walked: walked) == 2
+    && digests_of(walked: walked) == 0
+}
+
+test fn the_cold_reuse_walk_computes_no_digest_holds() -> Bool {
+  let walked = walk(receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: reuse_with(text: ""), names: fixture_modules)
+  parsed_of(walked: walked) == 2
+    && digests_of(walked: walked) == 0
+    && reused_of(walked: walked) == 0
+}
+
+test fn the_publication_route_computes_one_digest_per_accepted_member_holds() -> Bool {
+  let walked = walk(receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off(), names: fixture_modules)
+  digests_of(walked: walked) == 2
+    && accepted_of(walked: walked) == 2
+}
+
+test fn the_comparable_route_computes_one_digest_per_read_member_holds() -> Bool {
+  let walked = walk(receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: comparable_reuse(), names: fixture_modules)
+  digests_of(walked: walked) == 2
+}
+
+fn walk_declared(receipts: ParseReceipts, reuse: ParseVerdictReuse, names: List<String>, classes: List<RefusalClass>) -> Optional<PopulationParse> {
+  match acquisition_env(layout: layout(), bindings: bindings()) {
+    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+    AcquisitionEnvReady { env: env } =>
+      match population_parse_begin(classes: classes, receipts: receipts, reuse: reuse) {
+        PopulationBegun { tally: tally } => Present { value: population_parse_go(env: env, pending: names, tally: tally) }
+        PopulationDeclarationDuplicated { keys: _ } => Absent
+      }
+  }
+}
+
+fn reused_of(walked: Optional<PopulationParse>) -> Int {
+  match walked {
+    Present { value: p } => p.reuse.counts.reused
+    Absent => -1
+  }
+}
+
+fn miss_unseen_of(walked: Optional<PopulationParse>) -> Int {
+  match walked {
+    Present { value: p } => p.reuse.counts.miss_digest_unseen
+    Absent => -1
+  }
+}
+
+fn miss_declared_of(walked: Optional<PopulationParse>) -> Int {
+  match walked {
+    Present { value: p } => p.reuse.counts.miss_declared_refused
+    Absent => -1
+  }
+}
+
+fn real_digest(name: String) -> String {
+  match population_member(layout: layout(), bindings: bindings(), name: name) {
+    PopulationMemberRead { member: member } => content_hash_atom(value: member.content).digest as String
+    PopulationMemberRefused { cause: _ } => ""
+  }
+}
+
+fn accepted_line(name: String, digest: String) -> String {
+  parse_verdict_stored_accepted_line(module_path: key_of(name), source_digest: digest, compiler: fixture_compiler)
+}
+
+fn reuse_with(text: String) -> ParseVerdictReuse {
+  parse_verdict_reuse_requested(base: ParseVerdictBase {
+    source: Present { value: concat(fixture_compiler, "-population-digest") },
+    i_base: Present { value: fixture_compiler },
+    receipt_lines: parse_verdict_receipt_lines(text: text, current_compiler: fixture_compiler)
+  })
+}
+
+test fn an_unchanged_sibling_reuses_while_a_changed_member_is_a_digest_miss_holds() -> Bool {
+  let recording = concat(accepted_line(fixture_module_a, real_digest(fixture_module_a)), concat("\n", accepted_line(fixture_module_b, "not-the-real-digest-of-b")))
+  let walked = walk(receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: reuse_with(text: recording), names: fixture_modules)
+  reused_of(walked: walked) == 1
+    && miss_unseen_of(walked: walked) == 1
+    && digests_of(walked: walked) == 2
+    && parsed_of(walked: walked) == 2
+}
+
+test fn the_publication_route_publishes_one_stored_line_per_member_with_real_digests_holds() -> Bool {
+  let walked = walk(receipts: PublishReceipts { compiler: fixture_compiler }, reuse: parse_verdict_reuse_off(), names: fixture_modules)
+  let expected = concat(accepted_line(fixture_module_a, real_digest(fixture_module_a)), concat("\n", accepted_line(fixture_module_b, real_digest(fixture_module_b))))
+  match walked {
+    Absent => false
+    Present { value: p } => population_parse_report(tally: p).text == expected
+      && digests_of(walked: walked) == 2
+  }
+}
+
+test fn a_declared_refusal_is_met_on_the_walk_and_still_computes_its_digest_holds() -> Bool {
+  let recording = concat(accepted_line(fixture_module_a, real_digest(fixture_module_a)), concat("\n", accepted_line(fixture_module_b, real_digest(fixture_module_b))))
+  let classes = [RefusalClass { drop: "digest-demand-production-drop", cause: "parse_g0_tokens_remain", keys: [key_of(fixture_module_b)] }]
+  let walked = walk_declared(receipts: ReportReuseCounts { compiler: fixture_compiler }, reuse: reuse_with(text: recording), names: fixture_modules, classes: classes)
+  reused_of(walked: walked) == 1
+    && miss_declared_of(walked: walked) == 1
+    && digests_of(walked: walked) == 2
+    && match walked {
+      Absent => false
+      Present { value: p } => !population_parse_report(tally: p).held
+        && string_contains(s: population_parse_report(tally: p).text, pattern: "declares it refused")
+    }
+}
