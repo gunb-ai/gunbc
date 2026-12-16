@@ -5,10 +5,11 @@ import std.measure { ByteSize, byte_size, byte_size_count }
 import gunbc.fleet.fleet_intent_network {
   HostIdentity,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv14 }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
 import gunbc.session_residency {
   SessionResidencyEvidence,
-  SessionsObservedPresent, SessionsObservedAbsent, SessionsOperatorDeclaredAbsent, SessionsUnobserved,
+  SessionsObservedPresent, SessionsObservedAbsent, SessionsOperatorDeclaredAbsent, SessionsOperatorDeclaredPresent, SessionsUnobserved,
   host_session_evidence,
 }
 
@@ -63,6 +64,8 @@ fn session_slice_memory_high_for(host: HostIdentity) -> ByteSize? {
     Present { value: srv1_session_slice_memory_high }
   } else if (host as String) == (operator_host_srv2 as String) {
     Present { value: srv2_session_slice_memory_high }
+  } else if (host as String) == (operator_host_srv14 as String) {
+    Present { value: srv14_session_slice_memory_high }
   } else {
     none
   }
@@ -93,6 +96,25 @@ data srv2_session_aggregate_epoch_peak: SessionAggregateEvidence = SessionAggreg
   epoch: "cgroup lifetime since 2026-12-02T21:29:20Z; censored at the 52 GiB MemoryMax (memory.events max=638223890 oom_kill=651)",
   citation: srv2_session_aggregate_read_2026_12_13,
 }
+
+data srv14_session_aggregate_read_2026_12_16: SessionDemandReceiptCitation = SessionDemandReceiptCitation {
+  observation_id: "local-cgroup-read-srv14-2026-12-16",
+  origin: OperatorCgroupRead { session: "butch-sessions design (read-only probe of srv14)" },
+  collector_schema: "session-demand-cgroup-join-v1",
+  host: "srv14",
+  observed_at: "2026-12-16T11:49:12Z",
+  parent_cgroup: "/sys/fs/cgroup/sessions.slice",
+  metric: "cgroup presence (absent: no session container has run on this host)",
+}
+
+data srv14_session_aggregate_snapshot: SessionAggregateEvidence = SessionAggregateSnapshotObserved {
+  current: byte_size(0),
+  citation: srv14_session_aggregate_read_2026_12_16,
+}
+
+data srv14_session_slice_memory_max: ByteSize = byte_size(244813135872)
+
+data srv14_session_slice_memory_high: ByteSize = byte_size(213674622976)
 
 data srv2_session_slice_memory_max: ByteSize = byte_size(56908316672)
 
@@ -131,6 +153,12 @@ fn authored_session_reservation_sizing(host: HostIdentity) -> HostSessionReserva
       evidence_floor: srv2_session_aggregate_epoch_peak,
       operator_reason: "operator ruling 2026-12-13 (gunbc.design_ruling srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13): srv2's user.slice is reserved at 40 GiB and its system.slice at 24 GiB, and sessions.slice takes 53 GiB / MemoryHigh 46 GiB (112/128 of the Max, rounded down), the largest whole GiB that conserves beside them; a partition choice, not a ceil of the censored 52 GiB peak",
     }
+  } else if (host as String) == (operator_host_srv14 as String) {
+    ReservationAllowance {
+      bytes: srv14_session_slice_memory_max,
+      evidence_floor: srv14_session_aggregate_snapshot,
+      operator_reason: "operator ruling 2026-12-16 (gunbc.design_ruling butch_sessions_split_is_hard_ceilings_with_no_compile_pool_operator_ruled_2026_12_16): butch (srv14) is sessions-only with no compile pool, and sessions.slice takes 228 GiB / MemoryHigh 199 GiB (112/128 of the Max, rounded down), the largest whole GiB at which the host partition conserves on both memory and CPU (229 GiB and above take a 73-thread share, 81 threads with the reserve, on 80); a partition choice by rule, not a demand reading. The evidence floor is the 2026-12-16 read showing no sessions.slice at all, so the covering check holds trivially; it is superseded by the first memory.peak read after sessions are placed on butch",
+    }
   } else {
     ReservationSizingAbsent
   }
@@ -168,11 +196,30 @@ fn sizing_against_absent_residency(s: HostSessionReservationSizing, ev: SessionR
   }
 }
 
+fn host_answers_remote_builds(host: HostIdentity) -> Bool {
+  remote_build_host_is_serving(host: host)
+    || remote_build_host_is_serving_candidate(host: host)
+    || remote_build_host_is_restricted_compile(host: host)
+    || remote_build_host_is_restricted_compile_intended(host: host)
+}
+
+fn sizing_against_known_present_residency(host: HostIdentity, s: HostSessionReservationSizing) -> HostSessionReservationOutcome {
+  if host_answers_remote_builds(host: host) {
+    SessionReservationAuthorityDisagreement {
+      cause: "residency establishes interactive sessions on this host while the remote-build roster names it to answer other sessions' builds: a session's docker access is root-equivalent, so a host that answers remote builds must not host sessions (gunbc.design_ruling butch_is_sessions_only_and_leaves_the_remote_build_roster_operator_ruled_2026_12_16); refusing to charge either way rather than pick a winner",
+    }
+  } else {
+    sizing_against_present_residency(s: s)
+  }
+}
+
 fn host_session_reservation_outcome(host: HostIdentity) -> HostSessionReservationOutcome {
   let sizing = session_reservation_sizing_for(host: host)
   match host_session_evidence(host: host) {
     SessionsObservedPresent { observed_on: _, container_count: _ } =>
-      sizing_against_present_residency(s: sizing)
+      sizing_against_known_present_residency(host: host, s: sizing)
+    SessionsOperatorDeclaredPresent { ruling: _ } =>
+      sizing_against_known_present_residency(host: host, s: sizing)
     SessionsObservedAbsent { observed_on: _ } =>
       sizing_against_absent_residency(s: sizing, ev: host_session_evidence(host: host))
     SessionsOperatorDeclaredAbsent { reason: _ } =>

@@ -3,6 +3,7 @@ module gunbc.session_residency
 import std.types { NonEmptyStr, String, Bool, Int, List }
 import std.disposition { Disposition, Terminal, Scaffold, SingleAuthority }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
+import gunbc.design_ruling { DesignRuling, butch_is_sessions_only_and_leaves_the_remote_build_roster_operator_ruled_2026_12_16 }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_mtcollins1 }
 import gunbc.fleet.fleet_enrollment { InteractiveSessionParticipation, hosts_enrolled_for, fleet_enrollments }
@@ -25,6 +26,7 @@ type SessionResidencyEvidence
   = SessionsObservedPresent { observed_on: NonEmptyStr, container_count: Int }
   | SessionsObservedAbsent { observed_on: NonEmptyStr }
   | SessionsOperatorDeclaredAbsent { reason: String }
+  | SessionsOperatorDeclaredPresent { ruling: DesignRuling }
   | SessionsUnobserved { reason: String }
 
 fn host_session_evidence(host: HostIdentity) -> SessionResidencyEvidence {
@@ -45,9 +47,7 @@ fn host_session_evidence(host: HostIdentity) -> SessionResidencyEvidence {
       reason: "operator ruling 2026-10-03, relayed by eager-gull-22: mtcollins1 is admitted only as a diskless, netbooted, ephemeral CI runner host, so no persistent interactive session lives on it. NOT observed: this follows from the ruling, not from a count of sessions.slice. DISSOLVES ON a persistent install on mtcollins1 or any session placement there; either one reopens this row as unobserved."
     }
   } else if (host as String) == (operator_host_srv14 as String) {
-    SessionsOperatorDeclaredAbsent {
-      reason: "operator ruling (B3b brief, 2026-11-11): butch (srv14) is CI only — it joins the fleet as a CI runner host and carries no interactive sessions; its 2 Strata engines are charged against runner capacity, not exempted by sessions. NOT observed by the session that wrote this row: this follows from the ruling, not from a count of sessions.slice. DISSOLVES ON any session placement on srv14, which reopens this row as unobserved."
-    }
+    SessionsOperatorDeclaredPresent { ruling: butch_is_sessions_only_and_leaves_the_remote_build_roster_operator_ruled_2026_12_16 }
   } else {
     SessionsUnobserved {
       reason: "host is not classified in gunbc.session_residency, so whether interactive session containers live on it is unknown rather than known to be no"
@@ -60,6 +60,7 @@ fn host_session_residency(host: HostIdentity) -> SessionResidency {
     SessionsObservedPresent { observed_on: _, container_count: _ } => HostsInteractiveSessions
     SessionsObservedAbsent { observed_on: _ } => NoInteractiveSessions
     SessionsOperatorDeclaredAbsent { reason: _ } => NoInteractiveSessions
+    SessionsOperatorDeclaredPresent { ruling: _ } => HostsInteractiveSessions
     SessionsUnobserved { reason: _ } => HostsInteractiveSessions
   }
 }
@@ -74,11 +75,13 @@ fn host_carries_interactive_sessions(host: HostIdentity) -> Bool {
 fn host_absence_is_operator_declared(host: HostIdentity) -> Bool {
   match host_session_evidence(host: host) {
     SessionsOperatorDeclaredAbsent { reason: _ } => true
+    SessionsOperatorDeclaredPresent { ruling: _ } => false
     SessionsObservedPresent { observed_on: _, container_count: _ } => false
     SessionsObservedAbsent { observed_on: _ } => false
     SessionsUnobserved { reason: _ } => false
   }
 }
+
 
 fn session_residency_evidence_hosts() -> List<HostIdentity> {
   let enrolled = hosts_enrolled_for(wanted: InteractiveSessionParticipation)

@@ -104,16 +104,31 @@ type SessionsCpuShare
   = SessionsCpuShareDerived { threads: HardwareThreadCount }
   | SessionsCpuShareRefused { reason: String }
 
-fn sessions_cpu_share(threads: HardwareThreadCount, host_ram: ByteSize, session_pool: ByteSize) -> SessionsCpuShare {
+fn sessions_cpu_share(threads: HardwareThreadCount, reserve: HardwareThreadCount, host_ram: ByteSize, session_pool: ByteSize) -> SessionsCpuShare {
   if byte_size_count(b: host_ram) == 0 {
     SessionsCpuShareRefused { reason: "host RAM is zero bytes, so the sessions' share of the CPU has no denominator" }
   } else {
-    SessionsCpuShareDerived { threads: measure_scale_fraction_floor(m: threads, num: byte_size_count(b: session_pool), den: byte_size_count(b: host_ram)) }
+    sessions_cpu_share_conserves(threads: threads, reserve: reserve, share: measure_scale_fraction_floor(m: threads, num: byte_size_count(b: session_pool), den: byte_size_count(b: host_ram)))
+  }
+}
+
+fn sessions_cpu_share_conserves(threads: HardwareThreadCount, reserve: HardwareThreadCount, share: HardwareThreadCount) -> SessionsCpuShare {
+  if hardware_thread_count_value(t: share) + hardware_thread_count_value(t: reserve) > hardware_thread_count_value(t: threads) {
+    SessionsCpuShareRefused {
+      reason: join([
+        "the sessions' RAM-proportional share of ", to_string(hardware_thread_count_value(t: share)),
+        " threads plus the host reserve of ", to_string(hardware_thread_count_value(t: reserve)),
+        " exceeds the host's ", to_string(hardware_thread_count_value(t: threads)),
+        " threads, so the sessions' CPU quota would oversubscribe the host",
+      ], ""),
+    }
+  } else {
+    SessionsCpuShareDerived { threads: share }
   }
 }
 
 fn host_cpu_allocation(threads: HardwareThreadCount, reserve: HardwareThreadCount, host_ram: ByteSize, session_pool: ByteSize, slots: Int) -> HostCpuAllocationResolution {
-  match sessions_cpu_share(threads: threads, host_ram: host_ram, session_pool: session_pool) {
+  match sessions_cpu_share(threads: threads, reserve: reserve, host_ram: host_ram, session_pool: session_pool) {
     SessionsCpuShareRefused { reason: r } => HostCpuAllocationRefused { reason: r }
     SessionsCpuShareDerived { threads: sessions_cpu_cap } => runner_cpu_division(threads: threads, reserve: reserve, sessions_cpu_cap: sessions_cpu_cap, slots: slots)
   }
@@ -508,7 +523,7 @@ fn host_sessions_cpu_standing_given(offer: ComputeOffer, facts: HostWidthFacts, 
   match host_partition_given(offer: offer, facts: facts, control_plane_placement: control_plane_placement) {
     HostPartitionRefused { refusal: r } => HostSessionsCpuRefused { refusal: r }
     HostPartitionConserves { cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: _ } =>
-      match sessions_cpu_share(threads: cpu_facts_threads(cpu: cpu), host_ram: host_ram, session_pool: session_pool) {
+      match sessions_cpu_share(threads: cpu_facts_threads(cpu: cpu), reserve: host_cpu_reserve_threads, host_ram: host_ram, session_pool: session_pool) {
         SessionsCpuShareRefused { reason: why } =>
           HostSessionsCpuRefused { refusal: RefusedHostDeployment { host: offer.supply.physical.identity, cause: HostCpuAllocationUnchargeable { cause: why } } }
         SessionsCpuShareDerived { threads: t } => HostSessionsCpuDerived { threads: t }
