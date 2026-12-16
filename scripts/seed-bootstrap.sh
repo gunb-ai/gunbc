@@ -2,7 +2,8 @@
 # Authority: gunbc.repo.repo_self_build seed_bootstrap_entry_script; regen via gunbc.instruments.generated_artifact_gate main_wet.
 # Fresh-clone bootstrap: builds the pinned stage from the tracked pin directory, materializes the head mirrors with it, builds the head stage.
 # stdout: the head binary path, and nothing else. Refusals land on stderr, before any work.
-set -euo pipefail
+# POSIX sh: the CI floor wrapper invokes this file through 'sh -e -c', so nothing here may lean on bash.
+set -eu
 CHECKOUT="${1:?usage: $0 <checkout> <target-dir>}"
 TARGET="${2:?usage: $0 <checkout> <target-dir>}"
 if [ ! -f "$CHECKOUT/src/v1/seed-pin/Cargo.toml" ] || [ ! -f "$CHECKOUT/src/v1/seed-pin/Cargo.lock" ]; then

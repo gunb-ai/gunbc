@@ -12,6 +12,9 @@ import gunbc.workspace_repository_materialisation {
   materialisation_ignore_reason
 }
 import gunbc.generated_artifact { GeneratedArtifact, artifact_is_committed, artifact_path }
+import gunbc.repo.repo_self_build {
+  seed_mirror_ignore_glob, seed_pin_build_output_ignore, seed_gitignore_negation_lines,
+}
 import gunbc.generated_artifact_registry { generated_artifact_registry }
 import std.languages { gitignore_format }
 import std.layout {
@@ -76,9 +79,19 @@ fn expected_gitignore() -> String {
     doc_blank(),
     non_world_readable_section_doc(),
     doc_blank(),
-    generated_artifacts_section_doc()
+    generated_artifacts_section_doc(),
+    doc_blank(),
+    seed_pin_section_doc()
   ])
   render(doc: body, proto: gitignore_protocol)
+}
+
+fn seed_pin_section_doc() -> Doc {
+  let header = gitignore_section_header(title: "Seed pin: stage0 mirrors are materialized by scripts/seed-bootstrap.sh (the emitted population, untracked); every other file under the crate directory is host Rust and stays tracked; the pinned build's output inside the pin directory is realization, excluded from the pin identity and the advance byte-comparison")
+  let blanket = doc_line_of(text: seed_mirror_ignore_glob)
+  let pin_target = doc_line_of(text: seed_pin_build_output_ignore)
+  let negation_docs = map(seed_gitignore_negation_lines(), h => doc_line_of(text: h))
+  doc_concat(parts: append([header, blanket, pin_target], items: negation_docs))
 }
 
 fn gitignore_drifted(committed: String) -> Bool {

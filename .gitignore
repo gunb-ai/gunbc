@@ -210,10 +210,9 @@ src/v2/test/claim/manual/sg2_scratch_probe.dag
 /manufacturing/hole_diameter_ladder_r1.py
 /provisioning/srv3/user-data
 
-# materialized by `sh scripts/seed-bootstrap.sh` (stage0 mirrors: emitted, not tracked)
+# --- Seed pin: stage0 mirrors are materialized by scripts/seed-bootstrap.sh (the emitted population, untracked); every other file under the crate directory is host Rust and stays tracked; the pinned build's output inside the pin directory is realization, excluded from the pin identity and the advance byte-comparison ---
 src/v1/stage0/src/**/*.rs
-
-# host files under the emitted-mirror blanket ignore (the mirror population is exactly what heal emits; everything else is host)
+src/v1/seed-pin/target/
 !src/v1/stage0/src/bin/auth_declared_but_unwired_witness.rs
 !src/v1/stage0/src/bin/bootstrap_witness.rs
 !src/v1/stage0/src/bin/codex_app_server_stdio_session.rs
@@ -228,6 +227,7 @@ src/v1/stage0/src/**/*.rs
 !src/v1/stage0/src/bin/p1_cohort_roster.txt
 !src/v1/stage0/src/bin/p1_cohort_small_roster.txt
 !src/v1/stage0/src/bin/parse_witness.rs
+!src/v1/stage0/src/bin/seeded_advance_witness.rs
 !src/v1/stage0/src/bin/v1_src_dag_parse.rs
 !src/v1/stage0/src/bounded_shell_host_drain.rs
 !src/v1/stage0/src/cli_run.rs
@@ -305,8 +305,3 @@ src/v1/stage0/src/**/*.rs
 !src/v1/stage0/src/target_invocation_host.rs
 !src/v1/stage0/src/v1_interpreter.rs
 !src/v1/stage0/src/v1_interpreter_dispatch_generated.rs
-
-# the pinned stage builds inside the pin directory; its outputs are realization, not source
-# (pin identity and the advance byte-comparison are taken over TRACKED files only)
-src/v1/seed-pin/target/
-!src/v1/stage0/src/bin/seeded_advance_witness.rs
