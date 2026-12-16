@@ -1,30 +1,33 @@
 module test.claim.generic_owner_applied_form_witness
 
 import gunbc.compile_diagnostic_census {
-  compile_dag_diagnostic_census, CompileDiagnosticCensus, CompileDiagnosticCensusRow,
-  CensusObserved, CensusNotRunnable, census_blocking_rows, census_total_count,
-  census_blocking_histograms_equal
+  compile_dag_diagnostic_census, CompileDiagnosticCensus,
+  CensusObserved, CensusNotRunnable, census_blocking_rows, census_total_count
 }
 import std.types { String, Int, Bool, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-fn census_rows_of(source: String) -> List<CompileDiagnosticCensusRow> {
+fn census_blocking_of(source: String) -> Int? {
   match compile_dag_diagnostic_census(source: source) {
-    CensusObserved { rows: rows } => rows
-    CensusNotRunnable { cause: _ } => []
+    CensusObserved { rows: rows } => Present { value: census_total_count(rows: census_blocking_rows(rows: rows)) }
+    CensusNotRunnable { cause: _ } => Absent
   }
 }
 
-fn blocking_count(source: String) -> Int {
-  census_total_count(rows: census_blocking_rows(rows: census_rows_of(source)))
+fn accepts(source: String) -> Bool {
+  match census_blocking_of(source: source) {
+    Present { value: n } => n == 0
+    Absent => false
+  }
 }
 
-fn accepts(source: String) -> Bool { blocking_count(source) == 0 }
-
-fn agrees(filled: String, annotated: String) -> Bool {
-  census_blocking_histograms_equal(a: census_rows_of(filled), b: census_rows_of(annotated))
+fn blocking_count_is(source: String, expected: Int) -> Bool {
+  match census_blocking_of(source: source) {
+    Present { value: n } => n == expected
+    Absent => false
+  }
 }
 
 data annotated_free_monoid_source: String = "module test.cshape_annot\n\nimport std.types { Int, String, List, NonEmptyStr }\nimport std.algebra { Cons, Empty, FreeMonoid }\n\nfn annot_paths(xs: List<String>) -> List<NonEmptyStr> {\n  match xs {\n    Empty => []\n    Cons { head: h, tail: rest } => {\n      let digits: FreeMonoid<String> = Cons { head: h, tail: rest }\n      map(digits, p => p as NonEmptyStr)\n    }\n  }\n}"
@@ -49,16 +52,16 @@ test fn the_annotated_free_monoid_cons_cast_accepts() -> Bool {
   accepts(annotated_free_monoid_source)
 }
 
-test fn the_bare_empty_tail_free_monoid_cons_is_a_prefill_baseline_refused_only_until_the_fill_18052_adds_it() -> Bool {
-  blocking_count(bare_free_monoid_source) == 1
+test fn the_bare_empty_tail_free_monoid_cons_is_a_prefill_baseline_of_one_blocking() -> Bool {
+  blocking_count_is(source: bare_free_monoid_source, expected: 1)
 }
 
-test fn the_head_tail_element_disagreement_refuses_at_the_tail() -> Bool {
-  blocking_count(mismatch_free_monoid_source) == 1
+test fn the_head_tail_element_disagreement_is_a_prefill_baseline_of_one_blocking() -> Bool {
+  blocking_count_is(source: mismatch_free_monoid_source, expected: 1)
 }
 
-test fn the_filled_holds_value_agrees_with_its_annotated_twin() -> Bool {
-  agrees(filled: filled_holds_source, annotated: annotated_holds_source)
+test fn the_filled_and_annotated_holds_values_both_accept() -> Bool {
+  accepts(filled_holds_source) && accepts(annotated_holds_source)
 }
 
 test fn the_annotated_holds_value_accepts() -> Bool {
@@ -69,8 +72,8 @@ test fn the_let_bound_cons_with_typed_free_monoid_tail_and_element_typed_consume
   accepts(int_interval_bare_source)
 }
 
-test fn the_written_free_monoid_cons_from_typed_tail_equals_its_annotated_twin() -> Bool {
-  agrees(filled: free_monoid_written_typed_tail_source, annotated: free_monoid_annotated_typed_tail_source)
+test fn the_written_and_annotated_free_monoid_typed_tail_both_accept() -> Bool {
+  accepts(free_monoid_written_typed_tail_source) && accepts(free_monoid_annotated_typed_tail_source)
 }
 
 test fn the_holds_value_fold_declared_witness_inhabits_the_field() -> Bool {
