@@ -1,7 +1,7 @@
 module v2.lens.module_graph
 
 import std.types { List, Map }
-import v2.compiler.normalized_tree { normalized_tree_record_declarations, normalized_tree_resource_declarations }
+import v2.compiler.normalized_tree { normalized_tree_imported_modules, normalized_tree_record_declarations, normalized_tree_resource_declarations }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
@@ -779,6 +779,7 @@ fn reference_edges_for_located_root_sites(
             edges: fold_reference_sites_to_edges(
               sites: collected.sites,
               targets: targets,
+              bindings: Empty,
               roster: pool.roster,
               self_qn: module_qn,
               rel_path: path
@@ -859,9 +860,63 @@ fn import_prefixed_owner_dotted(
   walked.found
 }
 
+fn binding_owner_for_head(
+  head_sym: Symbol,
+  rest: QualifiedName,
+  row: v2.std.namespace_alias.AliasBindingRow,
+  roster: FreeMonoid<QualifiedName>,
+  self_qn: QualifiedName
+) -> Optional<String> {
+  if symbol_eq(a: row.binding, b: head_sym) {
+    match v2.std.qualified_name.qualified_name_owning_module(
+      roster: roster,
+      target: list_append(left: row.target, right: rest)
+    ) {
+      Present { value: owner } =>
+        if owner == self_qn {
+          Absent
+        } else {
+          Present { value: qualified_name_to_dotted_string(qn: owner) }
+        }
+      Absent => Absent
+    }
+  } else {
+    Absent
+  }
+}
+
+fn binding_head_owner(
+  spelling: QualifiedName,
+  bindings: FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
+  roster: FreeMonoid<QualifiedName>,
+  self_qn: QualifiedName
+) -> Optional<String> {
+  match spelling {
+    Empty => Absent
+    Cons { head: head_sym, tail: rest } =>
+      fold_list(
+        xs: bindings,
+        empty: Absent,
+        cons: fn(acc, row) {
+          match acc {
+            Present { value: seen } => Present { value: seen }
+            Absent => binding_owner_for_head(
+              head_sym: head_sym,
+              rest: rest,
+              row: row,
+              roster: roster,
+              self_qn: self_qn
+            )
+          }
+        }
+      )
+  }
+}
+
 fn site_owner_dotted(
   spelling: QualifiedName,
   targets: FreeMonoid<QualifiedName>,
+  bindings: FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
   roster: FreeMonoid<QualifiedName>,
   self_qn: QualifiedName
 ) -> Optional<String> {
@@ -873,7 +928,7 @@ fn site_owner_dotted(
         Present { value: qualified_name_to_dotted_string(qn: owner) }
       }
     Absent =>
-      fold_list(
+      match fold_list(
         xs: targets,
         empty: Absent,
         cons: fn(acc, target) {
@@ -883,13 +938,17 @@ fn site_owner_dotted(
               import_prefixed_owner_dotted(spelling: spelling, target: target, roster: roster, self_qn: self_qn)
           }
         }
-      )
+      ) {
+        Present { value: seen } => Present { value: seen }
+        Absent => binding_head_owner(spelling: spelling, bindings: bindings, roster: roster, self_qn: self_qn)
+      }
   }
 }
 
 fn fold_reference_sites_to_edges(
   sites: FreeMonoid<ReferenceSite>,
   targets: FreeMonoid<QualifiedName>,
+  bindings: FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
   roster: FreeMonoid<QualifiedName>,
   self_qn: QualifiedName,
   rel_path: String
@@ -898,7 +957,13 @@ fn fold_reference_sites_to_edges(
     xs: sites,
     empty: no_reference_derived_edges,
     cons: fn(acc, site) {
-      match site_owner_dotted(spelling: site.spelling, targets: targets, roster: roster, self_qn: self_qn) {
+      match site_owner_dotted(
+        spelling: site.spelling,
+        targets: targets,
+        bindings: bindings,
+        roster: roster,
+        self_qn: self_qn
+      ) {
         Absent => acc
         Present { value: dotted } =>
           snoc_reference_edge_unique(
@@ -1015,21 +1080,111 @@ fn reference_derived_importer_root_via_keyed_read(
   )
 }
 
+fn reference_derived_importer_located_root_via_keyed_read(
+  path: String,
+  pool_roots: List<String>
+) -> Outcome<Optional<LocatedModuleRoot>> {
+  bind_outcome(
+    o: source_root_of_declared_path(path: path, pool_roots: pool_roots),
+    f: fn(tree) {
+      bind_outcome(
+        o: source_root_ingest_from_source_refs(refs: [observed_source_mint(path: path, source_root: tree)]),
+        f: fn(ingest) {
+          bind_outcome(
+            o: located_roots_from_source_root_ingest(ingest: ingest),
+            f: fn(items) {
+              outcome_accepted(
+                value: fold_list(
+                  xs: items,
+                  empty: Absent,
+                  cons: fn(acc, item) {
+                    match acc {
+                      Present { value: seen } => Present { value: seen }
+                      Absent =>
+                        if item.path == path {
+                          Present { value: item }
+                        } else {
+                          Absent
+                        }
+                    }
+                  }
+                )
+              )
+            }
+          )
+        }
+      )
+    }
+  )
+}
+
+fn importer_identity_missing_refusal() -> Outcome<ReferenceDerivedEdgeFold> {
+  outcome_rejected(
+    d: Diagnostic {
+      reason: ^reference_derived_importer_identity_missing,
+      at: Textual { file: ^reference_derived_importer_identity_missing, extent: WholeFile },
+      correction: Unavailable { reason: ExternalContractUnknown }
+    }
+  )
+}
+
+fn importer_tree_unreadable_refusal() -> Outcome<ReferenceDerivedEdgeFold> {
+  outcome_rejected(
+    d: Diagnostic {
+      reason: ^reference_derived_importer_tree_unreadable,
+      at: Textual { file: ^reference_derived_importer_tree_unreadable, extent: WholeFile },
+      correction: Unavailable { reason: ExternalContractUnknown }
+    }
+  )
+}
+
+// The importer's own normalized tree is the single authority for its imports: target full
+// paths (imported_modules) and binding rows from import { name }. The keyed read yields the
+// located item; the importer's tree lives only for this emit step. No corpus tree is retained.
+fn captured_import_target_paths(
+  tree: v2.compiler.normalized_tree.NormalizedTree
+) -> FreeMonoid<QualifiedName> {
+  fold_list(
+    xs: normalized_tree_imported_modules(tree: tree),
+    empty: Empty,
+    cons: fn(acc, row) { list_snoc_item(xs: acc, item: row.target) }
+  )
+}
+
 fn emit_reference_edges_for_importer(
   path: String,
   pool: ReferenceDerivedPool
 ) -> Outcome<ReferenceDerivedEdgeFold> {
-  match reference_derived_importer_root_via_keyed_read(path: path, pool_roots: pool.pool_roots) {
+  match reference_derived_importer_located_root_via_keyed_read(
+    path: path,
+    pool_roots: pool.pool_roots
+  ) {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
     Accepted { value: Absent, diagnostics: _ } => importer_absent_from_reference_pool()
-    Accepted { value: Present { value: root }, diagnostics: _ } =>
-      outcome_accepted(
-        value: emit_reference_edges_for_located_root(
-          path: path,
-          root: root,
-          pool: pool
-        )
-      )
+    Accepted { value: Present { value: item }, diagnostics: _ } =>
+      match map_lookup_where_rejected_unreachable(m: pool.qn_by_path, key: path) {
+        Absent => importer_identity_missing_refusal()
+        Present { value: module_qn } =>
+          match item.tree {
+            Absent => importer_tree_unreadable_refusal()
+            Present { value: tree } => {
+              let collected = sites_for_reference_edge_fold(root: item.root)
+              outcome_accepted(
+                value: ReferenceDerivedEdgeFold {
+                  edges: fold_reference_sites_to_edges(
+                    sites: collected.sites,
+                    targets: captured_import_target_paths(tree: tree),
+                    bindings: tree.import_bindings,
+                    roster: pool.roster,
+                    self_qn: module_qn,
+                    rel_path: path
+                  ),
+                  unreadable_roots: collected.unreadable_roots
+                }
+              )
+            }
+          }
+      }
   }
 }
 
