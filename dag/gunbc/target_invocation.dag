@@ -427,62 +427,123 @@ fn claim_route_eval_step_standing_of_line(line: String) -> ClaimRouteEvalStepSta
   }
 }
 
-fn claim_route_verdict_under_eval_step_standing(verdict: ClaimRouteVerdict, standing: ClaimRouteEvalStepStanding?) -> ClaimRouteVerdict {
+type ClaimRouteJudgement
+  = ClaimJudgedHeld
+  | ClaimJudgedHeldOverEvalStepBudget { eval_steps: Int, budget_steps: Int }
+  | ClaimJudgedHeldEvalStepsUnjudged
+  | ClaimJudgedDidNotHold
+  | ClaimJudgedUnobserved
+
+fn claim_route_judgement(verdict: ClaimRouteVerdict, standing: ClaimRouteEvalStepStanding?) -> ClaimRouteJudgement {
   match verdict {
     ClaimHeld => match standing {
-      Absent => ClaimHeld
+      Absent => ClaimJudgedHeld
       Present { value: s } => match s {
-        ClaimEvalStepsAdmitted { eval_steps: _, budget_steps: _ } => ClaimHeld
-        ClaimEvalStepsBlocked { eval_steps: _, budget_steps: _ } => ClaimUnobserved
-        ClaimEvalStepsUnjudged => ClaimUnobserved
+        ClaimEvalStepsAdmitted { eval_steps: _, budget_steps: _ } => ClaimJudgedHeld
+        ClaimEvalStepsBlocked { eval_steps, budget_steps } => ClaimJudgedHeldOverEvalStepBudget { eval_steps: eval_steps, budget_steps: budget_steps }
+        ClaimEvalStepsUnjudged => ClaimJudgedHeldEvalStepsUnjudged
       }
     }
-    ClaimDidNotHold => ClaimDidNotHold
-    ClaimUnobserved => ClaimUnobserved
+    ClaimDidNotHold => ClaimJudgedDidNotHold
+    ClaimUnobserved => ClaimJudgedUnobserved
   }
 }
 
-type ClaimRouteTally {
-  did_not_hold: Bool
-  unobserved: Bool
-  members: Int
+fn claim_route_judgement_admitted(j: ClaimRouteJudgement) -> Bool {
+  match j {
+    ClaimJudgedHeld => true
+    ClaimJudgedHeldOverEvalStepBudget { eval_steps: _, budget_steps: _ } => false
+    ClaimJudgedHeldEvalStepsUnjudged => false
+    ClaimJudgedDidNotHold => false
+    ClaimJudgedUnobserved => false
+  }
 }
 
-fn claim_route_tally_step(acc: ClaimRouteTally, v: ClaimRouteVerdict) -> ClaimRouteTally {
-  match v {
-    ClaimHeld => ClaimRouteTally {
-      did_not_hold: acc.did_not_hold,
-      unobserved: acc.unobserved,
-      members: acc.members + 1
+type ClaimRouteCounts {
+  held: Int
+  did_not_hold: Int
+  unobserved: Int
+  over_eval_step_budget: Int
+  eval_steps_unjudged: Int
+}
+
+fn claim_route_counts_step(acc: ClaimRouteCounts, j: ClaimRouteJudgement) -> ClaimRouteCounts {
+  match j {
+    ClaimJudgedHeld => ClaimRouteCounts {
+      held: acc.held + 1, did_not_hold: acc.did_not_hold, unobserved: acc.unobserved,
+      over_eval_step_budget: acc.over_eval_step_budget, eval_steps_unjudged: acc.eval_steps_unjudged
     }
-    ClaimDidNotHold => ClaimRouteTally {
-      did_not_hold: true,
-      unobserved: acc.unobserved,
-      members: acc.members + 1
+    ClaimJudgedHeldOverEvalStepBudget { eval_steps: _, budget_steps: _ } => ClaimRouteCounts {
+      held: acc.held + 1, did_not_hold: acc.did_not_hold, unobserved: acc.unobserved,
+      over_eval_step_budget: acc.over_eval_step_budget + 1, eval_steps_unjudged: acc.eval_steps_unjudged
     }
-    ClaimUnobserved => ClaimRouteTally {
-      did_not_hold: acc.did_not_hold,
-      unobserved: true,
-      members: acc.members + 1
+    ClaimJudgedHeldEvalStepsUnjudged => ClaimRouteCounts {
+      held: acc.held + 1, did_not_hold: acc.did_not_hold, unobserved: acc.unobserved,
+      over_eval_step_budget: acc.over_eval_step_budget, eval_steps_unjudged: acc.eval_steps_unjudged + 1
     }
+    ClaimJudgedDidNotHold => ClaimRouteCounts {
+      held: acc.held, did_not_hold: acc.did_not_hold + 1, unobserved: acc.unobserved,
+      over_eval_step_budget: acc.over_eval_step_budget, eval_steps_unjudged: acc.eval_steps_unjudged
+    }
+    ClaimJudgedUnobserved => ClaimRouteCounts {
+      held: acc.held, did_not_hold: acc.did_not_hold, unobserved: acc.unobserved + 1,
+      over_eval_step_budget: acc.over_eval_step_budget, eval_steps_unjudged: acc.eval_steps_unjudged
+    }
+  }
+}
+
+fn claim_route_counts(judgements: List<ClaimRouteJudgement>) -> ClaimRouteCounts {
+  fold(
+    judgements,
+    init: ClaimRouteCounts { held: 0, did_not_hold: 0, unobserved: 0, over_eval_step_budget: 0, eval_steps_unjudged: 0 },
+    f: (acc, j) => claim_route_counts_step(acc: acc, j: j)
+  )
+}
+
+type ClaimRouteFinding
+  = ClaimRouteEveryClaimHeld
+  | ClaimRouteOverEvalStepBudget
+  | ClaimRouteDidNotHold
+  | ClaimRouteUnobserved
+
+data claim_route_finding_word_over_eval_step_budget: String = "OVER-EVAL-STEP-BUDGET"
+
+fn claim_route_finding_of_counts(counts: ClaimRouteCounts) -> ClaimRouteFinding {
+  if counts.did_not_hold > 0 {
+    ClaimRouteDidNotHold
+  } else if counts.over_eval_step_budget > 0 {
+    ClaimRouteOverEvalStepBudget
+  } else if counts.unobserved > 0 || counts.eval_steps_unjudged > 0 || counts.held == 0 {
+    ClaimRouteUnobserved
+  } else {
+    ClaimRouteEveryClaimHeld
+  }
+}
+
+fn claim_route_finding(judgements: List<ClaimRouteJudgement>) -> ClaimRouteFinding {
+  claim_route_finding_of_counts(counts: claim_route_counts(judgements: judgements))
+}
+
+fn claim_route_finding_termination(finding: ClaimRouteFinding) -> InvocationTermination {
+  match finding {
+    ClaimRouteEveryClaimHeld => InvocationObservationHeld {}
+    ClaimRouteOverEvalStepBudget => InvocationObservationDidNotHold {}
+    ClaimRouteDidNotHold => InvocationObservationDidNotHold {}
+    ClaimRouteUnobserved => InvocationSubjectUnreached {}
+  }
+}
+
+fn claim_route_finding_word(finding: ClaimRouteFinding) -> String {
+  match finding {
+    ClaimRouteEveryClaimHeld => claim_route_verdict_word_held
+    ClaimRouteOverEvalStepBudget => claim_route_finding_word_over_eval_step_budget
+    ClaimRouteDidNotHold => claim_route_verdict_word_did_not_hold
+    ClaimRouteUnobserved => claim_route_verdict_word_unobserved
   }
 }
 
 fn claim_route_termination(verdicts: List<ClaimRouteVerdict>) -> InvocationTermination {
-  let tally = fold(
-    verdicts,
-    init: ClaimRouteTally { did_not_hold: false, unobserved: false, members: 0 },
-    f: (acc, v) => claim_route_tally_step(acc: acc, v: v)
-  )
-  if tally.did_not_hold {
-    InvocationObservationDidNotHold {}
-  } else if tally.unobserved {
-    InvocationSubjectUnreached {}
-  } else if tally.members == 0 {
-    InvocationSubjectUnreached {}
-  } else {
-    InvocationObservationHeld {}
-  }
+  claim_route_finding_termination(finding: claim_route_finding(judgements: map(verdicts, v => claim_route_judgement(verdict: v, standing: none))))
 }
 
 fn claim_route_unmatched_operands(operands: List<TargetPattern>, members: List<Label>) -> List<TargetPattern> {
