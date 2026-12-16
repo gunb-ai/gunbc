@@ -5,7 +5,7 @@ import v1.compiler.infer_types { declaration_carried_through_resolution, declara
 import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
 import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments }
 import v1.compiler.ownership { fold_terminal_expr }
-import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic, authored_occurrence_of, occurrence_id_eq }
+import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
 import std.types { SourceSpan, NonEmptyStr, container_param_name, container_template_algebra, container_spelling_is_algebra, container_template_alias_algebra, is_container_type, is_container_algebra_carrier, kernel_type_set, is_kernel_type }
 import std.content_hash {
   ContentHash,
@@ -154,8 +154,8 @@ import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target
   inductive_fields_list_to_map,
   GlobalBareLookupState, GlobalBareUniqueBinding, GlobalBareAmbiguousBinding,
   SymbolIndex, empty_symbol_index, symbol_index_insert, symbol_index_insert_decl, symbol_index_insert_service, symbol_index_lookup,
-  symbol_index_named_import_contested, named_import_contested_providers, named_import_selection_add,
-  bare_occurrence_import_terminal, BareOccurrenceBinding, BareOccurrenceImportedByName,
+  named_import_selection_add, NamedImportCandidate, named_import_data_contention_providers,
+  named_import_provider_modules, named_import_unique_declaration,
   qualify_borrowed_type_names, qualify_borrowed_inferred, qualified_all_but_last,
   env_with_type_variable_bindings, census_declaration_type_env, declaration_substitution_basis, GlobalBareCandidate, node_with_inferred, node_with_children,
   ServiceCensusEntry, qualify_decl_reference_positions,
@@ -1082,65 +1082,8 @@ fn ambiguous_reference_refusal(name: String, candidates: List<String>, span: Sou
   }
 }
 
-type NamedImportCandidate {
-  declaring_module: String
-  declaration: Node
-  is_data_value: Bool
-}
-
-fn named_import_candidate_of(index: SymbolIndex, provider: String, name: String) -> List<NamedImportCandidate> {
-  match bare_occurrence_import_terminal(index: index, module_path: provider, name: name, fuel: 16) {
-    BareOccurrenceImportedByName { module_path: declaring, declaration: decl } =>
-      [NamedImportCandidate {
-        declaring_module: declaring,
-        declaration: decl,
-        is_data_value: match decl.module_item_kind {
-          ModuleItemDataValue => true
-          _ => false
-        }
-      }]
-    _ => []
-  }
-}
-
-fn named_import_candidates_are_one_declaration(left: NamedImportCandidate, right: NamedImportCandidate) -> Bool {
-  if left.declaring_module != right.declaring_module {
-    false
-  } else {
-    match authored_occurrence_of(identity: left.declaration.occurrence_identity) {
-      Present { value: left_id } =>
-        match authored_occurrence_of(identity: right.declaration.occurrence_identity) {
-          Present { value: right_id } => occurrence_id_eq(left: left_id, right: right_id)
-          Absent => false
-        }
-      Absent => false
-    }
-  }
-}
-
-fn named_import_distinct_declarations(candidates: List<NamedImportCandidate>) -> List<NamedImportCandidate> {
-  fold(candidates, init: [], f: (acc, candidate) =>
-    if acc |> any(existing => named_import_candidates_are_one_declaration(left: existing, right: candidate)) {
-      acc
-    } else {
-      list_push(acc: acc, item: candidate)
-    })
-}
-
 fn contested_named_import_providers_in_env(env: TypeEnv, module_path: String, name: String) -> List<String> {
-  if !symbol_index_named_import_contested(index: env.symbol_index, module_path: module_path, name: name) {
-    []
-  } else {
-    let providers = named_import_contested_providers(index: env.symbol_index, module_path: module_path, name: name)
-    let distinct = named_import_distinct_declarations(providers |> flat_map(provider =>
-      named_import_candidate_of(index: env.symbol_index, provider: provider, name: name)))
-    let distinct_data = distinct |> filter(candidate => candidate.is_data_value)
-    if (distinct |> count) > 1 && (distinct_data |> count) > 0 {
-      providers
-    } else {
-      []
-    }
-  }
+  named_import_data_contention_providers(index: env.symbol_index, module_path: module_path, name: name)
 }
 
 fn contested_named_import_providers(scope: InferScope, name: String) -> List<String> {

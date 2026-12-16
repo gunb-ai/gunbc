@@ -9,6 +9,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_count, selector_all_blocking, selector_located,
   severity_blocking, cmp_eq, cmp_at_least, measure_occurrences,
   compile_dag_multi_module_fixture, fixture_blocking_rows,
+  row_resolved_rust_fn, row_resolved_rust_fn_lacking,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -21,7 +22,7 @@ data provider_callable: String = "module isx_callable\n\nfn isx_homonym(x: Int) 
 
 data provider_data_value: String = "module isx_data\n\ndata isx_homonym: List<String> = [\"row\"]\n"
 
-data provider_reexport: String = "module isx_reexport\n\nimport isx_data\n"
+data provider_reexport: String = "module isx_reexport\n\nimport isx_data { isx_homonym }\n"
 
 data provider_second_callable: String = "module isx_callable_b\n\nfn isx_homonym(x: Int) -> Bool {\n  x > 1\n}\n"
 
@@ -250,4 +251,186 @@ test fn the_marker_shadow_answer_does_not_depend_on_import_order() -> Bool {
   same_blocking_answer(
     left: marker_answer(reader_marker_order_a),
     right: marker_answer(reader_marker_order_b))
+}
+
+data provider_star_data_a: String = "module isx_star_a\n\ndata isx_homonym: List<String> = [\"row_a\"]\n"
+
+data provider_star_data_b: String = "module isx_star_b\n\ndata isx_homonym: List<String> = [\"row_b\"]\n"
+
+data reader_star_order_a: String = "module isx_star_reader\n\nimport isx_star_a\n\nimport isx_star_b\n\nfn probe_data() -> Bool {\n  any(isx_homonym, p => p == \"row_a\")\n}\n"
+
+data reader_star_order_b: String = "module isx_star_reader\n\nimport isx_star_b\n\nimport isx_star_a\n\nfn probe_data() -> Bool {\n  any(isx_homonym, p => p == \"row_a\")\n}\n"
+
+data provider_shared_fn: String = "module isx_fn_a\n\nfn isx_shared(x: Int) -> Bool {\n  x > 0\n}\n"
+
+data provider_reexport_b: String = "module isx_re_b\n\nimport isx_fn_a { isx_shared }\n"
+
+data provider_reexport_c: String = "module isx_re_c\n\nimport isx_fn_a { isx_shared }\n"
+
+data reader_reexport_owner_order_a: String = "module isx_owner_reader\n\nimport isx_re_b { isx_shared }\n\nimport isx_re_c { isx_shared }\n\nfn probe_shared(v: Int) -> Bool {\n  isx_shared(v)\n}\n"
+
+data reader_reexport_owner_order_b: String = "module isx_owner_reader\n\nimport isx_re_c { isx_shared }\n\nimport isx_re_b { isx_shared }\n\nfn probe_shared(v: Int) -> Bool {\n  isx_shared(v)\n}\n"
+
+data provider_hidden: String = "module isx_hidden\n\ndata isx_hidden_flag: Bool = true\n\nfn isx_unseen(x: Int) -> Bool {\n  x > 0\n}\n"
+
+data provider_public: String = "module isx_public\n\ndata isx_public_value: Bool = true\n"
+
+data reader_default_unselected_order_a: String = "module isx_default_reader\n\nimport isx_hidden { isx_hidden_flag }\n\nimport isx_public { isx_public_value }\n\nfn probe_default(v: Bool = isx_unseen(1)) -> Bool {\n  if isx_hidden_flag { v } else { isx_public_value }\n}\n"
+
+data reader_default_unselected_order_b: String = "module isx_default_reader\n\nimport isx_public { isx_public_value }\n\nimport isx_hidden { isx_hidden_flag }\n\nfn probe_default(v: Bool = isx_unseen(1)) -> Bool {\n  if isx_hidden_flag { v } else { isx_public_value }\n}\n"
+
+data reader_body_unselected: String = "module isx_body_reader\n\nimport isx_hidden { isx_hidden_flag }\n\nfn probe_body() -> Bool {\n  if isx_hidden_flag { isx_unseen(1) } else { false }\n}\n"
+
+fn star_reader_path() -> String {
+  "isx_star_reader.dag"
+}
+
+fn owner_reader_path() -> String {
+  "isx_owner_reader.dag"
+}
+
+fn default_reader_path() -> String {
+  "isx_default_reader.dag"
+}
+
+fn body_reader_path() -> String {
+  "isx_body_reader.dag"
+}
+
+fn star_data_fixture(reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_star_a.dag", content: provider_star_data_a),
+    inline_fixture_module_at(path: "isx_star_b.dag", content: provider_star_data_b),
+    inline_fixture_module_at(path: star_reader_path(), content: reader)],
+    entry: star_reader_path())
+}
+
+fn reexport_owner_fixture(reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_fn_a.dag", content: provider_shared_fn),
+    inline_fixture_module_at(path: "isx_re_b.dag", content: provider_reexport_b),
+    inline_fixture_module_at(path: "isx_re_c.dag", content: provider_reexport_c),
+    inline_fixture_module_at(path: owner_reader_path(), content: reader)],
+    entry: owner_reader_path())
+}
+
+fn default_unselected_fixture(reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_hidden.dag", content: provider_hidden),
+    inline_fixture_module_at(path: "isx_public.dag", content: provider_public),
+    inline_fixture_module_at(path: default_reader_path(), content: reader)],
+    entry: default_reader_path())
+}
+
+fn body_unselected_fixture() -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_hidden.dag", content: provider_hidden),
+    inline_fixture_module_at(path: body_reader_path(), content: reader_body_unselected)],
+    entry: body_reader_path())
+}
+
+fn star_answer(reader: String) -> List<String> {
+  answer(paths: ["isx_star_a.dag", "isx_star_b.dag", star_reader_path()],
+    contents: [provider_star_data_a, provider_star_data_b, reader], entry: star_reader_path())
+}
+
+fn owner_answer(reader: String) -> List<String> {
+  answer(paths: ["isx_fn_a.dag", "isx_re_b.dag", "isx_re_c.dag", owner_reader_path()],
+    contents: [provider_shared_fn, provider_reexport_b, provider_reexport_c, reader], entry: owner_reader_path())
+}
+
+fn default_answer(reader: String) -> List<String> {
+  answer(paths: ["isx_hidden.dag", "isx_public.dag", default_reader_path()],
+    contents: [provider_hidden, provider_public, reader], entry: default_reader_path())
+}
+
+test data two_whole_module_imports_of_one_data_spelling_are_ambiguous: CompileFixtureRow =
+  row_count(
+    fixture: star_data_fixture(reader: reader_star_order_a),
+    selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data the_whole_module_ambiguity_survives_the_reversed_import_order: CompileFixtureRow =
+  row_count(
+    fixture: star_data_fixture(reader: reader_star_order_b),
+    selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data one_declaration_reached_by_two_explicit_reexports_admits_no_blocking_diagnostic: CompileFixtureRow =
+  row_count(
+    fixture: reexport_owner_fixture(reader: reader_reexport_owner_order_a),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data one_declaration_reached_by_two_explicit_reexports_keeps_the_declaring_module_as_owner: CompileFixtureRow =
+  row_resolved_rust_fn(
+    fixture: reexport_owner_fixture(reader: reader_reexport_owner_order_a),
+    owner_module: "isx_fn_a", declaration_name: "isx_shared", ordered_parameter_names: ["x"])
+
+test data the_reader_never_mints_the_shared_declaration_it_imports_twice: CompileFixtureRow =
+  row_resolved_rust_fn_lacking(
+    fixture: reexport_owner_fixture(reader: reader_reexport_owner_order_a),
+    owner_module: "isx_owner_reader", declaration_name: "isx_shared", parameter_name: "x")
+
+test data the_reversed_reexport_order_admits_no_blocking_diagnostic: CompileFixtureRow =
+  row_count(
+    fixture: reexport_owner_fixture(reader: reader_reexport_owner_order_b),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data the_reversed_reexport_order_keeps_the_declaring_module_as_owner: CompileFixtureRow =
+  row_resolved_rust_fn(
+    fixture: reexport_owner_fixture(reader: reader_reexport_owner_order_b),
+    owner_module: "isx_fn_a", declaration_name: "isx_shared", ordered_parameter_names: ["x"])
+
+test data the_reversed_reexport_order_never_mints_the_shared_declaration_in_the_reader: CompileFixtureRow =
+  row_resolved_rust_fn_lacking(
+    fixture: reexport_owner_fixture(reader: reader_reexport_owner_order_b),
+    owner_module: "isx_owner_reader", declaration_name: "isx_shared", parameter_name: "x")
+
+test data an_unselected_name_used_in_a_parameter_default_is_refused: CompileFixtureRow =
+  row_count(
+    fixture: default_unselected_fixture(reader: reader_default_unselected_order_a),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+
+test data the_parameter_default_refusal_survives_the_reversed_import_order: CompileFixtureRow =
+  row_count(
+    fixture: default_unselected_fixture(reader: reader_default_unselected_order_b),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+
+test data an_unselected_name_used_in_a_body_is_refused: CompileFixtureRow =
+  row_count(
+    fixture: body_unselected_fixture(),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+
+test data the_two_path_reader_still_produces_its_own_declaration: CompileFixtureRow =
+  row_resolved_rust_fn(
+    fixture: one_declaration_two_paths_fixture(),
+    owner_module: "isx_two_paths", declaration_name: "probe_data", ordered_parameter_names: [])
+
+test data the_two_path_reader_admits_no_blocking_diagnostic: CompileFixtureRow =
+  row_count(
+    fixture: one_declaration_two_paths_fixture(),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test fn the_whole_module_answer_does_not_depend_on_import_order() -> Bool {
+  same_blocking_answer(
+    left: star_answer(reader_star_order_a),
+    right: star_answer(reader_star_order_b))
+}
+
+test fn the_shared_declaration_owner_answer_does_not_depend_on_import_order() -> Bool {
+  same_blocking_answer(
+    left: owner_answer(reader_reexport_owner_order_a),
+    right: owner_answer(reader_reexport_owner_order_b))
+}
+
+test fn the_parameter_default_answer_does_not_depend_on_import_order() -> Bool {
+  same_blocking_answer(
+    left: default_answer(reader_default_unselected_order_a),
+    right: default_answer(reader_default_unselected_order_b))
 }

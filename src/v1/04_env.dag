@@ -2,7 +2,7 @@ module v1.compiler.infer_env
 
 import std.occurrence_identity { OccurrenceSynthetic }
 
-import v1.std.core { preserve_outer_optional_cardinality, resolved_node_is_kernel_identity_for_name, Unmarked, TypeVariable, CompilerError, Node, NewlineIndex, InternTable, Resolved, qualified_last_segment, empty_intern_table, merge_intern_tables, intern, intern_find, intern_str, source_text_at, authored_name_at, find_child_named, Cardinality, Connective, NoConnective, ExprData, InferredNode, kernel_span, declaration_provenance_of, module_path_segments, param_node_name_at, param_node_type_expr, CompilerDiagnostic, AmbiguousReference, UnresolvedType }
+import v1.std.core { preserve_outer_optional_cardinality, resolved_node_is_kernel_identity_for_name, Unmarked, TypeVariable, CompilerError, Node, NewlineIndex, InternTable, Resolved, qualified_last_segment, empty_intern_table, merge_intern_tables, intern, intern_find, intern_str, source_text_at, authored_name_at, find_child_named, Cardinality, Connective, NoConnective, ExprData, InferredNode, kernel_span, declaration_provenance_of, module_path_segments, param_node_name_at, param_node_type_expr, CompilerDiagnostic, AmbiguousReference, UnresolvedType, ModuleItemDataValue }
 import v1.compiler.type_head_exposure { TypeHeadExposure }
 
 import std.types { SourceSpan, is_kernel_type, is_container_type }
@@ -267,10 +267,8 @@ fn bare_occurrence_import(index: SymbolIndex, name: String, reference: Node) -> 
     Present { value: referencing_module } =>
       match symbol_index_named_import_source(index: index, module_path: referencing_module, name: name) {
         Absent => none
-        Present { value: NamedImportSelects { module_path: from_module } } =>
-          Present { value: bare_occurrence_import_terminal(index: index, module_path: from_module, name: name, fuel: 16) }
-        Present { value: NamedImportContested { module_paths: providers } } =>
-          Present { value: BareOccurrenceImportContested { module_paths: providers } }
+        Present { value: _ } =>
+          Present { value: bare_occurrence_import_resolved(index: index, module_path: referencing_module, name: name) }
       }
   }
 }
@@ -336,6 +334,129 @@ fn bare_occurrence_import_terminal(index: SymbolIndex, module_path: String, name
           Absent => BareOccurrenceUndecided
         }
     }
+  }
+}
+
+type NamedImportCandidate {
+  declaring_module: String
+  declaration: Node
+  is_data_value: Bool
+}
+
+fn string_list_push_new(items: List<String>, item: String) -> List<String> {
+  if items |> any(existing => existing == item) { items } else { list_push(acc: items, item: item) }
+}
+
+fn module_declares_name_in_index(index: SymbolIndex, module_path: String, name: String) -> Bool {
+  match symbol_index_lookup(index: index, qualified_name: concat(module_path, ".", name)) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn named_import_provider_modules(index: SymbolIndex, module_path: String, name: String, fuel: Int) -> List<String> {
+  if fuel <= 0 { [] }
+  else {
+    let from_selection = match symbol_index_named_import_source(index: index, module_path: module_path, name: name) {
+      Absent => []
+      Present { value: NamedImportSelects { module_path: from_module } } => [from_module]
+      Present { value: NamedImportContested { module_paths: providers } } => providers
+    }
+    let from_import_rows = match map_get(index.module_imports, module_path) {
+      Absent => []
+      Present { value: rows } =>
+        rows |> filter(row => match map_get(row.names, name) { Present { value: _ } => true Absent => false })
+          |> map(row => row.src_module)
+    }
+    fold(concat(from_selection, from_import_rows), init: [], f: (acc, provider) =>
+      if module_declares_name_in_index(index: index, module_path: provider, name: name) {
+        string_list_push_new(items: acc, item: provider)
+      } else {
+        named_import_provider_modules(index: index, module_path: provider, name: name, fuel: fuel - 1)
+          |> fold(init: acc, f: (inner, deeper) => string_list_push_new(items: inner, item: deeper))
+      })
+  }
+}
+
+fn named_import_candidate_from_provider(index: SymbolIndex, provider: String, name: String) -> List<NamedImportCandidate> {
+  match symbol_index_lookup(index: index, qualified_name: concat(provider, ".", name)) {
+    Present { value: decl } =>
+      [NamedImportCandidate {
+        declaring_module: provider,
+        declaration: decl,
+        is_data_value: match decl.module_item_kind {
+          ModuleItemDataValue => true
+          _ => false
+        }
+      }]
+    Absent => []
+  }
+}
+
+fn named_import_candidates_are_one_declaration(left: NamedImportCandidate, right: NamedImportCandidate) -> Bool {
+  if left.declaring_module != right.declaring_module {
+    false
+  } else {
+    match authored_occurrence_of(identity: left.declaration.occurrence_identity) {
+      Present { value: left_id } =>
+        match authored_occurrence_of(identity: right.declaration.occurrence_identity) {
+          Present { value: right_id } => occurrence_id_eq(left: left_id, right: right_id)
+          Absent => false
+        }
+      Absent => false
+    }
+  }
+}
+
+fn named_import_distinct_declarations(candidates: List<NamedImportCandidate>) -> List<NamedImportCandidate> {
+  fold(candidates, init: [], f: (acc, candidate) =>
+    if acc |> any(existing => named_import_candidates_are_one_declaration(left: existing, right: candidate)) {
+      acc
+    } else {
+      list_push(acc: acc, item: candidate)
+    })
+}
+
+fn named_import_resolved_declarations(index: SymbolIndex, module_path: String, name: String) -> List<NamedImportCandidate> {
+  named_import_provider_modules(index: index, module_path: module_path, name: name, fuel: 16)
+    |> flat_map(provider => named_import_candidate_from_provider(index: index, provider: provider, name: name))
+    |> named_import_distinct_declarations
+}
+
+fn named_import_unique_declaration(index: SymbolIndex, module_path: String, name: String) -> NamedImportCandidate? {
+  let distinct = named_import_resolved_declarations(index: index, module_path: module_path, name: name)
+  if (distinct |> count) == 1 {
+    match distinct |> first {
+      Present { value: only } => Present { value: only }
+      Absent => none
+    }
+  } else {
+    none
+  }
+}
+
+fn named_import_data_contention_providers(index: SymbolIndex, module_path: String, name: String) -> List<String> {
+  let distinct = named_import_resolved_declarations(index: index, module_path: module_path, name: name)
+  let distinct_data = distinct |> filter(candidate => candidate.is_data_value)
+  if (distinct |> count) > 1 && (distinct_data |> count) > 0 {
+    distinct |> map(candidate => candidate.declaring_module)
+  } else {
+    []
+  }
+}
+
+fn bare_occurrence_import_resolved(index: SymbolIndex, module_path: String, name: String) -> BareOccurrenceBinding {
+  match named_import_unique_declaration(index: index, module_path: module_path, name: name) {
+    Present { value: only } =>
+      BareOccurrenceImportedByName { module_path: only.declaring_module, declaration: only.declaration }
+    Absent =>
+      match named_import_resolved_declarations(index: index, module_path: module_path, name: name) |> first {
+        Present { value: _ } =>
+          BareOccurrenceImportContested {
+            module_paths: named_import_provider_modules(index: index, module_path: module_path, name: name, fuel: 16)
+          }
+        Absent => bare_occurrence_import_terminal(index: index, module_path: module_path, name: name, fuel: 16)
+      }
   }
 }
 
@@ -1097,22 +1218,27 @@ fn global_bare_lookup(env: TypeEnv, name: String) -> TypeBinding? {
   }
 }
 
+fn import_selection_reaches(env: TypeEnv, name: String, declarer: String) -> Bool {
+  named_import_provider_modules(index: env.symbol_index, module_path: env.module_path, name: name, fuel: 16)
+    |> any(provider => provider == declarer)
+}
+
 fn global_bare_declarer_in_scope(env: TypeEnv, name: String, declarer: String) -> Bool {
   let declarer_segs = module_path_segments(path: declarer)
   segment_lcp_len(a: declarer_segs, b: module_path_segments(path: env.module_path)) == (declarer_segs |> count)
     || (import_visible_name(env: env, name: name)
       && (env.parents |> any(p => p.module_path == declarer) || named_import_chain_declares(env: env, name: name, declarer: declarer)))
+    || import_selection_reaches(env: env, name: name, declarer: declarer)
+}
+
+fn global_bare_candidates_in_scope(env: TypeEnv, name: String, candidates: List<GlobalBareCandidate>) -> List<GlobalBareCandidate> {
+  candidates |> filter(candidate => global_bare_declarer_in_scope(env: env, name: name, declarer: candidate.module_path))
 }
 
 fn named_import_chain_declares(env: TypeEnv, name: String, declarer: String) -> Bool {
-  match symbol_index_named_import_source(index: env.symbol_index, module_path: env.module_path, name: name) {
+  match named_import_unique_declaration(index: env.symbol_index, module_path: env.module_path, name: name) {
+    Present { value: only } => only.declaring_module == declarer
     Absent => false
-    Present { value: NamedImportSelects { module_path: from_module } } =>
-      match bare_occurrence_import_terminal(index: env.symbol_index, module_path: from_module, name: name, fuel: 16) {
-        BareOccurrenceImportedByName { module_path: declaring, declaration: _ } => declaring == declarer
-        _ => false
-      }
-    Present { value: NamedImportContested { module_paths: _ } } => false
   }
 }
 
@@ -1121,16 +1247,17 @@ fn global_bare_lookup_candidates(env: TypeEnv, name: String, candidates: GlobalB
     Present { value: GlobalBareUniqueBinding { module_path: declarer, binding: binding } } =>
       if global_bare_declarer_in_scope(env: env, name: name, declarer: declarer) { Present { value: binding } } else { Absent }
     Present { value: GlobalBareAmbiguousBinding { candidates: cands } } => {
+      let visible = global_bare_candidates_in_scope(env: env, name: name, candidates: cands)
       if name_resolution_policy_is_namespace_only() {
-        match global_bare_unique_chain_candidate(env_module_path: env.module_path, candidates: cands) {
+        match global_bare_unique_chain_candidate(env_module_path: env.module_path, candidates: visible) {
           Present { value: cand } => Present { value: cand.binding }
           Absent => Absent
         }
       } else {
-        if resolution_silent_pick_is_enabled() && (cands |> count) >= 2 {
-          record_global_bare_ambiguous_silent_pick(env_module_path: env.module_path, name: name, cands: cands)
+        if resolution_silent_pick_is_enabled() && (visible |> count) >= 2 {
+          record_global_bare_ambiguous_silent_pick(env_module_path: env.module_path, name: name, cands: visible)
         }
-        global_bare_nearest_ancestor(env_module_path: env.module_path, candidates: cands)
+        global_bare_nearest_ancestor(env_module_path: env.module_path, candidates: visible)
       }
     }
     Absent => Absent
@@ -2212,12 +2339,16 @@ fn declaration_named_in_module(name: String, module_path: String, env: TypeEnv) 
   }
   else {
     match symbol_index_named_import_source(index: env.symbol_index, module_path: module_path, name: name) {
-      Present { value: NamedImportSelects { module_path: m } } =>
-        match bare_occurrence_import_terminal(index: env.symbol_index, module_path: m, name: name, fuel: 16) {
-          BareOccurrenceImportedByName { module_path: declaring, declaration: _ } => Present { value: decl_ref(module_path: declaring, decl_name: name) }
-          _ => none
+      Present { value: NamedImportSelects { module_path: _ } } =>
+        match named_import_unique_declaration(index: env.symbol_index, module_path: module_path, name: name) {
+          Present { value: only } => Present { value: decl_ref(module_path: only.declaring_module, decl_name: name) }
+          Absent => none
         }
-      Present { value: NamedImportContested { module_paths: _ } } => none
+      Present { value: NamedImportContested { module_paths: _ } } =>
+        match named_import_unique_declaration(index: env.symbol_index, module_path: module_path, name: name) {
+          Present { value: only } => Present { value: decl_ref(module_path: only.declaring_module, decl_name: name) }
+          Absent => none
+        }
       Absent =>
         match symbol_index_lookup(index: env.symbol_index, qualified_name: concat(module_path, ".", name)) {
           Present { value: _ } => Present { value: decl_ref(module_path: module_path, decl_name: name) }
