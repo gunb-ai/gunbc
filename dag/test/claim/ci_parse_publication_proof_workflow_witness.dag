@@ -18,7 +18,7 @@ data parse_verdict_audit_workflow_file: String = ".github/workflows/witnesses.ym
 
 data parse_verdict_audit_field_separator: String = " @~@ "
 
-data parse_verdict_audit_step_scan_program: String = "BEGIN{ injob=0; REC=\"\"; TGT=0; SH=0; NC=0; COE=0 } /^  [A-Za-z0-9_.-]+:/ { if(injob && TGT){ print REC } injob = ($0 ~ /^  parse-verdict-audit:/); REC=\"\"; TGT=0 } injob && /^      - name: / { if(TGT){ print REC } nm=$0; sub(/^      - name: /,\"\",nm); sub(/[ ]+$/,\"\",nm); TGT = (nm==T1||nm==T2||nm==T3||nm==T4||nm==T5); REC=nm SEP \"ID=\" SEP \"IF=\" SEP \"COE=\" } injob && /^        id: emit_build_self_host[ ]*$/ { SH++ } injob && /^        id: emit_build_v2_native_cli[ ]*$/ { NC++ } injob && /^        continue-on-error: true/ { COE++ } injob && TGT && /^        id: / { v=$0; sub(/^        id: /,\"\",v); sub(/[ ]+$/,\"\",v); n=split(REC,p,SEP); REC=p[1] SEP \"ID=\" v SEP p[3] SEP p[4] } injob && TGT && /^        if: / { v=$0; sub(/^        if: /,\"\",v); sub(/[ ]+$/,\"\",v); n=split(REC,p,SEP); REC=p[1] SEP p[2] SEP \"IF=\" v SEP p[4] } injob && TGT && /^        continue-on-error: true/ { n=split(REC,p,SEP); REC=p[1] SEP p[2] SEP p[3] SEP \"COE=true\" } END{ if(injob && TGT){ print REC } print \"SH=\" SH; print \"NC=\" NC; print \"COE=\" COE }"
+data parse_verdict_audit_step_scan_program: String = "BEGIN{ injob=0; REC=\"\"; TGT=0; SH=0; NC=0; COE=0 } /^  [A-Za-z0-9_.-]+:/ { if(injob && TGT){ print REC } injob = ($0 ~ /^  parse-verdict-audit:/); REC=\"\"; TGT=0 } injob && /^      - name: / { if(TGT){ print REC } nm=$0; sub(/^      - name: /,\"\",nm); sub(/[ ]+$/,\"\",nm); TGT = (nm==T1||nm==T2||nm==T3||nm==T4||nm==T5); REC=nm SEP \"ID=\" SEP \"IF=\" SEP \"COE=\" } injob && /^        id: emit_build_self_host[ ]*$/ { SH++ } injob && /^        id: emit_build_v2_native_cli[ ]*$/ { NC++ } injob && /^        continue-on-error: [^ ]/ { COE++ } injob && TGT && /^        id: / { v=$0; sub(/^        id: /,\"\",v); sub(/[ ]+$/,\"\",v); n=split(REC,p,SEP); REC=p[1] SEP \"ID=\" v SEP p[3] SEP p[4] } injob && TGT && /^        if: / { v=$0; sub(/^        if: /,\"\",v); sub(/[ ]+$/,\"\",v); n=split(REC,p,SEP); REC=p[1] SEP p[2] SEP \"IF=\" v SEP p[4] } injob && TGT && /^        continue-on-error: / { v=$0; sub(/^        continue-on-error: /,\"\",v); sub(/[ ]+$/,\"\",v); n=split(REC,p,SEP); REC=p[1] SEP p[2] SEP p[3] SEP \"COE=\" v } END{ if(injob && TGT){ print REC } print \"SH=\" SH; print \"NC=\" NC; print \"COE=\" COE }"
 
 fn parse_verdict_native_cli_emit_step_name() -> String {
   match list_at_optional(xs: emitted_subject_build_rows(), index: 1) {
@@ -46,6 +46,14 @@ fn parse_verdict_audit_expected_block() -> String {
   ], "")
 }
 
+fn parse_verdict_audit_expected_output() -> String {
+  join([parse_verdict_audit_expected_block(), "\nSH=0\nNC=1\nCOE=0"], "")
+}
+
+fn parse_verdict_string_eq(a: String, b: String) -> Bool {
+  string_contains(s: a, pattern: b) && string_contains(s: b, pattern: a)
+}
+
 fn parse_verdict_audit_awk_arguments() -> List<String> {
   [
     "-v", join(["SEP=", parse_verdict_audit_field_separator], ""),
@@ -61,10 +69,5 @@ fn parse_verdict_audit_awk_arguments() -> List<String> {
 
 test fn the_assembled_audit_binds_membership_order_guards_and_failure() -> Bool {
   let out = shell.Exec.RunArgv(program: "awk", arguments: parse_verdict_audit_awk_arguments()).stdout
-  (
-    string_contains(s: out, pattern: parse_verdict_audit_expected_block())
-      && string_contains(s: out, pattern: "SH=0")
-      && string_contains(s: out, pattern: "NC=1")
-      && string_contains(s: out, pattern: "COE=0")
-  )
+  parse_verdict_string_eq(a: out, b: parse_verdict_audit_expected_output())
 }
