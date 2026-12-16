@@ -4,17 +4,15 @@ import std.types { Bool, Int, List, Map }
 import std.algebra { string_contains, Cons, Empty, fold_list, is_empty, length, list_head, list_map, list_reverse, skip, empty_map, map_contains_key, map_insert, map_lookup, concat_roster_signature, collection_join_shape }
 import std.optional { Absent, Optional, Present }
 import std.integer { int_to_decimal_string }
-import v2.cli.parse_verdict_reuse { ParseVerdictBase, ParseVerdictReuseCounts, parse_verdict_reuse_counts_zero, parse_verdict_reuse_counts_add, parse_verdict_reuse_counts_text }
+import v2.cli.parse_verdict_reuse { ParseVerdictBase, ParseVerdictReuseCounts, parse_verdict_reuse_counts_zero, parse_verdict_reuse_counts_add, parse_verdict_reuse_counts_digested, parse_verdict_reuse_counts_text }
 import gunbc.parse_population_refusals { RefusalClass, parse_population_declared_refusal_classes }
 import gunbc.parse_verdict_schema {
   ParseVerdictStanding,
   Reused,
-  MissIdentityAbsent,
-  MissIdentityMismatch,
-  MissEntryAbsent,
-  MissDigestUnseen,
   MissDeclaredRefused,
   parse_verdict_standing,
+  parse_verdict_digest_demand, ParseVerdictDigestDemand, StandingSettled, ComparisonNeeded,
+  parse_verdict_standing_of_comparison,
   parse_verdict_stored_accepted_line,
   parse_verdict_receipts_empty_detail,
 }
@@ -33,6 +31,7 @@ type PopulationReport {
   held: Bool
   detail: String
 }
+
 
 type TreeFiles
   = TreeFilesListed { files: List<ModuleFileRef> }
@@ -125,6 +124,7 @@ fn check_layout_prepared(env: AcquisitionEnv, bindings: List<SourceRootBinding>)
       layout_report(verdict: layout_check(layout: repository_storage_layout(), namespaces: layout_namespaces(), headers: headers))
   }
 }
+
 
 type DeclaredRefusal {
   key: String
@@ -284,7 +284,7 @@ fn population_parse_refused(tally: PopulationParse, key: String, cause: String, 
   }
 }
 
-fn population_parse_accepted(tally: PopulationParse, key: String, source_digest: String) -> PopulationParse {
+fn population_parse_accepted(tally: PopulationParse, key: String, source_digest: Optional<String>) -> PopulationParse {
   match roster_cause(roster: tally.roster, key: key) {
     Present { value: declared_cause } =>
       PopulationParse {
@@ -301,23 +301,72 @@ fn population_parse_accepted(tally: PopulationParse, key: String, source_digest:
         reuse: tally.reuse
       }
     Absent =>
-      PopulationParse {
-        parsed: tally.parsed + 1,
-        declared: tally.declared,
-        roster: tally.roster,
-        judged: tally.judged,
-        refusals: tally.refusals,
-        accepted_receipts: match tally.receipts {
-          PublishReceipts { compiler: compiler } => Cons {
-            head: parse_verdict_stored_accepted_line(module_path: key, source_digest: source_digest, compiler: compiler),
-            tail: tally.accepted_receipts
+      match tally.receipts {
+        PublishReceipts { compiler: compiler } =>
+          match source_digest {
+            Present { value: digest } =>
+              PopulationParse {
+                parsed: tally.parsed + 1,
+                declared: tally.declared,
+                roster: tally.roster,
+                judged: tally.judged,
+                refusals: tally.refusals,
+                accepted_receipts: Cons {
+                  head: parse_verdict_stored_accepted_line(module_path: key, source_digest: digest, compiler: compiler),
+                  tail: tally.accepted_receipts
+                },
+                receipts: tally.receipts,
+                reuse: tally.reuse
+              }
+            Absent =>
+              PopulationParse {
+                parsed: tally.parsed,
+                declared: tally.declared,
+                roster: tally.roster,
+                judged: tally.judged,
+                refusals: Cons {
+                  head: concat(key, ": internal: a PublishReceipts acceptance reached population_parse_accepted with no source digest"),
+                  tail: tally.refusals
+                },
+                accepted_receipts: tally.accepted_receipts,
+                receipts: tally.receipts,
+                reuse: tally.reuse
+              }
           }
-          ReportCounts => tally.accepted_receipts
-          ReportReuseCounts { compiler: _ } => tally.accepted_receipts
-        },
-        receipts: tally.receipts,
-        reuse: tally.reuse
+        ReportCounts =>
+          PopulationParse {
+            parsed: tally.parsed + 1,
+            declared: tally.declared,
+            roster: tally.roster,
+            judged: tally.judged,
+            refusals: tally.refusals,
+            accepted_receipts: tally.accepted_receipts,
+            receipts: tally.receipts,
+            reuse: tally.reuse
+          }
+        ReportReuseCounts { compiler: _ } =>
+          PopulationParse {
+            parsed: tally.parsed + 1,
+            declared: tally.declared,
+            roster: tally.roster,
+            judged: tally.judged,
+            refusals: tally.refusals,
+            accepted_receipts: tally.accepted_receipts,
+            receipts: tally.receipts,
+            reuse: tally.reuse
+          }
       }
+  }
+}
+
+fn population_declared_override(tally: PopulationParse, key: String, standing: ParseVerdictStanding) -> ParseVerdictStanding {
+  match standing {
+    Reused =>
+      match roster_cause(roster: tally.roster, key: key) {
+        Present { value: _ } => MissDeclaredRefused
+        Absent => Reused
+      }
+    other => other
   }
 }
 
@@ -328,20 +377,32 @@ fn population_parse_standing(tally: PopulationParse, key: String, source_digest:
         Absent => Absent
         Present { value: base } =>
           match parse_verdict_standing(i_head: i_head, i_base: base.i_base, receipt_lines: base.receipt_lines, module_path: key, source_digest: source_digest) {
-            Reused =>
-              match roster_cause(roster: tally.roster, key: key) {
-                Present { value: _ } => Present { value: MissDeclaredRefused }
-                Absent => Present { value: Reused }
-              }
-            MissIdentityAbsent => Present { value: MissIdentityAbsent }
-            MissIdentityMismatch => Present { value: MissIdentityMismatch }
-            MissEntryAbsent => Present { value: MissEntryAbsent }
-            MissDigestUnseen => Present { value: MissDigestUnseen }
-            MissDeclaredRefused => Present { value: MissDeclaredRefused }
+            s => Present { value: population_declared_override(tally: tally, key: key, standing: s) }
           }
       }
     ReportCounts => Absent
     PublishReceipts { compiler: _ } => Absent
+  }
+}
+
+type PopulationDigestDemand
+  = NoDigestSettled { standing: Optional<ParseVerdictStanding> }
+  | WalkNeedsComparison { sealed: String }
+  | WalkNeedsPublication
+
+fn population_parse_digest_demand(tally: PopulationParse, key: String) -> PopulationDigestDemand {
+  match tally.receipts {
+    ReportCounts => NoDigestSettled { standing: Absent }
+    PublishReceipts { compiler: _ } => WalkNeedsPublication
+    ReportReuseCounts { compiler: i_head } =>
+      match tally.reuse.base {
+        Absent => NoDigestSettled { standing: Absent }
+        Present { value: base } =>
+          match parse_verdict_digest_demand(i_head: i_head, i_base: base.i_base, receipt_lines: base.receipt_lines, module_path: key) {
+            StandingSettled { standing: s } => NoDigestSettled { standing: Present { value: s } }
+            ComparisonNeeded { sealed_digest: sealed } => WalkNeedsComparison { sealed: sealed }
+          }
+      }
   }
 }
 
@@ -362,6 +423,27 @@ fn population_parse_counted(tally: PopulationParse, standing: Optional<ParseVerd
   }
 }
 
+type PopulationHashed {
+  tally: PopulationParse
+  digest: String
+}
+
+fn population_parse_hash(tally: PopulationParse, content: String) -> PopulationHashed {
+  PopulationHashed {
+    tally: PopulationParse {
+      parsed: tally.parsed,
+      declared: tally.declared,
+      roster: tally.roster,
+      judged: tally.judged,
+      refusals: tally.refusals,
+      accepted_receipts: tally.accepted_receipts,
+      receipts: tally.receipts,
+      reuse: ParseVerdictReuse { base: tally.reuse.base, counts: parse_verdict_reuse_counts_digested(counts: tally.reuse.counts) }
+    },
+    digest: content_hash_atom(value: content).digest as String
+  }
+}
+
 fn population_parse_member(env: AcquisitionEnv, name: String, tally: PopulationParse) -> PopulationParse {
   match population_member(layout: env.layout, bindings: env.bindings, name: name) {
     PopulationMemberRefused { cause: cause } =>
@@ -377,16 +459,37 @@ fn population_parse_member(env: AcquisitionEnv, name: String, tally: PopulationP
       }
     PopulationMemberRead { member: member } => {
       let key = module_file_key(file: member.file)
-      let source_digest = content_hash_atom(value: member.content).digest as String
-      let standing = population_parse_standing(tally: tally, key: key, source_digest: source_digest)
-      let counted = population_parse_counted(tally: tally, standing: standing)
-      match standing {
-        Present { value: Reused } => population_parse_accepted(tally: counted, key: key, source_digest: source_digest)
-        _ =>
+      match population_parse_digest_demand(tally: tally, key: key) {
+        NoDigestSettled { standing: standing } => {
+          let counted = population_parse_counted(tally: tally, standing: standing)
           match acquisition_parse(env: env, file: member.file, content: member.content) {
-            MemberParses => population_parse_accepted(tally: counted, key: key, source_digest: source_digest)
+            MemberParses => population_parse_accepted(tally: counted, key: key, source_digest: Absent)
             MemberParseRefused { cause: cause, at: at } => population_parse_refused(tally: counted, key: key, cause: cause, at: at)
           }
+        }
+        WalkNeedsComparison { sealed: sealed } => {
+          let hashed = population_parse_hash(tally: tally, content: member.content)
+          let source_digest = hashed.digest
+          let compared = parse_verdict_standing_of_comparison(module_path: key, sealed: sealed, current: hashed.digest)
+          let standing = population_declared_override(tally: tally, key: key, standing: compared)
+          let counted = population_parse_counted(tally: hashed.tally, standing: Present { value: standing })
+          match standing {
+            Reused => population_parse_accepted(tally: counted, key: key, source_digest: Present { value: source_digest })
+            _ =>
+              match acquisition_parse(env: env, file: member.file, content: member.content) {
+                MemberParses => population_parse_accepted(tally: counted, key: key, source_digest: Present { value: source_digest })
+                MemberParseRefused { cause: cause, at: at } => population_parse_refused(tally: counted, key: key, cause: cause, at: at)
+              }
+          }
+        }
+        WalkNeedsPublication => {
+          let hashed = population_parse_hash(tally: tally, content: member.content)
+          let counted = hashed.tally
+          match acquisition_parse(env: env, file: member.file, content: member.content) {
+            MemberParses => population_parse_accepted(tally: counted, key: key, source_digest: Present { value: hashed.digest })
+            MemberParseRefused { cause: cause, at: at } => population_parse_refused(tally: counted, key: key, cause: cause, at: at)
+          }
+        }
       }
     }
   }
@@ -514,3 +617,4 @@ fn parse_population(bindings: List<SourceRootBinding>, receipts: ParseReceipts, 
     AcquisitionEnvReady { env: env } => parse_population_prepared(env: env, receipts: receipts, reuse: reuse)
   }
 }
+
