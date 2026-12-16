@@ -2,11 +2,12 @@ module gunbc.planning.piece.remaining_primitives_are_emitter_literals
 
 import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
 import gunbc.planning.piece.primitives_are_one_emitter_literal { primitives_are_one_emitter_literal }
+import gunbc.planning.piece.interpreter_values_convert_to_bridge_carriers { interpreter_values_convert_to_bridge_carriers }
 
 data remaining_primitives_are_emitter_literals: Piece = Piece {
   id: pid(s: "remaining-primitives-are-emitter-literals"),
   name: "Every remaining primitive, SHA-256 included, is an emitter literal",
   produces: [creates(module_path: "test.claim.remaining_primitives_emitter_literal_witness")],
-  needs: [primitives_are_one_emitter_literal.id],
+  needs: [primitives_are_one_emitter_literal.id, interpreter_values_convert_to_bridge_carriers.id],
   checks: [seed_tests(module_path: "test.claim.sha256_fips_witness", anchor: "word32_xor_and_or_not_match_the_bit_definitions"), owed_tests(module_path: "test.claim.remaining_primitives_emitter_literal_witness")],
 }
