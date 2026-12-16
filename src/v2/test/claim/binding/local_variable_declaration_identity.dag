@@ -1,14 +1,5 @@
 module v2.test.claim.binding.local_variable_declaration_identity
 
-// L4 of piece declaration-identity-switchover (gunbc.plans.names_without_imports).
-// A parameter reference must carry the identity of the declaration it NAMES:
-// the reference-side reader answers the recorded parameter declaration, and
-// bindings compare through that identity, never by re-resolving the authored
-// path. Cells speak only through the readers (resolve_frame_bound_reference,
-// resolved_declaration_path, occurrence_resolution_equal), so this file
-// compiles before AND after the carrier change: on the pre-change head the
-// identity cells FAIL (the reader answers absent for the parameter arm) and
-// after it they pass. No new reader, no by-spelling binder, no import lines.
 
 fn di_verdict(ok: Bool) -> std.process.ProcessExit {
   if ok {
@@ -99,9 +90,6 @@ fn di_ref_node(leaf: String, id_value: Int) -> v2.std.node.Node {
   }
 }
 
-// Drive the ONE parameter mint through the exported resolver surface:
-// ParameterFrame under the given arrow path; answer the recorded binding of
-// the reference, or absent when the resolver refuses (unbound path).
 fn di_param_binding(arrow_dotted: String, leaf: String, id_value: Int) -> Optional<v2.compiler.resolve.OccurrenceResolution> {
   let outcome = v2.compiler.resolve.resolve_frame_bound_reference(
     ctx: di_context(),
@@ -160,20 +148,14 @@ fn di_bindings_agree(a_dotted: String, a_leaf: String, a_id: Int, b_dotted: Stri
   }
 }
 
-// M1: a parameter reference carries a readable declaration identity.
-// PRE-CHANGE RED: resolved_declaration_path answers absent for the parameter arm.
 fn parameter_reference_carries_a_declaration_identity_holds() -> std.process.ProcessExit {
   di_verdict(ok: !std.optional.optional_is_absent(v: di_target_of(arrow_dotted: "m.f", leaf: "x", id_value: 1)))
 }
 
-// M2: the recorded target is the parameter declaration path itself.
-// PRE-CHANGE RED: reader answers absent.
 fn parameter_identity_targets_the_recorded_parameter_path_holds() -> std.process.ProcessExit {
   di_verdict(ok: di_target_is(target: di_target_of(arrow_dotted: "m.f", leaf: "x", id_value: 2), dotted: "m.f.x"))
 }
 
-// M3: two functions with a same-named parameter never share one recorded target.
-// PRE-CHANGE RED: both sides answer absent, so the present-and-distinct claim fails.
 fn two_functions_same_named_param_never_share_one_recorded_target_holds() -> std.process.ProcessExit {
   di_verdict(ok: di_targets_present_and_distinct(
     t1: di_target_of(arrow_dotted: "m.f", leaf: "x", id_value: 3),
@@ -181,44 +163,31 @@ fn two_functions_same_named_param_never_share_one_recorded_target_holds() -> std
   ))
 }
 
-// M4 (guard, passes both sides): two references to one parameter agree.
 fn same_param_two_reference_nodes_agree_holds() -> std.process.ProcessExit {
   di_verdict(ok: di_bindings_agree(a_dotted: "m.f", a_leaf: "x", a_id: 5, b_dotted: "m.f", b_leaf: "x", b_id: 6, want: true))
 }
 
-// M5 (guard, passes both sides): same leaf, different parameters never agree.
 fn different_params_same_leaf_never_agree_holds() -> std.process.ProcessExit {
   di_verdict(ok: di_bindings_agree(a_dotted: "m.f", a_leaf: "x", a_id: 7, b_dotted: "m.g", b_leaf: "x", b_id: 8, want: false))
 }
 
-// M6 (guard after change): a parameter whose leaf is a kernel spelling stays
-// declaration-targeted: its identity is the parameter declaration, never the
-// kernel symbol.
 fn kernel_spelling_param_stays_declaration_targeted_holds() -> std.process.ProcessExit {
   di_verdict(ok: di_target_is(target: di_target_of(arrow_dotted: "m.f", leaf: "List", id_value: 9), dotted: "m.f.List"))
 }
 
-// M7: the recorded parameter path is the parameter declaration path, not a
-// same-leaf module-scope path.
-// PRE-CHANGE RED: reader answers absent.
 fn parameter_recorded_path_is_not_the_module_scope_path_holds() -> std.process.ProcessExit {
   let t = di_target_of(arrow_dotted: "m.f", leaf: "payload", id_value: 10)
   di_verdict(ok: di_target_is(target: t, dotted: "m.f.payload") && !di_target_is(target: t, dotted: "m.payload"))
 }
 
-// M8 (guard, passes both sides): an unbound parameter path refuses outright.
 fn unbound_param_path_refuses_holds() -> std.process.ProcessExit {
   di_verdict(ok: std.optional.optional_is_absent(v: di_param_binding(arrow_dotted: "m.h", leaf: "y", id_value: 11)))
 }
 
-// M9 (guard, passes both sides): the binding for one reference re-derives stably.
 fn binding_rederives_stably_holds() -> std.process.ProcessExit {
   di_verdict(ok: di_bindings_agree(a_dotted: "m.f", a_leaf: "x", a_id: 12, b_dotted: "m.f", b_leaf: "x", b_id: 12, want: true))
 }
 
-// Probes: the production canonical-symbol set that the one carrier classifies
-// through really carries these spellings (same shape as
-// reference_identity_kernel_exact's probes).
 fn di_production_namespace() -> v2.compiler.resolve.Namespace {
   let empty = v2.compiler.resolve.empty_namespace()
   v2.compiler.resolve.Namespace {
