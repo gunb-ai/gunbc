@@ -1,0 +1,352 @@
+module test.claim.compute.restricted_compile_teardown_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import std.measure { byte_size, second }
+import std.content_hash { Sha256Digest }
+import std.process { ExitSuccess, ExitFailure }
+import product.host_identity { HostIdentity }
+import std.decl_ref { decl_ref, declaration_ref_display_key }
+import gunbc.auth.privileged_effect_registry { privileged_effect_registry, PrivilegedEffectSite, site_verdict, Conforms, DivergesWithReason, Diverges, SiteNotDecidable, RealizedAdministratorEdge }
+import gunbc.live_deploy.emit { UserWorkSliceUnitFile, user_work_slice_unit_file_for_host_ceiling }
+import extdeps.toolchain.types { TargetTriple, Aarch64, UnknownVendor, Linux, Gnu }
+import extdeps.access.posix { PosixUser, LoginShellObserved }
+import extdeps.posix.identity { PosixOwnerNames }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_posix_accounts { FleetPosixGroup, FleetOwnedGroup }
+import gunbc.owned_directory { OwnedDirectoryDeclared, ForeignOwnershipRefuses, owned_directory_path }
+import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse }
+import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
+import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount }
+import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes }
+import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
+import gunbc.compute.restricted_compile_units {
+  RestrictedCompileBundle, restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
+  restricted_compile_limit_maximums,
+}
+import gunbc.compute.restricted_compile_setup {
+  restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable, RestrictedCompileSetupStep,
+  SetupGroup, SetupAccount, SetupMembership, SetupDirectory, SetupBundleInstalled, SetupFile, SetupServeBinaryBuild, SetupServeBinary,
+  SetupApprovedFile, SetupSystemReload, SetupLinger, SetupUserManager, SetupResolvedPrograms,
+  ServeBinaryBuildPlanned, restricted_compile_serve_identity_path, restricted_compile_mode_refused,
+}
+import gunbc.compute.restricted_compile_teardown {
+  RestrictedCompileFormerHost, restricted_compile_former_hosts,
+  restricted_compile_teardown_admission, restricted_compile_teardown_admission_in,
+  TeardownAdmitted, TeardownRefusedStillRostered, TeardownRefusedNeverSetUp, TeardownRefusedAmbiguous,
+  RestrictedCompileTeardownArtifact, TeardownUnit, TeardownFile, TeardownDirectory, TeardownSystemReload, TeardownLinger, TeardownUserManager,
+  TeardownAccount, TeardownMembership, TeardownGroup,
+  restricted_compile_teardown_inventory, restricted_compile_teardown_legs,
+  RestrictedCompileTeardownLeg, LegStopUnit, LegStopUnitInstances, LegRemoveFile, LegRemoveTree, LegReload, LegDisableLinger, LegStopUserManager, LegRemoveAccount, LegRemoveGroup,
+  restricted_compile_teardown_plan, TeardownPlanned, TeardownUnplannable,
+  restricted_compile_group_disposition, GroupAlreadyAbsent, GroupRemovable, GroupKeptForMembers, GroupNotOurs, GroupUnread,
+  RestrictedCompileEntryReading, EntryReadPresent, EntryReadAbsent, EntryReadUnreadable,
+  restricted_compile_path_reading_of, restricted_compile_path_finding, PathReadPresent, PathReadAbsent, PathReadUnreadable,
+  restricted_compile_unit_reading_of, restricted_compile_unit_finding, restricted_compile_user_manager_finding,
+  restricted_compile_teardown_readback_response,
+  restricted_compile_teardown_authorization,
+}
+import gunbc.compute.restricted_compile_setup { RestrictedCompileFinding }
+import gunbc.auth.authorization_pattern_selection {
+  PatternSelected, ManualStepRequired, NoAdmissiblePattern, PatternSelectionNeedsEvidence, PatternSelectionNeedsPolicy, PatternSelectionRefused,
+  OperatorApprovedCapability,
+}
+
+data w_bundle: RestrictedCompileBundle = RestrictedCompileBundle {
+  version: "fixture-1",
+  lockfile_sha256: Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
+  triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+}
+
+data w_times: RemoteBuildRenderedTimes = RemoteBuildRenderedTimes { leg_ceiling: second(count: 2135), command_seconds: 707 }
+
+data w_account: RemoteBuildServingAccount = RemoteBuildServingAccount {
+  user: PosixUser { name: "wcompile", uid: 4007, gid: 4007, shell: LoginShellObserved { path: "/bin/bash" } },
+  home: "/home/wcompile",
+  groups: [FleetPosixGroup { name: "wcompute", ownership: FleetOwnedGroup { gid: 4006 } }],
+}
+
+data w_ledger_path: FilePath = "/opt/wledger/compute/capacity"
+
+fn w_units() -> List<RestrictedCompileUnitText> {
+  match restricted_compile_unit_texts(bundle: w_bundle, limits: restricted_compile_limit_maximums(), command_seconds: 707, slots: 2) {
+    RestrictedCompileUnitsRendered { units } => units
+    RestrictedCompileUnitsRefused { reason: _ } => []
+  }
+}
+
+fn w_setup_steps() -> List<RestrictedCompileSetupStep> {
+  let instance = remote_build_serving_instance(host: "wfixture" as HostIdentity)
+  match restricted_compile_setup_plan_of(
+    account: w_account,
+    instance: instance,
+    ledger: [OwnedDirectoryDeclared { member: "wledger", path: w_ledger_path, owner: PosixOwnerNames { user: "wcompile", group: "wcompute" }, mode: DirectoryOwnerAllEveryoneTraverse, group_adoption: ForeignOwnershipRefuses }],
+    keys: Present { value: "restrict,command=\"/bin/true\" ssh-ed25519 AAAAfixture" },
+    slice: user_work_slice_unit_file_fixture(),
+    slice_memory_max: byte_size(count: 8589934592),
+    bundle: w_bundle,
+    units: w_units(),
+    resolved_program_runs: [["/bin/true"]],
+    serve_binary_build: ServeBinaryBuildPlanned { scratch: "/home/wcompile/.local/share/wscratch", command: ["/bin/true"], built: "/home/wcompile/.local/share/wscratch/target/release/gunbc" },
+  ) {
+    RestrictedCompileSetupPlanned { steps } => steps
+    RestrictedCompileSetupUnplannable { reason: _ } => []
+  }
+}
+
+fn user_work_slice_unit_file_fixture() -> UserWorkSliceUnitFile {
+  user_work_slice_unit_file_for_host_ceiling(memory_max: byte_size(count: 8589934592))
+}
+
+fn w_step_subjects(step: RestrictedCompileSetupStep) -> List<String> {
+  match step {
+    SetupGroup { name, gid: _ } => [concat("group:", name as String)]
+    SetupAccount { user, shell: _, home } => [concat("account:", user.name as String), concat("path:", home)]
+    SetupMembership { group, member } => [join(["membership:", member as String, "@", group as String], "")]
+    SetupDirectory { target } => [concat("path:", owned_directory_path(t: target) as String)]
+    SetupBundleInstalled { manifest } => [concat("path:", manifest)]
+    SetupFile { path, owner: _, mode: _, content: _ } => [concat("path:", path)]
+    SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built } => [concat("path:", built)]
+    SetupServeBinary { install_path, owner: _, mode: _, repo_root: _, source: _ } => [concat("path:", install_path), concat("path:", restricted_compile_serve_identity_path(install_path: install_path))]
+    SetupApprovedFile { path, copy: _, mode: _ } => [concat("path:", path)]
+    SetupSystemReload => ["reload"]
+    SetupLinger { account } => [concat("linger:", account as String)]
+    SetupUserManager { uid, slice_memory_max: _ } => [concat("manager:", to_string(value: uid))]
+    SetupResolvedPrograms { account: _, home: _, workdir: _, store, runs: _ } => [concat("path:", store)]
+  }
+}
+
+fn w_artifact_subjects(a: RestrictedCompileTeardownArtifact) -> List<String> {
+  match a {
+    TeardownUnit { name: _, path } => [concat("path:", path)]
+    TeardownFile { path } => [concat("path:", path)]
+    TeardownDirectory { path } => [concat("path:", path)]
+    TeardownSystemReload => ["reload"]
+    TeardownLinger { account } => [concat("linger:", account as String)]
+    TeardownUserManager { uid } => [concat("manager:", to_string(value: uid))]
+    TeardownAccount { name, uid: _, home } => [concat("account:", name as String), concat("path:", home)]
+    TeardownMembership { group, member } => [join(["membership:", member as String, "@", group as String], "")]
+    TeardownGroup { name, gid: _ } => [concat("group:", name as String)]
+  }
+}
+
+fn w_same_members(a: List<String>, b: List<String>) -> Bool {
+  all(a, x => any(b, y => y == x)) && all(b, y => any(a, x => x == y))
+}
+
+test fn every_setup_step_has_a_teardown_artifact_naming_the_same_subject() -> Bool {
+  let steps = w_setup_steps()
+  let inventory = restricted_compile_teardown_inventory(steps: steps)
+  count(steps) > 20
+    && all(steps, st => count(restricted_compile_teardown_inventory(steps: [st])) > 0)
+    && all(steps, st => w_same_members(a: w_step_subjects(step: st), b: flat_map(restricted_compile_teardown_inventory(steps: [st]), a => w_artifact_subjects(a: a))))
+    && w_same_members(a: flat_map(steps, st => w_step_subjects(step: st)), b: flat_map(inventory, a => w_artifact_subjects(a: a)))
+}
+
+fn w_leg_kind(l: RestrictedCompileTeardownLeg) -> String {
+  match l {
+    LegStopUnit { unit } => concat("stop:", unit as String)
+    LegStopUnitInstances { pattern } => concat("stop-instances:", pattern as String)
+    LegRemoveFile { path } => concat("rm:", path)
+    LegRemoveTree { path } => concat("rmtree:", path)
+    LegReload => "reload"
+    LegDisableLinger { account } => concat("linger:", account as String)
+    LegStopUserManager { uid } => concat("manager:", to_string(value: uid))
+    LegRemoveAccount { name, uid: _, home: _ } => concat("account:", name as String)
+    LegRemoveGroup { name, gid: _ } => concat("group:", name as String)
+  }
+}
+
+type WScan {
+  at: Int
+  found: Int
+}
+
+fn w_index(kinds: List<String>, want: String) -> Int {
+  fold(kinds, init: WScan { at: 0, found: -1 }, f: (acc, k) =>
+    WScan { at: acc.at + 1, found: if acc.found < 0 && k == want { acc.at } else { acc.found } }
+  ).found
+}
+
+fn w_ordered(kinds: List<String>, chain: List<String>) -> Bool {
+  let positions = map(chain, c => w_index(kinds: kinds, want: c))
+  all(positions, p => p >= 0) && fold(positions, init: WScan { at: -1, found: 1 }, f: (acc, p) => WScan { at: p, found: if p > acc.at { acc.found } else { 0 } }).found == 1
+}
+
+test fn the_teardown_stops_and_unloads_before_it_removes_and_removes_accounts_before_groups() -> Bool {
+  let kinds = map(restricted_compile_teardown_legs(inventory: restricted_compile_teardown_inventory(steps: w_setup_steps())), l => w_leg_kind(l: l))
+  w_ordered(kinds: kinds, chain: [
+    "stop:gunbc-compile.socket",
+    "stop-instances:gunbc-compile@*.service",
+    "stop:gunbcbuild.slice",
+    "rm:/etc/systemd/system/gunbc-compile.socket",
+    "reload",
+    "linger:wcompile",
+    "manager:4007",
+    "rm:/home/wcompile/.ssh/authorized_keys",
+    "rmtree:/home/wcompile/.ssh",
+    "rmtree:/opt/gunbc-compile",
+    "account:wcompile",
+    "group:wcompute",
+    "group:wcompile",
+  ])
+    && !any(kinds, k => k == "stop:gunbc-compile@.service")
+}
+
+fn w_admission_label(host: HostIdentity, former: List<RestrictedCompileFormerHost>, rostered: Bool) -> String {
+  match restricted_compile_teardown_admission_in(former: former, rostered: rostered, host: host) {
+    TeardownAdmitted { former: _ } => "admitted"
+    TeardownRefusedStillRostered { host: _ } => "rostered"
+    TeardownRefusedNeverSetUp { host: _ } => "never"
+    TeardownRefusedAmbiguous { host: _ } => "ambiguous"
+  }
+}
+
+fn w_real_admission_label(host: HostIdentity) -> String {
+  match restricted_compile_teardown_admission(host: host) {
+    TeardownAdmitted { former: _ } => "admitted"
+    TeardownRefusedStillRostered { host: _ } => "rostered"
+    TeardownRefusedNeverSetUp { host: _ } => "never"
+    TeardownRefusedAmbiguous { host: _ } => "ambiguous"
+  }
+}
+
+fn w_former(host: HostIdentity) -> RestrictedCompileFormerHost {
+  match restricted_compile_former_hosts |> first {
+    Present { value: r } => RestrictedCompileFormerHost { host: host, ruling: r.ruling, set_up_at_slots: r.set_up_at_slots, slots_evidence: r.slots_evidence }
+    Absent => RestrictedCompileFormerHost { host: host, ruling: decl_ref(module_path: "w", decl_name: "w"), set_up_at_slots: 1, slots_evidence: "w" }
+  }
+}
+
+test fn a_host_the_restricted_roster_still_names_is_refused_a_teardown() -> Bool {
+  w_real_admission_label(host: operator_host_srv3) == "rostered"
+    && w_real_admission_label(host: operator_host_srv4) == "rostered"
+    && w_real_admission_label(host: operator_host_e2d4b7) == "rostered"
+    && w_admission_label(host: operator_host_srv3, former: [w_former(host: operator_host_srv3)], rostered: true) == "rostered"
+}
+
+test fn a_host_never_set_up_is_refused_a_teardown() -> Bool {
+  w_real_admission_label(host: operator_host_srv1) == "never"
+    && w_admission_label(host: operator_host_srv14, former: [], rostered: false) == "never"
+    && w_admission_label(host: operator_host_srv14, former: [w_former(host: operator_host_srv14), w_former(host: operator_host_srv14)], rostered: false) == "ambiguous"
+    && w_admission_label(host: operator_host_srv14, former: [w_former(host: operator_host_srv14)], rostered: false) == "admitted"
+}
+
+fn w_real_kinds() -> List<String> {
+  match restricted_compile_teardown_plan(host: operator_host_srv14) {
+    TeardownPlanned { inventory: _, legs } => map(legs, l => w_leg_kind(l: l))
+    TeardownUnplannable { reason: _ } => []
+  }
+}
+
+test fn srv14_is_admitted_and_its_teardown_names_every_artifact_class_the_setup_installed() -> Bool {
+  let kinds = w_real_kinds()
+  w_real_admission_label(host: operator_host_srv14) == "admitted"
+    && w_ordered(kinds: kinds, chain: [
+      "stop:gunbc-compile.socket",
+      "stop-instances:gunbc-compile@*.service",
+      "stop:gunbcbuild.slice",
+      "rm:/etc/systemd/system/gunbc-compile.socket",
+      "rm:/etc/systemd/system/gunbc-compile@.service",
+      "rm:/etc/systemd/system/gunbcbuild.slice",
+      "reload",
+      "linger:gunbc-compile",
+      "manager:1007",
+      "rm:/home/gunbc-compile/.local/share/gunbc-compile/bin/gunbc",
+      "rm:/home/gunbc-compile/.ssh/authorized_keys",
+      "rm:/etc/systemd/user/gunbc-user-work.slice",
+      "rmtree:/home/gunbc-compile/.local/share/gunbc-compile/restricted-compile-consumption",
+      "rmtree:/opt/gunbc/compute/capacity/heads",
+      "rmtree:/opt/gunbc/compute/capacity",
+      "rmtree:/opt/gunbc-compile",
+      "account:gunbc-compile",
+      "group:gunbc-compute",
+      "group:gunbc-compile",
+    ])
+    && any(kinds, k => k == "rm:/opt/gunbc-compile/approved/systemd-version")
+    && any(kinds, k => k == "rm:/home/gunbc-compile/.local/share/gunbc-compile/bin/gunbc.identity")
+    && any(kinds, k => k == "rmtree:/home/gunbc-compile/.local/share/gunbc-compile/materialization-store")
+    && any(kinds, k => k == "rmtree:/home/gunbc-compile/.local/share/gunbc-compile/restricted-compile-requests")
+}
+
+fn w_group_label(r: RestrictedCompileEntryReading) -> String {
+  match restricted_compile_group_disposition(reading: r, gid: 1006) {
+    GroupAlreadyAbsent => "absent"
+    GroupRemovable => "remove"
+    GroupKeptForMembers { members: _ } => "keep"
+    GroupNotOurs { line: _ } => "foreign"
+    GroupUnread { detail: _ } => "unread"
+  }
+}
+
+test fn a_group_is_removed_only_when_it_is_the_setups_and_no_member_remains() -> Bool {
+  w_group_label(r: EntryReadAbsent) == "absent"
+    && w_group_label(r: EntryReadPresent { line: "gunbc-compute:x:1006:" }) == "remove"
+    && w_group_label(r: EntryReadPresent { line: "gunbc-compute:x:1006:gunbc-compile" }) == "keep"
+    && w_group_label(r: EntryReadPresent { line: "gunbc-compute:x:1006:alice,bob" }) == "keep"
+    && w_group_label(r: EntryReadPresent { line: "gunbc-compute:x:2006:" }) == "foreign"
+    && w_group_label(r: EntryReadUnreadable { detail: "getent exited 1" }) == "unread"
+}
+
+fn w_holds(f: RestrictedCompileFinding) -> Bool { f.holds }
+
+fn w_exit_code(r: CliWireResponse) -> Int {
+  match r {
+    CliWirePrintable { bytes: _, exit } => match exit { ExitSuccess => 0  ExitFailure { code, reason: _ } => code }
+    CliWireUnprintable { cause: _ } => -1
+  }
+}
+
+test fn the_readback_holds_only_on_an_observed_absence_and_exits_by_the_three_terminations() -> Bool {
+  let absent = restricted_compile_path_finding(subject: "p", reading: restricted_compile_path_reading_of(listed: false, error_kind: "not_found"))
+  let file_present = restricted_compile_path_finding(subject: "p", reading: restricted_compile_path_reading_of(listed: false, error_kind: "not_a_directory"))
+  let dir_present = restricted_compile_path_finding(subject: "p", reading: restricted_compile_path_reading_of(listed: true, error_kind: ""))
+  let unread = restricted_compile_path_finding(subject: "p", reading: restricted_compile_path_reading_of(listed: false, error_kind: "permission_denied"))
+  let unit_gone = restricted_compile_unit_finding(unit: "gunbc-compile.socket", reading: restricted_compile_unit_reading_of(load_state: Present { value: "not-found" }, active_state: Present { value: "inactive" }, fragment_path: Present { value: "" }))
+  let unit_loaded = restricted_compile_unit_finding(unit: "gunbc-compile.socket", reading: restricted_compile_unit_reading_of(load_state: Present { value: "loaded" }, active_state: Present { value: "active" }, fragment_path: Present { value: "/etc/systemd/system/gunbc-compile.socket" }))
+  let unit_unread = restricted_compile_unit_finding(unit: "gunbc-compile.socket", reading: restricted_compile_unit_reading_of(load_state: Absent, active_state: Absent, fragment_path: Absent))
+  let slice_implicit = restricted_compile_unit_finding(unit: "gunbcbuild.slice", reading: restricted_compile_unit_reading_of(load_state: Present { value: "loaded" }, active_state: Present { value: "inactive" }, fragment_path: Present { value: "" }))
+  let slice_still_active = restricted_compile_unit_finding(unit: "gunbcbuild.slice", reading: restricted_compile_unit_reading_of(load_state: Present { value: "loaded" }, active_state: Present { value: "active" }, fragment_path: Present { value: "" }))
+  let slice_still_installed = restricted_compile_unit_finding(unit: "gunbcbuild.slice", reading: restricted_compile_unit_reading_of(load_state: Present { value: "loaded" }, active_state: Present { value: "inactive" }, fragment_path: Present { value: "/etc/systemd/system/gunbcbuild.slice" }))
+  let slice_fragment_unread = restricted_compile_unit_finding(unit: "gunbcbuild.slice", reading: restricted_compile_unit_reading_of(load_state: Present { value: "loaded" }, active_state: Present { value: "inactive" }, fragment_path: Absent))
+  let manager_down = restricted_compile_user_manager_finding(uid: 1007, reading: restricted_compile_unit_reading_of(load_state: Present { value: "loaded" }, active_state: Present { value: "inactive" }, fragment_path: Present { value: "/usr/lib/systemd/system/user@.service" }))
+  let manager_up = restricted_compile_user_manager_finding(uid: 1007, reading: restricted_compile_unit_reading_of(load_state: Present { value: "loaded" }, active_state: Present { value: "active" }, fragment_path: Present { value: "/usr/lib/systemd/system/user@.service" }))
+  let refused = w_exit_code(r: restricted_compile_mode_refused(reason: "r"))
+  w_holds(f: absent) && !w_holds(f: file_present) && !w_holds(f: dir_present) && !w_holds(f: unread)
+    && w_holds(f: unit_gone) && !w_holds(f: unit_loaded) && !w_holds(f: unit_unread)
+    && w_holds(f: slice_implicit) && !w_holds(f: slice_still_active) && !w_holds(f: slice_still_installed) && !w_holds(f: slice_fragment_unread)
+    && w_holds(f: manager_down) && !w_holds(f: manager_up)
+    && w_exit_code(r: restricted_compile_teardown_readback_response(findings: [absent, unit_gone, manager_down], prefix: [], legs_failed: false)) == 0
+    && w_exit_code(r: restricted_compile_teardown_readback_response(findings: [absent, unit_loaded], prefix: [], legs_failed: false)) == 1
+    && w_exit_code(r: restricted_compile_teardown_readback_response(findings: [absent], prefix: [], legs_failed: true)) == 1
+    && refused == 2
+}
+
+test fn the_teardown_is_performed_under_one_operator_approval_per_device() -> Bool {
+  match restricted_compile_teardown_authorization() {
+    PatternSelected { pattern, receipt: _ } => match pattern { OperatorApprovedCapability => true  _ => false }
+    ManualStepRequired { step: _, receipt: _ } => false
+    NoAdmissiblePattern { causes: _, scope: _ } => false
+    PatternSelectionNeedsEvidence { needs: _ } => false
+    PatternSelectionNeedsPolicy { survivors: _ } => false
+    PatternSelectionRefused { defects: _ } => false
+  }
+}
+
+fn w_row_is_edge(row: PrivilegedEffectSite) -> Bool {
+  match row.realized { RealizedAdministratorEdge => true  _ => false }
+}
+
+fn w_row_diverges_with_reason(row: PrivilegedEffectSite) -> Bool {
+  match site_verdict(row: row).conformance {
+    DivergesWithReason { reason: _ } => true
+    Conforms => false
+    Diverges => false
+    SiteNotDecidable { standing: _ } => false
+  }
+}
+
+test fn the_census_rows_the_teardown_as_an_edge_realization_with_its_divergence_stated() -> Bool {
+  let rows = filter(privileged_effect_registry, row => declaration_ref_display_key(ref: row.site) == "gunbc.compute.restricted_compile_teardown::restricted_compile_teardown_cli")
+  count(rows) == 1 && all(rows, row => w_row_is_edge(row: row) && w_row_diverges_with_reason(row: row))
+}

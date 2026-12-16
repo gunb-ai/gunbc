@@ -25,7 +25,14 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: []
+  further_citations: [loginctl_linger_state_authority]
+}
+
+data loginctl_linger_state_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "github.com/systemd/systemd/blob/v255/src/login/logind-dbus.c"
+  }
 }
 
 data loginctl_authority: ExternalAuthority = extdeps_external_authority_anchor
@@ -48,6 +55,18 @@ fn loginctl_enable_linger_command(subject: NonEmptyStr) -> NonEmptyStr {
     " ", loginctl_enable_linger_verb as String,
     " ", subject as String,
   ], "") as NonEmptyStr
+}
+
+data loginctl_disable_linger_verb: NonEmptyStr = "disable-linger" as NonEmptyStr
+
+fn loginctl_disable_linger_argv(subject: NonEmptyStr) -> List<String> {
+  [loginctl_binary_name as String, loginctl_disable_linger_verb as String, subject as String]
+}
+
+data loginctl_linger_state_directory: NonEmptyStr = "/var/lib/systemd/linger" as NonEmptyStr
+
+fn loginctl_linger_file(subject: NonEmptyStr) -> String {
+  join([loginctl_linger_state_directory as String, "/", subject as String], "")
 }
 
 data loginctl_show_user_verb: NonEmptyStr = "show-user" as NonEmptyStr
