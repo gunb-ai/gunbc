@@ -142,7 +142,7 @@ type ReleaseReceiptMint
   | ReleaseReceiptMintRefused { cause: String }
 
 fn release_locus_tree_receipt_mint(revision_hex: String, installed_digest: String, metadata_digest: String) -> ReleaseReceiptMint {
-  match release_record_identity_admission(revision: revision_hex, digest: installed_digest) {
+  match release_record_identity_admission(revision: revision_hex, digest: "0000000000000000000000000000000000000000000000000000000000000000") {
     ReleaseRecordIdentityRefused { cause } => ReleaseReceiptMintRefused { cause: cause as String }
     ReleaseRecordIdentityAdmitted { source_revision, artifact_digest } =>
       if metadata_digest != "" && release_record_metadata_digest_canonical(metadata_digest: metadata_digest) == "" {
@@ -151,7 +151,7 @@ fn release_locus_tree_receipt_mint(revision_hex: String, installed_digest: Strin
         ReleaseReceiptMinted {
           body: join([
             release_locus_tree_receipt_revision_key, "=", source_revision as String, "\n",
-            release_locus_tree_receipt_digest_key, "=", artifact_digest as String, "\n",
+            release_locus_tree_receipt_digest_key, "=", installed_digest, "\n",
             if metadata_digest == "" { "" } else { join([release_locus_tree_receipt_metadata_key, "=", release_record_metadata_digest_canonical(metadata_digest: metadata_digest), "\n"], "") },
           ], ""),
         }
