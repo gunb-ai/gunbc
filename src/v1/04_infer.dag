@@ -18183,7 +18183,12 @@ fn ground_kernel_views(items: List<Node>, env: TypeEnv, module_name: String) -> 
   }
 }
 
-fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> List<Node> {
+type RealizedModuleItems {
+  items: List<Node>
+  newly_indexed: List<Node>
+}
+
+fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> RealizedModuleItems {
   let scope = RealizeScope { module_name: module_name, program_source_closure: program_source_closure, program_import_facts: program_import_facts, env: env }
   let equality_keys = items |> filter(item => (item.connective == Conj || item.connective == Disj) && item.transport == none)
   let equality_rows = equality_keys |> map(item => EqualityRow { key: item })
@@ -18217,7 +18222,7 @@ fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, e
   let refusal_items = withheld_carriers |> map(k => refusal_carrier_declaration(module_name: module_name, decl_name: k.decl_name as String))
   let all_replaced = concat(replaced_names, refusal_names)
   let kept = items |> filter(item => !any(all_replaced, n => authored_name_at(source_indices: source_indices, node: item) == n))
-  concat(concat(kept, synthesized_items), refusal_items)
+  RealizedModuleItems { items: concat(concat(kept, synthesized_items), refusal_items), newly_indexed: concat(synthesized_items, refusal_items) }
 }
 
 fn refusal_carrier_declaration(module_name: String, decl_name: String) -> Node {
@@ -19119,8 +19124,9 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   }
 
   let resolved_module_name = authored_name_at(source_indices: source_indices, node: resolved.module)
-  let module_items_out = compiler_realized_synthesized_items(items: realized_items, module_name: resolved_module_name, env: env, source_indices: source_indices, program_source_closure: program_source_closure, program_import_facts: program_import_facts)
-  let realized_index = fold(module_items_out, init: env.symbol_index, f: (index, item) =>
+  let realized_out = compiler_realized_synthesized_items(items: realized_items, module_name: resolved_module_name, env: env, source_indices: source_indices, program_source_closure: program_source_closure, program_import_facts: program_import_facts)
+  let module_items_out = realized_out.items
+  let realized_index = fold(realized_out.newly_indexed, init: env.symbol_index, f: (index, item) =>
     symbol_index_insert_decl(
       index: index,
       module_path: resolved_module_name,
@@ -19232,9 +19238,6 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   }
 }
 
-fn typecheck_module_isolated(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable) -> TypecheckModuleResult {
-  typecheck_module(resolved: resolved, parent_index: parent_index, variant_surfaces: empty_map(), source_indices: source_indices, intern_table: intern_table, symbol_index: empty_symbol_index(), global_variant_base: empty_map(), equality_by_target: empty_map())
-}
 
 type EnvResolveResult {
   env: TypeEnv
