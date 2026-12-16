@@ -64,6 +64,8 @@ import gunbc.fleet.site_pxe_edge_converge {
 import gunbc.provisioning.install_target_disk { TargetDiskReading, DiskReported, NotRead, LsblkBlockReport }
 
 import gunbc.host.install_boot_subject {
+  InstallBootSubjectAdmitted, InstallBootSubjectRefused, admit_install_boot_subject,
+  install_boot_subject_host, install_boot_subject_controller,
   ArrivalNotAdmitted,
   ControllerNotBound,
   ControllerHasNoAccount,
@@ -914,6 +916,31 @@ test fn w_the_committed_controller_this_file_drives_is_bound() -> Bool {
     Present { value: standing } => match bound_controller_of(standing: standing) {
       BoundControllerFound { endpoint: _, account: _ } => true
       BoundControllerAbsent => false
+    }
+  }
+}
+
+test fn only_the_controller_bound_to_the_arrival_can_supply_the_boot_subject() -> Bool {
+  match srv15_install_controller() {
+    Absent => false
+    Present { value: controller } => match srv15_admitted_standing_for(endpoint: controller) {
+      Absent => false
+      Present { value: secured } => {
+        let other = missing_controller_endpoint()
+        all([controller, other], intended => match admit_install_boot_subject(
+          population: population_of(host: install_unit), managed: [], subject: install_unit,
+          intended_controller: intended, observed: srv15_access_observation(endpoint: controller),
+          secured: secured, board: Present { value: srv15_baseboard.catalog.model },
+          route: ByPerWriteApproval, capability_row: install_capability_row(), qualification: Absent,
+        ) {
+          InstallBootSubjectAdmitted { subject } =>
+            intended.host == controller.host && install_boot_subject_host(subject: subject) == install_unit
+              && install_boot_subject_controller(subject: subject).host == controller.host
+          InstallBootSubjectRefused { cause: ControllerIsNotTheBoundOne { subject, wanted, bound } } =>
+            intended.host != controller.host && subject == install_unit && wanted.host == other.host && bound.host == controller.host
+          _ => false
+        }) && other.host != controller.host
+      }
     }
   }
 }

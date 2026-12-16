@@ -31,6 +31,7 @@ import extdeps.systemd {
   User, WorkingDirectoryProperty, EnvironmentProperty, MemoryMax, MemorySwapMax, CPUQuota, TasksMax, RuntimeMaxSecProperty,
 }
 import extdeps.toolchain.types { Architecture, Aarch64, X86_64, architecture_diagnostic_name }
+import gunbc.remote_shell_command { ShellSimpleCommand, emit_remote_shell }
 import extdeps.systemd.systemctl {
   systemctl_version_command, systemctl_show_properties_command, systemctl_show_property_value, systemctl_daemon_reload_argv,
   systemctl_start_argv, systemd_user_manager_unit, systemctl_user_daemon_reload_argv, systemctl_user_start_for_uid_argv,
@@ -167,29 +168,54 @@ fn rcs_setting(property: SystemdUnitProperty, value: String) -> SystemdRunProper
   NamedUnitSetting { property: property, value: value as NonEmptyStr }
 }
 
+type RestrictedCompileBundleBuild
+  = BundleBuildReady { command: List<String>, built: String }
+  | BundleBuildRefused { reason: String }
+
+fn restricted_compile_bundle_build(unit: NonEmptyStr, runner: List<SystemdRunProperty>, workdir: String, scratch: String, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBundleBuild {
+  match restricted_compile_bundle_platform(bundle: bundle) {
+    Absent => BundleBuildRefused { reason: "the approved bundle's triple names no Rust target or no dynamic linker, so its build environment cannot be written" }
+    Present { value: platform } => {
+      let bounds = concat(runner, [
+        rcs_setting(property: WorkingDirectoryProperty, value: workdir),
+        rcs_setting(property: MemoryMax, value: systemd_directive_value_wire(value: DirectiveByteCount { bytes: restricted_compile_memory_bytes(memory: limits.memory) })),
+        rcs_setting(property: MemorySwapMax, value: "0"),
+        rcs_setting(property: CPUQuota, value: systemd_directive_value_wire(value: DirectiveCpuTime { threads: limits.cpu })),
+        rcs_setting(property: TasksMax, value: to_string(value: limits.tasks)),
+        rcs_setting(property: RuntimeMaxSecProperty, value: to_string(value: command_seconds)),
+      ])
+      let environment = map(restricted_compile_build_environment(bundle: bundle, platform: platform, scratch: scratch), a => rcs_setting(property: EnvironmentProperty, value: a))
+      match systemd_run_transient_wait_unit_command(unit: unit, properties: concat(bounds, environment), command_argv: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)) {
+        SystemdRunCommandRefused { cause } => BundleBuildRefused { reason: concat("the build's systemd-run command was refused: ", systemd_run_option_words_refused_cause_detail(cause: cause)) }
+        SystemdRunCommandReady { command } => BundleBuildReady { command: argv_words(command: command), built: restricted_compile_built_gunbc_under(scratch: scratch) }
+      }
+    }
+  }
+}
+
 fn restricted_compile_serve_binary_build(producer: RestrictedCompileServeBinaryProducer, account: PosixUser, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
   match producer {
     ServeBinaryNamedAtApply => ServeBinaryNotBuiltHere
+    ServeBinaryBuiltWithTheBundle => {
+      let scratch = restricted_compile_serve_binary_scratch(instance: instance)
+      match restricted_compile_bundle_build(unit: restricted_compile_serve_build_unit, runner: [rcs_setting(property: User, value: account.name as String)], workdir: instance.repo_root as String, scratch: scratch, bundle: bundle, limits: limits, command_seconds: command_seconds) {
+        BundleBuildRefused { reason } => ServeBinaryBuildRefused { reason: reason }
+        BundleBuildReady { command, built } => ServeBinaryBuildPlanned { scratch: scratch, command: command, built: built }
+      }
+    }
+  }
+}
+
+data restricted_compile_bootstrap_build_unit: NonEmptyStr = "gunbc-compile-bootstrap-build"
+
+fn restricted_compile_bootstrap_build(producer: RestrictedCompileServeBinaryProducer, checkout: String, stage: String, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBundleBuild {
+  match producer {
+    ServeBinaryNamedAtApply => BundleBuildRefused { reason: "this architecture's gunbc is built elsewhere and staged, so the bootstrap is not its producer" }
     ServeBinaryBuiltWithTheBundle =>
-      match restricted_compile_bundle_platform(bundle: bundle) {
-        Absent => ServeBinaryBuildRefused { reason: "the approved bundle's triple names no Rust target or no dynamic linker, so its build environment cannot be written" }
-        Present { value: platform } => {
-          let scratch = restricted_compile_serve_binary_scratch(instance: instance)
-          let bounds = [
-            rcs_setting(property: User, value: account.name as String),
-            rcs_setting(property: WorkingDirectoryProperty, value: instance.repo_root as String),
-            rcs_setting(property: MemoryMax, value: systemd_directive_value_wire(value: DirectiveByteCount { bytes: restricted_compile_memory_bytes(memory: limits.memory) })),
-            rcs_setting(property: MemorySwapMax, value: "0"),
-            rcs_setting(property: CPUQuota, value: systemd_directive_value_wire(value: DirectiveCpuTime { threads: limits.cpu })),
-            rcs_setting(property: TasksMax, value: to_string(value: limits.tasks)),
-            rcs_setting(property: RuntimeMaxSecProperty, value: to_string(value: command_seconds)),
-          ]
-          let environment = map(restricted_compile_build_environment(bundle: bundle, platform: platform, scratch: scratch), a => rcs_setting(property: EnvironmentProperty, value: a))
-          match systemd_run_transient_wait_unit_command(unit: restricted_compile_serve_build_unit, properties: concat(bounds, environment), command_argv: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)) {
-            SystemdRunCommandRefused { cause } => ServeBinaryBuildRefused { reason: concat("the build's systemd-run command was refused: ", systemd_run_option_words_refused_cause_detail(cause: cause)) }
-            SystemdRunCommandReady { command } => ServeBinaryBuildPlanned { scratch: scratch, command: argv_words(command: command), built: restricted_compile_built_gunbc_under(scratch: scratch) }
-          }
-        }
+      if !starts_with(s: checkout, prefix: "/") || !starts_with(s: stage, prefix: "/") {
+        BundleBuildRefused { reason: "checkout= and stage= must be absolute paths" }
+      } else {
+        restricted_compile_bundle_build(unit: restricted_compile_bootstrap_build_unit, runner: [], workdir: checkout, scratch: stage, bundle: bundle, limits: limits, command_seconds: command_seconds)
       }
   }
 }
@@ -285,9 +311,25 @@ fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBu
 
 fn restricted_compile_serve_binary_build_for(account: PosixUser, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
   match restricted_compile_serve_binary_producer_in(table: restricted_compile_serve_binary_producers, architecture: bundle.triple.arch) {
-    ServeBinaryProducerUndeclared { architecture } => ServeBinaryBuildRefused { reason: join(["no serve binary producer is declared for ", architecture_diagnostic_name(arch: architecture) as String, " (gunbc.compute.restricted_compile_setup restricted_compile_serve_binary_producers)"], "") }
-    ServeBinaryProducerAmbiguous { architecture } => ServeBinaryBuildRefused { reason: join(["more than one serve binary producer is declared for ", architecture_diagnostic_name(arch: architecture) as String, ", so none is chosen"], "") }
+    ServeBinaryProducerUndeclared { architecture } => ServeBinaryBuildRefused { reason: rcs_producer_undeclared_reason(architecture: architecture) }
+    ServeBinaryProducerAmbiguous { architecture } => ServeBinaryBuildRefused { reason: rcs_producer_ambiguous_reason(architecture: architecture) }
     ServeBinaryProducerSelected { producer } => restricted_compile_serve_binary_build(producer: producer, account: account, instance: instance, bundle: bundle, limits: limits, command_seconds: command_seconds)
+  }
+}
+
+fn rcs_producer_undeclared_reason(architecture: Architecture) -> String {
+  join(["no serve binary producer is declared for ", architecture_diagnostic_name(arch: architecture) as String, " (gunbc.compute.restricted_compile_setup restricted_compile_serve_binary_producers)"], "")
+}
+
+fn rcs_producer_ambiguous_reason(architecture: Architecture) -> String {
+  join(["more than one serve binary producer is declared for ", architecture_diagnostic_name(arch: architecture) as String, ", so none is chosen"], "")
+}
+
+fn restricted_compile_bootstrap_build_for(checkout: String, stage: String, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBundleBuild {
+  match restricted_compile_serve_binary_producer_in(table: restricted_compile_serve_binary_producers, architecture: bundle.triple.arch) {
+    ServeBinaryProducerUndeclared { architecture } => BundleBuildRefused { reason: rcs_producer_undeclared_reason(architecture: architecture) }
+    ServeBinaryProducerAmbiguous { architecture } => BundleBuildRefused { reason: rcs_producer_ambiguous_reason(architecture: architecture) }
+    ServeBinaryProducerSelected { producer } => restricted_compile_bootstrap_build(producer: producer, checkout: checkout, stage: stage, bundle: bundle, limits: limits, command_seconds: command_seconds)
   }
 }
 
@@ -807,6 +849,37 @@ fn restricted_compile_setup_cli(host: String, mode: String = "print", serve_bina
       RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
         restricted_compile_with_first_line(response: restricted_compile_setup_standing(host: host, mode: mode, serve_binary: serve_binary, times: times), line: restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation))
     }
+  }
+}
+
+fn restricted_compile_bootstrap_cli(host: String, checkout: String, stage: String) -> CliWireResponse {
+  if !restricted_compile_host_admitted(host: host) {
+    restricted_compile_mode_refused(reason: concat("restricted-compile bootstrap: not an intended restricted compile host: ", host))
+  } else {
+    match restricted_compile_times_for_host(host: host as HostIdentity) {
+      RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile bootstrap: refused, the time rule does not derive the limits: ", reason))
+      RestrictedCompileTimesDerived { times } => restricted_compile_bootstrap_standing(host: host, checkout: checkout, stage: stage, times: times)
+      RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
+        restricted_compile_with_first_line(response: restricted_compile_bootstrap_standing(host: host, checkout: checkout, stage: stage, times: times), line: restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation))
+    }
+  }
+}
+
+fn restricted_compile_bootstrap_standing(host: String, checkout: String, stage: String, times: RemoteBuildRenderedTimes) -> CliWireResponse {
+  match restricted_compile_standing_for_host(host: host as HostIdentity) {
+    RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile bootstrap: refused, the route is not approved: ", reason))
+    RestrictedCompileApproved { bundle, limits } =>
+      match restricted_compile_bootstrap_build_for(checkout: checkout, stage: stage, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int) {
+        BundleBuildRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile bootstrap: refused: ", reason))
+        BundleBuildReady { command, built } =>
+          CliWirePrintable {
+            bytes: join([
+              emit_remote_shell(command: ShellSimpleCommand { words: map(command, w => w as NonEmptyStr), redirections: [] }) as String,
+              "\n", "built: ", built, "\n",
+            ], ""),
+            exit: ExitSuccess,
+          }
+      }
   }
 }
 
