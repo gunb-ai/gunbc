@@ -731,6 +731,10 @@ fn named_type_vars_in_node(n: Node) -> List<String> {
 fn render_named_type_base(n: Node, target: RenderTarget, source_indices: Map<String, NewlineIndex>) -> String {
   let tn = authored_name_at(source_indices: source_indices, node: n)
   let base = coerce_primitive_type(decision: type_reference_realization(n: n, dag_name: tn, target: target), dag_name: tn)
+  render_named_type_arguments(n: n, base: base, target: target, source_indices: source_indices)
+}
+
+fn render_named_type_arguments(n: Node, base: String, target: RenderTarget, source_indices: Map<String, NewlineIndex>) -> String {
   let explicit_params = n.params |> map(p => render_node_type(n: param_node_type_expr(n: p), target: target, shared_types: v1.compiler.infer_emit_info.empty_shared_types(), source_indices: source_indices))
   let inferred_params = if explicit_params |> count == 0 { named_type_vars_in_node(n: n) } else { [] }
   let param_names = concat(explicit_params, inferred_params)
