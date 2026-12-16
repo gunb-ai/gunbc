@@ -737,6 +737,50 @@ mod compiler_tests {
     }
 
     #[test]
+    fn product_owners_survive_import_order_at_declared_uses() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic;
+        use std::rc::Rc;
+
+        for imports in [
+            "import a { UserId }\nimport b",
+            "import b\nimport a { UserId }",
+        ] {
+            for site in [
+                "fn test() -> T { supplier.issue() }",
+                "fn take(id: T) -> Int { 1 }\nfn test() -> Int { take(id: supplier.issue()) }",
+                "type Form { id: T }\nfn test() -> Form { Form { id: supplier.issue() } }",
+                "fn test() -> Int { let id: T = supplier.issue()\n 1 }",
+                "data k: T = supplier.issue()",
+                "fn test(id: T = supplier.issue()) -> Int { 1 }",
+            ] {
+                for required in ["a.UserId", "b.UserId", "Int"] {
+                    let file = |path: &str, content: String| {
+                        Rc::new(SourceFile {
+                            path: path.into(),
+                            content,
+                        })
+                    };
+                    let sources = im::vector![
+                        file("a.dag", "module a\ntype UserId { number: Int }\n".into()),
+                        file("b.dag", "module b\ntype UserId { number: Int }\n".into()),
+                        file("supplier.dag", "module supplier\nimport a { UserId }\nfn issue() -> a.UserId { a.UserId { number: 1 } }\n".into()),
+                        file("p.dag", format!("module p\nimport supplier {{ issue }}\n{imports}\n{}\n", site.replace(" T", &format!(" {required}")))),
+                    ];
+                    let checked = compile_to_resolved(Rc::new(sources));
+                    let ok = if required == "a.UserId" {
+                        checked.diagnostics.is_empty()
+                    } else {
+                        checked.diagnostics.iter().any(|d| matches!(d.diagnostic.as_ref(),
+                            CompilerDiagnostic::TypeMismatch { span, .. } | CompilerDiagnostic::DeclaredTypeNotInhabited { span, .. } if span.file == "p.dag"))
+                    };
+                    assert!(ok, "{imports} {site} {required} {:?}", checked.diagnostics);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn record_construction_checks_keep_source_and_declaration_order() {
         use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
         use crate::v1_std_core::CompilerDiagnostic::{FieldNotFound, MissingField};
