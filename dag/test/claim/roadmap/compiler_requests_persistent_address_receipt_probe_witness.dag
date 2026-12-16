@@ -1,0 +1,18 @@
+module test.claim.roadmap.compiler_requests_persistent_address_receipt_probe_witness
+
+import std.types { Bool, String }
+import std.optional { Absent, Present }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_nodes }
+import gunbc.roadmap.roadmap_model { node_criteria_digest }
+
+test fn the_criteria_digest_matches_the_node_row() -> Bool {
+  let row = first(plan_roadmap_nodes() |> filter(n => (n.node as String) == "compiler-requests-carry-a-persistent-address"))
+  match row {
+    Absent => false
+    Present { value: n } =>
+      match node_criteria_digest(rn: n) {
+        Absent => false
+        Present { value: d } => (d.digest as String) == "f5bbe0ff5b8e7340"
+      }
+  }
+}
