@@ -7101,6 +7101,15 @@ pub fn reference_derived_name_occurrence(
     })
 }
 
+pub fn reference_derived_span_is_narrower(
+    candidate: Rc<SourceSpan>,
+    current: Rc<SourceSpan>,
+) -> bool {
+    ((candidate.file.clone() == current.file.clone())
+        && (v1_rt::int_sub(candidate.end.clone(), candidate.start.clone())
+            < v1_rt::int_sub(current.end.clone(), current.start.clone())))
+}
+
 pub fn reference_derived_occurrence_index(
     entries: Rc<Vec<Rc<ReferenceDerivedNameOccurrence>>>,
 ) -> Rc<HashMap<String, Rc<SourceSpan>>> {
@@ -7108,7 +7117,13 @@ pub fn reference_derived_occurrence_index(
         v1_rt::rc_empty_map::<String, Rc<SourceSpan>>(),
         |acc: Rc<HashMap<String, Rc<SourceSpan>>>, e: Rc<ReferenceDerivedNameOccurrence>| {
             match v1_rt::map_get(&acc, e.name.clone()) {
-                Some(_) => acc.clone(),
+                Some(current) => {
+                    if reference_derived_span_is_narrower(e.span.clone(), current.clone()) {
+                        v1_rt::rc_map_insert(acc.clone(), e.name.clone(), e.span.clone())
+                    } else {
+                        acc.clone()
+                    }
+                }
                 std::option::Option::None => {
                     v1_rt::rc_map_insert(acc.clone(), e.name.clone(), e.span.clone())
                 }
@@ -10578,7 +10593,7 @@ pub fn reference_derived_row_diagnostics(
     span: at.clone(),
 }), r.module_name.clone())]),
     std::option::Option::None => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::InternalError {
-    message: v1_rt::concat("reference-derived ambiguity refusal for '".to_string(), v1_rt::concat(r.name.clone(), v1_rt::concat("' in module ".to_string(), v1_rt::concat(r.module_name.clone(), " carries no authored occurrence: the reference-derived walk proposed a name it cannot site. A ReferenceDerivedCandidateRow of gunbc.namespace_cut.reference_derived_candidate reaching the diagnostic with no occurrence is a defect in the walk, not an ambiguity in the program, and it is refused rather than stamped on the module head.".to_string())))),
+    message: v1_rt::concat("reference-derived ambiguity refusal for '".to_string(), v1_rt::concat(r.name.clone(), v1_rt::concat("' in module ".to_string(), v1_rt::concat(r.module_name.clone(), " carries no authored occurrence: the reference-derived walk proposed a name it cannot site. A ReferenceDerivedCandidateRow of gunbc.namespace_cut.reference_derived_candidate reaching the diagnostic with no occurrence is a defect in the walk, not an ambiguity in the program: it is refused as an internal compiler error, and is not reported to the author as an ambiguity they could have written.".to_string())))),
     span: module_span.clone(),
 }), r.module_name.clone())]),
 },
@@ -10944,9 +10959,23 @@ pub fn reference_derived_use_line_plan(
                 ),
             ),
         );
+        let signature_position_occurrences = Rc::new({
+            let mut __result = Vec::new();
+            for item in items.iter().cloned() {
+                __result.extend(
+                    (*signature_type_reference_occurrences(item.clone(), source_indices.clone()))
+                        .iter()
+                        .cloned(),
+                );
+            }
+            __result
+        });
         let occurrence_index = reference_derived_occurrence_index(v1_rt::concat(
             token_precise_occurrences.clone(),
-            item_surface_occurrences.clone(),
+            v1_rt::concat(
+                item_surface_occurrences.clone(),
+                signature_position_occurrences.clone(),
+            ),
         ));
         let emitted_source_tokens = rust_identifier_tokens(rust_qualified_segments_marked(
             rust_code_outside_string_literals(emitted_source),
@@ -11324,6 +11353,83 @@ pub fn bare_type_reference_bound_to_another_declaration(n: Rc<Node>, env: Rc<Typ
                 std::option::Option::None => false,
             }
         }
+    }
+}
+
+pub fn signature_type_reference_occurrences(
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ReferenceDerivedNameOccurrence>>> {
+    if (item.module_item_kind.clone() != ParsedModuleItemKind::ModuleItemFunction) {
+        Rc::new(vec![])
+    } else {
+        Rc::new({
+            let mut __result = Vec::new();
+            for n in Rc::new({
+                let mut __result = Vec::new();
+                for n in Rc::new({
+                    let mut __result = Vec::new();
+                    for t in v1_rt::concat(
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for p in function_value_params(item.params.clone()).iter().cloned() {
+                                __result.push(crate::v1_std_core::param_node_type_expr(p.clone()));
+                            }
+                            __result
+                        }),
+                        Rc::new(vec![crate::v1_compiler_infer_types::resolved_type(
+                            item.clone(),
+                        )]),
+                    )
+                    .iter()
+                    .cloned()
+                    {
+                        __result.extend(
+                            (*signature_type_reference_nodes(t.clone(), source_indices.clone()))
+                                .iter()
+                                .cloned(),
+                        );
+                    }
+                    __result
+                })
+                .iter()
+                .cloned()
+                {
+                    if (n.span.file.clone() == item.span.file.clone()) {
+                        __result.push(n);
+                    }
+                }
+                __result
+            })
+            .iter()
+            .cloned()
+            {
+                __result.extend(
+                    (*match n.ident_span.clone() {
+                        Some(sp) => {
+                            let nm = crate::v1_std_core::authored_name_at(
+                                source_indices.clone(),
+                                n.clone(),
+                            );
+                            if ((nm.clone() == "".to_string())
+                                || v1_rt::string_contains(&nm, ".".to_string()))
+                            {
+                                Rc::new(vec![])
+                            } else {
+                                Rc::new(vec![reference_derived_name_occurrence(
+                                    nm.clone(),
+                                    sp.clone(),
+                                )])
+                            }
+                        }
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        })
     }
 }
 
