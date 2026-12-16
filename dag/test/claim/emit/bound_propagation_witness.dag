@@ -14,6 +14,7 @@ import v1.compiler.infer_emit_info { CallForwardingPairing, CallForwardingSite }
 
 import v1.compiler.emit_rust {
   BoundFixpointCaller,
+  v1_fn_bound_consumers,
   v1_fn_bound_fixpoint_recomputation_stats,
   v1_fn_bound_fold_table
 }
@@ -74,6 +75,34 @@ fn row_of(table: Map<String, List<String>>, key: String) -> List<String> {
   }
 }
 
+fn table_has_key(table: Map<String, List<String>>, key: String) -> Bool {
+  match map_get(table, key) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn visit_count(visits: Map<String, Int>, name: String) -> Int {
+  match map_get(visits, name) {
+    Present { value: v } => v
+    Absent => 0
+  }
+}
+
+fn consumers_of(consumers: Map<String, List<String>>, key: String) -> List<String> {
+  match map_get(consumers, key) {
+    Present { value: c } => c
+    Absent => []
+  }
+}
+
+fn consumers_has_key(consumers: Map<String, List<String>>, key: String) -> Bool {
+  match map_get(consumers, key) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
 test fn worklist_recomputes_only_the_inheriting_callers() -> Bool {
   let stats = v1_fn_bound_fixpoint_recomputation_stats(callers: bound_fixpoint_callers(), seed: bound_fixpoint_seed(), fuel: 8)
   stats.recomputations < stats.naive_recomputations
@@ -92,4 +121,86 @@ test fn worklist_table_equals_the_fold_table() -> Bool {
     && row_spine(row_of(stats.table, "aa_consumer")) == row_spine(row_of(fold, "aa_consumer"))
     && row_spine(row_of(stats.table, "idle")) == row_spine(row_of(fold, "idle"))
     && row_spine(row_of(stats.table, "zz_provider")) == row_spine(row_of(fold, "zz_provider"))
+}
+
+fn seeded_cycle_callers() -> Map<String, BoundFixpointCaller> {
+  empty_map()
+    |> map_insert("aa_down", one_site_caller(generics: ["Y"], callee_name: "bb_up", callee_generic: "X", callee_arg: "X", caller_arg: "Y"))
+    |> map_insert("bb_up", BoundFixpointCaller { generic_param_names: ["X"], sites: [
+      site_to(callee_name: "zz_seed", callee_generic: "T", callee_arg: "T", caller_arg: "X"),
+      site_to(callee_name: "aa_down", callee_generic: "Y", callee_arg: "Y", caller_arg: "X")
+    ] })
+}
+
+fn seeded_cycle_seed() -> Map<String, List<String>> {
+  map_insert(empty_map(), "zz_seed", ["T"])
+}
+
+test fn seeded_cycle_mutual_reenqueues_both_members() -> Bool {
+  let stats = v1_fn_bound_fixpoint_recomputation_stats(callers: seeded_cycle_callers(), seed: seeded_cycle_seed(), fuel: 8)
+  row_spine(row_of(stats.table, "aa_down")) == "|Y|"
+    && row_spine(row_of(stats.table, "bb_up")) == "|X|"
+    && stats.settled
+}
+
+test fn seeded_cycle_revisits_the_cycle_member() -> Bool {
+  let stats = v1_fn_bound_fixpoint_recomputation_stats(callers: seeded_cycle_callers(), seed: seeded_cycle_seed(), fuel: 8)
+  visit_count(stats.visits, "aa_down") >= 2
+}
+
+test fn seedless_cycle_reaches_nothing_and_settles() -> Bool {
+  let stats = v1_fn_bound_fixpoint_recomputation_stats(callers: seeded_cycle_callers(), seed: empty_map(), fuel: 8)
+  stats.settled
+    && row_spine(row_of(stats.table, "aa_down")) == "|"
+    && row_spine(row_of(stats.table, "bb_up")) == "|"
+    && table_has_key(stats.table, "aa_down") == false
+}
+
+fn map_key_chain_callers() -> Map<String, BoundFixpointCaller> {
+  empty_map()
+    |> map_insert("a_top", one_site_caller(generics: ["A"], callee_name: "b_mid", callee_generic: "M", callee_arg: "M", caller_arg: "A"))
+    |> map_insert("b_mid", one_site_caller(generics: ["M"], callee_name: "c_leaf", callee_generic: "T", callee_arg: "T", caller_arg: "M"))
+}
+
+fn map_key_chain_seed() -> Map<String, List<String>> {
+  map_insert(empty_map(), "c_leaf", ["T"])
+}
+
+test fn map_key_bound_chain_inherits_the_deep_caller() -> Bool {
+  let stats = v1_fn_bound_fixpoint_recomputation_stats(callers: map_key_chain_callers(), seed: map_key_chain_seed(), fuel: 8)
+  row_spine(row_of(stats.table, "a_top")) == "|A|"
+    && row_spine(row_of(stats.table, "b_mid")) == "|M|"
+    && stats.settled
+}
+
+fn separation_callers() -> Map<String, BoundFixpointCaller> {
+  empty_map()
+    |> map_insert("reader_t", BoundFixpointCaller { generic_param_names: ["P"], sites: [site_to(callee_name: "cc", callee_generic: "T", callee_arg: "T", caller_arg: "P")] })
+    |> map_insert("reader_u", BoundFixpointCaller { generic_param_names: ["Q"], sites: [site_to(callee_name: "cc", callee_generic: "U", callee_arg: "U", caller_arg: "Q")] })
+}
+
+fn separation_seed() -> Map<String, List<String>> {
+  map_insert(empty_map(), "cc", ["T"])
+}
+
+test fn a_bound_on_one_parameter_does_not_reach_a_caller_forwarding_the_other() -> Bool {
+  let stats = v1_fn_bound_fixpoint_recomputation_stats(callers: separation_callers(), seed: separation_seed(), fuel: 8)
+  row_spine(row_of(stats.table, "reader_t")) == "|P|"
+    && table_has_key(stats.table, "reader_u") == false
+}
+
+test fn the_reverse_index_is_keyed_by_callee_and_parameter() -> Bool {
+  let consumers = v1_fn_bound_consumers(callers: separation_callers())
+  consumers_of(consumers, "cc.T") |> fold(init: "", f: (acc, x) => concat(acc, x)) == "reader_t"
+    && consumers_of(consumers, "cc.U") |> fold(init: "", f: (acc, x) => concat(acc, x)) == "reader_u"
+    && consumers_has_key(consumers, "cc") == false
+}
+
+test fn exhausted_fuel_refuses_rather_than_returning_an_unsettled_table() -> Bool {
+  let tight = v1_fn_bound_fixpoint_recomputation_stats(callers: map_key_chain_callers(), seed: map_key_chain_seed(), fuel: 1)
+  let wide = v1_fn_bound_fixpoint_recomputation_stats(callers: map_key_chain_callers(), seed: map_key_chain_seed(), fuel: 8)
+  (tight.dirty_callers |> count) > 0
+    && !tight.settled
+    && (wide.dirty_callers |> count) == 0
+    && wide.settled
 }
