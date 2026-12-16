@@ -1,53 +1,31 @@
 module test.claim.host_seam_diagnostic_census_family_witness
 
-import std.types { Bool, String }
-import std.algebra { string_contains }
-import std.optional { Absent, Present }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.primitive_projection {
-  HostRealizedSeam,
-  PrimitiveProjection,
-  primitive_identity_runtime_name,
-  primitive_identity_slug,
-}
-import extdeps.languages.rust.emit {
-  CarriesDeclaration,
-  HostSeamRealizationAbsent,
-  SeamRealized,
-  rust_host_bridge_exists_by_runtime_name,
-  rust_host_seam_bridge_selection,
-  rust_host_seam_call_decision_with_rows,
-  rust_host_seam_call_refusal,
-  rust_host_seam_missing_realization_refusal_message,
-  rust_seam_bridge_for_declaration,
+fn census_seam_decl(decl_name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.compile_diagnostic_census", decl_name: decl_name)
 }
 
-fn census_seam_decl(decl_name: String) -> DeclarationRef {
-  decl_ref(module_path: "gunbc.compile_diagnostic_census", decl_name: decl_name)
-}
-
-fn planted_seam_row(primitive_name: String, declaration: DeclarationRef) -> PrimitiveProjection {
-  PrimitiveProjection {
-    primitive: primitive_identity_slug(name: primitive_name),
+fn planted_seam_row(primitive_name: String, declaration: std.decl_ref.DeclarationRef) -> std.primitive_projection.PrimitiveProjection {
+  std.primitive_projection.PrimitiveProjection {
+    primitive: std.primitive_projection.primitive_identity_slug(name: primitive_name),
     declaration: declaration,
-    fidelity: HostRealizedSeam,
+    fidelity: std.primitive_projection.HostRealizedSeam,
   }
 }
 
 test fn compile_dag_diagnostic_census_is_refused_at_emission_not_bridged() -> Bool {
   let census = census_seam_decl(decl_name: "compile_dag_diagnostic_census")
-  match rust_host_seam_bridge_selection(declaration: census) {
-    HostSeamRealizationAbsent { declaration: refused, primitive: refused_primitive } =>
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: census) {
+    extdeps.languages.rust.emit.HostSeamRealizationAbsent { declaration: refused, primitive: refused_primitive } =>
       refused.module_path == "gunbc.compile_diagnostic_census"
         && refused.decl_name == "compile_dag_diagnostic_census"
-        && primitive_identity_runtime_name(identity: refused_primitive) == "compile_dag_diagnostic_census"
-        && match rust_seam_bridge_for_declaration(declaration: census) {
-             Absent => true
-             Present { value: _ } => false
+        && std.primitive_projection.primitive_identity_runtime_name(identity: refused_primitive) == "compile_dag_diagnostic_census"
+        && match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration(declaration: census) {
+             std.optional.Absent => true
+             std.optional.Present { value: _ } => false
            }
-        && !rust_host_bridge_exists_by_runtime_name(runtime_name: "compile_dag_diagnostic_census")
-        && string_contains(
-             s: rust_host_seam_missing_realization_refusal_message(declaration: refused, primitive: refused_primitive),
+        && !extdeps.languages.rust.emit.rust_host_bridge_exists_by_runtime_name(runtime_name: "compile_dag_diagnostic_census")
+        && std.algebra.string_contains(
+             s: extdeps.languages.rust.emit.rust_host_seam_missing_realization_refusal_message(declaration: refused, primitive: refused_primitive),
              pattern: "compile_dag_diagnostic_census",
            )
     _ => false
@@ -56,46 +34,46 @@ test fn compile_dag_diagnostic_census_is_refused_at_emission_not_bridged() -> Bo
 
 test fn shell_transport_operation_rows_is_refused_at_emission_not_bridged() -> Bool {
   let transport = census_seam_decl(decl_name: "shell_transport_operation_rows")
-  match rust_host_seam_bridge_selection(declaration: transport) {
-    HostSeamRealizationAbsent { declaration: refused, primitive: refused_primitive } =>
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: transport) {
+    extdeps.languages.rust.emit.HostSeamRealizationAbsent { declaration: refused, primitive: refused_primitive } =>
       refused.decl_name == "shell_transport_operation_rows"
-        && primitive_identity_runtime_name(identity: refused_primitive) == "shell_transport_operation_rows"
-        && match rust_seam_bridge_for_declaration(declaration: transport) {
-             Absent => true
-             Present { value: _ } => false
+        && std.primitive_projection.primitive_identity_runtime_name(identity: refused_primitive) == "shell_transport_operation_rows"
+        && match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration(declaration: transport) {
+             std.optional.Absent => true
+             std.optional.Present { value: _ } => false
            }
-        && !rust_host_bridge_exists_by_runtime_name(runtime_name: "shell_transport_operation_rows")
+        && !extdeps.languages.rust.emit.rust_host_bridge_exists_by_runtime_name(runtime_name: "shell_transport_operation_rows")
     _ => false
   }
 }
 
 test fn a_rostered_seam_with_a_shape_row_selects_its_bridge() -> Bool {
-  match rust_host_seam_bridge_selection(declaration: decl_ref(module_path: "std.algebra", decl_name: "list_push")) {
-    SeamRealized { bridge: bridge } => bridge.bridge_name == "rc_list_push"
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "list_push")) {
+    extdeps.languages.rust.emit.SeamRealized { bridge: bridge } => bridge.bridge_name == "rc_list_push"
     _ => false
   }
 }
 
 test fn the_census_emission_refusal_is_located_not_a_name_bridge() -> Bool {
   let census = census_seam_decl(decl_name: "compile_dag_diagnostic_census")
-  let reason = rust_host_seam_missing_realization_refusal_message(
+  let reason = extdeps.languages.rust.emit.rust_host_seam_missing_realization_refusal_message(
     declaration: census,
-    primitive: primitive_identity_slug(name: "compile_dag_diagnostic_census"),
+    primitive: std.primitive_projection.primitive_identity_slug(name: "compile_dag_diagnostic_census"),
   )
-  let message = rust_host_seam_call_refusal(scope_module: "gunbc.compile_diagnostic_census", reason: reason)
-  string_contains(s: message, pattern: "EMIT REFUSED")
-    && string_contains(s: message, pattern: "compile_dag_diagnostic_census")
-    && string_contains(s: reason, pattern: "not a realization")
-    && !string_contains(s: message, pattern: "v1_rt::")
+  let message = extdeps.languages.rust.emit.rust_host_seam_call_refusal(scope_module: "gunbc.compile_diagnostic_census", reason: reason)
+  std.algebra.string_contains(s: message, pattern: "EMIT REFUSED")
+    && std.algebra.string_contains(s: message, pattern: "compile_dag_diagnostic_census")
+    && std.algebra.string_contains(s: reason, pattern: "not a realization")
+    && !std.algebra.string_contains(s: message, pattern: "v1_rt::")
 }
 
 test fn a_planted_bridge_row_for_the_census_seam_selects_its_bridge() -> Bool {
   let census = census_seam_decl(decl_name: "compile_dag_diagnostic_census")
-  match rust_host_seam_call_decision_with_rows(
-    call_shape: CarriesDeclaration { declaration: census },
+  match extdeps.languages.rust.emit.rust_host_seam_call_decision_with_rows(
+    call_shape: extdeps.languages.rust.emit.CarriesDeclaration { declaration: census },
     projection_rows: [planted_seam_row(primitive_name: "list_push", declaration: census)],
   ) {
-    Present { value: SeamRealized { bridge: bridge } } => bridge.bridge_name == "rc_list_push"
+    std.optional.Present { value: extdeps.languages.rust.emit.SeamRealized { bridge: bridge } } => bridge.bridge_name == "rc_list_push"
     _ => false
   }
 }
