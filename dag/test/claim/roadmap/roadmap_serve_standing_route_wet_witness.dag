@@ -532,13 +532,14 @@ fn one_read_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarri
               exit_failure(reason: join(["the acceptance command refused at ", step, ": ", reason], ""))
             EventAlreadyPresent { id: _ } =>
               exit_failure(reason: join(["a freshly provisioned carrier answered this claim's acceptance for ", wet_row_id(), " as already present"], ""))
-            EventAppended { id: _, published_as: _ } => {
+            EventAppended { id: _, published_as: published } => {
               let retired_cmd = issue_command_apply(
                 layout: layout,
                 command: RetireNode {
                   subject: IssueCommandSubject {
                     node: rn.node, author: wet_principal(),
-                    operation: one_read_retire_operation as NonEmptyStr, expected: none },
+                    operation: one_read_retire_operation as NonEmptyStr,
+                    expected: Present { value: published } },
                   reason: one_read_retire_reason as NonEmptyStr },
                 recorded_at: one_read_recorded_at)
               match retired_cmd.result {
