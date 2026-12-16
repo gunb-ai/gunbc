@@ -1231,4 +1231,94 @@ pub(super) mod tests {
             classes(&acquired)
         );
     }
+
+    /// THE INFER ROUTE REACHES THE MODEL, AND OWES ONE ACQUISITION FOR ONE FILE. Typed inference
+    /// settles a closure's provider debt at exactly one point: `v1_compiler_infer::closure_provider_acquisition_step`,
+    /// reached here through `judge_closure`, over modules the real parser and resolver produced.
+    /// The provider here is authored with two declarations and is demanded at both of them.
+    /// Outside the closure the model owes that one file once, and the builder answers the pool
+    /// once for its path although two declarations were demanded; once the same bytes are inside
+    /// the closure the model reads its own closure fact and the pool is not asked again, so
+    /// unchanged bytes are never acquired a second time; and a declaration the authored file does
+    /// not carry still refuses `UnavailableDeclarationAbsent`, which is only true of a verdict
+    /// that read the real bytes. Deleting the infer-side call to `provider_acquisition_step`,
+    /// answering the pool per demand rather than per module path, or settling a module already in
+    /// the closure from the pool reds one arm below.
+    #[test]
+    fn the_infer_route_owes_one_acquisition_for_a_real_two_declaration_provider() {
+        let source = |path: &str, content: &str| {
+            Rc::new(SourceFile {
+                path: path.into(),
+                content: content.into(),
+            })
+        };
+        let provider = source(
+            "fx/provider.dag",
+            "module fx.provider\n\nfn alpha() -> Int { 1 }\n\nfn beta(x: Int) -> Int { x }\n",
+        );
+        let outside_entry = source(
+            "fx/entry.dag",
+            "module fx.entry\n\nfn entry() -> Int { 1 }\n",
+        );
+        let inside_entry = source(
+            "fx/entry.dag",
+            "module fx.entry\n\nimport fx.provider { alpha, beta }\n\nfn entry() -> Int { beta(x: alpha()) }\n",
+        );
+        let demanded = |names: &[&str]| -> ProviderDemands {
+            let mut all = im::Vector::new();
+            for name in names {
+                all.extend(supplied("fx.provider", name).iter().cloned());
+            }
+            Rc::new(all)
+        };
+        let consulted = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let pool = {
+            let consulted = Rc::clone(&consulted);
+            move |module_path: &str| {
+                consulted.borrow_mut().push(module_path.to_string());
+                PoolAnswer::Holds
+            }
+        };
+        let outside = compile(&[Rc::clone(&outside_entry)]);
+        match judge(&demanded(&["alpha", "beta"]), &outside, &pool) {
+            ClosureProviderStep::Acquire(modules) => {
+                assert_eq!(modules, vec!["fx.provider".to_string()])
+            }
+            other => panic!(
+                "expected one acquisition of the provider file, got refused={:?}",
+                refused_classes(&other)
+            ),
+        }
+        assert_eq!(
+            *consulted.borrow(),
+            vec!["fx.provider".to_string()],
+            "two demands on one file answered the pool more than once"
+        );
+        let inside = inside_of(&inside_entry, &provider);
+        let settled = judge(&demanded(&["alpha", "beta"]), &inside, &pool);
+        assert!(
+            matches!(settled, ClosureProviderStep::Complete),
+            "the closure holding the bytes did not reach the fixed point: refused={:?}",
+            refused_classes(&settled)
+        );
+        assert_eq!(
+            *consulted.borrow(),
+            vec!["fx.provider".to_string()],
+            "bytes already inside the closure were owed an acquisition again"
+        );
+        let undeclared = judge(
+            &demanded(&["alpha", "gamma"]),
+            &inside_of(&inside_entry, &provider),
+            &pool,
+        );
+        assert_eq!(
+            refused_classes(&undeclared),
+            vec!["GeneratedProviderUnavailable/UnavailableDeclarationAbsent".to_string()],
+            "a declaration the authored file does not carry was not refused by name"
+        );
+    }
+
+    fn inside_of(entry: &Rc<SourceFile>, provider: &Rc<SourceFile>) -> Rc<ResolvedPipelineResult> {
+        compile(&[Rc::clone(entry), Rc::clone(provider)])
+    }
 }
