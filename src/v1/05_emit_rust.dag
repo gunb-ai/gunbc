@@ -87,7 +87,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
 }
 
 import std.compiler_entry { NativeEffectDenominator, native_compiler_route_denominator, native_ingress_route_denominator, native_claim_route_denominator }
-import v1.compiler.artifact { RenderTarget, Rust, RustModuleRenderSelection, RenderEveryModule, RenderSelectedMirrors }
+import v1.compiler.artifact { RenderTarget, Rust, RustModuleRenderSelection, RenderEveryModule, RenderSelectedMirrors, RustEmitOutputForm, StandaloneAssembly, WorkspaceFinalFiles }
 import extdeps.languages.rust.emit {
   rust_trait_derive_attr_from_traits,
   rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration,
@@ -3304,10 +3304,10 @@ fn emit_rust_reference_derived_census(typed: ResolvedGraph) -> ReferenceDerivedC
 }
 
 fn emit_rust(typed: ResolvedGraph) -> EmitResult {
-  emit_rust_selected(typed: typed, selection: RenderEveryModule, partition_rows: generated_partition_crate_rows())
+  emit_rust_selected(typed: typed, selection: RenderEveryModule, partition_rows: generated_partition_crate_rows(), output_form: StandaloneAssembly)
 }
 
-fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitResult {
+fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection, partition_rows: List<GeneratedPartitionCrateRow>, output_form: RustEmitOutputForm) -> EmitResult {
   let ctx = build_emit_rust_context(typed: typed)
   let emit_info = ctx.emit_info
   let registry = ctx.registry
@@ -3418,21 +3418,31 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
     dry_run_file |> map(f => f.path),
     cli_dispatch_file |> map(f => f.path)
   )
-  let lib_file = emit_lib_rs_from_paths(
-    all_module_paths: all_mod_paths,
-    has_compiler_tests: has_pipeline,
-    partition_rows: partition_rows
-  )
+  let lib_path = concat(rust_source_root(), "lib", rust_source_ext())
   let emitted_paths = concat(
-    [lib_file.path, main_file.path],
+    [lib_path, main_file.path],
     all_mod_paths,
     shared_codec_impls_file |> map(f => f.path),
     compiler_tests_file |> map(f => f.path),
     test_file_paths
   )
-  let population_manifest = emit_emitted_population_manifest(paths: emitted_paths)
-  let emitted_files = concat([lib_file, main_file], all_mod_files, shared_codec_impls_file, compiler_tests_file, test_files)
-  let files = concat(emitted_files, [population_manifest])
+  let head_files = match output_form {
+    StandaloneAssembly => [
+      emit_lib_rs_from_paths(
+        all_module_paths: all_mod_paths,
+        has_compiler_tests: has_pipeline,
+        partition_rows: partition_rows
+      ),
+      main_file
+    ]
+    WorkspaceFinalFiles => [main_file]
+  }
+  let manifest_files = match output_form {
+    StandaloneAssembly => [emit_emitted_population_manifest(paths: emitted_paths)]
+    WorkspaceFinalFiles => []
+  }
+  let emitted_files = concat(head_files, all_mod_files, shared_codec_impls_file, compiler_tests_file, test_files)
+  let files = concat(emitted_files, manifest_files)
   let module_files_with_tests = concat(all_mod_files, compiler_tests_file)
   let module_basenames = module_files_with_tests |> fold(init: empty_map(), f: (acc, f) => map_insert(acc, rust_emitted_module_basename(path: f.path), true))
   let inline_edges = module_files_with_tests |> flat_map(f => emitted_inline_path_edges(file: f, module_basenames: module_basenames))
@@ -17549,6 +17559,7 @@ fn emit_candidate_compile_host_method(params: String) -> String {
     "            source_roots: source_roots.iter().cloned().collect(),\n",
     "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n",
     "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n",
+    "            output_form: workspace_final_files_output_form(),\n",
     "        });\n",
     "        match &run.disposition {\n",
     "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n",
@@ -21029,6 +21040,21 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "        std::process::exit(1);\n",
     "    }\n",
     "    targets\n",
+    "}\n",
+    "\n",
+    "// THE WORKSPACE-FINAL-FILES FORM FOR THE EMITTED CANDIDATE KERNEL'S `compile`. CompileRequest\n",
+    "// carries a stated RustEmitOutputForm (no silent default -- gunbc.design_argument::declared_intent);\n",
+    "// the retained host kernel's `compile` verb realizes its Rust emission as a partitioned Cargo\n",
+    "// workspace through write_output_files -> write_emitted_workspace, which supersedes the standalone\n",
+    "// crate root and population manifest by path (v1.compiler.emitted_workspace emitted_file_placement\n",
+    "// PlacedSuperseded). Rendering those two bodies here and discarding them is the anti-pattern\n",
+    "// gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards; so the request\n",
+    "// states WorkspaceFinalFiles and the emitter renders each final file once, where it is consumed.\n",
+    "// It lives beside parse_render_targets, the sibling that already spells the artifact-module path,\n",
+    "// because the kernel's compile method reaches the artifact module through this helper\n",
+    "// (crate_name/artifact_mod are in scope only here).\n",
+    "fn workspace_final_files_output_form() -> ", crate_name, "::", artifact_mod, "::RustEmitOutputForm {\n",
+    "    ", crate_name, "::", artifact_mod, "::RustEmitOutputForm::WorkspaceFinalFiles\n",
     "}\n",
     "\n",
     "// THE VERDICT IS THE CONSTRUCTION HALF. A pure mapping was not enough: the defect a\n",
