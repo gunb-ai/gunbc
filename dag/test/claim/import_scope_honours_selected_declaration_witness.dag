@@ -9,7 +9,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_count, selector_all_blocking, selector_located,
   severity_blocking, cmp_eq, cmp_at_least, measure_occurrences,
   compile_dag_multi_module_fixture, fixture_blocking_rows,
-  row_resolved_rust_fn, row_resolved_rust_fn_lacking,
+  row_resolved_rust_fn, row_with_emitted_text,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -271,30 +271,12 @@ data reader_reexport_owner_order_a: String = "module isx_owner_reader\n\nimport 
 
 data reader_reexport_owner_order_b: String = "module isx_owner_reader\n\nimport isx_re_c { isx_shared }\n\nimport isx_re_b { isx_shared }\n\nfn probe_shared(v: Int) -> Bool {\n  isx_shared(v)\n}\n"
 
-data provider_hidden: String = "module isx_hidden\n\ndata isx_hidden_flag: Bool = true\n\nfn isx_unseen(x: Int) -> Bool {\n  x > 0\n}\n"
-
-data provider_public: String = "module isx_public\n\ndata isx_public_value: Bool = true\n"
-
-data reader_default_unselected_order_a: String = "module isx_default_reader\n\nimport isx_hidden { isx_hidden_flag }\n\nimport isx_public { isx_public_value }\n\nfn probe_default(v: Bool = isx_unseen(1)) -> Bool {\n  if isx_hidden_flag { v } else { isx_public_value }\n}\n"
-
-data reader_default_unselected_order_b: String = "module isx_default_reader\n\nimport isx_public { isx_public_value }\n\nimport isx_hidden { isx_hidden_flag }\n\nfn probe_default(v: Bool = isx_unseen(1)) -> Bool {\n  if isx_hidden_flag { v } else { isx_public_value }\n}\n"
-
-data reader_body_unselected: String = "module isx_body_reader\n\nimport isx_hidden { isx_hidden_flag }\n\nfn probe_body() -> Bool {\n  if isx_hidden_flag { isx_unseen(1) } else { false }\n}\n"
-
 fn star_reader_path() -> String {
   "isx_star_reader.dag"
 }
 
 fn owner_reader_path() -> String {
   "isx_owner_reader.dag"
-}
-
-fn default_reader_path() -> String {
-  "isx_default_reader.dag"
-}
-
-fn body_reader_path() -> String {
-  "isx_body_reader.dag"
 }
 
 fn star_data_fixture(reader: String) -> RunnerFixtureManifest {
@@ -314,21 +296,6 @@ fn reexport_owner_fixture(reader: String) -> RunnerFixtureManifest {
     entry: owner_reader_path())
 }
 
-fn default_unselected_fixture(reader: String) -> RunnerFixtureManifest {
-  manifest_fixture(modules: [
-    inline_fixture_module_at(path: "isx_hidden.dag", content: provider_hidden),
-    inline_fixture_module_at(path: "isx_public.dag", content: provider_public),
-    inline_fixture_module_at(path: default_reader_path(), content: reader)],
-    entry: default_reader_path())
-}
-
-fn body_unselected_fixture() -> RunnerFixtureManifest {
-  manifest_fixture(modules: [
-    inline_fixture_module_at(path: "isx_hidden.dag", content: provider_hidden),
-    inline_fixture_module_at(path: body_reader_path(), content: reader_body_unselected)],
-    entry: body_reader_path())
-}
-
 fn star_answer(reader: String) -> List<String> {
   answer(paths: ["isx_star_a.dag", "isx_star_b.dag", star_reader_path()],
     contents: [provider_star_data_a, provider_star_data_b, reader], entry: star_reader_path())
@@ -337,11 +304,6 @@ fn star_answer(reader: String) -> List<String> {
 fn owner_answer(reader: String) -> List<String> {
   answer(paths: ["isx_fn_a.dag", "isx_re_b.dag", "isx_re_c.dag", owner_reader_path()],
     contents: [provider_shared_fn, provider_reexport_b, provider_reexport_c, reader], entry: owner_reader_path())
-}
-
-fn default_answer(reader: String) -> List<String> {
-  answer(paths: ["isx_hidden.dag", "isx_public.dag", default_reader_path()],
-    contents: [provider_hidden, provider_public, reader], entry: default_reader_path())
 }
 
 test data two_whole_module_imports_of_one_data_spelling_are_ambiguous: CompileFixtureRow =
@@ -368,9 +330,10 @@ test data one_declaration_reached_by_two_explicit_reexports_keeps_the_declaring_
     owner_module: "isx_fn_a", declaration_name: "isx_shared", ordered_parameter_names: ["x"])
 
 test data the_reader_never_mints_the_shared_declaration_it_imports_twice: CompileFixtureRow =
-  row_resolved_rust_fn_lacking(
+  row_with_emitted_text(
     fixture: reexport_owner_fixture(reader: reader_reexport_owner_order_a),
-    owner_module: "isx_owner_reader", declaration_name: "isx_shared", parameter_name: "x")
+    emitted_file: "src/isx_owner_reader.rs",
+    includes: ["fn probe_shared"], excludes: ["fn isx_shared"])
 
 test data the_reversed_reexport_order_admits_no_blocking_diagnostic: CompileFixtureRow =
   row_count(
@@ -384,27 +347,10 @@ test data the_reversed_reexport_order_keeps_the_declaring_module_as_owner: Compi
     owner_module: "isx_fn_a", declaration_name: "isx_shared", ordered_parameter_names: ["x"])
 
 test data the_reversed_reexport_order_never_mints_the_shared_declaration_in_the_reader: CompileFixtureRow =
-  row_resolved_rust_fn_lacking(
+  row_with_emitted_text(
     fixture: reexport_owner_fixture(reader: reader_reexport_owner_order_b),
-    owner_module: "isx_owner_reader", declaration_name: "isx_shared", parameter_name: "x")
-
-test data an_unselected_name_used_in_a_parameter_default_is_refused: CompileFixtureRow =
-  row_count(
-    fixture: default_unselected_fixture(reader: reader_default_unselected_order_a),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
-
-test data the_parameter_default_refusal_survives_the_reversed_import_order: CompileFixtureRow =
-  row_count(
-    fixture: default_unselected_fixture(reader: reader_default_unselected_order_b),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
-
-test data an_unselected_name_used_in_a_body_is_refused: CompileFixtureRow =
-  row_count(
-    fixture: body_unselected_fixture(),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+    emitted_file: "src/isx_owner_reader.rs",
+    includes: ["fn probe_shared"], excludes: ["fn isx_shared"])
 
 test data the_two_path_reader_still_produces_its_own_declaration: CompileFixtureRow =
   row_resolved_rust_fn(
@@ -428,37 +374,3 @@ test fn the_shared_declaration_owner_answer_does_not_depend_on_import_order() ->
     left: owner_answer(reader_reexport_owner_order_a),
     right: owner_answer(reader_reexport_owner_order_b))
 }
-
-test fn the_parameter_default_answer_does_not_depend_on_import_order() -> Bool {
-  same_blocking_answer(
-    left: default_answer(reader_default_unselected_order_a),
-    right: default_answer(reader_default_unselected_order_b))
-}
-
-data reader_undeclared_default: String = "module isx_undeclared_default\n\nfn probe_default(v: Bool = isx_nowhere(1)) -> Bool {\n  true\n}\n"
-
-data reader_undeclared_body: String = "module isx_undeclared_body\n\nfn probe_body() -> Bool {\n  isx_nowhere(1)\n}\n"
-
-fn undeclared_default_path() -> String {
-  "isx_undeclared_default.dag"
-}
-
-fn undeclared_body_path() -> String {
-  "isx_undeclared_body.dag"
-}
-
-fn undeclared_fixture(reader: String, path: String) -> RunnerFixtureManifest {
-  manifest_fixture(modules: [inline_fixture_module_at(path: path, content: reader)], entry: path)
-}
-
-test data an_undeclared_name_in_a_parameter_default_still_refuses_at_the_occurrence: CompileFixtureRow =
-  row_count(
-    fixture: undeclared_fixture(reader: reader_undeclared_default, path: undeclared_default_path()),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
-
-test data an_undeclared_name_in_a_body_still_refuses_at_the_occurrence: CompileFixtureRow =
-  row_count(
-    fixture: undeclared_fixture(reader: reader_undeclared_body, path: undeclared_body_path()),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())

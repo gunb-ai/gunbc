@@ -148,7 +148,7 @@ import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target
   TypeEnv, TypeBinding, TypeEnvCache, empty_type_env_cache, merge_type_env_cache,
   merge_type_env_cache_guarded, GuardedTypeEnvCacheMerge, TypeEnvCacheMergeConflict,
   str_bindings_from_bindings,
-  is_recursive_type, is_recursive_type_by_name, lookup_type, lookup_type_by_name, lookup_type_for, bare_name_has_visible_declarer,
+  is_recursive_type, is_recursive_type_by_name, lookup_type, lookup_type_by_name, lookup_type_for,
   global_bare_is_ambiguous, global_bare_strict_ambiguity_candidates, bare_name_miss_diagnostic,
   put_inductive_field, put_inductive_field_cross, merge_inductive_fields, inductive_fields_for,
   inductive_fields_list_to_map,
@@ -14875,14 +14875,6 @@ type SigParamSplit {
   generic_names: List<String>
 }
 
-fn direct_call_type_lookup(type_env: TypeEnv, func_name: String) -> Node? {
-  if bare_name_has_visible_declarer(env: type_env, name: func_name) {
-    lookup_type_by_name(env: type_env, name: func_name)
-  } else {
-    none
-  }
-}
-
 fn type_match_for_direct_call_target(
   type_env: TypeEnv,
   func_name: String,
@@ -14896,9 +14888,9 @@ fn type_match_for_direct_call_target(
       if declared_module_owner(index: type_env.symbol_index, name: func_name) != none {
         Present { value: borrowed_callable_sig_call_type(s: s, typed_args: typed_arg_nodes, scope: scope) }
       } else {
-        direct_call_type_lookup(type_env: type_env, func_name: func_name)
+        lookup_type_by_name(env: type_env, name: func_name)
       }
-    _ => direct_call_type_lookup(type_env: type_env, func_name: func_name)
+    _ => lookup_type_by_name(env: type_env, name: func_name)
   }
 }
 

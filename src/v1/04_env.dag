@@ -1231,20 +1231,6 @@ fn global_bare_declarer_in_scope(env: TypeEnv, name: String, declarer: String) -
     || import_selection_reaches(env: env, name: name, declarer: declarer)
 }
 
-fn global_bare_candidates_in_scope(env: TypeEnv, name: String, candidates: List<GlobalBareCandidate>) -> List<GlobalBareCandidate> {
-  candidates |> filter(candidate => global_bare_declarer_in_scope(env: env, name: name, declarer: candidate.module_path))
-}
-
-fn bare_name_has_visible_declarer(env: TypeEnv, name: String) -> Bool {
-  match map_get(env.symbol_index.global_bare, name) {
-    Present { value: GlobalBareUniqueBinding { module_path: declarer, binding: _ } } =>
-      global_bare_declarer_in_scope(env: env, name: name, declarer: declarer)
-    Present { value: GlobalBareAmbiguousBinding { candidates: cands } } =>
-      (global_bare_candidates_in_scope(env: env, name: name, candidates: cands) |> count) > 0
-    Absent => true
-  }
-}
-
 fn named_import_chain_declares(env: TypeEnv, name: String, declarer: String) -> Bool {
   match named_import_unique_declaration(index: env.symbol_index, module_path: env.module_path, name: name) {
     Present { value: only } => only.declaring_module == declarer
@@ -1257,17 +1243,16 @@ fn global_bare_lookup_candidates(env: TypeEnv, name: String, candidates: GlobalB
     Present { value: GlobalBareUniqueBinding { module_path: declarer, binding: binding } } =>
       if global_bare_declarer_in_scope(env: env, name: name, declarer: declarer) { Present { value: binding } } else { Absent }
     Present { value: GlobalBareAmbiguousBinding { candidates: cands } } => {
-      let visible = global_bare_candidates_in_scope(env: env, name: name, candidates: cands)
       if name_resolution_policy_is_namespace_only() {
-        match global_bare_unique_chain_candidate(env_module_path: env.module_path, candidates: visible) {
+        match global_bare_unique_chain_candidate(env_module_path: env.module_path, candidates: cands) {
           Present { value: cand } => Present { value: cand.binding }
           Absent => Absent
         }
       } else {
-        if resolution_silent_pick_is_enabled() && (visible |> count) >= 2 {
-          record_global_bare_ambiguous_silent_pick(env_module_path: env.module_path, name: name, cands: visible)
+        if resolution_silent_pick_is_enabled() && (cands |> count) >= 2 {
+          record_global_bare_ambiguous_silent_pick(env_module_path: env.module_path, name: name, cands: cands)
         }
-        global_bare_nearest_ancestor(env_module_path: env.module_path, candidates: visible)
+        global_bare_nearest_ancestor(env_module_path: env.module_path, candidates: cands)
       }
     }
     Absent => Absent
