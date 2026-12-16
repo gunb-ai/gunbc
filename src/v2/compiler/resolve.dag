@@ -2709,6 +2709,18 @@ fn resolve_expected_rename_chain(ctx: ResolveContext, path: QualifiedName, visit
   }
 }
 
+fn resolve_kernel_root_head_path_optional(id: Symbol) -> Optional<QualifiedName> {
+  match kernel_spelling_admission_optional(name: symbol_lexeme(sym: id)) {
+    Absent => optional_absent()
+    Present { value: row } =>
+      if dag_kernel_root_spelling_matches_row(row: row, path: qualified_name_from_dotted_string(dotted: symbol_lexeme(sym: id))) {
+        optional_present(value: qualified_name_from_dotted_string(dotted: symbol_lexeme(sym: id)))
+      } else {
+        optional_absent()
+      }
+  }
+}
+
 fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectation) -> Optional<QualifiedName> {
   match resolve_expected_head_node_optional(t: x.expected) {
     Absent => optional_absent()
@@ -2732,7 +2744,7 @@ fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectat
               required: TypeOccurrence
             ) {
               LexicalHit { node: _, path: path } => optional_present(value: path)
-              _ => optional_absent()
+              _ => resolve_kernel_root_head_path_optional(id: id)
             }
           }
         _ => optional_absent()
