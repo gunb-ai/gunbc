@@ -1,0 +1,70 @@
+module test.claim.live_context_overlay_identity
+
+import std.types { Bool, Int, List, Map }
+import std.algebra { Cons, Empty, fold_list, empty_map, list_snoc_item, map_insert }
+import std.optional { Absent, Optional, Present }
+import std.occurrence_identity { occurrence_id_allocator_initial }
+import v2.compiler.live_resolution_context { RetainedInput, retained_input, LiveContextLoad, DiscardRawEntries, live_context_load_empty, live_context_load_retained, live_context_load_modules, live_context_load_phase_tags }
+import v2.compiler.module_acquisition { AcquiredModule, AcquiredFromFile, acquisition_witness }
+import v2.compiler.source_authority { DagSourceReadWitness, ModuleFileRef, SourceRootIngest }
+import v2.compiler.parse { prepare_grammar }
+import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome }
+import v2.compiler.tokenize { prepare_lex_rules }
+import v2.extdeps.languages.dag { dag_language_model }
+import v2.std.compilers.lexing { TokenStream }
+import v2.std.cross_tree.import_model { DagTree }
+import v2.std.diagnostic { Accepted, None, Outcome, Rejected }
+import v2.std.text { String }
+
+data ovi_module: String = "gunbc.ovi"
+
+data ovi_source: String = "module gunbc.ovi\n\nimport std.types { Int }\n\nfn ovi_fn() -> Int {\n  1\n}\n"
+
+fn ovi_member(relative_path: String) -> AcquiredModule {
+  AcquiredModule {
+    name: ovi_module,
+    file: ModuleFileRef { tree: DagTree, relative_path: relative_path },
+    host_directory: "fixtures/live_context_overlay_identity/dag",
+    content: ovi_source,
+    requests: [],
+    test_markers: [],
+    origin: AcquiredFromFile,
+  }
+}
+
+fn ovi_empty_tokens() -> Outcome<TokenStream> {
+  Accepted { value: TokenStream { all: [], pos: 0, layout: Absent, first_comment_at: Absent }, diagnostics: None }
+}
+
+fn ovi_load(read: DagSourceReadWitness, retained_from: DagSourceReadWitness) -> Optional<LiveContextLoad> {
+  match prepare_grammar(grammar: dag_language_model().grammar) {
+    Rejected { diagnostics: _ } => Absent
+    Accepted { value: grammar, diagnostics: _ } =>
+      match program_assembly_ingest_scope_outcome(ingest: Cons { head: read, tail: Empty }) {
+        Rejected { diagnostics: _ } => Absent
+        Accepted { value: scope, diagnostics: _ } =>
+          let retained = map_insert(m: empty_map(), key: ovi_module, value: retained_input(source_root: retained_from.source_root, file_key: retained_from.artifact.file_path, tokens: ovi_empty_tokens()))
+          let seed = live_context_load_retained(load: live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: DiscardRawEntries), retained: retained)
+          Present { value: live_context_load_modules(load: seed, by_name: map_insert(m: empty_map(), key: ovi_module, value: read), modules: [ ovi_module ], lex: prepare_lex_rules(rules: dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
+      }
+  }
+}
+
+fn ovi_tokenize_count(read: DagSourceReadWitness, retained_from: DagSourceReadWitness) -> Int {
+  match ovi_load(read: read, retained_from: retained_from) {
+    Absent => -1
+    Present { value: load } => fold_list(xs: live_context_load_phase_tags(load: load, module: ovi_module), empty: 0, cons: fn(acc, t) { if t == "tokenize" { acc + 1 } else { acc } })
+  }
+}
+
+test fn a_same_named_module_from_a_different_root_is_refused_the_overlay() -> Bool {
+  let read_b = acquisition_witness(module: ovi_member(relative_path: "b/gunbc/ovi.dag"))
+  let retained_a = acquisition_witness(module: ovi_member(relative_path: "a/gunbc/ovi.dag"))
+  ovi_tokenize_count(read: read_b, retained_from: retained_a) == 1
+}
+
+test fn the_overlay_is_used_only_when_the_read_identity_matches() -> Bool {
+  let read_a = acquisition_witness(module: ovi_member(relative_path: "a/gunbc/ovi.dag"))
+  let retained_a = acquisition_witness(module: ovi_member(relative_path: "a/gunbc/ovi.dag"))
+  ovi_tokenize_count(read: read_a, retained_from: retained_a) == 0
+}

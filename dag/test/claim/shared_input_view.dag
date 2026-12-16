@@ -1,0 +1,508 @@
+module test.claim.shared_input_view
+
+import std.types { Bool, Int, List, Map }
+import std.algebra { Cons, Empty, fold_list, length, list_snoc_item, map_insert, map_lookup, empty_map, string_contains }
+import std.integer { int_to_decimal_string }
+import std.occurrence_identity { occurrence_id_allocator_initial }
+import std.optional { Absent, Optional, Present }
+import v2.cli.reference_check {
+  SharedInputView,
+  SharedInputRead,
+  SharedInputPresent,
+  SharedInputAbsent,
+  SharedInputUndemanded,
+  shared_input_view_empty,
+  shared_input_declare,
+  shared_input_read,
+  shared_input_read_of,
+  shared_input_lex,
+  shared_input_lex_of,
+  shared_input_retained_sources,
+  shared_input_retained_lexes,
+  shared_input_census_tags,
+  shared_input_census_phase_tag_count,
+  shared_input_view_tags,
+  shared_input_member_of,
+  shared_input_member_cause,
+  shared_input_phase_count,
+  shared_input_retained_inputs,
+  check_references,
+  check_references_front_end,
+  reference_walk_state,
+  ReferenceWalk,
+  ReferenceFrontEnd,
+}
+import v2.cli.repository_layout { repository_storage_layout }
+import v2.compiler.live_resolution_context { DiscardRawEntries, LiveContextLoad, live_context_load_empty, live_context_load_modules, live_context_load_phase_tags, live_context_load_retained }
+import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, AcquiredModule, SourceRootBinding, acquisition_env, acquisition_witness }
+import v2.compiler.parse { prepare_grammar }
+import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome }
+import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
+import v2.compiler.tokenize { prepare_lex_rules }
+import v2.extdeps.languages.dag { dag_language_model }
+import v2.std.cross_tree.import_model { DagTree }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.text { String }
+
+data siv_root: String = "fixtures/shared_input_view/dag"
+
+data siv_walk_only: String = "gunbc.siv.walk_only"
+
+data siv_home: String = "gunbc.siv.home"
+
+data siv_overlap: String = "gunbc.siv.overlap"
+
+data siv_absent: String = "gunbc.siv.never_named"
+
+fn siv_env() -> Optional<AcquisitionEnv> {
+  match acquisition_env(layout: repository_storage_layout(), bindings: [ SourceRootBinding { tree: DagTree, host_directory: siv_root } ]) {
+    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+    AcquisitionEnvReady { env: env } => Present { value: env }
+  }
+}
+
+fn siv_empty_view() -> Optional<SharedInputView> {
+  match siv_env() {
+    Absent => Absent
+    Present { value: env } => Present { value: shared_input_view_empty(env: env) }
+  }
+}
+
+fn siv_names() -> List<String> {
+  [ siv_walk_only, siv_home, siv_overlap ]
+}
+
+fn siv_candidate_names() -> List<String> {
+  [ siv_walk_only, siv_overlap ]
+}
+
+fn siv_read_all(view: SharedInputView, names: List<String>) -> SharedInputView {
+  match names {
+    Empty => view
+    Cons { head: n, tail: rest } => siv_read_all(view: shared_input_read(view: view, name: n), names: rest)
+  }
+}
+
+fn siv_lex_all(view: SharedInputView, names: List<String>) -> SharedInputView {
+  match names {
+    Empty => view
+    Cons { head: n, tail: rest } => siv_lex_all(view: shared_input_lex(view: view, name: n), names: rest)
+  }
+}
+
+fn siv_witnesses(view: SharedInputView, names: List<String>) -> Map<String, DagSourceReadWitness> {
+  fold_list(xs: names, empty: empty_map(), cons: fn(acc, n) {
+    match shared_input_member_of(view: view, name: n) {
+      Present { value: member } => map_insert(m: acc, key: n, value: acquisition_witness(module: member))
+      Absent => acc
+    }
+  })
+}
+
+fn siv_ingest(view: SharedInputView, names: List<String>) -> SourceRootIngest {
+  fold_list(xs: names, empty: Empty, cons: fn(acc, n) {
+    match shared_input_member_of(view: view, name: n) {
+      Present { value: member } => Cons { head: acquisition_witness(module: member), tail: acc }
+      Absent => acc
+    }
+  })
+}
+
+fn siv_load(view: SharedInputView, demanded: List<String>) -> Optional<LiveContextLoad> {
+  match prepare_grammar(grammar: dag_language_model().grammar) {
+    Rejected { diagnostics: _ } => Absent
+    Accepted { value: grammar, diagnostics: _ } =>
+      match program_assembly_ingest_scope_outcome(ingest: siv_ingest(view: view, names: demanded)) {
+        Rejected { diagnostics: _ } => Absent
+        Accepted { value: scope, diagnostics: _ } =>
+          let seed = live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: DiscardRawEntries)
+          let overlaid = live_context_load_retained(load: seed, retained: shared_input_retained_inputs(view: view))
+          Present { value: live_context_load_modules(load: overlaid, by_name: siv_witnesses(view: view, names: demanded), modules: demanded, lex: prepare_lex_rules(rules: dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
+      }
+  }
+}
+
+fn siv_read_count(name: String) -> Int {
+  match siv_empty_view() {
+    Absent => -1
+    Present { value: v0 } =>
+      let read_once = shared_input_read(view: shared_input_declare(view: v0, names: siv_names()), name: name)
+      let read_twice = shared_input_read(view: read_once, name: name)
+      shared_input_phase_count(view: read_twice, load: siv_empty_load(), name: name, phase: "read")
+  }
+}
+
+fn siv_empty_load() -> LiveContextLoad {
+  live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: DiscardRawEntries)
+}
+
+fn siv_phase(module: String, name: String, phase: String) -> Int {
+  match siv_empty_view() {
+    Absent => -1
+    Present { value: v0 } => {
+      let read = siv_read_all(view: shared_input_declare(view: v0, names: siv_names()), names: siv_names())
+      let lexed = siv_lex_all(view: read, names: siv_candidate_names())
+      match siv_load(view: lexed, demanded: [ siv_home, siv_overlap ]) {
+        Absent => -1
+        Present { value: load } => shared_input_phase_count(view: lexed, load: load, name: name, phase: phase)
+      }
+    }
+  }
+}
+
+test fn the_shared_view_reads_each_demanded_module_once() -> Bool {
+  siv_read_count(name: siv_home) == 1
+    && siv_read_count(name: siv_walk_only) == 1
+    && siv_read_count(name: siv_overlap) == 1
+}
+
+test fn a_walk_only_candidate_reaches_tokenize_and_stops() -> Bool {
+  siv_phase(module: "candidate", name: siv_walk_only, phase: "tokenize") == 1
+    && siv_phase(module: "candidate", name: siv_walk_only, phase: "normalize") == 0
+    && siv_phase(module: "candidate", name: siv_walk_only, phase: "parse") == 0
+}
+
+test fn a_cited_home_reaches_normalize_exactly_once() -> Bool {
+  siv_phase(module: "home", name: siv_home, phase: "normalize") == 1
+    && siv_phase(module: "home", name: siv_home, phase: "tokenize") == 1
+}
+
+test fn a_module_both_candidate_and_cited_is_lexed_once() -> Bool {
+  siv_phase(module: "overlap", name: siv_overlap, phase: "tokenize") == 1
+    && siv_phase(module: "overlap", name: siv_overlap, phase: "normalize") == 1
+}
+
+fn siv_overdeepened_walk_only_normalize() -> Int {
+  match siv_empty_view() {
+    Absent => -1
+    Present { value: v0 } => {
+      let read = siv_read_all(view: shared_input_declare(view: v0, names: siv_names()), names: siv_names())
+      let lexed = siv_lex_all(view: read, names: siv_candidate_names())
+      match siv_load(view: lexed, demanded: [ siv_home, siv_overlap, siv_walk_only ]) {
+        Absent => -1
+        Present { value: load } => shared_input_phase_count(view: lexed, load: load, name: siv_walk_only, phase: "normalize")
+      }
+    }
+  }
+}
+
+test fn loading_a_walk_only_candidate_would_normalize_it_the_census_detects() -> Bool {
+  siv_overdeepened_walk_only_normalize() == 1
+}
+
+test fn the_view_refuses_a_fact_it_was_never_asked_to_produce() -> Bool {
+  match siv_empty_view() {
+    Absent => false
+    Present { value: v0 } =>
+      let declared = shared_input_declare(view: v0, names: siv_names())
+      let probed = shared_input_read(view: declared, name: siv_absent)
+      match shared_input_read_of(view: probed, name: siv_absent) {
+        SharedInputUndemanded => shared_input_phase_count(view: probed, load: siv_empty_load(), name: siv_absent, phase: "read") == 0
+        _ => false
+      }
+  }
+}
+
+test fn the_view_never_lexes_a_module_it_did_not_read() -> Bool {
+  match siv_empty_view() {
+    Absent => false
+    Present { value: v0 } =>
+      let read = siv_read_all(view: shared_input_declare(view: v0, names: siv_names()), names: siv_names())
+      match shared_input_lex_of(view: read, name: siv_absent) {
+        Absent => true
+        _ => false
+      }
+  }
+}
+
+data siv_missing: String = "gunbc.siv.never_exists"
+
+data siv_ret_root: String = "fixtures/shared_input_view_retention/dag"
+
+data siv_ret_caller: String = "gunbc.siv_ret_caller"
+
+data siv_ret_home: String = "gunbc.siv_ret_home"
+
+data siv_ret_extra_a: String = "gunbc.siv_ret_extra_a"
+
+data siv_ret_extra_b: String = "gunbc.siv_ret_extra_b"
+
+data siv_ret_plain_a: String = "gunbc.siv_ret_plain_a"
+
+data siv_ret_plain_b: String = "gunbc.siv_ret_plain_b"
+
+data siv_route_root: String = "fixtures/shared_input_view_route/dag"
+
+data siv_unread_root: String = "fixtures/shared_input_view_unread/dag"
+
+data siv_route_caller: String = "gunbc.siv_route_caller"
+
+data siv_route_home: String = "gunbc.siv_route_home"
+
+data siv_route_overlap: String = "gunbc.siv_route_overlap"
+
+data siv_route_walk_only: String = "gunbc.siv_route_walk_only"
+
+fn siv_route_front_end() -> Optional<ReferenceFrontEnd> {
+  match acquisition_env(layout: repository_storage_layout(), bindings: [ SourceRootBinding { tree: DagTree, host_directory: siv_route_root } ]) {
+    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+    AcquisitionEnvReady { env: env } => check_references_front_end(env: env)
+  }
+}
+
+fn siv_route_phase(name: String, phase: String) -> Int {
+  match siv_route_front_end() {
+    Absent => -1
+    Present { value: fe } => shared_input_phase_count(view: fe.view, load: fe.load, name: name, phase: phase)
+  }
+}
+
+test fn the_real_route_lexes_the_overlap_module_once() -> Bool {
+  siv_route_phase(name: siv_route_overlap, phase: "tokenize") == 1
+    && siv_route_phase(name: siv_route_overlap, phase: "normalize") == 1
+}
+
+fn siv_route_walk_census(name: String) -> List<String> {
+  match siv_route_front_end() {
+    Absent => []
+    Present { value: fe } => shared_input_view_tags(view: fe.view, name: name)
+  }
+}
+
+fn siv_route_load_census(name: String) -> List<String> {
+  match siv_route_front_end() {
+    Absent => []
+    Present { value: fe } => live_context_load_phase_tags(load: fe.load, module: name)
+  }
+}
+
+fn siv_census_has(xs: List<String>, tag: String) -> Bool {
+  fold_list(xs: xs, empty: false, cons: fn(acc, x) { acc || x == tag })
+}
+
+fn siv_census_disjoint(left: List<String>, right: List<String>) -> Bool {
+  fold_list(xs: left, empty: true, cons: fn(acc, l) { acc && !(siv_census_has(xs: right, tag: l)) })
+}
+
+test fn the_census_is_a_single_authority_written_by_two_disjoint_folds() -> Bool {
+  let walk_tags = siv_route_walk_census(name: siv_route_overlap)
+  let load_tags = siv_route_load_census(name: siv_route_overlap)
+  siv_census_has(xs: walk_tags, tag: "read")
+    && siv_census_has(xs: walk_tags, tag: "tokenize")
+    && siv_census_has(xs: load_tags, tag: "parse")
+    && siv_census_has(xs: load_tags, tag: "normalize")
+    && (siv_census_has(xs: load_tags, tag: "tokenize") == false)
+    && (siv_census_has(xs: load_tags, tag: "read") == false)
+    && (siv_census_has(xs: walk_tags, tag: "parse") == false)
+    && (siv_census_has(xs: walk_tags, tag: "normalize") == false)
+    && siv_census_disjoint(left: walk_tags, right: load_tags)
+}
+
+test fn the_real_route_reads_the_overlap_module_once() -> Bool {
+  siv_route_phase(name: siv_route_overlap, phase: "read") == 1
+    && siv_route_phase(name: siv_route_caller, phase: "read") == 1
+    && siv_route_phase(name: siv_route_walk_only, phase: "read") == 1
+    && siv_route_phase(name: siv_route_home, phase: "read") == 2
+}
+
+test fn the_real_route_normalizes_no_walk_only_candidate() -> Bool {
+  siv_route_phase(name: siv_route_walk_only, phase: "normalize") == 0
+    && siv_route_phase(name: siv_route_caller, phase: "normalize") == 0
+    && siv_route_phase(name: siv_route_home, phase: "normalize") == 1
+}
+
+
+
+
+
+
+
+fn siv_ret_front_end() -> Optional<ReferenceFrontEnd> {
+  match acquisition_env(layout: repository_storage_layout(), bindings: [ SourceRootBinding { tree: DagTree, host_directory: siv_ret_root } ]) {
+    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+    AcquisitionEnvReady { env: env } => check_references_front_end(env: env)
+  }
+}
+
+fn siv_ret_member_present(name: String) -> Bool {
+  match siv_ret_front_end() {
+    Absent => false
+    Present { value: fe } => match shared_input_member_of(view: fe.view, name: name) {
+      Present { value: _ } => true
+      Absent => false
+    }
+  }
+}
+
+fn siv_ret_lex_present(name: String) -> Bool {
+  match siv_ret_front_end() {
+    Absent => false
+    Present { value: fe } => match shared_input_lex_of(view: fe.view, name: name) {
+      Present { value: _ } => true
+      Absent => false
+    }
+  }
+}
+
+fn siv_ret_retained_sources() -> Int {
+  match siv_ret_front_end() {
+    Absent => -1
+    Present { value: fe } => shared_input_retained_sources(view: fe.view)
+  }
+}
+
+fn siv_ret_retained_lexes() -> Int {
+  match siv_ret_front_end() {
+    Absent => -1
+    Present { value: fe } => shared_input_retained_lexes(view: fe.view)
+  }
+}
+
+fn siv_ret_census_tags() -> Int {
+  match siv_ret_front_end() {
+    Absent => -1
+    Present { value: fe } => shared_input_census_tags(view: fe.view)
+  }
+}
+
+fn siv_ret_census_phase_tag_count() -> Int {
+  match siv_ret_front_end() {
+    Absent => -1
+    Present { value: fe } => shared_input_census_phase_tag_count(view: fe.view, allowed: ["read", "tokenize", "parse", "normalize"])
+  }
+}
+
+fn siv_ret_report_has_member_count(n: Int) -> Bool {
+  match siv_ret_front_end() {
+    Absent => false
+    Present { value: fe } => string_contains(s: fe.report.text, pattern: concat(int_to_decimal_string(value: n), " module(s)"))
+  }
+}
+
+fn siv_ret_walk() -> Optional<ReferenceWalk> {
+  match acquisition_env(layout: repository_storage_layout(), bindings: [ SourceRootBinding { tree: DagTree, host_directory: siv_ret_root } ]) {
+    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+    AcquisitionEnvReady { env: env } => reference_walk_state(env: env)
+  }
+}
+
+fn siv_ret_peak_sources() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => shared_input_retained_sources(view: w.view)
+  }
+}
+
+fn siv_ret_peak_lexes() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => shared_input_retained_lexes(view: w.view)
+  }
+}
+
+fn siv_ret_peak_lex_present(name: String) -> Bool {
+  match siv_ret_walk() {
+    Absent => false
+    Present { value: w } => match shared_input_lex_of(view: w.view, name: name) {
+      Present { value: _ } => true
+      Absent => false
+    }
+  }
+}
+
+fn siv_ret_peak_member_present(name: String) -> Bool {
+  match siv_ret_walk() {
+    Absent => false
+    Present { value: w } => match shared_input_member_of(view: w.view, name: name) {
+      Present { value: _ } => true
+      Absent => false
+    }
+  }
+}
+
+fn siv_ret_peak_census_tags() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => shared_input_census_tags(view: w.view)
+  }
+}
+
+fn siv_ret_peak_census_phase_tag_count() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => shared_input_census_phase_tag_count(view: w.view, allowed: ["read", "tokenize", "parse", "normalize"])
+  }
+}
+
+fn siv_ret_peak_read_events() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => shared_input_census_phase_tag_count(view: w.view, allowed: ["read"])
+  }
+}
+
+fn siv_ret_peak_tokenize_events() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => shared_input_census_phase_tag_count(view: w.view, allowed: ["tokenize"])
+  }
+}
+
+fn siv_ret_members() -> Int {
+  match siv_ret_walk() {
+    Absent => -1
+    Present { value: w } => w.members
+  }
+}
+
+test fn candidates_are_retained_at_peak_and_non_candidates_are_dropped_during_the_walk() -> Bool {
+  siv_ret_members() == 6
+    && siv_ret_peak_lexes() == 3
+    && siv_ret_peak_sources() == 3
+    && siv_ret_peak_read_events() == 6
+    && siv_ret_peak_tokenize_events() == 3
+    && siv_ret_peak_lex_present(name: siv_ret_caller)
+    && siv_ret_peak_lex_present(name: siv_ret_extra_a)
+    && siv_ret_peak_lex_present(name: siv_ret_extra_b)
+    && (siv_ret_peak_member_present(name: siv_ret_home) == false)
+    && (siv_ret_peak_member_present(name: siv_ret_plain_a) == false)
+    && (siv_ret_peak_member_present(name: siv_ret_plain_b) == false)
+    && siv_ret_peak_census_phase_tag_count() == siv_ret_peak_census_tags()
+}
+
+test fn after_the_walk_the_working_set_is_bounded_to_lexed_and_load_demanded() -> Bool {
+  siv_ret_member_present(name: siv_ret_home)
+    && (siv_ret_member_present(name: siv_ret_plain_a) == false)
+    && (siv_ret_member_present(name: siv_ret_plain_b) == false)
+    && (siv_ret_lex_present(name: siv_ret_plain_a) == false)
+    && (siv_ret_retained_sources() >= 1)
+    && (siv_ret_census_phase_tag_count() == siv_ret_census_tags())
+}
+
+fn siv_unread_report_text() -> String {
+  match acquisition_env(layout: repository_storage_layout(), bindings: [ SourceRootBinding { tree: DagTree, host_directory: siv_unread_root } ]) {
+    AcquisitionEnvUnprepared { diagnostics: _ } => ""
+    AcquisitionEnvReady { env: env } =>
+      match check_references_front_end(env: env) {
+        Absent => ""
+        Present { value: fe } => fe.report.text
+      }
+  }
+}
+
+test fn an_unread_cited_module_carries_the_readers_cause_in_the_production_report() -> Bool {
+  let text = siv_unread_report_text()
+  string_contains(s: text, pattern: "cited module not read:")
+    && string_contains(s: text, pattern: "gunbc.siv_unread_missing")
+    && string_contains(s: text, pattern: "is absent")
+}
+
+data reg_root: String = "fixtures/shared_input_view_candidate_regression/dag"
+
+fn reg_report_text() -> String {
+  check_references(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: reg_root }, tail: Empty }).text
+}
+
+test fn a_misspelled_run_step_target_behind_an_unrelated_hash_string_is_reported() -> Bool {
+  string_contains(s: reg_report_text(), pattern: "gunbc.regression_never_declared_home")
+}

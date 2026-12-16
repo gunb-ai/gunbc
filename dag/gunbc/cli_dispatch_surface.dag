@@ -477,6 +477,30 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
       emission: CarriedByGeneratedDispatch
     },
     CliSubcommandRow {
+      verb: "build-slice-identity",
+      variant: "BuildSliceIdentity",
+      doc: [
+        "Print the build-slice identity of a checkout, and the one this binary carries.",
+        "Two lines: `checkout <identity>` derived over the checkout's seed build inputs, and",
+        "`carried <identity>` stamped into this executable at build. They are the two sides of",
+        "the freshness equality `gunbc test` judges, from the one derivation that equality uses,",
+        "so a caller keys a binary store on the checkout line instead of re-spelling the hash."
+      ],
+      operands: [],
+      options: [
+        CliOptionRow {
+          field: "checkout",
+          long: "checkout",
+          value: CliTextValue { text_default: none },
+          arity: CliRequired,
+          doc: ["Root of the checkout whose build slice is derived (the workspace root holding Cargo.toml)"],
+          emission: CarriedByGeneratedDispatch
+        },
+      ],
+      realization: CliDelegatesToHostFn { symbol: "build_slice_identity_verb" },
+      emission: CarriedByGeneratedDispatch
+    },
+    CliSubcommandRow {
       verb: "stage0",
       variant: "Stage0",
       doc: ["Run a seed build or verification operation."],

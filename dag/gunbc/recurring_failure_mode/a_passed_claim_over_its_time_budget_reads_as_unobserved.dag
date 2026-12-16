@@ -1,0 +1,33 @@
+module gunbc.recurring_failure_mode.a_passed_claim_over_its_time_budget_reads_as_unobserved
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundOnRung, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_passed_claim_over_its_time_budget_reads_as_unobserved: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_passed_claim_over_its_time_budget_reads_as_unobserved" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "the seed claim route reads a claim that passed and crossed its CPU or wall budget as a held claim beside its time standing -- an arm of gunbc.target_invocation ClaimRouteJudgement carrying the elapsed and the budget -- and folds it through claim_route_finding, SUFFICIENT FOR every route that sets a CPU or wall budget on a claim to report a pass over its time budget as its own finding at exit 1 rather than as an absent observation at exit 2",
+    }
+  },
+
+  receipts: [
+    "INVALID STATE: the seed claim route rewrites a claim that PASSED and crossed its CPU or wall budget into ClaimOutcome CompletedOverBudget (v1_compiler cli_run budget_completion_outcome, wall_budget_completion_outcome), and target_invocation_host evaluated_claim_verdict reads that outcome as UNOBSERVED, so a claim that was observed and held exits 2, which the exit table reserves for no observation. The budget fact and the verdict fact are two axes folded into one verdict arm.",
+    "SAME SHAPE AS gunbc.recurring_failure_mode a_held_claim_over_its_cost_budget_reads_as_unobserved, on a different budget: that row is the eval-step standing on the remote route, repaired by the change that filed both rows; this one is the time budget on the seed claim route, and by the operator ruling of 2026-12-16 (relayed by the lead) it is a separate follow-up, recorded here and not repaired. The seed's expected-red roster join already reports the pair on its own axis (v1_compiler cli_run ExpectedRedArm PassedOverBudget), so the standard exists in the corpus and is unapplied at the claim route.",
+    "REACH TODAY, read from the setters at the filing revision, and stated as far as it was read: the budgets are armed only through the interpreter's set_witness_wall_budget and enter_evaluation_budget. `gunbc test`'s claim route arms neither, so the fold in evaluated_claim_verdict is live code that a session's ordinary claim run does not reach. The required floor arms the wall budget alone (v1_compiler cli_run reach_base_standings) and reads outcomes through its own roster join, which carries PassedOverBudget; the HTTP ingress host arms both. Whether either of those reports a pass over its time budget as an absent observation was not read here and is the follow-up's first question, not a finding of this row.",
+    "RUNG FOUND AT: mitigatable -- the outcome kind is typed and located on the claim line (outcome=CompletedOverBudget), so a reader who reads the line is not misled; the verdict and the exit are.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.target_invocation", decl_name: "claim_route_outcome_kind_completed_over_budget"),
+    decl_ref(module_path: "gunbc.recurring_failure_mode.a_held_claim_over_its_cost_budget_reads_as_unobserved", decl_name: "a_held_claim_over_its_cost_budget_reads_as_unobserved"),
+  ],
+}

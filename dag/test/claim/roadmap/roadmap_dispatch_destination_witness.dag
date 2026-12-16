@@ -296,12 +296,12 @@ test fn private_layout_validation_composes_both_roots() -> Bool {
   let args = claim_source_root_args(
     layout: PinnedPublicPlusLocalRoot { public_prefix: "public" as NonEmptyStr },
   )
-  join(args, " ") == "--source-root public/dag --source-root public/src/v2 --source-root dag"
+  join(args, " ") == "--source-root public/dag --source-root public/src/v2 --source-root public/src/v1 --source-root dag"
 }
 
-test fn public_layout_validation_stays_two_roots() -> Bool {
+test fn public_layout_includes_both_compiler_trees() -> Bool {
   join(claim_source_root_args(layout: PublicWorktreeLayout), " ")
-    == "--source-root dag --source-root src/v2"
+    == "--source-root dag --source-root src/v2 --source-root src/v1"
 }
 
 fn pin_witness_oracle() -> ValidationOracleRef {
@@ -342,6 +342,7 @@ test fn a_found_oracle_still_admits_spawn() -> Bool {
     observations: [
       OracleFound {
         oracle: pin_witness_oracle(),
+        members: [],
         identity: content_hash_atom(value: "pin-witness-oracle" as NonEmptyStr),
       },
     ],
