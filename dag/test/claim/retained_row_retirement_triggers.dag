@@ -41,15 +41,27 @@ fn cited_module_names() -> List<String> {
     })
 }
 
+fn supplied_path(module_name: String) -> String {
+  if module_name == "v1.compiler.compile" {
+    "src/v1/compile.dag"
+  } else if module_name == "v1.compiler.emit_rust" {
+    "src/v1/05_emit_rust.dag"
+  } else if module_name == "v1.compiler.parse" {
+    "src/v1/02_parse.dag"
+  } else if module_name == "v1.compiler.infer_env" {
+    "src/v1/04_env.dag"
+  } else if module_name == "v1.std.core" {
+    "src/v1/00_core.dag"
+  } else {
+    ""
+  }
+}
+
 fn seed_pool() -> List<v2.lens.module_graph.ModuleDeclarationFact> {
-  std.algebra.fold_list(
-    xs: cited_module_names(),
-    empty: [],
-    cons: fn(acc, name) {
-      std.algebra.list_append(
-        left: acc,
-        right: v2.lens.module_graph.module_declaration_facts_via_read(module_name: name))
-    })
+  cited_module_names() |> map(name => v2.lens.module_graph.ModuleDeclarationFact {
+    module: name,
+    path: supplied_path(module_name: name)
+  })
 }
 
 fn module_declared_live(facts: List<v2.lens.module_graph.ModuleDeclarationFact>, module_path: String) -> Bool {
