@@ -1,0 +1,68 @@
+module test.claim.compute.user_work_slice_hand_raise_floor_witness
+
+import std.types { Bool, List, NonEmptyStr, String }
+import std.nat { Nat }
+import std.measure { ByteSize, byte_size, byte_size_count }
+import std.optional { Present, Absent }
+import std.list { first_where }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import product.host_identity { HostIdentity }
+import gunbc.compute.host_capacity { user_work_slice_memory_max_for_host, restricted_compile_slots_for_host }
+import gunbc.compute.remote_build_hosts { remote_build_probe_slots_for_host }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_33d28b, operator_host_srv15, operator_host_e2d4b7 }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+type HandRaiseFloor {
+  host: HostIdentity
+  seats: Nat
+  floor: ByteSize
+  ledger: NonEmptyStr
+}
+
+data hand_raise_floors: List<HandRaiseFloor> = [
+  HandRaiseFloor { host: operator_host_srv3, seats: 5, floor: byte_size(57000000000), ledger: "rbp-design/work/remote-seats/hand-steps.md, User-work slice raised on srv3, srv4 and butch (2026-12-16)" },
+  HandRaiseFloor { host: operator_host_srv4, seats: 3, floor: byte_size(37000000000), ledger: "rbp-design/work/remote-seats/hand-steps.md, User-work slice raised on srv3, srv4 and butch (2026-12-16)" },
+  HandRaiseFloor { host: operator_host_srv14, seats: 8, floor: byte_size(87000000000), ledger: "rbp-design/work/remote-seats/hand-steps.md, User-work slice raised on srv3, srv4 and butch (2026-12-16)" },
+  HandRaiseFloor { host: operator_host_33d28b, seats: 7, floor: byte_size(76800000000), ledger: "rbp-design/work/sam-bobo-remote/hand-steps.md, the uw-raise readback for sam (2026-12-16)" },
+  HandRaiseFloor { host: operator_host_srv15, seats: 8, floor: byte_size(86800000000), ledger: "rbp-design/work/sam-bobo-remote/hand-steps.md, the uw-raise readback for bobo (2026-12-16)" },
+  HandRaiseFloor { host: operator_host_e2d4b7, seats: 2, floor: byte_size(26800000000), ledger: "rbp-design/work/x86-remote-builds/hand-steps.md, uw-raise (2026-12-16)" },
+]
+
+fn renders_at_least_the_hand_raise_with_todays_seats(host: HostIdentity) -> Bool {
+  match first_where(hand_raise_floors, r => (r.host as String) == (host as String)) {
+    Absent => false
+    Present { value: r } =>
+      restricted_compile_slots_for_host(host: host) == r.seats
+        && remote_build_probe_slots_for_host(host: host) == 2
+        && byte_size_count(b: user_work_slice_memory_max_for_host(host: host)) >= byte_size_count(b: r.floor)
+  }
+}
+
+test fn srv3_renders_at_least_its_hand_raise_at_five_seats() -> Bool {
+  renders_at_least_the_hand_raise_with_todays_seats(host: operator_host_srv3)
+}
+
+test fn srv4_renders_at_least_its_hand_raise_at_three_seats() -> Bool {
+  renders_at_least_the_hand_raise_with_todays_seats(host: operator_host_srv4)
+}
+
+test fn butch_renders_at_least_his_hand_raise_at_eight_seats() -> Bool {
+  renders_at_least_the_hand_raise_with_todays_seats(host: operator_host_srv14)
+}
+
+test fn sam_renders_at_least_his_hand_raise_at_seven_seats() -> Bool {
+  renders_at_least_the_hand_raise_with_todays_seats(host: operator_host_33d28b)
+}
+
+test fn bobo_renders_at_least_his_hand_raise_at_eight_seats() -> Bool {
+  renders_at_least_the_hand_raise_with_todays_seats(host: operator_host_srv15)
+}
+
+test fn ken_renders_at_least_his_hand_raise_at_two_seats() -> Bool {
+  renders_at_least_the_hand_raise_with_todays_seats(host: operator_host_e2d4b7)
+}
+
+test fn an_unrostered_host_holds_no_hand_raise() -> Bool {
+  !renders_at_least_the_hand_raise_with_todays_seats(host: "host-unrostered")
+}
