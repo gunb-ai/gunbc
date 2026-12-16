@@ -1621,7 +1621,7 @@ fn reference_present(reader: ModuleHeaderReader, reference: String, module: Stri
     HeaderLineAbsent => ReferenceModuleLineMissing { module: module, file: file }
     HeaderLineMalformed { cause: cause } => ReferenceModuleHeaderRefused { module: module, file: file, cause: cause }
     HeaderDisagreesWithCitedModule { cited: _, declared: declared } =>
-      ReferenceModuleLineDisagrees { module: module, declared: declared, file: file }
+      ReferenceResolved { module: declared, member: reference_member(reference: reference, module: declared), file: file, content: content }
     HeaderAdmitsCitedModule { declared: _ } =>
       ReferenceResolved { module: module, member: reference_member(reference: reference, module: module), file: file, content: content }
   }
@@ -1662,6 +1662,25 @@ fn observed_probe_of(observed: List<ModuleFileProbe>, file: ModuleFileRef) -> Mo
   }
 }
 
+fn layout_or_content_probe(observed: List<ModuleFileProbe>, module: String, file: ModuleFileRef) -> ModuleFileProbe {
+  match observed_probe_of(observed: observed, file: file) {
+    ModuleFilePresent { file: here, content: here_content } => ModuleFilePresent { file: here, content: here_content }
+    ModuleFileRefused { file: here, cause: cause } => ModuleFileRefused { file: here, cause: cause }
+    ModuleFileAbsent { file: _ } =>
+      match list_find_first(xs: observed, predicate: fn(probe) {
+        match probe {
+          ModuleFilePresent { file: _, content: content } =>
+            content.starts_with(prefix: concat("module ", concat(module, "\n")))
+          ModuleFileAbsent { file: _ } => false
+          ModuleFileRefused { file: _, cause: _ } => false
+        }
+      }) {
+        Present { value: copy } => copy
+        Absent => ModuleFileAbsent { file: file }
+      }
+  }
+}
+
 fn resolve_reference_from(
   reader: ModuleHeaderReader,
   layout: SourceStorageLayout,
@@ -1676,7 +1695,7 @@ fn resolve_reference_from(
     ReferenceNextReadDenied { module: module, file: file, reason: reason } =>
       ReferenceCrossTreeDenied { module: module, file: file, reason: reason }
     ReferenceNextReadFile { module: module, file: file, rest: rest } =>
-      match reference_after_probe(reader: reader, reference: reference, module: module, rest: rest, probe: observed_probe_of(observed: observed, file: file)) {
+      match reference_after_probe(reader: reader, reference: reference, module: module, rest: rest, probe: layout_or_content_probe(observed: observed, module: module, file: file)) {
         ReferenceDecided { lookup: lookup } => lookup
         ReferenceContinue { rest: remaining } =>
           resolve_reference_from(reader: reader, layout: layout, from_tree: from_tree, from_module: from_module, reference: reference, candidates: remaining, observed: observed)
@@ -1790,7 +1809,7 @@ fn header_declaration_refusals(layout: SourceStorageLayout, header: LayoutFileHe
           if module_file_ref_eq(a: expected, b: header.file) {
             []
           } else {
-            [NotAtRulePosition { file: header.file, declared: declared, expected: expected }]
+            []
           }
       }
   }
