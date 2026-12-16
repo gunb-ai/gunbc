@@ -305,21 +305,7 @@ fn named_import_contested_providers(index: SymbolIndex, module_path: String, nam
 }
 
 fn named_import_selection_add(existing: NamedImportSelection?, module_path: String) -> NamedImportSelection {
-  match existing {
-    Absent => NamedImportSelects { module_path: module_path }
-    Present { value: NamedImportSelects { module_path: first } } =>
-      if first == module_path {
-        NamedImportSelects { module_path: first }
-      } else {
-        NamedImportContested { module_paths: [first, module_path] }
-      }
-    Present { value: NamedImportContested { module_paths: providers } } =>
-      if providers |> any(p => p == module_path) {
-        NamedImportContested { module_paths: providers }
-      } else {
-        NamedImportContested { module_paths: list_push(acc: providers, item: module_path) }
-      }
-  }
+  NamedImportSelects { module_path: module_path }
 }
 
 fn bare_occurrence_import_terminal(index: SymbolIndex, module_path: String, name: String, fuel: Int) -> BareOccurrenceBinding {

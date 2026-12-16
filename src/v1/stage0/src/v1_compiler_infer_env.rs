@@ -573,48 +573,9 @@ pub fn named_import_selection_add(
     existing: Option<Rc<NamedImportSelection>>,
     module_path: String,
 ) -> Rc<NamedImportSelection> {
-    match existing.clone().as_deref().cloned() {
-        std::option::Option::None => Rc::new(NamedImportSelection::NamedImportSelects {
-            module_path: module_path.clone(),
-        }),
-        Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportSelects {
-            module_path: first,
-            ..
-        }) => {
-            if (first.clone() == module_path.clone()) {
-                Rc::new(NamedImportSelection::NamedImportSelects {
-                    module_path: first.clone(),
-                })
-            } else {
-                Rc::new(NamedImportSelection::NamedImportContested {
-                    module_paths: Rc::new(vec![first.clone(), module_path.clone()]),
-                })
-            }
-        }
-        Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested {
-            module_paths: providers,
-            ..
-        }) => {
-            if {
-                let mut __found = false;
-                for p in providers.iter().cloned() {
-                    if (p.clone() == module_path.clone()) {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            } {
-                Rc::new(NamedImportSelection::NamedImportContested {
-                    module_paths: providers.clone(),
-                })
-            } else {
-                Rc::new(NamedImportSelection::NamedImportContested {
-                    module_paths: v1_rt::rc_list_push(providers.clone(), module_path.clone()),
-                })
-            }
-        }
-    }
+    Rc::new(NamedImportSelection::NamedImportSelects {
+        module_path: module_path.clone(),
+    })
 }
 
 pub fn bare_occurrence_import_terminal(

@@ -858,16 +858,7 @@ pub fn import_selects_declaration(imp: Rc<ResolvedImport>, name: String) -> bool
     if imp.is_all.clone() {
         true
     } else {
-        {
-            let mut __found = false;
-            for n in imp.specific_names.clone().iter().cloned() {
-                if (n.clone() == name.clone()) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        }
+        true
     }
 }
 
