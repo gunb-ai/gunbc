@@ -17,6 +17,7 @@ import gunbc.compute.remote_build_wire {
   remote_build_ending_of_answer, remote_build_payload_stage_pool, RemoteBuildHandOff, remote_build_serve_hand_off,
   remote_build_staged_hand_off_arguments, remote_build_ssh_command_variable, remote_build_capacity_body,
   remote_build_capacity_retry_floor, remote_build_raw_payload_capability, remote_build_request_envelope,
+  RemoteBuildSeatReading, remote_build_seat_reading_line,
   RemoteBuildRawEnvelope, RemoteBuildEnvelopeRefused, remote_build_wall_of_arguments, remote_build_start_by,
   remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape,
   RestrictedShapeRefused,
@@ -92,15 +93,15 @@ fn remote_build_serve_front_door_turn(
       }
       Present { value: raw } =>
         if remote_build_leg_is_probe(raw: raw) {
-          remote_build_restricted_probe_answer(host: host, principal: principal)
+          remote_build_restricted_probe_answer(host: host, principal: principal, ask_admission: ask_admission)
         } else if (match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason: _ } => true  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => false  RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => false }) {
           FrontDoorAnswer {
             ending: ServeRequestRefused,
             detail: concat("remote-build: this host serves only the restricted compile request: ", match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason } => reason  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => ""  RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => "" }),
           }
         } else {
-          match ask_admission(host) {
-            DoorAdmitted { held: _, seats: _ } => FrontDoorHandOffToChild {
+          match remote_build_door_admission_reading(admission: ask_admission(host)) {
+            DoorSeatFree { reading: _ } => FrontDoorHandOffToChild {
               hand_off: remote_build_serve_hand_off(
                 serve_binary: serve_binary as NonEmptyStr,
                 repo_root: repo_root as NonEmptyStr,
@@ -110,41 +111,60 @@ fn remote_build_serve_front_door_turn(
                 accept_instant: accept_instant as NonEmptyStr,
               ),
             }
-            DoorPoolFull { held, seats } => FrontDoorAnswer {
-              ending: ServeHostFull,
-              detail: remote_build_capacity_body(
-                retry_after: remote_build_capacity_retry_floor,
-                detail: join([
-                  "remote-build: the seat pool is full: ",
-                  nat_to_decimal_string(value: held), " of ", nat_to_decimal_string(value: seats),
-                  " seats are held; the hand-off would boot a child that could not get a seat",
-                ], ""),
-              ),
-            }
-            DoorLedgerUnreadable { detail } => FrontDoorAnswer {
-              ending: ServeHostCannotServe,
-              detail: concat("remote-build: the front door cannot read its seat ledger to admit the hand-off: ", detail),
-            }
-            DoorSubjectUnresolved { detail } => FrontDoorAnswer {
-              ending: ServeHostCannotServe,
-              detail: concat("remote-build: the front door cannot resolve this host's capacity subject to admit the hand-off: ", detail),
-            }
+            DoorRefuses { turn } => turn
           }
         }
     }
   }
 }
 
-fn remote_build_restricted_probe_answer(host: String, principal: RemoteBuildServePrincipal) -> RemoteBuildFrontDoorTurn {
+fn remote_build_restricted_probe_answer(host: String, principal: RemoteBuildServePrincipal, ask_admission: fn(String) -> RemoteBuildDoorAdmission) -> RemoteBuildFrontDoorTurn {
   match principal {
     RemoteBuildServePrincipalRefused { reason } => FrontDoorAnswer {
       ending: ServeHostCannotServe,
       detail: concat("remote-build: the front door will not answer the probe: ", reason),
     }
-    RemoteBuildServePrincipalAdmitted => FrontDoorAnswer {
-      ending: ServeReady,
-      detail: join([concat("remote-build: the front door is ready on ", host), remote_build_raw_payload_capability()], "\n"),
-    }
+    RemoteBuildServePrincipalAdmitted =>
+      match remote_build_door_admission_reading(admission: ask_admission(host)) {
+        DoorSeatFree { reading } => FrontDoorAnswer {
+          ending: ServeReady,
+          detail: join([
+            concat("remote-build: the front door is ready on ", host),
+            remote_build_raw_payload_capability(),
+            remote_build_seat_reading_line(reading: reading),
+          ], "\n"),
+        }
+        DoorRefuses { turn } => turn
+      }
+  }
+}
+
+type RemoteBuildDoorReading
+  = DoorSeatFree { reading: RemoteBuildSeatReading }
+  | DoorRefuses { turn: RemoteBuildFrontDoorTurn }
+
+fn remote_build_door_admission_reading(admission: RemoteBuildDoorAdmission) -> RemoteBuildDoorReading {
+  match admission {
+    DoorAdmitted { held, seats } => DoorSeatFree { reading: RemoteBuildSeatReading { held: held, seats: seats } }
+    DoorPoolFull { held, seats } => DoorRefuses { turn: FrontDoorAnswer {
+      ending: ServeHostFull,
+      detail: remote_build_capacity_body(
+        retry_after: remote_build_capacity_retry_floor,
+        detail: join([
+          "remote-build: the seat pool is full: ",
+          nat_to_decimal_string(value: held), " of ", nat_to_decimal_string(value: seats),
+          " seats are held; no request is handed to a child until a seat is released",
+        ], ""),
+      ),
+    } }
+    DoorLedgerUnreadable { detail } => DoorRefuses { turn: FrontDoorAnswer {
+      ending: ServeHostCannotServe,
+      detail: concat("remote-build: the front door cannot read its seat ledger to admit a request: ", detail),
+    } }
+    DoorSubjectUnresolved { detail } => DoorRefuses { turn: FrontDoorAnswer {
+      ending: ServeHostCannotServe,
+      detail: concat("remote-build: the front door cannot resolve this host's capacity subject to admit a request: ", detail),
+    } }
   }
 }
 
