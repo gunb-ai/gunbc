@@ -69,8 +69,13 @@ fn identity_resolved_scope(name: String, node: Rc<Node>) -> Rc<InferScope> {
     let mut index = (*env.symbol_index).clone();
     index.global_bare = Rc::new((*index.global_bare).update(
         name,
+        // #15247 (global bare-name fallback cut): a bare reference only answers a
+        // UniqueBinding whose declarer is in scope (04_env.dag
+        // global_bare_declarer_in_scope). Bind under the env's own module so the
+        // fixture states an in-scope declaration; the reference under test stays
+        // unstamped, which is what these tests discriminate on.
         Rc::new(GlobalBareLookupState::GlobalBareUniqueBinding {
-            module_path: "kmfx.ident_decoy".to_string(),
+            module_path: "kmfx.ident_probe".to_string(),
             binding,
         }),
     ));
