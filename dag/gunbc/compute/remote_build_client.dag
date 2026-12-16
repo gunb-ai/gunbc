@@ -717,6 +717,18 @@ fn remote_build_waited_walk(walked: RemoteBuildWalked, waits: Nat, waited: Secon
   RemoteBuildWaitedWalk { walked: walked, capacity: RemoteBuildCapacityWaits { waits: waits, waited: waited, ending: ending, excluded: excluded } }
 }
 
+fn remote_build_rewalked(first: RemoteBuildWalked, rest: RemoteBuildWalked) -> RemoteBuildWalked {
+  RemoteBuildWalked { step: rest.step, passed: concat(remote_build_walked_passed_once_its_step_is_replaced(walked: first), rest.passed), deliveries: concat(first.deliveries, rest.deliveries) }
+}
+
+fn remote_build_walked_passed_once_its_step_is_replaced(walked: RemoteBuildWalked) -> List<RemoteBuildAttempt> {
+  match walked.step {
+    RemoteBuildNoHostAvailable { attempts } => concat(walked.passed, attempts)
+    RemoteBuildAnswered { host: _, answer: _ } => walked.passed
+    RemoteBuildTryHost { candidate: _ } => walked.passed
+  }
+}
+
 fn remote_build_walk_waiting(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, pin: RemoteBuildHostPin?, roster: List<RemoteBuildCandidate>, candidates: List<RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?, carried: List<RemoteBuildHostNotBefore>, excluded: List<RemoteBuildHostExclusion>, waits: Nat, waited: Second, remaining: Nat) -> RemoteBuildWaitedWalk {
   let walked = remote_build_walk(context: context, worktree: worktree, request: request, pin: pin, candidates: candidates, deadline: deadline)
   let at = match deadline { Absent => none  Present { value: d } => Present { value: d.at } }
@@ -739,7 +751,7 @@ fn remote_build_walk_waiting(context: FleetSshExecutionContext, worktree: String
               Present { value: detail } => remote_build_waited_walk(walked: walked, waits: waits + 1, waited: slept, ending: CapacityWaitBoundSpent { wait: second(count: pause), detail: detail }, excluded: out)
               Absent => {
                 let rest = remote_build_walk_waiting(context: context, worktree: worktree, request: request, pin: pin, roster: roster, candidates: next, deadline: deadline, carried: remote_build_hosts_waiting_after(waiting: waiting, at: woke), excluded: out, waits: waits + 1, waited: slept, remaining: remaining - 1)
-                RemoteBuildWaitedWalk { walked: RemoteBuildWalked { step: rest.walked.step, passed: concat(walked.passed, rest.walked.passed), deliveries: concat(walked.deliveries, rest.walked.deliveries) }, capacity: rest.capacity }
+                RemoteBuildWaitedWalk { walked: remote_build_rewalked(first: walked, rest: rest.walked), capacity: rest.capacity }
               }
             }
           }

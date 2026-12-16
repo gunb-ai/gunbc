@@ -34,7 +34,7 @@ import gunbc.compute.remote_build_placement {
   RemoteBuildSurveyed, SurveyedReady, SurveyedAnswered, RemoteBuildReadyHost, RemoteBuildPlacementOrder,
   remote_build_survey, remote_build_survey_probe, remote_build_placement_order, remote_build_placed_step, remote_build_placed_passed,
 }
-import gunbc.compute.remote_build_client { RemoteBuildDriven, remote_build_request_result_of_driven, remote_build_request_result_json, remote_build_no_capacity_wait, ReattachNotOpened }
+import gunbc.compute.remote_build_client { RemoteBuildDriven, RemoteBuildWalked, remote_build_rewalked, remote_build_request_result_of_driven, remote_build_request_result_json, remote_build_no_capacity_wait, ReattachNotOpened }
 import extdeps.languages.json.emit { serialize_json }
 import extdeps.ssh.session { openssh_unresolved_hostname, ssh_client_error_exit_status }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
@@ -317,4 +317,26 @@ test fn when_every_name_is_unresolved_the_walk_ends_with_every_host_named() -> B
         && attempts |> any(a => w_names_unresolved(a: a, host: operator_host_srv3))
     _ => false
   }
+}
+
+fn w_walked(surveyed: List<RemoteBuildSurveyed>, sends: List<RemoteBuildAttempt>) -> RemoteBuildWalked {
+  let placed = remote_build_placement_order(surveyed: surveyed)
+  RemoteBuildWalked { step: remote_build_placed_step(placement: placed, sends: sends), passed: remote_build_placed_passed(placement: placed, sends: sends), deliveries: [] }
+}
+
+test fn a_host_passed_over_before_a_capacity_wait_stays_named_when_the_rewalk_is_served() -> Bool {
+  let first = w_walked(surveyed: concat([w_unresolved_probe(host: operator_host_srv4)], w_survey_rows(rows: [WSeatRow { host: operator_host_srv3, held: 2, seats: 2 }])), sends: [])
+  let rest = w_walked(surveyed: w_survey_rows(rows: [WSeatRow { host: operator_host_srv3, held: 1, seats: 2 }]), sends: [RemoteBuildAttempt { host: operator_host_srv3, answer: HostServed { receipt: "{}" } }])
+  let joined = remote_build_rewalked(first: first, rest: rest)
+  let receipt = serialize_json(v: remote_build_request_result_json(x: remote_build_request_result_of_driven(
+    operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath },
+    driven: RemoteBuildDriven { step: joined.step, passed: joined.passed, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() },
+  )))
+  match first.step { RemoteBuildNoHostAvailable { attempts } => count(attempts) == 2  _ => false }
+    && count(first.passed) == 0
+    && match joined.step { RemoteBuildAnswered { host, answer: _ } => host == operator_host_srv3  _ => false }
+    && joined.passed |> any(a => w_names_unresolved(a: a, host: operator_host_srv4))
+    && joined.passed |> any(a => a.host == operator_host_srv3 && match a.answer { HostCapacityFull { detail: _, retry: _ } => true  _ => false })
+    && count(joined.passed) == 2
+    && string_contains(s: receipt, pattern: join(["\"unresolved_name\": \"", w_unresolvable_name, "\""], ""))
 }
