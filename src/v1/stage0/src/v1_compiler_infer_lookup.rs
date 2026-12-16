@@ -33,11 +33,12 @@ use crate::v1_compiler_infer_env::OwnerImportRead::{
 pub use crate::v1_compiler_infer_env::{
     authored_name, borrowed_generic_param_names, census_declaration_type_env,
     census_owner_import_decl, declaration_ref_of_declaration_node, declaration_substitution_basis,
-    declared_module_owner, global_bare_declarer_in_scope, global_bare_policy_candidate,
-    import_visible_name, is_recursive_type, listed_import_required_bare_call_blocked,
-    lookup_binding_by_name, lookup_binding_by_name_local, lookup_type, lookup_type_for,
-    qualified_all_but_last, qualify_borrowed_type_names, symbol_index_lookup, GlobalBareCandidate,
-    GlobalBareLookupState, OwnerImportRead, SymbolIndex, TypeBinding, TypeEnv,
+    declared_module_owner, global_bare_candidates_in_scope, global_bare_declarer_in_scope,
+    global_bare_policy_candidate, import_visible_name, is_recursive_type,
+    listed_import_required_bare_call_blocked, lookup_binding_by_name, lookup_binding_by_name_local,
+    lookup_type, lookup_type_for, qualified_all_but_last, qualify_borrowed_type_names,
+    symbol_index_lookup, GlobalBareCandidate, GlobalBareLookupState, OwnerImportRead, SymbolIndex,
+    TypeBinding, TypeEnv,
 };
 use crate::v1_compiler_infer_items::ItemKind::{
     DataItem, FnItem, OtherItem, ResourceItem, ServiceItem, TypeItem,
@@ -651,7 +652,12 @@ pub fn borrowed_census_decl(type_env: Rc<TypeEnv>, name: String) -> Rc<BorrowedC
             } else {
                 Rc::new(BorrowedCensusDeclLookup::BorrowedCensusDeclNotFound)
             },
-    Some(crate::v1_compiler_infer_env::GlobalBareLookupState::GlobalBareAmbiguousBinding { candidates: cands, .. }) => match crate::v1_compiler_infer_env::global_bare_policy_candidate(type_env.module_path.clone(), cands.clone()) {
+    Some(crate::v1_compiler_infer_env::GlobalBareLookupState::GlobalBareAmbiguousBinding { candidates: cands, .. }) => {
+                let visible = crate::v1_compiler_infer_env::global_bare_candidates_in_scope(type_env.clone(), name.clone(), cands.clone());
+if ((visible.clone().len() as i64) == 0) {
+                    Rc::new(BorrowedCensusDeclLookup::BorrowedCensusDeclNotFound)
+                } else {
+                    match crate::v1_compiler_infer_env::global_bare_policy_candidate(type_env.module_path.clone(), visible.clone()) {
     Some(cand) => Rc::new(BorrowedCensusDeclLookup::BorrowedCensusDeclFound {
     declaration: Rc::new(BorrowedCensusDecl {
     owner_module_path: cand.module_path.clone(),
@@ -659,8 +665,10 @@ pub fn borrowed_census_decl(type_env: Rc<TypeEnv>, name: String) -> Rc<BorrowedC
 }),
 }),
     std::option::Option::None => Rc::new(BorrowedCensusDeclLookup::BorrowedCensusDeclAmbiguous {
-    candidates: cands.clone(),
+    candidates: visible.clone(),
 }),
+}
+                }
 },
     std::option::Option::None => Rc::new(BorrowedCensusDeclLookup::BorrowedCensusDeclNotFound),
 }

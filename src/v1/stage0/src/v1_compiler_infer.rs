@@ -166,10 +166,8 @@ pub use crate::std_literal_elaboration::{
     SignedViewDisagreement, SignedViewReading,
 };
 pub use crate::std_node::{compiler_inductive_fields, compiler_recursive_types};
+pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
-pub use crate::std_occurrence_identity::{
-    authored_occurrence_of, occurrence_id_eq, NodeOccurrenceIdentity,
-};
 use crate::std_operator_realization::EqualityDeclarationReading::{
     DeclarationRead, DeclarationUnreadable,
 };
@@ -228,7 +226,6 @@ pub use crate::v1_compiler_infer_emit_info::{
 };
 pub use crate::v1_compiler_infer_emit_info::{DataVariantWireSpelling, FnCallForwarding};
 pub use crate::v1_compiler_infer_env::empty_type_env;
-use crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName;
 use crate::v1_compiler_infer_env::GlobalBareLookupState::{
     GlobalBareAmbiguousBinding, GlobalBareUniqueBinding,
 };
@@ -240,10 +237,10 @@ use crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::{
 };
 use crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomPresent;
 pub use crate::v1_compiler_infer_env::{
-    alias_rhs_head_of_declaration, bare_name_miss_diagnostic, bare_occurrence_import_terminal,
-    binding_declares_name, build_unit_variant_index, carried_declaration_ref,
-    census_declaration_type_env, declaration_named_by_type_name, declaration_named_in_module,
-    declaration_node_of_ref, declaration_provenance_of_ref, declaration_ref_of_declaration_node,
+    alias_rhs_head_of_declaration, bare_name_miss_diagnostic, binding_declares_name,
+    build_unit_variant_index, carried_declaration_ref, census_declaration_type_env,
+    declaration_named_by_type_name, declaration_named_in_module, declaration_node_of_ref,
+    declaration_provenance_of_ref, declaration_ref_of_declaration_node,
     declaration_ref_of_type_node, declaration_substitution_basis, declared_module_owner,
     effective_visible_binding, empty_symbol_index, empty_type_env_cache,
     env_with_type_variable_bindings, generic_actual_position_type, global_bare_is_ambiguous,
@@ -253,22 +250,22 @@ pub use crate::v1_compiler_infer_env::{
     is_where_refinement_node, kernel_settled_name, listed_import_required_bare_call_blocked,
     lookup_binding_by_name, lookup_binding_on_chain, lookup_type, lookup_type_by_name,
     lookup_type_for, lookup_unit_variant_phantom_type, merge_inductive_fields,
-    merge_type_env_cache, merge_type_env_cache_guarded, named_import_contested_providers,
+    merge_type_env_cache, merge_type_env_cache_guarded, named_import_data_contention_providers,
     named_import_selection_add, node_is_kernel_mint_named, node_with_children, node_with_inferred,
     overlay_skips_kernel_name, parameterized_alias_rhs, put_inductive_field,
     put_inductive_field_cross, qualified_all_but_last, qualify_borrowed_inferred,
     qualify_borrowed_type_names, qualify_decl_reference_positions, settled_head_of_declaration,
     settled_type, settled_type_of_declaration, str_bindings_from_bindings, symbol_index_insert,
     symbol_index_insert_decl, symbol_index_insert_service, symbol_index_lookup,
-    symbol_index_named_import_contested, text_crossing_by_identity,
-    text_identity_std_algebra_free_monoid, text_representation_by_identity,
-    text_representation_is_text_arm, text_representation_is_unidentified,
-    text_representations_cross, transparent_alias_rhs, type_env_with_equality_by_target,
-    type_reference_declaration, type_reference_declaration_reading, type_reference_declaration_ref,
-    unit_variant_index_shadow_insert, BareOccurrenceBinding, CensusImportRow, GlobalBareCandidate,
-    GlobalBareLookupState, GuardedTypeEnvCacheMerge, ServiceCensusEntry, SymbolIndex, TypeBinding,
-    TypeEnv, TypeEnvCache, TypeEnvCacheMergeConflict, TypeReferenceDeclarationReading,
-    UnitVariantContribution, UnitVariantPhantomLookup,
+    text_crossing_by_identity, text_identity_std_algebra_free_monoid,
+    text_representation_by_identity, text_representation_is_text_arm,
+    text_representation_is_unidentified, text_representations_cross, transparent_alias_rhs,
+    type_env_with_equality_by_target, type_reference_declaration,
+    type_reference_declaration_reading, type_reference_declaration_ref,
+    unit_variant_index_shadow_insert, CensusImportRow, GlobalBareCandidate, GlobalBareLookupState,
+    GuardedTypeEnvCacheMerge, ServiceCensusEntry, SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache,
+    TypeEnvCacheMergeConflict, TypeReferenceDeclarationReading, UnitVariantContribution,
+    UnitVariantPhantomLookup,
 };
 use crate::v1_compiler_infer_items::ItemKind::{
     DataItem, FnItem, OtherItem, ResourceItem, ServiceItem, TypeItem,
@@ -2130,140 +2127,16 @@ pub fn ambiguous_reference_refusal(
     })
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct NamedImportCandidate {
-    pub declaring_module: String,
-    pub declaration: Rc<Node>,
-    pub is_data_value: bool,
-}
-
-pub fn named_import_candidate_of(
-    index: Rc<SymbolIndex>,
-    provider: String,
-    name: String,
-) -> Rc<Vec<Rc<NamedImportCandidate>>> {
-    match (*crate::v1_compiler_infer_env::bare_occurrence_import_terminal(
-        index, provider, name, 16,
-    ))
-    .clone()
-    {
-        crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName {
-            module_path: declaring,
-            declaration: decl,
-            ..
-        } => Rc::new(vec![Rc::new(NamedImportCandidate {
-            declaring_module: declaring.clone(),
-            declaration: decl.clone(),
-            is_data_value: match decl.module_item_kind.clone() {
-                crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue => true,
-                _ => false,
-            },
-        })]),
-        _ => Rc::new(vec![]),
-    }
-}
-
-pub fn named_import_candidates_are_one_declaration(
-    left: Rc<NamedImportCandidate>,
-    right: Rc<NamedImportCandidate>,
-) -> bool {
-    if (left.declaring_module.clone() != right.declaring_module.clone()) {
-        false
-    } else {
-        match crate::std_occurrence_identity::authored_occurrence_of(
-            left.declaration.occurrence_identity.clone(),
-        ) {
-            Some(left_id) => match crate::std_occurrence_identity::authored_occurrence_of(
-                right.declaration.occurrence_identity.clone(),
-            ) {
-                Some(right_id) => crate::std_occurrence_identity::occurrence_id_eq(
-                    left_id.clone(),
-                    right_id.clone(),
-                ),
-                std::option::Option::None => false,
-            },
-            std::option::Option::None => false,
-        }
-    }
-}
-
-pub fn named_import_distinct_declarations(
-    candidates: Rc<Vec<Rc<NamedImportCandidate>>>,
-) -> Rc<Vec<Rc<NamedImportCandidate>>> {
-    candidates.iter().cloned().fold(
-        Rc::new(vec![]),
-        |acc: Rc<Vec<Rc<NamedImportCandidate>>>, candidate: Rc<NamedImportCandidate>| {
-            if {
-                let mut __found = false;
-                for existing in acc.iter().cloned() {
-                    if named_import_candidates_are_one_declaration(
-                        existing.clone(),
-                        candidate.clone(),
-                    ) {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            } {
-                acc.clone()
-            } else {
-                v1_rt::rc_list_push(acc.clone(), candidate.clone())
-            }
-        },
-    )
-}
-
 pub fn contested_named_import_providers_in_env(
     env: Rc<TypeEnv>,
     module_path: String,
     name: String,
 ) -> Rc<Vec<String>> {
-    if !crate::v1_compiler_infer_env::symbol_index_named_import_contested(
+    crate::v1_compiler_infer_env::named_import_data_contention_providers(
         env.symbol_index.clone(),
-        module_path.clone(),
-        name.clone(),
-    ) {
-        Rc::new(vec![])
-    } else {
-        {
-            let providers = crate::v1_compiler_infer_env::named_import_contested_providers(
-                env.symbol_index.clone(),
-                module_path.clone(),
-                name.clone(),
-            );
-            let distinct = named_import_distinct_declarations(Rc::new({
-                let mut __result = Vec::new();
-                for provider in providers.iter().cloned() {
-                    __result.extend(
-                        (*named_import_candidate_of(
-                            env.symbol_index.clone(),
-                            provider.clone(),
-                            name.clone(),
-                        ))
-                        .iter()
-                        .cloned(),
-                    );
-                }
-                __result
-            }));
-            let distinct_data = Rc::new({
-                let mut __result = Vec::new();
-                for candidate in distinct.iter().cloned() {
-                    if candidate.is_data_value.clone() {
-                        __result.push(candidate);
-                    }
-                }
-                __result
-            });
-            if (((distinct.clone().len() as i64) > 1) && ((distinct_data.clone().len() as i64) > 0))
-            {
-                providers.clone()
-            } else {
-                Rc::new(vec![])
-            }
-        }
-    }
+        module_path,
+        name,
+    )
 }
 
 pub fn contested_named_import_providers(scope: Rc<InferScope>, name: String) -> Rc<Vec<String>> {

@@ -1235,6 +1235,16 @@ fn global_bare_candidates_in_scope(env: TypeEnv, name: String, candidates: List<
   candidates |> filter(candidate => global_bare_declarer_in_scope(env: env, name: name, declarer: candidate.module_path))
 }
 
+fn bare_name_has_visible_declarer(env: TypeEnv, name: String) -> Bool {
+  match map_get(env.symbol_index.global_bare, name) {
+    Present { value: GlobalBareUniqueBinding { module_path: declarer, binding: _ } } =>
+      global_bare_declarer_in_scope(env: env, name: name, declarer: declarer)
+    Present { value: GlobalBareAmbiguousBinding { candidates: cands } } =>
+      (global_bare_candidates_in_scope(env: env, name: name, candidates: cands) |> count) > 0
+    Absent => true
+  }
+}
+
 fn named_import_chain_declares(env: TypeEnv, name: String, declarer: String) -> Bool {
   match named_import_unique_declaration(index: env.symbol_index, module_path: env.module_path, name: name) {
     Present { value: only } => only.declaring_module == declarer
