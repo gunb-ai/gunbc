@@ -18,7 +18,7 @@ import gunbc.roadmap.roadmap_event_log {
   EventPrincipal, EventPrincipalAuthenticated, AcceptancePrEvidence, AcceptedOnPullRequestHead,
 }
 import gunbc.roadmap.roadmap_issue_command {
-  IssueCommand, IssueCommandSubject, AcceptNode, issue_command_apply,
+  IssueCommand, IssueCommandSubject, AcceptNode, RetireNode, issue_command_apply,
 }
 import gunbc.roadmap.roadmap_event_carrier {
   RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance,
@@ -501,4 +501,117 @@ test fn closing_an_accepted_node_is_refused_by_state_not_answered_as_unknown() -
     && claim("and never the unknown bytes", !string_contains(s: closed_accepted.body, pattern: "unknown node"))
     && closed_undeclared.status == 404
     && claim("while the undeclared close keeps today's unknown bytes", string_contains(s: closed_undeclared.body, pattern: "close refused: unknown node"))
+}
+
+data one_read_operation: String = "wet-standing-one-read-acceptance-1"
+data one_read_retire_operation: String = "wet-standing-one-read-retirement-1"
+data one_read_recorded_at: String = "2026-12-14T05:00:00Z"
+data one_read_retire_reason: String = "retired after acceptance by this claim"
+
+fn one_read_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout) -> ProcessExit {
+  let doc = wet_doc()
+  match wet_row_of(doc: doc) {
+    Absent => exit_failure(reason: join(["the subtree fixture does not carry the row this claim retires (", wet_row_id(), ")"], ""))
+    Present { value: rn } => {
+      match wet_row_digest(rn: rn) {
+        Absent => exit_failure(reason: join(["the declared row ", wet_row_id(), " carries no criteria digest, so no acceptance can name one"], ""))
+        Present { value: digest } => {
+          let accepted_cmd = issue_command_apply(
+            layout: layout,
+            command: AcceptNode {
+              subject: IssueCommandSubject {
+                node: rn.node, author: wet_principal(),
+                operation: one_read_operation as NonEmptyStr, expected: none },
+              receipt: wet_receipt(rn: rn, digest: digest),
+              evidence: AcceptedOnPullRequestHead {
+                pr_url: wet_pr_url as NonEmptyStr, head_sha: wet_pr_head as NonEmptyStr },
+            },
+            recorded_at: one_read_recorded_at)
+          match accepted_cmd.result {
+            EventAppendRefused { id: _, step, reason } =>
+              exit_failure(reason: join(["the acceptance command refused at ", step, ": ", reason], ""))
+            EventAlreadyPresent { id: _ } =>
+              exit_failure(reason: join(["a freshly provisioned carrier answered this claim's acceptance for ", wet_row_id(), " as already present"], ""))
+            EventAppended { id: _, published_as: _ } => {
+              let retired_cmd = issue_command_apply(
+                layout: layout,
+                command: RetireNode {
+                  subject: IssueCommandSubject {
+                    node: rn.node, author: wet_principal(),
+                    operation: one_read_retire_operation as NonEmptyStr, expected: none },
+                  reason: one_read_retire_reason as NonEmptyStr },
+                recorded_at: one_read_recorded_at)
+              match retired_cmd.result {
+                EventAppendRefused { id: _, step, reason } =>
+                  exit_failure(reason: join(["the retirement command refused at ", step, ": ", reason], ""))
+                EventAlreadyPresent { id: _ } =>
+                  exit_failure(reason: join(["a freshly provisioned carrier answered this claim's retirement for ", wet_row_id(), " as already present"], ""))
+                EventAppended { id: _, published_as: _ } => {
+                  let real_plan = roadmap_plan_projection_for_instance(instance: instance)
+                  match real_plan {
+                    RoadmapAuthorityProjectionRefused { detail: d } =>
+                      exit_failure(reason: join(["the real plan projection refused this claim's scratch carrier: ", d], ""))
+                    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } => {
+                      let page = drive(instance: instance, plan: fn() { real_plan }, node_id: wet_row_id())
+                      let judged =
+                        claim("the declared id is answered 200", page.status == 200)
+                        && claim("the answer names the id it read", string_contains(s: page.body, pattern: wet_row_id()))
+                        && claim("the standing is the single-observation arm retired_with_live_receipt", occurrences(haystack: page.body, needle: "acceptance-standing-answer retired_with_live_receipt") == 1)
+                        && claim("the page never answers the accepted arm beside a retirement it read", !string_contains(s: page.body, pattern: "acceptance-standing-answer accepted"))
+                        && claim("the page never shows the completion verdict the same observation contradicts", !string_contains(s: page.body, pattern: ">Done<"))
+                        && claim("the standing sentence states the contradiction the log carries", string_contains(s: page.body, pattern: "retired this node and a live acceptance receipt still names it"))
+                      if judged {
+                        ExitSuccess
+                      } else {
+                        exit_failure(reason: join(["judgement failed; ", carrier_read_words(layout: layout),
+                          "; the page for ", wet_row_id(), " answered status ", to_string(page.status),
+                          ", says retired_with_live_receipt: ", yes_no(occurrences(haystack: page.body, needle: "acceptance-standing-answer retired_with_live_receipt") == 1),
+                          ", says the accepted arm: ", yes_no(string_contains(s: page.body, pattern: "acceptance-standing-answer accepted")),
+                          ", shows Done: ", yes_no(string_contains(s: page.body, pattern: ">Done<")),
+                          ", names the claim voice: ", yes_no(string_contains(s: page.body, pattern: wet_accepted_by)),
+                          ", names the retirement reason: ", yes_no(string_contains(s: page.body, pattern: one_read_retire_reason))], ""))
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+test fn the_served_issue_route_answers_retirement_and_acceptance_from_the_one_observation_it_read() -> ProcessExit {
+  match roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_serve_standing_one_read_wet.XXXXXX" as NonEmptyStr,
+    body: fn(scratch) {
+      let instance = fabric_fixture_instance(root: scratch.path)
+      match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+        RoadmapEventCarrierRefused { step: step, detail: detail } =>
+          exit_failure(reason: join(["the fixture refused to stand the carrier up at ", step, ": ", detail], ""))
+        RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } =>
+          one_read_judgement(instance: provisioned, layout: roadmap_event_carrier_layout_for_instance(instance: provisioned))
+      }
+    }
+  ) {
+    RoadmapCarrierScopedMintRefused { detail: detail } =>
+      exit_failure(reason: join(["the scratch mint refused: ", detail], ""))
+    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+      match judged {
+        ExitSuccess =>
+          if torn_down {
+            ExitSuccess
+          } else {
+            exit_failure(reason: "the body held but the scratch was not torn down")
+          }
+        ExitFailure { code: _, reason: reason } =>
+          if torn_down {
+            exit_failure(reason: reason)
+          } else {
+            exit_failure(reason: join([reason, "; the scratch was not torn down either"], ""))
+          }
+      }
+  }
 }

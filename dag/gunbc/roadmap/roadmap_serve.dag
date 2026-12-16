@@ -159,7 +159,7 @@ import gunbc.roadmap.roadmap_authority {
   RoadmapAuthorityProjection,
   RoadmapAuthorityProjectionRefused,
   RoadmapAuthorityProjected,
-  roadmap_acceptance_event_history_load_over, roadmap_retired_node_ids_load_over, roadmap_acceptance_receipts,
+  roadmap_acceptance_event_history_load_over, roadmap_retired_node_ids_load_over, roadmap_retired_node_ids_of_read, roadmap_acceptance_receipts,
 }
 import gunbc.roadmap.roadmap_serve_standing { roadmap_issue_acceptance_standing }
 import gunbc.roadmap.roadmap_operator_acceptance {
@@ -167,6 +167,7 @@ import gunbc.roadmap.roadmap_operator_acceptance {
   OperatorCloseInputs, OperatorCloseWrite, OperatorCloseRefusal,
   CloseWritten, CloseAlreadyRecorded, CloseRefused,
   roadmap_operator_close, roadmap_operator_close_history, roadmap_operator_node_closed,
+  roadmap_operator_acceptance_history_of_read,
   roadmap_operator_date_from_epoch_secs,
   AcceptanceFound, AcceptanceAbsent, ClosedStatusUnreadable,
 }
@@ -721,10 +722,13 @@ fn serve_issue_detail_response_over(
     RouteRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8,
       body: join(["issue not answerable for ", node_id, ": the authority projection is refused: ", d, "\n"], ""))
     RouteUnknown => serve_page_response_with_status(page: issue_detail_not_found_page(node_id: node_id, viewer: ""), status: 404)
-    RouteAnswered => { match serve_history_after_snapshot_close(read: roadmap_events_read(layout: layout, node: node_id as NonEmptyStr as RoadmapNodeId)) {
-    EventsReadRefused { node: _, step, reason } => serve_text_response(status: 503, content_type: text_plain_utf8,
+    RouteAnswered => {
+      let shared = serve_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout))
+      match shared {
+    AllEventsReadRefused { step, reason } => serve_text_response(status: 503, content_type: text_plain_utf8,
       body: join(["Issue history unavailable at ", step, ": ", reason, ". No revision-pinned mutations are available."], ""))
-    EventsRead { node: _, envelopes } => {
+    AllEventsRead { envelopes: all_envelopes } => {
+      let envelopes = filter(all_envelopes, e => (e.event.node as String) == node_id)
       let state = roadmap_issue_state(envs: envelopes)
       let standing = state.standing
       match roadmap_history_unordered_reason(envs: envelopes) {
@@ -738,7 +742,7 @@ fn serve_issue_detail_response_over(
           SessionStandingInvalid { standing: _ } => IssueFormContext { operation: "", csrf: "" }
           AuthAbsent => IssueFormContext { operation: "", csrf: "" }
         }
-        let recents = match serve_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout)) { AllEventsRead { envelopes: all_events } => roadmap_recent_claimed_assignees(envs: all_events) AllEventsReadRefused { step: _, reason: _ } => [] }
+        let recents = roadmap_recent_claimed_assignees(envs: all_envelopes)
         let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
         let observed = belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id })
         let attempts = match observed {
@@ -751,8 +755,8 @@ fn serve_issue_detail_response_over(
         }
         let acceptance_standing = roadmap_issue_acceptance_standing(
           plan: plan, nodes: issue_detail_nodes(proj: plan),
-          acceptance: fn() { roadmap_acceptance_receipts(history: roadmap_acceptance_event_history_load_over(layout: layout)) },
-          retired: fn() { roadmap_retired_node_ids_load_over(layout: layout) },
+          acceptance: fn() { roadmap_acceptance_receipts(history: roadmap_operator_acceptance_history_of_read(read: shared)) },
+          retired: fn() { roadmap_retired_node_ids_of_read(read: shared) },
           node_id: node_id)
         let page = issue_detail_page_for(proj: plan, node_id: node_id, attempts: attempts,
           attempts_refused: attempts_refused,

@@ -63,7 +63,7 @@ import gunbc.roadmap.roadmap_model {
   SectionElement, Prose, Group, SectionGroup, Closes, MemberOf, AdmittedRoot,
 }
 import gunbc.roadmap.roadmap_serve_standing {
-  RoadmapIssueAcceptanceStanding, roadmap_issue_acceptance_standing_word,
+  RoadmapIssueAcceptanceStanding, IssueAcceptanceAccepted, roadmap_issue_acceptance_standing_word,
   roadmap_issue_acceptance_standing_sentence,
 }
 import gunbc.roadmap.roadmap_status { ticket_checks, piece_ticket, line_ticket, AuthoredLine, RedObservedOnMain, RedProbe }
@@ -1953,7 +1953,7 @@ fn issue_chain_breadcrumb_node(chain: NodeChain) -> Fragment {
   })
 }
 
-fn issue_detail_page(view: WorkRowView, hierarchy: IssueHierarchyView, observation: ObservationImpactView, attempts: List<WorkflowAttemptProgress>, events: List<RoadmapEventEnvelope>, viewer: String, recents: List<EventPrincipal>, expected_revision: String, command_context: IssueFormContext = IssueFormContext { operation: "", csrf: "" }) -> Fragment {
+fn issue_detail_page(view: WorkRowView, hierarchy: IssueHierarchyView, observation: ObservationImpactView, attempts: List<WorkflowAttemptProgress>, events: List<RoadmapEventEnvelope>, viewer: String, recents: List<EventPrincipal>, expected_revision: String, command_context: IssueFormContext = IssueFormContext { operation: "", csrf: "" }, admitted: RoadmapNodeStanding? = none) -> Fragment {
   el_attrs("main", [
     attr(name: "class", value: "issue-detail" ),
     attr(name: "data-tab", value: "comments" ),
@@ -1977,7 +1977,7 @@ fn issue_detail_page(view: WorkRowView, hierarchy: IssueHierarchyView, observati
         el_attrs("section", [attr(name: "class", value: "panel-work"), attr(name: "id", value: issue_work_tab_anchor)], issue_work_tab_nodes(view: view, attempts: attempts, events: events)),
         el_class("section", "panel-history", issue_history_tab_nodes(events: events, profiles: view.profiles)),
       ]),
-      issue_metadata_rail_node(view: view, hierarchy: hierarchy, attempts: attempts, events: events, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context),
+      issue_metadata_rail_node(view: view, hierarchy: hierarchy, attempts: attempts, events: events, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context, admitted: admitted),
     ]),
   ])
 }
@@ -2087,15 +2087,15 @@ fn issue_history_tab_nodes(events: List<RoadmapEventEnvelope>, profiles: List<Pr
   }
 }
 
-fn issue_metadata_rail_node(view: WorkRowView, hierarchy: IssueHierarchyView, attempts: List<WorkflowAttemptProgress>, events: List<RoadmapEventEnvelope>, viewer: String, recents: List<EventPrincipal>, expected_revision: String, command_context: IssueFormContext = IssueFormContext { operation: "", csrf: "" }) -> Fragment {
-  el_class("aside", "issue-rail", [field_list(input: FieldList { rows: issue_rail_rows(view: view, hierarchy: hierarchy, attempts: attempts, events: events, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context) })])
+fn issue_metadata_rail_node(view: WorkRowView, hierarchy: IssueHierarchyView, attempts: List<WorkflowAttemptProgress>, events: List<RoadmapEventEnvelope>, viewer: String, recents: List<EventPrincipal>, expected_revision: String, command_context: IssueFormContext = IssueFormContext { operation: "", csrf: "" }, admitted: RoadmapNodeStanding? = none) -> Fragment {
+  el_class("aside", "issue-rail", [field_list(input: FieldList { rows: issue_rail_rows(view: view, hierarchy: hierarchy, attempts: attempts, events: events, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context, admitted: admitted) })])
 }
 
-fn issue_rail_rows(view: WorkRowView, hierarchy: IssueHierarchyView, attempts: List<WorkflowAttemptProgress>, events: List<RoadmapEventEnvelope>, viewer: String, recents: List<EventPrincipal>, expected_revision: String, command_context: IssueFormContext = IssueFormContext { operation: "", csrf: "" }) -> List<FieldRow> {
+fn issue_rail_rows(view: WorkRowView, hierarchy: IssueHierarchyView, attempts: List<WorkflowAttemptProgress>, events: List<RoadmapEventEnvelope>, viewer: String, recents: List<EventPrincipal>, expected_revision: String, command_context: IssueFormContext = IssueFormContext { operation: "", csrf: "" }, admitted: RoadmapNodeStanding? = none) -> List<FieldRow> {
   let assignment = roadmap_issue_assignment(envs: events)
   let bar = task_bar_view_of(view: view, observation: observation_impact_view(workflow_refused: none))
   flat_map([
-    [FieldRow { label: "Status", value: FieldStatusControl { status: issue_display_status(view: view), detail: issue_status_detail_nodes(view: view, events: events) } }],
+    [FieldRow { label: "Status", value: FieldStatusControl { status: issue_display_status(view: view), detail: issue_status_detail_nodes(view: view, events: events, admitted: admitted) } }],
     [issue_rail_assignee_row(view: view, attempts: attempts, assignment: assignment, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context)],
     issue_rail_build_meter_rows(view: view, attempts: attempts, assignment: assignment),
     [FieldRow { label: "Reporter", value: issue_reporter_value(events: events) }],
@@ -2185,9 +2185,9 @@ fn issue_modified_value(events: List<RoadmapEventEnvelope>) -> String {
   }
 }
 
-fn issue_detail_page_launch(view: WorkRowView, hierarchy: IssueHierarchyView, observation: ObservationImpactView, attempts: List<WorkflowAttemptProgress>, events: List<RoadmapEventEnvelope>, viewer: String, recents: List<EventPrincipal>, expected_revision: String, command_context: IssueFormContext = IssueFormContext { operation: "", csrf: "" }, profiles: List<PrincipalProfile>, standing: RoadmapIssueAcceptanceStanding) -> Fragment {
+fn issue_detail_page_launch(view: WorkRowView, hierarchy: IssueHierarchyView, observation: ObservationImpactView, attempts: List<WorkflowAttemptProgress>, events: List<RoadmapEventEnvelope>, viewer: String, recents: List<EventPrincipal>, expected_revision: String, command_context: IssueFormContext = IssueFormContext { operation: "", csrf: "" }, profiles: List<PrincipalProfile>, standing: RoadmapIssueAcceptanceStanding, admitted: RoadmapNodeStanding? = none) -> Fragment {
   site_document(title: join(["gunbc — issue ", view.node_id], ""), heading: "issue", styles: roadmap_styles(), content: [
-issue_detail_page(view: view, hierarchy: hierarchy, observation: observation, attempts: attempts, events: events, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context),
+issue_detail_page(view: view, hierarchy: hierarchy, observation: observation, attempts: attempts, events: events, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context, admitted: admitted),
 acceptance_standing_markup(standing: standing),
 dispatch_client_script()
 ])
@@ -2310,7 +2310,7 @@ fn issue_detail_page_for(
           issue_detail_not_found_page(node_id: node_id, viewer: viewer)
         Present { value: rn } =>
           issue_detail_page_launch(
-            view: observed_row_view(rn: rn, obs: obs),
+            view: observed_row_view(rn: rn, obs: obs, admitted: issue_current_row_standing(standing: standing, events: events)),
             hierarchy: issue_detail_hierarchy_for(rn: rn, plan: nodes, declared: declared_roadmap_nodes(), edges: edges, obs: obs, accepted: accepted, withheld: withheld),
             observation: observation,
             attempts: attempts,
@@ -2318,7 +2318,8 @@ fn issue_detail_page_for(
             viewer: viewer,
             recents: recents,
             expected_revision: issue_chain_head_id(envs: events), command_context: command_context,
-            profiles: profiles, standing: standing)
+            profiles: profiles, standing: standing,
+            admitted: issue_current_row_standing(standing: standing, events: events))
       }
   }
 }
@@ -2420,18 +2421,37 @@ type RowObservations {
   profiles: List<PrincipalProfile>
 }
 
-fn observed_row_view(rn: RoadmapNode, obs: RowObservations) -> WorkRowView {
+fn observed_row_view(rn: RoadmapNode, obs: RowObservations, admitted: RoadmapNodeStanding? = none) -> WorkRowView {
   work_row_view_in(
     rn: rn, graph: obs.graph, merged: obs.merged,
     activity: daily_row_activity(node_id: rn.node as String, attempts: obs.attempts, attempts_refused: obs.attempts_refused),
     rounds: daily_row_rounds(node_id: rn.node as String, attempts: obs.attempts, attempts_refused: obs.attempts_refused),
     worker_alive: daily_row_worker_alive(node_id: rn.node as String, attempts: obs.attempts, attempts_refused: obs.attempts_refused),
-    standing: standing_for_node(standings: obs.standings, node_id: rn.node as String),
+    standing: match admitted {
+      Present { value: s } => Present { value: s }
+      Absent => standing_for_node(standings: obs.standings, node_id: rn.node as String)
+    },
     assignment: assignment_for_node(standings: obs.standings, node_id: rn.node as String),
     standings: obs.standings,
     launch: obs.launch,
     attempt_stale: any(obs.stale_nodes, s => s == rn.node as String),
     profiles: obs.profiles)
+}
+
+fn issue_history_without_acceptance(events: List<RoadmapEventEnvelope>) -> List<RoadmapEventEnvelope> {
+  filter(events, e => match e.event.kind {
+    AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
+    AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
+    _ => true
+  })
+}
+
+fn issue_current_row_standing(standing: RoadmapIssueAcceptanceStanding, events: List<RoadmapEventEnvelope>) -> RoadmapNodeStanding? {
+  match standing {
+    IssueAcceptanceAccepted { node: _, accepted_by: _, accepted_on: _, criteria_digest: _ } => none
+    _ =>
+      Present { value: roadmap_node_standing(envs: issue_history_without_acceptance(events: events)) }
+  }
 }
 
 fn observed_node_status(rn: RoadmapNode, obs: RowObservations, accepted: List<RoadmapNodeId>, withheld: List<RoadmapNodeId>) -> NodeStatus {
@@ -2903,11 +2923,15 @@ fn roadmap_daily_workspace_page_for_projection(proj: RoadmapAuthorityProjection,
 
 }
 
-fn issue_status_detail_nodes(view: WorkRowView, events: List<RoadmapEventEnvelope> = []) -> List<Fragment> {
+fn issue_status_detail_nodes(view: WorkRowView, events: List<RoadmapEventEnvelope> = [], admitted: RoadmapNodeStanding? = none) -> List<Fragment> {
   let facts = issue_status_details(view: view)
+  let current = match admitted {
+    Present { value: s } => s
+    Absent => roadmap_node_standing(envs: events)
+  }
   [
     el_class("dl", "issue-status-facts", [
-      el("dt", [txt("Planning")]), el("dd", concat([txt(facts.planning)], if count(events) == 0 { [] } else { [el("p", [txt(issue_standing_text(s: roadmap_node_standing(envs: events), profiles: view.profiles))])] })),
+      el("dt", [txt("Planning")]), el("dd", concat([txt(facts.planning)], if count(events) == 0 { [] } else { [el("p", [txt(issue_standing_text(s: current, profiles: view.profiles))])] })),
       el("dt", [txt("Current obligation")]), el("dd", [txt(if facts.obligation == "" { "No unsettled obligation" } else { facts.obligation })]),
       el("dt", [txt("Attempt")]), el("dd", [txt(facts.outcome)]),
       el("dt", [txt("Delivery evidence")]), el("dd", if count(facts.evidence) == 0 { [txt("No delivery evidence observed")] } else { map(facts.evidence, e => el("p", [txt(join([e.label, ": ", e.value], ""))])) }),
