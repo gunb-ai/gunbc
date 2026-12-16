@@ -224,14 +224,14 @@ fn observed_container(w: RouterOsContainerWire) -> ObservedContainer {
 fn observe_site_router_tailnet(w: SiteRouterTailnetWire) -> SiteRouterTailnetObserved {
   SiteRouterTailnetObserved {
     bridges: map(w.bridges, b => b.name),
-    addresses: w.addresses,
-    list_members: w.list_members,
-    veths: w.veths,
-    bridge_ports: w.bridge_ports,
+    addresses: map(w.addresses, a => RouterOsAddressWire { address: a.address, interface: a.interface }),
+    list_members: map(w.list_members, m => RouterOsInterfaceListMemberWire { list: m.list, interface: m.interface }),
+    veths: map(w.veths, v => RouterOsVethWire { name: v.name, address: v.address, gateway: v.gateway }),
+    bridge_ports: map(w.bridge_ports, p => RouterOsBridgePortWire { bridge: p.bridge, interface: p.interface }),
     registry_url: optional_text(x: w.config.registry_url),
     tmpdir: optional_text(x: w.config.tmpdir),
     envs: map(w.envs, e => observed_env(w: e)),
-    mounts: w.mounts,
+    mounts: map(w.mounts, m => RouterOsContainerMountWire { list: m.list, src: m.src, dst: m.dst }),
     containers: map(w.containers, c => observed_container(w: c)),
   }
 }
