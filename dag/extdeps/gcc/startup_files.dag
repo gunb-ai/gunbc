@@ -1,0 +1,60 @@
+module extdeps.gcc.startup_files
+
+import std.types { String, NonEmptyStr, List }
+import std.algebra { trim }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "gcc.gnu.org/onlinedocs/gcc/Developer-Options.html"
+  }
+}
+
+data gnu_user_startfile_spec_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "gcc.gnu.org/git/?p=gcc.git;a=blob;f=gcc/config/gnu-user.h"
+  }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.gcc.startup_files",
+      decl_name: "gcc_print_file_name_resolution",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [gnu_user_startfile_spec_authority]
+}
+
+data gcc_print_file_name_option: NonEmptyStr = "-print-file-name=" as NonEmptyStr
+
+data gnu_user_pie_link_startup_files: List<NonEmptyStr> = [
+  "Scrt1.o" as NonEmptyStr,
+  "crti.o" as NonEmptyStr,
+  "crtbeginS.o" as NonEmptyStr,
+  "crtendS.o" as NonEmptyStr,
+  "crtn.o" as NonEmptyStr,
+]
+
+fn gcc_print_file_name_argv(program: NonEmptyStr, file: NonEmptyStr) -> List<String> {
+  [program as String, join([gcc_print_file_name_option as String, file as String], "")]
+}
+
+type GccFileResolution
+  = GccFileResolved { file: NonEmptyStr, path: NonEmptyStr }
+  | GccFileNotFound { file: NonEmptyStr }
+
+fn gcc_print_file_name_resolution(file: NonEmptyStr, stdout: String) -> GccFileResolution {
+  let printed = trim(s: stdout)
+  if starts_with(s: printed, prefix: "/") {
+    GccFileResolved { file: file, path: printed as NonEmptyStr }
+  } else {
+    GccFileNotFound { file: file }
+  }
+}

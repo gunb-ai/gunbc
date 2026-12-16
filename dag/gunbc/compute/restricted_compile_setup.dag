@@ -29,7 +29,11 @@ import extdeps.systemd {
   SystemdCgroupMemoryLimit, MemoryLimitBytes, MemoryLimitUnbounded, MemoryLimitAbsent, parse_systemd_memory_limit_show,
   SystemdUnitProperty, NeedDaemonReload, PrivateNetworkProperty, DynamicUserProperty, StandardOutputProperty,
   User, WorkingDirectoryProperty, EnvironmentProperty, MemoryMax, MemorySwapMax, CPUQuota, TasksMax, RuntimeMaxSecProperty,
+  ActiveState, UnitFileState, systemd_unit_property_wire,
+  SystemdUnitActiveState, Active, parse_systemd_unit_active_state,
+  SystemdUnitFileState, UnitFileEnabled, parse_systemd_unit_file_state,
 }
+import extdeps.gcc.startup_files { gnu_user_pie_link_startup_files, gcc_print_file_name_argv, gcc_print_file_name_resolution, GccFileResolved, GccFileNotFound }
 import extdeps.toolchain.types { Architecture, Aarch64, X86_64, architecture_diagnostic_name }
 import gunbc.remote_shell_command { ShellSimpleCommand, emit_remote_shell }
 import extdeps.systemd.systemctl {
@@ -68,6 +72,7 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
   RestrictedCompileApproved, RestrictedCompileUnapproved,
   restricted_compile_bundle_cargo_build, restricted_compile_build_environment, restricted_compile_bundle_platform, restricted_compile_built_gunbc_under,
+  restricted_compile_cc_program, restricted_compile_socket_unit_name,
 }
 import gunbc.compute.restricted_compile_capacity { RestrictedCompileLimits, restricted_compile_memory_bytes }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused, restricted_compile_measuring_line }
@@ -481,7 +486,7 @@ fn restricted_compile_setup_text(host: HostIdentity, bundle: RestrictedCompileBu
     ],
     steps,
   ), concat(
-    ["units (install under /etc/systemd/system, owner root, mode 0644; do not enable; start the socket by hand only for the approved checks):"],
+    ["units (install under /etc/systemd/system, owner root, mode 0644; the socket is WantedBy=sockets.target; enable it (systemctl enable --now) only at switch-on, after every check finding holds):"],
     map(units, u => join(["--- ", restricted_compile_unit_install_directory, "/", u.name as String, "\n", u.text], "")),
   )), "\n")
 }
@@ -939,6 +944,126 @@ fn restricted_compile_systemd_finding(running: String?, approved: String?) -> Re
   }
 }
 
+type RestrictedCompileCcReading
+  = CcProgramRan { file: NonEmptyStr, stdout: String }
+  | CcProgramFailed { file: NonEmptyStr, exit_code: Int, stderr: String }
+
+fn restricted_compile_cc_readings(program: NonEmptyStr) -> List<RestrictedCompileCcReading> {
+  map(gnu_user_pie_link_startup_files, f => match rcs_run(argv: gcc_print_file_name_argv(program: program, file: f)) {
+    ComputeExecOk { stdout, stderr: _ } => CcProgramRan { file: f, stdout: stdout }
+    ComputeExecFailed { exit_code, stdout: _, stderr } => CcProgramFailed { file: f, exit_code: exit_code, stderr: stderr }
+  })
+}
+
+fn restricted_compile_cc_reading_problem(reading: RestrictedCompileCcReading) -> String {
+  match reading {
+    CcProgramFailed { file, exit_code, stderr } => join(["it could not be run to resolve ", file as String, " (exit ", to_string(value: exit_code), "): ", trim(s: stderr)], "")
+    CcProgramRan { file, stdout } =>
+      match gcc_print_file_name_resolution(file: file, stdout: stdout) {
+        GccFileResolved { file: _, path: _ } => ""
+        GccFileNotFound { file: f } => join(["it does not find ", f as String], "")
+      }
+  }
+}
+
+fn restricted_compile_cc_finding(program: NonEmptyStr, readings: List<RestrictedCompileCcReading>) -> RestrictedCompileFinding {
+  let subject = concat("C toolchain ", program as String)
+  let problems = readings |> map(r => restricted_compile_cc_reading_problem(reading: r)) |> filter(p => p != "")
+  match problems |> first {
+    Absent =>
+      if count(readings) == 0 {
+        RestrictedCompileFinding { subject: subject, holds: false, detail: "no startup file was asked of it" }
+      } else {
+        RestrictedCompileFinding { subject: subject, holds: true, detail: join(["runs and resolves ", join(map(readings, r => restricted_compile_cc_reading_file(reading: r) as String), ", ")], "") }
+      }
+    Present { value: p } =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: if count(problems) > 1 { join([p, " (and ", to_string(value: count(problems) - 1), " more)"], "") } else { p } }
+  }
+}
+
+fn restricted_compile_cc_reading_file(reading: RestrictedCompileCcReading) -> NonEmptyStr {
+  match reading {
+    CcProgramRan { file, stdout: _ } => file
+    CcProgramFailed { file, exit_code: _, stderr: _ } => file
+  }
+}
+
+type RestrictedCompileSocketStanding
+  = SocketEnabledAndListening
+  | SocketListeningNotEnabled
+  | SocketEnabledNotListening
+  | SocketClosed
+
+fn restricted_compile_socket_standing_of(unit_file_state: SystemdUnitFileState, active_state: SystemdUnitActiveState) -> RestrictedCompileSocketStanding {
+  let enabled = match unit_file_state { UnitFileEnabled => true  _ => false }
+  let listening = match active_state { Active => true  _ => false }
+  if enabled {
+    if listening { SocketEnabledAndListening } else { SocketEnabledNotListening }
+  } else {
+    if listening { SocketListeningNotEnabled } else { SocketClosed }
+  }
+}
+
+fn restricted_compile_socket_reading() -> RestrictedCompileSocketStanding? {
+  match rcs_run(argv: argv_words(command: systemctl_show_properties_command(unit: restricted_compile_socket_unit_name, properties: [UnitFileState, ActiveState]))) {
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    ComputeExecOk { stdout, stderr: _ } =>
+      match systemctl_show_property_value(text: stdout, key: systemd_unit_property_wire(property: UnitFileState) as String) {
+        Absent => none
+        Present { value: file_state } =>
+          match systemctl_show_property_value(text: stdout, key: systemd_unit_property_wire(property: ActiveState) as String) {
+            Absent => none
+            Present { value: active } =>
+              match parse_systemd_unit_file_state(raw: trim(s: file_state)) {
+                Absent => none
+                Present { value: f } =>
+                  match parse_systemd_unit_active_state(raw: trim(s: active)) {
+                    Absent => none
+                    Present { value: a } => Present { value: restricted_compile_socket_standing_of(unit_file_state: f, active_state: a) }
+                  }
+              }
+          }
+      }
+  }
+}
+
+fn restricted_compile_socket_finding(standing: RestrictedCompileSocketStanding?) -> RestrictedCompileFinding {
+  let subject = concat(restricted_compile_socket_unit_name as String, " boot standing")
+  match standing {
+    Absent => RestrictedCompileFinding { subject: subject, holds: false, detail: "UnitFileState and ActiveState could not be read" }
+    Present { value: s } =>
+      match s {
+        SocketEnabledAndListening => RestrictedCompileFinding { subject: subject, holds: true, detail: "enabled and listening: a reboot reopens it" }
+        SocketListeningNotEnabled => RestrictedCompileFinding { subject: subject, holds: false, detail: "listening but not enabled: a reboot closes the door" }
+        SocketEnabledNotListening => RestrictedCompileFinding { subject: subject, holds: false, detail: "enabled but not listening" }
+        SocketClosed => RestrictedCompileFinding { subject: subject, holds: true, detail: "closed: neither enabled nor listening (switch-on enables it)" }
+      }
+  }
+}
+
+type RestrictedCompileCheckReadings {
+  installed: List<String?>
+  dropins_present: List<Bool>
+  need_reload: List<String?>
+  running_systemd: String?
+  approved_systemd: String?
+  slice_memory: SystemdCgroupMemoryLimit?
+  toolchain: List<RestrictedCompileCcReading>
+  socket: RestrictedCompileSocketStanding?
+}
+
+fn restricted_compile_check_findings(units: List<RestrictedCompileUnitText>, slice_memory_expected: ByteSize, readings: RestrictedCompileCheckReadings, standing: List<RestrictedCompileFinding>) -> List<RestrictedCompileFinding> {
+  concat(concat(
+    restricted_compile_unit_findings(units: units, installed: readings.installed, dropins_present: readings.dropins_present),
+    restricted_compile_reload_findings(units: units, need_reload: readings.need_reload),
+  ), concat([
+    restricted_compile_systemd_finding(running: readings.running_systemd, approved: readings.approved_systemd),
+    restricted_compile_slice_memory_finding(expected: slice_memory_expected, read: readings.slice_memory),
+    restricted_compile_cc_finding(program: restricted_compile_cc_program, readings: readings.toolchain),
+    restricted_compile_socket_finding(standing: readings.socket),
+  ], standing))
+}
+
 fn restricted_compile_findings_text(findings: List<RestrictedCompileFinding>) -> String {
   join(map(findings, f => join([if f.holds { "ok   " } else { "FAIL " }, f.subject, ": ", f.detail], "")), "\n")
 }
@@ -1007,15 +1132,17 @@ fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTim
       match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: restricted_compile_slots_for_host(host: host as HostIdentity)) {
         RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused: ", reason))
         RestrictedCompileUnitsRendered { units } => {
-          let installed = map(units, u => restricted_compile_read_optional(path: join([restricted_compile_unit_install_directory, "/", u.name as String], "")))
-          let dropins = map(units, u => restricted_compile_dropin_present(path: join([restricted_compile_unit_install_directory, "/", u.name as String, ".d"], "")))
-          let findings = concat(concat(
-            restricted_compile_unit_findings(units: units, installed: installed, dropins_present: dropins),
-            restricted_compile_reload_findings(units: units, need_reload: map(units, u => restricted_compile_need_reload(unit: u.name))),
-          ), concat([
-            restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: restricted_compile_approved_systemd_version())),
-            restricted_compile_slice_memory_finding(expected: user_work_slice_memory_max_for_host(host: host as HostIdentity), read: restricted_compile_slice_memory_max(uid: remote_build_serving_account(host: host as HostIdentity).user.uid)),
-          ], standing))
+          let readings = RestrictedCompileCheckReadings {
+            installed: map(units, u => restricted_compile_read_optional(path: join([restricted_compile_unit_install_directory, "/", u.name as String], ""))),
+            dropins_present: map(units, u => restricted_compile_dropin_present(path: join([restricted_compile_unit_install_directory, "/", u.name as String, ".d"], ""))),
+            need_reload: map(units, u => restricted_compile_need_reload(unit: u.name)),
+            running_systemd: restricted_compile_running_systemd(),
+            approved_systemd: restricted_compile_read_optional(path: restricted_compile_approved_systemd_version()),
+            slice_memory: restricted_compile_slice_memory_max(uid: remote_build_serving_account(host: host as HostIdentity).user.uid),
+            toolchain: restricted_compile_cc_readings(program: restricted_compile_cc_program),
+            socket: restricted_compile_socket_reading(),
+          }
+          let findings = restricted_compile_check_findings(units: units, slice_memory_expected: user_work_slice_memory_max_for_host(host: host as HostIdentity), readings: readings, standing: standing)
           let text = restricted_compile_findings_text(findings: findings)
           if all(findings, f => f.holds) {
             CliWirePrintable { bytes: concat(text, "\n"), exit: ExitSuccess }
