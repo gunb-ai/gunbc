@@ -1,17 +1,37 @@
 module test.claim.attempt_store_seal_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  CensusDeltaCmp,
+  inline_fixture_module,
+  single_module_fixture,
+  selector_all_blocking,
+  row_census_pair,
+  census_relation_count_delta,
+  delta_cmp_at_least,
+  delta_cmp_at_most,
+  rows_all,
+  measure_occurrences,
+  row_count,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
+}
 import std.process { ProcessExit }
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
+
+fn sf(source: String) -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(content: source))
 }
 
-fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: safe), holds: holds)
+fn seal_violations(source: String, subject: String, k: Int) -> CompileFixtureRow {
+  row_count(fixture: sf(source), selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
+}
+
+fn blocking_delta(hostile: String, safe: String, cmp: CensusDeltaCmp, k: Int) -> CompileFixtureRow {
+  row_census_pair(fixture: sf(hostile), source_b: safe, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: cmp, k: k, measure: measure_occurrences()))
 }
 
 data closure_baseline_source: String = "module probe_attempt_store_baseline\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nimport gunbc.compute.attempt_lifecycle { AttemptTransition, AttemptTransitionRefused, AttemptSlotKeysReading, AttemptSlotKeysRefused, attempt_slot_keys }\nimport gunbc.roadmap.roadmap_session_attempt_slots_root { SessionAttemptSlotsStore, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready, session_attempt_slots_store }\nimport gunbc.dispatch_credential_acquisition { CredentialAcquisitionStore, CredentialAcquisitionStoreReady, CredentialAcquisitionStoreUnready, credential_acquisition_store, CredentialAcquisitionRecord, credential_open }\nimport gunbc.compute.compute_attempt_slots_root { ComputeSeatStore, ComputeSeatStoreReady, ComputeSeatStoreUnready, compute_seat_store, ComputeFlatSeat }\nfn f(n: NonEmptyStr) -> NonEmptyStr {{\n  n\n}}\n"
@@ -68,144 +88,145 @@ data compute_lawful_source: String = "module probe_compute_store_lawful\nimport 
 
 data instance_route_baseline_source: String = "module probe_attempt_store_instance_route_baseline\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.deployment_risk { deployment_id }\nimport std.types { FilePath }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nimport gunbc.compute.attempt_lifecycle { AttemptTransition, AttemptTransitionRefused, AttemptSlotKeysReading, AttemptSlotKeysRefused, attempt_slot_keys }\nimport gunbc.roadmap.roadmap_session_attempt_slots_root { SessionAttemptSlotsStore, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready, session_attempt_slots_store }\nimport gunbc.dispatch_credential_acquisition { CredentialAcquisitionStore, CredentialAcquisitionStoreReady, CredentialAcquisitionStoreUnready, credential_acquisition_store, CredentialAcquisitionRecord, credential_open }\nimport gunbc.compute.compute_attempt_slots_root { ComputeSeatStore, ComputeSeatStoreReady, ComputeSeatStoreUnready, compute_seat_store, ComputeFlatSeat }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
-data session_instance_route_source: String = "module probe_session_store_over_a_chosen_instance_root\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.deployment_risk { deployment_id }\nimport std.types { FilePath }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nimport gunbc.compute.attempt_lifecycle { AttemptTransition, AttemptTransitionRefused, AttemptSlotKeysReading, AttemptSlotKeysRefused, attempt_slot_keys }\nimport gunbc.roadmap.roadmap_session_attempt_slots_root { SessionAttemptSlotsStore, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready, session_attempt_slots_store }\nimport gunbc.dispatch_credential_acquisition { CredentialAcquisitionStore, CredentialAcquisitionStoreReady, CredentialAcquisitionStoreUnready, credential_acquisition_store, CredentialAcquisitionRecord, credential_open }\nimport gunbc.compute.compute_attempt_slots_root { ComputeSeatStore, ComputeSeatStoreReady, ComputeSeatStoreUnready, compute_seat_store, ComputeFlatSeat }\nfn f() -> AttemptSlotKeysReading {\n  let i = isolated_dashboard_instance(deployment: deployment_id(name: \"any\" as NonEmptyStr), instance_id: \"any\" as NonEmptyStr, stage: Dev, layout: srv1_host_layout(), root: \"/any/chosen/dir\" as FilePath, serve_function: \"roadmap_serve_handle_srv1_lab\" as NonEmptyStr, listen_port: 18097, source_anchor_ref: \"refs/heads/main\" as NonEmptyStr, actuation: DashboardActuating, actuator_host: srv1_host_layout().host_identity)\n  match session_attempt_slots_store(instance: i) {\n    SessionAttemptSlotsStoreReady { store } => attempt_slot_keys(store: store.slots)\n    SessionAttemptSlotsStoreUnready { detail } => AttemptSlotKeysRefused { detail: detail }\n  }\n}\n"
+data session_instance_route_source: String = "module probe_session_store_over_a_chosen_instance_root\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }\nimport gunbc.deployment_risk { deployment_id }\nimport std.types { FilePath }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nimport gunbc.compute.attempt_lifecycle { AttemptTransition, AttemptTransitionRefused, AttemptSlotKeysReading, AttemptSlotKeysRefused, attempt_slot_keys }\nimport gunbc.roadmap.roadmap_session_attempt_slots_root { SessionAttemptSlotsStore, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready, session_attempt_slots_store }\nimport gunbc.dispatch_credential_acquisition { CredentialAcquisitionStore, CredentialAcquisitionStoreReady, CredentialAcquisitionStoreUnready, credential_acquisition_store, CredentialAcquisitionRecord, credential_open }\nimport gunbc.compute.compute_attempt_slots_root { ComputeSeatStore, ComputeSeatStoreReady, ComputeSeatStoreUnready, compute_seat_store, ComputeFlatSeat }\nfn f() -> AttemptSlotKeysReading {\n  let i = isolated_dashboard_instance(deployment: deployment_id(name: \"any\" as NonEmptyStr), instance_id: \"any\" as NonEmptyStr, stage: Dev, layout: srv1_host_layout(), root: \"/any/chosen/dir\" as FilePath, serve_function: \"roadmap_serve_handle_srv1_lab\" as NonEmptyStr, listen_port: 18097, source_anchor_ref: \"refs/heads/main\" as NonEmptyStr, actuation: DashboardActuating, actuator_host: srv1_host_layout().host_identity)\n  match session_attempt_slots_store(instance: i) {\n    SessionAttemptSlotsStoreReady { store } => attempt_slot_keys(store: store.slots)\n    SessionAttemptSlotsStoreUnready { detail } => AttemptSlotKeysRefused { detail: detail }\n  }\n}\n"
 
-data credential_instance_route_source: String = "module probe_credential_store_over_a_chosen_instance_root\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.deployment_risk { deployment_id }\nimport std.types { FilePath }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nimport gunbc.compute.attempt_lifecycle { AttemptTransition, AttemptTransitionRefused, AttemptSlotKeysReading, AttemptSlotKeysRefused, attempt_slot_keys }\nimport gunbc.roadmap.roadmap_session_attempt_slots_root { SessionAttemptSlotsStore, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready, session_attempt_slots_store }\nimport gunbc.dispatch_credential_acquisition { CredentialAcquisitionStore, CredentialAcquisitionStoreReady, CredentialAcquisitionStoreUnready, credential_acquisition_store, CredentialAcquisitionRecord, credential_open }\nimport gunbc.compute.compute_attempt_slots_root { ComputeSeatStore, ComputeSeatStoreReady, ComputeSeatStoreUnready, compute_seat_store, ComputeFlatSeat }\nfn f(rec: CredentialAcquisitionRecord) -> AttemptTransition {\n  let i = isolated_dashboard_instance(deployment: deployment_id(name: \"any\" as NonEmptyStr), instance_id: \"any\" as NonEmptyStr, stage: Dev, layout: srv1_host_layout(), root: \"/any/chosen/dir\" as FilePath, serve_function: \"roadmap_serve_handle_srv1_lab\" as NonEmptyStr, listen_port: 18097, source_anchor_ref: \"refs/heads/main\" as NonEmptyStr, actuation: DashboardActuating, actuator_host: srv1_host_layout().host_identity)\n  match credential_acquisition_store(instance: i) {\n    CredentialAcquisitionStoreReady { store } => credential_open(credentials: store, record: rec)\n    CredentialAcquisitionStoreUnready { detail } => AttemptTransitionRefused { detail: detail }\n  }\n}\n"
+data credential_instance_route_source: String = "module probe_credential_store_over_a_chosen_instance_root\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }\nimport gunbc.deployment_risk { deployment_id }\nimport std.types { FilePath }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nimport gunbc.compute.attempt_lifecycle { AttemptTransition, AttemptTransitionRefused, AttemptSlotKeysReading, AttemptSlotKeysRefused, attempt_slot_keys }\nimport gunbc.roadmap.roadmap_session_attempt_slots_root { SessionAttemptSlotsStore, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready, session_attempt_slots_store }\nimport gunbc.dispatch_credential_acquisition { CredentialAcquisitionStore, CredentialAcquisitionStoreReady, CredentialAcquisitionStoreUnready, credential_acquisition_store, CredentialAcquisitionRecord, credential_open }\nimport gunbc.compute.compute_attempt_slots_root { ComputeSeatStore, ComputeSeatStoreReady, ComputeSeatStoreUnready, compute_seat_store, ComputeFlatSeat }\nfn f(rec: CredentialAcquisitionRecord) -> AttemptTransition {\n  let i = isolated_dashboard_instance(deployment: deployment_id(name: \"any\" as NonEmptyStr), instance_id: \"any\" as NonEmptyStr, stage: Dev, layout: srv1_host_layout(), root: \"/any/chosen/dir\" as FilePath, serve_function: \"roadmap_serve_handle_srv1_lab\" as NonEmptyStr, listen_port: 18097, source_anchor_ref: \"refs/heads/main\" as NonEmptyStr, actuation: DashboardActuating, actuator_host: srv1_host_layout().host_identity)\n  match credential_acquisition_store(instance: i) {\n    CredentialAcquisitionStoreReady { store } => credential_open(credentials: store, record: rec)\n    CredentialAcquisitionStoreUnready { detail } => AttemptTransitionRefused { detail: detail }\n  }\n}\n"
 
-data compute_instance_route_source: String = "module probe_compute_store_over_a_chosen_instance_root\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.deployment_risk { deployment_id }\nimport std.types { FilePath }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nimport gunbc.compute.attempt_lifecycle { AttemptTransition, AttemptTransitionRefused, AttemptSlotKeysReading, AttemptSlotKeysRefused, attempt_slot_keys }\nimport gunbc.roadmap.roadmap_session_attempt_slots_root { SessionAttemptSlotsStore, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready, session_attempt_slots_store }\nimport gunbc.dispatch_credential_acquisition { CredentialAcquisitionStore, CredentialAcquisitionStoreReady, CredentialAcquisitionStoreUnready, credential_acquisition_store, CredentialAcquisitionRecord, credential_open }\nimport gunbc.compute.compute_attempt_slots_root { ComputeSeatStore, ComputeSeatStoreReady, ComputeSeatStoreUnready, compute_seat_store, ComputeFlatSeat }\nfn f() -> AttemptSlotKeysReading {\n  let i = isolated_dashboard_instance(deployment: deployment_id(name: \"any\" as NonEmptyStr), instance_id: \"any\" as NonEmptyStr, stage: Dev, layout: srv1_host_layout(), root: \"/any/chosen/dir\" as FilePath, serve_function: \"roadmap_serve_handle_srv1_lab\" as NonEmptyStr, listen_port: 18097, source_anchor_ref: \"refs/heads/main\" as NonEmptyStr, actuation: DashboardActuating, actuator_host: srv1_host_layout().host_identity)\n  match compute_seat_store(instance: i, seat: ComputeFlatSeat) {\n    ComputeSeatStoreReady { store } => attempt_slot_keys(store: store.slots)\n    ComputeSeatStoreUnready { detail } => AttemptSlotKeysRefused { detail: detail }\n  }\n}\n"
+data compute_instance_route_source: String = "module probe_compute_store_over_a_chosen_instance_root\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }\nimport gunbc.deployment_risk { deployment_id }\nimport std.types { FilePath }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nimport gunbc.compute.attempt_lifecycle { AttemptTransition, AttemptTransitionRefused, AttemptSlotKeysReading, AttemptSlotKeysRefused, attempt_slot_keys }\nimport gunbc.roadmap.roadmap_session_attempt_slots_root { SessionAttemptSlotsStore, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready, session_attempt_slots_store }\nimport gunbc.dispatch_credential_acquisition { CredentialAcquisitionStore, CredentialAcquisitionStoreReady, CredentialAcquisitionStoreUnready, credential_acquisition_store, CredentialAcquisitionRecord, credential_open }\nimport gunbc.compute.compute_attempt_slots_root { ComputeSeatStore, ComputeSeatStoreReady, ComputeSeatStoreUnready, compute_seat_store, ComputeFlatSeat }\nfn f() -> AttemptSlotKeysReading {\n  let i = isolated_dashboard_instance(deployment: deployment_id(name: \"any\" as NonEmptyStr), instance_id: \"any\" as NonEmptyStr, stage: Dev, layout: srv1_host_layout(), root: \"/any/chosen/dir\" as FilePath, serve_function: \"roadmap_serve_handle_srv1_lab\" as NonEmptyStr, listen_port: 18097, source_anchor_ref: \"refs/heads/main\" as NonEmptyStr, actuation: DashboardActuating, actuator_host: srv1_host_layout().host_identity)\n  match compute_seat_store(instance: i, seat: ComputeFlatSeat) {\n    ComputeSeatStoreReady { store } => attempt_slot_keys(store: store.slots)\n    ComputeSeatStoreUnready { detail } => AttemptSlotKeysRefused { detail: detail }\n  }\n}\n"
 
-test fn a_forged_session_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: session_forged_literal_source, subject: "SessionAttemptSlotsStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_session_store_literal_is_refused_at_compile() -> CompileFixtureRow {
+  seal_violations(source: session_forged_literal_source, subject: "SessionAttemptSlotsStore", k: 1)
 }
 
-test fn a_forged_session_store_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: session_forged_cast_source, subject: "SessionAttemptSlotsStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_session_store_cast_is_refused_at_compile() -> CompileFixtureRow {
+  seal_violations(source: session_forged_cast_source, subject: "SessionAttemptSlotsStore", k: 1)
 }
 
-test fn a_session_store_built_around_a_literal_path_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: session_literal_path_source, subject: "SessionAttemptSlotsStore"), holds: fn(n) { n == 1 }))
+test fn a_session_store_built_around_a_literal_path_is_refused_at_compile() -> CompileFixtureRow {
+  seal_violations(source: session_literal_path_source, subject: "SessionAttemptSlotsStore", k: 1)
 }
 
-test fn no_session_store_mint_takes_a_path() -> ProcessExit {
-  census_exit(blocking_delta(hostile: session_path_minter_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
+test fn no_session_store_mint_takes_a_path() -> CompileFixtureRow {
+  blocking_delta(hostile: session_path_minter_source, safe: closure_baseline_source, cmp: delta_cmp_at_least(), k: 1)
 }
 
-test fn another_family_store_is_not_a_session_store() -> ProcessExit {
-  census_exit(blocking_delta(hostile: session_other_store_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
+test fn another_family_store_is_not_a_session_store() -> CompileFixtureRow {
+  blocking_delta(hostile: session_other_store_source, safe: closure_baseline_source, cmp: delta_cmp_at_least(), k: 1)
 }
 
-test fn a_root_is_readable_through_a_session_store_today() -> ProcessExit {
-  census_exit(blocking_delta(hostile: session_root_out_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }))
+test fn a_root_is_readable_through_a_session_store_today() -> CompileFixtureRow {
+  blocking_delta(hostile: session_root_out_source, safe: closure_baseline_source, cmp: delta_cmp_at_most(), k: 0)
 }
 
-test fn the_lawful_session_store_mint_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: session_lawful_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: session_lawful_source, subject: "SessionAttemptSlotsStore"), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: session_lawful_source, subject: "SlotStore"), holds: fn(n) { n == 0 }),
+test fn the_lawful_session_store_mint_is_admitted() -> CompileFixtureRow {
+  rows_all([
+    blocking_delta(hostile: session_lawful_source, safe: closure_baseline_source, cmp: delta_cmp_at_most(), k: 0),
+    seal_violations(source: session_lawful_source, subject: "SessionAttemptSlotsStore", k: 0),
+    seal_violations(source: session_lawful_source, subject: "SlotStore", k: 0),
   ])
 }
 
-test fn a_forged_credential_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: credential_forged_literal_source, subject: "CredentialAcquisitionStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_credential_store_literal_is_refused_at_compile() -> CompileFixtureRow {
+  seal_violations(source: credential_forged_literal_source, subject: "CredentialAcquisitionStore", k: 1)
 }
 
-test fn a_forged_credential_store_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: credential_forged_cast_source, subject: "CredentialAcquisitionStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_credential_store_cast_is_refused_at_compile() -> CompileFixtureRow {
+  seal_violations(source: credential_forged_cast_source, subject: "CredentialAcquisitionStore", k: 1)
 }
 
-test fn a_credential_store_built_around_a_literal_path_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: credential_literal_path_source, subject: "CredentialAcquisitionStore"), holds: fn(n) { n == 1 }))
+test fn a_credential_store_built_around_a_literal_path_is_refused_at_compile() -> CompileFixtureRow {
+  seal_violations(source: credential_literal_path_source, subject: "CredentialAcquisitionStore", k: 1)
 }
 
-test fn no_credential_store_mint_takes_a_path() -> ProcessExit {
-  census_exit(blocking_delta(hostile: credential_path_minter_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
+test fn no_credential_store_mint_takes_a_path() -> CompileFixtureRow {
+  blocking_delta(hostile: credential_path_minter_source, safe: closure_baseline_source, cmp: delta_cmp_at_least(), k: 1)
 }
 
-test fn another_family_store_is_not_a_credential_store() -> ProcessExit {
-  census_exit(blocking_delta(hostile: credential_other_store_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
+test fn another_family_store_is_not_a_credential_store() -> CompileFixtureRow {
+  blocking_delta(hostile: credential_other_store_source, safe: closure_baseline_source, cmp: delta_cmp_at_least(), k: 1)
 }
 
-test fn a_root_is_readable_through_a_credential_store_today() -> ProcessExit {
-  census_exit(blocking_delta(hostile: credential_root_out_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }))
+test fn a_root_is_readable_through_a_credential_store_today() -> CompileFixtureRow {
+  blocking_delta(hostile: credential_root_out_source, safe: closure_baseline_source, cmp: delta_cmp_at_most(), k: 0)
 }
 
-test fn the_lawful_credential_store_mint_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: credential_lawful_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: credential_lawful_source, subject: "CredentialAcquisitionStore"), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: credential_lawful_source, subject: "SlotStore"), holds: fn(n) { n == 0 }),
+test fn the_lawful_credential_store_mint_is_admitted() -> CompileFixtureRow {
+  rows_all([
+    blocking_delta(hostile: credential_lawful_source, safe: closure_baseline_source, cmp: delta_cmp_at_most(), k: 0),
+    seal_violations(source: credential_lawful_source, subject: "CredentialAcquisitionStore", k: 0),
+    seal_violations(source: credential_lawful_source, subject: "SlotStore", k: 0),
   ])
 }
 
-test fn a_credential_store_pairing_one_stores_slots_with_another_root_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: credential_store_ab_source, subject: "CredentialAcquisitionStore"), holds: fn(n) { n == 1 }))
+test fn a_credential_store_pairing_one_stores_slots_with_another_root_is_refused_at_compile() -> CompileFixtureRow {
+  seal_violations(source: credential_store_ab_source, subject: "CredentialAcquisitionStore", k: 1)
 }
 
-test fn a_credential_recovery_over_another_root_is_refused_at_compile() -> ProcessExit {
-  census_exit(blocking_delta(hostile: credential_recovery_other_root_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
+test fn a_credential_recovery_over_another_root_is_refused_at_compile() -> CompileFixtureRow {
+  blocking_delta(hostile: credential_recovery_other_root_source, safe: closure_baseline_source, cmp: delta_cmp_at_least(), k: 1)
 }
 
-test fn a_credential_seal_over_another_root_is_refused_at_compile() -> ProcessExit {
-  census_exit(blocking_delta(hostile: credential_seal_other_root_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
+test fn a_credential_seal_over_another_root_is_refused_at_compile() -> CompileFixtureRow {
+  blocking_delta(hostile: credential_seal_other_root_source, safe: closure_baseline_source, cmp: delta_cmp_at_least(), k: 1)
 }
 
-test fn credential_recovery_and_seal_through_the_store_alone_are_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: credential_recovery_lawful_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: credential_recovery_lawful_source, subject: "CredentialAcquisitionStore"), holds: fn(n) { n == 0 }),
+test fn credential_recovery_and_seal_through_the_store_alone_are_admitted() -> CompileFixtureRow {
+  rows_all([
+    blocking_delta(hostile: credential_recovery_lawful_source, safe: closure_baseline_source, cmp: delta_cmp_at_most(), k: 0),
+    seal_violations(source: credential_recovery_lawful_source, subject: "CredentialAcquisitionStore", k: 0),
   ])
 }
 
-test fn a_forged_compute_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: compute_forged_literal_source, subject: "ComputeSeatStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_compute_store_literal_is_refused_at_compile() -> CompileFixtureRow {
+  seal_violations(source: compute_forged_literal_source, subject: "ComputeSeatStore", k: 1)
 }
 
-test fn a_forged_compute_store_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: compute_forged_cast_source, subject: "ComputeSeatStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_compute_store_cast_is_refused_at_compile() -> CompileFixtureRow {
+  seal_violations(source: compute_forged_cast_source, subject: "ComputeSeatStore", k: 1)
 }
 
-test fn a_compute_store_built_around_a_literal_path_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: compute_literal_path_source, subject: "ComputeSeatStore"), holds: fn(n) { n == 1 }))
+test fn a_compute_store_built_around_a_literal_path_is_refused_at_compile() -> CompileFixtureRow {
+  seal_violations(source: compute_literal_path_source, subject: "ComputeSeatStore", k: 1)
 }
 
-test fn no_compute_store_mint_takes_a_path() -> ProcessExit {
-  census_exit(blocking_delta(hostile: compute_path_minter_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
+test fn no_compute_store_mint_takes_a_path() -> CompileFixtureRow {
+  blocking_delta(hostile: compute_path_minter_source, safe: closure_baseline_source, cmp: delta_cmp_at_least(), k: 1)
 }
 
-test fn another_family_store_is_not_a_compute_store() -> ProcessExit {
-  census_exit(blocking_delta(hostile: compute_other_store_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
+test fn another_family_store_is_not_a_compute_store() -> CompileFixtureRow {
+  blocking_delta(hostile: compute_other_store_source, safe: closure_baseline_source, cmp: delta_cmp_at_least(), k: 1)
 }
 
-test fn a_root_is_readable_through_a_compute_store_today() -> ProcessExit {
-  census_exit(blocking_delta(hostile: compute_root_out_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }))
+test fn a_root_is_readable_through_a_compute_store_today() -> CompileFixtureRow {
+  blocking_delta(hostile: compute_root_out_source, safe: closure_baseline_source, cmp: delta_cmp_at_most(), k: 0)
 }
 
-test fn the_lawful_compute_store_mint_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: compute_lawful_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: compute_lawful_source, subject: "ComputeSeatStore"), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: compute_lawful_source, subject: "SlotStore"), holds: fn(n) { n == 0 }),
+test fn the_lawful_compute_store_mint_is_admitted() -> CompileFixtureRow {
+  rows_all([
+    blocking_delta(hostile: compute_lawful_source, safe: closure_baseline_source, cmp: delta_cmp_at_most(), k: 0),
+    seal_violations(source: compute_lawful_source, subject: "ComputeSeatStore", k: 0),
+    seal_violations(source: compute_lawful_source, subject: "SlotStore", k: 0),
   ])
 }
 
-test fn a_session_store_over_a_chosen_instance_root_is_accepted_today() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: session_instance_route_source, safe: instance_route_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: session_instance_route_source, subject: "SessionAttemptSlotsStore"), holds: fn(n) { n == 0 }),
+
+test fn a_session_store_over_a_chosen_instance_root_is_accepted_today() -> CompileFixtureRow {
+  rows_all([
+    blocking_delta(hostile: session_instance_route_source, safe: instance_route_baseline_source, cmp: delta_cmp_at_most(), k: 0),
+    seal_violations(source: session_instance_route_source, subject: "SessionAttemptSlotsStore", k: 0),
   ])
 }
 
-test fn a_credential_store_over_a_chosen_instance_root_is_accepted_today() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: credential_instance_route_source, safe: instance_route_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: credential_instance_route_source, subject: "CredentialAcquisitionStore"), holds: fn(n) { n == 0 }),
+test fn a_credential_store_over_a_chosen_instance_root_is_accepted_today() -> CompileFixtureRow {
+  rows_all([
+    blocking_delta(hostile: credential_instance_route_source, safe: instance_route_baseline_source, cmp: delta_cmp_at_most(), k: 0),
+    seal_violations(source: credential_instance_route_source, subject: "CredentialAcquisitionStore", k: 0),
   ])
 }
 
-test fn a_compute_store_over_a_chosen_instance_root_is_accepted_today() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: compute_instance_route_source, safe: instance_route_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: compute_instance_route_source, subject: "ComputeSeatStore"), holds: fn(n) { n == 0 }),
+test fn a_compute_store_over_a_chosen_instance_root_is_accepted_today() -> CompileFixtureRow {
+  rows_all([
+    blocking_delta(hostile: compute_instance_route_source, safe: instance_route_baseline_source, cmp: delta_cmp_at_most(), k: 0),
+    seal_violations(source: compute_instance_route_source, subject: "ComputeSeatStore", k: 0),
   ])
 }
