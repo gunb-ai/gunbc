@@ -200,11 +200,6 @@ pub fn assemble_seed_linked_closure(out_dir: &Path, entry_dag: &Path) -> Result<
     let entry_hash_before = sha256_hex(&entry_file)?;
 
     for declared_path in declared {
-        // Whole-closure default (cssl_closure_assembly_note): every declared member is
-        // emit-retained, byte-untouched -- v2_std_*, std_*, v1_rt, v2_extdeps_*, v2_lens_*,
-        // gunbc_* product modules, test_* witnesses, tools_*, etc. Assembly only checks that
-        // declaration and tree agree; what the bytes say is the cargo verdict's, not
-        // assemble-time prefix whitelisting.
         if !out_dir.join(&declared_path).is_file() {
             return Err(AssemblyError::RefusedDeclaredMember {
                 declared_path,

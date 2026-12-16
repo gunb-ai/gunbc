@@ -3,7 +3,7 @@ module gunbc.roadmap.roadmap_execution_contract
 import std.types { String, NonEmptyStr, List, FilePath, Bool, Int }
 import std.optional { Present, Absent }
 import gunbc.ensure { EnsurePolicy }
-import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, validation_identity_operand }
+import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, native_validation_entry, validation_identity_operand }
 import gunbc.target_invocation { ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_of_exit }
 import extdeps.languages.json.emit {
   JsonValue,
@@ -460,10 +460,11 @@ fn validation_operation_command(
               ValidationCommandBuilt { command: ModeledValidationCommand {
                 label: "gunbc-claim" as NonEmptyStr,
                 program: realization.executable,
-                args: concat(
-                  concat(["test"], claim_source_root_args(layout: source_roots)),
-                  [claim_label],
-                ),
+                args: if native_validation_entry(entry: entry as String) {
+                  ["test", claim_label]
+                } else {
+                  concat(concat(["test"], claim_source_root_args(layout: source_roots)), [claim_label])
+                },
               } }
             ClaimOperandUnnameable { entry: e, function: f, reason: r } =>
               ValidationCommandSubjectUnnameable { entry: e, function: f, reason: r }
