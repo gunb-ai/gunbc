@@ -37,7 +37,7 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
     0
   } else if fixture == "red-boot-exit" {
     2
-  } else if fixture == "red-status" || fixture == "red-body" || fixture == "red-body-utf8-octet-offset" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" || fixture == "red-freshness-503" || fixture == "red-freshness-410" || fixture == "red-clock-prefixed-member" || fixture == "red-clock-wrong-parent" || fixture == "red-clock-nested-member" || fixture == "red-clock-other-route" || fixture == "red-clock-age-other-route" || fixture == "red-freshness-other-route" || fixture == "red-reuse-receipt-reports-resolving" {
+  } else if fixture == "red-status" || fixture == "red-body" || fixture == "red-body-utf8-octet-offset" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" || fixture == "red-freshness-503" || fixture == "red-freshness-410" || fixture == "red-clock-prefixed-member" || fixture == "red-clock-wrong-parent" || fixture == "red-clock-nested-member" || fixture == "red-clock-other-route" || fixture == "red-clock-age-other-route" || fixture == "red-freshness-other-route" || fixture == "red-reuse-receipt-reports-resolving" || fixture == "red-body-oversize-tail-differs" {
     1
   } else if fixture == "clock-age-only-differs" {
     0
@@ -71,6 +71,8 @@ fn canned_arm_note(entry: String, fixture: String) -> String {
     "clock_unix_millis_read"
   } else if fixture == "red-body-utf8-octet-offset" {
     "first difference at octet 37"
+  } else if fixture == "red-body-oversize-tail-differs" {
+    "first difference at octet 131160"
   } else if fixture == "freshness-409-fresh" {
     "answered 409 from the fresh start"
   } else if fixture == "freshness-409-stored" {
@@ -145,6 +147,10 @@ fn canned_projection_line(fixture: String, arm: String) -> String {
       declared_extra: 1,
       body: canned_projection_body(stale: False),
     )
+  } else if fixture == "red-body-oversize-tail-differs" && arm == "1" {
+    canned_response(status: 200, body: oversize_projection_body(tail: "1"))
+  } else if fixture == "red-body-oversize-tail-differs" && arm == "2" {
+    canned_response(status: 200, body: oversize_projection_body(tail: "2"))
   } else if fixture == "red-body-utf8-octet-offset" && arm == "1" {
     canned_response_with_declared_octets(
       status: 200,
@@ -402,6 +408,27 @@ fn canned_health_body(clock: String) -> String {
       ],
       "",
     )
+  }
+}
+
+fn oversize_projection_body(tail: String) -> String {
+  join(
+    [
+      "{\"projection\": \"roadmap\", \"nodes\": [\"demand-serve-program-image\"], \"fill\": \"",
+      fill_beyond_the_frame_loop_bound(seed: "x"),
+      "\", \"tail\": \"",
+      tail,
+      "\"}",
+    ],
+    "",
+  )
+}
+
+fn fill_beyond_the_frame_loop_bound(seed: String) -> String {
+  if octet_count(text: seed) >= 100001 {
+    seed
+  } else {
+    fill_beyond_the_frame_loop_bound(seed: join([seed, seed], ""))
   }
 }
 
