@@ -48,7 +48,7 @@ import gunbc.compute.remote_build {
   remote_build_execution_requirements_isolated,
 }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
-import gunbc.compute.remote_build_wire { remote_build_serve_answer, remote_build_capacity_body, remote_build_capacity_retry_floor, ServeHostFull, remote_build_serve_exit_code }
+import gunbc.compute.remote_build_wire { remote_build_entry_roots_phrase, remote_build_serve_answer, remote_build_capacity_body, remote_build_capacity_retry_floor, ServeHostFull, remote_build_serve_exit_code }
 import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.remote_build { RemoteBuildHostAnswer, HostCannotServe, remote_build_answer_from_exit }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, remote_build_raw_payload_capability, remote_build_probe_accepts_raw_payload, RestrictedCompileShape, RestrictedShapeRefused }
@@ -58,7 +58,9 @@ import product.fabric.isolation { IsolationProfile, FreshWritableRoot, Dedicated
 import gunbc.compute.test_run {
   snapshot_commit_tree_args, compute_snapshot_author_name, compute_snapshot_author_email,
 }
+import gunbc.ci.ci_layer_roots { witness_layer_roots }
 import gunbc.compute.remote_build_client {
+  remote_compile_cli_entry_refusal,
   remote_build_pre_seat_budget,
   remote_build_reattach_loop, RemoteBuildReattachWaited,
   remote_build_result_answer, remote_build_result_served, remote_build_standing_word, remote_build_run_json, remote_test_request_readings,
@@ -405,10 +407,20 @@ test fn the_request_leg_listens_until_the_request_deadline_and_never_less_than_t
     }
 }
 
+test fn the_client_admits_an_entry_under_src_v2_and_names_both_roots_when_it_refuses() -> Bool {
+  all(["src/v2/workflow/roster_import_sweep.dag", "src/v2/lens/module_graph.dag", "dag/x.dag"], e =>
+    match remote_compile_cli_entry_refusal(entry: e) { Present { value: _ } => false  Absent => true })
+    && match remote_compile_cli_entry_refusal(entry: "src/v1/x.dag") {
+      Present { value: r } => all(witness_layer_roots, root => string_contains(s: r, pattern: concat(concat(" ", root), "/")))
+        && string_contains(s: r, pattern: concat(concat("entry must be a .dag file under ", remote_build_entry_roots_phrase()), ", relative to the worktree: src/v1/x.dag"))
+      Absent => false
+    }
+}
+
 test fn the_client_clis_are_callable_with_only_their_required_args() -> Bool {
   let nowhere = "/nonexistent.remote-build-client-cli-witness"
   match remote_compile_cli(worktree: nowhere, entry: "not-a-dag-entry.dag", receipt_path: nowhere) {
-    ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "entry must be a .dag file under dag/")
+    ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: concat(concat("entry must be a .dag file under ", remote_build_entry_roots_phrase()), ", relative to the worktree: not-a-dag-entry.dag"))
     ExitFailure { code: _, reason: _ } => false
     ExitSuccess => false
   }
@@ -420,7 +432,7 @@ test fn the_remote_verb_offers_compile_and_test_only() -> Bool {
   let gate = remote_build_operator_cli_dispatch(operation: "gate", target: "//gunbc/instruments:self-host", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
   let unknown = remote_build_operator_cli_dispatch(operation: "deploy", target: "dag/x.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
   match compile {
-    ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote compile: entry must be a .dag file under dag/")
+    ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: concat("gunbc remote compile: entry must be a .dag file under ", remote_build_entry_roots_phrase()))
     ExitFailure { code: _, reason: _ } => false
     ExitSuccess => false
   }

@@ -54,7 +54,7 @@ import gunbc.compute.remote_build_wire {
   openssh_connection_failed_exit_code, remote_build_split_answer,
   remote_build_ending_of_answer,
   remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_compile_word,
-  remote_build_entry_admitted, remote_build_restricted_words_refusal,
+  remote_build_entry_admitted, remote_build_entry_roots_phrase, remote_build_restricted_words_refusal,
   remote_build_claims_word, remote_build_claims_operand_limit,
 }
 import product.fabric.work {
@@ -400,7 +400,7 @@ fn remote_build_request_refusal_text(cause: RemoteBuildRequestRefusal) -> String
     RequestDeliveryUnknown { word } => concat("unknown source delivery (bundle): ", word)
     RequestIsolationUnknown { word } => concat("unknown isolation (shared-os): ", word)
     RequestOperationUnknown { word } => concat("unknown operation (compile or claims): ", word)
-    RequestEntryOutsideCorpus { entry } => concat("the entry is not a .dag file under dag/ without '.' or '..' segments: ", entry)
+    RequestEntryOutsideCorpus { entry } => join(["the entry is not a .dag file under ", remote_build_entry_roots_phrase(), " without '.' or '..' segments: ", entry], "")
     RequestCompileTakesOneEntry { word_count } => concat("compile takes exactly one entry; operation words: ", to_string(value: word_count))
     RequestClaimsNameNoFunction { entry } => concat("a claims request names no function of the module ", entry)
     RequestClaimsEntryNotAClaimModule { entry, reason } => join(["the claims module ", entry, " is not addressable on the claim route: ", reason], "")

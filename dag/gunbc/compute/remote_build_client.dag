@@ -70,7 +70,7 @@ import gunbc.target_invocation {
   ClaimRouteEvalStepStanding, claim_route_verdict_under_eval_step_standing,
 }
 import gunbc.compute.remote_build_wire {
-  remote_build_payload_stage_pool, remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_entry_admitted,
+  remote_build_payload_stage_pool, remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_entry_admitted, remote_build_entry_roots_phrase,
   remote_build_probe_text, remote_build_split_answer, remote_build_probe_accepts_raw_payload, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
 import gunbc.compute.remote_build {
   RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
@@ -1334,19 +1334,27 @@ fn remote_compile_cli(worktree: String, entry: String, receipt_path: String, ide
   }
 }
 
-fn remote_compile_cli_bounded(worktree: String, entry: String, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
-  if !remote_build_entry_admitted(entry: entry) {
-    ExitFailure { code: 2, reason: concat("gunbc remote compile: entry must be a .dag file under dag/, relative to the worktree: ", entry) }
+fn remote_compile_cli_entry_refusal(entry: String) -> String? {
+  if remote_build_entry_admitted(entry: entry) {
+    none
   } else {
-    match remote_build_cli_isolation(text: isolation) {
-      Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote compile", text: isolation) }
-      Present { value: profile } =>
-        match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
-          SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote compile: snapshot refused at ", step, ": ", detail], "") }
-          SnapshotResolved { commit } =>
-            remote_build_exit(verb: "gunbc remote compile", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteCompileEntry { entry: entry as FilePath }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound))
-        }
-    }
+    Present { value: join(["gunbc remote compile: entry must be a .dag file under ", remote_build_entry_roots_phrase(), ", relative to the worktree: ", entry], "") }
+  }
+}
+
+fn remote_compile_cli_bounded(worktree: String, entry: String, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
+  match remote_compile_cli_entry_refusal(entry: entry) {
+    Present { value: reason } => ExitFailure { code: 2, reason: reason }
+    Absent =>
+      match remote_build_cli_isolation(text: isolation) {
+        Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote compile", text: isolation) }
+        Present { value: profile } =>
+          match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
+            SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote compile: snapshot refused at ", step, ": ", detail], "") }
+            SnapshotResolved { commit } =>
+              remote_build_exit(verb: "gunbc remote compile", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteCompileEntry { entry: entry as FilePath }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound))
+          }
+      }
   }
 }
 
