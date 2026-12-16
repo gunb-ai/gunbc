@@ -8744,24 +8744,11 @@ impl PanicPayloadKind {
     }
 }
 
-/// WHY THE RUNNER COULD NOT ESTABLISH A NATIVE-CACHE NAMESPACE for a measurement attempt.
-/// Closed, so the line's `cause=` is a token, not prose — the same reason `WitnessRuntimeCause`
-/// exists beside `RuntimeError` (see that arm's comment): classification must be read off the
-/// value, never substring-recovered from a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CacheNamespaceRefusal {
-    /// No base root was available: neither `GUNBC_NATIVE_CACHE_ROOT` nor a user cache directory
-    /// (`XDG_CACHE_HOME`/`HOME`) names one. Same ground the interpreter's cache-root realization
-    /// refuses on, typed at the route where it is the RUNNER's precondition.
     NoBaseRoot,
-    /// The runner could not create the namespace beneath the base (permissions, read-only fs, ...).
-    /// The OS error is kept in the arm's `detail`, not in the token.
     CreateFailed,
-    /// A namespace already exists at the intended path. The attempt requires an EMPTY namespace,
-    /// so this is a refusal, never a reuse.
     AlreadyExists,
-    /// The namespace was created but is not empty — exclusively-owned creation broken, or the path
-    /// was planted. Refuses rather than measuring "cold" against foreign content.
     NotEmpty,
 }
 
@@ -8856,19 +8843,6 @@ pub enum ClaimOutcome {
         operation: String,
         ground: v1_interpreter::EffectRefusalGround,
     },
-    /// THE RUNNER COULD NOT PROVISION THE NATIVE-CACHE NAMESPACE. The identity is a native-cache
-    /// measurement claim (gunbc.plans.interpreter_back_doors layer 2,
-    /// node native-cache-measurement-preconditions-are-runner-owned) whose COLD standing is a fact
-    /// the RUNNER establishes: it provisions one exclusively-owned, initially-empty cache namespace
-    /// per measurement attempt and binds it where the native cache lives (the cache-root
-    /// realization decides where, never what). When provisioning fails there is no cold first build
-    /// to observe, so the claim produced NO VERDICT — like `HostEffectRefused` this is the ABSENCE
-    /// of an observation, and it is never a pass: a route that quietly fell back to the ambient,
-    /// possibly-warm cache root would report `compile_skipped=false` as if the namespace had been
-    /// empty, which is the fail-open the node's red control names.
-    ///
-    /// `cause` is the closed provisioning reason (its `token()` is the line's `cause=`); the located
-    /// detail and the attempted path travel beside it exactly as the arms above carry located text.
     CacheNamespaceUnobserved {
         cause: CacheNamespaceRefusal,
         detail: String,
@@ -12540,10 +12514,6 @@ impl CiWitnessVerdict {
             // subject to report. `Failed` here would let an expected-red enrollment agree with a
             // broken harness -- which is the red control this item exists to make unreachable.
             ClaimOutcome::FixtureCheckRefused { .. } => CiWitnessVerdict::RouteGap,
-            // A ROUTE GAP, NOT A FAILED CLAIM: the runner never established the cold namespace
-            // the measurement judges against, so there is no verdict about the subject to report
-            // -- and an expected-red enrollment must not be able to agree with it, for the same
-            // reason as the arm above (node native-cache-measurement-preconditions-are-runner-owned).
             ClaimOutcome::CacheNamespaceUnobserved { .. } => CiWitnessVerdict::RouteGap,
             // ENROLLMENT CANNOT DRESS THESE AS KNOWN-RED EITHER: the short-circuit above fires
             // only on `ExpectedRedArm::Held`, and neither of these reaches that arm.
@@ -13626,8 +13596,6 @@ fn expected_red_arm(outcome: &ClaimOutcome) -> ExpectedRedArm {
         // enrolled claim with no readable answer is. A runner that could not compile the fixture
         // has not agreed with the roster, and must not be able to.
         ClaimOutcome::FixtureCheckRefused { .. } => ExpectedRedArm::ObservationUnreadable,
-        // SAME CLASS: the runner could not establish the cache namespace, so there is no verdict
-        // for an enrollment to agree with. Not `Held`, and not a new arm.
         ClaimOutcome::CacheNamespaceUnobserved { .. } => ExpectedRedArm::ObservationUnreadable,
         ClaimOutcome::Panicked { .. } | ClaimOutcome::NotAttempted { .. } => {
             ExpectedRedArm::Aborted
@@ -26473,8 +26441,6 @@ fn witness_eval_verdict_from_claim_outcome(
         ClaimOutcome::Panicked { .. }
         | ClaimOutcome::NotAttempted { .. }
         | ClaimOutcome::FixtureCheckRefused { .. }
-        // SAME TREATMENT: the runner could not establish the cache namespace, so there is no
-        // measurement verdict for the join to classify, and no honest arm to borrow.
         | ClaimOutcome::CacheNamespaceUnobserved { .. } => return None,
     })
 }

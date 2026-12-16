@@ -150,26 +150,12 @@ pub fn run_claim_measured(
     let fill_steps_before = v1_interpreter::shared_artifact_fill_eval_steps();
     let fill_before_nanos = shared_artifact_fill_cpu_nanos();
     let fill_wall_before_nanos = shared_artifact_fill_wall_nanos();
-    // RUNNER-PROVISIONED CACHE NAMESPACE (node
-    // native-cache-measurement-preconditions-are-runner-owned,
-    // gunbc.plans.interpreter_back_doors layer 2). A native-cache measurement claim judges cold
-    // and warm builds against a cache namespace; the COLD standing is a precondition the RUNNER
-    // establishes, never a state the claim clears for itself. Provisioned here, beside the other
-    // per-attempt facts (subject, reach, budgets), before any evaluation: an exclusively-owned,
-    // initially-empty namespace, bound for the attempt as THE native cache root through the same
-    // authority the interpreter's cache-root realization reads. Provisioning failure returns the
-    // typed unobserved `CacheNamespaceUnobserved` — there is no cold first build to observe, and
-    // falling back to the ambient (possibly warm) root would fabricate the cold half of the pair.
     let cache_namespace = if super::native_cache_namespace::NATIVE_CACHE_MEASUREMENT_CLAIMS
         .contains(&function)
         && ctx.execution_mode.is_wet_dispatch()
     {
         match super::native_cache_namespace::provision_cache_namespace(function) {
-            Ok(namespace) => {
-                // Provisioning BINDS for the attempt (scoped ownership): the guard restores the
-                // previous binding — operator root or its absence — when it drops at attempt end.
-                Some(namespace)
-            }
+            Ok(namespace) => Some(namespace),
             Err((cause, detail, path)) => {
                 return (
                     ClaimOutcome::CacheNamespaceUnobserved {
@@ -199,8 +185,6 @@ pub fn run_claim_measured(
         let _root = v1_interpreter::DemandShareRoot::enter(ctx, function);
         run_claim(ctx, function)
     };
-    // ATTEMPT END: the guard restores the previous cache-root binding (operator root or its
-    // absence) FIRST and then tears the namespace down, before any later attempt can see it.
     drop(cache_namespace);
     // CPU consumed by THIS (witness-eval) thread — the budget metric, so the completion-side
     // check matches the cooperative stride-poll and neither fires on cold-I/O or contention

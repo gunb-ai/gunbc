@@ -4118,9 +4118,6 @@ fn evaluated_claim_verdict(outcome: &cli_run::ClaimOutcome) -> ClaimRouteVerdict
         | O::CompletedOverBudget { .. }
         | O::HostToolUnresolved { .. }
         | O::HostEffectRefused { .. }
-        // THE RUNNER COULD NOT ESTABLISH THE CACHE NAMESPACE, so the measurement has no cold
-        // first build to observe. The absence of an observation, never a pass: see the arm's doc
-        // on `ClaimOutcome` (node native-cache-measurement-preconditions-are-runner-owned).
         | O::CacheNamespaceUnobserved { .. }
         | O::Panicked { .. }
         | O::NotAttempted { .. } => ClaimRouteVerdict::ClaimUnobserved,
@@ -4264,7 +4261,6 @@ fn claim_route_fold(
                         // The runner's own refusal of a fixture row: its token is the closed arm
                         // name, so `cause=` is a key and `detail=` carries the located text.
                         O::FixtureCheckRefused { cause } => Some(cause.token().to_string()),
-                        // The runner's provisioning refusal: closed token, located detail below.
                         O::CacheNamespaceUnobserved { cause, .. } => {
                             Some(cause.token().to_string())
                         }

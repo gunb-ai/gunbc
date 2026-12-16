@@ -26641,9 +26641,6 @@ fn eval_emit_host_run_transport_builtin(
 /// component stays the key. Opt-in; only the declared /tmp/gunbc_ scratch prefix
 /// (std.emit_on_demand root authority) is rebased, so an arbitrary caller path never silently
 /// moves. SINGLE authority for every host op on the native-cache namespace: the cached run
-/// transport resolves its workspace through this mapping, and the runner's measurement
-/// provisioning (gunbc.cli_run.native_cache_namespace) binds the root this mapping reads,
-/// so a claim's cold/warm legs and the attempt namespace always name one directory.
 ///
 /// NO HOST-GLOBAL DEFAULT. With GUNBC_NATIVE_CACHE_ROOT unset the namespace used to land at its
 /// literal /tmp/gunbc_ spelling: one directory shared by every user and every runner instance on
@@ -26657,11 +26654,6 @@ fn eval_emit_host_run_transport_builtin(
 /// ("current package believes it's in a workspace when it's not"), measured. The content-hash
 /// components are untouched, so this moves WHERE and never WHAT. With neither variable set the
 /// namespace refuses rather than falling back to /tmp.
-/// THE cache-root selection authority, in one spelling: the operator's configured root when it
-/// names one, else the user cache root. `native_cache_rebase_workspace_dir` resolves through the
-/// same two primitives below, and the runner's measurement provisioning
-/// (`gunbc.cli_run.native_cache_namespace`) asks THIS function where to provision — so the
-/// attempt namespace and every host op on the namespace share one "where".
 pub(crate) fn native_cache_base_root() -> Option<String> {
     configured_native_cache_root().or_else(|| {
         native_cache_user_root(
