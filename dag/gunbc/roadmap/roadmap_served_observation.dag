@@ -189,6 +189,23 @@ fn served_observation_kind_url_path(kind: ServedObservationKind) -> String {
   }
 }
 
+fn served_observation_freshness_gated_kinds() -> List<ServedObservationKind> {
+  [
+    DailyPage,
+    AttemptsJson,
+    WorkflowJson,
+    SessionsJson,
+    IssueQueryRows,
+    StandingsJson,
+    ProjectionJson,
+    ClaimBalanceJson,
+  ]
+}
+
+fn served_observation_freshness_gated_routes() -> List<String> {
+  served_observation_freshness_gated_kinds() |> map(k => served_observation_kind_url_path(kind: k))
+}
+
 fn served_observation_kind_media_type(kind: ServedObservationKind, status: Int) -> MediaType {
   match kind {
     DailyPage => if status == 200 { text_html_utf8 } else { text_plain_utf8 }

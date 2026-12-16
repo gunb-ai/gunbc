@@ -39,6 +39,8 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
     2
   } else if fixture == "red-status" || fixture == "red-body" || fixture == "red-body-utf8-octet-offset" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" || fixture == "red-freshness-503" || fixture == "red-freshness-410" || fixture == "red-clock-prefixed-member" || fixture == "red-clock-wrong-parent" || fixture == "red-clock-nested-member" || fixture == "red-clock-other-route" || fixture == "red-clock-age-other-route" || fixture == "red-freshness-other-route" || fixture == "red-reuse-receipt-reports-resolving" || fixture == "red-body-oversize-tail-differs" {
     1
+  } else if fixture == "red-freshness-gated-body-differs" {
+    1
   } else if fixture == "clock-age-only-differs" {
     0
   } else if fixture == "red-clock-age-other-route" {
@@ -48,6 +50,8 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
   } else if fixture == "red-instance-other-member" {
     1
   } else if fixture == "freshness-409-fresh" || fixture == "freshness-409-stored" {
+    0
+  } else if fixture == "freshness-409-fresh-standings" || fixture == "freshness-409-stored-standings" {
     0
   } else if fixture == "cost-held-records" || fixture == "cost-held-launch-to-ready" || fixture == "cost-held-resting-memory" || fixture == "cost-held-answers-without-readings" {
     0
@@ -101,6 +105,8 @@ fn canned_line_for(path: String, fixture: String, arm: String) -> String {
     canned_projection_line(fixture: fixture, arm: arm)
   } else if path == "/instance.json" {
     canned_instance_line(fixture: fixture, arm: arm)
+  } else if path == "/standings.json" {
+    canned_standings_line(fixture: fixture, arm: arm)
   } else if path == served_observation_standing_url_path {
     canned_observation_line(fixture: fixture, arm: arm)
   } else {
@@ -166,6 +172,25 @@ fn canned_projection_line(fixture: String, arm: String) -> String {
   } else {
     canned_response(status: 200, body: canned_projection_body(stale: False))
   }
+}
+
+fn canned_standings_line(fixture: String, arm: String) -> String {
+  if fixture == "freshness-409-fresh-standings" && arm == "1" {
+    canned_response(status: 409, body: canned_plain_body(path: "/standings.json"))
+  } else if fixture == "freshness-409-stored-standings" && arm == "2" {
+    canned_response(status: 409, body: canned_plain_body(path: "/standings.json"))
+  } else if fixture == "red-freshness-gated-body-differs" && arm == "2" {
+    canned_response(status: 409, body: canned_standings_stale_body())
+  } else {
+    canned_response(status: 200, body: canned_plain_body(path: "/standings.json"))
+  }
+}
+
+fn canned_standings_stale_body() -> String {
+  join(
+    ["{\"route\": \"/standings.json\", \"surface_bundle_identity\": \"stale-surface-digest\"}"],
+    "",
+  )
 }
 
 fn canned_observation_line(fixture: String, arm: String) -> String {

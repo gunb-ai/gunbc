@@ -18,7 +18,11 @@ import gunbc.served_clock_members {
   served_clock_value_is_quoted,
 }
 import gunbc.live_deploy.role_singleton_convergence { role_singleton_clock_declaration }
-import gunbc.roadmap.roadmap_served_observation { served_observation_standing_clock_declaration }
+import std.list { first_where }
+import gunbc.roadmap.roadmap_served_observation {
+  served_observation_standing_clock_declaration,
+  served_observation_freshness_gated_routes,
+}
 import gunbc.roadmap.roadmap_serve_readiness { served_readiness_clock_declaration }
 
 
@@ -961,19 +965,32 @@ fn disagreement(
   }
 }
 
-fn interpreted_serve_probe_freshness_route() -> String {
-  "/projection.json"
+fn route_is_asked(requests: List<String>, path: String) -> Bool {
+  match first_where(xs: requests, keep: p => p == path) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn route_is_freshness_gated(path: String) -> Bool {
+  match first_where(xs: served_observation_freshness_gated_routes(), keep: p => p == path) {
+    Present { value: _ } => true
+    Absent => false
+  }
 }
 
 fn freshness_exception(
   at: Int,
+  requests: List<String>,
   path: String,
   s1: Int,
   b1: String,
   s2: Int,
   b2: String,
 ) -> Optional<String> {
-  if path != interpreted_serve_probe_freshness_route() {
+  if ! route_is_asked(requests: requests, path: path) {
+    optional_absent()
+  } else if ! route_is_freshness_gated(path: path) {
     optional_absent()
   } else if b1 != b2 {
     optional_absent()
@@ -998,11 +1015,12 @@ fn freshness_note(at: Int, path: String, refused_arm: String) -> String {
       " answered 409 from ",
       refused_arm,
       " against 200 from the other arm with byte-identical bodies -- accepted as the freshness law of the",
-      " route, not as a difference in the answer. A 409 on this route has three producers only:",
-      " ObservationStale, ObservationStaleByAge and ObservationUnparseable of",
-      " served_observation_apply_freshness",
-      " (dag/gunbc/roadmap/roadmap_served_observation.dag, read at this revision); which one fired, and the",
-      " instants it compared, are not in the response and are not claimed here.",
+      " route, not as a difference in the answer. This route is gated because the gate's own module lists",
+      " it: served_observation_freshness_gated_routes, read at this revision from",
+      " dag/gunbc/roadmap/roadmap_served_observation.dag -- the instrument names no route of its own.",
+      " A 409 on a gated route has three producers only: ObservationStale, ObservationStaleByAge and",
+      " ObservationUnparseable of served_observation_apply_freshness in that same module; which one fired,",
+      " and the instants it compared, are not in the response and are not claimed here.",
     ],
     "",
   )
@@ -1054,6 +1072,7 @@ fn report_at(
       Present { value: path } =>
         match accepted_exception(
           at: at,
+          requests: requests,
           path: path,
           s1: status_at(statuses: boot1_statuses, index: at),
           b1: body_at(bodies: boot1_bodies, index: at),
@@ -1785,20 +1804,29 @@ fn has_clock_normalisation(
 
 fn accepted_exception(
   at: Int,
+  requests: List<String>,
   path: String,
   s1: Int,
   b1: String,
   s2: Int,
   b2: String,
 ) -> Optional<String> {
-  match freshness_exception(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
+  match freshness_exception(at: at, requests: requests, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
     Present { value: note } => optional_present(value: note)
     Absent => clock_normalisation(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2)
   }
 }
 
-fn has_freshness_exception(at: Int, path: String, s1: Int, b1: String, s2: Int, b2: String) -> Bool {
-  match freshness_exception(at: at, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
+fn has_freshness_exception(
+  at: Int,
+  requests: List<String>,
+  path: String,
+  s1: Int,
+  b1: String,
+  s2: Int,
+  b2: String,
+) -> Bool {
+  match freshness_exception(at: at, requests: requests, path: path, s1: s1, b1: b1, s2: s2, b2: b2) {
     Present { value: _ } => true
     Absent => false
   }
@@ -1840,6 +1868,7 @@ fn interpreted_serve_parity_compare(
                       Present { value: b2 } =>
                         if s1 != s2 && ! has_freshness_exception(
                           at: at,
+                          requests: requests,
                           path: path,
                           s1: s1,
                           b1: b1,
