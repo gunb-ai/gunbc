@@ -14,6 +14,7 @@ import gunbc.live_deploy.serving_child_observations {
   serving_child_bound_stands_on_the_engine_print,
   user_work_serving_door_residency, user_work_serving_census_headroom,
   user_work_request_footprint_of, user_work_slice_fits,
+  user_work_serving_door_bound_covers_the_worst_instrumented_reading,
 }
 
 fn check_or_name(name: String, held: Bool) -> String {
@@ -22,8 +23,8 @@ fn check_or_name(name: String, held: Bool) -> String {
 
 data claim_grant_22gib: ByteSize = byte_size(23622320128)
 data claim_child_6gib: ByteSize = byte_size(6442450944)
-data claim_door: ByteSize = byte_size(409432059)
-data claim_footprint: ByteSize = byte_size(30474203131)
+data claim_door: ByteSize = byte_size(3221225472)
+data claim_footprint: ByteSize = byte_size(33285996544)
 
 fn the_footprint_is_the_unit_ceiling_beside_the_child_and_the_door() -> Bool {
   byte_size_count(b: user_work_request_footprint_of(unit_memory_max: claim_grant_22gib, child_residency: claim_child_6gib))
@@ -31,7 +32,8 @@ fn the_footprint_is_the_unit_ceiling_beside_the_child_and_the_door() -> Bool {
 }
 
 fn the_door_residency_covers_the_measured_door_run() -> Bool {
-  byte_size_count(b: user_work_serving_door_residency) >= 400586752
+  user_work_serving_door_bound_covers_the_worst_instrumented_reading()
+    && byte_size_count(b: user_work_serving_door_residency) == byte_size_count(b: claim_door)
 }
 
 fn the_census_headroom_covers_the_measured_census_leg() -> Bool {
