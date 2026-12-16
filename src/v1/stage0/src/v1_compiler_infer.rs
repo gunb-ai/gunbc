@@ -52,8 +52,8 @@ use crate::std_algebra::AlgebraTypeTemplate::{NamedTemplate, ReceiverSelf};
 use crate::std_algebra::CollectionSizeEffect::ShrinkEffect;
 pub use crate::std_algebra::{
     algebra_carriers, carrier_container_equality_rows, carrier_spelling_row_present,
-    kernel_carrier_admits_numeral, list_snoc_item, AlgebraProfile, AlgebraTypeTemplate,
-    CollectionSizeEffect, FreeMonoid, FreeSemigroup,
+    kernel_carrier_admits_numeral, list_snoc_item, string_contains, AlgebraProfile,
+    AlgebraTypeTemplate, CollectionSizeEffect, FreeMonoid, FreeSemigroup,
 };
 pub use crate::std_algebra::{AlgebraCarrier, CarrierSpelling};
 use crate::std_coercion::ArithmeticCarrierSelection::{
@@ -166,8 +166,8 @@ pub use crate::std_literal_elaboration::{
     SignedViewDisagreement, SignedViewReading,
 };
 pub use crate::std_node::{compiler_inductive_fields, compiler_recursive_types};
-pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
+pub use crate::std_occurrence_identity::{authored_occurrence_of, NodeOccurrenceIdentity};
 use crate::std_operator_realization::EqualityDeclarationReading::{
     DeclarationRead, DeclarationUnreadable,
 };
@@ -16907,7 +16907,6 @@ pub fn infer_generic_call_argument(
                         v1_rt::rc_empty_map::<String, Rc<Node>>(),
                     ),
                     generic_names.clone(),
-                    scope.type_env.source_indices.clone(),
                     subst.clone(),
                 )
             } else {
@@ -19259,7 +19258,7 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                                                 name: receiver.name.clone(),
                                                 span: receiver.span.clone(),
                                                 ident_span: receiver.ident_span.clone(),
-                                                children: bridge_result_type.children.clone(),
+                                                children: receiver.children.clone(),
                                                 connective: receiver.connective.clone(),
                                                 params: receiver.params.clone(),
                                                 inferred: Some(Rc::new(InferredNode::Resolved {
@@ -20770,17 +20769,22 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                                                 elem.clone(),
                                             )
                                         }
-                                        std::option::Option::None => {
-                                            type_variable_node("empty_list_element".to_string())
-                                        }
+                                        std::option::Option::None => empty_list_element_var(
+                                            texpr.occurrence_identity.clone(),
+                                            span.clone(),
+                                        ),
                                     }
                                 } else {
-                                    type_variable_node("empty_list_element".to_string())
+                                    empty_list_element_var(
+                                        texpr.occurrence_identity.clone(),
+                                        span.clone(),
+                                    )
                                 }
                             }
-                            std::option::Option::None => {
-                                type_variable_node("empty_list_element".to_string())
-                            }
+                            std::option::Option::None => empty_list_element_var(
+                                texpr.occurrence_identity.clone(),
+                                span.clone(),
+                            ),
                         }
                     }
                 }
@@ -21923,6 +21927,37 @@ pub fn cast_operand_instantiated_by_target(
     }
 }
 
+pub fn empty_list_element_marker() -> String {
+    "empty_list_element#".to_string()
+}
+
+pub fn empty_list_element_var_key(
+    occurrence_identity: Rc<NodeOccurrenceIdentity>,
+    span: Rc<SourceSpan>,
+) -> String {
+    match crate::std_occurrence_identity::authored_occurrence_of(occurrence_identity) {
+        Some(id) => v1_rt::concat(empty_list_element_marker(), (id.value.clone()).to_string()),
+        std::option::Option::None => v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(empty_list_element_marker(), span.file.clone()),
+                ":".to_string(),
+            ),
+            (span.start.clone()).to_string(),
+        ),
+    }
+}
+
+pub fn empty_list_element_var(
+    occurrence_identity: Rc<NodeOccurrenceIdentity>,
+    span: Rc<SourceSpan>,
+) -> Rc<Node> {
+    type_variable_node(empty_list_element_var_key(occurrence_identity, span))
+}
+
+pub fn is_empty_list_element_var(id: String) -> bool {
+    v1_rt::string_contains(&id, empty_list_element_marker())
+}
+
 pub fn is_never_constrained_enclosing_generic_base(
     n: Rc<Node>,
     base_expr: Rc<Node>,
@@ -21941,7 +21976,7 @@ pub fn is_never_constrained_enclosing_generic_base(
                 }
                 __found
             };
-            ((id.clone() == "empty_list_element".to_string())
+            (is_empty_list_element_var(id.clone())
                 || (in_enclosing.clone()
                     && !field_base_is_in_flight_lambda_param(base_expr, scope.clone())))
         }
@@ -33370,7 +33405,6 @@ pub fn unify_callable_param_pairs(
 pub fn unify_lambda_solves(
     solved: Rc<HashMap<String, Rc<Node>>>,
     generic_names: Rc<Vec<String>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     acc: Rc<HashMap<String, Rc<Node>>>,
 ) -> Rc<HashMap<String, Rc<Node>>> {
     generic_names.iter().cloned().fold(
@@ -33384,15 +33418,7 @@ pub fn unify_lambda_solves(
                         std::option::Option::None => {
                             v1_rt::rc_map_insert(st.clone(), g.clone(), candidate.clone())
                         }
-                        Some(existing) => v1_rt::rc_map_insert(
-                            st.clone(),
-                            g.clone(),
-                            crate::v1_compiler_infer_types::structural_merge_self(
-                                existing.clone(),
-                                candidate.clone(),
-                                source_indices.clone(),
-                            ),
-                        ),
+                        Some(_) => st.clone(),
                     }
                 }
             }

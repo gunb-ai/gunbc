@@ -5,7 +5,7 @@ import v1.compiler.infer_types { declaration_carried_through_resolution, declara
 import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
 import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments }
 import v1.compiler.ownership { fold_terminal_expr }
-import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
+import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic, authored_occurrence_of }
 import std.types { SourceSpan, NonEmptyStr, container_param_name, container_template_algebra, container_spelling_is_algebra, container_template_alias_algebra, is_container_type, is_container_algebra_carrier, kernel_type_set, is_kernel_type }
 import std.content_hash {
   ContentHash,
@@ -190,7 +190,7 @@ import std.termination {
   proportional_divisor_from_int_at_least_two,
   OneStep
 }
-import std.algebra { list_snoc_item, AlgebraProfile, FreeMonoidCollectionProfile, FinitelySupportedFunctionProfile, FinitePowerSetProfile, algebra_carriers, carrier_spelling_row_present, FreeSemigroup, CollectionSizeEffect, ShrinkEffect, FreeMonoid, Empty, Cons, carrier_container_equality_rows, kernel_carrier_admits_numeral, NamedTemplate, ReceiverSelf }
+import std.algebra { list_snoc_item, string_contains, AlgebraProfile, FreeMonoidCollectionProfile, FinitelySupportedFunctionProfile, FinitePowerSetProfile, algebra_carriers, carrier_spelling_row_present, FreeSemigroup, CollectionSizeEffect, ShrinkEffect, FreeMonoid, Empty, Cons, carrier_container_equality_rows, kernel_carrier_admits_numeral, NamedTemplate, ReceiverSelf }
 import v1.compiler.infer_resolve {
   node_with_declaration, resolve_node, resolve_node_bounded, resolve_item_types, reference_with_declaration, fn_type_param_names, expand_nominal_alias_rhs, preserve_nominal_brand_on_resolve,
   resolve_generic_use_decl, generic_declaration_application,
@@ -7824,7 +7824,6 @@ fn infer_generic_call_argument(a: Node, argument_index: Int, arg_formal_correspo
       unify_lambda_solves(
         solved: unify_generics(formal: formal_raw, actual: lambda_callable_type(lambda: ar.typed), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: empty_map()),
         generic_names: generic_names,
-        source_indices: scope.type_env.source_indices,
         acc: subst
       )
     } else if should_unify_record_lit_generics(formal: formal_raw, arg_expr: arg_value(n: a), generic_names: generic_names, source_indices: scope.type_env.source_indices) {
@@ -9010,7 +9009,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
             Node {
               ident: Absent,
               occurrence_identity: OccurrenceSynthetic, name: receiver.name, span: receiver.span, ident_span: receiver.ident_span,
-              children: bridge_result_type.children,
+              children: receiver.children,
               connective: receiver.connective, params: receiver.params,
               inferred: Present { value: Resolved { node: bridge_result_type } },
               return_cardinality: receiver.return_cardinality, uses: receiver.uses,
@@ -9740,10 +9739,10 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                 if node_is_element_collection(n: exp, source_indices: scope.type_env.source_indices) {
                   match exp.children |> first {
                     Present { value: elem } => child_type_node(ch: elem)
-                    Absent => type_variable_node(id: "empty_list_element")
+                    Absent => empty_list_element_var(occurrence_identity: texpr.occurrence_identity, span: span)
                   }
-                } else { type_variable_node(id: "empty_list_element") }
-              Absent => type_variable_node(id: "empty_list_element")
+                } else { empty_list_element_var(occurrence_identity: texpr.occurrence_identity, span: span) }
+              Absent => empty_list_element_var(occurrence_identity: texpr.occurrence_identity, span: span)
             }
           }
       }
@@ -10298,12 +10297,31 @@ fn cast_operand_instantiated_by_target(operand: Node, inferred: Node, scope: Inf
   }
 }
 
+fn empty_list_element_marker() -> String {
+  "empty_list_element#"
+}
+
+fn empty_list_element_var_key(occurrence_identity: NodeOccurrenceIdentity, span: SourceSpan) -> String {
+  match authored_occurrence_of(identity: occurrence_identity) {
+    Present { value: id } => concat(empty_list_element_marker(), to_string(value: id.value))
+    Absent => concat(empty_list_element_marker(), span.file, ":", to_string(value: span.start))
+  }
+}
+
+fn empty_list_element_var(occurrence_identity: NodeOccurrenceIdentity, span: SourceSpan) -> Node {
+  type_variable_node(id: empty_list_element_var_key(occurrence_identity: occurrence_identity, span: span))
+}
+
+fn is_empty_list_element_var(id: String) -> Bool {
+  string_contains(s: id, pattern: empty_list_element_marker())
+}
+
 fn is_never_constrained_enclosing_generic_base(n: Node, base_expr: Node, scope: InferScope) -> Bool {
   match n.inferred {
     Present { value: TypeVariable { id: id } } =>
       let names = enclosing_fn_generic_names(scope: scope)
       let in_enclosing = names |> any(g => g == id)
-      (id == "empty_list_element") || (in_enclosing && !field_base_is_in_flight_lambda_param(base: base_expr, scope: scope))
+      (is_empty_list_element_var(id: id)) || (in_enclosing && !field_base_is_in_flight_lambda_param(base: base_expr, scope: scope))
     _ => false
   }
 }
@@ -15020,7 +15038,7 @@ fn unify_callable_param_pairs(formals: List<Node>, actuals: List<Node>, generic_
   }
 }
 
-fn unify_lambda_solves(solved: Map<String, Node>, generic_names: List<String>, source_indices: Map<String, NewlineIndex>, acc: Map<String, Node>) -> Map<String, Node> {
+fn unify_lambda_solves(solved: Map<String, Node>, generic_names: List<String>, acc: Map<String, Node>) -> Map<String, Node> {
   fold(generic_names, init: acc, f: (st, g) =>
     match map_get(solved, g) {
       Present { value: candidate } =>
@@ -15029,7 +15047,7 @@ fn unify_lambda_solves(solved: Map<String, Node>, generic_names: List<String>, s
         } else {
           match map_get(st, g) {
             Absent => map_insert(st, g, candidate)
-            Present { value: existing } => map_insert(st, g, structural_merge_self(existing: existing, actual: candidate, source_indices: source_indices))
+            Present { value: _ } => st
           }
         }
       Absent => st
