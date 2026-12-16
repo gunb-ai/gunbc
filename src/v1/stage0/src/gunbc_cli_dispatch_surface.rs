@@ -4,7 +4,6 @@
 use self::AdmittedBootstrapOperationIdentity::*;
 use self::CliArmRealization::*;
 use self::CliBootstrapExecutionClass::*;
-use self::CliBootstrapSourceOrigin::*;
 use self::CliDispatchGuaranteePosition::*;
 use self::CliOperandArity::*;
 use self::CliOperandValue::*;
@@ -179,19 +178,9 @@ pub struct CliBootstrapReceiptChannel {
     pub path: String,
 }
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(tag = "_variant")]
-pub enum CliBootstrapSourceOrigin {
-    CallerWorktreeSources,
-    RunningBinarySources,
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CliBootstrapDagOperationBinding {
     pub operation: AdmittedBootstrapOperationIdentity,
-    pub source_origin: CliBootstrapSourceOrigin,
     pub source_roots: Rc<Vec<String>>,
     pub public_operands: Rc<Vec<Rc<CliBootstrapOperandBinding>>>,
     pub public_options: Rc<Vec<Rc<CliBootstrapOptionBinding>>>,
@@ -363,7 +352,6 @@ pub fn gunbc_fleet_converge_operation_ref() -> Rc<DeclarationRef> {
 pub fn gunbc_fleet_converge_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
     Rc::new(CliBootstrapDagOperationBinding {
         operation: AdmittedBootstrapOperationIdentity::GunbcFleetConvergeOperation {},
-        source_origin: CliBootstrapSourceOrigin::CallerWorktreeSources {},
         source_roots: Rc::new(vec!["dag".to_string(), "src/v2".to_string()]),
         public_operands: Rc::new(vec![]),
         public_options: Rc::new(vec![
@@ -415,7 +403,6 @@ pub fn gunbc_remote_build_operation_ref() -> Rc<DeclarationRef> {
 pub fn gunbc_remote_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
     Rc::new(CliBootstrapDagOperationBinding {
         operation: AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation {},
-        source_origin: CliBootstrapSourceOrigin::RunningBinarySources {},
         source_roots: Rc::new(vec!["dag".to_string(), "src/v2".to_string()]),
         public_operands: Rc::new(vec![
             Rc::new(CliBootstrapOperandBinding {
@@ -456,7 +443,6 @@ pub fn gunbc_remote_build_operation_binding() -> Rc<CliBootstrapDagOperationBind
 pub fn gunbc_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
     Rc::new(CliBootstrapDagOperationBinding {
         operation: AdmittedBootstrapOperationIdentity::GunbcProductBuildBootstrapOperation {},
-        source_origin: CliBootstrapSourceOrigin::CallerWorktreeSources {},
         source_roots: Rc::new(vec!["dag".to_string(), "src/v2".to_string()]),
         public_operands: Rc::new(vec![Rc::new(CliBootstrapOperandBinding {
             parameter: "program".to_string(),
@@ -1002,6 +988,13 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     arity: CliOptionArity::CliRequired {},
     doc: Rc::new(vec!["Judge each held claim's eval steps by the required floor's step standing for".to_string(), "its identity, read from the corpus, and print the standing on its line.".to_string(), "Claim-route only.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "local".to_string(),
+    long: "local".to_string(),
+    value: Rc::new(CliOptionValue::CliToggleValue {}),
+    arity: CliOptionArity::CliRequired {},
+    doc: Rc::new(vec!["Run here instead of on a remote-build serving host. Without it, //test/claim".to_string(), "targets run as `gunbc remote test` does, and a remote refusal is the answer:".to_string(), "there is no local fallback. Also local: --wet, --record, a run under".to_string(), "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),".to_string(), "or GUNBC_TEST_ROUTE=local.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     realization: Rc::new(CliArmRealization::CliInvokesBoundTargetProducer),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
@@ -1129,10 +1122,6 @@ pub struct GunbcProductBuildBootstrapOperation;
 pub struct GunbcFleetConvergeOperation;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GunbcRemoteBuildOperation;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct CallerWorktreeSources;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct RunningBinarySources;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CliAbsoluteLabelOperand;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
