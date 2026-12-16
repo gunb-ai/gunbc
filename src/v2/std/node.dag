@@ -533,13 +533,13 @@ fn fold_node<R>(n: Node, algebra: NodeFold<R>) -> R {
 }
 
 fn node_subtree_nodes(root: Node) -> List<Node> {
-  fold_node(
-    n: root,
-    algebra: NodeFold {
-      init: fn(self) { [self] },
-      step: fn(acc, _edge, sub) { concat(acc, sub) }
-    }
-  )
+  node_subtree_preorder(n: root, acc: Empty)
+}
+
+fn node_subtree_preorder(n: Node, acc: List<Node>) -> List<Node> {
+  fold(n.children, init: list_snoc_item(xs: acc, item: n), f: fn(grown, e) {
+    node_subtree_preorder(n: e.target, acc: grown)
+  })
 }
 
 fn node_subtree_count(n: Node) -> Int {

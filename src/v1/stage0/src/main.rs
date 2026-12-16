@@ -398,6 +398,15 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
                 source_roots: source_roots.clone(),
                 primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),
                 render_targets: render_targets.clone(),
+                // The CLI realizes a Rust emission as a PARTITIONED CARGO WORKSPACE: `write_output_files`
+                // routes the single Rust crate through `write_emitted_workspace` (main.rs above), which
+                // supersedes the standalone crate root and population manifest by path. So the request
+                // states `WorkspaceFinalFiles` and the emitter renders each final file once, where it is
+                // consumed -- rendering those two bodies here and discarding them is exactly the
+                // anti-pattern gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards
+                // (gunbc.design_argument::declared_intent: a stated form, no silent pick).
+                output_form:
+                    v1_compiler::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
             });
             match &run.disposition {
                 cli_run::CompileDisposition::NotExecuted {
@@ -544,10 +553,19 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
 
         let pipeline_options = v1_compiler_compile::default_compile_pipeline_options();
         if render_targets.len() == 1 {
-            let result = v1_compiler_compile::compile_sources_with_options(
+            // The --source-dir route writes a PARTITIONED CARGO WORKSPACE through
+            // `write_output_files` -> `write_emitted_workspace`, which supersedes the standalone
+            // crate root and population manifest by path. A workspace-writing consumer must request
+            // `WorkspaceFinalFiles` so the emitter does not render the two discarded bodies
+            // (gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards).
+            let resolved = v1_compiler_compile::compile_to_resolved_with_options(
                 Rc::new(sources.into()),
-                render_targets[0].clone(),
                 pipeline_options.clone(),
+            );
+            let result = v1_compiler_compile::emit_resolved_for_target_in_output_form(
+                resolved,
+                render_targets[0].clone(),
+                v1_compiler::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
             );
             if let Some(message) = v1_compiler_compile::stage0_self_compile_refusal_message(
                 compile_subject.clone(),
@@ -577,8 +595,14 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
             let mut total_diagnostics = 0usize;
             for render_target in render_targets {
                 let name = v1_compiler::cli_run::render_target_name(&render_target);
-                let result =
-                    v1_compiler_compile::emit_resolved_for_target(resolved.clone(), render_target);
+                // Multi-target --source-dir writes each target as a partitioned workspace, so it
+                // requests `WorkspaceFinalFiles` too -- same discarded-body rule as the single-target
+                // branch above (a_producer_renders_an_output_its_consumer_discards).
+                let result = v1_compiler_compile::emit_resolved_for_target_in_output_form(
+                    resolved.clone(),
+                    render_target,
+                    v1_compiler::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
+                );
                 if let Some(message) = v1_compiler_compile::stage0_self_compile_refusal_message(
                     format!("{compile_subject} [{name}]"),
                     result.clone(),
@@ -639,6 +663,24 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         ) {
             Ok(identity) => {
                 println!("{identity}");
+                std::process::exit(0);
+            }
+            Err(cause) => {
+                eprintln!("REFUSED: {cause}");
+                std::process::exit(2);
+            }
+        }
+    }
+
+    // `gunbc build-slice-identity` prints the two sides of the freshness equality `gunbc test`
+    // judges: the build slice derived over the named checkout, and the one this binary carries.
+    // Its body is the one derivation, `target_invocation_host::build_slice_identity_report`.
+    fn build_slice_identity_verb(&self, checkout: String) -> ! {
+        match v1_compiler::cli_run::target_invocation_host::build_slice_identity_report(
+            std::path::Path::new(&checkout),
+        ) {
+            Ok(report) => {
+                print!("{report}");
                 std::process::exit(0);
             }
             Err(cause) => {

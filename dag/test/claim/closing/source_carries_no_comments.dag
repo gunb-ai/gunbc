@@ -1,0 +1,43 @@
+module test.claim.closing.source_carries_no_comments
+
+import std.types { Bool, String }
+import std.algebra { map_insert, empty_map }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import extdeps.languages.dag.syntax { dag_parse_environment }
+import v1.compiler.tokenize { tokenize_module }
+import v1.compiler.parse { parse, ParseResult }
+import v1.std.core { build_newline_index, ParseError }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn parse_probe(source: String) -> ParseResult {
+  let file = "probe.dag"
+  parse(
+    input: tokenize_module(source: source, file: file, env: dag_parse_environment),
+    source_indices: map_insert(empty_map(), file, build_newline_index(file: file, source: source)),
+  )
+}
+
+fn comment_refused(source: String) -> Bool {
+  match parse_probe(source: source).error {
+    Present { value: error } => match error.diagnostic {
+      ParseError { message, span: _ } => message == "source_comment_forbidden"
+      _ => false
+    }
+    Absent => false
+  }
+}
+
+test fn authored_comments_refuse_and_literal_slashes_parse() -> Bool {
+  let head = "module gunbc.planning.probe\n"
+  let valid = "fn example() -> String { \"https://example.test\" }\n"
+  match parse_probe(source: concat(head, valid)).module {
+    Absent => false
+    Present { value: _ } =>
+      comment_refused(source: join(["// lead\n", head, valid], ""))
+        && comment_refused(source: concat(head, "fn example() -> Bool {\n  // body\n  true\n}\n"))
+        && comment_refused(source: concat(head, "fn example() -> Bool { true } // tail\n"))
+        && comment_refused(source: "module ctrl.probe\n// source\n")
+        && comment_refused(source: "module test.claim.probe\n// source\n")
+  }
+}
