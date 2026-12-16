@@ -21,11 +21,13 @@
 // compiler-derived annotation. Substituting the direct generic_declaration_application construction
 // LOSES that agreement for Witness -- it stamps the substituted coproduct arms (Holds | Violates),
 // not the applied argument -- while for FreeMonoid the direct application agrees, because that
-// owner already resolves to the arms. The resolved payload is compared on both sides ONLY when it
-// is `Resolved` (a none or a compiler error fails the test), and the arms-vs-applied distinction is
-// established POSITIVELY (which shape each side is), not merely as "different". A differing-element
-// control (Witness<List<Int>> written vs the List<String> annotation) must DISAGREE, proving the
-// fingerprint reads the grounded argument through its resolved slot rather than collapsing it.
+// owner already resolves to the arms. The applied argument is read through its RESOLVED slot only,
+// and `applied_argument_ground` requires every hop on the argument spine to be `Resolved` (a bare
+// leaf, a none/error slot, or a non-ground bare node fails the test) -- there is no `Option` that is
+// Some-by-construction and no silently-dropped slot, so a negative cannot pass on a node that never
+// observed an element. The arms-vs-applied distinction is established POSITIVELY (which shape each
+// side is), and the differing-element control first POSITIVELY grounds `String` on the annotated side
+// and `Int` on the constructed side through their resolved argument paths, THEN asserts disagreement.
 
 #![allow(clippy::disallowed_macros)]
 
@@ -189,15 +191,25 @@ fn payload_shape(label: &str, node: &Option<Rc<Node>>) -> String {
     }
 }
 
-fn resolve_payload_node(env: &Rc<TypeEnv>, n: &Rc<Node>) -> Option<Rc<Node>> {
-    Some(
-        resolve_node(n.clone(), env.clone(), PROBE_MODULE.to_string())
-            .resolved
-            .clone(),
-    )
+// Fingerprint a bare resolved node (the resolve_node / generic_declaration_application outputs,
+// which are no longer wrapped in an always-Some Option).
+fn shape_of(node: &Rc<Node>) -> String {
+    node_shape(node, 0)
 }
 
-fn direct_application_node(env: &Rc<TypeEnv>, owner: &str, written: &Rc<Node>) -> Option<Rc<Node>> {
+// The resolve_node output for a written application. Returned as a bare resolved node (NOT an
+// Option that is Some by construction): resolve_node always yields a `.resolved` node, so wrapping
+// it in Some would let a degenerate node (e.g. a bare leaf) masquerade as a payload. The applied
+// argument is required to be genuinely `Resolved` by `applied_argument_ground`, which fails closed.
+fn resolve_payload_node(env: &Rc<TypeEnv>, n: &Rc<Node>) -> Rc<Node> {
+    resolve_node(n.clone(), env.clone(), PROBE_MODULE.to_string())
+        .resolved
+        .clone()
+}
+
+// The direct generic_declaration_application for the same written application (the CONTRAST side:
+// it stamps the substituted coproduct arms). Returned as a bare node, never Some-by-construction.
+fn direct_application_node(env: &Rc<TypeEnv>, owner: &str, written: &Rc<Node>) -> Rc<Node> {
     let decl = lookup_type_by_name(env.clone(), owner.to_string())
         .unwrap_or_else(|| panic!("{owner} declaration must be in scope"));
     let mut slots: HashMap<String, Rc<Node>> = HashMap::new();
@@ -207,14 +219,76 @@ fn direct_application_node(env: &Rc<TypeEnv>, owner: &str, written: &Rc<Node>) -
             slots.insert(slot, arg.clone());
         }
     }
-    Some(generic_declaration_application(
+    generic_declaration_application(
         written.clone(),
         decl,
         owner.to_string(),
         Rc::new((*written.children).clone()),
         Rc::new(slots),
         env.clone(),
-    ))
+    )
+}
+
+// The single grounded applied-argument carried by a resolved `Owner<grounded args>` payload, read
+// through the RESOLVED argument slots and FAILING CLOSED on any non-`Resolved` slot. For
+// `Witness<List<String>>` the payload is `Owner{ children:[ slot T (empty, inferred=Resolved{List}) ] }`
+// and `List{ children:[ slot T (empty, inferred=Resolved{String}) ] }`, so the spine is
+// `owner.children[0].inferred -> List`, then `List.children[0].inferred -> String`. Every hop must be
+// a bare slot whose `.inferred` is `Resolved`; a degenerate node (no single applied-argument slot, a
+// slot whose inferred is none / a compiler error, or a bare non-ground leaf) PANICS, so the negative
+// (assert_ne) cannot pass on a node that never observed an element (the reviewer's `leaf("Witness")`
+// counterexample). `String`/`Int` are the grounded element names used by the probe.
+fn applied_argument_ground(label: &str, expected_owner: &str, payload: &Rc<Node>) -> String {
+    assert_eq!(
+        payload.name, expected_owner,
+        "{label}: payload root must be the {expected_owner} owner, got {}",
+        payload.name
+    );
+    const MAX_HOPS: usize = 16;
+    let mut cur = payload.clone();
+    for _ in 0..MAX_HOPS {
+        if cur.children.is_empty() {
+            // A bare node: either a known ground (String/Int), or a bare slot whose inline inferred
+            // still resolves onward, or a fail-closed dead end (non-ground leaf, non-Resolved slot).
+            match resolved_node(&cur.inferred) {
+                Some(inner) => {
+                    cur = inner;
+                    continue;
+                }
+                None => {
+                    if cur.name == "String" || cur.name == "Int" {
+                        return cur.name.clone();
+                    }
+                    panic!(
+                        "{label}: argument path reached a bare non-ground node '{}' (not a resolved argument)",
+                        cur.name
+                    );
+                }
+            }
+        }
+        if cur.children.len() != 1 {
+            panic!(
+                "{label}: node '{}' does not expose a single applied-argument slot ({} children)",
+                cur.name,
+                cur.children.len()
+            );
+        }
+        let slot = &cur.children[0];
+        if !slot.children.is_empty() {
+            panic!(
+                "{label}: applied-argument slot '{}' of '{}' is not a bare slot",
+                slot.name, cur.name
+            );
+        }
+        match resolved_node(&slot.inferred) {
+            Some(next) => cur = next,
+            None => panic!(
+                "{label}: applied-argument slot '{}' of '{}' is not Resolved (a none / error / non-resolved slot fails the discriminator)",
+                slot.name, cur.name
+            ),
+        }
+    }
+    panic!("{label}: applied-argument path exceeded {MAX_HOPS} hops (self-similar resolution)");
 }
 
 #[test]
@@ -223,7 +297,7 @@ fn free_monoid_written_application_matches_its_annotated_twin_and_direct_applica
     let written = applied("FreeMonoid", vec![leaf("String")]);
 
     let p = resolve_payload_node(&probe.env, &written);
-    let p_shape = payload_shape("FreeMonoid written resolve_node", &p);
+    let p_shape = shape_of(&p);
     let q_shape = payload_shape("FreeMonoid annotated twin", &probe.fm_twin);
     assert_eq!(
         p_shape, q_shape,
@@ -238,7 +312,7 @@ fn free_monoid_written_application_matches_its_annotated_twin_and_direct_applica
     // For FreeMonoid (a non-container, non-keyed parameterized coproduct) the direct
     // generic_declaration_application already resolves to the arms, so it AGREES with the twin.
     let g = direct_application_node(&probe.env, "FreeMonoid", &written);
-    let g_shape = payload_shape("FreeMonoid direct generic_declaration_application", &g);
+    let g_shape = shape_of(&g);
     assert_eq!(
         g_shape, q_shape,
         "for FreeMonoid the direct generic_declaration_application must AGREE with the annotated twin (the arms path)"
@@ -251,15 +325,35 @@ fn witness_written_application_matches_twin_but_direct_application_loses_the_agr
     let list_str = applied("List", vec![leaf("String")]);
     let written = applied("Witness", vec![list_str.clone()]);
 
+    let twin_node = probe
+        .wit_twin
+        .as_ref()
+        .unwrap_or_else(|| panic!("Witness annotated twin is not a Resolved payload"));
+
     let p = resolve_payload_node(&probe.env, &written);
-    let p_shape = payload_shape("Witness written resolve_node", &p);
+    let p_shape = shape_of(&p);
     let q_shape = payload_shape("Witness annotated twin", &probe.wit_twin);
     assert_eq!(
         p_shape, q_shape,
         "resolve_node on the written Witness<List<String>> must equal the compiler-resolved `Witness<List<String>>` annotation"
     );
-    // Positive: the twin (and the written resolve) is the APPLIED-ARGUMENT shape (it carries the
-    // applied List<String>) and is NOT the substituted-arms shape (no Holds / Violates).
+
+    // POSITIVE, through the RESOLVED argument path, on BOTH sides before any disagreement is
+    // asserted: the annotated twin AND the written resolve_node payload must each carry a grounded
+    // element that resolves to `String`. `applied_argument_ground` fails closed on any non-`Resolved`
+    // applied-argument slot, so a degenerate node (a bare leaf, a none/error slot) cannot reach here.
+    assert_eq!(
+        applied_argument_ground("Witness annotated twin", "Witness", twin_node),
+        "String",
+        "the annotated Witness twin must resolve its grounded argument to String through its resolved slot"
+    );
+    assert_eq!(
+        applied_argument_ground("Witness written resolve_node", "Witness", &p),
+        "String",
+        "the written Witness<List<String>> through resolve_node must resolve its grounded argument to String through its resolved slot"
+    );
+    // The twin (and the written resolve) is the APPLIED-ARGUMENT shape (carries the applied
+    // List<String>), NOT the substituted-arms shape (no Holds / Violates).
     assert!(
         p_shape.contains("List") && !p_shape.contains("Holds") && !p_shape.contains("Violates"),
         "the Witness twin payload is the applied-argument shape (carries the applied List), got {p_shape}"
@@ -267,10 +361,10 @@ fn witness_written_application_matches_twin_but_direct_application_loses_the_agr
 
     // The contrast: substituting the direct generic_declaration_application construction stamps
     // the substituted coproduct arms, so the Witness agreement the resolve_node construction holds
-    // is LOST. Require the direct payload to be Resolved too, and positively establish it is the
-    // arms shape (Holds | Violates) rather than merely "different from" the twin.
+    // is LOST. Positively establish it is the arms shape (Holds | Violates) rather than merely
+    // "different from" the twin.
     let g = direct_application_node(&probe.env, "Witness", &written);
-    let g_shape = payload_shape("Witness direct generic_declaration_application", &g);
+    let g_shape = shape_of(&g);
     assert!(
         g_shape.contains("Holds") && g_shape.contains("Violates"),
         "the direct generic_declaration_application payload is the substituted-arms shape (Holds | Violates), got {g_shape}"
@@ -281,14 +375,32 @@ fn witness_written_application_matches_twin_but_direct_application_loses_the_agr
     );
 
     // Differing-element control: a written Witness<List<Int>> must DISAGREE with the List<String>
-    // annotation. This fails if the fingerprint collapses the grounded argument (a children-only
-    // walk reads the owner name only); reading the resolved slot makes the element observable.
+    // annotation. First POSITIVELY establish the constructed side resolves its grounded argument to
+    // `Int` through its resolved slot (fails closed on a degenerate node, so this control cannot pass
+    // without ever observing an element), THEN assert the disagreement.
     let list_int = applied("List", vec![leaf("Int")]);
     let written_int = applied("Witness", vec![list_int]);
     let pi = resolve_payload_node(&probe.env, &written_int);
-    let pi_shape = payload_shape("Witness written resolve_node (List<Int>)", &pi);
+    assert_eq!(
+        applied_argument_ground("Witness written List<Int> resolve_node", "Witness", &pi),
+        "Int",
+        "the written Witness<List<Int>> must resolve its grounded argument to Int through its resolved slot"
+    );
+    let pi_shape = shape_of(&pi);
     assert_ne!(
         pi_shape, q_shape,
         "a written Witness<List<Int>> must disagree with the List<String> annotation (the grounded element is read through its resolved slot), got {pi_shape}"
     );
+}
+
+// The reviewer's counterexample, made a test: a bare `leaf("Witness")` (the kind an unconditional
+// `Some(...)` would let through) has NO resolved applied-argument slot, so the differing-element
+// control must FAIL CLOSED on it rather than compare a name-only fingerprint. `applied_argument_ground`
+// panics because the bare node is not a known ground and carries no `Resolved` inline slot. This is
+// what makes `assert_ne` a real discriminator instead of one that passes on a failed resolution.
+#[test]
+#[should_panic(expected = "bare non-ground")]
+fn degenerate_witness_payload_fails_closed_not_silently() {
+    let degenerate = leaf("Witness");
+    let _ground = applied_argument_ground("degenerate witness", "Witness", &degenerate);
 }
