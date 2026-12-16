@@ -1,6 +1,6 @@
 module v1.compiler.infer_env
 
-import std.occurrence_identity { OccurrenceSynthetic }
+import std.occurrence_identity { OccurrenceSynthetic, authored_occurrence_of, occurrence_id_eq }
 
 import v1.std.core { preserve_outer_optional_cardinality, resolved_node_is_kernel_identity_for_name, Unmarked, TypeVariable, CompilerError, Node, NewlineIndex, InternTable, Resolved, qualified_last_segment, empty_intern_table, merge_intern_tables, intern, intern_find, intern_str, source_text_at, authored_name_at, find_child_named, Cardinality, Connective, NoConnective, ExprData, InferredNode, kernel_span, declaration_provenance_of, module_path_segments, param_node_name_at, param_node_type_expr, CompilerDiagnostic, AmbiguousReference, UnresolvedType, ModuleItemDataValue }
 import v1.compiler.type_head_exposure { TypeHeadExposure }
@@ -418,9 +418,9 @@ fn named_import_distinct_declarations(candidates: List<NamedImportCandidate>) ->
 }
 
 fn named_import_resolved_declarations(index: SymbolIndex, module_path: String, name: String) -> List<NamedImportCandidate> {
-  named_import_provider_modules(index: index, module_path: module_path, name: name, fuel: 16)
-    |> flat_map(provider => named_import_candidate_from_provider(index: index, provider: provider, name: name))
-    |> named_import_distinct_declarations
+  let providers = named_import_provider_modules(index: index, module_path: module_path, name: name, fuel: 16)
+  let candidates = providers |> flat_map(provider => named_import_candidate_from_provider(index: index, provider: provider, name: name))
+  named_import_distinct_declarations(candidates: candidates)
 }
 
 fn named_import_unique_declaration(index: SymbolIndex, module_path: String, name: String) -> NamedImportCandidate? {
