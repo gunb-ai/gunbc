@@ -243,6 +243,13 @@ fn invocation_elapsed() -> Option<Duration> {
     INVOCATION_START.get().map(|started| started.elapsed())
 }
 
+/// Milliseconds since the process's recorded start, the origin every progress line's elapsed
+/// prefix is measured from (`v1_interpreter::process_progress_line`); `None` when no CLI `main`
+/// recorded one.
+pub fn process_elapsed_ms() -> Option<u64> {
+    invocation_elapsed().map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
+}
+
 /// Print the compile transaction's receipt: the drained phase rows with attribution, the
 /// transaction total, and the transaction's own unattributed time, and stage the invocation
 /// total for the process rows. One call site: `cli_run::compile_emission_over` (the wrapper),
@@ -277,10 +284,10 @@ pub fn print_compile_transaction_receipt(subject: &str, transaction_started: std
     let total = transaction_started.elapsed();
     let (attributed, raw_nanos) = disjoint_root_cover(transaction_started);
     for line in take_rows_with_attribution() {
-        eprintln!("{line}");
+        eprintln!("{}", crate::v1_interpreter::process_progress_line(&line));
     }
     for line in compile_transaction_lines(subject, total, attributed, raw_nanos, index_scale()) {
-        eprintln!("{line}");
+        eprintln!("{}", crate::v1_interpreter::process_progress_line(&line));
     }
     if let Ok(mut t) = COMPILE_TRANSACTIONS.lock() {
         t.push((subject.to_string(), total.as_millis()));
@@ -335,7 +342,7 @@ fn print_invocation_receipt_inner() {
         .unwrap_or_default();
     // gunbc.design_argument::epistemic_humility: no recorded invocation start means no rows at all, never a zero.
     for line in invocation_receipt_lines(invocation_elapsed(), &transactions, index_scale()) {
-        eprintln!("{line}");
+        eprintln!("{}", crate::v1_interpreter::process_progress_line(&line));
     }
 }
 

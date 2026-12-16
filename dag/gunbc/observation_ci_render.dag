@@ -302,6 +302,14 @@ fn ci_outcome_text(o: ObservationOutcome) -> String {
   }
 }
 
+fn ci_process_elapsed_prefix(elapsed: Millisecond) -> String {
+  concat("+", concat(to_string(millisecond_count(m: elapsed) / milliseconds_per_second()), "s"))
+}
+
+fn ci_progress_line(elapsed: Millisecond, line: String) -> String {
+  concat(ci_process_elapsed_prefix(elapsed: elapsed), concat(" ", line))
+}
+
 fn ci_duration_suffix(wall: Measured<Nanosecond>) -> String {
   match wall {
     MeasuredValue { value: w } => concat(" in ", ci_human_elapsed(d: w))

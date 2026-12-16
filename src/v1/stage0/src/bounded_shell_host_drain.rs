@@ -239,16 +239,106 @@ pub fn drain_stream<R: Read>(
     })
 }
 
+/// When a silence-bounded leg last heard from its child, and when its input was fully written.
+///
+/// The silence clock of `extdeps.ssh.session` `ExecPortableWordsFromFileSilenceBounded` starts only
+/// once the leg's stdin is fully written (a large upload is not silence) and restarts on every stdout
+/// read that returns bytes. Both instants are milliseconds since `origin`; `input_sent_ms` is
+/// `u64::MAX` until the writer has closed the child's stdin.
+pub struct LegStdoutActivity {
+    origin: std::time::Instant,
+    last_heard_ms: std::sync::atomic::AtomicU64,
+    input_sent_ms: std::sync::atomic::AtomicU64,
+}
+
+impl Default for LegStdoutActivity {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LegStdoutActivity {
+    pub fn new() -> Self {
+        LegStdoutActivity {
+            origin: std::time::Instant::now(),
+            last_heard_ms: std::sync::atomic::AtomicU64::new(0),
+            input_sent_ms: std::sync::atomic::AtomicU64::new(u64::MAX),
+        }
+    }
+
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX - 1)
+    }
+
+    pub fn heard(&self) {
+        self.last_heard_ms
+            .store(self.now_ms(), std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn input_sent(&self) {
+        self.input_sent_ms
+            .store(self.now_ms(), std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// How long the leg has been silent since its input was fully written, or `None` while the
+    /// input is still being written (the silence clock has not started).
+    pub fn silent_for(&self) -> Option<std::time::Duration> {
+        let sent = self.input_sent_ms.load(std::sync::atomic::Ordering::SeqCst);
+        if sent == u64::MAX {
+            return None;
+        }
+        let since = sent.max(self.last_heard_ms.load(std::sync::atomic::Ordering::SeqCst));
+        Some(std::time::Duration::from_millis(
+            self.now_ms().saturating_sub(since),
+        ))
+    }
+}
+
+struct ActivityReader<R> {
+    inner: R,
+    activity: std::sync::Arc<LegStdoutActivity>,
+}
+
+impl<R: Read> Read for ActivityReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        if n > 0 {
+            self.activity.heard();
+        }
+        Ok(n)
+    }
+}
+
 pub fn capture_child_output(
+    child: Child,
+    stdout_policy: StreamCapturePolicy,
+    stderr_policy: StreamCapturePolicy,
+) -> std::io::Result<ShellCaptureResult> {
+    capture_child_output_observing(child, stdout_policy, stderr_policy, None)
+}
+
+/// `capture_child_output`, recording every stdout read that returned bytes on `stdout_activity`.
+pub fn capture_child_output_observing(
     mut child: Child,
     stdout_policy: StreamCapturePolicy,
     stderr_policy: StreamCapturePolicy,
+    stdout_activity: Option<std::sync::Arc<LegStdoutActivity>>,
 ) -> std::io::Result<ShellCaptureResult> {
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
 
-    let stdout_handle =
-        stdout.map(|out| std::thread::spawn(move || drain_stream(out, stdout_policy)));
+    let stdout_handle = stdout.map(|out| {
+        std::thread::spawn(move || match stdout_activity {
+            Some(activity) => drain_stream(
+                ActivityReader {
+                    inner: out,
+                    activity,
+                },
+                stdout_policy,
+            ),
+            None => drain_stream(out, stdout_policy),
+        })
+    });
     let stderr_handle =
         stderr.map(|err| std::thread::spawn(move || drain_stream(err, stderr_policy)));
 

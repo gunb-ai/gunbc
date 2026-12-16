@@ -29,7 +29,7 @@ import v1.std.core { Unmarked, TestMarked,
   StringPart, Text, Interpolation,
   undeclared_transport_node, rest_transport_node, shell_transport_node, file_transport_node,
   transport_url_key, transport_path_key,
-  transport_method_key, transport_path_template_key, transport_query_key, transport_body_key, transport_stdin_key, transport_stdin_file_key, transport_response_format_key, transport_headers_key,
+  transport_method_key, transport_path_template_key, transport_query_key, transport_body_key, transport_stdin_key, transport_stdin_file_key, transport_silence_bound_key, transport_heartbeat_key, transport_response_format_key, transport_headers_key,
   transport_auth_basic_key, transport_tls_key,
   service_config_properties,
   OperationModifier, Idempotent, Readonly, Hermetic,
@@ -3723,10 +3723,10 @@ fn parse_rest_fields(tokens: TokenStream, ctx: ParseContext, base_url: Node?, me
 }
 
 fn parse_shell_binding_body(tokens: TokenStream, ctx: ParseContext) -> TransportResult {
-  parse_shell_fields(tokens: tokens, ctx: ctx, argv: [], stdin: none, stdin_file: none, wall_deadline: none)
+  parse_shell_fields(tokens: tokens, ctx: ctx, argv: [], stdin: none, stdin_file: none, wall_deadline: none, bounds: [])
 }
 
-fn parse_shell_fields(tokens: TokenStream, ctx: ParseContext, argv: List<Node>, stdin: Node?, stdin_file: Node?, wall_deadline: Node?) -> TransportResult {
+fn parse_shell_fields(tokens: TokenStream, ctx: ParseContext, argv: List<Node>, stdin: Node?, stdin_file: Node?, wall_deadline: Node?, bounds: List<Node>) -> TransportResult {
   let tokens = skip_newlines(tokens: tokens)
   let span = token_span(tok: token_stream_first(stream: tokens))
   let dummy = undeclared_transport_node(occurrence_identity: OccurrenceSynthetic, span: span)
@@ -3736,7 +3736,7 @@ fn parse_shell_fields(tokens: TokenStream, ctx: ParseContext, argv: List<Node>, 
       Absent => []
       Present { value: file } => [make_field_init_node(occurrence_identity: OccurrenceSynthetic, name: transport_stdin_file_key, value: file, span: no_span(), name_span: no_span())]
     }
-    TransportResult { transport: shell_transport_node(occurrence_identity: minted.identity, argv: argv, env: file_fields, stdin: stdin, wall_deadline: wall_deadline, span: span), tokens: tokens, ctx: minted.ctx, err: none }
+    TransportResult { transport: shell_transport_node(occurrence_identity: minted.identity, argv: argv, env: concat(file_fields, bounds), stdin: stdin, wall_deadline: wall_deadline, span: span), tokens: tokens, ctx: minted.ctx, err: none }
   } else {
     let r = expect_ident(tokens: tokens)
     if has_err(err: r.err) { return TransportResult { transport: dummy, tokens: r.tokens, ctx: ctx, err: r.err } }
@@ -3752,7 +3752,7 @@ fn parse_shell_fields(tokens: TokenStream, ctx: ParseContext, argv: List<Node>, 
       if has_err(err: r5.err) { return TransportResult { transport: dummy, tokens: r5.tokens, ctx: r4.ctx, err: r5.err } }
       let e = eat(tokens: r5.tokens, expected: ExpectComma)
       let tokens = match e { EatConsumed { token: _, tokens: __ec } => __ec  EatUnchanged { tokens: _ } => r5.tokens }
-      parse_shell_fields(tokens: tokens, ctx: r4.ctx, argv: r4.exprs, stdin: stdin, stdin_file: stdin_file, wall_deadline: wall_deadline)
+      parse_shell_fields(tokens: tokens, ctx: r4.ctx, argv: r4.exprs, stdin: stdin, stdin_file: stdin_file, wall_deadline: wall_deadline, bounds: bounds)
     } else if fname == transport_stdin_key || fname == transport_stdin_file_key {
       if stdin != none || stdin_file != none {
         return TransportResult { transport: dummy, tokens: r2.tokens, ctx: ctx, err: Present { value: parse_error(msg: "a shell transport declares at most one stdin or stdin_file source", span: r.span) } }
@@ -3762,9 +3762,9 @@ fn parse_shell_fields(tokens: TokenStream, ctx: ParseContext, argv: List<Node>, 
       let e = eat(tokens: r3.tokens, expected: ExpectComma)
       let tokens = match e { EatConsumed { token: _, tokens: __ec } => __ec  EatUnchanged { tokens: _ } => r3.tokens }
       if fname == transport_stdin_key {
-        parse_shell_fields(tokens: tokens, ctx: r3.ctx, argv: argv, stdin: Present { value: r3.expr }, stdin_file: none, wall_deadline: wall_deadline)
+        parse_shell_fields(tokens: tokens, ctx: r3.ctx, argv: argv, stdin: Present { value: r3.expr }, stdin_file: none, wall_deadline: wall_deadline, bounds: bounds)
       } else {
-        parse_shell_fields(tokens: tokens, ctx: r3.ctx, argv: argv, stdin: none, stdin_file: Present { value: r3.expr }, wall_deadline: wall_deadline)
+        parse_shell_fields(tokens: tokens, ctx: r3.ctx, argv: argv, stdin: none, stdin_file: Present { value: r3.expr }, wall_deadline: wall_deadline, bounds: bounds)
       }
     } else if fname == transport_wall_deadline_key {
       let hd = token_stream_first(stream: r2.tokens)
@@ -3784,9 +3784,32 @@ fn parse_shell_fields(tokens: TokenStream, ctx: ParseContext, argv: List<Node>, 
       if has_err(err: r3.err) { return TransportResult { transport: dummy, tokens: r3.tokens, ctx: r3.ctx, err: r3.err } }
       let e = eat(tokens: r3.tokens, expected: ExpectComma)
       let tokens = match e { EatConsumed { token: _, tokens: __ec } => __ec  EatUnchanged { tokens: _ } => r3.tokens }
-      parse_shell_fields(tokens: tokens, ctx: r3.ctx, argv: argv, stdin: stdin, stdin_file: stdin_file, wall_deadline: Present { value: r3.expr })
+      parse_shell_fields(tokens: tokens, ctx: r3.ctx, argv: argv, stdin: stdin, stdin_file: stdin_file, wall_deadline: Present { value: r3.expr }, bounds: bounds)
+    } else if fname == transport_silence_bound_key || fname == transport_heartbeat_key {
+      if bounds |> any(p => field_init_node_name_at(n: p, source_indices: empty_map()) == fname) {
+        return TransportResult { transport: dummy, tokens: r2.tokens, ctx: ctx, err: Present { value: parse_error(msg: concat("transport shell declares `", concat(fname, "` more than once")), span: r.span) } }
+      }
+      let hd = token_stream_first(stream: r2.tokens)
+      let bare_literal = match hd {
+        Present { value: t } => match t.shape {
+          ShLitInt => true
+          ShLitFloat => true
+          ShLitStr => true
+          _ => false
+        }
+        Absent => false
+      }
+      if bare_literal {
+        return TransportResult { transport: dummy, tokens: r2.tokens, ctx: ctx, err: Present { value: parse_error(msg: concat("transport shell field `", concat(fname, ":` must name a declared value (a std.measure Second, or an extdeps.transports.shell ShellParentHeartbeat), not a bare literal")), span: token_span(tok: hd)) } }
+      }
+      let r3 = parse_expr(tokens: r2.tokens, ctx: ctx)
+      if has_err(err: r3.err) { return TransportResult { transport: dummy, tokens: r3.tokens, ctx: r3.ctx, err: r3.err } }
+      let e = eat(tokens: r3.tokens, expected: ExpectComma)
+      let tokens = match e { EatConsumed { token: _, tokens: __ec } => __ec  EatUnchanged { tokens: _ } => r3.tokens }
+      let field = make_field_init_node(occurrence_identity: OccurrenceSynthetic, name: fname, value: r3.expr, span: no_span(), name_span: no_span())
+      parse_shell_fields(tokens: tokens, ctx: r3.ctx, argv: argv, stdin: stdin, stdin_file: stdin_file, wall_deadline: wall_deadline, bounds: concat(bounds, [field]))
     } else {
-      TransportResult { transport: dummy, tokens: r2.tokens, ctx: ctx, err: Present { value: parse_error(msg: concat("transport shell has no field `", fname, "`; the declared fields are `argv`, `stdin`, `stdin_file` and `wall_deadline`"), span: r.span) } }
+      TransportResult { transport: dummy, tokens: r2.tokens, ctx: ctx, err: Present { value: parse_error(msg: concat("transport shell has no field `", fname, "`; the declared fields are `argv`, `stdin`, `stdin_file`, `wall_deadline`, `silence_bound` and `heartbeat`"), span: r.span) } }
     }
   }
 }

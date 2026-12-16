@@ -112,7 +112,7 @@ type RemoteBuildServingEnvelope {
 
 fn remote_build_serving_envelope(command: String, staged_payload: String?) -> RemoteBuildServingEnvelope? {
   match remote_build_request_envelope(command: command) {
-    RemoteBuildRawEnvelope { request, byte_count: _ } => match staged_payload {
+    RemoteBuildRawEnvelope { request, byte_count: _, heartbeat: _ } => match staged_payload {
       Present { value: path } => Present { value: RemoteBuildServingEnvelope { request: request, payload_path: path } }
       Absent => none
     }

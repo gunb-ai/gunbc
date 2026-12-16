@@ -85,6 +85,96 @@ pub(crate) fn signal_process_group(pid: u32, signal: i32) -> Result<(), Unsignal
     Ok(())
 }
 
+/// THE LIVE LEG GROUPS OF THIS PROCESS: every shell child the interpreter placed in its own
+/// process group (a leg with a wall ceiling armed) is enrolled here for exactly as long as the
+/// interpreter waits on it. A process that is told to stop -- the bootstrap launcher's SIGTERM or
+/// SIGINT watcher -- reads this registry to kill the legs it leaves behind, because a leg in its
+/// own group is not reached by a signal aimed at this process, and an ssh leg left running keeps
+/// the remote request alive after its client is gone. Once termination begins the registry admits
+/// no new member: a leg spawned in the race is refused at enrolment, and its caller kills it.
+struct LiveLegGroups {
+    members: Vec<u32>,
+    terminating: bool,
+}
+
+pub(crate) struct LiveLegRegistry {
+    groups: std::sync::Mutex<LiveLegGroups>,
+}
+
+/// The process's own registry. A test builds its own `LiveLegRegistry` instead, because closing
+/// this one would refuse every later leg in the same test process.
+pub(crate) static LIVE_LEG_GROUPS: LiveLegRegistry = LiveLegRegistry::new();
+
+/// The enrolment of one live leg group; dropping it withdraws the group, so every return from the
+/// wait -- completion, overrun, refusal -- leaves the registry without it.
+pub(crate) struct LiveLegGroupEnrolment {
+    registry: &'static LiveLegRegistry,
+    pid: u32,
+}
+
+impl Drop for LiveLegGroupEnrolment {
+    fn drop(&mut self) {
+        let mut groups = self.registry.groups();
+        groups.members.retain(|member| *member != self.pid);
+    }
+}
+
+/// Enrolment refused because this process is already terminating; the caller still owns the
+/// child and must kill its group itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegGroupEnrolmentRefused {
+    pub(crate) pid: u32,
+}
+
+impl LiveLegRegistry {
+    pub(crate) const fn new() -> Self {
+        LiveLegRegistry {
+            groups: std::sync::Mutex::new(LiveLegGroups {
+                members: Vec::new(),
+                terminating: false,
+            }),
+        }
+    }
+
+    fn groups(&self) -> std::sync::MutexGuard<'_, LiveLegGroups> {
+        self.groups
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn enroll(
+        &'static self,
+        pid: u32,
+    ) -> Result<LiveLegGroupEnrolment, LegGroupEnrolmentRefused> {
+        let mut groups = self.groups();
+        if groups.terminating {
+            return Err(LegGroupEnrolmentRefused { pid });
+        }
+        groups.members.push(pid);
+        Ok(LiveLegGroupEnrolment {
+            registry: self,
+            pid,
+        })
+    }
+
+    /// Close the registry to new members and SIGKILL every enrolled group, returning each group's
+    /// leader and whether its signal was admitted. Members stay listed until their waits return.
+    pub(crate) fn terminate(&self) -> Vec<(u32, Result<(), UnsignalablePid>)> {
+        let mut groups = self.groups();
+        groups.terminating = true;
+        groups
+            .members
+            .iter()
+            .map(|pid| (*pid, signal_process_group(*pid, libc::SIGKILL)))
+            .collect()
+    }
+
+    #[cfg(test)]
+    fn enrolled(&self) -> Vec<u32> {
+        self.groups().members.clone()
+    }
+}
+
 /// Poll for termination up to a deadline WITHOUT blocking forever. `try_wait` is used rather than
 /// `wait` precisely so a server that ignores the signal produces `TimedOut` -- an adjudicable
 /// state -- instead of hanging the instrument that was supposed to judge it.
@@ -808,5 +898,88 @@ mod proc_scan_refusals {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].pid, 41);
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod live_leg_registry {
+    use super::{LegGroupEnrolmentRefused, LiveLegRegistry};
+
+    fn group_alive(pgid: u32) -> bool {
+        unsafe { libc::kill(-(pgid as i32), 0) == 0 }
+    }
+
+    /// RED if termination stops signalling the enrolled groups: the leg in its own group must be
+    /// dead after `terminate`, its enrolment withdrawn on drop, and a leg enrolled after
+    /// termination began refused so its caller kills it.
+    #[test]
+    fn terminate_kills_every_enrolled_group_and_refuses_late_enrolment() {
+        static REGISTRY: LiveLegRegistry = LiveLegRegistry::new();
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args(["-c", "sleep 300 & sleep 300; wait"]);
+        let mut child = super::spawn_in_new_process_group(&mut cmd).expect("spawn the leg");
+        let pid = child.id();
+        let enrolment = REGISTRY
+            .enroll(pid)
+            .expect("an open registry admits the leg");
+        assert_eq!(REGISTRY.enrolled(), vec![pid]);
+        assert!(group_alive(pid), "the leg group runs before termination");
+        let signalled = REGISTRY.terminate();
+        assert_eq!(signalled, vec![(pid, Ok(()))]);
+        let _ = child.wait();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while group_alive(pid) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(
+            !group_alive(pid),
+            "the leg's whole group, background sleep included, is gone"
+        );
+        drop(enrolment);
+        assert!(REGISTRY.enrolled().is_empty());
+        match REGISTRY.enroll(4242) {
+            Err(refused) => assert_eq!(refused, LegGroupEnrolmentRefused { pid: 4242 }),
+            Ok(_) => panic!("a terminating registry must refuse a new leg"),
+        }
+    }
+
+    /// The launcher blocks SIGTERM and SIGINT on its threads; a leg it spawns must not inherit that
+    /// mask, or the leg would ignore the very signals its own peers send it. Rust's `Command`
+    /// resets the child's mask -- on the posix_spawn path and the fork path alike -- and this pins
+    /// it, through the same `process_group(0)` spawn the interpreter uses for a leg.
+    #[test]
+    fn a_leg_spawned_with_signals_blocked_starts_with_an_empty_mask() {
+        let observed = std::thread::spawn(|| {
+            unsafe {
+                let mut set: libc::sigset_t = std::mem::zeroed();
+                libc::sigemptyset(&mut set);
+                libc::sigaddset(&mut set, libc::SIGTERM);
+                libc::sigaddset(&mut set, libc::SIGINT);
+                assert_eq!(
+                    libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()),
+                    0
+                );
+            }
+            let own = std::fs::read_to_string("/proc/thread-self/status").expect("own status");
+            let own_mask = own
+                .lines()
+                .find_map(|l| l.strip_prefix("SigBlk:"))
+                .map(|v| v.trim().to_string())
+                .expect("SigBlk line");
+            let mut cmd = std::process::Command::new("sh");
+            cmd.args(["-c", "grep SigBlk: /proc/self/status"]);
+            cmd.stdout(std::process::Stdio::piped());
+            let child = super::spawn_in_new_process_group(&mut cmd).expect("spawn");
+            let out = child.wait_with_output().expect("wait");
+            (own_mask, String::from_utf8_lossy(&out.stdout).to_string())
+        })
+        .join()
+        .expect("probe thread");
+        let (own_mask, child_line) = observed;
+        assert_ne!(
+            own_mask, "0000000000000000",
+            "the probe thread really blocked signals"
+        );
+        assert_eq!(child_line.trim(), "SigBlk:\t0000000000000000");
     }
 }

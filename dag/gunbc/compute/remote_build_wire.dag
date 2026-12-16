@@ -107,22 +107,131 @@ fn remote_build_raw_payload_words(byte_count: Int, request_words: List<String>) 
   concat([remote_build_raw_payload_word as String, int_to_decimal_string(value: byte_count)], request_words)
 }
 
+data remote_build_liveness_word: NonEmptyStr = "remote-build-liveness-v1"
+data remote_build_heartbeat_payload_word: NonEmptyStr = "remote-build-bytes-heartbeat-v1"
+
+type RemoteBuildLiveness {
+  interval: Second
+  silence: Second
+}
+
+data remote_build_door_liveness: RemoteBuildLiveness = RemoteBuildLiveness {
+  interval: second(count: 30),
+  silence: second(count: 150),
+}
+
+fn remote_build_liveness_capability(liveness: RemoteBuildLiveness) -> String {
+  join([
+    "capability ", remote_build_liveness_word as String,
+    " interval=", nat_to_decimal_string(value: second_count(s: liveness.interval)),
+    " silence=", nat_to_decimal_string(value: second_count(s: liveness.silence)),
+  ], "")
+}
+
+type RemoteBuildProbeLiveness
+  = ProbeLivenessAdvertised { liveness: RemoteBuildLiveness }
+  | ProbeLivenessNotAdvertised
+  | ProbeLivenessUnreadable { line: String }
+
+fn remote_build_liveness_seconds(word: String, key: String) -> Second? {
+  let parts = split(s: word, delimiter: "=")
+  if count(parts) != 2 || remote_build_restricted_word(words: parts, i: 0) != key {
+    none
+  } else {
+    let digits = remote_build_restricted_word(words: parts, i: 1)
+    match parse_int(s: digits) {
+      Absent => none
+      Present { value: n } =>
+        if n <= 0 || int_to_decimal_string(value: n) != digits { none } else {
+          match checked_int_to_nat(value: n) {
+            Absent => none
+            Present { value: c } => Present { value: second(count: c) }
+          }
+        }
+    }
+  }
+}
+
+fn remote_build_probe_liveness(body: String) -> RemoteBuildProbeLiveness {
+  let lines = split(s: body, delimiter: "\n") |> filter(line => remote_build_restricted_word(words: split(s: line, delimiter: " "), i: 1) == (remote_build_liveness_word as String) && remote_build_restricted_word(words: split(s: line, delimiter: " "), i: 0) == "capability")
+  match lines |> first {
+    Absent => ProbeLivenessNotAdvertised
+    Present { value: line } => {
+      let words = split(s: line, delimiter: " ")
+      if count(lines) != 1 || count(words) != 4 {
+        ProbeLivenessUnreadable { line: line }
+      } else {
+        match remote_build_liveness_seconds(word: remote_build_restricted_word(words: words, i: 2), key: "interval") {
+          Absent => ProbeLivenessUnreadable { line: line }
+          Present { value: interval } =>
+            match remote_build_liveness_seconds(word: remote_build_restricted_word(words: words, i: 3), key: "silence") {
+              Absent => ProbeLivenessUnreadable { line: line }
+              Present { value: silence } =>
+                if second_count(s: silence) <= second_count(s: interval) {
+                  ProbeLivenessUnreadable { line: line }
+                } else {
+                  ProbeLivenessAdvertised { liveness: RemoteBuildLiveness { interval: interval, silence: silence } }
+                }
+            }
+        }
+      }
+    }
+  }
+}
+
+fn remote_build_liveness_acknowledgement_line() -> String {
+  concat(remote_build_liveness_word as String, " accepted child-started")
+}
+
+fn remote_build_liveness_beat_line() -> String {
+  concat(remote_build_liveness_word as String, " waiting")
+}
+
+fn remote_build_heartbeat_payload_words(byte_count: Int, request_words: List<String>) -> List<String> {
+  concat([remote_build_heartbeat_payload_word as String, int_to_decimal_string(value: byte_count)], request_words)
+}
+
+type RemoteBuildLivenessLines {
+  heard: Int
+  answer: String
+}
+
+type RemoteBuildLeadingLines {
+  heard: Int
+  leading: Bool
+}
+
+fn remote_build_leading_step(acc: RemoteBuildLeadingLines, line: String, prefix: String) -> RemoteBuildLeadingLines {
+  if acc.leading && starts_with(s: line, prefix: prefix) {
+    RemoteBuildLeadingLines { heard: acc.heard + 1, leading: true }
+  } else {
+    RemoteBuildLeadingLines { heard: acc.heard, leading: false }
+  }
+}
+
+fn remote_build_strip_liveness_lines(stdout: String) -> RemoteBuildLivenessLines {
+  let lines = split(s: stdout, delimiter: "\n")
+  let prefix = concat(remote_build_liveness_word as String, " ")
+  let lead = fold(lines, init: RemoteBuildLeadingLines { heard: 0, leading: true }, f: (acc, line) => remote_build_leading_step(acc: acc, line: line, prefix: prefix))
+  RemoteBuildLivenessLines { heard: lead.heard, answer: join(lines |> skip(n: lead.heard), "\n") }
+}
+
 type RemoteBuildRequestEnvelope
-  = RemoteBuildRawEnvelope { request: String, byte_count: Int }
+  = RemoteBuildRawEnvelope { request: String, byte_count: Int, heartbeat: Bool }
   | RemoteBuildEnvelopeRefused
 
 fn remote_build_request_envelope(command: String) -> RemoteBuildRequestEnvelope {
   let words = split(s: trim(s: command), delimiter: " ")
   match first(words) {
     Present { value: tag } =>
-      if tag == (remote_build_raw_payload_word as String) {
+      if tag == (remote_build_raw_payload_word as String) || tag == (remote_build_heartbeat_payload_word as String) {
         let request_words = skip(xs: words, n: 2)
         let request_tag = match first(request_words) { Present { value: t } => t  Absent => "" }
         let count_word = match first(skip(xs: words, n: 1)) { Present { value: w } => w  Absent => "" }
         match parse_int(s: count_word) {
           Present { value: n } => if n > 0 && n <= remote_build_raw_payload_byte_limit
               && count_word == int_to_decimal_string(value: n) && request_tag == (remote_build_protocol_word as String) {
-            RemoteBuildRawEnvelope { request: join(request_words, " "), byte_count: n }
+            RemoteBuildRawEnvelope { request: join(request_words, " "), byte_count: n, heartbeat: tag == (remote_build_heartbeat_payload_word as String) }
           } else { RemoteBuildEnvelopeRefused }
           Absent => RemoteBuildEnvelopeRefused
         }
@@ -166,7 +275,7 @@ fn remote_build_restricted_word(words: List<String>, i: Int) -> String {
 fn remote_build_restricted_request_shape(command: String) -> RemoteBuildRestrictedShape {
   match remote_build_request_envelope(command: command) {
     RemoteBuildEnvelopeRefused => RestrictedShapeRefused { reason: concat("the request does not name the remote-build contract in the raw byte envelope ", remote_build_raw_payload_word as String) }
-    RemoteBuildRawEnvelope { request, byte_count } => {
+    RemoteBuildRawEnvelope { request, byte_count, heartbeat: _ } => {
       let words = split(s: request, delimiter: " ")
       match remote_build_restricted_words_refusal(words: words) {
         Present { value: reason } => RestrictedShapeRefused { reason: reason }

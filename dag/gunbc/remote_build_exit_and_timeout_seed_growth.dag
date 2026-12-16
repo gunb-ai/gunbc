@@ -1,0 +1,67 @@
+module gunbc.remote_build_exit_and_timeout_seed_growth
+
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import std.types { String }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.seed_growth { SeedGrowthJustification }
+
+data bootstrap_termination_record_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
+  hand_authored_declarations: [
+    DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "arm_bootstrap_termination_watch", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "bootstrap_terminated_record", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.bootstrap_termination_record_tests", decl_name: "read", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.bootstrap_termination_record_tests", decl_name: "an_in_flight_receipt_hands_its_open_leg_to_the_termination_record", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.bootstrap_termination_record_tests", decl_name: "a_final_or_absent_receipt_leaves_no_open_leg", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.process_group", decl_name: "LiveLegGroups", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.process_group", decl_name: "LiveLegRegistry", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.process_group", decl_name: "LIVE_LEG_GROUPS", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.process_group", decl_name: "LiveLegGroupEnrolment", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.process_group", decl_name: "LegGroupEnrolmentRefused", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.process_group.live_leg_registry", decl_name: "group_alive", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.process_group.live_leg_registry", decl_name: "terminate_kills_every_enrolled_group_and_refuses_late_enrolment", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.process_group.live_leg_registry", decl_name: "a_leg_spawned_with_signals_blocked_starts_with_an_empty_mask", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "render_progress_line_mirror", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "process_progress_line", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter.file_effect_trace_tests", decl_name: "progress_line_mirror_renders_the_authority_literals", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.pre_entry_phase", decl_name: "process_elapsed_ms", field: WholeDeclaration }
+  ],
+  reason: "Operator-approved remote-build exit fix (2026-12-16). A SIGTERM or SIGINT delivered to the launcher must leave a final receipt naming the open leg, and the leg's process group -- which leads its own group whenever a bound is armed, so a signal to the launcher never reaches it -- must die with the client. Signal disposition, the termination thread and the registry of live leg groups are properties of the running seed process: no .dag fold can block a signal before the first thread starts, and the registry is enrolled inside the seed's own wait (wait_child_honoring_leg_bounds), so both are hand Rust. The progress-line prefix is not new semantics: render_progress_line_mirror is the byte-equal mirror of gunbc.observation_ci_render ci_progress_line, held by its literal test against the same literals test.claim.observation_seed_progress_line_witness asserts on the .dag side, and process_elapsed_ms reads the origin pre_entry_phase already records.",
+  owning_dissolution_lane: "BT-5-product-bootstrap-promotion" as RoadmapNodeId,
+  trigger: "Delete these declarations when a promoted non-v1 gunbc artifact runs the remote-build client without the v1 launcher on its production path and itself turns SIGTERM, SIGINT and SIGKILL into the same receipts: an in-flight record present after SIGKILL mid request leg, a terminated record naming the open leg after SIGTERM, and no surviving leg group. What does NOT retire them: moving the watch into another hand file, or a launcher that only catches signals without killing the leg groups.",
+  current_boundary: "src/v1/stage0/src/cli_run.rs (arm_bootstrap_termination_watch, bootstrap_terminated_record, mod bootstrap_termination_record_tests); src/v1/stage0/src/process_group.rs (LiveLegRegistry and its enrolment, mod live_leg_registry); src/v1/stage0/src/v1_interpreter.rs (render_progress_line_mirror, process_progress_line); src/v1/stage0/src/cli_run/pre_entry_phase.rs (process_elapsed_ms)",
+}
+
+data shell_leg_silence_and_heartbeat_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
+  hand_authored_declarations: [
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "shell_transport_positive_seconds", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "declared_shell_leg_silence_bound", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "ParentHeartbeat", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "shell_heartbeat_line", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "declared_shell_parent_heartbeat", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "ParentHeartbeatRunning", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "start_parent_heartbeat", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "LegSilence", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "LegBounds", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "LegTrip", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "configure_shell_process_group_for_leg_bounds", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "kill_tripped_leg_and_settle", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "wait_child_honoring_leg_bounds", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.bounded_shell_host_drain", decl_name: "LegStdoutActivity", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.bounded_shell_host_drain", decl_name: "ActivityReader", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.bounded_shell_host_drain", decl_name: "capture_child_output_observing", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter.wall_deadline_kill_tests", decl_name: "silence_bounds", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter.wall_deadline_kill_tests", decl_name: "spawn_bounded", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter.wall_deadline_kill_tests", decl_name: "a_silent_leg_is_cut_on_its_silence_bound_and_its_group_dies", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter.wall_deadline_kill_tests", decl_name: "a_talking_leg_outlives_its_silence_bound", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter.wall_deadline_kill_tests", decl_name: "the_silence_clock_waits_for_the_input_to_be_written", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter.wall_deadline_kill_tests", decl_name: "SharedLines", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_interpreter.wall_deadline_kill_tests", decl_name: "the_parent_heartbeat_acknowledges_beats_and_stops_on_drop", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_compiler_emit", decl_name: "ShellChanSilent", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_compiler_emit", decl_name: "ShellChanSilenceBoundSeconds", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_compiler_emit", decl_name: "ShellLegBoundNotRealizedByTarget", field: WholeDeclaration }
+  ],
+  reason: "Operator-approved remote-build timeout fix (2026-12-16). The request leg's silence bound and the door's parent heartbeat are realized where the wall deadline already is: inside the seed's own shell dispatch, which arms the group kill from the transport declaration and returns a trip as a value. They are two more declared transport fields read through v1.std.core accessors exactly as wall_deadline is (gunbc.transport_shell_wall_deadline_interpreter_seed_growth), so they add no second authority: the bound and the heartbeat lines are declared in .dag (extdeps.ssh.session ExecPortableWordsFromFileSilenceBounded, gunbc.WitnessBin RunFromFileHeartbeating, gunbc.compute.remote_build_wire RemoteBuildLiveness) and the seed only executes them. The compiled emitters refuse both fields by name (ShellLegBoundNotRealizedByTarget) rather than emitting a leg that silently lacks them.",
+  owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
+  trigger: "Dissolves with gunbc.transport_shell_wall_deadline_interpreter_seed_growth: when the shell dispatch is re-authored as a modeled .dag transport whose leg bounds and parent heartbeat live in that authority and the seed only executes it, every DeclarationRef here is deleted rather than maintained. What does NOT dissolve them: adding a further bound, renaming LegBounds, or moving the realization to another hand file.",
+  current_boundary: "src/v1/stage0/src/v1_interpreter.rs (the leg-bound decode, wait and heartbeat, mod wall_deadline_kill_tests); src/v1/stage0/src/bounded_shell_host_drain.rs (stdout activity observation); src/v1/05_emit.dag and src/v1/05_emit_rust.dag (the channel arms and the compiled-target refusal)",
+}

@@ -8,7 +8,7 @@ import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
 import gunbc.output_policy { OutcomeIsData }
 import extdeps.shell
 import extdeps.gunbc
-import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
+import extdeps.transports.shell { ShellOutcome, ShellExited, ShellSpawnRefused, ShellParentHeartbeat }
 import product.host_identity { HostIdentity }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile }
 import gunbc.compute.remote_build_wire {
@@ -17,9 +17,10 @@ import gunbc.compute.remote_build_wire {
   remote_build_ending_of_answer, remote_build_payload_stage_pool, RemoteBuildHandOff, remote_build_serve_hand_off,
   remote_build_staged_hand_off_arguments, remote_build_ssh_command_variable, remote_build_capacity_body,
   remote_build_capacity_retry_floor, remote_build_raw_payload_capability, remote_build_request_envelope,
-  RemoteBuildRawEnvelope, RemoteBuildEnvelopeRefused, remote_build_wall_of_arguments, remote_build_start_by,
+  RemoteBuildRawEnvelope, RemoteBuildEnvelopeRefused, RemoteBuildRequestEnvelope, remote_build_wall_of_arguments, remote_build_start_by,
   remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape,
   RestrictedShapeRefused,
+  remote_build_liveness_capability, remote_build_door_liveness, remote_build_liveness_acknowledgement_line, remote_build_liveness_beat_line,
 }
 import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import std.integer { int_to_decimal_string }
@@ -143,7 +144,7 @@ fn remote_build_restricted_probe_answer(host: String, principal: RemoteBuildServ
     }
     RemoteBuildServePrincipalAdmitted => FrontDoorAnswer {
       ending: ServeReady,
-      detail: join([concat("remote-build: the front door is ready on ", host), remote_build_raw_payload_capability()], "\n"),
+      detail: join([concat("remote-build: the front door is ready on ", host), remote_build_raw_payload_capability(), remote_build_liveness_capability(liveness: remote_build_door_liveness)], "\n"),
     }
   }
 }
@@ -207,11 +208,11 @@ fn remote_build_front_door_payload_admission(stage: FilesystemStdinStage, requir
 fn remote_build_front_door_read_payload(hand_off: RemoteBuildHandOff, command: String, deadline_epoch_s: Int) -> CliWireResponse {
   match remote_build_request_envelope(command: command) {
     RemoteBuildEnvelopeRefused => remote_build_serve_answer(ending: ServeRequestRefused, text: "remote-build: invalid payload envelope")
-    RemoteBuildRawEnvelope { request: _, byte_count } => remote_build_front_door_stage_payload(hand_off: hand_off, required: byte_count, deadline_epoch_s: deadline_epoch_s)
+    RemoteBuildRawEnvelope { request: _, byte_count, heartbeat: _ } => remote_build_front_door_stage_payload(hand_off: hand_off, required: byte_count, deadline_epoch_s: deadline_epoch_s, wait: remote_build_door_child_wait(envelope: remote_build_request_envelope(command: command)))
   }
 }
 
-fn remote_build_front_door_stage_payload(hand_off: RemoteBuildHandOff, required: Int, deadline_epoch_s: Int) -> CliWireResponse {
+fn remote_build_front_door_stage_payload(hand_off: RemoteBuildHandOff, required: Int, deadline_epoch_s: Int, wait: RemoteBuildDoorChildWait = DoorWaitsQuietly) -> CliWireResponse {
   let dir = Filesystem.AcquireProcessStage(pool: remote_build_payload_stage_pool)
   let root = dir.directory
   if !dir.success || root == "" {
@@ -221,7 +222,7 @@ fn remote_build_front_door_stage_payload(hand_off: RemoteBuildHandOff, required:
   let staged = filesystem_stage_stdin(path: path as FilePath, limit: required, deadline_epoch_s: deadline_epoch_s)
   let answer = match remote_build_front_door_payload_admission(stage: staged, required: required) {
     DoorPayloadRefused { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
-    DoorPayloadAdmitted => remote_build_serve_front_door_hand_off(hand_off: hand_off, path: path)
+    DoorPayloadAdmitted => remote_build_serve_front_door_hand_off(hand_off: hand_off, path: path, wait: wait)
   }
   let cleanup = Filesystem.ReleaseProcessStage(directory: root as FilePath)
   remote_build_front_door_settle_stage(answer: answer, root: root, removed: cleanup.success)
@@ -269,18 +270,57 @@ fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_ro
   }
 }
 
-fn remote_build_serve_front_door_hand_off(hand_off: RemoteBuildHandOff, path: String) -> CliWireResponse {
-  let child = gunbc.WitnessBin.RunFromFile(
-    workdir: hand_off.workdir as FilePath,
-    bin_path: hand_off.program as FilePath,
-    args: remote_build_staged_hand_off_arguments(hand_off: hand_off, path: path),
-    input_file: path as FilePath,
-    expect: OutcomeIsData,
-  )
-  match child.outcome {
+type RemoteBuildDoorChildWait
+  = DoorWaitsQuietly
+  | DoorWaitsHeartbeating { heartbeat: ShellParentHeartbeat }
+
+fn remote_build_door_child_wait(envelope: RemoteBuildRequestEnvelope) -> RemoteBuildDoorChildWait {
+  match envelope {
+    RemoteBuildRawEnvelope { request: _, byte_count: _, heartbeat } =>
+      if heartbeat { DoorWaitsHeartbeating { heartbeat: remote_build_door_heartbeat() } } else { DoorWaitsQuietly }
+    RemoteBuildEnvelopeRefused => DoorWaitsQuietly
+  }
+}
+
+fn remote_build_serve_front_door_hand_off(hand_off: RemoteBuildHandOff, path: String, wait: RemoteBuildDoorChildWait = DoorWaitsQuietly) -> CliWireResponse {
+  match wait {
+    DoorWaitsHeartbeating { heartbeat } => {
+      let child = gunbc.WitnessBin.RunFromFileHeartbeating(
+        workdir: hand_off.workdir as FilePath,
+        bin_path: hand_off.program as FilePath,
+        args: remote_build_staged_hand_off_arguments(hand_off: hand_off, path: path),
+        input_file: path as FilePath,
+        heartbeat: heartbeat,
+        expect: OutcomeIsData,
+      )
+      remote_build_serving_child_settled(outcome: child.outcome, code: child.exit_code, stdout: child.stdout, stderr: child.stderr)
+    }
+    DoorWaitsQuietly => {
+      let child = gunbc.WitnessBin.RunFromFile(
+        workdir: hand_off.workdir as FilePath,
+        bin_path: hand_off.program as FilePath,
+        args: remote_build_staged_hand_off_arguments(hand_off: hand_off, path: path),
+        input_file: path as FilePath,
+        expect: OutcomeIsData,
+      )
+      remote_build_serving_child_settled(outcome: child.outcome, code: child.exit_code, stdout: child.stdout, stderr: child.stderr)
+    }
+  }
+}
+
+fn remote_build_door_heartbeat() -> ShellParentHeartbeat {
+  ShellParentHeartbeat {
+    interval: remote_build_door_liveness.interval,
+    acknowledgement: remote_build_liveness_acknowledgement_line(),
+    beat: remote_build_liveness_beat_line(),
+  }
+}
+
+fn remote_build_serving_child_settled(outcome: ShellOutcome, code: Int, stdout: String, stderr: String) -> CliWireResponse {
+  match outcome {
     ShellSpawnRefused { program, cause } => remote_build_serve_answer(ending: ServeHostCannotServe,
       text: join(["remote-build: could not start ", program as String, ": ", cause as String], ""))
-    ShellExited => remote_build_serving_child_answer(code: child.exit_code, stdout: child.stdout, stderr: child.stderr)
+    ShellExited => remote_build_serving_child_answer(code: code, stdout: stdout, stderr: stderr)
   }
 }
 
