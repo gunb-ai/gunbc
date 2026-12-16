@@ -75,7 +75,7 @@ import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_
 import gunbc.resolved_program_store_root { resolved_program_store_root }
 import extdeps.tools.util_linux_setpriv { setpriv_reuid_regid_argv }
 import std.measure { second_count }
-import std.nat { nat_to_decimal_string }
+import std.nat { Nat, nat_to_decimal_string }
 
 fn restricted_compile_start_privileged_effect() -> PrivilegedEffect {
   PrivilegedEffect {
@@ -291,22 +291,45 @@ fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBu
   if !remote_build_host_is_restricted_compile_intended(host: host) {
     RestrictedCompileSetupUnplannable { reason: concat("the host is not intended for the restricted compile route: ", host as String) }
   } else {
-    let account = remote_build_serving_account(host: host)
-    let instance = remote_build_serving_instance(host: host)
-    let slice_memory_max = user_work_slice_memory_max_for_host(host: host)
-    restricted_compile_setup_plan_of(
-      account: account,
-      instance: instance,
-      ledger: host_capacity_home_directories_admitted(host: host),
-      keys: serving_forced_command_line(host: host, times: times),
-      slice: user_work_slice_unit_file_for_host_ceiling(memory_max: slice_memory_max),
-      slice_memory_max: slice_memory_max,
-      bundle: bundle,
-      units: units,
-      resolved_program_runs: restricted_compile_resolved_program_runs(host: host, instance: instance, times: times),
-      serve_binary_build: restricted_compile_serve_binary_build_for(account: account.user, instance: instance, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int),
-    )
+    restricted_compile_setup_plan_at(host: host, bundle: bundle, limits: limits, units: units, times: times, keys: serving_forced_command_line(host: host, times: times))
   }
+}
+
+fn restricted_compile_former_setup_plan(host: HostIdentity, slots: Nat) -> RestrictedCompileSetupPlan {
+  match restricted_compile_standing_for_host(host: host) {
+    RestrictedCompileUnapproved { reason } => RestrictedCompileSetupUnplannable { reason: concat("the route is not approved for the host's architecture: ", reason) }
+    RestrictedCompileApproved { bundle, limits } =>
+      match restricted_compile_times_for_host(host: host) {
+        RestrictedCompileTimesRefused { reason } => RestrictedCompileSetupUnplannable { reason: concat("the time rule does not derive the limits: ", reason) }
+        RestrictedCompileTimesDerived { times } => restricted_compile_former_setup_plan_at(host: host, bundle: bundle, limits: limits, times: times, slots: slots)
+        RestrictedCompileTimesMeasuring { times, host: _, architecture: _, read_obligation: _ } => restricted_compile_former_setup_plan_at(host: host, bundle: bundle, limits: limits, times: times, slots: slots)
+      }
+  }
+}
+
+fn restricted_compile_former_setup_plan_at(host: HostIdentity, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, times: RemoteBuildRenderedTimes, slots: Nat) -> RestrictedCompileSetupPlan {
+  match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: slots) {
+    RestrictedCompileUnitsRefused { reason } => RestrictedCompileSetupUnplannable { reason: concat("the units do not render: ", reason) }
+    RestrictedCompileUnitsRendered { units } => restricted_compile_setup_plan_at(host: host, bundle: bundle, limits: limits, units: units, times: times, keys: serving_forced_command_line_rendered(host: host, times: times))
+  }
+}
+
+fn restricted_compile_setup_plan_at(host: HostIdentity, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, units: List<RestrictedCompileUnitText>, times: RemoteBuildRenderedTimes, keys: String?) -> RestrictedCompileSetupPlan {
+  let account = remote_build_serving_account(host: host)
+  let instance = remote_build_serving_instance(host: host)
+  let slice_memory_max = user_work_slice_memory_max_for_host(host: host)
+  restricted_compile_setup_plan_of(
+    account: account,
+    instance: instance,
+    ledger: host_capacity_home_directories_admitted(host: host),
+    keys: keys,
+    slice: user_work_slice_unit_file_for_host_ceiling(memory_max: slice_memory_max),
+    slice_memory_max: slice_memory_max,
+    bundle: bundle,
+    units: units,
+    resolved_program_runs: restricted_compile_resolved_program_runs(host: host, instance: instance, times: times),
+    serve_binary_build: restricted_compile_serve_binary_build_for(account: account.user, instance: instance, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int),
+  )
 }
 
 fn restricted_compile_serve_binary_build_for(account: PosixUser, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
@@ -445,7 +468,7 @@ fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> Strin
     SetupBundleInstalled { manifest } => join(["approved bundle present: ", manifest, " readable (root installs the bundle and checks every file against it first)"], "")
     SetupFile { path, owner, mode, content: _ } => join(["file ", path, " owned by ", owner.user as String, ":", owner.group as String, " mode ", file_mode_octal(mode: mode)], "")
     SetupServeBinaryBuild { account, bundle, workdir, command, built } => join(["serve binary built as ", account as String, " in ", workdir, " with the approved bundle ", bundle as String, " into ", built, ": ", join(command, " ")], "")
-    SetupServeBinary { install_path, owner, mode, repo_root, source } => join(["serve binary ", install_path, " owned by ", owner.user as String, " mode ", file_mode_octal(mode: mode), ", copied from ", rcs_serve_binary_source_text(source: source), ", and its identity file ", install_path, ".identity naming its sha256 and the revision ", repo_root, " is checked out at"], "")
+    SetupServeBinary { install_path, owner, mode, repo_root, source } => join(["serve binary ", install_path, " owned by ", owner.user as String, " mode ", file_mode_octal(mode: mode), ", copied from ", rcs_serve_binary_source_text(source: source), ", and its identity file ", restricted_compile_serve_identity_path(install_path: install_path), " naming its sha256 and the revision ", repo_root, " is checked out at"], "")
     SetupApprovedFile { path, copy, mode } => join(["approved copy ", path, " mode ", file_mode_octal(mode: mode), ": ", rcs_approved_copy_text(c: copy)], "")
     SetupSystemReload => "systemctl daemon-reload (no unit is enabled or started)"
     SetupLinger { account } => join(["linger for ", account as String, " (its user manager runs without a login)"], "")
@@ -592,6 +615,10 @@ fn rcs_file(stage: String, path: String, owner: PosixOwnerNames, mode: FileMode,
   }
 }
 
+fn restricted_compile_serve_identity_path(install_path: String) -> String {
+  concat(install_path, ".identity")
+}
+
 fn rcs_sha256(path: String) -> String? {
   match rcs_run(argv: ["sha256sum", "--", path]) {
     ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
@@ -615,7 +642,7 @@ fn rcs_serve_binary(stage: String, source: String, install_path: String, owner: 
                 match rcs_run(argv: concat(["/usr/bin/git", "-c", concat("safe.directory=", repo_root)], git_rev_parse_head_args(repository_dir: repo_root))) {
                   ComputeExecFailed { exit_code, stdout: _, stderr } => SetupStepFailed { detail: join(["the service checkout's revision could not be read (exit ", to_string(value: exit_code), "): ", trim(s: stderr)], "") }
                   ComputeExecOk { stdout: revision, stderr: _ } =>
-                    match rcs_file(stage: stage, path: concat(install_path, ".identity"), owner: owner, mode: mode, content: serve_identity_document(revision: trim(s: revision), sha256: got)) {
+                    match rcs_file(stage: stage, path: restricted_compile_serve_identity_path(install_path: install_path), owner: owner, mode: mode, content: serve_identity_document(revision: trim(s: revision), sha256: got)) {
                       SetupStepFailed { detail } => SetupStepFailed { detail: concat("identity file: ", detail) }
                       SetupStepHeld { detail: _ } => SetupStepHeld { detail: join(["installed sha256 ", got, " at revision ", trim(s: revision)], "") }
                     }
@@ -1030,10 +1057,14 @@ fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTim
 fn serving_forced_command_line(host: HostIdentity, times: RemoteBuildRenderedTimes) -> String? {
   match remote_build_host_is_serving_candidate(host: host) {
     false => Absent
-    true => match remote_build_render_entry(candidate: RemoteBuildCandidate { host: host, instance: remote_build_serving_instance(host: host) }, times: times) {
-      RemoteBuildEntryRendered { entries } => Present { value: join(map(entries, e => authorized_key_entry_line(e: e)), "\n") }
-      _ => Absent
-    }
+    true => serving_forced_command_line_rendered(host: host, times: times)
+  }
+}
+
+fn serving_forced_command_line_rendered(host: HostIdentity, times: RemoteBuildRenderedTimes) -> String? {
+  match remote_build_render_entry(candidate: RemoteBuildCandidate { host: host, instance: remote_build_serving_instance(host: host) }, times: times) {
+    RemoteBuildEntryRendered { entries } => Present { value: join(map(entries, e => authorized_key_entry_line(e: e)), "\n") }
+    _ => Absent
   }
 }
 

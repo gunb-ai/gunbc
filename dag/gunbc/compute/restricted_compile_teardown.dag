@@ -1,0 +1,655 @@
+module gunbc.compute.restricted_compile_teardown
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.nat { Nat }
+import std.optional { Optional, Present, Absent }
+import std.algebra { trim, string_contains }
+import std.process { ExitSuccess, ExitFailure }
+import std.human_intervention { DeviceOnce }
+import std.decl_ref { DeclarationRef }
+import product.host_identity { HostIdentity }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.exec.command { argv_words }
+import extdeps.posix.getent { getent_passwd_command, getent_group_command, getent_key_not_found_exit }
+import extdeps.shadow.account_deletion { userdel_remove_account_argv, userdel_user_not_found_exit, groupdel_remove_group_argv, groupdel_group_not_found_exit }
+import extdeps.tools.gnu_coreutils { coreutils_rm_force_argv, rm_recursive_force_one_file_system_command }
+import extdeps.systemd { LoadState, ActiveState, FragmentPathProperty, parse_systemd_unit_load_state, UnitLoaded, UnitLoadNotFound, UnitLoadBadSetting, UnitLoadError, UnitLoadMasked, parse_systemd_unit_active_state, Active, Inactive, Activating, Deactivating, Reloading, Failed }
+import extdeps.systemd.systemctl { systemctl_show_properties_command, systemctl_show_property_value, systemctl_daemon_reload_argv, systemctl_stop_argv, systemd_user_manager_unit }
+import extdeps.systemd.loginctl { loginctl_disable_linger_argv, loginctl_linger_file }
+import gunbc.auth.authorization_pattern_selection {
+  PrivilegedEffect, ApiSurface, WorkloadIdentityUnbindable, MintsNoCredential, IrreversibleEffect, NoBillingConsequence, NoWitnessDischarge,
+  AuthorizationPatternSelection, select_authorization_pattern,
+}
+import gunbc.design_ruling { butch_is_sessions_only_and_leaves_the_remote_build_roster_operator_ruled_2026_12_16 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14 }
+import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
+import gunbc.owned_directory { owned_directory_path }
+import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed }
+import gunbc.compute.restricted_compile_units { restricted_compile_socket_unit_name, restricted_compile_socket_path }
+import gunbc.compute.restricted_compile_setup {
+  RestrictedCompileSetupStep, SetupGroup, SetupAccount, SetupMembership, SetupDirectory, SetupBundleInstalled, SetupFile,
+  SetupServeBinaryBuild, SetupServeBinary, SetupApprovedFile, SetupSystemReload, SetupLinger, SetupUserManager, SetupResolvedPrograms,
+  RestrictedCompileSetupPlan, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable,
+  RestrictedCompileFinding, restricted_compile_findings_text, restricted_compile_mode_refused, restricted_compile_host_admitted,
+  restricted_compile_unit_install_directory, restricted_compile_serve_identity_path, restricted_compile_former_setup_plan, restricted_compile_reload_subject,
+  rcs_run, rcs_field,
+}
+
+type RestrictedCompileFormerHost {
+  host: HostIdentity
+  ruling: DeclarationRef
+  set_up_at_slots: Nat
+  slots_evidence: NonEmptyStr
+}
+
+data restricted_compile_former_hosts: List<RestrictedCompileFormerHost> = [
+  RestrictedCompileFormerHost {
+    host: operator_host_srv14,
+    ruling: butch_is_sessions_only_and_leaves_the_remote_build_roster_operator_ruled_2026_12_16.reference,
+    set_up_at_slots: 8,
+    slots_evidence: "read on butch 2026-12-16 before the teardown: gunbc-compile.socket loaded and listening with MaxConnections=8, the slot count its 192 GiB ruled pool derived before the roster removal retired that pool" as NonEmptyStr,
+  },
+]
+
+type RestrictedCompileTeardownAdmission
+  = TeardownAdmitted { former: RestrictedCompileFormerHost }
+  | TeardownRefusedStillRostered { host: HostIdentity }
+  | TeardownRefusedNeverSetUp { host: HostIdentity }
+  | TeardownRefusedAmbiguous { host: HostIdentity }
+
+fn restricted_compile_teardown_admission_in(former: List<RestrictedCompileFormerHost>, rostered: Bool, host: HostIdentity) -> RestrictedCompileTeardownAdmission {
+  let rows = former |> filter(r => (r.host as String) == (host as String))
+  if rostered {
+    TeardownRefusedStillRostered { host: host }
+  } else if count(rows) > 1 {
+    TeardownRefusedAmbiguous { host: host }
+  } else {
+    match rows |> first {
+      Absent => TeardownRefusedNeverSetUp { host: host }
+      Present { value: r } => TeardownAdmitted { former: r }
+    }
+  }
+}
+
+fn restricted_compile_teardown_admission(host: HostIdentity) -> RestrictedCompileTeardownAdmission {
+  restricted_compile_teardown_admission_in(former: restricted_compile_former_hosts, rostered: restricted_compile_host_admitted(host: host as String), host: host)
+}
+
+fn restricted_compile_teardown_admission_refusal(a: RestrictedCompileTeardownAdmission) -> String? {
+  match a {
+    TeardownAdmitted { former: _ } => none
+    TeardownRefusedStillRostered { host } => Present { value: join(["restricted-compile teardown: refused, ", host as String, " is still a restricted compile host or intended host (gunbc.compute.remote_build_hosts); a teardown never runs against a host the roster names"], "") }
+    TeardownRefusedNeverSetUp { host } => Present { value: join(["restricted-compile teardown: refused, ", host as String, " names no former restricted compile host row (gunbc.compute.restricted_compile_teardown restricted_compile_former_hosts), so nothing records that it was set up"], "") }
+    TeardownRefusedAmbiguous { host } => Present { value: join(["restricted-compile teardown: refused, more than one former restricted compile host row names ", host as String], "") }
+  }
+}
+
+type RestrictedCompileTeardownArtifact
+  = TeardownUnit { name: NonEmptyStr, path: String }
+  | TeardownFile { path: String }
+  | TeardownDirectory { path: String }
+  | TeardownSystemReload
+  | TeardownLinger { account: NonEmptyStr }
+  | TeardownUserManager { uid: Int }
+  | TeardownAccount { name: NonEmptyStr, uid: Int, home: String }
+  | TeardownMembership { group: NonEmptyStr, member: NonEmptyStr }
+  | TeardownGroup { name: NonEmptyStr, gid: Int }
+
+fn rct_unit_prefix() -> String {
+  concat(restricted_compile_unit_install_directory, "/")
+}
+
+fn rct_file_artifact(path: String) -> RestrictedCompileTeardownArtifact {
+  if starts_with(s: path, prefix: rct_unit_prefix()) {
+    TeardownUnit { name: substring(s: path, start: string_length(s: rct_unit_prefix()), end: string_length(s: path)) as NonEmptyStr, path: path }
+  } else {
+    TeardownFile { path: path }
+  }
+}
+
+fn restricted_compile_teardown_artifacts_of(step: RestrictedCompileSetupStep) -> List<RestrictedCompileTeardownArtifact> {
+  match step {
+    SetupGroup { name, gid } => [TeardownGroup { name: name, gid: gid }]
+    SetupAccount { user, shell: _, home } => [TeardownAccount { name: user.name, uid: user.uid, home: home }]
+    SetupMembership { group, member } => [TeardownMembership { group: group, member: member }]
+    SetupDirectory { target } => [TeardownDirectory { path: owned_directory_path(t: target) as String }]
+    SetupBundleInstalled { manifest } => [TeardownFile { path: manifest }]
+    SetupFile { path, owner: _, mode: _, content: _ } => [rct_file_artifact(path: path)]
+    SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built } => [TeardownFile { path: built }]
+    SetupServeBinary { install_path, owner: _, mode: _, repo_root: _, source: _ } => [TeardownFile { path: install_path }, TeardownFile { path: restricted_compile_serve_identity_path(install_path: install_path) }]
+    SetupApprovedFile { path, copy: _, mode: _ } => [TeardownFile { path: path }]
+    SetupSystemReload => [TeardownSystemReload]
+    SetupLinger { account } => [TeardownLinger { account: account }]
+    SetupUserManager { uid, slice_memory_max: _ } => [TeardownUserManager { uid: uid }]
+    SetupResolvedPrograms { account: _, home: _, workdir: _, store, runs: _ } => [TeardownDirectory { path: store }]
+  }
+}
+
+fn restricted_compile_teardown_inventory(steps: List<RestrictedCompileSetupStep>) -> List<RestrictedCompileTeardownArtifact> {
+  fold(flat_map(steps, st => restricted_compile_teardown_artifacts_of(step: st)), init: [], f: (acc, a) => if any(acc, x => x == a) { acc } else { append(acc, items: [a]) })
+}
+
+type RestrictedCompileTeardownLeg
+  = LegStopUnit { unit: NonEmptyStr }
+  | LegStopUnitInstances { pattern: NonEmptyStr }
+  | LegRemoveFile { path: String }
+  | LegRemoveTree { path: String }
+  | LegReload
+  | LegDisableLinger { account: NonEmptyStr }
+  | LegStopUserManager { uid: Int }
+  | LegRemoveAccount { name: NonEmptyStr, uid: Int, home: String }
+  | LegRemoveGroup { name: NonEmptyStr, gid: Int }
+
+fn rct_template_instances(name: NonEmptyStr) -> NonEmptyStr? {
+  let parts = split(s: name as String, delimiter: "@.")
+  if count(parts) == 2 {
+    match parts |> first {
+      Absent => none
+      Present { value: prefix } => match parts |> skip(n: 1) |> first {
+        Absent => none
+        Present { value: suffix } => Present { value: join([prefix, "@*.", suffix], "") as NonEmptyStr }
+      }
+    }
+  } else {
+    none
+  }
+}
+
+fn rct_unit_stop_leg(name: NonEmptyStr) -> RestrictedCompileTeardownLeg {
+  match rct_template_instances(name: name) {
+    Present { value: pattern } => LegStopUnitInstances { pattern: pattern }
+    Absent => LegStopUnit { unit: name }
+  }
+}
+
+fn rct_units(a: List<RestrictedCompileTeardownArtifact>) -> List<RestrictedCompileTeardownLeg> {
+  flat_map(a, x => match x { TeardownUnit { name, path: _ } => [rct_unit_stop_leg(name: name)]  _ => [] })
+}
+
+fn rct_unit_files(a: List<RestrictedCompileTeardownArtifact>) -> List<RestrictedCompileTeardownLeg> {
+  flat_map(a, x => match x { TeardownUnit { name: _, path } => [LegRemoveFile { path: path }]  _ => [] })
+}
+
+fn rct_reloads(a: List<RestrictedCompileTeardownArtifact>) -> List<RestrictedCompileTeardownLeg> {
+  flat_map(a, x => match x { TeardownSystemReload => [LegReload]  _ => [] })
+}
+
+fn rct_sessions(a: List<RestrictedCompileTeardownArtifact>) -> List<RestrictedCompileTeardownLeg> {
+  concat(
+    flat_map(a, x => match x { TeardownLinger { account } => [LegDisableLinger { account: account }]  _ => [] }),
+    flat_map(a, x => match x { TeardownUserManager { uid } => [LegStopUserManager { uid: uid }]  _ => [] }),
+  )
+}
+
+fn rct_files(a: List<RestrictedCompileTeardownArtifact>) -> List<RestrictedCompileTeardownLeg> {
+  flat_map(reverse(a), x => match x { TeardownFile { path } => [LegRemoveFile { path: path }]  _ => [] })
+}
+
+fn rct_directories(a: List<RestrictedCompileTeardownArtifact>) -> List<RestrictedCompileTeardownLeg> {
+  flat_map(reverse(a), x => match x { TeardownDirectory { path } => [LegRemoveTree { path: path }]  _ => [] })
+}
+
+fn rct_accounts(a: List<RestrictedCompileTeardownArtifact>) -> List<RestrictedCompileTeardownLeg> {
+  flat_map(a, x => match x { TeardownAccount { name, uid, home } => [LegRemoveAccount { name: name, uid: uid, home: home }]  _ => [] })
+}
+
+fn rct_groups(a: List<RestrictedCompileTeardownArtifact>) -> List<RestrictedCompileTeardownLeg> {
+  flat_map(reverse(a), x => match x { TeardownGroup { name, gid } => [LegRemoveGroup { name: name, gid: gid }]  _ => [] })
+}
+
+fn restricted_compile_teardown_legs(inventory: List<RestrictedCompileTeardownArtifact>) -> List<RestrictedCompileTeardownLeg> {
+  concat(concat(concat(rct_units(a: inventory), rct_unit_files(a: inventory)), concat(rct_reloads(a: inventory), rct_sessions(a: inventory))),
+    concat(concat(rct_files(a: inventory), rct_directories(a: inventory)), concat(rct_accounts(a: inventory), rct_groups(a: inventory))))
+}
+
+fn restricted_compile_teardown_leg_argv(leg: RestrictedCompileTeardownLeg) -> List<String> {
+  match leg {
+    LegStopUnit { unit } => systemctl_stop_argv(unit: unit)
+    LegStopUnitInstances { pattern } => systemctl_stop_argv(unit: pattern)
+    LegRemoveFile { path } => coreutils_rm_force_argv(paths: [path])
+    LegRemoveTree { path } => argv_words(command: rm_recursive_force_one_file_system_command(path: path))
+    LegReload => systemctl_daemon_reload_argv()
+    LegDisableLinger { account } => loginctl_disable_linger_argv(subject: account)
+    LegStopUserManager { uid } => systemctl_stop_argv(unit: systemd_user_manager_unit(uid: uid))
+    LegRemoveAccount { name, uid: _, home: _ } => userdel_remove_account_argv(account: name)
+    LegRemoveGroup { name, gid: _ } => groupdel_remove_group_argv(group: name)
+  }
+}
+
+fn restricted_compile_teardown_leg_line(leg: RestrictedCompileTeardownLeg) -> String {
+  match leg {
+    LegStopUnit { unit } => join(["stop ", unit as String, " when systemd loads it: ", join(restricted_compile_teardown_leg_argv(leg: leg), " ")], "")
+    LegStopUnitInstances { pattern } => join(["stop every running instance ", pattern as String, " (no match stops nothing): ", join(restricted_compile_teardown_leg_argv(leg: leg), " ")], "")
+    LegRemoveFile { path } => join(["remove file ", path, ": ", join(restricted_compile_teardown_leg_argv(leg: leg), " ")], "")
+    LegRemoveTree { path } => join(["remove directory tree ", path, " (one file system): ", join(restricted_compile_teardown_leg_argv(leg: leg), " ")], "")
+    LegReload => join(["reload the system manager so it forgets the removed units: ", join(restricted_compile_teardown_leg_argv(leg: leg), " ")], "")
+    LegDisableLinger { account } => join(["disable linger for ", account as String, " when ", loginctl_linger_file(subject: account), " exists: ", join(restricted_compile_teardown_leg_argv(leg: leg), " ")], "")
+    LegStopUserManager { uid } => join(["stop the user manager of uid ", to_string(value: uid), ": ", join(restricted_compile_teardown_leg_argv(leg: leg), " ")], "")
+    LegRemoveAccount { name, uid, home } => join(["remove account ", name as String, " (uid ", to_string(value: uid), ", another uid refuses) and its home ", home, ": ", join(argv_words(command: rm_recursive_force_one_file_system_command(path: home)), " "), " then ", join(restricted_compile_teardown_leg_argv(leg: leg), " ")], "")
+    LegRemoveGroup { name, gid } => join(["remove group ", name as String, " (gid ", to_string(value: gid), ", another gid refuses) only when no member remains: ", join(restricted_compile_teardown_leg_argv(leg: leg), " ")], "")
+  }
+}
+
+type RestrictedCompileTeardownLegOutcome
+  = TeardownLegHeld { detail: String }
+  | TeardownLegFailed { detail: String }
+
+fn rct_exec_detail(e: ComputeExec) -> String {
+  match e {
+    ComputeExecOk { stdout: _, stderr: _ } => "exited 0"
+    ComputeExecFailed { exit_code, stdout: _, stderr } => join(["exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "")
+  }
+}
+
+fn rct_ran(leg: RestrictedCompileTeardownLeg, held: String) -> RestrictedCompileTeardownLegOutcome {
+  let e = rcs_run(argv: restricted_compile_teardown_leg_argv(leg: leg))
+  match e {
+    ComputeExecOk { stdout: _, stderr: _ } => TeardownLegHeld { detail: held }
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => TeardownLegFailed { detail: rct_exec_detail(e: e) }
+  }
+}
+
+type RestrictedCompilePathReading
+  = PathReadPresent
+  | PathReadAbsent
+  | PathReadUnreadable { detail: String }
+
+fn restricted_compile_path_reading_of(listed: Bool, error_kind: String) -> RestrictedCompilePathReading {
+  if listed { PathReadPresent }
+  else if error_kind == "not_a_directory" { PathReadPresent }
+  else if error_kind == "not_found" { PathReadAbsent }
+  else { PathReadUnreadable { detail: concat("listing the path failed with ", error_kind) } }
+}
+
+fn rct_path(path: String) -> RestrictedCompilePathReading {
+  let l = Filesystem.List(path: path)
+  restricted_compile_path_reading_of(listed: l.success, error_kind: l.error_kind)
+}
+
+type RestrictedCompileUnitReading
+  = UnitReadLoaded { active: String, fragment: String }
+  | UnitReadNotFound
+  | UnitReadUnreadable { detail: String }
+
+fn rct_loaded_reading(active_state: String?, fragment_path: String?) -> RestrictedCompileUnitReading {
+  match active_state {
+    Absent => UnitReadUnreadable { detail: "the unit is loaded but its ActiveState could not be read" }
+    Present { value: active } => match fragment_path {
+      Absent => UnitReadUnreadable { detail: "the unit is loaded but its FragmentPath could not be read" }
+      Present { value: fragment } => UnitReadLoaded { active: trim(s: active), fragment: trim(s: fragment) }
+    }
+  }
+}
+
+fn restricted_compile_unit_reading_of(load_state: String?, active_state: String?, fragment_path: String?) -> RestrictedCompileUnitReading {
+  match load_state {
+    Absent => UnitReadUnreadable { detail: "LoadState could not be read" }
+    Present { value: raw } =>
+      match parse_systemd_unit_load_state(raw: trim(s: raw)) {
+        Absent => UnitReadUnreadable { detail: concat("LoadState is not a state this model reads: ", raw) }
+        Present { value: s } => match s {
+          UnitLoadNotFound => UnitReadNotFound
+          UnitLoaded => rct_loaded_reading(active_state: active_state, fragment_path: fragment_path)
+          UnitLoadBadSetting => rct_loaded_reading(active_state: active_state, fragment_path: fragment_path)
+          UnitLoadError => UnitReadUnreadable { detail: "LoadState is error" }
+          UnitLoadMasked => rct_loaded_reading(active_state: active_state, fragment_path: fragment_path)
+        }
+      }
+  }
+}
+
+fn rct_unit(unit: NonEmptyStr) -> RestrictedCompileUnitReading {
+  match rcs_run(argv: argv_words(command: systemctl_show_properties_command(unit: unit, properties: [LoadState, ActiveState, FragmentPathProperty]))) {
+    ComputeExecFailed { exit_code, stdout: _, stderr } => UnitReadUnreadable { detail: join(["systemctl show exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
+    ComputeExecOk { stdout, stderr: _ } => restricted_compile_unit_reading_of(
+      load_state: systemctl_show_property_value(text: stdout, key: "LoadState"),
+      active_state: systemctl_show_property_value(text: stdout, key: "ActiveState"),
+      fragment_path: systemctl_show_property_value(text: stdout, key: "FragmentPath"),
+    )
+  }
+}
+
+type RestrictedCompileEntryReading
+  = EntryReadPresent { line: String }
+  | EntryReadAbsent
+  | EntryReadUnreadable { detail: String }
+
+fn restricted_compile_entry_reading_of(e: ComputeExec) -> RestrictedCompileEntryReading {
+  match e {
+    ComputeExecOk { stdout, stderr: _ } => if trim(s: stdout) == "" { EntryReadUnreadable { detail: "getent exited 0 with no entry" } } else { EntryReadPresent { line: trim(s: stdout) } }
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      if exit_code == getent_key_not_found_exit { EntryReadAbsent } else { EntryReadUnreadable { detail: join(["getent exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") } }
+  }
+}
+
+fn rct_passwd(name: NonEmptyStr) -> RestrictedCompileEntryReading {
+  restricted_compile_entry_reading_of(e: rcs_run(argv: argv_words(command: getent_passwd_command(key: name))))
+}
+
+fn rct_group(name: NonEmptyStr) -> RestrictedCompileEntryReading {
+  restricted_compile_entry_reading_of(e: rcs_run(argv: argv_words(command: getent_group_command(key: name))))
+}
+
+fn restricted_compile_entry_members(line: String) -> List<String> {
+  split(s: rcs_field(line: line, i: 3), delimiter: ",") |> filter(m => m != "")
+}
+
+fn rct_stop_unit(leg: RestrictedCompileTeardownLeg, unit: NonEmptyStr) -> RestrictedCompileTeardownLegOutcome {
+  match rct_unit(unit: unit) {
+    UnitReadNotFound => TeardownLegHeld { detail: "systemd loads no such unit; nothing to stop" }
+    UnitReadUnreadable { detail } => TeardownLegFailed { detail: concat("the unit could not be read, so it is not stopped blind: ", detail) }
+    UnitReadLoaded { active: _, fragment: _ } => rct_ran(leg: leg, held: "stopped")
+  }
+}
+
+fn rct_disable_linger(leg: RestrictedCompileTeardownLeg, account: NonEmptyStr) -> RestrictedCompileTeardownLegOutcome {
+  match rct_path(path: loginctl_linger_file(subject: account)) {
+    PathReadAbsent => TeardownLegHeld { detail: "no linger file; nothing to disable" }
+    PathReadUnreadable { detail } => TeardownLegFailed { detail: concat("the linger file could not be read: ", detail) }
+    PathReadPresent => rct_ran(leg: leg, held: "linger disabled")
+  }
+}
+
+fn rct_remove_account(leg: RestrictedCompileTeardownLeg, name: NonEmptyStr, uid: Int, home: String) -> RestrictedCompileTeardownLegOutcome {
+  match rct_passwd(name: name) {
+    EntryReadUnreadable { detail } => TeardownLegFailed { detail: detail }
+    EntryReadAbsent =>
+      match rct_path(path: home) {
+        PathReadAbsent => TeardownLegHeld { detail: "no such account and no home; nothing to remove" }
+        PathReadPresent => TeardownLegFailed { detail: concat("the account is gone but its home remains; the route does not remove a home no account of its own owns: ", home) }
+        PathReadUnreadable { detail } => TeardownLegFailed { detail: concat("the home could not be read: ", detail) }
+      }
+    EntryReadPresent { line } =>
+      if rcs_field(line: line, i: 2) != to_string(value: uid) || rcs_field(line: line, i: 5) != home {
+        TeardownLegFailed { detail: concat("present with another uid or home, so it is not the account the setup created, and is not removed: ", line) }
+      } else {
+        let removed_home = rcs_run(argv: argv_words(command: rm_recursive_force_one_file_system_command(path: home)))
+        match removed_home {
+          ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => TeardownLegFailed { detail: concat("removing the home ", rct_exec_detail(e: removed_home)) }
+          ComputeExecOk { stdout: _, stderr: _ } => {
+            let e = rcs_run(argv: restricted_compile_teardown_leg_argv(leg: leg))
+            match e {
+              ComputeExecOk { stdout: _, stderr: _ } => TeardownLegHeld { detail: "home removed, account removed" }
+              ComputeExecFailed { exit_code, stdout: _, stderr: _ } =>
+                if exit_code == userdel_user_not_found_exit { TeardownLegFailed { detail: "userdel found no such account after getent named it" } }
+                else { TeardownLegFailed { detail: concat("userdel ", rct_exec_detail(e: e)) } }
+            }
+          }
+        }
+      }
+  }
+}
+
+type RestrictedCompileGroupDisposition
+  = GroupAlreadyAbsent
+  | GroupRemovable
+  | GroupKeptForMembers { members: List<String> }
+  | GroupNotOurs { line: String }
+  | GroupUnread { detail: String }
+
+fn restricted_compile_group_disposition(reading: RestrictedCompileEntryReading, gid: Int) -> RestrictedCompileGroupDisposition {
+  match reading {
+    EntryReadAbsent => GroupAlreadyAbsent
+    EntryReadUnreadable { detail } => GroupUnread { detail: detail }
+    EntryReadPresent { line } =>
+      if rcs_field(line: line, i: 2) != to_string(value: gid) { GroupNotOurs { line: line } }
+      else {
+        let members = restricted_compile_entry_members(line: line)
+        if count(members) == 0 { GroupRemovable } else { GroupKeptForMembers { members: members } }
+      }
+  }
+}
+
+fn rct_remove_group(leg: RestrictedCompileTeardownLeg, name: NonEmptyStr, gid: Int) -> RestrictedCompileTeardownLegOutcome {
+  match restricted_compile_group_disposition(reading: rct_group(name: name), gid: gid) {
+    GroupAlreadyAbsent => TeardownLegHeld { detail: "no such group (userdel removes a user's own group with the account)" }
+    GroupUnread { detail } => TeardownLegFailed { detail: detail }
+    GroupNotOurs { line } => TeardownLegFailed { detail: concat("present at another gid, so it is not the group the setup created, and is not removed: ", line) }
+    GroupKeptForMembers { members } => TeardownLegHeld { detail: concat("kept: members remain, and removing it would strip their membership: ", join(members, ",")) }
+    GroupRemovable => {
+      let e = rcs_run(argv: restricted_compile_teardown_leg_argv(leg: leg))
+      match e {
+        ComputeExecOk { stdout: _, stderr: _ } => TeardownLegHeld { detail: "removed" }
+        ComputeExecFailed { exit_code, stdout: _, stderr: _ } =>
+          if exit_code == groupdel_group_not_found_exit { TeardownLegFailed { detail: "groupdel found no such group after getent named it" } }
+          else { TeardownLegFailed { detail: concat("groupdel ", rct_exec_detail(e: e)) } }
+      }
+    }
+  }
+}
+
+fn restricted_compile_teardown_apply_leg(leg: RestrictedCompileTeardownLeg) -> RestrictedCompileTeardownLegOutcome {
+  match leg {
+    LegStopUnit { unit } => rct_stop_unit(leg: leg, unit: unit)
+    LegStopUnitInstances { pattern: _ } => rct_ran(leg: leg, held: "every matching instance stopped")
+    LegRemoveFile { path: _ } => rct_ran(leg: leg, held: "removed or already absent")
+    LegRemoveTree { path: _ } => rct_ran(leg: leg, held: "removed or already absent")
+    LegReload => rct_ran(leg: leg, held: "reloaded")
+    LegDisableLinger { account } => rct_disable_linger(leg: leg, account: account)
+    LegStopUserManager { uid: _ } => rct_ran(leg: leg, held: "stopped")
+    LegRemoveAccount { name, uid, home } => rct_remove_account(leg: leg, name: name, uid: uid, home: home)
+    LegRemoveGroup { name, gid } => rct_remove_group(leg: leg, name: name, gid: gid)
+  }
+}
+
+type RestrictedCompileTeardownFold {
+  lines: List<String>
+  failed: Bool
+}
+
+fn restricted_compile_teardown_apply_legs(legs: List<RestrictedCompileTeardownLeg>) -> RestrictedCompileTeardownFold {
+  fold(legs, init: RestrictedCompileTeardownFold { lines: [], failed: false }, f: (acc, leg) =>
+    if acc.failed {
+      RestrictedCompileTeardownFold { lines: append(acc.lines, items: [concat("skip ", restricted_compile_teardown_leg_line(leg: leg))]), failed: true }
+    } else {
+      match restricted_compile_teardown_apply_leg(leg: leg) {
+        TeardownLegHeld { detail } => RestrictedCompileTeardownFold { lines: append(acc.lines, items: [join(["ok   ", restricted_compile_teardown_leg_line(leg: leg), " -- ", detail], "")]), failed: false }
+        TeardownLegFailed { detail } => RestrictedCompileTeardownFold { lines: append(acc.lines, items: [join(["FAIL ", restricted_compile_teardown_leg_line(leg: leg), " -- ", detail], "")]), failed: true }
+      }
+    }
+  )
+}
+
+fn rct_finding(subject: String, holds: Bool, detail: String) -> RestrictedCompileFinding {
+  RestrictedCompileFinding { subject: subject, holds: holds, detail: detail }
+}
+
+fn restricted_compile_path_finding(subject: String, reading: RestrictedCompilePathReading) -> RestrictedCompileFinding {
+  match reading {
+    PathReadAbsent => rct_finding(subject: subject, holds: true, detail: "absent")
+    PathReadPresent => rct_finding(subject: subject, holds: false, detail: "still present")
+    PathReadUnreadable { detail } => rct_finding(subject: subject, holds: false, detail: concat("no observation: ", detail))
+  }
+}
+
+fn restricted_compile_unit_finding(unit: NonEmptyStr, reading: RestrictedCompileUnitReading) -> RestrictedCompileFinding {
+  let subject = concat(unit as String, " installed state")
+  match reading {
+    UnitReadNotFound => rct_finding(subject: subject, holds: true, detail: "not-found: the manager does not load it")
+    UnitReadLoaded { active, fragment } =>
+      if fragment == "" && active == "inactive" { rct_finding(subject: subject, holds: true, detail: "loaded only implicitly: no unit file backs it and it is inactive (systemd synthesizes any slice name)") }
+      else { rct_finding(subject: subject, holds: false, detail: join(["still loaded, FragmentPath=", fragment, " ActiveState=", active], "")) }
+    UnitReadUnreadable { detail } => rct_finding(subject: subject, holds: false, detail: concat("no observation: ", detail))
+  }
+}
+
+fn restricted_compile_user_manager_finding(uid: Int, reading: RestrictedCompileUnitReading) -> RestrictedCompileFinding {
+  let subject = concat(systemd_user_manager_unit(uid: uid) as String, " ActiveState")
+  match reading {
+    UnitReadNotFound => rct_finding(subject: subject, holds: true, detail: "not loaded")
+    UnitReadLoaded { active, fragment: _ } =>
+      match parse_systemd_unit_active_state(raw: active) {
+        Present { value: s } => match s {
+          Inactive => rct_finding(subject: subject, holds: true, detail: "inactive")
+          Failed => rct_finding(subject: subject, holds: true, detail: "failed, not running")
+          Active => rct_finding(subject: subject, holds: false, detail: "still active")
+          Activating => rct_finding(subject: subject, holds: false, detail: "activating")
+          Deactivating => rct_finding(subject: subject, holds: false, detail: "deactivating")
+          Reloading => rct_finding(subject: subject, holds: false, detail: "reloading")
+        }
+        Absent => rct_finding(subject: subject, holds: false, detail: concat("no observation: ActiveState is not a state this model reads: ", active))
+      }
+    UnitReadUnreadable { detail } => rct_finding(subject: subject, holds: false, detail: concat("no observation: ", detail))
+  }
+}
+
+fn restricted_compile_account_finding(name: NonEmptyStr, reading: RestrictedCompileEntryReading) -> RestrictedCompileFinding {
+  let subject = concat("account ", name as String)
+  match reading {
+    EntryReadAbsent => rct_finding(subject: subject, holds: true, detail: "getent passwd resolves no entry")
+    EntryReadPresent { line } => rct_finding(subject: subject, holds: false, detail: concat("getent passwd still resolves: ", line))
+    EntryReadUnreadable { detail } => rct_finding(subject: subject, holds: false, detail: concat("no observation: ", detail))
+  }
+}
+
+fn restricted_compile_membership_finding(group: NonEmptyStr, member: NonEmptyStr, reading: RestrictedCompileEntryReading) -> RestrictedCompileFinding {
+  let subject = join(["membership ", member as String, " in ", group as String], "")
+  match reading {
+    EntryReadAbsent => rct_finding(subject: subject, holds: true, detail: "the group is gone")
+    EntryReadPresent { line } =>
+      if any(restricted_compile_entry_members(line: line), m => m == (member as String)) { rct_finding(subject: subject, holds: false, detail: concat("still a member: ", line)) }
+      else { rct_finding(subject: subject, holds: true, detail: "not a member") }
+    EntryReadUnreadable { detail } => rct_finding(subject: subject, holds: false, detail: concat("no observation: ", detail))
+  }
+}
+
+fn restricted_compile_group_finding(name: NonEmptyStr, gid: Int, reading: RestrictedCompileEntryReading) -> RestrictedCompileFinding {
+  let subject = concat("group ", name as String)
+  match restricted_compile_group_disposition(reading: reading, gid: gid) {
+    GroupAlreadyAbsent => rct_finding(subject: subject, holds: true, detail: "getent group resolves no entry")
+    GroupKeptForMembers { members } => rct_finding(subject: subject, holds: true, detail: concat("kept by rule: other members remain: ", join(members, ",")))
+    GroupRemovable => rct_finding(subject: subject, holds: false, detail: "still present with no member")
+    GroupNotOurs { line } => rct_finding(subject: subject, holds: false, detail: concat("present at another gid, not the setup's group: ", line))
+    GroupUnread { detail } => rct_finding(subject: subject, holds: false, detail: concat("no observation: ", detail))
+  }
+}
+
+fn restricted_compile_socket_finding() -> RestrictedCompileFinding {
+  restricted_compile_path_finding(subject: concat("listening socket ", restricted_compile_socket_path as String), reading: rct_path(path: restricted_compile_socket_path as String))
+}
+
+fn restricted_compile_teardown_findings_of(artifact: RestrictedCompileTeardownArtifact) -> List<RestrictedCompileFinding> {
+  match artifact {
+    TeardownUnit { name, path } => concat(
+      [restricted_compile_unit_finding(unit: name, reading: rct_unit(unit: restricted_compile_reload_subject(name: name))), restricted_compile_path_finding(subject: concat("unit file ", path), reading: rct_path(path: path))],
+      if name == restricted_compile_socket_unit_name { [restricted_compile_socket_finding()] } else { [] },
+    )
+    TeardownFile { path } => [restricted_compile_path_finding(subject: concat("file ", path), reading: rct_path(path: path))]
+    TeardownDirectory { path } => [restricted_compile_path_finding(subject: concat("directory ", path), reading: rct_path(path: path))]
+    TeardownSystemReload => []
+    TeardownLinger { account } => [restricted_compile_path_finding(subject: concat("linger file ", loginctl_linger_file(subject: account)), reading: rct_path(path: loginctl_linger_file(subject: account)))]
+    TeardownUserManager { uid } => [restricted_compile_user_manager_finding(uid: uid, reading: rct_unit(unit: systemd_user_manager_unit(uid: uid)))]
+    TeardownAccount { name, uid: _, home } => [restricted_compile_account_finding(name: name, reading: rct_passwd(name: name)), restricted_compile_path_finding(subject: concat("home ", home), reading: rct_path(path: home))]
+    TeardownMembership { group, member } => [restricted_compile_membership_finding(group: group, member: member, reading: rct_group(name: group))]
+    TeardownGroup { name, gid } => [restricted_compile_group_finding(name: name, gid: gid, reading: rct_group(name: name))]
+  }
+}
+
+fn restricted_compile_teardown_readback(inventory: List<RestrictedCompileTeardownArtifact>) -> List<RestrictedCompileFinding> {
+  flat_map(inventory, a => restricted_compile_teardown_findings_of(artifact: a))
+}
+
+fn restricted_compile_teardown_readback_response(findings: List<RestrictedCompileFinding>, prefix: List<String>, legs_failed: Bool) -> CliWireResponse {
+  let text = concat(join(concat(prefix, concat(["readback:"], [restricted_compile_findings_text(findings: findings)])), "\n"), "\n")
+  if !legs_failed && all(findings, f => f.holds) {
+    CliWirePrintable { bytes: text, exit: ExitSuccess }
+  } else if legs_failed {
+    CliWirePrintable { bytes: text, exit: ExitFailure { code: 1, reason: "restricted-compile teardown apply: a leg did not hold" } }
+  } else {
+    CliWirePrintable { bytes: text, exit: ExitFailure { code: 1, reason: "restricted-compile teardown: a readback finding does not hold" } }
+  }
+}
+
+type RestrictedCompileTeardownMode
+  = TeardownPrint
+  | TeardownApply
+  | TeardownCheck
+  | TeardownModeUnknown { word: String }
+
+fn restricted_compile_teardown_mode_of(word: String) -> RestrictedCompileTeardownMode {
+  if word == "print" { TeardownPrint } else if word == "apply" { TeardownApply } else if word == "check" { TeardownCheck } else { TeardownModeUnknown { word: word } }
+}
+
+type RestrictedCompileTeardownPlan
+  = TeardownPlanned { inventory: List<RestrictedCompileTeardownArtifact>, legs: List<RestrictedCompileTeardownLeg> }
+  | TeardownUnplannable { reason: String }
+
+fn restricted_compile_teardown_plan_of(plan: RestrictedCompileSetupPlan) -> RestrictedCompileTeardownPlan {
+  match plan {
+    RestrictedCompileSetupUnplannable { reason } => TeardownUnplannable { reason: concat("the setup plan the teardown inverts is not derivable: ", reason) }
+    RestrictedCompileSetupPlanned { steps } => {
+      let inventory = restricted_compile_teardown_inventory(steps: steps)
+      TeardownPlanned { inventory: inventory, legs: restricted_compile_teardown_legs(inventory: inventory) }
+    }
+  }
+}
+
+fn restricted_compile_teardown_plan(host: HostIdentity) -> RestrictedCompileTeardownPlan {
+  match restricted_compile_teardown_admission_refusal(a: restricted_compile_teardown_admission(host: host)) {
+    Present { value: reason } => TeardownUnplannable { reason: reason }
+    Absent => match restricted_compile_teardown_admission(host: host) {
+      TeardownAdmitted { former } => restricted_compile_teardown_plan_of(plan: restricted_compile_former_setup_plan(host: former.host, slots: former.set_up_at_slots))
+      TeardownRefusedStillRostered { host: _ } => TeardownUnplannable { reason: "refused: still rostered" }
+      TeardownRefusedNeverSetUp { host: _ } => TeardownUnplannable { reason: "refused: never set up" }
+      TeardownRefusedAmbiguous { host: _ } => TeardownUnplannable { reason: "refused: named twice" }
+    }
+  }
+}
+
+fn restricted_compile_teardown_text(host: HostIdentity, former: RestrictedCompileFormerHost, legs: List<RestrictedCompileTeardownLeg>) -> String {
+  join(concat([
+    join(["restricted compile teardown for ", host as String, " -- NOTHING HERE HAS BEEN APPLIED; root applies it on the host with mode=apply and reads it back with mode=check"], ""),
+    join(["admitted by ", former.ruling.module_path as String, " ", former.ruling.decl_name as String, "; the legs invert the setup plan's own steps (gunbc.compute.restricted_compile_setup restricted_compile_setup_plan_of)"], ""),
+    "legs, in order (each stops the line on failure):",
+  ], map(legs, l => concat("  ", restricted_compile_teardown_leg_line(leg: l)))), "\n")
+}
+
+fn restricted_compile_teardown_cli(host: String, mode: String = "print") -> CliWireResponse {
+  let h = host as HostIdentity
+  let admission = restricted_compile_teardown_admission(host: h)
+  match restricted_compile_teardown_admission_refusal(a: admission) {
+    Present { value: reason } => restricted_compile_mode_refused(reason: reason)
+    Absent => match admission {
+      TeardownAdmitted { former } => restricted_compile_teardown_admitted(host: h, former: former, mode: restricted_compile_teardown_mode_of(word: mode))
+      TeardownRefusedStillRostered { host: _ } => restricted_compile_mode_refused(reason: "restricted-compile teardown: refused, the host is still rostered")
+      TeardownRefusedNeverSetUp { host: _ } => restricted_compile_mode_refused(reason: "restricted-compile teardown: refused, the host was never set up")
+      TeardownRefusedAmbiguous { host: _ } => restricted_compile_mode_refused(reason: "restricted-compile teardown: refused, the host is named twice")
+    }
+  }
+}
+
+fn restricted_compile_teardown_admitted(host: HostIdentity, former: RestrictedCompileFormerHost, mode: RestrictedCompileTeardownMode) -> CliWireResponse {
+  match mode {
+    TeardownModeUnknown { word } => restricted_compile_mode_refused(reason: concat("restricted-compile teardown: mode is print, apply or check, not: ", word))
+    _ => match restricted_compile_teardown_plan_of(plan: restricted_compile_former_setup_plan(host: former.host, slots: former.set_up_at_slots)) {
+      TeardownUnplannable { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile teardown: refused: ", reason))
+      TeardownPlanned { inventory, legs } =>
+        match mode {
+          TeardownPrint => CliWirePrintable { bytes: concat(restricted_compile_teardown_text(host: host, former: former, legs: legs), "\n"), exit: ExitSuccess }
+          TeardownCheck => restricted_compile_teardown_readback_response(findings: restricted_compile_teardown_readback(inventory: inventory), prefix: [], legs_failed: false)
+          TeardownApply => {
+            let applied = restricted_compile_teardown_apply_legs(legs: legs)
+            restricted_compile_teardown_readback_response(findings: restricted_compile_teardown_readback(inventory: inventory), prefix: applied.lines, legs_failed: applied.failed)
+          }
+          TeardownModeUnknown { word } => restricted_compile_mode_refused(reason: concat("restricted-compile teardown: mode is print, apply or check, not: ", word))
+        }
+    }
+  }
+}
+
+fn restricted_compile_teardown_privileged_effect() -> PrivilegedEffect {
+  PrivilegedEffect {
+    subject: "on a former restricted compile host the remote-build roster no longer names, as root on the host: stop the compile socket, its running instances and its build slice, remove the setup's unit files and reload, disable the compile account's linger and stop its user manager, remove every file and directory the setup installed, the account with its home, and each group the setup created that no member still holds, then read every one of them back absent" as NonEmptyStr,
+    frequency: DeviceOnce,
+    reversibility: IrreversibleEffect { what_is_lost: "the compile account's private result store, consumption records, request scratch, resolved programs and checkout; a later setup re-creates the structure, not their contents" as NonEmptyStr },
+    surface: ApiSurface,
+    workload_identity: WorkloadIdentityUnbindable { cause: "a root effect on one fleet host: no cloud workload identity names it; the identity that reaches it is the administrator principal over SSH" as NonEmptyStr },
+    minted_reach: MintsNoCredential,
+    billing: NoBillingConsequence,
+    witness_discharge: NoWitnessDischarge,
+  }
+}
+
+fn restricted_compile_teardown_authorization() -> AuthorizationPatternSelection {
+  select_authorization_pattern(e: restricted_compile_teardown_privileged_effect())
+}
