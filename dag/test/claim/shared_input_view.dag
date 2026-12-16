@@ -1,7 +1,7 @@
 module test.claim.shared_input_view
 
 import std.types { Bool, Int, List, Map }
-import std.algebra { Cons, Empty, fold_list, length, list_snoc_item, map_insert, map_lookup, empty_map }
+import std.algebra { Cons, Empty, fold_list, length, list_snoc_item, map_insert, map_lookup, empty_map, string_contains }
 import std.integer { int_to_decimal_string }
 import std.occurrence_identity { occurrence_id_allocator_initial }
 import std.optional { Absent, Optional, Present }
@@ -17,15 +17,18 @@ import v2.cli.reference_check {
   shared_input_read_of,
   shared_input_lex,
   shared_input_lex_of,
+  shared_input_retained_sources,
+  shared_input_retained_lexes,
+  shared_input_census_tags,
   shared_input_member_of,
   shared_input_member_cause,
   shared_input_phase_count,
-  shared_input_pre_lexed_overlay,
+  shared_input_retained_inputs,
   check_references_front_end,
   ReferenceFrontEnd,
 }
 import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.live_resolution_context { DiscardRawEntries, LiveContextLoad, live_context_load_empty, live_context_load_modules, live_context_load_with_pre_lexed }
+import v2.compiler.live_resolution_context { DiscardRawEntries, LiveContextLoad, live_context_load_empty, live_context_load_modules, live_context_load_retained }
 import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, AcquiredModule, SourceRootBinding, acquisition_env, acquisition_witness }
 import v2.compiler.parse { prepare_grammar }
 import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome }
@@ -108,7 +111,7 @@ fn siv_load(view: SharedInputView, demanded: List<String>) -> Optional<LiveConte
         Rejected { diagnostics: _ } => Absent
         Accepted { value: scope, diagnostics: _ } =>
           let seed = live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: DiscardRawEntries)
-          let overlaid = live_context_load_with_pre_lexed(load: seed, pre_lexed: shared_input_pre_lexed_overlay(view: view, load: seed))
+          let overlaid = live_context_load_retained(load: seed, retained: shared_input_retained_inputs(view: view))
           Present { value: live_context_load_modules(load: overlaid, by_name: siv_witnesses(view: view, names: demanded), modules: demanded, lex: prepare_lex_rules(rules: dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
       }
   }
@@ -207,6 +210,18 @@ test fn the_view_never_lexes_a_module_it_did_not_read() -> Bool {
   }
 }
 
+data siv_missing: String = "gunbc.siv.never_exists"
+
+data siv_ret_root: String = "fixtures/shared_input_view_retention/dag"
+
+data siv_ret_caller: String = "gunbc.siv_ret_caller"
+
+data siv_ret_home: String = "gunbc.siv_ret_home"
+
+data siv_ret_extra_a: String = "gunbc.siv_ret_extra_a"
+
+data siv_ret_extra_b: String = "gunbc.siv_ret_extra_b"
+
 data siv_route_root: String = "fixtures/shared_input_view_route/dag"
 
 data siv_route_caller: String = "gunbc.siv_route_caller"
@@ -254,3 +269,83 @@ test fn the_real_route_normalizes_no_walk_only_candidate() -> Bool {
 
 
 
+
+fn siv_ret_front_end() -> Optional<ReferenceFrontEnd> {
+  match acquisition_env(layout: repository_storage_layout(), bindings: [ SourceRootBinding { tree: DagTree, host_directory: siv_ret_root } ]) {
+    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+    AcquisitionEnvReady { env: env } => check_references_front_end(env: env)
+  }
+}
+
+fn siv_ret_member_present(name: String) -> Bool {
+  match siv_ret_front_end() {
+    Absent => false
+    Present { value: fe } => match shared_input_member_of(view: fe.view, name: name) {
+      Present { value: _ } => true
+      Absent => false
+    }
+  }
+}
+
+fn siv_ret_lex_present(name: String) -> Bool {
+  match siv_ret_front_end() {
+    Absent => false
+    Present { value: fe } => match shared_input_lex_of(view: fe.view, name: name) {
+      Present { value: _ } => true
+      Absent => false
+    }
+  }
+}
+
+fn siv_ret_retained_sources() -> Int {
+  match siv_ret_front_end() {
+    Absent => -1
+    Present { value: fe } => shared_input_retained_sources(view: fe.view)
+  }
+}
+
+fn siv_ret_retained_lexes() -> Int {
+  match siv_ret_front_end() {
+    Absent => -1
+    Present { value: fe } => shared_input_retained_lexes(view: fe.view)
+  }
+}
+
+fn siv_ret_census_tags() -> Int {
+  match siv_ret_front_end() {
+    Absent => -1
+    Present { value: fe } => shared_input_census_tags(view: fe.view)
+  }
+}
+
+fn siv_ret_report_has_member_count(n: Int) -> Bool {
+  match siv_ret_front_end() {
+    Absent => false
+    Present { value: fe } => string_contains(s: fe.report.text, pattern: concat(int_to_decimal_string(value: n), " module(s)"))
+  }
+}
+
+test fn unrelated_population_modules_are_read_but_not_retained() -> Bool {
+  siv_ret_report_has_member_count(n: 4)
+    && siv_ret_member_present(name: siv_ret_caller)
+    && siv_ret_member_present(name: siv_ret_home)
+    && (siv_ret_member_present(name: siv_ret_extra_a) == false)
+    && (siv_ret_member_present(name: siv_ret_extra_b) == false)
+    && (siv_ret_lex_present(name: siv_ret_extra_a) == false)
+    && (siv_ret_retained_sources() == 2)
+    && (siv_ret_retained_lexes() == 1)
+    && (siv_ret_census_tags() == 3)
+}
+
+test fn an_unread_module_carries_the_readers_cause() -> Bool {
+  match siv_empty_view() {
+    Absent => false
+    Present { value: v0 } =>
+      let declared = shared_input_declare(view: v0, names: [ siv_missing ])
+      let probed = shared_input_read(view: declared, name: siv_missing)
+      match shared_input_read_of(view: probed, name: siv_missing) {
+        SharedInputAbsent { cause: cause } => (length(xs: cause) > 0) && (shared_input_member_cause(read: SharedInputAbsent { cause: cause }) == cause)
+        _ => false
+      }
+  }
+}

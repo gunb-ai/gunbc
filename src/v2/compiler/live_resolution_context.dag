@@ -4,7 +4,7 @@ import std.algebra { Empty, FreeMonoid, empty_map, fold_list, length, list_snoc_
 import std.content_hash { Fnv1a64Structural }
 import std.optional { Absent, Optional, Present }
 import std.occurrence_identity { OccurrenceIdAllocator }
-import std.types { Int, List, Map }
+import std.types { Bool, Int, List, Map }
 import v2.compiler.name_resolve { ResolutionContext, resolution_context }
 import v2.compiler.normalized_tree { NormalizedTree, normalized_tree_import_bindings, normalized_tree_imported_modules }
 import v2.compiler.parse { ParseArtifact, PreparedGrammar }
@@ -27,8 +27,14 @@ type LiveContextRawEntry
   | RawEntryUnparseable
   | RawEntryDeclared { names: Map<String, Bool> }
 
+type RetainedInput {
+  source_root: SourceRootRef
+  file_key: String
+  tokens: Outcome<TokenStream>
+}
+
 type RawEntryRetention
-  = RetainRawEntriesFor { demanded: Map<String, Bool> }
+  = RetainRawEntriesFor { demanded: Map<String, Bool>, retained: Map<String, RetainedInput> }
   | DiscardRawEntries
 
 type LiveContextLoad {
@@ -40,7 +46,33 @@ type LiveContextLoad {
   raw_entries: Map<String, LiveContextRawEntry>
   retention: RawEntryRetention
   phase_census: Map<String, List<String>>
-  pre_lexed: Map<String, Outcome<TokenStream>>
+}
+
+fn retained_input(source_root: SourceRootRef, file_key: String, tokens: Outcome<TokenStream>) -> RetainedInput {
+  RetainedInput { source_root: source_root, file_key: file_key, tokens: tokens }
+}
+
+fn live_context_retained(load: LiveContextLoad) -> Map<String, RetainedInput> {
+  match load.retention {
+    DiscardRawEntries => empty_map()
+    RetainRawEntriesFor { demanded: _, retained: retained } => retained
+  }
+}
+
+fn retained_overlay(retention: RawEntryRetention, module: String, read: DagSourceReadWitness) -> Optional<Outcome<TokenStream>> {
+  match retention {
+    DiscardRawEntries => Absent
+    RetainRawEntriesFor { demanded: _, retained: retained } =>
+      match map_lookup(m: retained, key: module) {
+        Present { value: r } =>
+          if (r.source_root == read.source_root) && (r.file_key == read.artifact.file_path) {
+            Present { value: r.tokens }
+          } else {
+            Absent
+          }
+        Absent => Absent
+      }
+  }
 }
 
 fn live_context_census_bump(census: Map<String, List<String>>, module: String, phase: String) -> Map<String, List<String>> {
@@ -66,15 +98,31 @@ fn live_context_load_empty(seed: OccurrenceIdAllocator, retention: RawEntryReten
     attempted: empty_map(),
     raw_entries: empty_map(),
     retention: retention,
-    phase_census: empty_map(),
-    pre_lexed: empty_map()
+    phase_census: empty_map()
+  }
+}
+
+fn live_context_load_retained(load: LiveContextLoad, retained: Map<String, RetainedInput>) -> LiveContextLoad {
+  match load.retention {
+    DiscardRawEntries =>
+      LiveContextLoad {
+        roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: load.attempted, raw_entries: load.raw_entries,
+        retention: RetainRawEntriesFor { demanded: empty_map(), retained: retained },
+        phase_census: load.phase_census,
+      }
+    RetainRawEntriesFor { demanded: demanded, retained: _ } =>
+      LiveContextLoad {
+        roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: load.attempted, raw_entries: load.raw_entries,
+        retention: RetainRawEntriesFor { demanded: demanded, retained: retained },
+        phase_census: load.phase_census,
+      }
   }
 }
 
 fn live_context_load_demands(load: LiveContextLoad, demanded: Map<String, Bool>) -> LiveContextLoad {
   match load.retention {
     DiscardRawEntries => load
-    RetainRawEntriesFor { demanded: kept } =>
+    RetainRawEntriesFor { demanded: kept, retained: retained } =>
       LiveContextLoad {
         roots: load.roots,
         index: load.index,
@@ -82,9 +130,8 @@ fn live_context_load_demands(load: LiveContextLoad, demanded: Map<String, Bool>)
         refused_files: load.refused_files,
         attempted: load.attempted,
         raw_entries: load.raw_entries,
-        retention: RetainRawEntriesFor { demanded: live_context_demanded_union(base: kept, added: demanded) },
+        retention: RetainRawEntriesFor { demanded: live_context_demanded_union(base: kept, added: demanded), retained: retained },
         phase_census: load.phase_census,
-        pre_lexed: load.pre_lexed
       }
   }
 }
@@ -103,7 +150,7 @@ fn live_context_load_target(
 ) -> LiveContextLoad {
   match map_lookup(m: load.attempted, key: module) {
     Present { value: _ } => load
-    Absent => live_context_load_unattempted(load: LiveContextLoad { roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: map_insert(load.attempted, module, true), raw_entries: load.raw_entries, retention: load.retention, phase_census: load.phase_census, pre_lexed: load.pre_lexed }, by_name: by_name, lex: lex, prepared: prepared, ingest_scope: ingest_scope, module: module)
+    Absent => live_context_load_unattempted(load: LiveContextLoad { roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: map_insert(load.attempted, module, true), raw_entries: load.raw_entries, retention: load.retention, phase_census: load.phase_census }, by_name: by_name, lex: lex, prepared: prepared, ingest_scope: ingest_scope, module: module)
   }
 }
 
@@ -118,7 +165,7 @@ fn live_context_load_unattempted(
   match map_lookup(m: by_name, key: module) {
     Absent => load
     Present { value: read } =>
-      let overlaid = map_lookup(m: load.pre_lexed, key: module)
+      let overlaid = retained_overlay(retention: load.retention, module: module, read: read)
       let tokens = match overlaid {
         Present { value: given } => given
         Absent => program_assembly_phase_tokenize(read: read, lex: lex)
@@ -132,7 +179,7 @@ fn live_context_load_unattempted(
       let normalized = program_assembly_phase_normalize_seeded(parsed: parsed, seed: program_assembly_parsed_alloc(parsed: parsed, seed: load.alloc), scope: ingest_scope)
       let after_normalize = live_context_census_bump(census: after_parse, module: module, phase: "normalize")
       let kept = live_context_raw_entries_kept(load: load, module: module, tokens: tokens, parsed: parsed)
-      let refused = LiveContextLoad { roots: load.roots, index: load.index, alloc: normalized.alloc, refused_files: list_snoc_item(xs: load.refused_files, item: symbol_lexeme(sym: read.compilation_unit)), attempted: load.attempted, raw_entries: kept, retention: load.retention, phase_census: after_normalize, pre_lexed: load.pre_lexed }
+      let refused = LiveContextLoad { roots: load.roots, index: load.index, alloc: normalized.alloc, refused_files: list_snoc_item(xs: load.refused_files, item: symbol_lexeme(sym: read.compilation_unit)), attempted: load.attempted, raw_entries: kept, retention: load.retention, phase_census: after_normalize }
       match normalized.outcome {
         Rejected { diagnostics: _ } => refused
         Accepted { value: root, diagnostics: _ } =>
@@ -147,8 +194,7 @@ fn live_context_load_unattempted(
                 attempted: load.attempted,
                 raw_entries: kept,
                 retention: load.retention,
-                phase_census: after_normalize,
-                pre_lexed: load.pre_lexed
+                phase_census: after_normalize
               }
           }
       }
@@ -158,7 +204,7 @@ fn live_context_load_unattempted(
 fn live_context_raw_entries_kept(load: LiveContextLoad, module: String, tokens: Outcome<TokenStream>, parsed: Outcome<ParseArtifact>) -> Map<String, LiveContextRawEntry> {
   match load.retention {
     DiscardRawEntries => load.raw_entries
-    RetainRawEntriesFor { demanded: demanded } =>
+    RetainRawEntriesFor { demanded: demanded, retained: _ } =>
       match map_lookup(m: demanded, key: module) {
         Absent => load.raw_entries
         Present { value: _ } =>
@@ -214,20 +260,6 @@ fn live_context_load_modules(
   )
 }
 
-fn live_context_load_with_pre_lexed(load: LiveContextLoad, pre_lexed: Map<String, Outcome<TokenStream>>) -> LiveContextLoad {
-  LiveContextLoad {
-    roots: load.roots,
-    index: load.index,
-    alloc: load.alloc,
-    refused_files: load.refused_files,
-    attempted: load.attempted,
-    raw_entries: load.raw_entries,
-    retention: load.retention,
-    phase_census: load.phase_census,
-    pre_lexed: pre_lexed
-  }
-}
-
 fn live_context_load_phase_tags(load: LiveContextLoad, module: String) -> List<String> {
   match map_lookup(m: load.phase_census, key: module) {
     Present { value: tags } => tags
@@ -271,12 +303,12 @@ fn live_context_hop_homes(load: LiveContextLoad, names: Map<String, Bool>) -> Li
 }
 
 fn live_context_roots_after(load: LiveContextLoad, already: Int) -> FreeMonoid<NormalizedTree> {
-  roots_after(xs: load.roots, remaining: already)
+  roots_after(xs: load.roots, remaining: length(xs: load.roots) - already)
 }
 
 fn roots_after(xs: FreeMonoid<NormalizedTree>, remaining: Int) -> FreeMonoid<NormalizedTree> {
   if remaining <= 0 {
-    xs
+    Empty
   } else {
     match xs {
       Empty => Empty

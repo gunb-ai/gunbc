@@ -17,7 +17,7 @@ import std.annotation_reference {
 }
 import v2.cli.population_verbs { PopulationReport }
 import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.live_resolution_context { LiveContextLoad, LiveContextRawEntry, RawEntryRetention, live_context_finish, live_context_hop_homes, live_context_hop_homes_over, live_context_load_demands, live_context_load_empty, live_context_load_modules, live_context_load_phase_tags, live_context_load_with_pre_lexed, live_context_roots_after, DiscardRawEntries, RawEntryDeclared, RawEntryUnlexable, RawEntryUnparseable, RetainRawEntriesFor }
+import v2.compiler.live_resolution_context { LiveContextLoad, LiveContextRawEntry, RawEntryRetention, RetainedInput, live_context_finish, live_context_hop_homes, live_context_hop_homes_over, live_context_load_demands, live_context_load_empty, live_context_load_modules, live_context_load_phase_tags, live_context_load_retained, live_context_roots_after, retained_input, DiscardRawEntries, RawEntryDeclared, RawEntryUnlexable, RawEntryUnparseable, RetainRawEntriesFor }
 import v2.compiler.normalized_tree { normalized_tree_roots_to_nodes }
 import v2.compiler.name_resolve { ResolutionContext }
 import v2.compiler.module_acquisition {
@@ -185,6 +185,31 @@ fn shared_input_lex_of(view: SharedInputView, name: String) -> Optional<Outcome<
   map_lookup(m: view.lexes, key: name)
 }
 
+fn shared_input_read_keys(view: SharedInputView) -> List<String> {
+  map_support_keys(m: view.reads)
+}
+
+fn shared_input_lex_keys(view: SharedInputView) -> List<String> {
+  map_support_keys(m: view.lexes)
+}
+
+fn shared_input_retained_sources(view: SharedInputView) -> Int {
+  fold_list(xs: shared_input_read_keys(view: view), empty: 0, cons: fn(acc, name) {
+    match shared_input_member_of(view: view, name: name) {
+      Present { value: _ } => acc + 1
+      Absent => acc
+    }
+  })
+}
+
+fn shared_input_retained_lexes(view: SharedInputView) -> Int {
+  length(xs: shared_input_lex_keys(view: view))
+}
+
+fn shared_input_census_tags(view: SharedInputView) -> Int {
+  fold_list(xs: shared_input_read_keys(view: view), empty: 0, cons: fn(acc, name) { acc + length(xs: shared_input_view_tags(view: view, name: name)) })
+}
+
 fn shared_input_member_of(view: SharedInputView, name: String) -> Optional<AcquiredModule> {
   match map_lookup(m: view.reads, key: name) {
     Present { value: SharedInputPresent { member: m } } => Present { value: m }
@@ -207,14 +232,35 @@ fn shared_input_phase_count(view: SharedInputView, load: LiveContextLoad, name: 
   fold_list(xs: shared_input_phase_tags(view: view, load: load, name: name), empty: 0, cons: fn(acc, t) { if t == phase { acc + 1 } else { acc } })
 }
 
-fn shared_input_pre_lexed_overlay(view: SharedInputView, load: LiveContextLoad) -> Map<String, Outcome<TokenStream>> {
-  fold_list(xs: map_support_keys(m: view.reads), empty: load.pre_lexed, cons: fn(acc, name) {
-    match map_lookup(m: view.lexes, key: name) {
-      Present { value: Accepted { value: artifact, diagnostics: _ } } => map_insert(m: acc, key: name, value: Accepted { value: lex_artifact_semantic_tokens(artifact: artifact), diagnostics: None })
-      Present { value: Rejected { diagnostics: ds } } => map_insert(m: acc, key: name, value: Rejected { diagnostics: ds })
+fn shared_input_retained_inputs(view: SharedInputView) -> Map<String, RetainedInput> {
+  fold_list(xs: map_support_keys(m: view.lexes), empty: empty_map(), cons: fn(acc, name) {
+    match shared_input_member_of(view: view, name: name) {
       Absent => acc
+      Present { value: member } =>
+        let witness = acquisition_witness(module: member)
+        match map_lookup(m: view.lexes, key: name) {
+          Present { value: Accepted { value: artifact, diagnostics: ds } } =>
+            map_insert(m: acc, key: name, value: retained_input(source_root: witness.source_root, file_key: witness.artifact.file_path, tokens: Accepted { value: lex_artifact_semantic_tokens(artifact: artifact), diagnostics: ds }))
+          Present { value: Rejected { diagnostics: ds } } =>
+            map_insert(m: acc, key: name, value: retained_input(source_root: witness.source_root, file_key: witness.artifact.file_path, tokens: Rejected { diagnostics: ds }))
+          Absent => acc
+        }
     }
   })
+}
+
+fn shared_input_retain(view: SharedInputView, keep: List<String>) -> SharedInputView {
+  SharedInputView {
+    env: view.env,
+    demanded: view.demanded,
+    reads: fold_list(xs: keep, empty: empty_map(), cons: fn(acc, k) { match map_lookup(m: view.reads, key: k) { Present { value: r } => map_insert(m: acc, key: k, value: r) Absent => acc } }),
+    lexes: fold_list(xs: keep, empty: empty_map(), cons: fn(acc, k) { match map_lookup(m: view.lexes, key: k) { Present { value: a } => map_insert(m: acc, key: k, value: a) Absent => acc } }),
+    tags: fold_list(xs: keep, empty: empty_map(), cons: fn(acc, k) { match map_lookup(m: view.tags, key: k) { Present { value: t } => map_insert(m: acc, key: k, value: t) Absent => acc } }),
+  }
+}
+
+fn shared_input_bound_keys(view: SharedInputView, loaded: List<String>) -> List<String> {
+  list_append(left: map_support_keys(m: view.lexes), right: loaded)
 }
 
 fn shared_input_member_cause(read: SharedInputRead) -> String {
@@ -827,7 +873,7 @@ fn run_step_target_entry_retention(target_callers: List<ReferenceWalkCaller>, fi
   if is_empty(xs: target_callers) {
     DiscardRawEntries
   } else {
-    RetainRawEntriesFor { demanded: run_step_target_name_set(names: first_batch) }
+    RetainRawEntriesFor { demanded: run_step_target_name_set(names: first_batch), retained: empty_map() }
   }
 }
 
@@ -860,17 +906,17 @@ fn reference_verdicts_view(env: AcquisitionEnv, view: SharedInputView, sites: Li
   let module_set = if is_empty(xs: target_callers) { caller_set } else { run_step_target_home_seeded(base: caller_set) }
   let pending = map_support_keys(m: module_set)
   if is_empty(xs: pending) {
-    ReferenceVerdictsOut { verdicts: unsupported, view: view, load: reference_verdicts_empty_load() }
+    ReferenceVerdictsOut { verdicts: unsupported, view: shared_input_retain(view: view, keep: map_support_keys(m: view.lexes)), load: reference_verdicts_empty_load() }
   } else {
     let targets = cited_targets_read(pending: pending, acc: cited_targets_with_view(view: view))
     match program_assembly_ingest_scope_outcome(ingest: targets.ingest) {
       Rejected { diagnostics: _ } =>
-        ReferenceVerdictsOut { verdicts: fold_list(xs: supported, empty: fold_list(xs: target_callers, empty: unsupported, cons: fn(acc, c) { reference_verdicts_push(acc: acc, line: Present { value: concat(c.file, ": RunStepTargetUnread: the cited modules' ingest scope could not be formed, so its run-step target was not checked") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules' ingest scope could not be formed") }) }), view: targets.view, load: reference_verdicts_empty_load() }
+        ReferenceVerdictsOut { verdicts: fold_list(xs: supported, empty: fold_list(xs: target_callers, empty: unsupported, cons: fn(acc, c) { reference_verdicts_push(acc: acc, line: Present { value: concat(c.file, ": RunStepTargetUnread: the cited modules' ingest scope could not be formed, so its run-step target was not checked") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules' ingest scope could not be formed") }) }), view: shared_input_retain(view: targets.view, keep: map_support_keys(m: targets.view.lexes)), load: reference_verdicts_empty_load() }
       Accepted { value: scope, diagnostics: _ } => {
         let lm = dag_language_model()
         let seed_retention = run_step_target_entry_retention(target_callers: target_callers, first_batch: targets.readable)
         let seed_load = live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: seed_retention)
-        let shared_load = live_context_load_with_pre_lexed(load: seed_load, pre_lexed: shared_input_pre_lexed_overlay(view: targets.view, load: seed_load))
+        let shared_load = live_context_load_retained(load: seed_load, retained: shared_input_retained_inputs(view: targets.view))
         let named = live_context_load_modules(load: shared_load, by_name: targets.by_name, modules: targets.readable, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
         let named_root_count = length(xs: named.roots)
         let extracted = run_step_target_extract_from_load(load: named, callers: target_callers)
@@ -888,11 +934,11 @@ fn reference_verdicts_view(env: AcquisitionEnv, view: SharedInputView, sites: Li
         let live = live_context_finish(load: loaded_final, lm: lm, active_roots: source_root_set_from_ingest(ingest: with_target_homes.ingest), policy: ImportScoped)
         match live.context {
           Rejected { diagnostics: _ } =>
-            ReferenceVerdictsOut { verdicts: fold_list(xs: supported, empty: fold_list(xs: target_sites, empty: target_seed, cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(run_step_target_site_head(site: s), ": the cited modules did not form a resolution context") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules did not form a resolution context") }) }), view: with_target_homes.view, load: loaded_final }
+            ReferenceVerdictsOut { verdicts: fold_list(xs: supported, empty: fold_list(xs: target_sites, empty: target_seed, cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(run_step_target_site_head(site: s), ": the cited modules did not form a resolution context") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules did not form a resolution context") }) }), view: shared_input_retain(view: with_target_homes.view, keep: shared_input_bound_keys(view: with_target_homes.view, loaded: map_support_keys(m: with_target_homes.by_name))), load: loaded_final }
           Accepted { value: context, diagnostics: _ } =>
             ReferenceVerdictsOut { verdicts: fold_list(xs: supported, empty: run_step_target_verdicts(context: context, raw: loaded_final.raw_entries, standing: with_target_homes.standing, pending: target_sites, acc: target_seed), cons: fn(acc, s) {
               reference_verdicts_push(acc: acc, line: reference_site_judged(site: s, targets: targets, resolution: resolve_declaration_ref(ref: s.site.reference, context: context)))
-            }), view: with_target_homes.view, load: loaded_final }
+            }), view: shared_input_retain(view: with_target_homes.view, keep: shared_input_bound_keys(view: with_target_homes.view, loaded: map_support_keys(m: with_target_homes.by_name))), load: loaded_final }
         }
       }
     }
@@ -942,16 +988,14 @@ fn check_references_front_end(env: AcquisitionEnv) -> Optional<ReferenceFrontEnd
 }
 
 fn check_references_prepared(env: AcquisitionEnv) -> PopulationReport {
-  match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
-    BoundModulesRefused { subject: subject, cause: cause } =>
-      PopulationReport { text: concat(subject, ": ", cause), held: false, detail: concat("could not enumerate the modules of ", subject) }
-    BoundModulesListed { modules: modules } =>
-      if is_empty(xs: modules) {
-        PopulationReport { text: "", held: false, detail: "the bound trees hold no module; a check over nothing is not a check of zero" }
-      } else {
-        let walked = reference_walk_go(pending: modules, walk: reference_walk_declared(env: env, names: modules))
-        let out = reference_verdicts_view(env: env, view: walked.view, sites: walked.sites, target_callers: walked.target_sites)
-        reference_report(walk: walked, verdicts: out.verdicts)
+  match check_references_front_end(env: env) {
+    Present { value: fe } => fe.report
+    Absent =>
+      match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
+        BoundModulesRefused { subject: subject, cause: cause } =>
+          PopulationReport { text: concat(subject, ": ", cause), held: false, detail: concat("could not enumerate the modules of ", subject) }
+        BoundModulesListed { modules: modules } =>
+          PopulationReport { text: "", held: false, detail: "the bound trees hold no module; a check over nothing is not a check of zero" }
       }
   }
 }
