@@ -5590,6 +5590,67 @@ mod compiler_tests {
     }
 
     #[test]
+    fn qualified_signature_keeps_the_declared_owner_across_import_orders() {
+        use crate::v1_compiler_artifact::RenderTarget;
+        use crate::v1_compiler_compile::{
+            compile_to_resolved, emit_resolved_for_target, SourceFile,
+        };
+        use std::rc::Rc;
+
+        for (imports, name) in [
+            ("import a", "a.UserId"),
+            ("import a\nimport b { UserId }", "a.UserId"),
+            ("import b { UserId }\nimport a", "a.UserId"),
+            ("import a\nimport b", "UserId"),
+        ] {
+            let file = |path: &str, content: String| {
+                Rc::new(SourceFile {
+                    path: path.into(),
+                    content,
+                })
+            };
+            let sources = im::vector![
+                file("a.dag", "module a\ntype UserId { number: Int }\n".into()),
+                file("b.dag", "module b\ntype UserId { number: Int }\n".into()),
+                file(
+                    "p.dag",
+                    format!("module p\n{imports}\nfn read(id: {name}) -> {name} {{ id }}\n")
+                ),
+            ];
+            let resolved = compile_to_resolved(Rc::new(sources));
+            let emitted = emit_resolved_for_target(resolved, RenderTarget::Rust);
+            if name == "UserId" {
+                assert!(
+                    emitted.files.is_empty()
+                        && emitted.diagnostics.iter().any(|d| {
+                            let msg =
+                                crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone());
+                            msg.contains("ambiguous") && msg.contains("UserId")
+                        }),
+                    "{imports} {:?}",
+                    emitted.diagnostics
+                );
+            } else {
+                assert!(
+                    emitted.diagnostics.is_empty(),
+                    "{imports} {:?}",
+                    emitted.diagnostics
+                );
+                let rust = &emitted
+                    .files
+                    .iter()
+                    .find(|f| f.path == "src/p.rs")
+                    .unwrap()
+                    .content;
+                assert!(
+                    rust.contains("fn read(id: crate::a::UserId) -> crate::a::UserId"),
+                    "{imports}\n{rust}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn render_rust_applied_type_routes_qualified_base_through_leaf_name() {
         // Discriminating witness (PR #7269 / sharp-bee-290 msg_6c27c10b): namespace-qualified
         // applied-type bases must route through rust_fn_sig_leaf_name, not authored_name_at

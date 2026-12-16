@@ -2755,6 +2755,7 @@ fn ct_coercion_tests() -> String {
     ct_diagnostics_carrier_grounding_test(),
     ct_std_nat_realization_agreement_test(),
     ct_std_nat_operators_refuse_overflow_test(),
+    ct_qualified_signature_owner_test(),
     ct_render_rust_applied_type_qualified_base_test(),
     ct_measure_unit_variant_exact_one_test(),
     ct_renderer_hop_identity_keying_test(),
@@ -2960,6 +2961,44 @@ fn ct_measure_unit_variant_exact_one_test() -> String {
     "        assert!(!measure_binds_alpha(alpha_contributions(&[(\"Marker\", 1)]), false));\n",
     "    }\n",
     "\n")
+}
+
+fn ct_qualified_signature_owner_test() -> String {
+  [
+    "    #[test]\n",
+    "    fn qualified_signature_keeps_the_declared_owner_across_import_orders() \{\n",
+    "        use crate::v1_compiler_artifact::RenderTarget;\n",
+    "        use crate::v1_compiler_compile::\{compile_to_resolved, emit_resolved_for_target, SourceFile};\n",
+    "        use std::rc::Rc;\n",
+    "\n",
+    "        for (imports, name) in [\n",
+    "            (\"import a\", \"a.UserId\"),\n",
+    "            (\"import a\\nimport b \{ UserId }\", \"a.UserId\"),\n",
+    "            (\"import b \{ UserId }\\nimport a\", \"a.UserId\"),\n",
+    "            (\"import a\\nimport b\", \"UserId\"),\n",
+    "        ] \{\n",
+    "            let file = |path: &str, content: String| Rc::new(SourceFile \{ path: path.into(), content });\n",
+    "            let sources = im::vector![\n",
+    "                file(\"a.dag\", \"module a\\ntype UserId \{ number: Int }\\n\".into()),\n",
+    "                file(\"b.dag\", \"module b\\ntype UserId \{ number: Int }\\n\".into()),\n",
+    "                file(\"p.dag\", format!(\"module p\\n\{imports}\\nfn read(id: \{name}) -> \{name} \{\{ id }}\\n\")),\n",
+    "            ];\n",
+    "            let resolved = compile_to_resolved(Rc::new(sources));\n",
+    "            let emitted = emit_resolved_for_target(resolved, RenderTarget::Rust);\n",
+    "            if name == \"UserId\" \{\n",
+    "                assert!(emitted.files.is_empty() && emitted.diagnostics.iter().any(|d| \{\n",
+    "                    let msg = crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone());\n",
+    "                    msg.contains(\"ambiguous\") && msg.contains(\"UserId\")\n",
+    "                }), \"\{imports} \{:?}\", emitted.diagnostics);\n",
+    "            } else \{\n",
+    "                assert!(emitted.diagnostics.is_empty(), \"\{imports} \{:?}\", emitted.diagnostics);\n",
+    "                let rust = &emitted.files.iter().find(|f| f.path == \"src/p.rs\").unwrap().content;\n",
+    "                assert!(rust.contains(\"fn read(id: crate::a::UserId) -> crate::a::UserId\"), \"\{imports}\\n\{rust}\");\n",
+    "            }\n",
+    "        }\n",
+    "    }\n",
+    "\n",
+  ] |> join(separator: "")
 }
 
 fn ct_render_rust_applied_type_qualified_base_test() -> String {
