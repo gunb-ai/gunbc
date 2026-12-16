@@ -78,6 +78,7 @@ import gunbc.runner.runner_capacity_plan {
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 import gunbc.runner.runner_slot_allocation {
+  host_committed_identities_at,
   committed_slot_identities,
   CommittedSlotPopulation, CommittedPopulationDerived, CommittedPopulationWidthUnresolved,
   gunbc_runner_committed_width,
@@ -474,7 +475,7 @@ test fn at_the_committed_width_additions_follow_purpose_not_count() -> Bool {
     members: committed_members_of(host: operator_host_srv1),
     requested_width: committed_width_of(host: operator_host_srv1),
     observed: []
-  )) == [1, 2, 3, 4]
+  )) == [1, 2]
     && !added_indices_contains(
       added_indices(actions: addition_actions(
         members: committed_members_of(host: operator_host_srv1),
@@ -525,6 +526,14 @@ fn observed_prefix_from_roster(host: HostIdentity, roster: OrganizationRunnerRos
   }
 }
 
+fn srv1_members_at_six() -> List<RunnerSlotIdentity> {
+  host_committed_identities_at(host: operator_host_srv1, committed: 6)
+}
+
+fn prefix_of(members: List<RunnerSlotIdentity>, n: Int) -> List<RunnerSlotIdentity> {
+  fold(members, init: [], f: (acc, id) => if id.slot_index > n { acc } else { concat(acc, [id]) })
+}
+
 fn observed_prefix(host: HostIdentity, n: Int) -> List<RunnerSlotIdentity> {
   fold(
     committed_members_of(host: host),
@@ -538,9 +547,9 @@ test fn the_additions_run_is_general_across_transitions() -> Bool {
     && nat_range_inclusive(lo: 6, hi: 7) == [6, 7]
     && nat_range_inclusive(lo: 1, hi: 3) == [1, 2, 3]
     && nat_range_inclusive(lo: 6, hi: 5) == []
-    && addition_actions(members: committed_members_of(host: operator_host_srv1), requested_width: 6, observed: observed_prefix(host: operator_host_srv1, n: 0)).length() == 4
-    && addition_actions(members: committed_members_of(host: operator_host_srv1), requested_width: 3, observed: observed_prefix(host: operator_host_srv1, n: 0)).length() == 3
-    && addition_actions(members: committed_members_of(host: operator_host_srv1), requested_width: 6, observed: observed_prefix(host: operator_host_srv1, n: 6)).length() == 0
+    && addition_actions(members: srv1_members_at_six(), requested_width: 6, observed: prefix_of(members: srv1_members_at_six(), n: 0)).length() == 4
+    && addition_actions(members: srv1_members_at_six(), requested_width: 3, observed: prefix_of(members: srv1_members_at_six(), n: 0)).length() == 3
+    && addition_actions(members: srv1_members_at_six(), requested_width: 6, observed: prefix_of(members: srv1_members_at_six(), n: 6)).length() == 0
 }
 
 test fn the_desired_github_set_excludes_the_fabric_member() -> Bool {
