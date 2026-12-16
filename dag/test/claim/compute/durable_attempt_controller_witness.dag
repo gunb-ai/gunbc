@@ -572,9 +572,16 @@ test fn a_stored_envelope_naming_a_foreign_work_principal_is_refused_at_decode()
   match work_restore(wire: slim_wire(), expected_principal: "gunbc" as NonEmptyStr) {
     WorkRestoreRefused { cause: _ } => false
     WorkRestored { work } => {
-      let foreign_principal = attempt_record_initial(principal: "other-principal" as NonEmptyStr, work_key: work.id.key as NonEmptyStr,
-        attempt_key: "execution-one" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1024),
-        opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: "fp" })
+      let foreign_principal = AttemptRecord {
+        attempt: Attempt {
+          id: FabricIdentity { principal: work.id.principal, key: "execution-one" as NonEmptyStr as ExecutionAttemptKey },
+          work: FabricIdentity { principal: "other-principal" as NonEmptyStr, key: work.id.key },
+          lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: work.id.principal, key: work.id.key as NonEmptyStr as DemandKey } },
+          created_at: "1800",
+        },
+        unit: "u", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
+        state: AttemptReserved, owner: DirectInvocation { why: "fp" },
+      }
       match controller_attempt_decode(text: spliced_envelope(request: "r", attempt_key: "e", work_wire: slim_wire(), attempt_wire: attempt_record_wire(r: foreign_principal)), principal: "gunbc" as NonEmptyStr) {
         Absent => true
         Present { value: _ } => false
