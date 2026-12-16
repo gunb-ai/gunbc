@@ -1,0 +1,811 @@
+module extdeps.mikrotik.routeros
+
+import std.types { String, List, NonEmptyStr, Secret }
+import std.resources { Network }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+import extdeps.transports.rest { RestResult }
+
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "help.mikrotik.com/docs/spaces/ROS/pages/47579162/REST+API"
+  },
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.mikrotik.routeros",
+      decl_name: "routeros.Rest",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data routeros_factory_admin_username: NonEmptyStr = "admin"
+
+type RouterOsWireBool
+  = WireBoolTrue
+  | WireBoolFalse
+  | WireBoolUnmodelled { wire: String }
+
+fn routeros_wire_bool(w: String) -> RouterOsWireBool {
+  if w == "true" { WireBoolTrue }
+  else if w == "false" { WireBoolFalse }
+  else { WireBoolUnmodelled { wire: w } }
+}
+
+type RouterOsIdentityWire {
+  name: String
+}
+
+type RouterOsResourceWire {
+  version: String
+}
+
+type RouterOsDeviceModeWire {
+  mode: String
+  container: String
+}
+
+data routeros_long_term_channel: NonEmptyStr = "long-term"
+
+type RouterOsPackageUpdateWire {
+  channel: String
+  installed_version: String
+}
+
+type RouterOsUpdateProgressWire {
+  status: String
+}
+
+type RouterOsRouterboardWire {
+  current_firmware: String
+  upgrade_firmware: String
+}
+
+type RouterOsPackageWire {
+  name: String
+  version: String
+  disabled: String
+}
+
+type RouterOsEthernetWire {
+  name: String
+  disabled: String
+  running: String
+}
+
+data routeros_docker_hub_registry_url: NonEmptyStr = "https://registry-1.docker.io"
+
+type RouterOsCreatedWire {
+  id: String? from ".id"
+}
+
+type RouterOsBridgeWire {
+  name: String
+}
+
+type RouterOsAddressWire {
+  address: String
+  interface: String
+}
+
+type RouterOsInterfaceListMemberWire {
+  list: String
+  interface: String
+}
+
+type RouterOsVethWire {
+  name: String
+  address: String?
+  gateway: String?
+}
+
+type RouterOsBridgePortWire {
+  bridge: String
+  interface: String
+}
+
+type RouterOsContainerConfigWire {
+  registry_url: String? from "registry-url"
+  tmpdir: String?
+}
+
+type RouterOsContainerEnvWire {
+  list: String
+  key: String
+  value: String?
+}
+
+type RouterOsContainerMountWire {
+  list: String
+  src: String
+  dst: String
+}
+
+type RouterOsContainerWire {
+  id: String from ".id"
+  name: String?
+  remote_image: String? from "remote-image"
+  interface: String?
+  root_dir: String? from "root-dir"
+  envlists: String?
+  mountlists: String?
+  start_on_boot: String? from "start-on-boot"
+  status: String?
+  running: String?
+  stopped: String?
+}
+
+service routeros.Rest {
+  config {
+    endpoint: base
+  }
+
+  operation GetIdentity {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { name: String from "name" }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/identity",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsIdentityWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation GetResource {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output {
+      board_name: String from "board-name",
+      version: String from "version",
+      free_hdd_space: String from "free-hdd-space",
+      total_hdd_space: String from "total-hdd-space",
+    }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/resource",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsResourceWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListPackages {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { packages: List<RouterOsPackageWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/package",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsPackageWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation GetDeviceMode {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { mode: String from "mode", container: String from "container" }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/device-mode",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsDeviceModeWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation GetPackageUpdate {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output {
+      channel: String from "channel",
+      installed_version: String from "installed-version",
+      latest_version: String? from "latest-version",
+      status: String? from "status",
+    }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/package/update",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsPackageUpdateWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation SetPackageUpdateChannel {
+    requires Network
+    input { base: String, username: String, password: Secret, channel: String }
+    output { echoed: List<String> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/system/package/update/set",
+      body: { channel: channel },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation CheckForUpdates {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { progress: List<RouterOsUpdateProgressWire> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/system/package/update/check-for-updates",
+      body: { },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsUpdateProgressWire>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation InstallPackageUpdate {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { progress: List<RouterOsUpdateProgressWire> }
+    transport rest {
+      method: POST,
+      path: "/rest/system/package/update/install",
+      body: { },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsUpdateProgressWire>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation GetRouterboard {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output {
+      current_firmware: String from "current-firmware",
+      upgrade_firmware: String from "upgrade-firmware",
+    }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/routerboard",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsRouterboardWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation UpgradeRouterboardFirmware {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { echoed: List<String> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/system/routerboard/upgrade",
+      body: { },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation Reboot {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { echoed: List<String> }
+    transport rest {
+      method: POST,
+      path: "/rest/system/reboot",
+      body: { },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation UpdateDeviceModeContainer {
+    requires Network
+    input { base: String, username: String, password: Secret, container: String }
+    output { echoed: List<String> }
+    transport rest {
+      method: POST,
+      path: "/rest/system/device-mode/update",
+      body: { container: container },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation SetIdentity {
+    requires Network
+    input { base: String, username: String, password: Secret, name: String }
+    output { echoed: List<String> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/system/identity/set",
+      body: { name: name },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListEthernet {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { interfaces: List<RouterOsEthernetWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/interface/ethernet",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsEthernetWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListBridges {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsBridgeWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/interface/bridge",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsBridgeWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation AddBridge {
+    requires Network
+    input { base: String, username: String, password: Secret, name: String }
+    output { id: String? from ".id" }
+    transport rest {
+      method: PUT,
+      path: "/rest/interface/bridge",
+      body: { name: name },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsCreatedWire
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListAddresses {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsAddressWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/ip/address",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsAddressWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation AddAddress {
+    requires Network
+    input { base: String, username: String, password: Secret, address: String, interface: String }
+    output { id: String? from ".id" }
+    transport rest {
+      method: PUT,
+      path: "/rest/ip/address",
+      body: { address: address, interface: interface },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsCreatedWire
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListInterfaceListMembers {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsInterfaceListMemberWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/interface/list/member",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsInterfaceListMemberWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation AddInterfaceListMember {
+    requires Network
+    input { base: String, username: String, password: Secret, list: String, interface: String }
+    output { id: String? from ".id" }
+    transport rest {
+      method: PUT,
+      path: "/rest/interface/list/member",
+      body: { list: list, interface: interface },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsCreatedWire
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListVeth {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsVethWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/interface/veth",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsVethWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation AddVeth {
+    requires Network
+    input { base: String, username: String, password: Secret, name: String, address: String, gateway: String }
+    output { id: String? from ".id" }
+    transport rest {
+      method: PUT,
+      path: "/rest/interface/veth",
+      body: { name: name, address: address, gateway: gateway },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsCreatedWire
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListBridgePorts {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsBridgePortWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/interface/bridge/port",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsBridgePortWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation AddBridgePort {
+    requires Network
+    input { base: String, username: String, password: Secret, bridge: String, interface: String }
+    output { id: String? from ".id" }
+    transport rest {
+      method: PUT,
+      path: "/rest/interface/bridge/port",
+      body: { bridge: bridge, interface: interface },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsCreatedWire
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListContainerEnvs {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsContainerEnvWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/container/envs",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsContainerEnvWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation AddContainerEnv {
+    requires Network
+    input { base: String, username: String, password: Secret, list: String, key: String, value: Secret }
+    output { id: String? from ".id" }
+    transport rest {
+      method: PUT,
+      path: "/rest/container/envs",
+      body: { list: list, key: key, value: value },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsCreatedWire
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListContainerMounts {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsContainerMountWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/container/mounts",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsContainerMountWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation AddContainerMount {
+    requires Network
+    input { base: String, username: String, password: Secret, list: String, src: String, dst: String }
+    output { id: String? from ".id" }
+    transport rest {
+      method: PUT,
+      path: "/rest/container/mounts",
+      body: { list: list, src: src, dst: dst },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsCreatedWire
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListContainers {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsContainerWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/container",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsContainerWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation AddContainer {
+    requires Network
+    input { base: String, username: String, password: Secret, name: String, remote_image: String, interface: String, envlists: String, mountlists: String, root_dir: String, hostname: String }
+    output { id: String? from ".id" }
+    transport rest {
+      method: PUT,
+      path: "/rest/container",
+      body: { name: name, "remote-image": remote_image, interface: interface, envlists: envlists, mountlists: mountlists, "root-dir": root_dir, hostname: hostname, "start-on-boot": "yes" },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsCreatedWire
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation GetContainerConfig {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { registry_url: String? from "registry-url", tmpdir: String? from "tmpdir" }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/container/config",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsContainerConfigWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation SetContainerConfig {
+    requires Network
+    input { base: String, username: String, password: Secret, registry_url: String, tmpdir: String }
+    output { echoed: List<String> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/container/config/set",
+      body: { "registry-url": registry_url, tmpdir: tmpdir },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation StartContainer {
+    requires Network
+    input { base: String, username: String, password: Secret, id: String }
+    output { echoed: List<String> }
+    transport rest {
+      method: POST,
+      path: "/rest/container/start",
+      body: { numbers: id },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+}

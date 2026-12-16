@@ -1510,6 +1510,50 @@ fn ct_record_construction_tests() -> String {
   )
 }
 
+fn ct_member_scope_test() -> String {
+  concat(
+    "    #[test]\n",
+    "    fn repeated_members_refuse_at_the_second_name_in_the_same_owner() \{\n",
+    "        use crate::v1_compiler_compile::\{front_end_sources, SourceFile};\n",
+    "        use crate::v1_std_core::CompilerDiagnostic::ParseError;\n",
+    "        use std::rc::Rc;\n",
+    "\n",
+    "        let check = |body: &str| front_end_sources(Rc::new(im::vector![Rc::new(SourceFile \{\n",
+    "            path: \"members.dag\".into(),\n",
+    "            content: format!(\"module members\\n\{body}\\n\"),\n",
+    "        })]));\n",
+    "        for (body, role, name) in [\n",
+    "            (\"type Pair \{ x: Int, x: String }\", \"field\", \"x\"),\n",
+    "            (\"type Pair = \{ x: Int, x: Int }\", \"field\", \"x\"),\n",
+    "            (\"type Outer \{ nested: \{ x: Int, x: Int } }\", \"field\", \"x\"),\n",
+    "            (\"type Choice = Done | Pair \{ x: Int, x: Int }\", \"field\", \"x\"),\n",
+    "            (\"type Choice = Done | Step | Done\", \"variant\", \"Done\"),\n",
+    "            (\"type Choice = | Start | Done | Done \{ x: Int }\", \"variant\", \"Done\"),\n",
+    "        ] \{\n",
+    "            let result = check(body);\n",
+    "            let first = body.find(name).unwrap() + 1;\n",
+    "            let again = body.rfind(name).unwrap() + 1;\n",
+    "            let expected = format!(\"duplicate \{role} '\{name}' in declaration: first at 2:\{first}, again at 2:\{again}\");\n",
+    "            assert!(result.diagnostics.iter().any(|d| matches!(d.diagnostic.as_ref(),\n",
+    "                ParseError \{ message, span } if message == &expected && span.file == \"members.dag\"\n",
+    "                    && span.start as usize == \"module members\\n\".len() + again - 1\n",
+    "                    && (span.end - span.start) as usize == name.len()\n",
+    "            )), \"\{body} expected \{expected}, got \{:?}\", result.diagnostics);\n",
+    "        }\n",
+    "        for body in [\n",
+    "            \"type Left \{ x: Int }\\ntype Right \{ x: String }\",\n",
+    "            \"type Outer \{ x: Int, nested: \{ x: String } }\",\n",
+    "            \"type Choice = | Left \{ x: Int } | Right \{ x: String }\",\n",
+    "            \"type Named \{ x: Int }\\ntype Choice = Done | Step \{ x: Int }\",\n",
+    "        ] \{\n",
+    "            let result = check(body);\n",
+    "            assert!(result.diagnostics.is_empty(), \"\{body} \{:?}\", result.diagnostics);\n",
+    "        }\n",
+    "    }\n",
+    "\n",
+  )
+}
+
 fn ct_pipeline_test() -> String {
   concat(
     "    #[test]\n",
@@ -6731,6 +6775,7 @@ fn compiler_tests_source() -> String {
     ct_tco_tail_call_assigns_every_loop_slot_test(),
     ct_local_call_test(),
     ct_record_construction_tests(),
+    ct_member_scope_test(),
     ct_pipeline_test(),
     ct_entry_point_absent_refusal_test(),
     ct_import_lines_follow_resolved_binding_identity_test(),
