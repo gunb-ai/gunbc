@@ -21145,10 +21145,7 @@ pub fn v1_call_forwarding_pairing(
                     __result
                 }),
                 callee_arrow_names: callee_arrow_names.clone(),
-                arg_arrow_names: v1_arrow_arg_type_names(
-                    crate::v1_compiler_infer_types::resolved_type(arg_node.clone()),
-                    si.clone(),
-                ),
+                arg_arrow_names: Rc::new(vec![]),
             }),
         }
     }
