@@ -35668,7 +35668,7 @@ pub fn emit_rust_generic_method_call(
                         bridge_name_base.clone(),
                         Some(receiver.clone()),
                         scope.type_env.source_indices.clone(),
-                        method_frame_retention.clone(),
+                        method_frame_retention,
                         emit_info.frame_value_params.clone(),
                         emit_info.frame_let_inits.clone(),
                     );
@@ -35678,7 +35678,7 @@ pub fn emit_rust_generic_method_call(
 };
                     let lowered = match (*map_write_verdict.clone()).clone() {
     crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::RefuseMapWriteAt { carrier, reason, .. } => map_write_site_emission_refusal(carrier.clone(), reason.clone()),
-    crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::BranchOnGenericKeyRetention { binder: binder, .. } => map_key_retention_bridge_expr(binder.clone(), v1_rt::concat(v1_rt::concat(all_strs.clone().join(&", ".to_string()), ", ".to_string()), Rc::new({ let mut __result = Vec::new(); for b in method_frame_retention.iter().cloned() { __result.push(map_key_retention_param_name(b.clone())); } __result }).join(&", ".to_string()))),
+    crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::BranchOnGenericKeyRetention { binder: binder, .. } => map_key_retention_bridge_expr(binder.clone(), all_strs.clone().join(&", ".to_string())),
     _ => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("v1_rt::".to_string(), crate::v1_compiler_emit::emit_ident(bridge_name, RenderTarget::Rust)), "(".to_string()), all_strs.clone().join(&", ".to_string())), ")".to_string()),
 };
                     if rust_runtime_bridge_result_wraps_in_rc(bridge_function_name.clone()) {
