@@ -4,7 +4,6 @@ import std.types { String, Int, Bool, List, char_eq }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.optional { Optional, Present, Absent, optional_present, optional_absent }
 import std.algebra { Cons, Empty, string_contains, length, list_at_optional }
-import std.nat { Nat, nat_cata }
 import std.host_text { chars, replace, starts_with, string_split_on, substring }
 import std.bytes { bytes_octets, utf8_encode_bytes }
 import std.checked_arithmetic { checked_int_to_nat }
@@ -1172,8 +1171,8 @@ fn first_difference(b1: String, b2: String) -> Int {
 fn first_differing_octet(b1: String, b2: String) -> Int {
   let left = bytes_octets(b: utf8_encode_bytes(s: b1))
   let right = bytes_octets(b: utf8_encode_bytes(s: b2))
-  let n1 = scalar_int(length(left))
-  let n2 = scalar_int(length(right))
+  let n1 = length(left)
+  let n2 = length(right)
   let scan = fold(left, init: DiffScan { index: 0, found: False, at: 0 }, f: (acc, octet) =>
     if acc.found {
       acc
@@ -1615,10 +1614,6 @@ fn scalar_at(body: String, at: Int) -> String {
   }
 }
 
-fn scalar_int(n: Nat) -> Int {
-  nat_cata(n: n, zero: 0, succ: fn(previous) { previous + 1 })
-}
-
 fn first_field(text: String, delimiter: String) -> Optional<String> {
   match string_split_on(s: text, delimiter: delimiter) {
     Empty => optional_absent()
@@ -1983,7 +1978,7 @@ fn interpreted_serve_probe_measurement_positive_keys() -> List<String> {
 
 fn measurement_row_count(rows: List<String>, key: String) -> Int {
   let needle = concat(key, "=")
-  scalar_int(rows |> filter(r => starts_with(text: r, prefix: needle)) |> length)
+  rows |> filter(r => starts_with(text: r, prefix: needle)) |> length
 }
 
 fn measurement_row_value(rows: List<String>, key: String) -> String {
