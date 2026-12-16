@@ -53,7 +53,7 @@ import gunbc.compute.remote_build_wire { remote_build_serve_answer, remote_build
 import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.remote_build { RemoteBuildHostAnswer, HostCannotServe, remote_build_answer_from_exit }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, remote_build_raw_payload_capability, remote_build_probe_accepts_raw_payload, RestrictedCompileShape, RestrictedShapeRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work, restricted_compile_host_admitted_measuring }
 import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
 import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
@@ -141,10 +141,10 @@ test fn the_snapshot_commit_argv_carries_the_modeled_identity_and_its_parents() 
 }
 
 test fn a_roster_host_is_reached_as_the_build_account_at_its_anchored_address() -> Bool {
-  match remote_build_client_target(host: operator_host_srv14) {
+  match remote_build_client_target(host: operator_host_srv3) {
     SshTargetResolved { target } =>
       target.principal as String == "gunbc-compile"
-        && match anchored_host_key_row(host: operator_host_srv14) { Present { value: row } => ssh_target_wire(target: target) as String == known_hosts_host_field(address: row.address) as String  Absent => false }
+        && match anchored_host_key_row(host: operator_host_srv3) { Present { value: row } => ssh_target_wire(target: target) as String == known_hosts_host_field(address: row.address) as String  Absent => false }
     SshTargetRefused { endpoint: _, refusal: _ } => false
   }
     && match remote_build_client_target(host: "no-such-host" as HostIdentity) { SshTargetRefused { endpoint: _, refusal: _ } => true  SshTargetResolved { target: _ } => false }
@@ -653,7 +653,7 @@ test fn a_host_in_its_measuring_standing_is_not_offered_to_a_client() -> Bool {
         Present { value: HostRouteDoesNotServe { detail } } => string_contains(s: detail, pattern: "MEASURING STANDING") && string_contains(s: detail, pattern: "X86_64")
         _ => false
       }
-      let measured = match remote_build_host_route_placement_on(request: compile, host: operator_host_srv14, restricted: true, work: restricted_compile_host_work(host: operator_host_srv14)) {
+      let measured = match remote_build_host_route_placement_on(request: compile, host: operator_host_srv3, restricted: true, work: restricted_compile_host_work(host: operator_host_srv3)) {
         Absent => true
         Present { value: _ } => false
       }
@@ -669,27 +669,27 @@ test fn a_restricted_host_is_offered_exactly_what_its_door_serves() -> Bool {
     Present { value: compile } => match w_route_request(dedicated: true) {
       Absent => false
       Present { value: dedicated } =>
-        remote_build_host_is_restricted_compile(host: operator_host_srv14)
-          && w_client_offers(r: compile, host: operator_host_srv14) && w_door_serves(r: compile)
-          && w_client_offers(r: w_claims_of(r: compile), host: operator_host_srv14) && w_door_serves(r: w_claims_of(r: compile))
-          && !w_client_offers(r: dedicated, host: operator_host_srv14) && !w_door_serves(r: dedicated)
+        remote_build_host_is_restricted_compile(host: operator_host_srv3)
+          && w_client_offers(r: compile, host: operator_host_srv3) && w_door_serves(r: compile)
+          && w_client_offers(r: w_claims_of(r: compile), host: operator_host_srv3) && w_door_serves(r: w_claims_of(r: compile))
+          && !w_client_offers(r: dedicated, host: operator_host_srv3) && !w_door_serves(r: dedicated)
     }
   }
 }
 
 test fn a_route_refusal_moves_the_walk_on_and_a_request_refusal_settles_it() -> Bool {
   let roster = remote_build_pinned_candidates(pin: none)
-  let candidates = concat(roster |> filter(c => c.host == operator_host_srv14), roster |> filter(c => c.host == operator_host_srv4))
+  let candidates = concat(roster |> filter(c => c.host == operator_host_srv3), roster |> filter(c => c.host == operator_host_srv4))
   let route = HostRouteDoesNotServe { detail: "this host serves only the restricted compile request: not the compile operation" }
   count(candidates) == 2
     && remote_build_answer_moves_on(a: route)
     && remote_build_answer_word(a: route) == "route-does-not-serve"
-    && match remote_build_next_step(candidates: candidates, attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: route }]) {
+    && match remote_build_next_step(candidates: candidates, attempts: [RemoteBuildAttempt { host: operator_host_srv3, answer: route }]) {
          RemoteBuildTryHost { candidate } => candidate.host == operator_host_srv4
          _ => false
        }
-    && match remote_build_next_step(candidates: candidates, attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: HostRefusedRequest { detail: "the request names an empty commit or source id" } }]) {
-         RemoteBuildAnswered { host, answer: HostRefusedRequest { detail: _ } } => host == operator_host_srv14
+    && match remote_build_next_step(candidates: candidates, attempts: [RemoteBuildAttempt { host: operator_host_srv3, answer: HostRefusedRequest { detail: "the request names an empty commit or source id" } }]) {
+         RemoteBuildAnswered { host, answer: HostRefusedRequest { detail: _ } } => host == operator_host_srv3
          _ => false
        }
 }
@@ -718,7 +718,7 @@ fn w_decide_at(step: RemoteBuildStep, d: Int) -> RemoteBuildCapacityWait {
 }
 
 fn w_wake_for(retry: RetryHint) -> Int {
-  w_wake(w: w_first_round(attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: w_full(retry: retry) }]))
+  w_wake(w: w_first_round(attempts: [RemoteBuildAttempt { host: operator_host_srv3, answer: w_full(retry: retry) }]))
 }
 
 fn w_first_round(attempts: List<RemoteBuildAttempt>) -> RemoteBuildCapacityWait {
@@ -748,17 +748,17 @@ fn w_excluded_unreadable(w: RemoteBuildCapacityWait) -> List<String> {
 }
 
 test fn a_full_roster_now_waits_on_the_hosts_allowance_and_walks_again() -> Bool {
-  let candidates = remote_build_pinned_candidates(pin: Present { value: PinRostered { host: operator_host_srv14 } })
+  let candidates = remote_build_pinned_candidates(pin: Present { value: PinRostered { host: operator_host_srv3 } })
   let pace = second_count(s: remote_build_reattach_interval()) as Int
   let at_floor = remote_build_next_step(candidates: candidates, attempts: candidates |> map(c => RemoteBuildAttempt { host: c.host, answer: w_full_host_answer(retry_after: remote_build_capacity_retry_floor) }))
   let above = remote_build_next_step(candidates: candidates, attempts: candidates |> map(c => RemoteBuildAttempt { host: c.host, answer: w_full_host_answer(retry_after: second(count: 900)) }))
   count(candidates) == 1
-    && w_wake(w: w_decide_at(step: at_floor, d: 101000)) == 1000 + pace && w_eligible(w: w_decide_at(step: at_floor, d: 101000)) == [operator_host_srv14 as String]
+    && w_wake(w: w_decide_at(step: at_floor, d: 101000)) == 1000 + pace && w_eligible(w: w_decide_at(step: at_floor, d: 101000)) == [operator_host_srv3 as String]
     && w_wake(w: w_decide_at(step: above, d: 101000)) == 1000 + 900
 }
 
 test fn red_round_two_asks_only_the_hosts_whose_own_allowance_has_passed() -> Bool {
-  let a = operator_host_srv14
+  let a = operator_host_srv3
   let b = operator_host_srv4
   let first = w_first_round(attempts: [RemoteBuildAttempt { host: a, answer: w_full(retry: w_seconds(n: 3600)) }, RemoteBuildAttempt { host: b, answer: w_full(retry: w_seconds(n: 600)) }])
   let waiting = match first { CapacityWaitThenRewalk { wake: _, eligible: _, waiting, excluded: _ } => waiting  _ => [] }
@@ -774,7 +774,7 @@ test fn red_round_two_asks_only_the_hosts_whose_own_allowance_has_passed() -> Bo
 }
 
 test fn red_an_unreadable_allowance_excludes_that_host_with_its_cause() -> Bool {
-  let a = operator_host_srv14
+  let a = operator_host_srv3
   let b = operator_host_srv4
   let w = w_first_round(attempts: [RemoteBuildAttempt { host: a, answer: w_full(retry: w_unreadable()) }, RemoteBuildAttempt { host: b, answer: w_full(retry: w_seconds(n: 600)) }])
   let excluded = match w { CapacityWaitThenRewalk { wake: _, eligible: _, waiting: _, excluded } => excluded  _ => [] }
@@ -785,7 +785,7 @@ test fn red_an_unreadable_allowance_excludes_that_host_with_its_cause() -> Bool 
 }
 
 test fn red_with_no_usable_allowance_left_the_wait_refuses_typed() -> Bool {
-  let a = operator_host_srv14
+  let a = operator_host_srv3
   let b = operator_host_srv4
   let both = w_first_round(attempts: [RemoteBuildAttempt { host: a, answer: w_full(retry: w_unreadable()) }, RemoteBuildAttempt { host: b, answer: w_full(retry: w_unreadable()) }])
   let later = remote_build_capacity_wait(step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: b, answer: HostCannotServe { detail: "no bundle" } }] }, carried: [], excluded: [], now: Present { value: 1600 }, deadline: Present { value: 1000 + 100000 }, waits: 1)
@@ -800,15 +800,15 @@ test fn red_with_no_usable_allowance_left_the_wait_refuses_typed() -> Bool {
 test fn red_a_wait_that_would_cross_the_wait_bound_ends_bound_spent() -> Bool {
   let pace = second_count(s: remote_build_reattach_interval()) as Int
   let attempt = second_count(s: remote_build_step_budget()) as Int
-  let one = RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: w_full(retry: RetryHintNone) }] }
-  let two = RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: w_full(retry: RetryHintNone) }, RemoteBuildAttempt { host: operator_host_srv4, answer: w_full(retry: RetryHintNone) }] }
+  let one = RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv3, answer: w_full(retry: RetryHintNone) }] }
+  let two = RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv3, answer: w_full(retry: RetryHintNone) }, RemoteBuildAttempt { host: operator_host_srv4, answer: w_full(retry: RetryHintNone) }] }
   let exact = 1000 + pace + attempt
   w_wake(w: w_decide_at(step: one, d: exact)) == 1000 + pace
     && match w_decide_at(step: one, d: exact - 1) {
          CapacityWaitEnds { ending: CapacityWaitBoundSpent { wait, detail }, excluded: _ } => second_count(s: wait) as Int == pace && string_contains(detail, "no further walk")
          _ => false
        }
-    && w_eligible(w: w_decide_at(step: two, d: exact + attempt)) == [operator_host_srv14 as String, operator_host_srv4 as String]
+    && w_eligible(w: w_decide_at(step: two, d: exact + attempt)) == [operator_host_srv3 as String, operator_host_srv4 as String]
     && match w_decide_at(step: two, d: exact) { CapacityWaitEnds { ending: CapacityWaitBoundSpent { wait: _, detail: _ }, excluded: _ } => true  _ => false }
 }
 
@@ -821,16 +821,16 @@ test fn red_no_capacity_wait_is_shorter_than_the_resend_pace() -> Bool {
 }
 
 test fn only_a_capacity_answer_offers_a_wait_and_an_unread_clock_ends_it_typed() -> Bool {
-  let not_served = w_first_round(attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: HostRouteDoesNotServe { detail: "words" } }])
-  let settled = remote_build_capacity_wait(step: RemoteBuildAnswered { host: operator_host_srv14, answer: HostServed { receipt: "{}" } }, carried: [], excluded: [], now: Present { value: 1000 }, deadline: Present { value: 101000 }, waits: 0)
-  let unclocked = remote_build_capacity_wait(step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: w_full(retry: RetryHintNone) }] }, carried: [], excluded: [], now: none, deadline: Present { value: 101000 }, waits: 0)
+  let not_served = w_first_round(attempts: [RemoteBuildAttempt { host: operator_host_srv3, answer: HostRouteDoesNotServe { detail: "words" } }])
+  let settled = remote_build_capacity_wait(step: RemoteBuildAnswered { host: operator_host_srv3, answer: HostServed { receipt: "{}" } }, carried: [], excluded: [], now: Present { value: 1000 }, deadline: Present { value: 101000 }, waits: 0)
+  let unclocked = remote_build_capacity_wait(step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv3, answer: w_full(retry: RetryHintNone) }] }, carried: [], excluded: [], now: none, deadline: Present { value: 101000 }, waits: 0)
   match not_served { CapacityWaitEnds { ending: CapacityWaitNotOffered, excluded } => count(excluded) == 0  _ => false }
     && match settled { CapacityWaitEnds { ending: CapacityWaitNotOffered, excluded: _ } => true  _ => false }
     && match unclocked { CapacityWaitEnds { ending: CapacityWaitUnclocked, excluded: _ } => true  _ => false }
 }
 
 test fn the_receipt_names_the_capacity_wait_only_when_a_host_answered_full() -> Bool {
-  let full = RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: w_full(retry: RetryHintNone) }] }
+  let full = RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv3, answer: w_full(retry: RetryHintNone) }] }
   let quiet = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })
   let spent = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: RemoteBuildCapacityWaits { waits: 2, waited: second(count: 1064), ending: CapacityWaitBoundSpent { wait: second(count: 532), detail: "no further walk" }, excluded: [] } })
   let a = serialize_json(v: remote_build_run_json(r: w_run(results: [quiet])))
@@ -847,8 +847,8 @@ test fn a_measuring_pin_admits_only_a_host_in_its_measuring_standing_and_no_walk
         && (remote_build_pinned_candidates(pin: Present { value: PinMeasuring { host: host } }) |> map(c => c.host as String)) == [operator_host_e2d4b7 as String]
     _ => false
   }
-  let measured = match remote_build_host_pin(text: operator_host_srv14 as String) {
-    Present { value: PinRostered { host } } => host == operator_host_srv14
+  let measured = match remote_build_host_pin(text: operator_host_srv3 as String) {
+    Present { value: PinRostered { host } } => host == operator_host_srv3
     _ => false
   }
   let unintended = match remote_build_host_pin(text: "srv1") {
@@ -858,8 +858,8 @@ test fn a_measuring_pin_admits_only_a_host_in_its_measuring_standing_and_no_walk
   measuring && measured && unintended
     && !any(unpinned, h => h == operator_host_e2d4b7 as String)
     && restricted_compile_host_admitted_measuring(host: operator_host_e2d4b7)
-    && !restricted_compile_host_admitted_measuring(host: operator_host_srv14)
-    && count(remote_build_measuring_candidates(host: operator_host_srv14)) == 0
+    && !restricted_compile_host_admitted_measuring(host: operator_host_srv3)
+    && count(remote_build_measuring_candidates(host: operator_host_srv3)) == 0
     && count(remote_build_measuring_candidates(host: "srv1" as HostIdentity)) == 0
 }
 
@@ -889,8 +889,16 @@ test fn a_measuring_pin_waits_the_measuring_ceiling_and_the_roster_keeps_its_own
     && (second_count(s: remote_build_pre_seat_budget(pin: pin)) as Int) == outer
     && (second_count(s: remote_build_reattach_window(pin: pin)) as Int) == (compute_reservation_term_seconds as Int) + outer
     && remote_build_reattach_deadline(started: 1000, pin: pin) == 1000 + (compute_reservation_term_seconds as Int) + outer
-    && second_count(s: remote_build_pre_seat_budget(pin: Present { value: PinRostered { host: operator_host_srv14 } })) == 2135
+    && second_count(s: remote_build_pre_seat_budget(pin: Present { value: PinRostered { host: operator_host_srv3 } })) == 2135
     && second_count(s: remote_build_pre_seat_budget()) == 2135
     && remote_build_reattach_rounds(pin: pin) * second_count(s: remote_build_reattach_interval()) <= second_count(s: remote_build_reattach_window(pin: pin))
     && remote_build_reattach_rounds(pin: pin) >= remote_build_reattach_rounds()
+}
+
+test fn butch_is_not_a_remote_build_host_and_cannot_be_pinned() -> Bool {
+  !(remote_build_pinned_candidates(pin: none) |> any(c => c.host == operator_host_srv14))
+    && match remote_build_host_pin(text: operator_host_srv14 as String) {
+      Present { value: PinRostered { host: _ } } => false
+      _ => true
+    }
 }

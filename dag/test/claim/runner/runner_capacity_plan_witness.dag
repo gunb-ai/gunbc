@@ -62,7 +62,6 @@ import gunbc.runner.runner_slot_desired {
   RuledRestrictedSeatsNamed,
 }
 import gunbc.design_ruling {
-  srv14_serving_memory_charge_retirement_operator_approved_2026_11_24,
   remote_build_capacity_ruling_default_approved_2026_11_27,
 }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_serving_hosts, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
@@ -188,15 +187,7 @@ test fn the_plan_holds_back_exactly_the_carve_the_fleet_already_grants() -> Bool
 
 test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool {
   all(ruled_build_pool_reservations, r =>
-    ((r.host as String) == "srv14"
-      && (r.ruling.module_path as String) == "gunbc.design_ruling"
-      && (r.ruling.decl_name as String) == "srv14_serving_memory_charge_retirement_operator_approved_2026_11_24"
-      && match r.size {
-          RuledPoolNamed { bytes } => byte_size_count(b: bytes) == 206158430208
-          RuledSeatsNamed { seats: _ } => false
-          RuledRestrictedSeatsNamed { seats: _ } => false
-        })
-    || ((r.host as String) == "srv3"
+    ((r.host as String) == "srv3"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
       && (r.ruling.decl_name as String) == "remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27"
       && match r.size {
@@ -221,8 +212,8 @@ test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool
           RuledRestrictedSeatsNamed { seats } => seats == 2
         })
     )
-    && ruled_build_pool_reservations.length() == 4
-    && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv14").length() == 1
+    && ruled_build_pool_reservations.length() == 3
+    && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv14").length() == 0
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-e2d4b7").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv3").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv4").length() == 1
@@ -238,19 +229,12 @@ test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool
       b: build_pool_reservation_of_ruling(ruled: Absent, carve_due: false)) == 0
 }
 
-test fn a_ruled_pool_never_demands_a_carved_slot_from_a_zero_ci_host() -> Bool {
-  host_build_pool_is_ruled(host: operator_host_srv14)
+test fn butch_left_the_roster_with_no_build_pool_and_no_carved_slot() -> Bool {
+  !host_build_pool_is_ruled(host: operator_host_srv14)
     && host_ci_width_is_ruled_zero(host: operator_host_srv14)
+    && !remote_build_host_is_serving(host: operator_host_srv14)
     && remote_build_pool_slot_reservation(host: operator_host_srv14) == 0
-    && byte_size_count(b: host_build_pool_reservation_from_ci_width(host: operator_host_srv14)) == 0
-    && match committed_width_after_reservation(
-      committed_slots: committed_width_of(host: operator_host_srv14),
-      reserved_slots: remote_build_pool_slot_reservation(host: operator_host_srv14),
-    ) {
-      CeilingCleared { committed_slots: c, reserved_slots: r, spendable_ceiling: s } =>
-        c == 0 && r == 0 && s == 0
-      ReservationExceedsCommittedWidth { committed_slots: _, reserved_slots: _ } => false
-    }
+    && byte_size_count(b: host_build_pool_reservation(host: operator_host_srv14)) == 0
 }
 
 test fn every_ruled_build_pool_host_is_ruled_out_of_ci_and_carries_no_ledger() -> Bool {
@@ -319,48 +303,15 @@ test fn a_one_seat_ruled_pool_fits_one_footprint_and_not_two() -> Bool {
       )) == byte_size_count(b: pool)
 }
 
-test fn butch_ruled_pool_is_live_once_the_roster_admits_him() -> Bool {
-  match host_ruled_build_pool_reservation(host: operator_host_srv14) {
-    Absent => false
-    Present { value: pool } => {
-      let seats = restricted_compile_slots_for_host(host: operator_host_srv14)
-      remote_build_host_is_serving(host: operator_host_srv14)
-        && remote_build_host_is_restricted_compile(host: operator_host_srv14)
-        && match host_ruled_build_pool_seat_count(host: operator_host_srv14) {
-            Present { value: _ } => false
-            Absent => true
-          }
-        && byte_size_count(b: host_build_pool_reservation(host: operator_host_srv14)) == byte_size_count(b: pool)
-        && match build_pool_ruled_seat_count_for_host(host: operator_host_srv14) {
-            Present { value: s } => s == seats
-            Absent => false
-          }
-        && seats == 8
-        && ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: pool) == 6
-        && byte_size_count(b: host_capacity_build_seat(host: operator_host_srv14)) * seats <= byte_size_count(b: pool)
-        && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv14)) < byte_size_count(b: pool)
-        && host_ci_width_is_ruled_zero(host: operator_host_srv14)
-        && remote_build_pool_slot_reservation(host: operator_host_srv14) == 0
-        && host_capacity_pool_slots_for_home(
-             home: host_capacity_ledger_home(
-               host: "srv14" as NonEmptyStr,
-               build_seat: host_capacity_build_seat(host: operator_host_srv14),
-             ),
-             pool: ComputeBuildPool,
-           ) == seats
-    }
-  }
-}
-
 test fn a_ruled_pool_of_many_footprint_sizes_admits_many_builds_not_two() -> Bool {
   let pool_192 = byte_size(206158430208)
   let fp_butch = user_work_request_footprint_of(
     unit_memory_max: compute_build_memory_ceiling_default,
-    child_residency: serving_child_residency(host: operator_host_srv14),
+    child_residency: serving_child_residency(host: operator_host_srv3),
   )
   byte_size_count(b: pool_192) >= 2 * byte_size_count(b: fp_butch)
-    && ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: pool_192) == 6
-    && ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: pool_192) != 2
+    && ruled_pool_seat_count_from_footprint(host: operator_host_srv3, reservation: pool_192) == 6
+    && ruled_pool_seat_count_from_footprint(host: operator_host_srv3, reservation: pool_192) != 2
     && byte_size_count(b: ruled_pool_seat_of(reservation: pool_192, seats: 6))
       >= byte_size_count(b: fp_butch)
     && 6 * byte_size_count(b: ruled_pool_seat_of(reservation: pool_192, seats: 6))
@@ -390,10 +341,10 @@ test fn a_ruled_pool_of_many_footprint_sizes_admits_many_builds_not_two() -> Boo
       )
     && byte_size_count(b: ruled_seats_driven_pool(host: operator_host_srv4, seats: 2))
       == byte_size_count(b: ruled_seats_driven_pool(host: operator_host_srv3, seats: 2))
-    && ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: fp_butch) == 1
+    && ruled_pool_seat_count_from_footprint(host: operator_host_srv3, reservation: fp_butch) == 1
     && byte_size_count(b: ruled_pool_seat_of(reservation: fp_butch, seats: 1))
       == byte_size_count(b: fp_butch)
-    && ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: byte_size(0)) == 1
+    && ruled_pool_seat_count_from_footprint(host: operator_host_srv3, reservation: byte_size(0)) == 1
     && byte_size_count(b: ruled_pool_seat_of(reservation: byte_size(0), seats: 1)) == 0
     && match host_ruled_build_pool_seat_count(host: operator_host_srv3) {
         Present { value: n } => n == 2
@@ -408,8 +359,8 @@ test fn a_ruled_pool_of_many_footprint_sizes_admits_many_builds_not_two() -> Boo
         Absent => true
       }
     && match host_ruled_build_pool_reservation(host: operator_host_srv14) {
-        Present { value: bytes } => byte_size_count(b: bytes) == 206158430208
-        Absent => false
+        Present { value: _ } => false
+        Absent => true
       }
 }
 

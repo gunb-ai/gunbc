@@ -137,9 +137,11 @@ fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> Str
 }
 
 test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool {
-  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String]
+  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String]
     && !(remote_build_restricted_compile_hosts() |> any(h => !remote_build_host_is_restricted_compile_intended(host: h)))
-    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String]
+    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv4 as String, operator_host_srv3 as String]
+    && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv14)
+    && !remote_build_host_is_restricted_compile(host: operator_host_srv14)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv4)
@@ -168,11 +170,11 @@ test fn the_cpu_ceiling_is_the_least_intended_hosts_budget() -> Bool {
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b3])) == 120
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b14, Absent, b3])) == 0
     && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [])) == 0
-    && hardware_thread_count_value(t: restricted_compile_limit_maximums().cpu) == 72
+    && hardware_thread_count_value(t: restricted_compile_limit_maximums().cpu) == 120
 }
 
 test fn setup_admits_an_intended_host_before_its_row() -> Bool {
-  restricted_compile_host_admitted(host: "srv14")
+  !restricted_compile_host_admitted(host: "srv14")
     && restricted_compile_host_admitted(host: "srv4")
     && restricted_compile_host_admitted(host: "srv3")
     && restricted_compile_host_admitted(host: operator_host_e2d4b7 as String)
@@ -361,10 +363,10 @@ test fn the_time_rule_derives_todays_limits() -> Bool {
   let build = all(remote_build_restricted_compile_hosts(), h => match restricted_compile_build_seconds_for_host(host: h) { RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 932  _ => false })
     && match restricted_compile_build_seconds_for_host(host: operator_host_e2d4b7) { RestrictedCompileSecondsUnmeasured { host: _, architecture, read_obligation: _ } => architecture == X86_64  _ => false }
   let request = match restricted_compile_request_seconds() { RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 2135  _ => false }
-  let rendered = match restricted_compile_times_for_host(host: operator_host_srv14) {
+  let rendered = match restricted_compile_times_for_host(host: operator_host_srv4) {
     RestrictedCompileTimesDerived { times } =>
       second_count(s: times.leg_ceiling) == 2135 && times.command_seconds == 932
-        && match serving_forced_command_line(host: operator_host_srv14, times: times) {
+        && match serving_forced_command_line(host: operator_host_srv4, times: times) {
           Present { value: line } => string_contains(s: line, pattern: "'--arg' 'leg_ceiling=2135'") && string_contains(s: line, pattern: "'--arg' 'command_seconds=932'")
           Absent => false
         }
@@ -724,16 +726,17 @@ fn w_host_derivation_is(host: HostIdentity, slots: Nat, memory_fit: Nat, cpu_fit
   }
 }
 
-test fn butchs_rows_reach_the_derivation() -> Bool {
-  byte_size_count(b: host_build_pool_reservation(host: operator_host_srv14)) == byte_size_count(b: w_pool_192gib)
-    && byte_size_count(b: serving_child_residency(host: operator_host_srv14)) == byte_size_count(b: w_serving_measured)
-    && (match restricted_compile_cpu_budget_for(host: operator_host_srv14) { Present { value: t } => hardware_thread_count_value(t: t) == 72  Absent => false })
-    && restricted_compile_slots_for_host(host: operator_host_srv14) == w_concurrency(pool: w_pool_192gib, threads: 72).slots
-    && byte_size_count(b: w_concurrency(pool: w_pool_192gib, threads: 72).footprint) == 15364866043
+test fn a_192_gib_pool_at_72_threads_derives_eight_builds_at_once() -> Bool {
+  byte_size_count(b: w_concurrency(pool: w_pool_192gib, threads: 72).footprint) == 15364866043
     && w_concurrency(pool: w_pool_192gib, threads: 72).memory_fit == 13 && w_concurrency(pool: w_pool_192gib, threads: 72).cpu_fit == 8
     && w_concurrency(pool: w_pool_192gib, threads: 72).slots == 8
-    && w_host_derivation_is(host: operator_host_srv14, slots: 8, memory_fit: 13, cpu_fit: 8, footprint: 15364866043)
-    && build_pool_ruled_seat_count_for_host(host: operator_host_srv14) == Present { value: restricted_compile_slots_for_host(host: operator_host_srv14) }
+}
+
+test fn butch_left_the_restricted_roster_and_derives_no_build_seat() -> Bool {
+  !remote_build_host_is_restricted_compile(host: operator_host_srv14)
+    && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv14)
+    && (match restricted_compile_concurrency_for_host(host: operator_host_srv14) { Absent => true  Present { value: c } => c.slots == 0 })
+    && build_pool_ruled_seat_count_for_host(host: operator_host_srv14) != Present { value: 8 }
 }
 
 data w_pool_srv4_ruled: ByteSize = byte_size(count: 30903699861)
@@ -786,14 +789,14 @@ fn w_ledger_after(pool: Pool<Memory, Kibi>, amount: Kibibyte, n: Nat) -> Pool<Me
 }
 
 test fn the_ledger_admits_the_count_and_refuses_one_more() -> Bool {
-  let slots = restricted_compile_slots_for_host(host: operator_host_srv14)
-  let seat = restricted_compile_reservation_request(host: operator_host_srv14)
-  match host_capacity_home_for_host(host: operator_host_srv14 as NonEmptyStr) {
+  let slots = restricted_compile_slots_for_host(host: operator_host_srv3)
+  let seat = restricted_compile_reservation_request(host: operator_host_srv3)
+  match host_capacity_home_for_host(host: operator_host_srv3 as NonEmptyStr) {
     HostCapacityHomeUnknown { host: _ } => false
     HostCapacityHomeFound { home } => {
       let ledger = pool_of(identity: "w-restricted-build-pool" as NonEmptyStr, ceiling: host_capacity_pool_appropriation_carrier(home: home, pool: ComputeBuildPool), replenishment: NoReplenishment, release_law: FencedResource)
-      slots == 8
-        && byte_size_count(b: host_capacity_build_seat(host: operator_host_srv14)) == byte_size_count(b: restricted_compile_request_footprint(limits: w_approved(), serving_residency: w_serving_measured))
+      slots == 3
+        && byte_size_count(b: host_capacity_build_seat(host: operator_host_srv3)) == byte_size_count(b: restricted_compile_request_footprint(limits: w_approved(), serving_residency: w_serving_measured))
         && kibibyte_count(k: host_capacity_pool_appropriation_carrier(home: home, pool: ComputeBuildPool)) == kibibyte_count(k: seat) * slots
         && w_ledger_after(pool: ledger, amount: seat, n: slots) != none
         && w_ledger_after(pool: ledger, amount: seat, n: slots + 1) == none
@@ -820,10 +823,10 @@ test fn the_units_carry_the_count_of_builds_at_once() -> Bool {
 }
 
 test fn the_two_slices_share_the_pool_without_counting_it_twice() -> Bool {
-  let slots = restricted_compile_slots_for_host(host: operator_host_srv14)
-  let user = byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv14))
+  let slots = restricted_compile_slots_for_host(host: operator_host_srv3)
+  let user = byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv3))
   let build = byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: slots).memory)
-  let pool = byte_size_count(b: host_build_pool_reservation(host: operator_host_srv14))
+  let pool = byte_size_count(b: host_build_pool_reservation(host: operator_host_srv3))
   user == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: slots))
     && user == (byte_size_count(b: w_serving_measured) + byte_size_count(b: user_work_serving_door_residency)) * slots + byte_size_count(b: user_work_serving_census_headroom)
     && user + build == byte_size_count(b: restricted_compile_request_footprint(limits: w_approved(), serving_residency: w_serving_measured)) * slots + byte_size_count(b: user_work_serving_census_headroom)
@@ -985,14 +988,14 @@ fn w_setup_account(shell_declared: Bool) -> RemoteBuildServingAccount {
 fn w_setup_plan(shell_declared: Bool, keys: String?) -> List<String> {
   match restricted_compile_setup_plan_of(
     account: w_setup_account(shell_declared: shell_declared),
-    instance: remote_build_serving_instance(host: operator_host_srv14),
+    instance: remote_build_serving_instance(host: operator_host_srv3),
     ledger: [],
     keys: keys,
     slice: user_work_slice_unit_file_for_host_ceiling(memory_max: byte_size(count: 8589934592)),
     slice_memory_max: byte_size(count: 8589934592),
     bundle: w_bundle,
     units: w_units(limits: restricted_compile_limit_maximums()),
-    resolved_program_runs: restricted_compile_resolved_program_runs(host: operator_host_srv14, instance: remote_build_serving_instance(host: operator_host_srv14), times: w_times),
+    resolved_program_runs: restricted_compile_resolved_program_runs(host: operator_host_srv3, instance: remote_build_serving_instance(host: operator_host_srv3), times: w_times),
     serve_binary_build: ServeBinaryNotBuiltHere,
   ) {
     RestrictedCompileSetupPlanned { steps } => map(steps, st => restricted_compile_setup_step_line(step: st))
@@ -1168,10 +1171,10 @@ test fn the_remote_build_store_is_written_only_by_the_forced_command_account() -
 }
 
 test fn the_setup_preflight_runs_the_routes_entries_and_holds_only_on_a_stored_program() -> Bool {
-  let runs = restricted_compile_resolved_program_runs(host: operator_host_srv14, instance: remote_build_serving_instance(host: operator_host_srv14), times: w_times)
+  let runs = restricted_compile_resolved_program_runs(host: operator_host_srv3, instance: remote_build_serving_instance(host: operator_host_srv3), times: w_times)
   let door = match first(runs) { Present { value: words } => words  Absent => [] }
   let child = match runs |> skip(n: 1) |> first { Present { value: words } => words  Absent => [] }
-  let bin = remote_build_serving_instance(host: operator_host_srv14).serve_binary as String
+  let bin = remote_build_serving_instance(host: operator_host_srv3).serve_binary as String
   count(runs) == 2
     && any(door, w => w == "remote_build_serve_front_door_cli")
     && any(child, w => w == "restricted_compile_serve_cli")
