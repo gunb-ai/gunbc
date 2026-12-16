@@ -192,12 +192,6 @@ fn tokenize(source: String, file: String, env: ParseEnvironment) -> List<Token> 
   tokenize_artifact(source: source, file: file, env: env).tokens
 }
 
-data v1_line_prefix_note: String = "The seed reads the PHYSICAL LINE PREFIX directly instead of threading a `have I seen a semantic token` flag. It can, because it holds the whole source and an index: source_line_start walks back to just after the previous line feed, and the shared std.source_annotation fold then judges the slice between there and the annotation.
-
-This is the same rule the modeled lexer applies, not a second one — that lexer walks lexemes and so must thread the state forward, while this one can look back. Only the way each obtains the code points differs. Removing the flag also removes the failure it invited: the flag was set by token CATEGORY, which is wrong for any grammar whose tokens may themselves contain line feeds.
-
-The backward walk stops at the previous line feed, so it costs one line, not one file."
-
 fn source_line_start(source: SourceRef, pos: Int) -> Int {
   if pos <= 0 {
     0
@@ -207,10 +201,6 @@ fn source_line_start(source: SourceRef, pos: Int) -> Int {
     source_line_start(source: source, pos: pos - 1)
   }
 }
-
-data v1_blank_line_lookback_note: String = "Whether a blank line precedes the annotation, observed here because it cannot be observed later — the whitespace between two captures is consumed before the parser sees anything, so by attachment time two adjacent comment lines and two blocks separated by a blank line are indistinguishable.
-
-The previous line is the text between the line start before this one and this line's start. It is blank exactly when that text is indentation only, which is the SAME predicate placement uses, so a blank line and an indent-only prefix are one concept read at two positions rather than two spellings of whitespace. An annotation on the first line of a file has no previous line and is not preceded by one. The walk is bounded by one line."
 
 fn preceded_by_blank_line(source: SourceRef, pos: Int) -> Bool {
   let line_start = source_line_start(source: source, pos: pos)
@@ -560,8 +550,6 @@ fn process_escapes(chars: List<Int>) -> EscapeProcessResult {
 }
 
 data escape_receipt_seed_growth_mark: String = "🟡 Seed-growth mark (v1-test class): src/v1/stage0/tests/tokenize_escape_receipt.rs is hand-written Rust added to the v1 seed tree, counted here rather than left silent. The discovery-enrolled .dag wall in test.claim.string_brace_escape_witness constructs malformed source at runtime and executes the production v1 compile path, so malformed and unknown escape refusal is enforced in CI. The Rust receipt retains finer token identity, spelling, file and full-span assertions plus the decode table. Its wall-clock cost separation stays #[ignore]d because contention can fail correct code and the available work counter does not instrument char_at/string_length. This file does not enter the hand-maintained stage0 module ratchet because tests/ is not a crate module. DISSOLVES ON the v1 terminal deletion path, when the coverage moves under the v1-test-migration bar and this hand-written receipt deletes with src/v1. The benchmark half can dissolve earlier when a structural lens rejects per-character raw-String index walks."
-
-data hex_escape_note: String = "\\xNN decodes to the byte NN names. Before this arm every \\x fell through to the unknown-escape branch below, which preserves the backslash literally — so every ANSI code authored in .dag (extdeps.render.ansi.csi_esc, extdeps.render.terminal's reset, gunbc.ci.ci_render's red/reset) emitted the six characters backslash-x-1-b instead of ESC, and no colour this repo authored had ever rendered. The witness that was supposed to catch it compared one undecoded literal against another, so it agreed with itself and could not fail (gunbc.design_argument::fail_closed — a check satisfied by editing the declaration while the realization lies)."
 
 fn hex_digit_value(cp: Int) -> Int? {
   if cp >= 48 && cp <= 57 {
