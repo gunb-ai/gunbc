@@ -1,0 +1,270 @@
+use super::demand_acquire::{read_set_collect_begin, read_set_collect_take, DemandAcquisition};
+use super::{
+    load_program, run_claim_route, witness_layer_roots, workspace_root, ClaimMemberOutcome,
+    ClaimOutcome, ClaimSelectionScope, EntrySession, LoadRoute, LoadedProgram, ProgramEntry,
+};
+use crate::v1_compiler_compile::SourceFile;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+static FIXTURE: AtomicUsize = AtomicUsize::new(0);
+static COLLECTOR: Mutex<()> = Mutex::new(());
+
+struct Package {
+    dir: PathBuf,
+    module: String,
+    store: PathBuf,
+}
+
+impl Package {
+    fn create(stem: &str) -> Self {
+        let name = format!(
+            "{stem}_{}_{}",
+            std::process::id(),
+            FIXTURE.fetch_add(1, Ordering::Relaxed)
+        );
+        let dir = workspace_root().join("dag/test/claim").join(&name);
+        std::fs::create_dir(&dir).expect("fixture package");
+        let store = std::env::temp_dir().join(format!("gunbc-load-route-{name}"));
+        std::fs::create_dir_all(&store).expect("fixture store");
+        Package {
+            dir,
+            module: format!("test.claim.{name}"),
+            store,
+        }
+    }
+
+    fn write(&self, file: &str, body: String) {
+        std::fs::write(self.dir.join(file), body).expect("fixture source");
+    }
+
+    fn shared(&self, value: i64) {
+        self.write(
+            "shared.dag",
+            format!(
+                "module {}.shared\n\nfn base() -> Int {{ {value} }}\n",
+                self.module
+            ),
+        );
+    }
+
+    fn consumer(&self, stem: &str) {
+        self.write(
+            &format!("{stem}.dag"),
+            format!(
+                "module {m}.{stem}\nimport {m}.shared {{ base }}\n\ntest fn {stem}_holds() -> Bool {{\n  base() > 0\n}}\n",
+                m = self.module
+            ),
+        );
+    }
+
+    fn rel(&self, file: &str) -> String {
+        self.dir
+            .join(file)
+            .strip_prefix(workspace_root())
+            .expect("under the workspace")
+            .to_string_lossy()
+            .replace('\\', "/")
+    }
+
+    fn source(&self, stem: &str) -> (String, Rc<SourceFile>) {
+        let file = format!("{stem}.dag");
+        let content = std::fs::read_to_string(self.dir.join(&file)).expect("fixture source");
+        (
+            format!("{}.{stem}", self.module),
+            Rc::new(SourceFile {
+                path: self.rel(&file),
+                content,
+            }),
+        )
+    }
+}
+
+impl Drop for Package {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+        let _ = std::fs::remove_dir_all(&self.store);
+    }
+}
+
+fn enter_workspace() -> Vec<String> {
+    std::env::set_current_dir(workspace_root()).expect("enter workspace");
+    witness_layer_roots()
+}
+
+fn load_in(
+    session: &EntrySession<'_>,
+    package: &Package,
+    stem: &str,
+    store: Option<&Path>,
+) -> LoadedProgram {
+    let (module, source) = package.source(stem);
+    let functions = vec![format!("{stem}_holds")];
+    load_program(
+        session,
+        ProgramEntry::Read {
+            module: &module,
+            source: &source,
+        },
+        &functions,
+        store,
+    )
+    .unwrap_or_else(|refusal| panic!("{stem} must load: {refusal}"))
+}
+
+fn stored(loaded: &LoadedProgram) -> bool {
+    matches!(loaded.route, LoadRoute::Stored { .. })
+}
+
+#[test]
+fn a_cold_and_a_warm_load_name_one_subject_on_both_commands() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_subject");
+    package.shared(7);
+    package.consumer("a");
+    let store = Some(package.store.as_path());
+
+    let first = DemandAcquisition::for_claims(&roots).expect("claim session");
+    let cold = load_in(&EntrySession::shared(&first), &package, "a", store);
+    assert!(!stored(&cold), "the first load resolves");
+
+    let second = DemandAcquisition::for_claims(&roots).expect("claim session");
+    let warm = load_in(&EntrySession::shared(&second), &package, "a", store);
+    assert!(stored(&warm), "the second load is served by the store");
+    assert_eq!(cold.subject, warm.subject);
+
+    let unstored = load_in(&EntrySession::shared(&second), &package, "a", None);
+    assert_eq!(cold.subject, unstored.subject);
+
+    let run_route = load_program(
+        &EntrySession::per_entry(&roots),
+        ProgramEntry::Path(&package.rel("a.dag")),
+        &["a_holds".to_string()],
+        store,
+    )
+    .expect("gunbc run loads the same entry");
+    assert!(
+        !stored(&run_route),
+        "a program another session admission stored is not served to this one"
+    );
+    assert_eq!(cold.subject, run_route.subject);
+}
+
+#[test]
+fn an_edit_to_a_shared_dependency_invalidates_every_entry_that_reads_it() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_invalidate");
+    package.shared(7);
+    package.consumer("a");
+    package.consumer("b");
+    let store = Some(package.store.as_path());
+
+    let cold = DemandAcquisition::for_claims(&roots).expect("claim session");
+    let session = EntrySession::shared(&cold);
+    let a0 = load_in(&session, &package, "a", store);
+    let b0 = load_in(&session, &package, "b", store);
+
+    let unchanged = DemandAcquisition::for_claims(&roots).expect("claim session");
+    let session = EntrySession::shared(&unchanged);
+    assert!(stored(&load_in(&session, &package, "a", store)));
+    assert!(stored(&load_in(&session, &package, "b", store)));
+
+    package.shared(8);
+    let edited = DemandAcquisition::for_claims(&roots).expect("claim session");
+    let session = EntrySession::shared(&edited);
+    let a1 = load_in(&session, &package, "a", store);
+    let b1 = load_in(&session, &package, "b", store);
+    assert!(
+        !stored(&a1),
+        "a reads the edited module and must resolve again"
+    );
+    assert!(
+        !stored(&b1),
+        "b reads the edited module and must resolve again"
+    );
+    assert_ne!(a0.subject, a1.subject);
+    assert_ne!(b0.subject, b1.subject);
+}
+
+#[test]
+fn an_entry_loaded_after_another_in_one_session_records_what_it_reads_alone() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_reads");
+    package.shared(7);
+    package.consumer("a");
+    package.consumer("b");
+
+    let alone = DemandAcquisition::for_claims(&roots).expect("claim session");
+    read_set_collect_begin();
+    let _ = load_in(&EntrySession::shared(&alone), &package, "b", None);
+    let read_alone: BTreeSet<_> = read_set_collect_take().expect("collected");
+
+    let shared = DemandAcquisition::for_claims(&roots).expect("claim session");
+    let session = EntrySession::shared(&shared);
+    let _ = load_in(&session, &package, "a", None);
+    read_set_collect_begin();
+    let _ = load_in(&session, &package, "b", None);
+    let read_second: BTreeSet<_> = read_set_collect_take().expect("collected");
+
+    assert!(
+        read_alone.contains(&("file".to_string(), package.rel("shared.dag"))),
+        "{read_alone:?}"
+    );
+    assert_eq!(read_alone, read_second);
+}
+
+#[test]
+fn an_entry_that_does_not_resolve_keeps_its_own_refusal_cold_and_warm() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_refusal");
+    package.shared(7);
+    package.consumer("a");
+    package.write(
+        "broken.dag",
+        format!(
+            "module {}.broken\n\ntest fn broken_holds() -> Bool {{\n  zz_nothing_binds_this() > 0\n}}\n",
+            package.module
+        ),
+    );
+    let scope = ClaimSelectionScope {
+        module_segments: package.module.split('.').map(str::to_string).collect(),
+        beneath: true,
+    };
+    let outcomes = || {
+        let mut members = run_claim_route(
+            &roots,
+            std::slice::from_ref(&scope),
+            &|_| true,
+            &|_, _| true,
+            crate::v1_interpreter::ExecutionMode::Hermetic,
+            None,
+            Some(package.store.as_path()),
+        )
+        .expect("the route reaches every entry");
+        members.sort_by(|x, y| x.function.cmp(&y.function));
+        members
+            .into_iter()
+            .map(|m| {
+                let outcome = match m.outcome {
+                    ClaimMemberOutcome::Evaluated(ClaimOutcome::Pass) => "held".to_string(),
+                    ClaimMemberOutcome::Evaluated(other) => format!("{other:?}"),
+                    ClaimMemberOutcome::Unresolved(refusal) => refusal.kind().to_string(),
+                };
+                (m.function, outcome)
+            })
+            .collect::<Vec<_>>()
+    };
+    let expected = vec![
+        ("a_holds".to_string(), "held".to_string()),
+        ("broken_holds".to_string(), "ClosureDiagnostics".to_string()),
+    ];
+    assert_eq!(outcomes(), expected, "cold");
+    assert_eq!(outcomes(), expected, "warm");
+}

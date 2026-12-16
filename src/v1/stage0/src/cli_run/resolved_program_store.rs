@@ -106,17 +106,20 @@ const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;
 pub struct ResolvedProgramRecord {
     pub graph: Rc<ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    pub subject: crate::v1_rt::Hash,
 }
 
 impl SharedCodec for ResolvedProgramRecord {
     fn encode(&self, enc: &mut Encoder) {
         self.graph.encode(enc);
         self.source_indices.encode(enc);
+        self.subject.encode(enc);
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         Ok(ResolvedProgramRecord {
             graph: SharedCodec::decode(dec)?,
             source_indices: SharedCodec::decode(dec)?,
+            subject: SharedCodec::decode(dec)?,
         })
     }
 }
@@ -288,6 +291,7 @@ pub(super) fn program_scope(
     store_root: &Path,
     workspace_root: &Path,
     source_roots: &[String],
+    admission: &str,
     entry_file: &str,
     functions: &[String],
 ) -> Result<ProgramScope, String> {
@@ -314,6 +318,7 @@ pub(super) fn program_scope(
     for root in source_roots {
         field(&mut h, root.as_bytes());
     }
+    field(&mut h, admission.as_bytes());
     field(&mut h, entry_file.as_bytes());
     h.update((functions.len() as u64).to_le_bytes());
     for f in functions {
@@ -759,8 +764,7 @@ pub(super) fn commit(
     workspace_root: &Path,
     scope: &ProgramScope,
     recorded: Option<BTreeSet<(String, String)>>,
-    graph: &Rc<ResolvedGraph>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+    record: &ResolvedProgramRecord,
 ) -> Commit {
     let Some(recorded) = recorded else {
         return Commit::Refused {
@@ -772,7 +776,7 @@ pub(super) fn commit(
             cause: "the resolve recorded no read set".to_string(),
         };
     }
-    let facts = match observe_read_set(workspace_root, &recorded, source_indices) {
+    let facts = match observe_read_set(workspace_root, &recorded, &record.source_indices) {
         Ok(f) => f,
         Err(cause) => return Commit::Refused { cause },
     };
@@ -787,10 +791,6 @@ pub(super) fn commit(
             return fault(root, "creating", &dir, e).into();
         }
     }
-    let record = ResolvedProgramRecord {
-        graph: graph.clone(),
-        source_indices: source_indices.clone(),
-    };
     // The program is encoded straight into its private staging file and sealed there, never held
     // whole (shared_codec::seal_root_to), then linked into place create-new.
     let program = program_path(root, &key);
@@ -800,7 +800,7 @@ pub(super) fn commit(
         .create(true)
         .truncate(true)
         .open(&staging)
-        .and_then(|file| shared_codec::seal_root_to(&key32, &record, file));
+        .and_then(|file| shared_codec::seal_root_to(&key32, record, file));
     let size = match sealed {
         Ok((_, size)) => size,
         Err(e) => {
@@ -973,6 +973,7 @@ mod key_algebra_tests {
             &ws.join("bin").join(STORE_LEAF),
             ws,
             &["dag".to_string()],
+            "Modules/Refuse",
             "dag/probe/serve.dag",
             &functions.iter().map(|f| f.to_string()).collect::<Vec<_>>(),
         )
@@ -1138,6 +1139,7 @@ mod key_algebra_tests {
             &s.0.join("dag").join(STORE_LEAF),
             &s.0,
             &["dag".to_string()],
+            "Modules/Refuse",
             "dag/probe/serve.dag",
             &["serve".to_string()],
         )

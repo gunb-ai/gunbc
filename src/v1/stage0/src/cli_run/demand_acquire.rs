@@ -50,6 +50,51 @@ thread_local! {
 static READ_SET_COLLECTOR: std::sync::Mutex<Option<BTreeSet<(String, String)>>> =
     std::sync::Mutex::new(None);
 
+pub(crate) type ReadFacts = Rc<BTreeSet<(String, String)>>;
+
+thread_local! {
+    static READ_FACT_FRAMES: RefCell<Vec<BTreeSet<(String, String)>>> = const { RefCell::new(Vec::new()) };
+}
+
+struct ReadFactFrame;
+
+impl Drop for ReadFactFrame {
+    fn drop(&mut self) {
+        READ_FACT_FRAMES.with(|frames| {
+            frames.borrow_mut().pop();
+        });
+    }
+}
+
+fn read_fact_frame_open() -> bool {
+    READ_FACT_FRAMES.with(|frames| !frames.borrow().is_empty())
+}
+
+/// Run `f` and hand back, beside its answer, every read-set fact recorded while it ran, whether or not
+/// a receipt is collecting. A cache that keeps an answer keeps these with it and replays them on every
+/// later hit, so an answer served from memory accounts for the reads that produced it.
+pub(crate) fn with_read_facts<T>(f: impl FnOnce() -> T) -> (T, ReadFacts) {
+    READ_FACT_FRAMES.with(|frames| frames.borrow_mut().push(BTreeSet::new()));
+    let frame = ReadFactFrame;
+    let answer = f();
+    let facts = READ_FACT_FRAMES.with(|frames| frames.borrow_mut().last_mut().map(std::mem::take));
+    drop(frame);
+    (answer, Rc::new(facts.unwrap_or_default()))
+}
+
+/// Record again facts a cached answer was produced from.
+pub(crate) fn read_set_replay(facts: &BTreeSet<(String, String)>) {
+    let out = std::env::var("GUNBC_READ_SET_OUT")
+        .ok()
+        .filter(|o| !o.is_empty());
+    if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
+        return;
+    }
+    for (kind, path) in facts {
+        read_set_record_to(out.clone(), kind, path);
+    }
+}
+
 /// Start collecting every read-set fact this process records, until [`read_set_collect_take`].
 pub(crate) fn read_set_collect_begin() {
     if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
@@ -81,7 +126,7 @@ pub(crate) fn read_set_record(kind: &str, path: &str) {
     let out = std::env::var("GUNBC_READ_SET_OUT")
         .ok()
         .filter(|o| !o.is_empty());
-    if out.is_none() && !read_set_collecting() {
+    if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
     read_set_record_to(out.clone(), kind, path);
@@ -137,6 +182,11 @@ pub(crate) fn read_set_record(kind: &str, path: &str) {
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
 fn read_set_record_to(out: Option<String>, kind: &str, path: &str) {
+    READ_FACT_FRAMES.with(|frames| {
+        for frame in frames.borrow_mut().iter_mut() {
+            frame.insert((kind.to_string(), path.to_string()));
+        }
+    });
     if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
         if let Some(facts) = slot.as_mut() {
             facts.insert((kind.to_string(), path.to_string()));
@@ -474,8 +524,10 @@ fn close_over_layout(
 pub(crate) struct DemandAcquisition {
     source_roots: Vec<String>,
     duplicates: CustomRootDuplicate,
+    population: CustomRootPopulation,
     custom: std::collections::HashMap<String, Rc<SourceFile>>,
-    reads: RefCell<std::collections::HashMap<String, LayoutReadAnswer>>,
+    census_facts: ReadFacts,
+    reads: RefCell<std::collections::HashMap<String, (LayoutReadAnswer, ReadFacts)>>,
     frontend: RefCell<BatchFrontend>,
     /// The LAST layout acquisition's edge tables, kept for the running-program
     /// closure (see `AcquiredLayoutClosure::reference_demands`). `settle_with`
@@ -503,10 +555,14 @@ impl DemandAcquisition {
         duplicates: CustomRootDuplicate,
         population: CustomRootPopulation,
     ) -> Result<Self, String> {
+        let (custom, census_facts) =
+            with_read_facts(|| custom_root_census_walk(source_roots, duplicates, population));
         Ok(Self {
             source_roots: source_roots.to_vec(),
             duplicates,
-            custom: custom_root_census_walk(source_roots, duplicates, population)?,
+            population,
+            custom: custom?,
+            census_facts,
             reads: RefCell::default(),
             frontend: RefCell::default(),
             layout_edges: RefCell::default(),
@@ -532,14 +588,37 @@ impl DemandAcquisition {
     }
 
     pub(crate) fn read(&self, name: &str) -> LayoutReadAnswer {
-        if let Some(answer) = self.reads.borrow().get(name) {
-            return answer.clone();
+        let cached = self.reads.borrow().get(name).cloned();
+        if let Some((answer, facts)) = cached {
+            read_set_replay(&facts);
+            return answer;
         }
-        let answer = read_layout_module(&self.source_roots, &self.custom, name, self.duplicates);
+        let (answer, facts) = with_read_facts(|| {
+            read_layout_module(&self.source_roots, &self.custom, name, self.duplicates)
+        });
         self.reads
             .borrow_mut()
-            .insert(name.to_string(), answer.clone());
+            .insert(name.to_string(), (answer.clone(), facts));
         answer
+    }
+
+    /// Record the facts this session's root admission read, which every resolve through it consumed.
+    pub(crate) fn replay_admission_facts(&self) {
+        read_set_replay(&self.census_facts);
+    }
+
+    /// What distinguishes one session's resolves from another's over the same roots: the custom-root
+    /// population it admitted and how it treats a duplicate module.
+    pub(crate) fn admission_identity(&self) -> String {
+        admission_identity(self.population, self.duplicates)
+    }
+
+    pub(crate) fn entry_admission_identity(duplicates: CustomRootDuplicate) -> String {
+        admission_identity(CustomRootPopulation::Modules, duplicates)
+    }
+
+    pub(crate) fn source_roots(&self) -> &[String] {
+        &self.source_roots
     }
 
     pub(super) fn read_fixture_module(&self, module: &str) -> LayoutReadAnswer {
@@ -941,7 +1020,6 @@ impl DemandAcquisition {
             String,
             Rc<v1_compiler_compile::SourceFile>,
         > = std::collections::BTreeMap::new();
-        let mut walked: Vec<(String, Rc<v1_compiler_compile::SourceFile>)> = Vec::new();
         for scope in scopes {
             let name = scope.module_segments.join(".");
             if !name.is_empty() {
@@ -951,16 +1029,12 @@ impl DemandAcquisition {
             }
             if scope.beneath {
                 for (module, source) in layout_modules_beneath(&self.source_roots, &name)? {
-                    admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
-                    walked.push((module, source));
+                    admit_claim_candidate(&mut candidates, module, source)?;
                 }
             }
         }
         for (module, source) in &self.custom {
             admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
-        }
-        for (module, source) in walked {
-            self.reads.borrow_mut().insert(module, Ok(Some(source)));
         }
         let selected = candidates
             .into_iter()
@@ -1159,6 +1233,10 @@ fn custom_root_module_census_under(
     duplicates: CustomRootDuplicate,
 ) -> Result<std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>, String> {
     custom_root_census_walk(source_roots, duplicates, CustomRootPopulation::Modules)
+}
+
+fn admission_identity(population: CustomRootPopulation, duplicates: CustomRootDuplicate) -> String {
+    format!("{population:?}/{duplicates:?}")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -4654,6 +4654,8 @@ fn run_claim_selection(
     };
     let scopes = claim_selection_scopes(patterns);
     let (members, standings) = match acquisition.and_then(|acquisition| {
+        let store = cli_run::resolved_program_store_beside_running_binary()
+            .map_err(|refusal| refusal.to_string())?;
         let members = cli_run::run_claims(
             &acquisition,
             &scopes,
@@ -4661,6 +4663,7 @@ fn run_claim_selection(
             &claim_selected,
             execution_mode,
             fixture_store,
+            store.as_deref(),
         )?;
         let standings = if eval_step_standing {
             claim_eval_step_standings(&acquisition, &members)
@@ -6962,6 +6965,7 @@ mod claim_route_result_contract_tests {
             &|_, _| true,
             crate::v1_interpreter::ExecutionMode::Hermetic,
             None,
+            None,
         )
         .expect("the scratch corpus must resolve to a collection, not a route refusal")
     }
@@ -6978,6 +6982,7 @@ mod claim_route_result_contract_tests {
             module_selected,
             &|_, _| true,
             crate::v1_interpreter::ExecutionMode::Hermetic,
+            None,
             None,
         )
     }
@@ -8505,6 +8510,7 @@ mod test_batch_admission_controls {
             &module_selected,
             &claim_selected,
             crate::v1_interpreter::ExecutionMode::Hermetic,
+            None,
             None,
         ) {
             Ok(members) => members,
