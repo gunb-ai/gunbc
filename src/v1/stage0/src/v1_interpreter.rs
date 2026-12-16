@@ -7028,11 +7028,8 @@ pub(crate) struct DemandShare {
     reach: std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
     // The primitives with evidence of purity, built on first use.
     pure_operations: Option<Rc<std::collections::HashSet<String>>>,
-    // The reach verdicts that follow data references, for data values kept past one entry.
+    // The reach verdicts that follow data references, for data values kept in data_cache.
     data_reach: std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
-    // Data values produced inside the outermost open entry whose reach is not known pure.
-    entry_data: HashMap<usize, Value>,
-    entry_depth: u32,
     // Per root.
     root_open: bool,
     values: HashMap<Rc<str>, Value>,
@@ -7234,7 +7231,7 @@ fn demand_share_reach(
 
 /// Whether a data declaration's value may outlive the entry evaluation that produced it: every
 /// operation its body reaches, through the data it reads, is known pure.
-fn data_value_outlives_its_entry(ctx: &InterpContext, data: &Rc<Node>, body: &Node) -> bool {
+fn data_value_reach_is_pure(ctx: &InterpContext, data: &Rc<Node>, body: &Node) -> bool {
     let identity: Rc<str> = format!("data@{}", Rc::as_ptr(data) as usize).into();
     let mut share = ctx.demand_share.borrow_mut();
     if let Some(known) = share.data_reach.get(&identity) {
@@ -9102,33 +9099,11 @@ pub fn run_in_context(ctx: &InterpContext, entry_fn: &str) -> InterpResult<Value
     run_in_context_with_args(ctx, entry_fn, &[])
 }
 
-struct EntryDataScope<'a>(&'a InterpContext);
-
-impl<'a> EntryDataScope<'a> {
-    fn enter(ctx: &'a InterpContext) -> Self {
-        ctx.demand_share.borrow_mut().entry_depth += 1;
-        EntryDataScope(ctx)
-    }
-}
-
-impl Drop for EntryDataScope<'_> {
-    fn drop(&mut self) {
-        let Ok(mut share) = self.0.demand_share.try_borrow_mut() else {
-            return;
-        };
-        share.entry_depth -= 1;
-        if share.entry_depth == 0 {
-            share.entry_data.clear();
-        }
-    }
-}
-
 pub fn run_in_context_with_args(
     ctx: &InterpContext,
     entry_fn: &str,
     args: &[(Option<String>, Value)],
 ) -> InterpResult<Value> {
-    let _data_scope = EntryDataScope::enter(ctx);
     with_active_ctx(ctx, || {
         let item_node = ctx
             .lookup_fn(entry_fn)
@@ -14182,17 +14157,9 @@ fn eval_data_declaration(
     if profile_on {
         DATA_EVAL_EVALS.with(|c| c.set(c.get() + 1));
     }
-    if let Some(v) = ctx.demand_share.borrow().entry_data.get(&key).cloned() {
-        return Ok(v);
-    }
     let v = eval_expr(body, &Env::empty(), ctx)?;
-    if data_value_outlives_its_entry(ctx, fn_node, body) {
+    if data_value_reach_is_pure(ctx, fn_node, body) {
         ctx.data_cache.borrow_mut().insert(key, v.clone());
-    } else {
-        let mut share = ctx.demand_share.borrow_mut();
-        if share.entry_depth > 0 {
-            share.entry_data.insert(key, v.clone());
-        }
     }
     Ok(v)
 }
@@ -35317,6 +35284,48 @@ mod demand_share_tests {
             assert!(
                 !ctx.data_cache.borrow().contains_key(&guarded),
                 "a row that can read an observed row is not kept"
+            );
+        });
+    }
+
+    #[test]
+    fn a_data_row_over_a_frame_read_is_read_again_after_its_frame_exits_on_either_route() {
+        let authority = "module v2.std.witness_evaluation\n\
+            type WitnessEvaluationFrame { label: Int }\n\
+            type WitnessEvaluation<A> = WitnessReturned { value: A } | WitnessRefused { code: Int }\n\
+            fn witness_evaluation_frame_active() -> Bool { false }\n\
+            fn evaluate_in_witness_frame<A>(frame: WitnessEvaluationFrame, subject: fn(Bool) -> A) -> WitnessEvaluation<A> { WitnessRefused { code: 0 } }\n";
+        let consumer = "module frame_row\n\
+            import v2.std.witness_evaluation { WitnessEvaluationFrame, WitnessEvaluation, WitnessReturned, WitnessRefused, witness_evaluation_frame_active, evaluate_in_witness_frame }\n\
+            data active: Bool = witness_evaluation_frame_active()\n\
+            fn frame_now() -> Bool { active }\n\
+            fn inside() -> Bool {\n\
+              match evaluate_in_witness_frame(frame: WitnessEvaluationFrame { label: 1 }, subject: fn(_scope) { frame_now() }) {\n\
+                WitnessReturned { value: v } => v\n\
+                WitnessRefused { code: _ } => false\n\
+              }\n\
+            }\n\
+            fn inside_then_after() -> List<Bool> { [inside(), frame_now()] }\n\
+            fn inside_then_after_holds() -> Bool { inside() && !frame_now() }\n";
+        let files = [
+            ("witness_evaluation.dag", authority),
+            ("frame_row.dag", consumer),
+        ];
+        with_ctx(&files, |ctx| {
+            let value = run_route(ctx, "frame_row.inside_then_after");
+            let Value::List(items) = &value else {
+                panic!("not a list: {value:?}");
+            };
+            let read: Vec<bool> = items
+                .iter()
+                .map(|v| matches!(v, Value::Bool(true)))
+                .collect();
+            assert_eq!(read, vec![true, false], "run route");
+        });
+        with_ctx(&files, |ctx| {
+            assert!(
+                claim_route(ctx, "frame_row.inside_then_after_holds"),
+                "claim route"
             );
         });
     }
