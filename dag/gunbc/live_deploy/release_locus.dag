@@ -256,11 +256,19 @@ fn observe_release_tree_receipt(success: Bool, body: String, error: NonEmptyStr)
   if !success {
     TreeReceiptUnreadable { detail: error }
   } else {
-    match release_locus_parse_receipt(body: body) {
-      ReceiptParseRefused { cause } => TreeReceiptMalformed { detail: cause }
-      ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } =>
-        TreeReceiptObserved { revision: revision, installed_digest: installed_digest }
-    }
+    let rev = fold(split(s: body, delimiter: "\n"), init: "", f: (acc, line) =>
+      if acc != "" { acc }
+      else if starts_with(s: line, prefix: join([release_locus_tree_receipt_revision_key, "="], "")) {
+        substring(s: line, start: string_length(join([release_locus_tree_receipt_revision_key, "="], "")), end: string_length(s: line))
+      } else { acc }
+    )
+    let dig = fold(split(s: body, delimiter: "\n"), init: "", f: (acc, line) =>
+      if acc != "" { acc }
+      else if starts_with(s: line, prefix: join([release_locus_tree_receipt_digest_key, "="], "")) {
+        substring(s: line, start: string_length(join([release_locus_tree_receipt_digest_key, "="], "")), end: string_length(s: line))
+      } else { acc }
+    )
+    TreeReceiptObserved { revision: rev as NonEmptyStr, installed_digest: dig as NonEmptyStr }
   }
 }
 
