@@ -694,7 +694,7 @@ fn native_compiler_judgment_contract(generation: PreMaterializationIdentity) -> 
     demand_identity: DemandIdentity {
       kind: native_compiler_artifact_kind,
       subject: identity_digest_component(hash: as_content_hash_cryptographic(digest: canonical_preimage_sha256(preimage: "gunbc.native_compiler_artifact" as NonEmptyStr))),
-      declared_inputs: native_compiler_axis_rows(generation: generation) |> map(r => DeclaredInput { ref: r.ref, component: native_compiler_axis_component(axis: r.digest) })
+      declared_inputs: native_compiler_axis_rows(generation: generation) |> map(r => DeclaredInput { ref: r.ref, component: if r.ref == "generation.toolchain" { identity_structural_component(digest: content_hash_atom(value: r.digest.hex as NonEmptyStr)) } else { native_compiler_axis_component(axis: r.digest) } })
     },
     result: ResultContract {
       carries_semantic_value: true,
