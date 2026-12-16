@@ -1,0 +1,50 @@
+module gunbc.integration_concern.type_variable_carries_no_typed_origin
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Absent }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
+
+data type_variable_carries_no_typed_origin: IntegrationConcern = IntegrationConcern {
+  identity: "type_variable_carries_no_typed_origin",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v1.std.core", decl_name: "InferredNode"),
+    requirement: "a type variable carries its origin as a typed value, so a synthetic variable family such as the empty-list element variable is recognized by its origin rather than by the spelling of its id",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "is_never_constrained_enclosing_generic_base") },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.std.core", decl_name: "InferredNode"),
+    tail: [
+      decl_ref(module_path: "v1.compiler.infer", decl_name: "is_never_constrained_enclosing_generic_base"),
+      decl_ref(module_path: "v1.compiler.infer", decl_name: "type_variable_node"),
+    ],
+  },
+  question: "Should the TypeVariable arm of InferredNode carry a typed origin beside its id, so the read gate for a never-grown empty list matches an origin instead of comparing id strings?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "7ce9210e797fd44c662b15979cb2271315f1b547",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.std.core", decl_name: "InferredNode") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "is_never_constrained_enclosing_generic_base") },
+        ],
+      },
+      account: "TypeVariable holds only an id string. The empty-list literal mints its element variable through type_variable_node with a fixed id, and is_never_constrained_enclosing_generic_base recognizes that family by comparing the id, so the family's identity is a spelling rather than a typed fact. Adding an origin field changes every match on TypeVariable across the compiler sources and their stage0 mirrors.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "v1.std.core", decl_name: "InferredNode") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1.compiler.infer", decl_name: "is_never_constrained_enclosing_generic_base"),
+        control: Absent,
+        statement: "an element read from an empty list that no grow ever bound still refuses, whatever representation recognizes the empty-list element variable",
+      },
+    ],
+    next: climbs_when(capability: "a second synthetic type-variable family must be recognized by its origin"),
+  },
+}

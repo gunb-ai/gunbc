@@ -1,0 +1,40 @@
+module gunbc.integration_concern.builtin_fold_accumulator_bound_beside_generic_unification
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, SuspectedFork, Triaged, builtin_fold_accumulator_bound_beside_generic_unification_authorities }
+
+data builtin_fold_accumulator_bound_beside_generic_unification: IntegrationConcern = IntegrationConcern {
+  identity: "builtin_fold_accumulator_bound_beside_generic_unification",
+  kind: SuspectedFork {
+    authorities: builtin_fold_accumulator_bound_beside_generic_unification_authorities,
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.infer", decl_name: "refine_fold_acc_from_step_return"),
+    tail: [
+      decl_ref(module_path: "v1.compiler.infer", decl_name: "infer_method_args_with_fold"),
+      decl_ref(module_path: "v1.compiler.infer", decl_name: "unify_generics"),
+    ],
+  },
+  question: "Should the builtin fold method solve its accumulator type through the same generic unification rule that solves a declared fold's accumulator, so one rule answers what a fold accumulator's type is and the name-gated refinement is deleted?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "7ce9210e797fd44c662b15979cb2271315f1b547",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "refine_fold_acc_from_step_return") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "infer_method_args_with_fold") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "unify_generics") },
+        ],
+      },
+      account: "A declared fold binds its accumulator type parameter through generic unification of its arguments. The builtin fold method instead refines its accumulator from the step's return type in refine_fold_acc_from_step_return, selected by the method name fold in infer_method_args_with_fold. Two rules answer one question, and a repair to one does not reach the other: generalizing the builtin path changes every collection-method template, so it was kept out of the change that repaired the declared path.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "v1.compiler.infer", decl_name: "unify_generics") },
+    preserve: [],
+    next: climbs_when(capability: "the builtin fold method's accumulator type is solved by the generic unification rule a declared fold uses, every collection-method template binds through that rule, and refine_fold_acc_from_step_return with its method-name gate is deleted in the same change"),
+  },
+}
