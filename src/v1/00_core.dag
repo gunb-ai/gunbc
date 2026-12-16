@@ -370,6 +370,7 @@ type CompilerDiagnostic
       resource_binding_name: String,
       caller_module_path: String,
       caller_decl_name: String,
+      caller_in_data_initializer: Bool,
       span: SourceSpan
     }
 
@@ -566,7 +567,7 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> SourceSpan {
     TypeNameCarriesNoRecordConstructor { type_name: _, declared_variants: _, span: s } => s
     DeclarationRealizationGap { reader: _, target_module: _, name: _, span: s } => s
     DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: s } => s
-    CallerDoesNotEstablishCalleeResource { callee_module_path: _, callee_decl_name: _, resource_binding_name: _, caller_module_path: _, caller_decl_name: _, span: s } => s
+    CallerDoesNotEstablishCalleeResource { callee_module_path: _, callee_decl_name: _, resource_binding_name: _, caller_module_path: _, caller_decl_name: _, caller_in_data_initializer: _, span: s } => s
   }
 }
 
@@ -714,8 +715,12 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
       concat("read outside the realized set: reading check '", r, "' asked for the row of declaration '", n, "' in module '", m, "', which no demanded declaration names; realization refused instead of reporting it absent (declare the edge from '", r, "' to '", n, "' in v1.compiler.infer realization_edges, or the read is a silent miss)")
     DeclarationRealizationProfile { grain: g, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: s, span: _ } =>
       concat("declaration-grain realization [", g, "]: ", s)
-    CallerDoesNotEstablishCalleeResource { callee_module_path: cm, callee_decl_name: cn, resource_binding_name: rb, caller_module_path: km, caller_decl_name: kn, span: _ } =>
-      concat("call to '", cm, ".", cn, "' requires resource '", rb, "' that the calling declaration '", km, ".", kn, "' does not establish; declare the resource on the caller with a `uses ` clause (e.g. `uses ", rb, ": <ResourceType>`) or call it from a declaration that establishes it")
+    CallerDoesNotEstablishCalleeResource { callee_module_path: cm, callee_decl_name: cn, resource_binding_name: rb, caller_module_path: km, caller_decl_name: kn, caller_in_data_initializer: is_data, span: _ } =>
+      if is_data {
+        concat("the initializer of data '", kn, "' in '", km, "' establishes no resource; call to '", cm, ".", cn, "' requires resource '", rb, "'; a data initializer has no establishing context, so move the effectful call into a function that declares the resource with a `uses ` clause")
+      } else {
+        concat("call to '", cm, ".", cn, "' requires resource '", rb, "' that the calling declaration '", km, ".", kn, "' does not establish; declare the resource on the caller with a `uses ` clause (e.g. `uses ", rb, ": <ResourceType>`) or call it from a declaration that establishes it")
+      }
   }
 }
 
@@ -840,7 +845,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     TypeNameCarriesNoRecordConstructor { type_name: _, declared_variants: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     DeclarationRealizationGap { reader: _, target_module: _, name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    CallerDoesNotEstablishCalleeResource { callee_module_path: _, callee_decl_name: _, resource_binding_name: _, caller_module_path: _, caller_decl_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    CallerDoesNotEstablishCalleeResource { callee_module_path: _, callee_decl_name: _, resource_binding_name: _, caller_module_path: _, caller_decl_name: _, caller_in_data_initializer: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
   }
 }
 
