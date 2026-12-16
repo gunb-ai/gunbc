@@ -6,6 +6,12 @@ import std.process { ProcessExit }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.shell
 import extdeps.crypto.hash { Digest, sha256_digest }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  row_with_emitted_text,
+  single_module_fixture,
+  tree_file_fixture_module
+}
 import gunbc.compute.work_provider_local {
   SubjectDigestsReading,
   SubjectDigestsRead,
@@ -189,7 +195,7 @@ test fn an_empty_corpus_makes_no_ask_at_all() -> Bool {
 }
 
 test fn a_refusal_in_a_later_batch_short_circuits_before_the_next_ask() -> Bool {
-  let names = batch_names(total: 250, index: 0)
+  let names = batch_names(total: 450, index: 0)
   let withheld = join(take_prefix(skip(names, 200), 1), "")
   let driven = batch_drive_withheld(paths: names, withheld: withheld, accumulated: [], asks: [])
   let rest = batch_drive_withheld(
@@ -198,11 +204,11 @@ test fn a_refusal_in_a_later_batch_short_circuits_before_the_next_ask() -> Bool 
     accumulated: [],
     asks: []
   )
-  driven.asks == [200, 50]
+  driven.asks == [200, 200]
     && take_prefix(driven.asks, 1) == [200]
-    && reading_detail(reading: driven.reading) == join(["asked 50 paths and ", withheld, " is not there"], "")
-    && count(reading_hexes(reading: rest.reading)) == 249
-    && rest.asks == [200, 49]
+    && reading_detail(reading: driven.reading) == join(["asked 200 paths and ", withheld, " is not there"], "")
+    && count(reading_hexes(reading: rest.reading)) == 449
+    && rest.asks == [200, 200, 49]
 }
 
 test fn the_fold_folds_supplied_readings_in_order() -> Bool {
@@ -297,4 +303,24 @@ test fn the_direct_tail_call_is_realized() -> ProcessExit {
 
 test fn the_non_tail_effectful_recursion_is_refused_at_its_own_occurrence() -> ProcessExit {
   census_exit(shape_one_class(source: scrutinee_fold_source, wanted: "EffectfulSelfRecursionUnrealized"))
+}
+
+test fn the_fold_shape_emits_the_tco_loop() -> CompileFixtureRow {
+  row_with_emitted_text(
+    fixture: single_module_fixture(
+      source: tree_file_fixture_module(
+        read_from: "dag/test/claim/compute/digest_batches_fold_shape_specimen.dag"
+      )
+    ),
+    emitted_file: "src/test_claim_compute_digest_batches_fold_shape_specimen.rs",
+    includes: [
+      "pub async fn digest_fold_shape_from(mut __tco_loop_directory: String, mut __tco_loop_paths: Rc<Vec<String>>, mut __tco_loop_accumulated: Rc<Vec<String>>, gunbc_witness_bin: &crate::extdeps_gunbc::Gunbc__WitnessBin) -> std::result::Result<Rc<DigestFoldReading>, std::boxed::Box<dyn std::error::Error>>",
+      "match (*digest_fold_effective_batch(directory.clone(), plan.batch.clone(), gunbc_witness_bin).await?).clone()",
+      "let __tco_1 = plan.remaining.clone();",
+      "__tco_loop_paths = __tco_1;",
+      "__tco_loop_accumulated = __tco_2;",
+      "continue;"
+    ],
+    excludes: ["compile_error!", "unreachable!", "todo!", "impl Fn"]
+  )
 }
