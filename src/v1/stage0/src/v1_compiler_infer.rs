@@ -1204,67 +1204,6 @@ pub fn nominal_ref_node(
     }
 }
 
-pub fn nominal_ref_node_declared(
-    name: String,
-    span: Rc<SourceSpan>,
-    ident_span: Option<Rc<SourceSpan>>,
-    module_item_kind: ParsedModuleItemKind,
-    occurrence_identity: Rc<NodeOccurrenceIdentity>,
-) -> Rc<Node> {
-    {
-        let declared_leaf = Rc::new(Node {
-            ident: std::option::Option::None,
-            occurrence_identity: occurrence_identity.clone(),
-            name: name.clone(),
-            span: span.clone(),
-            ident_span: ident_span.clone(),
-            children: Rc::new(vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
-            inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
-        Rc::new(Node {
-            ident: std::option::Option::None,
-            occurrence_identity: occurrence_identity.clone(),
-            name: name.clone(),
-            span: span.clone(),
-            ident_span: ident_span.clone(),
-            children: Rc::new(vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
-            inferred: Some(Rc::new(InferredNode::Resolved {
-                node: declared_leaf.clone(),
-            })),
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: module_item_kind.clone(),
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        })
-    }
-}
-
 pub fn resolved_callable_type(func_params: Rc<Vec<Rc<Node>>>, ret: Rc<Node>) -> Rc<Node> {
     crate::v1_compiler_infer_types::make_callable_type(func_params, ret)
 }
@@ -34529,7 +34468,6 @@ pub fn local_binding_for_item(
     item: Rc<Node>,
     module_path: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    declared_occurrence: Option<Rc<NodeOccurrenceIdentity>>,
 ) -> Option<Rc<TypeBinding>> {
     if is_namespace_alias_item(item.clone(), source_indices.clone()) {
         std::option::Option::None
@@ -34687,27 +34625,20 @@ pub fn local_binding_for_item(
                             && ((item.children.clone().len() as i64) > 0))
                         {
                             {
-                                let ref_name = crate::v1_std_core::authored_name_at(
-                                    source_indices.clone(),
-                                    item.clone(),
+                                let ref_node = nominal_ref_node(
+                                    crate::v1_std_core::authored_name_at(
+                                        source_indices.clone(),
+                                        item.clone(),
+                                    ),
+                                    item.span.clone(),
+                                    item.ident_span.clone(),
+                                    item.module_item_kind.clone(),
                                 );
-                                let ref_node = match declared_occurrence.clone() {
-                                    Some(declared) => nominal_ref_node_declared(
-                                        ref_name.clone(),
-                                        item.span.clone(),
-                                        item.ident_span.clone(),
-                                        item.module_item_kind.clone(),
-                                        declared.clone(),
-                                    ),
-                                    std::option::Option::None => nominal_ref_node(
-                                        ref_name.clone(),
-                                        item.span.clone(),
-                                        item.ident_span.clone(),
-                                        item.module_item_kind.clone(),
-                                    ),
-                                };
                                 Some(Rc::new(TypeBinding {
-                                    name: ref_name.clone(),
+                                    name: crate::v1_std_core::authored_name_at(
+                                        source_indices.clone(),
+                                        item.clone(),
+                                    ),
                                     resolved: ref_node.clone(),
                                     provenance: Rc::new(SubValueRelation::SubValueUnknown),
                                     alias_rhs: std::option::Option::None,
@@ -34761,29 +34692,12 @@ pub fn local_binding_for_item(
                                     && (item.inferred.clone() == std::option::Option::None))
                                     && ((item.params.clone().len() as i64) == 0))
                                 {
-                                    {
-                                        let property_name = crate::v1_std_core::authored_name_at(
+                                    Some(nominal_type_binding(
+                                        crate::v1_std_core::authored_name_at(
                                             source_indices.clone(),
                                             item.clone(),
-                                        );
-                                        match declared_occurrence.clone() {
-                                            Some(declared) => Some(Rc::new(TypeBinding {
-                                                name: property_name.clone(),
-                                                resolved: crate::v1_std_core::leaf_node_with_span(
-                                                    declared.clone(),
-                                                    property_name.clone(),
-                                                    kernel_span(property_name.clone()),
-                                                ),
-                                                provenance: Rc::new(
-                                                    SubValueRelation::SubValueUnknown,
-                                                ),
-                                                alias_rhs: std::option::Option::None,
-                                            })),
-                                            std::option::Option::None => {
-                                                Some(nominal_type_binding(property_name.clone()))
-                                            }
-                                        }
-                                    }
+                                        ),
+                                    ))
                                 } else {
                                     if ((((((item.module_item_kind.clone()
                                         == ParsedModuleItemKind::ModuleItemTypeDeclaration)
@@ -34873,12 +34787,8 @@ pub fn symbol_index_insert_item(
                 },
             }
         } else {
-            match local_binding_for_item(
-                item.clone(),
-                module_path.clone(),
-                source_indices.clone(),
-                Some(item.occurrence_identity.clone()),
-            ) {
+            match local_binding_for_item(item.clone(), module_path.clone(), source_indices.clone())
+            {
                 std::option::Option::None => index.clone(),
                 Some(binding) => crate::v1_compiler_infer_env::symbol_index_insert_decl(
                     index.clone(),
@@ -37479,7 +37389,6 @@ pub fn build_type_env(
                         item.clone(),
                         module_name_str.clone(),
                         source_indices.clone(),
-                        std::option::Option::None,
                     ) {
                         Some(binding) => v1_rt::rc_map_insert(
                             acc.clone(),
@@ -41894,91 +41803,10 @@ pub fn ground_kernel_views(
     }
 }
 
-pub fn realized_declaration_carrier_identity(
-    authored: Rc<Vec<Rc<Node>>>,
-    decl_name: String,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<Rc<NodeOccurrenceIdentity>> {
-    {
-        let same_name = Rc::new({
-            let mut __result = Vec::new();
-            for item in authored.iter().cloned() {
-                if (crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone())
-                    == decl_name.clone())
-                {
-                    __result.push(item);
-                }
-            }
-            __result
-        });
-        if ((same_name.clone().len() as i64) != 1) {
-            std::option::Option::None
-        } else {
-            match same_name.clone().first().cloned() {
-                Some(declared) => match (*declared.occurrence_identity.clone()).clone() {
-                    crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
-                        id: _,
-                        ..
-                    } => Some(declared.occurrence_identity.clone()),
-                    _ => std::option::Option::None,
-                },
-                std::option::Option::None => std::option::Option::None,
-            }
-        }
-    }
-}
-
-pub fn realized_item_with_declared_occurrence(
-    item: Rc<Node>,
-    declared_identity: Rc<NodeOccurrenceIdentity>,
-) -> Rc<Node> {
-    Rc::new(Node {
-        occurrence_identity: declared_identity.clone(),
-        name: item.name.clone(),
-        ident: item.ident.clone(),
-        span: item.span.clone(),
-        ident_span: item.ident_span.clone(),
-        children: item.children.clone(),
-        connective: item.connective.clone(),
-        params: item.params.clone(),
-        inferred: item.inferred.clone(),
-        return_cardinality: item.return_cardinality.clone(),
-        uses: item.uses.clone(),
-        body: item.body.clone(),
-        transport: item.transport.clone(),
-        properties: item.properties.clone(),
-        type_annotation: item.type_annotation.clone(),
-        is_self_recursive: item.is_self_recursive.clone(),
-        has_non_tail_self_call: item.has_non_tail_self_call.clone(),
-        match_pattern: item.match_pattern.clone(),
-        module_item_kind: item.module_item_kind.clone(),
-        declaration_marker: item.declaration_marker.clone(),
-        declaration: item.declaration.clone(),
-        expr_data: item.expr_data.clone(),
-    })
-}
-
-pub fn realized_item_carrying_declaration_identity(
-    item: Rc<Node>,
-    realized_ref: Rc<DeclarationRef>,
-    authored: Rc<Vec<Rc<Node>>>,
-    module_name: String,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Node> {
-    if (realized_ref.module_path.clone() != module_name.clone()) {
-        item.clone()
-    } else {
-        match realized_declaration_carrier_identity(
-            authored,
-            realized_ref.decl_name.clone(),
-            source_indices,
-        ) {
-            Some(declared_identity) => {
-                realized_item_with_declared_occurrence(item.clone(), declared_identity.clone())
-            }
-            std::option::Option::None => item.clone(),
-        }
-    }
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RealizedModuleItems {
+    pub items: Rc<Vec<Rc<Node>>>,
+    pub newly_indexed: Rc<Vec<Rc<Node>>>,
 }
 
 pub fn compiler_realized_synthesized_items(
@@ -41988,7 +41816,7 @@ pub fn compiler_realized_synthesized_items(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     program_source_closure: Rc<Vec<String>>,
     program_import_facts: Rc<Vec<Rc<ImportFact>>>,
-) -> Rc<Vec<Rc<Node>>> {
+) -> Rc<RealizedModuleItems> {
     {
         let scope = Rc::new(RealizeScope {
             module_name: module_name.clone(),
@@ -42034,15 +41862,8 @@ pub fn compiler_realized_synthesized_items(
                     (*match (*o.clone()).clone() {
                         crate::v1_compiler_infer::RealizeOutcome::Synthesized {
                             item: synthesized_item,
-                            realized_ref,
                             ..
-                        } => Rc::new(vec![realized_item_carrying_declaration_identity(
-                            synthesized_item.clone(),
-                            realized_ref.clone(),
-                            items.clone(),
-                            module_name.clone(),
-                            source_indices.clone(),
-                        )]),
+                        } => Rc::new(vec![synthesized_item.clone()]),
                         crate::v1_compiler_infer::RealizeOutcome::Refused { reason: _, .. } => {
                             Rc::new(vec![])
                         }
@@ -42152,10 +41973,13 @@ pub fn compiler_realized_synthesized_items(
             }
             __result
         });
-        v1_rt::concat(
-            v1_rt::concat(kept.clone(), synthesized_items.clone()),
-            refusal_items.clone(),
-        )
+        Rc::new(RealizedModuleItems {
+            items: v1_rt::concat(
+                v1_rt::concat(kept.clone(), synthesized_items.clone()),
+                refusal_items.clone(),
+            ),
+            newly_indexed: v1_rt::concat(synthesized_items.clone(), refusal_items.clone()),
+        })
     }
 }
 
@@ -44521,7 +44345,7 @@ pub fn typecheck_module_demanded(
         }
         let resolved_module_name =
             crate::v1_std_core::authored_name_at(source_indices.clone(), resolved.module.clone());
-        let module_items_out = compiler_realized_synthesized_items(
+        let realized_out = compiler_realized_synthesized_items(
             realized_items.clone(),
             resolved_module_name.clone(),
             env.clone(),
@@ -44529,7 +44353,8 @@ pub fn typecheck_module_demanded(
             program_source_closure,
             program_import_facts,
         );
-        let realized_index = module_items_out.iter().cloned().fold(
+        let module_items_out = realized_out.items.clone();
+        let realized_index = realized_out.newly_indexed.clone().iter().cloned().fold(
             env.symbol_index.clone(),
             |index: Rc<SymbolIndex>, item: Rc<Node>| {
                 crate::v1_compiler_infer_env::symbol_index_insert_decl(
@@ -44780,24 +44605,6 @@ pub fn typecheck_module_demanded(
             binding_forks: env_result.binding_forks.clone(),
         })
     }
-}
-
-pub fn typecheck_module_isolated(
-    resolved: Rc<ResolvedModule>,
-    parent_index: Rc<HashMap<String, Rc<TypedModule>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    intern_table: Rc<InternTable>,
-) -> Rc<TypecheckModuleResult> {
-    typecheck_module(
-        resolved,
-        parent_index,
-        v1_rt::rc_empty_map::<String, Rc<VariantExportSurface>>(),
-        source_indices,
-        intern_table,
-        crate::v1_compiler_infer_env::empty_symbol_index(),
-        v1_rt::rc_empty_map::<String, Rc<GlobalBareLookupState>>(),
-        v1_rt::rc_empty_map::<String, bool>(),
-    )
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

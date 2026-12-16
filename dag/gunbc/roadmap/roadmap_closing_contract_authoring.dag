@@ -46,7 +46,7 @@ import gunbc.roadmap.roadmap_validation_oracle {
   OraclePinnable,
   OracleNotPinnable,
   validation_oracle_scope,
-  validation_oracle_observe_from_source,
+  validation_oracle_observe_in_tree,
   validation_oracle_first_incomplete,
 }
 import extdeps.rust.cargo { cargo_default_release_dir_rel }
@@ -56,7 +56,7 @@ import extdeps.process.posix_exit { exit_code_general_error }
 import gunbc.instruments.claim_operand {
   ClaimOperand,
   ClaimOperandUnnameable,
-  claim_identity_operand,
+  validation_identity_operand, validation_test_args,
 }
 
 type ClosingContractAuthoringVerdict
@@ -90,11 +90,10 @@ fn validation_is_closing_contract_authoring(validation: ValidationOperation) -> 
 }
 
 fn closing_contract_oracle_observe(oracle: ValidationOracleRef) -> OracleObservation {
-  let read = Filesystem.Read(path: oracle.entry as String)
-  validation_oracle_observe_from_source(
-    oracle: oracle,
-    source_read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
-  )
+  validation_oracle_observe_in_tree(oracle: oracle, read: fn(path) {
+    let file = Filesystem.Read(path: path)
+    filesystem_read_outcome(content: file.content, success: file.success, error: file.error)
+  })
 }
 
 fn closing_contract_oracle_observations(
@@ -196,7 +195,7 @@ fn closing_contract_authoring_verdict_detail(
 
 fn closing_contract_oracle_detail(observation: OracleObservation) -> String {
   match observation {
-    OracleFound { oracle, identity: _ } =>
+    OracleFound { oracle, identity: _, members: _ } =>
       join([oracle.entry as String, " ", oracle.function as String, " resolves"], "")
     OracleMissing { oracle, detail } =>
       join([oracle.entry as String, " ", oracle.function as String, " is not declared there: ", detail], "")
@@ -279,9 +278,9 @@ fn closing_contract_witness_argv(
   oracle: ValidationOracleRef,
   source_root_args: List<String>,
 ) -> ClosingContractWitnessArgv {
-  match claim_identity_operand(entry: oracle.entry as String, function: oracle.function as String) {
+  match validation_identity_operand(entry: oracle.entry as String, function: oracle.function as String) {
     ClaimOperand { label: label } => ClosingContractWitnessArgvBuilt {
-      argv: concat(concat(["test"], source_root_args), [label]),
+      argv: validation_test_args(entry: oracle.entry as String, label: label, source_root_args: source_root_args),
     }
     ClaimOperandUnnameable { entry: entry, function: function, reason: reason } => ClosingContractWitnessArgvRefused {
       entry: entry as String,
