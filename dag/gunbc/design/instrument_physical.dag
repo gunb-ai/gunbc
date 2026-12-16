@@ -10,8 +10,6 @@ import gunbc.design.reference_instrument {
 }
 import std.nat { Nat }
 
-data physical_character_note: String = "THE ENCLOSING INSTRUMENT MAY HAVE PHYSICAL CHARACTER; THE CAUSAL WORLD MAY NOT. This is the register amendment the audition needs, and the line it draws is the whole content: still-until-touched governs the SUBJECTS — a roadmap node, a finish line, an operation never moves without a cause — while the instrument ENCLOSING them is a physical object whose glass, phosphor and chassis have their own idle behaviour. A CRT that sits perfectly still is not restraint, it is a picture of a CRT. So drift, jitter, vertical shift and impulse glitch are admitted HERE and nowhere else, under three conditions that make them incapable of lying: every effect displaces or perturbs the instrument's own presentation layer and can carry no domain fact; every effect is preference-controlled and its off position is total; and the composed displacement is bounded below the register's existing attraction travel, so instrument character can never move a subject as far as a real response does. The reference precedent travels as a typed edge into gunbc.design.reference_instrument rather than as prose here — see provenance_edge_note and channel_behaviour_axis below."
-
 type InstrumentChannel
   = ChannelOpticalJitter
   | ChannelVerticalShift
@@ -35,10 +33,6 @@ fn channel_may_carry_domain_fact(c: InstrumentChannel) -> Bool {
     ChannelImpulseGlitch => false
   }
 }
-
-data glitch_vocabulary_note: String = "WE ADOPTED THE UPSTREAM'S WORD AND CHANGED ITS MEANING, WHICH IS WORSE THAN NOT ADOPTING IT (review finding, 2026-08-05). The first cut declared GlitchOff / GlitchShort / GlitchPersistent and claimed the set was taken verbatim from the cited Pip-Boy 3000's Glitch-on-tap setting — then defined Persistent as a slightly longer decay. The upstream word does not mean that. A persistent glitch on the reference device is a LATCHED out-of-sync display state that stays wrong until a later tap reseats it, which is precisely the unnecessary tactile detail that makes the thing read as equipment rather than as a themed screen. Redefining a cited word to mean the nearest thing we had implemented is nicknaming pointed at the upstream: a reader who trusts the adoption claim gets a fact that is false about the device.
-
-So the local vocabulary now says what it actually does. ImpulseOff and ImpulseBrief and ImpulseLong are transient decays of our own, named as ours. The cited Persistent behaviour is NOT adopted and is not silently approximated by ImpulseLong — it is a distinct interaction (latch, hold, reseat on a later impulse) that this study does not model. DISSOLVE-ON: a latched glitch state lands with the operable instrument, at which point it carries the upstream's own word because it will finally mean the same thing. The cited rows themselves live in extdeps.instrument.pip_boy_3000 and are referenced below rather than restated."
 
 type ImpulseGlitchDuration
   = ImpulseOff
@@ -114,10 +108,6 @@ fn channel_amplitude(p: InstrumentPreference, c: InstrumentChannel) -> ChannelAm
     ChannelImpulseGlitch => p.impulse_glitch
   }
 }
-
-data displacement_budget_note: String = "ONE ENVELOPE OVER EVERYTHING THAT MOVES THE PLATE. The first cut bounded the four enclosure channels against the register's attraction travel and stopped there, which left the exact hole the review found: the focal plate's own attraction was admitted by a SEPARATE gate that could not see the enclosure, so a hero control could request the full attraction travel while the enclosure independently carried its whole character budget, each gate passing while the plate visibly moved farther than either bound describes. Two gates that each see half the motion do not bound the motion. So the envelope is now composed over every positional contribution at once — enclosure character, focal attraction, and the impulse transient — and the sub-budgets have to fit inside it rather than beside it.
-
-TWO RULES, STATED ONCE SO THE PROSE AND THE ARITHMETIC CANNOT DISAGREE (the review's second finding: the note said 'below' while the check refused only on strictly greater, so equality was quietly admissible). Rule one: the COMPOSED total may spend the envelope fully — admitted at or below, refused strictly above — because the envelope IS the register's declared maximum plate travel and a budget you may not spend to its stated limit is a mislabelled budget. Rule two: enclosure character ALONE must stay strictly below the envelope, because character that reaches the full travel of a real focal response is exactly the imitation the amendment exists to prevent. The first rule is an ordinary ceiling; the second is the one that carries the safety claim, and they differ deliberately."
 
 data instrument_displacement_max_px: Int = attraction_travel_max_px
 
@@ -204,14 +194,6 @@ fn impulse_source_key(s: PhysicalImpulseSource) -> String {
     HostDeviceMotion => "host-device-motion"
   }
 }
-
-data superseded_impulse_authority_note: String = "THIS MODULE'S SOURCE AND AVAILABILITY VOCABULARY IS SUPERSEDED, AND THE ADAPTER BELOW IT IS A DECLARED SCAFFOLD RATHER THAN A SECOND AUTHORITY (review finding, 2026-08-06). PhysicalImpulseSource, SensorAvailability, ImpulseAdmission and admit_impulse were authored before the capability model existed, and they answer the same questions less exactly: a three-arm source enum cannot name WHICH interface produced a reading, and a five-state availability projection cannot distinguish a policy refusal from a permission refusal from a backend that would not connect, nor say anything about whether a stream was FIT for the interaction.
-
-The replacements live downstream: gunbc.capability_binding carries PhysicalImpulse with a symbolic source binding, the qualification receipt, and the per-host verdict; gunbc.web_motion_binding carries the exact web axes. The physics in this module CONSUMES a PhysicalImpulse and applies displacement; it no longer needs to know what a sensor is.
-
-WHY BOTH EXIST RIGHT NOW: the sandbox page still renders the old impulse matrix and is owned by an open change, so deleting these types in this change would break a page mid-flight for no gain. gunbc.web_motion_binding's project_sensor_availability is therefore the declared bridge — deliberately lossy, with its losses named at the projection — and it is a scaffold, not a design.
-
-DISSOLVE-ON, all three together and countable: when the sandbox page's physical section reads TargetCapabilityVerdict instead of SensorAvailability, then PhysicalImpulseSource, SensorAvailability, ImpulseAdmission, admit_impulse, source_availability, sensor_may_deliver_impulses and sensor_availability_key delete, and project_sensor_availability deletes with them. Nothing here is intended to survive that page's migration."
 
 type SensorAvailability
   = SensorPresent

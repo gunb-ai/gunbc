@@ -12,7 +12,8 @@ import gunbc.compute.test_selection {
   SelectionNoModule, SelectionNoTestFunction, SelectionAllDeclined, SelectionModuleOffStoragePath,
   select_test_claims, test_selection_refusal_text, module_path_of,
 }
-import gunbc.compute.remote_build_client { remote_build_operator_cli_dispatch }
+import gunbc.compute.remote_build_client { remote_build_operator_cli_dispatch, remote_test_request_of, RemoteTestNotSent, RemoteTestSend }
+import gunbc.cli_dispatch_surface { cli_claim_label_forms }
 
 data cassette_text: String = "module test.claim.cassette_partition_witness\n\nimport std.types { Bool }\n\ntest fn collins_uses_three_columns_without_exceeding_declared_print_envelopes() -> Bool { true }\ntest fn jade_uses_the_same_allocator_and_larger_brim_recomputes_collins() -> Bool { true }\ntest fn altra_keeps_equal_four_cells_and_unknown_board_refuses() -> Bool { true }\nfn helper() -> Bool { true }\ntest fn unequal_edge_capacity_can_fit_when_uniform_cells_cannot() -> Bool { true }\n// test fn commented_out() -> Bool { false }\ntest fn rounding_conserves_span_and_unused_joint_does_not_prevent_single_piece() -> Bool { true }\ntest fn invalid_input_and_submicrometre_only_split_are_refused() -> Bool { true }\n"
 
@@ -39,6 +40,7 @@ data tree: List<TreeFile> = [
   TreeFile { path: "dag/test/claim/long/slow_witness.dag", content: "module test.claim.long.slow_witness\ntest fn slow_one() -> Bool { true }\ntest fn slow_two() -> Bool { true }\n" },
   TreeFile { path: "dag/test/claim/moved/stray_witness.dag", content: "module test.claim.elsewhere.stray_witness\ntest fn stray() -> Bool { true }\n" },
   TreeFile { path: "dag/test/claim/notes.dag", content: "data no_module_line: Bool = true\n" },
+  TreeFile { path: "dag/test/claim/solo.dag", content: "module test.claim.solo\ntest fn solo() -> Bool { true }\n" },
   TreeFile { path: "dag/gunbc/compute/test_selection.dag", content: "module gunbc.compute.test_selection\n" },
 ]
 
@@ -131,7 +133,7 @@ test fn a_pattern_naming_no_module_says_where_it_looked() -> Bool {
 
 test fn modules_matched_but_no_test_fn_named_is_its_own_refusal() -> Bool {
   (match selection_of(operand: "//test/claim/cassette_partition_witness:helper") {
-    Present { value: TestSelectionRefused { cause: SelectionNoTestFunction { pattern: _, modules, paths } } } => modules == ["test.claim.cassette_partition_witness"] && paths == ["dag/test/claim/cassette_partition_witness.dag"]
+    Present { value: TestSelectionRefused { cause: SelectionNoTestFunction { pattern: _, modules, paths, testing_modules } } } => modules == ["test.claim.cassette_partition_witness"] && paths == ["dag/test/claim/cassette_partition_witness.dag"] && testing_modules == modules
     _ => false
   })
     && string_contains(s: refusal_text(operand: "//test/claim/helpers/..."), pattern: "no-test-fn: //test/claim/helpers/... reaches 1 module(s)")
@@ -160,7 +162,75 @@ test fn a_module_off_its_storage_path_refuses_and_a_moduleless_file_is_no_module
 test fn the_remote_test_verb_refuses_the_storage_spelling_before_any_effect() -> Bool {
   match remote_build_operator_cli_dispatch(operation: "test", target: "//dag/test/claim:cassette_partition_witness", receipt_path: "/nonexistent/receipt.json", identity_file: "", host: "", isolation: "", wait_bound: "") {
     ExitFailure { code: 2, reason: r } =>
-      string_contains(s: r, pattern: "gunbc remote test: the pattern is refused") && string_contains(s: r, pattern: "//test/claim/cassette_partition_witness:all")
+      r == join([
+        "gunbc remote test: run `gunbc remote test //test/claim/cassette_partition_witness:all` -- the pattern is refused: ",
+        "//dag/test/claim:cassette_partition_witness is outside the claim universe //test/claim/...: a claim label is the declared module path and the test fn, ",
+        "as for `gunbc test` (gunbc.discovery_census claim_label), not the storage path; run `gunbc remote --help` for the label forms",
+      ], "")
     _ => false
   }
+}
+
+fn text_starts_with(text: String, prefix: String) -> Bool {
+  text.length() >= prefix.length() && text.substring(start: 0, end: prefix.length()) == prefix
+}
+
+fn text_ends_with(text: String, suffix: String) -> Bool {
+  text.length() >= suffix.length() && text.substring(start: text.length() - suffix.length(), end: text.length()) == suffix
+}
+
+data help_pointer: String = "; run `gunbc remote --help` for the label forms"
+
+fn remote_admission_reason(operand: String) -> String {
+  match remote_build_operator_cli_dispatch(operation: "test", target: operand, receipt_path: "/nonexistent/receipt.json", identity_file: "", host: "", isolation: "", wait_bound: "") {
+    ExitFailure { code: 2, reason: r } => r
+    _ => ""
+  }
+}
+
+test fn the_remote_test_admission_refusals_without_a_correction_point_at_the_label_forms() -> Bool {
+  all(["not a pattern", "//v2/test/claim/parse:all", "//gunbc/instruments:self-host"], operand => {
+    let r = remote_admission_reason(operand: operand)
+    text_starts_with(text: r, prefix: "gunbc remote test: the pattern is refused: ")
+      && text_ends_with(text: r, suffix: help_pointer)
+      && !string_contains(s: r, pattern: "run `gunbc remote test ")
+  })
+}
+
+fn remote_selection_detail(operand: String) -> String {
+  match selection_of(operand: operand) {
+    Present { value: selection } =>
+      match remote_test_request_of(selection: selection) {
+        RemoteTestNotSent { step: _, detail } => detail
+        RemoteTestSend { modules: _, packs: _ } => ""
+      }
+    Absent => ""
+  }
+}
+
+test fn the_remote_test_selection_refusals_lead_with_a_derived_command_only_for_a_label_mistake() -> Bool {
+  let no_fn = remote_selection_detail(operand: "//test/claim/cassette_partition_witness:helper")
+  let helpers = remote_selection_detail(operand: "//test/claim/helpers/...")
+  let no_module = remote_selection_detail(operand: "//test/claim/cassete_partition_witness:all")
+  text_starts_with(text: no_fn, prefix: "run `gunbc remote test //test/claim/cassette_partition_witness:all` -- no-test-fn: ")
+    && text_ends_with(text: no_fn, suffix: help_pointer)
+    && text_starts_with(text: helpers, prefix: "no-test-fn: ") && text_ends_with(text: helpers, suffix: help_pointer)
+    && text_starts_with(text: no_module, prefix: "no-module: ") && text_ends_with(text: no_module, suffix: help_pointer)
+    && remote_selection_detail(operand: "//test/claim/long/...") == refusal_text(operand: "//test/claim/long/...")
+    && remote_selection_detail(operand: "//test/claim/...") == refusal_text(operand: "//test/claim/...")
+    && text_starts_with(text: refusal_text(operand: "//test/claim/..."), prefix: "off-storage-path: ")
+}
+
+fn filled_example(example: String) -> String {
+  example.replace(from: "<module>", to: "solo").replace(from: "<test_fn>", to: "solo").replace(from: "<dir>", to: "roadmap")
+}
+
+test fn every_help_label_form_is_admitted_and_selects_a_claim() -> Bool {
+  let forms = cli_claim_label_forms()
+  count(forms) == 4
+    && all(forms, f => match selection_of(operand: filled_example(example: f.example)) {
+      Present { value: TestSelectionMade { modules } } => any(modules, m => count(m.planned) > 0)
+      _ => false
+    })
+    && match selection_of(operand: "//dag/test/claim:solo") { Absent => true  Present { value: _ } => false }
 }

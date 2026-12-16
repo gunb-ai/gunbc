@@ -1,0 +1,326 @@
+module test.claim.compute.digest_batches_emit_and_order_witness
+
+import std.types { Bool, Int, String, List, NonEmptyStr }
+import std.algebra { take_prefix, skip }
+import std.process { ProcessExit }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import extdeps.shell
+import extdeps.crypto.hash { Digest, sha256_digest }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  row_with_emitted_text,
+  single_module_fixture,
+  tree_file_fixture_module
+}
+import gunbc.compute.work_provider_local {
+  SubjectDigestsReading,
+  SubjectDigestsRead,
+  SubjectDigestsRefused,
+  DigestBatchPlan,
+  digest_batch_plan,
+  digest_batch_merged,
+  digest_batch_fold
+}
+import gunbc.compile_census_probe {
+  CensusVerdict, blocking_class_census, total_blocking_census, census_verdict, census_exit
+}
+import test.claim.compute.digest_batches_fold_shape_specimen {
+  DigestFoldReading,
+  DigestFoldRead,
+  DigestFoldRefused,
+  digest_fold_shape_plan,
+  digest_fold_shape_merged,
+  digest_fold_shape_fold
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+fn batch_names(total: Int, index: Int) -> List<String> {
+  if index >= total {
+    []
+  } else {
+    concat([join(["f", to_string(value: index), ".txt"], "")], batch_names(total, index + 1))
+  }
+}
+
+fn reading_hexes(reading: SubjectDigestsReading) -> List<String> {
+  match reading {
+    SubjectDigestsRead { digests } => map(digests, d => d.hex as String)
+    SubjectDigestsRefused { detail: _ } => []
+  }
+}
+
+fn reading_detail(reading: SubjectDigestsReading) -> String {
+  match reading {
+    SubjectDigestsRefused { detail } => detail
+    SubjectDigestsRead { digests: _ } => ""
+  }
+}
+
+fn digests_of(paths: List<String>) -> List<Digest> {
+  map(paths, p => sha256_digest(hex: (p as NonEmptyStr)))
+}
+
+fn batch_supply(paths: List<String>) -> SubjectDigestsReading {
+  if count(paths) == 0 {
+    SubjectDigestsRefused { detail: "a batch ask was empty" }
+  } else {
+    SubjectDigestsRead { digests: digests_of(paths: paths) }
+  }
+}
+
+fn batch_supply_withheld(paths: List<String>, withheld: String) -> SubjectDigestsReading {
+  if count(paths) == 0 {
+    SubjectDigestsRefused { detail: "a batch ask was empty" }
+  } else if any(paths, p => p == withheld) {
+    SubjectDigestsRefused {
+      detail: join(["asked ", to_string(value: count(paths)), " paths and ", withheld, " is not there"], "")
+    }
+  } else {
+    SubjectDigestsRead { digests: digests_of(paths: paths) }
+  }
+}
+
+type BatchDrive {
+  reading: SubjectDigestsReading,
+  asks: List<Int>
+}
+
+fn batch_drive(paths: List<String>, accumulated: List<Digest>, asks: List<Int>) -> BatchDrive {
+  if count(paths) == 0 {
+    BatchDrive { reading: SubjectDigestsRead { digests: accumulated }, asks: asks }
+  } else {
+    let plan = digest_batch_plan(paths: paths)
+    let asked = concat(asks, [count(plan.batch)])
+    match batch_supply(paths: plan.batch) {
+      SubjectDigestsRefused { detail } =>
+        BatchDrive {
+          reading: digest_batch_fold(accumulated: accumulated, reading: SubjectDigestsRefused { detail: detail }),
+          asks: asked
+        }
+      SubjectDigestsRead { digests: head } =>
+        if count(plan.remaining) == 0 {
+          BatchDrive {
+            reading: digest_batch_fold(accumulated: accumulated, reading: SubjectDigestsRead { digests: head }),
+            asks: asked
+          }
+        } else {
+          batch_drive(
+            paths: plan.remaining,
+            accumulated: digest_batch_merged(accumulated: accumulated, reading: SubjectDigestsRead { digests: head }),
+            asks: asked
+          )
+        }
+    }
+  }
+}
+
+fn batch_drive_withheld(paths: List<String>, withheld: String, accumulated: List<Digest>, asks: List<Int>) -> BatchDrive {
+  if count(paths) == 0 {
+    BatchDrive { reading: SubjectDigestsRead { digests: accumulated }, asks: asks }
+  } else {
+    let plan = digest_batch_plan(paths: paths)
+    let asked = concat(asks, [count(plan.batch)])
+    match batch_supply_withheld(paths: plan.batch, withheld: withheld) {
+      SubjectDigestsRefused { detail } =>
+        BatchDrive {
+          reading: digest_batch_fold(accumulated: accumulated, reading: SubjectDigestsRefused { detail: detail }),
+          asks: asked
+        }
+      SubjectDigestsRead { digests: head } =>
+        if count(plan.remaining) == 0 {
+          BatchDrive {
+            reading: digest_batch_fold(accumulated: accumulated, reading: SubjectDigestsRead { digests: head }),
+            asks: asked
+          }
+        } else {
+          batch_drive_withheld(
+            paths: plan.remaining,
+            withheld: withheld,
+            accumulated: digest_batch_merged(accumulated: accumulated, reading: SubjectDigestsRead { digests: head }),
+            asks: asked
+          )
+        }
+    }
+  }
+}
+
+fn plan_batch_size(paths: List<String>) -> Int {
+  count(digest_batch_plan(paths: paths).batch)
+}
+
+fn plan_remaining_size(paths: List<String>) -> Int {
+  count(digest_batch_plan(paths: paths).remaining)
+}
+
+test fn the_batch_plan_is_the_one_chunking_rule() -> Bool {
+  let wide = batch_names(total: 250, index: 0)
+  let exact = batch_names(total: 200, index: 0)
+  let short = batch_names(total: 199, index: 0)
+  let tiny = batch_names(total: 5, index: 0)
+  plan_batch_size(paths: wide) == 200
+    && plan_remaining_size(paths: wide) == 50
+    && plan_batch_size(paths: exact) == 200
+    && plan_remaining_size(paths: exact) == 0
+    && plan_batch_size(paths: short) == 199
+    && plan_remaining_size(paths: short) == 0
+    && plan_batch_size(paths: tiny) == 5
+    && plan_batch_size(paths: []) == 0
+    && plan_remaining_size(paths: []) == 0
+}
+
+test fn the_fold_emits_the_supplied_reads_in_declared_order() -> Bool {
+  let names = batch_names(total: 250, index: 0)
+  let driven = batch_drive(paths: names, accumulated: [], asks: [])
+  reading_hexes(reading: driven.reading) == names && count(driven.asks) == 2
+}
+
+test fn the_fold_asks_the_recorded_batch_sizes() -> Bool {
+  let wide = batch_drive(paths: batch_names(total: 250, index: 0), accumulated: [], asks: [])
+  let exact = batch_drive(paths: batch_names(total: 200, index: 0), accumulated: [], asks: [])
+  let tiny = batch_drive(paths: batch_names(total: 5, index: 0), accumulated: [], asks: [])
+  wide.asks == [200, 50]
+    && exact.asks == [200]
+    && tiny.asks == [5]
+    && reading_detail(reading: wide.reading) == ""
+    && reading_detail(reading: exact.reading) == ""
+    && reading_detail(reading: tiny.reading) == ""
+}
+
+test fn an_empty_corpus_makes_no_ask_at_all() -> Bool {
+  let driven = batch_drive(paths: [], accumulated: [], asks: [])
+  count(driven.asks) == 0
+    && reading_detail(reading: driven.reading) == ""
+    && count(reading_hexes(reading: driven.reading)) == 0
+}
+
+test fn a_refusal_in_a_later_batch_short_circuits_before_the_next_ask() -> Bool {
+  let names = batch_names(total: 450, index: 0)
+  let withheld = join(take_prefix(skip(names, 200), 1), "")
+  let driven = batch_drive_withheld(paths: names, withheld: withheld, accumulated: [], asks: [])
+  let rest = batch_drive_withheld(
+    paths: filter(names, n => n != withheld),
+    withheld: withheld,
+    accumulated: [],
+    asks: []
+  )
+  driven.asks == [200, 200]
+    && take_prefix(driven.asks, 1) == [200]
+    && reading_detail(reading: driven.reading) == join(["asked 200 paths and ", withheld, " is not there"], "")
+    && count(reading_hexes(reading: rest.reading)) == 449
+    && rest.asks == [200, 200, 49]
+}
+
+test fn the_fold_folds_supplied_readings_in_order() -> Bool {
+  let first = SubjectDigestsRead { digests: digests_of(paths: ["a.txt", "b.txt"]) }
+  let second = SubjectDigestsRead { digests: digests_of(paths: ["c.txt"]) }
+  let third = SubjectDigestsRead { digests: digests_of(paths: ["d.txt", "e.txt"]) }
+  let step1 = digest_batch_merged(accumulated: [], reading: first)
+  let step2 = digest_batch_merged(accumulated: step1, reading: second)
+  match digest_batch_fold(accumulated: step2, reading: third) {
+    SubjectDigestsRead { digests } =>
+      map(digests, d => d.hex as String) == ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]
+    SubjectDigestsRefused { detail: _ } => false
+  }
+}
+
+test fn a_supplied_refusal_short_circuits_the_fold() -> Bool {
+  let refusal = SubjectDigestsRefused { detail: "sha256sum exited 1: no such file" }
+  let folded = digest_batch_fold(accumulated: digests_of(paths: ["kept.txt"]), reading: refusal)
+  digest_batch_merged(accumulated: digests_of(paths: ["kept.txt"]), reading: refusal)
+    == digests_of(paths: ["kept.txt"])
+    && reading_detail(reading: folded) == "sha256sum exited 1: no such file"
+    && count(reading_hexes(reading: folded)) == 0
+}
+
+data tail_fold_source: String = "module dbg_tail_fold\n\nimport std.types { String, List, FilePath }\nimport std.algebra { take_prefix, skip }\nimport std.nat { Nat }\nimport extdeps.gunbc\nimport gunbc.output_policy { OutcomeIsData }\n\ntype DbgReading = DbgRead { values: List<String> } | DbgRefused { detail: String }\n\nfn dbg_effectful_batch(directory: String, paths: List<String>) -> DbgReading {\n  let r = gunbc.WitnessBin.Run(workdir: directory as FilePath, bin_path: \"sha256sum\" as FilePath, args: concat([\"--\"], paths), expect: OutcomeIsData)\n  if r.success {\n    DbgRead { values: map(paths, p => join([\"v:\", p], \"\")) }\n  } else {\n    DbgRefused { detail: join([\"the reader refused \", directory, \" at \", to_string(value: count(paths))], \"\") }\n  }\n}\n\nfn dbg_fold_from(directory: String, paths: List<String>, accumulated: List<String>) -> DbgReading {\n  if count(paths) == 0 {\n    DbgRead { values: accumulated }\n  } else {\n    match dbg_effectful_batch(directory: directory, paths: take_prefix(paths, 2)) {\n      DbgRefused { detail } => DbgRefused { detail: detail }\n      DbgRead { values: head } => dbg_fold_from(directory: directory, paths: skip(xs: paths, n: 2), accumulated: concat(accumulated, head))\n    }\n  }\n}\n"
+
+data scrutinee_fold_source: String = "module dbg_scrutinee_fold\n\nimport std.types { String, List, FilePath }\nimport std.algebra { take_prefix, skip }\nimport std.nat { Nat }\nimport extdeps.gunbc\nimport gunbc.output_policy { OutcomeIsData }\n\ntype DbgReading = DbgRead { values: List<String> } | DbgRefused { detail: String }\n\nfn dbg_effectful_batch(directory: String, paths: List<String>) -> DbgReading {\n  let r = gunbc.WitnessBin.Run(workdir: directory as FilePath, bin_path: \"sha256sum\" as FilePath, args: concat([\"--\"], paths), expect: OutcomeIsData)\n  if r.success {\n    DbgRead { values: map(paths, p => join([\"v:\", p], \"\")) }\n  } else {\n    DbgRefused { detail: join([\"the reader refused \", directory, \" at \", to_string(value: count(paths))], \"\") }\n  }\n}\n\nfn dbg_fold_from(directory: String, paths: List<String>, accumulated: List<String>) -> DbgReading {\n  match dbg_fold_from(directory: directory, paths: skip(xs: paths, n: 2), accumulated: concat(accumulated, map(take_prefix(paths, 2), p => join([\"v:\", p], \"\")))) {\n    DbgRefused { detail } => dbg_effectful_batch(directory: directory, paths: [])\n    DbgRead { values: head } => DbgRead { values: head }\n  }\n}\n"
+
+fn shape_no_blocking(source: String) -> CensusVerdict {
+  census_verdict(census: total_blocking_census(source: source), holds: fn(n) { n == 0 })
+}
+
+fn shape_one_class(source: String, wanted: String) -> CensusVerdict {
+  census_verdict(census: blocking_class_census(source: source, wanted_class: wanted), holds: fn(n) { n == 1 })
+}
+
+fn specimen_plan_batch_size(paths: List<String>) -> Int {
+  count(digest_fold_shape_plan(paths: paths).batch)
+}
+
+fn specimen_plan_remaining_size(paths: List<String>) -> Int {
+  count(digest_fold_shape_plan(paths: paths).remaining)
+}
+
+fn specimen_fold_detail(reading: DigestFoldReading) -> String {
+  match reading {
+    DigestFoldRefused { detail } => detail
+    DigestFoldRead { values: _ } => ""
+  }
+}
+
+fn specimen_fold_values(reading: DigestFoldReading) -> List<String> {
+  match reading {
+    DigestFoldRead { values } => values
+    DigestFoldRefused { detail: _ } => []
+  }
+}
+
+test fn the_shipped_shape_agrees_with_the_production_rule() -> Bool {
+  let wide = batch_names(total: 250, index: 0)
+  let exact = batch_names(total: 200, index: 0)
+  let short = batch_names(total: 199, index: 0)
+  let tiny = batch_names(total: 5, index: 0)
+  specimen_plan_batch_size(paths: wide) == plan_batch_size(paths: wide)
+    && specimen_plan_remaining_size(paths: wide) == plan_remaining_size(paths: wide)
+    && specimen_plan_batch_size(paths: exact) == plan_batch_size(paths: exact)
+    && specimen_plan_remaining_size(paths: exact) == plan_remaining_size(paths: exact)
+    && specimen_plan_batch_size(paths: short) == plan_batch_size(paths: short)
+    && specimen_plan_batch_size(paths: tiny) == plan_batch_size(paths: tiny)
+    && specimen_plan_batch_size(paths: []) == plan_batch_size(paths: [])
+    && specimen_plan_remaining_size(paths: []) == plan_remaining_size(paths: [])
+}
+
+test fn the_shipped_shape_folds_supplied_readings_like_the_production_rule() -> Bool {
+  let refusal = DigestFoldRefused { detail: "the reader refused /nonexistent-directory at 200" }
+  let step1 = digest_fold_shape_merged(accumulated: [], reading: DigestFoldRead { values: ["a.txt", "b.txt"] })
+  let step2 = digest_fold_shape_merged(accumulated: step1, reading: DigestFoldRead { values: ["c.txt"] })
+  match digest_fold_shape_fold(accumulated: step2, reading: DigestFoldRead { values: ["d.txt", "e.txt"] }) {
+    DigestFoldRead { values } =>
+      values == ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]
+        && digest_fold_shape_merged(accumulated: ["kept.txt"], reading: refusal) == ["kept.txt"]
+        && specimen_fold_detail(reading: digest_fold_shape_fold(accumulated: ["kept.txt"], reading: refusal))
+          == "the reader refused /nonexistent-directory at 200"
+        && count(specimen_fold_values(reading: digest_fold_shape_fold(accumulated: ["kept.txt"], reading: refusal))) == 0
+    DigestFoldRefused { detail: _ } => false
+  }
+}
+
+test fn the_direct_tail_call_is_realized() -> ProcessExit {
+  census_exit(shape_no_blocking(source: tail_fold_source))
+}
+
+test fn the_non_tail_effectful_recursion_is_refused_at_its_own_occurrence() -> ProcessExit {
+  census_exit(shape_one_class(source: scrutinee_fold_source, wanted: "EffectfulSelfRecursionUnrealized"))
+}
+
+test fn the_fold_shape_emits_the_tco_loop() -> CompileFixtureRow {
+  row_with_emitted_text(
+    fixture: single_module_fixture(
+      source: tree_file_fixture_module(
+        read_from: "dag/test/claim/compute/digest_batches_fold_shape_specimen.dag"
+      )
+    ),
+    emitted_file: "src/test_claim_compute_digest_batches_fold_shape_specimen.rs",
+    includes: [
+      "pub async fn digest_fold_shape_from(mut __tco_loop_directory: String, mut __tco_loop_paths: Rc<Vec<String>>, mut __tco_loop_accumulated: Rc<Vec<String>>, gunbc_witness_bin: &crate::extdeps_gunbc::Gunbc__WitnessBin) -> std::result::Result<Rc<DigestFoldReading>, std::boxed::Box<dyn std::error::Error>>",
+      "match (*digest_fold_effective_batch(directory.clone(), plan.batch.clone(), gunbc_witness_bin).await?).clone()",
+      "let __tco_1 = plan.remaining.clone();",
+      "__tco_loop_paths = __tco_1;",
+      "__tco_loop_accumulated = __tco_2;",
+      "continue;"
+    ],
+    excludes: ["compile_error!", "unreachable!", "todo!", "impl Fn"]
+  )
+}
