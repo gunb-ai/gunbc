@@ -6053,13 +6053,16 @@ mod run_route_path_admission_tests {
     }
 
     fn refusal_of(source_roots: &[String], entry: &str) -> String {
-        match load_entry_for_functions(
-            source_roots,
-            entry,
-            &["probe"],
-            v1_interpreter::ExecutionMode::Hermetic,
-            None,
-        ) {
+        match entry_acquisition(source_roots).and_then(|acquisition| {
+            load_entry_for_functions(
+                &acquisition,
+                entry,
+                &["probe"],
+                v1_interpreter::ExecutionMode::Hermetic,
+                None,
+                None,
+            )
+        }) {
             Ok(_) => panic!("a path in another tree must not load"),
             Err(cause) => cause.to_string(),
         }
@@ -14396,8 +14399,7 @@ pub fn bind_seed_build_identity(identity: &'static str) {
 /// with exit 2 and never resolves past the store (operator, 2026-12-09).
 #[derive(Debug)]
 pub enum LoadEntryRefusal {
-    /// The closure did not resolve; the resolve's own located cause.
-    Resolve(String),
+    Resolve(EntryResolveRefusal),
     /// The resolved-program store refused: a corrupt or unreadable entry, an unreadable store, or a
     /// store whose key cannot be completed. Nothing was resolved.
     Store(String),
@@ -14420,7 +14422,7 @@ impl LoadEntryRefusal {
 impl std::fmt::Display for LoadEntryRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LoadEntryRefusal::Resolve(cause) => f.write_str(cause),
+            LoadEntryRefusal::Resolve(cause) => f.write_str(cause.message()),
             LoadEntryRefusal::Store(cause) => write!(f, "resolved-program store: {cause}"),
             LoadEntryRefusal::WrongAccount(mismatch) => write!(
                 f,
@@ -14437,6 +14439,20 @@ impl std::fmt::Display for LoadEntryRefusal {
 pub fn resolved_program_store_beside_running_binary(
 ) -> Result<Option<std::path::PathBuf>, LoadEntryRefusal> {
     resolved_program_store::store_beside_running_binary()
+}
+
+pub fn entry_acquisition(source_roots: &[String]) -> Result<DemandAcquisition, LoadEntryRefusal> {
+    DemandAcquisition::for_entry(source_roots, demand_acquire::CustomRootDuplicate::Refuse).map_err(
+        |cause| {
+            LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure { message: cause })
+        },
+    )
+}
+
+pub struct LoadedEntry {
+    pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
+    pub sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
+    pub ctx: v1_interpreter::InterpContext,
 }
 
 /// THE ONE ROUTE BY WHICH THE CLI EXECUTES A NAMED `.dag` FUNCTION: resolve the entry's
@@ -14456,30 +14472,24 @@ pub fn resolved_program_store_beside_running_binary(
 /// interpreter-blocking diagnostic in the settled graph, so no second gate follows it.
 #[allow(clippy::type_complexity)]
 pub fn load_entry_for_functions(
-    source_roots: &[String],
+    acquisition: &DemandAcquisition,
     entry_file: &str,
     functions: &[impl AsRef<str>],
     execution_mode: v1_interpreter::ExecutionMode,
     resolved_program_store_root: Option<&std::path::Path>,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        v1_interpreter::InterpContext,
-    ),
-    LoadEntryRefusal,
-> {
+    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
+) -> Result<LoadedEntry, LoadEntryRefusal> {
     // THE PATHS ARE ADMITTED HERE, AT THE ONE EXECUTION ROUTE, because every caller of it --
-    // `gunbc run`, the bootstrap operation rows, the instrument readers -- hands it paths, and
-    // only `gunbc run` passes its roots through `bind_process_workspace_root` first. An absolute
-    // entry or root in another tree otherwise reached the module-graph keying panic. For
-    // `gunbc run` the root half is already decided by the bind and answers `None` here.
+    let source_roots = acquisition.roots();
     let workspace = process_workspace_root();
     if let Some(refusal) = source_roots
         .iter()
         .find_map(|root| absolute_argument_outside_workspace(&workspace, "--source-root", root))
         .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry_file))
     {
-        return Err(LoadEntryRefusal::Resolve(refusal));
+        return Err(LoadEntryRefusal::Resolve(
+            EntryResolveRefusal::ResolveInfrastructure { message: refusal },
+        ));
     }
     let resolve_started = std::time::Instant::now();
     let requested: Vec<_> = functions
@@ -14543,15 +14553,23 @@ pub fn load_entry_for_functions(
                 let lookup_inclusive = resolve_started.elapsed();
                 let load_started = std::time::Instant::now();
                 let closure_files = record.source_indices.len();
-                let ctx =
-                    make_eval_context(record.graph.as_ref(), record.source_indices, execution_mode);
+                let ctx = make_eval_context_with_fixture_store(
+                    record.graph.as_ref(),
+                    record.source_indices.clone(),
+                    execution_mode,
+                    fixture_store,
+                );
                 report_reuse_pre_entry_phases(
                     lookup_inclusive,
                     load_started.elapsed(),
                     source_roots,
                     Some(closure_files),
                 );
-                return Ok((record.graph, ctx));
+                return Ok(LoadedEntry {
+                    graph: record.graph,
+                    sources: Vec::new(),
+                    ctx,
+                });
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
                 return Err(LoadEntryRefusal::Store(format!(
@@ -14574,7 +14592,9 @@ pub fn load_entry_for_functions(
             }
         }
     }
-    let resolved = resolve_entry_graph_demand_acquired_scoped(source_roots, entry_file, &requested);
+    let resolved = acquisition
+        .settle_entry(entry_file, &requested)
+        .map_err(LoadEntryRefusal::Resolve);
     let recorded = if store_slot.is_some() {
         demand_acquire::read_set_collect_take()
     } else {
@@ -14583,9 +14603,17 @@ pub fn load_entry_for_functions(
     report_pre_entry_phases(
         resolve_started.elapsed(),
         source_roots,
-        resolved.as_ref().ok().map(|(_, si)| si.len()),
+        resolved
+            .as_ref()
+            .ok()
+            .map(|entry| entry.source_indices.len()),
     );
-    let (graph, source_indices) = resolved.map_err(LoadEntryRefusal::Resolve)?;
+    let resolved = resolved?;
+    let demand_acquire::ResolvedEntry {
+        graph,
+        sources,
+        source_indices,
+    } = resolved;
     // THE STORE COMMIT (miss path only): the program is keyed by the read set this resolve recorded,
     // published create-new, then its manifest, then the family budget is held. A commit that cannot
     // complete is named and the run proceeds -- the run resolved correctly.
@@ -14619,8 +14647,17 @@ pub fn load_entry_for_functions(
             ),
         }
     }
-    let ctx = make_eval_context(graph.as_ref(), source_indices, execution_mode);
-    Ok((graph, ctx))
+    let ctx = make_eval_context_with_fixture_store(
+        graph.as_ref(),
+        source_indices.clone(),
+        execution_mode,
+        fixture_store,
+    );
+    Ok(LoadedEntry {
+        graph,
+        sources,
+        ctx,
+    })
 }
 
 /// Why a named function loaded by [`load_entry_for_functions`] produced no value. Three causes,
@@ -14833,14 +14870,17 @@ pub fn run_bootstrap_dag_operation(
             std::process::exit(cause.exit_status());
         }
     };
-    let ctx = match load_entry_for_functions(
-        source_roots,
-        entry_path,
-        std::slice::from_ref(&qualified_declaration),
-        v1_interpreter::ExecutionMode::Wet,
-        store.as_deref(),
-    ) {
-        Ok((_graph, ctx)) => ctx,
+    let ctx = match entry_acquisition(source_roots).and_then(|acquisition| {
+        load_entry_for_functions(
+            &acquisition,
+            entry_path,
+            std::slice::from_ref(&qualified_declaration),
+            v1_interpreter::ExecutionMode::Wet,
+            store.as_deref(),
+            None,
+        )
+    }) {
+        Ok(loaded) => loaded.ctx,
         Err(cause) => {
             let what = match cause {
                 LoadEntryRefusal::Resolve(_) => "resolve failed",
@@ -16789,12 +16829,17 @@ struct WorkspaceRootRelativeEntry(&'static str);
 const FLOOR_DISCOVERY_PRODUCER_ENTRY: WorkspaceRootRelativeEntry =
     WorkspaceRootRelativeEntry("src/v2/workflow/floor_discovery_source_authority.dag");
 
-fn resolve_workspace_entry(
-    acquisition: &DemandAcquisition,
-    entry: WorkspaceRootRelativeEntry,
-) -> Result<demand_acquire::ResolvedEntry, EntryResolveRefusal> {
-    let anchored = process_workspace_root().join(entry.0);
-    acquisition.resolve_path(&anchored.to_string_lossy(), &FLOOR_DISCOVERY_FUNCTIONS)
+impl WorkspaceRootRelativeEntry {
+    fn anchor(&self) -> String {
+        anchor_repo_relative_path(self.0)
+    }
+}
+
+pub(crate) fn anchor_repo_relative_path(repo_path: &str) -> String {
+    process_workspace_root()
+        .join(repo_path)
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn parse_reads_live_tree_disposition(
@@ -17137,21 +17182,28 @@ fn run_claims(
         .map(|(module, source)| (source.path.replace('\\', "/"), (module, source)))
         .collect();
     let rows = {
-        let discovery = resolve_workspace_entry(acquisition, FLOOR_DISCOVERY_PRODUCER_ENTRY)
-            .map_err(|e| {
-                format!(
-                    "floor discovery authority resolve: {}: {}",
-                    e.kind(),
-                    e.message()
-                )
-            })?;
-        let frame = make_eval_context(
-            &discovery.graph,
-            discovery.source_indices,
+        let discovery = load_entry_for_functions(
+            acquisition,
+            &FLOOR_DISCOVERY_PRODUCER_ENTRY.anchor(),
+            &FLOOR_DISCOVERY_FUNCTIONS,
             v1_interpreter::ExecutionMode::Wet,
-        );
-        floor_discovery_rows_over_sources(&frame, acquisition, selected.iter().map(|(_, sf)| sf))
-            .map_err(|refusal| refusal.rendered())?
+            None,
+            None,
+        )
+        .map_err(|refusal| match &refusal {
+            LoadEntryRefusal::Resolve(cause) => format!(
+                "floor discovery authority load route refused ({}): {}",
+                cause.kind(),
+                cause.message()
+            ),
+            other => format!("floor discovery authority load route refused: {other}"),
+        })?;
+        floor_discovery_rows_over_sources(
+            &discovery.ctx,
+            acquisition,
+            selected.iter().map(|(_, sf)| sf),
+        )
+        .map_err(|refusal| refusal.rendered())?
     };
     let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
     // THE ONE FOLD IS THE SINGLE AUTHORITY OVER IDENTITY UNIQUENESS -- the producer does NOT dedup.
@@ -17189,8 +17241,17 @@ fn run_claims(
         // `outcome=`). A resolve finding is not a claim that evaluated and did not hold. Only a source
         // that cannot be enumerated AT ALL still refuses the whole route (above) -- never an unobserved
         // row for a claim we cannot name.
-        match acquisition.resolve(module_path, entry_source, &functions) {
-            Err(refusal) => {
+        let entry = anchor_repo_relative_path(&entry_source.path);
+        let loaded = match load_entry_for_functions(
+            acquisition,
+            &entry,
+            &functions,
+            execution_mode,
+            None,
+            fixture_store.clone(),
+        ) {
+            Ok(loaded) => loaded,
+            Err(LoadEntryRefusal::Resolve(refusal)) => {
                 for function in functions {
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
@@ -17200,32 +17261,24 @@ fn run_claims(
                         cpu_ms: 0,
                     });
                 }
+                continue;
             }
-            Ok(resolved) => {
-                let closure_subject = subject_digest_for_closure(&resolved.sources);
-                // THE ONE EXECUTION MODE THE BATCH ASKED FOR. The hard-coded Hermetic here was the
-                // route's whole story: it could not run a wet or recorded claim, which is why
-                // `claim_batch` had to exist for those. The mode now arrives from the invocation
-                // through `cli_run::execution_mode_for` (whose default for a claim is still Hermetic,
-                // so an unspelled batch behaves exactly as before); a mode this route could not honour
-                // is refused at admission and never reaches here.
-                let ctx = make_eval_context_with_fixture_store(
-                    &resolved.graph,
-                    resolved.source_indices,
-                    execution_mode,
-                    fixture_store.clone(),
-                );
-                for function in functions {
-                    let (outcome, receipt) = run_claim_measured(&ctx, &closure_subject, &function);
-                    members.push(ClaimRouteMember {
-                        module_path: module_path.clone(),
-                        function,
-                        outcome: ClaimMemberOutcome::Evaluated(outcome),
-                        eval_steps: receipt.eval_steps,
-                        cpu_ms: receipt.cpu_nanos / 1_000_000,
-                    });
-                }
+            Err(cause) => {
+                return Err(format!(
+                    "claim route: the load route refused {entry}: {cause}"
+                ));
             }
+        };
+        let closure_subject = subject_digest_for_closure(&loaded.sources);
+        for function in functions {
+            let (outcome, receipt) = run_claim_measured(&loaded.ctx, &closure_subject, &function);
+            members.push(ClaimRouteMember {
+                module_path: module_path.clone(),
+                function,
+                outcome: ClaimMemberOutcome::Evaluated(outcome),
+                eval_steps: receipt.eval_steps,
+                cpu_ms: receipt.cpu_nanos / 1_000_000,
+            });
         }
     }
     Ok(members)
@@ -19412,15 +19465,20 @@ mod workspace_entry_boundary_tests {
             ws.join("src/v2").to_string_lossy().into_owned(),
             ws.join("dag").to_string_lossy().into_owned(),
         ];
-        super::resolve_workspace_entry(
-            &super::DemandAcquisition::for_entry(
-                &source_roots,
-                super::demand_acquire::CustomRootDuplicate::Refuse,
-            )
-            .unwrap(),
-            super::FLOOR_DISCOVERY_PRODUCER_ENTRY,
+        let acquisition = super::DemandAcquisition::for_entry(
+            &source_roots,
+            super::demand_acquire::CustomRootDuplicate::Refuse,
         )
-        .expect("typed workspace-relative entry must resolve independently of process cwd");
+        .unwrap();
+        super::load_entry_for_functions(
+            &acquisition,
+            &super::FLOOR_DISCOVERY_PRODUCER_ENTRY.anchor(),
+            &super::FLOOR_DISCOVERY_FUNCTIONS,
+            crate::v1_interpreter::ExecutionMode::Wet,
+            None,
+            None,
+        )
+        .expect("typed workspace-relative entry must load independently of process cwd");
     }
 }
 

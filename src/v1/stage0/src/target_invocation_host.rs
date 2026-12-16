@@ -639,13 +639,19 @@ fn run_cli_wire_census(
         };
     }
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        entry,
-        &[function],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-    ) {
+    let ctx = match cli_run::entry_acquisition(&roots)
+        .and_then(|acquisition| {
+            cli_run::load_entry_for_functions(
+                &acquisition,
+                entry,
+                &[function],
+                crate::v1_interpreter::ExecutionMode::Wet,
+                None,
+                None,
+            )
+        })
+        .map(|loaded| loaded.ctx)
+    {
         Ok(loaded) => loaded,
         Err(cause) => {
             return InvocationOutcome {
@@ -937,13 +943,19 @@ fn native_claim_child_deadline_from_binding(
     };
     const DEADLINE: &str = "native_claim_child_deadline_count";
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
-        &[DEADLINE],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-    ) {
+    let ctx = match cli_run::entry_acquisition(&roots)
+        .and_then(|acquisition| {
+            cli_run::load_entry_for_functions(
+                &acquisition,
+                READER,
+                &[DEADLINE],
+                crate::v1_interpreter::ExecutionMode::Wet,
+                None,
+                None,
+            )
+        })
+        .map(|loaded| loaded.ctx)
+    {
         Ok(resolved) => resolved,
         Err(cause) => {
             return Err(ungrounded(format!("resolve failed for {READER}: {cause}")));
@@ -1022,13 +1034,19 @@ fn run_cardinality_realization() -> InvocationOutcome {
     const PLAN: &str = "instrument_plan";
     const STANDING: &str = "cardinality_realization_standing";
     let roots = v2_native_cli_source_roots();
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
-        &[PLAN, STANDING],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-    ) {
+    let ctx = match cli_run::entry_acquisition(&roots)
+        .and_then(|acquisition| {
+            cli_run::load_entry_for_functions(
+                &acquisition,
+                READER,
+                &[PLAN, STANDING],
+                crate::v1_interpreter::ExecutionMode::Wet,
+                None,
+                None,
+            )
+        })
+        .map(|loaded| loaded.ctx)
+    {
         Ok(resolved) => resolved,
         Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
     };
@@ -1318,13 +1336,19 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
     const READER: &str = "dag/gunbc/native_claim_program.dag";
     const STANDING: &str = "native_claim_program_standing";
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
-        &[STANDING],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-    ) {
+    let ctx = match cli_run::entry_acquisition(&roots)
+        .and_then(|acquisition| {
+            cli_run::load_entry_for_functions(
+                &acquisition,
+                READER,
+                &[STANDING],
+                crate::v1_interpreter::ExecutionMode::Wet,
+                None,
+                None,
+            )
+        })
+        .map(|loaded| loaded.ctx)
+    {
         Ok(resolved) => resolved,
         Err(cause) => {
             return InvocationOutcome {
@@ -1417,21 +1441,26 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
     const DEADLINE: &str = "native_serve_probe_runs_deadline_exit";
     const UNIX_SOCKET: &str = "native_serve_probe_runs_unix_socket";
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = cli_run::load_entry_for_functions(
-        &roots,
-        BINDINGS,
-        &[
-            READER,
-            DECLARED,
-            PEER,
-            REFUSED_LAUNCH,
-            DEADLINE,
-            UNIX_SOCKET,
-        ],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-    )
-    .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
+    let ctx = cli_run::entry_acquisition(&roots)
+        .and_then(|acquisition| {
+            cli_run::load_entry_for_functions(
+                &acquisition,
+                BINDINGS,
+                &[
+                    READER,
+                    DECLARED,
+                    PEER,
+                    REFUSED_LAUNCH,
+                    DEADLINE,
+                    UNIX_SOCKET,
+                ],
+                crate::v1_interpreter::ExecutionMode::Wet,
+                None,
+                None,
+            )
+        })
+        .map(|loaded| loaded.ctx)
+        .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
         crate::v1_interpreter::run_in_context_with_args(
             &ctx,
@@ -1523,14 +1552,19 @@ fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> 
     const READER: &str = "interpreted_serve_probe_reader_for_entry";
     const DEADLINE: &str = "interpreted_serve_probe_admit_deadline_ms_for_entry";
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = cli_run::load_entry_for_functions(
-        &roots,
-        BINDINGS,
-        &[READER, DEADLINE],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-    )
-    .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
+    let ctx = cli_run::entry_acquisition(&roots)
+        .and_then(|acquisition| {
+            cli_run::load_entry_for_functions(
+                &acquisition,
+                BINDINGS,
+                &[READER, DEADLINE],
+                crate::v1_interpreter::ExecutionMode::Wet,
+                None,
+                None,
+            )
+        })
+        .map(|loaded| loaded.ctx)
+        .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
         crate::v1_interpreter::run_in_context_with_args(
             &ctx,
@@ -1653,36 +1687,42 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     // passed off as "accepted nothing".
     const REPORT: &str = "interpreted_serve_parity_report";
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
-        &[
-            ADMIT,
-            HANDLER,
-            HANDLER_MODULE,
-            ROOTS,
-            CPU,
-            WALL,
-            REVISION,
-            REQUESTS,
-            FRESH,
-            REUSE,
-            ANN_PREFIX,
-            ANN_SUFFIX,
-            JUDGE,
-            REPORT,
-            SUBJECT_TEMPLATES,
-            SUBJECT_SOURCE,
-            SUBJECT_OF,
-            SUBJECT_REFUSAL,
-            DISPOSITION_ROWS,
-            COVERAGE,
-            ARM_ATTRIBUTION,
-            CASE_ROW,
-        ],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-    ) {
+    let ctx = match cli_run::entry_acquisition(&roots)
+        .and_then(|acquisition| {
+            cli_run::load_entry_for_functions(
+                &acquisition,
+                READER,
+                &[
+                    ADMIT,
+                    HANDLER,
+                    HANDLER_MODULE,
+                    ROOTS,
+                    CPU,
+                    WALL,
+                    REVISION,
+                    REQUESTS,
+                    FRESH,
+                    REUSE,
+                    ANN_PREFIX,
+                    ANN_SUFFIX,
+                    JUDGE,
+                    REPORT,
+                    SUBJECT_TEMPLATES,
+                    SUBJECT_SOURCE,
+                    SUBJECT_OF,
+                    SUBJECT_REFUSAL,
+                    DISPOSITION_ROWS,
+                    COVERAGE,
+                    ARM_ATTRIBUTION,
+                    CASE_ROW,
+                ],
+                crate::v1_interpreter::ExecutionMode::Wet,
+                None,
+                None,
+            )
+        })
+        .map(|loaded| loaded.ctx)
+    {
         Ok(resolved) => resolved,
         Err(cause) => {
             return InvocationOutcome {
@@ -2390,44 +2430,49 @@ fn run_interpreted_serve_parity_witness(
     #[allow(non_snake_case)]
     let READER: &str = reader.as_str();
     let roots = cli_run::default_source_roots();
-    let (_, wctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        WITNESS,
-        &[CANNED, EXPECT, NOTE],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-    ) {
+    let wctx = match cli_run::entry_acquisition(&roots)
+        .and_then(|acquisition| {
+            cli_run::load_entry_for_functions(
+                &acquisition,
+                WITNESS,
+                &[CANNED, EXPECT, NOTE],
+                crate::v1_interpreter::ExecutionMode::Wet,
+                None,
+                None,
+            )
+        })
+        .map(|loaded| loaded.ctx)
+    {
         Ok(resolved) => resolved,
         Err(cause) => return unreached(format!("resolve failed for {WITNESS}: {cause}")),
     };
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
-        &[
-            "interpreted_serve_probe_requests_for_entry",
-            "interpreted_serve_probe_fresh_receipt_lines",
-            "interpreted_serve_probe_reuse_receipt_lines",
-            JUDGE,
-            REPORT,
-            // THE SURFACE THE REAL ARM ENTERS, loaded here too. Resolve type-checks the closures the
-            // requested functions reach, so a canned label used to compile five reader functions while the
-            // roadmap arm compiles thirteen -- and srv1 found the difference: every canned label HELD at
-            // 3258ff52f9f while the roadmap arm died with "method 'case_subject_templates' not found",
-            // because that derivation is reached only through the subject templates. A reader branch that
-            // only the real route compiles is a hole in the canned coverage, so the canned arm compiles and
-            // calls the whole surface now, and a branch that does not compile refuses the canned labels too.
-            SUBJECT_TEMPLATES,
-            SUBJECT_SOURCE,
-            SUBJECT_OF,
-            SUBJECT_REFUSAL,
-            DISPOSITION_ROWS,
-            COVERAGE,
-            ARM_ATTRIBUTION,
-            CASE_ROW,
-        ],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-    ) {
+    let ctx = match cli_run::entry_acquisition(&roots)
+        .and_then(|acquisition| {
+            cli_run::load_entry_for_functions(
+                &acquisition,
+                READER,
+                &[
+                    "interpreted_serve_probe_requests_for_entry",
+                    "interpreted_serve_probe_fresh_receipt_lines",
+                    "interpreted_serve_probe_reuse_receipt_lines",
+                    JUDGE,
+                    REPORT,
+                    SUBJECT_TEMPLATES,
+                    SUBJECT_SOURCE,
+                    SUBJECT_OF,
+                    SUBJECT_REFUSAL,
+                    DISPOSITION_ROWS,
+                    COVERAGE,
+                    ARM_ATTRIBUTION,
+                    CASE_ROW,
+                ],
+                crate::v1_interpreter::ExecutionMode::Wet,
+                None,
+                None,
+            )
+        })
+        .map(|loaded| loaded.ctx)
+    {
         Ok(resolved) => resolved,
         Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
     };
@@ -3462,13 +3507,19 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         requested.extend([DEADLINE_LAUNCHES, DEADLINE_REQUESTS]);
     }
     let roots = cli_run::default_source_roots();
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
-        &requested,
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-    ) {
+    let ctx = match cli_run::entry_acquisition(&roots)
+        .and_then(|acquisition| {
+            cli_run::load_entry_for_functions(
+                &acquisition,
+                READER,
+                &requested,
+                crate::v1_interpreter::ExecutionMode::Wet,
+                None,
+                None,
+            )
+        })
+        .map(|loaded| loaded.ctx)
+    {
         Ok(resolved) => resolved,
         Err(cause) => {
             return InvocationOutcome {
@@ -4435,14 +4486,18 @@ fn claim_eval_step_standings(
     if !held.iter().any(|h| *h) {
         return vec![None; members.len()];
     }
-    let entry = cli_run::process_workspace_root().join(REQUIRED_FLOOR_STANDING_ENTRY);
-    let resolved = match acquisition
-        .resolve_path(&entry.to_string_lossy(), &REQUIRED_FLOOR_STANDING_FUNCTIONS)
-    {
-        Ok(resolved) => resolved,
-        Err(refusal) => {
+    let loaded = match cli_run::load_entry_for_functions(
+        acquisition,
+        &cli_run::anchor_repo_relative_path(REQUIRED_FLOOR_STANDING_ENTRY),
+        &REQUIRED_FLOOR_STANDING_FUNCTIONS,
+        crate::v1_interpreter::ExecutionMode::Hermetic,
+        None,
+        None,
+    ) {
+        Ok(loaded) => loaded,
+        Err(cli_run::LoadEntryRefusal::Resolve(refusal)) => {
             eprintln!(
-                "claim route: eval-step standing unjudged: {} did not resolve: {}: {}",
+                "claim route: eval-step standing unjudged: {} did not load: {}: {}",
                 REQUIRED_FLOOR_STANDING_ENTRY,
                 refusal.kind(),
                 refusal.message()
@@ -4452,12 +4507,18 @@ fn claim_eval_step_standings(
                 .map(|h| h.then_some(ClaimEvalStepStanding::Unjudged))
                 .collect();
         }
+        Err(refusal) => {
+            eprintln!(
+                "claim route: eval-step standing unjudged: {} did not load: {refusal}",
+                REQUIRED_FLOOR_STANDING_ENTRY
+            );
+            return held
+                .iter()
+                .map(|h| h.then_some(ClaimEvalStepStanding::Unjudged))
+                .collect();
+        }
     };
-    let ctx = cli_run::make_eval_context(
-        &resolved.graph,
-        resolved.source_indices,
-        crate::v1_interpreter::ExecutionMode::Hermetic,
-    );
+    let ctx = loaded.ctx;
     members
         .iter()
         .zip(held)
@@ -6082,13 +6143,19 @@ fn typed_graph_exclusive_bytes_over(
     const ENTRY: &str = "dag/gunbc/floor/typed_graph_exclusive_bytes.dag";
     const REPORT: &str = "typed_graph_exclusive_report";
     let roots = vec!["dag".to_string(), "src/v2".to_string()];
-    let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        ENTRY,
-        &[REPORT],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-    ) {
+    let ctx = match cli_run::entry_acquisition(&roots)
+        .and_then(|acquisition| {
+            cli_run::load_entry_for_functions(
+                &acquisition,
+                ENTRY,
+                &[REPORT],
+                crate::v1_interpreter::ExecutionMode::Wet,
+                None,
+                None,
+            )
+        })
+        .map(|loaded| loaded.ctx)
+    {
         Ok(resolved) => resolved,
         Err(cause) => {
             return InvocationOutcome {
@@ -7673,14 +7740,19 @@ mod registry_rows_identity_tests {
     fn evaluate_rows() -> BTreeMap<String, RowReading> {
         let reader = cli_run::workspace_root().join("dag/gunbc/instrument_targets.dag");
         let roots = cli_run::default_source_roots();
-        let (_, ctx) = cli_run::load_entry_for_functions(
-            &roots,
-            reader.to_str().expect("utf8 path"),
-            &["instrument_bindings".to_string()],
-            crate::v1_interpreter::ExecutionMode::Wet,
-            None,
-        )
-        .expect("resolve instrument_bindings");
+        let ctx = cli_run::entry_acquisition(&roots)
+            .and_then(|acquisition| {
+                cli_run::load_entry_for_functions(
+                    &acquisition,
+                    reader.to_str().expect("utf8 path"),
+                    &["instrument_bindings".to_string()],
+                    crate::v1_interpreter::ExecutionMode::Wet,
+                    None,
+                    None,
+                )
+            })
+            .map(|loaded| loaded.ctx)
+            .expect("resolve instrument_bindings");
         let value =
             crate::v1_interpreter::run_in_context_with_args(&ctx, "instrument_bindings", &[], true)
                 .expect("instrument_bindings");

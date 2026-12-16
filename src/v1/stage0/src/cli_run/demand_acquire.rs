@@ -210,7 +210,7 @@ pub fn resolve_entry_graph_demand_acquired_scoped(
 > {
     let acquisition = DemandAcquisition::for_entry(source_roots, CustomRootDuplicate::Refuse)?;
     let entry = acquisition
-        .resolve_path(entry_file, requested)
+        .settle_entry(entry_file, requested)
         .map_err(|e| e.message().to_string())?;
     Ok((entry.graph, entry.source_indices))
 }
@@ -470,8 +470,7 @@ fn close_over_layout(
     })
 }
 
-/// Layout answers and parse work live for one invocation. Each entry still resolves in its own closure.
-pub(crate) struct DemandAcquisition {
+pub struct DemandAcquisition {
     source_roots: Vec<String>,
     duplicates: CustomRootDuplicate,
     custom: std::collections::HashMap<String, Rc<SourceFile>>,
@@ -516,11 +515,15 @@ impl DemandAcquisition {
         })
     }
 
-    pub(super) fn for_entry(
+    pub(crate) fn for_entry(
         roots: &[String],
         duplicates: CustomRootDuplicate,
     ) -> Result<Self, String> {
         Self::new(roots, duplicates, CustomRootPopulation::Modules)
+    }
+
+    pub(crate) fn roots(&self) -> &[String] {
+        &self.source_roots
     }
 
     pub(crate) fn for_claims(roots: &[String]) -> Result<Self, String> {
@@ -842,12 +845,12 @@ impl DemandAcquisition {
         )
     }
 
-    pub(super) fn resolve(
+    pub(super) fn settle_entry(
         &self,
-        module: &str,
-        source: &Rc<SourceFile>,
+        entry_file: &str,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
+        let (module, source) = read_entry(entry_file)?;
         let scope = if functions.is_empty() {
             v1_compiler_infer::DeclarationScope::EveryDeclaration
         } else {
@@ -866,8 +869,8 @@ impl DemandAcquisition {
         // route included. No caller derives it beside the loader any more.
         let (sources, resolved) = self
             .settle(
-                module,
-                source,
+                &module,
+                &source,
                 v1_compiler_compile::run_settle_compile_options(Rc::new(scope)),
             )
             .map_err(EntryResolveRefusal::from)?;
@@ -903,15 +906,6 @@ impl DemandAcquisition {
             )
             .map_err(ResolveFailure::into_message)?;
         resolved_entry(sources, result).map_err(|e| e.message().to_owned())
-    }
-
-    pub(super) fn resolve_path(
-        &self,
-        path: &str,
-        functions: &[impl AsRef<str>],
-    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-        let (module, source) = read_entry(path)?;
-        self.resolve(&module, &source, functions)
     }
 
     pub(super) fn marked_decls(

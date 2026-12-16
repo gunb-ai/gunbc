@@ -1347,14 +1347,17 @@ fn run_verb(
             };
         }
     };
-    let (graph, ctx) = match cli_run::load_entry_for_functions(
-        source_roots,
-        entry_file,
-        &to_run,
-        execution_mode,
-        store.as_deref(),
-    ) {
-        Ok(loaded) => loaded,
+    let (graph, ctx) = match cli_run::entry_acquisition(source_roots).and_then(|acquisition| {
+        cli_run::load_entry_for_functions(
+            &acquisition,
+            entry_file,
+            &to_run,
+            execution_mode,
+            store.as_deref(),
+            None,
+        )
+    }) {
+        Ok(loaded) => (loaded.graph, loaded.ctx),
         Err(cause) => {
             let what = match cause {
                 cli_run::LoadEntryRefusal::Resolve(_) => "resolve failed",
