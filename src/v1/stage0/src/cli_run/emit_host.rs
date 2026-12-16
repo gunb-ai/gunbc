@@ -1291,16 +1291,12 @@ pub fn emit_resolved_for_target_counting(
     // A fixture instrument has no replacement partition in flight -- the corpus it compiles is the
     // fixture itself -- so it renders its crate roots against the seed's own compiled population.
     // The counters above observe the SELECTION, never the population; passing the compiled rows
-    // here keeps that separation visible at the one place the render is requested. The output form
-    // is the standalone assembly: a fixture instrument reads the emitted files as a single-package
-    // population, so it keeps the crate root and the population manifest the workspace route
-    // supersedes.
+    // here keeps that separation visible at the one place the render is requested.
     v1_compiler_compile::emit_resolved_for_target_selected(
         resolved,
         target,
         selection,
         crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
-        crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
     )
 }
 

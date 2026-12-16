@@ -536,13 +536,7 @@ mod tests {
             workspace.join("src/v2").to_string_lossy().into_owned(),
         ];
         let entry = "dag/test/claim/host_text_crossing_entry_witness.dag";
-        let request = CompileRequest::entry(
-            &roots,
-            entry,
-            true,
-            RenderTarget::Rust,
-            crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
-        );
+        let request = CompileRequest::entry(&roots, entry, true, RenderTarget::Rust);
         let prepare = || {
             emission::prepare(&request, IndexResidency::SharedProcessPool)
                 .unwrap_or_else(|failure| panic!("{}: {}", failure.phase, failure.cause))

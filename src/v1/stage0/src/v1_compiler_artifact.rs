@@ -6,7 +6,6 @@ use self::BoundaryKind::*;
 use self::DagInferredRecord::*;
 use self::PartitionRule::*;
 use self::RenderTarget::*;
-use self::RustEmitOutputForm::*;
 use self::RustModuleRenderSelection::*;
 pub use crate::std_types::SourceSpan;
 use crate::v1_rt;
@@ -56,15 +55,6 @@ impl RustModuleRenderSelection {
     }
 }
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(tag = "_variant")]
-pub enum RustEmitOutputForm {
-    StandaloneAssembly,
-    WorkspaceFinalFiles,
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Artifact {
     pub name: String,
@@ -73,7 +63,6 @@ pub struct Artifact {
     pub entry_modules: Rc<Vec<String>>,
     pub dependencies: Rc<Vec<String>>,
     pub module_selection: Rc<RustModuleRenderSelection>,
-    pub output_form: RustEmitOutputForm,
 }
 
 #[derive(
@@ -142,7 +131,6 @@ pub fn default_artifact_plan(
         root_modules,
         target,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
-        RustEmitOutputForm::StandaloneAssembly,
     )
 }
 
@@ -150,7 +138,6 @@ pub fn selected_artifact_plan(
     root_modules: Rc<Vec<String>>,
     target: RenderTarget,
     selection: Rc<RustModuleRenderSelection>,
-    output_form: RustEmitOutputForm,
 ) -> Rc<ArtifactPlan> {
     plan_artifacts(Rc::new(PartitionRule::Explicit {
         artifacts: Rc::new(vec![Rc::new(Artifact {
@@ -160,7 +147,6 @@ pub fn selected_artifact_plan(
             entry_modules: root_modules.clone(),
             dependencies: Rc::new(vec![]),
             module_selection: selection.clone(),
-            output_form: output_form.clone(),
         })]),
     }))
 }
@@ -224,10 +210,6 @@ pub struct Library;
 pub struct Frontend;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GeneratedSupport;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct StandaloneAssembly;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct WorkspaceFinalFiles;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DirectCall;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

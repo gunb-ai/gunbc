@@ -464,13 +464,6 @@ fn prepare_emitted_compiler_for_entry(
         entry,
         true,
         crate::v1_compiler_artifact::RenderTarget::Rust,
-        // BOTH NATIVE ENTRIES (self-host and v2-native-cli) are emitted HERE and realized as their
-        // partitioned Cargo workspace through `write_probe_crate` -> `write_emitted_workspace`. That
-        // route supersedes the standalone crate root and population manifest by path
-        // (v1.compiler.emitted_workspace emitted_file_placement PlacedSuperseded), so the request
-        // states WorkspaceFinalFiles and the emitter renders each final file once, where it is
-        // consumed (gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards).
-        crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
     );
     let prepared = super::emission::prepare(&request, super::IndexResidency::SharedProcessPool)
         .map_err(|stopped| PreparationRefusal::emission(stopped.phase, &stopped.cause))?;

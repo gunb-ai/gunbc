@@ -5785,8 +5785,6 @@ mod entry_admission_tests {
             outside.to_str().expect("utf8 fixture path"),
             false,
             crate::v1_compiler_artifact::RenderTarget::Rust,
-            // Pre-emission admission refusal: never reaches rendering; states the form explicitly.
-            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         );
         let (phase, cause) = cause_of(&run);
         assert_eq!(phase, "entry-admission");
@@ -5850,7 +5848,6 @@ mod entry_admission_tests {
             source_roots: vec![ws("fixtures/definitely-not-a-real-root")],
             primary_precedence: true,
             render_targets: vec![crate::v1_compiler_artifact::RenderTarget::Rust],
-            output_form: crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         });
         let (phase, cause) = match &run.disposition {
             CompileDisposition::NotExecuted {
@@ -5876,7 +5873,6 @@ mod entry_admission_tests {
             source_roots: vec![ws("fixtures/v2_emission_gate/green/subject.dag")],
             primary_precedence: true,
             render_targets: vec![crate::v1_compiler_artifact::RenderTarget::Rust],
-            output_form: crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         });
         let (phase, cause) = match &run.disposition {
             CompileDisposition::NotExecuted {
@@ -5904,7 +5900,6 @@ mod entry_admission_tests {
             source_roots: vec![ws("fixtures/v2_emission_gate/green")],
             primary_precedence: true,
             render_targets: Vec::new(),
-            output_form: crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         });
         let (phase, cause) = cause_of(&run);
         assert_eq!(phase, "target-admission");
@@ -5964,7 +5959,6 @@ mod entry_admission_tests {
                 crate::v1_compiler_artifact::RenderTarget::Rust,
                 crate::v1_compiler_artifact::RenderTarget::Rust,
             ],
-            output_form: crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         });
         let (phase, cause) = cause_of(&run);
         assert_eq!(
@@ -5984,8 +5978,6 @@ mod entry_admission_tests {
             "dag/definitely_not_a_real_entry_file.dag",
             false,
             crate::v1_compiler_artifact::RenderTarget::Rust,
-            // Pre-emission entry-read refusal: never reaches rendering; states the form explicitly.
-            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         );
         let (phase, cause) = cause_of(&run);
         assert_eq!(
@@ -6012,8 +6004,6 @@ mod entry_admission_tests {
             &ws("fixtures/v2_emission_gate/green/subject.dag"),
             false,
             crate::v1_compiler_artifact::RenderTarget::Rust,
-            // Pre-emission root-admission refusal: never reaches rendering; states the form explicitly.
-            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
         );
         let _ = std::fs::remove_dir_all(&outside);
         let (phase, cause) = cause_of(&run);
@@ -6350,17 +6340,6 @@ pub struct CompileRequest {
     /// The name is now DERIVED from the target by `render_target_name`, so the disagreement has
     /// no representation. Raised in review before it could ship.
     pub render_targets: Vec<crate::v1_compiler_artifact::RenderTarget>,
-    /// WHICH FINAL ARTIFACT THIS RUN CONSTRUCTS, and a STATED request, never a default a caller
-    /// silently inherits (gunbc.design_argument::declared_intent). The single-package routes that read the
-    /// emission as a whole population -- `compile_entry_emission`, the required-v2-emission phase, and the
-    /// refusal tests -- say `StandaloneAssembly`, which renders the crate root and population manifest
-    /// they read. The partitioned-workspace route -- the two native entries, emitted and built through
-    /// `write_probe_crate` and `cli_run::emitted_crate_workspace_host` `write_emitted_workspace` -- says
-    /// `WorkspaceFinalFiles`, where v1.compiler.emitted_workspace emitted_file_placement supersedes both
-    /// bodies by path, so the emitter does not render them (gunbc.recurring_failure_mode
-    /// a_producer_renders_an_output_its_consumer_discards). A request naming no form is not constructible:
-    /// the field has no default and every literal and constructor supplies it.
-    pub output_form: crate::v1_compiler_artifact::RustEmitOutputForm,
 }
 
 /// The two declared facts a whole-root compile's admission joins on. `None` is an undeclared fact,
@@ -6377,7 +6356,6 @@ impl CompileRequest {
         entry_path: &str,
         primary_precedence: bool,
         render_target: crate::v1_compiler_artifact::RenderTarget,
-        output_form: crate::v1_compiler_artifact::RustEmitOutputForm,
     ) -> Self {
         CompileRequest {
             subject: CompileSubject::Entry(entry_path.to_string()),
@@ -6385,7 +6363,6 @@ impl CompileRequest {
             source_roots: source_roots.to_vec(),
             primary_precedence,
             render_targets: vec![render_target],
-            output_form,
         }
     }
 
@@ -6519,21 +6496,12 @@ pub fn compile_entry_emission(
     entry_path: &str,
     primary_precedence: bool,
     render_target: crate::v1_compiler_artifact::RenderTarget,
-    // THE OUTPUT DEMAND IS THE CALLER'S, NOT THE PRODUCER'S. This one transaction serves both a
-    // consumer that DROPS the tree and reads only the disposition (required-v2-emission) and consumers
-    // that REALIZE the emission as a partitioned workspace (the emitted-crate-workspace route, the
-    // generated candidate). A producer that picked one form for all of them renders bodies its
-    // workspace-writing consumers discard -- gunbc.recurring_failure_mode
-    // a_producer_renders_an_output_its_consumer_discards. So the form is a stated request
-    // (gunbc.design_argument::declared_intent), passed in by each caller by what it does with the tree.
-    output_form: crate::v1_compiler_artifact::RustEmitOutputForm,
 ) -> CompileRun {
     compile_emission(&CompileRequest::entry(
         source_roots,
         entry_path,
         primary_precedence,
         render_target,
-        output_form,
     ))
 }
 
@@ -6601,10 +6569,6 @@ pub fn run_required_v2_emission(source_roots: &[String]) -> Result<Vec<CompileRu
                 entry,
                 true,
                 crate::v1_compiler_artifact::RenderTarget::Rust,
-                // This phase DROPS the emitted tree and reads only the disposition ("did the entry
-                // compile and emit"), so the crate root / population manifest are not consumed here as
-                // workspace files; it keeps the standalone form and no workspace writer is fed.
-                crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
             )
         })
         .collect())
