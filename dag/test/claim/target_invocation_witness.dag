@@ -53,6 +53,7 @@ import gunbc.target_invocation {
   admit_test_operand, test_operand_refusal_rendered, test_operand_set_form_refusal_rendered,
   TestOperandClaimRoute, ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved,
   claim_route_termination, claim_route_unmatched_operands, claim_route_batch_termination,
+  claim_route_verdict_exit, claim_route_verdict_of_exit,
   ClaimSourceRefusalCause, ClaimSourceUnparseable, ClaimSourceModuleHeaderAbsent,
   ClaimSourceUnreadable, ClaimSourceRootUnreadable, ClaimSourceDirectoryNamedDag, ClaimSourceModuleCollision,
   claim_source_refusal_rendered,
@@ -550,6 +551,17 @@ test fn the_production_claim_universe_is_the_site_label_subtree() -> Bool {
   render_target_pattern(pattern: claim_route_universe()) == "//test/claim/..."
     && admits_to_claim_route_as(operand: site_label_text(site: site), rendered: "//test/claim/target_invocation_witness:w")
     && !target_pattern_within(inner: claim_route_universe(), outer: native_universe())
+}
+
+test fn an_unobserved_claim_cannot_be_decoded_as_a_pass_or_a_failure() -> Bool {
+  claim_route_verdict_exit(v: ClaimHeld {}) == 0
+    && claim_route_verdict_exit(v: ClaimDidNotHold {}) == 1
+    && claim_route_verdict_exit(v: ClaimUnobserved {}) == 2
+    && match claim_route_verdict_of_exit(code: 2) {
+      Present { value: ClaimUnobserved {} } => true
+      _ => false
+    }
+    && match claim_route_verdict_of_exit(code: 137) { Absent => true  _ => false }
 }
 
 test fn the_claim_route_termination_maps_to_the_three_exit_statuses() -> Bool {

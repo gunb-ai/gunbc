@@ -1,0 +1,224 @@
+module v2.test.claim.name_resolve.reference_identity_kernel_exact
+
+
+data ri_subject: String = "v2.test.ri.subject"
+
+fn ri_symbol(name: String) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: name)
+}
+
+fn ri_qn(dotted: String) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted)
+}
+
+fn ri_fixture_power() -> std.algebra.PointwisePower<v2.std.node.Symbol> {
+  std.algebra.PointwisePower {
+    member: fn(s) {
+      s == ri_symbol(name: "String") || s == ri_symbol(name: "List") || s == ri_symbol(name: "Tag")
+    }
+  }
+}
+
+fn ri_context() -> v2.compiler.resolve.ResolveContext {
+  let empty = v2.compiler.resolve.empty_namespace()
+  let namespace = v2.compiler.resolve.Namespace {
+    bindings: empty.bindings,
+    canonical_symbols: ri_fixture_power(),
+    symbol_index: v2.std.symbol_index.empty_symbol_index(),
+    module_qn: ri_qn(dotted: ri_subject),
+    test_code: empty.test_code,
+    declared_in: ri_qn(dotted: ri_subject),
+    imported_origins: empty.imported_origins,
+    module_outcomes: empty.module_outcomes
+  }
+  v2.compiler.resolve.ResolveContext {
+    scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
+    type_scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
+    namespace: namespace,
+    policy: v2.std.resolution_policy.default_name_resolution_policy(),
+    position: namespace.module_qn,
+    lm: v2.extdeps.languages.dag.dag_language_model(),
+    under_module_root: false,
+    declaring: v2.compiler.resolve.NotDeclaring,
+    reference_category: std.occurrence_identity.LexicalValueOccurrence
+  }
+}
+
+fn ri_is_kernel(i: v2.compiler.resolve.ResolvedReferenceIdentity) -> Bool {
+  match i {
+    v2.compiler.resolve.ResolvedToKernelSymbol { symbol: _ } => true
+    _ => false
+  }
+}
+
+fn ri_declared_path(i: v2.compiler.resolve.ResolvedReferenceIdentity) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match i {
+    v2.compiler.resolve.ResolvedToDeclaration { path: p } => std.optional.optional_present(value: p)
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn ri_verdict(ok: Bool) -> std.process.ProcessExit {
+  if ok {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "ri cell refused")
+  }
+}
+
+fn other_m_string_is_never_kernel_string_holds() -> std.process.ProcessExit {
+  let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "other.m.String"))
+  let ok = match ri_declared_path(i: i) {
+    Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "other.m.String"
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
+
+fn other_m_list_is_never_kernel_list_holds() -> std.process.ProcessExit {
+  let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "other.m.List"))
+  let ok = match ri_declared_path(i: i) {
+    Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "other.m.List"
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
+
+fn std_other_list_homonym_is_never_kernel_holds() -> std.process.ProcessExit {
+  let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "std.other.List"))
+  ri_verdict(ok: ri_is_kernel(i: i) == false)
+}
+
+fn roster_declared_path_keeps_its_path_holds() -> std.process.ProcessExit {
+  let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "std.types.List"))
+  let ok = match ri_declared_path(i: i) {
+    Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.types.List"
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
+
+fn roster_string_declaration_path_is_kernel_holds() -> std.process.ProcessExit {
+  let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "v2.std.node.String"))
+  ri_verdict(ok: ri_is_kernel(i: i))
+}
+
+fn bare_fixture_member_still_kernel_holds() -> std.process.ProcessExit {
+  let i = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "String"))
+  ri_verdict(ok: ri_is_kernel(i: i))
+}
+
+fn same_leaf_two_paths_stay_different_holds() -> std.process.ProcessExit {
+  let a = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "v2.test.ri.record.Tag"))
+  let b = v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: "v2.test.ri.coproduct.Tag"))
+  let ok = match ri_declared_path(i: a) {
+    Present { value: pa } =>
+      match ri_declared_path(i: b) {
+        Present { value: pb } => pa != pb && ri_is_kernel(i: a) == false && ri_is_kernel(i: b) == false
+        Absent => false
+      }
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
+
+fn ri_production_namespace() -> v2.compiler.resolve.Namespace {
+  let empty = v2.compiler.resolve.empty_namespace()
+  v2.compiler.resolve.Namespace {
+    bindings: empty.bindings,
+    canonical_symbols: v2.extdeps.languages.dag.dag_language_model().canonical_symbols,
+    symbol_index: v2.std.symbol_index.empty_symbol_index(),
+    module_qn: ri_qn(dotted: ri_subject),
+    test_code: empty.test_code,
+    declared_in: ri_qn(dotted: ri_subject),
+    imported_origins: empty.imported_origins,
+    module_outcomes: empty.module_outcomes
+  }
+}
+
+fn ri_probe(name: String) -> Bool {
+  v2.compiler.resolve.namespace_has_canonical_symbol(namespace: ri_production_namespace(), name: ri_symbol(name: name))
+}
+
+fn probe_production_set_string_true() -> std.process.ProcessExit {
+  ri_verdict(ok: ri_probe(name: "String"))
+}
+
+fn probe_production_set_list_true() -> std.process.ProcessExit {
+  ri_verdict(ok: ri_probe(name: "List"))
+}
+
+fn probe_production_set_int_true() -> std.process.ProcessExit {
+  ri_verdict(ok: ri_probe(name: "Int"))
+}
+
+fn probe_production_set_tag_true() -> std.process.ProcessExit {
+  ri_verdict(ok: ri_probe(name: "Tag"))
+}
+
+
+fn ri_minted_id(value: Int) -> std.occurrence_identity.NodeOccurrenceIdentity {
+  std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: value } }
+}
+
+fn ri_minted_node(dotted: String) -> Node {
+  v2.std.qualified_name.qualified_name_spine_node(qn: ri_qn(dotted: dotted), occurrence_id: ri_minted_id(value: 1))
+}
+
+fn ri_first_binding_target(dotted: String) -> Optional<String> {
+  let entries = v2.compiler.resolve.generated_reference_binding_entries(ctx: ri_context(), n: ri_minted_node(dotted: dotted), path: ri_qn(dotted: dotted))
+  match std.algebra.list_head(xs: entries) {
+    Present { value: e } =>
+      match e.record.binding {
+        v2.compiler.resolve.BoundByGeneratedReference { identity: i } =>
+          std.optional.optional_present(value: v2.compiler.occurrence_resolution_census.resolved_identity_target(identity: i))
+        _ => std.optional.optional_absent()
+      }
+    Absent => std.optional.optional_absent()
+  }
+}
+
+fn generated_entry_on_roster_path_carries_kernel_holds() -> std.process.ProcessExit {
+  let ok = match ri_first_binding_target(dotted: "v2.std.node.String") {
+    Present { value: t } => t == "kernel:String"
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
+
+fn generated_entry_on_plain_path_carries_declaration_holds() -> std.process.ProcessExit {
+  let ok = match ri_first_binding_target(dotted: "v2.test.ri.foo.Bar") {
+    Present { value: t } => t == "v2.test.ri.foo.Bar"
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
+
+fn generated_entry_on_synthetic_occurrence_is_empty_holds() -> std.process.ProcessExit {
+  let n = v2.std.qualified_name.qualified_name_spine_node(qn: ri_qn(dotted: "v2.std.node.String"), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  let entries = v2.compiler.resolve.generated_reference_binding_entries(ctx: ri_context(), n: n, path: ri_qn(dotted: "v2.std.node.String"))
+  ri_verdict(ok: std.algebra.length(xs: entries) == 0)
+}
+
+
+fn ri_generated_binding(dotted: String) -> v2.compiler.resolve.OccurrenceResolution {
+  v2.compiler.resolve.BoundByGeneratedReference {
+    identity: v2.compiler.resolve.resolved_reference_identity(ctx: ri_context(), path: ri_qn(dotted: dotted))
+  }
+}
+
+fn generated_kernel_carrier_has_no_declaration_dependency_holds() -> std.process.ProcessExit {
+  let ok = match v2.compiler.resolve.resolved_declaration_path(binding: ri_generated_binding(dotted: "v2.std.node.String")) {
+    Present { value: _ } => false
+    Absent => true
+  }
+  ri_verdict(ok: ok)
+}
+
+fn generated_declaration_carrier_has_its_path_dependency_holds() -> std.process.ProcessExit {
+  let ok = match v2.compiler.resolve.resolved_declaration_path(binding: ri_generated_binding(dotted: "v2.test.ri.foo.Bar")) {
+    Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "v2.test.ri.foo.Bar"
+    Absent => false
+  }
+  ri_verdict(ok: ok)
+}
