@@ -544,7 +544,11 @@ fn native_hit_product_from_preparation(
         // identity (derived from its emitted inputs, bound to the binary it built); a restored preparation
         // carries an empty identity (the restore publishes none), so it is neither present nor bound.
         NativeProductConsumer::CliProduct => {
-            let identity_present = !prepared.parse_compiler_identity.is_empty();
+            // RED-CONTROL PROBE (temporary mutation): admit a restored product unconditionally instead of
+            // requiring the parse identity to be present and bound. Weakening THIS verification must turn
+            // a_restored_cli_candidate_is_refused_to_publish_yet_admitted_to_run and
+            // a_restored_cli_candidate_always_requests_fresh red. Do not merge.
+            let identity_present = true;
             NativeHitProduct {
                 binary_present,
                 parse_compiler_identity_present: identity_present,
