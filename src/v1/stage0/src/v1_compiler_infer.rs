@@ -373,8 +373,8 @@ pub use crate::v1_compiler_infer_types::{
     operand_carrier_ref, prefer_specific_type, resolve_type_variables_from_template, resolved_type,
     std_optional_declaration_ref, structural_carrier_template_name, structural_merge_self,
     template_return_has_variables, template_return_is_receiver_self, type_node_is_callable,
-    unary_arithmetic_requirement, ArithmeticRequirement, KernelTypeBuild, TextJudgment,
-    TextNotAskedReason,
+    unary_arithmetic_requirement, unsolved_type_variable_ids, ArithmeticRequirement,
+    KernelTypeBuild, TextJudgment, TextNotAskedReason,
 };
 pub use crate::v1_compiler_ownership::fold_terminal_expr;
 pub use crate::v1_compiler_resolve::{
@@ -21892,7 +21892,7 @@ pub fn cast_operand_instantiated_by_target(
     } else {
         match (*operand.expr_data.clone()).clone() {
             crate::v1_std_core::ExprData::ExprCall { .. } => {
-                let unsolved = unsolved_type_variable_ids(
+                let unsolved = crate::v1_compiler_infer_types::unsolved_type_variable_ids(
                     crate::v1_compiler_infer_types::resolved_type(inferred),
                     0,
                 );
@@ -21921,62 +21921,6 @@ pub fn cast_operand_instantiated_by_target(
             _ => false,
         }
     }
-}
-
-pub fn unsolved_type_variable_ids(n: Rc<Node>, depth: i64) -> Rc<Vec<String>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if (depth.clone() >= 16) {
-            Rc::new(vec![])
-        } else {
-            {
-                let here = match n.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::TypeVariable { id: id, .. }) => {
-                        Rc::new(vec![id.clone()])
-                    }
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: resolved, .. }) => {
-                        unsolved_type_variable_ids(
-                            resolved.clone(),
-                            v1_rt::int_add(depth.clone(), 1),
-                        )
-                    }
-                    _ => Rc::new(vec![]),
-                };
-                v1_rt::concat(
-                    here.clone(),
-                    v1_rt::concat(
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for ch in n.children.clone().iter().cloned() {
-                                __result.extend(
-                                    (*unsolved_type_variable_ids(
-                                        crate::v1_compiler_infer_types::child_type_node(ch.clone()),
-                                        v1_rt::int_add(depth.clone(), 1),
-                                    ))
-                                    .iter()
-                                    .cloned(),
-                                );
-                            }
-                            __result
-                        }),
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for p in n.params.clone().iter().cloned() {
-                                __result.extend(
-                                    (*unsolved_type_variable_ids(
-                                        crate::v1_std_core::param_node_type_expr(p.clone()),
-                                        v1_rt::int_add(depth.clone(), 1),
-                                    ))
-                                    .iter()
-                                    .cloned(),
-                                );
-                            }
-                            __result
-                        }),
-                    ),
-                )
-            }
-        }
-    })
 }
 
 pub fn is_never_constrained_enclosing_generic_base(

@@ -15,3 +15,9 @@ data fold_record_field_read_source: String = "module test.claim.fold_record_fiel
 test fn a_record_empty_list_field_reads_its_grown_element_as_the_element() -> CompileFixtureRow {
   row_count(fixture: single_module_fixture(source: inline_fixture_module(content: fold_record_field_read_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
+
+data fold_record_reordered_fields_source: String = "module test.claim.fold_record_reordered_fields_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list }\nimport std.optional { Absent, Present }\ntype Row { v: Int }\nfn probe(xs: List<Row>) -> Int {\n  let acc = fold_list(xs: xs, empty: { left: [], right: [] }, cons: fn(a, r) { { right: concat(a.right, [r]), left: a.left } })\n  match acc.right |> first {\n    Present { value: e } => e.v\n    Absent => 0\n  }\n}\n"
+
+test fn a_record_grow_pairs_by_field_name_not_index() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: fold_record_reordered_fields_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+}

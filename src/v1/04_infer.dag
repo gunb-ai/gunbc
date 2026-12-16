@@ -134,7 +134,8 @@ import v1.compiler.infer_types {
   resolved_type, child_type_node, is_type_expr_annotation,
   emit_map_has,
   callable_return_type,
-  structural_merge_self
+  structural_merge_self,
+  unsolved_type_variable_ids
 }
 import v1.compiler.infer_method {
   builtin_kernel_seed_diagnostics, infer_builtin_call_type, resolve_builtin_call_type, builtin_host_text_param_names, builtin_param_names, builtin_signature, builtin_accepts_surplus_positional, template_renders_receiver_elements_as_host_text, builtin_receiver_self_host_text_param_names, builtin_host_display_deferred_param_names,
@@ -10294,19 +10295,6 @@ fn cast_operand_instantiated_by_target(operand: Node, inferred: Node, scope: Inf
         (unsolved |> count) > 0 && !(unsolved |> any(id => enclosing |> any(g => g == id)))
       _ => false
     }
-  }
-}
-
-fn unsolved_type_variable_ids(n: Node, depth: Int) -> List<String> {
-  if depth >= 16 { [] } else {
-    let here = match n.inferred {
-      Present { value: TypeVariable { id: id } } => [id]
-      Present { value: Resolved { node: resolved } } => unsolved_type_variable_ids(n: resolved, depth: depth + 1)
-      _ => []
-    }
-    concat(here,
-      concat(n.children |> flat_map(ch => unsolved_type_variable_ids(n: child_type_node(ch: ch), depth: depth + 1)),
-             n.params |> flat_map(p => unsolved_type_variable_ids(n: param_node_type_expr(n: p), depth: depth + 1))))
   }
 }
 
