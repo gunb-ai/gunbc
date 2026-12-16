@@ -129,6 +129,7 @@ type CallTargetOutcome
   | BuiltinCallableResolved { primitive_name: String, declared: DeclaredCallableIdentity? }
   | LocallyBoundCallee { name: String, binding: TypeBinding }
   | CallableUnresolved { name: String }
+  | SelectedNonCallableData { name: String, selected_decl: Node }
   | CallableAmbiguous { candidates: List<CallableCandidate> }
   | LocallyBoundBindingMissing { name: String }
 
@@ -139,6 +140,7 @@ fn call_target_is_locally_bound(outcome: CallTargetOutcome) -> Bool {
     DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: _ } => false
     BuiltinCallableResolved { primitive_name: _, declared: _ } => false
     CallableUnresolved { name: _ } => false
+    SelectedNonCallableData { name: _, selected_decl: _ } => false
     CallableAmbiguous { candidates: _ } => false
     LocallyBoundBindingMissing { name: _ } => false
   }
@@ -151,6 +153,7 @@ fn call_target_local_binding(outcome: CallTargetOutcome) -> TypeBinding? {
     DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: _ } => Absent
     BuiltinCallableResolved { primitive_name: _, declared: _ } => Absent
     CallableUnresolved { name: _ } => Absent
+    SelectedNonCallableData { name: _, selected_decl: _ } => Absent
     CallableAmbiguous { candidates: _ } => Absent
     LocallyBoundBindingMissing { name: _ } => Absent
   }
@@ -163,6 +166,7 @@ fn call_target_declared_sig(outcome: CallTargetOutcome) -> ResolvedFuncSig? {
     BuiltinCallableResolved { primitive_name: _, declared: _ } => Absent
     LocallyBoundCallee { name: _, binding: _ } => Absent
     CallableUnresolved { name: _ } => Absent
+    SelectedNonCallableData { name: _, selected_decl: _ } => Absent
     CallableAmbiguous { candidates: _ } => Absent
     LocallyBoundBindingMissing { name: _ } => Absent
   }

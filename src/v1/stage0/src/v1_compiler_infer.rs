@@ -335,7 +335,7 @@ pub use crate::v1_compiler_infer_service::{
 use crate::v1_compiler_infer_sigs::CallTargetOutcome::{
     BuiltinCallableResolved, CallableAmbiguous, CallableUnresolved,
     DeclaredCallableIdentityResolved, DeclaredCallableResolved, LocallyBoundBindingMissing,
-    LocallyBoundCallee,
+    LocallyBoundCallee, SelectedNonCallableData,
 };
 use crate::v1_compiler_infer_sigs::CallableIdentity::{BuiltinCallable, DeclaredCallable};
 use crate::v1_compiler_infer_sigs::DerivedCalleeSig::{DerivedFromSig, NoDerivableSig};
@@ -2199,6 +2199,7 @@ pub fn constructor_call_admission_diags_for_outcome(
     crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved { name: _, .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => Rc::new(vec![]),
 }
@@ -18732,6 +18733,7 @@ Rc::new(InferResult {
     crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => true,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => true,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => false,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => false,
 };
@@ -18753,6 +18755,7 @@ Rc::new(InferResult {
     crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => "".to_string(),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => "".to_string(),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved { name: n, .. } => v1_rt::concat("no declaration, builtin or local binding answers the call to ".to_string(), n.clone()),
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { name: n, .. } => v1_rt::concat("no declaration, builtin or local binding answers the call to ".to_string(), n.clone()),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => "several declarations answer this call".to_string(),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: n, .. } => v1_rt::concat(v1_rt::concat("scope construction defect: ".to_string(), n.clone()), " is a body local with no binding in scope.locals".to_string()),
 };
@@ -18798,6 +18801,7 @@ Rc::new(InferResult {
     crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => false,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => false,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => false,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => false,
 };
@@ -19652,6 +19656,7 @@ match local_declared.clone() {
 }
                                                 },
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => Some(true),
     _ => match crate::v1_compiler_infer_lookup::census_data_item_decl(scope.type_env.clone(), func_name.clone()) {
     Some(dvd) => {
                                                     let data_callable = data_declared_callability(scope.type_env.clone(), dvd.clone());
@@ -33064,8 +33069,9 @@ pub fn call_target_for_direct_call(
                                         })
                                     }
                                     std::option::Option::None => {
-                                        Rc::new(CallTargetOutcome::CallableUnresolved {
+                                        Rc::new(CallTargetOutcome::SelectedNonCallableData {
                                             name: func_name.clone(),
+                                            selected_decl: dd.clone(),
                                         })
                                     }
                                 }
@@ -33157,8 +33163,9 @@ pub fn call_target_for_direct_call(
     sig: s.clone(),
     declared: d.clone(),
 }),
-    std::option::Option::None => Rc::new(CallTargetOutcome::CallableUnresolved {
+    std::option::Option::None => Rc::new(CallTargetOutcome::SelectedNonCallableData {
     name: func_name.clone(),
+    selected_decl: dd.clone(),
 }),
 },
     _ => Rc::new(CallTargetOutcome::DeclaredCallableResolved {

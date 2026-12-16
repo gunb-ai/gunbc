@@ -255,6 +255,10 @@ pub enum CallTargetOutcome {
     CallableUnresolved {
         name: String,
     },
+    SelectedNonCallableData {
+        name: String,
+        selected_decl: Rc<Node>,
+    },
     CallableAmbiguous {
         candidates: Rc<Vec<Rc<CallableCandidate>>>,
     },
@@ -274,6 +278,7 @@ pub fn call_target_is_locally_bound(outcome: Rc<CallTargetOutcome>) -> bool {
         crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved {
             name: _, ..
         } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => false,
         crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous {
             candidates: _,
             ..
@@ -302,6 +307,9 @@ pub fn call_target_local_binding(outcome: Rc<CallTargetOutcome>) -> Option<Rc<Ty
         crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved {
             name: _, ..
         } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => {
+            std::option::Option::None
+        }
         crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous {
             candidates: _,
             ..
@@ -331,6 +339,9 @@ pub fn call_target_declared_sig(outcome: Rc<CallTargetOutcome>) -> Option<Rc<Res
         crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved {
             name: _, ..
         } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => {
+            std::option::Option::None
+        }
         crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous {
             candidates: _,
             ..

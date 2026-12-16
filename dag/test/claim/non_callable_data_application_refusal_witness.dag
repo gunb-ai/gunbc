@@ -62,6 +62,24 @@ fn run_reader_nameclash() -> RunnerFixtureManifest {
 
 data reader_nameclash_keep: String = "module ncfx_nameclash2\n\nimport ncfx_a { marker }\n\nimport ncfx_other { pick }\n\nfn use_pick() -> Int {\n  let keep = marker\n  pick()\n}\n"
 
+data home_other_m: String = "module ncfx_other\n\nfn pick() -> Int {\n  41\n}\n\ndata marker: String = \"k\"\n"
+
+data reader_imported_noncallable: String = "module ncfx_imported_nc\n\nimport ncfx_a { pick }\n\nimport ncfx_other { marker }\n\nfn use_pick() -> Int {\n  let keep = marker\n  pick(1)\n}\n"
+
+fn run_reader_imported_noncallable() -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ncfx_a.dag", content: home_a),
+    inline_fixture_module_at(path: "ncfx_other.dag", content: home_other_m),
+    inline_fixture_module_at(path: "ncfx_imported_nc.dag", content: reader_imported_noncallable)],
+    entry: "ncfx_imported_nc.dag")
+}
+
+test data an_explicitly_imported_non_callable_data_refuses_when_an_unrelated_provider_exports_the_same_spelling: CompileFixtureRow =
+  row_count(
+    fixture: run_reader_imported_noncallable(),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "pick", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
 fn run_reader_nameclash_keep() -> RunnerFixtureManifest {
   manifest_fixture(modules: [
     inline_fixture_module_at(path: "ncfx_a.dag", content: home_a),
@@ -183,11 +201,11 @@ test data an_incompatible_argument_to_a_stored_callable_is_not_named_by_this_cla
     selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking()),
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
-test data a_non_callable_local_shadowing_a_data_spelling_is_not_named_by_this_class: CompileFixtureRow =
+test data a_non_callable_local_shadowing_a_callable_data_spelling_is_refused_at_the_local: CompileFixtureRow =
   row_count(
     fixture: run_reader(reader_path: "ncfx_shadow.dag", reader: reader_shadow_local),
     selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking()),
-    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
 test data a_local_closure_applied_is_admitted: CompileFixtureRow =
   row_count(
@@ -263,10 +281,30 @@ test data a_caller_env_alias_data_application_refuses: CompileFixtureRow =
     selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "bad", severity: severity_blocking()),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())
 
-test data a_two_provider_ambiguity_produces_no_row_of_this_class: CompileFixtureRow =
+test data a_two_provider_ambiguity_of_data_values_refuses_judging_the_selected_declaration: CompileFixtureRow =
   row_count(
     fixture: run_reader_ambiguous(),
     selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "local_data", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+data fn_provider_a: String = "module ncfx_fn_a\n\nfn shadowed() -> Int {\n  1\n}\n"
+
+data fn_provider_b: String = "module ncfx_fn_b\n\nfn shadowed() -> Int {\n  2\n}\n"
+
+data reader_ambiguous_fns: String = "module ncfx_ambigfn\n\nimport ncfx_fn_a { shadowed }\n\nimport ncfx_fn_b { shadowed }\n\nfn probe_case() -> Int {\n  shadowed()\n}\n"
+
+fn run_reader_ambiguous_fns() -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ncfx_fn_a.dag", content: fn_provider_a),
+    inline_fixture_module_at(path: "ncfx_fn_b.dag", content: fn_provider_b),
+    inline_fixture_module_at(path: "ncfx_ambigfn.dag", content: reader_ambiguous_fns)],
+    entry: "ncfx_ambigfn.dag")
+}
+
+test data a_two_provider_ambiguity_of_nullary_functions_produces_no_row_of_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader_ambiguous_fns(),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "shadowed", severity: severity_blocking()),
     cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
 test data a_caller_local_alias_homonym_does_not_defeat_callability: CompileFixtureRow =

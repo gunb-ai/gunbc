@@ -203,7 +203,7 @@ import v1.compiler.infer_sigs {
   CallableCandidate, CallableIdentity, DeclaredCallable, BuiltinCallable,
   callable_identity_label, callable_candidate_labels,
   CallTargetOutcome, DeclaredCallableResolved, DeclaredCallableIdentityResolved,
-  BuiltinCallableResolved, LocallyBoundCallee, CallableUnresolved, CallableAmbiguous,
+  BuiltinCallableResolved, LocallyBoundCallee, CallableUnresolved, SelectedNonCallableData, CallableAmbiguous,
   LocallyBoundBindingMissing,
   DerivedCalleeSig, DerivedFromSig, NoDerivableSig,
   NoDerivableSigReason, DerivationSigUnresolved, DerivationSigAmbiguous,
@@ -1209,6 +1209,7 @@ fn constructor_call_admission_diags_for_outcome(
       BuiltinCallableResolved { primitive_name: _, declared: _ } => []
       LocallyBoundCallee { name: _, binding: _ } => []
       CallableUnresolved { name: _ } => []
+      SelectedNonCallableData { name: _, selected_decl: _ } => []
       CallableAmbiguous { candidates: _ } => []
       LocallyBoundBindingMissing { name: _ } => []
     }
@@ -8744,6 +8745,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         BuiltinCallableResolved { primitive_name: _, declared: _ } => true
         LocallyBoundCallee { name: _, binding: _ } => true
         CallableUnresolved { name: _ } => false
+        SelectedNonCallableData { name: _, selected_decl: _ } => false
         CallableAmbiguous { candidates: _ } => false
         LocallyBoundBindingMissing { name: _ } => false
       }
@@ -8757,6 +8759,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         BuiltinCallableResolved { primitive_name: _, declared: _ } => ""
         LocallyBoundCallee { name: _, binding: _ } => ""
         CallableUnresolved { name: n } => concat("no declaration, builtin or local binding answers the call to ", n)
+        SelectedNonCallableData { name: n, selected_decl: _ } => concat("no declaration, builtin or local binding answers the call to ", n)
         CallableAmbiguous { candidates: _ } => "several declarations answer this call"
         LocallyBoundBindingMissing { name: n } => concat("scope construction defect: ", n, " is a body local with no binding in scope.locals")
       }
@@ -8776,6 +8779,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         BuiltinCallableResolved { primitive_name: _, declared: _ } => false
         LocallyBoundCallee { name: _, binding: _ } => false
         CallableUnresolved { name: _ } => false
+        SelectedNonCallableData { name: _, selected_decl: _ } => false
         CallableAmbiguous { candidates: _ } => false
         LocallyBoundBindingMissing { name: _ } => false
       }
@@ -9253,6 +9257,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                     }
                   }
                 LocallyBoundBindingMissing { name: _ } => none
+                SelectedNonCallableData { name: _, selected_decl: _ } => Present { value: true }
                 _ =>
                   match census_data_item_decl(type_env: scope.type_env, func_name: func_name) {
                     Present { value: dvd } =>
@@ -14898,7 +14903,7 @@ fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTarg
                   ModuleItemDataValue =>
                     match data_declared_callability(type_env: scope.type_env, dvd: BorrowedCensusDecl { owner_module_path: d.owner_module_path, node: dd }) {
                       Present { value: _ } => DeclaredCallableResolved { sig: s, declared: d }
-                      Absent => CallableUnresolved { name: func_name }
+                      Absent => SelectedNonCallableData { name: func_name, selected_decl: dd }
                     }
                   _ => DeclaredCallableResolved { sig: s, declared: d }
                 }
@@ -14952,7 +14957,7 @@ fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTarg
                             ModuleItemDataValue =>
                               match data_declared_callability(type_env: scope.type_env, dvd: BorrowedCensusDecl { owner_module_path: d.owner_module_path, node: dd }) {
                                 Present { value: _ } => DeclaredCallableResolved { sig: s, declared: d }
-                                Absent => CallableUnresolved { name: func_name }
+                                Absent => SelectedNonCallableData { name: func_name, selected_decl: dd }
                               }
                             _ => DeclaredCallableResolved { sig: s, declared: d }
                           }
