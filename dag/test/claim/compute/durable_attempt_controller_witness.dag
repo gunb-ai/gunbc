@@ -91,6 +91,44 @@ fn delegated_fixture() -> ControllerDelegation? {
   }
 }
 
+fn slim_bound_proposed(why: String, attempt_key: String, unit: String) -> AttemptRecord? {
+  match work_restore(wire: slim_wire(), expected_principal: "gunbc" as NonEmptyStr) {
+    WorkRestored { work } => Present { value: attempt_record_initial(
+      principal: work.id.principal, work_key: work.id.key as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr,
+      unit: unit, granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000, state: AttemptReserved, owner: DirectInvocation { why: why }) }
+    WorkRestoreRefused { cause: _ } => none
+  }
+}
+
+fn slim_delegated_fixture() -> ControllerDelegation? {
+  let temporary = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_controller.XXXXXX")
+  if !temporary.success || (temporary.path as String) == "" { return none }
+  let root = temporary.path as String
+  if !fixture_prepare_root(root: root) { return none }
+  match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
+    identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: slim_wire() as NonEmptyStr) {
+    HostRequestAccepted { request } => match slim_bound_proposed("isolated controller witness", "reservation-one", "unit-one") {
+      Absent => none
+      Present { value: proposed } => match controller_delegate(
+      store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, proposed: proposed) {
+      ControllerDelegated { delegation } => Present { value: delegation }
+      _ => none
+    }
+    }
+    _ => none
+  }
+}
+
+fn slim_fixture() -> ControllerDelegation? {
+  match slim_delegated_fixture() {
+    Absent => none
+    Present { value: d } => match controller_attempt_open(delegation: d) {
+      ControllerAttemptOpened { generation: _ } => Present { value: d }
+      _ => none
+    }
+  }
+}
+
 fn fixture() -> ControllerDelegation? {
   match delegated_fixture() {
     Absent => none
@@ -628,7 +666,7 @@ test fn a_stored_envelope_naming_the_accepted_work_still_decodes_and_round_trips
 }
 
 test fn the_decode_route_reads_identity_from_the_one_record() -> Bool {
-  match delegated_fixture() {
+  match slim_delegated_fixture() {
     Absent => false
     Present { value: d } => match controller_attempt_wire_read(text: controller_attempt_wire(r: d.initial), principal: "gunbc" as NonEmptyStr) {
       ControllerAttemptReadable { attempt } => fabric_identity_eq(left: attempt.record.attempt.id, right: d.initial.record.attempt.id) &&
@@ -667,7 +705,7 @@ test fn a_legacy_schema_envelope_is_refused_by_its_typed_name() -> Bool {
 }
 
 test fn a_lease_not_derived_from_the_stored_records_identity_is_refused() -> Bool {
-  match fixture() {
+  match slim_fixture() {
     Absent => false
     Present { value: d } => {
       let a = acquire_hold(d: d, owner: "A")
