@@ -1,0 +1,259 @@
+module test.claim.module_location_single_authority_witness
+
+import std.types { Bool, String }
+import std.optional { Absent, Optional, Present }
+import gunbc.source_layout {
+  layout_default_tree,
+  layout_derived_rosters,
+  layout_module_name_for_storage_path,
+  layout_module_storage_path,
+  layout_namespace_roots,
+  layout_tree_directory
+}
+import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout, repository_tree_directory }
+import v2.compiler.module_header { ModuleHeaderDeclared, ModuleHeaderReader, module_header_reader }
+import v2.compiler.parse { PreparedVoidGrammar }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.source_authority {
+  LayoutFileHeader,
+  LayoutHolds,
+  LayoutRefused,
+  ModuleFileAbsent,
+  ModuleFileDerived,
+  ModuleFilePresent,
+  ModuleFileRef,
+  ModuleNameUnderivable,
+  ReferenceCrossTreeDenied,
+  ReferenceModuleHeaderRefused,
+  ReferenceModuleLineDisagrees,
+  ReferenceModuleLineMissing,
+  ReferenceRefused,
+  ReferenceResolved,
+  ReferenceUnknownModule,
+  layout_check,
+  layout_verdict_holds,
+  layout_verdict_text,
+  module_file,
+  module_file_key,
+  resolve_reference_over
+}
+import v2.std.cross_tree.import_model { DagTree }
+import v2.std.diagnostic { Accepted, Rejected }
+
+data asked_module: String = "std.coercion"
+data asking_module: String = "test.claim.module_location_single_authority_witness"
+
+data bytes_declaring_asked: String = "module std.coercion\n\nfn probe() -> Bool { true }\n"
+data bytes_declaring_another: String = "module std.generated_provider\n\nfn probe() -> Bool { true }\n"
+
+fn header_reader() -> ModuleHeaderReader {
+  module_header_reader(
+    lex: dag_prepared_lex(),
+    grammar: match dag_prepared_grammar() {
+      Accepted { value: prepared, diagnostics: _ } => prepared
+      Rejected { diagnostics: _ } => PreparedVoidGrammar
+    }
+  )
+}
+
+fn rule_position_of(name: String) -> Optional<ModuleFileRef> {
+  match module_file(layout: repository_storage_layout(), name: name) {
+    ModuleFileDerived { file: file } => Present { value: file }
+    ModuleNameUnderivable { name: _, cause: _ } => Absent
+  }
+}
+
+fn both_authorities_answer(module: String, expected: String) -> Bool {
+  match layout_module_storage_path(module: module) {
+    Absent => false
+    Present { value: stated } =>
+      stated == expected && match module_file(layout: repository_storage_layout(), name: module) {
+        ModuleFileDerived { file: file } => repository_path_of_module_file(file: file) == expected
+        ModuleNameUnderivable { name: _, cause: _ } => false
+      }
+  }
+}
+
+fn resolved_at_rule_position(reference: String, member: String, content: String) -> Bool {
+  match rule_position_of(name: asked_module) {
+    Absent => false
+    Present { value: position } =>
+      match resolve_reference_over(
+        reader: header_reader(),
+        layout: repository_storage_layout(),
+        from_tree: DagTree {},
+        from_module: asking_module,
+        reference: reference,
+        observed: [ModuleFilePresent { file: position, content: content }]
+      ) {
+        ReferenceResolved { module: module, member: named, file: file, content: _ } =>
+          module == asked_module && named == member && module_file_key(file: file) == module_file_key(file: position)
+        ReferenceUnknownModule { reference: _ } => false
+        ReferenceRefused { module: _, file: _, cause: _ } => false
+        ReferenceModuleLineMissing { module: _, file: _ } => false
+        ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+        ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+        ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+      }
+  }
+}
+
+test fn the_layout_answers_a_module_position_from_its_name_alone() -> Bool {
+  both_authorities_answer(module: "std.coercion", expected: "dag/std/coercion.dag")
+    && both_authorities_answer(module: "gunbc.source_layout", expected: "dag/gunbc/source_layout.dag")
+    && both_authorities_answer(module: asking_module, expected: "dag/test/claim/module_location_single_authority_witness.dag")
+    && both_authorities_answer(module: "v2.compiler.source_authority", expected: "src/v2/compiler/source_authority.dag")
+    && both_authorities_answer(module: "v2.std.text", expected: "src/v2/std/text.dag")
+}
+
+test fn the_storage_layout_is_the_one_layout_projected_and_not_a_second_table() -> Bool {
+  let layout = repository_storage_layout()
+  count(layout.namespace_roots) == count(layout_namespace_roots())
+    && all(layout.namespace_roots, root =>
+      count(filter(layout_namespace_roots(), stated =>
+        stated.namespace == root.namespace
+          && stated.elides_namespace == root.elides_namespace
+          && layout_tree_directory(tree: stated.tree) == repository_tree_directory(tree: root.tree)
+      )) == 1)
+    && all(layout_namespace_roots(), stated =>
+      count(filter(layout.namespace_roots, root =>
+        stated.namespace == root.namespace
+          && stated.elides_namespace == root.elides_namespace
+          && layout_tree_directory(tree: stated.tree) == repository_tree_directory(tree: root.tree)
+      )) == 1)
+    && layout_tree_directory(tree: layout_default_tree()) == repository_tree_directory(tree: layout.default_tree)
+    && count(layout.derived_rosters) == count(layout_derived_rosters())
+    && all(layout.derived_rosters, roster =>
+      count(filter(layout_derived_rosters(), stated =>
+        stated.row_namespace == roster.row_namespace && stated.row_type == roster.row_type
+      )) == 1)
+}
+
+test fn a_copy_of_the_bytes_somewhere_else_supplies_no_position() -> Bool {
+  match rule_position_of(name: asked_module) {
+    Absent => false
+    Present { value: position } =>
+      match resolve_reference_over(
+        reader: header_reader(),
+        layout: repository_storage_layout(),
+        from_tree: DagTree {},
+        from_module: asking_module,
+        reference: "std.coercion.probe",
+        observed: [
+          ModuleFileAbsent { file: position },
+          ModuleFilePresent {
+            file: ModuleFileRef { tree: DagTree {}, relative_path: "somewhere/coercion_copy.dag" },
+            content: bytes_declaring_asked
+          }
+        ]
+      ) {
+        ReferenceUnknownModule { reference: reference } => reference == "std.coercion.probe"
+        ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+        ReferenceRefused { module: _, file: _, cause: _ } => false
+        ReferenceModuleLineMissing { module: _, file: _ } => false
+        ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+        ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+        ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+      }
+  }
+}
+
+test fn the_bytes_at_the_rule_position_confirm_the_answer_the_layout_gave() -> Bool {
+  resolved_at_rule_position(reference: "std.coercion.probe", member: "probe", content: bytes_declaring_asked)
+    && resolved_at_rule_position(reference: asked_module, member: "", content: bytes_declaring_asked)
+}
+
+test fn bytes_declaring_another_module_veto_the_answer_and_never_move_it() -> Bool {
+  match rule_position_of(name: asked_module) {
+    Absent => false
+    Present { value: position } =>
+      match resolve_reference_over(
+        reader: header_reader(),
+        layout: repository_storage_layout(),
+        from_tree: DagTree {},
+        from_module: asking_module,
+        reference: "std.coercion.probe",
+        observed: [ModuleFilePresent { file: position, content: bytes_declaring_another }]
+      ) {
+        ReferenceModuleLineDisagrees { module: module, declared: declared, file: file } =>
+          module == asked_module
+            && declared == "std.generated_provider"
+            && module_file_key(file: file) == module_file_key(file: position)
+        ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+        ReferenceUnknownModule { reference: _ } => false
+        ReferenceRefused { module: _, file: _, cause: _ } => false
+        ReferenceModuleLineMissing { module: _, file: _ } => false
+        ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+        ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+      }
+  }
+}
+
+test fn a_declaration_at_a_position_the_layout_does_not_give_it_is_refused_not_relocated() -> Bool {
+  match rule_position_of(name: asked_module) {
+    Absent => false
+    Present { value: position } =>
+      layout_verdict_holds(verdict: layout_check(
+        layout: repository_storage_layout(),
+        namespaces: ["std"],
+        headers: [LayoutFileHeader {
+          file: position,
+          declared: ModuleHeaderDeclared { module: asked_module }
+        }]
+      ))
+        && match layout_check(
+          layout: repository_storage_layout(),
+          namespaces: ["std"],
+          headers: [LayoutFileHeader {
+            file: ModuleFileRef { tree: DagTree {}, relative_path: "std/coercion_copy.dag" },
+            declared: ModuleHeaderDeclared { module: asked_module }
+          }]
+        ) {
+          LayoutHolds => false
+          LayoutRefused { refusals: _ } =>
+            layout_verdict_text(verdict: layout_check(
+              layout: repository_storage_layout(),
+              namespaces: ["std"],
+              headers: [LayoutFileHeader {
+                file: ModuleFileRef { tree: DagTree {}, relative_path: "std/coercion_copy.dag" },
+                declared: ModuleHeaderDeclared { module: asked_module }
+              }]
+            )) == concat(
+              "dag:std/coercion_copy.dag: declares module std.coercion, whose rule position is ",
+              module_file_key(file: position)
+            )
+        }
+  }
+}
+
+fn answers_no_module(path: String) -> Bool {
+  match layout_module_name_for_storage_path(path: path) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+fn answers_no_position(module: String) -> Bool {
+  match layout_module_storage_path(module: module) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+fn position_round_trips_to_its_module(module: String) -> Bool {
+  match layout_module_storage_path(module: module) {
+    Absent => false
+    Present { value: stated } => match layout_module_name_for_storage_path(path: stated) {
+      Present { value: named } => named == module
+      Absent => false
+    }
+  }
+}
+
+test fn a_position_the_layout_does_not_govern_answers_no_module() -> Bool {
+  answers_no_module(path: "docs/std/coercion.dag")
+    && answers_no_module(path: "dag/std/coercion")
+    && answers_no_position(module: "std")
+    && position_round_trips_to_its_module(module: asked_module)
+    && position_round_trips_to_its_module(module: "v2.compiler.source_authority")
+}
