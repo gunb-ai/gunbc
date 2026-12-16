@@ -76,6 +76,21 @@ service coreutils.Stat {
       nonzero => String "stat could not read the path"
     }
   }
+
+  operation PathFileType {
+    requires none
+    input { path: NonEmptyStr }
+    output {
+      type_text: String from "stdout"
+      success: Bool from "exit_success"
+    }
+    readonly
+    transport shell { argv: ["env", "LC_ALL=C", "stat", "-c", "%F", "--", "{path}"] }
+    exit {
+      0 => Unit "the path exists and the file type of the path itself, not of any symbolic link target, is on stdout"
+      nonzero => String "stat could not read the path"
+    }
+  }
 }
 
 type PathOwnershipObservation
@@ -167,4 +182,35 @@ fn coreutils_stat_path_mode(path: NonEmptyStr) -> PathModeObservation {
       Present { value: mode } => PathModeObserved { path: path, mode: mode }
     }
   }
+}
+
+data coreutils_stat_file_type_directory: String = "directory"
+data coreutils_stat_file_type_symbolic_link: String = "symbolic link"
+
+type PathFileTypeObservation
+  = PathIsDirectory { path: NonEmptyStr }
+  | PathIsSymbolicLink { path: NonEmptyStr }
+  | PathIsOtherFileType { path: NonEmptyStr, type_text: String }
+  | PathFileTypeUnobservable { path: NonEmptyStr, reason: String }
+
+fn coreutils_stat_path_file_type_of(path: NonEmptyStr, success: Bool, type_text: String) -> PathFileTypeObservation {
+  if !success {
+    PathFileTypeUnobservable { path: path, reason: "stat could not read the path" }
+  } else {
+    let t = trim(s: type_text)
+    if t == coreutils_stat_file_type_directory {
+      PathIsDirectory { path: path }
+    } else {
+      if t == coreutils_stat_file_type_symbolic_link {
+        PathIsSymbolicLink { path: path }
+      } else {
+        PathIsOtherFileType { path: path, type_text: t }
+      }
+    }
+  }
+}
+
+fn coreutils_stat_path_file_type(path: NonEmptyStr) -> PathFileTypeObservation {
+  let observed = coreutils.Stat.PathFileType(path: path)
+  coreutils_stat_path_file_type_of(path: path, success: observed.success, type_text: observed.type_text)
 }
