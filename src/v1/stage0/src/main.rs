@@ -346,6 +346,15 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
                 source_roots: source_roots.clone(),
                 primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),
                 render_targets: render_targets.clone(),
+                // The CLI realizes a Rust emission as a PARTITIONED CARGO WORKSPACE: `write_output_files`
+                // routes the single Rust crate through `write_emitted_workspace` (main.rs above), which
+                // supersedes the standalone crate root and population manifest by path. So the request
+                // states `WorkspaceFinalFiles` and the emitter renders each final file once, where it is
+                // consumed -- rendering those two bodies here and discarding them is exactly the
+                // anti-pattern gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards
+                // (gunbc.design_argument::declared_intent: a stated form, no silent pick).
+                output_form:
+                    v1_compiler::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
             });
             match &run.disposition {
                 cli_run::CompileDisposition::NotExecuted {
