@@ -101,24 +101,30 @@ fn observe(path: &str, content: &str) -> Module {
     Module { record, strings }
 }
 
-fn reads(r: &ModuleDeclarationRecord, module: &str, name: &str) -> BTreeSet<Identity> {
-    let visible = r.module_path == module
-        || (!r.declared.contains(name)
-            && r.imports.iter().any(|import| {
-                import.target == module
-                    && (import.members.is_empty()
-                        || import.members.iter().any(|(member, _)| member == name))
-            }));
-    let qualified = format!("{module}.{name}");
-    let root = module.split('.').next().unwrap();
-    r.value_occurrences
-        .iter()
-        .filter(|(owner, word)| {
-            (visible && word == name)
-                || (word == root && r.referenced.contains(&(owner.clone(), qualified.clone())))
-        })
-        .map(|(owner, _)| (r.module_path.clone(), owner.clone()))
-        .collect()
+fn visit_reads(record: &ModuleDeclarationRecord, mut visit: impl FnMut(&str, &str, &str)) {
+    for (owner, word) in &record.value_occurrences {
+        if record.declared.contains(word) {
+            visit(&record.module_path, word, owner);
+        } else {
+            for import in &record.imports {
+                if import.members.is_empty()
+                    || import.members.iter().any(|(member, _)| member == word)
+                {
+                    visit(&import.target, word, owner);
+                }
+            }
+        }
+        let prefix = format!("{word}.");
+        for (_, name) in record
+            .referenced
+            .range((owner.clone(), prefix.clone())..)
+            .take_while(|(id, name)| id == owner && name.starts_with(&prefix))
+        {
+            if let Some((module, field)) = name.rsplit_once('.') {
+                visit(module, field, owner);
+            }
+        }
+    }
 }
 
 fn candidates(old: Option<&Module>, new: &Module) -> BTreeSet<Identity> {
@@ -134,16 +140,19 @@ fn unread(changed: &BTreeSet<Identity>, modules: &[Module]) -> BTreeSet<Identity
     let mut pending = changed.clone();
     let mut edges = BTreeMap::<Identity, BTreeSet<Identity>>::new();
     let mut reached = Vec::new();
-    for key in changed {
-        for m in modules {
-            for owner in reads(&m.record, &key.0, &key.1) {
-                if changed.contains(&owner) {
-                    edges.entry(owner).or_default().insert(key.clone());
-                } else if pending.remove(key) {
-                    reached.push(key.clone());
-                }
+    for m in modules {
+        visit_reads(&m.record, |module, name, reader| {
+            let key = (module.to_owned(), name.to_owned());
+            if !changed.contains(&key) {
+                return;
             }
-        }
+            let owner = (m.record.module_path.clone(), reader.to_owned());
+            if changed.contains(&owner) {
+                edges.entry(owner).or_default().insert(key);
+            } else if pending.remove(&key) {
+                reached.push(key);
+            }
+        });
     }
     while let Some(k) = reached.pop() {
         for child in edges.remove(&k).unwrap_or_default() {
@@ -160,30 +169,14 @@ fn lost_reads(
     new: Option<&ModuleDeclarationRecord>,
 ) -> BTreeSet<Identity> {
     let mut removed = BTreeSet::new();
-    for (owner, word) in &old.value_occurrences {
-        if old.declared.contains(word) {
-            removed.insert((old.module_path.clone(), word.clone()));
-        } else {
-            for import in &old.imports {
-                if import.members.is_empty()
-                    || import.members.iter().any(|(member, _)| member == word)
-                {
-                    removed.insert((import.target.clone(), word.clone()));
-                }
-            }
-        }
-        let prefix = format!("{word}.");
-        for (_, name) in old
-            .referenced
-            .range((owner.clone(), prefix.clone())..)
-            .take_while(|(id, name)| id == owner && name.starts_with(&prefix))
-        {
-            if let Some((module, field)) = name.rsplit_once('.') {
-                removed.insert((module.to_owned(), field.to_owned()));
-            }
-        }
+    visit_reads(old, |module, name, _| {
+        removed.insert((module.to_owned(), name.to_owned()));
+    });
+    if let Some(current) = new {
+        visit_reads(current, |module, name, _| {
+            removed.remove(&(module.to_owned(), name.to_owned()));
+        });
     }
-    removed.retain(|(m, n)| new.is_none_or(|current| reads(current, m, n).is_empty()));
     removed
 }
 
