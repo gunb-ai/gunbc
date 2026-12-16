@@ -73,7 +73,8 @@ import gunbc.target_invocation {
   ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_located_line,
   claim_route_termination, invocation_exit_status, claim_route_verdict_word,
   ClaimRouteEvalStepStanding, ClaimEvalStepsUnjudged,
-  claim_route_eval_step_standing_of_line, claim_route_verdict_under_eval_step_standing,
+  claim_route_eval_step_standing_of_line,
+  ClaimRouteJudgement, claim_route_judgement, claim_route_finding, claim_route_finding_termination,
 }
 import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, claim_identity_operand }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_array, serialize_json }
@@ -1033,13 +1034,13 @@ fn restricted_claim_members_claims_text(members: List<RestrictedClaimRunMember>)
   join(map(members, m => concat(join(m.labels, " "), "\n")), "")
 }
 
-fn restricted_compile_run_infrastructure(run: RestrictedCompileRun, transfer_returned: Bool, unit: NonEmptyStr?, cause: fn(WorkOperation) -> WorkInfrastructureRefusal, detail: String) -> RestrictedCompileBuilt {
+fn restricted_compile_run_infrastructure(run: RestrictedCompileRun, transfer_returned: Bool, unit: NonEmptyStr?, cause: fn(WorkOperation) -> WorkInfrastructureRefusal, detail: String, output: String = "") -> RestrictedCompileBuilt {
   match run {
     RestrictedCompileEntryRun { entry: _, subject, op, identity, request: _ } =>
       restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: transfer_returned, unit: unit, cause: cause(op), detail: detail)
     RestrictedClaimRunSet { subject, toolchain: _, identity: _, members, attached } => {
       let refused = map(members, m => restricted_claim_module_refused(subject: subject, member: m, cause: cause(m.op)))
-      RestrictedCompileBuilt { transfer_returned: transfer_returned, unit: unit, ending: RestrictedClaimsSettled { modules: concat(attached, refused), output: "" }, consumption: concat("no result: ", detail) }
+      RestrictedCompileBuilt { transfer_returned: transfer_returned, unit: unit, ending: RestrictedClaimsSettled { modules: concat(attached, refused), output: output }, consumption: concat("no result: ", detail) }
     }
   }
 }
@@ -1128,13 +1129,13 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedC
               match restricted_claim_run_outcomes(members: members, body: body, ending: ending) {
                 RestrictedClaimRunEndedWithoutAnswer { ending: e } => restricted_compile_run_ended_without_result(run: run, unit: build_unit, ending: e, limits: limits)
                 RestrictedClaimRunNoResult { exit_status, reason } =>
-                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_status, cause: reason }, detail: reason)
+                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_status, cause: reason }, detail: reason, output: body)
                 RestrictedClaimRunDecided { modules } => {
                   let results = map(modules, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m))
                   RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedClaimsSettled { modules: concat(attached, results), output: body }, consumption: concat(consumption, join(map(results, r => r.consumption), "")) }
                 }
                 RestrictedClaimRunCutShortUnread { ending: e, reason } =>
-                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => restricted_unit_ended_without_result(ending: e), detail: reason)
+                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => restricted_unit_ended_without_result(ending: e), detail: reason, output: body)
                 RestrictedClaimRunCutShort { finished, killed, not_run } => {
                   let results = concat(
                     map(finished, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m)),
@@ -1272,8 +1273,8 @@ fn restricted_claim_verdicts_of(verdicts: List<RestrictedClaimVerdict>) -> List<
   map(verdicts, v => v.verdict)
 }
 
-fn restricted_claim_standing_verdicts_of(verdicts: List<RestrictedClaimVerdict>) -> List<ClaimRouteVerdict> {
-  map(verdicts, v => claim_route_verdict_under_eval_step_standing(verdict: v.verdict, standing: v.eval_step_standing))
+fn restricted_claim_judgements_of(verdicts: List<RestrictedClaimVerdict>) -> List<ClaimRouteJudgement> {
+  map(verdicts, v => claim_route_judgement(verdict: v.verdict, standing: v.eval_step_standing))
 }
 
 fn restricted_claim_run_outcomes(members: List<RestrictedClaimRunMember>, body: String, ending: RestrictedUnitEnding) -> RestrictedClaimRunOutcomes {
@@ -1339,7 +1340,7 @@ fn restricted_claim_run_cut_short(members: List<RestrictedClaimRunMember>, body:
 
 fn restricted_claim_module_decided(member: RestrictedClaimRunMember, located: List<RestrictedClaimVerdict>) -> RestrictedClaimModuleDecided {
   let verdicts = located |> filter(v => any(member.labels, w => w == v.label))
-  let status = invocation_exit_status(t: claim_route_termination(verdicts: restricted_claim_standing_verdicts_of(verdicts: verdicts)))
+  let status = invocation_exit_status(t: claim_route_finding_termination(finding: claim_route_finding(judgements: restricted_claim_judgements_of(verdicts: verdicts))))
   RestrictedClaimModuleDecided {
     member: member,
     outcome: if status == 0 {
