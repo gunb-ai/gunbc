@@ -12,7 +12,7 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import std.optional { Optional, Present, Absent }
 import std.algebra { zip_map, trim, skip, string_contains }
 import std.process { ExitSuccess, ExitFailure }
-import std.measure { byte_size_count, hardware_thread_count_value }
+import std.measure { ByteSize, byte_size_count, hardware_thread_count_value }
 import std.materialization_store_grant { materialization_store_root_path }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
 import product.host_identity { HostIdentity }
@@ -26,6 +26,7 @@ import extdeps.shadow.account_creation { groupadd_with_gid_argv, useradd_declare
 import extdeps.tools.env { env_absolute_program }
 import extdeps.tools.gnu_coreutils { coreutils_install_file_owned_argv, mktemp_directory_command, rm_recursive_force_one_file_system_command }
 import extdeps.systemd {
+  SystemdCgroupMemoryLimit, MemoryLimitBytes, MemoryLimitUnbounded, MemoryLimitAbsent, parse_systemd_memory_limit_show,
   SystemdUnitProperty, NeedDaemonReload, PrivateNetworkProperty, DynamicUserProperty, StandardOutputProperty,
   User, WorkingDirectoryProperty, EnvironmentProperty, MemoryMax, MemorySwapMax, CPUQuota, TasksMax, RuntimeMaxSecProperty,
 }
@@ -33,6 +34,7 @@ import extdeps.toolchain.types { Architecture, Aarch64, X86_64, architecture_dia
 import extdeps.systemd.systemctl {
   systemctl_version_command, systemctl_show_properties_command, systemctl_show_property_value, systemctl_daemon_reload_argv,
   systemctl_start_argv, systemd_user_manager_unit, systemctl_user_daemon_reload_argv, systemctl_user_start_for_uid_argv,
+  systemctl_user_show_properties_for_uid_argv,
 }
 import extdeps.systemd.systemd_run { NamedUnitSetting, SystemdRunProperty, systemd_run_transient_wait_unit_command, SystemdRunCommandReady, SystemdRunCommandRefused, systemd_run_option_words_refused_cause_detail }
 import extdeps.systemd.loginctl { loginctl_enable_linger_argv }
@@ -111,7 +113,7 @@ type RestrictedCompileSetupStep
   | SetupApprovedFile { path: String, copy: RestrictedCompileApprovedCopy, mode: FileMode }
   | SetupSystemReload
   | SetupLinger { account: NonEmptyStr }
-  | SetupUserManager { uid: Int }
+  | SetupUserManager { uid: Int, slice_memory_max: ByteSize }
   | SetupResolvedPrograms { account: PosixUser, home: String, workdir: String, store: String, runs: List<List<String>> }
 
 type RestrictedCompileSetupPlan
@@ -260,17 +262,19 @@ fn rcs_approved_files(mode: FileMode) -> List<RestrictedCompileSetupStep> {
 data restricted_compile_root_file_mode_text: String = "0644"
 
 fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, units: List<RestrictedCompileUnitText>, times: RemoteBuildRenderedTimes) -> RestrictedCompileSetupPlan {
-  if !remote_build_host_is_restricted_compile(host: host) {
-    RestrictedCompileSetupUnplannable { reason: concat("the host is not on the restricted compile row, so its serving account is not the restricted one yet: ", host as String) }
+  if !remote_build_host_is_restricted_compile_intended(host: host) {
+    RestrictedCompileSetupUnplannable { reason: concat("the host is not intended for the restricted compile route: ", host as String) }
   } else {
     let account = remote_build_serving_account(host: host)
     let instance = remote_build_serving_instance(host: host)
+    let slice_memory_max = user_work_slice_memory_max_for_host(host: host)
     restricted_compile_setup_plan_of(
       account: account,
       instance: instance,
       ledger: host_capacity_home_directories_admitted(host: host),
       keys: serving_forced_command_line(host: host, times: times),
-      slice: user_work_slice_unit_file_for_host_ceiling(memory_max: user_work_slice_memory_max_for_host(host: host)),
+      slice: user_work_slice_unit_file_for_host_ceiling(memory_max: slice_memory_max),
+      slice_memory_max: slice_memory_max,
       bundle: bundle,
       units: units,
       resolved_program_runs: restricted_compile_resolved_program_runs(host: host, instance: instance, times: times),
@@ -302,10 +306,10 @@ fn restricted_compile_resolved_program_runs(host: HostIdentity, instance: HostDa
   ]
 }
 
-fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance: HostDashboardInstance, ledger: List<OwnedDirectoryTarget>, keys: String?, slice: UserWorkSliceUnitFile, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, resolved_program_runs: List<List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild) -> RestrictedCompileSetupPlan {
+fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance: HostDashboardInstance, ledger: List<OwnedDirectoryTarget>, keys: String?, slice: UserWorkSliceUnitFile, slice_memory_max: ByteSize, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, resolved_program_runs: List<List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild) -> RestrictedCompileSetupPlan {
   match serve_binary_build {
     ServeBinaryBuildRefused { reason } => RestrictedCompileSetupUnplannable { reason: concat("the serve binary build: ", reason) }
-    _ => restricted_compile_setup_plan_with(account: account, instance: instance, ledger: ledger, keys: keys, slice: slice, bundle: bundle, units: units, resolved_program_runs: resolved_program_runs, serve_binary_build: serve_binary_build)
+    _ => restricted_compile_setup_plan_with(account: account, instance: instance, ledger: ledger, keys: keys, slice: slice, slice_memory_max: slice_memory_max, bundle: bundle, units: units, resolved_program_runs: resolved_program_runs, serve_binary_build: serve_binary_build)
   }
 }
 
@@ -326,7 +330,7 @@ fn rcs_serve_binary_steps(account: PosixUser, owner: PosixOwnerNames, mode: File
   }
 }
 
-fn restricted_compile_setup_plan_with(account: RemoteBuildServingAccount, instance: HostDashboardInstance, ledger: List<OwnedDirectoryTarget>, keys: String?, slice: UserWorkSliceUnitFile, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, resolved_program_runs: List<List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild) -> RestrictedCompileSetupPlan {
+fn restricted_compile_setup_plan_with(account: RemoteBuildServingAccount, instance: HostDashboardInstance, ledger: List<OwnedDirectoryTarget>, keys: String?, slice: UserWorkSliceUnitFile, slice_memory_max: ByteSize, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, resolved_program_runs: List<List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild) -> RestrictedCompileSetupPlan {
   match account.user.shell {
     LoginShellUnobserved => RestrictedCompileSetupUnplannable { reason: "the service account's login shell is not declared" }
     LoginShellObserved { path: shell } =>
@@ -358,7 +362,7 @@ fn restricted_compile_setup_plan_with(account: RemoteBuildServingAccount, instan
                               let host_state = concat(rcs_approved_files(mode: root_file), [
                                 SetupSystemReload,
                                 SetupLinger { account: account.user.name },
-                                SetupUserManager { uid: account.user.uid },
+                                SetupUserManager { uid: account.user.uid, slice_memory_max: slice_memory_max },
                                 SetupResolvedPrograms { account: account.user, home: account.home, workdir: instance.repo_root as String, store: resolved_program_store_root(serve_binary: instance.serve_binary) as String, runs: resolved_program_runs },
                               ])
                               RestrictedCompileSetupPlanned { steps: concat(concat(identity, directories), concat(files, host_state)) }
@@ -403,7 +407,7 @@ fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> Strin
     SetupApprovedFile { path, copy, mode } => join(["approved copy ", path, " mode ", file_mode_octal(mode: mode), ": ", rcs_approved_copy_text(c: copy)], "")
     SetupSystemReload => "systemctl daemon-reload (no unit is enabled or started)"
     SetupLinger { account } => join(["linger for ", account as String, " (its user manager runs without a login)"], "")
-    SetupUserManager { uid } => join(["user manager user@", to_string(value: uid), ".service started, reloaded, and its ", user_work_slice_unit_name as String, " started"], "")
+    SetupUserManager { uid, slice_memory_max } => join(["user manager user@", to_string(value: uid), ".service started, reloaded, and its ", user_work_slice_unit_name as String, " started, reading back MemoryMax=", to_string(value: byte_size_count(b: slice_memory_max))], "")
     SetupResolvedPrograms { account, home: _, workdir: _, store, runs } => join(["resolved programs stored in ", store, " by ", to_string(value: count(runs)), " runs as ", account.name as String, " of the entries the forced command and its hand-off run, each with no request; each must report its program stored or reused"], "")
   }
 }
@@ -616,13 +620,50 @@ fn rcs_approved_content(stage: String, copy: RestrictedCompileApprovedCopy) -> S
   }
 }
 
-fn rcs_user_manager(uid: Int) -> RestrictedCompileStepOutcome {
+fn rcs_user_manager(uid: Int, slice_memory_max: ByteSize) -> RestrictedCompileStepOutcome {
   match rcs_ran(what: "start the user manager", e: rcs_run(argv: systemctl_start_argv(unit: systemd_user_manager_unit(uid: uid))), held: "") {
     SetupStepFailed { detail } => SetupStepFailed { detail: detail }
     SetupStepHeld { detail: _ } =>
       match rcs_ran(what: "user daemon-reload", e: rcs_run(argv: systemctl_user_daemon_reload_argv(uid: uid)), held: "") {
         SetupStepFailed { detail } => SetupStepFailed { detail: detail }
-        SetupStepHeld { detail: _ } => rcs_ran(what: "start the user-work slice", e: rcs_run(argv: systemctl_user_start_for_uid_argv(unit: user_work_slice_unit_name, uid: uid)), held: "user manager running, reloaded, user-work slice started")
+        SetupStepHeld { detail: _ } =>
+          match rcs_ran(what: "start the user-work slice", e: rcs_run(argv: systemctl_user_start_for_uid_argv(unit: user_work_slice_unit_name, uid: uid)), held: "") {
+            SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+            SetupStepHeld { detail: _ } => {
+              let f = restricted_compile_slice_memory_finding(expected: slice_memory_max, read: restricted_compile_slice_memory_max(uid: uid))
+              if f.holds { SetupStepHeld { detail: concat("user manager running, reloaded, user-work slice started; ", f.detail) } } else { SetupStepFailed { detail: f.detail } }
+            }
+          }
+      }
+  }
+}
+
+fn restricted_compile_slice_memory_max(uid: Int) -> SystemdCgroupMemoryLimit? {
+  match rcs_run(argv: systemctl_user_show_properties_for_uid_argv(unit: user_work_slice_unit_name, uid: uid, properties: [MemoryMax])) {
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    ComputeExecOk { stdout, stderr: _ } =>
+      match systemctl_show_property_value(text: stdout, key: "MemoryMax") {
+        Absent => none
+        Present { value: raw } => Present { value: parse_systemd_memory_limit_show(raw: trim(s: raw)) }
+      }
+  }
+}
+
+fn restricted_compile_slice_memory_finding(expected: ByteSize, read: SystemdCgroupMemoryLimit?) -> RestrictedCompileFinding {
+  let subject = concat(user_work_slice_unit_name as String, " MemoryMax")
+  let want = to_string(value: byte_size_count(b: expected))
+  match read {
+    Absent => RestrictedCompileFinding { subject: subject, holds: false, detail: "MemoryMax could not be read from the account's manager" }
+    Present { value: limit } =>
+      match limit {
+        MemoryLimitUnbounded => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("MemoryMax reads infinity; the rendered ceiling is ", want) }
+        MemoryLimitAbsent => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("MemoryMax is empty or not a byte count; the rendered ceiling is ", want) }
+        MemoryLimitBytes { bytes } =>
+          if byte_size_count(b: bytes) == byte_size_count(b: expected) {
+            RestrictedCompileFinding { subject: subject, holds: true, detail: concat("MemoryMax reads the rendered ceiling ", want) }
+          } else {
+            RestrictedCompileFinding { subject: subject, holds: false, detail: join(["MemoryMax reads ", to_string(value: byte_size_count(b: bytes)), "; the rendered ceiling is ", want], "") }
+          }
       }
   }
 }
@@ -681,7 +722,7 @@ fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCo
       }
     SetupSystemReload => rcs_ran(what: "daemon-reload", e: rcs_run(argv: systemctl_daemon_reload_argv()), held: "reloaded")
     SetupLinger { account } => rcs_ran(what: "enable-linger", e: rcs_run(argv: loginctl_enable_linger_argv(subject: account)), held: "lingering")
-    SetupUserManager { uid } => rcs_user_manager(uid: uid)
+    SetupUserManager { uid, slice_memory_max } => rcs_user_manager(uid: uid, slice_memory_max: slice_memory_max)
     SetupResolvedPrograms { account, home, workdir, store: _, runs } => rcs_resolved_programs(account: account, home: home, workdir: workdir, runs: runs)
   }
 }
@@ -898,7 +939,10 @@ fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTim
           let findings = concat(concat(
             restricted_compile_unit_findings(units: units, installed: installed, dropins_present: dropins),
             restricted_compile_reload_findings(units: units, need_reload: map(units, u => restricted_compile_need_reload(unit: u.name))),
-          ), concat([restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: restricted_compile_approved_systemd_version()))], standing))
+          ), concat([
+            restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: restricted_compile_approved_systemd_version())),
+            restricted_compile_slice_memory_finding(expected: user_work_slice_memory_max_for_host(host: host as HostIdentity), read: restricted_compile_slice_memory_max(uid: remote_build_serving_account(host: host as HostIdentity).user.uid)),
+          ], standing))
           let text = restricted_compile_findings_text(findings: findings)
           if all(findings, f => f.holds) {
             CliWirePrintable { bytes: concat(text, "\n"), exit: ExitSuccess }
