@@ -7,10 +7,10 @@ import extdeps.languages.json.emit { serialize_json }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
 import extdeps.clock { ClockUnixMillisObserved }
 import product.host_identity { HostIdentity }
-import test.claim.typed_remote_file_write_fleet_ssh_fixture { fleet_ssh_execution_context_hermetic_witness_fixture }
+import extdeps.ssh.session { SessionCompleted }
 import gunbc.compute.remote_build {
   RemoteBuildRequest, RemoteBuildRunSnapshot, RemoteCompileEntry, RemoteBuildReceiptJournal,
-  remote_build_execution_requirements, remote_build_pinned_candidates,
+  remote_build_execution_requirements,
 }
 import gunbc.compute.remote_build_wire {
   ProbeLivenessAdvertised, ProbeLivenessNotAdvertised, ProbeLivenessUnreadable,
@@ -23,12 +23,12 @@ import gunbc.compute.remote_build_serve_front_door {
   remote_build_door_child_wait, DoorWaitsQuietly, DoorWaitsHeartbeating,
 }
 import gunbc.compute.remote_build_client {
-  remote_build_send_negotiated, RemoteBuildPayload, remote_build_work_leg_kind,
+  remote_build_request_leg_plan, remote_build_sent_of_leg, RemoteBuildLeg, RemoteBuildLegRan,
   LivenessHeartbeatHeld, LivenessFellSilent, LivenessWallBoundOnly, remote_build_leg_liveness_json,
   remote_build_in_flight_json, RemoteBuildOpenLeg, remote_build_receipt_text_is_final,
   remote_build_client_source_ref, remote_build_answer_of_leg, RemoteBuildLegFellSilent,
 }
-import gunbc.compute.remote_build { HostOutcomeUnknown }
+import gunbc.compute.remote_build { HostOutcomeUnknown, HostRefusedRequest }
 
 data w_door_line: String = "remote-build: the front door is ready on srv4"
 
@@ -84,41 +84,43 @@ test fn the_client_strips_only_the_leading_liveness_lines_before_the_answer() ->
     && untouched.heard == 0 && untouched.answer == join([answer, remote_build_liveness_beat_line()], "\n")
 }
 
-fn w_payload() -> RemoteBuildPayload {
-  RemoteBuildPayload { dir: "/nonexistent-witness-stage" as FilePath, path: "/nonexistent-witness-stage/request" as FilePath, size: 4 }
+fn w_served(stdout: String) -> RemoteBuildLeg {
+  RemoteBuildLegRan { target: "srv4", outcome: SessionCompleted { exit_code: 2, success: false, stdout: stdout, stderr: "" } }
 }
 
-test fn a_new_client_against_an_old_host_sends_under_the_wall_bound_only_with_a_typed_note() -> Bool {
-  match fleet_ssh_execution_context_hermetic_witness_fixture() {
-    Absent => false
-    Present { value: context } =>
-      match remote_build_pinned_candidates(pin: none) |> first {
-        Absent => false
-        Present { value: candidate } => {
-          let sent = remote_build_send_negotiated(kind: remote_build_work_leg_kind(), context: context, host: candidate.host, probe: remote_build_probe_liveness(body: w_old_door_probe_body()), request_words: ["remote-build-v2", "work"], payload: w_payload())
-          (match sent.liveness { LivenessWallBoundOnly => true  _ => false })
-            && serialize_json(v: remote_build_leg_liveness_json(l: sent.liveness)).contains("\"bound\": \"wall-only\"")
-            && serialize_json(v: remote_build_leg_liveness_json(l: sent.liveness)).contains("wall deadline only")
-        }
-      }
-  }
+data w_refused_answer: String = "remote-build-v2 ending=request-refused\nfake door: refused"
+
+test fn a_new_client_plans_the_heartbeat_word_and_the_host_declared_silence_bound_only_when_advertised() -> Bool {
+  let words = ["remote-build-v2", "work"]
+  let new_host = remote_build_request_leg_plan(probe: remote_build_probe_liveness(body: w_new_door_probe_body()), byte_count: 4, request_words: words)
+  let old_host = remote_build_request_leg_plan(probe: remote_build_probe_liveness(body: w_old_door_probe_body()), byte_count: 4, request_words: words)
+  new_host.words == remote_build_heartbeat_payload_words(byte_count: 4, request_words: words)
+    && (match new_host.silence { Present { value: s } => second_count(s: s) == second_count(s: remote_build_door_liveness.silence)  Absent => false })
+    && old_host.words == remote_build_raw_payload_words(byte_count: 4, request_words: words)
+    && (match old_host.silence { Present { value: _ } => false  Absent => true })
 }
 
-test fn a_new_client_against_a_new_host_runs_the_silence_bounded_leg() -> Bool {
-  match fleet_ssh_execution_context_hermetic_witness_fixture() {
-    Absent => false
-    Present { value: context } =>
-      match remote_build_pinned_candidates(pin: none) |> first {
-        Absent => false
-        Present { value: candidate } => {
-          let sent = remote_build_send_negotiated(kind: remote_build_work_leg_kind(), context: context, host: candidate.host, probe: remote_build_probe_liveness(body: w_new_door_probe_body()), request_words: ["remote-build-v2", "work"], payload: w_payload())
-          match sent.liveness {
-            LivenessHeartbeatHeld { liveness, heard } => heard == 0 && second_count(s: liveness.silence) == second_count(s: remote_build_door_liveness.silence)
-            _ => false
-          }
-        }
-      }
-  }
+test fn a_new_client_against_an_old_host_is_served_under_the_wall_bound_only_with_a_typed_note() -> Bool {
+  let sent = remote_build_sent_of_leg(probe: remote_build_probe_liveness(body: w_old_door_probe_body()), leg: w_served(stdout: w_refused_answer))
+  (match sent.liveness { LivenessWallBoundOnly => true  _ => false })
+    && (match sent.answer { HostRefusedRequest { detail: _ } => true  _ => false })
+    && serialize_json(v: remote_build_leg_liveness_json(l: sent.liveness)).contains("\"bound\": \"wall-only\"")
+    && serialize_json(v: remote_build_leg_liveness_json(l: sent.liveness)).contains("wall deadline only")
+}
+
+test fn a_heartbeating_door_is_decoded_after_its_liveness_lines_are_stripped() -> Bool {
+  let stdout = join([remote_build_liveness_acknowledgement_line(), remote_build_liveness_beat_line(), w_refused_answer], "\n")
+  let sent = remote_build_sent_of_leg(probe: remote_build_probe_liveness(body: w_new_door_probe_body()), leg: w_served(stdout: stdout))
+  let unstripped = remote_build_sent_of_leg(probe: remote_build_probe_liveness(body: w_old_door_probe_body()), leg: w_served(stdout: stdout))
+  (match sent.liveness { LivenessHeartbeatHeld { liveness: _, heard } => heard == 2  _ => false })
+    && (match sent.answer { HostRefusedRequest { detail: _ } => true  _ => false })
+    && (match unstripped.answer { HostRefusedRequest { detail: _ } => false  _ => true })
+}
+
+test fn a_silent_leg_on_a_new_host_is_an_unknown_outcome_recorded_as_fell_silent() -> Bool {
+  let sent = remote_build_sent_of_leg(probe: remote_build_probe_liveness(body: w_new_door_probe_body()), leg: RemoteBuildLegFellSilent { target: "srv4", bound: remote_build_door_liveness.silence })
+  (match sent.liveness { LivenessFellSilent { liveness: _ } => true  _ => false })
+    && (match sent.answer { HostOutcomeUnknown { detail } => detail.contains("silent since")  _ => false })
 }
 
 test fn a_silent_leg_is_an_unknown_outcome_that_names_the_host_declared_bound() -> Bool {

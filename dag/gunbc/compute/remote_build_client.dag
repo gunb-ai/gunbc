@@ -482,10 +482,29 @@ type RemoteBuildSent {
   liveness: RemoteBuildLegLiveness
 }
 
-fn remote_build_send_negotiated(kind: FleetLegKind, context: FleetSshExecutionContext, host: HostIdentity, probe: RemoteBuildProbeLiveness, request_words: List<String>, payload: RemoteBuildPayload) -> RemoteBuildSent {
+type RemoteBuildRequestLegPlan {
+  words: List<String>
+  silence: Second?
+}
+
+fn remote_build_request_leg_plan(probe: RemoteBuildProbeLiveness, byte_count: Int, request_words: List<String>) -> RemoteBuildRequestLegPlan {
   match probe {
-    ProbeLivenessAdvertised { liveness } => {
-      let leg = remote_build_client_leg_carrying(kind: kind, context: context, host: host, words: remote_build_heartbeat_payload_words(byte_count: payload.size, request_words: request_words), payload: Present { value: payload }, silence: Present { value: liveness.silence })
+    ProbeLivenessAdvertised { liveness } => RemoteBuildRequestLegPlan {
+      words: remote_build_heartbeat_payload_words(byte_count: byte_count, request_words: request_words),
+      silence: Present { value: liveness.silence },
+    }
+    _ => RemoteBuildRequestLegPlan { words: remote_build_raw_payload_words(byte_count: byte_count, request_words: request_words), silence: none }
+  }
+}
+
+fn remote_build_send_negotiated(kind: FleetLegKind, context: FleetSshExecutionContext, host: HostIdentity, probe: RemoteBuildProbeLiveness, request_words: List<String>, payload: RemoteBuildPayload) -> RemoteBuildSent {
+  let plan = remote_build_request_leg_plan(probe: probe, byte_count: payload.size, request_words: request_words)
+  remote_build_sent_of_leg(probe: probe, leg: remote_build_client_leg_carrying(kind: kind, context: context, host: host, words: plan.words, payload: Present { value: payload }, silence: plan.silence))
+}
+
+fn remote_build_sent_of_leg(probe: RemoteBuildProbeLiveness, leg: RemoteBuildLeg) -> RemoteBuildSent {
+  match probe {
+    ProbeLivenessAdvertised { liveness } =>
       match leg {
         RemoteBuildLegFellSilent { target: _, bound } =>
           RemoteBuildSent { answer: HostOutcomeUnknown { detail: remote_build_silent_since_detail(bound: bound) }, liveness: LivenessFellSilent { liveness: liveness } }
@@ -499,11 +518,7 @@ fn remote_build_send_negotiated(kind: FleetLegKind, context: FleetSshExecutionCo
           }
         _ => RemoteBuildSent { answer: remote_build_answer_of_leg(leg: leg), liveness: LivenessHeartbeatHeld { liveness: liveness, heard: 0 } }
       }
-    }
-    _ => RemoteBuildSent {
-      answer: remote_build_send_request(kind: kind, context: context, host: host, words: remote_build_raw_payload_words(byte_count: payload.size, request_words: request_words), payload: Present { value: payload }),
-      liveness: LivenessWallBoundOnly,
-    }
+    _ => RemoteBuildSent { answer: remote_build_answer_of_leg(leg: leg), liveness: LivenessWallBoundOnly }
   }
 }
 
