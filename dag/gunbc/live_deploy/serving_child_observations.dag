@@ -10,9 +10,9 @@ import std.measure {
 }
 import std.list { first_where }
 import std.algebra { FreeSemigroup }
-import gunbc.fleet.fleet_host_identity { HostIdentity, operator_host_srv14, operator_host_srv4, operator_host_srv3, operator_host_33d28b, operator_host_srv15 }
+import gunbc.fleet.fleet_host_identity { HostIdentity, operator_host_srv14, operator_host_srv4, operator_host_srv3, operator_host_33d28b, operator_host_srv15, operator_host_e2d4b7 }
 
-data user_work_serving_door_residency: ByteSize = byte_size(409432059)
+data user_work_serving_door_residency: ByteSize = user_work_serving_door_bound.bytes
 
 data user_work_serving_census_headroom: ByteSize = byte_size(429496730)
 
@@ -31,16 +31,17 @@ fn user_work_slice_fits(slots: Nat, footprint: ByteSize, slice_max: ByteSize) ->
   }
 }
 
-type ServingChildBoundStanding
+type ServingResidencyBoundStanding
   = EngineInstrument { instrument: NonEmptyStr, receipts: FreeSemigroup<NonEmptyStr> }
+  | CgroupPeakReading { instrument: NonEmptyStr, receipts: FreeSemigroup<NonEmptyStr> }
   | Bet { basis: NonEmptyStr }
 
-type ServingChildBound {
+type ServingResidencyBound {
   bytes: ByteSize
-  standing: ServingChildBoundStanding
+  standing: ServingResidencyBoundStanding
 }
 
-data serving_child_engine_bound: ServingChildBound = ServingChildBound {
+data serving_child_engine_bound: ServingResidencyBound = ServingResidencyBound {
   bytes: byte_size(6442450944),
   standing: EngineInstrument {
     instrument: "engine [pre-entry] process_cpu max_rss_kib print",
@@ -53,6 +54,57 @@ data serving_child_engine_bound: ServingChildBound = ServingChildBound {
 
 data serving_child_worst_instrumented: Kibibyte = kibibyte(6090188)
 
+data user_work_serving_door_bound: ServingResidencyBound = ServingResidencyBound {
+  bytes: byte_size(3221225472),
+  standing: EngineInstrument {
+    instrument: "engine [pre-entry] process_cpu max_rss_kib print, relayed by the door on its probe answer",
+    receipts: FreeSemigroup {
+      head: "host-e2d4b7 probe door, serve binary 6ac10b8, 2026-12-16 (max_rss_kib 2150400; x86-remote-builds/ken-wet/57-probe.log)",
+      tail: [
+        "host-e2d4b7 probe door, serve binary 6ac10b8, 2026-12-16 (max_rss_kib 2156544; x86-remote-builds/ken-wet/58-unpinned-remote-test.log)",
+        "host-e2d4b7 probe door, serve binary 6ac10b8, 2026-12-16 (max_rss_kib 2155520; x86-remote-builds/evidence/fix-003a203/remote-runner-capacity.log)",
+        "roster probe door, compiler sha256:18e1c24e, 2026-12-16 (max_rss_kib 2163840; x86-remote-builds/evidence/fix-003a203/remote-runner-capacity.log)",
+        "roster probe door, compiler sha256:95df66df, 2026-12-16 (max_rss_kib 2154496; x86-remote-builds/evidence/fix-003a203/remote-exec-requirements.log)",
+        "srv3 request doors under load, 2026-12-16 18:33 UTC (about 2.0 GiB RSS each beside its child; srv3-exit-255/DIAGNOSIS.md)",
+      ],
+    },
+  },
+}
+
+data user_work_serving_door_worst_instrumented: Kibibyte = kibibyte(2163840)
+
+fn user_work_serving_door_bound_covers_the_worst_instrumented_reading() -> Bool {
+  byte_size_count(b: user_work_serving_door_bound.bytes) >= byte_size_count(b: kibibyte_to_byte_size(k: user_work_serving_door_worst_instrumented))
+}
+
+data serving_child_ken_pair: ServingResidencyBound = ServingResidencyBound {
+  bytes: byte_size(10737418240),
+  standing: CgroupPeakReading {
+    instrument: "the serving scope's memory.peak (door and child together), sampled each second by x86-remote-builds/ken-wet/measure/start.sh",
+    receipts: FreeSemigroup {
+      head: "host-e2d4b7 launch request L1, 2026-12-16 (transfer_scope_peak_B 10211840000; x86-remote-builds/ken-wet/measure/summary.jsonl)",
+      tail: [
+        "host-e2d4b7 request b1, 2026-12-16 (transfer_scope_peak_B 5849456640; same file)",
+        "host-e2d4b7 request b2, 2026-12-16 (transfer_scope_peak_B 5841686528; same file)",
+        "host-e2d4b7 request b3, 2026-12-16 (transfer_scope_peak_B 5860814848; same file)",
+      ],
+    },
+  },
+}
+
+data serving_child_ken_worst_pair_instrumented: ByteSize = byte_size(10211840000)
+
+fn serving_child_ken_pair_covers_the_worst_instrumented_reading() -> Bool {
+  byte_size_count(b: serving_child_ken_pair.bytes) >= byte_size_count(b: serving_child_ken_worst_pair_instrumented)
+}
+
+fn serving_child_measured_ken() -> ByteSize {
+  match measure_sub(a: serving_child_ken_pair.bytes, b: user_work_serving_door_residency) {
+    MeasureSubtrahendExceedsMinuend => serving_child_ken_pair.bytes
+    MeasureDifference { value: child } => child
+  }
+}
+
 fn serving_child_bound_covers_the_worst_instrumented_reading() -> Bool {
   byte_size_count(b: serving_child_engine_bound.bytes) >= byte_size_count(b: kibibyte_to_byte_size(k: serving_child_worst_instrumented))
 }
@@ -60,6 +112,7 @@ fn serving_child_bound_covers_the_worst_instrumented_reading() -> Bool {
 fn serving_child_bound_stands_on_the_engine_print() -> Bool {
   match serving_child_engine_bound.standing {
     EngineInstrument { instrument: _, receipts: _ } => byte_size_count(b: serving_child_engine_bound.bytes) > 0
+    CgroupPeakReading { instrument: _, receipts: _ } => false
     Bet { basis: _ } => false
   }
 }
@@ -77,6 +130,7 @@ data serving_child_host_overrides: List<ServingChildHostOverride> = [
   ServingChildHostOverride { host: operator_host_srv3, bytes: serving_child_measured_srv14 },
   ServingChildHostOverride { host: operator_host_33d28b, bytes: serving_child_measured_srv14 },
   ServingChildHostOverride { host: operator_host_srv15, bytes: serving_child_measured_srv14 },
+  ServingChildHostOverride { host: operator_host_e2d4b7, bytes: serving_child_measured_ken() },
 ]
 
 fn serving_child_residency_for(raised: List<ServingChildHostOverride>, host: HostIdentity) -> ByteSize {

@@ -1,6 +1,7 @@
 module gunbc.compute.remote_build_hosts
 
 import std.types { Bool, List, NonEmptyStr, String }
+import std.nat { Nat }
 import extdeps.access.posix { PosixUser }
 import gunbc.fleet.fleet_posix_accounts {
   FleetPosixGroup,
@@ -29,6 +30,12 @@ fn remote_build_host_is_serving_candidate(host: HostIdentity) -> Bool {
 
 fn remote_build_host_is_serving(host: HostIdentity) -> Bool {
   remote_build_serving_hosts() |> any(h => h as String == host as String)
+}
+
+data remote_build_probe_slots_per_serving_host: Nat = 2
+
+fn remote_build_probe_slots_for_host(host: HostIdentity) -> Nat {
+  if remote_build_host_is_serving(host: host) { remote_build_probe_slots_per_serving_host } else { 0 }
 }
 
 fn remote_build_restricted_compile_hosts() -> List<HostIdentity> {
