@@ -17,6 +17,7 @@ import gunbc.fleet.fleet_host_backing {
   backing_microvm_forbidding_offer,
   provisioning_over_bmc_via_virtual_media,
   provisioning_over_bmc_via_ram_image,
+  provisioning_over_bmc_via_network_boot,
 }
 import gunbc.fleet.fleet_machine_unit_binding { machine_unit_standing }
 import gunbc.fleet.hetzner_cloud_guest { hetzner_cloud_guest_entitlement }
@@ -30,18 +31,21 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_mtcollins1,
   operator_host_e2d4b7,
   operator_host_6ce85c,
+  operator_host_33d28b,
 }
 
 type FleetParticipation
   = CiRunnerParticipation
   | InferenceServingParticipation
   | InteractiveSessionParticipation
+  | RemoteBuildServingParticipation
 
 fn fleet_participation_label(p: FleetParticipation) -> String {
   match p {
     CiRunnerParticipation => "ci-runner"
     InferenceServingParticipation => "inference-serving"
     InteractiveSessionParticipation => "interactive-session"
+    RemoteBuildServingParticipation => "remote-build-serving"
   }
 }
 
@@ -131,6 +135,8 @@ data ci_runner_enrollment_participation: List<FleetParticipation> = [CiRunnerPar
 
 data inference_serving_enrollment_participation: List<FleetParticipation> = [InferenceServingParticipation]
 
+data remote_build_serving_enrollment_participation: List<FleetParticipation> = [RemoteBuildServingParticipation]
+
 data ci_runner_and_session_enrollment_participation: List<FleetParticipation> = [
   CiRunnerParticipation,
   InteractiveSessionParticipation,
@@ -176,6 +182,10 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
   HostEnrollmentIntent { host: operator_host_6ce85c, participation: inference_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_6ce85c) },
     apply_mode: ExistingHostQuiescentReload,
     reach_policy: HostKeyLoginAdmitted { evidence: AdmittedByFleetRead { receipt: dan_administrator_access_read_receipt } },
+    run_scoped_federation: NoRunScopedFederation },
+  HostEnrollmentIntent { host: operator_host_33d28b, participation: remote_build_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_network_boot(), unit: machine_unit_standing(machine: operator_host_33d28b) },
+    apply_mode: FreshStandup,
+    reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason },
     run_scoped_federation: NoRunScopedFederation },
   HostEnrollmentIntent {
     host: operator_host_mtcollins1,

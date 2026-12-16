@@ -1,0 +1,155 @@
+module test.claim.compute.remote_build_serving_host_admission_witness
+
+import std.types { Bool, Int, List, String, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.list { first_where }
+import std.measure { byte_size_count }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_host_identity { operator_host_33d28b }
+import gunbc.compute.remote_build_hosts {
+  remote_build_serving_hosts, remote_build_restricted_compile_hosts, remote_build_host_is_serving,
+  remote_build_host_is_restricted_compile_intended, remote_build_serving_login,
+}
+import gunbc.compute.host_capacity {
+  restricted_compile_concurrency_for_host, build_pool_ruled_seat_count_for_host,
+  host_capacity_home_for_host, HostCapacityHomeFound, HostCapacityHomeUnknown,
+}
+import gunbc.compute.restricted_compile_capacity { RestrictedCompileConcurrency }
+import gunbc.runner.runner_slot_desired { host_build_pool_reservation }
+import gunbc.compute.remote_build { remote_build_candidates }
+import gunbc.fleet.fleet_known_hosts_anchor { anchored_ssh_target, anchored_host_key_row, SshTargetResolved, SshTargetRefused }
+import extdeps.ssh.known_hosts { known_hosts_host_field }
+import gunbc.fleet.fleet_enrollment {
+  fleet_enrollments, hosts_enrolled_for, fleet_participation_label,
+  CiRunnerParticipation, InferenceServingParticipation, InteractiveSessionParticipation, RemoteBuildServingParticipation,
+}
+import gunbc.host.host_assimilation_program { assimilation_program_for }
+import gunbc.host.host_standup {
+  Prefix, Assimilation, HostStandupAssimilationPhase,
+  HostIdentityConverge, ReachSecretsNetwork, RunnerDeploySlot, SessionPlacementEnrollment,
+  InferenceServingProvision, StandupAssimilationComplete,
+}
+import gunbc.session_residency { host_carries_interactive_sessions, host_absence_is_operator_declared }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data sam_probe_memtotal_bytes: Int = 134315581440
+
+data sam_probe_memavailable_bytes: Int = 132237955072
+
+data sam_console_ed25519_fingerprint: String = "SHA256:Fnfof+Jzeho5GmsdBslj5PqEDE75cuSRqaD/sOR2Qd4"
+
+data sam_tailnet_name: String = "sam.tailecbe08.ts.net"
+
+fn rostered_restricted_hosts() -> List<HostIdentity> {
+  remote_build_restricted_compile_hosts() |> filter(h => remote_build_host_is_serving(host: h))
+}
+
+fn concurrency_slots_positive(c: RestrictedCompileConcurrency?) -> Bool {
+  match c {
+    Present { value: v } => v.slots > 0
+    Absent => false
+  }
+}
+
+fn door_seat_count_positive(host: HostIdentity) -> Bool {
+  match build_pool_ruled_seat_count_for_host(host: host) {
+    Present { value: n } => n > 0
+    Absent => false
+  }
+}
+
+test fn every_rostered_restricted_host_holds_a_positive_seat_count() -> Bool {
+  let hosts = rostered_restricted_hosts()
+  hosts.length() > 0
+    && all(hosts, h => concurrency_slots_positive(c: restricted_compile_concurrency_for_host(host: h)) && door_seat_count_positive(host: h))
+}
+
+test fn sam_holds_its_seven_ruled_seats_inside_both_fits() -> Bool {
+  match restricted_compile_concurrency_for_host(host: operator_host_33d28b) {
+    Absent => false
+    Present { value: c } =>
+      c.slots == 7
+        && c.memory_fit == 7
+        && c.cpu_fit == 13
+        && match build_pool_ruled_seat_count_for_host(host: operator_host_33d28b) {
+          Present { value: n } => n == 7
+          Absent => false
+        }
+  }
+}
+
+test fn sams_pool_fits_the_envelope_its_probe_read() -> Bool {
+  let envelope = sam_probe_memtotal_bytes * 15 / 16 - (sam_probe_memtotal_bytes - sam_probe_memavailable_bytes)
+  let pool = byte_size_count(b: host_build_pool_reservation(host: operator_host_33d28b)) as Int
+  pool > 0 && pool <= envelope
+}
+
+test fn sam_is_rostered_and_reached_by_an_unpinned_walk() -> Bool {
+  remote_build_host_is_serving(host: operator_host_33d28b)
+    && remote_build_host_is_restricted_compile_intended(host: operator_host_33d28b)
+    && any(remote_build_candidates(), c => is_sam(h: c.host))
+    && match host_capacity_home_for_host(host: operator_host_33d28b as String as NonEmptyStr) {
+      HostCapacityHomeFound { home: _ } => true
+      HostCapacityHomeUnknown { host: _ } => false
+    }
+}
+
+test fn sams_door_is_reached_at_its_tailnet_anchor_under_the_console_printed_key() -> Bool {
+  let key_matches = match anchored_host_key_row(host: operator_host_33d28b) {
+    Present { value: row } => row.sha256_fingerprint == sam_console_ed25519_fingerprint && row.key_type == "ssh-ed25519"
+    Absent => false
+  }
+  key_matches
+    && match anchored_ssh_target(host: operator_host_33d28b, principal: remote_build_serving_login(host: operator_host_33d28b)) {
+      SshTargetResolved { target: t } => (known_hosts_host_field(address: t.address) as String) == sam_tailnet_name
+      SshTargetRefused { endpoint: _, refusal: _ } => false
+    }
+}
+
+fn is_sam(h: HostIdentity) -> Bool {
+  (h as String) == (operator_host_33d28b as String)
+}
+
+test fn sam_is_enrolled_for_remote_build_serving_and_for_nothing_else() -> Bool {
+  let labels = match first_where(fleet_enrollments, e => is_sam(h: e.host)) {
+    Present { value: e } => map(e.participation, p => fleet_participation_label(p: p))
+    Absent => []
+  }
+  labels == ["remote-build-serving"]
+    && !any(hosts_enrolled_for(wanted: CiRunnerParticipation), h => is_sam(h: h))
+    && !any(hosts_enrolled_for(wanted: InteractiveSessionParticipation), h => is_sam(h: h))
+    && !any(hosts_enrolled_for(wanted: InferenceServingParticipation), h => is_sam(h: h))
+}
+
+test fn every_host_enrolled_for_remote_build_serving_is_on_the_dispatch_roster() -> Bool {
+  let enrolled = hosts_enrolled_for(wanted: RemoteBuildServingParticipation)
+  enrolled.length() > 0 && all(enrolled, h => remote_build_host_is_serving(host: h))
+}
+
+fn program_phases_for(host: HostIdentity) -> List<HostStandupAssimilationPhase> {
+  match first_where(fleet_enrollments, e => (e.host as String) == (host as String)) {
+    Absent => []
+    Present { value: e } =>
+      assimilation_program_for(intent: e).steps |> flat_map(s => match s.phase {
+        Assimilation { phase: p } => [p]
+        Prefix { phase: _ } => []
+      })
+  }
+}
+
+test fn sams_standup_converges_identity_and_reach_and_deploys_no_runner_session_or_engine() -> Bool {
+  let phases = program_phases_for(host: operator_host_33d28b)
+  any(phases, p => p == HostIdentityConverge)
+    && any(phases, p => p == ReachSecretsNetwork)
+    && any(phases, p => p == StandupAssimilationComplete)
+    && !any(phases, p => p == RunnerDeploySlot)
+    && !any(phases, p => p == SessionPlacementEnrollment)
+    && !any(phases, p => p == InferenceServingProvision)
+}
+
+test fn sam_carries_no_sessions_by_the_rulings_declaration() -> Bool {
+  !host_carries_interactive_sessions(host: operator_host_33d28b)
+    && host_absence_is_operator_declared(host: operator_host_33d28b)
+}

@@ -1,6 +1,6 @@
 module gunbc.fleet.fleet_intent
 
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b }
 import extdeps.storage.western_digital { wd_black_sn850x_2tb_catalog }
 import extdeps.storage.samsung { samsung_970_evo_plus_2tb_catalog, samsung_970_evo_500gb_catalog }
 import extdeps.storage.types {
@@ -465,7 +465,16 @@ data srv14_nvme0: StorageDevice = BareDevice {
 
 data fleet_intent_known_hosts: List<ComputeHost> = [srv1_host, srv2_host, srv3_host, srv4_host, srv14_host]
 
-data fleet_intent_supplied_hosts: List<ComputeHost> = concat(fleet_intent_known_hosts, [supermicro_h11ssl_unit3_host])
+data sam_host: ComputeHost = ComputeHost {
+  identity: operator_host_33d28b,
+  baseboard: none,
+  processors: [CpuProcessor { cpu: fleet_intent_cpu }],
+  memory: [],
+  storage: [],
+  network_interfaces: [],
+}
+
+data fleet_intent_supplied_hosts: List<ComputeHost> = concat(fleet_intent_known_hosts, [supermicro_h11ssl_unit3_host, sam_host])
 
 fn fleet_container_engine_deployment() -> ContainerEngineDeployment? {
   match container_engine_deployment(engine: docker_engine, privilege_mode: RootlessDaemon) {
