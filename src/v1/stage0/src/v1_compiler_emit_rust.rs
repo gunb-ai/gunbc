@@ -118,7 +118,7 @@ use crate::v1_compiler_infer_emit_info::TypeDeclResolution::{TypeDeclResolved, T
 use crate::v1_compiler_infer_emit_info::TypeRepr::{StructRepr, EnumRepr};
 use crate::v1_compiler_infer_emit_info::TypeSummaryLookup::{TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared};
 use crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::{QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared};
-use crate::v1_compiler_infer_env::BareOccurrenceBinding::{BareOccurrenceDeclaredInItsFile, BareOccurrenceImportedByName, BareOccurrenceIsKernelName, BareOccurrenceUnbound, BareOccurrenceUndecided};
+use crate::v1_compiler_infer_env::BareOccurrenceBinding::{BareOccurrenceDeclaredInItsFile, BareOccurrenceImportedByName, BareOccurrenceImportContested, BareOccurrenceIsKernelName, BareOccurrenceUnbound, BareOccurrenceUndecided};
 use crate::v1_compiler_infer_env::GlobalBareLookupState::{GlobalBareUniqueBinding, GlobalBareAmbiguousBinding};
 use crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::{TypeReferenceNamesDeclaration, TypeReferenceIsKernelType};
 use crate::v1_compiler_infer_env::UnitVariantPhantomLookup::{UnitVariantPhantomPresent, UnitVariantPhantomAbsent, UnitVariantPhantomEvidenceUnavailable};
@@ -831,6 +831,7 @@ pub fn unstamped_reference_is_host_option(
         match (*crate::v1_compiler_infer_env::bare_occurrence_binding(env.symbol_index.clone(), leaf.clone(), n.clone())).clone() {
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile { declaration: decl, .. } => declaration_node_owns_host_option(decl.clone(), source_indices.clone(), env.clone()),
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName { module_path: from_module, declaration: decl, .. } => (declaration_owns_host_option(from_module.clone(), leaf.clone()) || declaration_node_owns_host_option(decl.clone(), source_indices.clone(), env.clone())),
+    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportContested { module_paths: _, .. } => false,
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceIsKernelName => match (*crate::std_literal_elaboration::kernel_mint_declaration_for(kernel_mint_declaration_rows(), leaf.clone())).clone() {
     crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationFound { declaration: d, .. } => declaration_owns_host_option(d.module_path.clone(), d.decl_name.clone()),
     crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAbsent => false,
@@ -1954,6 +1955,7 @@ pub fn type_leaf_variant_ownership(
         match (*crate::v1_compiler_infer_env::bare_occurrence_binding(env.symbol_index.clone(), name.clone(), n)).clone() {
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile { declaration: _, .. } => Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant),
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName { .. } => Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant),
+    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportContested { module_paths: _, .. } => type_leaf_ownership_conflict(name.clone(), env.clone()),
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceIsKernelName => Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant),
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceUnbound => type_leaf_ownership_from_visible_unit_arms(name.clone(), env.clone()),
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceUndecided => type_leaf_ownership_conflict(name.clone(), env.clone()),
