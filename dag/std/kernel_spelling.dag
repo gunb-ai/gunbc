@@ -1,7 +1,8 @@
 module std.kernel_spelling
 
-import std.types { List, String, Bool }
+import std.types { Int, List, String, Bool }
 import std.optional { Optional, optional_absent, optional_present }
+import std.algebra { Cons, Empty, length }
 import std.decl_ref { DeclarationRef, decl_ref }
 
 type KernelSpellingForeignDeclaration
@@ -73,6 +74,24 @@ data kernel_spelling_rows: List<KernelSpelling> = [
   KernelSpelling { spelling: "False", declarations: [decl_ref(module_path: "std.types", decl_name: "False")], foreign_declaration: ForeignDeclarationRefuses },
   KernelSpelling { spelling: "discriminant", declarations: [decl_ref(module_path: "std.reflection", decl_name: "discriminant")], foreign_declaration: ForeignDeclarationRefuses }
 ]
+
+type KernelDeclarationHome
+  = KernelDeclarationHomeDeclared { spelling: String, declaration: DeclarationRef }
+  | KernelDeclarationHomeUnlisted { spelling: String }
+  | KernelDeclarationHomeAmbiguous { spelling: String, candidate_count: Int }
+
+fn kernel_declaration_home(kernel: KernelSpelling) -> KernelDeclarationHome {
+  match kernel.declarations {
+    Empty => KernelDeclarationHomeUnlisted { spelling: kernel.spelling }
+    Cons { head: declared, tail: Empty } =>
+      KernelDeclarationHomeDeclared { spelling: kernel.spelling, declaration: declared }
+    Cons { head: _, tail: Cons { head: _, tail: _ } } =>
+      KernelDeclarationHomeAmbiguous {
+        spelling: kernel.spelling,
+        candidate_count: length(xs: kernel.declarations)
+      }
+  }
+}
 
 fn is_kernel_spelling(name: String) -> Bool {
   kernel_spelling_rows |> filter(row => row.spelling == name) |> count > 0
