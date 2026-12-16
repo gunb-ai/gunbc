@@ -23,7 +23,7 @@ import extdeps.ssh.session {
 import std.measure { Second, second, second_count }
 import std.retry_law { RetryHint, RetryHintNone, RetryHintDelay, RetryHintUnresolved, retry_max_second }
 import std.nat { Nat, nat_to_decimal_string }
-import std.integer { int_to_decimal_string }
+import std.integer { int_to_decimal_string, nat_to_int }
 import std.checked_arithmetic { checked_int_to_nat }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_request_seconds, RestrictedCompileSecondsDerived }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_kv, json_string, json_array, json_bool, json_int, json_null, serialize_json }
@@ -296,13 +296,13 @@ fn remote_build_leg_liveness_json(l: RemoteBuildLegLiveness) -> JsonValue {
   match l {
     LivenessHeartbeatHeld { liveness, heard } => json_object(members: [
       json_kv(key: "bound", value: json_string(s: "heartbeat")),
-      json_kv(key: "interval_secs", value: json_int(n: second_count(s: liveness.interval) as Int)),
-      json_kv(key: "silence_secs", value: json_int(n: second_count(s: liveness.silence) as Int)),
+      json_kv(key: "interval_secs", value: json_int(n: nat_to_int(n: second_count(s: liveness.interval)))),
+      json_kv(key: "silence_secs", value: json_int(n: nat_to_int(n: second_count(s: liveness.silence)))),
       json_kv(key: "heard_lines", value: json_int(n: heard)),
     ])
     LivenessFellSilent { liveness } => json_object(members: [
       json_kv(key: "bound", value: json_string(s: "fell-silent")),
-      json_kv(key: "silence_secs", value: json_int(n: second_count(s: liveness.silence) as Int)),
+      json_kv(key: "silence_secs", value: json_int(n: nat_to_int(n: second_count(s: liveness.silence)))),
     ])
     LivenessWallBoundOnly => json_object(members: [
       json_kv(key: "bound", value: json_string(s: "wall-only")),
@@ -365,7 +365,7 @@ fn remote_build_open_leg_json(open: RemoteBuildOpenLeg?) -> JsonValue {
       json_kv(key: "host", value: json_string(s: l.host as String)),
       json_kv(key: "leg", value: json_string(s: l.leg as String)),
       json_kv(key: "started_at", value: remote_build_epoch_json(at: l.started_at)),
-      json_kv(key: "wall_secs", value: json_int(n: second_count(s: l.wall) as Int)),
+      json_kv(key: "wall_secs", value: json_int(n: nat_to_int(n: second_count(s: l.wall)))),
     ])
   }
 }

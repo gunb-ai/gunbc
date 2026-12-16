@@ -21323,14 +21323,17 @@ fn shell_heartbeat_line(
     value: &Value,
     name: &str,
 ) -> InterpResult<String> {
-    match record_field(ctx, value, name) {
+    let field = record_field(ctx, value, name);
+    match &field {
         Some(Value::Str(text)) if !text.as_str().is_empty() && !text.as_str().contains('\n') => {
             Ok(text.as_str().to_string())
         }
         other => Err(InterpError::TypeError {
             msg: format!(
                 "{intent}: shell transport heartbeat {name} must be one non-empty line, found `{}`",
-                other.map_or_else(|| "nothing".to_string(), |v| v.to_string())
+                other
+                    .as_ref()
+                    .map_or_else(|| "nothing".to_string(), |v| v.to_string())
             ),
         }),
     }
