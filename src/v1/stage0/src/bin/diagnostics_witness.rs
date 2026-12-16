@@ -115,6 +115,21 @@ fn standalone_token_sites(source: &str, file: &str, token: &str) -> Vec<(i64, i6
     sites
 }
 
+/// The span of the first occurrence of `needle` at or after `from`, in CHAR offsets, as the
+/// compiler counts them. Derived from the fixture text, never hand-counted.
+fn fixture_span(source: &str, file: &str, needle: &str, from: usize) -> Rc<SourceSpan> {
+    let byte = source[from..].find(needle).unwrap_or_else(|| {
+        panic!("fixture source must contain {needle:?} at or after offset {from}")
+    });
+    let start = source[..from + byte].chars().count() as i64;
+    let end = start + needle.chars().count() as i64;
+    Rc::new(SourceSpan {
+        file: file.to_string(),
+        start,
+        end,
+    })
+}
+
 fn type_mismatch_count(result: &PipelineResult) -> usize {
     result
         .diagnostics
@@ -624,71 +639,79 @@ fn unsited_ambiguous_leaf_is_refused_as_a_walk_defect() {
     );
 }
 
-/// WHEN TWO PRODUCERS SITE THE SAME REFERENCE, THE NARROWEST CONTAINING SPAN WINS
+/// WHEN TWO PRODUCERS SITE THE SAME REFERENCE, THE NARROWEST SPAN THAT SPELLS IT WINS
 /// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
 ///
 /// More than one walk can site the same bare spelling in one module: `group_unlisted_type_names`
 /// folds the resolver's `UnlistedImportUse` witnesses, `collect_value_ref_occurrences` walks the
 /// expression tree, `signature_leaves_bound_to_another_declaration_occurrences` walks signature
-/// type nodes. Their spans are not equally precise -- a signature walk can hand back the enclosing
-/// declaration while a leaf walk hands back the token. An index that keeps the FIRST entry it
-/// meets therefore reports a site that depends on producer ORDER rather than on the program, and
-/// the reported refusal can be the declaration's first column instead of the occurrence. The rule
-/// is stated in the index itself, so no caller has to know the walks' order: among the witnesses
-/// for one name, the narrowest span in the same file is the site, and a tie keeps the first.
+/// type nodes. Their spans are not equally precise, and they are not all spans OF THE THING NAMED:
+/// a producer that has a declaration in hand but not the token offers the declaration's own span,
+/// whose first two bytes are the `fn` keyword. So the rule is stated in the index itself, in two
+/// clauses, and no caller has to know the walks' order: a witness counts only if the source text
+/// under its span is exactly the name (`v1.std.core.source_text_at`), and among those the narrowest
+/// span in the same file is the site, a tie keeping the first. Length alone is not precision -- the
+/// keyword span is shorter than the token it was mistaken for, which is how a 2-byte `fn` came to be
+/// reported as the site of a 4-byte `UInt8` before this clause existed.
 ///
-/// Both orders are run: order must not be observable. The case also pins the siting-only
-/// constraint -- the name the index keys is exactly the set of names the producers offered, so the
-/// rule cannot add or drop a candidate while moving a span.
+/// Both orders are run: order must not be observable. The case also pins that the rule is siting
+/// only -- the key set is exactly the names the producers offered, so a span can be rejected without
+/// a candidate being dropped -- and that a name with no spelling witness is left UNSITED rather than
+/// given a plausible-looking site, which is the precondition `unsited_ambiguous_leaf_is_refused_as_a_walk_defect`
+/// turns into an internal compiler error.
 fn siting_prefers_the_narrowest_span_independent_of_producer_order() {
     let file = "fixture/consumer.dag";
-    let declaration = Rc::new(SourceSpan {
-        file: file.to_string(),
-        start: 120,
-        end: 980,
-    });
-    let token = Rc::new(SourceSpan {
-        file: file.to_string(),
-        start: 640,
-        end: 645,
-    });
-    let other = Rc::new(SourceSpan {
-        file: file.to_string(),
-        start: 40,
-        end: 51,
-    });
+    let source = "module fixture.consumer\n\nfn use_bits(width: UInt8, m: MachineWidth) -> Int { width.bits + m.bits }\n";
+    let indices = Rc::new(im::HashMap::unit(
+        file.to_string(),
+        build_newline_index(file.to_string(), source.to_string()),
+    ));
+
+    let token = fixture_span(source, file, "UInt8", 0);
+    let keyword = fixture_span(source, file, "fn", 0);
+    let whole_declaration = fixture_span(source, file, "fn use_bits", 0);
+    let bystander_token = fixture_span(source, file, "MachineWidth", 0);
+    assert!(
+        (keyword.end - keyword.start) < (token.end - token.start),
+        "the fixture must keep the trap: a shorter span spelling a different word"
+    );
 
     let coarse_first = im::vector![
-        reference_derived_name_occurrence("UInt8".to_string(), declaration.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), whole_declaration.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), token.clone()),
+    ];
+    let trap_first = im::vector![
+        reference_derived_name_occurrence("UInt8".to_string(), keyword.clone()),
         reference_derived_name_occurrence("UInt8".to_string(), token.clone()),
     ];
     let fine_first = im::vector![
         reference_derived_name_occurrence("UInt8".to_string(), token.clone()),
-        reference_derived_name_occurrence("UInt8".to_string(), declaration.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), keyword.clone()),
     ];
 
     for (label, entries) in [
         ("coarse_producer_first", coarse_first),
+        ("keyword_span_first", trap_first),
         ("fine_producer_first", fine_first),
     ] {
-        let index = reference_derived_occurrence_index(Rc::new(entries));
+        let index = reference_derived_occurrence_index(Rc::new(entries), indices.clone());
         let site = index
             .get(&"UInt8".to_string())
             .unwrap_or_else(|| panic!("{label}: the index must site the name it was given"));
         assert_eq!(
             (site.file.as_str(), site.start, site.end),
             (token.file.as_str(), token.start, token.end),
-            "{label}: the site must be the narrowest containing span, whichever producer offered it first; got ({}, {}, {})",
+            "{label}: the site must be the narrowest span that spells the name, whichever producer offered it first; got ({}, {}, {})",
             site.file, site.start, site.end
         );
     }
 
     let with_bystander = im::vector![
-        reference_derived_name_occurrence("UInt8".to_string(), declaration.clone()),
-        reference_derived_name_occurrence("MachineWidth".to_string(), other.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), whole_declaration.clone()),
+        reference_derived_name_occurrence("MachineWidth".to_string(), bystander_token.clone()),
         reference_derived_name_occurrence("UInt8".to_string(), token.clone()),
     ];
-    let index = reference_derived_occurrence_index(Rc::new(with_bystander));
+    let index = reference_derived_occurrence_index(Rc::new(with_bystander), indices.clone());
     let mut keys: Vec<&String> = index.keys().collect();
     keys.sort();
     assert_eq!(
@@ -696,13 +719,24 @@ fn siting_prefers_the_narrowest_span_independent_of_producer_order() {
         vec!["MachineWidth", "UInt8"],
         "the siting rule must not add or drop a candidate name"
     );
-    let bystander = index
+    let kept = index
         .get(&"MachineWidth".to_string())
         .expect("the un-contested name keeps a site");
     assert_eq!(
-        (bystander.start, bystander.end),
-        (other.start, other.end),
-        "a name with one witness keeps that witness's span untouched"
+        (kept.start, kept.end),
+        (bystander_token.start, bystander_token.end),
+        "a name with one spelling witness keeps that witness's span untouched"
+    );
+
+    let unspellable = im::vector![
+        reference_derived_name_occurrence("UInt8".to_string(), whole_declaration.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), keyword.clone()),
+    ];
+    let index = reference_derived_occurrence_index(Rc::new(unspellable), indices);
+    assert!(
+        !index.contains_key(&"UInt8".to_string()),
+        "a name whose only witnesses do not spell it is left unsited, not sited at a plausible span; got {:?}",
+        index.get(&"UInt8".to_string()).map(|s| (s.file.clone(), s.start, s.end))
     );
 }
 

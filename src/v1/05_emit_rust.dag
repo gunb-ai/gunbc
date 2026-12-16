@@ -3140,16 +3140,29 @@ fn reference_derived_span_is_narrower(candidate: SourceSpan, current: SourceSpan
   candidate.file == current.file && (candidate.end - candidate.start) < (current.end - current.start)
 }
 
-fn reference_derived_occurrence_index(entries: List<ReferenceDerivedNameOccurrence>) -> Map<String, SourceSpan> {
+fn reference_derived_span_spells_name(source_indices: Map<String, NewlineIndex>, name: String, span: SourceSpan) -> Bool {
+  if span.end <= span.start { false } else {
+    match map_get(source_indices, span.file) {
+      Present { value: index } => v1.std.core.source_text_at(index: index, span: span) == name
+      Absent => false
+    }
+  }
+}
+
+fn reference_derived_occurrence_index(entries: List<ReferenceDerivedNameOccurrence>, source_indices: Map<String, NewlineIndex>) -> Map<String, SourceSpan> {
   fold(entries, init: empty_map(), f: (acc, e) =>
-    match map_get(acc, e.name) {
-      Present { value: current } =>
-        if reference_derived_span_is_narrower(candidate: e.span, current: current) {
-          map_insert(acc, e.name, e.span)
-        } else {
-          acc
-        }
-      Absent => map_insert(acc, e.name, e.span)
+    if !reference_derived_span_spells_name(source_indices: source_indices, name: e.name, span: e.span) {
+      acc
+    } else {
+      match map_get(acc, e.name) {
+        Present { value: current } =>
+          if reference_derived_span_is_narrower(candidate: e.span, current: current) {
+            map_insert(acc, e.name, e.span)
+          } else {
+            acc
+          }
+        Absent => map_insert(acc, e.name, e.span)
+      }
     }
   )
 }
@@ -4565,7 +4578,7 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
     let token_precise_occurrences = concat(unlisted_type_names, value_occurrences)
     let item_surface_occurrences = concat(item_emit_surface_occurrences, concat(field_surface_occurrences, concat(variant_payload_occurrences, realized_occurrences)))
     let signature_position_occurrences = signature_surface_occurrences(rows: item_type_surface_rows)
-    let occurrence_index = reference_derived_occurrence_index(entries: concat(token_precise_occurrences, concat(item_surface_occurrences, signature_position_occurrences)))
+    let occurrence_index = reference_derived_occurrence_index(entries: concat(token_precise_occurrences, concat(item_surface_occurrences, signature_position_occurrences)), source_indices: source_indices)
     let emitted_source_tokens = rust_identifier_tokens(s: rust_qualified_segments_marked(s: rust_code_outside_string_literals(s: emitted_source)))
     let emitted_source_token_set = emitted_source_tokens
       |> fold(init: empty_map(), f: (acc, t) => map_insert(acc, t, true))
@@ -4638,7 +4651,7 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
     let rebound_rows = match map_get(module_index.by_name, this_module_name) {
       Present { value: tm } => {
         let rebound_occurrences = items |> flat_map(item => signature_leaves_bound_to_another_declaration_occurrences(item: item, env: tm.type_env))
-        let rebound_index = reference_derived_occurrence_index(entries: rebound_occurrences)
+        let rebound_index = reference_derived_occurrence_index(entries: rebound_occurrences, source_indices: source_indices)
         unique_strings(items: rebound_occurrences |> map(e => e.name))
           |> filter(leaf => emit_map_has(m: emitted_source_token_set, key: leaf))
           |> map(leaf => ReferenceDerivedCandidateRow { module_name: this_module_name, name: leaf, disposition: CandidateLeafAmbiguous, occurrence: map_get(rebound_index, leaf) })
@@ -4701,7 +4714,12 @@ fn signature_leaves_bound_to_another_declaration_occurrences(item: Node, env: Ty
       |> flat_map(t => signature_type_reference_nodes(n: t, source_indices: env.source_indices))
       |> filter(n => bare_type_reference_bound_to_another_declaration(n: n, env: env))
       |> filter(n => n.span.file == item.span.file)
-      |> map(n => reference_derived_name_occurrence(name: authored_name_at(source_indices: env.source_indices, node: n), span: n.span))
+      |> flat_map(n =>
+        let spelling = authored_name_at(source_indices: env.source_indices, node: n)
+        match n.ident_span {
+          Present { value: at } => [reference_derived_name_occurrence(name: spelling, span: at)]
+          Absent => [reference_derived_name_occurrence(name: spelling, span: n.span)]
+        })
   }
 }
 
