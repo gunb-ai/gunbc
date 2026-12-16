@@ -287,9 +287,14 @@ impl PreparedEmission<'_> {
             .iter()
             .map(|target| TargetEmission {
                 target_name: render_target_name(target),
-                result: v1_compiler_compile::emit_resolved_for_target(
+                // The output form is the request's STATED one. The two native entries ask for
+                // WorkspaceFinalFiles (realized as a Cargo workspace); every other caller of this
+                // transaction asks for StandaloneAssembly. The form selects only which final bodies
+                // the Rust emitter renders; non-Rust targets ignore it.
+                result: v1_compiler_compile::emit_resolved_for_target_in_output_form(
                     resolved.clone(),
                     target.clone(),
+                    request.output_form.clone(),
                 ),
             })
             .collect();

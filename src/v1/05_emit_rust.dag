@@ -87,7 +87,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
 }
 
 import std.compiler_entry { NativeEffectDenominator, native_compiler_route_denominator, native_ingress_route_denominator, native_claim_route_denominator }
-import v1.compiler.artifact { RenderTarget, Rust, RustModuleRenderSelection, RenderEveryModule, RenderSelectedMirrors }
+import v1.compiler.artifact { RenderTarget, Rust, RustModuleRenderSelection, RenderEveryModule, RenderSelectedMirrors, RustEmitOutputForm, StandaloneAssembly, WorkspaceFinalFiles }
 import extdeps.languages.rust.emit {
   rust_trait_derive_attr_from_traits,
   rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration,
@@ -272,7 +272,7 @@ import v1.compiler.infer_emit_info {
   is_enum_in_summaries, find_variant_parent, is_known_variant,
   variant_belongs_to_enum, variant_summary_key,
   collect_type_node_import_surface_names
-  collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence
+  collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, dedupe_nonempty_strings
 }
 import v1.compiler.resolve { get_exported_names }
 import v1.compiler.infer_resolve {
@@ -1581,14 +1581,6 @@ fn render_rust_leaf_type_by_declaration(n: Node, tn: String, shared_types: v1.co
     render_rust_shared_type_with_optional(n: n, type_name: qualified_last_segment(name: tn), rendered: spelled, shared_types: shared_types, source_indices: source_indices, env: env)
   }
 }
-
-data alias_rhs_qualified_name_routing_note: String = "Construction wall for the dotted-render class. A namespace-QUALIFIED name in a type position (post-PR 6848 resolution) arrives from authored_name_at as the full dotted spelling, e.g. std.algebra.FreeMonoid. Every routing lookup on this path — alias_rhs_rust_qualify_module_filename via lookup_item, rust_seed_host_container_base, alias_base_is_zero_param_decl, is_parametric_opaque_type_base, shared_types — is keyed on the BARE declared name, so a dotted spelling matched nothing, def_mod fell back to the local module, and the else arm rendered the dotted string VERBATIM into Rust. That is not valid Rust: rustc reports 'expected one of !, (, +, ::, ;, <, or where, found .', a PARSE error, which then masks every later error in the module.
-
-Measured blast radius before the fix: the emitted 04_infer closure (50 files) contained exactly ONE such line — 'pub type List<T> = std.algebra.FreeMonoid<T>' in v2_std_collection.rs — and that single line blocked 4 of 5 self-host flip candidates, because std.collection sits in essentially every deep-module closure. The control that proves the fault is qualified-specific is the very next declaration: 'type Set<T> = PointwisePower<T>' (BARE) already routed correctly to Rc<crate::v2_std_algebra::PointwisePower<T>>.
-
-Fix: route on the TERMINAL segment via qualified_last_segment (v1.std.core, the existing authority — a qualified name IS a containment path, and its last segment is the declared name the registry knows). Not a string dot-to-colon rewrite: that would FABRICATE a path from the spelling instead of RESOLVING the declaration, and would silently produce a wrong path whenever the qualifier does not match the defining module. Because qualified_last_segment is the identity on an unqualified name, every bare name renders exactly as before — the seed stays byte-identical by construction, which is why this lands with regen_divergence_count=0 rather than merely hoping for it.
-
-The v2 corpus authors qualified names in type position only rarely today, which is why one line carried this much weight; the point of fixing the renderer rather than editing that one declaration is that the next qualified name must not reintroduce it (DESIGN: do not cement the seed's accidents)."
 
 fn rust_alias_rhs_applied_container_or_base(n: Node, leaf: String, base: String, arg_list: List<String>, source_indices: Map<String, NewlineIndex>) -> String {
   if node_is_keyed_collection(n: n, source_indices: source_indices) {
@@ -3304,10 +3296,10 @@ fn emit_rust_reference_derived_census(typed: ResolvedGraph) -> ReferenceDerivedC
 }
 
 fn emit_rust(typed: ResolvedGraph) -> EmitResult {
-  emit_rust_selected(typed: typed, selection: RenderEveryModule, partition_rows: generated_partition_crate_rows())
+  emit_rust_selected(typed: typed, selection: RenderEveryModule, partition_rows: generated_partition_crate_rows(), output_form: StandaloneAssembly)
 }
 
-fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitResult {
+fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection, partition_rows: List<GeneratedPartitionCrateRow>, output_form: RustEmitOutputForm) -> EmitResult {
   let ctx = build_emit_rust_context(typed: typed)
   let emit_info = ctx.emit_info
   let registry = ctx.registry
@@ -3418,21 +3410,31 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
     dry_run_file |> map(f => f.path),
     cli_dispatch_file |> map(f => f.path)
   )
-  let lib_file = emit_lib_rs_from_paths(
-    all_module_paths: all_mod_paths,
-    has_compiler_tests: has_pipeline,
-    partition_rows: partition_rows
-  )
+  let lib_path = concat(rust_source_root(), "lib", rust_source_ext())
   let emitted_paths = concat(
-    [lib_file.path, main_file.path],
+    [lib_path, main_file.path],
     all_mod_paths,
     shared_codec_impls_file |> map(f => f.path),
     compiler_tests_file |> map(f => f.path),
     test_file_paths
   )
-  let population_manifest = emit_emitted_population_manifest(paths: emitted_paths)
-  let emitted_files = concat([lib_file, main_file], all_mod_files, shared_codec_impls_file, compiler_tests_file, test_files)
-  let files = concat(emitted_files, [population_manifest])
+  let head_files = match output_form {
+    StandaloneAssembly => [
+      emit_lib_rs_from_paths(
+        all_module_paths: all_mod_paths,
+        has_compiler_tests: has_pipeline,
+        partition_rows: partition_rows
+      ),
+      main_file
+    ]
+    WorkspaceFinalFiles => [main_file]
+  }
+  let manifest_files = match output_form {
+    StandaloneAssembly => [emit_emitted_population_manifest(paths: emitted_paths)]
+    WorkspaceFinalFiles => []
+  }
+  let emitted_files = concat(head_files, all_mod_files, shared_codec_impls_file, compiler_tests_file, test_files)
+  let files = concat(emitted_files, manifest_files)
   let module_files_with_tests = concat(all_mod_files, compiler_tests_file)
   let module_basenames = module_files_with_tests |> fold(init: empty_map(), f: (acc, f) => map_insert(acc, rust_emitted_module_basename(path: f.path), true))
   let inline_edges = module_files_with_tests |> flat_map(f => emitted_inline_path_edges(file: f, module_basenames: module_basenames))
@@ -3517,7 +3519,7 @@ fn module_reference_candidate_names(typed_module: TypedModule, ctx: EmitRustCont
   let this_module_name = authored_name_at(source_indices: source_indices, node: typed_module.module)
   let items = typed_module.items
   let value_names = unique_strings(items: items |> flat_map(item => collect_value_ref_names(n: item, source_indices: source_indices, type_summaries: emit_info.type_summaries, variant_to_enum: emit_info.variant_to_enum)))
-  let item_emit_surface_names = items |> flat_map(item => collect_item_emit_surface_names(item: item, source_indices: source_indices, emit_info: emit_info))
+  let item_emit_surface_names = items |> flat_map(item => collect_item_emit_surface_names(item: item, source_indices: source_indices, signature_names: collect_item_type_surface_names(item: item, source_indices: source_indices), emit_info: emit_info))
   let type_surface_names = unique_strings(items: item_emit_surface_names)
   let field_surface_names = collect_items_field_import_surface_names(surface_names: item_emit_surface_names, emit_info: emit_info)
   let variant_payload_structs = expand_variant_payload_struct_imports(names: type_surface_names, type_summaries: emit_info.type_summaries, variant_to_enum: emit_info.variant_to_enum)
@@ -3989,39 +3991,55 @@ fn collect_value_ref_names(n: Node, source_indices: Map<String, NewlineIndex>, t
   concat(self_name, concat(pattern_names, concat(list_fields, opt_fields)))
 }
 
-fn collect_item_type_surface_names(item: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
-  let from_ann = match item.type_annotation {
-    Present { value: t } => collect_type_node_import_surface_names(n: t, source_indices: source_indices)
-    Absent => []
-  }
-  let from_params = item.params |> flat_map(p =>
-    collect_type_node_import_surface_names(n: param_node_type_expr(n: p), source_indices: source_indices)
-  )
-  let from_inferred = match item.inferred {
-    Present { value: Resolved { node: rt } } => collect_type_node_import_surface_names(n: rt, source_indices: source_indices)
-    _ => []
-  }
-  let from_uses = item.uses |> flat_map(u => collect_type_node_import_surface_names(n: resource_use_resource(n: u), source_indices: source_indices))
-  concat(from_ann, concat(from_params, concat(from_inferred, from_uses)))
+type ItemTypeSurface {
+  names: List<String>
+  occurrences: List<TypeSurfaceOccurrence>
 }
 
-fn collect_item_type_surface_occurrences(item: Node, source_indices: Map<String, NewlineIndex>) -> List<TypeSurfaceOccurrence> {
+type ItemTypeSurfaceRow {
+  item: Node
+  names: List<String>
+  occurrences: List<TypeSurfaceOccurrence>
+}
+
+fn collect_item_type_surface(item: Node, source_indices: Map<String, NewlineIndex>) -> ItemTypeSurface {
   let from_ann = match item.type_annotation {
     Present { value: t } => collect_type_node_import_surface_occurrences(n: t, applied_argument: false, source_indices: source_indices)
     Absent => []
   }
-  let from_params = item.params |> flat_map(p =>
+  let param_walks = item.params |> map(p =>
     collect_type_node_import_surface_occurrences(n: param_node_type_expr(n: p), applied_argument: false, source_indices: source_indices)
   )
   let from_inferred = match item.inferred {
     Present { value: Resolved { node: rt } } => collect_type_node_import_surface_occurrences(n: rt, applied_argument: false, source_indices: source_indices)
     _ => []
   }
+  let use_walks = item.uses |> map(u => collect_type_node_import_surface_occurrences(n: resource_use_resource(n: u), applied_argument: false, source_indices: source_indices))
+  let names = concat(
+    dedupe_nonempty_strings(from_ann |> map(o => o.name)),
+    concat(
+      param_walks |> flat_map(w => dedupe_nonempty_strings(w |> map(o => o.name))),
+      concat(
+        dedupe_nonempty_strings(from_inferred |> map(o => o.name)),
+        use_walks |> flat_map(w => dedupe_nonempty_strings(w |> map(o => o.name)))
+      )
+    )
+  )
+  let shared_occurrences = concat(from_ann, concat(param_walks |> flat_map(w => w), concat(from_inferred, use_walks |> flat_map(w => w))))
+  { names: names, occurrences: shared_occurrences }
+}
+
+fn collect_item_type_surface_names(item: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
+  let surface = collect_item_type_surface(item: item, source_indices: source_indices)
+  surface.names
+}
+
+fn collect_item_type_surface_occurrences(item: Node, source_indices: Map<String, NewlineIndex>) -> List<TypeSurfaceOccurrence> {
+  let surface = collect_item_type_surface(item: item, source_indices: source_indices)
   let from_decl_children = if is_type_def_item(item: item) {
     item.children |> flat_map(child => collect_item_type_surface_occurrences(item: child, source_indices: source_indices))
   } else { [] }
-  let from_uses = item.uses |> flat_map(u => collect_type_node_import_surface_occurrences(n: resource_use_resource(n: u), applied_argument: false, source_indices: source_indices))
-  concat(from_ann, concat(from_params, concat(from_inferred, concat(from_uses, from_decl_children))))
+  concat(surface.occurrences, from_decl_children)
 }
 
 fn emit_scrutinee_type_name(scrutinee: Node, source_indices: Map<String, NewlineIndex>) -> String {
@@ -4193,13 +4211,12 @@ fn collect_value_emit_type_surface_names(n: Node, source_indices: Map<String, Ne
   unique_strings(items: concat(self_names, concat(child_names, opt_names)))
 }
 
-fn collect_item_emit_surface_names(item: Node, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> List<String> {
-  let from_signature = collect_item_type_surface_names(item: item, source_indices: source_indices)
+fn collect_item_emit_surface_names(item: Node, source_indices: Map<String, NewlineIndex>, signature_names: List<String>, emit_info: EmitGraphInfo) -> List<String> {
   let from_body = match item.body {
     Present { value: b } => collect_value_emit_type_surface_names(n: b, source_indices: source_indices, emit_info: emit_info)
     Absent => []
   }
-  unique_strings(items: concat(from_signature, from_body))
+  unique_strings(items: concat(signature_names, from_body))
 }
 
 fn provider_proven_exports_symbol(name: String, provider_module: String, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> Bool {
@@ -4483,10 +4500,10 @@ fn canonical_string_set(items: List<String>) -> List<String> {
   sorted_map_keys(presence)
 }
 
-fn reference_derived_use_line_plan(items: List<Node>, unlisted_type_names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, shared_types: v1.compiler.infer_emit_info.SharedTypes, emitted_source: String, applied_type_argument_names: List<String>) -> ReferenceDerivedUseLinePlan {
+fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: List<ItemTypeSurfaceRow>, unlisted_type_names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, shared_types: v1.compiler.infer_emit_info.SharedTypes, emitted_source: String, applied_type_argument_names: List<String>) -> ReferenceDerivedUseLinePlan {
   {
     let value_names = unique_strings(items: items |> flat_map(item => collect_value_ref_names(n: item, source_indices: source_indices, type_summaries: emit_info.type_summaries, variant_to_enum: emit_info.variant_to_enum)))
-    let item_emit_surface_names = items |> flat_map(item => collect_item_emit_surface_names(item: item, source_indices: source_indices, emit_info: emit_info))
+    let item_emit_surface_names = item_type_surface_rows |> flat_map(row => collect_item_emit_surface_names(item: row.item, source_indices: source_indices, signature_names: row.names, emit_info: emit_info))
     let type_surface_names = unique_strings(items: item_emit_surface_names)
     let type_position_set = type_surface_names |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
     let field_surface_names = collect_items_field_import_surface_names(surface_names: item_emit_surface_names, emit_info: emit_info)
@@ -4790,8 +4807,15 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   )
   let module_import_items = module_imports(n: m)
   let this_module_name = authored_name(env: scope.type_env, node: m)
-  let applied_type_argument_names = unique_strings(items: typed_module.items
-    |> flat_map(item => collect_item_type_surface_occurrences(item: item, source_indices: scope.type_env.source_indices))
+  let item_type_surface_rows = typed_module.items |> map(item =>
+    let surface = collect_item_type_surface(item: item, source_indices: scope.type_env.source_indices)
+    ItemTypeSurfaceRow { item: item, names: surface.names, occurrences: surface.occurrences })
+  let applied_type_argument_names = unique_strings(items: item_type_surface_rows
+    |> flat_map(row =>
+      let from_decl_children = if is_type_def_item(item: row.item) {
+        row.item.children |> flat_map(child => collect_item_type_surface_occurrences(item: child, source_indices: scope.type_env.source_indices))
+      } else { [] }
+      concat(row.occurrences, from_decl_children))
     |> filter(occurrence => occurrence.applied_argument)
     |> map(occurrence => occurrence.name))
   let wire_context_items = concat(typed_module.items, contracts_items_for_module(module_name: this_module_name, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index))
@@ -4814,6 +4838,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   )
   let reference_plan = reference_derived_use_line_plan(
       items: typed_module.items,
+      item_type_surface_rows: item_type_surface_rows,
       unlisted_type_names: unlisted_type_names,
       this_module_name: authored_name(env: scope.type_env, node: m),
       registry: registry,
@@ -11160,8 +11185,6 @@ fn rust_btree_set_element_ord_eligible(elem_node: Node, source_indices: Map<Stri
   (name_grain_eligible && elem_node.children |> count == 0)
     || rust_nominal_ord_type_eligible(elem_node: elem_node, source_indices: source_indices, emit_info: emit_info)
 }
-
-data rust_btree_set_ord_name_grain_note: String = "The name-grain arms admit ONLY CHILDLESS nodes: a scalar/opaque-alias name denotes a childless carrier, and a name roster never examines type arguments, so without this gate any shape wearing an eligible name would be Ord-eligible by name alone (Symbol carrying Float must refuse; the enrolled negative control rust_btree_set_ord_eligibility_requires_nominal_carrier_shape is the discriminating RED). Shape-bearing nominal carriers are judged by rust_nominal_ord_type_eligible, which does examine structure."
 
 fn rust_empty_set_element_type_str(set_type: Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match set_type.children |> first {
@@ -17549,6 +17572,7 @@ fn emit_candidate_compile_host_method(params: String) -> String {
     "            source_roots: source_roots.iter().cloned().collect(),\n",
     "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n",
     "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n",
+    "            output_form: workspace_final_files_output_form(),\n",
     "        });\n",
     "        match &run.disposition {\n",
     "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n",
@@ -21029,6 +21053,21 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "        std::process::exit(1);\n",
     "    }\n",
     "    targets\n",
+    "}\n",
+    "\n",
+    "// THE WORKSPACE-FINAL-FILES FORM FOR THE EMITTED CANDIDATE KERNEL'S `compile`. CompileRequest\n",
+    "// carries a stated RustEmitOutputForm (no silent default -- gunbc.design_argument::declared_intent);\n",
+    "// the retained host kernel's `compile` verb realizes its Rust emission as a partitioned Cargo\n",
+    "// workspace through write_output_files -> write_emitted_workspace, which supersedes the standalone\n",
+    "// crate root and population manifest by path (v1.compiler.emitted_workspace emitted_file_placement\n",
+    "// PlacedSuperseded). Rendering those two bodies here and discarding them is the anti-pattern\n",
+    "// gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards; so the request\n",
+    "// states WorkspaceFinalFiles and the emitter renders each final file once, where it is consumed.\n",
+    "// It lives beside parse_render_targets, the sibling that already spells the artifact-module path,\n",
+    "// because the kernel's compile method reaches the artifact module through this helper\n",
+    "// (crate_name/artifact_mod are in scope only here).\n",
+    "fn workspace_final_files_output_form() -> ", crate_name, "::", artifact_mod, "::RustEmitOutputForm {\n",
+    "    ", crate_name, "::", artifact_mod, "::RustEmitOutputForm::WorkspaceFinalFiles\n",
     "}\n",
     "\n",
     "// THE VERDICT IS THE CONSTRUCTION HALF. A pure mapping was not enough: the defect a\n",
