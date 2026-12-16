@@ -16,6 +16,7 @@ import v2.compiler.self_host.native_test_verdict_realization {
   RealizationFile,
   RosterManifestOnDisk,
   RosterManifestRead,
+  RosterManifestUnreadable,
   emitted_file_read,
   module_file_stem,
   module_source_declares_all_tests,
@@ -36,6 +37,19 @@ data broken_test: String = "bool_arms_match_the_host_values_is_broken"
 data door_binary: String = "target/v2-native-cli/v2-native-cli-gen-one"
 data sound_crate_dir: String = "target/native-test-verdict-realization/sound"
 data broken_crate_dir: String = "target/native-test-verdict-realization/broken"
+
+data call_sound_module: String = "v2.test.fixture.native_test_realization_call_probe"
+data call_broken_module: String = "v2.test.fixture.native_test_realization_call_counterpart"
+data call_test: String = "the_call_to_the_helper_answers_true"
+data call_helper: String = "give_back"
+data call_sound_crate_dir: String = "target/native-test-verdict-realization/call-sound"
+data call_broken_crate_dir: String = "target/native-test-verdict-realization/call-broken"
+data foreign_module: String = "v2.test.fixture.native_test_realization_foreign_probe"
+data foreign_test: String = "the_call_to_the_foreign_helper_answers_true"
+data foreign_crate_dir: String = "target/native-test-verdict-realization/foreign"
+data foreign_twin: String = "v2.test.fixture.native_test_realization_foreign_probe_no_call"
+data foreign_twin_test: String = "the_twin_without_the_call_answers_true"
+data foreign_twin_crate_dir: String = "target/native-test-verdict-realization/foreign_twin"
 data source_roots: String = "--source-root dag --source-root src/v2"
 data sound_module_source: String = "src/v2/test/fixture/native_test_realization_literal_probe.dag"
 
@@ -377,5 +391,192 @@ fn file_at(files: List<RealizationFile>, path: String) -> Optional<String> {
   match list_find_first(xs: files, predicate: fn(f) { string_eq(a: f.path as String, b: path) }) {
     Present { value: f } => Present { value: f.content }
     Absent => Absent
+  }
+}
+
+
+fn call_sound_plans() -> List<NativeTestSubjectPlan> {
+  [
+    NativeTestSubjectPlan {
+      module: call_sound_module as NonEmptyStr,
+      test: call_test as NonEmptyStr,
+      reached: [call_helper as NonEmptyStr]
+    }
+  ]
+}
+
+fn call_broken_plans() -> List<NativeTestSubjectPlan> {
+  [
+    NativeTestSubjectPlan {
+      module: call_broken_module as NonEmptyStr,
+      test: call_test as NonEmptyStr,
+      reached: [call_helper as NonEmptyStr]
+    }
+  ]
+}
+
+fn call_sound_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: call_sound_module),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: call_sound_crate_dir,
+      crate_name: "native_test_verdict_call_sound",
+      module: call_sound_module as NonEmptyStr,
+      target_spelling: "rust",
+      plans: call_sound_plans()
+    }
+  )
+}
+
+fn call_broken_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: call_broken_module),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: call_broken_crate_dir,
+      crate_name: "native_test_verdict_call_broken",
+      module: call_broken_module as NonEmptyStr,
+      target_spelling: "rust",
+      plans: call_broken_plans()
+    }
+  )
+}
+
+test fn the_v2_emitted_call_subject_test_passes_under_cargo_test() -> Bool {
+  match call_sound_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized {
+      roster: roster,
+      receipts: receipts,
+      cargo_success: success,
+      members: members,
+      carried_modules: carried,
+      recorded_refusals: recorded,
+      files_written: files
+    } =>
+      success
+        && length(xs: roster.rows) == 1
+        && length(xs: receipts) == 1
+        && members_hold(members: members, module: call_sound_module)
+        && members_hold(members: carried, module: call_sound_module)
+        && a_file_carries(files: files, module: call_sound_module)
+        && for_all(xs: carried, predicate: fn(m) { !(recorded_hold(members: recorded, module: m as String)) })
+        && for_all(xs: receipts, predicate: fn(r) { receipt_reports_pass(receipt: r) })
+  }
+}
+
+test fn the_call_subject_emits_the_helper_the_manifest_binds() -> Bool {
+  match call_sound_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized { roster: roster, files_written: files } =>
+      match roster_manifest_read(crate_dir: call_sound_crate_dir) {
+        RosterManifestUnreadable { cause: _ } => false
+        RosterManifestOnDisk { module: manifest_module, rows: manifest } =>
+          match emitted_file_read(crate_dir: call_sound_crate_dir, module: call_sound_module) {
+            Absent => false
+            Present { value: on_disk } =>
+              string_eq(a: serialize_content_hash(hash: roster.module) as String, b: manifest_module as String)
+                && rows_on_disk_match(manifest: manifest, roster: roster.rows)
+                && exists(
+                     xs: roster.rows,
+                     predicate: fn(r) {
+                       string_eq(a: r.test as String, b: call_test)
+                         && string_eq(a: r.emitted_fn as String, b: call_test)
+                     }
+                   )
+                && string_contains(s: on_disk, pattern: "fn give_back")
+                && match file_at(files: files, path: join(["src/", module_file_stem(module: call_sound_module), "_emitted.rs"], "")) {
+                     Absent => false
+                     Present { value: written } => string_eq(a: on_disk, b: written)
+                   }
+          }
+      }
+  }
+}
+
+test fn the_broken_call_counterpart_fails_under_cargo_test_on_the_same_route() -> Bool {
+  match call_broken_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized { roster: roster, receipts: receipts, cargo_success: success } =>
+      !success
+        && length(xs: roster.rows) == 1
+        && length(xs: receipts) == 1
+        && match receipts {
+             Cons { head: receipt, tail: _ } => !receipt_reports_pass(receipt: receipt) && string_contains(s: receipt_content_text(receipt: receipt), pattern: "failed")
+             Empty => false
+           }
+  }
+}
+
+fn foreign_plans() -> List<NativeTestSubjectPlan> {
+  [
+    NativeTestSubjectPlan {
+      module: foreign_module as NonEmptyStr,
+      test: foreign_test as NonEmptyStr,
+      reached: [call_helper as NonEmptyStr]
+    }
+  ]
+}
+
+fn foreign_twin_plans() -> List<NativeTestSubjectPlan> {
+  [
+    NativeTestSubjectPlan {
+      module: foreign_twin as NonEmptyStr,
+      test: foreign_twin_test as NonEmptyStr,
+      reached: []
+    }
+  ]
+}
+
+fn foreign_twin_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: foreign_twin),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: foreign_twin_crate_dir,
+      crate_name: "native_test_verdict_foreign_twin",
+      module: foreign_twin as NonEmptyStr,
+      target_spelling: "rust",
+      plans: foreign_twin_plans()
+    }
+  )
+}
+
+fn foreign_run() -> NativeTestVerdictRealization {
+  realize_native_test_verdicts(
+    input: NativeTestRealizationInput {
+      door_command: door_command(module: foreign_module),
+      door_binary: door_binary,
+      repository_root: ".",
+      crate_dir: foreign_crate_dir,
+      crate_name: "native_test_verdict_foreign",
+      module: foreign_module as NonEmptyStr,
+      target_spelling: "rust",
+      plans: foreign_plans()
+    }
+  )
+}
+
+test fn the_door_refuses_a_foreign_call_and_writes_no_crate_or_manifest_row() -> Bool {
+  match foreign_twin_run() {
+    NativeTestVerdictRefused { cause: _ } => false
+    NativeTestVerdictsRealized { roster: _, receipts: _, cargo_success: twin_success } =>
+      twin_success
+        && match foreign_run() {
+             NativeTestVerdictsRealized { roster: _ } => false
+             NativeTestVerdictRefused { cause: _ } =>
+               match roster_manifest_read(crate_dir: foreign_crate_dir) {
+                 RosterManifestOnDisk { module: _, rows: _ } => false
+                 RosterManifestUnreadable { cause: _ } =>
+                   match emitted_file_read(crate_dir: foreign_crate_dir, module: foreign_module) {
+                     Absent => true
+                     Present { value: _ } => false
+                   }
+               }
+           }
   }
 }

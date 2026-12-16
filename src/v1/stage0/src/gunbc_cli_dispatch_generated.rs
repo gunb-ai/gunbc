@@ -214,6 +214,13 @@ pub enum Commands {
         /// Claim-route only.
         #[arg(long)]
         eval_step_standing: bool,
+        /// Run here instead of on a remote-build serving host. Without it, //test/claim
+        /// targets run as `gunbc remote test` does, and a remote refusal is the answer:
+        /// there is no local fallback. Also local: --wet, --record, a run under
+        /// GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),
+        /// or GUNBC_TEST_ROUTE=local.
+        #[arg(long)]
+        local: bool,
     },
 }
 
@@ -253,6 +260,7 @@ pub trait CliDispatchHost {
         fixture_store: Option<String>,
         source_roots: Vec<String>,
         eval_step_standing: bool,
+        local: bool,
     ) -> !;
 }
 
@@ -395,6 +403,7 @@ pub fn dispatch<H: CliDispatchHost>(
                 fixture_store,
                 source_roots,
                 eval_step_standing,
+                local,
             },
             _,
         ) => __gunbc_dispatch_executor_0.invoke_bound_target_producer(
@@ -405,6 +414,7 @@ pub fn dispatch<H: CliDispatchHost>(
             fixture_store,
             source_roots,
             eval_step_standing,
+            local,
         ),
     }
 }

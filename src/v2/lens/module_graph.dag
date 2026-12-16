@@ -2279,8 +2279,61 @@ fn keyed_import_find_row(rows: List<List<String>>, path: String) -> Optional<Lis
   }
 }
 
+fn running_program_provider_demand_facts() -> List<List<String>> {
+  running_program_provider_demand_facts()
+}
 
+fn keyed_provider_demand_fact_row(path: String) -> Optional<List<String>> {
+  match running_program_provider_demand_facts() {
+    Empty => Absent
+    Cons { head: row, tail: rest } => keyed_provider_demand_find_row(rows: Cons { head: row, tail: rest }, path: path)
+  }
+}
 
+fn keyed_provider_demand_find_row(rows: List<List<String>>, path: String) -> Optional<List<String>> {
+  match rows {
+    Empty => Absent
+    Cons { head: row, tail: rest } =>
+      match row {
+        Empty => keyed_provider_demand_find_row(rows: rest, path: path)
+        Cons { head: importer, tail: _ } =>
+          if importer == path { Present { value: row } } else { keyed_provider_demand_find_row(rows: rest, path: path) }
+      }
+  }
+}
+
+fn demand_owner_edges_for_importer(fact: ModuleDeclarationFact) -> Outcome<ReferenceDerivedEdgeFold> {
+  match keyed_provider_demand_fact_row(path: fact.path) {
+    Absent =>
+      outcome_rejected(
+        d: Diagnostic {
+          reason: ^provider_demand_rows_unobserved,
+          at: Textual { file: ^provider_demand_rows_unobserved, extent: WholeFile },
+          correction: Unavailable { reason: ExternalContractUnknown }
+        }
+      )
+    Present { value: row } =>
+      outcome_accepted(
+        value: ReferenceDerivedEdgeFold {
+          edges: match row {
+            Cons { head: _, tail: providers } => demand_edges_from_providers(path: fact.path, providers: providers)
+            Empty => []
+          },
+          unreadable_roots: Empty
+        }
+      )
+  }
+}
+
+fn demand_edges_from_providers(path: String, providers: List<String>) -> List<ModuleDependencyEdge> {
+  std.algebra.fold_list_right(
+    xs: providers,
+    empty: [],
+    snoc: fn(acc, provider) {
+      std.algebra.list_snoc_item(xs: acc, item: ModuleDependencyEdge { path: path, target_module: provider, target_declared: true })
+    }
+  )
+}
 
 type KeyedImportClosureState {
   reached: FreeMonoid<String>
