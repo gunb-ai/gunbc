@@ -41,7 +41,10 @@ fn ksp_ingest() -> List<DagSourceReadWitness> {
   [
     ksp_read(text: ksp_optional_source, id: ^ksp_optional, path: "src/v2/test/fixture/ksp/optional.dag", root: DagTree),
     ksp_read(text: ksp_bool_source, id: ^ksp_bool, path: "src/v2/test/fixture/ksp/bool.dag", root: DagTree),
-    ksp_read(text: ksp_control_source, id: ^ksp_control, path: "src/v2/test/fixture/ksp/control.dag", root: DagTree)
+    ksp_read(text: ksp_control_source, id: ^ksp_control, path: "src/v2/test/fixture/ksp/control.dag", root: DagTree),
+    ksp_read(text: ksp_local_map_source, id: ^ksp_local_map, path: "src/v2/test/fixture/ksp/local_map.dag", root: DagTree),
+    ksp_read(text: ksp_foreign_map_home_source, id: ^ksp_foreign_map_home, path: "src/v2/test/fixture/ksp/foreign_map_home.dag", root: DagTree),
+    ksp_read(text: ksp_foreign_map_use_source, id: ^ksp_foreign_map_use, path: "src/v2/test/fixture/ksp/foreign_map_use.dag", root: DagTree)
   ]
 }
 
@@ -94,6 +97,26 @@ test fn ksp_bool_constructors_prepare_accepted() -> Bool {
 }
 
 data ksp_control_source: String = "module v2.test.ksp.control\n\nimport std.types { Int }\n\ntype Box { n: Int }\n\ndata w: Widget = Widget { n: 1 }\n\nfn on_widget(x: Widget) -> Int {\n  match x {\n    Widget { n: k } => k\n  }\n}\n"
+
+data ksp_local_map_source: String = "module v2.test.ksp.local_map\n\nimport std.types { Int }\n\ntype Map { n: Int }\n\ndata m: Map = Map { n: 1 }\n\nfn on_map(x: Map) -> Int {\n  match x {\n    Map { n: k } => k\n  }\n}\n"
+
+data ksp_foreign_map_home_source: String = "module v2.test.ksp.foreign_map_home\n\nimport std.types { Int }\n\ntype Map { n: Int }\n\ndata m: Map = Map { n: 1 }\n"
+
+data ksp_foreign_map_use_source: String = "module v2.test.ksp.foreign_map_use\n\nimport std.types { Int }\n\nimport v2.test.ksp.foreign_map_home { Map }\n\ndata m2: Map = Map { n: 2 }\n"
+
+test fn ksp_local_kernel_spelling_binds_local_declaration() -> Bool {
+  match ksp_verdict(module: "v2.test.ksp.local_map", path: ^ksp_local_map) {
+    Present { value: v } => ksp_accepted(v: v)
+    Absent => false
+  }
+}
+
+test fn ksp_foreign_kernel_spelling_import_refused() -> Bool {
+  match ksp_verdict(module: "v2.test.ksp.foreign_map_use", path: ^ksp_foreign_map_use) {
+    Present { value: v } => ksp_refused(v: v)
+    Absent => false
+  }
+}
 
 test fn ksp_non_kernel_bare_name_still_refused() -> Bool {
   match ksp_verdict(module: "v2.test.ksp.control", path: ^ksp_control) {
