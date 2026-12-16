@@ -23,14 +23,11 @@ import extdeps.filesystem.filesystem_io {
   FilesystemEntryUnobservable,
 }
 import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
-import gunbc.cli_run_workspace_root_scaffold {
-  release_locus_tree_receipt_revision_key, release_locus_tree_receipt_digest_key,
-}
 import gunbc.live_deploy.release_locus {
   release_locus_dir,
   RevisionBoundAtEmission,
-  release_record_source_revision_is_admitted,
-  release_record_artifact_digest_canonical,
+  ReleaseReceiptParse,
+  release_locus_parse_receipt,
 }
 import gunbc.live_deploy.release_pair_delivery {
   PairInvocationSelection,
@@ -743,61 +740,11 @@ type PairReceiptAdmission
   | ReceiptMalformed { cause: NonEmptyStr }
 
 fn release_pair_receipt_admission(body: String) -> PairReceiptAdmission {
-  let rev_lines = filter_lines(body: body, key: release_locus_tree_receipt_revision_key)
-  let dig_lines = filter_lines(body: body, key: release_locus_tree_receipt_digest_key)
-  if length(xs: rev_lines) != 1 {
-    return ReceiptMalformed { cause: concat("the tree receipt carries ", concat(int_to_decimal_string(value: length(xs: rev_lines)), " candidate_revision lines; admission needs exactly one, because a receipt that says two revisions says nothing (fail-closed)")) }
+  match release_locus_parse_receipt(body: body) {
+    ReceiptParseRefused { cause } => ReceiptMalformed { cause: cause }
+    ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } =>
+      ReceiptAdmitted { revision: revision as CommitSha, digest: installed_digest }
   }
-  if length(xs: dig_lines) != 1 {
-    return ReceiptMalformed { cause: concat("the tree receipt carries ", concat(int_to_decimal_string(value: length(xs: dig_lines)), " installed_digest lines; admission needs exactly one, because a receipt that says two digests says nothing (fail-closed)")) }
-  }
-  match release_pair_receipt_value(line: first_of(xs: rev_lines), key: release_locus_tree_receipt_revision_key) {
-    Absent => ReceiptMalformed { cause: "the tree receipt's candidate_revision value is not a 40-digit lower-hex revision" as NonEmptyStr }
-    Present { value: r } =>
-      match release_pair_receipt_value(line: first_of(xs: dig_lines), key: release_locus_tree_receipt_digest_key) {
-        Absent => ReceiptMalformed { cause: "the tree receipt's installed_digest value is not a 64-digit lower-hex SHA-256" as NonEmptyStr }
-        Present { value: d } => ReceiptAdmitted { revision: r as CommitSha, digest: d as NonEmptyStr }
-      }
-  }
-}
-
-fn release_pair_receipt_value(line: Optional<String>, key: String) -> Optional<String> {
-  match line {
-    Absent => Absent
-    Present { value: l } =>
-      let marker = concat(key, "=")
-      if !l.starts_with(prefix: marker) {
-        Absent
-      } else {
-        let value = substring(s: l, start: string_length(s: marker), end: string_length(s: l))
-        if key == release_locus_tree_receipt_revision_key {
-          if release_record_source_revision_is_admitted(revision: value) { Present { value: value } } else { Absent }
-        } else {
-          let canonical = release_record_artifact_digest_canonical(digest: value)
-          if canonical == "" { Absent } else { Present { value: canonical } }
-        }
-      }
-  }
-}
-
-fn filter_lines(body: String, key: String) -> FreeMonoid<String> {
-  filter_lines_go(lines: string_split_on(s: body, delimiter: "\n"), marker: concat(key, "="))
-}
-
-fn filter_lines_go(lines: FreeMonoid<String>, marker: String) -> FreeMonoid<String> {
-  match lines {
-    Empty => Empty
-    Cons { head: h, tail: t } =>
-      if h.starts_with(prefix: marker) {
-        Cons { head: h, tail: filter_lines_go(lines: t, marker: marker) }
-      } else {
-        filter_lines_go(lines: t, marker: marker)
-      }
-  }
-}
-
-fn first_of(xs: FreeMonoid<String>) -> Optional<String> {
-  list_at_optional(xs: xs, index: 0)
 }
 
 

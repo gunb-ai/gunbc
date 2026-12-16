@@ -1,7 +1,8 @@
 module gunbc.live_deploy.release_locus
 
-import std.types { String, List, NonEmptyStr, CommitSha, Bool }
-import std.algebra { length, list_init }
+import std.types { String, List, NonEmptyStr, CommitSha, Bool, FreeMonoid }
+import std.algebra { length, list_init, list_at_optional, Empty }
+import std.host_text { string_split_on }
 import std.content_hash { lower_hex_40, lower_hex_64 }
 import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name, release_locus_tree_receipt_revision_key, release_locus_tree_receipt_digest_key, release_locus_tree_receipt_metadata_key }
 import gunbc.ci.ci_release_bins { gunbc_release_bin_name, approval_device_crypto_serve_release_bin_name }
@@ -158,33 +159,107 @@ fn release_locus_tree_receipt_mint(revision_hex: String, installed_digest: Strin
   }
 }
 
-fn tree_receipt_field(text: String, key: String) -> String {
-  let marker = join([key, "="], "")
-  fold(split(s: text, delimiter: "\n"), init: "", f: (acc, line) =>
-    if acc != "" { acc }
-    else if starts_with(s: line, prefix: marker) {
-      substring(s: line, start: string_length(s: marker), end: string_length(s: line))
-    } else { acc }
-  )
+fn release_locus_receipt_lines(text: String, key: String) -> FreeMonoid<String> {
+  release_locus_receipt_lines_go(lines: string_split_on(s: text, delimiter: "\n"), marker: join([key, "="], ""))
+}
+
+fn release_locus_receipt_lines_go(lines: FreeMonoid<String>, marker: String) -> FreeMonoid<String> {
+  match lines {
+    Empty => Empty
+    Cons { head: h, tail: t } =>
+      if h.starts_with(prefix: marker) {
+        Cons { head: h, tail: release_locus_receipt_lines_go(lines: t, marker: marker) }
+      } else {
+        release_locus_receipt_lines_go(lines: t, marker: marker)
+      }
+  }
+}
+
+fn release_locus_receipt_value(lines: FreeMonoid<String>, key: String) -> Optional<String> {
+  match list_at_optional(xs: lines, index: 0) {
+    Absent => Absent
+    Present { value: l } =>
+      let marker = join([key, "="], "")
+      if !l.starts_with(prefix: marker) {
+        Absent
+      } else {
+        Present { value: substring(s: l, start: string_length(s: marker), end: string_length(s: l)) }
+      }
+  }
+}
+
+type ReleaseReceiptParse
+  = ReceiptParseAdmitted {
+      revision: NonEmptyStr,
+      installed_digest: NonEmptyStr,
+      metadata_digest: Optional<NonEmptyStr>,
+    }
+  | ReceiptParseRefused { cause: NonEmptyStr }
+
+fn release_locus_parse_receipt(body: String) -> ReleaseReceiptParse {
+  let rev_lines = release_locus_receipt_lines(text: body, key: release_locus_tree_receipt_revision_key)
+  let dig_lines = release_locus_receipt_lines(text: body, key: release_locus_tree_receipt_digest_key)
+  let meta_lines = release_locus_receipt_lines(text: body, key: release_locus_tree_receipt_metadata_key)
+  match list_at_optional(xs: rev_lines, index: 1) {
+    Present { value: _ } =>
+      ReceiptParseRefused { cause: "the tree receipt carries more than one candidate_revision line; a receipt that says two revisions says nothing (fail-closed)" as NonEmptyStr }
+    Absent => match list_at_optional(xs: dig_lines, index: 1) {
+      Present { value: _ } =>
+        ReceiptParseRefused { cause: "the tree receipt carries more than one installed_digest line; a receipt that says two digests says nothing (fail-closed)" as NonEmptyStr }
+      Absent => match list_at_optional(xs: meta_lines, index: 1) {
+        Present { value: _ } =>
+          ReceiptParseRefused { cause: "the tree receipt carries more than one metadata_digest line; a receipt that says two metadata digests says nothing (fail-closed)" as NonEmptyStr }
+        Absent => match release_locus_receipt_value(lines: rev_lines, key: release_locus_tree_receipt_revision_key) {
+          Absent => ReceiptParseRefused {
+            cause: "the tree receipt carries no candidate_revision line, so it cannot say which candidate the copy was for" as NonEmptyStr,
+          }
+          Present { value: rev_raw } =>
+            match release_locus_receipt_value(lines: dig_lines, key: release_locus_tree_receipt_digest_key) {
+              Absent => ReceiptParseRefused {
+                cause: "the tree receipt carries no installed_digest line, so the copy recorded nothing about the bytes it installed" as NonEmptyStr,
+              }
+              Present { value: dig_raw } =>
+                match release_record_identity_admission(
+                  revision: rev_raw as NonEmptyStr,
+                  digest: dig_raw as NonEmptyStr
+                ) {
+                  ReleaseRecordIdentityRefused { cause } =>
+                    ReceiptParseRefused { cause: join(["the tree receipt names bytes the record identity law does not admit: ", cause], "") as NonEmptyStr }
+                  ReleaseRecordIdentityAdmitted { source_revision, artifact_digest } =>
+                    match release_locus_receipt_value(lines: meta_lines, key: release_locus_tree_receipt_metadata_key) {
+                      Present { value: meta_raw } =>
+                        match release_record_metadata_digest_canonical(metadata_digest: meta_raw) {
+                          "" => ReceiptParseRefused {
+                            cause: "the tree receipt's metadata_digest is not a 64-digit lower-hex SHA-256, nor a sha256-prefixed one" as NonEmptyStr,
+                          }
+                          canonical_meta => ReceiptParseAdmitted {
+                            revision: source_revision,
+                            installed_digest: artifact_digest,
+                            metadata_digest: Present { value: canonical_meta as NonEmptyStr },
+                          }
+                        }
+                      Absent => ReceiptParseAdmitted {
+                        revision: source_revision,
+                        installed_digest: artifact_digest,
+                        metadata_digest: Absent,
+                      }
+                    }
+                }
+            }
+        }
+      }
+    }
+  }
 }
 
 fn observe_release_tree_receipt(success: Bool, body: String, error: NonEmptyStr) -> ReleaseTreeReceiptRead {
   if !success {
     TreeReceiptUnreadable { detail: error }
   } else {
-    let rev = tree_receipt_field(text: body, key: release_locus_tree_receipt_revision_key)
-    let dig = tree_receipt_field(text: body, key: release_locus_tree_receipt_digest_key)
-    if rev == "" {
-      TreeReceiptMalformed { detail: "the tree receipt carries no candidate_revision line, so it cannot say which candidate the copy was for" as NonEmptyStr }
-    } else if dig == "" {
-      TreeReceiptMalformed { detail: "the tree receipt carries no installed_digest line, so the copy recorded nothing about the bytes it installed" as NonEmptyStr }
-    } else {
-      match release_record_identity_admission(revision: rev, digest: dig) {
-        ReleaseRecordIdentityRefused { cause } =>
-          TreeReceiptMalformed { detail: join(["the tree receipt names bytes the record identity law does not admit: ", cause], "") as NonEmptyStr }
-        ReleaseRecordIdentityAdmitted { source_revision, artifact_digest } =>
-          TreeReceiptObserved { revision: source_revision, installed_digest: artifact_digest }
-      }
+    match release_locus_parse_receipt(body: body) {
+      ReceiptParseRefused { cause } => TreeReceiptMalformed { detail: cause }
+      ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } =>
+        TreeReceiptObserved { revision: revision, installed_digest: installed_digest }
     }
   }
 }
