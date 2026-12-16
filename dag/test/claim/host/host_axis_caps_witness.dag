@@ -19,7 +19,7 @@ import gunbc.host.host_axis_caps {
   derived_runner_slot_cap_members,
   cap_upsert_script,
 }
-import gunbc.host.host_converge { SliceControlCaps, UncappedSliceControl, SessionsSliceControl }
+import gunbc.host.host_converge { SliceControlCaps, UncappedSliceControl, SessionsSliceControl, SwapCeilingZero }
 import std.measure { byte_size, byte_size_count, hardware_thread_count }
 import extdeps.posix.shell_command_language { posix_single_quote }
 import gunbc.membership_reconcile {
@@ -200,13 +200,16 @@ fn slice_caps() -> SliceControlCaps {
 
 test fn the_slice_sequence_removes_its_residue_reloads_then_sets() -> Bool {
   let uncapped = slice_control_converge_argvs_for_unit(u: UncappedSliceControl { caps: slice_caps() })
-  let sessions = slice_control_converge_argvs_for_unit(u: SessionsSliceControl { caps: slice_caps(), cpu_quota: hardware_thread_count(count: 4) })
+  let sessions = slice_control_converge_argvs_for_unit(u: SessionsSliceControl { caps: slice_caps(), cpu_quota: hardware_thread_count(count: 4), swap: SwapCeilingZero })
   count(uncapped) == 7
     && map(filter(uncapped, a => any(a, w => w == "-f")), a => last_word(argv: a)) == map(control_shadow_residue_paths(unit: "gunbc-approval-broker.slice" as NonEmptyStr, properties: memory_properties), p => p as String)
     && all([0, 1, 2, 3], i => match get(xs: uncapped, index: i) { Present { value: a } => any(a, w => w == "-f")  Absent => false })
     && match get(xs: uncapped, index: 4) { Present { value: a } => a == ["systemctl", "daemon-reload"]  Absent => false }
     && all([5, 6], i => match get(xs: uncapped, index: i) { Present { value: a } => any(a, w => w == "set-property")  Absent => false })
-    && count(sessions) == 10
+    && count(sessions) == 13
     && any(sessions, a => last_word(argv: a) == "/run/systemd/system.control/gunbc-approval-broker.slice.d/50-CPUQuota.conf")
+    && any(sessions, a => last_word(argv: a) == "/run/systemd/system.control/gunbc-approval-broker.slice.d/50-MemorySwapMax.conf")
+    && any(sessions, a => a == ["systemctl", "set-property", "gunbc-approval-broker.slice", "MemorySwapMax=0"])
+    && !any(uncapped, a => any(a, w => starts_with(s: w, prefix: "MemorySwapMax")))
     && !any(concat(uncapped, sessions), a => any(a, w => w == "revert"))
 }

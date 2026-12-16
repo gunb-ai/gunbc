@@ -13,6 +13,7 @@ import gunbc.fleet.fleet_posix_accounts {
   FleetAccountOperator,
   FleetAccountCiRunner,
   FleetAccountHostAdministrator,
+  FleetAccountCtrlSession,
   FleetAccountRunnerListener,
   fleet_posix_runner_listener_login,
   fleet_posix_ci_runner_user,
@@ -56,6 +57,10 @@ fn has_key(keys: List<SshPublicKey>, k: SshPublicKey) -> Bool {
 test fn host_administrator_carries_exactly_its_granted_principals() -> Bool {
   let expected = [operator_macbook_ssh_key, node_orch_ssh_key, fleet_automation_ssh_key]
   same_key_set(a: authorized_keys_for_account(account: FleetAccountHostAdministrator), b: expected)
+}
+
+test fn ctrl_session_carries_exactly_the_node_orch_key() -> Bool {
+  same_key_set(a: authorized_keys_for_account(account: FleetAccountCtrlSession), b: [node_orch_ssh_key])
 }
 
 test fn operator_account_carries_exactly_the_operator_key() -> Bool {

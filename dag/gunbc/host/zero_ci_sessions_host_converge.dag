@@ -1,0 +1,861 @@
+module gunbc.host.zero_ci_sessions_host_converge
+
+import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.optional { Present, Absent }
+import std.algebra { FreeSemigroup, non_empty_singleton, non_empty_to_list, trim }
+import std.measure { ByteSize, byte_size_count, HardwareThreadCount, hardware_thread_count_value }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import std.content_hash { sha256_hex_of_text }
+import product.host_identity { HostIdentity }
+import extdeps.access.posix { PosixUser, LoginShellObserved, LoginShellUnobserved }
+import extdeps.exec.command { ArgvCommand, argv_command, argv_words }
+import extdeps.sudo.elevation { sudo_elevate_command }
+import extdeps.posix.getent { getent_passwd_command, getent_group_command, getent_key_not_found_exit }
+import extdeps.linux.etc_passwd { etc_passwd_entry }
+import extdeps.linux.etc_group { etc_group_entry }
+import extdeps.shadow.account_creation { groupadd_with_gid_argv, useradd_declared_account_argv, usermod_append_group_argv }
+import extdeps.tools.gnu_coreutils { coreutils_install_directory_owned_argv, coreutils_install_file_owned_argv }
+import extdeps.tools.id { id_group_names_command }
+import extdeps.crypto.hash { sha256sum_file_command, sha256sum_line_digest }
+import extdeps.ssh.keys { SshPublicKey, ssh_public_key_line }
+import extdeps.package_managers.dpkg {
+  DpkgPackageInstalled, DpkgPackageNotInstalled, DpkgPackageUnknown, DpkgQueryUndecidable,
+  dpkg_print_architecture_command, dpkg_query_status_command, dpkg_query_status_verdict_of,
+}
+import extdeps.os_release { lsb_release_codename_command }
+import extdeps.container.docker_ce { DockerCeAptRepo, docker_ce_apt_repo_noble_arm64, docker_ce_packages, docker_ce_third_party_apt_repo }
+import extdeps.docker.cli { docker_info_command, docker_info_server_from_stdout, DockerInfoServerAnswered, DockerInfoServerUnanswered, docker_info_systemd_cgroup_driver }
+import extdeps.systemd {
+  SystemdUnitProperty, MemoryMax, MemoryHigh, MemorySwapMax, CPUQuotaPerSecUSec, systemd_unit_property_wire,
+  parse_systemd_memory_limit_show, MemoryLimitUnbounded, MemoryLimitBytes, MemoryLimitAbsent,
+  parse_systemd_cpu_quota_per_sec_show, CpuQuotaUnbounded, CpuQuotaPerSec, CpuQuotaAbsent, CpuQuotaUndecodable,
+  systemd_cpu_quota_per_sec_of_threads, systemd_cpu_quota_per_sec_magnitude_identity,
+}
+import extdeps.systemd.systemctl { systemctl_show_properties_command, systemctl_show_property_value, systemctl_absolute_program, systemctl_is_active_verb }
+import extdeps.systemd.unit_file { systemd_directive_value_wire, DirectiveCpuTime }
+import gunbc.host.host_axis_caps { sessions_slice_swap_ceiling }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.host.host_converge {
+  SliceControlCaps, SliceControlUnit, SessionsSliceControl, UncappedSliceControl,
+  SessionsSliceSwapCeiling, SwapCeilingZero, SwapLeftAtHostDefault,
+  SliceControlPlan, SliceControlPlanNotOwed, SliceControlPlanDerived, SliceControlPlanRefused,
+  slice_control_plan_for,
+}
+import gunbc.host.host_effect { HostEffectTransport, FleetSsh }
+import gunbc.host.host_effect_realize {
+  RunArgvTransportOutcome, RunArgvTransportObserved, RunArgvTransportRefused,
+  run_argv_over_host_effect_transport, run_argv_stdin_over_host_effect_transport, run_argv_posix_quoted_over_host_effect_transport,
+  DarkLeg, DarkLegArgv, DarkLegStdin, DarkLegExpectEmpty, DarkState, DarkOk, DarkFailed,
+  dark_slice_control_legs, dark_failed_of_outcome, dark_expect_empty_state, dark_install_step_name,
+}
+import gunbc.runner.runner_host_deploy {
+  RunnerHostDeployResolution, RunnerHostDeployFound, RunnerHostDeployZeroWidth, RunnerHostDeployUnmodeled, RunnerHostDeployRefused,
+  RunnerHostSpec, runner_host_deploy_for,
+}
+import gunbc.fleet.fleet_posix_accounts {
+  FleetPosixGroup, FleetAccountCtrlSession, FleetPosixNumericIdClaim,
+  fleet_posix_ctrl_session_user, fleet_posix_ctrl_session_home, fleet_posix_ctrl_session_supplementary_groups,
+  fleet_posix_declared_uid_claims, fleet_posix_declared_gid_claims, fleet_posix_numeric_id_collisions,
+}
+import gunbc.fleet.fleet_ssh_access { authorized_keys_for_account, node_orch_key_holder }
+import gunbc.fleet.fleet_known_hosts_anchor {
+  SshTarget, FleetSshExecutionContext, FleetLegKind, ProbeLeg, ActuationLeg, ProvisioningLeg,
+  SshTargetResolved, SshTargetRefused, anchored_ssh_target, ssh_target_refusal_text,
+}
+import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
+import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
+import gunbc.fleet.apt_third_party_repo_converge { apt_third_party_repo_install, read_one_host_word }
+import gunbc.fleet.host_credential_custody_converge { CustodyHost }
+import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_subject_host_env_name }
+import gunbc.clock_read { clock_now_probed_at, probed_at_word }
+import gunbc.managed_directory { declared_directory_mode, DirectoryOwnerOnly }
+
+type ZeroCiSessionsHostRefusal
+  = HostCarriesRunnerWidth { host: HostIdentity, slots: Int }
+  | HostHasNoRunnerDeployRow { host: HostIdentity }
+  | HostRunnerDeployRefused { host: HostIdentity, cause: String }
+  | SessionsSliceNotOwed { host: HostIdentity }
+  | SessionsSliceUnderivable { host: HostIdentity, cause: String }
+  | SessionsSliceAbsentFromPlan { host: HostIdentity }
+  | SessionsSliceAmbiguousInPlan { host: HostIdentity, units: Int }
+  | CtrlSessionNumericIdCollision { kind: String, holder: NonEmptyStr, id: Int }
+  | CtrlSessionShellUndeclared
+  | CtrlSessionHasNoAuthorizedKey
+
+type ZeroCiSessionsSliceDesired {
+  caps: SliceControlCaps
+  cpu_quota: HardwareThreadCount
+  swap: SessionsSliceSwapCeiling
+}
+
+type CtrlSessionAccountDesired {
+  user: PosixUser
+  shell: NonEmptyStr
+  home: NonEmptyStr
+  groups: List<FleetPosixGroup>
+  authorized_keys: List<SshPublicKey>
+}
+
+type ZeroCiSessionsHostPlan {
+  host: HostIdentity
+  spec: RunnerHostSpec
+  sessions: ZeroCiSessionsSliceDesired
+  account: CtrlSessionAccountDesired
+  docker: DockerCeAptRepo
+}
+
+type ZeroCiSessionsHostPlanning
+  = ZeroCiSessionsHostPlanned { plan: ZeroCiSessionsHostPlan }
+  | ZeroCiSessionsHostRefused { refusal: ZeroCiSessionsHostRefusal }
+
+fn zero_ci_sessions_host_refusal_text(r: ZeroCiSessionsHostRefusal) -> String {
+  match r {
+    HostCarriesRunnerWidth { host: h, slots: n } =>
+      join(["zero_ci_sessions_host_converge: ", h as String, " derives ", to_string(n), " CI runner slots, so its sessions.slice is owned by the fleet converge (gunbc.host.host_converge converge_hosts_of_plan); this route admits only zero-width hosts, never a second writer"], "")
+    HostHasNoRunnerDeployRow { host: h } =>
+      join(["zero_ci_sessions_host_converge: ", h as String, " has no runner deploy row (gunbc.runner.runner_host_deploy runner_host_deploy_for), so it is not a fleet host whose CI width is known to be zero"], "")
+    HostRunnerDeployRefused { host: h, cause: c } =>
+      join(["zero_ci_sessions_host_converge: ", h as String, " is refused as a runner host, so its width is not known to be zero: ", c], "")
+    SessionsSliceNotOwed { host: h } =>
+      join(["zero_ci_sessions_host_converge: ", h as String, " owes no sessions.slice control (slice_control_plan_for answers SliceControlPlanNotOwed), so there is nothing for this route to own"], "")
+    SessionsSliceUnderivable { host: h, cause: c } =>
+      join(["zero_ci_sessions_host_converge: ", h as String, " sessions.slice control is underivable: ", c], "")
+    SessionsSliceAbsentFromPlan { host: h } =>
+      join(["zero_ci_sessions_host_converge: ", h as String, " has a derived slice-control plan with no sessions.slice unit"], "")
+    SessionsSliceAmbiguousInPlan { host: h, units: n } =>
+      join(["zero_ci_sessions_host_converge: ", h as String, " has ", to_string(n), " sessions.slice units in its slice-control plan, so no single derived value exists"], "")
+    CtrlSessionNumericIdCollision { kind: k, holder: n, id: i } =>
+      join(["zero_ci_sessions_host_converge: the ctrl-session ", k, " ", to_string(i), " is already declared for ", n as String, " (gunbc.fleet.fleet_posix_accounts), so the account would alias another principal"], "")
+    CtrlSessionShellUndeclared =>
+      "zero_ci_sessions_host_converge: the ctrl-session account declares no login shell, so useradd has no shell to write"
+    CtrlSessionHasNoAuthorizedKey =>
+      "zero_ci_sessions_host_converge: no fleet principal is granted the ctrl-session account (gunbc.fleet.fleet_ssh_access fleet_principal_account_grants), so the account would admit no login"
+  }
+}
+
+fn zero_ci_sessions_slice_of(host: HostIdentity, plan: SliceControlPlan) -> ZeroCiSessionsSliceSelection {
+  match plan {
+    SliceControlPlanNotOwed => ZeroCiSessionsSliceRefused { refusal: SessionsSliceNotOwed { host: host } }
+    SliceControlPlanRefused { cause: c } => ZeroCiSessionsSliceRefused { refusal: SessionsSliceUnderivable { host: host, cause: c } }
+    SliceControlPlanDerived { units: us } => {
+      let sessions = flat_map(non_empty_to_list(xs: us), u => match u {
+        SessionsSliceControl { caps: c, cpu_quota: t, swap: w } => [ZeroCiSessionsSliceDesired { caps: c, cpu_quota: t, swap: w }]
+        UncappedSliceControl { caps: _ } => [] as List<ZeroCiSessionsSliceDesired>
+      })
+      if count(sessions) == 0 {
+        ZeroCiSessionsSliceRefused { refusal: SessionsSliceAbsentFromPlan { host: host } }
+      } else if count(sessions) > 1 {
+        ZeroCiSessionsSliceRefused { refusal: SessionsSliceAmbiguousInPlan { host: host, units: count(sessions) } }
+      } else {
+        match first(sessions) {
+          Present { value: s } => ZeroCiSessionsSliceSelected { sessions: s }
+          Absent => ZeroCiSessionsSliceRefused { refusal: SessionsSliceAbsentFromPlan { host: host } }
+        }
+      }
+    }
+  }
+}
+
+type ZeroCiSessionsSliceSelection
+  = ZeroCiSessionsSliceSelected { sessions: ZeroCiSessionsSliceDesired }
+  | ZeroCiSessionsSliceRefused { refusal: ZeroCiSessionsHostRefusal }
+
+type CtrlSessionAccountAdmission
+  = CtrlSessionAccountAdmitted { account: CtrlSessionAccountDesired }
+  | CtrlSessionAccountRefused { refusal: ZeroCiSessionsHostRefusal }
+
+fn ctrl_session_account_of(
+  user: PosixUser,
+  home: NonEmptyStr,
+  groups: List<FleetPosixGroup>,
+  authorized_keys: List<SshPublicKey>,
+  uid_claims: List<FleetPosixNumericIdClaim>,
+  gid_claims: List<FleetPosixNumericIdClaim>,
+) -> CtrlSessionAccountAdmission {
+  match first(fleet_posix_numeric_id_collisions(claims: uid_claims, name: user.name, id: user.uid)) {
+    Present { value: c } => CtrlSessionAccountRefused { refusal: CtrlSessionNumericIdCollision { kind: "uid", holder: c.name, id: c.id } }
+    Absent =>
+      match first(fleet_posix_numeric_id_collisions(claims: gid_claims, name: user.name, id: user.gid)) {
+        Present { value: c } => CtrlSessionAccountRefused { refusal: CtrlSessionNumericIdCollision { kind: "gid", holder: c.name, id: c.id } }
+        Absent =>
+          match user.shell {
+            LoginShellUnobserved => CtrlSessionAccountRefused { refusal: CtrlSessionShellUndeclared }
+            LoginShellObserved { path: p } =>
+              if count(authorized_keys) == 0 {
+                CtrlSessionAccountRefused { refusal: CtrlSessionHasNoAuthorizedKey }
+              } else {
+                CtrlSessionAccountAdmitted {
+                  account: CtrlSessionAccountDesired { user: user, shell: p as NonEmptyStr, home: home, groups: groups, authorized_keys: authorized_keys },
+                }
+              }
+          }
+      }
+  }
+}
+
+fn ctrl_session_account_admission() -> CtrlSessionAccountAdmission {
+  ctrl_session_account_of(
+    user: fleet_posix_ctrl_session_user,
+    home: fleet_posix_ctrl_session_home(),
+    groups: fleet_posix_ctrl_session_supplementary_groups,
+    authorized_keys: authorized_keys_for_account(account: FleetAccountCtrlSession),
+    uid_claims: fleet_posix_declared_uid_claims(),
+    gid_claims: fleet_posix_declared_gid_claims(),
+  )
+}
+
+fn zero_ci_sessions_host_plan_of(
+  host: HostIdentity,
+  deploy: RunnerHostDeployResolution,
+  slice: SliceControlPlan,
+  account: CtrlSessionAccountAdmission,
+) -> ZeroCiSessionsHostPlanning {
+  match deploy {
+    RunnerHostDeployFound { deploy: d } => ZeroCiSessionsHostRefused { refusal: HostCarriesRunnerWidth { host: host, slots: d.runner_count } }
+    RunnerHostDeployUnmodeled { host: h } => ZeroCiSessionsHostRefused { refusal: HostHasNoRunnerDeployRow { host: h } }
+    RunnerHostDeployRefused { host: h, cause: c } => ZeroCiSessionsHostRefused { refusal: HostRunnerDeployRefused { host: h, cause: c } }
+    RunnerHostDeployZeroWidth { spec: sp } =>
+      match zero_ci_sessions_slice_of(host: host, plan: slice) {
+        ZeroCiSessionsSliceRefused { refusal: r } => ZeroCiSessionsHostRefused { refusal: r }
+        ZeroCiSessionsSliceSelected { sessions: s } =>
+          match account {
+            CtrlSessionAccountRefused { refusal: r } => ZeroCiSessionsHostRefused { refusal: r }
+            CtrlSessionAccountAdmitted { account: a } =>
+              ZeroCiSessionsHostPlanned {
+                plan: ZeroCiSessionsHostPlan { host: host, spec: sp, sessions: s, account: a, docker: docker_ce_apt_repo_noble_arm64 },
+              }
+          }
+      }
+  }
+}
+
+fn zero_ci_sessions_host_plan(host: HostIdentity) -> ZeroCiSessionsHostPlanning {
+  match runner_host_deploy_for(host: host) {
+    RunnerHostDeployFound { deploy: d } => ZeroCiSessionsHostRefused { refusal: HostCarriesRunnerWidth { host: host, slots: d.runner_count } }
+    RunnerHostDeployUnmodeled { host: h } => ZeroCiSessionsHostRefused { refusal: HostHasNoRunnerDeployRow { host: h } }
+    RunnerHostDeployRefused { host: h, cause: c } => ZeroCiSessionsHostRefused { refusal: HostRunnerDeployRefused { host: h, cause: c } }
+    RunnerHostDeployZeroWidth { spec: sp } =>
+      zero_ci_sessions_host_plan_of(
+        host: host,
+        deploy: RunnerHostDeployZeroWidth { spec: sp },
+        slice: slice_control_plan_for(host: host),
+        account: ctrl_session_account_admission(),
+      )
+  }
+}
+
+fn zero_ci_sessions_slice_unit(s: ZeroCiSessionsSliceDesired) -> SliceControlUnit {
+  SessionsSliceControl { caps: s.caps, cpu_quota: s.cpu_quota, swap: s.swap }
+}
+
+fn zero_ci_sessions_cpu_quota_wire(s: ZeroCiSessionsSliceDesired) -> String {
+  systemd_directive_value_wire(value: DirectiveCpuTime { threads: s.cpu_quota })
+}
+
+fn zero_ci_sessions_plan_line(s: ZeroCiSessionsSliceDesired) -> String {
+  join([
+    "plan ", s.caps.unit as String,
+    " MemoryMax=", to_string(byte_size_count(b: s.caps.memory_max)),
+    " MemoryHigh=", to_string(byte_size_count(b: s.caps.memory_high)),
+    " MemorySwapMax=", zero_ci_sessions_swap_plan_word(swap: s.swap),
+    " CPUQuota=", zero_ci_sessions_cpu_quota_wire(s: s),
+  ], "")
+}
+
+type SessionsSliceReadback
+  = SessionsSliceReadAtDerived
+  | SessionsSlicePropertyAbsent { property: String }
+  | SessionsSlicePropertyMismatch { property: String, expected: String, observed: String }
+
+fn sessions_slice_readback_properties() -> List<SystemdUnitProperty> {
+  [MemoryMax, MemoryHigh, MemorySwapMax, CPUQuotaPerSecUSec]
+}
+
+fn sessions_slice_memory_readback(show: String, property: SystemdUnitProperty, expected: ByteSize) -> SessionsSliceReadback {
+  let key = systemd_unit_property_wire(property: property) as String
+  let want = to_string(byte_size_count(b: expected))
+  match systemctl_show_property_value(text: show, key: key) {
+    Absent => SessionsSlicePropertyAbsent { property: key }
+    Present { value: raw } =>
+      match parse_systemd_memory_limit_show(raw: trim(s: raw)) {
+        MemoryLimitAbsent => SessionsSlicePropertyAbsent { property: key }
+        MemoryLimitUnbounded => SessionsSlicePropertyMismatch { property: key, expected: want, observed: trim(s: raw) }
+        MemoryLimitBytes { bytes: b } =>
+          if byte_size_count(b: b) == byte_size_count(b: expected) {
+            SessionsSliceReadAtDerived
+          } else {
+            SessionsSlicePropertyMismatch { property: key, expected: want, observed: to_string(byte_size_count(b: b)) }
+          }
+      }
+  }
+}
+
+fn zero_ci_sessions_swap_plan_word(swap: SessionsSliceSwapCeiling) -> String {
+  match swap {
+    SwapCeilingZero => systemd_directive_value_wire(value: sessions_slice_swap_ceiling.value)
+    SwapLeftAtHostDefault { exception: e } => join(["(left at the host default under ", e.ruling.decl_name as String, ")"], "")
+  }
+}
+
+fn sessions_slice_swap_readback_for(show: String, swap: SessionsSliceSwapCeiling) -> SessionsSliceReadback {
+  match swap {
+    SwapCeilingZero => sessions_slice_swap_readback(show: show)
+    SwapLeftAtHostDefault { exception: _ } => SessionsSliceReadAtDerived
+  }
+}
+
+fn sessions_slice_swap_readback(show: String) -> SessionsSliceReadback {
+  let key = systemd_unit_property_wire(property: sessions_slice_swap_ceiling.property) as String
+  let want = systemd_directive_value_wire(value: sessions_slice_swap_ceiling.value)
+  match systemctl_show_property_value(text: show, key: key) {
+    Absent => SessionsSlicePropertyAbsent { property: key }
+    Present { value: raw } =>
+      match parse_systemd_memory_limit_show(raw: trim(s: raw)) {
+        MemoryLimitAbsent => SessionsSlicePropertyAbsent { property: key }
+        MemoryLimitUnbounded => SessionsSlicePropertyMismatch { property: key, expected: want, observed: trim(s: raw) }
+        MemoryLimitBytes { bytes: b } =>
+          if to_string(byte_size_count(b: b)) == want {
+            SessionsSliceReadAtDerived
+          } else {
+            SessionsSlicePropertyMismatch { property: key, expected: want, observed: to_string(byte_size_count(b: b)) }
+          }
+      }
+  }
+}
+
+fn sessions_slice_cpu_readback(show: String, threads: HardwareThreadCount) -> SessionsSliceReadback {
+  let key = systemd_unit_property_wire(property: CPUQuotaPerSecUSec) as String
+  let want = systemd_cpu_quota_per_sec_magnitude_identity(usec: systemd_cpu_quota_per_sec_of_threads(threads: threads))
+  match systemctl_show_property_value(text: show, key: key) {
+    Absent => SessionsSlicePropertyAbsent { property: key }
+    Present { value: raw } =>
+      match parse_systemd_cpu_quota_per_sec_show(raw: trim(s: raw)) {
+        CpuQuotaAbsent => SessionsSlicePropertyAbsent { property: key }
+        CpuQuotaUnbounded => SessionsSlicePropertyMismatch { property: key, expected: want, observed: trim(s: raw) }
+        CpuQuotaUndecodable { raw: r } => SessionsSlicePropertyMismatch { property: key, expected: want, observed: r }
+        CpuQuotaPerSec { usec: u } =>
+          if systemd_cpu_quota_per_sec_magnitude_identity(usec: u) == want {
+            SessionsSliceReadAtDerived
+          } else {
+            SessionsSlicePropertyMismatch { property: key, expected: want, observed: systemd_cpu_quota_per_sec_magnitude_identity(usec: u) }
+          }
+      }
+  }
+}
+
+fn sessions_slice_readback_first_failure(readings: List<SessionsSliceReadback>) -> SessionsSliceReadback {
+  fold(readings, init: SessionsSliceReadAtDerived, f: (acc, r) => match acc {
+    SessionsSliceReadAtDerived => r
+    SessionsSlicePropertyAbsent { property: _ } => acc
+    SessionsSlicePropertyMismatch { property: _, expected: _, observed: _ } => acc
+  })
+}
+
+fn sessions_slice_readback_of(s: ZeroCiSessionsSliceDesired, show: String) -> SessionsSliceReadback {
+  sessions_slice_readback_first_failure(readings: [
+    sessions_slice_memory_readback(show: show, property: MemoryMax, expected: s.caps.memory_max),
+    sessions_slice_memory_readback(show: show, property: MemoryHigh, expected: s.caps.memory_high),
+    sessions_slice_swap_readback_for(show: show, swap: s.swap),
+    sessions_slice_cpu_readback(show: show, threads: s.cpu_quota),
+  ])
+}
+
+fn sessions_slice_readback_text(r: SessionsSliceReadback) -> String {
+  match r {
+    SessionsSliceReadAtDerived => "every property reads back at its derived value"
+    SessionsSlicePropertyAbsent { property: p } => join(["systemctl show printed no usable ", p, " line, so the slice's control is absent"], "")
+    SessionsSlicePropertyMismatch { property: p, expected: e, observed: o } => join([p, " reads ", o, ", derived ", e], "")
+  }
+}
+
+fn sessions_slice_show_command(s: ZeroCiSessionsSliceDesired) -> ArgvCommand {
+  systemctl_show_properties_command(unit: s.caps.unit, properties: sessions_slice_readback_properties())
+}
+
+type ZeroCiLeg
+  = LegCtrlSessionGroup
+  | LegCtrlSessionUser
+  | LegCtrlSessionSshDirectory
+  | LegCtrlSessionAuthorizedKeys
+  | LegDockerHostFacts
+  | LegDockerInstall
+  | LegDockerGroupMembership
+  | LegSessionsSlice
+  | LegReadbackAccount
+  | LegReadbackDocker
+  | LegReadbackSessionsSlice
+
+fn zero_ci_leg_name(l: ZeroCiLeg) -> String {
+  match l {
+    LegCtrlSessionGroup => "ctrl-session-group"
+    LegCtrlSessionUser => "ctrl-session-user"
+    LegCtrlSessionSshDirectory => "ctrl-session-ssh-directory"
+    LegCtrlSessionAuthorizedKeys => "ctrl-session-authorized-keys"
+    LegDockerHostFacts => "docker-host-facts"
+    LegDockerInstall => "docker-install"
+    LegDockerGroupMembership => "docker-group-membership"
+    LegSessionsSlice => "sessions-slice"
+    LegReadbackAccount => "readback-account"
+    LegReadbackDocker => "readback-docker"
+    LegReadbackSessionsSlice => "readback-sessions-slice"
+  }
+}
+
+type ZeroCiLegOutcome
+  = ZeroCiLegHeld { leg: ZeroCiLeg, detail: String }
+  | ZeroCiLegRefused { leg: ZeroCiLeg, cause: String }
+
+fn zero_ci_leg_refused(o: ZeroCiLegOutcome) -> Bool {
+  match o {
+    ZeroCiLegHeld { leg: _, detail: _ } => false
+    ZeroCiLegRefused { leg: _, cause: _ } => true
+  }
+}
+
+fn zero_ci_legs_refused(os: List<ZeroCiLegOutcome>) -> Bool {
+  any(os, o => zero_ci_leg_refused(o: o))
+}
+
+fn zero_ci_leg_line(o: ZeroCiLegOutcome) -> String {
+  match o {
+    ZeroCiLegHeld { leg: l, detail: d } => join(["leg=", zero_ci_leg_name(l: l), " held ", d], "")
+    ZeroCiLegRefused { leg: l, cause: c } => join(["leg=", zero_ci_leg_name(l: l), " REFUSED ", c], "")
+  }
+}
+
+type ZeroCiReach {
+  subject: CustodyHost
+  context: FleetSshExecutionContext
+}
+
+fn zero_ci_transport(reach: ZeroCiReach, kind: FleetLegKind) -> HostEffectTransport {
+  FleetSsh { kind: kind, target: reach.subject.target, context: reach.context }
+}
+
+fn zero_ci_observed_cause(what: String, outcome: RunArgvTransportOutcome) -> String {
+  match outcome {
+    RunArgvTransportRefused { reason: r } => join([what, ": the transport refused before the leg ran: ", r], "")
+    RunArgvTransportObserved { observed: o } => join([what, " exited ", to_string(o.exit_code), ": ", trim(s: o.stderr)], "")
+  }
+}
+
+fn zero_ci_ran(leg: ZeroCiLeg, what: String, outcome: RunArgvTransportOutcome, held: String) -> ZeroCiLegOutcome {
+  match outcome {
+    RunArgvTransportRefused { reason: _ } => ZeroCiLegRefused { leg: leg, cause: zero_ci_observed_cause(what: what, outcome: outcome) }
+    RunArgvTransportObserved { observed: o } =>
+      if o.exit_code == 0 { ZeroCiLegHeld { leg: leg, detail: held } }
+      else { ZeroCiLegRefused { leg: leg, cause: zero_ci_observed_cause(what: what, outcome: outcome) } }
+  }
+}
+
+fn ctrl_session_passwd_line_holds(line: String, a: CtrlSessionAccountDesired) -> Bool {
+  match etc_passwd_entry(line: trim(s: line)) {
+    Absent => false
+    Present { value: e } =>
+      (e.name as String) == (a.user.name as String) && e.uid == a.user.uid && e.gid == a.user.gid
+        && e.dir == (a.home as String) && e.shell == (a.shell as String)
+  }
+}
+
+fn ctrl_session_group_leg(a: CtrlSessionAccountDesired, reach: ZeroCiReach) -> ZeroCiLegOutcome {
+  let read = run_argv_over_host_effect_transport(command: getent_group_command(key: a.user.name), transport: zero_ci_transport(reach: reach, kind: ProbeLeg))
+  match read {
+    RunArgvTransportRefused { reason: _ } => ZeroCiLegRefused { leg: LegCtrlSessionGroup, cause: zero_ci_observed_cause(what: "getent group", outcome: read) }
+    RunArgvTransportObserved { observed: o } =>
+      if o.exit_code == 0 {
+        match etc_group_entry(line: trim(s: o.stdout)) {
+          Present { value: g } =>
+            if g.gid == a.user.gid { ZeroCiLegHeld { leg: LegCtrlSessionGroup, detail: "present at its gid" } }
+            else { ZeroCiLegRefused { leg: LegCtrlSessionGroup, cause: join(["present at gid ", to_string(g.gid), ", never renumbered"], "") } }
+          Absent => ZeroCiLegRefused { leg: LegCtrlSessionGroup, cause: join(["getent group printed an unparseable line: ", trim(s: o.stdout)], "") }
+        }
+      } else if o.exit_code == getent_key_not_found_exit {
+        zero_ci_ran(
+          leg: LegCtrlSessionGroup, what: "groupadd",
+          outcome: run_argv_over_host_effect_transport(
+            command: sudo_elevate_command(command: groupadd_with_gid_argv(name: a.user.name, gid: a.user.gid)),
+            transport: zero_ci_transport(reach: reach, kind: ActuationLeg),
+          ),
+          held: "created",
+        )
+      } else {
+        ZeroCiLegRefused { leg: LegCtrlSessionGroup, cause: zero_ci_observed_cause(what: "getent group", outcome: read) }
+      }
+  }
+}
+
+fn ctrl_session_user_leg(a: CtrlSessionAccountDesired, reach: ZeroCiReach) -> ZeroCiLegOutcome {
+  let read = run_argv_over_host_effect_transport(command: getent_passwd_command(key: a.user.name), transport: zero_ci_transport(reach: reach, kind: ProbeLeg))
+  match read {
+    RunArgvTransportRefused { reason: _ } => ZeroCiLegRefused { leg: LegCtrlSessionUser, cause: zero_ci_observed_cause(what: "getent passwd", outcome: read) }
+    RunArgvTransportObserved { observed: o } =>
+      if o.exit_code == 0 {
+        if ctrl_session_passwd_line_holds(line: o.stdout, a: a) { ZeroCiLegHeld { leg: LegCtrlSessionUser, detail: "present with its ids, home and shell" } }
+        else { ZeroCiLegRefused { leg: LegCtrlSessionUser, cause: join(["present with other ids, home or shell, never adopted: ", trim(s: o.stdout)], "") } }
+      } else if o.exit_code == getent_key_not_found_exit {
+        zero_ci_ran(
+          leg: LegCtrlSessionUser, what: "useradd",
+          outcome: run_argv_over_host_effect_transport(
+            command: sudo_elevate_command(command: useradd_declared_account_argv(name: a.user.name, uid: a.user.uid, gid: a.user.gid, shell: a.shell, home: a.home)),
+            transport: zero_ci_transport(reach: reach, kind: ActuationLeg),
+          ),
+          held: "created",
+        )
+      } else {
+        ZeroCiLegRefused { leg: LegCtrlSessionUser, cause: zero_ci_observed_cause(what: "getent passwd", outcome: read) }
+      }
+  }
+}
+
+data ctrl_session_ssh_directory_name: String = ".ssh"
+
+data ctrl_session_authorized_keys_name: String = "authorized_keys"
+
+data ctrl_session_authorized_keys_mode: NonEmptyStr = "0600"
+
+fn ctrl_session_ssh_directory(a: CtrlSessionAccountDesired) -> NonEmptyStr {
+  join([a.home as String, "/", ctrl_session_ssh_directory_name], "") as NonEmptyStr
+}
+
+fn ctrl_session_authorized_keys_path(a: CtrlSessionAccountDesired) -> String {
+  join([ctrl_session_ssh_directory(a: a) as String, "/", ctrl_session_authorized_keys_name], "")
+}
+
+fn ctrl_session_authorized_keys_text(a: CtrlSessionAccountDesired) -> String {
+  join(map(a.authorized_keys, k => concat(ssh_public_key_line(k: k), "\n")), "")
+}
+
+fn ctrl_session_ssh_directory_leg(a: CtrlSessionAccountDesired, reach: ZeroCiReach) -> ZeroCiLegOutcome {
+  zero_ci_ran(
+    leg: LegCtrlSessionSshDirectory, what: "install -d",
+    outcome: run_argv_over_host_effect_transport(
+      command: sudo_elevate_command(command: coreutils_install_directory_owned_argv(
+        mode: declared_directory_mode(m: DirectoryOwnerOnly),
+        owner: a.user.name, group: a.user.name,
+        path: ctrl_session_ssh_directory(a: a),
+      )),
+      transport: zero_ci_transport(reach: reach, kind: ActuationLeg),
+    ),
+    held: "installed owner-only",
+  )
+}
+
+fn ctrl_session_authorized_keys_leg(a: CtrlSessionAccountDesired, reach: ZeroCiReach) -> ZeroCiLegOutcome {
+  zero_ci_ran(
+    leg: LegCtrlSessionAuthorizedKeys, what: "install authorized_keys",
+    outcome: run_argv_stdin_over_host_effect_transport(
+      command: sudo_elevate_command(command: coreutils_install_file_owned_argv(
+        mode: ctrl_session_authorized_keys_mode,
+        owner: a.user.name, group: a.user.name,
+        source: "/dev/stdin", dest: ctrl_session_authorized_keys_path(a: a),
+      )),
+      stdin_payload: ctrl_session_authorized_keys_text(a: a),
+      transport: zero_ci_transport(reach: reach, kind: ActuationLeg),
+    ),
+    held: join([
+      "installed ", to_string(count(a.authorized_keys)), " key(s); principal ", node_orch_key_holder.principal.principal as String,
+      " held at ", node_orch_key_holder.host as String, ":", node_orch_key_holder.private_key_path as String,
+    ], ""),
+  )
+}
+
+fn converge_ctrl_session_account(a: CtrlSessionAccountDesired, reach: ZeroCiReach) -> List<ZeroCiLegOutcome> {
+  let group = ctrl_session_group_leg(a: a, reach: reach)
+  if zero_ci_leg_refused(o: group) { [group] } else {
+    let user = ctrl_session_user_leg(a: a, reach: reach)
+    if zero_ci_leg_refused(o: user) { [group, user] } else {
+      let dir = ctrl_session_ssh_directory_leg(a: a, reach: reach)
+      if zero_ci_leg_refused(o: dir) { [group, user, dir] } else {
+        [group, user, dir, ctrl_session_authorized_keys_leg(a: a, reach: reach)]
+      }
+    }
+  }
+}
+
+fn docker_host_facts_leg(repo: DockerCeAptRepo, reach: ZeroCiReach) -> ZeroCiLegOutcome {
+  match read_one_host_word(target: reach.subject.target, context: reach.context, command: dpkg_print_architecture_command()) {
+    Absent => ZeroCiLegRefused { leg: LegDockerHostFacts, cause: "the host's dpkg architecture could not be read, so the docker-ce repository line cannot be checked against it" }
+    Present { value: arch } =>
+      if (arch as String) != (repo.arch as String) {
+        ZeroCiLegRefused { leg: LegDockerHostFacts, cause: join(["host architecture ", arch as String, " is not the pinned docker-ce repository architecture ", repo.arch as String], "") }
+      } else {
+        match read_one_host_word(target: reach.subject.target, context: reach.context, command: lsb_release_codename_command()) {
+          Absent => ZeroCiLegRefused { leg: LegDockerHostFacts, cause: "the host's Ubuntu codename could not be read, so it cannot be checked against the pinned docker-ce suite" }
+          Present { value: codename } =>
+            if (codename as String) != (repo.suite as String) {
+              ZeroCiLegRefused { leg: LegDockerHostFacts, cause: join(["host codename ", codename as String, " is not the pinned docker-ce suite ", repo.suite as String], "") }
+            } else {
+              ZeroCiLegHeld { leg: LegDockerHostFacts, detail: join(["arch=", arch as String, " suite=", codename as String], "") }
+            }
+        }
+      }
+  }
+}
+
+data docker_ce_engine_package: NonEmptyStr = "docker-ce"
+
+fn docker_install_leg(repo: DockerCeAptRepo, reach: ZeroCiReach) -> ZeroCiLegOutcome {
+  let probe = run_argv_over_host_effect_transport(command: dpkg_query_status_command(package: docker_ce_engine_package), transport: zero_ci_transport(reach: reach, kind: ProbeLeg))
+  match probe {
+    RunArgvTransportRefused { reason: _ } => ZeroCiLegRefused { leg: LegDockerInstall, cause: zero_ci_observed_cause(what: "dpkg-query docker-ce", outcome: probe) }
+    RunArgvTransportObserved { observed: o } =>
+      match dpkg_query_status_verdict_of(exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr) {
+        DpkgPackageInstalled => ZeroCiLegHeld { leg: LegDockerInstall, detail: "docker-ce already installed" }
+        DpkgQueryUndecidable { reason: r } => ZeroCiLegRefused { leg: LegDockerInstall, cause: concat("dpkg-query could not decide docker-ce's state: ", r) }
+        DpkgPackageNotInstalled { status: _ } => docker_install_from_repo(repo: repo, reach: reach)
+        DpkgPackageUnknown => docker_install_from_repo(repo: repo, reach: reach)
+      }
+  }
+}
+
+fn docker_install_from_repo(repo: DockerCeAptRepo, reach: ZeroCiReach) -> ZeroCiLegOutcome {
+  match apt_third_party_repo_install(subject: reach.subject, context: reach.context, repo: docker_ce_third_party_apt_repo(repo: repo), packages: docker_ce_packages) {
+    Absent => ZeroCiLegHeld { leg: LegDockerInstall, detail: join(["installed ", join(map(docker_ce_packages, p => p as String), ","), " from the pinned docker-ce repository"], "") }
+    Present { value: why } => ZeroCiLegRefused { leg: LegDockerInstall, cause: why }
+  }
+}
+
+fn group_line_has_member(line: String, member: NonEmptyStr) -> Bool {
+  match etc_group_entry(line: trim(s: line)) {
+    Absent => false
+    Present { value: g } => any(g.members, m => (m as String) == (member as String))
+  }
+}
+
+fn docker_group_membership_leg(a: CtrlSessionAccountDesired, reach: ZeroCiReach) -> List<ZeroCiLegOutcome> {
+  map(a.groups, g => supplementary_group_membership_leg(a: a, group: g, reach: reach))
+}
+
+fn supplementary_group_membership_leg(a: CtrlSessionAccountDesired, group: FleetPosixGroup, reach: ZeroCiReach) -> ZeroCiLegOutcome {
+  let read = run_argv_over_host_effect_transport(command: getent_group_command(key: group.name), transport: zero_ci_transport(reach: reach, kind: ProbeLeg))
+  match read {
+    RunArgvTransportRefused { reason: _ } => ZeroCiLegRefused { leg: LegDockerGroupMembership, cause: zero_ci_observed_cause(what: "getent group", outcome: read) }
+    RunArgvTransportObserved { observed: o } =>
+      if o.exit_code != 0 {
+        ZeroCiLegRefused { leg: LegDockerGroupMembership, cause: join(["group ", group.name as String, " is absent after the docker install (getent exit ", to_string(o.exit_code), "); the group is host-owned and created by its package, never by this route"], "") }
+      } else if group_line_has_member(line: o.stdout, member: a.user.name) {
+        ZeroCiLegHeld { leg: LegDockerGroupMembership, detail: join(["already a member of ", group.name as String], "") }
+      } else {
+        zero_ci_ran(
+          leg: LegDockerGroupMembership, what: "usermod -aG",
+          outcome: run_argv_over_host_effect_transport(
+            command: sudo_elevate_command(command: map(usermod_append_group_argv(login: a.user.name, group: group.name), w => w as String)),
+            transport: zero_ci_transport(reach: reach, kind: ActuationLeg),
+          ),
+          held: join(["added to ", group.name as String], ""),
+        )
+      }
+  }
+}
+
+fn converge_docker(plan: ZeroCiSessionsHostPlan, reach: ZeroCiReach) -> List<ZeroCiLegOutcome> {
+  let facts = docker_host_facts_leg(repo: plan.docker, reach: reach)
+  if zero_ci_leg_refused(o: facts) { [facts] } else {
+    let install = docker_install_leg(repo: plan.docker, reach: reach)
+    if zero_ci_leg_refused(o: install) { [facts, install] } else {
+      concat([facts, install], docker_group_membership_leg(a: plan.account, reach: reach))
+    }
+  }
+}
+
+fn sessions_slice_leg_state(state: DarkState, leg: DarkLeg, transport: HostEffectTransport) -> DarkState {
+  match state {
+    DarkFailed { step: _, reason: _ } => state
+    DarkOk =>
+      match leg {
+        DarkLegArgv { step: s, command: c } =>
+          dark_failed_of_outcome(step: s, outcome: run_argv_posix_quoted_over_host_effect_transport(command: c, transport: transport))
+        DarkLegExpectEmpty { step: s, command: c } =>
+          dark_expect_empty_state(step: s, outcome: run_argv_posix_quoted_over_host_effect_transport(command: c, transport: transport))
+        DarkLegStdin { step: s, command: _, payload: _ } =>
+          DarkFailed { step: s, reason: "a slice-control leg carrying stdin has no POSIX-quoted fleet route, so it is not run" }
+      }
+  }
+}
+
+fn converge_sessions_slice(s: ZeroCiSessionsSliceDesired, reach: ZeroCiReach) -> ZeroCiLegOutcome {
+  let transport = zero_ci_transport(reach: reach, kind: ActuationLeg)
+  match fold(dark_slice_control_legs(units: non_empty_singleton(item: zero_ci_sessions_slice_unit(s: s))), init: DarkOk, f: (st, leg) => sessions_slice_leg_state(state: st, leg: leg, transport: transport)) {
+    DarkOk => ZeroCiLegHeld { leg: LegSessionsSlice, detail: join(["residue removed, daemon reloaded, set ", zero_ci_sessions_plan_line(s: s)], "") }
+    DarkFailed { step: st, reason: r } => ZeroCiLegRefused { leg: LegSessionsSlice, cause: join([dark_install_step_name(step: st), ": ", r], "") }
+  }
+}
+
+fn readback_account(a: CtrlSessionAccountDesired, reach: ZeroCiReach) -> ZeroCiLegOutcome {
+  let probe = zero_ci_transport(reach: reach, kind: ProbeLeg)
+  let passwd = run_argv_over_host_effect_transport(command: getent_passwd_command(key: a.user.name), transport: probe)
+  let groups = run_argv_over_host_effect_transport(command: id_group_names_command(user: a.user.name), transport: probe)
+  let digest = run_argv_over_host_effect_transport(command: sudo_elevate_command(command: argv_words(command: sha256sum_file_command(path: ctrl_session_authorized_keys_path(a: a)))), transport: probe)
+  let want_groups = concat([a.user.name as String], map(a.groups, g => g.name as String))
+  let want_digest = sha256_hex_of_text(text: ctrl_session_authorized_keys_text(a: a))
+  match passwd {
+    RunArgvTransportRefused { reason: _ } => ZeroCiLegRefused { leg: LegReadbackAccount, cause: zero_ci_observed_cause(what: "getent passwd", outcome: passwd) }
+    RunArgvTransportObserved { observed: p } =>
+      if p.exit_code != 0 || !ctrl_session_passwd_line_holds(line: p.stdout, a: a) {
+        ZeroCiLegRefused { leg: LegReadbackAccount, cause: join(["getent passwd does not read back the declared account (exit ", to_string(p.exit_code), "): ", trim(s: p.stdout)], "") }
+      } else {
+        match groups {
+          RunArgvTransportRefused { reason: _ } => ZeroCiLegRefused { leg: LegReadbackAccount, cause: zero_ci_observed_cause(what: "id -nG", outcome: groups) }
+          RunArgvTransportObserved { observed: g } => {
+            let have = split(s: trim(s: g.stdout), delimiter: " ")
+            let missing = filter(want_groups, w => !any(have, h => h == w))
+            if g.exit_code != 0 || count(missing) > 0 {
+              ZeroCiLegRefused { leg: LegReadbackAccount, cause: join(["id -nG reads ", trim(s: g.stdout), "; missing ", join(missing, ",")], "") }
+            } else {
+              match digest {
+                RunArgvTransportRefused { reason: _ } => ZeroCiLegRefused { leg: LegReadbackAccount, cause: zero_ci_observed_cause(what: "sha256sum authorized_keys", outcome: digest) }
+                RunArgvTransportObserved { observed: d } =>
+                  match sha256sum_line_digest(line: d.stdout) {
+                    Absent => ZeroCiLegRefused { leg: LegReadbackAccount, cause: zero_ci_observed_cause(what: "sha256sum authorized_keys", outcome: digest) }
+                    Present { value: got } =>
+                      if (got.hex as String) == want_digest {
+                        ZeroCiLegHeld { leg: LegReadbackAccount, detail: join(["passwd, groups ", join(want_groups, ","), " and authorized_keys sha256 ", want_digest, " read back"], "") }
+                      } else {
+                        ZeroCiLegRefused { leg: LegReadbackAccount, cause: join(["authorized_keys sha256 ", got.hex as String, " is not the derived ", want_digest], "") }
+                      }
+                  }
+              }
+            }
+          }
+        }
+      }
+  }
+}
+
+data docker_daemon_unit: NonEmptyStr = "docker.service"
+
+data systemd_active_state_active: String = "active"
+
+fn readback_docker(reach: ZeroCiReach) -> ZeroCiLegOutcome {
+  let probe = zero_ci_transport(reach: reach, kind: ProbeLeg)
+  let active = run_argv_over_host_effect_transport(
+    command: argv_command(program: systemctl_absolute_program(), arguments: [systemctl_is_active_verb as String, docker_daemon_unit as String]),
+    transport: probe,
+  )
+  match active {
+    RunArgvTransportRefused { reason: _ } => ZeroCiLegRefused { leg: LegReadbackDocker, cause: zero_ci_observed_cause(what: "systemctl is-active docker", outcome: active) }
+    RunArgvTransportObserved { observed: a } =>
+      if trim(s: a.stdout) != systemd_active_state_active {
+        ZeroCiLegRefused { leg: LegReadbackDocker, cause: join(["systemctl is-active docker.service reads ", trim(s: a.stdout)], "") }
+      } else {
+        let info = run_argv_over_host_effect_transport(command: sudo_elevate_command(command: argv_words(command: docker_info_command())), transport: probe)
+        match info {
+          RunArgvTransportRefused { reason: _ } => ZeroCiLegRefused { leg: LegReadbackDocker, cause: zero_ci_observed_cause(what: "docker info", outcome: info) }
+          RunArgvTransportObserved { observed: i } =>
+            if i.exit_code != 0 {
+              ZeroCiLegRefused { leg: LegReadbackDocker, cause: zero_ci_observed_cause(what: "docker info", outcome: info) }
+            } else {
+              match docker_info_server_from_stdout(stdout: i.stdout) {
+                DockerInfoServerUnanswered { cause: c } => ZeroCiLegRefused { leg: LegReadbackDocker, cause: c }
+                DockerInfoServerAnswered { version: v, cgroup_driver: d } =>
+                  if (d as String) != docker_info_systemd_cgroup_driver {
+                    ZeroCiLegRefused { leg: LegReadbackDocker, cause: join(["the docker daemon's cgroup driver is ", d as String, ", so --cgroup-parent=sessions.slice would not name a systemd slice"], "") }
+                  } else {
+                    ZeroCiLegHeld { leg: LegReadbackDocker, detail: join(["docker.service active, server ", v as String, ", cgroup driver ", d as String], "") }
+                  }
+              }
+            }
+        }
+      }
+  }
+}
+
+fn readback_sessions_slice(s: ZeroCiSessionsSliceDesired, reach: ZeroCiReach) -> ZeroCiLegOutcome {
+  let show = run_argv_over_host_effect_transport(command: sessions_slice_show_command(s: s), transport: zero_ci_transport(reach: reach, kind: ProbeLeg))
+  match show {
+    RunArgvTransportRefused { reason: _ } => ZeroCiLegRefused { leg: LegReadbackSessionsSlice, cause: zero_ci_observed_cause(what: "systemctl show", outcome: show) }
+    RunArgvTransportObserved { observed: o } =>
+      if o.exit_code != 0 {
+        ZeroCiLegRefused { leg: LegReadbackSessionsSlice, cause: zero_ci_observed_cause(what: "systemctl show", outcome: show) }
+      } else {
+        match sessions_slice_readback_of(s: s, show: o.stdout) {
+          SessionsSliceReadAtDerived => ZeroCiLegHeld { leg: LegReadbackSessionsSlice, detail: zero_ci_sessions_plan_line(s: s) }
+          SessionsSlicePropertyAbsent { property: p } => ZeroCiLegRefused { leg: LegReadbackSessionsSlice, cause: sessions_slice_readback_text(r: SessionsSlicePropertyAbsent { property: p }) }
+          SessionsSlicePropertyMismatch { property: p, expected: e, observed: x } =>
+            ZeroCiLegRefused { leg: LegReadbackSessionsSlice, cause: sessions_slice_readback_text(r: SessionsSlicePropertyMismatch { property: p, expected: e, observed: x }) }
+        }
+      }
+  }
+}
+
+fn converge_zero_ci_sessions_host(plan: ZeroCiSessionsHostPlan, reach: ZeroCiReach) -> List<ZeroCiLegOutcome> {
+  let account = converge_ctrl_session_account(a: plan.account, reach: reach)
+  if zero_ci_legs_refused(os: account) { account } else {
+    let docker = converge_docker(plan: plan, reach: reach)
+    if zero_ci_legs_refused(os: docker) { concat(account, docker) } else {
+      let slice = converge_sessions_slice(s: plan.sessions, reach: reach)
+      if zero_ci_leg_refused(o: slice) { concat(concat(account, docker), [slice]) } else {
+        concat(concat(account, docker), [
+          slice,
+          readback_account(a: plan.account, reach: reach),
+          readback_docker(reach: reach),
+          readback_sessions_slice(s: plan.sessions, reach: reach),
+        ])
+      }
+    }
+  }
+}
+
+data zero_ci_sessions_host_converge_attempt_raw: String = "zero-ci-sessions-host-converge-ci"
+
+data zero_ci_sessions_host_converge_receipt_path: String = "target/zero-ci-sessions-host-converge-receipt.txt"
+
+data zero_ci_sessions_host_converge_receipt_artifact_name: String = "zero-ci-sessions-host-converge-receipt"
+
+fn zero_ci_sessions_host_receipt_then(host: String, lines: List<String>, holds: Bool) -> ProcessExit {
+  let body = join([
+    "zero_ci_sessions_host_converge host=", host,
+    " probed_at=", probed_at_word(reading: clock_now_probed_at()) as String, "\n",
+    join(map(lines, l => concat(trim(s: l), "\n")), ""),
+  ], "")
+  let w = Filesystem.Write(path: zero_ci_sessions_host_converge_receipt_path, content: body)
+  if w.success == false {
+    exit_failure(reason: join(["zero_ci_sessions_host_converge: receipt write failed: ", w.error, "\n", body], ""))
+  } else if holds {
+    ExitSuccess
+  } else {
+    exit_failure(reason: body)
+  }
+}
+
+fn zero_ci_sessions_host_converge_planned(plan: ZeroCiSessionsHostPlan) -> ProcessExit {
+  let host = plan.host as String
+  match anchored_ssh_target(host: plan.host, principal: executor_bootstrap_principal.login) {
+    SshTargetRefused { endpoint: e, refusal: why } =>
+      zero_ci_sessions_host_receipt_then(host: host, lines: [zero_ci_sessions_plan_line(s: plan.sessions), concat("refused: ", ssh_target_refusal_text(endpoint: e, refusal: why))], holds: false)
+    SshTargetResolved { target: target } =>
+      match prepare_fleet_ssh_agent_context(attempt_raw: zero_ci_sessions_host_converge_attempt_raw) {
+        FleetSshContextRefused { cause: c } =>
+          zero_ci_sessions_host_receipt_then(host: host, lines: [zero_ci_sessions_plan_line(s: plan.sessions), concat("refused: the fleet SSH context: ", c)], holds: false)
+        FleetSshContextReady { context: context, receipt: context_receipt } => {
+          let reach = ZeroCiReach {
+            subject: CustodyHost { host: plan.host, target: target, job_user: plan.spec.job_user },
+            context: context,
+          }
+          let legs = converge_zero_ci_sessions_host(plan: plan, reach: reach)
+          zero_ci_sessions_host_receipt_then(
+            host: host,
+            lines: concat([context_receipt, zero_ci_sessions_plan_line(s: plan.sessions)], map(legs, o => zero_ci_leg_line(o: o))),
+            holds: !zero_ci_legs_refused(os: legs) && count(legs) == zero_ci_sessions_host_leg_count(plan: plan),
+          )
+        }
+      }
+  }
+}
+
+fn zero_ci_sessions_host_leg_count(plan: ZeroCiSessionsHostPlan) -> Int {
+  4 + 2 + count(plan.account.groups) + 1 + 3
+}
+
+fn zero_ci_sessions_host_converge_ci_wet() -> ProcessExit {
+  match actions_variable_read(name: fleet_converge_subject_host_env_name) {
+    ActionsVariableAbsent { variable: v, detail: d } =>
+      exit_failure(reason: join(["zero_ci_sessions_host_converge: ", v, " ", d, "; the host this run acts on is named by the dispatch's subject_host"], ""))
+    ActionsVariablePresent { value: raw_host } =>
+      match zero_ci_sessions_host_plan(host: raw_host as HostIdentity) {
+        ZeroCiSessionsHostRefused { refusal: r } =>
+          zero_ci_sessions_host_receipt_then(host: raw_host, lines: [concat("refused: ", zero_ci_sessions_host_refusal_text(r: r))], holds: false)
+        ZeroCiSessionsHostPlanned { plan: p } => zero_ci_sessions_host_converge_planned(plan: p)
+      }
+  }
+}

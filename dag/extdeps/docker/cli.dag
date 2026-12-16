@@ -292,15 +292,52 @@ type DockerRootDirRead
   = DockerRootDir { path: NonEmptyStr }
   | DockerRootDirUnreadable { cause: String }
 
-fn docker_info_root_dir_from_stdout(stdout: String) -> DockerRootDirRead {
-  let values = flat_map(split(s: stdout, delimiter: "\n"), l => {
+fn docker_info_label_values(stdout: String, label: String) -> List<String> {
+  flat_map(split(s: stdout, delimiter: "\n"), l => {
     let t = trim(s: l)
-    if starts_with(s: t, prefix: docker_info_root_dir_label) {
-      [trim(s: substring(s: t, start: docker_info_root_dir_label.length(), end: t.length()))]
+    if starts_with(s: t, prefix: label) {
+      [trim(s: substring(s: t, start: label.length(), end: t.length()))]
     } else {
       [] as List<String>
     }
   })
+}
+
+data docker_info_server_version_label: String = "Server Version:"
+
+data docker_info_cgroup_driver_label: String = "Cgroup Driver:"
+
+data docker_info_systemd_cgroup_driver: String = "systemd"
+
+type DockerInfoServerRead
+  = DockerInfoServerAnswered { version: NonEmptyStr, cgroup_driver: NonEmptyStr }
+  | DockerInfoServerUnanswered { cause: String }
+
+fn docker_info_single_label_value(stdout: String, label: String) -> String? {
+  let values = docker_info_label_values(stdout: stdout, label: label)
+  if count(values) != 1 {
+    none
+  } else {
+    match first(values) {
+      Absent => none
+      Present { value: v } => if v == "" { none } else { Present { value: v } }
+    }
+  }
+}
+
+fn docker_info_server_from_stdout(stdout: String) -> DockerInfoServerRead {
+  match docker_info_single_label_value(stdout: stdout, label: docker_info_server_version_label) {
+    Absent => DockerInfoServerUnanswered { cause: join(["docker info names no single ", docker_info_server_version_label, " line, so no daemon answered"], "") }
+    Present { value: v } =>
+      match docker_info_single_label_value(stdout: stdout, label: docker_info_cgroup_driver_label) {
+        Absent => DockerInfoServerUnanswered { cause: join(["docker info names no single ", docker_info_cgroup_driver_label, " line"], "") }
+        Present { value: d } => DockerInfoServerAnswered { version: v as NonEmptyStr, cgroup_driver: d as NonEmptyStr }
+      }
+  }
+}
+
+fn docker_info_root_dir_from_stdout(stdout: String) -> DockerRootDirRead {
+  let values = docker_info_label_values(stdout: stdout, label: docker_info_root_dir_label)
   if count(values) != 1 {
     DockerRootDirUnreadable { cause: join(["docker info names the Docker Root Dir ", to_string(count(values)), " times"], "") }
   } else {

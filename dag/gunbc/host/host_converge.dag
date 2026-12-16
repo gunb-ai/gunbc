@@ -6,8 +6,9 @@ import std.optional { Absent, Present }
 import std.nat { Nat }
 import std.measure { ByteSize, byte_size_count, hardware_thread_count_value, HardwareThreadCount, percent_count, Second, second, second_count }
 import std.disposition { Disposition, Terminal, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import product.host_identity { HostIdentity }
+import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
+import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.runner.runner_unit {
   runner_unit_template_name,
   runner_all_slots_unit_glob,
@@ -848,8 +849,39 @@ fn slice_control_caps_for(host: HostIdentity) -> SliceControl {
   )
 }
 
+type SessionsSliceSwapException {
+  host: HostIdentity
+  ruling: DeclarationRef
+  read: NonEmptyStr
+  restoration_trigger: NonEmptyStr
+}
+
+type SessionsSliceSwapCeiling
+  = SwapCeilingZero
+  | SwapLeftAtHostDefault { exception: SessionsSliceSwapException }
+
+data srv1_sessions_slice_keeps_its_swap: SessionsSliceSwapException = SessionsSliceSwapException {
+  host: operator_host_srv1,
+  ruling: decl_ref(module_path: "gunbc.design_ruling", decl_name: "srv1_sessions_slice_keeps_its_swap_as_a_declared_exception_operator_ruled_2026_12_16"),
+  read: "read-only strict-key read of srv1 at 2026-12-16T18:34:09Z, not a gunbc run receipt (/home/briansrls/rbp-design/work/butch-sessions/srv1-swap/srv1-swap-20261216T1834Z.txt): 17 session containers under sessions.slice; slice memory.swap.max max, memory.swap.current 99577856, memory.swap.peak 8589905920 (the whole 8 GiB swap file); two containers peaked at 8556765184 and 8581533696 bytes of swap; slice memory.peak 127778144256 at MemoryHigh 127775277056; memory.events oom 1477, oom_kill 224; memory.swap.events fail 325457626",
+  restoration_trigger: "srv1's sessions slice is resized, or its sessions are per-session bounded, so swap-free operation causes no OOM kills",
+}
+
+data sessions_slice_swap_exceptions: List<SessionsSliceSwapException> = [srv1_sessions_slice_keeps_its_swap]
+
+fn sessions_slice_swap_ceiling_of(host: HostIdentity, exceptions: List<SessionsSliceSwapException>) -> SessionsSliceSwapCeiling {
+  match first(filter(exceptions, e => host_identity_eq(a: e.host, b: host))) {
+    Present { value: e } => SwapLeftAtHostDefault { exception: e }
+    Absent => SwapCeilingZero
+  }
+}
+
+fn sessions_slice_swap_ceiling_for(host: HostIdentity) -> SessionsSliceSwapCeiling {
+  sessions_slice_swap_ceiling_of(host: host, exceptions: sessions_slice_swap_exceptions)
+}
+
 type SliceControlUnit
-  = SessionsSliceControl { caps: SliceControlCaps, cpu_quota: HardwareThreadCount }
+  = SessionsSliceControl { caps: SliceControlCaps, cpu_quota: HardwareThreadCount, swap: SessionsSliceSwapCeiling }
   | UncappedSliceControl { caps: SliceControlCaps }
 
 type SliceControlPlan
@@ -876,32 +908,32 @@ fn sessions_slice_cpu_quota_for(host: HostIdentity) -> SessionsSliceCpuQuota {
   }
 }
 
-fn slice_control_unit_of(caps: SliceControlCaps, cpu: SessionsSliceCpuQuota) -> SliceControlPlan {
+fn slice_control_unit_of(caps: SliceControlCaps, cpu: SessionsSliceCpuQuota, swap: SessionsSliceSwapCeiling) -> SliceControlPlan {
   if (caps.unit as String) == (gunbc_oomd_sessions_slice as String) {
     match cpu {
       SessionsSliceCpuQuotaRefused { cause: c } => SliceControlPlanRefused { cause: c }
       SessionsSliceCpuQuotaDerived { threads: t } =>
-        SliceControlPlanDerived { units: non_empty_singleton(item: SessionsSliceControl { caps: caps, cpu_quota: t }) }
+        SliceControlPlanDerived { units: non_empty_singleton(item: SessionsSliceControl { caps: caps, cpu_quota: t, swap: swap }) }
     }
   } else {
     SliceControlPlanDerived { units: non_empty_singleton(item: UncappedSliceControl { caps: caps }) }
   }
 }
 
-fn slice_control_plan_of(control: SliceControl, cpu: SessionsSliceCpuQuota) -> SliceControlPlan {
+fn slice_control_plan_of(control: SliceControl, cpu: SessionsSliceCpuQuota, swap: SessionsSliceSwapCeiling) -> SliceControlPlan {
   match control {
     SliceControlNotOwed => SliceControlPlanNotOwed
     SliceControlRefused { cause: c } => SliceControlPlanRefused { cause: c }
     SliceControlDerived { caps: cs } =>
       fold_list(
         xs: cs.tail,
-        empty: slice_control_unit_of(caps: cs.head, cpu: cpu),
+        empty: slice_control_unit_of(caps: cs.head, cpu: cpu, swap: swap),
         cons: fn(acc, c) {
           match acc {
             SliceControlPlanRefused { cause: _ } => acc
             SliceControlPlanNotOwed => acc
             SliceControlPlanDerived { units: us } =>
-              match slice_control_unit_of(caps: c, cpu: cpu) {
+              match slice_control_unit_of(caps: c, cpu: cpu, swap: swap) {
                 SliceControlPlanRefused { cause: why } => SliceControlPlanRefused { cause: why }
                 SliceControlPlanNotOwed => acc
                 SliceControlPlanDerived { units: more } =>
@@ -914,7 +946,7 @@ fn slice_control_plan_of(control: SliceControl, cpu: SessionsSliceCpuQuota) -> S
 }
 
 fn slice_control_plan_for(host: HostIdentity) -> SliceControlPlan {
-  slice_control_plan_of(control: slice_control_caps_for(host: host), cpu: sessions_slice_cpu_quota_for(host: host))
+  slice_control_plan_of(control: slice_control_caps_for(host: host), cpu: sessions_slice_cpu_quota_for(host: host), swap: sessions_slice_swap_ceiling_for(host: host))
 }
 
 fn host_converge_of(h: RunnerHostDeployment, session_knobs: List<ConvergeKnob>, backstop_knobs: List<ConvergeKnob>) -> HostConverge {

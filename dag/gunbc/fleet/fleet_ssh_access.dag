@@ -9,8 +9,12 @@ import gunbc.fleet.fleet_posix_accounts {
   FleetPosixAccountKey,
   FleetAccountOperator,
   FleetAccountHostAdministrator,
+  FleetAccountCtrlSession,
   fleet_account_key_matches,
+  fleet_posix_operator_user,
 }
+import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
 
 data fleet_automation_sa_email: ServiceAccountEmail = "fleet-automation@gunbai-secrets.iam.gserviceaccount.com"
 
@@ -115,7 +119,24 @@ data fleet_principal_account_grants: List<FleetPrincipalAccountGrant> = [
   FleetPrincipalAccountGrant { principal: fleet_principal_operator, account: FleetAccountHostAdministrator },
   FleetPrincipalAccountGrant { principal: fleet_principal_node_orch, account: FleetAccountHostAdministrator },
   FleetPrincipalAccountGrant { principal: fleet_principal_fleet_automation, account: FleetAccountHostAdministrator },
+  FleetPrincipalAccountGrant { principal: fleet_principal_node_orch, account: FleetAccountCtrlSession },
 ]
+
+type FleetKeyHolderObservation {
+  principal: FleetAccessPrincipal
+  host: HostIdentity
+  login: NonEmptyStr
+  private_key_path: NonEmptyStr
+  observed_at: NonEmptyStr
+}
+
+data node_orch_key_holder: FleetKeyHolderObservation = FleetKeyHolderObservation {
+  principal: fleet_principal_node_orch,
+  host: operator_host_srv2,
+  login: fleet_posix_operator_user.name,
+  private_key_path: "/home/briansrls/.node-orch/id_ed25519",
+  observed_at: "2026-12-16",
+}
 
 fn authorized_keys_for_account(account: FleetPosixAccountKey) -> List<SshPublicKey> {
   map(

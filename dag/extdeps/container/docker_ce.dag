@@ -9,8 +9,9 @@ import std.dissolution { DissolutionCondition, dissolution_description, retires_
 import std.decl_ref { decl_ref, DeclarationRef, WholeDeclaration }
 
 import std.types { NonEmptyStr, String, List }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, TranscribedUncited }
 import extdeps.uri { Uri, Https }
+import extdeps.package_managers.apt { ThirdPartyAptRepo, PinnedAptKeyFingerprint }
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
@@ -50,6 +51,28 @@ data docker_ce_apt_repo_noble_arm64: DockerCeAptRepo = DockerCeAptRepo {
   component: "stable",
   arch: "arm64",
 }
+
+data docker_ce_keyring_fingerprint_standing: CitedFigureStanding = TranscribedUncited {
+  read_obligation: "Confirm 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 against a Docker-published signing-key fingerprint on a channel independent of the key file the route fetches (a Docker docs or release page, or a public OpenPGP keyserver looked up BY fingerprint) -- not the same https://download.docker.com/linux/ubuntu/gpg the install downloads. Until then the pin only proves the key is unchanged, not genuine.",
+}
+
+fn docker_ce_third_party_apt_repo(repo: DockerCeAptRepo) -> ThirdPartyAptRepo {
+  ThirdPartyAptRepo {
+    keyring_url: repo.keyring_url,
+    keyring_path: repo.keyring_path,
+    keyring_fingerprint: PinnedAptKeyFingerprint {
+      value: repo.keyring_fingerprint,
+      standing: docker_ce_keyring_fingerprint_standing,
+    },
+    repo_base: repo.repo_base,
+    suite: repo.suite,
+    components: [repo.component],
+    arch: repo.arch,
+    sources_list_path: docker_ce_sources_list_path,
+  }
+}
+
+data docker_ce_daemon_socket_group: NonEmptyStr = "docker"
 
 data docker_ce_rootless_prerequisite_packages: List<NonEmptyStr> = ["uidmap"]
 
