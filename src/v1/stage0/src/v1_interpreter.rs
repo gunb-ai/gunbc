@@ -15243,6 +15243,62 @@ mod key_retention_call_entry_tests {
             "the recursion installed no demanded key-retention entry at all"
         );
     }
+
+    fn kgr_demand_of(entry: &str) -> Vec<String> {
+        let mut root = std::env::current_dir().expect("a test process has a working directory");
+        loop {
+            if root.join("dag/gunbc/http_ingress.dag").exists()
+                && root.join("src/v1/04_infer.dag").exists()
+            {
+                break;
+            }
+            root = root
+                .parent()
+                .expect("an ancestor holds the corpus")
+                .to_path_buf();
+        }
+        let roots = crate::cli_run::default_source_roots();
+        let (graph, indices) = crate::cli_run::resolve_required_lane_graph(
+            &roots,
+            root.join("dag/test/fixture/generic_key_retention.dag")
+                .to_str()
+                .expect("the fixture path is utf-8"),
+        )
+        .unwrap_or_else(|e| panic!("generic_key_retention fixture must resolve: {e}"));
+        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
+        let fn_node = ctx
+            .lookup_fn(entry)
+            .unwrap_or_else(|| panic!("kgr fixture fn {entry} must exist"))
+            .clone();
+        let demand = super::key_retention_demand_for_call(&ctx, &fn_node);
+        demand.iter().cloned().collect()
+    }
+
+    #[test]
+    fn list_element_generic_with_string_keyed_method_write_gets_no_retention_demand() {
+        let (value, _peak) = kgr_run(
+            "kgr_string_keyed_write_under_list_element_generic_keeps_ordinary_behaviour",
+        );
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the String-keyed write must answer through the ordinary bridge with the stored value"
+        );
+        let demands = kgr_demand_of("kgr_string_keyed_write_under_list_element");
+        assert!(
+            demands.is_empty(),
+            "a List<T> parameter must not lend T to a String-keyed map write: demand {demands:?}"
+        );
+    }
+
+    #[test]
+    fn generic_keyed_method_write_keeps_the_binder_demand() {
+        let demands = kgr_demand_of("kgr_store_and_overwrite");
+        assert_eq!(
+            demands,
+            vec!["K".to_string()],
+            "the genuine generic method-write on a Map<K, Int> keeps its binder demand"
+        );
+    }
 }
 
 #[cfg(test)]

@@ -3206,22 +3206,32 @@ fn map_key_retention_keyed_chain_binder(
   if hops < 0 { return Absent }
   let n = fty.children |> count
   if n != 1 && n != 2 { return Absent }
-  match fty.children |> first {
-    Absent => Absent
-    Present { value: key_child } =>
-      let authored = authored_name_at(source_indices: source_indices, node: key_child)
-      if authored != "" && (generics |> any(nm => nm == authored)) {
-        Present { value: authored }
-      } else if (key_child.children |> count) >= 1 {
-        map_key_retention_keyed_chain_binder(
-          fty: key_child,
-          generics: generics,
-          source_indices: source_indices,
-          hops: hops - 1
-        )
-      } else {
-        Absent
-      }
+  if !node_is_keyed_collection(n: fty, source_indices: source_indices) {
+    match fty.children |> first {
+      Absent => Absent
+      Present { value: child } =>
+        if (child.children |> count) >= 1 {
+          map_key_retention_keyed_chain_binder(
+            fty: child,
+            generics: generics,
+            source_indices: source_indices,
+            hops: hops - 1
+          )
+        } else {
+          Absent
+        }
+    }
+  } else {
+    match fty.children |> first {
+      Absent => Absent
+      Present { value: key_child } =>
+        let authored = authored_name_at(source_indices: source_indices, node: key_child)
+        if authored != "" && (generics |> any(nm => nm == authored)) {
+          Present { value: authored }
+        } else {
+          Absent
+        }
+    }
   }
 }
 
