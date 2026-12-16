@@ -45,7 +45,8 @@ fn ksp_ingest() -> List<DagSourceReadWitness> {
     ksp_read(text: ksp_local_map_source, id: ^ksp_local_map, path: "src/v2/test/fixture/ksp/local_map.dag", root: DagTree),
     ksp_read(text: ksp_foreign_map_home_source, id: ^ksp_foreign_map_home, path: "src/v2/test/fixture/ksp/foreign_map_home.dag", root: DagTree),
     ksp_read(text: ksp_foreign_map_use_source, id: ^ksp_foreign_map_use, path: "src/v2/test/fixture/ksp/foreign_map_use.dag", root: DagTree),
-    ksp_read(text: ksp_kernel_map_source, id: ^ksp_kernel_map, path: "src/v2/test/fixture/ksp/kernel_map.dag", root: DagTree)
+    ksp_read(text: ksp_kernel_map_source, id: ^ksp_kernel_map, path: "src/v2/test/fixture/ksp/kernel_map.dag", root: DagTree),
+    ksp_read(text: ksp_imported_map_source, id: ^ksp_imported_map, path: "src/v2/test/fixture/ksp/imported_map.dag", root: DagTree)
   ]
 }
 
@@ -107,6 +108,8 @@ data ksp_foreign_map_use_source: String = "module v2.test.ksp.foreign_map_use\n\
 
 data ksp_kernel_map_source: String = "module v2.test.ksp.kernel_map\n\ndata table: Map<String, Bool> = { \"a\": true, \"b\": false }\n"
 
+data ksp_imported_map_source: String = "module v2.test.ksp.imported_map\n\nimport std.types { Map }\n\ndata table: Map<String, Bool> = { \"a\": true, \"b\": false }\n"
+
 test fn ksp_local_kernel_spelling_binds_local_declaration() -> Bool {
   match ksp_verdict(module: "v2.test.ksp.local_map", path: ^ksp_local_map) {
     Present { value: v } => ksp_accepted(v: v)
@@ -130,6 +133,13 @@ test fn ksp_non_kernel_bare_name_still_refused() -> Bool {
 
 test fn ksp_kernel_map_data_annotation_prepare_accepted() -> Bool {
   match ksp_verdict(module: "v2.test.ksp.kernel_map", path: ^ksp_kernel_map) {
+    Present { value: v } => ksp_accepted(v: v)
+    Absent => false
+  }
+}
+
+test fn ksp_imported_map_data_annotation_prepare_accepted() -> Bool {
+  match ksp_verdict(module: "v2.test.ksp.imported_map", path: ^ksp_imported_map) {
     Present { value: v } => ksp_accepted(v: v)
     Absent => false
   }
