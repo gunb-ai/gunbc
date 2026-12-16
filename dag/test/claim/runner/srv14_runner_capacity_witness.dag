@@ -11,8 +11,8 @@ import gunbc.host.host_memory_observation {
   srv14_memavailable_quiescent_read, srv14_strata_engine_residency_at_read,
   host_overhead_upper_bound_excluding_serving, HostMemAvailableQuiescentRead, ServingEngineCgroupResidency,
 }
-import gunbc.session_residency { SessionResidency, NoInteractiveSessions, host_session_residency }
-import gunbc.session_reservation_policy { SessionReservationBytesResolution, ReservationBytesNotApplicable, session_reservation_bytes }
+import gunbc.session_residency { SessionResidency, HostsInteractiveSessions, NoInteractiveSessions, host_session_residency }
+import gunbc.session_reservation_policy { SessionReservationBytesResolution, ReservationBytes, session_reservation_bytes }
 import gunbc.ci.ci_fleet { fleet_compute_offer_for, ComputeOffer }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
@@ -70,18 +70,14 @@ test fn butch_retired_engines_must_stay_out_of_the_subtraction_RED() -> Bool {
     && byte_size_count(b: contradicted) == 0
 }
 
-test fn butch_is_ci_only_and_charges_no_session_reservation() -> Bool {
+test fn butch_hosts_sessions_and_charges_the_ruled_228_gib_reservation() -> Bool {
   match host_session_residency(host: operator_host_srv14) {
-    NoInteractiveSessions =>
+    HostsInteractiveSessions =>
       match session_reservation_bytes(host: operator_host_srv14) {
-        ReservationBytesNotApplicable =>
-          match session_reservation_bytes(host: operator_host_srv1) {
-            ReservationBytesNotApplicable => false
-            _ => true
-          }
+        ReservationBytes { bytes: b } => byte_size_count(b: b) == 244813135872
         _ => false
       }
-    _ => false
+    NoInteractiveSessions => false
   }
 }
 
