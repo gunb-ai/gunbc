@@ -85,6 +85,15 @@ use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
+pub fn trait_derive_emit_item_clone_bound_rule_note() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "Item-level Clone bound rule: for each generic type parameter P on a derive-only struct (no fn fields, no supplemental impl_bodies from v1_emit_struct_from_capability_table), emit P: Clone when P is a bare resolved field type or a direct element of a container/FreeMonoid field (same structural trigger as v1_generic_param_used_as_collection_element on field type exprs). Under THIS trigger enum items keep bare item params — derive emits per-impl bounds, so variant-payload mention does not add declaration bounds. That is a statement about the derive trigger only, and it is not the whole rule for enums: the well-formedness trigger below DOES bound enum params, because naming a Clone-bounded declared type in a variant payload is ill-formed without the bound whatever the derive does. Read the two notes together before concluding an enum keeps bare params. Phantom-only params receive no bound. Callable-field structs keep bare item params under this trigger. ARITHMETIC CARRIERS NO LONGER DO, and this sentence is corrected in place rather than left standing: supplemental impl blocks were gated on impl_bodies being nonempty, which was ONE FLAG ENCODING TWO FACTS -- it stood in for the field-bound question AND kept the item header in agreement with its supplemental impl headers. Header bareness now derives from the well-formedness record, so GroupCompletion emits a BOUNDED header (pub struct GroupCompletion<M: Clone>) and its supplemental impls read the same record through one Bool, because Rust requires an impl's generics to satisfy the type's own bounds. Note the bound renders in the impl GENERIC LIST only and must be absent from the type reference -- one fact, two renderings. Not wired from target_derive_supplemental_generic_bound_contract.".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
 pub fn trait_derive_emit_item_clone_bound_contract_fork_note() -> String {
     thread_local! {
         static CACHED: String = {
@@ -4122,6 +4131,15 @@ pub fn v1_clone_bounded_type_params(
             source_indices.clone(),
         )
     }
+}
+
+pub fn clone_impl_required_type_params_note() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "THE SECOND RECORD, and the reason there must be two. v1_clone_bounded_type_params answers 'does naming G<A..> require P: Clone' — well-formedness, which is what a DECLARATION must print, because naming an ill-formed type is an error whether or not you clone. This one answers 'does CLONING G<A..> require P: Clone' — the derive-impl fact, because derive(Clone) on G emits impl<P: Clone> Clone for G<P>.\n\nThey differ exactly on generic coproducts. An enum's declaration must NOT print a bound it earns from derive (derive supplies it per-impl, and w_coproduct_bare_payload_param_stays_bare pins that), while a CONSUMER cloning that enum must still be told the parameter is required. One map cannot hold both answers: seeding coproducts into the declaration record would print spurious enum bounds, and not seeding them anywhere leaves consumers with nothing to propagate from. So the seed differs and the fixpoint is shared.\n\nWHY THE GAP WAS INVISIBLE. The two axes have complementary blind spots. v1_type_expr_wf_needs_clone_param opens on a zero-children test, so well-formedness structurally cannot bound a BARE parameter — it only fires on a parameter occupying an argument position of an already-bounded declared type. The seed exists to cover the bare case and was switched off for coproducts. A generic coproduct with a bare payload fell between them and was bounded by nothing. Neither predicate is wrong read alone; the defect is the relation.\n\nMEASURED, at distinct-site grain over eleven entries. 142 A-class sites, of which 104 are fn signatures and only 6 are type declarations — so this is a fn-bound defect, not a declaration one. Thirteen signatures fail PARTIALLY, and they discriminate the mechanism: fold_list<T, A: Clone> misses T via Rc<im::Vector<T>>, resolve_probe<A: Clone, B> misses B via CacheProbe<B>, reconcile_grounded<A: Clone, R, E> misses R via ShowEffectiveRead<R>. Every parameter that earned its bound flows through a carrier that has one; every parameter that missed flows through a carrier that has none.\n\nWHY NO USAGE GATE. Bounding a fn that names Outcome<T> and never clones it would fabricate a requirement, since enum Outcome<T> declares no bound and the well-formedness justification does not transfer. Measured over the 03_ingest closure: of 21 generic fns taking one of these carriers in PARAMETER position, 21 clone that parameter. Zero would be spuriously bounded. The proxy is exact rather than approximate — derive emits impl<T: Clone>, so cloning the carrier IS the obligation. The one fn with no clone in its body has the carrier in return position only. A usage gate is therefore a later refinement, not a prerequisite; re-open it if the return-position population grows.\n\nNOT CLOSED BY THIS: a carrier whose declaration is UPSTREAM. im::Vector<T> has no corpus declaration to seed from, so its Clone requirement must come from the target API's own impl requirements — trait_derive_emit_item_clone_bound_contract_fork_note, whose dissolution is that grounding. Of A's 64 generic-receiver sites, 30 are im::Vector and stay standing.".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
 }
 
 pub fn v1_clone_impl_seed_for_item(

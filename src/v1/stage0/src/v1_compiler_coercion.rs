@@ -152,6 +152,24 @@ pub fn render_cast(expr_str: String, type_str: String, target: RenderTarget) -> 
     }
 }
 
+pub fn type_reference_identity_note() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "A realization decision is made at REFERENCE sites, not only at the declaration site, so every site that asks what a named type realizes as must supply that name's resolved declaring identity. THAT IDENTITY IS NO LONGER A STRING AND NO LONGER TRAVELS. It was a decl_file path threaded to ninety-five call sites, each of which then asked a gate here to make the same decision at the periphery; gunbc.design_argument::single_authority says the dispatch that selects a realization is itself realization and sits peripheral rather than in the interface, and a ninety-five-site-wide identity channel was that sentence inverted. The decision is taken once, at type_reference_realization (reference sites) or declaration_realization (declaration sites), and what travels to the renderers is a std.coercion TypeRealizationDecision. A NAME MAY STILL BE A STRING; AN IDENTITY MAY NOT -- dag_name stays a parameter because which peel of a reference is meant (authored spelling, fn-sig leaf, qualified last segment) is a fact the SITE holds and no mint can derive without guessing. The regression this note has always existed to prevent is unchanged and is now unwritable rather than merely warned about: passing the empty string used to mean identity unknown, and a site that omitted identity rendered structurally in silence -- the seed's own dag/std/integer.dag aliases once rendered as crate::std_nat::Nat instead of i64 because eight reference sites passed an empty identity. There is no empty string to pass. An absent identity is std.coercion DeclarationIdentityAbsent, and the answer it still reaches from the bare table is stamped GroundedByUnidentifiedBareRow so that a declared drop is countable instead of indistinguishable from a keyed answer. Homed in v1.compiler.coercion rather than v1.compiler.emit_rust because the decision is target-generic and shared by v1.compiler.emit as well; the provenance itself and its recognizer are homed further down still, in std.coercion and v1.std.core beside the kernel_span minter they read.".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn structural_declaration_gate_note() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "Kernel-ness of a reference is the IDENTITY of its resolved declaration, never the leaf spelling and never a roster of corpus file paths. The former corpus-side half of this decision -- structural_declaration_modules_for, a name-keyed roster naming the module(s) whose declaration of a kernel-spelled name is structural, read by provenance_declares_structurally -- is DELETED. It discriminated only two known file paths (Hash -> src/v2/std/node.dag, String -> src/v2/std/text.dag) and answered 'kernel' for every other module declaring a kernel-spelled name (a latent miscompile the roster could not see). The one rule replaces it: a reference realizes as a checkpoint primitive only when its resolved declaration is std.kernel_spelling's home for that spelling (the gate in type_reference_realization, and the is_host_text_carrier_type / closed_alias_peel_verdict host-text readers), so a user declaration named Hash, String, Bool or Int renders as its named declaration regardless of which file or module it lives in. Widening is bound by the same discipline numeric_realization_roster_extension_note states for the positive form: a fact about a declaration, never a fix to silence a diagnostic at one site.".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
 pub fn numeric_realization_identity_note() -> String {
     thread_local! {
         static CACHED: String = {
@@ -462,6 +480,15 @@ pub fn rust_checkpoint_row_keeps_bare_row(dag_name: String) -> bool {
             std::option::Option::None => true,
         }
     }
+}
+
+pub fn coerce_primitive_type_dotted_fallback_note() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "Construction wall for the dotted-render class in TYPE position (sibling of variant_pattern_dotted_qualification_note in v1.compiler.05_emit_rust, which as of 2026-08-21 covers every position that emits a Rust Parent::Variant path, enumerated by producer rather than by position). Every target's checkpoint dag_names are bare (Int, String, ...), so a namespace-QUALIFIED type name (post source_authority, e.g. v2.std.node.Edge) never matches a checkpoint and previously fell through this Absent arm verbatim, dots and all -- not a valid identifier in any target language, a PARSE error masking every later diagnostic in the module. Rendering a type never needs a crate::-qualified path here (this fn is target-agnostic, shared by Rust/Python/Go/Dag, and the existing convention across all of them is a bare type name; qualification, where a target needs it, is a separate import-line-synthesis seam) so the fix is to route the fallback through qualified_last_segment (v1.std.core, the same single authority rust_variant_path reuses) instead of forking a second dotted-name fallback. Every already-bare dag_name renders exactly as before (qualified_last_segment is the identity on an unqualified name).".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
 }
 
 pub fn coerce_primitive_type(decision: Rc<TypeRealizationDecision>, dag_name: String) -> String {

@@ -55,9 +55,8 @@ import gunbc.compute.test_run {
   CandidateReading, CandidatesRead, CandidateUnreadable, read_claim_candidates,
 }
 import gunbc.compute.test_selection {
-  ClaimPatternAdmitted, ClaimPatternRefused, admit_claim_pattern, claim_pattern_refusal_reason, claim_pattern_refusal_remedy, claim_candidate_paths,
-  ClaimModuleMatch, TestSelection, TestSelectionMade, TestSelectionRefused, select_test_claims, test_selection_refusal_text, test_selection_refusal_remedy,
-  LabelRemedy, LabelRemedyRelabel, LabelRemedyLabelForms, LabelRemedyNotTheLabel,
+  ClaimPatternAdmitted, ClaimPatternRefused, admit_claim_pattern, claim_pattern_refusal_text, claim_candidate_paths,
+  ClaimModuleMatch, TestSelection, TestSelectionMade, TestSelectionRefused, select_test_claims, test_selection_refusal_text,
 }
 import std.algebra { zip_map }
 import extdeps.languages.json.emit { JsonArray }
@@ -1453,7 +1452,7 @@ type RemoteTestRequest
 
 fn remote_test_request_of(selection: TestSelection) -> RemoteTestRequest {
   match selection {
-    TestSelectionRefused { cause } => RemoteTestNotSent { step: "selection", detail: remote_test_label_refusal(remedy: test_selection_refusal_remedy(cause: cause), refusal: test_selection_refusal_text(cause: cause)) }
+    TestSelectionRefused { cause } => RemoteTestNotSent { step: "selection", detail: test_selection_refusal_text(cause: cause) }
     TestSelectionMade { modules: selected } => {
       let modules = remote_test_claim_modules(selections: selected)
       match remote_test_packs(modules: modules) {
@@ -1815,16 +1814,6 @@ fn remote_test_cli(worktree: String, pattern: String, receipt_path: String, iden
   }
 }
 
-fn remote_test_label_refusal(remedy: LabelRemedy, refusal: String) -> String {
-  match remedy {
-    LabelRemedyRelabel { pattern } => join(["run `gunbc remote test ", pattern, "` -- ", refusal, "; ", remote_test_label_forms_pointer], "")
-    LabelRemedyLabelForms => join([refusal, "; ", remote_test_label_forms_pointer], "")
-    LabelRemedyNotTheLabel => refusal
-  }
-}
-
-data remote_test_label_forms_pointer: String = "run `gunbc remote --help` for the label forms"
-
 fn remote_test_not_sent_rounds(step: String, detail: String) -> RemoteTestRounds {
   RemoteTestRounds { rounds: [RemoteTestRound { packs: [], run: RemoteBuildNotSent { step: step, detail: detail }, modules: [] }], modules: [] }
 }
@@ -1835,7 +1824,7 @@ fn remote_test_not_sent(receipt_path: String, step: String, detail: String) -> P
 
 fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
   match admit_claim_pattern(operand: pattern) {
-    ClaimPatternRefused { operand, cause } => ExitFailure { code: 2, reason: concat("gunbc remote test: ", remote_test_label_refusal(remedy: claim_pattern_refusal_remedy(cause: cause), refusal: concat("the pattern is refused: ", claim_pattern_refusal_reason(operand: operand, cause: cause)))) }
+    ClaimPatternRefused { operand, cause } => ExitFailure { code: 2, reason: join(["gunbc remote test: the pattern is refused: ", claim_pattern_refusal_text(operand: operand, cause: cause)], "") }
     ClaimPatternAdmitted { pattern: parsed } =>
       match remote_build_cli_isolation(text: isolation) {
         Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote test", text: isolation) }

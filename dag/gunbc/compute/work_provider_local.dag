@@ -366,53 +366,19 @@ fn compute_digest_batch(directory: String, paths: List<String>) -> SubjectDigest
   }
 }
 
-type DigestBatchPlan {
-  batch: List<String>,
-  remaining: List<String>
-}
-
-fn digest_batch_plan(paths: List<String>) -> DigestBatchPlan {
-  DigestBatchPlan { batch: take_prefix(paths, 200), remaining: skip(xs: paths, n: 200) }
-}
-
-fn digest_batch_merged(accumulated: List<Digest>, reading: SubjectDigestsReading) -> List<Digest> {
-  match reading {
-    SubjectDigestsRefused { detail: _ } => accumulated
-    SubjectDigestsRead { digests } => concat(accumulated, digests)
-  }
-}
-
-fn digest_batch_fold(accumulated: List<Digest>, reading: SubjectDigestsReading) -> SubjectDigestsReading {
-  match reading {
-    SubjectDigestsRefused { detail } => SubjectDigestsRefused { detail: detail }
-    SubjectDigestsRead { digests: head } => SubjectDigestsRead { digests: digest_batch_merged(accumulated: accumulated, reading: reading) }
-  }
-}
-
-fn compute_digest_batches_from(directory: String, paths: List<String>, accumulated: List<Digest>) -> SubjectDigestsReading {
+fn compute_digest_batches(directory: String, paths: List<String>) -> SubjectDigestsReading {
   if count(paths) == 0 {
-    SubjectDigestsRead { digests: accumulated }
+    SubjectDigestsRead { digests: [] }
   } else {
-    let plan = digest_batch_plan(paths: paths)
-    match compute_digest_batch(directory: directory, paths: plan.batch) {
-      SubjectDigestsRefused { detail } =>
-        digest_batch_fold(accumulated: accumulated, reading: SubjectDigestsRefused { detail: detail })
+    match compute_digest_batch(directory: directory, paths: take_prefix(paths, 200)) {
+      SubjectDigestsRefused { detail } => SubjectDigestsRefused { detail: detail }
       SubjectDigestsRead { digests: head } =>
-        if count(plan.remaining) == 0 {
-          digest_batch_fold(accumulated: accumulated, reading: SubjectDigestsRead { digests: head })
-        } else {
-          compute_digest_batches_from(
-            directory: directory,
-            paths: plan.remaining,
-            accumulated: digest_batch_merged(accumulated: accumulated, reading: SubjectDigestsRead { digests: head })
-          )
+        match compute_digest_batches(directory: directory, paths: skip(xs: paths, n: 200)) {
+          SubjectDigestsRefused { detail } => SubjectDigestsRefused { detail: detail }
+          SubjectDigestsRead { digests: rest } => SubjectDigestsRead { digests: concat(head, rest) }
         }
     }
   }
-}
-
-fn compute_digest_batches(directory: String, paths: List<String>) -> SubjectDigestsReading {
-  compute_digest_batches_from(directory: directory, paths: paths, accumulated: [])
 }
 
 fn compute_source_file(path: String, digest: Digest) -> SnapshotSourceFile {

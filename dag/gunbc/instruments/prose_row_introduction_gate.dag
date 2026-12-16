@@ -1,70 +1,79 @@
 module gunbc.instruments.prose_row_introduction_gate
 
-import std.types { String }
-import std.decl_ref { decl_ref }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
+import std.types { GitRef, List, String }
 import extdeps.filesystem.filesystem_io { Filesystem }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
 import extdeps.filesystem.filesystem_io
-import extdeps.git.inspect
-import extdeps.rust.cargo_build
-import extdeps.shell
-import gunbc.cargo_execution_placement {
-  LocalRunner, RequiresLocalWorkspace, decide_cargo_placement, PlacementAdmitted,
-  PlacementRefused, cargo_placement_refusal_text,
-}
+import extdeps.git { ThreeDot }
+import extdeps.git
 import gunbc.prose_row_frontier {
-  ProseRowRef, ProseRowObservation, StringDataChecked, StringDataUnobserved,
-  string_data_observation, prose_rows_render,
+  ProseRowRef,
+  ProseRowDiffObservation, ProseRowsObserved, ProseRowDiffUnreadable,
+  prose_row_diff_observation, prose_rows_introduced,
+  prose_rows_render,
 }
 
-fn prose_row_gate_observation() -> ProseRowObservation {
-  let available = shell.PosixCommandV.Check(command: "cargo")
-  if !available.exists {
-    StringDataUnobserved { reason: "Cargo executable unavailable" }
+fn prose_row_gate_observation() -> ProseRowDiffObservation {
+  let diff = git.Core.DiffUnified0(
+    base: "origin/main" as GitRef,
+    head: "HEAD" as GitRef,
+    range: ThreeDot,
+  )
+  if diff.success {
+    prose_row_diff_observation(diff_text: diff.diff)
   } else {
-    match decide_cargo_placement(
-      requirement: RequiresLocalWorkspace { required_by: decl_ref(module_path: "gunbc.instruments.prose_row_introduction_gate", decl_name: "prose_row_gate_observation") },
-      placement: LocalRunner { cargo_path: "cargo" },
-    ) {
-      PlacementRefused { cause } => StringDataUnobserved { reason: cargo_placement_refusal_text(cause: cause) }
-      PlacementAdmitted { cargo_path } => {
-        let root = git.Inspect.Toplevel()
-        let run = cargo.Build.TestWithCwdEnv(
-          workdir: root.path,
-          cargo_bin: cargo_path,
-          env: ["RUSTC_WRAPPER=", "CTRL_BUILD_MODE=local"],
-          extra_args: ["--locked", "--release", "-p", "v1-compiler", "--test", "unread_string_data", "--jobs", "4", "--", "--nocapture", "--test-threads=1"],
-        )
-        string_data_observation(stdout: run.stdout, success: run.success, stderr: run.stderr)
+    ProseRowDiffUnreadable {
+      reason: "git.Core.DiffUnified0(origin/main...HEAD) failed"
+    }
+  }
+}
+
+fn prose_row_refusal_reason(refused: List<ProseRowRef>) -> String {
+  concat(
+    "prose row introduction gate: THIS CHANGE introduces prose-only data NAME_note: String declaration(s). Delete commentary and express required behavior in a check or a declared dependency (gunbc.design_argument::source_annotations). Refused: ",
+    prose_rows_render(rows: refused)
+  )
+}
+
+fn prose_row_introduction_verdict(observation: ProseRowDiffObservation) -> ProcessExit {
+  match observation {
+    ProseRowDiffUnreadable { reason: reason } => exit_failure(
+      reason: concat("prose row introduction gate: ", concat(reason, " — refusing, never skipping (gunbc.design_argument::fail_closed)"))
+    )
+    ProseRowsObserved { added: added, removed: removed } => {
+      let refused = prose_rows_introduced(added: added, removed: removed)
+      if (refused |> count) > 0 {
+        exit_failure(reason: prose_row_refusal_reason(refused: refused))
+      } else {
+        ExitSuccess
       }
     }
   }
 }
 
-fn prose_row_introduction_verdict(observation: ProseRowObservation) -> ProcessExit {
-  match observation {
-    StringDataUnobserved { reason } => exit_failure(reason: reason)
-    StringDataChecked { unread } =>
-      if count(unread) == 0 { ExitSuccess }
-      else { exit_failure(reason: concat("Unread string data. Remove the commentary or supply its reader. Refused: ", prose_rows_render(rows: unread))) }
-  }
-}
-
 data prose_row_receipt_path: String = "target/prose-row-introduction-receipt.tsv"
 
-fn prose_row_receipt_row(row: ProseRowRef) -> String {
-  join(["refused", row.path, row.decl_name], "\t")
+fn prose_row_receipt_row(row: ProseRowRef, disposition: String) -> String {
+  concat(disposition, concat("\t", concat(row.path, concat("\t", row.decl_name))))
 }
 
-fn prose_row_receipt_content(observation: ProseRowObservation) -> String {
-  let header = "disposition\tpath\tdecl_name\n"
+fn prose_row_receipt_content(observation: ProseRowDiffObservation) -> String {
   match observation {
-    StringDataUnobserved { reason: _ } => concat(header, "unreadable\t\t")
-    StringDataChecked { unread } => concat(header, join(map(unread, row => prose_row_receipt_row(row: row)), "\n"))
+    ProseRowDiffUnreadable { reason: reason } =>
+      concat("disposition\tpath\tdecl_name\nunreadable\t\t", reason)
+    ProseRowsObserved { added: added, removed: removed } =>
+      concat(
+        "disposition\tpath\tdecl_name\n",
+        join(
+          prose_rows_introduced(added: added, removed: removed)
+            |> map(row => prose_row_receipt_row(row: row, disposition: "refused")),
+          "\n"
+        )
+      )
   }
 }
 
-fn run_prose_row_introduction_gate() -> ProcessExit {
+fn run_prose_row_introduction_gate_body() -> ProcessExit {
   let observation = prose_row_gate_observation()
   let written = Filesystem.Write(
     path: prose_row_receipt_path,
@@ -73,10 +82,25 @@ fn run_prose_row_introduction_gate() -> ProcessExit {
   if written.success {
     prose_row_introduction_verdict(observation: observation)
   } else {
-    exit_failure(reason: join(["Could not write the string data receipt", prose_row_receipt_path, written.error], " "))
+    exit_failure(
+      reason: concat(
+        "prose row introduction gate: could not write the counted residue receipt to ",
+        concat(
+          prose_row_receipt_path,
+          concat(
+            " — a run that cannot record its receipt refuses rather than reporting a clean tree (gunbc.design_argument::fail_closed). Host error: ",
+            written.error
+          )
+        )
+      )
+    )
   }
 }
 
 fn main() -> ProcessExit {
-  run_prose_row_introduction_gate()
+  run_prose_row_introduction_gate_body()
+}
+
+fn run_prose_row_introduction_gate() -> ProcessExit {
+  run_prose_row_introduction_gate_body()
 }

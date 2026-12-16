@@ -15,7 +15,7 @@ import std.durable_exclusive_hold {
   DurableHoldHolderLiveness, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
   DurableHoldRecoveryRefusal, Fence, hold_fence_of, DurableHoldRef,
   HoldRecoveryNothingHeld, HoldRecoveryHolderLive, HoldRecoveryHolderUnobservable, HoldRecoverySlotMoved,
-  HoldRecoveryReportForAnotherHolder, HoldRecoveryReportAboutAnotherHold, HoldRecoverySlotUndecodable, HoldRecoveryObservationUnavailable,
+  HoldRecoveryReportForAnotherHolder, HoldRecoverySlotUndecodable, HoldRecoveryObservationUnavailable,
 }
 import std.nat { Nat }
 import std.checked_arithmetic { checked_int_to_nat }
@@ -456,8 +456,6 @@ fn recovery_refusal_text(key: NonEmptyStr, r: DurableHoldRecoveryRefusal) -> Non
     HoldRecoveryHolderUnobservable { generation: _, holder: h, cause: c } => join(["is held by '", h as String, "', whose liveness could not be observed (", c as String, "); an unobserved holder is not a dead one, so the hold stands"], "")
     HoldRecoverySlotMoved { reported: _, observed: _ } => "moved while its holder was being observed; re-run"
     HoldRecoveryReportForAnotherHolder { holder: h, reported: _ } => join(["changed hands to '", h as String, "' while its holder was being observed; re-run"], "")
-    HoldRecoveryReportAboutAnotherHold { presented: p, current: c } =>
-      join(["presents the fence of another resource '", p as String, "'; this slot currently fences '", c as String, "', so the report addresses another hold and recovery cannot proceed on it"], "")
     HoldRecoverySlotUndecodable { generation: _, detail: d } => concat("became undecodable: ", d as String)
     HoldRecoveryObservationUnavailable { cause: _ } => "could not be re-read for recovery; an unreadable interlock is not a released one"
   }

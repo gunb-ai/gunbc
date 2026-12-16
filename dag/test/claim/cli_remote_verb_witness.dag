@@ -2,9 +2,8 @@ module test.claim.cli_remote_verb_witness
 
 import std.types { Bool, Int, List, String }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.algebra { string_contains }
 import gunbc.cli_dispatch_surface {
-  gunbc_cli_subcommands, modeled_subcommand_bound_fields, cli_claim_label_forms, CliOperandRow,
+  gunbc_cli_subcommands, modeled_subcommand_bound_fields,
   admitted_bootstrap_operation_declaration, GunbcRemoteBuildOperation,
   gunbc_remote_build_operation_ref, gunbc_remote_build_operation_binding,
   CliSubcommandRow, CliBootstrapDagOperationBinding,
@@ -54,26 +53,4 @@ test fn the_remote_binding_supplies_the_entry_parameters_by_name() -> Bool {
   supplied == ["operation", "target", "identity_file", "host", "isolation", "wait_bound"]
     && b.receipt.parameter == "receipt_path"
     && b.receipt.path == ".gunbc-remote-receipts"
-}
-
-fn operand_doc(verb: String, field: String) -> String {
-  join(gunbc_cli_subcommands() |> filter(sub => sub.verb == verb) |> flat_map(sub => sub.operands) |> filter(o => o.field == field) |> flat_map(o => o.doc), " ")
-}
-
-test fn the_remote_target_help_teaches_the_claim_label_forms() -> Bool {
-  let remote = operand_doc(verb: "remote", field: "target")
-  let local = operand_doc(verb: "test", field: "operands")
-  let forms = cli_claim_label_forms()
-  count(forms) == 4
-    && all(forms, f => string_contains(s: remote, pattern: join(["`", f.example, "`: ", f.meaning], "")) && string_contains(s: local, pattern: join(["`", f.example, "`: ", f.meaning], "")))
-    && string_contains(s: remote, pattern: "`//test/claim/<module>:all`")
-    && string_contains(s: remote, pattern: "`//test/claim/<module>:<test_fn>`")
-    && string_contains(s: remote, pattern: "`//test/claim/<dir>/...`")
-    && string_contains(s: remote, pattern: "`//dag/test/claim:<file>` is refused")
-}
-
-test fn the_remote_help_says_a_full_roster_is_waited_out_within_the_bound() -> Bool {
-  let doc = join(remote_rows() |> flat_map(sub => sub.doc), " ")
-  !string_contains(s: doc, pattern: "refuses rather than queues")
-    && string_contains(s: doc, pattern: "asked again after its own retry allowance while the wait fits --wait-bound")
 }

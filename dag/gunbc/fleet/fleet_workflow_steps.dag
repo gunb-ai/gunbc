@@ -680,9 +680,29 @@ data gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes: Duration = 45
 
 data gunbc_ci_spark_serving_step_timeout_minutes: Duration = 60
 
+data gunbc_ci_spark_serving_step_timeout_note: String = "Spark serving converge/observe step budget, raised from the shared aux 5m (operator authorization 2026-08-19). STATED AS AN ENVELOPE, NOT A MEASUREMENT, because the neighbouring gates in this module earn their numbers and this one cannot yet. What IS modeled: the ollama runtime archive at 1542416321 bytes, cited on extdeps.ollama.binary_release. What is NOT: the model blob closure has no modeled byte size at all — the desired model is identified by its manifest digest rather than a size — and throughput from the executor to a spark target has never been measured. So a cold install downloads a ~1.5GB runtime plus a model of unmodeled size over a link of unmeasured bandwidth, and no honest derivation produces a minute count from that. 5m was not a considered budget for this step, it was the shared aux default, and it cannot cover a cold install under any plausible bandwidth.
+
+WHAT IS OBSERVED, and why this is not a hypothetical envelope: run 32213195686 (2026-08-19T03:49:56Z, read-only spark_observe) reports state=absent for BOTH spark targets — on srv6 the user unit is-active exits 4, the api/version and api/tags probes exit 7 against a refused connection, and the runtime receipt file does not exist. So the first canary is a guaranteed cold install of the full closure rather than a converged no-op, and the step budget has to cover acquisition of an unmodeled model closure on a host observed to hold none of it. The 5m default would have killed that install mid-download every time, and because publication is split from acquisition it would have done so silently-safely — dying in the attempt workspace, publishing nothing, and looking like a timeout rather than a budget defect.
+
+Why the step needed its own constant rather than a bump to gunbc_ci_aux_step_timeout_minutes: that value is multiplied by the step count in the fleet job backstop, so raising it would inflate every unrelated aux step and the job cap together — a per-site cost paid fleet-wide to fix one step.
+
+STEADY STATE IS SECONDS, NOT MINUTES. A converged host plans zero rows and the slice returns without transferring anything; this envelope is paid only on a cold or drifted target. A run that approaches it is therefore evidence about the install path, not a budget to raise again.
+
+DISSOLVE-ON: the first successful srv6 canary produces the measurement this envelope stands in for — replace the number with that receipt, dated and cited to its run id, per the rule the v1-compiler test-targets gate states one constant down (raising a budget needs a measurement, not a round number)."
+
 data gunbc_ci_runner_guest_image_step_timeout_minutes: Duration = 30
 
 data gunbc_ci_mtcollins1_census_image_step_timeout_minutes: Duration = 30
+
+data gunbc_ci_runner_guest_image_step_timeout_note: String = "Runner micro-VM guest image observe/converge step budget, raised from the shared aux 5m. It is its own constant rather than a bump to gunbc_ci_aux_step_timeout_minutes for the reason the Spark serving envelope one section up already records: that value is multiplied by the step count in the fleet job backstop, so raising it inflates every unrelated aux step and the job cap together.
+
+STATED AS AN ENVELOPE, NOT A MEASUREMENT, and the honest reason is that NONE of the three inputs has a modeled size. extdeps.virtualization.firecracker carries the CI kernel and the Ubuntu 24.04 rootfs by URL ONLY -- the vendor publishes no digest beside them, which is the same gap gunbc.runner.runner_guest_image opens its first-observed provenance rows for, and a URL that does not carry a digest does not carry a byte count either. The Actions runner tarball is pinned by digest on extdeps.github.actions_runner and still has no modeled size. Nor has throughput from a runner host to either origin ever been measured. So no honest derivation produces a minute count, and 5m was never a considered budget for this step -- it was the shared aux default inherited by construction.
+
+WHY BOTH MODES CARRY IT rather than only the converge: observe FETCHES the base artifacts before it can hash them, so it pays the same unmodeled download on a cold host. What it does not pay is the extraction and the mke2fs population of an 8192 MiB image, which is why the converge is the arm that would actually approach this envelope.
+
+STEADY STATE IS SECONDS, NOT MINUTES. A host that already holds the base artifacts re-hashes files it has and returns; this envelope is paid on a cold host only. A run that approaches it is therefore evidence about the fetch or the build path, not a budget to raise again.
+
+DISSOLVE-ON: the first successful guest_image_converge on a cold host produces the measurement this envelope stands in for -- replace the number with that receipt, dated and cited to its run id, per the rule stated one constant down that raising a budget needs a measurement rather than a round number."
 
 data gunbc_ci_gunbc_run_resolve_step_timeout_minutes: Duration = 15
 

@@ -1,7 +1,7 @@
 module gunbc.instruments.claim_operand
 
 import extdeps.bazel.target_pattern { TargetPatternParsed, TargetPatternRefused, PackageTargets, parse_target_pattern, render_target_pattern, target_pattern_refusal_text }
-import std.types { Bool, String }
+import std.types { String }
 import extdeps.bazel.label { LabelParsed, LabelRefused, parse_label, render_label, label_refusal_text }
 
 type ClaimOperandAdmission
@@ -16,13 +16,9 @@ fn claim_identity_operand(entry: String, function: String) -> ClaimOperandAdmiss
   render_claim_operand(module_result: claim_module_package(entry: entry), entry: entry, function: function)
 }
 
-fn native_validation_entry(entry: String) -> Bool {
-  entry.starts_with("src/v2/test/") && entry.ends_with(".dag")
-      && count(entry.split(delimiter: "src/")) == 2 && count(entry.split(delimiter: ".dag")) == 2
-}
-
 fn validation_module(entry: String) -> ClaimModuleAdmission {
-  if native_validation_entry(entry: entry) {
+  if entry.starts_with("src/v2/test/") && entry.ends_with(".dag")
+      && count(entry.split(delimiter: "src/")) == 2 && count(entry.split(delimiter: ".dag")) == 2 {
     ClaimModulePackage { package_path: entry.replace(from: "src/", to: "").replace(from: ".dag", to: "") }
   } else { claim_module_package(entry: entry) }
 }

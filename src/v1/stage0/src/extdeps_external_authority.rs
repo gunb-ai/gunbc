@@ -79,6 +79,15 @@ pub fn external_model_scope_law() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
+pub fn external_subject_symbolic_identity_note() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "Subject identity is SYMBOLIC, never a name string (operator verdict on gunbc#7571, 2026-08-01, closing the string-spelling fork an earlier revision opened: 'Chromium' / 'chromium' / 'The Chromium Projects' were distinct subjects, and a scope restated a legal name its own module already declared). ExternalSubjectRef carries a DeclarationRef to the subject's one declaration — e.g. extdeps.vendor.microsoft's scope points at its existing 'microsoft' Vendor declaration rather than repeating 'Microsoft Corporation'. The same gunbc.design_argument::single_authority cite-the-symbol rule that moved FactCitation.fact off prose applies to every identity this carrier holds.".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExternalSubjectRef {
     pub declaration: Rc<DeclarationRef>,

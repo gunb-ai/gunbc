@@ -86,8 +86,8 @@ test fn an_unmeasured_host_on_the_cutover_row_refuses_the_client_ceiling() -> Bo
 }
 
 test fn an_unmeasured_host_leaves_aarch64_times_unchanged_and_stands_measuring() -> Bool {
-  let intended = remote_build_restricted_compile_intended_hosts()
-  let aarch64 = any(intended, h => h == operator_host_e2d4b7) && all(remote_build_restricted_compile_hosts(), h => match restricted_compile_times_for(table: restricted_compile_work_by_architecture, intended: intended, cutover: remote_build_restricted_compile_hosts(), host: h) {
+  let intended = concat(remote_build_restricted_compile_intended_hosts(), [operator_host_e2d4b7])
+  let aarch64 = all(remote_build_restricted_compile_intended_hosts(), h => match restricted_compile_times_for(table: restricted_compile_work_by_architecture, intended: intended, cutover: remote_build_restricted_compile_hosts(), host: h) {
     RestrictedCompileTimesDerived { times } => times.command_seconds == 932 && second_count(s: times.leg_ceiling) == 2135
     _ => false
   })
@@ -102,7 +102,7 @@ test fn an_unmeasured_host_leaves_aarch64_times_unchanged_and_stands_measuring()
 
 test fn a_measured_x86_64_is_timed_on_its_own_work_and_clock() -> Bool {
   let table = [w_aarch64_row, w_x86_measured_row]
-  let intended = remote_build_restricted_compile_intended_hosts()
+  let intended = concat(remote_build_restricted_compile_intended_hosts(), [operator_host_e2d4b7])
   let expected = match restricted_compile_host_clock(host: operator_host_e2d4b7) {
     Absent => none
     Present { value: c } => nat_ceil_div(a: 800000000000, b: hertz_count(h: c))

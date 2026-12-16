@@ -72,37 +72,17 @@ fn first_or_empty(xs: List<String>) -> String {
   match xs.first() { Present { value: x } => x  Absent => "" }
 }
 
-fn claim_pattern_refusal_reason(operand: String, cause: ClaimPatternRefusal) -> String {
+fn claim_pattern_refusal_text(operand: String, cause: ClaimPatternRefusal) -> String {
   match cause {
     ClaimPatternMalformed { cause: c } => target_pattern_refusal_text(r: c)
     ClaimPatternOnNativeRoute { pattern } =>
       join([render_target_pattern(pattern: pattern), " is on `gunbc test`'s native route (", render_target_pattern(pattern: native_route_default_pattern()), "), which this route does not execute; it runs claims under ", render_target_pattern(pattern: claim_route_universe())], "")
-    ClaimPatternOutsideClaimUniverse { pattern: _, module_form: _ } =>
+    ClaimPatternOutsideClaimUniverse { pattern: _, module_form } =>
       join([
         operand, " is outside the claim universe ", render_target_pattern(pattern: claim_route_universe()),
         ": a claim label is the declared module path and the test fn, as for `gunbc test` (gunbc.discovery_census claim_label), not the storage path",
+        match module_form { Present { value: m } => join(["; the module-form spelling of this storage path is ", m], "")  Absent => "" },
       ], "")
-  }
-}
-
-fn claim_pattern_refusal_text(operand: String, cause: ClaimPatternRefusal) -> String {
-  join([
-    claim_pattern_refusal_reason(operand: operand, cause: cause),
-    match claim_pattern_refusal_remedy(cause: cause) { LabelRemedyRelabel { pattern: m } => join(["; the module-form spelling of this storage path is ", m], "")  _ => "" },
-  ], "")
-}
-
-type LabelRemedy
-  = LabelRemedyRelabel { pattern: String }
-  | LabelRemedyLabelForms
-  | LabelRemedyNotTheLabel
-
-fn claim_pattern_refusal_remedy(cause: ClaimPatternRefusal) -> LabelRemedy {
-  match cause {
-    ClaimPatternOutsideClaimUniverse { pattern: _, module_form: Present { value: m } } => LabelRemedyRelabel { pattern: m }
-    ClaimPatternOutsideClaimUniverse { pattern: _, module_form: Absent } => LabelRemedyLabelForms
-    ClaimPatternOnNativeRoute { pattern: _ } => LabelRemedyLabelForms
-    ClaimPatternMalformed { cause: _ } => LabelRemedyLabelForms
   }
 }
 
@@ -223,7 +203,7 @@ type ClaimModuleMatch {
 
 type TestSelectionRefusal
   = SelectionNoModule { pattern: String, storage_path: String, nearest_namespace: String? }
-  | SelectionNoTestFunction { pattern: String, modules: List<String>, paths: List<String>, testing_modules: List<String> }
+  | SelectionNoTestFunction { pattern: String, modules: List<String>, paths: List<String> }
   | SelectionAllDeclined { pattern: String, long_home: Int, fixture_home: Int, cost_debt: Int, declined: List<String> }
   | SelectionModuleOffStoragePath { path: String, module_path: String, storage_path: String }
 
@@ -316,7 +296,6 @@ fn select_test_claims(pattern: TargetPattern, paths: List<String>, candidates: L
             pattern: rendered,
             modules: flat_map(in_scope, c => match c { CandidateModule { path: _, module_path, functions: _ } => [module_path]  _ => [] }),
             paths: flat_map(in_scope, c => match c { CandidateModule { path, module_path: _, functions: _ } => [path]  _ => [] }),
-            testing_modules: flat_map(in_scope, c => match c { CandidateModule { path: _, module_path, functions } => if count(functions) == 0 { [] } else { [module_path] }  _ => [] }),
           } }
         } else if all(matched, m => count(m.planned) == 0) {
           let declined = flat_map(matched, m => m.declined)
@@ -345,7 +324,7 @@ fn test_selection_refusal_text(cause: TestSelectionRefusal) -> String {
         "no-module: ", pattern, " names no module in the subject tree; its module would be stored at ", storage_path, " (gunbc.source_layout layout_module_storage_path)",
         match nearest_namespace { Present { value: n } => join(["; the nearest namespace holding modules is ", n], "")  Absent => "" },
       ], "")
-    SelectionNoTestFunction { pattern, modules, paths, testing_modules: _ } =>
+    SelectionNoTestFunction { pattern, modules, paths } =>
       join(["no-test-fn: ", pattern, " reaches ", to_string(value: count(modules)), " module(s) (", join(paths, ", "), ") but none declares a test fn or test data it names; their claims are ", join(map(modules, m => render_target_pattern(pattern: module_pattern(module_path: m))), ", ")], "")
     SelectionAllDeclined { pattern, long_home, fixture_home, cost_debt, declined } =>
       join([
@@ -355,22 +334,5 @@ fn test_selection_refusal_text(cause: TestSelectionRefusal) -> String {
       ], "")
     SelectionModuleOffStoragePath { path, module_path, storage_path } =>
       join(["off-storage-path: ", path, " declares module ", module_path, ", which the layout stores at ", if storage_path == "" { "no path" } else { storage_path }, "; a claim is sent by its entry path and named from it, so it would run under a label the pattern did not select"], "")
-  }
-}
-
-fn test_selection_refusal_remedy(cause: TestSelectionRefusal) -> LabelRemedy {
-  match cause {
-    SelectionNoModule { pattern: _, storage_path: _, nearest_namespace: _ } => LabelRemedyLabelForms
-    SelectionNoTestFunction { pattern: _, modules: _, paths: _, testing_modules } =>
-      if count(testing_modules) == 1 {
-        match testing_modules.first() {
-          Present { value: m } => LabelRemedyRelabel { pattern: render_target_pattern(pattern: module_pattern(module_path: m)) }
-          Absent => LabelRemedyLabelForms
-        }
-      } else {
-        LabelRemedyLabelForms
-      }
-    SelectionAllDeclined { pattern: _, long_home: _, fixture_home: _, cost_debt: _, declined: _ } => LabelRemedyNotTheLabel
-    SelectionModuleOffStoragePath { path: _, module_path: _, storage_path: _ } => LabelRemedyNotTheLabel
   }
 }

@@ -9,6 +9,10 @@ import gunbc.design.instrument_physical {
 }
 import gunbc.capability_binding { PhysicalImpulse, ImpulseDirection, ImpulseUp, ImpulseDown }
 
+data instrument_bob_note: String = "THE FISHING-BOBBER RESPONSE: the inner display takes a knock, rides up and down, and settles. Three properties make it a modelled behaviour rather than an animation, and each is checkable rather than asserted. It is BOUNDED — the envelope can never carry the plate past the register's existing attraction travel, so instrument character still cannot move a subject as far as a real response does. It SETTLES — the amplitude decays geometrically, so the return to rest carries Strict descent evidence and a derived finite settle time instead of a hope. And it is INERT — the bob is a renderer-local displacement that changes no roadmap fact, no acceptance, no focus and no operation state, which is the same law every other instrument channel already obeys.
+
+It is a CAUSED response, which is what makes it admissible at all: this register has no ambient-motion constructor by design, and the plate is still until something knocks it. A knock is a PhysicalImpulse, and the impulse does not say where it came from — a hand on a chassis, a phone's accelerometer, a Windows sensor, or the deterministic synthetic tap all arrive here identically, so the physics is written once and never learns which platform is underneath it."
+
 data bob_max_travel_px: Int = 9
 
 data bob_idle_character_px: Int = 2
@@ -29,6 +33,10 @@ fn bob_phase_key(p: BobPhase) -> String {
     BobSettled => "settled"
   }
 }
+
+data amplitude_is_derived_not_accumulated_note: String = "THE STATE CARRIES THE INITIAL AMPLITUDE AND A CLOCK, NEVER A RUNNING AMPLITUDE, AND THAT IS THE REPAIR FOR A REAL DEFECT. The previous shape stored the current amplitude and decayed it by each STEP's duration, so a sixteen-millisecond frame against a one-hundred-and-eighty-millisecond half-life computed zero half-lives and multiplied by one — the envelope never fell. The bob rang at full reach until the frame budget ran out and the renderer snapped it to zero, which is exactly the fabricated plausible output DESIGN forbids: a model that does not settle, rendered as though it had.
+
+Deriving the amplitude from CUMULATIVE elapsed time makes the step size irrelevant. The envelope is a function of time rather than an accumulator, so no choice of frame interval can lose decay, and a caller cannot advance in a way that disagrees with a caller who advanced differently to the same instant."
 
 type BobState {
   initial_milli_px: Int
@@ -88,6 +96,10 @@ fn halve_n_times(milli: Int, n: Int) -> Int {
   }
 }
 
+data interpolation_note: String = "BETWEEN TWO HALF-LIFE BOUNDARIES THE ENVELOPE FALLS LINEARLY, because halving alone is a staircase. At a sixteen-millisecond frame and a one-hundred-and-eighty-millisecond half-life, pure halving holds the amplitude flat for eleven frames and then drops it by half in one — a step, not a decay, and a viewer would see a plate that rings at one reach and then jumps. Interpolating inside the segment costs one multiply and makes every frame carry a different, smaller envelope than the frame before it.
+
+It stays MONOTONE by construction rather than by tuning: the subtrahend is a non-decreasing function of the offset into the segment, and at the segment's end it has removed exactly half, which is the value the next boundary independently produces. So the interpolated curve and the halving lattice agree at every boundary and the sequence cannot rise between them."
+
 fn amplitude_at(initial_milli: Int, elapsed_ms: Milliseconds) -> Int {
   let whole = halve_n_times(milli: initial_milli, n: elapsed_ms / bob_half_life_ms)
   let into_segment = elapsed_ms % bob_half_life_ms
@@ -111,6 +123,10 @@ fn bob_advance(s: BobState, dt_ms: Milliseconds) -> BobState {
     BobState { initial_milli_px: s.initial_milli_px, elapsed_ms: next_elapsed, phase: BobRinging }
   }
 }
+
+data descent_note: String = "The settle claim, carried as evidence rather than as prose — and MEASURED rather than inferred from the step size. The previous version read the evidence off dt alone: any advance shorter than a half-life was declared NonIncreasing without ever comparing two amplitudes. That is a claim about the envelope derived from something other than the envelope, and it stayed green through the whole period in which the envelope did not fall at all.
+
+Comparing the two amplitudes makes the evidence a fact about what happened. Strict when the envelope actually decreased, NonIncreasing when integer arithmetic left it equal near the floor, and DescentUnknown — which is the fail-closed bottom of the lattice — if it ever GREW. A model that started growing would surface here as lost evidence rather than as a bob that looked wrong."
 
 fn advance_descent_evidence(s: BobState, dt_ms: Milliseconds) -> DescentEvidence {
   match s.phase {
@@ -161,6 +177,10 @@ fn bob_displacement_px(s: BobState) -> Int {
   bob_amplitude_milli(s: s) / 1000
 }
 
+data oscillation_note: String = "A BOBBER CROSSES THE WATERLINE, WHICH IS WHAT MAKES IT A BOB RATHER THAN A SAG — AND IT PASSES THROUGH THE WATERLINE RATHER THAN TELEPORTING ACROSS IT. The envelope above says how far the plate may travel at a given moment; this says where between the two extremes it currently is. The previous version answered only -1 or +1, which is a square wave: every frame sat at an extreme and the crossing happened between two frames, so the plate jumped from full-down to full-up and never occupied any position in between. It satisfied a claim that the sequence contains values on both sides of rest while showing a motion nobody would call a bob.
+
+A triangle answers the same question with the intermediate positions present. It starts AT REST and travels down, because a knock pushes the plate away from the hand rather than toward it, reaches full reach a quarter-period in, returns through rest, rises to the opposite extreme, and comes back — the shape a float actually makes, sampled at whatever interval the renderer asks for. Period and half-life stay independent constants on purpose: the half-life decides how long the ringing lasts, the period how quickly it oscillates within that."
+
 data bob_half_period_ms: Milliseconds = 90
 
 data oscillation_unit_milli: Int = 1000
@@ -196,11 +216,19 @@ fn signed_displacement_px(s: BobState) -> Int {
   signed_displacement_milli(s: s) / 1000
 }
 
+data frame_sequence_note: String = "THE DETERMINISTIC FRAME SEQUENCE, which is what makes the bob judgeable without a browser. Given an impulse and a preference, the whole response is a finite list of frames — a time, a signed displacement, and a phase — computed with no clock, no randomness and no host. The same impulse always yields byte-identical frames, so a renderer becomes a consumer of a decided sequence rather than the place the motion is invented, and a regression in the physics is a diff over a list rather than something someone has to watch for.
+
+The recursion is bounded by a frame budget derived from the settle time rather than by waiting for the settled phase, so termination is structural: the list cannot be longer than the budget even if the envelope were somehow changed to stop decaying."
+
 type BobFrame {
   at_ms: Milliseconds
   displacement_px: Int
   phase: BobPhase
 }
+
+data frame_budget_is_a_count_not_a_duration_note: String = "A FRAME COUNT IS NOT A DURATION, AND THE SUBSTRATE CAUGHT IT TWICE. Dividing the settle time by a frame interval is arithmetic on two Milliseconds values, and the branded carrier propagates through the quotient — so a branch returning a bare zero disagreed with a branch returning a duration, and the typechecker refused rather than handing back a count wearing a time unit.
+
+The first repair reached for a cast and was refused in turn, which was the more instructive answer: Milliseconds is a REFINEMENT of Int rather than a separate representation, so 'as Int' is a cast from Int to Int and means nothing. The brand is not something a value carries and can shed on request; it is something a POSITION requires. So the honest move is to let the brand fall away at a boundary that asks for a plain Int — frame_budget takes counts and durations as bare magnitudes and returns a count, and max_settle_time_ms flows into it because a Milliseconds is admissible wherever an Int is. No conversion happens because none is needed; what changes is which type the position demands."
 
 fn frame_budget(settle_ms: Int, interval: Int) -> Int {
   if interval <= 0 {
@@ -213,6 +241,10 @@ fn frame_budget(settle_ms: Int, interval: Int) -> Int {
 fn max_frame_count(interval_ms: Milliseconds) -> Int {
   frame_budget(settle_ms: max_settle_time_ms(), interval: interval_ms)
 }
+
+data budget_exhaustion_is_a_refusal_note: String = "A TRUNCATED SEQUENCE IS NOT A SHORTER SUCCESS. The previous shape returned the empty list when the frame budget ran out, so a sequence that never reached rest was indistinguishable from one that did — and the renderer, having consumed the list, set the plate back to zero on its own. Between them they manufactured a settled bob out of a model that had not settled: the deficit's frequency was zero by construction and nothing could ever rank it for fixing (gunbc.design_argument::fail_closed, the absorbing fallback).
+
+So exhaustion REFUSES, typed and located, carrying how many frames it managed and what budget it was given. The consumer cannot render a refusal as motion because a refusal is not a list, and the page has no arm that turns one into a plausible wire. That is also why the wire ships displacement only: the alternative the review offered — shipping time and phase so a consumer could check settling itself — is unnecessary once the sequence a consumer receives is, by construction, one that reached BobSettled."
 
 type BobSequenceRefusal
   = BudgetExhaustedBeforeSettling

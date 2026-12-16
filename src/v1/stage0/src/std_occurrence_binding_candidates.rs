@@ -1171,6 +1171,15 @@ pub fn direct_module_dependencies_from_bound_population(
 }
 }
 
+pub fn module_path_file_row_dissolution_note() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "See module_path_file_row_dissolution_note_dissolve_on for the lifecycle condition this row's rationale accompanies.".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
 pub fn module_path_file_row_dissolve_on() -> Rc<DissolutionCondition> {
     thread_local! {
         static CACHED: Rc<DissolutionCondition> = {

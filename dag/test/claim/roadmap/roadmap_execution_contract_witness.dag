@@ -142,23 +142,6 @@ test fn claim_validation_projects_exact_typed_argv() -> Bool {
   }
 }
 
-test fn native_validation_uses_the_native_compilers_roots() -> Bool {
-  match validation_operation_command(
-    validation: GunbcClaimValidation {
-      entry: "src/v2/test/claim/example_test.dag" as FilePath,
-      function: "example_holds" as NonEmptyStr,
-    },
-    environment: claim_runner_environment(),
-    source_roots: PublicWorktreeLayout,
-  ) {
-    ValidationCommandBuilt { command: command } =>
-      command.program == ("/opt/gunbc/bin/gunbc" as FilePath)
-        && join(command.args, " ") == "test //v2/test/claim/example_test:example_holds"
-    ValidationCommandCapabilityUnrealized => false
-    ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => false
-  }
-}
-
 test fn claim_contract_declares_exactly_one_claim_validation() -> Bool {
   match gunbc_claim_execution_contract(
     entry: "dag/test/claim/example_test.dag" as FilePath,

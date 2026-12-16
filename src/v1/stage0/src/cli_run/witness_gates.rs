@@ -325,6 +325,11 @@ pub(crate) fn witness_cost_string_field(
 /// `std.observation.observation_duration_of`, the same projection every `.dag` consumer uses,
 /// rather than walking the list here. A local walk would be a second copy of the lookup,
 /// including its ambiguity refusal, and the two would drift.
+///
+/// Returns `None` for a clock the producer did not sample, distinguished from a clock it
+/// sampled as zero. `MeasuredUnavailable` carries its cause and this returns `None` rather
+/// than `0`, which is the same `observation_measured_note` discipline the TSV's `unmeasured`
+/// cell keeps: a number that does not exist must not render as a small one.
 pub(crate) fn witness_cost_clock_nanos(
     ctx: &v1_interpreter::InterpContext,
     durations: &v1_interpreter::Value,

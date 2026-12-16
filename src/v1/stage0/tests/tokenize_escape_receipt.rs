@@ -118,6 +118,8 @@ fn escape_decode_table() {
         "escaped close brace must decode literally"
     );
 
+    // \xNN. This is the arm whose absence silently emitted six characters where an ANSI
+    // escape belonged -- see `hex_escape_note` in src/v1/01_tokenize.dag.
     assert_eq!(
         decode_literal(r"\x1b[0m"),
         "\u{1b}[0m",
