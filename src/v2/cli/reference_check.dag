@@ -224,6 +224,18 @@ fn shared_input_view_tags(view: SharedInputView, name: String) -> List<String> {
   }
 }
 
+fn shared_input_tag_is_phase(tag: String, allowed: List<String>) -> Bool {
+  fold_list(xs: allowed, empty: false, cons: fn(acc, a) { if a == tag { true } else { acc } })
+}
+
+fn shared_input_census_phase_tag_count(view: SharedInputView, allowed: List<String>) -> Int {
+  fold_list(xs: shared_input_read_keys(view: view), empty: 0, cons: fn(acc, name) {
+    fold_list(xs: shared_input_view_tags(view: view, name: name), empty: acc, cons: fn(inner, tag) {
+      if shared_input_tag_is_phase(tag: tag, allowed: allowed) { inner + 1 } else { inner }
+    })
+  })
+}
+
 fn shared_input_phase_tags(view: SharedInputView, load: LiveContextLoad, name: String) -> List<String> {
   list_append(left: shared_input_view_tags(view: view, name: name), right: live_context_load_phase_tags(load: load, module: name))
 }
