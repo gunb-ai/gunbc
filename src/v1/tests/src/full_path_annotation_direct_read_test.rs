@@ -93,7 +93,11 @@ fn found_full_path_annotation_beside_decoy_is_accepted() {
 }
 
 /// WrongKind arm: the census HAS `sk11.dr.fnw.Thing`, but it is a FUNCTION. A type
-/// annotation naming it refuses and the refusal names the kind found.
+/// annotation naming it must refuse NAMING THE KIND FOUND. Before the direct-read
+/// cut-over the probe showed the old path answering with a generic-arity message
+/// ("expects 1 type arguments, got 0" for a one-parameter fn) - a refusal whose words
+/// describe a TYPE, i.e. the search answering as if the function were a type. The
+/// refusal is only correct once it says what `sk11.dr.fnw.Thing` actually is.
 #[test]
 fn wrong_kind_full_path_annotation_refuses_naming_the_kind() {
     let msgs = error_diag_messages(vec![
@@ -108,14 +112,48 @@ fn wrong_kind_full_path_annotation_refuses_naming_the_kind() {
     ]);
     eprintln!("[wrong-kind] error messages:\n{}", msgs.join("\n"));
 
-    let refuses: Vec<&String> = msgs
+    let kind_named: Vec<&String> = msgs
         .iter()
-        .filter(|m| m.contains("sk11.dr.fnw.Thing"))
+        .filter(|m| m.contains("sk11.dr.fnw.Thing") && (m.contains("function") || m.contains("fn")))
         .collect();
 
     assert!(
-        !refuses.is_empty(),
-        "expected a located refusal naming sk11.dr.fnw.Thing (wrong kind: function); got {msgs:?}"
+        !kind_named.is_empty(),
+        "expected a refusal naming sk11.dr.fnw.Thing AND the kind found (function); got {msgs:?}"
+    );
+    let arity_words: Vec<&String> = msgs
+        .iter()
+        .filter(|m| m.contains("type arguments"))
+        .collect();
+    assert!(
+        arity_words.is_empty(),
+        "the search answered the function as if it were a generic type ({arity_words:?}); the direct read must classify by census kind instead"
+    );
+}
+
+/// Cut-over control (the shadow case): a CONSUMER module declares its own `Thing` with a
+/// different shape; the annotation names the full path `sk11.dr.a.Thing`. The direct read
+/// binds the one census declaration under that full path - the consumer's local `Thing`
+/// must not answer, so passing an `a.Thing` value conforms and NOTHING is refused. If the
+/// old per-file search answered for the qualified name, the wrong `Thing` binds and a
+/// mismatch appears.
+#[test]
+fn qualified_annotation_binds_the_census_not_the_local_same_name() {
+    let msgs = error_diag_messages(vec![
+        src(
+            "dr_a.dag",
+            "module sk11.dr.a\ntype Thing { x: Int }\nfn make() -> Thing { Thing { x: 1 } }\n",
+        ),
+        src(
+            "dr_use.dag",
+            "module sk11.dr.use_mod\ntype Thing { wrong: Bool }\nfn pick(v: sk11.dr.a.Thing) -> Int { v.x }\n",
+        ),
+    ]);
+    eprintln!("[shadow] error messages:\n{}", msgs.join("\n"));
+
+    assert!(
+        msgs.is_empty(),
+        "qualified annotation must bind sk11.dr.a.Thing (census), not the consumer's local Thing; got {msgs:?}"
     );
 }
 
