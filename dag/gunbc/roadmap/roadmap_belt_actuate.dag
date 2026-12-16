@@ -493,7 +493,7 @@ import gunbc.roadmap.roadmap_validation_oracle { ValidationRefusalCause,
   ValidationContractClosesNothing,
   ValidationNotAgentWork,
   validation_oracle_scopes,
-  validation_oracle_observe_from_source,
+  validation_oracle_observe_in_tree,
   validation_oracle_set_observe,
   validations_for_observed_modules,
   validation_oracle_gate,
@@ -1219,13 +1219,10 @@ fn belt_oracle_observe_in_worktree(
   worktree: String,
   oracle: ValidationOracleRef,
 ) -> OracleObservation {
-  let read = Filesystem.Read(
-    path: join([worktree, "/", oracle.entry as String], ""),
-  )
-  validation_oracle_observe_from_source(
-    oracle: oracle,
-    source_read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
-  )
+  validation_oracle_observe_in_tree(oracle: oracle, read: fn(path) {
+    let file = Filesystem.Read(path: join([worktree, "/", path], ""))
+    filesystem_read_outcome(content: file.content, success: file.success, error: file.error)
+  })
 }
 
 fn belt_oracle_observations_in_worktree(

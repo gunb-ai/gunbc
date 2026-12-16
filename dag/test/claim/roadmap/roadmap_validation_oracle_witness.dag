@@ -96,7 +96,7 @@ import gunbc.roadmap.roadmap_validation_oracle {
   validation_oracle_source_identity,
   validation_oracle_declaration_count,
   validations_for_observed_modules,
-  validation_oracle_observe_from_source,
+  validation_oracle_observe_from_source, validation_oracle_observe_in_tree,
   validation_oracle_set_observe,
   OracleSetObservation,
   OracleSetObserved,
@@ -424,6 +424,44 @@ fn witness_source_importing_only_subject_modules() -> String {
     "  count(frontier_rows()) > 0\n",
     "\}\n",
   ], "")
+}
+
+fn observe_helper_tree(leaf: String) -> OracleObservation {
+  validation_oracle_observe_in_tree(
+    oracle: ValidationOracleRef { entry: "src/v2/test/claim/subject.dag" as FilePath, function: "all" as NonEmptyStr },
+    read: fn(path) {
+      if path == "src/v2/test/claim/subject.dag" {
+        FilesystemReadSucceeded { content: "module v2.test.claim.subject\nimport v2.test.fixture.bridge { holds }\ntest fn one() -> Bool { holds() }\n" }
+      } else if path == "src/v2/test/fixture/bridge.dag" {
+        FilesystemReadSucceeded { content: "module v2.test.fixture.bridge\nimport test.fixture.leaf { answer }\nfn holds() -> Bool { answer() }\n" }
+      } else if path == "dag/test/fixture/leaf.dag" && leaf != "" {
+        FilesystemReadSucceeded { content: leaf }
+      } else {
+        FilesystemReadRefused { error: path }
+      }
+    },
+  )
+}
+
+test fn an_imported_helpers_own_import_moves_the_pin_without_adding_a_selected_test() -> Bool {
+  let first = observe_helper_tree(leaf: "module test.fixture.leaf\nfn answer() -> Bool { true }\ntest fn other() -> Bool { false }\n")
+  let second = observe_helper_tree(leaf: "module test.fixture.leaf\nfn answer() -> Bool { false }\ntest fn other() -> Bool { false }\n")
+  match first {
+    OracleFound { identity: earlier, oracle: _, members } => match second {
+      OracleFound { identity: later, oracle: _, members: _ } =>
+        earlier.digest != later.digest && join(map(members, m => m as String), ",") == "one"
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn a_missing_or_misplaced_transitive_helper_stops_validation() -> Bool {
+  all(["", "module test.fixture.other\nfn answer() -> Bool { true }\n"], source =>
+    match observe_helper_tree(leaf: source) {
+      OracleDependsOnUnpinnedOracle { imports, oracle: _ } => join(imports, ",") == "test.fixture.leaf"
+      _ => false
+    })
 }
 
 test fn oracle_importing_test_helpers_refuses_as_unpinned_dependency() -> Bool {

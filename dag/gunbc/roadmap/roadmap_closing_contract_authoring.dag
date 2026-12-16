@@ -46,7 +46,7 @@ import gunbc.roadmap.roadmap_validation_oracle {
   OraclePinnable,
   OracleNotPinnable,
   validation_oracle_scope,
-  validation_oracle_observe_from_source,
+  validation_oracle_observe_in_tree,
   validation_oracle_first_incomplete,
 }
 import extdeps.rust.cargo { cargo_default_release_dir_rel }
@@ -90,11 +90,10 @@ fn validation_is_closing_contract_authoring(validation: ValidationOperation) -> 
 }
 
 fn closing_contract_oracle_observe(oracle: ValidationOracleRef) -> OracleObservation {
-  let read = Filesystem.Read(path: oracle.entry as String)
-  validation_oracle_observe_from_source(
-    oracle: oracle,
-    source_read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
-  )
+  validation_oracle_observe_in_tree(oracle: oracle, read: fn(path) {
+    let file = Filesystem.Read(path: path)
+    filesystem_read_outcome(content: file.content, success: file.success, error: file.error)
+  })
 }
 
 fn closing_contract_oracle_observations(
