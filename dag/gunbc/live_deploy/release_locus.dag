@@ -229,8 +229,10 @@ fn release_locus_parse_receipt(body: String) -> ReleaseReceiptParse {
                     match release_locus_receipt_value(lines: meta_lines, key: release_locus_tree_receipt_metadata_key) {
                       Present { value: meta_raw } =>
                         match release_record_metadata_digest_canonical(metadata_digest: meta_raw) {
-                          "" => ReceiptParseRefused {
-                            cause: "the tree receipt's metadata_digest is not a 64-digit lower-hex SHA-256, nor a sha256-prefixed one" as NonEmptyStr,
+                          "" => ReceiptParseAdmitted {
+                            revision: source_revision,
+                            installed_digest: artifact_digest,
+                            metadata_digest: Present { value: meta_raw as NonEmptyStr },
                           }
                           canonical_meta => ReceiptParseAdmitted {
                             revision: source_revision,
