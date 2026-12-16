@@ -434,3 +434,31 @@ test fn the_parameter_default_answer_does_not_depend_on_import_order() -> Bool {
     left: default_answer(reader_default_unselected_order_a),
     right: default_answer(reader_default_unselected_order_b))
 }
+
+data reader_undeclared_default: String = "module isx_undeclared_default\n\nfn probe_default(v: Bool = isx_nowhere(1)) -> Bool {\n  true\n}\n"
+
+data reader_undeclared_body: String = "module isx_undeclared_body\n\nfn probe_body() -> Bool {\n  isx_nowhere(1)\n}\n"
+
+fn undeclared_default_path() -> String {
+  "isx_undeclared_default.dag"
+}
+
+fn undeclared_body_path() -> String {
+  "isx_undeclared_body.dag"
+}
+
+fn undeclared_fixture(reader: String, path: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [inline_fixture_module_at(path: path, content: reader)], entry: path)
+}
+
+test data an_undeclared_name_in_a_parameter_default_still_refuses_at_the_occurrence: CompileFixtureRow =
+  row_count(
+    fixture: undeclared_fixture(reader: reader_undeclared_default, path: undeclared_default_path()),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+
+test data an_undeclared_name_in_a_body_still_refuses_at_the_occurrence: CompileFixtureRow =
+  row_count(
+    fixture: undeclared_fixture(reader: reader_undeclared_body, path: undeclared_body_path()),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
