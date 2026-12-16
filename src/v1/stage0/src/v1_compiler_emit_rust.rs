@@ -11764,7 +11764,7 @@ pub fn emit_module_full(
                     .iter()
                     .cloned()
                     {
-                        if occurrence.applied_argument.clone() {
+                        if false {
                             __result.push(occurrence);
                         }
                     }
