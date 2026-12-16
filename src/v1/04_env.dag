@@ -196,7 +196,7 @@ type SymbolIndex {
   alias_cycles: Map<String, List<String>>
   type_head_exposures: Map<String, TypeHeadExposure>
   file_modules: Map<String, String>
-  module_named_imports: Map<String, Map<String, String>>
+  module_named_imports: Map<String, Map<String, NamedImportSelection>>
   module_imports: Map<String, List<CensusImportRow>>
 }
 
@@ -244,9 +244,14 @@ fn overlay_skips_kernel_name(name: String) -> Bool {
 type BareOccurrenceBinding
   = BareOccurrenceDeclaredInItsFile { declaration: Node }
   | BareOccurrenceImportedByName { module_path: String, declaration: Node }
+  | BareOccurrenceImportContested { module_paths: List<String> }
   | BareOccurrenceIsKernelName
   | BareOccurrenceUnbound
   | BareOccurrenceUndecided
+
+type NamedImportSelection
+  = NamedImportSelects { module_path: String }
+  | NamedImportContested { module_paths: List<String> }
 
 fn symbol_index_bare_declarations(index: SymbolIndex, name: String) -> List<Node> {
   match map_get(index.global_bare, name) {
@@ -262,7 +267,10 @@ fn bare_occurrence_import(index: SymbolIndex, name: String, reference: Node) -> 
     Present { value: referencing_module } =>
       match symbol_index_named_import_source(index: index, module_path: referencing_module, name: name) {
         Absent => none
-        Present { value: from_module } => Present { value: bare_occurrence_import_terminal(index: index, module_path: from_module, name: name, fuel: 16) }
+        Present { value: NamedImportSelects { module_path: from_module } } =>
+          Present { value: bare_occurrence_import_terminal(index: index, module_path: from_module, name: name, fuel: 16) }
+        Present { value: NamedImportContested { module_paths: providers } } =>
+          Present { value: BareOccurrenceImportContested { module_paths: providers } }
       }
   }
 }
@@ -275,10 +283,42 @@ fn declared_module_owner(index: SymbolIndex, name: String) -> String? {
   }
 }
 
-fn symbol_index_named_import_source(index: SymbolIndex, module_path: String, name: String) -> String? {
+fn symbol_index_named_import_source(index: SymbolIndex, module_path: String, name: String) -> NamedImportSelection? {
   match map_get(index.module_named_imports, module_path) {
     Absent => none
     Present { value: named } => map_get(named, name)
+  }
+}
+
+fn symbol_index_named_import_contested(index: SymbolIndex, module_path: String, name: String) -> Bool {
+  match symbol_index_named_import_source(index: index, module_path: module_path, name: name) {
+    Present { value: NamedImportContested { module_paths: _ } } => true
+    _ => false
+  }
+}
+
+fn named_import_contested_providers(index: SymbolIndex, module_path: String, name: String) -> List<String> {
+  match symbol_index_named_import_source(index: index, module_path: module_path, name: name) {
+    Present { value: NamedImportContested { module_paths: providers } } => providers
+    _ => []
+  }
+}
+
+fn named_import_selection_add(existing: NamedImportSelection?, module_path: String) -> NamedImportSelection {
+  match existing {
+    Absent => NamedImportSelects { module_path: module_path }
+    Present { value: NamedImportSelects { module_path: first } } =>
+      if first == module_path {
+        NamedImportSelects { module_path: first }
+      } else {
+        NamedImportContested { module_paths: [first, module_path] }
+      }
+    Present { value: NamedImportContested { module_paths: providers } } =>
+      if providers |> any(p => p == module_path) {
+        NamedImportContested { module_paths: providers }
+      } else {
+        NamedImportContested { module_paths: list_push(acc: providers, item: module_path) }
+      }
   }
 }
 
@@ -286,7 +326,10 @@ fn bare_occurrence_import_terminal(index: SymbolIndex, module_path: String, name
   if fuel == 0 { BareOccurrenceUndecided }
   else {
     match symbol_index_named_import_source(index: index, module_path: module_path, name: name) {
-      Present { value: next } => bare_occurrence_import_terminal(index: index, module_path: next, name: name, fuel: fuel - 1)
+      Present { value: NamedImportSelects { module_path: next } } =>
+        bare_occurrence_import_terminal(index: index, module_path: next, name: name, fuel: fuel - 1)
+      Present { value: NamedImportContested { module_paths: providers } } =>
+        BareOccurrenceImportContested { module_paths: providers }
       Absent =>
         match symbol_index_lookup(index: index, qualified_name: concat(module_path, ".", name)) {
           Present { value: decl } => BareOccurrenceImportedByName { module_path: module_path, declaration: decl }
@@ -1064,11 +1107,12 @@ fn global_bare_declarer_in_scope(env: TypeEnv, name: String, declarer: String) -
 fn named_import_chain_declares(env: TypeEnv, name: String, declarer: String) -> Bool {
   match symbol_index_named_import_source(index: env.symbol_index, module_path: env.module_path, name: name) {
     Absent => false
-    Present { value: from_module } =>
+    Present { value: NamedImportSelects { module_path: from_module } } =>
       match bare_occurrence_import_terminal(index: env.symbol_index, module_path: from_module, name: name, fuel: 16) {
         BareOccurrenceImportedByName { module_path: declaring, declaration: _ } => declaring == declarer
         _ => false
       }
+    Present { value: NamedImportContested { module_paths: _ } } => false
   }
 }
 
@@ -2168,11 +2212,12 @@ fn declaration_named_in_module(name: String, module_path: String, env: TypeEnv) 
   }
   else {
     match symbol_index_named_import_source(index: env.symbol_index, module_path: module_path, name: name) {
-      Present { value: m } =>
+      Present { value: NamedImportSelects { module_path: m } } =>
         match bare_occurrence_import_terminal(index: env.symbol_index, module_path: m, name: name, fuel: 16) {
           BareOccurrenceImportedByName { module_path: declaring, declaration: _ } => Present { value: decl_ref(module_path: declaring, decl_name: name) }
           _ => none
         }
+      Present { value: NamedImportContested { module_paths: _ } } => none
       Absent =>
         match symbol_index_lookup(index: env.symbol_index, qualified_name: concat(module_path, ".", name)) {
           Present { value: _ } => Present { value: decl_ref(module_path: module_path, decl_name: name) }

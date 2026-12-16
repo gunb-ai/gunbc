@@ -1,0 +1,253 @@
+module test.claim.import_scope_honours_selected_declaration_witness
+
+import std.types { String, List, Bool }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.compile_diagnostic_census { CompileDiagnosticCensusRow }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, RunnerFixtureManifest,
+  inline_fixture_module_at, manifest_fixture,
+  row_count, selector_all_blocking, selector_located,
+  severity_blocking, cmp_eq, cmp_at_least, measure_occurrences,
+  compile_dag_multi_module_fixture, fixture_blocking_rows,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data provider_selected_data: String = "module isx_selected\n\ndata isx_homonym: List<String> = [\"selected_row\"]\n"
+
+data provider_marker: String = "module isx_marker\n\ndata isx_marker_flag: Bool = true\n\ndata isx_homonym: fn(Int) -> Bool = fn(i) { i > 0 }\n"
+
+data provider_callable: String = "module isx_callable\n\nfn isx_homonym(x: Int) -> Bool {\n  x > 0\n}\n"
+
+data provider_data_value: String = "module isx_data\n\ndata isx_homonym: List<String> = [\"row\"]\n"
+
+data provider_reexport: String = "module isx_reexport\n\nimport isx_data\n"
+
+data provider_second_callable: String = "module isx_callable_b\n\nfn isx_homonym(x: Int) -> Bool {\n  x > 1\n}\n"
+
+data reader_marker_order_a: String = "module isx_marker_reader\n\nimport isx_marker { isx_marker_flag }\n\nimport isx_selected { isx_homonym }\n\nfn probe() -> Bool {\n  if isx_marker_flag { any(isx_homonym, p => p == \"selected_row\") } else { false }\n}\n"
+
+data reader_marker_order_b: String = "module isx_marker_reader\n\nimport isx_selected { isx_homonym }\n\nimport isx_marker { isx_marker_flag }\n\nfn probe() -> Bool {\n  if isx_marker_flag { any(isx_homonym, p => p == \"selected_row\") } else { false }\n}\n"
+
+data reader_marker_selected: String = "module isx_marker_selected\n\nimport isx_marker { isx_marker_flag }\n\nimport isx_marker { isx_homonym }\n\nfn probe() -> Bool {\n  if isx_marker_flag { any(isx_homonym, p => p == \"selected_row\") } else { false }\n}\n"
+
+data reader_call_order_a: String = "module isx_call_reader\n\nimport isx_callable { isx_homonym }\n\nimport isx_data { isx_homonym }\n\nfn probe_call() -> Bool {\n  isx_homonym(1)\n}\n"
+
+data reader_call_order_b: String = "module isx_call_reader\n\nimport isx_data { isx_homonym }\n\nimport isx_callable { isx_homonym }\n\nfn probe_call() -> Bool {\n  isx_homonym(1)\n}\n"
+
+data reader_data_order_a: String = "module isx_data_reader\n\nimport isx_callable { isx_homonym }\n\nimport isx_data { isx_homonym }\n\nfn probe_data() -> Bool {\n  any(isx_homonym, p => p == \"row\")\n}\n"
+
+data reader_data_order_b: String = "module isx_data_reader\n\nimport isx_data { isx_homonym }\n\nimport isx_callable { isx_homonym }\n\nfn probe_data() -> Bool {\n  any(isx_homonym, p => p == \"row\")\n}\n"
+
+data reader_two_callables_order_a: String = "module isx_two_callables_reader\n\nimport isx_callable { isx_homonym }\n\nimport isx_callable_b { isx_homonym }\n\nfn probe_call() -> Bool {\n  isx_homonym(1)\n}\n"
+
+data reader_two_callables_order_b: String = "module isx_two_callables_reader\n\nimport isx_callable_b { isx_homonym }\n\nimport isx_callable { isx_homonym }\n\nfn probe_call() -> Bool {\n  isx_homonym(1)\n}\n"
+
+data reader_one_declaration_two_paths: String = "module isx_two_paths\n\nimport isx_data { isx_homonym }\n\nimport isx_reexport { isx_homonym }\n\nfn probe_data() -> Bool {\n  any(isx_homonym, p => p == \"row\")\n}\n"
+
+fn marker_reader_path() -> String {
+  "isx_marker_reader.dag"
+}
+
+fn marker_selected_path() -> String {
+  "isx_marker_selected.dag"
+}
+
+fn call_reader_path() -> String {
+  "isx_call_reader.dag"
+}
+
+fn data_reader_path() -> String {
+  "isx_data_reader.dag"
+}
+
+fn two_callables_reader_path() -> String {
+  "isx_two_callables_reader.dag"
+}
+
+fn two_paths_reader_path() -> String {
+  "isx_two_paths.dag"
+}
+
+fn marker_shadow_fixture(reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_marker.dag", content: provider_marker),
+    inline_fixture_module_at(path: "isx_selected.dag", content: provider_selected_data),
+    inline_fixture_module_at(path: marker_reader_path(), content: reader)],
+    entry: marker_reader_path())
+}
+
+fn marker_selected_fixture() -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_marker.dag", content: provider_marker),
+    inline_fixture_module_at(path: "isx_selected.dag", content: provider_selected_data),
+    inline_fixture_module_at(path: marker_selected_path(), content: reader_marker_selected)],
+    entry: marker_selected_path())
+}
+
+fn opposite_callability_fixture(reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_callable.dag", content: provider_callable),
+    inline_fixture_module_at(path: "isx_data.dag", content: provider_data_value),
+    inline_fixture_module_at(path: call_reader_path(), content: reader)],
+    entry: call_reader_path())
+}
+
+fn opposite_data_fixture(reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_callable.dag", content: provider_callable),
+    inline_fixture_module_at(path: "isx_data.dag", content: provider_data_value),
+    inline_fixture_module_at(path: data_reader_path(), content: reader)],
+    entry: data_reader_path())
+}
+
+fn two_callables_fixture(reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_callable.dag", content: provider_callable),
+    inline_fixture_module_at(path: "isx_callable_b.dag", content: provider_second_callable),
+    inline_fixture_module_at(path: two_callables_reader_path(), content: reader)],
+    entry: two_callables_reader_path())
+}
+
+fn one_declaration_two_paths_fixture() -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_data.dag", content: provider_data_value),
+    inline_fixture_module_at(path: "isx_reexport.dag", content: provider_reexport),
+    inline_fixture_module_at(path: two_paths_reader_path(), content: reader_one_declaration_two_paths)],
+    entry: two_paths_reader_path())
+}
+
+fn rendered_blocking(rows: List<CompileDiagnosticCensusRow>) -> List<String> {
+  fixture_blocking_rows(rows: rows) |> map(r => concat(r.diagnostic_class as String, concat("|", r.subject_name)))
+}
+
+fn answer(paths: List<String>, contents: List<String>, entry: String) -> List<String> {
+  blocking_of(paths: paths, contents: contents, entry: entry)
+}
+
+fn marker_answer(reader: String) -> List<String> {
+  answer(paths: ["isx_marker.dag", "isx_selected.dag", marker_reader_path()],
+    contents: [provider_marker, provider_selected_data, reader], entry: marker_reader_path())
+}
+
+fn call_answer(reader: String) -> List<String> {
+  answer(paths: ["isx_callable.dag", "isx_data.dag", call_reader_path()],
+    contents: [provider_callable, provider_data_value, reader], entry: call_reader_path())
+}
+
+fn data_answer(reader: String) -> List<String> {
+  answer(paths: ["isx_callable.dag", "isx_data.dag", data_reader_path()],
+    contents: [provider_callable, provider_data_value, reader], entry: data_reader_path())
+}
+
+fn two_callables_answer(reader: String) -> List<String> {
+  answer(paths: ["isx_callable.dag", "isx_callable_b.dag", two_callables_reader_path()],
+    contents: [provider_callable, provider_second_callable, reader], entry: two_callables_reader_path())
+}
+
+fn blocking_of(paths: List<String>, contents: List<String>, entry: String) -> List<String> {
+  match compile_dag_multi_module_fixture(paths: paths, contents: contents, entry: entry) {
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } => rendered_blocking(rows: rows)
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } => rendered_blocking(rows: rows)
+    gunbc.instruments.multi_module_compile_fixture.FixtureInstrumentRefused { cause: _ } => ["instrument-refused"]
+  }
+}
+
+fn same_blocking_answer(left: List<String>, right: List<String>) -> Bool {
+  if (left |> count) != (right |> count) {
+    false
+  } else {
+    (left |> filter(item => !(right |> any(other => other == item))) |> count) == 0
+      && (right |> filter(item => !(left |> any(other => other == item))) |> count) == 0
+  }
+}
+
+test data a_provider_imported_only_for_a_marker_admits_the_selected_data: CompileFixtureRow =
+  row_count(
+    fixture: marker_shadow_fixture(reader: reader_marker_order_a),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data the_marker_provider_imported_last_admits_the_selected_data: CompileFixtureRow =
+  row_count(
+    fixture: marker_shadow_fixture(reader: reader_marker_order_b),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data the_unselected_providers_stored_callable_is_never_named_at_the_occurrence: CompileFixtureRow =
+  row_count(
+    fixture: marker_shadow_fixture(reader: reader_marker_order_b),
+    selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data selecting_the_marker_providers_same_spelling_value_is_not_the_same_answer: CompileFixtureRow =
+  row_count(
+    fixture: marker_selected_fixture(),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+
+test data two_explicitly_imported_providers_of_opposite_callability_are_ambiguous_at_a_call: CompileFixtureRow =
+  row_count(
+    fixture: opposite_callability_fixture(reader: reader_call_order_a),
+    selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data the_call_ambiguity_survives_the_reversed_import_order: CompileFixtureRow =
+  row_count(
+    fixture: opposite_callability_fixture(reader: reader_call_order_b),
+    selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data two_explicitly_imported_providers_of_opposite_callability_are_ambiguous_at_a_data_occurrence: CompileFixtureRow =
+  row_count(
+    fixture: opposite_data_fixture(reader: reader_data_order_a),
+    selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data the_data_occurrence_ambiguity_survives_the_reversed_import_order: CompileFixtureRow =
+  row_count(
+    fixture: opposite_data_fixture(reader: reader_data_order_b),
+    selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data one_declaration_reached_by_two_import_paths_is_not_ambiguous: CompileFixtureRow =
+  row_count(
+    fixture: one_declaration_two_paths_fixture(),
+    selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data two_explicitly_imported_callables_answer_the_same_way_in_the_first_order: CompileFixtureRow =
+  row_count(
+    fixture: two_callables_fixture(reader: reader_two_callables_order_a),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data two_explicitly_imported_callables_answer_the_same_way_in_the_reversed_order: CompileFixtureRow =
+  row_count(
+    fixture: two_callables_fixture(reader: reader_two_callables_order_b),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test fn the_opposite_callability_answer_does_not_depend_on_import_order() -> Bool {
+  same_blocking_answer(
+    left: call_answer(reader_call_order_a),
+    right: call_answer(reader_call_order_b))
+}
+
+test fn the_data_occurrence_answer_does_not_depend_on_import_order() -> Bool {
+  same_blocking_answer(
+    left: data_answer(reader_data_order_a),
+    right: data_answer(reader_data_order_b))
+}
+
+test fn the_all_callable_pair_answer_does_not_depend_on_import_order() -> Bool {
+  same_blocking_answer(
+    left: two_callables_answer(reader_two_callables_order_a),
+    right: two_callables_answer(reader_two_callables_order_b))
+}
+
+test fn the_marker_shadow_answer_does_not_depend_on_import_order() -> Bool {
+  same_blocking_answer(
+    left: marker_answer(reader_marker_order_a),
+    right: marker_answer(reader_marker_order_b))
+}

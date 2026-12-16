@@ -3,6 +3,7 @@
 
 use self::BareOccurrenceBinding::*;
 use self::GlobalBareLookupState::*;
+use self::NamedImportSelection::*;
 use self::OwnerImportRead::*;
 use self::TypeNodeDeclarationReading::*;
 use self::TypeNodeUnidentifiedCause::*;
@@ -364,7 +365,7 @@ pub struct SymbolIndex {
     pub alias_cycles: Rc<HashMap<String, Rc<Vec<String>>>>,
     pub type_head_exposures: Rc<HashMap<String, Rc<TypeHeadExposure>>>,
     pub file_modules: Rc<HashMap<String, String>>,
-    pub module_named_imports: Rc<HashMap<String, Rc<HashMap<String, String>>>>,
+    pub module_named_imports: Rc<HashMap<String, Rc<HashMap<String, Rc<NamedImportSelection>>>>>,
     pub module_imports: Rc<HashMap<String, Rc<Vec<Rc<CensusImportRow>>>>>,
 }
 
@@ -388,7 +389,10 @@ pub fn empty_symbol_index() -> Rc<SymbolIndex> {
         alias_cycles: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
         type_head_exposures: v1_rt::rc_empty_map::<String, Rc<TypeHeadExposure>>(),
         file_modules: v1_rt::rc_empty_map::<String, String>(),
-        module_named_imports: v1_rt::rc_empty_map::<String, Rc<HashMap<String, String>>>(),
+        module_named_imports: v1_rt::rc_empty_map::<
+            String,
+            Rc<HashMap<String, Rc<NamedImportSelection>>>,
+        >(),
         module_imports: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<CensusImportRow>>>>(),
     })
 }
@@ -435,30 +439,19 @@ pub enum BareOccurrenceBinding {
         module_path: String,
         declaration: Rc<Node>,
     },
+    BareOccurrenceImportContested {
+        module_paths: Rc<Vec<String>>,
+    },
     BareOccurrenceIsKernelName,
     BareOccurrenceUnbound,
     BareOccurrenceUndecided,
 }
-impl BareOccurrenceBinding {
-    pub fn declaration(&self) -> Rc<Node> {
-        match self {
-            BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile {
-                declaration: __val, ..
-            } => __val.clone(),
-            BareOccurrenceBinding::BareOccurrenceImportedByName {
-                declaration: __val, ..
-            } => __val.clone(),
-            BareOccurrenceBinding::BareOccurrenceIsKernelName => {
-                panic!("no declaration on unit variant")
-            }
-            BareOccurrenceBinding::BareOccurrenceUnbound => {
-                panic!("no declaration on unit variant")
-            }
-            BareOccurrenceBinding::BareOccurrenceUndecided => {
-                panic!("no declaration on unit variant")
-            }
-        }
-    }
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum NamedImportSelection {
+    NamedImportSelects { module_path: String },
+    NamedImportContested { module_paths: Rc<Vec<String>> },
 }
 
 pub fn symbol_index_bare_declarations(index: Rc<SymbolIndex>, name: String) -> Rc<Vec<Rc<Node>>> {
@@ -495,13 +488,27 @@ pub fn bare_occurrence_import(
             index.clone(),
             referencing_module.clone(),
             name.clone(),
-        ) {
+        )
+        .as_deref()
+        .cloned()
+        {
             std::option::Option::None => std::option::Option::None,
-            Some(from_module) => Some(bare_occurrence_import_terminal(
+            Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportSelects {
+                module_path: from_module,
+                ..
+            }) => Some(bare_occurrence_import_terminal(
                 index.clone(),
                 from_module.clone(),
                 name.clone(),
                 16,
+            )),
+            Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested {
+                module_paths: providers,
+                ..
+            }) => Some(Rc::new(
+                BareOccurrenceBinding::BareOccurrenceImportContested {
+                    module_paths: providers.clone(),
+                },
             )),
         },
     }
@@ -521,10 +528,92 @@ pub fn symbol_index_named_import_source(
     index: Rc<SymbolIndex>,
     module_path: String,
     name: String,
-) -> Option<String> {
+) -> Option<Rc<NamedImportSelection>> {
     match v1_rt::map_get(&index.module_named_imports.clone(), module_path.clone()) {
         std::option::Option::None => std::option::Option::None,
         Some(named) => v1_rt::map_get(&named, name.clone()),
+    }
+}
+
+pub fn symbol_index_named_import_contested(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    name: String,
+) -> bool {
+    match symbol_index_named_import_source(index, module_path, name)
+        .as_deref()
+        .cloned()
+    {
+        Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested {
+            module_paths: _,
+            ..
+        }) => true,
+        _ => false,
+    }
+}
+
+pub fn named_import_contested_providers(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    name: String,
+) -> Rc<Vec<String>> {
+    match symbol_index_named_import_source(index, module_path, name)
+        .as_deref()
+        .cloned()
+    {
+        Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested {
+            module_paths: providers,
+            ..
+        }) => providers.clone(),
+        _ => Rc::new(vec![]),
+    }
+}
+
+pub fn named_import_selection_add(
+    existing: Option<Rc<NamedImportSelection>>,
+    module_path: String,
+) -> Rc<NamedImportSelection> {
+    match existing.clone().as_deref().cloned() {
+        std::option::Option::None => Rc::new(NamedImportSelection::NamedImportSelects {
+            module_path: module_path.clone(),
+        }),
+        Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportSelects {
+            module_path: first,
+            ..
+        }) => {
+            if (first.clone() == module_path.clone()) {
+                Rc::new(NamedImportSelection::NamedImportSelects {
+                    module_path: first.clone(),
+                })
+            } else {
+                Rc::new(NamedImportSelection::NamedImportContested {
+                    module_paths: Rc::new(vec![first.clone(), module_path.clone()]),
+                })
+            }
+        }
+        Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested {
+            module_paths: providers,
+            ..
+        }) => {
+            if {
+                let mut __found = false;
+                for p in providers.iter().cloned() {
+                    if (p.clone() == module_path.clone()) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            } {
+                Rc::new(NamedImportSelection::NamedImportContested {
+                    module_paths: providers.clone(),
+                })
+            } else {
+                Rc::new(NamedImportSelection::NamedImportContested {
+                    module_paths: v1_rt::rc_list_push(providers.clone(), module_path.clone()),
+                })
+            }
+        }
     }
 }
 
@@ -551,8 +640,16 @@ pub fn bare_occurrence_import_terminal(
                     index.clone(),
                     module_path.clone(),
                     name.clone(),
-                ) {
-                    Some(next) => {
+                )
+                .as_deref()
+                .cloned()
+                {
+                    Some(
+                        crate::v1_compiler_infer_env::NamedImportSelection::NamedImportSelects {
+                            module_path: next,
+                            ..
+                        },
+                    ) => {
                         let __tco_0 = index;
                         let __tco_1 = next.clone();
                         let __tco_2 = name;
@@ -562,6 +659,16 @@ pub fn bare_occurrence_import_terminal(
                         __tco_loop_name = __tco_2;
                         __tco_loop_fuel = __tco_3;
                         continue;
+                    }
+                    Some(
+                        crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested {
+                            module_paths: providers,
+                            ..
+                        },
+                    ) => {
+                        break Rc::new(BareOccurrenceBinding::BareOccurrenceImportContested {
+                            module_paths: providers.clone(),
+                        });
                     }
                     std::option::Option::None => {
                         match symbol_index_lookup(
@@ -2139,9 +2246,15 @@ pub fn named_import_chain_declares(env: Rc<TypeEnv>, name: String, declarer: Str
         env.symbol_index.clone(),
         env.module_path.clone(),
         name.clone(),
-    ) {
+    )
+    .as_deref()
+    .cloned()
+    {
         std::option::Option::None => false,
-        Some(from_module) => match (*bare_occurrence_import_terminal(
+        Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportSelects {
+            module_path: from_module,
+            ..
+        }) => match (*bare_occurrence_import_terminal(
             env.symbol_index.clone(),
             from_module.clone(),
             name.clone(),
@@ -2155,6 +2268,10 @@ pub fn named_import_chain_declares(env: Rc<TypeEnv>, name: String, declarer: Str
             } => (declaring.clone() == declarer.clone()),
             _ => false,
         },
+        Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested {
+            module_paths: _,
+            ..
+        }) => false,
     }
 }
 
@@ -4518,11 +4635,12 @@ pub fn declaration_named_in_module(
                 std::option::Option::None => std::option::Option::None,
             }
         } else {
-            match symbol_index_named_import_source(env.symbol_index.clone(), module_path.clone(), name.clone()) {
-    Some(m) => match (*bare_occurrence_import_terminal(env.symbol_index.clone(), m.clone(), name.clone(), 16)).clone() {
+            match symbol_index_named_import_source(env.symbol_index.clone(), module_path.clone(), name.clone()).as_deref().cloned() {
+    Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportSelects { module_path: m, .. }) => match (*bare_occurrence_import_terminal(env.symbol_index.clone(), m.clone(), name.clone(), 16)).clone() {
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName { module_path: declaring, .. } => Some(crate::std_decl_ref::decl_ref(declaring.clone(), name.clone())),
     _ => std::option::Option::None,
 },
+    Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested { module_paths: _, .. }) => std::option::Option::None,
     std::option::Option::None => match symbol_index_lookup(env.symbol_index.clone(), v1_rt::concat(v1_rt::concat(module_path.clone(), ".".to_string()), name.clone())) {
     Some(_) => Some(crate::std_decl_ref::decl_ref(module_path.clone(), name.clone())),
     std::option::Option::None => std::option::Option::None,
