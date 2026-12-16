@@ -4,7 +4,7 @@ import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
 import std.delivery { Answered, ProvenNotSent, Uncertain, Running, Finished }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.algebra { trim }
+import std.algebra { trim, skip, take_prefix }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read, epoch_secs_of_millis }
@@ -500,7 +500,7 @@ fn remote_build_drive_from(context: FleetSshExecutionContext, worktree: String, 
     Absent => none
     Present { value: at } => Present { value: remote_build_wait_deadline(started: at, caller: caller_deadline, pin: pin) }
   }
-  let roster = remote_build_pinned_candidates(pin: pin)
+  let roster = remote_build_candidates_starting_at(candidates: remote_build_pinned_candidates(pin: pin), offset: match started { Absent => 0  Present { value: at } => at })
   let waited = remote_build_walk_waiting(context: context, worktree: worktree, request: request, pin: pin, roster: roster, candidates: roster, deadline: deadline, carried: [], excluded: [], waits: 0, waited: second(count: 0), remaining: remote_build_reattach_rounds(pin: pin))
   let walked = waited.walked
   let capacity = waited.capacity
@@ -536,6 +536,16 @@ fn remote_build_drive_from(context: FleetSshExecutionContext, worktree: String, 
       }
     }
     _ => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachNotOpened, standing: none, capacity: capacity }
+  }
+}
+
+fn remote_build_candidates_starting_at(candidates: List<RemoteBuildCandidate>, offset: Int) -> List<RemoteBuildCandidate> {
+  let n = count(candidates)
+  if n == 0 {
+    candidates
+  } else {
+    let k = offset % n
+    concat(skip(xs: candidates, n: k), take_prefix(candidates, k))
   }
 }
 
