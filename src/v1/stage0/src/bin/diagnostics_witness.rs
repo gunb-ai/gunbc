@@ -16,7 +16,10 @@ use v1_compiler::gunbc_namespace_cut_reference_derived_candidate::{
 };
 use v1_compiler::v1_compiler_artifact::RenderTarget;
 use v1_compiler::v1_compiler_compile::{compile_sources, PipelineResult, SourceFile};
-use v1_compiler::v1_compiler_emit_rust::reference_derived_row_diagnostics;
+use v1_compiler::v1_compiler_emit_rust::{
+    reference_derived_name_occurrence, reference_derived_occurrence_index,
+    reference_derived_row_diagnostics,
+};
 use v1_compiler::v1_std_core::{
     build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
     CompilerDiagnostic, ErrorNode, SourceSpan,
@@ -461,6 +464,14 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
     let signature_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field + a_probe(x) + b_probe(x) }\n\ndata entry_leaf: Int = entry_probe(Leaf { field: 1 })\n";
     let data_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\ndata entry_leaf: Leaf = Leaf { field: 7 }\n\ndata entry_used: Int = a_probe(entry_leaf) + b_probe(entry_leaf)\n";
 
+    // SHAPE-MATCHED TO THE REPORTED OCCURRENCE: the real refusal is a bare spelling nested inside a
+    // generic application in a PARAMETER annotation -- dag/gunbc/auth/oidc_id_token_verification.dag
+    // `fn der_tlv(tag: Int, content: List<UInt8>) -> DerOctets`, where UInt8 is declared in both
+    // dag/std/integer.dag and src/v2/std/integer.dag. A bare read in that position is sited by two
+    // producers with different granularity, so this shape is pinned separately from the two above:
+    // the refusal must land on the token, not on the enclosing declaration's first column.
+    let generic_parameter_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(xs: List<Leaf>) -> Int { 0 }\n\ndata entry_count: Int = entry_probe([])\n";
+
     // The expected sites are DERIVED from the fixture text, never hand-counted: every standalone
     // spelling of `Leaf` in the entry module is a token the walk could legitimately have been
     // holding, and the refusal must land on one of them, on that token's exact bytes. Which one
@@ -470,6 +481,7 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
     for (label, entry) in [
         ("signature_position", signature_entry),
         ("data_annotation", data_entry),
+        ("generic_parameter_annotation", generic_parameter_entry),
     ] {
         let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
         assert!(
@@ -611,6 +623,88 @@ fn unsited_ambiguous_leaf_is_refused_as_a_walk_defect() {
     );
 }
 
+/// WHEN TWO PRODUCERS SITE THE SAME REFERENCE, THE NARROWEST CONTAINING SPAN WINS
+/// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
+///
+/// More than one walk can site the same bare spelling in one module: `group_unlisted_type_names`
+/// folds the resolver's `UnlistedImportUse` witnesses, `collect_value_ref_occurrences` walks the
+/// expression tree, `signature_leaves_bound_to_another_declaration_occurrences` walks signature
+/// type nodes. Their spans are not equally precise -- a signature walk can hand back the enclosing
+/// declaration while a leaf walk hands back the token. An index that keeps the FIRST entry it
+/// meets therefore reports a site that depends on producer ORDER rather than on the program, and
+/// the reported refusal can be the declaration's first column instead of the occurrence. The rule
+/// is stated in the index itself, so no caller has to know the walks' order: among the witnesses
+/// for one name, the narrowest span in the same file is the site, and a tie keeps the first.
+///
+/// Both orders are run: order must not be observable. The case also pins the siting-only
+/// constraint -- the name the index keys is exactly the set of names the producers offered, so the
+/// rule cannot add or drop a candidate while moving a span.
+fn siting_prefers_the_narrowest_span_independent_of_producer_order() {
+    let file = "fixture/consumer.dag";
+    let declaration = Rc::new(SourceSpan {
+        file: file.to_string(),
+        start: 120,
+        end: 980,
+    });
+    let token = Rc::new(SourceSpan {
+        file: file.to_string(),
+        start: 640,
+        end: 645,
+    });
+    let other = Rc::new(SourceSpan {
+        file: file.to_string(),
+        start: 40,
+        end: 51,
+    });
+
+    let coarse_first = im::vector![
+        reference_derived_name_occurrence("UInt8".to_string(), declaration.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), token.clone()),
+    ];
+    let fine_first = im::vector![
+        reference_derived_name_occurrence("UInt8".to_string(), token.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), declaration.clone()),
+    ];
+
+    for (label, entries) in [
+        ("coarse_producer_first", coarse_first),
+        ("fine_producer_first", fine_first),
+    ] {
+        let index = reference_derived_occurrence_index(Rc::new(entries));
+        let site = index
+            .get(&"UInt8".to_string())
+            .unwrap_or_else(|| panic!("{label}: the index must site the name it was given"));
+        assert_eq!(
+            (site.file.as_str(), site.start, site.end),
+            (token.file.as_str(), token.start, token.end),
+            "{label}: the site must be the narrowest containing span, whichever producer offered it first; got ({}, {}, {})",
+            site.file, site.start, site.end
+        );
+    }
+
+    let with_bystander = im::vector![
+        reference_derived_name_occurrence("UInt8".to_string(), declaration.clone()),
+        reference_derived_name_occurrence("MachineWidth".to_string(), other.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), token.clone()),
+    ];
+    let index = reference_derived_occurrence_index(Rc::new(with_bystander));
+    let mut keys: Vec<&String> = index.keys().collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        vec!["MachineWidth", "UInt8"],
+        "the siting rule must not add or drop a candidate name"
+    );
+    let bystander = index
+        .get(&"MachineWidth".to_string())
+        .expect("the un-contested name keeps a site");
+    assert_eq!(
+        (bystander.start, bystander.end),
+        (other.start, other.end),
+        "a name with one witness keeps that witness's span untouched"
+    );
+}
+
 fn suite_cases(suite: &str) -> Result<Vec<WitnessCase>, String> {
     match suite {
         SUITE_IMPORT_RESOLUTION => Ok(vec![
@@ -625,6 +719,10 @@ fn suite_cases(suite: &str) -> Result<Vec<WitnessCase>, String> {
             (
                 "unsited_ambiguous_leaf_is_refused_as_a_walk_defect",
                 unsited_ambiguous_leaf_is_refused_as_a_walk_defect,
+            ),
+            (
+                "siting_prefers_the_narrowest_span_independent_of_producer_order",
+                siting_prefers_the_narrowest_span_independent_of_producer_order,
             ),
         ]),
         SUITE_REEXPORT_SURFACE => Ok(vec![(
