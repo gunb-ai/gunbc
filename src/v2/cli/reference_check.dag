@@ -166,9 +166,10 @@ type SharedInputCandidateFacts {
 }
 
 fn shared_input_candidate_facts(content: String) -> SharedInputCandidateFacts {
+  let conjunction = string_contains(s: content, pattern: annotation_reference_marker) && string_contains(s: content, pattern: "::")
   SharedInputCandidateFacts {
-    marker: string_contains(s: content, pattern: annotation_reference_marker) && string_contains(s: content, pattern: "::"),
-    target: run_step_target_text_contains_constructor(text: content),
+    marker: conjunction,
+    target: conjunction,
   }
 }
 
@@ -995,7 +996,7 @@ fn reference_verdicts_view(env: AcquisitionEnv, view: SharedInputView, sites: Li
         let lm = dag_language_model()
         let seed_retention = run_step_target_entry_retention(target_callers: target_callers, first_batch: targets.readable)
         let seed_load = live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: seed_retention)
-        let shared_load = live_context_load_retained(load: seed_load, retained: shared_input_retained_inputs(view: targets.view))
+        let shared_load = live_context_load_retained(load: seed_load, retained: empty_map())
         let named = live_context_load_modules(load: shared_load, by_name: targets.by_name, modules: targets.readable, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
         let named_root_count = length(xs: named.roots)
         let extracted = run_step_target_extract_from_load(load: named, callers: target_callers)
