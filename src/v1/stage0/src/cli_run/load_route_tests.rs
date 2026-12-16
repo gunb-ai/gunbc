@@ -1,10 +1,12 @@
-use super::demand_acquire::{read_set_collect_begin, read_set_collect_take, DemandAcquisition};
+use super::demand_acquire::{
+    read_set_collect_begin, read_set_collect_take, with_read_facts, CustomRootDuplicate,
+    DemandAcquisition,
+};
 use super::{
     load_program, run_claim_route, witness_layer_roots, workspace_root, ClaimMemberOutcome,
     ClaimOutcome, ClaimSelectionScope, EntrySession, LoadRoute, LoadedProgram, ProgramEntry,
 };
 use crate::v1_compiler_compile::SourceFile;
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -203,17 +205,19 @@ fn an_entry_loaded_after_another_in_one_session_records_what_it_reads_alone() {
     let alone = DemandAcquisition::for_claims(&roots).expect("claim session");
     read_set_collect_begin();
     let _ = load_in(&EntrySession::shared(&alone), &package, "b", None);
-    let read_alone: BTreeSet<_> = read_set_collect_take().expect("collected");
+    let read_alone = read_set_collect_take().expect("collected");
 
     let shared = DemandAcquisition::for_claims(&roots).expect("claim session");
     let session = EntrySession::shared(&shared);
     let _ = load_in(&session, &package, "a", None);
     read_set_collect_begin();
     let _ = load_in(&session, &package, "b", None);
-    let read_second: BTreeSet<_> = read_set_collect_take().expect("collected");
+    let read_second = read_set_collect_take().expect("collected");
 
     assert!(
-        read_alone.contains(&("file".to_string(), package.rel("shared.dag"))),
+        read_alone
+            .facts
+            .contains(&("file".to_string(), package.rel("shared.dag"))),
         "{read_alone:?}"
     );
     assert_eq!(read_alone, read_second);
@@ -267,4 +271,92 @@ fn an_entry_that_does_not_resolve_keeps_its_own_refusal_cold_and_warm() {
     ];
     assert_eq!(outcomes(), expected, "cold");
     assert_eq!(outcomes(), expected, "warm");
+}
+
+#[test]
+fn a_warm_load_records_what_the_cold_load_of_its_program_read() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let provider = Package::create("zz_load_provider");
+    provider.shared(7);
+    let package = Package::create("zz_load_replay");
+    package.write(
+        "a.dag",
+        format!(
+            "module {}.a\nimport {}.shared {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            package.module, provider.module
+        ),
+    );
+    let store = Some(package.store.as_path());
+
+    let first = DemandAcquisition::for_claims(&roots).expect("claim session");
+    let (cold, cold_reads) =
+        with_read_facts(|| load_in(&EntrySession::shared(&first), &package, "a", store));
+    let second = DemandAcquisition::for_claims(&roots).expect("claim session");
+    let (warm, warm_reads) =
+        with_read_facts(|| load_in(&EntrySession::shared(&second), &package, "a", store));
+
+    assert!(!stored(&cold) && stored(&warm));
+    assert!(
+        warm_reads
+            .facts
+            .contains(&("file".to_string(), provider.rel("shared.dag"))),
+        "{warm_reads:?}"
+    );
+    assert_eq!(cold_reads.facts, warm_reads.facts);
+}
+
+#[test]
+fn a_listing_that_moves_after_its_session_read_it_is_not_published() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let mut roots = enter_workspace();
+    let package = Package::create("zz_load_listing");
+    package.shared(7);
+    package.consumer("a");
+    let custom_rel = format!(
+        "target/zz_load_listing_custom_{}_{}",
+        std::process::id(),
+        FIXTURE.fetch_add(1, Ordering::Relaxed)
+    );
+    let custom = workspace_root().join(&custom_rel);
+    std::fs::create_dir_all(&custom).expect("custom root");
+    struct Remove(PathBuf);
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _custom = Remove(custom.clone());
+    roots.push(custom_rel);
+    let store = Some(package.store.as_path());
+
+    let session =
+        DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).expect("run session");
+    std::fs::write(
+        custom.join("shared.dag"),
+        format!(
+            "module {}.shared\n\nfn base() -> Int {{ 9 }}\n",
+            package.module
+        ),
+    )
+    .expect("duplicate provider");
+    let first = load_in(&EntrySession::shared(&session), &package, "a", store);
+    assert!(!stored(&first));
+
+    let after = load_program(
+        &EntrySession::per_entry(&roots),
+        ProgramEntry::Path(&package.rel("a.dag")),
+        &["a_holds".to_string()],
+        store,
+    );
+    match after {
+        Err(refusal) => assert!(
+            refusal.to_string().contains("declared in both"),
+            "{refusal}"
+        ),
+        Ok(loaded) => panic!(
+            "the duplicate must refuse, not load (stored: {})",
+            stored(&loaded)
+        ),
+    }
 }

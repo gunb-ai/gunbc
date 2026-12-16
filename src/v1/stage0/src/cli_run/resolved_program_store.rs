@@ -445,6 +445,11 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
     }
 }
 
+/// What a directory fact observes now, for an acquisition to keep beside the fact it records.
+pub(super) fn observe_directory(workspace_root: &Path, path: &str) -> String {
+    observe(workspace_root, "dir", path).unwrap_or_else(|cause| format!("unobserved:{cause}"))
+}
+
 fn is_absent(e: &std::io::Error) -> bool {
     matches!(
         e.kind(),
@@ -528,11 +533,11 @@ fn parse_manifest(text: &str, scope: &ProgramScope) -> Result<Vec<ObservedFact>,
 /// read, so such a resolve commits nothing.
 pub(super) fn observe_read_set(
     workspace_root: &Path,
-    recorded: &BTreeSet<(String, String)>,
+    recorded: &super::demand_acquire::AcquiredReads,
     source_indices: &HashMap<String, Rc<NewlineIndex>>,
 ) -> Result<Vec<ObservedFact>, String> {
-    let mut facts = Vec::with_capacity(recorded.len());
-    for (kind, path) in recorded {
+    let mut facts = Vec::with_capacity(recorded.facts.len());
+    for (kind, path) in &recorded.facts {
         if path.contains('\n') {
             return Err(format!("the read-set path {path:?} cannot be recorded"));
         }
@@ -551,6 +556,12 @@ pub(super) fn observe_read_set(
                     ));
                 }
             }
+        }
+        if kind == "dir" && recorded.dirs.get(path) != Some(&observation) {
+            return Err(format!(
+                "{path} changed after it was read; this resolve's program is not keyed by what is \
+                 on disk now"
+            ));
         }
         if kind == "probe" && observation == "file" {
             return Err(format!(
@@ -587,7 +598,7 @@ pub(super) enum Lookup {
         record: ResolvedProgramRecord,
         key: String,
         closure: String,
-        facts: usize,
+        facts: Vec<ObservedFact>,
     },
     /// No manifest under this scope holds for the tree as it is now, or the one that holds has no
     /// program (it was removed for the budget). The run resolves and commits.
@@ -706,7 +717,7 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
                     record,
                     key,
                     closure,
-                    facts: facts.len(),
+                    facts,
                 }
             }
             Err(e) => corrupt_program(e.to_string()),
@@ -763,7 +774,7 @@ pub(super) fn commit(
     root: &Path,
     workspace_root: &Path,
     scope: &ProgramScope,
-    recorded: Option<BTreeSet<(String, String)>>,
+    recorded: Option<super::demand_acquire::AcquiredReads>,
     record: &ResolvedProgramRecord,
 ) -> Commit {
     let Some(recorded) = recorded else {
@@ -771,7 +782,7 @@ pub(super) fn commit(
             cause: "the resolve's read set was not collected".to_string(),
         };
     };
-    if recorded.is_empty() {
+    if recorded.facts.is_empty() {
         return Commit::Refused {
             cause: "the resolve recorded no read set".to_string(),
         };
@@ -988,7 +999,15 @@ mod key_algebra_tests {
     }
 
     fn facts(ws: &Path, recorded: &BTreeSet<(String, String)>) -> Vec<ObservedFact> {
-        observe_read_set(ws, recorded, &HashMap::new()).expect("observed")
+        let acquired = super::super::demand_acquire::AcquiredReads {
+            facts: recorded.clone(),
+            dirs: recorded
+                .iter()
+                .filter(|(kind, _)| kind == "dir")
+                .map(|(_, path)| (path.clone(), observe_directory(ws, path)))
+                .collect(),
+        };
+        observe_read_set(ws, &acquired, &HashMap::new()).expect("observed")
     }
 
     /// THE COMPILER AXIS IS THE CAUSAL FOLD: a build slice differing anywhere, or the same slice under

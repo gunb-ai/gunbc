@@ -14517,12 +14517,20 @@ pub fn load_entry_for_functions(
         .map(|function| function.as_ref().to_owned())
         .collect();
     let session = EntrySession::per_entry(source_roots);
-    let loaded = load_program(
+    let load_started = std::time::Instant::now();
+    let loaded = match load_program(
         &session,
         ProgramEntry::Path(entry_file),
         &requested,
         resolved_program_store_root,
-    )?;
+    ) {
+        Ok(loaded) => loaded,
+        Err(refusal @ LoadEntryRefusal::Resolve(_)) => {
+            report_pre_entry_phases(load_started.elapsed(), source_roots, None);
+            return Err(refusal);
+        }
+        Err(refusal) => return Err(refusal),
+    };
     let started = std::time::Instant::now();
     let ctx = make_eval_context(
         loaded.graph.as_ref(),
@@ -14680,11 +14688,20 @@ pub(crate) fn load_program(
             } => {
                 eprintln!(
                     "[resolved-program] reuse key={key} compiler={} closure={closure} scope={} \
-                     read_set_facts={facts} path={}",
+                     read_set_facts={} path={}",
                     scope.compiler,
                     scope.scope,
+                    facts.len(),
                     resolved_program_store::program_path(root, &key).display()
                 );
+                let mut held = demand_acquire::AcquiredReads::default();
+                for fact in facts {
+                    if fact.kind == "dir" {
+                        held.dirs.insert(fact.path.clone(), fact.observation);
+                    }
+                    held.facts.insert((fact.kind, fact.path));
+                }
+                demand_acquire::read_set_replay(&held);
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
                 );

@@ -47,13 +47,31 @@ thread_local! {
 // this recorder sees -- so the store reads THIS receipt rather than keeping a second account of what a
 // resolve read (gunbc.design_argument::single_authority). A process-wide set, not a thread-local one,
 // so a fact recorded on another thread is not lost to the key. `None` when no store is collecting.
-static READ_SET_COLLECTOR: std::sync::Mutex<Option<BTreeSet<(String, String)>>> =
-    std::sync::Mutex::new(None);
+static READ_SET_COLLECTOR: std::sync::Mutex<Option<AcquiredReads>> = std::sync::Mutex::new(None);
 
-pub(crate) type ReadFacts = Rc<BTreeSet<(String, String)>>;
+/// The read-set facts an acquisition recorded, and for each directory the listing it held when it
+/// was first recorded, so a publication can refuse a listing that moved after the acquisition read it.
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AcquiredReads {
+    pub facts: BTreeSet<(String, String)>,
+    pub dirs: std::collections::BTreeMap<String, String>,
+}
+
+impl AcquiredReads {
+    fn insert(&mut self, kind: &str, path: &str, listing: Option<&str>) {
+        self.facts.insert((kind.to_string(), path.to_string()));
+        if let Some(listing) = listing {
+            self.dirs
+                .entry(path.to_string())
+                .or_insert_with(|| listing.to_string());
+        }
+    }
+}
+
+pub(crate) type ReadFacts = Rc<AcquiredReads>;
 
 thread_local! {
-    static READ_FACT_FRAMES: RefCell<Vec<BTreeSet<(String, String)>>> = const { RefCell::new(Vec::new()) };
+    static READ_FACT_FRAMES: RefCell<Vec<AcquiredReads>> = const { RefCell::new(Vec::new()) };
 }
 
 struct ReadFactFrame;
@@ -74,7 +92,7 @@ fn read_fact_frame_open() -> bool {
 /// a receipt is collecting. A cache that keeps an answer keeps these with it and replays them on every
 /// later hit, so an answer served from memory accounts for the reads that produced it.
 pub(crate) fn with_read_facts<T>(f: impl FnOnce() -> T) -> (T, ReadFacts) {
-    READ_FACT_FRAMES.with(|frames| frames.borrow_mut().push(BTreeSet::new()));
+    READ_FACT_FRAMES.with(|frames| frames.borrow_mut().push(AcquiredReads::default()));
     let frame = ReadFactFrame;
     let answer = f();
     let facts = READ_FACT_FRAMES.with(|frames| frames.borrow_mut().last_mut().map(std::mem::take));
@@ -83,29 +101,33 @@ pub(crate) fn with_read_facts<T>(f: impl FnOnce() -> T) -> (T, ReadFacts) {
 }
 
 /// Record again facts a cached answer was produced from.
-pub(crate) fn read_set_replay(facts: &BTreeSet<(String, String)>) {
+pub(crate) fn read_set_replay(reads: &AcquiredReads) {
     let out = std::env::var("GUNBC_READ_SET_OUT")
         .ok()
         .filter(|o| !o.is_empty());
     if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
-    for (kind, path) in facts {
-        read_set_record_to(out.clone(), kind, path);
+    for (kind, path) in &reads.facts {
+        let listing = match kind.as_str() {
+            "dir" => reads.dirs.get(path).map(String::as_str),
+            _ => None,
+        };
+        read_set_record_acquired(out.clone(), kind, path, listing);
     }
 }
 
 /// Start collecting every read-set fact this process records, until [`read_set_collect_take`].
 pub(crate) fn read_set_collect_begin() {
     if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
-        *slot = Some(BTreeSet::new());
+        *slot = Some(AcquiredReads::default());
     }
 }
 
 /// Stop collecting and hand back the facts as `(kind, workspace-relative path)` pairs. `None` when no
 /// collection was running, or when the collector's lock was poisoned -- a collection that may have lost
 /// facts is never answered as complete.
-pub(crate) fn read_set_collect_take() -> Option<BTreeSet<(String, String)>> {
+pub(crate) fn read_set_collect_take() -> Option<AcquiredReads> {
     READ_SET_COLLECTOR
         .lock()
         .ok()
@@ -182,14 +204,20 @@ pub(crate) fn read_set_record(kind: &str, path: &str) {
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
 fn read_set_record_to(out: Option<String>, kind: &str, path: &str) {
+    let listing = (kind == "dir" && (read_fact_frame_open() || read_set_collecting()))
+        .then(|| super::resolved_program_store::observe_directory(&workspace_root(), path));
+    read_set_record_acquired(out, kind, path, listing.as_deref());
+}
+
+fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing: Option<&str>) {
     READ_FACT_FRAMES.with(|frames| {
         for frame in frames.borrow_mut().iter_mut() {
-            frame.insert((kind.to_string(), path.to_string()));
+            frame.insert(kind, path, listing);
         }
     });
     if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
-        if let Some(facts) = slot.as_mut() {
-            facts.insert((kind.to_string(), path.to_string()));
+        if let Some(reads) = slot.as_mut() {
+            reads.insert(kind, path, listing);
         }
     }
     let Some(out) = out.filter(|o| !o.is_empty()) else {
