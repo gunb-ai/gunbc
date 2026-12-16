@@ -15036,6 +15036,10 @@ mod key_retention_call_entry_tests {
     use super::*;
 
     fn kgr_run(entry: &str) -> (Value, usize) {
+        kgr_run_in_fixture("dag/test/fixture/generic_key_retention.dag", entry)
+    }
+
+    fn kgr_run_in_fixture(fixture_rel: &str, entry: &str) -> (Value, usize) {
         let mut root = std::env::current_dir().expect("a test process has a working directory");
         loop {
             if root.join("dag/gunbc/http_ingress.dag").exists()
@@ -15051,7 +15055,7 @@ mod key_retention_call_entry_tests {
         let roots = crate::cli_run::default_source_roots();
         let (graph, indices) = crate::cli_run::resolve_required_lane_graph(
             &roots,
-            root.join("dag/test/fixture/generic_key_retention.dag")
+            root.join(fixture_rel)
                 .to_str()
                 .expect("the fixture path is utf-8"),
         )
@@ -15245,6 +15249,10 @@ mod key_retention_call_entry_tests {
     }
 
     fn kgr_demand_of(entry: &str) -> Vec<String> {
+        kgr_demand_of_in_fixture("dag/test/fixture/generic_key_retention.dag", entry)
+    }
+
+    fn kgr_demand_of_in_fixture(fixture_rel: &str, entry: &str) -> Vec<String> {
         let mut root = std::env::current_dir().expect("a test process has a working directory");
         loop {
             if root.join("dag/gunbc/http_ingress.dag").exists()
@@ -15260,7 +15268,7 @@ mod key_retention_call_entry_tests {
         let roots = crate::cli_run::default_source_roots();
         let (graph, indices) = crate::cli_run::resolve_required_lane_graph(
             &roots,
-            root.join("dag/test/fixture/generic_key_retention.dag")
+            root.join(fixture_rel)
                 .to_str()
                 .expect("the fixture path is utf-8"),
         )
@@ -15364,6 +15372,49 @@ mod key_retention_call_entry_tests {
         assert!(
             _peak >= 1,
             "the entry record's key demand must be consequential: the call entry installed no retention frame"
+        );
+    }
+
+    #[test]
+    fn foreign_entry_declaration_with_the_same_leaf_lends_no_key() {
+        let (value, peak) = kgr_run_in_fixture(
+            "dag/test/fixture/generic_key_retention_foreign.dag",
+            "kgr_foreign_entry_only_put_lends_no_key",
+        );
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the foreign write must answer through the ordinary bridge: {value:?}"
+        );
+        let demands = kgr_demand_of_in_fixture(
+            "dag/test/fixture/generic_key_retention_foreign.dag",
+            "kgr_foreign_entry_only_put",
+        );
+        assert!(
+            demands.is_empty(),
+            "a locally declared product that only shares MapIntroductionEntry's leaf name may never lend its binder: demand {demands:?}"
+        );
+        assert_eq!(
+            peak, 0,
+            "the foreign entry write installs no retention frame"
+        );
+    }
+
+    #[test]
+    fn genuine_entry_used_only_as_a_value_lends_no_key() {
+        let (value, peak) =
+            kgr_run("kgr_genuine_entry_value_only_string_write_keeps_ordinary_behaviour");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the String-keyed write must answer with the entry's value through the ordinary bridge: {value:?}"
+        );
+        let demands = kgr_demand_of("kgr_genuine_entry_value_only_string_write");
+        assert!(
+            demands.is_empty(),
+            "a genuine entry record whose key never reaches the map write may lend nothing to a String-keyed write: demand {demands:?}"
+        );
+        assert_eq!(
+            peak, 0,
+            "the value-only entry write installs no retention frame"
         );
     }
 }

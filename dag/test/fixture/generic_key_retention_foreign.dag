@@ -1,0 +1,21 @@
+module test.fixture.generic_key_retention_foreign
+
+import std.types { Bool, Int, Map, String }
+import std.algebra { empty_map, map_insert, map_lookup }
+
+type MapIntroductionEntry<T, V> {
+  key: T,
+  value: V
+}
+
+fn kgr_foreign_entry_only_put<K>(entry: MapIntroductionEntry<K, Int>) -> Map<K, Int> {
+  map_insert(m: empty_map(), key: entry.key, value: entry.value)
+}
+
+fn kgr_foreign_entry_only_put_lends_no_key() -> Bool {
+  let written = kgr_foreign_entry_only_put(entry: MapIntroductionEntry { key: 7, value: 2 })
+  match map_lookup(m: written, key: 7) {
+    Present { value: two } => two == 2
+    Absent => false
+  }
+}

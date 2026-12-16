@@ -604,13 +604,33 @@ fn kgr_payload_generic_caller_answers_through_the_ordinary_bridge() -> Bool {
   kgr_payload_write_under_generic_caller(p: KgrPayload { item: "name", tag: 3 })
 }
 
-fn kgr_entry_only_put<K>(seed: Map<Int, Int>, entry: MapIntroductionEntry<K, Int>) -> Map<Int, Int> {
-  map_entry_insert(acc: seed, entry: entry)
+fn kgr_entry_only_put<K>(entry: MapIntroductionEntry<K, Int>) -> Map<K, Int> {
+  map_entry_insert(acc: empty_map(), entry: entry)
 }
 
 fn kgr_entry_only_put_arises_and_answers() -> Bool {
-  match map_lookup(m: kgr_entry_only_put(seed: empty_map(), entry: MapIntroductionEntry { key: 41, value: 1 }), key: 41) {
+  match map_lookup(m: kgr_entry_only_put(entry: MapIntroductionEntry { key: 41, value: 1 }), key: 41) {
     Present { value: one } => one == 1
     Absent => false
   }
+}
+
+fn kgr_genuine_entry_value_only_string_write<K>(m: Map<String, Int>, entry: MapIntroductionEntry<K, Int>) -> Map<String, Int> {
+  map_insert(m: m, key: "fixed", value: entry.value)
+}
+
+fn kgr_genuine_entry_value_only_string_write_keeps_ordinary_behaviour() -> Bool {
+  let written = kgr_genuine_entry_value_only_string_write(
+    m: empty_map(),
+    entry: MapIntroductionEntry { key: "name", value: 3 }
+  )
+  let kept = match map_lookup(m: written, key: "fixed") {
+    Present { value: three } => three == 3
+    Absent => false
+  }
+  let second = match map_lookup(m: written, key: "absent") {
+    Present { value: _ } => false
+    Absent => true
+  }
+  kept && second
 }
