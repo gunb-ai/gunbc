@@ -132,7 +132,7 @@ import gunbc.cli_invoke { invocation_words_bare }
 import gunbc.instruments.claim_operand {
   ClaimOperand,
   ClaimOperandUnnameable,
-  claim_identity_operand,
+  validation_identity_operand, native_validation_entry, seed_claim_source_roots,
 }
 import extdeps.bazel.label { render_label }
 import gunbc.compute.vm {
@@ -747,6 +747,18 @@ type ComputeClaimArgv
   = ComputeClaimArgvBuilt { argv: List<String> }
   | ComputeClaimArgvRefused { entry: String, function: String, reason: String }
 
+fn compute_claim_test_args(entry: String, operands: List<String>, hermetic: Bool, roots: List<String>) -> List<String> {
+  if native_validation_entry(entry: entry) {
+    concat(["test"], operands)
+  } else {
+    let mode = if hermetic { HermeticBatch } else { WetBatch }
+    concat(
+      invocation_words_bare(words: gunbc_test_batch_invocation_words(operands: operands, mode: mode, source_roots: roots)),
+      invocation_words_bare(words: gunbc_test_batch_hermetic_spelling(mode: mode)),
+    )
+  }
+}
+
 fn compute_claim_argv(
   layout: ComputeLayout,
   dependency: ComputeDependency,
@@ -763,15 +775,11 @@ fn compute_claim_argv(
     ComputeClaimOperandsBuilt { operands: operands } => ComputeClaimArgvBuilt {
       argv: concat(
         [compute_dependency_program(dependency: dependency, bin: GunbcDriver)],
-        invocation_words_bare(
-          words: gunbc_test_batch_invocation_words(
-            operands: operands,
-            mode: if hermetic { HermeticBatch } else { WetBatch },
-            source_roots: compute_source_roots(checkout: CheckoutAt { root: layout.checkout })
-          )
-        ),
-        invocation_words_bare(
-          words: gunbc_test_batch_hermetic_spelling(mode: if hermetic { HermeticBatch } else { WetBatch })
+        compute_claim_test_args(
+          entry: entry as String,
+          operands: operands,
+          hermetic: hermetic,
+          roots: map(seed_claim_source_roots(), root => compute_checkout_path(checkout: CheckoutAt { root: layout.checkout }, relative: root)),
         ),
       ),
     }
@@ -783,28 +791,33 @@ type ComputeClaimOperands
   | ComputeClaimOperandsRefused { entry: NonEmptyStr, function: NonEmptyStr, reason: NonEmptyStr }
 
 fn compute_claim_operands(entry: NonEmptyStr, functions: NonEmptyStr) -> ComputeClaimOperands {
-  fold(
-    functions.split(delimiter: ","),
-    init: ComputeClaimOperandsBuilt { operands: [] },
-    f: (acc, name) => match acc {
-      ComputeClaimOperandsRefused { entry: e, function: f, reason: r } => ComputeClaimOperandsRefused {
-        entry: e,
-        function: f,
-        reason: r,
-      }
-      ComputeClaimOperandsBuilt { operands: built } => match claim_identity_operand(
-        entry: entry as String,
-        function: name as String
-      ) {
-        ClaimOperand { label: label } => ComputeClaimOperandsBuilt { operands: concat(built, [label]) }
-        ClaimOperandUnnameable { entry: e, function: f, reason: r } => ComputeClaimOperandsRefused {
+  let names = functions.split(delimiter: ",")
+  if native_validation_entry(entry: entry as String) && count(names) != 1 {
+    ComputeClaimOperandsRefused { entry: entry, function: functions, reason: "native tests require one target pattern per invocation" }
+  } else {
+    fold(
+      names,
+      init: ComputeClaimOperandsBuilt { operands: [] },
+      f: (acc, name) => match acc {
+        ComputeClaimOperandsRefused { entry: e, function: f, reason: r } => ComputeClaimOperandsRefused {
           entry: e,
           function: f,
           reason: r,
         }
+        ComputeClaimOperandsBuilt { operands: built } => match validation_identity_operand(
+          entry: entry as String,
+          function: name as String
+        ) {
+          ClaimOperand { label: label } => ComputeClaimOperandsBuilt { operands: concat(built, [label]) }
+          ClaimOperandUnnameable { entry: e, function: f, reason: r } => ComputeClaimOperandsRefused {
+            entry: e,
+            function: f,
+            reason: r,
+          }
+        }
       }
-    }
-  )
+    )
+  }
 }
 
 type ComputeCommandArgv
