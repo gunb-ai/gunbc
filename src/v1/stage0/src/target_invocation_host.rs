@@ -2023,7 +2023,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             )
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
         };
-    let ask_case_row = |request: &str, status1: i64, status2: i64| -> String {
+    let ask_case_row = |request: &str, status1: i64, status2: i64| -> Result<String, String> {
         match crate::v1_interpreter::run_in_context_with_args(
             &ctx,
             CASE_ROW,
@@ -2042,10 +2042,15 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
                 ),
             ],
         ) {
-            Ok(value) => present_value(&ctx, &value)
-                .and_then(|v| text(v))
-                .unwrap_or_else(|| format!("case {request} -- (the reader gave no line)")),
-            Err(_) => format!("case {request} -- (the reader gave no line)"),
+            Ok(value) => match text(&value) {
+                Some(line) => Ok(line),
+                None => Err(format!(
+                    "{label_name}: {READER} {CASE_ROW} answered a non-String for {request}: {value:?}"
+                )),
+            },
+            Err(cause) => Err(format!(
+                "{label_name}: {READER} {CASE_ROW} failed for {request}: {cause}"
+            )),
         }
     };
     let ask_two = |function: &str,
@@ -2542,6 +2547,8 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     // summary that says coverage is partial and where the deferred cases are named. These are printed whether
     // the verdict held or not: a green that does not say what it did not ask is not evidence of coverage.
     let mut coverage_lines: Vec<String> = Vec::new();
+    let mut row_refusals: Vec<String> = Vec::new();
+    let mut rows_asked: usize = 0;
     // ONE LINE PER CASE THE ARM SENT, with the status each arm answered: a green that only says "the arms
     // agreed" does not show WHAT it asked, and a matched 401 would otherwise read as coverage of a route
     // the arm never had a principal for.
@@ -2550,8 +2557,23 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             boot1.statuses.get(index).copied(),
             boot2.statuses.get(index).copied(),
         ) {
-            coverage_lines.push(ask_case_row(path, status1, status2));
+            rows_asked += 1;
+            match ask_case_row(path, status1, status2) {
+                Ok(line) => coverage_lines.push(line),
+                Err(cause) => row_refusals.push(cause),
+            }
         }
+    }
+    if !row_refusals.is_empty() {
+        return InvocationOutcome {
+            termination: Termination::SubjectUnreached,
+            message: format!(
+                "{label_name}: {READER} {CASE_ROW} gave no line for {} of {} cases -- {verdict}{report_note}\n  {}",
+                row_refusals.len(),
+                rows_asked,
+                row_refusals.join("\n  "),
+            ),
+        };
     }
     coverage_lines.push(attribution1);
     coverage_lines.push(attribution2);
