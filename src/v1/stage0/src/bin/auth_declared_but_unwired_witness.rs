@@ -310,7 +310,7 @@ fn auth_declared_no_source_fails_closed_pre_send() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    match v1_interpreter::run_in_context(&ctx, "probe", false) {
+    match v1_interpreter::run_in_context(&ctx, "probe") {
         Err(InterpError::AuthDeclaredButUnwired { service, reason }) => {
             assert!(
                 service.contains("unreachable.invalid.example"),
@@ -332,7 +332,7 @@ fn endpoint_by_reference_resolves_to_its_value() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    match v1_interpreter::run_in_context(&ctx, "probe", false) {
+    match v1_interpreter::run_in_context(&ctx, "probe") {
         Err(InterpError::AuthDeclaredButUnwired { service, reason }) => {
             assert!(
                 service.contains("unreachable.invalid.example"),
@@ -357,7 +357,7 @@ fn endpoint_resolving_empty_refuses() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    match v1_interpreter::run_in_context(&ctx, "probe", false) {
+    match v1_interpreter::run_in_context(&ctx, "probe") {
         Err(InterpError::ServiceConfigUnresolved { key, spelled }) => {
             assert_eq!(
                 key, "endpoint",
@@ -383,7 +383,7 @@ fn endpoint_resolving_non_string_refuses() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    match v1_interpreter::run_in_context(&ctx, "probe", false) {
+    match v1_interpreter::run_in_context(&ctx, "probe") {
         Err(InterpError::ServiceConfigUnresolved { key, spelled }) => {
             assert_eq!(
                 key, "endpoint",
@@ -410,7 +410,7 @@ fn endpoint_absent_refuses() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    match v1_interpreter::run_in_context(&ctx, "probe", false) {
+    match v1_interpreter::run_in_context(&ctx, "probe") {
         Err(InterpError::ServiceConfigMissing { key, service }) => {
             assert_eq!(
                 key, "endpoint",
@@ -436,7 +436,7 @@ fn auth_input_empty_fails_closed_pre_send() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    match v1_interpreter::run_in_context(&ctx, "probe", false) {
+    match v1_interpreter::run_in_context(&ctx, "probe") {
         Err(InterpError::AuthDeclaredButUnwired { .. }) => {}
         other => panic!("expected AuthDeclaredButUnwired for empty auth_input, got {other:?}"),
     }
@@ -451,7 +451,7 @@ fn no_auth_declared_does_not_fire_guard() {
         ExecutionMode::Wet,
     );
     if let Err(InterpError::AuthDeclaredButUnwired { service, reason }) =
-        v1_interpreter::run_in_context(&ctx, "probe", false)
+        v1_interpreter::run_in_context(&ctx, "probe")
     {
         panic!(
             "guard must NOT fire for a service with no auth declaration; \
@@ -474,7 +474,7 @@ fn resolve_auth_three_way_split_matches_dispatch_behavior() {
             resolved.source_indices.clone(),
             ExecutionMode::Wet,
         );
-        let result = v1_interpreter::run_in_context(&ctx, "probe", false);
+        let result = v1_interpreter::run_in_context(&ctx, "probe");
         let is_unwired = matches!(&result, Err(InterpError::AuthDeclaredButUnwired { .. }));
         assert_eq!(
             is_unwired, *expect_unwired,
@@ -513,7 +513,7 @@ fn empty_input_refuses_with_an_ambient_token_set() {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    let result = v1_interpreter::run_in_context(&ctx, "probe", false);
+    let result = v1_interpreter::run_in_context(&ctx, "probe");
     std::env::remove_var("GITHUB_TOKEN");
     match result {
         Err(InterpError::AuthDeclaredButUnwired { service, reason }) => {

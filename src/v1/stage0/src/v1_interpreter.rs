@@ -2041,7 +2041,7 @@ impl Env {
         }
     }
 
-    /// Outermost frame of the parent-linked chain (globals / eager data env).
+    /// Outermost frame of the parent-linked chain.
     pub fn root(env: &Rc<Self>) -> Rc<Self> {
         let mut current = env.clone();
         while let Some(parent) = current.parent.clone() {
@@ -4995,7 +4995,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name, false).expect(name)
+            super::run_in_context(&ctx, name).expect(name)
         };
         let bare = eval("bare");
         let qualified = eval("qualified");
@@ -5023,7 +5023,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name, false).expect(name)
+            super::run_in_context(&ctx, name).expect(name)
         };
         assert_eq!(eval("literal_true"), Value::Bool(true));
         assert_eq!(eval("literal_false"), Value::Bool(false));
@@ -5056,7 +5056,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name, false).expect(name)
+            super::run_in_context(&ctx, name).expect(name)
         };
         assert_eq!(eval("left_none"), eval("right_none"));
     }
@@ -5090,7 +5090,7 @@ mod cross_claim_memo_tests {
             result.source_indices.clone(),
             ExecutionMode::Hermetic,
         );
-        match super::run_in_context(&ctx, "witness", false) {
+        match super::run_in_context(&ctx, "witness") {
             Err(e) => {
                 let msg = format!("{e}");
                 assert!(
@@ -5123,7 +5123,7 @@ mod cross_claim_memo_tests {
         ]));
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness", false) {
+        match super::run_in_context(&ctx, "witness") {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
                 assert!(
                     operation.contains("ReadKey"),
@@ -5255,7 +5255,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness", false) {
+        match super::run_in_context(&ctx, "witness") {
             Err(e @ InterpError::RecordRefusedCredentialOperation { .. }) => {
                 assert!(!format!("{e}").contains("FAKE-SECRET-MARKER"), "{e}");
             }
@@ -5287,7 +5287,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness", false) {
+        match super::run_in_context(&ctx, "witness") {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
                 assert!(operation.contains("PrintToken"), "{operation}")
             }
@@ -5309,7 +5309,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
-        match super::run_in_context(&ctx, "witness", false) {
+        match super::run_in_context(&ctx, "witness") {
             Err(e @ InterpError::RestUrlRefusedCredentialPosition { .. }) => {
                 let shown = format!("{e}");
                 assert!(shown.contains(want), "position {want:?} not named: {shown}");
@@ -5367,7 +5367,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
-        let outcome = super::run_in_context(&ctx, "witness", false);
+        let outcome = super::run_in_context(&ctx, "witness");
         let request = server
             .join()
             .expect("stub thread")
@@ -8903,10 +8903,6 @@ impl InterpContext {
             .unwrap_or_default()
     }
 
-    /// Is this bare spelling claimed by more than one module in this scope?
-    pub(crate) fn bare_name_is_ambiguous(&self, name: &str) -> bool {
-        self.indexes.ambiguous_bare_function_names.contains(name)
-    }
     /// Which module, if any, ANSWERS a bare arm read at `site_file`. A delegation, not a second rule:
     /// this is the population the ambiguous-read census already resolves (`site_resolved_variant_arm_module`
     /// -- the site's own declarations, then the names its own file imports), reached from the
@@ -9009,7 +9005,7 @@ pub fn run(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     entry_fn: &str,
 ) -> InterpResult<Value> {
-    run_with_options(graph, source_indices, entry_fn, ExecutionMode::Wet, true)
+    run_with_options(graph, source_indices, entry_fn, ExecutionMode::Wet)
 }
 
 pub fn run_with_options(
@@ -9017,40 +9013,28 @@ pub fn run_with_options(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     entry_fn: &str,
     execution_mode: ExecutionMode,
-    eager_data_env: bool,
 ) -> InterpResult<Value> {
     let ctx = InterpContext::new(graph, source_indices, execution_mode);
-    run_in_context(&ctx, entry_fn, eager_data_env)
+    run_in_context(&ctx, entry_fn)
 }
 
-pub fn run_in_context(
+pub fn evaluate_entry(
     ctx: &InterpContext,
     entry_fn: &str,
-    eager_data_env: bool,
+    args: &[(Option<String>, Value)],
 ) -> InterpResult<Value> {
-    with_active_ctx(ctx, || {
-        let item_node = ctx
-            .lookup_fn(entry_fn)
-            .ok_or_else(|| InterpError::NoSuchFunction {
-                name: entry_fn.to_string(),
-            })?
-            .clone();
+    let _root = DemandShareRoot::enter(ctx, entry_fn);
+    run_in_context_with_args(ctx, entry_fn, args)
+}
 
-        let env = if eager_data_env {
-            build_initial_env(ctx)?
-        } else {
-            Env::empty()
-        };
-
-        with_lexical_base_env(&env, || call_function(ctx, &item_node, &[], &env))
-    })
+pub fn run_in_context(ctx: &InterpContext, entry_fn: &str) -> InterpResult<Value> {
+    run_in_context_with_args(ctx, entry_fn, &[])
 }
 
 pub fn run_in_context_with_args(
     ctx: &InterpContext,
     entry_fn: &str,
     args: &[(Option<String>, Value)],
-    eager_data_env: bool,
 ) -> InterpResult<Value> {
     with_active_ctx(ctx, || {
         let item_node = ctx
@@ -9059,11 +9043,7 @@ pub fn run_in_context_with_args(
                 name: entry_fn.to_string(),
             })?
             .clone();
-        let env = if eager_data_env {
-            build_initial_env(ctx)?
-        } else {
-            Env::empty()
-        };
+        let env = Env::empty();
         with_lexical_base_env(&env, || call_function(ctx, &item_node, args, &env))
     })
 }
@@ -9107,38 +9087,6 @@ pub fn declared_parameter_type_exprs(
 #[cfg(any(test, feature = "interp_test_witness"))]
 pub fn call_env_depth_peak_snapshot() -> usize {
     CALL_ENV_DEPTH_PEAK.with(|peak| peak.get())
-}
-
-/// Pre-evaluate module-level `data` into the base environment.
-///
-/// A NAME CLAIMED BY MORE THAN ONE MODULE IS DELIBERATELY NOT PRE-BOUND — that is what makes
-/// [`InterpContext::lookup_fn_from`] reachable for `data`. This binds by BARE name via the
-/// global `lookup_fn`, and `eval_var` consults the environment BEFORE the item registry, so a
-/// pre-bound ambiguous name shadows per-module resolution everywhere — the `fn_nodes`
-/// single-slot collapse one layer earlier, disguised as a variable lookup succeeding. Measured:
-/// with the tiers in place and this loop unchanged, a `data` reference explicitly imported from
-/// one of two declarers still read the other's value, while the function form resolved
-/// correctly — functions are not pre-bound here.
-///
-/// Skipping them is unobservable: the reference falls through to `eval_var`'s registry path,
-/// resolving per module and memoizing via `data_cache`; a name ONE module declares keeps this
-/// fast path. Locals live in extended scopes and shadow lexically either way.
-fn build_initial_env(ctx: &InterpContext) -> InterpResult<Rc<Env>> {
-    let mut bindings = HashMap::new();
-    for (name, info) in ctx.item_registry.iter() {
-        if ctx.bare_name_is_ambiguous(name) {
-            continue;
-        }
-        if info.kind == ItemKind::DataItem {
-            if let Some(node) = ctx.lookup_fn(name) {
-                if let Some(ref body) = node.body {
-                    let val = eval_expr(body, &Env::empty(), ctx)?;
-                    bindings.insert(ctx.sym(name), val);
-                }
-            }
-        }
-    }
-    Ok(Env::extend(&Env::empty(), bindings))
 }
 
 // Both helpers classify the node they evaluate, not the bare-name registry entry, so the kind can
@@ -9530,7 +9478,7 @@ fn call_function_dispatch(
 /// a default no longer sees the CALLING frame's locals, only the program's entry environment — which
 /// is the rule the callee's body already lives under, and the reason a default cannot spell a caller's
 /// local. LEFT ALONE, because it was never broken: every other read keeps the answer it has today. A
-/// `data` row answers from the program-wide eager data environment (which is why
+/// `data` row answers through `eval_var`'s registry path, resolved from the file the read is in (which is why
 /// `extdeps.cloud.gcp.sts`'s `scope: NonEmptyStr = cloud_platform_scope`, a default reading a row from
 /// ANOTHER module, was never among the failures while `Jwt` was), and a call resolves through
 /// `lookup_fn`, which is already anchored to the referring file. So this change touches exactly the
@@ -10706,20 +10654,7 @@ fn eval_var(
                             return Ok(str_value(name));
                         }
                     }
-                    let key = Rc::as_ptr(fn_node) as usize;
-                    let profile_on = eval_profile_enabled();
-                    if profile_on {
-                        DATA_EVAL_LOOKUPS.with(|c| c.set(c.get() + 1));
-                    }
-                    if let Some(v) = ctx.data_cache.borrow().get(&key).cloned() {
-                        return Ok(v);
-                    }
-                    if profile_on {
-                        DATA_EVAL_EVALS.with(|c| c.set(c.get() + 1));
-                    }
-                    let v = eval_expr(body, &Env::empty(), ctx)?;
-                    ctx.data_cache.borrow_mut().insert(key, v.clone());
-                    return Ok(v);
+                    return eval_data_declaration(ctx, fn_node, body);
                 }
             }
             ItemKind::FnItem => {
@@ -10739,20 +10674,7 @@ fn eval_var(
             match item_kind(fn_node.clone()) {
                 ItemKind::DataItem => {
                     if let Some(ref body) = fn_node.body {
-                        let key = Rc::as_ptr(fn_node) as usize;
-                        let profile_on = eval_profile_enabled();
-                        if profile_on {
-                            DATA_EVAL_LOOKUPS.with(|c| c.set(c.get() + 1));
-                        }
-                        if let Some(v) = ctx.data_cache.borrow().get(&key).cloned() {
-                            return Ok(v);
-                        }
-                        if profile_on {
-                            DATA_EVAL_EVALS.with(|c| c.set(c.get() + 1));
-                        }
-                        let v = eval_expr(body, &Env::empty(), ctx)?;
-                        ctx.data_cache.borrow_mut().insert(key, v.clone());
-                        return Ok(v);
+                        return eval_data_declaration(ctx, fn_node, body);
                     }
                 }
                 ItemKind::FnItem => {
@@ -11973,7 +11895,6 @@ fn admit_modeled_realization(
         ctx,
         witness_frame_host_read::MODELED_REALIZATION_ADMITTED_IN,
         &[(Some("mode".to_string()), mode)],
-        false,
     )?;
     if !matches!(admitted, Value::Bool(true)) {
         // A ROUTE GAP, NOT A VERDICT: the run was never given a route that can realize this
@@ -12000,7 +11921,6 @@ fn admit_modeled_realization(
         ctx,
         witness_frame_host_read::OPERATION_REALIZATION_DUPLICATE,
         &[(Some("realization".to_string()), realization.clone())],
-        false,
     )?;
     if let Some((name, fields)) = variant_parts(ctx, &duplicate) {
         if name == "Present" {
@@ -12069,7 +11989,6 @@ fn admit_modeled_realization(
         ctx,
         witness_frame_host_read::OPERATION_REALIZATION_INDEX,
         &[(Some("realization".to_string()), realization.clone())],
-        false,
     )?;
     Ok(Some(ModeledRealizationSlot {
         envelope,
@@ -12278,7 +12197,6 @@ fn dispatch_modeled_operation(
                     (Some("invocation".to_string()), invocation.clone()),
                     (Some("readonly".to_string()), Value::Bool(readonly)),
                 ],
-                false,
             )?;
             MODELED_REALIZATION_SLOTS.with(|slots| {
                 if let Some(Some(slot)) = slots.borrow_mut().last_mut() {
@@ -12397,7 +12315,6 @@ fn dispatch_modeled_operation(
                     (Some("now".to_string()), now.clone()),
                     (Some("elapsed".to_string()), elapsed),
                 ],
-                false,
             )?;
             let advance = record_field(ctx, &realization, "advance").ok_or_else(|| {
                 harness_fault("the realization carries no advance function".to_string())
@@ -12536,7 +12453,6 @@ fn file_result_of_observation(
                 ctx,
                 witness_frame_host_read::FILE_OBSERVATION_BYTE_COUNT,
                 &[(Some("bytes".to_string()), bytes)],
-                false,
             ) {
                 Ok(Value::Int(n)) => n,
                 Err(error @ InterpError::NoSuchFunction { .. }) => {
@@ -12562,7 +12478,6 @@ fn file_result_of_observation(
                 ctx,
                 witness_frame_host_read::FILESYSTEM_FAILURE_KIND_NAME,
                 &[(Some("kind".to_string()), kind)],
-                false,
             ) {
                 Ok(Value::Str(ref s)) => s.to_string(),
                 Err(error @ InterpError::NoSuchFunction { .. }) => {
@@ -14018,7 +13933,6 @@ mod imported_seam_builtin_record_tests {
             let through_data_item = run_in_context(
                 &ctx,
                 &format!("{IMPORTED_SEAM_MODULE}.chars_of_ab_count"),
-                false,
             )
             .expect(
                 "the imported seam call must be REALIZED through the declaration the record names",
@@ -14029,12 +13943,9 @@ mod imported_seam_builtin_record_tests {
                 "the data item's `chars(text: \"ab\")` must produce two characters"
             );
 
-            let at_the_call_site = run_in_context(
-                &ctx,
-                &format!("{IMPORTED_SEAM_MODULE}.chars_of_cd_count"),
-                false,
-            )
-            .expect("the same head written at the call site takes the same path");
+            let at_the_call_site =
+                run_in_context(&ctx, &format!("{IMPORTED_SEAM_MODULE}.chars_of_cd_count"))
+                    .expect("the same head written at the call site takes the same path");
             assert_eq!(
                 int_of(&at_the_call_site),
                 2,
@@ -14091,7 +14002,6 @@ mod imported_seam_builtin_record_tests {
                 &ctx,
                 &format!("{BARE_SEAM_MODULE}.bare_sha256_head"),
                 &[(Some("text".to_string()), Value::Str("ab".into()))],
-                false,
             ) {
                 Ok(value) => value,
                 Err(other) => panic!(
@@ -14163,12 +14073,42 @@ mod imported_seam_builtin_record_tests {
         }
     }
 }
+fn eval_data_declaration(
+    ctx: &InterpContext,
+    fn_node: &Rc<Node>,
+    body: &Rc<Node>,
+) -> InterpResult<Value> {
+    let key = Rc::as_ptr(fn_node) as usize;
+    let profile_on = eval_profile_enabled();
+    if profile_on {
+        DATA_EVAL_LOOKUPS.with(|c| c.set(c.get() + 1));
+    }
+    if let Some(v) = ctx.data_cache.borrow().get(&key).cloned() {
+        return Ok(v);
+    }
+    if profile_on {
+        DATA_EVAL_EVALS.with(|c| c.set(c.get() + 1));
+    }
+    let observations_before = ctx.effect_observation_count.get();
+    let v = eval_expr(body, &Env::empty(), ctx)?;
+    if ctx.effect_observation_count.get() == observations_before {
+        ctx.data_cache.borrow_mut().insert(key, v.clone());
+    }
+    Ok(v)
+}
+
+thread_local! {
+    static CALL_TAIL_TRANSFERRED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
     if !ctx.demand_share.borrow().root_open {
         return eval_call_unshared(node, env, ctx, None);
     }
     let Some(site) = demand_share_site(ctx, node) else {
-        return eval_call_unshared(node, env, ctx, None);
+        let result = eval_call_unshared(node, env, ctx, None);
+        CALL_TAIL_TRANSFERRED.with(|c| c.set(false));
+        return result;
     };
     let shared = ctx.demand_share.borrow().values.get(&site.key).cloned();
     if let Some(value) = shared {
@@ -14181,7 +14121,11 @@ fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
         return Ok(value);
     }
     let observations_before = ctx.effect_observation_count.get();
+    CALL_TAIL_TRANSFERRED.with(|c| c.set(false));
     let result = eval_call_unshared(node, env, ctx, Some(&site.declaration))?;
+    if CALL_TAIL_TRANSFERRED.with(|c| c.replace(false)) {
+        return Ok(result);
+    }
     let mut share = ctx.demand_share.borrow_mut();
     let observed = ctx.effect_observation_count.get() != observations_before;
     let counts = share.producers.entry(site.producer.clone()).or_default();
@@ -14460,6 +14404,7 @@ fn eval_call_unshared(
         let ident = TailIdent::Fn(Rc::as_ptr(&fn_node) as usize);
         if tail_capture_matches_last(ident) {
             tail_capture_record_last(TailArgs::Named(args));
+            CALL_TAIL_TRANSFERRED.with(|c| c.set(true));
             return Ok(Value::Unit);
         }
     }
@@ -24056,7 +24001,6 @@ fn rest_exchange_selection(
             (Some("fixtures".to_string()), fixtures),
             (Some("invocation".to_string()), invocation),
         ],
-        false,
     )?;
     let Value::Variant {
         variant_name,
@@ -28913,6 +28857,7 @@ fn apply_closure_inner(
             // loop's own fn, from a rung-dispatched tail position, records into that loop.
             if own_tail && tail_capture_matches_last(TailIdent::Fn(Rc::as_ptr(&node) as usize)) {
                 tail_capture_record_last(TailArgs::Named(named));
+                CALL_TAIL_TRANSFERRED.with(|c| c.set(true));
                 return Ok(Value::Unit);
             }
             call_function(ctx, &node, &named, env)
@@ -30728,7 +30673,6 @@ mod file_effect_trace_tests {
             ctx,
             "byte_size",
             &[(Some("count".to_string()), Value::Int(bytes as i64))],
-            false,
         )
         .expect("std.measure byte_size constructs")
     }
@@ -30742,7 +30686,6 @@ mod file_effect_trace_tests {
             ctx,
             "file_mode_of_octal_text",
             &[(Some("text".to_string()), Value::Str(spelling.into()))],
-            false,
         )
         .expect("extdeps.access.posix file_mode_of_octal_text resolves")
     }
@@ -30778,7 +30721,6 @@ mod file_effect_trace_tests {
                 (Some("payload".to_string()), payload),
                 (Some("emoji".to_string()), Value::Bool(emoji)),
             ],
-            false,
         )
         .expect("the .dag oracle must resolve and render");
         match out {
@@ -33462,7 +33404,7 @@ mod evaluator_step_work_measure_tests {
             ctx.arm_eval_deadline(ms);
         }
         let before = evaluator_steps();
-        let value = run_in_context(&ctx, &format!("fixture.{module}.total"), false)
+        let value = run_in_context(&ctx, &format!("fixture.{module}.total"))
             .expect("fixture must evaluate");
         std::hint::black_box(value);
         evaluator_steps().wrapping_sub(before)
@@ -35155,6 +35097,128 @@ mod demand_share_tests {
         }
     }
 
+    fn run_route(ctx: &InterpContext, function: &str) -> Value {
+        match crate::cli_run::run_named_function(ctx, function, &[]) {
+            Ok(value) => value,
+            Err(crate::cli_run::NamedFunctionRefusal::EvaluationFailed(e)) => {
+                panic!("{function} failed on the run route: {e}")
+            }
+            Err(_) => panic!("{function} was not run"),
+        }
+    }
+
+    fn claim_route(ctx: &InterpContext, function: &str) -> bool {
+        matches!(
+            crate::cli_run::run_claim(ctx, function),
+            crate::cli_run::ClaimOutcome::Pass
+        )
+    }
+
+    #[test]
+    fn both_routes_share_a_repeated_pure_call() {
+        let source = "module share_run\n\
+            fn roster() -> List<Int> { [1] }\n\
+            fn twice() -> List<Int> { concat(roster(), roster()) }\n\
+            fn twice_holds() -> Bool { count(twice()) == 2 }\n";
+        let shared = DemandShareProducerCounts {
+            produced: 1,
+            served: 1,
+            observed: 0,
+        };
+        with_ctx(&[("share_run.dag", source)], move |ctx| {
+            assert_eq!(ints(&run_route(ctx, "share_run.twice")), vec![1, 1]);
+            assert_eq!(
+                demand_share_producer_counts(ctx, "share_run.roster"),
+                shared
+            );
+            assert!(claim_route(ctx, "share_run.twice_holds"));
+            assert_eq!(
+                demand_share_producer_counts(ctx, "share_run.roster"),
+                shared
+            );
+        });
+    }
+
+    #[test]
+    fn a_tail_transfer_placeholder_is_never_shared_on_either_route() {
+        let source = "module tail_share\n\
+            fn step(n: Int = 7) -> Int { if n == 7 { 7 } else { step() } }\n\
+            fn first() -> Int { step(n: 0) }\n\
+            fn both() -> List<Int> { [step(n: 0), step()] }\n\
+            fn check() -> Bool { step(n: 0) == 7 && step() == 7 }\n";
+        with_ctx(&[("tail_share.dag", source)], |ctx| {
+            assert!(matches!(run_route(ctx, "tail_share.first"), Value::Int(7)));
+            assert_eq!(ints(&run_route(ctx, "tail_share.both")), vec![7, 7]);
+            assert!(matches!(
+                run_route(ctx, "tail_share.check"),
+                Value::Bool(true)
+            ));
+            assert!(claim_route(ctx, "tail_share.check"));
+        });
+    }
+
+    #[test]
+    fn an_observed_data_row_is_observed_again_by_each_invocation_on_either_route() {
+        let source = "module observed_row\n\
+            data stamp: Int = observed_monotonic_nanos(\"observed-row-control\")\n\
+            data constant: List<Int> = [4]\n\
+            fn read() -> Int { stamp }\n\
+            fn read_holds() -> Bool { stamp >= 0 }\n\
+            fn read_constant() -> List<Int> { constant }\n";
+        with_ctx(&[("observed_row.dag", source)], |ctx| {
+            for _ in 0..2 {
+                let before = effect_observations(ctx);
+                run_route(ctx, "observed_row.read");
+                assert_eq!(effect_observations(ctx) - before, 1, "run route");
+                let before = effect_observations(ctx);
+                assert!(claim_route(ctx, "observed_row.read_holds"));
+                assert_eq!(effect_observations(ctx) - before, 1, "claim route");
+            }
+            assert_eq!(ints(&run_route(ctx, "observed_row.read_constant")), vec![4]);
+            let key = ctx
+                .lookup_fn("observed_row.constant")
+                .map(|node| Rc::as_ptr(node) as usize)
+                .expect("constant is declared");
+            assert!(
+                ctx.data_cache.borrow().contains_key(&key),
+                "a constant row is kept"
+            );
+        });
+    }
+
+    #[test]
+    fn a_data_row_on_a_branch_not_taken_does_not_fail_the_run_route() {
+        let source = "module untaken_branch\n\
+            data broken_row: Int = 1 / 0\n\
+            fn reads_broken() -> Int { broken_row }\n\
+            fn answer() -> List<Int> { if 1 == 2 { [reads_broken()] } else { [7] } }\n";
+        with_ctx(&[("untaken_branch.dag", source)], |ctx| {
+            assert_eq!(ints(&run_route(ctx, "untaken_branch.answer")), vec![7]);
+        });
+    }
+
+    #[test]
+    fn a_data_row_the_function_reads_is_evaluated_on_the_run_route() {
+        let source = "module read_data\n\
+            data read_row: List<Int> = [3]\n\
+            data broken_row: Int = 1 / 0\n\
+            fn answer() -> List<Int> { concat(read_row, read_row) }\n\
+            fn breaks() -> Int { broken_row }\n";
+        with_ctx(&[("read_data.dag", source)], |ctx| {
+            assert_eq!(ints(&run_route(ctx, "read_data.answer")), vec![3, 3]);
+            match crate::cli_run::run_named_function(ctx, "read_data.breaks", &[]) {
+                Err(crate::cli_run::NamedFunctionRefusal::EvaluationFailed(
+                    InterpError::DivisionByZero,
+                )) => {}
+                Err(crate::cli_run::NamedFunctionRefusal::EvaluationFailed(other)) => {
+                    panic!("read_data.breaks failed for the wrong reason: {other}")
+                }
+                Ok(_) => panic!("read_data.breaks read a failing row and succeeded"),
+                Err(_) => panic!("read_data.breaks was not run"),
+            }
+        });
+    }
+
     const ROSTER: &str = "module share_fix\n\
         fn roster() -> List<Int> { [1, 2, 3] }\n\
         fn has(n: Int) -> Bool { count(filter(roster(), x => x == n)) == 1 }\n\
@@ -35170,7 +35234,7 @@ mod demand_share_tests {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
             for _root in 0..2 {
                 let root = DemandShareRoot::enter(ctx, "all_have");
-                let value = run_in_context(ctx, "share_fix.all_have", false).expect("runs");
+                let value = run_in_context(ctx, "share_fix.all_have").expect("runs");
                 drop(root);
                 assert!(matches!(value, Value::Bool(true)), "got {value:?}");
                 let counts = demand_share_producer_counts(ctx, "share_fix.roster");
@@ -35192,7 +35256,7 @@ mod demand_share_tests {
     fn a_call_on_a_parameter_is_not_keyed() {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
             let root = DemandShareRoot::enter(ctx, "param_root");
-            let value = run_in_context(ctx, "share_fix.param_root", false).expect("runs");
+            let value = run_in_context(ctx, "share_fix.param_root").expect("runs");
             drop(root);
             assert!(matches!(value, Value::Int(12)), "got {value:?}");
             assert_eq!(
@@ -35214,8 +35278,8 @@ mod demand_share_tests {
             fn twice() -> List<Int> { concat(roster(), roster()) }\n";
         with_ctx(&[("share_a.dag", a), ("share_b.dag", b)], |ctx| {
             let root = DemandShareRoot::enter(ctx, "both");
-            let from_a = run_in_context(ctx, "share_a.twice", false).expect("a runs");
-            let from_b = run_in_context(ctx, "share_b.twice", false).expect("b runs");
+            let from_a = run_in_context(ctx, "share_a.twice").expect("a runs");
+            let from_b = run_in_context(ctx, "share_b.twice").expect("b runs");
             drop(root);
             assert_eq!(
                 ints(&from_a),
@@ -35257,7 +35321,7 @@ mod demand_share_tests {
             ] {
                 let before = effect_observations(ctx);
                 let root = DemandShareRoot::enter(ctx, entry);
-                run_in_context(ctx, entry, false).expect("runs");
+                run_in_context(ctx, entry).expect("runs");
                 drop(root);
                 assert_eq!(
                     effect_observations(ctx) - before,
@@ -35290,7 +35354,7 @@ mod demand_share_tests {
         with_ctx(&[("share_order.dag", ordered)], |ctx| {
             let before = effect_observations(ctx);
             let root = DemandShareRoot::enter_tracing(ctx, "ordered", Some("share_order.echo"));
-            run_in_context(ctx, "share_order.ordered", false).expect("runs");
+            run_in_context(ctx, "share_order.ordered").expect("runs");
             drop(root);
             assert_eq!(effect_observations(ctx) - before, 2, "two clock readings");
             assert_eq!(
@@ -35361,8 +35425,8 @@ mod demand_share_tests {
                 for memo in [true, false] {
                     ctx.eval_call_memo.borrow_mut().enabled = memo;
                     let root = DemandShareRoot::enter(ctx, "inside_then_after");
-                    let value = run_in_context(ctx, "frame_consumer.inside_then_after", false)
-                        .expect("runs");
+                    let value =
+                        run_in_context(ctx, "frame_consumer.inside_then_after").expect("runs");
                     drop(root);
                     let Value::List(items) = &value else {
                         panic!("not a list: {value:?}");
@@ -35406,7 +35470,7 @@ mod demand_share_tests {
         with_ctx(&[("share_reach.dag", algebra)], |ctx| {
             let root =
                 DemandShareRoot::enter_tracing(ctx, "total_twice", Some("share_reach.total"));
-            let value = run_in_context(ctx, "share_reach.total_twice", false).expect("runs");
+            let value = run_in_context(ctx, "share_reach.total_twice").expect("runs");
             drop(root);
             assert!(matches!(value, Value::Int(4)), "got {value:?}");
             assert_eq!(
@@ -35626,9 +35690,7 @@ mod witness_carrier {
     ) -> InterpResult<Value> {
         // The production host route: the entry is looked up in the resolved graph the
         // production resolve route built, and the interpreter's own call path runs it.
-        // eager_data_env=false, the same setting `cli_run::run_claim` passes: the prelude's
-        // eager data env belongs to the host-binding route, not to a std-only program.
-        run_in_context_with_args(ctx, function, args, false)
+        run_in_context_with_args(ctx, function, args)
     }
 }
 
