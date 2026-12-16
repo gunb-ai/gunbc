@@ -9,10 +9,12 @@ use self::NoDerivableSigReason::*;
 use self::ResolvedFormals::*;
 pub use crate::std_induction::SubValueRelation;
 use crate::std_induction::SubValueRelation::*;
+pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
+use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
 pub use crate::v1_compiler_infer_env::TypeBinding;
 use crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::*;
 pub use crate::v1_compiler_infer_occurrence_binding::{
-    module_path_owner_binding_decide, ModulePathBindingProjection,
+    module_path_owner_binding_decide, ModulePathBindingProjection, ModulePathOwnerBinding,
 };
 pub use crate::v1_compiler_infer_types::emit_map_has;
 use crate::v1_rt;
@@ -207,6 +209,21 @@ pub fn callable_identity_label(identity: Rc<CallableIdentity>) -> String {
             ">".to_string(),
         ),
     }
+}
+
+pub fn callable_owner_bindings(
+    candidates: Rc<Vec<Rc<CallableCandidate>>>,
+) -> Rc<Vec<Rc<ModulePathOwnerBinding>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for cand in candidates.iter().cloned() {
+            __result.push(Rc::new(ModulePathOwnerBinding {
+                owner: callable_identity_label(cand.identity.clone()),
+                declaration: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            }));
+        }
+        __result
+    })
 }
 
 pub fn callable_candidate_labels(candidates: Rc<Vec<Rc<CallableCandidate>>>) -> Rc<Vec<String>> {
@@ -425,7 +442,7 @@ pub fn parent_closure_callable_candidates(
 }
 
 pub fn decide_callable_candidates(candidates: Rc<Vec<Rc<CallableCandidate>>>) -> Rc<FuncSigLookup> {
-    match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new({ let mut __result = Vec::new(); for c in candidates.iter().cloned() { __result.push(callable_identity_label(c.identity.clone())); } __result }))).clone() {
+    match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(callable_owner_bindings(candidates.clone()))).clone() {
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingMiss => Rc::new(FuncSigLookup::FuncSigUnresolved),
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => match candidates.clone().first().cloned() {
     Some(only) => match (*only.identity.clone()).clone() {

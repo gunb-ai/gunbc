@@ -16,8 +16,11 @@ import v1.compiler.infer_types { emit_map_has }
 
 import v1.compiler.infer_occurrence_binding {
   module_path_owner_binding_decide,
+  ModulePathOwnerBinding,
   ModulePathBindingProjection,
 }
+
+import std.occurrence_identity { OccurrenceSynthetic }
 
 import std.induction { SubValueRelation }
 import v1.compiler.infer_env { TypeBinding }
@@ -114,6 +117,13 @@ fn callable_identity_label(identity: CallableIdentity) -> String {
   }
 }
 
+fn callable_owner_bindings(candidates: List<CallableCandidate>) -> List<ModulePathOwnerBinding> {
+  candidates |> map(cand => ModulePathOwnerBinding {
+    owner: callable_identity_label(identity: cand.identity),
+    declaration: OccurrenceSynthetic
+  })
+}
+
 fn callable_candidate_labels(candidates: List<CallableCandidate>) -> List<String> {
   candidates |> map(c => callable_identity_label(identity: c.identity))
 }
@@ -204,9 +214,7 @@ fn parent_closure_callable_candidates(env: ResolvedFuncEnv, name: String) -> Lis
 
 
 fn decide_callable_candidates(candidates: List<CallableCandidate>) -> FuncSigLookup {
-  match module_path_owner_binding_decide(
-    owners: candidates |> map(c => callable_identity_label(identity: c.identity))
-  ) {
+  match module_path_owner_binding_decide(owners: callable_owner_bindings(candidates: candidates)) {
     ModulePathBindingMiss => FuncSigUnresolved
     ModulePathBindingHit { owner: _ } =>
       match candidates |> first {

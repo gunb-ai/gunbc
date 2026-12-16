@@ -1,30 +1,69 @@
 module v1.compiler.infer_occurrence_binding
 
 import std.types { String }
+import std.occurrence_identity { NodeOccurrenceIdentity, authored_occurrence_of, occurrence_id_eq }
 
 type ModulePathBindingProjection
   = ModulePathBindingHit { owner: String }
   | ModulePathBindingMiss
   | ModulePathBindingAmbiguous { owners: List<String> }
 
+type ModulePathOwnerBinding {
+  owner: String
+  declaration: NodeOccurrenceIdentity
+}
+
+fn module_path_owner_binding_declared(
+  left: ModulePathOwnerBinding,
+  right: ModulePathOwnerBinding
+) -> Bool {
+  match authored_occurrence_of(identity: left.declaration) {
+    Present { value: left_occurrence } =>
+      match authored_occurrence_of(identity: right.declaration) {
+        Present { value: right_occurrence } =>
+          occurrence_id_eq(left: left_occurrence, right: right_occurrence)
+        Absent => false
+      }
+    Absent => false
+  }
+}
+
+fn module_path_owner_bindings_are_one(
+  left: ModulePathOwnerBinding,
+  right: ModulePathOwnerBinding
+) -> Bool {
+  left.owner == right.owner && module_path_owner_binding_declared(left: left, right: right)
+}
+
+fn module_path_owner_reference(owners: List<ModulePathOwnerBinding>) -> List<ModulePathOwnerBinding> {
+  fold(owners, init: [], f: (seen, owner) =>
+    if seen |> any(kept => module_path_owner_bindings_are_one(left: kept, right: owner)) {
+      seen
+    } else {
+      concat(seen, [owner])
+    }
+  )
+}
+
 fn module_path_owner_binding_decide(
-  owners: List<String>
+  owners: List<ModulePathOwnerBinding>
 ) -> ModulePathBindingProjection {
-  let owner_count = owners |> count
+  let declared = module_path_owner_reference(owners: owners)
+  let owner_count = declared |> count
   if owner_count == 0 {
     ModulePathBindingMiss
   } else if owner_count == 1 {
-    match owners |> first {
-      Present { value: owner } => ModulePathBindingHit { owner: owner }
+    match declared |> first {
+      Present { value: owner } => ModulePathBindingHit { owner: owner.owner }
       Absent => ModulePathBindingMiss
     }
   } else {
-    ModulePathBindingAmbiguous { owners: owners }
+    ModulePathBindingAmbiguous { owners: declared |> map(owner => owner.owner) }
   }
 }
 
 fn ambiguity_labels_from_decide(
-  owners: List<String>,
+  owners: List<ModulePathOwnerBinding>,
   name: String
 ) -> List<String> {
   match module_path_owner_binding_decide(owners: owners) {

@@ -1,0 +1,148 @@
+module test.claim.module_path_owner_decision_identity_witness
+
+import std.types { Bool, Int, List, String }
+import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceMinted, OccurrenceSynthetic }
+import extdeps.languages.dag.syntax { dag_parse_environment }
+import v1.compiler.tokenize { tokenize_module }
+import v1.compiler.parse { parse_with_table }
+import v1.std.core {
+  build_newline_index, empty_intern_table, module_items, NewlineIndex, Node,
+}
+import v1.compiler.resolve { resolve_modules }
+import v1.compiler.infer_occurrence_binding {
+  ModulePathBindingAmbiguous, ModulePathBindingHit, ModulePathBindingMiss, ModulePathOwnerBinding,
+  module_path_owner_binding_decide, module_path_owner_bindings_are_one,
+}
+
+data boundary_note: String = "The owner decision counts declarations, not spellings and not labels. v1.compiler.infer_occurrence_binding::module_path_owner_binding_decide answers how many declarations stand behind one bare spelling. It takes ModulePathOwnerBinding values, each carrying the owner's module path and the declaration's own occurrence identity, and it answers one only when two copies carry the same minted identity (std.occurrence_identity::authored_occurrence_of with occurrence_id_eq). A module-path label alone says nothing: two copies of one declaration and two declarations of one name carry the same label. A synthetic identity is never an identity -- two OccurrenceSynthetic values never compare equal and a synthetic never equals a minted one -- so anything that has lost its identity stays a separate candidate, which is fail closed rather than a merge by name."
+
+data red_control_note: String = "On main the decision took a list of module-path labels and counted them, so two copies of one declaration collapsed to one owner while the roster itself was Ambiguous: the decision contradicted the state it reports, and a consumer trusting it saw a single owner where the index held two candidates. Rows are marked by what they show: the collapse row is what main answered wrongly; the control rows are what main already got right and the change must keep. Each identity comes off a COMPILED specimen, so no row can be satisfied by a hand-written node."
+
+data handback_note: String = "Identities are read off compiled specimens (v1.compiler.resolve::resolve_modules over inline sources); no node is fabricated with an invented identity, and no census builder is called."
+
+data one_declaration_source: String = "module probe.owner1\ndata local_data: Int = 42\nfn use_it() -> Int { local_data }\n"
+
+data repeated_declaration_source: String = "module probe.owner2\ndata local_data: Int = 42\ndata local_data: Int = 43\nfn use_it() -> Int { local_data }\n"
+
+data left_owner_source: String = "module probe.left\ndata shared_name: Int = 1\n"
+
+data right_owner_source: String = "module probe.right\ndata shared_name: Int = 2\n"
+
+fn declared_items_of(file: String, source: String, name: String) -> List<Node> {
+  let indices = map_insert(empty_map(), file, build_newline_index(file: file, source: source))
+  let parsed = parse_with_table(
+    input: tokenize_module(source: source, file: file, env: dag_parse_environment),
+    source_indices: indices,
+    intern_table: empty_intern_table(),
+  )
+  let modules = match parsed.result.module {
+    Present { value: module_node } => [module_node]
+    Absent => []
+  }
+  let graph = resolve_modules(modules: modules, source_indices: indices)
+  graph.modules
+    |> flat_map(m => module_items(n: m.module))
+    |> filter(item => item.name == name)
+}
+
+fn declared_identity_of(file: String, source: String, name: String, index: Int) -> NodeOccurrenceIdentity {
+  match declared_items_of(file: file, source: source, name: name) |> skip(index) |> first {
+    Present { value: item } => item.occurrence_identity
+    Absent => OccurrenceSynthetic
+  }
+}
+
+fn owner_of(file: String, source: String, owner: String, name: String, index: Int) -> ModulePathOwnerBinding {
+  ModulePathOwnerBinding {
+    owner: owner,
+    declaration: declared_identity_of(file: file, source: source, name: name, index: index),
+  }
+}
+
+fn declared_count_of(file: String, source: String, name: String) -> Int {
+  declared_items_of(file: file, source: source, name: name) |> count
+}
+
+fn decided_owner_count(owners: List<ModulePathOwnerBinding>) -> Int {
+  match module_path_owner_binding_decide(owners: owners) {
+    ModulePathBindingMiss => 0
+    ModulePathBindingHit { owner: _ } => 1
+    ModulePathBindingAmbiguous { owners: labels } => labels |> count
+  }
+}
+
+fn decided_labels(owners: List<ModulePathOwnerBinding>) -> List<String> {
+  match module_path_owner_binding_decide(owners: owners) {
+    ModulePathBindingMiss => []
+    ModulePathBindingHit { owner: owner } => [owner]
+    ModulePathBindingAmbiguous { owners: labels } => labels
+  }
+}
+
+test fn owner_decision_specimen_declarations_carry_minted_identity() -> Bool {
+  declared_count_of(file: "probe/owner1.dag", source: one_declaration_source, name: "local_data") == 1
+    && match declared_identity_of(
+      file: "probe/owner1.dag",
+      source: one_declaration_source,
+      name: "local_data",
+      index: 0,
+    ) {
+      OccurrenceMinted { id: _ } => true
+      _ => false
+    }
+}
+
+test fn owner_decision_two_copies_of_one_declaration_are_one_owner() -> Bool {
+  let copy = owner_of(
+    file: "probe/owner1.dag",
+    source: one_declaration_source,
+    owner: "probe.owner1",
+    name: "local_data",
+    index: 0,
+  )
+  decided_owner_count(owners: [copy, copy]) == 1
+    && decided_labels(owners: [copy, copy]) == ["probe.owner1"]
+}
+
+test fn owner_decision_repeated_declaration_stays_ambiguous() -> Bool {
+  let premise = declared_count_of(
+    file: "probe/owner2.dag",
+    source: repeated_declaration_source,
+    name: "local_data",
+  ) == 2
+  let first_copy = owner_of(
+    file: "probe/owner2.dag",
+    source: repeated_declaration_source,
+    owner: "probe.owner2",
+    name: "local_data",
+    index: 0,
+  )
+  let second_copy = owner_of(
+    file: "probe/owner2.dag",
+    source: repeated_declaration_source,
+    owner: "probe.owner2",
+    name: "local_data",
+    index: 1,
+  )
+  premise
+    && first_copy.declaration != second_copy.declaration
+    && decided_owner_count(owners: [first_copy, second_copy]) == 2
+}
+
+test fn owner_decision_same_spelling_two_modules_are_two_owners() -> Bool {
+  decided_owner_count(owners: [
+    owner_of(file: "probe/left.dag", source: left_owner_source, owner: "probe.left", name: "shared_name", index: 0),
+    owner_of(file: "probe/right.dag", source: right_owner_source, owner: "probe.right", name: "shared_name", index: 0),
+  ]) == 2
+}
+
+test fn owner_decision_synthetic_identity_never_collapses() -> Bool {
+  let synthetic_a = ModulePathOwnerBinding { owner: "probe.s", declaration: OccurrenceSynthetic }
+  let synthetic_b = ModulePathOwnerBinding { owner: "probe.s", declaration: OccurrenceSynthetic }
+  !module_path_owner_bindings_are_one(left: synthetic_a, right: synthetic_b)
+    && decided_owner_count(owners: [synthetic_a, synthetic_b]) == 2
+}
+
+test fn owner_decision_no_owner_is_a_miss() -> Bool {
+  decided_owner_count(owners: []) == 0
+}

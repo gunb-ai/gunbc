@@ -2,6 +2,10 @@
 // Source module: v1.compiler.infer_occurrence_binding
 
 use self::ModulePathBindingProjection::*;
+use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
+pub use crate::std_occurrence_identity::{
+    authored_occurrence_of, occurrence_id_eq, NodeOccurrenceIdentity,
+};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -17,18 +21,76 @@ pub enum ModulePathBindingProjection {
     ModulePathBindingAmbiguous { owners: Rc<Vec<String>> },
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ModulePathOwnerBinding {
+    pub owner: String,
+    pub declaration: Rc<NodeOccurrenceIdentity>,
+}
+
+pub fn module_path_owner_binding_declared(
+    left: Rc<ModulePathOwnerBinding>,
+    right: Rc<ModulePathOwnerBinding>,
+) -> bool {
+    match crate::std_occurrence_identity::authored_occurrence_of(left.declaration.clone()) {
+        Some(left_occurrence) => {
+            match crate::std_occurrence_identity::authored_occurrence_of(right.declaration.clone())
+            {
+                Some(right_occurrence) => crate::std_occurrence_identity::occurrence_id_eq(
+                    left_occurrence.clone(),
+                    right_occurrence.clone(),
+                ),
+                std::option::Option::None => false,
+            }
+        }
+        std::option::Option::None => false,
+    }
+}
+
+pub fn module_path_owner_bindings_are_one(
+    left: Rc<ModulePathOwnerBinding>,
+    right: Rc<ModulePathOwnerBinding>,
+) -> bool {
+    ((left.owner.clone() == right.owner.clone())
+        && module_path_owner_binding_declared(left.clone(), right.clone()))
+}
+
+pub fn module_path_owner_reference(
+    owners: Rc<Vec<Rc<ModulePathOwnerBinding>>>,
+) -> Rc<Vec<Rc<ModulePathOwnerBinding>>> {
+    owners.iter().cloned().fold(
+        Rc::new(vec![]),
+        |seen: Rc<Vec<Rc<ModulePathOwnerBinding>>>, owner: Rc<ModulePathOwnerBinding>| {
+            if {
+                let mut __found = false;
+                for kept in seen.iter().cloned() {
+                    if module_path_owner_bindings_are_one(kept.clone(), owner.clone()) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            } {
+                seen.clone()
+            } else {
+                v1_rt::concat(seen.clone(), Rc::new(vec![owner.clone()]))
+            }
+        },
+    )
+}
+
 pub fn module_path_owner_binding_decide(
-    owners: Rc<Vec<String>>,
+    owners: Rc<Vec<Rc<ModulePathOwnerBinding>>>,
 ) -> Rc<ModulePathBindingProjection> {
     {
-        let owner_count = (owners.clone().len() as i64);
+        let declared = module_path_owner_reference(owners);
+        let owner_count = (declared.clone().len() as i64);
         if (owner_count.clone() == 0) {
             Rc::new(ModulePathBindingProjection::ModulePathBindingMiss)
         } else {
             if (owner_count.clone() == 1) {
-                match owners.clone().first().cloned() {
+                match declared.clone().first().cloned() {
                     Some(owner) => Rc::new(ModulePathBindingProjection::ModulePathBindingHit {
-                        owner: owner.clone(),
+                        owner: owner.owner.clone(),
                     }),
                     std::option::Option::None => {
                         Rc::new(ModulePathBindingProjection::ModulePathBindingMiss)
@@ -36,14 +98,23 @@ pub fn module_path_owner_binding_decide(
                 }
             } else {
                 Rc::new(ModulePathBindingProjection::ModulePathBindingAmbiguous {
-                    owners: owners.clone(),
+                    owners: Rc::new({
+                        let mut __result = Vec::new();
+                        for owner in declared.iter().cloned() {
+                            __result.push(owner.owner.clone());
+                        }
+                        __result
+                    }),
                 })
             }
         }
     }
 }
 
-pub fn ambiguity_labels_from_decide(owners: Rc<Vec<String>>, name: String) -> Rc<Vec<String>> {
+pub fn ambiguity_labels_from_decide(
+    owners: Rc<Vec<Rc<ModulePathOwnerBinding>>>,
+    name: String,
+) -> Rc<Vec<String>> {
     match (*module_path_owner_binding_decide(owners)).clone() {
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingAmbiguous { owners: ambiguous_owners, .. } => Rc::new({ let mut __result = Vec::new(); for owner in ambiguous_owners.iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), name.clone())); } __result }),
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => Rc::new(vec![]),

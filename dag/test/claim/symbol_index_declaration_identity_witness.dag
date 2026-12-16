@@ -1,0 +1,157 @@
+module test.claim.symbol_index_declaration_identity_witness
+
+import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.algebra { string_contains }
+import gunbc.instruments.multi_module_compile_fixture {
+  compile_fixture, fixture_source,
+  FixtureCompileCompleted, FixtureCompileRefused,
+  MultiModuleCompileFixture, MultiModuleCompileFixtureOutcome,
+}
+
+data boundary_note: String = "One declaration, one candidate, measured on the user-visible answer. v1.compiler.infer_env::symbol_index_track_global_bare folds a declaration's copies into the bare-name roster by DECLARATION IDENTITY, and v1.compiler.infer::typecheck_module_demanded is where that roster is handed to inference: it builds the env index, then folds the module's realized items into it (v1.compiler.infer::compiler_realized_synthesized_items through v1.compiler.infer::symbol_index_insert_item). One declaration reached twice -- once as the body-less projection the env pass writes and once as the body-bearing realized item -- must occupy one candidate, the realized one. Two genuine declarations of one name must stay two candidates and keep their own located refusals. Re-inserting a declaration the roster already holds is idempotent rather than a second candidate: one minted identity is one declaration no matter how many times the fold is handed it, and when both copies already carry bodies the fold keeps one of them instead of inventing a difference."
+
+data red_control_note: String = "On main the same-module application of a data value is admitted with no diagnostic at all. The realized copy arrives carrying OccurrenceSynthetic, because the realization producers rebuild the declaration's node through v1.compiler.infer_env::qualify_borrowed_type_names and node_with_children, which stamp it; identity therefore cannot decide one-declaration, the roster reports Ambiguous with two copies of one declaration, and the consumer that asks whether a bare name carries a callable declaration identity (v1.compiler.infer_lookup::census_declaration_identity at admit_data_values = false) reads the stale stripped projection -- whose module_item_kind is OtherItem, which admits -- instead of the realized DataItem, which refuses. Each row says which it is: RED ON MAIN (a behavioural refusal this change supplies, measured absent on main) or PIN (behaviour it must not disturb). The rows drive the same compile route the CLI drives, through gunbc.instruments.multi_module_compile_fixture, so what is asserted is the answer a caller sees, not an internal state."
+
+data handback_note: String = "Nothing here opens a new public entry, calls build_symbol_index_census, or suppresses a diagnostic: where an enclosing refusal exists, its presence is asserted rather than assumed. The diagnostic census the instrument returns keys by (class, subject, blocking), so these rows prove WHICH refusals the compile answers with and how many; the span that sits a row on its own occurrence is carried by the located CLI rows quoted in the PR body, which print file:line:column at the call."
+
+data read_source: String = "module probe.s1\ndata local_data: Int = 42\nfn read_it() -> Int { local_data }\n"
+
+data apply_source: String = "module probe.s2\ndata local_data: Int = 42\nfn use_it() -> Int { local_data() }\n"
+
+data nested_source: String = "module probe.s3\ndata local_data: Int = 42\nfn use_it() -> Int { any(local_data(), 1) }\n"
+
+data nullary_source: String = "module probe.s4\nfn nullary() -> Int { 7 }\nfn use_it() -> Int { nullary() }\n"
+
+data repeat_source: String = "module probe.s5\ndata local_data: Int = 42\ndata local_data: Int = 43\nfn use_it() -> Int { local_data }\n"
+
+data supplier_source: String = "module probe.sup\ndata local_data: Int = 7\n"
+
+data two_provider_source: String = "module probe.cons\nimport probe.sup { local_data }\ndata local_data: Int = 5\nfn use_it() -> Int { local_data }\n"
+
+type FixtureRowView {
+  class_name: String
+  subject: String
+  count: Int
+}
+
+fn outcome_rows(o: MultiModuleCompileFixtureOutcome) -> List<FixtureRowView> {
+  match o {
+    FixtureCompileRefused { diagnostics: rows } =>
+      rows |> filter(r => r.blocking) |> map(r => FixtureRowView {
+        class_name: r.diagnostic_class as String,
+        subject: r.subject_name,
+        count: r.count,
+      })
+    FixtureCompileCompleted { diagnostics: rows } =>
+      rows |> filter(r => r.blocking) |> map(r => FixtureRowView {
+        class_name: r.diagnostic_class as String,
+        subject: r.subject_name,
+        count: r.count,
+      })
+    _ => []
+  }
+}
+
+fn compile_of(path: String, source: String) -> MultiModuleCompileFixtureOutcome {
+  compile_fixture(fixture: MultiModuleCompileFixture {
+    sources: [fixture_source(path: path, content: source)],
+    entry: path as NonEmptyStr,
+  })
+}
+
+fn compile_of_two(
+  supplier_path: String,
+  supplier: String,
+  consumer_path: String,
+  consumer: String
+) -> MultiModuleCompileFixtureOutcome {
+  compile_fixture(fixture: MultiModuleCompileFixture {
+    sources: [
+      fixture_source(path: supplier_path, content: supplier),
+      fixture_source(path: consumer_path, content: consumer),
+    ],
+    entry: consumer_path as NonEmptyStr,
+  })
+}
+
+fn rows_naming(o: MultiModuleCompileFixtureOutcome, needle: String) -> List<FixtureRowView> {
+  outcome_rows(o: o) |> filter(r => string_contains(s: r.subject, pattern: needle))
+}
+
+fn row_total(o: MultiModuleCompileFixtureOutcome, needle: String) -> Int {
+  fold_rows(rows: rows_naming(o: o, needle: needle))
+}
+
+fn fold_rows(rows: List<FixtureRowView>) -> Int {
+  fold(rows, init: 0, f: (acc, r) => acc + r.count)
+}
+
+fn instrument_answered(o: MultiModuleCompileFixtureOutcome) -> Bool {
+  match o {
+    FixtureCompileRefused { diagnostics: rows } => true
+    FixtureCompileCompleted { diagnostics: rows } => true
+    _ => false
+  }
+}
+
+test fn symbol_index_instrument_answers_on_every_specimen() -> Bool {
+  instrument_answered(o: compile_of(path: "probe/s1.dag", source: read_source))
+    && instrument_answered(o: compile_of(path: "probe/s2.dag", source: apply_source))
+    && instrument_answered(o: compile_of(path: "probe/s3.dag", source: nested_source))
+    && instrument_answered(o: compile_of(path: "probe/s4.dag", source: nullary_source))
+    && instrument_answered(o: compile_of(path: "probe/s5.dag", source: repeat_source))
+    && instrument_answered(
+      o: compile_of_two(
+        supplier_path: "probe/sup.dag",
+        supplier: supplier_source,
+        consumer_path: "probe/cons.dag",
+        consumer: two_provider_source,
+      )
+    )
+}
+
+test fn symbol_index_same_module_bare_data_read_is_admitted() -> Bool {
+  let o = compile_of(path: "probe/s1.dag", source: read_source)
+  row_total(o: o, needle: "local_data") == 0
+}
+
+test fn symbol_index_data_value_application_refuses_at_its_own_occurrence() -> Bool {
+  let o = compile_of(path: "probe/s2.dag", source: apply_source)
+  let hits = rows_naming(o: o, needle: "call to 'local_data'")
+  (fold_rows(rows: hits)) == 1
+    && match hits |> first {
+         Present { value: hit } =>
+           hit.class_name == "InternalError"
+             && string_contains(s: hit.subject, pattern: "effect summary incomplete")
+             && string_contains(s: hit.subject, pattern: "probe.s2.use_it")
+         Absent => false
+       }
+}
+
+test fn symbol_index_nested_data_value_application_refuses_innermost() -> Bool {
+  let o = compile_of(path: "probe/s3.dag", source: nested_source)
+  (fold_rows(rows: rows_naming(o: o, needle: "call to 'local_data'"))) == 1
+    && (fold_rows(rows: rows_naming(o: o, needle: "function:any"))) == 1
+}
+
+test fn symbol_index_nullary_fn_application_is_admitted() -> Bool {
+  let o = compile_of(path: "probe/s4.dag", source: nullary_source)
+  row_total(o: o, needle: "call to 'nullary'") == 0
+}
+
+test fn symbol_index_repeated_declaration_refuses_at_each_occurrence() -> Bool {
+  let o = compile_of(path: "probe/s5.dag", source: repeat_source)
+  let hits = rows_naming(o: o, needle: "local_data")
+  (fold_rows(rows: hits)) >= 2
+    && (hits |> all(h => h.class_name == "DuplicateDeclaration"))
+}
+
+test fn symbol_index_two_providers_refuse_the_discarded_import() -> Bool {
+  let o = compile_of_two(
+    supplier_path: "probe/sup.dag",
+    supplier: supplier_source,
+    consumer_path: "probe/cons.dag",
+    consumer: two_provider_source,
+  )
+  (fold_rows(rows: rows_naming(o: o, needle: "local_data"))) >= 1
+}

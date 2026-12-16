@@ -1,6 +1,6 @@
 module v1.compiler.infer_env
 
-import std.occurrence_identity { OccurrenceSynthetic }
+import std.occurrence_identity { OccurrenceSynthetic, OccurrenceId, authored_occurrence_of, occurrence_id_eq }
 
 import v1.std.core { preserve_outer_optional_cardinality, resolved_node_is_kernel_identity_for_name, Unmarked, TypeVariable, CompilerError, Node, NewlineIndex, InternTable, Resolved, qualified_last_segment, empty_intern_table, merge_intern_tables, intern, intern_find, intern_str, source_text_at, authored_name_at, find_child_named, Cardinality, Connective, NoConnective, ExprData, InferredNode, kernel_span, declaration_provenance_of, module_path_segments, param_node_name_at, param_node_type_expr, CompilerDiagnostic, AmbiguousReference, UnresolvedType }
 import v1.compiler.type_head_exposure { TypeHeadExposure }
@@ -18,6 +18,7 @@ import std.algebra { FreeMonoid, Empty, Cons }
 
 import v1.compiler.infer_occurrence_binding {
   module_path_owner_binding_decide,
+  ModulePathOwnerBinding,
   ModulePathBindingAmbiguous,
   ModulePathBindingHit,
   ModulePathBindingMiss,
@@ -313,6 +314,109 @@ fn global_bare_candidates_contain(candidates: List<GlobalBareCandidate>, resolve
   candidates |> any(c => c.binding.resolved == resolved)
 }
 
+fn global_bare_declaration_occurrence(binding: TypeBinding) -> Optional<OccurrenceId> {
+  authored_occurrence_of(identity: binding.resolved.occurrence_identity)
+}
+
+fn global_bare_bindings_are_one_declaration(
+  existing_module_path: String,
+  existing: TypeBinding,
+  incoming_module_path: String,
+  incoming: TypeBinding
+) -> Bool {
+  existing_module_path == incoming_module_path
+    && match global_bare_declaration_occurrence(binding: existing) {
+         Present { value: existing_occurrence } =>
+           match global_bare_declaration_occurrence(binding: incoming) {
+             Present { value: incoming_occurrence } =>
+               occurrence_id_eq(left: existing_occurrence, right: incoming_occurrence)
+             Absent => false
+           }
+         Absent => false
+       }
+}
+
+fn global_bare_binding_is_realized(binding: TypeBinding) -> Bool {
+  binding.resolved.body != none
+}
+
+fn global_bare_binding_structure(binding: TypeBinding) -> Int {
+  let annotation_field = if binding.resolved.type_annotation != none { 1 } else { 0 }
+  let inferred_field = if binding.resolved.inferred != none { 1 } else { 0 }
+  annotation_field + inferred_field + (binding.resolved.params |> count) + (binding.resolved.children |> count) + (binding.resolved.properties |> count)
+}
+
+fn global_bare_declaration_representative(
+  existing: TypeBinding,
+  incoming: TypeBinding
+) -> TypeBinding? {
+  let existing_realized = global_bare_binding_is_realized(binding: existing)
+  let incoming_realized = global_bare_binding_is_realized(binding: incoming)
+  if existing_realized && incoming_realized {
+    Absent
+  } else if existing_realized {
+    Present { value: existing }
+  } else if incoming_realized {
+    Present { value: incoming }
+  } else if global_bare_binding_structure(binding: existing) >= global_bare_binding_structure(binding: incoming) {
+    Present { value: existing }
+  } else {
+    Present { value: incoming }
+  }
+}
+
+fn global_bare_candidates_declare(
+  candidates: List<GlobalBareCandidate>,
+  module_path: String,
+  binding: TypeBinding
+) -> Bool {
+  candidates |> any(cand =>
+    global_bare_bindings_are_one_declaration(
+      existing_module_path: cand.module_path,
+      existing: cand.binding,
+      incoming_module_path: module_path,
+      incoming: binding
+    )
+  )
+}
+
+fn global_bare_candidates_with_declaration(
+  candidates: List<GlobalBareCandidate>,
+  module_path: String,
+  binding: TypeBinding
+) -> List<GlobalBareCandidate> {
+  candidates |> map(cand =>
+    if global_bare_bindings_are_one_declaration(
+      existing_module_path: cand.module_path,
+      existing: cand.binding,
+      incoming_module_path: module_path,
+      incoming: binding
+    ) {
+      match global_bare_declaration_representative(existing: cand.binding, incoming: binding) {
+        Present { value: representative } =>
+          GlobalBareCandidate { module_path: cand.module_path, binding: representative }
+        Absent => cand
+      }
+    } else {
+      cand
+    }
+  )
+}
+
+fn global_bare_two_declaration_state(
+  existing_module_path: String,
+  existing: TypeBinding,
+  module_path: String,
+  binding: TypeBinding
+) -> GlobalBareLookupState {
+  GlobalBareAmbiguousBinding {
+    candidates: [
+      GlobalBareCandidate { module_path: existing_module_path, binding: existing },
+      GlobalBareCandidate { module_path: module_path, binding: binding }
+    ]
+  }
+}
+
 fn symbol_index_track_global_bare(
   global_bare: Map<String, GlobalBareLookupState>,
   module_path: String,
@@ -320,7 +424,15 @@ fn symbol_index_track_global_bare(
 ) -> Map<String, GlobalBareLookupState> {
   match map_get(global_bare, binding.name) {
     Present { value: GlobalBareAmbiguousBinding { candidates: cands } } =>
-      if global_bare_candidates_contain(candidates: cands, resolved: binding.resolved) {
+      if global_bare_candidates_declare(candidates: cands, module_path: module_path, binding: binding) {
+        map_insert(global_bare, binding.name, GlobalBareAmbiguousBinding {
+          candidates: global_bare_candidates_with_declaration(
+            candidates: cands,
+            module_path: module_path,
+            binding: binding
+          )
+        })
+      } else if global_bare_candidates_contain(candidates: cands, resolved: binding.resolved) {
         global_bare
       } else {
         map_insert(global_bare, binding.name, GlobalBareAmbiguousBinding {
@@ -330,13 +442,33 @@ fn symbol_index_track_global_bare(
     Present { value: GlobalBareUniqueBinding { module_path: existing_path, binding: existing } } =>
       if existing.resolved == binding.resolved {
         global_bare
+      } else if global_bare_bindings_are_one_declaration(
+        existing_module_path: existing_path,
+        existing: existing,
+        incoming_module_path: module_path,
+        incoming: binding
+      ) {
+        match global_bare_declaration_representative(existing: existing, incoming: binding) {
+          Present { value: representative } =>
+            map_insert(global_bare, binding.name, GlobalBareUniqueBinding {
+              module_path: module_path,
+              binding: representative
+            })
+          Absent =>
+            map_insert(global_bare, binding.name, global_bare_two_declaration_state(
+              existing_module_path: existing_path,
+              existing: existing,
+              module_path: module_path,
+              binding: binding
+            ))
+        }
       } else {
-        map_insert(global_bare, binding.name, GlobalBareAmbiguousBinding {
-          candidates: [
-            GlobalBareCandidate { module_path: existing_path, binding: existing },
-            GlobalBareCandidate { module_path: module_path, binding: binding }
-          ]
-        })
+        map_insert(global_bare, binding.name, global_bare_two_declaration_state(
+          existing_module_path: existing_path,
+          existing: existing,
+          module_path: module_path,
+          binding: binding
+        ))
       }
     Absent => map_insert(global_bare, binding.name, GlobalBareUniqueBinding { module_path: module_path, binding: binding })
   }
@@ -846,6 +978,13 @@ fn global_bare_nearest_ancestor(env_module_path: String, candidates: List<Global
   }
 }
 
+fn global_bare_owner_bindings(candidates: List<GlobalBareCandidate>) -> List<ModulePathOwnerBinding> {
+  candidates |> map(cand => ModulePathOwnerBinding {
+    owner: cand.module_path,
+    declaration: cand.binding.resolved.occurrence_identity
+  })
+}
+
 fn global_bare_chain_candidates(env_module_path: String, candidates: List<GlobalBareCandidate>) -> List<GlobalBareCandidate> {
   let env_segs = module_path_segments(path: env_module_path)
   candidates |> filter(cand =>
@@ -856,7 +995,7 @@ fn global_bare_chain_candidates(env_module_path: String, candidates: List<Global
 
 fn global_bare_unique_chain_candidate(env_module_path: String, candidates: List<GlobalBareCandidate>) -> GlobalBareCandidate? {
   let chain = global_bare_chain_candidates(env_module_path: env_module_path, candidates: candidates)
-  match module_path_owner_binding_decide(owners: chain |> map(c => c.module_path)) {
+  match module_path_owner_binding_decide(owners: global_bare_owner_bindings(candidates: chain)) {
     ModulePathBindingHit { owner: owner } =>
       chain |> filter(c => c.module_path == owner) |> first
     ModulePathBindingMiss => Absent
@@ -880,7 +1019,7 @@ fn global_bare_strict_ambiguity_candidates(env: TypeEnv, name: String) -> List<S
     Present { value: GlobalBareAmbiguousBinding { candidates: cands } } =>
       let chain = global_bare_chain_candidates(env_module_path: env.module_path, candidates: cands)
       ambiguity_labels_from_decide(
-        owners: chain |> map(c => c.module_path),
+        owners: global_bare_owner_bindings(candidates: chain),
         name: name,
       )
     _ => []
@@ -1098,7 +1237,7 @@ fn global_bare_is_ambiguous(env: TypeEnv, name: String) -> Bool {
     Present { value: GlobalBareAmbiguousBinding { candidates: cands } } =>
       if name_resolution_policy_is_namespace_only() {
         let chain = global_bare_chain_candidates(env_module_path: env.module_path, candidates: cands)
-        match module_path_owner_binding_decide(owners: chain |> map(c => c.module_path)) {
+        match module_path_owner_binding_decide(owners: global_bare_owner_bindings(candidates: chain)) {
           ModulePathBindingAmbiguous { owners: _ } => true
           ModulePathBindingHit { owner: _ } => false
           ModulePathBindingMiss => false

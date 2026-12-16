@@ -32,8 +32,10 @@ use crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDecla
 pub use crate::std_literal_elaboration::{
     kernel_mint_declaration_for, KernelMintDeclarationLookup,
 };
-pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
+pub use crate::std_occurrence_identity::{
+    authored_occurrence_of, occurrence_id_eq, NodeOccurrenceIdentity, OccurrenceId,
+};
 pub use crate::std_operator_realization::OperandDeclaration;
 pub use crate::std_types::{is_container_type, is_kernel_type, SourceSpan};
 use crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::{
@@ -41,6 +43,7 @@ use crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::{
 };
 pub use crate::v1_compiler_infer_occurrence_binding::{
     ambiguity_labels_from_decide, module_path_owner_binding_decide, ModulePathBindingProjection,
+    ModulePathOwnerBinding,
 };
 pub use crate::v1_compiler_type_head_exposure::TypeHeadExposure;
 use crate::v1_compiler_type_head_exposure::TypeHeadExposure::*;
@@ -656,6 +659,166 @@ pub fn global_bare_candidates_contain(
     }
 }
 
+pub fn global_bare_declaration_occurrence(binding: Rc<TypeBinding>) -> Option<OccurrenceId> {
+    crate::std_occurrence_identity::authored_occurrence_of(
+        binding.resolved.occurrence_identity.clone(),
+    )
+}
+
+pub fn global_bare_bindings_are_one_declaration(
+    existing_module_path: String,
+    existing: Rc<TypeBinding>,
+    incoming_module_path: String,
+    incoming: Rc<TypeBinding>,
+) -> bool {
+    ((existing_module_path.clone() == incoming_module_path.clone())
+        && match global_bare_declaration_occurrence(existing) {
+            Some(existing_occurrence) => match global_bare_declaration_occurrence(incoming) {
+                Some(incoming_occurrence) => crate::std_occurrence_identity::occurrence_id_eq(
+                    existing_occurrence.clone(),
+                    incoming_occurrence.clone(),
+                ),
+                std::option::Option::None => false,
+            },
+            std::option::Option::None => false,
+        })
+}
+
+pub fn global_bare_binding_is_realized(binding: Rc<TypeBinding>) -> bool {
+    (binding.resolved.body.clone() != std::option::Option::None)
+}
+
+pub fn global_bare_binding_structure(binding: Rc<TypeBinding>) -> i64 {
+    {
+        let annotation_field =
+            if (binding.resolved.type_annotation.clone() != std::option::Option::None) {
+                1
+            } else {
+                0
+            };
+        let inferred_field = if (binding.resolved.inferred.clone() != std::option::Option::None) {
+            1
+        } else {
+            0
+        };
+        v1_rt::int_add(
+            v1_rt::int_add(
+                v1_rt::int_add(
+                    v1_rt::int_add(annotation_field.clone(), inferred_field.clone()),
+                    (binding.resolved.params.clone().len() as i64),
+                ),
+                (binding.resolved.children.clone().len() as i64),
+            ),
+            (binding.resolved.properties.clone().len() as i64),
+        )
+    }
+}
+
+pub fn global_bare_declaration_representative(
+    existing: Rc<TypeBinding>,
+    incoming: Rc<TypeBinding>,
+) -> Option<Rc<TypeBinding>> {
+    {
+        let existing_realized = global_bare_binding_is_realized(existing.clone());
+        let incoming_realized = global_bare_binding_is_realized(incoming.clone());
+        if (existing_realized.clone() && incoming_realized.clone()) {
+            std::option::Option::None
+        } else {
+            if existing_realized.clone() {
+                Some(existing.clone())
+            } else {
+                if incoming_realized.clone() {
+                    Some(incoming.clone())
+                } else {
+                    if (global_bare_binding_structure(existing.clone())
+                        >= global_bare_binding_structure(incoming.clone()))
+                    {
+                        Some(existing.clone())
+                    } else {
+                        Some(incoming.clone())
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn global_bare_candidates_declare(
+    candidates: Rc<Vec<Rc<GlobalBareCandidate>>>,
+    module_path: String,
+    binding: Rc<TypeBinding>,
+) -> bool {
+    {
+        let mut __found = false;
+        for cand in candidates.iter().cloned() {
+            if global_bare_bindings_are_one_declaration(
+                cand.module_path.clone(),
+                cand.binding.clone(),
+                module_path.clone(),
+                binding.clone(),
+            ) {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    }
+}
+
+pub fn global_bare_candidates_with_declaration(
+    candidates: Rc<Vec<Rc<GlobalBareCandidate>>>,
+    module_path: String,
+    binding: Rc<TypeBinding>,
+) -> Rc<Vec<Rc<GlobalBareCandidate>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for cand in candidates.iter().cloned() {
+            __result.push(
+                if global_bare_bindings_are_one_declaration(
+                    cand.module_path.clone(),
+                    cand.binding.clone(),
+                    module_path.clone(),
+                    binding.clone(),
+                ) {
+                    match global_bare_declaration_representative(
+                        cand.binding.clone(),
+                        binding.clone(),
+                    ) {
+                        Some(representative) => Rc::new(GlobalBareCandidate {
+                            module_path: cand.module_path.clone(),
+                            binding: representative.clone(),
+                        }),
+                        std::option::Option::None => cand.clone(),
+                    }
+                } else {
+                    cand.clone()
+                },
+            );
+        }
+        __result
+    })
+}
+
+pub fn global_bare_two_declaration_state(
+    existing_module_path: String,
+    existing: Rc<TypeBinding>,
+    module_path: String,
+    binding: Rc<TypeBinding>,
+) -> Rc<GlobalBareLookupState> {
+    Rc::new(GlobalBareLookupState::GlobalBareAmbiguousBinding {
+        candidates: Rc::new(vec![
+            Rc::new(GlobalBareCandidate {
+                module_path: existing_module_path.clone(),
+                binding: existing.clone(),
+            }),
+            Rc::new(GlobalBareCandidate {
+                module_path: module_path.clone(),
+                binding: binding.clone(),
+            }),
+        ]),
+    })
+}
+
 pub fn symbol_index_track_global_bare(
     global_bare: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     module_path: String,
@@ -669,22 +832,36 @@ pub fn symbol_index_track_global_bare(
             candidates: cands,
             ..
         }) => {
-            if global_bare_candidates_contain(cands.clone(), binding.resolved.clone()) {
-                global_bare.clone()
-            } else {
+            if global_bare_candidates_declare(cands.clone(), module_path.clone(), binding.clone()) {
                 v1_rt::rc_map_insert(
                     global_bare.clone(),
                     binding.name.clone(),
                     Rc::new(GlobalBareLookupState::GlobalBareAmbiguousBinding {
-                        candidates: v1_rt::concat(
+                        candidates: global_bare_candidates_with_declaration(
                             cands.clone(),
-                            Rc::new(vec![Rc::new(GlobalBareCandidate {
-                                module_path: module_path.clone(),
-                                binding: binding.clone(),
-                            })]),
+                            module_path.clone(),
+                            binding.clone(),
                         ),
                     }),
                 )
+            } else {
+                if global_bare_candidates_contain(cands.clone(), binding.resolved.clone()) {
+                    global_bare.clone()
+                } else {
+                    v1_rt::rc_map_insert(
+                        global_bare.clone(),
+                        binding.name.clone(),
+                        Rc::new(GlobalBareLookupState::GlobalBareAmbiguousBinding {
+                            candidates: v1_rt::concat(
+                                cands.clone(),
+                                Rc::new(vec![Rc::new(GlobalBareCandidate {
+                                    module_path: module_path.clone(),
+                                    binding: binding.clone(),
+                                })]),
+                            ),
+                        }),
+                    )
+                }
             }
         }
         Some(crate::v1_compiler_infer_env::GlobalBareLookupState::GlobalBareUniqueBinding {
@@ -695,22 +872,45 @@ pub fn symbol_index_track_global_bare(
             if (existing.resolved.clone() == binding.resolved.clone()) {
                 global_bare.clone()
             } else {
-                v1_rt::rc_map_insert(
-                    global_bare.clone(),
-                    binding.name.clone(),
-                    Rc::new(GlobalBareLookupState::GlobalBareAmbiguousBinding {
-                        candidates: Rc::new(vec![
-                            Rc::new(GlobalBareCandidate {
-                                module_path: existing_path.clone(),
-                                binding: existing.clone(),
-                            }),
-                            Rc::new(GlobalBareCandidate {
+                if global_bare_bindings_are_one_declaration(
+                    existing_path.clone(),
+                    existing.clone(),
+                    module_path.clone(),
+                    binding.clone(),
+                ) {
+                    match global_bare_declaration_representative(existing.clone(), binding.clone())
+                    {
+                        Some(representative) => v1_rt::rc_map_insert(
+                            global_bare.clone(),
+                            binding.name.clone(),
+                            Rc::new(GlobalBareLookupState::GlobalBareUniqueBinding {
                                 module_path: module_path.clone(),
-                                binding: binding.clone(),
+                                binding: representative.clone(),
                             }),
-                        ]),
-                    }),
-                )
+                        ),
+                        std::option::Option::None => v1_rt::rc_map_insert(
+                            global_bare.clone(),
+                            binding.name.clone(),
+                            global_bare_two_declaration_state(
+                                existing_path.clone(),
+                                existing.clone(),
+                                module_path.clone(),
+                                binding.clone(),
+                            ),
+                        ),
+                    }
+                } else {
+                    v1_rt::rc_map_insert(
+                        global_bare.clone(),
+                        binding.name.clone(),
+                        global_bare_two_declaration_state(
+                            existing_path.clone(),
+                            existing.clone(),
+                            module_path.clone(),
+                            binding.clone(),
+                        ),
+                    )
+                }
             }
         }
         std::option::Option::None => v1_rt::rc_map_insert(
@@ -1667,6 +1867,21 @@ pub fn global_bare_nearest_ancestor(
     }
 }
 
+pub fn global_bare_owner_bindings(
+    candidates: Rc<Vec<Rc<GlobalBareCandidate>>>,
+) -> Rc<Vec<Rc<ModulePathOwnerBinding>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for cand in candidates.iter().cloned() {
+            __result.push(Rc::new(ModulePathOwnerBinding {
+                owner: cand.module_path.clone(),
+                declaration: cand.binding.resolved.occurrence_identity.clone(),
+            }));
+        }
+        __result
+    })
+}
+
 pub fn global_bare_chain_candidates(
     env_module_path: String,
     candidates: Rc<Vec<Rc<GlobalBareCandidate>>>,
@@ -1696,7 +1911,7 @@ pub fn global_bare_unique_chain_candidate(
 ) -> Option<Rc<GlobalBareCandidate>> {
     {
         let chain = global_bare_chain_candidates(env_module_path, candidates);
-        match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new({ let mut __result = Vec::new(); for c in chain.iter().cloned() { __result.push(c.module_path.clone()); } __result }))).clone() {
+        match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(global_bare_owner_bindings(chain.clone()))).clone() {
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: owner, .. } => Rc::new({ let mut __result = Vec::new(); for c in chain.iter().cloned() { if (c.module_path.clone() == owner.clone()) { __result.push(c); } } __result }).first().cloned(),
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingMiss => std::option::Option::None,
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingAmbiguous { owners: _, .. } => std::option::Option::None,
@@ -1732,13 +1947,7 @@ pub fn global_bare_strict_ambiguity_candidates(env: Rc<TypeEnv>, name: String) -
             ) => {
                 let chain = global_bare_chain_candidates(env.module_path.clone(), cands.clone());
                 crate::v1_compiler_infer_occurrence_binding::ambiguity_labels_from_decide(
-                    Rc::new({
-                        let mut __result = Vec::new();
-                        for c in chain.iter().cloned() {
-                            __result.push(c.module_path.clone());
-                        }
-                        __result
-                    }),
+                    global_bare_owner_bindings(chain),
                     name.clone(),
                 )
             }
@@ -2216,7 +2425,7 @@ pub fn global_bare_is_ambiguous(env: Rc<TypeEnv>, name: String) -> bool {
                 {
                     let chain =
                         global_bare_chain_candidates(env.module_path.clone(), cands.clone());
-                    match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new({ let mut __result = Vec::new(); for c in chain.iter().cloned() { __result.push(c.module_path.clone()); } __result }))).clone() {
+                    match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(global_bare_owner_bindings(chain))).clone() {
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingAmbiguous { owners: _, .. } => true,
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => false,
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingMiss => false,

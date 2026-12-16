@@ -626,6 +626,31 @@ fn nominal_ref_node(name: String, span: SourceSpan, ident_span: SourceSpan?, mod
   }
 }
 
+fn nominal_ref_node_declared(
+  name: String,
+  span: SourceSpan,
+  ident_span: SourceSpan?,
+  module_item_kind: ParsedModuleItemKind,
+  occurrence_identity: NodeOccurrenceIdentity
+) -> Node {
+  let declared_leaf = Node {
+    ident: Absent,
+    occurrence_identity: occurrence_identity, name: name, span: span, ident_span: ident_span, children: [],
+    connective: NoConnective, params: [], inferred: none, return_cardinality: Required,
+    uses: [], body: none, transport: none, properties: [],
+    type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
+  }
+  Node {
+    ident: Absent,
+    occurrence_identity: occurrence_identity, name: name, span: span, ident_span: ident_span, children: [],
+    connective: NoConnective, params: [],
+    inferred: Present { value: Resolved { node: declared_leaf } },
+    return_cardinality: Required,
+    uses: [], body: none, transport: none, properties: [],
+    type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: module_item_kind, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
+  }
+}
+
 fn resolved_callable_type(func_params: List<Node>, ret: Node) -> Node {
   make_callable_type(func_params: func_params, ret: ret)
 }
@@ -15592,7 +15617,12 @@ fn build_module_interface(
   }
 }
 
-fn local_binding_for_item(item: Node, module_path: String, source_indices: Map<String, NewlineIndex>) -> TypeBinding? {
+fn local_binding_for_item(
+  item: Node,
+  module_path: String,
+  source_indices: Map<String, NewlineIndex>,
+  declared_occurrence: Optional<NodeOccurrenceIdentity>
+) -> TypeBinding? {
   if is_namespace_alias_item(item: item, source_indices: source_indices) {
     none
   } else {
@@ -15640,8 +15670,19 @@ fn local_binding_for_item(item: Node, module_path: String, source_indices: Map<S
     }
     Present { value: TypeBinding { name: authored_name_at(source_indices: source_indices, node: item), resolved: alias_node, provenance: SubValueUnknown, alias_rhs: none } }
   } else if item.transport == none && item.children |> count > 0 {
-    let ref_node = nominal_ref_node(name: authored_name_at(source_indices: source_indices, node: item), span: item.span, ident_span: item.ident_span, module_item_kind: item.module_item_kind)
-    Present { value: TypeBinding { name: authored_name_at(source_indices: source_indices, node: item), resolved: ref_node, provenance: SubValueUnknown, alias_rhs: none } }
+    let ref_name = authored_name_at(source_indices: source_indices, node: item)
+    let ref_node = match declared_occurrence {
+      Present { value: declared } =>
+        nominal_ref_node_declared(
+          name: ref_name,
+          span: item.span,
+          ident_span: item.ident_span,
+          module_item_kind: item.module_item_kind,
+          occurrence_identity: declared
+        )
+      Absent => nominal_ref_node(name: ref_name, span: item.span, ident_span: item.ident_span, module_item_kind: item.module_item_kind)
+    }
+    Present { value: TypeBinding { name: ref_name, resolved: ref_node, provenance: SubValueUnknown, alias_rhs: none } }
   } else if item.params |> count > 0 && item.connective == NoConnective && item.body == none && item.transport == none {
     let bare_node = Node {
       ident: Absent,
@@ -15653,7 +15694,17 @@ fn local_binding_for_item(item: Node, module_path: String, source_indices: Map<S
     }
     Present { value: TypeBinding { name: authored_name_at(source_indices: source_indices, node: item), resolved: bare_node, provenance: SubValueUnknown, alias_rhs: none } }
   } else if item.properties |> count > 0 && item.connective == NoConnective && item.transport == none && item.inferred == none && item.params |> count == 0 {
-    Present { value: nominal_type_binding(name: authored_name_at(source_indices: source_indices, node: item)) }
+    let property_name = authored_name_at(source_indices: source_indices, node: item)
+    match declared_occurrence {
+      Present { value: declared } =>
+        Present { value: TypeBinding {
+          name: property_name,
+          resolved: leaf_node_with_span(occurrence_identity: declared, name: property_name, span: kernel_span(name: property_name)),
+          provenance: SubValueUnknown,
+          alias_rhs: none
+        } }
+      Absent => Present { value: nominal_type_binding(name: property_name) }
+    }
   } else if item.module_item_kind == ModuleItemTypeDeclaration && item.connective == NoConnective && item.body == none && item.params |> count == 0 && item.children |> count == 0 && item.transport == none {
     let type_node = Node {
       ident: Absent,
@@ -15695,7 +15746,7 @@ fn symbol_index_insert_item(
         }
     }
   } else {
-    match local_binding_for_item(item: item, module_path: module_path, source_indices: source_indices) {
+    match local_binding_for_item(item: item, module_path: module_path, source_indices: source_indices, declared_occurrence: Present { value: item.occurrence_identity }) {
       Absent => index
       Present { value: binding } =>
         symbol_index_insert_decl(
@@ -16544,7 +16595,7 @@ fn build_type_env(module: ResolvedModule, items: List<Node>, parent_index: Map<S
           }
       }
     } else {
-      match local_binding_for_item(item: item, module_path: module_name_str, source_indices: source_indices) {
+      match local_binding_for_item(item: item, module_path: module_name_str, source_indices: source_indices, declared_occurrence: Absent) {
         Present { value: binding } => map_insert(acc, intern(table: intern_table, s: binding.name).id, binding)
         Absent => acc
       }
@@ -18183,6 +18234,58 @@ fn ground_kernel_views(items: List<Node>, env: TypeEnv, module_name: String) -> 
   }
 }
 
+data realized_item_identity_carry_note: String = "The realization producers rebuild a declaration's node (through v1.compiler.infer_env::qualify_borrowed_type_names / node_with_children, which stamp OccurrenceSynthetic). A rebuilt copy of ONE declared node must keep that node's own minted occurrence identity, or the roster fold (v1.compiler.infer_env::symbol_index_track_global_bare) cannot tell it apart from a second declaration and the single declaration is reported Ambiguous -- which is what made a same-module data application of a non-callable value answerable from the stale stripped projection instead of from the declaration. realized_item_carrying_declaration_identity carries the authored declaration's identity onto its realized projection; it never fabricates one. Fail closed, per gunbc.design_argument::fail_closed: a realized reference into another module, no authored node of that name, TWO authored nodes of that name (a genuine repeated declaration, which must stay two candidates and keep its own located refusal), or an authored node whose identity is not minted all leave the realized copy untouched, so it stays a separate candidate and is refused rather than merged by name."
+
+fn realized_declaration_carrier_identity(
+  authored: List<Node>,
+  decl_name: String,
+  source_indices: Map<String, NewlineIndex>
+) -> NodeOccurrenceIdentity? {
+  let same_name = authored |> filter(item => authored_name_at(source_indices: source_indices, node: item) == decl_name)
+  if (same_name |> count) != 1 {
+    Absent
+  } else {
+    match same_name |> first {
+      Present { value: declared } =>
+        match declared.occurrence_identity {
+          OccurrenceMinted { id: _ } => Present { value: declared.occurrence_identity }
+          _ => Absent
+        }
+      Absent => Absent
+    }
+  }
+}
+
+fn realized_item_with_declared_occurrence(item: Node, declared_identity: NodeOccurrenceIdentity) -> Node {
+  Node {
+    occurrence_identity: declared_identity, name: item.name, ident: item.ident, span: item.span, ident_span: item.ident_span,
+    children: item.children, connective: item.connective, params: item.params,
+    inferred: item.inferred, return_cardinality: item.return_cardinality, uses: item.uses,
+    body: item.body, transport: item.transport, properties: item.properties,
+    type_annotation: item.type_annotation, is_self_recursive: item.is_self_recursive,
+    has_non_tail_self_call: item.has_non_tail_self_call, match_pattern: item.match_pattern,
+    module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: item.expr_data
+  }
+}
+
+fn realized_item_carrying_declaration_identity(
+  item: Node,
+  realized_ref: DeclarationRef,
+  authored: List<Node>,
+  module_name: String,
+  source_indices: Map<String, NewlineIndex>
+) -> Node {
+  if (realized_ref.module_path as String) != module_name {
+    item
+  } else {
+    match realized_declaration_carrier_identity(authored: authored, decl_name: realized_ref.decl_name as String, source_indices: source_indices) {
+      Present { value: declared_identity } =>
+        realized_item_with_declared_occurrence(item: item, declared_identity: declared_identity)
+      Absent => item
+    }
+  }
+}
+
 fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> List<Node> {
   let scope = RealizeScope { module_name: module_name, program_source_closure: program_source_closure, program_import_facts: program_import_facts, env: env }
   let equality_keys = items |> filter(item => (item.connective == Conj || item.connective == Disj) && item.transport == none)
@@ -18192,7 +18295,14 @@ fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, e
   let outcomes = rows |> map(row => synthesize_realization(row: row, scope: scope))
   let synthesized_items = outcomes |> flat_map(o =>
     match o {
-      Synthesized { item: synthesized_item, realized_ref: _ } => [synthesized_item]
+      Synthesized { item: synthesized_item, realized_ref: realized_ref } =>
+        [ realized_item_carrying_declaration_identity(
+            item: synthesized_item,
+            realized_ref: realized_ref,
+            authored: items,
+            module_name: module_name,
+            source_indices: source_indices
+          ) ]
       Refused { reason: _ } => []
     }
   )
