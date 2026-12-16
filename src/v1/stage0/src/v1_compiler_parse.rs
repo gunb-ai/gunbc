@@ -60,6 +60,8 @@ pub use crate::std_types::{is_container_type, NonEmptyStr, SourceSpan};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::transport_wall_deadline_key;
+pub use crate::v1_std_core::transport_silence_bound_key;
+pub use crate::v1_std_core::transport_heartbeat_key;
 use crate::v1_std_core::Cardinality::{CardOptional, Required};
 use crate::v1_std_core::CompilerDiagnostic::{InternalError, ParseError};
 use crate::v1_std_core::Connective::{Arrow, Conj, Disj, NoConnective};
@@ -10251,6 +10253,7 @@ pub fn parse_shell_binding_body(
         std::option::Option::None,
         std::option::Option::None,
         std::option::Option::None,
+        Rc::new(vec![]),
     )
 }
 
@@ -10261,6 +10264,7 @@ pub fn parse_shell_fields(
     mut __tco_loop_stdin: Option<Rc<Node>>,
     mut __tco_loop_stdin_file: Option<Rc<Node>>,
     mut __tco_loop_wall_deadline: Option<Rc<Node>>,
+    mut __tco_loop_bounds: Rc<Vec<Rc<Node>>>,
 ) -> Rc<TransportResult> {
     {
         loop {
@@ -10276,6 +10280,8 @@ pub fn parse_shell_fields(
             let mut stdin_file = __tco_loop_stdin_file;
             #[allow(unused_mut)]
             let mut wall_deadline = __tco_loop_wall_deadline;
+            #[allow(unused_mut)]
+            let mut bounds = __tco_loop_bounds;
             tokens = skip_newlines(tokens.clone());
             let span = token_span(token_stream_first(tokens.clone()));
             let dummy = crate::v1_std_core::undeclared_transport_node(
@@ -10301,7 +10307,7 @@ pub fn parse_shell_fields(
                     transport: crate::v1_std_core::shell_transport_node(
                         minted.identity.clone(),
                         argv.clone(),
-                        file_fields,
+                        v1_rt::rc_list_concat(file_fields, bounds.clone()),
                         stdin.clone(),
                         wall_deadline.clone(),
                         span.clone(),
@@ -10378,12 +10384,14 @@ pub fn parse_shell_fields(
                         let __tco_3 = stdin;
                         let __tco_4 = stdin_file;
                         let __tco_5 = wall_deadline;
+                        let __tco_6 = bounds;
                         __tco_loop_tokens = __tco_0;
                         __tco_loop_ctx = __tco_1;
                         __tco_loop_argv = __tco_2;
                         __tco_loop_stdin = __tco_3;
                         __tco_loop_stdin_file = __tco_4;
                         __tco_loop_wall_deadline = __tco_5;
+                        __tco_loop_bounds = __tco_6;
                         continue;
                     }
                 } else {
@@ -10427,12 +10435,14 @@ pub fn parse_shell_fields(
                                 let __tco_3 = Some(r3.expr.clone());
                                 let __tco_4 = std::option::Option::None;
                                 let __tco_5 = wall_deadline;
+                                let __tco_6 = bounds;
                                 __tco_loop_tokens = __tco_0;
                                 __tco_loop_ctx = __tco_1;
                                 __tco_loop_argv = __tco_2;
                                 __tco_loop_stdin = __tco_3;
                                 __tco_loop_stdin_file = __tco_4;
                                 __tco_loop_wall_deadline = __tco_5;
+                                __tco_loop_bounds = __tco_6;
                                 continue;
                             }
                         } else {
@@ -10443,12 +10453,14 @@ pub fn parse_shell_fields(
                                 let __tco_3 = std::option::Option::None;
                                 let __tco_4 = Some(r3.expr.clone());
                                 let __tco_5 = wall_deadline;
+                                let __tco_6 = bounds;
                                 __tco_loop_tokens = __tco_0;
                                 __tco_loop_ctx = __tco_1;
                                 __tco_loop_argv = __tco_2;
                                 __tco_loop_stdin = __tco_3;
                                 __tco_loop_stdin_file = __tco_4;
                                 __tco_loop_wall_deadline = __tco_5;
+                                __tco_loop_bounds = __tco_6;
                                 continue;
                             }
                         }
@@ -10499,21 +10511,107 @@ pub fn parse_shell_fields(
                                 let __tco_3 = stdin;
                                 let __tco_4 = stdin_file;
                                 let __tco_5 = Some(r3.expr.clone());
+                                let __tco_6 = bounds;
                                 __tco_loop_tokens = __tco_0;
                                 __tco_loop_ctx = __tco_1;
                                 __tco_loop_argv = __tco_2;
                                 __tco_loop_stdin = __tco_3;
                                 __tco_loop_stdin_file = __tco_4;
                                 __tco_loop_wall_deadline = __tco_5;
+                                __tco_loop_bounds = __tco_6;
                                 continue;
                             }
                         } else {
-                            break Rc::new(TransportResult {
-    transport: dummy.clone(),
-    tokens: r2.tokens.clone(),
-    ctx: ctx.clone(),
-    err: Some(parse_error(v1_rt::concat(v1_rt::concat("transport shell has no field `".to_string(), fname.clone()), "`; the declared fields are `argv`, `stdin`, `stdin_file` and `wall_deadline`".to_string()), r.span.clone())),
-});
+                            if ((fname.clone() == transport_silence_bound_key())
+                                || (fname.clone() == transport_heartbeat_key()))
+                            {
+                                if bounds.iter().any(|p| {
+                                    crate::v1_std_core::field_init_node_name_at(
+                                        p.clone(),
+                                        v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
+                                    ) == fname
+                                }) {
+                                    return Rc::new(TransportResult {
+                                        transport: dummy.clone(),
+                                        tokens: r2.tokens.clone(),
+                                        ctx: ctx.clone(),
+                                        err: Some(parse_error(
+                                            v1_rt::concat(
+                                                "transport shell declares `".to_string(),
+                                                v1_rt::concat(fname.clone(), "` more than once".to_string()),
+                                            ),
+                                            r.span.clone(),
+                                        )),
+                                    });
+                                }
+                                let hd = token_stream_first(r2.tokens.clone());
+                                let bare_literal = match hd.clone() {
+                                    Some(t) => matches!(
+                                        t.shape.clone(),
+                                        crate::v1_std_core::TokenShape::ShLitInt
+                                            | crate::v1_std_core::TokenShape::ShLitFloat
+                                            | crate::v1_std_core::TokenShape::ShLitStr
+                                    ),
+                                    std::option::Option::None => false,
+                                };
+                                if bare_literal {
+                                    return Rc::new(TransportResult {
+                                        transport: dummy.clone(),
+                                        tokens: r2.tokens.clone(),
+                                        ctx: ctx.clone(),
+                                        err: Some(parse_error(
+                                            v1_rt::concat(
+                                                "transport shell field `".to_string(),
+                                                v1_rt::concat(fname.clone(), ":` must name a declared value (a std.measure Second, or an extdeps.transports.shell ShellParentHeartbeat), not a bare literal".to_string()),
+                                            ),
+                                            token_span(hd.clone()),
+                                        )),
+                                    });
+                                }
+                                let r3 = parse_expr(r2.tokens.clone(), ctx.clone());
+                                if has_err(r3.err.clone()) {
+                                    return Rc::new(TransportResult {
+                                        transport: dummy.clone(),
+                                        tokens: r3.tokens.clone(),
+                                        ctx: r3.ctx.clone(),
+                                        err: r3.err.clone(),
+                                    });
+                                }
+                                let e = eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
+                                tokens = match (*e.clone()).clone() {
+                                    crate::v1_compiler_parse::EatResult::EatConsumed {
+                                        tokens: __ec,
+                                        ..
+                                    } => __ec.clone(),
+                                    crate::v1_compiler_parse::EatResult::EatUnchanged {
+                                        tokens: _,
+                                        ..
+                                    } => r3.tokens.clone(),
+                                };
+                                let field = crate::v1_std_core::make_field_init_node(
+                                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                                    fname.clone(),
+                                    r3.expr.clone(),
+                                    crate::v1_std_core::no_span(),
+                                    crate::v1_std_core::no_span(),
+                                );
+                                __tco_loop_tokens = tokens;
+                                __tco_loop_ctx = r3.ctx.clone();
+                                __tco_loop_argv = argv;
+                                __tco_loop_stdin = stdin;
+                                __tco_loop_stdin_file = stdin_file;
+                                __tco_loop_wall_deadline = wall_deadline;
+                                __tco_loop_bounds =
+                                    v1_rt::rc_list_concat(bounds, Rc::new(vec![field]));
+                                continue;
+                            } else {
+                                break Rc::new(TransportResult {
+                                    transport: dummy.clone(),
+                                    tokens: r2.tokens.clone(),
+                                    ctx: ctx.clone(),
+                                    err: Some(parse_error(v1_rt::concat(v1_rt::concat("transport shell has no field `".to_string(), fname.clone()), "`; the declared fields are `argv`, `stdin`, `stdin_file`, `wall_deadline`, `silence_bound` and `heartbeat`".to_string()), r.span.clone())),
+                                });
+                            }
                         }
                     }
                 }
