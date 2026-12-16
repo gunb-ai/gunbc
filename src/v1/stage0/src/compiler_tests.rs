@@ -797,6 +797,57 @@ mod compiler_tests {
     }
 
     #[test]
+    fn repeated_members_refuse_at_the_second_name_in_the_same_owner() {
+        use crate::v1_compiler_compile::{front_end_sources, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic::ParseError;
+        use std::rc::Rc;
+
+        let check = |body: &str| {
+            front_end_sources(Rc::new(im::vector![Rc::new(SourceFile {
+                path: "members.dag".into(),
+                content: format!("module members\n{body}\n"),
+            })]))
+        };
+        for (body, role, name) in [
+            ("type Pair { x: Int, x: String }", "field", "x"),
+            ("type Pair = { x: Int, x: Int }", "field", "x"),
+            ("type Outer { nested: { x: Int, x: Int } }", "field", "x"),
+            ("type Choice = Done | Pair { x: Int, x: Int }", "field", "x"),
+            ("type Choice = Done | Step | Done", "variant", "Done"),
+            (
+                "type Choice = | Start | Done | Done { x: Int }",
+                "variant",
+                "Done",
+            ),
+        ] {
+            let result = check(body);
+            let first = body.find(name).unwrap() + 1;
+            let again = body.rfind(name).unwrap() + 1;
+            let expected = format!(
+                "duplicate {role} '{name}' in declaration: first at 2:{first}, again at 2:{again}"
+            );
+            assert!(result.diagnostics.iter().any(|d| matches!(d.diagnostic.as_ref(),
+                ParseError { message, span } if message == &expected && span.file == "members.dag"
+                    && span.start as usize == "module members\n".len() + again - 1
+                    && (span.end - span.start) as usize == name.len()
+            )), "{body} expected {expected}, got {:?}", result.diagnostics);
+        }
+        for body in [
+            "type Left { x: Int }\ntype Right { x: String }",
+            "type Outer { x: Int, nested: { x: String } }",
+            "type Choice = | Left { x: Int } | Right { x: String }",
+            "type Named { x: Int }\ntype Choice = Done | Step { x: Int }",
+        ] {
+            let result = check(body);
+            assert!(
+                result.diagnostics.is_empty(),
+                "{body} {:?}",
+                result.diagnostics
+            );
+        }
+    }
+
+    #[test]
     fn diagnosed_import_still_closes_a_module_cycle() {
         use crate::v1_compiler_compile::{front_end_sources, SourceFile};
         use crate::v1_std_core::CompilerDiagnostic::{CircularDependency, MissingExport};
