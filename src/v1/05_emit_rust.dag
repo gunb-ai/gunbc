@@ -283,7 +283,7 @@ import std.induction { SubValueUnknown, InductiveField }
 
 import v1.compiler.emit {
   BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern,
-  emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type,
+  emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, render_named_type_arguments,
   emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding,
   emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr,
   emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr,
@@ -1555,10 +1555,18 @@ fn alias_rhs_container_arg(arg: Node, source_indices: Map<String, NewlineIndex>)
 fn rust_qualified_type_reference_spelling(n: Node, rendered: String, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
   let authored = authored_name_at(source_indices: source_indices, node: n)
   let leaf = qualified_last_segment(name: authored)
-  if rendered != leaf || leaf == authored {
+  if rendered != leaf {
     rendered
   } else {
-    match type_reference_declaration_ref(n: n, source_indices: source_indices, env: env) {
+    let owner = if leaf != authored {
+      type_reference_declaration_ref(n: n, source_indices: source_indices, env: env)
+    } else {
+      match map_get(env.symbol_index.global_bare, leaf) {
+        Present { value: GlobalBareAmbiguousBinding { candidates: _ } } => n.declaration
+        _ => none
+      }
+    }
+    match owner {
       Present { value: d } =>
         match d.field {
           WholeDeclaration =>
@@ -1573,12 +1581,15 @@ fn rust_qualified_type_reference_spelling(n: Node, rendered: String, source_indi
 fn render_rust_leaf_type_by_declaration(n: Node, tn: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
   let nominal = coerce_primitive_type(decision: type_reference_realization(n: n, dag_name: tn, target: Rust), dag_name: tn)
   let spelled = rust_qualified_type_reference_spelling(n: n, rendered: nominal, source_indices: source_indices, env: env)
-  if n.connective != NoConnective || spelled == nominal || n.children |> count > 0 {
+  let named_declaration = (n.connective == Conj || n.connective == Disj) && n.ident_span != none && n.type_annotation == none
+  let plain_reference = n.connective == NoConnective && (n.children |> count) == 0
+  if spelled != nominal && (plain_reference || named_declaration) {
+    let qualified = if named_declaration { render_named_type_arguments(n: n, base: spelled, target: Rust, source_indices: source_indices) } else { spelled }
+    render_rust_shared_type_with_optional(n: n, type_name: qualified_last_segment(name: tn), rendered: qualified, shared_types: shared_types, source_indices: source_indices, env: env)
+  } else {
     let payload_n = if n.return_cardinality == CardOptional { v1.std.core.with_required_cardinality(n: n) } else { n }
     let inner = render_node_type(n: payload_n, target: Rust, shared_types: shared_types, source_indices: source_indices)
     rust_carrier_optional_wrap(n: n, rendered: rust_shared_wrap_for_reference(n: payload_n, leaf: qualified_last_segment(name: tn), inner: inner, shared_types: shared_types, source_indices: source_indices, env: env, family: "leaf_type_by_declaration"))
-  } else {
-    render_rust_shared_type_with_optional(n: n, type_name: qualified_last_segment(name: tn), rendered: spelled, shared_types: shared_types, source_indices: source_indices, env: env)
   }
 }
 
@@ -4060,9 +4071,9 @@ fn collect_pattern_rc_prelude_parent_enums(pattern: MatchPattern, scrut_type: St
 
 fn collect_rc_pattern_prelude_parent_enums(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> List<String> {
   match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
+    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
-      if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
+      if pattern_uses_host_option(identity: pid, bare_name: bare_n, parent_enum: parent_enum) {
         if fbs |> count == 1 {
           match fbs |> first {
             Present { value: fb } =>
@@ -9966,6 +9977,11 @@ fn host_option_arm_reading(identity: VariantParentIdentity, bare_name: String, i
   }
 }
 
+fn pattern_uses_host_option(identity: VariantParentIdentity, bare_name: String, parent_enum: String?) -> Bool {
+  is_optional_variant_name(name: bare_name) && parent_enum != none
+    && host_option_arm_reading(identity: identity, bare_name: bare_name, inferred_parent: parent_enum, resolved_parent: parent_enum) == HostOptionArmIsHostOption
+}
+
 fn emit_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   refuse_disagreeing_unrecovered_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info,
     rendered: refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
@@ -10113,7 +10129,7 @@ fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v
   match pattern {
     VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
-      if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
+      if pattern_uses_host_option(identity: pid, bare_name: bare_n, parent_enum: parent_enum) {
         if fbs |> count == 1 {
           match fbs |> first {
             Present { value: fb } =>
@@ -10168,9 +10184,9 @@ fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v
 
 fn box_bound_fields_for_pattern(pattern: MatchPattern, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, scope: InferScope) -> List<String> {
   match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
+    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
-      if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
+      if pattern_uses_host_option(identity: pid, bare_name: bare_n, parent_enum: parent_enum) {
         []
       } else {
         fbs |> flat_map(fb =>
@@ -10409,9 +10425,9 @@ fn resolved_variant_pattern_shape_for(name: String, parent_enum: String?, scrut_
 
 fn collect_pattern_rc_variant_guards(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
+    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
-      if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
+      if pattern_uses_host_option(identity: pid, bare_name: bare_n, parent_enum: parent_enum) {
         if fbs |> count == 1 {
           match fbs |> first {
             Present { value: fb } =>
@@ -10516,9 +10532,9 @@ fn rust_as_ref_let_is_irrefutable(pattern: MatchPattern, emit_info: EmitGraphInf
 
 fn rc_pattern_preludes(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
+    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
-      if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
+      if pattern_uses_host_option(identity: pid, bare_name: bare_n, parent_enum: parent_enum) {
         if fbs |> count == 1 {
           match fbs |> first {
             Present { value: fb } =>
@@ -14447,6 +14463,8 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
       } else { tn }
       let ctor_verdict = if optional_variant {
         WitnessCtorPathResolved { path: rust_tn }
+      } else if effective_parent == none && is_product_type(n: resolved_type) {
+        WitnessCtorPathResolved { path: rust_qualified_type_reference_spelling(n: resolved_type, rendered: ctor_name, source_indices: si, env: scope.type_env) }
       } else {
         rust_witness_variant_ctor_path(variant_name: rust_tn, ctor_name: ctor_name, effective_parent: effective_parent, resolved_type: resolved_type, fields: fields, shared_types: shared_types, emit_info: emit_info, source_indices: si)
       }
