@@ -120,14 +120,6 @@ fn tp_probe_shrunk() -> String {
   "A_shrunk=" + tp_join(xs: tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []))
 }
 
-fn tp_probe_selection_size() -> String {
-  let rows = v2.lens.module_graph.dependency_resolution_facts(
-    pool_roots: ["src/v2"],
-    importer_roots: ["src/v2"],
-    exclude_substrings: []
-  )
-  "SEL=" + std.integer.int_to_decimal_string(value: count(std.list.distinct_by_key(xs: std.algebra.list_map(xs: rows, f: fn(r) { r.path + "\u{1f}" + r.target_module }), key: fn(k) { k })))
-}
 
 fn tp_fact(path: String) -> v2.lens.module_graph.ModuleDeclarationFact {
   v2.lens.module_graph.ModuleDeclarationFact { module: "", path: path }
