@@ -442,3 +442,12 @@ fn canonical_optional_sugar_still_binds() {
         "fn optional_ok",
     );
 }
+
+#[test]
+fn bare_same_module_data_call_entry_is_accepted_and_emitted() {
+    accepted(
+        "dag/test/fixture/same_module_data_entry.dag",
+        "fx_same_module_data_call",
+        "zz_bare_data_rows",
+    );
+}

@@ -1,0 +1,41 @@
+module extdeps.tailscale.container
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "tailscale.com/docs/features/containers/docker/docker-params"
+  }
+}
+
+data tailscale_container_image_tags_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "hub.docker.com/r/tailscale/tailscale/tags"
+  }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.tailscale.container",
+      decl_name: "tailscale_container_image_repository",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [tailscale_container_image_tags_authority]
+}
+
+data tailscale_container_image_repository: NonEmptyStr = "tailscale/tailscale"
+
+data tailscale_container_auth_key_env: NonEmptyStr = "TS_AUTHKEY"
+data tailscale_container_hostname_env: NonEmptyStr = "TS_HOSTNAME"
+data tailscale_container_routes_env: NonEmptyStr = "TS_ROUTES"
+data tailscale_container_userspace_env: NonEmptyStr = "TS_USERSPACE"
+data tailscale_container_state_dir_env: NonEmptyStr = "TS_STATE_DIR"
+data tailscale_container_auth_once_env: NonEmptyStr = "TS_AUTH_ONCE"

@@ -1,68 +1,64 @@
 module test.claim.census_app_acquisition_refusal_probe_witness
 
-import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
+import std.types { Int, String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+import gunbc.instruments.multi_module_compile_fixture {
+  CensusCmp, CompileFixtureRow, RunnerFixtureManifest, cmp_at_least, cmp_eq, inline_fixture_module,
+  measure_occurrences, row_count, rows_all, selector_located, severity_blocking,
+  single_module_fixture, tree_file_fixture_module,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-data probe_dir: String = "dag/test/probe/"
-
-fn probe_source(name: String) -> String {
-  filesystem_read(path: probe_dir + name + ".dag").content
-}
-
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn blocking_count_for_class_and_subject(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
 data harness_control_source: String = "module probe_census_app_acquisition_harness_control\nimport std.types { String }\nimport gunbc.github_app_acquisition { CensusAppAcquisitionReceipt, census_app_acquisition_standing, census_app_custody_handoff_directory }\nfn dir() -> String { census_app_custody_handoff_directory }\n"
 
-test fn a_source_that_only_names_the_acquisition_module_forges_no_receipt() -> Bool {
-  blocking_count_for_class_and_subject(
-    c: census_of(source: harness_control_source),
-    wanted: "SoleConstructorViolation", subject: "CensusAppAcquisitionReceipt",
-  ) == 0
+fn acquisition_control() -> RunnerFixtureManifest {
+  single_module_fixture(source: inline_fixture_module(content: harness_control_source))
 }
 
-fn standings_refused_at(c: CompileDiagnosticCensus) -> Bool {
-  (blocking_count_for_class_and_subject(c: c, wanted: "CallArgumentNameUnknown", subject: "registration") >= 1)
-    && (blocking_count_for_class_and_subject(c: c, wanted: "CallArgumentNameUnknown", subject: "installation") >= 1)
-    && (blocking_count_for_class_and_subject(c: c, wanted: "CallArgumentNameUnknown", subject: "custody") >= 1)
-    && (blocking_count_for_class_and_subject(c: c, wanted: "CallPositionalDeficit", subject: "record") >= 1)
+fn acquisition_probe() -> RunnerFixtureManifest {
+  single_module_fixture(source: tree_file_fixture_module(
+    read_from: "dag/test/probe/census_app_acquisition_forged_probe.dag",
+  ))
 }
 
-fn no_standing_is_refused_in(c: CompileDiagnosticCensus) -> Bool {
-  (blocking_count_for_class_and_subject(c: c, wanted: "CallArgumentNameUnknown", subject: "registration") == 0)
-    && (blocking_count_for_class_and_subject(c: c, wanted: "CallArgumentNameUnknown", subject: "installation") == 0)
-    && (blocking_count_for_class_and_subject(c: c, wanted: "CallArgumentNameUnknown", subject: "custody") == 0)
-    && (blocking_count_for_class_and_subject(c: c, wanted: "CallPositionalDeficit", subject: "record") == 0)
+fn acquisition_diagnostic(
+  fixture: RunnerFixtureManifest, wanted: String, subject: String, cmp: CensusCmp, k: Int,
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_located(diagnostic_class: wanted, subject_name: subject, severity: severity_blocking()),
+    cmp: cmp, k: k, measure: measure_occurrences(),
+  )
 }
 
-test fn a_source_that_only_names_the_acquisition_module_is_not_refused_at_the_mint() -> Bool {
-  no_standing_is_refused_in(c: census_of(source: harness_control_source))
+fn receipt_construction(fixture: RunnerFixtureManifest, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  acquisition_diagnostic(
+    fixture: fixture, wanted: "SoleConstructorViolation", subject: "CensusAppAcquisitionReceipt", cmp: cmp, k: k,
+  )
 }
 
-test fn a_forged_acquisition_receipt_cannot_be_authored_outside_the_module() -> Bool {
-  blocking_count_for_class_and_subject(
-    c: census_of(source: probe_source(name: "census_app_acquisition_forged_probe")),
-    wanted: "SoleConstructorViolation", subject: "CensusAppAcquisitionReceipt",
-  ) >= 1
+fn standing_arguments(fixture: RunnerFixtureManifest, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  rows_all([
+    acquisition_diagnostic(fixture: fixture, wanted: "CallArgumentNameUnknown", subject: "registration", cmp: cmp, k: k),
+    acquisition_diagnostic(fixture: fixture, wanted: "CallArgumentNameUnknown", subject: "installation", cmp: cmp, k: k),
+    acquisition_diagnostic(fixture: fixture, wanted: "CallArgumentNameUnknown", subject: "custody", cmp: cmp, k: k),
+    acquisition_diagnostic(fixture: fixture, wanted: "CallPositionalDeficit", subject: "record", cmp: cmp, k: k),
+  ])
 }
 
-test fn the_mint_cannot_be_called_with_authored_standings() -> Bool {
-  standings_refused_at(c: census_of(source: probe_source(name: "census_app_acquisition_forged_probe")))
+test fn a_source_that_only_names_the_acquisition_module_forges_no_receipt() -> CompileFixtureRow {
+  receipt_construction(fixture: acquisition_control(), cmp: cmp_eq(), k: 0)
+}
+
+test fn a_source_that_only_names_the_acquisition_module_is_not_refused_at_the_mint() -> CompileFixtureRow {
+  standing_arguments(fixture: acquisition_control(), cmp: cmp_eq(), k: 0)
+}
+
+test fn a_forged_acquisition_receipt_cannot_be_authored_outside_the_module() -> CompileFixtureRow {
+  receipt_construction(fixture: acquisition_probe(), cmp: cmp_at_least(), k: 1)
+}
+
+test fn the_mint_cannot_be_called_with_authored_standings() -> CompileFixtureRow {
+  standing_arguments(fixture: acquisition_probe(), cmp: cmp_at_least(), k: 1)
 }

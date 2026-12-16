@@ -1,14 +1,37 @@
 module test.claim.materialization_ladder_witness
 
+import std.types { Bool, Int, List, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.cache_interface { ByteCapacity, EffectiveLimitUnobserved, LeastRecentlyUsed, ReplaceExisting, CapacityBounded, CapacityUnbounded, CapacityUnobserved }
+import std.materialization_ladder {
+  AccessMode, CacheProvider, CarryAccess, CasTier, ConsumeAccess, ContentKeyed, CopyTier,
+  CoversAllComputations, DeclaredComputation, DemandNature, ExistenceKeyed, Frame, FrameDemand,
+  FreshEffect, IdempotentEffect, IsolatedChildrenFrame, LadderVerdict, MemoTier, ProjectAccess,
+  PureComputation, ReadAccess, ReferenceTier, ReplayedFrame, SharedStateFrame,
+  UnboundedSiblingsFrame, ValueConsumerEdge, ValueUsage, WorldRead, empty_frame_path,
+  ladder_zero_demand_verdicts, materialization_ladder, materialization_ladder_holds,
+  no_cache_providers, no_cost_floor_exemptions, persistent_retention, scope_released_retention,
+  value_materialization, value_materialization_is_green, value_verdict_is_dead,
+  value_verdict_is_demoted_to_copy, value_verdict_is_moved, value_verdict_is_refused_affine,
+  value_verdict_is_refused_needing_copy, value_verdict_is_refused_needing_reference,
+  value_verdict_is_shared_by_reference, verdict_is_accepted_below_cost_floor,
+  verdict_is_accepted_effect_is_the_use, verdict_is_accepted_single_recompute,
+  verdict_is_authored_duplication, verdict_is_dead_computation, verdict_is_discharged_by,
+  verdict_is_exempt_fresh, verdict_is_refused_existence_keyed, verdict_is_refused_nature_conflict,
+  verdict_is_refused_no_provider, verdict_is_refused_retention_unbounded,
+  verdict_is_refused_retention_unobserved, verdict_is_refused_scope_too_narrow,
+  verdict_is_refused_unmodeled_world_read,
+}
+
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn wf() -> std.materialization_ladder.Frame { std.materialization_ladder.Frame { name: "workflow", kind: IsolatedChildrenFrame } }
-fn job(name: String) -> std.materialization_ladder.Frame { std.materialization_ladder.Frame { name: name, kind: SharedStateFrame } }
-fn step(name: String) -> std.materialization_ladder.Frame { std.materialization_ladder.Frame { name: name, kind: SharedStateFrame } }
-fn retry(name: String) -> std.materialization_ladder.Frame { std.materialization_ladder.Frame { name: name, kind: ReplayedFrame { attempts: 3 } } }
-fn fleet() -> std.materialization_ladder.Frame { std.materialization_ladder.Frame { name: "fleet", kind: UnboundedSiblingsFrame } }
+fn wf() -> Frame { Frame { name: "workflow", kind: IsolatedChildrenFrame } }
+fn job(name: String) -> Frame { Frame { name: name, kind: SharedStateFrame } }
+fn step(name: String) -> Frame { Frame { name: name, kind: SharedStateFrame } }
+fn retry(name: String) -> Frame { Frame { name: name, kind: ReplayedFrame { attempts: 3 } } }
+fn fleet() -> Frame { Frame { name: "fleet", kind: UnboundedSiblingsFrame } }
 
-fn demand(identity: String, site: List<std.materialization_ladder.Frame>, nature: DemandNature) -> FrameDemand {
+fn demand(identity: String, site: List<Frame>, nature: DemandNature) -> FrameDemand {
   FrameDemand { identity: identity, site: site, nature: nature }
 }
 
