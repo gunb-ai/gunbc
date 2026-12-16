@@ -1,0 +1,237 @@
+module test.claim.claim_run_loads_through_the_run_route_witness
+
+import extdeps.git
+import extdeps.git.inspect
+import extdeps.gunbc
+import extdeps.rust.cargo { cargo_default_release_dir }
+import std.algebra { string_contains, fold_list, list_map, list_head, list_tail, list_at_optional, length }
+import std.host_text { string_split_on }
+import std.optional { Present, Absent }
+import std.shell_stream_capture { Complete }
+import std.types { String, Bool, List }
+
+data load_route_population_marker: String = "[pre-entry] population "
+
+data subject_entry: String = "dag/test/claim/claim_run_loads_through_the_run_route_fixture.dag"
+
+data subject_run_function: String = "run_probe_entry"
+
+data subject_claim_label: String =
+  "//test/claim/claim_run_loads_through_the_run_route_fixture:claim_subject_holds"
+
+data control_entry: String = "dag/test/claim/run_verdict_exit_status_fixture.dag"
+
+data control_run_function: String = "verdict_success"
+
+data control_claim_label: String = "//test/claim/run_verdict_exit_status_fixture:verdict_success"
+
+fn seed_bin_path() -> String {
+  concat(cargo_default_release_dir(build_root: git.Inspect.Toplevel().path), "/gunbc")
+}
+
+fn first_line(piece: String) -> String {
+  match list_head(xs: string_split_on(s: piece, delimiter: "\n")) {
+    Present { value: line } => line
+    Absent => ""
+  }
+}
+
+fn population_rows(text: String) -> List<String> {
+  match list_tail(xs: string_split_on(s: text, delimiter: load_route_population_marker)) {
+    Present { value: rest } => list_map(xs: rest, f: fn(piece) { first_line(piece: piece) })
+    Absent => []
+  }
+}
+
+fn field_of(row: String, key: String) -> String {
+  match list_at_optional(xs: string_split_on(s: row, delimiter: key), index: 1) {
+    Present { value: after_key } =>
+      match list_head(xs: string_split_on(s: after_key, delimiter: " ")) {
+        Present { value: value } => value
+        Absent => ""
+      }
+    Absent => ""
+  }
+}
+
+fn sole_row(rows: List<String>) -> String {
+  match list_head(xs: rows) {
+    Present { value: row } => row
+    Absent => ""
+  }
+}
+
+fn agrees_on_the_loaded_closure(row: String, rows: List<String>) -> Bool {
+  fold_list(
+    xs: rows,
+    empty: false,
+    cons: fn(acc, candidate) {
+      acc || (field_of(row: candidate, key: "pool_modules=") ==
+          field_of(row: row, key: "pool_modules=") &&
+        field_of(row: candidate, key: "closure_files=") ==
+          field_of(row: row, key: "closure_files="))
+    }
+  )
+}
+
+fn settled_a_closure(rows: List<String>) -> Bool {
+  fold_list(
+    xs: rows,
+    empty: false,
+    cons: fn(acc, candidate) {
+      acc || field_of(row: candidate, key: "demand_acquired_modules=") != "refused"
+    }
+  )
+}
+
+test fn claim_route_prints_the_load_routes_population_receipt_for_the_selected_entry() -> Bool {
+  let toplevel = git.Inspect.Toplevel()
+  let run = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "run",
+      "--entry", subject_entry,
+      "--function", subject_run_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: Complete
+  )
+  let claim = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      subject_claim_label
+    ],
+    stderr_capture: Complete
+  )
+  let run_rows = population_rows(text: run.stderr)
+  let claim_rows = population_rows(text: claim.stderr)
+  run.exit_code == 0 &&
+    claim.exit_code == 0 &&
+    length(xs: run_rows) == 1 &&
+    agrees_on_the_loaded_closure(row: sole_row(rows: run_rows), rows: claim_rows) &&
+    settled_a_closure(rows: claim_rows)
+}
+
+test fn population_receipt_tracks_the_entry_and_not_the_verb() -> Bool {
+  let toplevel = git.Inspect.Toplevel()
+  let subject_run = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "run",
+      "--entry", subject_entry,
+      "--function", subject_run_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: Complete
+  )
+  let control_run = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "run",
+      "--entry", control_entry,
+      "--function", control_run_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: Complete
+  )
+  let subject_claim = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      subject_claim_label
+    ],
+    stderr_capture: Complete
+  )
+  let control_claim = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      control_claim_label
+    ],
+    stderr_capture: Complete
+  )
+  let subject_rows = population_rows(text: subject_run.stderr)
+  let control_rows = population_rows(text: control_run.stderr)
+  let subject_closure = field_of(row: sole_row(rows: subject_rows), key: "closure_files=")
+  let control_closure = field_of(row: sole_row(rows: control_rows), key: "closure_files=")
+  subject_run.exit_code == 0 &&
+    control_run.exit_code == 0 &&
+    subject_claim.exit_code == 0 &&
+    control_claim.exit_code == 0 &&
+    length(xs: subject_rows) == 1 &&
+    length(xs: control_rows) == 1 &&
+    subject_closure != control_closure &&
+    agrees_on_the_loaded_closure(
+      row: sole_row(rows: subject_rows),
+      rows: population_rows(text: subject_claim.stderr)
+    ) &&
+    agrees_on_the_loaded_closure(
+      row: sole_row(rows: control_rows),
+      rows: population_rows(text: control_claim.stderr)
+    ) &&
+    !agrees_on_the_loaded_closure(
+      row: sole_row(rows: subject_rows),
+      rows: population_rows(text: control_claim.stderr)
+    ) &&
+    !agrees_on_the_loaded_closure(
+      row: sole_row(rows: control_rows),
+      rows: population_rows(text: subject_claim.stderr)
+    )
+}
+
+test fn claim_route_reports_the_resolve_arm_phases_the_route_records() -> Bool {
+  let toplevel = git.Inspect.Toplevel()
+  let claim = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      subject_claim_label
+    ],
+    stderr_capture: Complete
+  )
+  claim.exit_code == 0 &&
+    string_contains(s: claim.stderr, pattern: "[pre-entry] phase=resolve_entry_graph_inclusive") &&
+    string_contains(s: claim.stderr, pattern: "[pre-entry] phase=closure_typecheck") &&
+    string_contains(s: claim.stderr, pattern: "[pre-entry] phase=closure_load")
+}
+
+test fn claim_route_loads_the_selected_entry_and_the_discovery_authority_and_nothing_else() -> Bool {
+  let toplevel = git.Inspect.Toplevel()
+  let claim = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      subject_claim_label
+    ],
+    stderr_capture: Complete
+  )
+  claim.exit_code == 0 &&
+    length(xs: population_rows(text: claim.stderr)) == 2
+}
