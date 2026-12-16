@@ -128,3 +128,117 @@ fn tp_probe_selection_size() -> String {
   )
   "SEL=" + std.integer.int_to_decimal_string(value: count(std.list.distinct_by_key(xs: std.algebra.list_map(xs: rows, f: fn(r) { r.path + "\u{1f}" + r.target_module }), key: fn(k) { k })))
 }
+
+fn tp_fact(path: String) -> v2.lens.module_graph.ModuleDeclarationFact {
+  v2.lens.module_graph.ModuleDeclarationFact { module: "", path: path }
+}
+
+fn tp_facts(paths: List<String>) -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  map(xs: paths, p => tp_fact(path: p))
+}
+
+fn tp_located_roots_with_pool(
+  population_paths: List<String>,
+  pool: List<String>
+) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: tp_facts(paths: population_paths),
+      pool_roots: pool
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest)
+        }
+      )
+    }
+  )
+}
+
+fn tp_fold_with_pool(
+  population_paths: List<String>,
+  importer_path: String,
+  pool: List<String>
+) -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedEdgeFold> {
+  v2.std.diagnostic.bind_outcome(
+    o: tp_located_roots_with_pool(population_paths: population_paths, pool: pool),
+    f: fn(pop) {
+      let pool_value = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop)
+      v2.lens.module_graph.emit_reference_edges_for_importer(
+        fact: tp_fact(path: importer_path),
+        pool: pool_value
+      )
+    }
+  )
+}
+
+fn tp_fold_edges_with_pool(
+  population_paths: List<String>,
+  importer_path: String,
+  pool: List<String>
+) -> List<String> {
+  match tp_fold_with_pool(population_paths: population_paths, importer_path: importer_path, pool: pool) {
+    v2.std.diagnostic.Accepted { value: resolved_fold, diagnostics: _ } =>
+      map(xs: resolved_fold.edges, e => e.target_module)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+  }
+}
+
+fn tp_reference_targets(population_paths: List<String>, importer_path: String) -> List<String> {
+  tp_fold_edges_with_pool(population_paths: population_paths, importer_path: importer_path, pool: tp_pool_roots)
+}
+
+fn tp_import_targets(module_name: String) -> List<String> {
+  v2.lens.module_graph.module_import_names(module_name: module_name)
+}
+
+fn tp_elem(x: String, xs: List<String>) -> Bool {
+  any(xs: xs, y => string_eq(a: x, b: y))
+}
+
+fn tp_subset(a: List<String>, b: List<String>) -> Bool {
+  fold_list(xs: a, empty: true, cons: fn(acc, x) { if acc { tp_elem(x: x, xs: b) } else { false } })
+}
+
+fn tp_same_set(a: List<String>, b: List<String>) -> Bool {
+  if tp_subset(a: a, b: b) { tp_subset(a: b, b: a) } else { false }
+}
+
+fn tp_population() -> List<String> {{
+  [tp_subject_path, "dag/std/integer.dag", "dag/std/measure.dag", "dag/std/types.dag",
+   "dag/std/integer_interval.dag"]
+}}
+
+fn tp_owner_edges_recorded() -> Bool {{
+  let a = tp_reference_targets(population_paths: tp_population(), importer_path: tp_subject_path)
+  tp_elem(x: tp_call_owner, xs: a)
+    && tp_elem(x: tp_type_owner_integer, xs: a)
+    && tp_elem(x: tp_type_owner_measure, xs: a)
+    && tp_elem(x: tp_type_owner_types, xs: a)
+}}
+
+fn tp_pool_independence() -> Bool {{
+  let a = tp_reference_targets(population_paths: tp_population(), importer_path: tp_subject_path)
+  let perturbed = tp_reference_targets(
+    population_paths: concat(tp_population(), [tp_decoy_path]),
+    importer_path: tp_subject_path
+  )
+  tp_same_set(a: a, b: perturbed)
+}}
+
+fn tp_provenance_type_arm() -> Bool {{
+  let shrunk = tp_fold_edges_with_pool(
+    population_paths: tp_population(),
+    importer_path: tp_subject_path,
+    pool: ["dag"]
+  )
+  let a = tp_reference_targets(population_paths: tp_population(), importer_path: tp_subject_path)
+  if is_empty(xs: a) {{ false }} else {{ tp_elem(x: tp_type_owner_measure, xs: shrunk) && tp_elem(x: tp_type_owner_integer, xs: shrunk) }}
+}}
+
+fn tp_call_edge_still_minted() -> Bool {{
+  let a = tp_reference_targets(population_paths: tp_population(), importer_path: tp_subject_path)
+  tp_elem(x: tp_call_owner, xs: a)
+}}

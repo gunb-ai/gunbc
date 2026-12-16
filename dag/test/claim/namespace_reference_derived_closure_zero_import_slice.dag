@@ -237,3 +237,123 @@ fn zi_probe_fold_shape() -> String {
     v2.std.diagnostic.Rejected { diagnostics: _ } => "REJ"
   }
 }
+
+fn zi_fact(path: String) -> v2.lens.module_graph.ModuleDeclarationFact {
+  v2.lens.module_graph.ModuleDeclarationFact { module: "", path: path }
+}
+
+fn zi_facts(paths: List<String>) -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  map(xs: paths, p => zi_fact(path: p))
+}
+
+fn zi_located_roots_with_pool(
+  population_paths: List<String>,
+  pool: List<String>
+) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: zi_facts(paths: population_paths),
+      pool_roots: pool
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest)
+        }
+      )
+    }
+  )
+}
+
+fn zi_fold_with_pool(
+  population_paths: List<String>,
+  importer_path: String,
+  pool: List<String>
+) -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedEdgeFold> {
+  v2.std.diagnostic.bind_outcome(
+    o: zi_located_roots_with_pool(population_paths: population_paths, pool: pool),
+    f: fn(pop) {
+      let pool_value = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop)
+      v2.lens.module_graph.emit_reference_edges_for_importer(
+        fact: zi_fact(path: importer_path),
+        pool: pool_value
+      )
+    }
+  )
+}
+
+fn zi_fold_edges_with_pool(
+  population_paths: List<String>,
+  importer_path: String,
+  pool: List<String>
+) -> List<String> {
+  match zi_fold_with_pool(population_paths: population_paths, importer_path: importer_path, pool: pool) {
+    v2.std.diagnostic.Accepted { value: resolved_fold, diagnostics: _ } =>
+      map(xs: resolved_fold.edges, e => e.target_module)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+  }
+}
+
+fn zi_reference_targets(population_paths: List<String>, importer_path: String) -> List<String> {
+  zi_fold_edges_with_pool(population_paths: population_paths, importer_path: importer_path, pool: zi_pool_roots)
+}
+
+fn zi_import_targets(module_name: String) -> List<String> {
+  v2.lens.module_graph.module_import_names(module_name: module_name)
+}
+
+fn zi_elem(x: String, xs: List<String>) -> Bool {
+  any(xs: xs, y => string_eq(a: x, b: y))
+}
+
+fn zi_subset(a: List<String>, b: List<String>) -> Bool {
+  fold_list(xs: a, empty: true, cons: fn(acc, x) { if acc { zi_elem(x: x, xs: b) } else { false } })
+}
+
+fn zi_same_set(a: List<String>, b: List<String>) -> Bool {
+  if zi_subset(a: a, b: b) { zi_subset(a: b, b: a) } else { false }
+}
+
+fn zi_population() -> List<String> {{
+  [zi_subject_path, "dag/std/integer.dag", "dag/std/measure.dag", "dag/std/types.dag",
+   "dag/std/integer_interval.dag"]
+}}
+
+fn zi_observed_pair() -> List<String> {{
+  ["std.integer", "std.measure", "std.types", "std.integer_interval"]
+}}
+
+fn zero_import_slice_b_empty_by_production_a_nonempty() -> Bool {{
+  let a = zi_reference_targets(population_paths: zi_population(), importer_path: zi_subject_path)
+  let b = zi_import_targets(module_name: zi_subject_module)
+  if is_empty(xs: b) {{ !is_empty(xs: a) }} else {{ false }}
+}}
+
+fn zero_import_slice_pool_perturbation_is_caught() -> Bool {{
+  let a = zi_reference_targets(population_paths: zi_population(), importer_path: zi_subject_path)
+  let perturbed = zi_reference_targets(
+    population_paths: concat(zi_population(), [zi_decoy_path]),
+    importer_path: zi_subject_path
+  )
+  zi_same_set(a: a, b: perturbed)
+}}
+
+fn zero_import_slice_a_moves_with_the_declarations_not_the_pool() -> Bool {{
+  let a = zi_reference_targets(population_paths: zi_population(), importer_path: zi_subject_path)
+  let perturbed = zi_reference_targets(
+    population_paths: concat(zi_population(), [zi_decoy_path]),
+    importer_path: zi_subject_path
+  )
+  let without_types = zi_fold_edges_with_pool(
+    population_paths: [zi_subject_path, "dag/std/integer.dag", "dag/std/measure.dag", "dag/std/integer_interval.dag"],
+    importer_path: zi_subject_path,
+    pool: zi_pool_roots
+  )
+  if zi_same_set(a: a, b: perturbed) {{ is_empty(xs: without_types) }} else {{ false }}
+}}
+
+fn zero_import_slice_observed_pair() -> Bool {{
+  let a = zi_reference_targets(population_paths: zi_population(), importer_path: zi_subject_path)
+  zi_same_set(a: a, b: zi_observed_pair())
+}}
