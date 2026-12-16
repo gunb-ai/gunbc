@@ -14696,8 +14696,9 @@ pub(crate) fn load_program(
                 );
                 let mut held = demand_acquire::AcquiredReads::default();
                 for fact in facts {
-                    if fact.kind == "dir" {
-                        held.dirs.insert(fact.path.clone(), fact.observation);
+                    if fact.kind == "dir" || fact.kind == "file" {
+                        held.observed
+                            .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
                     }
                     held.facts.insert((fact.kind, fact.path));
                 }

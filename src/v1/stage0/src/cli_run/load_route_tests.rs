@@ -308,13 +308,30 @@ fn a_warm_load_records_what_the_cold_load_of_its_program_read() {
 
 #[test]
 fn a_listing_that_moves_after_its_session_read_it_is_not_published() {
+    a_census_that_moves_after_its_session_read_it_is_not_published("listing", None, "shared.dag");
+}
+
+#[test]
+fn a_file_rewritten_after_its_session_read_it_is_not_published() {
+    a_census_that_moves_after_its_session_read_it_is_not_published(
+        "rewrite",
+        Some("module zz_load_rewrite_unrelated.shadow\n\nfn other() -> Int { 1 }\n"),
+        "shadow.dag",
+    );
+}
+
+fn a_census_that_moves_after_its_session_read_it_is_not_published(
+    label: &str,
+    before: Option<&str>,
+    moved: &str,
+) {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
     let mut roots = enter_workspace();
-    let package = Package::create("zz_load_listing");
+    let package = Package::create(&format!("zz_load_{label}"));
     package.shared(7);
     package.consumer("a");
     let custom_rel = format!(
-        "target/zz_load_listing_custom_{}_{}",
+        "target/zz_load_{label}_custom_{}_{}",
         std::process::id(),
         FIXTURE.fetch_add(1, Ordering::Relaxed)
     );
@@ -327,13 +344,16 @@ fn a_listing_that_moves_after_its_session_read_it_is_not_published() {
         }
     }
     let _custom = Remove(custom.clone());
+    if let Some(before) = before {
+        std::fs::write(custom.join(moved), before).expect("unrelated module");
+    }
     roots.push(custom_rel);
     let store = Some(package.store.as_path());
 
     let session =
         DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).expect("run session");
     std::fs::write(
-        custom.join("shared.dag"),
+        custom.join(moved),
         format!(
             "module {}.shared\n\nfn base() -> Int {{ 9 }}\n",
             package.module

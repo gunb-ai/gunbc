@@ -49,22 +49,28 @@ thread_local! {
 // so a fact recorded on another thread is not lost to the key. `None` when no store is collecting.
 static READ_SET_COLLECTOR: std::sync::Mutex<Option<AcquiredReads>> = std::sync::Mutex::new(None);
 
-/// The read-set facts an acquisition recorded, and for each directory the listing it held when it
-/// was first recorded, so a publication can refuse a listing that moved after the acquisition read it.
+/// The read-set facts an acquisition recorded, and for each directory and file what it held when the
+/// acquisition first read it, so a publication can refuse a fact that moved after it was read.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AcquiredReads {
     pub facts: BTreeSet<(String, String)>,
-    pub dirs: std::collections::BTreeMap<String, String>,
+    pub observed: std::collections::BTreeMap<(String, String), String>,
 }
 
 impl AcquiredReads {
-    fn insert(&mut self, kind: &str, path: &str, listing: Option<&str>) {
+    fn insert(&mut self, kind: &str, path: &str, observation: Option<&str>) {
         self.facts.insert((kind.to_string(), path.to_string()));
-        if let Some(listing) = listing {
-            self.dirs
-                .entry(path.to_string())
-                .or_insert_with(|| listing.to_string());
+        if let Some(observation) = observation {
+            self.observed
+                .entry((kind.to_string(), path.to_string()))
+                .or_insert_with(|| observation.to_string());
         }
+    }
+
+    pub(crate) fn observed(&self, kind: &str, path: &str) -> Option<&str> {
+        self.observed
+            .get(&(kind.to_string(), path.to_string()))
+            .map(String::as_str)
     }
 }
 
@@ -109,11 +115,7 @@ pub(crate) fn read_set_replay(reads: &AcquiredReads) {
         return;
     }
     for (kind, path) in &reads.facts {
-        let listing = match kind.as_str() {
-            "dir" => reads.dirs.get(path).map(String::as_str),
-            _ => None,
-        };
-        read_set_record_acquired(out.clone(), kind, path, listing);
+        read_set_record_acquired(out.clone(), kind, path, reads.observed(kind, path));
     }
 }
 
@@ -204,9 +206,30 @@ pub(crate) fn read_set_record(kind: &str, path: &str) {
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
 fn read_set_record_to(out: Option<String>, kind: &str, path: &str) {
-    let listing = (kind == "dir" && (read_fact_frame_open() || read_set_collecting()))
-        .then(|| super::resolved_program_store::observe_directory(&workspace_root(), path));
-    read_set_record_acquired(out, kind, path, listing.as_deref());
+    let held = read_fact_frame_open() || read_set_collecting();
+    let observation = match kind {
+        "dir" if held => Some(super::resolved_program_store::observe_directory(
+            &workspace_root(),
+            path,
+        )),
+        "file" if held => Some(super::resolved_program_store::observe_file(
+            &workspace_root(),
+            path,
+        )),
+        _ => None,
+    };
+    read_set_record_acquired(out, kind, path, observation.as_deref());
+}
+
+/// Record a source file with the digest of the bytes that were consumed.
+pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
+    let out = std::env::var("GUNBC_READ_SET_OUT")
+        .ok()
+        .filter(|o| !o.is_empty());
+    let digest = (read_fact_frame_open() || read_set_collecting()).then(|| {
+        super::resolved_program_store::consumed_observation(&workspace_root(), path, content)
+    });
+    read_set_record_acquired(out, "file", path, digest.as_deref());
 }
 
 fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing: Option<&str>) {
@@ -737,12 +760,12 @@ impl DemandAcquisition {
             super::collect_dag_files_result(root, &mut entries)?;
             for entry in entries {
                 let path = super::module_index_path_key(entry.path());
-                if !entry.is_derived() {
-                    read_set_record("file", &path);
-                }
                 let content = entry
                     .read()
                     .map_err(|e| format!("read {}: {e}", entry.path().display()))?;
+                if !entry.is_derived() {
+                    read_set_record_consumed(&path, &content);
+                }
                 if extract_module_path(&content).is_some() {
                     seeds.push(Rc::new(SourceFile { path, content }));
                 }
@@ -1137,12 +1160,12 @@ fn layout_modules_beneath(
         for acquired in files {
             let path = acquired.path();
             let rel = super::module_index_path_key(path);
-            if !acquired.is_derived() {
-                read_set_record("file", &rel);
-            }
             let content = acquired
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+            if !acquired.is_derived() {
+                read_set_record_consumed(&rel, &content);
+            }
             let Some(declared) = extract_module_path(&content) else {
                 return Err(format!(
                     "cause=ClaimSourceWithoutModule path={rel} -- a source under a selected \
@@ -1295,12 +1318,12 @@ fn custom_root_census_walk(
         for acquired in files {
             let path = acquired.path();
             let rel = super::module_index_path_key(path);
-            if !acquired.is_derived() {
-                read_set_record("file", &rel);
-            }
             let content = acquired
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+            if !acquired.is_derived() {
+                read_set_record_consumed(&rel, &content);
+            }
             let Some(name) = extract_module_path(&content) else {
                 if population == CustomRootPopulation::ClaimSources
                     && path.starts_with(super::claim_root_of(&anchored))

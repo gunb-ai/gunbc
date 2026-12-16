@@ -450,6 +450,19 @@ pub(super) fn observe_directory(workspace_root: &Path, path: &str) -> String {
     observe(workspace_root, "dir", path).unwrap_or_else(|cause| format!("unobserved:{cause}"))
 }
 
+/// What a file fact observes now, for an acquisition to keep beside the fact it records.
+pub(super) fn observe_file(workspace_root: &Path, path: &str) -> String {
+    observe(workspace_root, "file", path).unwrap_or_else(|cause| format!("unobserved:{cause}"))
+}
+
+/// The file fact of bytes an acquisition consumed; a link keeps its link observation.
+pub(super) fn consumed_observation(workspace_root: &Path, path: &str, content: &str) -> String {
+    match std::fs::symlink_metadata(anchored(workspace_root, path)) {
+        Ok(m) if m.file_type().is_symlink() => observe_file(workspace_root, path),
+        _ => format!("sha256:{}", hex(content.as_bytes())),
+    }
+}
+
 fn is_absent(e: &std::io::Error) -> bool {
     matches!(
         e.kind(),
@@ -557,7 +570,10 @@ pub(super) fn observe_read_set(
                 }
             }
         }
-        if kind == "dir" && recorded.dirs.get(path) != Some(&observation) {
+        let held = recorded.observed(kind, path);
+        if (kind == "dir" && held != Some(observation.as_str()))
+            || (kind == "file" && held.is_some_and(|held| held != observation))
+        {
             return Err(format!(
                 "{path} changed after it was read; this resolve's program is not keyed by what is \
                  on disk now"
@@ -1001,10 +1017,10 @@ mod key_algebra_tests {
     fn facts(ws: &Path, recorded: &BTreeSet<(String, String)>) -> Vec<ObservedFact> {
         let acquired = super::super::demand_acquire::AcquiredReads {
             facts: recorded.clone(),
-            dirs: recorded
+            observed: recorded
                 .iter()
                 .filter(|(kind, _)| kind == "dir")
-                .map(|(_, path)| (path.clone(), observe_directory(ws, path)))
+                .map(|(kind, path)| ((kind.clone(), path.clone()), observe_directory(ws, path)))
                 .collect(),
         };
         observe_read_set(ws, &acquired, &HashMap::new()).expect("observed")
