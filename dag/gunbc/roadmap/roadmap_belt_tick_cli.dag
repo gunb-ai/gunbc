@@ -335,7 +335,7 @@ fn belt_review_head_cli(repo_root: String, node_id: String, attempt_key: String,
       match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
         AttemptStepWithheld { withheld } => exit_failure(reason: join(["belt_review_head_cli: withheld, nothing read, written or spawned: ", work_withheld_text(w: withheld)], ""))
         AttemptStepAdmitted { admitted } => {
-          let outcomes = belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, verification_detail: "operator-invoked review; verification was not consulted for this run")
+          let outcomes = belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
           let document = serialize_json(v: json_array(elements: map(outcomes, o => belt_review_outcome_json(o: o))))
           let w = Filesystem.Write(path: receipt_path, content: document)
           if !w.success { exit_failure(reason: join(["belt_review_head_cli: receipt could not be written: ", w.error, "; outcomes were ", document], "")) } else { ExitSuccess }
