@@ -51,30 +51,34 @@ fn slice_import_targets() -> List<String> {
   slice_import_targets_from_pool(pool_roots: slice_pool_roots)
 }
 
-fn slice_reference_targets_from_roots(
-  pool_roots: List<String>,
-  importer_roots: List<String>,
-  excludes: List<String>
-) -> List<String> {
-  let edges_outcome = v2.lens.module_graph.reference_derived_resolution_facts(
-    pool_roots: pool_roots,
-    importers: [v2.lens.module_graph.ModuleDeclarationFact { module: slice_subject_module, path: slice_subject_path }],
-    exclude_substrings: excludes
-  )
-  let targets = match edges_outcome {
-    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => std.algebra.fold_list_right(
+fn slice_edge_targets(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> List<String> {
+  slice_distinct(
+    xs: std.algebra.fold_list_right(
       xs: edges,
       empty: [],
       snoc: fn(acc, e) {
         if e.path == slice_subject_path { std.algebra.list_snoc_item(xs: acc, item: e.target_module) } else { acc }
       }
     )
-    v2.std.diagnostic.Rejected { diagnostics: _ } => []
-  }
-  slice_distinct(xs: targets)
+  )
 }
 
-fn slice_reference_targets() -> List<String> {
+fn slice_reference_targets_from_roots(
+  pool_roots: List<String>,
+  importer_roots: List<String>,
+  excludes: List<String>
+) -> std.optional.Optional<List<String>> {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: pool_roots,
+    importers: [v2.lens.module_graph.ModuleDeclarationFact { module: slice_subject_module, path: slice_subject_path }],
+    exclude_substrings: excludes
+  ) {
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => std.optional.Present { value: slice_edge_targets(edges: edges) }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+  }
+}
+
+fn slice_reference_targets() -> std.optional.Optional<List<String>> {
   slice_reference_targets_from_roots(pool_roots: slice_pool_roots, importer_roots: ["dag/std"], excludes: [])
 }
 
@@ -95,7 +99,10 @@ fn slice_owner_paths(names: List<String>) -> List<String> {
 }
 
 fn slice_population_paths() -> List<String> {
-  slice_distinct(xs: slice_snoc_all([slice_subject_path, slice_std_types_path], slice_owner_paths(names: slice_reference_targets())))
+  match slice_reference_targets() {
+    std.optional.Present { value: a } => slice_distinct(xs: slice_snoc_all([slice_subject_path, slice_std_types_path], slice_owner_paths(names: a)))
+    std.optional.Absent => []
+  }
 }
 
 fn slice_located_roots(population_paths: List<String>) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
@@ -157,7 +164,10 @@ fn probe_set_b() -> String {
 }
 
 fn probe_reference_targets() -> String {
-  "REFS=" + slice_join(xs: slice_reference_targets())
+  match slice_reference_targets() {
+    std.optional.Present { value: v } => "REFS=" + slice_join(xs: v)
+    std.optional.Absent => "REFS=REJECTED"
+  }
 }
 
 fn probe_population() -> String {
@@ -179,47 +189,60 @@ fn probe_differences() -> String {
 
 test fn real_module_slice_both_sets_nonempty_with_a_referenced_only_owner() -> Bool {
   let b = slice_import_targets()
-  let a = slice_reference_targets()
-  !std.algebra.is_empty(xs: b)
-    && !std.algebra.is_empty(xs: a)
-    && slice_any(xs: a, keep: fn(x) { x == slice_referenced_only_owner })
-    && !slice_any(xs: b, keep: fn(x) { x == slice_referenced_only_owner })
+  match slice_reference_targets() {
+    std.optional.Present { value: a } =>
+      !std.algebra.is_empty(xs: b)
+        && !std.algebra.is_empty(xs: a)
+        && slice_any(xs: a, keep: fn(x) { x == slice_referenced_only_owner })
+        && !slice_any(xs: b, keep: fn(x) { x == slice_referenced_only_owner })
+    std.optional.Absent => false
+  }
 }
 
 test fn real_module_slice_pool_perturbation_is_caught() -> Bool {
-  let base = slice_reference_targets()
-  let perturbed =
-    slice_reference_targets_from_roots(
-      pool_roots: slice_pool_roots,
-      importer_roots: ["dag/std", "dag/test/fixture/reference_derived_real_slice"],
-      excludes: []
-    )
-  !std.algebra.is_empty(xs: base)
-    && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: base, b: perturbed)
-    && !slice_any(xs: base, keep: fn(x) { x == slice_decoy_module })
-    && !slice_any(xs: perturbed, keep: fn(x) { x == slice_decoy_module })
+  match slice_reference_targets() {
+    std.optional.Present { value: base } =>
+      match slice_reference_targets_from_roots(
+        pool_roots: slice_pool_roots,
+        importer_roots: ["dag/std", "dag/test/fixture/reference_derived_real_slice"],
+        excludes: []
+      ) {
+        std.optional.Present { value: perturbed } =>
+          !std.algebra.is_empty(xs: base)
+            && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: base, b: perturbed)
+            && !slice_any(xs: base, keep: fn(x) { x == slice_decoy_module })
+            && !slice_any(xs: perturbed, keep: fn(x) { x == slice_decoy_module })
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
 }
 
 test fn real_module_slice_resolved_provenance_not_the_import_list() -> Bool {
   let shrunk_pool = ["dag/std/unicode"]
-  let pruned_refs =
-    slice_reference_targets_from_roots(pool_roots: shrunk_pool, importer_roots: ["dag/std"], excludes: [])
   let b_shrunk = slice_import_targets_from_pool(pool_roots: shrunk_pool)
-  std.algebra.is_empty(xs: pruned_refs)
-    && slice_any(xs: b_shrunk, keep: fn(x) { x == "std.host_text" })
-    && slice_any(xs: b_shrunk, keep: fn(x) { x == slice_referenced_only_owner || x == "std.algebra" })
+  match slice_reference_targets_from_roots(pool_roots: shrunk_pool, importer_roots: ["dag/std"], excludes: []) {
+    std.optional.Present { value: pruned_refs } =>
+      std.algebra.is_empty(xs: pruned_refs)
+        && slice_any(xs: b_shrunk, keep: fn(x) { x == "std.host_text" })
+        && slice_any(xs: b_shrunk, keep: fn(x) { x == slice_referenced_only_owner || x == "std.algebra" })
+    std.optional.Absent => false
+  }
 }
 
 test fn real_module_slice_first_slice_sets_are_the_observed_pair() -> Bool {
-  let a = slice_reference_targets()
   let b = slice_import_targets()
-  test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(
-    a: a,
-    b: ["std.integer", "std.host_text"]
-  )
-    && !slice_any(xs: b, keep: fn(x) { x == slice_referenced_only_owner })
-    && slice_any(xs: b, keep: fn(x) { x == "std.host_text" })
-    && !slice_any(xs: a, keep: fn(x) { !(slice_any(xs: b, keep: fn(m) { m == x }) || x == slice_referenced_only_owner) })
+  match slice_reference_targets() {
+    std.optional.Present { value: a } =>
+      test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(
+        a: a,
+        b: ["std.integer", "std.host_text"]
+      )
+        && !slice_any(xs: b, keep: fn(x) { x == slice_referenced_only_owner })
+        && slice_any(xs: b, keep: fn(x) { x == "std.host_text" })
+        && !slice_any(xs: a, keep: fn(x) { !(slice_any(xs: b, keep: fn(m) { m == x }) || x == slice_referenced_only_owner) })
+    std.optional.Absent => false
+  }
 }
 
 fn slice_tag(b: Bool) -> String {

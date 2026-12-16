@@ -33,30 +33,34 @@ fn tp_distinct(xs: List<String>) -> List<String> {
   std.list.distinct_by_key(xs: xs, key: fn(x) { x })
 }
 
-fn tp_reference_targets_from_roots(
-  pool_roots: List<String>,
-  importer_roots: List<String>,
-  excludes: List<String>
-) -> List<String> {
-  let edges_outcome = v2.lens.module_graph.reference_derived_resolution_facts(
-    pool_roots: pool_roots,
-    importers: [v2.lens.module_graph.ModuleDeclarationFact { module: tp_subject_module, path: tp_subject_path }],
-    exclude_substrings: excludes
-  )
-  let targets = match edges_outcome {
-    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => std.algebra.fold_list_right(
+fn tp_edge_targets(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> List<String> {
+  tp_distinct(
+    xs: std.algebra.fold_list_right(
       xs: edges,
       empty: [],
       snoc: fn(acc, e) {
         if e.path == tp_subject_path { std.algebra.list_snoc_item(xs: acc, item: e.target_module) } else { acc }
       }
     )
-    v2.std.diagnostic.Rejected { diagnostics: _ } => []
-  }
-  tp_distinct(xs: targets)
+  )
 }
 
-fn tp_reference_targets() -> List<String> {
+fn tp_reference_targets_from_roots(
+  pool_roots: List<String>,
+  importer_roots: List<String>,
+  excludes: List<String>
+) -> std.optional.Optional<List<String>> {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: pool_roots,
+    importers: [v2.lens.module_graph.ModuleDeclarationFact { module: tp_subject_module, path: tp_subject_path }],
+    exclude_substrings: excludes
+  ) {
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => std.optional.Present { value: tp_edge_targets(edges: edges) }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+  }
+}
+
+fn tp_reference_targets() -> std.optional.Optional<List<String>> {
   tp_reference_targets_from_roots(pool_roots: tp_pool_roots, importer_roots: ["dag/std"], excludes: [])
 }
 
@@ -70,52 +74,76 @@ fn tp_join(xs: List<String>) -> String {
 }
 
 test fn tp_type_position_owner_edges_recorded() -> Bool {
-  let a = tp_reference_targets()
-  tp_any(xs: a, keep: fn(x) { x == tp_call_owner })
-    && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_integer })
-    && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_measure })
-    && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_types })
+  match tp_reference_targets() {
+    std.optional.Present { value: a } =>
+      tp_any(xs: a, keep: fn(x) { x == tp_call_owner })
+        && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_integer })
+        && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_measure })
+        && tp_any(xs: a, keep: fn(x) { x == tp_type_owner_types })
+    std.optional.Absent => false
+  }
 }
 
 test fn tp_pool_independence_type_arm() -> Bool {
-  let base = tp_reference_targets()
-  let perturbed =
-    tp_reference_targets_from_roots(
-      pool_roots: tp_pool_roots,
-      importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
-      excludes: []
-    )
-  tp_any(xs: base, keep: fn(x) { x == tp_type_owner_measure })
-    && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: base, b: perturbed)
-    && !tp_any(xs: base, keep: fn(x) { x == tp_decoy_module })
-    && !tp_any(xs: perturbed, keep: fn(x) { x == tp_decoy_module })
+  match tp_reference_targets() {
+    std.optional.Present { value: base } =>
+      match tp_reference_targets_from_roots(
+        pool_roots: tp_pool_roots,
+        importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
+        excludes: []
+      ) {
+        std.optional.Present { value: perturbed } =>
+          tp_any(xs: base, keep: fn(x) { x == tp_type_owner_measure })
+            && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: base, b: perturbed)
+            && !tp_any(xs: base, keep: fn(x) { x == tp_decoy_module })
+            && !tp_any(xs: perturbed, keep: fn(x) { x == tp_decoy_module })
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
 }
 
 test fn tp_provenance_type_arm() -> Bool {
-  let full = tp_reference_targets()
-  let shrunk =
-    tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: [])
-  tp_any(xs: full, keep: fn(x) { x == tp_type_owner_measure })
-    && std.algebra.is_empty(xs: shrunk)
+  match tp_reference_targets() {
+    std.optional.Present { value: full } =>
+      match tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []) {
+        std.optional.Present { value: shrunk } =>
+          tp_any(xs: full, keep: fn(x) { x == tp_type_owner_measure })
+            && std.algebra.is_empty(xs: shrunk)
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
 }
 
 test fn tp_call_edge_still_minted() -> Bool {
-  let a = tp_reference_targets()
-  let perturbed =
-    tp_reference_targets_from_roots(
-      pool_roots: tp_pool_roots,
-      importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
-      excludes: []
-    )
-  tp_any(xs: a, keep: fn(x) { x == tp_call_owner })
-    && tp_any(xs: perturbed, keep: fn(x) { x == tp_call_owner })
+  match tp_reference_targets() {
+    std.optional.Present { value: a } =>
+      match tp_reference_targets_from_roots(
+        pool_roots: tp_pool_roots,
+        importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
+        excludes: []
+      ) {
+        std.optional.Present { value: perturbed } =>
+          tp_any(xs: a, keep: fn(x) { x == tp_call_owner })
+            && tp_any(xs: perturbed, keep: fn(x) { x == tp_call_owner })
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
 }
 
 fn tp_probe_set_a() -> String {
-  "A=" + tp_join(xs: tp_reference_targets())
+  match tp_reference_targets() {
+    std.optional.Present { value: v } => "A=" + tp_join(xs: v)
+    std.optional.Absent => "A=REJECTED"
+  }
 }
 
 fn tp_probe_shrunk() -> String {
-  "A_shrunk=" + tp_join(xs: tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []))
+  match tp_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []) {
+    std.optional.Present { value: v } => "A_shrunk=" + tp_join(xs: v)
+    std.optional.Absent => "A_shrunk=REJECTED"
+  }
 }
 

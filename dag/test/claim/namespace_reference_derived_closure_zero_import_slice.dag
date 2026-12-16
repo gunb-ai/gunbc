@@ -51,30 +51,34 @@ fn zi_import_targets() -> List<String> {
   zi_import_targets_from_pool(pool_roots: zi_pool_roots)
 }
 
-fn zi_reference_targets_from_roots(
-  pool_roots: List<String>,
-  importer_roots: List<String>,
-  excludes: List<String>
-) -> List<String> {
-  let edges_outcome = v2.lens.module_graph.reference_derived_resolution_facts(
-    pool_roots: pool_roots,
-    importers: [v2.lens.module_graph.ModuleDeclarationFact { module: zi_subject_module, path: zi_subject_path }],
-    exclude_substrings: excludes
-  )
-  let targets = match edges_outcome {
-    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => std.algebra.fold_list_right(
+fn zi_edge_targets(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> List<String> {
+  zi_distinct(
+    xs: std.algebra.fold_list_right(
       xs: edges,
       empty: [],
       snoc: fn(acc, e) {
         if e.path == zi_subject_path { std.algebra.list_snoc_item(xs: acc, item: e.target_module) } else { acc }
       }
     )
-    v2.std.diagnostic.Rejected { diagnostics: _ } => []
-  }
-  zi_distinct(xs: targets)
+  )
 }
 
-fn zi_reference_targets() -> List<String> {
+fn zi_reference_targets_from_roots(
+  pool_roots: List<String>,
+  importer_roots: List<String>,
+  excludes: List<String>
+) -> std.optional.Optional<List<String>> {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: pool_roots,
+    importers: [v2.lens.module_graph.ModuleDeclarationFact { module: zi_subject_module, path: zi_subject_path }],
+    exclude_substrings: excludes
+  ) {
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => std.optional.Present { value: zi_edge_targets(edges: edges) }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+  }
+}
+
+fn zi_reference_targets() -> std.optional.Optional<List<String>> {
   zi_reference_targets_from_roots(pool_roots: zi_pool_roots, importer_roots: ["dag/std"], excludes: [])
 }
 
@@ -95,7 +99,10 @@ fn zi_owner_paths(names: List<String>) -> List<String> {
 }
 
 fn zi_population_paths() -> List<String> {
-  zi_distinct(xs: zi_snoc_all([zi_subject_path, zi_types_path], zi_owner_paths(names: zi_reference_targets())))
+  match zi_reference_targets() {
+    std.optional.Present { value: a } => zi_distinct(xs: zi_snoc_all([zi_subject_path, zi_types_path], zi_owner_paths(names: a)))
+    std.optional.Absent => []
+  }
 }
 
 fn zi_located_roots(population_paths: List<String>) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
@@ -154,44 +161,60 @@ fn zi_join(xs: List<String>) -> String {
 
 test fn zero_import_slice_b_empty_by_production_a_nonempty() -> Bool {
   let b = zi_import_targets()
-  let a = zi_reference_targets()
-  std.algebra.is_empty(xs: b)
-    && !std.algebra.is_empty(xs: a)
-    && zi_any(xs: a, keep: fn(x) { x == zi_call_owner })
+  match zi_reference_targets() {
+    std.optional.Present { value: a } =>
+      std.algebra.is_empty(xs: b)
+        && !std.algebra.is_empty(xs: a)
+        && zi_any(xs: a, keep: fn(x) { x == zi_call_owner })
+    std.optional.Absent => false
+  }
 }
 
 test fn zero_import_slice_pool_perturbation_is_caught() -> Bool {
-  let base = zi_reference_targets()
-  let perturbed =
-    zi_reference_targets_from_roots(
-      pool_roots: zi_pool_roots,
-      importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
-      excludes: []
-    )
-  !std.algebra.is_empty(xs: base)
-    && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: base, b: perturbed)
-    && !zi_any(xs: base, keep: fn(x) { x == zi_decoy_module })
-    && !zi_any(xs: perturbed, keep: fn(x) { x == zi_decoy_module })
+  match zi_reference_targets() {
+    std.optional.Present { value: base } =>
+      match zi_reference_targets_from_roots(
+        pool_roots: zi_pool_roots,
+        importer_roots: ["dag/std", "dag/test/fixture/reference_derived_graph"],
+        excludes: []
+      ) {
+        std.optional.Present { value: perturbed } =>
+          !std.algebra.is_empty(xs: base)
+            && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: base, b: perturbed)
+            && !zi_any(xs: base, keep: fn(x) { x == zi_decoy_module })
+            && !zi_any(xs: perturbed, keep: fn(x) { x == zi_decoy_module })
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
 }
 
 test fn zero_import_slice_a_moves_with_the_declarations_not_the_pool() -> Bool {
-  let full = zi_reference_targets()
-  let shrunk =
-    zi_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: [])
   let b_shrunk = zi_import_targets_from_pool(pool_roots: ["dag/std/unicode"])
-  !std.algebra.is_empty(xs: full)
-    && std.algebra.is_empty(xs: shrunk)
-    && std.algebra.is_empty(xs: b_shrunk)
+  match zi_reference_targets() {
+    std.optional.Present { value: full } =>
+      match zi_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []) {
+        std.optional.Present { value: shrunk } =>
+          !std.algebra.is_empty(xs: full)
+            && std.algebra.is_empty(xs: shrunk)
+            && std.algebra.is_empty(xs: b_shrunk)
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
 }
 
 test fn zero_import_slice_observed_pair() -> Bool {
-  let a = zi_reference_targets()
   let b = zi_import_targets()
-  std.algebra.is_empty(xs: b)
-    && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(
-      a: a,
-      b: ["std.integer_interval", "std.integer", "std.measure", "std.types"]
-    )
+  match zi_reference_targets() {
+    std.optional.Present { value: a } =>
+      std.algebra.is_empty(xs: b)
+        && test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(
+          a: a,
+          b: ["std.integer_interval", "std.integer", "std.measure", "std.types"]
+        )
+    std.optional.Absent => false
+  }
 }
 
 fn zi_tag(b: Bool) -> String {
@@ -203,7 +226,10 @@ fn zi_probe_set_b() -> String {
 }
 
 fn zi_probe_set_a() -> String {
-  "A=" + zi_join(xs: zi_reference_targets())
+  match zi_reference_targets() {
+    std.optional.Present { value: v } => "A=" + zi_join(xs: v)
+    std.optional.Absent => "A=REJECTED"
+  }
 }
 
 fn zi_probe_population() -> String {
@@ -211,7 +237,10 @@ fn zi_probe_population() -> String {
 }
 
 fn zi_probe_shrunk() -> String {
-  "A_shrunk=" + zi_join(xs: zi_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []))
+  match zi_reference_targets_from_roots(pool_roots: ["dag/std/unicode"], importer_roots: ["dag/std"], excludes: []) {
+    std.optional.Present { value: v } => "A_shrunk=" + zi_join(xs: v)
+    std.optional.Absent => "A_shrunk=REJECTED"
+  }
 }
 
 fn zi_probe_fold_shape() -> String {
