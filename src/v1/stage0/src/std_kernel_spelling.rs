@@ -5,6 +5,7 @@ use self::KernelDeclarationHome::*;
 use self::KernelSpellingForeignDeclaration::*;
 pub use crate::std_algebra::{length, FreeMonoid};
 pub use crate::std_decl_ref::{decl_ref, DeclarationRef};
+pub use crate::std_optional::{optional_absent, optional_present, Optional};
 pub use crate::std_types::{Bool, List};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
@@ -20,6 +21,31 @@ use std::rc::Rc;
 pub enum KernelSpellingForeignDeclaration {
     ForeignDeclarationRefuses,
     ForeignDeclarationBinds,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct KernelNamePrecedenceRuling {
+    pub law: String,
+    pub exemption_ends_at: String,
+}
+
+pub fn kernel_name_precedence_ruling() -> Rc<KernelNamePrecedenceRuling> {
+    thread_local! {
+        static CACHED: Rc<KernelNamePrecedenceRuling> = {
+            serde_json::from_str("{\"law\": \"A kernel-admitted spelling always means the kernel member; a declaration spelled like an admitted kernel name is refused at the declaration; one rule for members, type names and callables.\", \"exemption_ends_at\": \"v2-namespace-cutover\"}")
+                .expect("valid data definition")
+        };
+    }
+    CACHED.with(|c: &Rc<KernelNamePrecedenceRuling>| c.clone())
+}
+
+pub fn kernel_name_declaration_exemptions() -> Rc<Vec<Rc<DeclarationRef>>> {
+    thread_local! {
+        static CACHED: Rc<Vec<Rc<DeclarationRef>>> = {
+            Rc::new(vec![crate::std_decl_ref::decl_ref("std.logic".to_string(), "True".to_string()), crate::std_decl_ref::decl_ref("std.logic".to_string(), "False".to_string())])
+        };
+    }
+    CACHED.with(|c: &Rc<Vec<Rc<DeclarationRef>>>| c.clone())
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -132,6 +158,18 @@ pub fn kernel_spelling_rows() -> Rc<Vec<Rc<KernelSpelling>>> {
         spelling: "Absent".to_string(),
         declarations: Rc::new(vec![crate::std_decl_ref::decl_ref("std.optional".to_string(), "Absent".to_string())]),
         foreign_declaration: KernelSpellingForeignDeclaration::ForeignDeclarationRefuses,
+    }), Rc::new(KernelSpelling {
+        spelling: "True".to_string(),
+        declarations: Rc::new(vec![crate::std_decl_ref::decl_ref("std.types".to_string(), "True".to_string())]),
+        foreign_declaration: KernelSpellingForeignDeclaration::ForeignDeclarationRefuses,
+    }), Rc::new(KernelSpelling {
+        spelling: "False".to_string(),
+        declarations: Rc::new(vec![crate::std_decl_ref::decl_ref("std.types".to_string(), "False".to_string())]),
+        foreign_declaration: KernelSpellingForeignDeclaration::ForeignDeclarationRefuses,
+    }), Rc::new(KernelSpelling {
+        spelling: "discriminant".to_string(),
+        declarations: Rc::new(vec![crate::std_decl_ref::decl_ref("std.reflection".to_string(), "discriminant".to_string())]),
+        foreign_declaration: KernelSpellingForeignDeclaration::ForeignDeclarationRefuses,
     })])
             };
         }
@@ -230,6 +268,38 @@ pub fn kernel_spelling_holds_home(module_path: String, decl_name: String) -> boo
     })
     .len() as i64)
         > 0)
+}
+
+pub fn kernel_name_declaration_exemption_holds(module_path: String, decl_name: String) -> bool {
+    ((Rc::new({
+        let mut __result = Vec::new();
+        for d in kernel_name_declaration_exemptions().iter().cloned() {
+            if ((d.module_path.clone() == module_path.clone())
+                && (d.decl_name.clone() == decl_name.clone()))
+            {
+                __result.push(d);
+            }
+        }
+        __result
+    })
+    .len() as i64)
+        > 0)
+}
+
+pub fn kernel_spelling_admission_optional(name: String) -> Option<Rc<KernelSpelling>> {
+    kernel_spelling_rows().iter().cloned().fold(
+        crate::std_optional::optional_absent(),
+        |acc: Option<_>, row: Rc<KernelSpelling>| match acc.clone() {
+            Some(_) => acc.clone(),
+            std::option::Option::None => {
+                if (row.spelling.clone() == name.clone()) {
+                    crate::std_optional::optional_present(row.clone())
+                } else {
+                    crate::std_optional::optional_absent()
+                }
+            }
+        },
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
