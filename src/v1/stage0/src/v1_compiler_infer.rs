@@ -6016,41 +6016,46 @@ pub fn map_key_retention_keyed_chain_binder(
                 }
             } else {
                 if (n.clone() == 2) {
-                    match fty.children.clone().first().cloned() {
-                        std::option::Option::None => {
-                            break std::option::Option::None;
-                        }
-                        Some(key_child) => {
-                            let authored = crate::v1_std_core::authored_name_at(
-                                source_indices.clone(),
-                                key_child.clone(),
-                            );
-                            if ((authored.clone() != "".to_string()) && {
-                                let mut __found = false;
-                                for nm in generics.iter().cloned() {
-                                    if (nm.clone() == authored.clone()) {
-                                        __found = true;
-                                        break;
+                    if !map_key_retention_key_position_carrier(fty.clone(), source_indices.clone())
+                    {
+                        break std::option::Option::None;
+                    } else {
+                        match fty.children.clone().first().cloned() {
+                            std::option::Option::None => {
+                                break std::option::Option::None;
+                            }
+                            Some(key_child) => {
+                                let authored = crate::v1_std_core::authored_name_at(
+                                    source_indices.clone(),
+                                    key_child.clone(),
+                                );
+                                if ((authored.clone() != "".to_string()) && {
+                                    let mut __found = false;
+                                    for nm in generics.iter().cloned() {
+                                        if (nm.clone() == authored.clone()) {
+                                            __found = true;
+                                            break;
+                                        }
                                     }
-                                }
-                                __found
-                            }) {
-                                break Some(authored.clone());
-                            } else {
-                                if ((key_child.children.clone().len() as i64) >= 1) {
-                                    {
-                                        let __tco_0 = key_child.clone();
-                                        let __tco_1 = generics;
-                                        let __tco_2 = source_indices;
-                                        let __tco_3 = v1_rt::int_sub(hops, 1);
-                                        __tco_loop_fty = __tco_0;
-                                        __tco_loop_generics = __tco_1;
-                                        __tco_loop_source_indices = __tco_2;
-                                        __tco_loop_hops = __tco_3;
-                                        continue;
-                                    }
+                                    __found
+                                }) {
+                                    break Some(authored.clone());
                                 } else {
-                                    break std::option::Option::None;
+                                    if ((key_child.children.clone().len() as i64) >= 1) {
+                                        {
+                                            let __tco_0 = key_child.clone();
+                                            let __tco_1 = generics;
+                                            let __tco_2 = source_indices;
+                                            let __tco_3 = v1_rt::int_sub(hops, 1);
+                                            __tco_loop_fty = __tco_0;
+                                            __tco_loop_generics = __tco_1;
+                                            __tco_loop_source_indices = __tco_2;
+                                            __tco_loop_hops = __tco_3;
+                                            continue;
+                                        }
+                                    } else {
+                                        break std::option::Option::None;
+                                    }
                                 }
                             }
                         }
@@ -6061,6 +6066,35 @@ pub fn map_key_retention_keyed_chain_binder(
             }
         }
     }
+}
+
+pub fn map_key_retention_entry_record_node(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    ((n.connective.clone() == Connective::NoConnective)
+        && ((crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(
+            source_indices,
+            n.clone(),
+        )) == "MapIntroductionEntry".to_string())
+            || match crate::v1_compiler_infer_types::declaration_carried_through_resolution(
+                n.clone(),
+                8,
+            ) {
+                std::option::Option::None => false,
+                Some(r) => {
+                    ((r.module_path.clone() == "std.algebra".to_string())
+                        && (r.decl_name.clone() == "MapIntroductionEntry".to_string()))
+                }
+            }))
+}
+
+pub fn map_key_retention_key_position_carrier(
+    fty: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    (crate::v1_compiler_infer_types::node_is_keyed_collection(fty.clone(), source_indices.clone())
+        || map_key_retention_entry_record_node(fty.clone(), source_indices.clone()))
 }
 
 pub fn map_key_retention_formal_key_binder(
