@@ -12185,12 +12185,12 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
       let has_effects = item_is_effectful_callee(info: info)
       if has_effects {
         let established = caller_resource_requirements(scope: scope)
-        let resource_args = info.resource_requirements |> map(rr =>
-          match established_resource_binding(scope: scope, required: rr, established: established) {
-            Present { value: binding_name } => concat("&", emit_ident(name: binding_name, target: Rust))
-            Absent => "v1_rt::pure_dag_seam_unreachable()"
-          }
-        )
+        let resource_args =
+          info.resource_requirements |> map(rr =>
+            match established_resource_binding(scope: scope, required: rr, established: established) {
+              Present { value: binding_name } => concat("&", emit_ident(name: binding_name, target: Rust))
+              Absent => ""
+            }) |> filter(s => s != "")
         let service_args = info.service_names |> map(sn => service_var_name(service_name: sn))
         concat(resource_args, service_args)
       } else { [] }
