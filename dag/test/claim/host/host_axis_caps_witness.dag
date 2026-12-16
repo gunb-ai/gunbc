@@ -206,7 +206,10 @@ test fn the_slice_sequence_removes_its_residue_reloads_then_sets() -> Bool {
     && all([0, 1, 2, 3], i => match get(xs: uncapped, index: i) { Present { value: a } => any(a, w => w == "-f")  Absent => false })
     && match get(xs: uncapped, index: 4) { Present { value: a } => a == ["systemctl", "daemon-reload"]  Absent => false }
     && all([5, 6], i => match get(xs: uncapped, index: i) { Present { value: a } => any(a, w => w == "set-property")  Absent => false })
-    && count(sessions) == 10
+    && count(sessions) == 13
     && any(sessions, a => last_word(argv: a) == "/run/systemd/system.control/gunbc-approval-broker.slice.d/50-CPUQuota.conf")
+    && any(sessions, a => last_word(argv: a) == "/run/systemd/system.control/gunbc-approval-broker.slice.d/50-MemorySwapMax.conf")
+    && any(sessions, a => a == ["systemctl", "set-property", "gunbc-approval-broker.slice", "MemorySwapMax=0"])
+    && !any(uncapped, a => any(a, w => starts_with(s: w, prefix: "MemorySwapMax")))
     && !any(concat(uncapped, sessions), a => any(a, w => w == "revert"))
 }

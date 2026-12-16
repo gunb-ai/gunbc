@@ -27,15 +27,16 @@ import extdeps.systemd {
   systemd_memory_swap_max_property,
   systemd_tasks_max_property,
   systemd_cpu_quota_property,
+  systemd_unit_property_wire,
 }
-import extdeps.systemd.unit_file { systemd_directive_value_wire, DirectiveCpuTime }
+import extdeps.systemd.unit_file { systemd_directive_value_wire, DirectiveCpuTime, SystemdSliceDirective, slice_memory_swap_max }
 import extdeps.systemd.systemctl {
   systemctl_daemon_reload_argv,
   systemctl_set_property_argv,
 }
 import extdeps.tools.gnu_coreutils { rm_force_command }
 import extdeps.exec.command { argv_words }
-import std.measure { ByteSize, byte_size_count }
+import std.measure { ByteSize, byte_size, byte_size_count }
 import v2.extdeps.languages.bash_build {
   bash_build_with_redir_to_file,
   bash_build_word_lit,
@@ -262,9 +263,11 @@ fn slice_control_set_property_argv(unit: NonEmptyStr, property: NonEmptyStr, byt
 fn slice_control_properties(u: SliceControlUnit) -> List<NonEmptyStr> {
   match u {
     UncappedSliceControl { caps: _ } => [systemd_memory_max_property as NonEmptyStr, systemd_memory_high_property as NonEmptyStr]
-    SessionsSliceControl { caps: _, cpu_quota: _ } => [systemd_memory_max_property as NonEmptyStr, systemd_memory_high_property as NonEmptyStr, systemd_cpu_quota_property as NonEmptyStr]
+    SessionsSliceControl { caps: _, cpu_quota: _ } => [systemd_memory_max_property as NonEmptyStr, systemd_memory_high_property as NonEmptyStr, systemd_memory_swap_max_property as NonEmptyStr, systemd_cpu_quota_property as NonEmptyStr]
   }
 }
+
+data sessions_slice_swap_ceiling: SystemdSliceDirective = slice_memory_swap_max(bytes: byte_size(count: 0))
 
 fn slice_control_unit_name(u: SliceControlUnit) -> NonEmptyStr {
   match u {
@@ -282,6 +285,11 @@ fn slice_control_set_property_argvs(u: SliceControlUnit) -> List<List<String>> {
     SessionsSliceControl { caps: c, cpu_quota: t } => [
       slice_control_set_property_argv(unit: c.unit, property: systemd_memory_max_property as NonEmptyStr, bytes: c.memory_max),
       slice_control_set_property_argv(unit: c.unit, property: systemd_memory_high_property as NonEmptyStr, bytes: c.memory_high),
+      systemctl_set_property_argv(
+        unit: c.unit,
+        property: systemd_unit_property_wire(property: sessions_slice_swap_ceiling.property),
+        value: systemd_directive_value_wire(value: sessions_slice_swap_ceiling.value) as NonEmptyStr,
+      ),
       systemctl_set_property_argv(
         unit: c.unit,
         property: systemd_cpu_quota_property as NonEmptyStr,

@@ -207,13 +207,17 @@ test fn an_account_with_no_granted_key_is_refused() -> Bool {
   }
 }
 
-data show_at_derived: String = "MemoryMax=244813135872\nMemoryHigh=213674622976\nCPUQuotaPerSecUSec=1min 12s\n"
+data show_at_derived: String = "MemoryMax=244813135872\nMemoryHigh=213674622976\nMemorySwapMax=0\nCPUQuotaPerSecUSec=1min 12s\n"
 
-data show_unset: String = "MemoryMax=infinity\nMemoryHigh=infinity\nCPUQuotaPerSecUSec=infinity\n"
+data show_unset: String = "MemoryMax=infinity\nMemoryHigh=infinity\nMemorySwapMax=infinity\nCPUQuotaPerSecUSec=infinity\n"
 
-data show_wrong_cpu: String = "MemoryMax=244813135872\nMemoryHigh=213674622976\nCPUQuotaPerSecUSec=1min\n"
+data show_wrong_cpu: String = "MemoryMax=244813135872\nMemoryHigh=213674622976\nMemorySwapMax=0\nCPUQuotaPerSecUSec=1min\n"
 
-data show_missing_high: String = "MemoryMax=244813135872\nCPUQuotaPerSecUSec=1min 12s\n"
+data show_missing_high: String = "MemoryMax=244813135872\nMemorySwapMax=0\nCPUQuotaPerSecUSec=1min 12s\n"
+
+data show_may_swap: String = "MemoryMax=244813135872\nMemoryHigh=213674622976\nMemorySwapMax=infinity\nCPUQuotaPerSecUSec=1min 12s\n"
+
+data show_no_swap_line: String = "MemoryMax=244813135872\nMemoryHigh=213674622976\nCPUQuotaPerSecUSec=1min 12s\n"
 
 fn read_at_derived(r: SessionsSliceReadback) -> Bool {
   match r {
@@ -251,4 +255,9 @@ test fn the_readback_refuses_an_unset_or_mismatched_slice() -> Bool {
 test fn the_readback_refuses_an_absent_slice() -> Bool {
   absent_on(r: sessions_slice_readback_of(s: fixture_desired(), show: ""), property: "MemoryMax")
     && absent_on(r: sessions_slice_readback_of(s: fixture_desired(), show: show_missing_high), property: "MemoryHigh")
+}
+
+test fn the_readback_refuses_a_slice_that_may_swap_past_its_ceiling() -> Bool {
+  mismatch_on(r: sessions_slice_readback_of(s: fixture_desired(), show: show_may_swap), property: "MemorySwapMax")
+    && absent_on(r: sessions_slice_readback_of(s: fixture_desired(), show: show_no_swap_line), property: "MemorySwapMax")
 }
