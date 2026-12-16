@@ -37,6 +37,7 @@ import gunbc.host.host_axis_caps { sessions_slice_swap_ceiling }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.host.host_converge {
   SliceControlCaps, SliceControlUnit, SessionsSliceControl, UncappedSliceControl,
+  SessionsSliceSwapCeiling, SwapCeilingZero, SwapLeftAtHostDefault,
   SliceControlPlan, SliceControlPlanNotOwed, SliceControlPlanDerived, SliceControlPlanRefused,
   slice_control_plan_for,
 }
@@ -84,6 +85,7 @@ type ZeroCiSessionsHostRefusal
 type ZeroCiSessionsSliceDesired {
   caps: SliceControlCaps
   cpu_quota: HardwareThreadCount
+  swap: SessionsSliceSwapCeiling
 }
 
 type CtrlSessionAccountDesired {
@@ -137,7 +139,7 @@ fn zero_ci_sessions_slice_of(host: HostIdentity, plan: SliceControlPlan) -> Zero
     SliceControlPlanRefused { cause: c } => ZeroCiSessionsSliceRefused { refusal: SessionsSliceUnderivable { host: host, cause: c } }
     SliceControlPlanDerived { units: us } => {
       let sessions = flat_map(non_empty_to_list(xs: us), u => match u {
-        SessionsSliceControl { caps: c, cpu_quota: t } => [ZeroCiSessionsSliceDesired { caps: c, cpu_quota: t }]
+        SessionsSliceControl { caps: c, cpu_quota: t, swap: w } => [ZeroCiSessionsSliceDesired { caps: c, cpu_quota: t, swap: w }]
         UncappedSliceControl { caps: _ } => [] as List<ZeroCiSessionsSliceDesired>
       })
       if count(sessions) == 0 {
@@ -243,7 +245,7 @@ fn zero_ci_sessions_host_plan(host: HostIdentity) -> ZeroCiSessionsHostPlanning 
 }
 
 fn zero_ci_sessions_slice_unit(s: ZeroCiSessionsSliceDesired) -> SliceControlUnit {
-  SessionsSliceControl { caps: s.caps, cpu_quota: s.cpu_quota }
+  SessionsSliceControl { caps: s.caps, cpu_quota: s.cpu_quota, swap: s.swap }
 }
 
 fn zero_ci_sessions_cpu_quota_wire(s: ZeroCiSessionsSliceDesired) -> String {
@@ -255,7 +257,7 @@ fn zero_ci_sessions_plan_line(s: ZeroCiSessionsSliceDesired) -> String {
     "plan ", s.caps.unit as String,
     " MemoryMax=", to_string(byte_size_count(b: s.caps.memory_max)),
     " MemoryHigh=", to_string(byte_size_count(b: s.caps.memory_high)),
-    " MemorySwapMax=", systemd_directive_value_wire(value: sessions_slice_swap_ceiling.value),
+    " MemorySwapMax=", zero_ci_sessions_swap_plan_word(swap: s.swap),
     " CPUQuota=", zero_ci_sessions_cpu_quota_wire(s: s),
   ], "")
 }
@@ -285,6 +287,20 @@ fn sessions_slice_memory_readback(show: String, property: SystemdUnitProperty, e
             SessionsSlicePropertyMismatch { property: key, expected: want, observed: to_string(byte_size_count(b: b)) }
           }
       }
+  }
+}
+
+fn zero_ci_sessions_swap_plan_word(swap: SessionsSliceSwapCeiling) -> String {
+  match swap {
+    SwapCeilingZero => systemd_directive_value_wire(value: sessions_slice_swap_ceiling.value)
+    SwapLeftAtHostDefault { exception: e } => join(["(left at the host default under ", e.ruling.decl_name as String, ")"], "")
+  }
+}
+
+fn sessions_slice_swap_readback_for(show: String, swap: SessionsSliceSwapCeiling) -> SessionsSliceReadback {
+  match swap {
+    SwapCeilingZero => sessions_slice_swap_readback(show: show)
+    SwapLeftAtHostDefault { exception: _ } => SessionsSliceReadAtDerived
   }
 }
 
@@ -339,7 +355,7 @@ fn sessions_slice_readback_of(s: ZeroCiSessionsSliceDesired, show: String) -> Se
   sessions_slice_readback_first_failure(readings: [
     sessions_slice_memory_readback(show: show, property: MemoryMax, expected: s.caps.memory_max),
     sessions_slice_memory_readback(show: show, property: MemoryHigh, expected: s.caps.memory_high),
-    sessions_slice_swap_readback(show: show),
+    sessions_slice_swap_readback_for(show: show, swap: s.swap),
     sessions_slice_cpu_readback(show: show, threads: s.cpu_quota),
   ])
 }

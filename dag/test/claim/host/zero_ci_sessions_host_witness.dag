@@ -5,11 +5,14 @@ import std.algebra { non_empty_append, non_empty_singleton }
 import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv14, operator_host_srv15 }
 import gunbc.host.host_converge {
   SliceControlCaps, SessionsSliceControl, UncappedSliceControl,
   SliceControlPlan, SliceControlPlanNotOwed, SliceControlPlanDerived, SliceControlPlanRefused,
+  SwapCeilingZero, SliceControlDerived, SessionsSliceCpuQuotaDerived,
+  slice_control_plan_for, slice_control_plan_of, sessions_slice_swap_ceiling_for,
 }
+import gunbc.host.host_axis_caps { slice_control_converge_argvs_for_unit }
 import gunbc.runner.runner_host_deploy { runner_host_deploy_for }
 import gunbc.fleet.fleet_posix_accounts {
   FleetPosixNumericIdClaim, fleet_posix_ctrl_session_user, fleet_posix_ctrl_session_home, fleet_posix_ctrl_session_supplementary_groups,
@@ -26,6 +29,8 @@ import gunbc.host.zero_ci_sessions_host_converge {
   SessionsSliceReadback, SessionsSliceReadAtDerived, SessionsSlicePropertyAbsent, SessionsSlicePropertyMismatch,
   zero_ci_sessions_host_plan, zero_ci_sessions_host_plan_of, ctrl_session_account_of, ctrl_session_account_admission,
   sessions_slice_readback_of, zero_ci_sessions_cpu_quota_wire,
+  ZeroCiSessionsSliceSelection, ZeroCiSessionsSliceSelected, ZeroCiSessionsSliceRefused,
+  zero_ci_sessions_slice_of, zero_ci_sessions_slice_unit,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -45,11 +50,11 @@ fn fixture_broker_caps() -> SliceControlCaps {
 }
 
 fn fixture_sessions_plan() -> SliceControlPlan {
-  SliceControlPlanDerived { units: non_empty_singleton(item: SessionsSliceControl { caps: fixture_sessions_caps(), cpu_quota: hardware_thread_count(count: 72) }) }
+  SliceControlPlanDerived { units: non_empty_singleton(item: SessionsSliceControl { caps: fixture_sessions_caps(), cpu_quota: hardware_thread_count(count: 72), swap: SwapCeilingZero }) }
 }
 
 fn fixture_desired() -> ZeroCiSessionsSliceDesired {
-  ZeroCiSessionsSliceDesired { caps: fixture_sessions_caps(), cpu_quota: hardware_thread_count(count: 72) }
+  ZeroCiSessionsSliceDesired { caps: fixture_sessions_caps(), cpu_quota: hardware_thread_count(count: 72), swap: SwapCeilingZero }
 }
 
 fn planned(p: ZeroCiSessionsHostPlanning) -> Bool {
@@ -260,4 +265,67 @@ test fn the_readback_refuses_an_absent_slice() -> Bool {
 test fn the_readback_refuses_a_slice_that_may_swap_past_its_ceiling() -> Bool {
   mismatch_on(r: sessions_slice_readback_of(s: fixture_desired(), show: show_may_swap), property: "MemorySwapMax")
     && absent_on(r: sessions_slice_readback_of(s: fixture_desired(), show: show_no_swap_line), property: "MemorySwapMax")
+}
+
+fn sessions_selected(host: HostIdentity, plan: SliceControlPlan) -> ZeroCiSessionsSliceDesired? {
+  match zero_ci_sessions_slice_of(host: host, plan: plan) {
+    ZeroCiSessionsSliceSelected { sessions: d } => Present { value: d }
+    ZeroCiSessionsSliceRefused { refusal: _ } => none
+  }
+}
+
+fn show_unbounded_swap_at(d: ZeroCiSessionsSliceDesired) -> String {
+  join([
+    "MemoryMax=", to_string(byte_size_count(b: d.caps.memory_max)), "\n",
+    "MemoryHigh=", to_string(byte_size_count(b: d.caps.memory_high)), "\n",
+    "MemorySwapMax=infinity\n",
+    "CPUQuotaPerSecUSec=", to_string(hardware_thread_count_value(t: d.cpu_quota)), "s\n",
+  ], "")
+}
+
+fn sets_a_zero_swap_ceiling(d: ZeroCiSessionsSliceDesired) -> Bool {
+  any(slice_control_converge_argvs_for_unit(u: zero_ci_sessions_slice_unit(s: d)), a => any(a, w => w == "MemorySwapMax=0"))
+}
+
+fn touches_swap(d: ZeroCiSessionsSliceDesired) -> Bool {
+  any(slice_control_converge_argvs_for_unit(u: zero_ci_sessions_slice_unit(s: d)), a => any(a, w => string_contains(s: w, pattern: "MemorySwapMax")))
+}
+
+fn zero_ci_host_holds_a_zero_swap_ceiling(host: HostIdentity, plan: SliceControlPlan) -> Bool {
+  match sessions_selected(host: host, plan: plan) {
+    Absent => false
+    Present { value: d } =>
+      sets_a_zero_swap_ceiling(d: d)
+        && read_at_derived(r: sessions_slice_readback_of(s: d, show: show_at_derived_swap_zero(d: d)))
+        && mismatch_on(r: sessions_slice_readback_of(s: d, show: show_unbounded_swap_at(d: d)), property: "MemorySwapMax")
+  }
+}
+
+fn show_at_derived_swap_zero(d: ZeroCiSessionsSliceDesired) -> String {
+  join([
+    "MemoryMax=", to_string(byte_size_count(b: d.caps.memory_max)), "\n",
+    "MemoryHigh=", to_string(byte_size_count(b: d.caps.memory_high)), "\n",
+    "MemorySwapMax=0\n",
+    "CPUQuotaPerSecUSec=", to_string(hardware_thread_count_value(t: d.cpu_quota)), "s\n",
+  ], "")
+}
+
+fn srv15_plan_through_its_swap_ceiling() -> SliceControlPlan {
+  slice_control_plan_of(
+    control: SliceControlDerived { caps: non_empty_singleton(item: fixture_sessions_caps()) },
+    cpu: SessionsSliceCpuQuotaDerived { threads: hardware_thread_count(count: 72) },
+    swap: sessions_slice_swap_ceiling_for(host: operator_host_srv15),
+  )
+}
+
+test fn srv1_keeps_its_swap_by_ruling_and_the_zero_ci_hosts_carry_a_zero_swap_ceiling() -> Bool {
+  let srv1_keeps = match sessions_selected(host: operator_host_srv1, plan: slice_control_plan_for(host: operator_host_srv1)) {
+    Absent => false
+    Present { value: d } =>
+      !touches_swap(d: d)
+        && read_at_derived(r: sessions_slice_readback_of(s: d, show: show_unbounded_swap_at(d: d)))
+  }
+  srv1_keeps
+    && zero_ci_host_holds_a_zero_swap_ceiling(host: operator_host_srv14, plan: slice_control_plan_for(host: operator_host_srv14))
+    && zero_ci_host_holds_a_zero_swap_ceiling(host: operator_host_srv15, plan: srv15_plan_through_its_swap_ceiling())
 }
