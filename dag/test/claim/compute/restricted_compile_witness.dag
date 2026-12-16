@@ -28,7 +28,7 @@ import gunbc.compute.work_request {
   work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain, WorkSubject, GitTreeProvenance, CompileEntry, WorkSucceeded,
 }
 import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums, restricted_compile_cpu_ceiling_of,
@@ -137,17 +137,17 @@ fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> Str
 }
 
 test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool {
-  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String]
+  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_srv1 as String]
     && !(remote_build_restricted_compile_hosts() |> any(h => !remote_build_host_is_restricted_compile_intended(host: h)))
-    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String]
+    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_srv1 as String]
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv4)
     && remote_build_host_is_restricted_compile(host: operator_host_srv4)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_e2d4b7)
     && !remote_build_host_is_restricted_compile(host: operator_host_e2d4b7)
-    && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv1)
-    && !remote_build_host_is_restricted_compile(host: operator_host_srv1)
+    && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv2)
+    && !remote_build_host_is_restricted_compile(host: operator_host_srv2)
     && match restricted_compile_standing_for_host(host: operator_host_srv4) { RestrictedCompileApproved { bundle: _, limits: _ } => true  RestrictedCompileUnapproved { reason: _ } => false }
 }
 
@@ -176,8 +176,8 @@ test fn setup_admits_an_intended_host_before_its_row() -> Bool {
     && restricted_compile_host_admitted(host: "srv4")
     && restricted_compile_host_admitted(host: "srv3")
     && restricted_compile_host_admitted(host: operator_host_e2d4b7 as String)
-    && !restricted_compile_host_admitted(host: "srv1")
-    && (match restricted_compile_setup_plan(host: operator_host_srv1, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
+    && !restricted_compile_host_admitted(host: operator_host_srv2 as String)
+    && (match restricted_compile_setup_plan(host: operator_host_srv2, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     })
@@ -1034,7 +1034,7 @@ test fn the_setup_creates_what_the_route_needs() -> Bool {
     && any(lines, l => starts_with(s: l, prefix: "file /etc/systemd/user/"))
     && count(w_setup_plan(shell_declared: true, keys: Absent)) == 0
     && count(w_setup_plan(shell_declared: false, keys: Present { value: "k" })) == 0
-    && match restricted_compile_setup_plan(host: operator_host_srv1, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
+    && match restricted_compile_setup_plan(host: operator_host_srv2, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     }
