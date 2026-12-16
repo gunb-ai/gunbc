@@ -11,8 +11,8 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.occurrence_identity { CallableOccurrence, ConstructorOccurrence, FieldOccurrence, LexicalValueOccurrence, MethodOccurrence, NamespaceSegmentOccurrence, OccurrenceCategory, TypeOccurrence, NodeOccurrenceIdentity, OccurrenceId, OccurrenceMinted, OccurrenceProjected, OccurrenceSynthetic, OccurrencePending }
 import std.occurrence_binding_resolve { OccurrenceCategoryBindingAdmissible, OccurrenceCategoryBindingInadmissible, occurrence_category_binding_verdict }
 import v2.std.compilers.lexing { ModeledLexRules, VoidLexRules, lex_rule_set_token_class_map }
-import v2.extdeps.languages.dag { dag_language_model_minted_atom_map, dag_kernel_string_type_spelling, dag_string_literal_value_optional, dag_kernel_type_binding_optional, dag_kernel_type_declaration_binding_optional, dag_kernel_type_foreign_declaration, dag_node_is_float_literal_atom, dag_node_is_int_literal_atom, dag_symbol_literal_name_optional, dag_string_literal_value_symbol_optional, dag_node_is_module_root_conj, dag_resolve_preserve_module_metadata_subtree, dag_surface_module_header_metadata_edge, dag_surface_operator_canonicalization_lookup, namespace_graft_spine_body_optional, qualified_name_from_module_node }
-import std.kernel_spelling { ForeignDeclarationBinds, ForeignDeclarationRefuses }
+import v2.extdeps.languages.dag { dag_language_model_minted_atom_map, dag_kernel_string_type_spelling, dag_string_literal_value_optional, dag_kernel_type_binding_optional, dag_kernel_type_declaration_binding_optional, dag_kernel_kernel_row_declares, dag_kernel_root_spelling_matches_row, dag_kernel_name_declaration_exemption_holds_path, dag_node_is_float_literal_atom, dag_node_is_int_literal_atom, dag_symbol_literal_name_optional, dag_string_literal_value_symbol_optional, dag_node_is_module_root_conj, dag_resolve_preserve_module_metadata_subtree, dag_surface_module_header_metadata_edge, dag_surface_operator_canonicalization_lookup, namespace_graft_spine_body_optional, qualified_name_from_module_node }
+import std.kernel_spelling { ForeignDeclarationBinds, ForeignDeclarationRefuses, kernel_spelling_admission_optional }
 import v2.compiler.parse { parse_tree_projection_edge }
 import v2.std.anonymous_binder { is_anonymous_param_label }
 import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, fold_list, length, list_find_first, skip, PointwisePower, empty_map, list_at_optional, map_insert, map_lookup, concat_roster_signature, length_roster_signature, list_map, list_head }
@@ -349,9 +349,9 @@ fn occurrence_resolution_equal(a: OccurrenceResolution, b: OccurrenceResolution)
           (la.binder_site == lb.binder_site) && lexical_binder_standing_equal(a: la.standing, b: lb.standing)
         _ => false
       }
-    BoundToParameter { path: pa } =>
+    BoundToParameter { path: _, identity: ia } =>
       match b {
-        BoundToParameter { path: pb } => pa == pb
+        BoundToParameter { path: _, identity: ib } => resolved_reference_identity_equal(a: ia, b: ib)
         _ => false
       }
     BoundToTypeParameter { canonical: ca } =>
@@ -471,7 +471,7 @@ type LexicalBinding {
 
 type OccurrenceResolution
   = BoundByLexicalBinder { binding: LexicalBinding }
-  | BoundToParameter { path: QualifiedName }
+  | BoundToParameter { path: QualifiedName, identity: ResolvedReferenceIdentity }
   | BoundToTypeParameter { canonical: Symbol }
   | BoundToDeclaration { identity: ResolvedReferenceIdentity }
   | BoundAdmittedKernelName { identity: ResolvedReferenceIdentity }
@@ -1271,6 +1271,25 @@ fn resolved_reference_identity(ctx: ResolveContext, path: QualifiedName) -> Reso
   }
 }
 
+fn resolved_reference_identity_equal(a: ResolvedReferenceIdentity, b: ResolvedReferenceIdentity) -> Bool {
+  match a {
+    ResolvedToKernelSymbol { symbol: sa } =>
+      match b {
+        ResolvedToKernelSymbol { symbol: sb } => sa == sb
+        _ => false
+      }
+    ResolvedToDeclaration { path: pa } =>
+      match b {
+        ResolvedToDeclaration { path: pb } => pa == pb
+        _ => false
+      }
+  }
+}
+
+fn bound_to_parameter(ctx: ResolveContext, path: QualifiedName) -> OccurrenceResolution {
+  BoundToParameter { path: path, identity: resolved_reference_identity(ctx: ctx, path: path) }
+}
+
 fn resolved_reference_node(identity: ResolvedReferenceIdentity, occurrence_id: NodeOccurrenceIdentity) -> Node {
   match identity {
     ResolvedToKernelSymbol { symbol: symbol } => canonical_atom(identity: symbol, occurrence_id: occurrence_id)
@@ -1281,7 +1300,8 @@ fn resolved_reference_node(identity: ResolvedReferenceIdentity, occurrence_id: N
 fn resolved_declaration_path(binding: OccurrenceResolution) -> Optional<QualifiedName> {
   match binding {
     BoundByLexicalBinder { binding: _ } => optional_absent()
-    BoundToParameter { path: _ } => optional_absent()
+    BoundToParameter { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    BoundToParameter { identity: _ } => optional_absent()
     BoundToTypeParameter { canonical: _ } => optional_absent()
     BoundToDeclaration { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
     BoundToDeclaration { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
@@ -1637,16 +1657,28 @@ type KernelTypeReading
   | NotAKernelTypeReading
 
 fn resolve_kernel_type_reading(identity: Symbol, path: QualifiedName, declared_here: Bool) -> KernelTypeReading {
-  match dag_kernel_type_binding_optional(sym: identity) {
+  match kernel_spelling_admission_optional(name: symbol_lexeme(sym: identity)) {
     Absent => NotAKernelTypeReading
-    Present { value: spelled } =>
+    Present { value: row } =>
       match dag_kernel_type_declaration_binding_optional(path: path) {
         Present { value: canonical } => KernelTypeBinding { canonical: canonical }
         Absent =>
           if declared_here {
             NotAKernelTypeReading
+          } else if dag_kernel_kernel_row_declares(row: row, path: path) {
+            match dag_kernel_type_binding_optional(sym: identity) {
+              Present { value: canonical } => KernelTypeBinding { canonical: canonical }
+              Absent => KernelTypeBinding { canonical: identity }
+            }
+          } else if dag_kernel_root_spelling_matches_row(row: row, path: path) {
+            match dag_kernel_type_binding_optional(sym: identity) {
+              Present { value: canonical } => KernelTypeBinding { canonical: canonical }
+              Absent => KernelTypeBinding { canonical: identity }
+            }
+          } else if dag_kernel_name_declaration_exemption_holds_path(path: path) {
+            NotAKernelTypeReading
           } else {
-            match dag_kernel_type_foreign_declaration(canonical: spelled) {
+            match row.foreign_declaration {
               ForeignDeclarationRefuses => KernelSpellingForeignDeclaration
               ForeignDeclarationBinds => NotAKernelTypeReading
             }
@@ -1739,7 +1771,14 @@ fn resolve_kernel_candidate_list_denotes(ctx: ResolveContext, cs: FreeMonoid<Lex
 }
 
 fn resolve_kernel_type_atom_optional(identity: Symbol) -> Optional<Symbol> {
-  dag_kernel_type_binding_optional(sym: identity)
+  match kernel_spelling_admission_optional(name: symbol_lexeme(sym: identity)) {
+    Absent => optional_absent()
+    Present { value: _row } =>
+      match dag_kernel_type_binding_optional(sym: identity) {
+        Present { value: canonical } => optional_present(value: canonical)
+        Absent => optional_present(value: identity)
+      }
+  }
 }
 
 fn resolve_atom_unbound(ctx: ResolveContext, n: Node, identity: Symbol, pending: Diagnostics) -> Outcome<ResolvedAtom> {
@@ -1834,7 +1873,7 @@ fn resolve_frame_bound_reference(
             value: resolved_atom_recorded(
               node: parameter_reference_node(qn: path, occurrence_id: n.occurrence_id),
               at: n,
-              binding: BoundToParameter { path: path }
+              binding: bound_to_parameter(ctx: ctx, path: path)
             ),
             diagnostics: pending
           }
@@ -1974,7 +2013,7 @@ fn resolve_atom_not_string_literal(ctx: ResolveContext, n: Node, identity: Symbo
                     value: resolved_atom_recorded(
                       node: parameter_reference_node(qn: path, occurrence_id: n.occurrence_id),
                       at: n,
-                      binding: BoundToParameter { path: path }
+                      binding: bound_to_parameter(ctx: ctx, path: path)
                     ),
                     diagnostics: pending
                   }
@@ -2689,6 +2728,34 @@ fn resolve_expected_rename_chain(ctx: ResolveContext, path: QualifiedName, visit
   }
 }
 
+fn resolve_kernel_root_head_path_optional(id: Symbol) -> Optional<QualifiedName> {
+  match kernel_spelling_admission_optional(name: symbol_lexeme(sym: id)) {
+    Absent => optional_absent()
+    Present { value: row } =>
+      if dag_kernel_root_spelling_matches_row(row: row, path: qualified_name_from_dotted_string(dotted: symbol_lexeme(sym: id))) {
+        optional_present(value: qualified_name_from_dotted_string(dotted: symbol_lexeme(sym: id)))
+      } else {
+        optional_absent()
+      }
+  }
+}
+
+fn resolve_head_path_lexical_or_kernel_optional(
+  ctx: ResolveContext,
+  x: ResolveExpectation,
+  id: Symbol
+) -> Optional<QualifiedName> {
+  match symbol_index_lexical_lookup_for(
+    index: ctx.namespace.symbol_index,
+    position: x.position,
+    name: id,
+    required: TypeOccurrence
+  ) {
+    LexicalHit { node: _, path: path } => optional_present(value: path)
+    _ => resolve_kernel_root_head_path_optional(id: id)
+  }
+}
+
 fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectation) -> Optional<QualifiedName> {
   match resolve_expected_head_node_optional(t: x.expected) {
     Absent => optional_absent()
@@ -2701,19 +2768,16 @@ fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectat
               n: head,
               identity: id
             ) {
-              Accepted { value: resolved, diagnostics: _ } => declaration_reference_path_optional(node: resolved)
-              Rejected { diagnostics: _ } => optional_absent()
+              Accepted { value: resolved, diagnostics: _ } =>
+                match declaration_reference_path_optional(node: resolved) {
+                  Present { value: path } => optional_present(value: path)
+                  Absent => resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id)
+                }
+              Rejected { diagnostics: _ } =>
+                resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id)
             }
           } else {
-            match symbol_index_lexical_lookup_for(
-              index: ctx.namespace.symbol_index,
-              position: x.position,
-              name: id,
-              required: TypeOccurrence
-            ) {
-              LexicalHit { node: _, path: path } => optional_present(value: path)
-              _ => optional_absent()
-            }
+            resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id)
           }
         _ => optional_absent()
       }
@@ -3281,7 +3345,7 @@ fn resolve_binder_site_read(site: NodeOccurrenceIdentity, bindings: List<Occurre
     match entry.record.binding {
       BoundByLexicalBinder { binding: b } =>
         (b.binder_site == site) && (resolve_binding_entry_key_optional(identity: site) != Present { value: entry.reference })
-      BoundToParameter { path: _ } => false
+      BoundToParameter { path: _, identity: _ } => false
       BoundToTypeParameter { canonical: _ } => false
       BoundToDeclaration { identity: _ } => false
       BoundAdmittedKernelName { identity: _identity } => false
