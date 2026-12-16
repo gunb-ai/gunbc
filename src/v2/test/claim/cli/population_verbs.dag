@@ -55,6 +55,7 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
+
 data fixture_classes: List<RefusalClass> = [
   RefusalClass { drop: "fixture_drop_a", cause: "parse_g0_tokens_remain", keys: ["dag:a/one.dag", "dag:a/two.dag"] },
   RefusalClass { drop: "fixture_drop_b", cause: "parse_declaration_marker_not_test", keys: ["v2:b/three.dag"] }
@@ -95,7 +96,7 @@ fn begun(classes: List<RefusalClass>) -> PopulationParse {
 fn judge(tally: PopulationParse, judgment: Judgment) -> PopulationParse {
   match judgment {
     JudgedRefused { key: key, cause: cause } => population_parse_refused(tally: tally, key: key, cause: cause, at: Absent)
-    JudgedParses { key: key, source_digest: digest } => population_parse_accepted(tally: tally, key: key, source_digest: digest)
+    JudgedParses { key: key, source_digest: digest } => population_parse_accepted(tally: tally, key: key, source_digest: Present { value: digest })
   }
 }
 
@@ -129,6 +130,7 @@ fn first_refusal(tally: PopulationParse) -> String {
   }
 }
 
+
 test fn a_walk_meeting_every_declared_refusal_and_parsing_something_holds() -> Bool {
   let report = verdict(classes: fixture_classes, judgments: every_declared_met)
   report.held
@@ -154,6 +156,7 @@ test fn a_declaration_begins_with_nothing_judged() -> Bool {
   (tally.parsed == 0) && (tally.declared == 0) && (length(xs: tally.refusals) == 0)
 }
 
+
 test fn a_covered_refusal_is_tallied_declared_and_reports_nothing() -> Bool {
   let tally = population_parse_refused(tally: begun(classes: fixture_classes), key: "dag:a/one.dag", cause: "parse_g0_tokens_remain", at: Absent)
   (tally.declared == 1) && (tally.parsed == 0) && (length(xs: tally.refusals) == 0)
@@ -177,14 +180,15 @@ test fn a_member_is_declared_under_its_own_class_cause_only() -> Bool {
 }
 
 test fn an_unlisted_module_that_parses_is_counted_parsed() -> Bool {
-  let tally = population_parse_accepted(tally: begun(classes: fixture_classes), key: "dag:a/four.dag", source_digest: fixture_source_digest)
+  let tally = population_parse_accepted(tally: begun(classes: fixture_classes), key: "dag:a/four.dag", source_digest: Present { value: fixture_source_digest })
   (tally.parsed == 1) && (tally.declared == 0) && (length(xs: tally.refusals) == 0)
 }
 
 test fn a_listed_module_that_parses_is_reported_and_not_counted() -> Bool {
-  let tally = population_parse_accepted(tally: begun(classes: fixture_classes), key: "dag:a/two.dag", source_digest: fixture_source_digest)
+  let tally = population_parse_accepted(tally: begun(classes: fixture_classes), key: "dag:a/two.dag", source_digest: Present { value: fixture_source_digest })
   (tally.parsed == 0) && (length(xs: tally.refusals) == 1) && first_refusal(tally: tally).starts_with(prefix: "dag:a/two.dag: parses, but gunbc.parse_population_refusals declares it refused for parse_g0_tokens_remain")
 }
+
 
 test fn a_walk_with_an_undeclared_refusal_does_not_hold() -> Bool {
   let report = verdict(
@@ -307,7 +311,7 @@ test fn parse_verdict_exact_identity_hit_is_reused_holds() -> Bool {
   reuse_standing_is(reuse: reuse, digest: fixture_source_digest, expected: Reused)
     && parse_verdict_reuse_counts_text(
       counts: population_parse_counted(tally: reuse_tally(reuse: reuse), standing: population_parse_standing(tally: reuse_tally(reuse: reuse), key: "dag:a/four.dag", source_digest: fixture_source_digest)).reuse.counts
-    ) == "parse-verdict reuse: source=publication-key reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
+    ) == "parse-verdict reuse: source=publication-key reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0 digests_computed=0"
 }
 
 test fn parse_verdict_identity_mismatch_refuses_reuse_holds() -> Bool {
@@ -396,21 +400,21 @@ fn locator_counts_text(reuse: ParseVerdictReuse) -> String {
 test fn parse_verdict_restore_reuses_the_publication_it_matched_holds() -> Bool {
   let reuse = locator_reuse(record: FilesystemReadSucceeded { content: "key-2\n" }, identity: FilesystemReadSucceeded { content: fixture_compiler })
   reuse_standing_is(reuse: reuse, digest: fixture_source_digest, expected: Reused)
-    && locator_counts_text(reuse: reuse) == "parse-verdict reuse: source=key-2 reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
+    && locator_counts_text(reuse: reuse) == "parse-verdict reuse: source=key-2 reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0 digests_computed=0"
 }
 
 test fn parse_verdict_restore_does_not_fall_through_a_mismatched_publication_holds() -> Bool {
   let reuse = locator_reuse(record: FilesystemReadSucceeded { content: "key-1\n" }, identity: FilesystemReadSucceeded { content: "other-compiler" })
   reuse_standing_is(reuse: reuse, digest: fixture_source_digest, expected: MissIdentityMismatch)
-    && locator_counts_text(reuse: reuse) == "parse-verdict reuse: source=key-1 reused=0 miss_identity_absent=0 miss_identity_mismatch=1 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
+    && locator_counts_text(reuse: reuse) == "parse-verdict reuse: source=key-1 reused=0 miss_identity_absent=0 miss_identity_mismatch=1 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0 digests_computed=0"
 }
 
 test fn parse_verdict_restore_with_no_published_unit_is_a_typed_miss_holds() -> Bool {
   let missing = locator_reuse(record: FilesystemReadRefused { error: "no record" }, identity: FilesystemReadRefused { error: "no entry" })
   let empty = locator_reuse(record: FilesystemReadSucceeded { content: "\n" }, identity: FilesystemReadRefused { error: "no entry" })
   reuse_standing_is(reuse: missing, digest: fixture_source_digest, expected: MissIdentityAbsent)
-    && locator_counts_text(reuse: missing) == "parse-verdict reuse: source=none reused=0 miss_identity_absent=1 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
-    && locator_counts_text(reuse: empty) == "parse-verdict reuse: source=none reused=0 miss_identity_absent=1 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0"
+    && locator_counts_text(reuse: missing) == "parse-verdict reuse: source=none reused=0 miss_identity_absent=1 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0 digests_computed=0"
+    && locator_counts_text(reuse: empty) == "parse-verdict reuse: source=none reused=0 miss_identity_absent=1 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=0 miss_declared_refused=0 digests_computed=0"
 }
 
 test fn parse_verdict_unseen_digest_is_a_typed_miss_holds() -> Bool {
@@ -453,11 +457,12 @@ test fn parse_verdict_counts_shape_matches_declared_rows_holds() -> Bool {
       miss_identity_mismatch: 3,
       miss_entry_absent: 4,
       miss_digest_unseen: 5,
-      miss_declared_refused: 6
+      miss_declared_refused: 6,
+      digests_computed: 7
     }
   )
   printed ==
-    "parse-verdict reuse: source=publication-key reused=1 miss_identity_absent=2 miss_identity_mismatch=3 miss_entry_absent=4 miss_digest_unseen=5 miss_declared_refused=6"
+    "parse-verdict reuse: source=publication-key reused=1 miss_identity_absent=2 miss_identity_mismatch=3 miss_entry_absent=4 miss_digest_unseen=5 miss_declared_refused=6 digests_computed=7"
     && string_contains(s: printed, pattern: parse_verdict_reuse_counts_prefix)
     && for_all(
       parse_verdict_reuse_counts_field_names(),
@@ -480,7 +485,7 @@ test fn an_unlocated_undeclared_refusal_reports_the_cause_alone() -> Bool {
 
 fn judge_counted(tally: PopulationParse, key: String, source_digest: String) -> PopulationParse {
   let standing = population_parse_standing(tally: tally, key: key, source_digest: source_digest)
-  population_parse_accepted(tally: population_parse_counted(tally: tally, standing: standing), key: key, source_digest: source_digest)
+  population_parse_accepted(tally: population_parse_counted(tally: tally, standing: standing), key: key, source_digest: Present { value: source_digest })
 }
 
 test fn the_plain_route_prints_its_counts_sentence_and_the_publication_route_the_lines() -> Bool {
