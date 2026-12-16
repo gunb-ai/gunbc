@@ -7917,20 +7917,14 @@ pub fn emit_rust_selected(
             test_file_paths.clone(),
         );
         let head_files = match output_form.clone() {
-            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => Rc::new(vec![
-                emit_lib_rs_from_paths(all_mod_paths.clone(), has_pipeline.clone(), partition_rows),
-                main_file.clone(),
-            ]),
+            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => {
+                Rc::new(vec![main_file.clone()])
+            }
             crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles => {
                 Rc::new(vec![main_file.clone()])
             }
         };
-        let manifest_files = match output_form.clone() {
-            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => {
-                Rc::new(vec![emit_emitted_population_manifest(emitted_paths)])
-            }
-            crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles => Rc::new(vec![]),
-        };
+        let manifest_files = Rc::new(vec![]);
         let emitted_files = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(

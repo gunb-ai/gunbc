@@ -3427,20 +3427,10 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
     test_file_paths
   )
   let head_files = match output_form {
-    StandaloneAssembly => [
-      emit_lib_rs_from_paths(
-        all_module_paths: all_mod_paths,
-        has_compiler_tests: has_pipeline,
-        partition_rows: partition_rows
-      ),
-      main_file
-    ]
+    StandaloneAssembly => [main_file]
     WorkspaceFinalFiles => [main_file]
   }
-  let manifest_files = match output_form {
-    StandaloneAssembly => [emit_emitted_population_manifest(paths: emitted_paths)]
-    WorkspaceFinalFiles => []
-  }
+  let manifest_files = [] as List<TextFile>
   let emitted_files = concat(head_files, all_mod_files, shared_codec_impls_file, compiler_tests_file, test_files)
   let files = concat(emitted_files, manifest_files)
   let module_files_with_tests = concat(all_mod_files, compiler_tests_file)
