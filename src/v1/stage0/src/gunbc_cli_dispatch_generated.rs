@@ -356,7 +356,7 @@ pub fn dispatch<H: CliDispatchHost>(
                 wait_bound,
             },
             false,
-        ) => crate::cli_run::run_bootstrap_dag_operation(
+        ) => crate::cli_run::run_bootstrap_dag_operation_from_running_binary(
             &["dag".to_string(), "src/v2".to_string()],
             &crate::cli_run::bootstrap_declaration_entry("gunbc.compute.remote_build_client"),
             "gunbc.compute.remote_build_client",
