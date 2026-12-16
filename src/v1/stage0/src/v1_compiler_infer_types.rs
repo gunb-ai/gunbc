@@ -2312,6 +2312,307 @@ pub fn has_type_variable(t: Rc<AlgebraTypeTemplate>) -> bool {
     })
 }
 
+pub fn merge_unsolved_type_variable_ids(n: Rc<Node>, depth: i64) -> Rc<Vec<String>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        if (depth.clone() >= 16) {
+            Rc::new(vec![])
+        } else {
+            {
+                let here = match n.inferred.clone().as_deref().cloned() {
+                    Some(crate::v1_std_core::InferredNode::TypeVariable { id: id, .. }) => {
+                        Rc::new(vec![id.clone()])
+                    }
+                    Some(crate::v1_std_core::InferredNode::Resolved { node: resolved, .. }) => {
+                        merge_unsolved_type_variable_ids(
+                            resolved.clone(),
+                            v1_rt::int_add(depth.clone(), 1),
+                        )
+                    }
+                    _ => Rc::new(vec![]),
+                };
+                v1_rt::concat(
+                    here.clone(),
+                    v1_rt::concat(
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for ch in n.children.clone().iter().cloned() {
+                                __result.extend(
+                                    (*merge_unsolved_type_variable_ids(
+                                        child_type_node(ch.clone()),
+                                        v1_rt::int_add(depth.clone(), 1),
+                                    ))
+                                    .iter()
+                                    .cloned(),
+                                );
+                            }
+                            __result
+                        }),
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for p in n.params.clone().iter().cloned() {
+                                __result.extend(
+                                    (*merge_unsolved_type_variable_ids(
+                                        crate::v1_std_core::param_node_type_expr(p.clone()),
+                                        v1_rt::int_add(depth.clone(), 1),
+                                    ))
+                                    .iter()
+                                    .cloned(),
+                                );
+                            }
+                            __result
+                        }),
+                    ),
+                )
+            }
+        }
+    })
+}
+
+pub fn structural_merge_self(
+    existing: Rc<Node>,
+    actual: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Node> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let existing_unsolved = merge_unsolved_type_variable_ids(existing.clone(), 0);
+        if ((existing_unsolved.clone().len() as i64) == 0) {
+            existing.clone()
+        } else {
+            if ((existing.children.clone().len() as i64) == 0) {
+                {
+                    let actual_unsolved = merge_unsolved_type_variable_ids(actual.clone(), 0);
+                    if ((actual_unsolved.clone().len() as i64) == 0) {
+                        actual.clone()
+                    } else {
+                        existing.clone()
+                    }
+                }
+            } else {
+                {
+                    let existing_head =
+                        container_kind_canonical(crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            existing.clone(),
+                        ));
+                    let actual_head =
+                        container_kind_canonical(crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            actual.clone(),
+                        ));
+                    let same_arity = ((existing.children.clone().len() as i64)
+                        == (actual.children.clone().len() as i64));
+                    if ((existing_head.clone() == actual_head.clone()) && same_arity.clone()) {
+                        {
+                            let merged_children = Rc::new({
+                                let mut __result = Vec::new();
+                                for ip in Rc::new(
+                                    existing
+                                        .children
+                                        .clone()
+                                        .iter()
+                                        .cloned()
+                                        .enumerate()
+                                        .map(|(i, v)| (i as i64, v))
+                                        .collect::<Vec<_>>(),
+                                )
+                                .iter()
+                                .cloned()
+                                {
+                                    __result.push({
+                                        let idx = ip.0.clone();
+                                        let ce = ip.1.clone();
+                                        let ca = match Rc::new({
+                                            let mut __result = Vec::new();
+                                            for ap in Rc::new({
+                                                let mut __result = Vec::new();
+                                                for ap in Rc::new(
+                                                    actual
+                                                        .children
+                                                        .clone()
+                                                        .iter()
+                                                        .cloned()
+                                                        .enumerate()
+                                                        .map(|(i, v)| (i as i64, v))
+                                                        .collect::<Vec<_>>(),
+                                                )
+                                                .iter()
+                                                .cloned()
+                                                {
+                                                    if (ap.0.clone() == idx.clone()) {
+                                                        __result.push(ap);
+                                                    }
+                                                }
+                                                __result
+                                            })
+                                            .iter()
+                                            .cloned()
+                                            {
+                                                __result.push(ap.1.clone());
+                                            }
+                                            __result
+                                        })
+                                        .first()
+                                        .cloned()
+                                        {
+                                            Some(a) => a.clone(),
+                                            std::option::Option::None => ce.clone(),
+                                        };
+                                        let merged_child = structural_merge_self(
+                                            child_type_node(ce.clone()),
+                                            child_type_node(ca.clone()),
+                                            source_indices.clone(),
+                                        );
+                                        Rc::new(Node {
+                                            ident: ce.ident.clone(),
+                                            occurrence_identity: ce.occurrence_identity.clone(),
+                                            name: ce.name.clone(),
+                                            span: ce.span.clone(),
+                                            ident_span: ce.ident_span.clone(),
+                                            children: ce.children.clone(),
+                                            connective: ce.connective.clone(),
+                                            params: ce.params.clone(),
+                                            inferred: Some(Rc::new(InferredNode::Resolved {
+                                                node: merged_child.clone(),
+                                            })),
+                                            return_cardinality: ce.return_cardinality.clone(),
+                                            uses: ce.uses.clone(),
+                                            body: ce.body.clone(),
+                                            transport: ce.transport.clone(),
+                                            properties: ce.properties.clone(),
+                                            type_annotation: ce.type_annotation.clone(),
+                                            is_self_recursive: ce.is_self_recursive.clone(),
+                                            has_non_tail_self_call: ce
+                                                .has_non_tail_self_call
+                                                .clone(),
+                                            match_pattern: ce.match_pattern.clone(),
+                                            module_item_kind: ce.module_item_kind.clone(),
+                                            declaration_marker: ce.declaration_marker.clone(),
+                                            declaration: ce.declaration.clone(),
+                                            expr_data: ce.expr_data.clone(),
+                                        })
+                                    });
+                                }
+                                __result
+                            });
+                            Rc::new(Node {
+                                ident: existing.ident.clone(),
+                                occurrence_identity: existing.occurrence_identity.clone(),
+                                name: existing.name.clone(),
+                                span: existing.span.clone(),
+                                ident_span: existing.ident_span.clone(),
+                                children: merged_children.clone(),
+                                connective: existing.connective.clone(),
+                                params: existing.params.clone(),
+                                inferred: existing.inferred.clone(),
+                                return_cardinality: existing.return_cardinality.clone(),
+                                uses: existing.uses.clone(),
+                                body: existing.body.clone(),
+                                transport: existing.transport.clone(),
+                                properties: existing.properties.clone(),
+                                type_annotation: existing.type_annotation.clone(),
+                                is_self_recursive: existing.is_self_recursive.clone(),
+                                has_non_tail_self_call: existing.has_non_tail_self_call.clone(),
+                                match_pattern: existing.match_pattern.clone(),
+                                module_item_kind: existing.module_item_kind.clone(),
+                                declaration_marker: existing.declaration_marker.clone(),
+                                declaration: existing.declaration.clone(),
+                                expr_data: existing.expr_data.clone(),
+                            })
+                        }
+                    } else {
+                        existing.clone()
+                    }
+                }
+            }
+        }
+    })
+}
+
+pub fn merge_receiver_self_operands(
+    template: Rc<AlgebraFieldTemplate>,
+    arg_types: Rc<Vec<Rc<Node>>>,
+    receiver_type: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Node> {
+    if !template_return_is_receiver_self(template.clone()) {
+        receiver_type
+    } else {
+        {
+            let param_templates = template.param_types.clone();
+            let first_is_self = match param_templates.clone().first().cloned() {
+                Some(t) => is_receiver_self(t.clone()),
+                std::option::Option::None => false,
+            };
+            let non_first = if first_is_self.clone() {
+                Rc::new(v1_rt::list_skip(&param_templates.clone(), 1))
+            } else {
+                param_templates.clone()
+            };
+            Rc::new(
+                non_first
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .map(|(i, v)| (i as i64, v))
+                    .collect::<Vec<_>>(),
+            )
+            .iter()
+            .cloned()
+            .fold(
+                receiver_type,
+                |acc_self: Rc<Node>, pair: (i64, Rc<AlgebraTypeTemplate>)| {
+                    let is_self_pos = is_receiver_self(pair.1.clone());
+                    if (is_self_pos.clone() && (pair.0.clone() < (arg_types.clone().len() as i64)))
+                    {
+                        match Rc::new({
+                            let mut __result = Vec::new();
+                            for ap in Rc::new({
+                                let mut __result = Vec::new();
+                                for ap in Rc::new(
+                                    arg_types
+                                        .clone()
+                                        .iter()
+                                        .cloned()
+                                        .enumerate()
+                                        .map(|(i, v)| (i as i64, v))
+                                        .collect::<Vec<_>>(),
+                                )
+                                .iter()
+                                .cloned()
+                                {
+                                    if (ap.0.clone() == pair.0.clone()) {
+                                        __result.push(ap);
+                                    }
+                                }
+                                __result
+                            })
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(ap.1.clone());
+                            }
+                            __result
+                        })
+                        .first()
+                        .cloned()
+                        {
+                            Some(arg_t) => structural_merge_self(
+                                acc_self.clone(),
+                                arg_t.clone(),
+                                source_indices.clone(),
+                            ),
+                            std::option::Option::None => acc_self.clone(),
+                        }
+                    } else {
+                        acc_self.clone()
+                    }
+                },
+            )
+        }
+    }
+}
+
 pub fn resolve_type_variables_from_template(
     template: Rc<AlgebraFieldTemplate>,
     arg_types: Rc<Vec<Rc<Node>>>,
@@ -2322,15 +2623,21 @@ pub fn resolve_type_variables_from_template(
     {
         let subst = build_type_substitution(
             template.param_types.clone(),
-            arg_types,
+            arg_types.clone(),
             receiver_type.clone(),
             overrides,
+            source_indices.clone(),
+        );
+        let effective_self = merge_receiver_self_operands(
+            template.clone(),
+            arg_types.clone(),
+            receiver_type.clone(),
             source_indices.clone(),
         );
         apply_type_substitution(
             template.return_type.clone(),
             subst,
-            receiver_type.clone(),
+            effective_self,
             source_indices.clone(),
         )
     }

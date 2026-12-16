@@ -133,7 +133,8 @@ import v1.compiler.infer_types {
   extract_optional_inner_node, for_each_element_type_node,
   resolved_type, child_type_node, is_type_expr_annotation,
   emit_map_has,
-  callable_return_type
+  callable_return_type,
+  structural_merge_self
 }
 import v1.compiler.infer_method {
   builtin_kernel_seed_diagnostics, infer_builtin_call_type, resolve_builtin_call_type, builtin_host_text_param_names, builtin_param_names, builtin_signature, builtin_accepts_surplus_positional, template_renders_receiver_elements_as_host_text, builtin_receiver_self_host_text_param_names, builtin_host_display_deferred_param_names,
@@ -7822,6 +7823,7 @@ fn infer_generic_call_argument(a: Node, argument_index: Int, arg_formal_correspo
       unify_lambda_solves(
         solved: unify_generics(formal: formal_raw, actual: lambda_callable_type(lambda: ar.typed), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: empty_map()),
         generic_names: generic_names,
+        source_indices: scope.type_env.source_indices,
         acc: subst
       )
     } else if should_unify_record_lit_generics(formal: formal_raw, arg_expr: arg_value(n: a), generic_names: generic_names, source_indices: scope.type_env.source_indices) {
@@ -14969,10 +14971,7 @@ fn unify_generics(formal: Node, actual: Node, generic_names: List<String>, sourc
       match map_get(acc, bind_name) {
         Absent => map_insert(acc, bind_name, actual)
         Present { value: existing } =>
-          if !unify_binding_is_concrete(n: existing, source_indices: source_indices)
-            && unify_binding_is_concrete(n: actual, source_indices: source_indices)
-          { map_insert(acc, bind_name, actual) }
-          else { acc }
+          map_insert(acc, bind_name, structural_merge_self(existing: existing, actual: actual, source_indices: source_indices))
       }
   } else if (formal.connective == Arrow && actual.connective == Arrow) {
     unify_callable_generics(formal: formal, actual: actual, generic_names: generic_names, source_indices: source_indices, acc: acc)
@@ -15033,7 +15032,7 @@ fn unify_callable_param_pairs(formals: List<Node>, actuals: List<Node>, generic_
   }
 }
 
-fn unify_lambda_solves(solved: Map<String, Node>, generic_names: List<String>, acc: Map<String, Node>) -> Map<String, Node> {
+fn unify_lambda_solves(solved: Map<String, Node>, generic_names: List<String>, source_indices: Map<String, NewlineIndex>, acc: Map<String, Node>) -> Map<String, Node> {
   fold(generic_names, init: acc, f: (st, g) =>
     match map_get(solved, g) {
       Present { value: candidate } =>
@@ -15042,7 +15041,7 @@ fn unify_lambda_solves(solved: Map<String, Node>, generic_names: List<String>, a
         } else {
           match map_get(st, g) {
             Absent => map_insert(st, g, candidate)
-            Present { value: _ } => st
+            Present { value: existing } => map_insert(st, g, structural_merge_self(existing: existing, actual: candidate, source_indices: source_indices))
           }
         }
       Absent => st

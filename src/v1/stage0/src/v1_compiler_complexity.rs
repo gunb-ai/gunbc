@@ -10201,7 +10201,7 @@ pub fn collect_call_evidence(
                     };
                 let from_children = body.children.clone().iter().cloned().fold(
                     Rc::new(vec![]),
-                    |acc: _, child: Rc<Node>| {
+                    |acc: Rc<Vec<Rc<Vec<Rc<SubValueRelation>>>>>, child: Rc<Node>| {
                         v1_rt::concat(
                             acc,
                             collect_call_evidence(child.clone(), target_set.clone(), si.clone()),
@@ -10514,7 +10514,7 @@ if ((all_calls.clone().len() as i64) == 0) {
             acc.clone()
         } else {
             {
-                let param_results = Rc::new(entry.params.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).collect::<Vec<_>>()).iter().cloned().fold(Rc::new(vec![]), |pacc: _, pair: (i64, Rc<Node>)| {
+                let param_results = Rc::new(entry.params.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).collect::<Vec<_>>()).iter().cloned().fold(Rc::new(vec![]), |pacc: Rc<Vec<Rc<StructuralBoundResult>>>, pair: (i64, Rc<Node>)| {
                     let param_index = pair.0.clone();
 let param_node = pair.1.clone();
 let evidence = merge_param_evidence(all_calls.clone(), param_index.clone());
