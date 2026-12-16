@@ -1,0 +1,1319 @@
+module v2.compiler.self_host.native_test_verdict_realization
+
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, for_all, fold_list, length, list_append, list_find_first, list_map, string_contains }
+import std.coercion { unicode_scalar_fold, unicode_scalar_unfold }
+import std.content_hash { ContentHash, as_content_hash_structural, content_hash_atom, serialize_content_hash }
+import std.materialization_provider { EvaluationIdentity, ResultContentIdentity, result_content_identity }
+import std.native_test_realization {
+  CompositionIndependenceUnadmitted,
+  CompositionStanding,
+  EmittedFnManifestAdmitted,
+  EmittedFnManifestAdmission,
+  EmittedFnManifestRefused,
+  NativeModuleEmittedFnManifest,
+  NativeTestEvaluationSubject,
+  NativeTestVerdictReceipt,
+  PerTestEmittedFnBinding,
+  RealizationProductFormation,
+  RealizationProductFormed,
+  RealizationProductIdentity,
+  RealizationProductRefused,
+  RustNative,
+  RustNativeRealization,
+  form_realization_product,
+  mint_native_module_emitted_fn_manifest,
+  native_test_evaluation_identity,
+  verdict_lookup_key,
+  verdict_lookup_key_canonical
+}
+import std.optional { Absent, Present, Optional }
+import std.types { Bool, Char, FilePath, Int, List, NonEmptyStr, String }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.languages.json.emit { JsonArray, JsonValue, json_array, json_kv, json_object, json_string, serialize_json }
+import extdeps.languages.json.parse {
+  FieldAbsent,
+  FieldMalformed,
+  FieldRead,
+  JsonDocumentParsed,
+  JsonDocumentUnreadable,
+  json_document_gap_text,
+  json_field,
+  json_field_string,
+  json_field_string_list,
+  parse_json_document
+}
+import extdeps.shell
+import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial_rustflags }
+import v2.extdeps.languages.rust { rust_emit_host_cargo_manifest }
+import v2.std.text { string_eq, string_replace, string_split }
+
+
+data realization_line_char: Char = 10
+data realization_dot_char: Char = 46
+data realization_colon_char: Char = 58
+data realization_space_char: Char = 32
+
+
+type EmittedMember {
+  module: NonEmptyStr
+  emitted: NonEmptyStr
+  references: List<NonEmptyStr>
+}
+
+type RefusedDoorMember {
+  module: NonEmptyStr
+  reason: String
+}
+
+type DoorEmission
+  = DoorEmissionParsed {
+      entry: NonEmptyStr,
+      members: List<NonEmptyStr>,
+      modules: List<EmittedMember>,
+      refused: List<RefusedDoorMember>
+    }
+  | DoorEmissionUnreadable { cause: String }
+
+fn door_row_refusal(row: JsonValue) -> Optional<String> {
+  match json_field_string(obj: row, key: "refused") {
+    FieldRead { value: reason } => Present { value: reason }
+    FieldAbsent => Absent
+    FieldMalformed { cause: c } => Present { value: concat("unreadable refused row: ", c) }
+  }
+}
+
+fn door_row_module(row: JsonValue) -> Optional<String> {
+  match json_field_string(obj: row, key: "module") {
+    FieldRead { value: m } => Present { value: m }
+    FieldAbsent => Absent
+    FieldMalformed { cause: _ } => Absent
+  }
+}
+
+fn door_row_emitted(row: JsonValue) -> Optional<String> {
+  match json_field_string(obj: row, key: "emitted") {
+    FieldRead { value: text } => Present { value: text }
+    FieldAbsent => Absent
+    FieldMalformed { cause: _ } => Absent
+  }
+}
+
+fn parse_door_emission(text: String) -> DoorEmission {
+  match parse_json_document(s: text) {
+    JsonDocumentUnreadable { gap: g } =>
+      DoorEmissionUnreadable { cause: concat("the door printed no JSON document: ", json_document_gap_text(gap: g)) }
+    JsonDocumentParsed { value: doc } =>
+      match json_field_string(obj: doc, key: "entry") {
+        FieldRead { value: entry } =>
+          match json_field_string_list(obj: doc, key: "members") {
+            FieldRead { value: names } =>
+              match json_field(obj: doc, key: "modules") {
+                FieldRead { value: JsonArray { elements: rows } } => door_emission_of_rows(entry: entry, names: names, rows: rows)
+                FieldRead { value: _ } =>
+                  DoorEmissionUnreadable { cause: "the document's modules key is not an array of member rows" }
+                FieldAbsent => DoorEmissionUnreadable { cause: "the document names no modules" }
+                FieldMalformed { cause: c } => DoorEmissionUnreadable { cause: c }
+              }
+            FieldAbsent => DoorEmissionUnreadable { cause: "the document names no members" }
+            FieldMalformed { cause: c } => DoorEmissionUnreadable { cause: c }
+          }
+        FieldAbsent => DoorEmissionUnreadable { cause: "the document names no entry" }
+        FieldMalformed { cause: c } => DoorEmissionUnreadable { cause: c }
+      }
+  }
+}
+
+fn door_row_references(row: JsonValue) -> Optional<List<String>> {
+  match json_field_string_list(obj: row, key: "references") {
+    FieldRead { value: refs } => Present { value: refs }
+    FieldAbsent => Absent
+    FieldMalformed { cause: _ } => Absent
+  }
+}
+
+type DoorRow
+  = DoorRowEmitted { module: NonEmptyStr, emitted: NonEmptyStr, references: List<NonEmptyStr> }
+  | DoorRowRefused { module: NonEmptyStr, reason: String }
+  | DoorRowUnreadable { cause: String }
+
+fn door_row_of(row: JsonValue) -> DoorRow {
+  match door_row_module(row: row) {
+    Absent => DoorRowUnreadable { cause: "a row names no module" }
+    Present { value: m } =>
+      match door_row_refusal(row: row) {
+        Present { value: reason } => DoorRowRefused { module: m as NonEmptyStr, reason: reason }
+        Absent =>
+          match door_row_emitted(row: row) {
+            Absent => DoorRowUnreadable { cause: join(["the row for ", m, " renders neither a refusal nor emitted Rust"], "") }
+            Present { value: text } =>
+              match door_row_references(row: row) {
+                Absent => DoorRowUnreadable { cause: join(["the row for ", m, " reports no reference rows"], "") }
+                Present { value: refs } =>
+                  DoorRowEmitted {
+                    module: m as NonEmptyStr,
+                    emitted: text as NonEmptyStr,
+                    references: list_map(xs: refs, f: fn(r) { r as NonEmptyStr })
+                  }
+              }
+          }
+      }
+  }
+}
+
+fn door_emission_of_rows(entry: String, names: List<String>, rows: List<JsonValue>) -> DoorEmission {
+  let classified = list_map(xs: rows, f: fn(r) { door_row_of(row: r) })
+  match list_find_first(xs: classified, predicate: fn(c) {
+    match c {
+      DoorRowUnreadable { cause: _ } => true
+      _ => false
+    }
+  }) {
+    Present { value: DoorRowUnreadable { cause: c } } => DoorEmissionUnreadable { cause: c }
+    _ =>
+      match list_find_first(xs: classified, predicate: fn(c) {
+        match c {
+          DoorRowUnreadable { cause: _ } => false
+          _ => true
+        }
+      }) {
+        Absent => DoorEmissionUnreadable { cause: "the door rendered no member rows at all" }
+        Present { value: _ } =>
+          DoorEmissionParsed {
+            entry: entry as NonEmptyStr,
+            members: list_map(xs: names, f: fn(n) { n as NonEmptyStr }),
+            modules: fold_list(
+              xs: classified,
+              empty: [],
+              cons: fn(acc, c) {
+                match c {
+                  DoorRowEmitted { module: m, emitted: t, references: r } =>
+                    list_append(left: acc, right: [EmittedMember { module: m, emitted: t, references: r }])
+                  DoorRowRefused { module: _, reason: _ } => acc
+                  DoorRowUnreadable { cause: _ } => acc
+                }
+              }
+            ),
+            refused: fold_list(
+              xs: classified,
+              empty: [],
+              cons: fn(acc, c) {
+                match c {
+                  DoorRowEmitted { module: _, emitted: _, references: _ } => acc
+                  DoorRowRefused { module: m, reason: reason } =>
+                    list_append(left: acc, right: [RefusedDoorMember { module: m, reason: reason }])
+                  DoorRowUnreadable { cause: _ } => acc
+                }
+              }
+            )
+          }
+      }
+  }
+}
+
+fn emitted_member_of(emission: DoorEmission, module: String) -> Optional<EmittedMember> {
+  match emission {
+    DoorEmissionParsed { modules: modules, entry: _, members: _, refused: _ } =>
+      list_find_first(xs: modules, predicate: fn(m) { string_eq(a: m.module as String, b: module) })
+    DoorEmissionUnreadable { cause: _ } => Absent
+  }
+}
+
+fn refused_reason_of(emission: DoorEmission, module: String) -> Optional<String> {
+  match emission {
+    DoorEmissionParsed { refused: refused, entry: _, members: _, modules: _ } =>
+      match list_find_first(xs: refused, predicate: fn(r) { string_eq(a: r.module as String, b: module) }) {
+        Present { value: r } => Present { value: r.reason }
+        Absent => Absent
+      }
+    DoorEmissionUnreadable { cause: _ } => Absent
+  }
+}
+
+
+type PackageDecision
+  = Packaged { carried: List<EmittedMember>, recorded_refusals: List<RefusedDoorMember> }
+  | PackageRefused { module: NonEmptyStr, reason: String }
+
+type PackageWalk {
+  carried: List<NonEmptyStr>
+  pending: List<NonEmptyStr>
+}
+
+fn realization_structural(text: String) -> FreeMonoid<Char> {
+  unicode_scalar_unfold(s: text)
+}
+
+fn realization_fields(text: String, delimiter: Char) -> List<String> {
+  list_map(
+    xs: string_split(source: realization_structural(text: text), delimiter: FreeSemigroup { head: delimiter, tail: Empty }),
+    f: fn(field) { unicode_scalar_fold(xs: field) }
+  )
+}
+
+fn dotted_segments(name: String) -> List<String> {
+  realization_fields(text: name, delimiter: realization_dot_char)
+}
+
+fn drop_last_segment(parts: List<String>) -> List<String> {
+  match parts {
+    Empty => []
+    Cons { head: h, tail: t } =>
+      match t {
+        Empty => []
+        Cons { head: _, tail: _ } => list_append(left: [h], right: drop_last_segment(parts: t))
+      }
+  }
+}
+
+fn package_module_candidates(name: String) -> List<String> {
+  let parts = dotted_segments(name: name)
+  match parts {
+    Cons { head: _, tail: Cons { head: _, tail: _ } } => [name, join(drop_last_segment(parts: parts), ".")]
+    _ => [name]
+  }
+}
+
+type PackageResolvedMember {
+  module: NonEmptyStr
+  member: EmittedMember
+}
+
+fn package_resolve_member(emission: DoorEmission, name: String) -> Optional<PackageResolvedMember> {
+  match list_find_first(
+    xs: package_module_candidates(name: name),
+    predicate: fn(candidate) {
+      match emitted_member_of(emission: emission, module: candidate) {
+        Present { value: _ } => true
+        Absent => false
+      }
+    }
+  ) {
+    Absent => Absent
+    Present { value: candidate } =>
+      match emitted_member_of(emission: emission, module: candidate) {
+        Absent => Absent
+        Present { value: member } =>
+          Present { value: PackageResolvedMember { module: candidate as NonEmptyStr, member: member } }
+      }
+  }
+}
+
+type PackageRefusalFound {
+  module: NonEmptyStr
+  reason: String
+}
+
+fn package_refusal_found(emission: DoorEmission, name: String) -> Optional<PackageRefusalFound> {
+  match list_find_first(
+    xs: package_module_candidates(name: name),
+    predicate: fn(candidate) {
+      match refused_reason_of(emission: emission, module: candidate) {
+        Present { value: _ } => true
+        Absent => false
+      }
+    }
+  ) {
+    Absent => Absent
+    Present { value: candidate } =>
+      match refused_reason_of(emission: emission, module: candidate) {
+        Absent => Absent
+        Present { value: reason } =>
+          Present { value: PackageRefusalFound { module: candidate as NonEmptyStr, reason: reason } }
+      }
+  }
+}
+
+fn package_walk(emission: DoorEmission, walk: PackageWalk) -> PackageDecision {
+  match walk.pending {
+    Empty =>
+      match emission {
+        DoorEmissionParsed { modules: modules, refused: refused, entry: _, members: _ } =>
+          Packaged {
+            carried: fold_list(
+              xs: modules,
+              empty: [],
+              cons: fn(acc, m) {
+                if contains(xs: walk.carried, item: m.module, eq: fn(a, b) { a == b }) {
+                  list_append(left: acc, right: [m])
+                } else {
+                  acc
+                }
+              }
+            ),
+            recorded_refusals: fold_list(
+              xs: refused,
+              empty: [],
+              cons: fn(acc, r) {
+                if contains(xs: walk.carried, item: r.module, eq: fn(a, b) { a == b }) {
+                  acc
+                } else {
+                  list_append(left: acc, right: [r])
+                }
+              }
+            )
+          }
+        DoorEmissionUnreadable { cause: c } => PackageRefused { module: "the door's answer" as NonEmptyStr, reason: c }
+      }
+    Cons { head: m, tail: rest } =>
+      match package_refusal_found(emission: emission, name: m as String) {
+        Present { value: found } => PackageRefused { module: found.module, reason: found.reason }
+        Absent =>
+          match package_resolve_member(emission: emission, name: m as String) {
+            Present { value: resolved } =>
+              if contains(xs: walk.carried, item: resolved.module, eq: fn(a, b) { a == b }) {
+                package_walk(emission: emission, walk: PackageWalk { carried: walk.carried, pending: rest })
+              } else {
+                package_walk(
+                  emission: emission,
+                  walk: PackageWalk {
+                    carried: list_append(left: walk.carried, right: [resolved.module]),
+                    pending: list_append(left: rest, right: resolved.member.references)
+                  }
+                )
+              }
+            Absent =>
+              PackageRefused {
+                module: m,
+                reason: "the door named no member of this name, so the Rust its referrer reaches cannot be carried"
+              }
+          }
+      }
+  }
+}
+
+fn package_for_subjects(emission: DoorEmission, plans: List<NativeTestSubjectPlan>) -> PackageDecision {
+  package_walk(
+    emission: emission,
+    walk: PackageWalk {
+      carried: [],
+      pending: list_map(xs: plans, f: fn(p) { p.module })
+    }
+  )
+}
+
+
+type NativeTestSubjectPlan {
+  module: NonEmptyStr
+  test: NonEmptyStr
+  reached: List<NonEmptyStr>
+}
+
+fn subject_plan_is_carried(plan: NativeTestSubjectPlan, carried: List<EmittedMember>) -> Bool {
+  match emitted_member_in(carried: carried, module: plan.module as String) {
+    Present { value: m } =>
+      string_contains(s: m.emitted as String, pattern: emitted_fn_marker(name: plan.test as String))
+        && for_all(xs: plan.reached, predicate: fn(d) { declaration_is_carried(carried: carried, name: d as String) })
+    Absent => false
+  }
+}
+
+fn emitted_member_in(carried: List<EmittedMember>, module: String) -> Optional<EmittedMember> {
+  list_find_first(xs: carried, predicate: fn(m) { string_eq(a: m.module as String, b: module) })
+}
+
+fn declaration_is_carried(carried: List<EmittedMember>, name: String) -> Bool {
+  !(for_all(
+    xs: carried,
+    predicate: fn(m) { !(string_contains(s: m.emitted as String, pattern: emitted_fn_marker(name: name))) }
+  ))
+}
+
+fn emitted_fn_marker(name: String) -> String {
+  join(["fn ", name, "("], "")
+}
+
+fn roster_rows_of_plans(plans: List<NativeTestSubjectPlan>) -> List<PerTestEmittedFnBinding> {
+  list_map(xs: plans, f: fn(p) { PerTestEmittedFnBinding { test: p.test, emitted_fn: p.test } })
+}
+
+fn source_test_fn_count(source: String) -> Int {
+  fold_list(
+    xs: realization_fields(text: source, delimiter: realization_line_char),
+    empty: 0,
+    cons: fn(acc, line) { if string_contains(s: line, pattern: "test fn ") { acc + 1 } else { acc } }
+  )
+}
+
+fn source_declares_fn(source: String, name: String) -> Bool {
+  let marker = emitted_fn_marker(name: name)
+  fold_list(
+    xs: realization_fields(text: source, delimiter: realization_line_char),
+    empty: false,
+    cons: fn(acc, line) { if acc { true } else { string_contains(s: line, pattern: marker) } }
+  )
+}
+
+fn module_source_declares_all_tests(path: String, tests: List<String>) -> Optional<Bool> {
+  let read = Filesystem.Read(path: path)
+  if read.success {
+    Present {
+      value: fold_list(
+        xs: tests,
+        empty: true,
+        cons: fn(acc, test) {
+          if !acc { false } else { source_declares_fn(source: read.content, name: test) }
+        }
+      )
+    }
+  } else {
+    Absent
+  }
+}
+
+
+type RealizationFile {
+  path: NonEmptyStr
+  content: String
+}
+
+fn module_file_stem(module: String) -> String {
+  unicode_scalar_fold(
+    xs: string_replace(
+      source: realization_structural(text: module),
+      needle: FreeSemigroup { head: realization_dot_char, tail: Empty },
+      replacement: realization_structural(text: "_")
+    )
+  )
+}
+
+fn crate_manifest_text(crate_name: String, lint_entries: List<String>) -> String {
+  join(
+    [
+      "[package]",
+      join(["name = \"", crate_name, "\""], ""),
+      "version = \"0.0.0\"",
+      "edition = \"2021\"",
+      "",
+      "[lib]",
+      "path = \"src/lib.rs\"",
+      "",
+      crate_manifest_lints_section(entries: lint_entries),
+      "[workspace]",
+      ""
+    ],
+    "\n"
+  )
+}
+
+fn emitted_rust_lint_allowance_entries() -> List<String> {
+  lints_table_entries(manifest_text: rust_emit_host_cargo_manifest)
+}
+
+fn lints_table_entries(manifest_text: String) -> List<String> {
+  without_blank_lines(
+    xs: take_until_blank_line(
+      xs: list_reverse(xs: lines_after_marker(lines: lines_of(text: manifest_text), marker: "[lints.rust]"))
+    )
+  )
+}
+
+fn lines_after_marker(lines: List<String>, marker: String) -> List<String> {
+  match list_find_first(xs: lines, predicate: fn(line) { string_eq(a: line, b: marker) }) {
+    Absent => []
+    Present { value: _ } =>
+      drop_last(
+        xs: fold_list(
+          xs: list_reverse(xs: lines),
+          empty: [],
+          cons: fn(acc, line) {
+            match list_find_first(xs: acc, predicate: fn(x) { string_eq(a: x, b: marker) }) {
+              Present { value: _ } => acc,
+              Absent => list_append(left: acc, right: [line])
+            }
+          }
+        )
+      )
+  }
+}
+
+fn take_until_blank_line(xs: List<String>) -> List<String> {
+  fold_list(
+    xs: xs,
+    empty: [],
+    cons: fn(acc, line) {
+      match list_find_first(xs: acc, predicate: fn(x) { string_eq(a: x, b: "") }) {
+        Present { value: _ } => acc,
+        Absent => list_append(left: acc, right: [line])
+      }
+    }
+  )
+}
+
+fn without_blank_lines(xs: List<String>) -> List<String> {
+  fold_list(
+    xs: xs,
+    empty: [],
+    cons: fn(acc, line) {
+      if string_eq(a: line, b: "") {
+        acc
+      } else {
+        list_append(left: acc, right: [line])
+      }
+    }
+  )
+}
+
+fn drop_last(xs: List<String>) -> List<String> {
+  match list_reverse(xs: xs) {
+    Cons { head: _, tail: t } => list_reverse(xs: t)
+    Empty => []
+  }
+}
+
+fn crate_manifest_lints_section(entries: List<String>) -> String {
+  if length(xs: entries) == 0 {
+    ""
+  } else {
+    join(list_append(left: ["[lints.rust]"], right: entries), "\n") + "\n"
+  }
+}
+
+fn crate_lib_text(stems: List<String>, test_bearing_stem: String) -> String {
+  join(
+    list_map(
+      xs: stems,
+      f: fn(s) {
+        if string_eq(a: s, b: test_bearing_stem) {
+          join(["#[cfg(test)] mod ", s, ";"], "")
+        } else {
+          join(["mod ", s, ";"], "")
+        }
+      }
+    ),
+    "\n"
+  )
+}
+
+fn crate_include_shim_text(module: String) -> String {
+  join(["include!(\"", module_file_stem(module), "_emitted.rs\");"], "")
+}
+
+fn crate_module_test_text(module: String, test_names: List<String>) -> String {
+  join(
+    list_append(
+      left: [
+        crate_include_shim_text(module: module),
+        "#[cfg(test)]",
+        "mod native_verdict_tests {"
+      ],
+      right: list_append(
+        left: list_map(
+          xs: test_names,
+          f: fn(t) {
+            join(
+              [
+                "  #[test]",
+                join(["  fn ", t, "() {"], ""),
+                join(["    assert!(super::", t, "());"], ""),
+                "  }"
+              ],
+              "\n"
+            )
+          }
+        ),
+        right: ["}", ""]
+      )
+    ),
+    "\n"
+  )
+}
+
+fn roster_manifest_text(manifest: NativeModuleEmittedFnManifest) -> String {
+  serialize_json(
+    v: json_object(members: [
+      json_kv(key: "module", value: json_string(s: serialize_content_hash(hash: manifest.module) as String)),
+      json_kv(
+        key: "rows",
+        value: json_array(elements: list_map(xs: manifest.rows, f: fn(r) {
+          json_object(members: [
+            json_kv(key: "test", value: json_string(s: r.test as String)),
+            json_kv(key: "emitted_fn", value: json_string(s: r.emitted_fn as String))
+          ])
+        }))
+      )
+    ])
+  )
+}
+
+fn realization_write_list(
+  crate_name: String,
+  modules: List<EmittedMember>,
+  subject_module: String,
+  manifest: NativeModuleEmittedFnManifest
+) -> List<RealizationFile> {
+  list_append(
+        left: list_append(
+          left: [
+            RealizationFile { path: "Cargo.toml" as NonEmptyStr, content: crate_manifest_text(crate_name: crate_name, lint_entries: emitted_rust_lint_allowance_entries()) },
+            RealizationFile {
+              path: "src/lib.rs" as NonEmptyStr,
+              content: crate_lib_text(stems: list_map(xs: modules, f: fn(m) { module_file_stem(m.module as String) }), test_bearing_stem: module_file_stem(subject_module))
+            }
+          ],
+          right: list_map(
+            xs: modules,
+            f: fn(m) {
+              RealizationFile {
+                path: join(["src/", module_file_stem(m.module as String), "_emitted.rs"], "") as NonEmptyStr,
+                content: m.emitted as String
+              }
+            }
+          )
+        ),
+        right: list_append(
+          left: list_append(
+            left: fold_list(
+            xs: modules,
+            empty: [],
+            cons: fn(acc, m) {
+              if string_eq(a: m.module as String, b: subject_module) {
+                acc
+              } else {
+                list_append(
+                  left: acc,
+                  right: [
+                    RealizationFile {
+                      path: join(["src/", module_file_stem(m.module as String), ".rs"], "") as NonEmptyStr,
+                      content: crate_include_shim_text(module: m.module as String)
+                    }
+                  ]
+                )
+              }
+            }
+          ),
+            right: [
+              RealizationFile {
+                path: join(["src/", module_file_stem(subject_module), ".rs"], "") as NonEmptyStr,
+                content: crate_module_test_text(
+                  module: subject_module,
+                  test_names: list_map(xs: manifest.rows, f: fn(r) { r.emitted_fn as String })
+                )
+              }
+            ]
+          ),
+          right: [RealizationFile { path: "native-emitted-fn-manifest.json" as NonEmptyStr, content: roster_manifest_text(manifest: manifest) }]
+        )
+      )
+}
+
+
+fn realization_digest(value: String) -> ContentHash {
+  as_content_hash_structural(structural: content_hash_atom(value: value as NonEmptyStr))
+}
+
+fn realization_digest_text(value: String) -> String {
+  serialize_content_hash(hash: realization_digest(value: value)) as String
+}
+
+fn realization_realization(observations: RealizationObservations, target_spelling: String) -> RustNativeRealization {
+  RustNativeRealization {
+    generator: realization_digest(value: join(["v2-native-cli@sha256:", observations.door_binary_sha256], "")),
+    target_model: realization_digest(value: join(["target:", target_spelling], "")),
+    toolchain: realization_digest(value: join(["cargo:", observations.cargo_version], ""))
+  }
+}
+
+fn realization_product(
+  realization: RustNativeRealization,
+  modules: List<EmittedMember>,
+  build_configuration: String
+) -> RealizationProductFormation {
+  form_realization_product(
+    handler: RustNative { realization: realization },
+    partition: realization_digest(value: join(list_map(xs: modules, f: fn(m) { m.module as String }), ",")),
+    build_configuration: realization_digest(value: build_configuration),
+    packaged_declarations: list_map(
+      xs: modules,
+      f: fn(m) { realization_digest(value: join([m.module as String, m.emitted as String], "")) }
+    )
+  )
+}
+
+fn subject_evaluation_identity(
+  plan: NativeTestSubjectPlan,
+  entry: String,
+  members: List<NonEmptyStr>,
+  compiler_revision: String
+) -> EvaluationIdentity {
+  let member_text = join(list_map(xs: members, f: fn(m) { m as String }), ",")
+  native_test_evaluation_identity(
+    subject: NativeTestEvaluationSubject {
+      test: plan.test,
+      context: realization_digest(value: join(["entry:", entry, "|members:", member_text], "")),
+      reached_declarations: realization_digest(
+        value: join(list_append(left: [plan.test as String], right: list_map(xs: plan.reached, f: fn(d) { d as String })), ",")
+      ),
+      read_set: realization_digest(value: member_text),
+      semantics_version: realization_digest(value: join(["git:", compiler_revision], ""))
+    }
+  )
+}
+
+fn realization_roster(module: String, rows: List<PerTestEmittedFnBinding>) -> EmittedFnManifestAdmission {
+  mint_native_module_emitted_fn_manifest(module: realization_digest(value: module), rows: rows)
+}
+
+
+type CargoTestLine {
+  reported_name: NonEmptyStr
+  passed: Bool
+}
+
+fn lines_of(text: String) -> List<String> {
+  realization_fields(text: text, delimiter: realization_line_char)
+}
+
+fn cargo_line_of(line: String) -> Optional<CargoTestLine> {
+  match realization_fields(text: line, delimiter: realization_space_char) {
+    Cons { head: verb, tail: Cons { head: name, tail: Cons { head: dots, tail: Cons { head: verdict, tail: Empty } } } } =>
+      if string_eq(a: verb, b: "test")
+        && string_eq(a: dots, b: "...")
+        && (string_eq(a: verdict, b: "ok") || string_eq(a: verdict, b: "FAILED")) {
+        Present { value: CargoTestLine { reported_name: name as NonEmptyStr, passed: string_eq(a: verdict, b: "ok") } }
+      } else {
+        Absent
+      }
+    _ => Absent
+  }
+}
+
+fn cargo_lines_of(stdout: String) -> List<CargoTestLine> {
+  fold_list(
+    xs: lines_of(text: stdout),
+    empty: [],
+    cons: fn(acc, line) {
+      match cargo_line_of(line: line) {
+        Present { value: l } => list_append(left: acc, right: [l])
+        Absent => acc
+      }
+    }
+  )
+}
+
+fn cargo_name_segment(name: String) -> String {
+  match last_of(items: realization_fields(text: name, delimiter: realization_colon_char)) {
+    Present { value: last } => last
+    Absent => name
+  }
+}
+
+fn last_of(items: List<String>) -> Optional<String> {
+  fold_list(xs: items, empty: Absent, cons: fn(_acc, item) { Present { value: item } })
+}
+
+type CargoTestReport
+  = CargoTestReported { lines: List<CargoTestLine>, summary: String }
+  | CargoTestUnreadable { cause: String }
+
+fn parse_cargo_test_report(stdout: String) -> CargoTestReport {
+  match list_find_first(xs: lines_of(text: stdout), predicate: fn(l) { string_contains(s: l, pattern: "test result:") }) {
+    Present { value: summary } => CargoTestReported { lines: cargo_lines_of(stdout: stdout), summary: summary }
+    Absent => CargoTestUnreadable { cause: "cargo printed no test result line" }
+  }
+}
+
+type TestEvaluation {
+  test: NonEmptyStr
+  emitted_fn: NonEmptyStr
+  evaluation: EvaluationIdentity
+}
+
+type VerdictBinding
+  = VerdictsBound { receipts: List<NativeTestVerdictReceipt>, keys: List<String> }
+  | BindingRefused { cause: String }
+
+fn bind_test_verdicts(
+  manifest: NativeModuleEmittedFnManifest,
+  evaluations: List<TestEvaluation>,
+  product: RealizationProductIdentity,
+  standing: CompositionStanding,
+  report: CargoTestReport
+) -> VerdictBinding {
+  match report {
+    CargoTestUnreadable { cause: c } => BindingRefused { cause: c }
+    CargoTestReported { lines: lines, summary: _ } =>
+      if length(xs: lines) == 0 {
+        BindingRefused { cause: "cargo ran no test at all" }
+      } else if !(for_all(xs: manifest.rows, predicate: fn(r) { has_line_for(lines: lines, emitted_fn: r.emitted_fn as String) })) {
+        BindingRefused { cause: "a roster row was not reported by cargo" }
+      } else if !(for_all(xs: lines, predicate: fn(l) {
+        roster_binds_reported_name(rows: manifest.rows, name: cargo_name_segment(name: l.reported_name as String))
+      })) {
+        BindingRefused { cause: "cargo reported a test the roster does not bind" }
+      } else if !(for_all(xs: manifest.rows, predicate: fn(r) { has_evaluation_for(evaluations: evaluations, test: r.test as String) })) {
+        BindingRefused { cause: "a roster row has no evaluation to bind under" }
+      } else {
+        match receipts_and_keys_of_rows(rows: manifest.rows, lines: lines, evaluations: evaluations, product: product, standing: standing) {
+          Absent => BindingRefused { cause: "a roster row produced no receipt and no key" }
+          Present { value: bound } => VerdictsBound { receipts: first_of(bound), keys: second_of(bound) }
+        }
+      }
+  }
+}
+
+type BoundPair {
+  receipts: List<NativeTestVerdictReceipt>
+  keys: List<String>
+}
+
+fn first_of(bound: BoundPair) -> List<NativeTestVerdictReceipt> {
+  bound.receipts
+}
+
+fn second_of(bound: BoundPair) -> List<String> {
+  bound.keys
+}
+
+fn receipts_and_keys_of_rows(
+  rows: List<PerTestEmittedFnBinding>,
+  lines: List<CargoTestLine>,
+  evaluations: List<TestEvaluation>,
+  product: RealizationProductIdentity,
+  standing: CompositionStanding
+) -> Optional<BoundPair> {
+  let formed = fold_list(
+    xs: rows,
+    empty: BoundPair { receipts: [], keys: [] },
+    cons: fn(acc, r) {
+      match receipt_of_row(row: r, lines: lines, evaluations: evaluations, product: product) {
+        Absent => acc
+        Present { value: receipt } =>
+          match evaluation_of_test(evaluations: evaluations, test: r.test as String) {
+            Absent => acc
+            Present { value: evaluation } =>
+              BoundPair {
+                receipts: list_append(left: acc.receipts, right: [receipt]),
+                keys: list_append(
+                  left: acc.keys,
+                  right: [
+                    verdict_lookup_key_canonical(
+                      key: verdict_lookup_key(evaluation: evaluation, product: product, standing: standing)
+                    ) as String
+                  ]
+                )
+              }
+          }
+      }
+    }
+  )
+  if length(xs: formed.receipts) == length(xs: rows) && length(xs: formed.keys) == length(xs: rows) {
+    Present { value: formed }
+  } else {
+    Absent
+  }
+}
+
+fn has_line_for(lines: List<CargoTestLine>, emitted_fn: String) -> Bool {
+  match list_find_first(xs: lines, predicate: fn(l) { string_eq(a: cargo_name_segment(name: l.reported_name as String), b: emitted_fn) }) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn line_passed(lines: List<CargoTestLine>, emitted_fn: String) -> Bool {
+  match list_find_first(xs: lines, predicate: fn(l) { string_eq(a: cargo_name_segment(name: l.reported_name as String), b: emitted_fn) }) {
+    Present { value: l } => l.passed
+    Absent => false
+  }
+}
+
+fn has_evaluation_for(evaluations: List<TestEvaluation>, test: String) -> Bool {
+  match list_find_first(xs: evaluations, predicate: fn(e) { string_eq(a: e.test as String, b: test) }) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn roster_binds_reported_name(rows: List<PerTestEmittedFnBinding>, name: String) -> Bool {
+  match list_find_first(xs: rows, predicate: fn(r) { string_eq(a: r.emitted_fn as String, b: name) }) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn evaluation_of_test(evaluations: List<TestEvaluation>, test: String) -> Optional<EvaluationIdentity> {
+  match list_find_first(xs: evaluations, predicate: fn(e) { string_eq(a: e.test as String, b: test) }) {
+    Present { value: e } => Present { value: e.evaluation }
+    Absent => Absent
+  }
+}
+
+fn receipt_of_row(
+  row: PerTestEmittedFnBinding,
+  lines: List<CargoTestLine>,
+  evaluations: List<TestEvaluation>,
+  product: RealizationProductIdentity
+) -> Optional<NativeTestVerdictReceipt> {
+  match evaluation_of_test(evaluations: evaluations, test: row.test as String) {
+    Absent => Absent
+    Present { value: evaluation } => {
+      let ok = line_passed(lines: lines, emitted_fn: row.emitted_fn as String)
+      Present {
+        value: NativeTestVerdictReceipt {
+          evaluation: evaluation,
+          product: product,
+          result: result_content_identity(
+            bucket: realization_digest(value: join(["cargo-test ", row.test as String, if ok { " ok" } else { " failed" }], "")),
+            canonical_preimage: join(
+              ["cargo-test ", row.test as String, " ", row.emitted_fn as String, if ok { " ok" } else { " failed" }],
+              ""
+            ) as NonEmptyStr
+          )
+        }
+      }
+    }
+  }
+}
+
+fn receipt_content_text(receipt: NativeTestVerdictReceipt) -> String {
+  receipt.result.canonical_preimage as String
+}
+
+fn receipt_reports_pass(receipt: NativeTestVerdictReceipt) -> Bool {
+  receipt.result.canonical_preimage.ends_with(suffix: " ok")
+}
+
+fn module_source_test_count(path: String) -> Optional<Int> {
+  let read = Filesystem.Read(path: path)
+  if read.success {
+    Present { value: source_test_fn_count(source: read.content) }
+  } else {
+    Absent
+  }
+}
+
+
+type NativeTestRealizationInput {
+  door_command: String
+  door_binary: String
+  repository_root: String
+  crate_dir: String
+  crate_name: String
+  module: NonEmptyStr
+  target_spelling: String
+  plans: List<NativeTestSubjectPlan>
+}
+
+type RealizationObservations {
+  door_stdout: String
+  door_binary_sha256: String
+  cargo_version: String
+  compiler_revision: String
+  cargo_test_stdout: String
+  cargo_test_success: Bool
+}
+
+type NativeTestVerdictRealization
+  = NativeTestVerdictsRealized {
+      members: List<NonEmptyStr>,
+      carried_modules: List<NonEmptyStr>,
+      recorded_refusals: List<RefusedDoorMember>,
+      files_written: List<RealizationFile>,
+      roster: NativeModuleEmittedFnManifest,
+      product: RealizationProductIdentity,
+      receipts: List<NativeTestVerdictReceipt>,
+      keys: List<String>,
+      cargo_summary: String,
+      cargo_success: Bool
+    }
+  | NativeTestVerdictRefused { cause: NonEmptyStr }
+
+fn realize_native_test_verdicts(input: NativeTestRealizationInput) -> NativeTestVerdictRealization {
+  let door = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: input.door_command as NonEmptyStr)
+  if !door.success {
+    NativeTestVerdictRefused { cause: concat("the v2-native CLI door refused: ", door.stderr) as NonEmptyStr }
+  } else {
+    let sha = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: concat("sha256sum ", input.door_binary) as NonEmptyStr)
+    let version = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: cargo_version_command() as NonEmptyStr)
+    let revision = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: join(["git -C ", input.repository_root, " rev-parse HEAD"], "") as NonEmptyStr)
+    if !sha.success || !version.success || !revision.success {
+      NativeTestVerdictRefused { cause: "a realization identity fact could not be observed" as NonEmptyStr }
+    } else {
+      realize_from_observations(
+        input: input,
+        observations: RealizationObservations {
+          door_stdout: door.stdout,
+          door_binary_sha256: first_word_of(text: sha.stdout),
+          cargo_version: first_line_of(text: version.stdout),
+          compiler_revision: first_word_of(text: revision.stdout),
+          cargo_test_stdout: "",
+          cargo_test_success: false
+        }
+      )
+    }
+  }
+}
+
+fn first_word_of(text: String) -> String {
+  match list_find_first(xs: lines_of(text: text), predicate: fn(l) { length(xs: l) > 0 }) {
+    Present { value: line } =>
+      match list_find_first(xs: realization_fields(text: line, delimiter: realization_space_char), predicate: fn(w) { length(xs: w) > 0 }) {
+        Present { value: w } => w
+        Absent => ""
+      }
+    Absent => ""
+  }
+}
+
+fn first_line_of(text: String) -> String {
+  match list_find_first(xs: lines_of(text: text), predicate: fn(l) { length(xs: l) > 0 }) {
+    Present { value: line } => line
+    Absent => ""
+  }
+}
+
+fn realize_from_observations(
+  input: NativeTestRealizationInput,
+  observations: RealizationObservations
+) -> NativeTestVerdictRealization {
+  let emission = parse_door_emission(text: observations.door_stdout)
+  match emission {
+    DoorEmissionUnreadable { cause: c } => NativeTestVerdictRefused { cause: c as NonEmptyStr }
+    DoorEmissionParsed { entry: entry, members: members, modules: _, refused: _ } =>
+      match package_for_subjects(emission: emission, plans: input.plans) {
+        PackageRefused { module: m, reason: r } =>
+          NativeTestVerdictRefused {
+            cause: join(["the subject reaches the member ", m as String, ", which the door refused: ", r], "") as NonEmptyStr
+          }
+        Packaged { carried: carried, recorded_refusals: recorded } =>
+          if !(for_all(xs: input.plans, predicate: fn(p) { subject_plan_is_carried(plan: p, carried: carried) })) {
+            NativeTestVerdictRefused { cause: "the declared subject is not in the emitted bytes of the packaged module named" as NonEmptyStr }
+          } else if length(xs: carried) == 0 {
+            NativeTestVerdictRefused { cause: "the package carried no member, so there is no crate to run" as NonEmptyStr }
+          } else {
+            match realization_roster(module: input.module as String, rows: roster_rows_of_plans(plans: input.plans)) {
+              EmittedFnManifestRefused { cause: _ } =>
+                NativeTestVerdictRefused { cause: "the fn roster refused admission, so no Cargo target was written" as NonEmptyStr }
+              EmittedFnManifestAdmitted { manifest: manifest } =>
+                match realization_product(
+                  realization: realization_realization(observations: observations, target_spelling: input.target_spelling),
+                  modules: carried,
+                  build_configuration: cargo_test_command(crate_dir: input.crate_dir)
+                ) {
+                  RealizationProductFormed { product: product } =>
+                    realize_written(
+                      input: input,
+                      observations: observations,
+                      entry: entry as String,
+                      members: members,
+                      carried: carried,
+                      recorded: recorded,
+                      manifest: manifest,
+                      product: product
+                    )
+                  RealizationProductRefused { cause: _ } =>
+                    NativeTestVerdictRefused { cause: "no admitted native handler could form the product" as NonEmptyStr }
+                }
+            }
+          }
+      }
+  }
+}
+
+fn cargo_test_argv() -> List<String> {
+  ["cargo", "test", "--offline"]
+}
+
+fn native_verdict_spawn_environment() -> String {
+  join(["env -u CARGO_ENCODED_RUSTFLAGS -u RUSTC_WRAPPER RUSTFLAGS='", repo_self_warning_denial_rustflags(), "' "], "")
+}
+
+fn cargo_test_command(crate_dir: String) -> String {
+  join(["cd ", crate_dir, " && ", native_verdict_spawn_environment(), join(cargo_test_argv(), " ")], "")
+}
+
+fn cargo_version_command() -> String {
+  join([native_verdict_spawn_environment(), "cargo --version"], "")
+}
+
+fn realize_written(
+  input: NativeTestRealizationInput,
+  observations: RealizationObservations,
+  entry: String,
+  members: List<NonEmptyStr>,
+  carried: List<EmittedMember>,
+  recorded: List<RefusedDoorMember>,
+  manifest: NativeModuleEmittedFnManifest,
+  product: RealizationProductIdentity
+) -> NativeTestVerdictRealization {
+  let files = realization_write_list(
+    crate_name: input.crate_name,
+    modules: carried,
+    subject_module: input.module as String,
+    manifest: manifest
+  )
+  if length(xs: files) == 0 {
+    NativeTestVerdictRefused { cause: "the emission contributed no files to write" as NonEmptyStr }
+  } else if !(write_crate_directories(crate_dir: input.crate_dir)) {
+    NativeTestVerdictRefused { cause: "the crate directory could not be made, so cargo was never run" as NonEmptyStr }
+  } else if !(write_crate_files(crate_dir: input.crate_dir, files: files)) {
+    NativeTestVerdictRefused { cause: "a realization file did not land, so cargo was never run" as NonEmptyStr }
+  } else {
+    let run = shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: cargo_test_command(crate_dir: input.crate_dir) as NonEmptyStr)
+    let seen = RealizationObservations {
+      door_stdout: observations.door_stdout,
+      door_binary_sha256: observations.door_binary_sha256,
+      cargo_version: observations.cargo_version,
+      compiler_revision: observations.compiler_revision,
+      cargo_test_stdout: run.stdout,
+      cargo_test_success: run.success
+    }
+    realize_bound(
+      input: input,
+      observations: seen,
+      entry: entry,
+      members: members,
+      carried: carried,
+      recorded: recorded,
+      manifest: manifest,
+      product: product
+    )
+  }
+}
+
+fn realize_bound(
+  input: NativeTestRealizationInput,
+  observations: RealizationObservations,
+  entry: String,
+  members: List<NonEmptyStr>,
+  carried: List<EmittedMember>,
+  recorded: List<RefusedDoorMember>,
+  manifest: NativeModuleEmittedFnManifest,
+  product: RealizationProductIdentity
+) -> NativeTestVerdictRealization {
+  match parse_cargo_test_report(stdout: observations.cargo_test_stdout) {
+    CargoTestUnreadable { cause: c } => NativeTestVerdictRefused { cause: c as NonEmptyStr }
+    CargoTestReported { lines: _, summary: _ } =>
+      match bind_test_verdicts(
+        manifest: manifest,
+        evaluations: evaluations_of_plans(
+          plans: input.plans,
+          entry: entry,
+          members: members,
+          compiler_revision: observations.compiler_revision
+        ),
+        product: product,
+        standing: CompositionIndependenceUnadmitted,
+        report: parse_cargo_test_report(stdout: observations.cargo_test_stdout)
+      ) {
+        BindingRefused { cause: c } => NativeTestVerdictRefused { cause: c as NonEmptyStr }
+        VerdictsBound { receipts: receipts, keys: keys } =>
+          NativeTestVerdictsRealized {
+            members: members,
+            carried_modules: list_map(xs: carried, f: fn(m) { m.module }),
+            recorded_refusals: recorded,
+            files_written: realization_write_list(
+              crate_name: input.crate_name,
+              modules: carried,
+              subject_module: input.module as String,
+              manifest: manifest
+            ),
+            roster: manifest,
+            product: product,
+            receipts: receipts,
+            keys: keys,
+            cargo_summary: cargo_summary_of(stdout: observations.cargo_test_stdout),
+            cargo_success: observations.cargo_test_success
+          }
+      }
+  }
+}
+
+fn cargo_summary_of(stdout: String) -> String {
+  match list_find_first(xs: lines_of(text: stdout), predicate: fn(l) { string_contains(s: l, pattern: "test result:") }) {
+    Present { value: l } => l
+    Absent => ""
+  }
+}
+
+fn evaluations_of_plans(
+  plans: List<NativeTestSubjectPlan>,
+  entry: String,
+  members: List<NonEmptyStr>,
+  compiler_revision: String
+) -> List<TestEvaluation> {
+  list_map(
+    xs: plans,
+    f: fn(p) {
+      TestEvaluation {
+        test: p.test,
+        emitted_fn: p.test,
+        evaluation: subject_evaluation_identity(plan: p, entry: entry, members: members, compiler_revision: compiler_revision)
+      }
+    }
+  )
+}
+
+fn write_crate_directories(crate_dir: String) -> Bool {
+  shell.Mkdir.Parents(path: crate_dir as FilePath).success
+    && shell.Mkdir.Parents(path: join([crate_dir, "/src"], "") as FilePath).success
+}
+
+fn write_crate_files(crate_dir: String, files: List<RealizationFile>) -> Bool {
+  for_all(
+    xs: files,
+    predicate: fn(f) {
+      let w = Filesystem.Write(path: join([crate_dir, "/", f.path as String], ""), content: f.content)
+      w.success
+    }
+  )
+}
+
+type RosterManifestRead
+  = RosterManifestOnDisk { module: NonEmptyStr, rows: List<PerTestEmittedFnBinding> }
+  | RosterManifestUnreadable { cause: String }
+
+fn parse_roster_manifest_text(text: String) -> RosterManifestRead {
+  match parse_json_document(s: text) {
+    JsonDocumentUnreadable { gap: g } => RosterManifestUnreadable { cause: concat("the roster manifest is not JSON: ", json_document_gap_text(gap: g)) }
+    JsonDocumentParsed { value: doc } =>
+      match json_field_string(obj: doc, key: "module") {
+        FieldRead { value: module } =>
+          match json_field(obj: doc, key: "rows") {
+            FieldRead { value: JsonArray { elements: rows } } =>
+              RosterManifestOnDisk {
+                module: module as NonEmptyStr,
+                rows: fold_list(
+                  xs: rows,
+                  empty: [],
+                  cons: fn(acc, row) {
+                    match json_field_string(obj: row, key: "test") {
+                      FieldRead { value: test } =>
+                        match json_field_string(obj: row, key: "emitted_fn") {
+                          FieldRead { value: emitted_fn } =>
+                            list_append(left: acc, right: [PerTestEmittedFnBinding { test: test as NonEmptyStr, emitted_fn: emitted_fn as NonEmptyStr }])
+                          _ => acc
+                        }
+                      _ => acc
+                    }
+                  }
+                )
+              }
+            FieldRead { value: _ } =>
+              RosterManifestUnreadable { cause: "the roster manifest's rows key is not an array of bindings" }
+            FieldAbsent => RosterManifestUnreadable { cause: "the roster manifest names no rows" }
+            FieldMalformed { cause: c } => RosterManifestUnreadable { cause: c }
+          }
+        FieldAbsent => RosterManifestUnreadable { cause: "the roster manifest names no module" }
+        FieldMalformed { cause: c } => RosterManifestUnreadable { cause: c }
+      }
+  }
+}
+
+fn roster_manifest_read(crate_dir: String) -> RosterManifestRead {
+  let read = Filesystem.Read(path: join([crate_dir, "/native-emitted-fn-manifest.json"], ""))
+  if read.success {
+    parse_roster_manifest_text(text: read.content)
+  } else {
+    RosterManifestUnreadable { cause: "the roster manifest is not on disk" }
+  }
+}
+
+fn emitted_file_read(crate_dir: String, module: String) -> Optional<String> {
+  let read = Filesystem.Read(path: join([crate_dir, "/src/", module_file_stem(module), "_emitted.rs"], ""))
+  if read.success {
+    Present { value: read.content }
+  } else {
+    Absent
+  }
+}
