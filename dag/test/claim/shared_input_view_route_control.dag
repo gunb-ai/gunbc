@@ -1,0 +1,26 @@
+module test.claim.shared_input_view_route_control
+
+import std.types { Bool }
+import std.algebra { Cons, Empty }
+import v2.cli.population_verbs { PopulationReport }
+import v2.cli.reference_check { check_references }
+import v2.compiler.module_acquisition { SourceRootBinding }
+import v2.std.cross_tree.import_model { DagTree }
+import v2.std.text { String }
+
+// Route-level control that touches ONLY the public check_references route (present
+// at the merge base). It reads no SharedInputView API, so it compiles and runs at
+// base and at head. The interpreter's per-run Filesystem.Read frontier count is the
+// observable that the shared view reduces: at base the overlap/home modules are read
+// through two independent front ends (the walk and the cited path); at head, one.
+
+data route_control_root: String = "fixtures/shared_input_view_route/dag"
+
+fn route_control_report() -> PopulationReport {
+  check_references(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: route_control_root }, tail: Empty })
+}
+
+test fn the_route_control_reports_over_the_shared_population() -> Bool {
+  let r = route_control_report()
+  r.text != ""
+}

@@ -21,6 +21,8 @@ import v2.cli.reference_check {
   shared_input_member_cause,
   shared_input_phase_count,
   shared_input_pre_lexed_overlay,
+  check_references_front_end,
+  ReferenceFrontEnd,
 }
 import v2.cli.repository_layout { repository_storage_layout }
 import v2.compiler.live_resolution_context { DiscardRawEntries, LiveContextLoad, live_context_load_empty, live_context_load_modules, live_context_load_with_pre_lexed }
@@ -204,3 +206,51 @@ test fn the_view_never_lexes_a_module_it_did_not_read() -> Bool {
       }
   }
 }
+
+data siv_route_root: String = "fixtures/shared_input_view_route/dag"
+
+data siv_route_caller: String = "gunbc.siv_route_caller"
+
+data siv_route_home: String = "gunbc.siv_route_home"
+
+data siv_route_overlap: String = "gunbc.siv_route_overlap"
+
+data siv_route_walk_only: String = "gunbc.siv_route_walk_only"
+
+fn siv_route_front_end() -> Optional<ReferenceFrontEnd> {
+  match acquisition_env(layout: repository_storage_layout(), bindings: [ SourceRootBinding { tree: DagTree, host_directory: siv_route_root } ]) {
+    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+    AcquisitionEnvReady { env: env } => check_references_front_end(env: env)
+  }
+}
+
+fn siv_route_phase(name: String, phase: String) -> Int {
+  match siv_route_front_end() {
+    Absent => -1
+    Present { value: fe } => shared_input_phase_count(view: fe.view, load: fe.load, name: name, phase: phase)
+  }
+}
+
+test fn the_real_route_lexes_the_overlap_module_once() -> Bool {
+  siv_route_phase(name: siv_route_overlap, phase: "tokenize") == 1
+    && siv_route_phase(name: siv_route_overlap, phase: "normalize") == 1
+}
+
+test fn the_real_route_reads_the_overlap_module_once() -> Bool {
+  siv_route_phase(name: siv_route_overlap, phase: "read") == 1
+    && siv_route_phase(name: siv_route_home, phase: "read") == 1
+    && siv_route_phase(name: siv_route_walk_only, phase: "read") == 1
+    && siv_route_phase(name: siv_route_caller, phase: "read") == 1
+}
+
+test fn the_real_route_normalizes_no_walk_only_candidate() -> Bool {
+  siv_route_phase(name: siv_route_walk_only, phase: "normalize") == 0
+    && siv_route_phase(name: siv_route_caller, phase: "normalize") == 0
+    && siv_route_phase(name: siv_route_home, phase: "normalize") == 1
+}
+
+
+
+
+
+

@@ -562,6 +562,22 @@ type ReferenceVerdicts {
   lines: List<String>
 }
 
+type ReferenceVerdictsOut {
+  verdicts: ReferenceVerdicts
+  view: SharedInputView
+  load: LiveContextLoad
+}
+
+type ReferenceFrontEnd {
+  report: PopulationReport
+  view: SharedInputView
+  load: LiveContextLoad
+}
+
+fn reference_verdicts_empty_load() -> LiveContextLoad {
+  live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: DiscardRawEntries)
+}
+
 fn reference_verdicts_push(acc: ReferenceVerdicts, line: Optional<String>) -> ReferenceVerdicts {
   match line {
     Absent => ReferenceVerdicts { resolved: acc.resolved + 1, targets: acc.targets, lines: acc.lines }
@@ -833,7 +849,7 @@ fn run_step_target_verdicts_go(callees: Map<String, RunStepTargetCalleeVerdict>,
   }
 }
 
-fn reference_verdicts(env: AcquisitionEnv, view: SharedInputView, sites: List<ReferenceSite>, target_callers: List<ReferenceWalkCaller>) -> ReferenceVerdicts {
+fn reference_verdicts_view(env: AcquisitionEnv, view: SharedInputView, sites: List<ReferenceSite>, target_callers: List<ReferenceWalkCaller>) -> ReferenceVerdictsOut {
   let unsupported = fold_list(xs: sites, empty: ReferenceVerdicts { resolved: 0, targets: 0, lines: [] }, cons: fn(acc, s) {
     if reference_site_supported(site: s) { acc } else {
       ReferenceVerdicts { resolved: acc.resolved, targets: acc.targets, lines: list_snoc_item(xs: acc.lines, item: concat(site_head(site: s), ": UnsupportedTarget: type-parameter references are not resolved by this version")) }
@@ -844,12 +860,12 @@ fn reference_verdicts(env: AcquisitionEnv, view: SharedInputView, sites: List<Re
   let module_set = if is_empty(xs: target_callers) { caller_set } else { run_step_target_home_seeded(base: caller_set) }
   let pending = map_support_keys(m: module_set)
   if is_empty(xs: pending) {
-    unsupported
+    ReferenceVerdictsOut { verdicts: unsupported, view: view, load: reference_verdicts_empty_load() }
   } else {
     let targets = cited_targets_read(pending: pending, acc: cited_targets_with_view(view: view))
     match program_assembly_ingest_scope_outcome(ingest: targets.ingest) {
       Rejected { diagnostics: _ } =>
-        fold_list(xs: supported, empty: fold_list(xs: target_callers, empty: unsupported, cons: fn(acc, c) { reference_verdicts_push(acc: acc, line: Present { value: concat(c.file, ": RunStepTargetUnread: the cited modules' ingest scope could not be formed, so its run-step target was not checked") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules' ingest scope could not be formed") }) })
+        ReferenceVerdictsOut { verdicts: fold_list(xs: supported, empty: fold_list(xs: target_callers, empty: unsupported, cons: fn(acc, c) { reference_verdicts_push(acc: acc, line: Present { value: concat(c.file, ": RunStepTargetUnread: the cited modules' ingest scope could not be formed, so its run-step target was not checked") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules' ingest scope could not be formed") }) }), view: targets.view, load: reference_verdicts_empty_load() }
       Accepted { value: scope, diagnostics: _ } => {
         let lm = dag_language_model()
         let seed_retention = run_step_target_entry_retention(target_callers: target_callers, first_batch: targets.readable)
@@ -872,11 +888,11 @@ fn reference_verdicts(env: AcquisitionEnv, view: SharedInputView, sites: List<Re
         let live = live_context_finish(load: loaded_final, lm: lm, active_roots: source_root_set_from_ingest(ingest: with_target_homes.ingest), policy: ImportScoped)
         match live.context {
           Rejected { diagnostics: _ } =>
-            fold_list(xs: supported, empty: fold_list(xs: target_sites, empty: target_seed, cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(run_step_target_site_head(site: s), ": the cited modules did not form a resolution context") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules did not form a resolution context") }) })
+            ReferenceVerdictsOut { verdicts: fold_list(xs: supported, empty: fold_list(xs: target_sites, empty: target_seed, cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(run_step_target_site_head(site: s), ": the cited modules did not form a resolution context") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules did not form a resolution context") }) }), view: with_target_homes.view, load: loaded_final }
           Accepted { value: context, diagnostics: _ } =>
-            fold_list(xs: supported, empty: run_step_target_verdicts(context: context, raw: loaded_final.raw_entries, standing: with_target_homes.standing, pending: target_sites, acc: target_seed), cons: fn(acc, s) {
+            ReferenceVerdictsOut { verdicts: fold_list(xs: supported, empty: run_step_target_verdicts(context: context, raw: loaded_final.raw_entries, standing: with_target_homes.standing, pending: target_sites, acc: target_seed), cons: fn(acc, s) {
               reference_verdicts_push(acc: acc, line: reference_site_judged(site: s, targets: targets, resolution: resolve_declaration_ref(ref: s.site.reference, context: context)))
-            })
+            }), view: with_target_homes.view, load: loaded_final }
         }
       }
     }
@@ -907,6 +923,24 @@ fn reference_report(walk: ReferenceWalk, verdicts: ReferenceVerdicts) -> Populat
   }
 }
 
+fn reference_verdicts(env: AcquisitionEnv, view: SharedInputView, sites: List<ReferenceSite>, target_callers: List<ReferenceWalkCaller>) -> ReferenceVerdicts {
+  reference_verdicts_view(env: env, view: view, sites: sites, target_callers: target_callers).verdicts
+}
+
+fn check_references_front_end(env: AcquisitionEnv) -> Optional<ReferenceFrontEnd> {
+  match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
+    BoundModulesRefused { subject: _ } => Absent
+    BoundModulesListed { modules: modules } =>
+      if is_empty(xs: modules) {
+        Absent
+      } else {
+        let walked = reference_walk_go(pending: modules, walk: reference_walk_declared(env: env, names: modules))
+        let out = reference_verdicts_view(env: env, view: walked.view, sites: walked.sites, target_callers: walked.target_sites)
+        Present { value: ReferenceFrontEnd { report: reference_report(walk: walked, verdicts: out.verdicts), view: out.view, load: out.load } }
+      }
+  }
+}
+
 fn check_references_prepared(env: AcquisitionEnv) -> PopulationReport {
   match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
     BoundModulesRefused { subject: subject, cause: cause } =>
@@ -916,7 +950,8 @@ fn check_references_prepared(env: AcquisitionEnv) -> PopulationReport {
         PopulationReport { text: "", held: false, detail: "the bound trees hold no module; a check over nothing is not a check of zero" }
       } else {
         let walked = reference_walk_go(pending: modules, walk: reference_walk_declared(env: env, names: modules))
-        reference_report(walk: walked, verdicts: reference_verdicts(env: env, view: walked.view, sites: walked.sites, target_callers: walked.target_sites))
+        let out = reference_verdicts_view(env: env, view: walked.view, sites: walked.sites, target_callers: walked.target_sites)
+        reference_report(walk: walked, verdicts: out.verdicts)
       }
   }
 }
