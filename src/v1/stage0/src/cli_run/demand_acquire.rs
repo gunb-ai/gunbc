@@ -147,13 +147,23 @@ pub(crate) fn read_set_recording() -> bool {
 }
 
 pub(crate) fn read_set_record(kind: &str, path: &str) {
+    read_set_record_chain(kind, path, None);
+}
+
+/// Record a source file and the links it was reached through, with the digest of the bytes that
+/// were consumed bound to the file the chain ends at.
+pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
+    read_set_record_chain("file", path, Some(content));
+}
+
+fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
     let out = std::env::var("GUNBC_READ_SET_OUT")
         .ok()
         .filter(|o| !o.is_empty());
     if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
-    read_set_record_to(out.clone(), kind, path);
+    read_set_record_to(out.clone(), kind, path, consumed);
     let root = workspace_root();
     let original = root.join(path);
     if original
@@ -182,7 +192,12 @@ pub(crate) fn read_set_record(kind: &str, path: &str) {
             _ => current.push(part.as_os_str()),
         }
         if let Ok(target) = current.read_link() {
-            read_set_record_to(out.clone(), "file", &super::module_index_path_key(&current));
+            read_set_record_to(
+                out.clone(),
+                "file",
+                &super::module_index_path_key(&current),
+                None,
+            );
             if !links.insert(current.clone())
                 && original.canonicalize().is_err_and(|e| {
                     !matches!(
@@ -200,36 +215,26 @@ pub(crate) fn read_set_record(kind: &str, path: &str) {
         }
     }
     if !links.is_empty() {
-        read_set_record_to(out, kind, &super::module_index_path_key(&current));
+        read_set_record_to(out, kind, &super::module_index_path_key(&current), consumed);
     }
 }
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
-fn read_set_record_to(out: Option<String>, kind: &str, path: &str) {
+fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
     let held = read_fact_frame_open() || read_set_collecting();
     let observation = match kind {
         "dir" if held => Some(super::resolved_program_store::observe_directory(
             &workspace_root(),
             path,
         )),
-        "file" if held => Some(super::resolved_program_store::observe_file(
+        "file" if held => Some(super::resolved_program_store::file_observation(
             &workspace_root(),
             path,
+            consumed,
         )),
         _ => None,
     };
     read_set_record_acquired(out, kind, path, observation.as_deref());
-}
-
-/// Record a source file with the digest of the bytes that were consumed.
-pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
-    let out = std::env::var("GUNBC_READ_SET_OUT")
-        .ok()
-        .filter(|o| !o.is_empty());
-    let digest = (read_fact_frame_open() || read_set_collecting()).then(|| {
-        super::resolved_program_store::consumed_observation(&workspace_root(), path, content)
-    });
-    read_set_record_acquired(out, "file", path, digest.as_deref());
 }
 
 fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing: Option<&str>) {
@@ -1598,13 +1603,13 @@ mod tests {
         let out = dir.join("read-set.txt");
         let _ = std::fs::remove_file(&out);
         let dest = Some(out.to_string_lossy().into_owned());
-        super::read_set_record_to(None, "file", "dag/never/recorded.dag");
-        super::read_set_record_to(Some(String::new()), "file", "dag/never/recorded.dag");
+        super::read_set_record_to(None, "file", "dag/never/recorded.dag", None);
+        super::read_set_record_to(Some(String::new()), "file", "dag/never/recorded.dag", None);
         assert!(!out.exists(), "no destination must write nothing");
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag");
-        super::read_set_record_to(dest.clone(), "probe", "dag/b.dag");
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag");
-        super::read_set_record_to(dest, "dir", "dag/gunbc/rung_drop");
+        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
+        super::read_set_record_to(dest.clone(), "probe", "dag/b.dag", None);
+        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
+        super::read_set_record_to(dest, "dir", "dag/gunbc/rung_drop", None);
         let text = std::fs::read_to_string(&out).expect("receipt written");
         assert_eq!(
             text,

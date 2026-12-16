@@ -450,16 +450,22 @@ pub(super) fn observe_directory(workspace_root: &Path, path: &str) -> String {
     observe(workspace_root, "dir", path).unwrap_or_else(|cause| format!("unobserved:{cause}"))
 }
 
-/// What a file fact observes now, for an acquisition to keep beside the fact it records.
-pub(super) fn observe_file(workspace_root: &Path, path: &str) -> String {
-    observe(workspace_root, "file", path).unwrap_or_else(|cause| format!("unobserved:{cause}"))
-}
-
-/// The file fact of bytes an acquisition consumed; a link keeps its link observation.
-pub(super) fn consumed_observation(workspace_root: &Path, path: &str, content: &str) -> String {
-    match std::fs::symlink_metadata(anchored(workspace_root, path)) {
-        Ok(m) if m.file_type().is_symlink() => observe_file(workspace_root, path),
-        _ => format!("sha256:{}", hex(content.as_bytes())),
+/// What a file fact observes for an acquisition to keep: a link keeps its link observation, and a
+/// file whose bytes were consumed keeps their digest, otherwise its content now.
+pub(super) fn file_observation(
+    workspace_root: &Path,
+    path: &str,
+    consumed: Option<&str>,
+) -> String {
+    match consumed {
+        Some(content)
+            if !std::fs::symlink_metadata(anchored(workspace_root, path))
+                .is_ok_and(|m| m.file_type().is_symlink()) =>
+        {
+            format!("sha256:{}", hex(content.as_bytes()))
+        }
+        _ => observe(workspace_root, "file", path)
+            .unwrap_or_else(|cause| format!("unobserved:{cause}")),
     }
 }
 

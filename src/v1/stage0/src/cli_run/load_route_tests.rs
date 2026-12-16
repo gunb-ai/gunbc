@@ -380,3 +380,68 @@ fn a_census_that_moves_after_its_session_read_it_is_not_published(
         ),
     }
 }
+
+#[test]
+fn a_rewritten_referent_of_a_linked_source_is_not_served_from_the_store() {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let mut roots = enter_workspace();
+    let package = Package::create("zz_load_referent");
+    package.shared(7);
+    package.consumer("a");
+    let custom_rel = format!(
+        "target/zz_load_referent_custom_{}_{}",
+        std::process::id(),
+        FIXTURE.fetch_add(1, Ordering::Relaxed)
+    );
+    let custom = workspace_root().join(&custom_rel);
+    std::fs::create_dir_all(&custom).expect("custom root");
+    struct Remove(PathBuf);
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _custom = Remove(custom.clone());
+    std::fs::write(
+        custom.join("shadow.txt"),
+        "module zz_load_referent_unrelated.shadow\n\nfn other() -> Int { 1 }\n",
+    )
+    .expect("referent");
+    std::os::unix::fs::symlink("shadow.txt", custom.join("shadow.dag")).expect("link");
+    roots.push(custom_rel);
+    let store = Some(package.store.as_path());
+
+    let load = |roots: &[String]| {
+        load_program(
+            &EntrySession::per_entry(roots),
+            ProgramEntry::Path(&package.rel("a.dag")),
+            &["a_holds".to_string()],
+            store,
+        )
+    };
+    let cold = load(&roots).expect("the unrelated module loads");
+    let warm = load(&roots).expect("the unrelated module loads again");
+    assert!(
+        !stored(&cold) && stored(&warm),
+        "the program is published and served"
+    );
+
+    std::fs::write(
+        custom.join("shadow.txt"),
+        format!(
+            "module {}.shared\n\nfn base() -> Int {{ 9 }}\n",
+            package.module
+        ),
+    )
+    .expect("duplicate provider");
+    match load(&roots) {
+        Err(refusal) => assert!(
+            refusal.to_string().contains("declared in both"),
+            "{refusal}"
+        ),
+        Ok(loaded) => panic!(
+            "the duplicate must refuse, not load (stored: {})",
+            stored(&loaded)
+        ),
+    }
+}
