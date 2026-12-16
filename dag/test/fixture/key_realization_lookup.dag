@@ -1,0 +1,105 @@
+module test.fixture.key_realization_lookup
+
+import std.types { Int, Bool, Map }
+import std.algebra { empty_map, map_insert, map_contains_key }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrenceSynthetic }
+import v2.std.node {
+  Atom, DeclaresAt, Edge, EdgeDeclaration, Node, NodeOccurrence, NotADeclaration, Positional, Symbol, TypeNode
+}
+
+
+type KrkOccurrenceIndex {
+  entries: Map<NodeOccurrence, Int>
+}
+
+fn krk_empty_index() -> KrkOccurrenceIndex {
+  KrkOccurrenceIndex { entries: empty_map() }
+}
+
+fn krk_insert(index: KrkOccurrenceIndex, key: NodeOccurrence, value: Int) -> KrkOccurrenceIndex {
+  KrkOccurrenceIndex { entries: map_insert(m: index.entries, key: key, value: value) }
+}
+
+fn krk_contains(index: KrkOccurrenceIndex, key: NodeOccurrence) -> Bool {
+  map_contains_key(m: index.entries, key: key)
+}
+
+fn krk_leaf(name: Symbol, at: Int) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: name } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+fn krk_synthetic_leaf(name: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: name } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn krk_leaf_with_declared_edge(name: Symbol, at: Int, decl: EdgeDeclaration) -> Node {
+  let child = Node {
+    kind: TypeNode { connective: Atom { identity: ^krk_child } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 100 } }
+  }
+  Node {
+    kind: TypeNode { connective: Atom { identity: name } },
+    children: [Edge { label: Positional, target: child, declaration: decl }],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+fn krk_same_occurrence_present() -> Bool {
+  let stored = NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
+  krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
+    key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
+  )
+}
+
+fn krk_distinct_occurrence_absent() -> Bool {
+  let stored = NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
+  !krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
+    key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) }
+  )
+}
+
+fn krk_declaration_ignored_present() -> Bool {
+  let stored = NodeOccurrence { node: krk_leaf_with_declared_edge(name: ^krk_a, at: 1, decl: NotADeclaration) }
+  let probe = NodeOccurrence {
+    node: krk_leaf_with_declared_edge(
+      name: ^krk_a,
+      at: 1,
+      decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+    )
+  }
+  krk_contains(index: krk_insert(index: krk_empty_index(), key: stored, value: 7), key: probe)
+}
+
+fn krk_synthetic_same_structure_present() -> Bool {
+  let stored = NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_a) }
+  krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
+    key: NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_a) }
+  )
+}
+
+fn krk_synthetic_different_structure_absent() -> Bool {
+  let stored = NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_a) }
+  !krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
+    key: NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_b) }
+  )
+}
+
+fn krk_two_distinct_keys_coexist() -> Bool {
+  let with_a = krk_insert(index: krk_empty_index(), key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }, value: 7)
+  let with_b = krk_insert(index: with_a, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) }, value: 9)
+  krk_contains(index: with_b, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) })
+    && krk_contains(index: with_b, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) })
+}

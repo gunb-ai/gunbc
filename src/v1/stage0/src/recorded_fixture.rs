@@ -56,8 +56,6 @@ pub enum FixtureError {
     UnreplayableValue {
         kind: String,
     },
-    /// The encoding would nest past the depth serde_json reads back; carries the located refusal
-    /// from `v1_interpreter::claim_json_nesting`.
     JsonDepthExceeded {
         detail: String,
     },
@@ -489,8 +487,8 @@ fn value_to_fixture_json_shape(
         Value::Map(entries) => {
             let _entries = fixture_nesting(1, "")?;
             let mut encoded: Vec<(String, serde_json::Value, serde_json::Value)> =
-                Vec::with_capacity(entries.len());
-            for (k, v) in entries.iter() {
+                Vec::with_capacity(entries.spine().len());
+            for (k, v) in entries.spine().iter() {
                 let _entry = fixture_nesting(1, ".entries[]")?;
                 let key_json = value_to_fixture_json(k.value_ref(), ctx)?;
                 let value_json = value_to_fixture_json(v, ctx)?;

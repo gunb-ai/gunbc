@@ -1,0 +1,616 @@
+module test.fixture.generic_key_retention
+
+import std.types { Bool, Int, List, Map, String }
+import std.algebra { Cons, Empty, MapIntroductionEntry, empty_map, list_head, map_entry_insert, map_insert, map_lookup, map_support_keys }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
+import std.optional { Present, Absent }
+import v2.std.node {
+  Atom, DeclaresAt, Edge, EdgeDeclaration, Node, NodeOccurrence, NotADeclaration, Positional, Symbol, TypeNode
+}
+
+
+type KgrOccurrenceIndex {
+  entries: Map<NodeOccurrence, Int>
+}
+
+fn kgr_occurrence(name: Symbol, at: Int, child_at: Int, decl: EdgeDeclaration) -> NodeOccurrence {
+  let child = Node {
+    kind: TypeNode { connective: Atom { identity: ^kgr_child } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: child_at } }
+  }
+  NodeOccurrence {
+    node: Node {
+      kind: TypeNode { connective: Atom { identity: name } },
+      children: [Edge { label: Positional, target: child, declaration: decl }],
+      occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+    }
+  }
+}
+
+
+fn kgr_store_and_probe<K>(m: Map<K, Int>, k: K, probe: K, v: Int) -> Int {
+  let written = map_insert(m: m, key: k, value: v)
+  match map_lookup(m: written, key: probe) {
+    Present { value: found } => found
+    Absent => -1
+  }
+}
+
+fn kgr_store_and_overwrite<K>(m: Map<K, Int>, first: K, equivalent: K) -> Map<K, Int> {
+  let once = map_insert(m: m, key: first, value: 7)
+  map_insert(m: once, key: equivalent, value: 9)
+}
+
+fn kgr_dual_binder_write<K1, K2>(m1: Map<K1, Int>, occ1: K1, occ1_again: K1, m2: Map<K2, Int>, k2: K2) -> Map<K1, Int> {
+  let step1 = map_insert(m: m1, key: occ1, value: 1)
+  let step2 = map_insert(m: step1, key: occ1_again, value: 2)
+  let _touched = map_insert(m: m2, key: k2, value: 3)
+  step2
+}
+
+fn kgr_inner_write<K1, K2>(m1: Map<K1, Int>, occ1: K1, occ1_again: K1, m2: Map<K2, Int>, k2: K2) -> Map<K1, Int> {
+  kgr_dual_binder_write(m1: m1, occ1: occ1, occ1_again: occ1_again, m2: m2, k2: k2)
+}
+
+fn kgr_forward_both<K1, K2>(m1: Map<K1, Int>, occ1: K1, occ1_again: K1, m2: Map<K2, Int>, k2: K2) -> Map<K1, Int> {
+  kgr_inner_write(m1: m1, occ1: occ1, occ1_again: occ1_again, m2: m2, k2: k2)
+}
+
+fn kgr_inner_named_write<Q1, Q2>(m1: Map<Q1, Int>, occ1: Q1, occ1_again: Q1, m2: Map<Q2, Int>, k2: Q2) -> Map<Q1, Int> {
+  kgr_dual_binder_write(m1: m1, occ1: occ1, occ1_again: occ1_again, m2: m2, k2: k2)
+}
+
+fn kgr_forward_named_both<P1, P2>(m1: Map<P1, Int>, occ1: P1, occ1_again: P1, m2: Map<P2, Int>, k2: P2) -> Map<P1, Int> {
+  kgr_inner_named_write(m1: m1, occ1: occ1, occ1_again: occ1_again, m2: m2, k2: k2)
+}
+
+fn kgr_deep_relay_9<D9>(m: Map<D9, Int>, first: D9, equivalent: D9) -> Map<D9, Int> {
+  let _stepped = map_insert(m: m, key: first, value: 9)
+  let fresh = map_insert(m: empty_map(), key: first, value: 99)
+  map_insert(m: fresh, key: equivalent, value: 109)
+}
+
+fn kgr_deep_relay_8<D8>(m: Map<D8, Int>, first: D8, equivalent: D8) -> Map<D8, Int> {
+  let stepped = map_insert(m: m, key: first, value: 8)
+  kgr_deep_relay_9(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_7<D7>(m: Map<D7, Int>, first: D7, equivalent: D7) -> Map<D7, Int> {
+  let stepped = map_insert(m: m, key: first, value: 7)
+  kgr_deep_relay_8(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_6<D6>(m: Map<D6, Int>, first: D6, equivalent: D6) -> Map<D6, Int> {
+  let stepped = map_insert(m: m, key: first, value: 6)
+  kgr_deep_relay_7(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_5<D5>(m: Map<D5, Int>, first: D5, equivalent: D5) -> Map<D5, Int> {
+  let stepped = map_insert(m: m, key: first, value: 5)
+  kgr_deep_relay_6(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_4<D4>(m: Map<D4, Int>, first: D4, equivalent: D4) -> Map<D4, Int> {
+  let stepped = map_insert(m: m, key: first, value: 4)
+  kgr_deep_relay_5(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_3<D3>(m: Map<D3, Int>, first: D3, equivalent: D3) -> Map<D3, Int> {
+  let stepped = map_insert(m: m, key: first, value: 3)
+  kgr_deep_relay_4(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_2<D2>(m: Map<D2, Int>, first: D2, equivalent: D2) -> Map<D2, Int> {
+  let stepped = map_insert(m: m, key: first, value: 2)
+  kgr_deep_relay_3(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_relay_1<D1>(m: Map<D1, Int>, first: D1, equivalent: D1) -> Map<D1, Int> {
+  let stepped = map_insert(m: m, key: first, value: 1)
+  kgr_deep_relay_2(m: stepped, first: first, equivalent: equivalent)
+}
+
+fn kgr_deep_nine_renamed_hops_keep_the_representative() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_c, at: 3, child_at: 300, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_c,
+    at: 3,
+    child_at: 300,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 97 } } }
+  )
+  let forwarded = kgr_deep_relay_1(
+    m: empty_map(),
+    first: stored,
+    equivalent: equivalent
+  )
+  map_lookup(m: forwarded, key: stored) == Present { value: 109 }
+    && kgr_single_entry_holds_the_first_key(entries: forwarded)
+}
+
+fn kgr_deep_forwarding_completes_from_the_entry_push() -> Bool {
+  kgr_deep_nine_renamed_hops_keep_the_representative()
+}
+
+
+fn kgr_key_holds_not_a_declaration(k: NodeOccurrence) -> Bool {
+  match list_head(xs: k.node.children) {
+    Present { value: e } => match e.declaration {
+      NotADeclaration => true
+      _ => false
+    }
+    Absent => false
+  }
+}
+
+fn kgr_single_entry_holds_the_first_key(entries: Map<NodeOccurrence, Int>) -> Bool {
+  match map_support_keys(m: entries) {
+    Cons { head: k, tail: rest } =>
+      match rest {
+        Empty => kgr_key_holds_not_a_declaration(k: k)
+        _ => false
+      }
+    Empty => false
+  }
+}
+
+fn kgr_single_entry_by<K>(entries: Map<K, Int>, holds_first: fn(K) -> Bool) -> Bool {
+  match map_support_keys(m: entries) {
+    Cons { head: k, tail: rest } =>
+      match rest {
+        Empty => holds_first(k)
+        _ => false
+      }
+    Empty => false
+  }
+}
+
+fn kgr_named_forwarding_completes_both_instantiations() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_c, at: 3, child_at: 300, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_c,
+    at: 3,
+    child_at: 300,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 97 } } }
+  )
+  let forwarded = kgr_forward_named_both(
+    m1: empty_map(),
+    occ1: stored,
+    occ1_again: equivalent,
+    m2: empty_map(),
+    k2: 5
+  )
+  map_lookup(m: forwarded, key: stored) == Present { value: 2 }
+    && kgr_single_entry_holds_the_first_key(entries: forwarded)
+}
+
+
+fn kgr_generic_build_and_query_returns_the_stored_value() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_a, at: 1, child_at: 100, decl: NotADeclaration)
+  kgr_store_and_probe(m: empty_map(), k: stored, probe: stored, v: 7) == 7
+}
+
+fn kgr_generic_overwrite_keeps_the_original_representative() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_a, at: 1, child_at: 100, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_a,
+    at: 1,
+    child_at: 100,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+  )
+  let written = kgr_store_and_overwrite(m: empty_map(), first: stored, equivalent: equivalent)
+  map_lookup(m: written, key: stored) == Present { value: 9 }
+    && kgr_single_entry_holds_the_first_key(entries: written)
+}
+
+fn kgr_two_binders_with_nested_forwarding_keep_both_representatives() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_b, at: 2, child_at: 200, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_b,
+    at: 2,
+    child_at: 200,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 98 } } }
+  )
+  let forwarded = kgr_forward_both(
+    m1: empty_map(),
+    occ1: stored,
+    occ1_again: equivalent,
+    m2: empty_map(),
+    k2: 5
+  )
+  map_lookup(m: forwarded, key: stored) == Present { value: 2 }
+    && kgr_single_entry_holds_the_first_key(entries: forwarded)
+}
+
+fn kgr_differently_named_forwarding_keeps_the_representative() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_c, at: 3, child_at: 300, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_c,
+    at: 3,
+    child_at: 300,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 97 } } }
+  )
+  let forwarded = kgr_forward_named_both(
+    m1: empty_map(),
+    occ1: stored,
+    occ1_again: equivalent,
+    m2: empty_map(),
+    k2: 5
+  )
+  map_lookup(m: forwarded, key: stored) == Present { value: 2 }
+    && kgr_single_entry_holds_the_first_key(entries: forwarded)
+}
+
+fn kgr_nested_forwarding_completes_both_instantiations() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_b, at: 2, child_at: 200, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_b,
+    at: 2,
+    child_at: 200,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 98 } } }
+  )
+  let forwarded = kgr_forward_both(
+    m1: empty_map(),
+    occ1: stored,
+    occ1_again: equivalent,
+    m2: empty_map(),
+    k2: 5
+  )
+  kgr_key_holds_not_a_declaration(k: stored)
+}
+
+fn kgr_unadmitted_instantiation_keeps_ordinary_behaviour() -> Bool {
+  let a = kgr_probe_key(name: ^kgr_probe, rank: 1)
+  let again = kgr_probe_key(name: ^kgr_probe, rank: 1)
+  let written = kgr_store_and_overwrite(m: empty_map(), first: a, equivalent: again)
+  map_lookup(m: written, key: a) == Present { value: 9 }
+    && kgr_probe_single_key_rank_is_written(written)
+}
+
+fn kgr_one_call_site_relay<T>(m: Map<T, Int>, first: T, equivalent: T) -> Map<T, Int> {
+  let seeded = map_insert(m: m, key: first, value: 1)
+  kgr_store_and_overwrite(m: seeded, first: first, equivalent: equivalent)
+}
+
+fn kgr_two_instantiations_one_call_site_distinct_results() -> Bool {
+  let stored = kgr_occurrence(
+    name: ^kgr_memo,
+    at: 5,
+    child_at: 500,
+    decl: NotADeclaration
+  )
+  let equivalent = kgr_occurrence(
+    name: ^kgr_memo,
+    at: 5,
+    child_at: 500,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 599 } } }
+  )
+  let admitted = kgr_one_call_site_relay(m: empty_map(), first: stored, equivalent: equivalent)
+  let plain = kgr_one_call_site_relay(m: empty_map(), first: 1, equivalent: 2)
+  map_lookup(m: admitted, key: stored) == Present { value: 9 }
+    && kgr_single_entry_holds_the_first_key(entries: admitted)
+    && map_lookup(m: plain, key: 1) == Present { value: 7 }
+    && map_lookup(m: plain, key: 2) == Present { value: 9 }
+}
+
+fn kgr_store_recursive<K>(m: Map<K, Int>, key: K, equivalent: K, remaining: Int) -> Map<K, Int> {
+  let stepped = map_insert(m: m, key: key, value: 7)
+  let written = map_insert(m: stepped, key: equivalent, value: 9)
+  match remaining > 0 {
+    true => kgr_store_recursive(m: written, key: key, equivalent: equivalent, remaining: remaining - 1)
+    false => written
+  }
+}
+
+fn kgr_free_relay<U>(m: Map<U, Int>, key: U, equivalent: U) -> Map<U, Int> {
+  kgr_sink(m: m, key: key, equivalent: equivalent)
+}
+
+fn kgr_sink<K2>(m: Map<K2, Int>, key: K2, equivalent: K2) -> Map<K2, Int> {
+  let stepped = map_insert(m: m, key: key, value: 5)
+  map_insert(m: stepped, key: equivalent, value: 6)
+}
+
+fn kgr_relay_without_frame_is_answered_by_the_checkers_stamp() -> Bool {
+  let stored = kgr_occurrence(
+    name: ^kgr_uf,
+    at: 8,
+    child_at: 800,
+    decl: NotADeclaration
+  )
+  let equivalent = kgr_occurrence(
+    name: ^kgr_uf,
+    at: 8,
+    child_at: 800,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 899 } } }
+  )
+  let written = kgr_free_relay(m: empty_map(), key: stored, equivalent: equivalent)
+  map_lookup(m: written, key: stored) == Present { value: 6 }
+}
+
+fn kgr_recursive_self_forwarding_keeps_the_representative() -> Bool {
+  let stored = kgr_occurrence(
+    name: ^kgr_rec,
+    at: 7,
+    child_at: 700,
+    decl: NotADeclaration
+  )
+  let equivalent = kgr_occurrence(
+    name: ^kgr_rec,
+    at: 7,
+    child_at: 700,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 799 } } }
+  )
+  let written = kgr_store_recursive(m: empty_map(), key: stored, equivalent: equivalent, remaining: 3)
+  map_lookup(m: written, key: stored) == Present { value: 9 }
+    && kgr_single_entry_holds_the_first_key(entries: written)
+}
+
+
+fn kgr_per_activation_seed<K>(remaining: Int, seed0: Map<K, Int>, seed1: Map<K, Int>, seed2: Map<K, Int>, seed3: Map<K, Int>) -> Map<K, Int> {
+  match remaining == 3 {
+    true => seed0
+    false => match remaining == 2 {
+      true => seed1
+      false => match remaining == 1 {
+        true => seed2
+        false => seed3
+      }
+    }
+  }
+}
+
+fn kgr_tail_recursive_per_activation<K>(key: K, equivalent: K, seed0: Map<K, Int>, seed1: Map<K, Int>, seed2: Map<K, Int>, seed3: Map<K, Int>, remaining: Int, so_far: Bool, holds_first: fn(K) -> Bool) -> Bool {
+  let my_seed = kgr_per_activation_seed(remaining: remaining, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3)
+  let local = map_insert(m: my_seed, key: key, value: 7)
+  let overwritten = map_insert(m: local, key: equivalent, value: 9)
+  let kept = map_lookup(m: overwritten, key: key) == Present { value: 9 }
+    && kgr_single_entry_by(entries: overwritten, holds_first: holds_first)
+  let all = so_far && kept
+  match remaining > 0 {
+    true => kgr_tail_recursive_per_activation(key: key, equivalent: equivalent, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3, remaining: remaining - 1, so_far: all, holds_first: holds_first)
+    false => all
+  }
+}
+
+fn kgr_non_tail_recursive_per_activation<K>(key: K, equivalent: K, seed0: Map<K, Int>, seed1: Map<K, Int>, seed2: Map<K, Int>, seed3: Map<K, Int>, remaining: Int, holds_first: fn(K) -> Bool) -> Bool {
+  let my_seed = kgr_per_activation_seed(remaining: remaining, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3)
+  match remaining > 0 {
+    true => {
+      let deeper = kgr_non_tail_recursive_per_activation(key: key, equivalent: equivalent, seed0: seed0, seed1: seed1, seed2: seed2, seed3: seed3, remaining: remaining - 1, holds_first: holds_first)
+      let local = map_insert(m: my_seed, key: key, value: 7)
+      let overwritten = map_insert(m: local, key: equivalent, value: 9)
+      let kept = map_lookup(m: overwritten, key: key) == Present { value: 9 }
+        && kgr_single_entry_by(entries: overwritten, holds_first: holds_first)
+      kept && deeper
+    }
+    false => {
+      let local = map_insert(m: my_seed, key: key, value: 7)
+      let overwritten = map_insert(m: local, key: equivalent, value: 9)
+      map_lookup(m: overwritten, key: key) == Present { value: 9 }
+        && kgr_single_entry_by(entries: overwritten, holds_first: holds_first)
+    }
+  }
+}
+
+fn kgr_tail_recursion_per_activation_keeps_the_representative() -> Bool {
+  let stored = kgr_occurrence(
+    name: ^kgr_tail_rec,
+    at: 9,
+    child_at: 900,
+    decl: NotADeclaration
+  )
+  let equivalent = kgr_occurrence(
+    name: ^kgr_tail_rec,
+    at: 9,
+    child_at: 900,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 999 } } }
+  )
+  kgr_tail_recursive_per_activation(
+    key: stored,
+    equivalent: equivalent,
+    seed0: empty_map(),
+    seed1: empty_map(),
+    seed2: empty_map(),
+    seed3: empty_map(),
+    remaining: 3,
+    so_far: true,
+    holds_first: kgr_key_holds_not_a_declaration
+  )
+}
+
+fn kgr_non_tail_recursion_per_activation_keeps_the_representative() -> Bool {
+  let stored = kgr_occurrence(
+    name: ^kgr_nt_rec,
+    at: 10,
+    child_at: 1000,
+    decl: NotADeclaration
+  )
+  let equivalent = kgr_occurrence(
+    name: ^kgr_nt_rec,
+    at: 10,
+    child_at: 1000,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 1099 } } }
+  )
+  kgr_non_tail_recursive_per_activation(
+    key: stored,
+    equivalent: equivalent,
+    seed0: empty_map(),
+    seed1: empty_map(),
+    seed2: empty_map(),
+    seed3: empty_map(),
+    remaining: 3,
+    holds_first: kgr_key_holds_not_a_declaration
+  )
+}
+
+fn kgr_apply_overwrite(
+  f: fn(Map<NodeOccurrence, Int>, NodeOccurrence, NodeOccurrence) -> Map<NodeOccurrence, Int>,
+  m: Map<NodeOccurrence, Int>,
+  first: NodeOccurrence,
+  equivalent: NodeOccurrence
+) -> Map<NodeOccurrence, Int> {
+  f(m, first, equivalent)
+}
+
+fn kgr_function_value_through_a_callable_parameter_keeps_the_representative() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_fv, at: 5, child_at: 500, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_fv,
+    at: 5,
+    child_at: 500,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 95 } } }
+  )
+  let written = kgr_apply_overwrite(
+    f: kgr_store_and_overwrite,
+    m: empty_map(),
+    first: stored,
+    equivalent: equivalent
+  )
+  map_lookup(m: written, key: stored) == Present { value: 9 }
+    && kgr_single_entry_holds_the_first_key(entries: written)
+}
+
+fn kgr_function_value_through_a_callable_parameter_with_permuted_arguments_keeps_the_representative() -> Bool {
+  let stored = kgr_occurrence(name: ^kgr_fv_perm, at: 6, child_at: 600, decl: NotADeclaration)
+  let equivalent = kgr_occurrence(
+    name: ^kgr_fv_perm,
+    at: 6,
+    child_at: 600,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 96 } } }
+  )
+  let written = kgr_apply_overwrite(
+    equivalent: equivalent,
+    f: kgr_store_and_overwrite,
+    first: stored,
+    m: empty_map()
+  )
+  map_lookup(m: written, key: stored) == Present { value: 9 }
+    && kgr_single_entry_holds_the_first_key(entries: written)
+}
+
+type KgrProbeKey {
+  name: Symbol,
+  rank: Int
+}
+
+fn kgr_probe_key(name: Symbol, rank: Int) -> KgrProbeKey {
+  KgrProbeKey { name: name, rank: rank }
+}
+
+fn kgr_probe_single_key_rank_is_written(m: Map<KgrProbeKey, Int>) -> Bool {
+  match map_support_keys(m: m) {
+    Cons { head: k, tail: rest } =>
+      match rest {
+        Empty => k.rank == 1
+        _ => false
+      }
+    Empty => false
+  }
+}
+
+fn kgr_int_is_seven(n: Int) -> Bool {
+  n == 7
+}
+
+fn kgr_entry_key_is_first_field<K, V>(entry: MapIntroductionEntry<K, V>) -> K {
+  entry.key
+}
+
+fn kgr_entries_put<K>(entries: List<MapIntroductionEntry<K, Int>>, key: K, m: Map<K, Int>) -> Map<K, Int> {
+  match list_head(xs: entries) {
+    Present { value: e } => map_insert(m: m, key: kgr_entry_key_is_first_field(entry: e), value: 1)
+    Absent => map_insert(m: m, key: key, value: 0)
+  }
+}
+
+fn kgr_entries_put_keeps_the_entry_key_demand() -> Bool {
+  let entries = Cons {
+    head: MapIntroductionEntry { key: 41, value: 7 },
+    tail: Cons { head: MapIntroductionEntry { key: 42, value: 8 }, tail: Empty }
+  }
+  match map_lookup(m: kgr_entries_put(entries: entries, key: 41, m: empty_map()), key: 41) {
+    Present { value: found } => found == 1
+    Absent => false
+  }
+}
+
+fn kgr_string_keyed_write_under_list_element<T>(xs: List<T>, first: T, key: String, rank_of: fn(T) -> Bool) -> Map<String, Bool> {
+  let base = map_insert(m: empty_map(), key: key, value: rank_of(first))
+  let head_ok = match list_head(xs: xs) {
+    Present { value: h } => rank_of(h)
+    Absent => rank_of(first)
+  }
+  map_insert(m: base, key: key, value: head_ok)
+}
+
+fn kgr_string_keyed_write_under_list_element_generic_keeps_ordinary_behaviour() -> Bool {
+  let xs = Cons { head: 7, tail: Cons { head: 8, tail: Empty } }
+  let written = kgr_string_keyed_write_under_list_element(
+    xs: xs,
+    first: 7,
+    key: "kgr-string-key",
+    rank_of: kgr_int_is_seven
+  )
+  match map_lookup(m: written, key: "kgr-string-key") {
+    Present { value: found } => found
+    Absent => false
+  }
+}
+
+type KgrPayload<A, B> {
+  item: A,
+  tag: B
+}
+
+fn kgr_payload_value_write<T>(m: Map<String, Int>, p: KgrPayload<T, Int>) -> Map<String, Int> {
+  map_insert(m: m, key: "fixed", value: p.tag)
+}
+
+fn kgr_payload_tail_loop<T>(p: KgrPayload<T, Int>, so_far: Bool, remaining: Int) -> Bool {
+  match remaining > 0 {
+    true => kgr_payload_tail_loop(p: p, so_far: so_far, remaining: remaining - 1)
+    false => so_far
+  }
+}
+
+fn kgr_payload_value_write_keeps_ordinary_behaviour() -> Bool {
+  let written = kgr_payload_value_write(m: empty_map(), p: KgrPayload { item: 9, tag: 3 })
+  let kept = match map_lookup(m: written, key: "fixed") {
+    Present { value: three } => three == 3
+    Absent => false
+  }
+  let tail_ok = kgr_payload_tail_loop(
+    p: KgrPayload { item: "name", tag: 0 },
+    so_far: kept,
+    remaining: 64
+  )
+  let second = match map_lookup(m: written, key: "absent") {
+    Present { value: _ } => false
+    Absent => true
+  }
+  tail_ok && second
+}
+
+fn kgr_payload_write_under_generic_caller<T>(p: KgrPayload<T, Int>) -> Bool {
+  let written = kgr_payload_value_write(m: empty_map(), p: p)
+  match map_lookup(m: written, key: "fixed") {
+    Present { value: three } => three == 3
+    Absent => false
+  }
+}
+
+fn kgr_payload_generic_caller_answers_through_the_ordinary_bridge() -> Bool {
+  kgr_payload_write_under_generic_caller(p: KgrPayload { item: "name", tag: 3 })
+}
+
+fn kgr_entry_only_put<K>(seed: Map<Int, Int>, entry: MapIntroductionEntry<K, Int>) -> Map<Int, Int> {
+  map_entry_insert(acc: seed, entry: entry)
+}
+
+fn kgr_entry_only_put_arises_and_answers() -> Bool {
+  match map_lookup(m: kgr_entry_only_put(seed: empty_map(), entry: MapIntroductionEntry { key: 41, value: 1 }), key: 41) {
+    Present { value: one } => one == 1
+    Absent => false
+  }
+}

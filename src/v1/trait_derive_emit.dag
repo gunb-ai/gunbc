@@ -62,6 +62,8 @@ import extdeps.languages.rust.capabilities {
   RustCapability,
   RustClone,
   RustDebug,
+  RustEq,
+  RustHash,
   RustPartialEq,
   RustSerialize,
   RustDeserialize,
@@ -976,6 +978,7 @@ fn v1_emit_struct_derives(
   declared_shared: Bool,
   has_fn_fields: Bool,
   map_key_required: Bool,
+  key_realization_delegated: Bool,
   deserialize_forbidden: Bool,
   source_indices: Map<String, NewlineIndex>
 ) -> String {
@@ -989,16 +992,28 @@ fn v1_emit_struct_derives(
     let shape = v1_repr_grounding_derive_elem_shape_for_ord_carrier(children: children, source_indices: source_indices)
     let traits = v1_with_map_key_requirement(base: symbol_wrapped_ord_carrier_derive_traits(), map_key_required: map_key_required)
     if repr_grounding_derive_completeness_predicate(rust_capability_shape_table(), traits, shape) {
-      rust_trait_derive_attr_from_traits(traits)
+      rust_trait_derive_attr_from_traits(v1_key_realization_filter(traits: traits, delegated: key_realization_delegated))
     } else {
       v1_trait_derive_refuse("trait_derive_emit: symbol-wrapped ord carrier refused")
     }
   } else {
     if declared_shared {
-      rust_trait_derive_attr_from_traits(v1_with_map_key_requirement(base: v1_record_derive_traits_heap_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required))
+      rust_trait_derive_attr_from_traits(v1_key_realization_filter(traits: v1_with_map_key_requirement(base: v1_record_derive_traits_heap_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required), delegated: key_realization_delegated))
     } else {
-      rust_trait_derive_attr_from_traits(v1_with_map_key_requirement(base: v1_record_derive_traits_copy_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required))
+      rust_trait_derive_attr_from_traits(v1_key_realization_filter(traits: v1_with_map_key_requirement(base: v1_record_derive_traits_copy_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required), delegated: key_realization_delegated))
     }
+  }
+}
+
+fn key_realization_hand_written_traits() -> List<RustCapability> {
+  Cons { head: RustPartialEq, tail: Cons { head: RustEq, tail: Cons { head: RustHash, tail: Empty } } }
+}
+
+fn v1_key_realization_filter(traits: List<RustCapability>, delegated: Bool) -> List<RustCapability> {
+  if !delegated {
+    traits
+  } else {
+    traits |> filter(t => !(key_realization_hand_written_traits() |> any(h => h == t)))
   }
 }
 
@@ -2398,6 +2413,7 @@ fn v1_emit_struct_from_capability_table(
   declared_shared: Bool,
   has_fn_fields: Bool,
   map_key_required: Bool,
+  key_realization_delegated: Bool,
   generic_param_names: List<String>,
   bounds: Map<String, Set<String>>,
   source_indices: Map<String, NewlineIndex>,
@@ -2462,6 +2478,7 @@ fn v1_emit_struct_from_capability_table(
         declared_shared: declared_shared,
         has_fn_fields: has_fn_fields,
         map_key_required: map_key_required,
+        key_realization_delegated: key_realization_delegated,
         deserialize_forbidden: deserialize_forbidden,
         source_indices: source_indices
       )

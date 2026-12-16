@@ -1,37 +1,30 @@
-// CLIPPY ROSTER -- 121 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
 #![allow(
-    clippy::clone_on_copy,  // 1
-    clippy::cloned_ref_to_slice_refs,  // 8
-    clippy::collapsible_if,  // 1
-    clippy::collapsible_match,  // 1
-    clippy::disallowed_macros,  // 15
-    clippy::doc_lazy_continuation,  // 2
-    clippy::double_parens,  // 21
-    clippy::explicit_auto_deref,  // 2
-    clippy::manual_clamp,  // 1
-    clippy::manual_div_ceil,  // 1
-    clippy::manual_is_multiple_of,  // 1
-    clippy::manual_repeat_n,  // 1
-    clippy::missing_const_for_thread_local,  // 1
-    clippy::needless_borrow,  // 9
-    clippy::needless_borrows_for_generic_args,  // 2
-    clippy::only_used_in_recursion,  // 1
-    clippy::single_match,  // 1
-    clippy::too_many_arguments,  // 1
-    clippy::type_complexity,  // 10
-    clippy::unnecessary_lazy_evaluations,  // 1
-    clippy::unnecessary_to_owned,  // 20
-    clippy::useless_format,  // 6
-    dead_code,  // 4
-    unused_imports,  // 2
-    unused_mut,  // 2
-    unused_parens,  // 6
+    clippy::clone_on_copy,
+    clippy::cloned_ref_to_slice_refs,
+    clippy::collapsible_if,
+    clippy::collapsible_match,
+    clippy::disallowed_macros,
+    clippy::doc_lazy_continuation,
+    clippy::double_parens,
+    clippy::explicit_auto_deref,
+    clippy::manual_clamp,
+    clippy::manual_div_ceil,
+    clippy::manual_is_multiple_of,
+    clippy::manual_repeat_n,
+    clippy::missing_const_for_thread_local,
+    clippy::needless_borrow,
+    clippy::needless_borrows_for_generic_args,
+    clippy::only_used_in_recursion,
+    clippy::single_match,
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::unnecessary_lazy_evaluations,
+    clippy::unnecessary_to_owned,
+    clippy::useless_format,
+    dead_code,
+    unused_imports,
+    unused_mut,
+    unused_parens,
 )]
 
 use crate::v1_rt::VecCompat;
@@ -53,11 +46,6 @@ use crate::std_syntax::BinOp;
 use crate::std_syntax::LiteralValue;
 use crate::v1_compiler_emit::{extract_string_interp_parts, has_mock_prefix};
 use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
-// PR-2 of the emitted-REST-leak closure: the four declared-side RestBodyUndecodable cause renderers
-// below read their fixed wording from the single authority `v1.compiler.rest_cause_text`
-// (src/v1/05_rest_cause_text.dag), whose generated mirror this module is. Before this the renderers
-// held their OWN Rust-literal copies of those phrases -- the fork the rung-drop receipt tracked; the
-// enum-to-cause SELECTION (which field may be shown) stays Rust here, per that module's header.
 use crate::v1_compiler_rest_cause_text as rest_cause_text;
 use crate::v1_rt;
 use crate::v1_rt::RcStr;
@@ -84,14 +72,6 @@ use crate::v1_std_core::{
 #[path = "bounded_shell_host_drain.rs"]
 pub mod bounded_shell_host_drain;
 
-/// A spelling's process-stable identity.
-///
-/// Symbols used to be per-`InterpContext` integer ordinals.  A `Value` can cross an
-/// evaluation-frame boundary (the required floor deliberately creates one frame per claim),
-/// so structural equality over records and variants could then compare two unrelated ordinal
-/// spaces. Carry one process-canonical spelling: equality and hashing stay pointer-fast on the
-/// interpreter's hottest path, while ordering is lexical and therefore deterministic rather
-/// than encounter-ordered.
 #[derive(Debug, Clone, Copy, PartialOrd, Ord)]
 pub struct Symbol(&'static str);
 
@@ -252,8 +232,6 @@ impl SymbolInterner {
         sym.0
     }
 
-    // Read-only counterpart to `intern` (no mutable borrow), for callers reentered while an
-    // immutable borrow of this interner is held elsewhere on the stack (`free_monoid_ctx_syms`).
     pub fn get(&self, s: &str) -> Option<Symbol> {
         self.index.get(s).copied()
     }
@@ -279,8 +257,6 @@ thread_local! {
     static CALL_ENV_DEPTH_PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Default-off: when `interp_test_witness` is compiled in, the hook is a guarded no-op (one
-/// relaxed atomic load per `eval_call`) until a test arms it.
 #[cfg(any(test, feature = "interp_test_witness"))]
 static CALL_ENV_DEPTH_WITNESS_ARMED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -340,29 +316,6 @@ fn record_call_env_depth(env: &Env) {
     });
 }
 
-// ── THE CHECKER'S RECORDED CALL TARGET, AND THE TIER LEDGER THAT RETIRES THE NAME SEARCH ──────
-//
-// ONE CALL, ONE ANSWER. `ExprData::ExprCall::call_semantics` carries the target the checker
-// resolved FOR THIS OCCURRENCE — the node is the key, its `occurrence_identity` says so — and
-// the Rust emitter consumes that record. `eval_call` answered the same head a second time from
-// spellings (its own ladder: lexical binding, site-relative declaration, the fold intercept,
-// the generated `lookup_eval_builtin_inner` table by spelling, then the bare `fn_nodes` slot
-// whose winner is chosen by module walk order). Two authorities, one question: the same call
-// could bind to two declarations, and which one depended on load order
-// (gunbc.recurring_failure_mode.an_unimported_bare_name_binds_differently_per_realization).
-//
-// THIS BLOCK IS THE READ, AND THE INSTRUMENT THAT POLICES WHO ANSWERS.
-// `recorded_call_semantics` is the read. The ledger underneath answers, per call site, WHICH TIER
-// answered it and whether that tier's declaration is the one the checker recorded (`same=`, compared
-// by node identity). It is what justified the deletion in this change — a tier's removal rests on an
-// observed population, each site of which the record already covered, and not on an argument about
-// what would happen — and it is what keeps the remaining ladder honest: a spelling tier that
-// survives with a non-zero count is a second answerer that has not been retired. (The tiers named
-// above are gone from the CALL ladder only: a bare name used as a VALUE still resolves by spelling in
-// `eval_var`, through `InterpContext::lookup_fn_from` — `site_resolved_fn` then the bare slot — which
-// `census_value_reference` counts on this same ledger and the value-reference follow-up node cuts.) Same default-off
-// discipline as the call-env-depth witness above: compiled only under `interp_test_witness`, and at
-// run time inert until `GUNBC_CALL_TARGET_TRACE=<ledger path>` is set.
 fn recorded_call_semantics(node: &Rc<Node>) -> Option<Rc<crate::v1_std_core::CallSemantics>> {
     match node.expr_data.as_ref() {
         ExprData::ExprCall {
@@ -373,46 +326,11 @@ fn recorded_call_semantics(node: &Rc<Node>) -> Option<Rc<crate::v1_std_core::Cal
     }
 }
 
-// HOW THE SWITCH WAS MEASURED, and why no gate for it survives here.
-//
-// `eval_call` used to answer a call head a second time from spellings, and the switch to the
-// checker's recorded target was put beside it behind `GUNBC_EVAL_RECORDED_TARGET` so that a claim's
-// verdict could be compared across the switch inside ONE artifact — "the claims are unchanged" has to
-// be a statement about two runs of the same binary, not of two binaries differing in more than the
-// switch. Once the tiers below the record were deleted (this commit), the gate had nothing left to
-// fall back to: a gate on the only path left measures nothing, and an environment variable that
-// makes every recorded call refuse is a red herring, not a control. The comparison the gate was
-// standing for is now a comparison between artifacts — the ladder-only answer measured before the
-// deletion, the record-only answer measured after — and both passes are cited in the pull request
-// with the artifact each ran.
 
-/// WHAT THE CHECKER RESOLVED THIS OCCURRENCE TO, in the two forms the ladder can execute.
-///
-/// `SourceDeclarationCall{owner_module_path, decl_name}` selects the QUALIFIED slot — every
-/// authored top-level declaration is written into `fn_nodes` under its `module.name` key beside
-/// its bare one — so the pair picks a BODY and no spelling picks a winner. That is the whole
-/// difference from the tier this read replaces.
-///
-/// `RuntimePrimitiveCall{primitive_name, projected_from}` names a runtime OPERATION, and the
-/// ladder dispatches it by the RECORDED name: the generated table's arms stay reachable, but only
-/// through what the checker wrote on this occurrence, never through the head's spelling. Which arm
-/// runs is then the checker's answer and not a property of how the call was written.
-///
-/// The record's other arms name nothing to execute, and each is named apart in the ledger rather
-/// than folded into "no record": `LocallyBoundCall` is a lexical binding, which the binding tier
-/// answers and must keep answering (the nearest-first law at `v2.test.claim.local_binding_shadow`,
-/// whose 3x2 grid is what the two-variant gate there measures); `CallableTargetUndetermined` is the
-/// checker saying it could not set the target. A pair that has left the prepared closure is `None`
-/// too, and STAYS `None`: the checker resolved it in a scope this run does not carry, and answering
-/// that from a spelling is the defect this node retires, not a second opinion to try.
 #[derive(Default)]
 struct RecordedRead {
-    /// The declaration to execute, when the record names one that is in the prepared closure.
     declaration: Option<Rc<Node>>,
-    /// The runtime operation to dispatch: (the recorded primitive name, is it projected).
     primitive: Option<(String, bool)>,
-    /// For a projected primitive: the declaration it is projected FROM, which is what executes
-    /// when the operation has no host realization.
     projected_declaration: Option<Rc<Node>>,
 }
 
@@ -425,8 +343,6 @@ fn recorded_read(ctx: &InterpContext, node: &Rc<Node>) -> RecordedRead {
         CallSemantics::PlainCallSemantics { target }
         | CallSemantics::ResolvedDirectCallSemantics { target, .. }
         | CallSemantics::LookupCallSemantics { target } => target.clone(),
-        // `FunctionValueCallSemantics` carries no target to execute, and it is the checker saying
-        // the head is a value in hand: the binding tier is the answer, not a declaration.
         CallSemantics::FunctionValueCallSemantics => return RecordedRead::default(),
     };
     match target.as_ref() {
@@ -447,13 +363,6 @@ fn recorded_read(ctx: &InterpContext, node: &Rc<Node>) -> RecordedRead {
         } => RecordedRead {
             declaration: None,
             primitive: Some((primitive_name.clone(), projected_from.is_some())),
-            // THE DECLARATION THE OPERATION IS PROJECTED FROM, resolved by the pair the record
-            // carries. 900 of the native seven's distinct call sites are this arm — `length`,
-            // `empty_map`, ... recorded as `runtime_primitive(length projected_from
-            // std.algebra.length)` — and the ladder was executing the projected declaration for
-            // every one of them, reached by spelling through the tier deleted here. The record
-            // names that declaration directly, so the realization is tried by recorded name and the
-            // declaration it is projected from executes when the realization is absent.
             projected_declaration: projected_from.as_ref().and_then(|from| {
                 ctx.indexes
                     .recorded_target_fn(from.owner_module_path.as_str(), from.decl_name.as_str())
@@ -478,22 +387,11 @@ fn call_tier_trace_path() -> Option<&'static str> {
 
 #[cfg(any(test, feature = "interp_test_witness"))]
 thread_local! {
-    /// THE LEDGER, and the set of lines already written. One line per distinct
-    /// (site, head, recorded target, tier) rather than one per call: a fold that evaluates
-    /// `map` ten thousand times is one fact about a call site, and an unbounded ledger is a
-    /// measurement that changes what it measures.
     static CALL_TIER_LEDGER: std::cell::RefCell<
         Option<(std::fs::File, std::collections::HashSet<(usize, &'static str)>)>,
     > = const { std::cell::RefCell::new(None) };
 }
 
-/// HAS THIS CALL SITE ALREADY BEEN LEDGERED UNDER THIS TIER. The key is the call node's identity and
-/// the tier label -- both cheap to get, the node pointer because the occurrence IS the node, the tier
-/// because the ladder's branch is a comparison and not a rendering -- so a call site reached a
-/// thousand times by a fold pays the span rendering, the recorded-target label and the line format
-/// ONCE. Without this the census is a per-call source scan, and the native seven's claims run ten
-/// times slower under `GUNBC_CALL_TARGET_TRACE` than without it: a measurement that changes what it
-/// measures by an order of magnitude is not a measurement.
 #[cfg(any(test, feature = "interp_test_witness"))]
 fn call_tier_is_new(node: &Rc<Node>, tier: &'static str) -> bool {
     let key = (Rc::as_ptr(node) as usize, tier);
@@ -517,9 +415,6 @@ fn call_tier_is_new(node: &Rc<Node>, tier: &'static str) -> bool {
     })
 }
 
-/// WHAT THE CHECKER SAID ABOUT THIS SITE, in the ledger's words. `not_recorded` and
-/// `undetermined` are named apart on purpose: the first is a call the elaboration never
-/// reached, the second a call it reached and could not settle. They retire differently.
 #[cfg(any(test, feature = "interp_test_witness"))]
 fn recorded_target_label(node: &Rc<Node>) -> String {
     use crate::v1_std_core::{CallSemantics, CallTargetIdentity};
@@ -551,13 +446,6 @@ fn recorded_target_label(node: &Rc<Node>) -> String {
     }
 }
 
-/// WHETHER THE DECLARATION A TIER ANSWERS WITH IS THE ONE THE CHECKER RECORDED FOR THE OCCURRENCE.
-///
-/// Compared by NODE IDENTITY, not by the label a module path prints: two routes can name the same
-/// declaration through different strings (the record names the declaring module, the file map names
-/// the file's module) and a label comparison would report that as a disagreement when the call
-/// executes the same body either way. `no` is the STOP condition the node names — a tier answering
-/// something the checker never saw.
 #[cfg(any(test, feature = "interp_test_witness"))]
 fn same_declaration(tier_answer: Option<&Rc<Node>>, recorded: Option<&Rc<Node>>) -> &'static str {
     match (tier_answer, recorded) {
@@ -594,10 +482,6 @@ fn record_call_tier(
     });
 }
 
-/// ONE CALL SITE, AS THE LADDER SAW IT. The fields are the ledger's own columns: the rendered site,
-/// the head, what the checker recorded on the occurrence (`recorded_target_label`, the same rendering
-/// the ledger writes), which tier answered it (`census_call_tier`, the same function the ledger
-/// consults), and whether that tier's answer is the node the record names.
 #[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CapturedCallRow {
@@ -610,28 +494,11 @@ pub(crate) struct CapturedCallRow {
 
 #[cfg(test)]
 thread_local! {
-    /// THE SAME FACTS, IN MEMORY, FOR ONE ARMED CONTROL AT A TIME.
-    ///
-    /// The file ledger answers "which tier answered this corpus", and a carrier test wants that fact
-    /// at ONE site. Reading a tree instead is not the same fact: `call_semantics` is an `Rc<ExprData>`
-    /// written when the node is BUILT, and the prepared closure carries several copies of one module's
-    /// source. Measured on the bare-seam fixture, a walk of the typed module and of the qualified slot
-    /// finds its two calls with `not_recorded` on each, while `eval_call`, standing on the copy it
-    /// executes, reads a `RuntimePrimitiveCall` there. So a control that means to assert what a call
-    /// was answered FROM asks the ladder, and the ladder answers from the occurrence it is evaluating.
-    /// Arming is per thread, and the whole capture is compiled only under `cfg(test)`: the release
-    /// build the fleet ships (its features come from `ci_release_build.dag`
-    /// `ci_release_features`, which enables `interp_test_witness`) does not contain it. No `.dag`
-    /// witness reads these rows -- the file ledger, gated by the feature, answers the corpus
-    /// question; these rows answer ONE site for a carrier test, and only a carrier test asks.
     static CAPTURED_CALL_ROWS: std::cell::RefCell<
         Option<(Vec<CapturedCallRow>, std::collections::HashSet<usize>, usize)>,
     > = const { std::cell::RefCell::new(None) };
 }
 
-/// ARM THE CAPTURE. A control calls this on its own thread immediately before it evaluates, and
-/// reads the rows back with `captured_call_rows` after. Rows are deduplicated by call-site identity,
-/// as the file ledger is, so a fold that reaches one site a thousand times yields one row.
 #[cfg(test)]
 pub(crate) fn arm_call_row_capture() {
     CAPTURED_CALL_ROWS.with(|cell| {
@@ -639,10 +506,6 @@ pub(crate) fn arm_call_row_capture() {
     });
 }
 
-/// HOW MANY CALLS REACHED THE LADDER SINCE THE CAPTURE WAS ARMED. Kept beside the rows because
-/// "no rows" has two very different meanings: the ladder ran and wrote nothing (the capture is
-/// broken), or nothing reached the ladder at all (the calls are answered above it, which is a fact
-/// about the program and not about the control).
 #[cfg(test)]
 pub(crate) fn captured_call_ladder_visits() -> usize {
     CAPTURED_CALL_ROWS.with(|cell| {
@@ -693,10 +556,6 @@ fn capture_call_row(
     });
 }
 
-/// WHICH DECLARATION A TIER ANSWERS WITH, in the ledger's words: the declaring module read from
-/// the resolved node's own source file — the same route `site_resolved_module` takes — so a
-/// load-order question is answered by WHAT THE TIER RETURNED rather than by an argument about
-/// the walk. `""` when the tier answers with no declaration at all.
 #[cfg(any(test, feature = "interp_test_witness"))]
 fn census_answer_identity(ctx: &InterpContext, node: &Rc<Node>) -> String {
     match ctx.indexes.file_module_paths.get(node.span.file.as_str()) {
@@ -705,23 +564,6 @@ fn census_answer_identity(ctx: &InterpContext, node: &Rc<Node>) -> String {
     }
 }
 
-/// THE NAME SEARCH THIS NODE DID NOT CUT, COUNTED.
-///
-/// `eval_call` no longer reaches the site-relative reading or the bare-name `fn_nodes` slot — that is
-/// this node's deletion — but `eval_var` still asks `InterpContext::lookup_fn_from` for every bare
-/// name that is not a bound variable: a function taken as a VALUE, and a `data` item. Its two rungs
-/// are the two tiers the call ladder lost, so they are alive, answering by spelling, on a path this
-/// PR does not touch. Counted here rather than left to a reading of the code: the same ledger, the
-/// same `GUNBC_CALL_TARGET_TRACE` switch, tiers `value_ref_qualified_key` (a dotted reference reads
-/// the qualified key directly), `value_ref_site_resolved` (the site file's own module, then what its
-/// import line names), `value_ref_bare_slot` (the slot load order fills) and `value_ref_unbound`.
-///
-/// `recorded=` prints `not_recorded` for every one of these and `same=` prints `n/a`, and that is a
-/// fact about the record rather than a gap in the census: `CallTargetIdentity`
-/// (`v1_std_core::CallTargetIdentity`) records CALL targets, and a reference used as a value carries
-/// no `CallSemantics` at all. Nothing in the record can agree or disagree with a value reference, so
-/// the surviving population is reported as a count of sites per rung and the comparison is the
-/// follow-up node's subject, not this one's.
 #[cfg(any(test, feature = "interp_test_witness"))]
 fn census_value_reference(
     ctx: &InterpContext,
@@ -752,14 +594,6 @@ fn census_value_reference(
     record_call_tier(ctx, node, name, tier, &answer, "n/a");
 }
 
-/// THE LADDER, ANSWERED AS A PREDICATE IN `eval_call_unshared`'s OWN ORDER, by the same functions
-/// the surviving rungs use. It answers which tier WOULD serve this call, without serving it: a
-/// census that dispatches is a census that changes the thing it counts. The order is the whole
-/// content of the measurement — a site the by-spelling intercept could answer but that the record
-/// answers first is NOT in the intercept's population, which is the difference between retiring an
-/// arm and breaking a claim. `same=` on each line is the STOP condition the node names, measured on
-/// the site rather than argued: a tier answering a declaration the checker did not record for that
-/// occurrence.
 #[cfg(any(test, feature = "interp_test_witness"))]
 fn census_call_tier(
     ctx: &InterpContext,
@@ -769,9 +603,6 @@ fn census_call_tier(
     recorded: &RecordedRead,
     want_detail: bool,
 ) -> (&'static str, String, String) {
-    // The tier label is a comparison; the answer and `same` are renderings. The census asks for the
-    // label on every call and pays for the renderings only once per (site, tier) -- see
-    // `call_tier_is_new`.
     let label = |node: &Rc<Node>| {
         if want_detail {
             census_answer_identity(ctx, node)
@@ -779,12 +610,6 @@ fn census_call_tier(
             String::new()
         }
     };
-    // THE LADDER AS `eval_call` NOW RUNS IT: the demand share's keyed declaration, the checker's
-    // recorded target, the lexical binding, the recorded runtime operation, the by-spelling intercept
-    // that is another node's subject, refusal. The tiers it no longer probes are the ones this node
-    // deleted — the site-relative reading, the generated table reached by the head's spelling, and
-    // the bare-name slot — and a census that still probed them would describe a ladder that does not
-    // exist. Their populations are in the ledger written by the pre-deletion artifact.
     if let Some(declaration) = keyed_declaration {
         return (
             "demand_share_keyed_declaration",
@@ -814,11 +639,6 @@ fn census_call_tier(
     }
     if let Some((primitive_name, projected)) = &recorded.primitive {
         if *projected {
-            // A PROJECTED PRIMITIVE: the host realization is tried first, and the census cannot know
-            // whether this host has it. When it does not, what executes is the declaration the record
-            // says the operation is projected from, named after the `|` in the answer field. `same`
-            // is n/a because the record names no declaration for the call itself — the projected pair
-            // IS the record's own words, not a second opinion to compare it with.
             return (
                 "recorded_primitive_projected",
                 match (&recorded.projected_declaration, want_detail) {
@@ -844,9 +664,6 @@ fn census_call_tier(
         );
     }
     if crate::v1_interpreter_dispatch_generated::lookup_eval_call_native_intercept(head).is_some() {
-        // A SPELLING TIER, and the last one standing: which arm runs is chosen by the head's
-        // spelling. Its population is what the node's handback is asked to show empty, and the
-        // census names it apart so a reader can count it rather than take the claim on faith.
         return (
             "native_intercept_by_spelling",
             String::new(),
@@ -891,9 +708,6 @@ fn coproduct_arm_name_matches(value_name: &str, pattern_name: &str) -> bool {
     last_qualified_segment(value_name) == last_qualified_segment(pattern_name)
 }
 
-/// `qualified_last_segment` read in place: the text after the last `.`, or the whole spelling when
-/// it has none (the empty spelling's last segment is itself). Same answer, no `Vec<String>` built
-/// per comparison -- arm and parent names are compared on every attempted match arm.
 fn last_qualified_segment(name: &str) -> &str {
     name.rsplit('.').next().unwrap_or(name)
 }
@@ -913,22 +727,6 @@ fn coproduct_disj_node(ctx: &InterpContext, item: &Rc<Node>) -> Option<Rc<Node>>
     None
 }
 
-/// The NODE-LOCAL half of [`coproduct_disj_node`]: the coproduct THIS ITEM ITSELF IS.
-///
-/// Deliberately does NOT follow an alias right-hand side, because that tier needs an
-/// `InterpContext` and this runs during fragment derivation, before any scope exists. Missing
-/// such an arm is the safe direction -- the read stays in the ambiguous population rather than
-/// being excused by a resolution nothing verified.
-///
-/// AND IT DOES NOT READ `item.inferred` EITHER, which it did until a fixture measured what that
-/// costs. An item's resolved node is its TYPE, not its declaration: for `fn probe() -> Pick`, the
-/// inferred node is the `Disj` of `Pick`, so every function returning a coproduct registered
-/// itself as a second declarer of that coproduct's arms. The tier then saw two visible owners --
-/// the real `type Pick` and the phantom `probe` -- and refused a read the author had named
-/// perfectly well. Measured on `dag/test/claim/bare_name_ambiguity_wall_witness.dag`: both
-/// arm controls were RED with the branch and are green without it, in the site's own module and
-/// through an explicit import alike. Reading a declaration off an inferred type is the same
-/// category error in miniature that this whole wall exists to refuse.
 fn fragment_coproduct_disj_node(item: &Rc<Node>) -> Option<Rc<Node>> {
     if item.connective == Connective::Disj && !item.children.is_empty() {
         return Some(item.clone());
@@ -1165,6 +963,582 @@ impl Hash for CanonKey {
     }
 }
 
+
+#[derive(Debug, Clone)]
+pub(crate) struct AdmittedKeyRealization {
+    pub(crate) carrier_identity: RcStr,
+    pub(crate) comparison: (RcStr, RcStr),
+    pub(crate) hash: (RcStr, RcStr),
+    pub(crate) buckets: Rc<HamtMap<u64, im::Vector<Value>>>,
+}
+
+impl AdmittedKeyRealization {
+    pub(crate) fn same_authority(&self, other: &AdmittedKeyRealization) -> bool {
+        self.carrier_identity == other.carrier_identity
+            && self.comparison == other.comparison
+            && self.hash == other.hash
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum MapKeyEstablishment {
+    Unbound,
+    Structural,
+    Admitted(Rc<AdmittedKeyRealization>),
+}
+
+fn establishment_tag(e: &MapKeyEstablishment) -> u8 {
+    match e {
+        MapKeyEstablishment::Unbound => 0,
+        MapKeyEstablishment::Structural => 1,
+        MapKeyEstablishment::Admitted(r) => {
+            let mut h: u64 = 0;
+            for part in [
+                r.carrier_identity.as_ref(),
+                r.comparison.0.as_ref(),
+                r.comparison.1.as_ref(),
+                r.hash.0.as_ref(),
+                r.hash.1.as_ref(),
+            ] {
+                h = h
+                    .wrapping_mul(0x100000001b3)
+                    .wrapping_add(part.len() as u64);
+                for b in part.as_bytes() {
+                    h = h.wrapping_mul(0x100000001b3).wrapping_add(*b as u64);
+                }
+            }
+            2 + (h % 254) as u8
+        }
+    }
+}
+
+fn ev_carrier_identity(ev: &Rc<crate::v1_compiler_infer::MapKeyRealizationEvidence>) -> String {
+    use crate::v1_compiler_infer::MapKeyRealizationEvidence as Ev;
+    match &**ev {
+        Ev::MapKeyEvidenceAdmitted {
+            carrier_identity, ..
+        } => carrier_identity.clone(),
+        Ev::MapKeyEvidenceRefused { carrier, .. } => carrier.clone(),
+        _ => "<none>".to_string(),
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MapCarrier {
+    entries: HamtMap<CanonKey, Value>,
+    establishment: std::cell::RefCell<MapKeyEstablishment>,
+    used: std::cell::Cell<bool>,
+}
+
+impl MapCarrier {
+    #[inline]
+    pub(crate) fn spine(&self) -> &HamtMap<CanonKey, Value> {
+        &self.entries
+    }
+
+    #[inline]
+    pub(crate) fn spine_len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[inline]
+    pub(crate) fn establishment(&self) -> MapKeyEstablishment {
+        match &*self.establishment.borrow() {
+            MapKeyEstablishment::Unbound => MapKeyEstablishment::Unbound,
+            MapKeyEstablishment::Structural => MapKeyEstablishment::Structural,
+            MapKeyEstablishment::Admitted(r) => MapKeyEstablishment::Admitted(Rc::clone(r)),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn answered(&self) -> bool {
+        self.used.get()
+    }
+
+    #[inline]
+    pub(crate) fn is_admitted(&self) -> bool {
+        matches!(
+            &*self.establishment.borrow(),
+            MapKeyEstablishment::Admitted(_)
+        )
+    }
+
+    #[inline]
+    pub(crate) fn derived(&self, entries: HamtMap<CanonKey, Value>) -> MapCarrier {
+        MapCarrier {
+            entries,
+            establishment: std::cell::RefCell::new(self.establishment()),
+            used: std::cell::Cell::new(true),
+        }
+    }
+
+    pub(crate) fn try_establish(
+        &self,
+        ev: Rc<crate::v1_compiler_infer::MapKeyRealizationEvidence>,
+        at: &str,
+    ) -> InterpResult<()> {
+        use crate::v1_compiler_infer::MapKeyRealizationEvidence as Ev;
+        let refused = |reason: &str| InterpError::TypeError {
+            msg: format!(
+                "map key realization refused at {} (carrier {}): {}",
+                at,
+                ev_carrier_identity(&ev),
+                reason
+            ),
+        };
+        match &*ev {
+            Ev::MapKeyEvidenceRefused {
+                at: pos,
+                carrier,
+                reason,
+            } => {
+                return Err(InterpError::TypeError {
+                    msg: format!(
+                        "map key realization refused at {} ({} at {}..{}) (carrier {}): {}",
+                        at,
+                        pos.span.file.as_str(),
+                        pos.span.start,
+                        pos.span.end,
+                        carrier,
+                        reason
+                    ),
+                });
+            }
+            Ev::MapKeyEvidenceNoOpinion { .. } | Ev::MapKeyEvidenceGenericBinder { .. } => {
+                return Ok(());
+            }
+            _ => {}
+        }
+        let want = match &*ev {
+            Ev::MapKeyEvidenceStructural { .. } => MapKeyEstablishment::Structural,
+            Ev::MapKeyEvidenceAdmitted {
+                carrier_identity,
+                comparison,
+                hash,
+            } => {
+                MapKeyEstablishment::Admitted(Rc::new(AdmittedKeyRealization {
+                    carrier_identity: carrier_identity.clone().into(),
+                    comparison: (
+                        comparison.module_path.clone().into(),
+                        comparison.decl_name.clone().into(),
+                    ),
+                    hash: (
+                        hash.module_path.clone().into(),
+                        hash.decl_name.clone().into(),
+                    ),
+                    buckets: std::rc::Rc::new(HamtMap::new()),
+                }))
+            }
+            _ => unreachable!("handled above"),
+        };
+        {
+            let cur = self.establishment();
+            let agrees = match (&cur, &want) {
+                (MapKeyEstablishment::Structural, MapKeyEstablishment::Structural) => true,
+                (MapKeyEstablishment::Admitted(a), MapKeyEstablishment::Admitted(b)) => {
+                    a.same_authority(b)
+                }
+                _ => false,
+            };
+            if agrees {
+                return Ok(());
+            }
+        }
+        if self.used.get() || !self.entries.is_empty() {
+            return match (&*self.establishment.borrow(), &want) {
+                (MapKeyEstablishment::Unbound, MapKeyEstablishment::Structural) => Ok(()),
+                (_, MapKeyEstablishment::Admitted(_)) => Err(refused(
+                    "this map has already answered a key operation (or already holds entries) by the structural spine, so its admitted key relation cannot be established afterwards",
+                )),
+                _ => Err(refused(
+                    "this map has already answered a key operation, or already holds entries, so its key relation cannot be established afterwards",
+                )),
+            };
+        }
+        let mut cur = self.establishment.borrow_mut();
+        match &*cur {
+            MapKeyEstablishment::Unbound => {
+                *cur = want;
+                Ok(())
+            }
+            _ => Err(refused(
+                "this map's key relation is already established; a map keeps one relation for its lifetime",
+            )),
+        }
+    }
+
+    pub(crate) fn establish_from_declared_map_type(
+        &self,
+        ctx: &InterpContext,
+        map_type_node: &Rc<Node>,
+        at: &str,
+    ) -> InterpResult<()> {
+        if !crate::v1_compiler_infer_types::node_is_keyed_collection(
+            map_type_node.clone(),
+            ctx.si(),
+        ) {
+            return Ok(());
+        }
+        self.try_establish(
+            crate::v1_compiler_infer::map_key_realization_evidence(map_type_node.clone(), ctx.si()),
+            at,
+        )
+    }
+
+    pub(crate) fn same_establishment_as(&self, other: &MapCarrier) -> bool {
+        match (
+            &*self.establishment.borrow(),
+            &*other.establishment.borrow(),
+        ) {
+            (MapKeyEstablishment::Unbound, MapKeyEstablishment::Unbound) => true,
+            (MapKeyEstablishment::Structural, MapKeyEstablishment::Structural) => true,
+            (MapKeyEstablishment::Admitted(a), MapKeyEstablishment::Admitted(b)) => {
+                a.same_authority(b)
+            }
+            _ => false,
+        }
+    }
+
+
+    #[inline]
+    fn need_env<'e>(env: Option<&'e Rc<Env>>, op: &str) -> InterpResult<&'e Rc<Env>> {
+        env.ok_or_else(|| InterpError::TypeError {
+            msg: format!(
+                "map {}: an admitted map realizes its key relation by evaluation and needs the calling environment to do it",
+                op
+            ),
+        })
+    }
+
+    fn declared_call(
+        ctx: &InterpContext,
+        env: &Rc<Env>,
+        f: &(RcStr, RcStr),
+        args: &[Value],
+    ) -> InterpResult<Value> {
+        let qualified = format!("{}.{}", f.0.as_ref(), f.1.as_ref());
+        let fn_node = match ctx.lookup_fn_node(&qualified) {
+            Some(n) => n,
+            None => {
+                return Err(InterpError::NoSuchFunction {
+                    name: format!(
+                        "{} (declared key authority not loaded in this context; it is never re-implemented in the seed)",
+                        qualified
+                    ),
+                });
+            }
+        };
+        let actuals: Vec<(Option<String>, Value)> =
+            args.iter().cloned().map(|v| (None, v)).collect();
+        call_function(ctx, &fn_node, &actuals, env)
+    }
+
+    fn admitted_hash_of(
+        ctx: &InterpContext,
+        env: &Rc<Env>,
+        r: &AdmittedKeyRealization,
+        key: &Value,
+    ) -> InterpResult<u64> {
+        let v = Self::declared_call(ctx, env, &r.hash, &[key.clone()]).map_err(|e| {
+            InterpError::TypeError {
+                msg: format!(
+                    "map key hash {}.{} not realizable: {}",
+                    r.hash.0.as_ref(),
+                    r.hash.1.as_ref(),
+                    e
+                ),
+            }
+        })?;
+        let digest = match &v {
+            Value::Record { .. } => match record_field(ctx, &v, "digest") {
+                Some(Value::Str(ref text)) => Some(text.as_ref().to_string()),
+                _ => None,
+            },
+            _ => None,
+        };
+        match digest {
+            Some(text) => {
+                let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+                for b in text.as_bytes() {
+                    h = h.wrapping_mul(0x1000_0000_01b3).wrapping_add(*b as u64);
+                }
+                Ok(h)
+            }
+            None => Err(InterpError::TypeError {
+                msg: format!(
+                    "map key hash {}.{} did not answer a {{ digest: String }} carrier (got {}); the admitted hash and the emitted Hash impl share one digest projection, so this map refuses rather than bucketing on a relation it was not given",
+                    r.hash.0.as_ref(),
+                    r.hash.1.as_ref(),
+                    v.type_label()
+                ),
+            }),
+        }
+    }
+
+    fn admitted_relation_holds(
+        ctx: &InterpContext,
+        env: &Rc<Env>,
+        r: &AdmittedKeyRealization,
+        a: &Value,
+        b: &Value,
+    ) -> InterpResult<bool> {
+        let v =
+            Self::declared_call(ctx, env, &r.comparison, &[a.clone(), b.clone()]).map_err(|e| {
+                InterpError::TypeError {
+                    msg: format!(
+                        "map key comparison {}.{} not realizable: {}",
+                        r.comparison.0.as_ref(),
+                        r.comparison.1.as_ref(),
+                        e
+                    ),
+                }
+            })?;
+        match v {
+            Value::Bool(b) => Ok(b),
+            other => Err(InterpError::TypeError {
+                msg: format!(
+                    "map key comparison {}.{} returned {}, not a Bool",
+                    r.comparison.0.as_ref(),
+                    r.comparison.1.as_ref(),
+                    other.type_label()
+                ),
+            }),
+        }
+    }
+
+    #[inline]
+    fn spine_key(key: &Value) -> Option<CanonKey> {
+        CanonKey::new(key.clone())
+    }
+
+    #[inline]
+    fn admitted_refusal(op: &str) -> InterpError {
+        InterpError::TypeError {
+            msg: format!(
+                "map {op}: this map's key relation is established admitted, and an admitted map never answers a key operation by the structural spine"
+            ),
+        }
+    }
+
+    pub(crate) fn op_insert_value(
+        &self,
+        ctx: &InterpContext,
+        env: Option<&Rc<Env>>,
+        key: &Value,
+        value: Value,
+    ) -> InterpResult<MapCarrier> {
+        match self.establishment() {
+            MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural => {
+                let k = Self::spine_key(key).ok_or_else(|| InterpError::TypeError {
+                    msg: format!(
+                        "map insert: key has no decidable identity (closure/fn/NaN): {}",
+                        key.type_label()
+                    ),
+                })?;
+                self.used.set(true);
+                Ok(self.derived(self.entries.update(k, value)))
+            }
+            MapKeyEstablishment::Admitted(r) => {
+                let r = r.as_ref();
+                let env = Self::need_env(env, "insert")?;
+                let h = Self::admitted_hash_of(ctx, env, r, key)?;
+                self.used.set(true);
+                let chain: Vec<Value> = r
+                    .buckets
+                    .get(&h)
+                    .map(|v| v.iter().cloned().collect())
+                    .unwrap_or_default();
+                let mut existing: Option<CanonKey> = None;
+                for cand in chain.iter() {
+                    if Self::admitted_relation_holds(ctx, env, r, cand, key)? {
+                        existing = Self::spine_key(cand);
+                        break;
+                    }
+                }
+                let stored_key = existing
+                    .clone()
+                    .or_else(|| Self::spine_key(key))
+                    .ok_or_else(|| InterpError::TypeError {
+                        msg: format!(
+                            "map insert: key has no decidable identity (closure/fn/NaN): {}",
+                            key.type_label()
+                        ),
+                    })?;
+                let entries = self.entries.update(stored_key, value);
+                let mut chain_v: Vec<Value> = chain.clone();
+                let already = existing
+                    .map(|ck| {
+                        chain_v
+                            .iter()
+                            .any(|c| Self::spine_key(c).map(|c2| c2 == ck).unwrap_or(false))
+                    })
+                    .unwrap_or(false);
+                if !already {
+                    chain_v.push(key.clone());
+                }
+                let buckets = r.buckets.update(h, im::Vector::from(chain_v));
+                Ok(self.derived_with_buckets(entries, Rc::new(buckets)))
+            }
+        }
+    }
+
+    fn derived_with_buckets(
+        &self,
+        entries: HamtMap<CanonKey, Value>,
+        buckets: Rc<HamtMap<u64, im::Vector<Value>>>,
+    ) -> MapCarrier {
+        let est = match self.establishment() {
+            MapKeyEstablishment::Admitted(r) => {
+                MapKeyEstablishment::Admitted(Rc::new(AdmittedKeyRealization {
+                    carrier_identity: r.carrier_identity.clone(),
+                    comparison: r.comparison.clone(),
+                    hash: r.hash.clone(),
+                    buckets,
+                }))
+            }
+            other => other,
+        };
+        MapCarrier {
+            entries,
+            establishment: std::cell::RefCell::new(est),
+            used: std::cell::Cell::new(true),
+        }
+    }
+
+    pub(crate) fn op_lookup_value(
+        &self,
+        ctx: &InterpContext,
+        env: Option<&Rc<Env>>,
+        key: &Value,
+    ) -> InterpResult<Option<Value>> {
+        match self.establishment() {
+            MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural => {
+                self.used.set(true);
+                Ok(Self::spine_key(key).and_then(|k| self.entries.get(&k).cloned()))
+            }
+            MapKeyEstablishment::Admitted(r) => {
+                let r = r.as_ref();
+                let env = Self::need_env(env, "lookup")?;
+                let h = Self::admitted_hash_of(ctx, env, r, key)?;
+                let chain: Vec<Value> = r
+                    .buckets
+                    .get(&h)
+                    .map(|v| v.iter().cloned().collect())
+                    .unwrap_or_default();
+                let mut found: Option<Value> = None;
+                for cand in chain.iter() {
+                    if Self::admitted_relation_holds(ctx, env, r, cand, key)? {
+                        if let Some(ck) = Self::spine_key(cand) {
+                            if let Some(v) = self.entries.get(&ck) {
+                                found = Some(v.clone());
+                                break;
+                            }
+                        }
+                    }
+                }
+                self.used.set(true);
+                Ok(found)
+            }
+        }
+    }
+
+    pub(crate) fn op_contains_value(
+        &self,
+        ctx: &InterpContext,
+        env: Option<&Rc<Env>>,
+        key: &Value,
+    ) -> InterpResult<bool> {
+        Ok(self.op_lookup_value(ctx, env, key)?.is_some())
+    }
+
+    pub(crate) fn op_remove_value(
+        &self,
+        ctx: &InterpContext,
+        env: Option<&Rc<Env>>,
+        key: &Value,
+    ) -> InterpResult<MapCarrier> {
+        match self.establishment() {
+            MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural => {
+                let k = Self::spine_key(key).ok_or_else(|| InterpError::TypeError {
+                    msg: "map remove: key has no decidable identity".to_string(),
+                })?;
+                self.used.set(true);
+                Ok(self.derived(self.entries.without(&k)))
+            }
+            MapKeyEstablishment::Admitted(r) => {
+                let r = r.as_ref();
+                let env = Self::need_env(env, "remove")?;
+                let h = Self::admitted_hash_of(ctx, env, r, key)?;
+                let chain: Vec<Value> = r
+                    .buckets
+                    .get(&h)
+                    .map(|v| v.iter().cloned().collect())
+                    .unwrap_or_default();
+                let mut drop: Option<(CanonKey, usize)> = None;
+                for (i, cand) in chain.iter().enumerate() {
+                    if Self::admitted_relation_holds(ctx, env, r, cand, key)? {
+                        if let Some(ck) = Self::spine_key(cand) {
+                            drop = Some((ck, i));
+                            break;
+                        }
+                    }
+                }
+                let (ck, idx) = match drop {
+                    Some(d) => d,
+                    None => return Ok(self.derived(self.entries.clone())),
+                };
+                self.used.set(true);
+                let mut chain_v: Vec<Value> = chain.clone();
+                chain_v.remove(idx);
+                let buckets = r.buckets.update(h, im::Vector::from(chain_v));
+                Ok(self.derived_with_buckets(self.entries.without(&ck), Rc::new(buckets)))
+            }
+        }
+    }
+
+    pub(crate) fn op_union_value(
+        &self,
+        ctx: &InterpContext,
+        env: Option<&Rc<Env>>,
+        overlay: &MapCarrier,
+    ) -> InterpResult<MapCarrier> {
+        if !self.same_establishment_as(overlay) {
+            return Err(InterpError::TypeError {
+                msg: "map merge: the base and the overlay do not agree on a key relation"
+                    .to_string(),
+            });
+        }
+        let mut cur = MapCarrier {
+            entries: self.entries.clone(),
+            establishment: std::cell::RefCell::new(self.establishment()),
+            used: std::cell::Cell::new(self.used.get()),
+        };
+        for (k, v) in overlay.spine().iter() {
+            let original = k.value_ref().clone();
+            cur = cur.op_insert_value(ctx, env, &original, v.clone())?;
+        }
+        Ok(cur)
+    }
+}
+
+impl MapCarrier {
+    pub(crate) fn unbound(entries: HamtMap<CanonKey, Value>) -> Self {
+        MapCarrier {
+            entries,
+            establishment: std::cell::RefCell::new(MapKeyEstablishment::Unbound),
+            used: std::cell::Cell::new(false),
+        }
+    }
+
+    pub(crate) fn structural(entries: HamtMap<CanonKey, Value>) -> Self {
+        MapCarrier {
+            entries,
+            establishment: std::cell::RefCell::new(MapKeyEstablishment::Structural),
+            used: std::cell::Cell::new(false),
+        }
+    }
+}
+
 pub(crate) fn value_hash_public(v: &Value) -> u64 {
     value_hash(v)
 }
@@ -1221,17 +1595,15 @@ fn value_hash(v: &Value) -> u64 {
                 fields,
             } => {
                 7u8.hash(&mut h);
-                // By SPELLING, never `Symbol`'s pointer `Hash`: this hash keys recorded-fixture
-                // replay across runs (recorded_fixture content_hash_service_inputs), and an address
-                // is a fact about one process.
                 type_name.0.hash(&mut h);
                 variant_name.0.hash(&mut h);
                 hash_fields_commutative(fields).hash(&mut h);
             }
             Value::Map(m) => {
                 8u8.hash(&mut h);
+                establishment_tag(&m.establishment()).hash(&mut h);
                 let mut acc: u64 = 0;
-                for (k, val) in m.iter() {
+                for (k, val) in m.spine().iter() {
                     let mut eh = DefaultHasher::new();
                     value_hash(&k.key).hash(&mut eh);
                     value_hash(val).hash(&mut eh);
@@ -1260,11 +1632,6 @@ fn hash_fields_commutative(fields: &[(Symbol, Value)]) -> u64 {
 }
 
 pub fn fields_get(fields: &[(Symbol, Value)], sym: Symbol) -> Option<&Value> {
-    // Field identity is the canonical spelling, never the order in which one evaluation
-    // frame encountered it. Keep the logarithmic path for values built through
-    // `sorted_fields`, then scan as the total fallback for host-built values whose constructors
-    // preserve a modeled field order instead. A binary search alone silently made lookup
-    // depend on those two unrelated orders agreeing.
     if let Ok(i) = fields.binary_search_by_key(&sym, |(field, _)| *field) {
         return Some(&fields[i].1);
     }
@@ -1287,7 +1654,7 @@ pub enum Value {
     Float(f64),
     Str(RcStr),
     List(Rc<RrbVector<Value>>),
-    Map(Rc<HamtMap<CanonKey, Value>>),
+    Map(Rc<MapCarrier>),
     Set(Rc<OrdSet<String>>),
     Record {
         type_name: Symbol,
@@ -1317,26 +1684,14 @@ pub fn str_value(s: impl AsRef<str>) -> Value {
     Value::Str(RcStr::new(Rc::from(s.as_ref())))
 }
 
-/// Does this execution's loaded index carry a callable by this exact name? The runtime-key
-/// readers (the host side of the 04_infer `runtime_key_readers` registry instances) ask before
-/// their first consult, so a key the demanded grain failed to realize surfaces as a startup
-/// refusal that NAMES every missing key -- not an opaque mid-sequence miss (the srv1 crash-loop).
 pub fn function_exists(ctx: &InterpContext, name: &str) -> bool {
     ctx.lookup_fn(name).is_some()
 }
 
-/// Qualified-identity form of [`function_exists`], for argv-carried keys: the ingress host calls
-/// the handler by the `module.decl` text its `DeclarationRef` composes.
 pub fn qualified_function_exists(ctx: &InterpContext, qualified: &str) -> bool {
     ctx.lookup_fn_node(qualified).is_some()
 }
 
-/// Project an observed child-process status onto `std.process_termination` `ProcessTermination`.
-///
-/// A signalled process has no exit code, so it gets the signal arm, not a fabricated integer:
-/// the seed's `.code().unwrap_or(-1)` made a runner OOM-kill indistinguishable from exit -1.
-/// `ProcessTerminationUnobserved` is unreachable from an `ExitStatus` (the process ran); a
-/// caller supplies it when the spawn itself refused.
 pub(crate) fn process_termination_value(
     status: &std::process::ExitStatus,
     ctx: &InterpContext,
@@ -1363,10 +1718,6 @@ pub(crate) fn process_termination_value(
     }
 }
 
-/// Build `v2.std.host_run` `EmitHostTransportResult`, the one shape both emit-host transports
-/// return. `phase` is an `EmitHostTransportPhase` variant name; termination is already a
-/// `ProcessTermination`; the octets are `std.types` `Bytes` (a list of 0..255 ints, the value
-/// `bytes_octets` reads); the log lines are a `BuildLog`.
 fn emit_host_transport_result_value(
     phase: &str,
     termination: Value,
@@ -1385,9 +1736,6 @@ fn emit_host_transport_result_value(
     };
     Value::Record {
         type_name: ctx.sym("EmitHostTransportResult"),
-        // fields_get is a binary search by Symbol id, so a multi-field record
-        // MUST be sorted at construction; declaration order is interning-order-
-        // dependent and broke .success lookups when #6904 shifted interning.
         fields: Rc::new(sorted_fields(vec![
             (
                 ctx.sym("phase"),
@@ -1411,8 +1759,6 @@ fn emit_host_transport_result_value(
     }
 }
 
-/// Human-facing rendering of a termination for a build log line. Kept beside the
-/// projection above so the two spellings of one observation cannot drift.
 pub(crate) fn process_termination_label(status: &std::process::ExitStatus) -> String {
     if let Some(code) = status.code() {
         return format!("exit {code}");
@@ -1428,7 +1774,11 @@ pub(crate) fn process_termination_label(status: &std::process::ExitStatus) -> St
 }
 
 pub(crate) fn map_value(entries: HamtMap<CanonKey, Value>) -> Value {
-    Value::Map(Rc::new(entries))
+    Value::Map(Rc::new(MapCarrier::unbound(entries)))
+}
+
+pub(crate) fn map_value_from(carrier: MapCarrier) -> Value {
+    Value::Map(Rc::new(carrier))
 }
 
 fn optional_present(value: Value, ctx: &InterpContext) -> Value {
@@ -1447,9 +1797,6 @@ fn optional_absent(ctx: &InterpContext) -> Value {
     }
 }
 
-/// A record field the checker declares `T?` (CardOptional) holds the declared Optional<T>:
-/// Null (the host's "no value") becomes Absent and a bare value Present, through the one
-/// constructors. An already-built Optional variant is kept. A non-optional field is untouched.
 fn declared_optional_field(child: &Rc<Node>, value: Value, ctx: &InterpContext) -> Value {
     if child.return_cardinality != Cardinality::CardOptional {
         return value;
@@ -1457,11 +1804,6 @@ fn declared_optional_field(child: &Rc<Node>, value: Value, ctx: &InterpContext) 
     declared_optional_field_value(value, ctx)
 }
 
-/// Whether a `raw_map_lookup` result already carries the `Optional<V>` contract (a
-/// `.dag`-authored `Map.lookup` closure returns `Optional<V>` by construction) or is a bare
-/// storage read still needing the wrap (native `Value::Map`/field storage, miss = `Value::Null`).
-/// Decided by call site, not value shape, so a stored `V = Optional<T>` payload is never
-/// mistaken for an already-wrapped result (gunbc.design_argument::fail_closed: construction, not validation).
 enum RawMapLookup {
     AlreadyOptional(Value),
     NeedsWrap(Value),
@@ -1476,10 +1818,6 @@ fn map_lookup_as_optional(raw: RawMapLookup, ctx: &InterpContext) -> Value {
 }
 
 impl RawMapLookup {
-    /// Exactly two callers, both where the checker's declared type is the map's
-    /// value type and NOT `Optional<V>`: `extract_field` on a `Value::Map`
-    /// (field access) and the `[]` index arm. Every `.get`/`lookup` arm the
-    /// checker types `Optional<V>` goes through `map_lookup_as_optional`.
     fn into_raw(self) -> Value {
         match self {
             RawMapLookup::AlreadyOptional(v) | RawMapLookup::NeedsWrap(v) => v,
@@ -1519,13 +1857,6 @@ impl Value {
     }
 }
 
-/// EVERY RECURSION OVER A VALUE'S STRUCTURE RUNS UNDER THIS ONE GUARD. A value is as deep as the data it
-/// carries, and that depth is bounded by the heap, not by CALL_DEPTH_LIMIT -- the call limit counts
-/// interpreted frames and a walker over a 262,144-deep chain makes none. So a walker cannot refuse on
-/// depth (the depth is legitimate) and cannot be sized for (no thread stack bounds a heap quantity);
-/// it continues on a fresh heap segment whenever the host stack runs low, exactly as call frames do.
-/// Drop needs no guard: it is iterative (`impl Drop for Value`).
-/// Class: gunbc.recurring_failure_mode recursion_over_value_depth_uncounted_by_the_call_limit.
 pub(crate) fn value_depth_guarded<R>(walk: impl FnOnce() -> R) -> R {
     stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, walk)
 }
@@ -1550,10 +1881,9 @@ impl fmt::Debug for Value {
             Value::Str(s) => f.debug_tuple("Str").field(s).finish(),
             Value::List(items) => f.debug_tuple("List").field(items).finish(),
             Value::Map(entries) => {
-                // Debug renders in the same canonical order as Display: a debug dump that
-                // differs per process is a host-order path too.
-                let ordered = canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
-                    .map_err(|_| fmt::Error)?;
+                let ordered =
+                    canonical_entries(entries.spine().iter().map(|(k, v)| (&k.key, v)).collect())
+                        .map_err(|_| fmt::Error)?;
                 f.debug_tuple("Map").field(&DebugEntries(ordered)).finish()
             }
             Value::Set(members) => f.debug_tuple("Set").field(members).finish(),
@@ -1603,11 +1933,9 @@ impl fmt::Display for Value {
                 write!(f, "]")
             }
             Value::Map(entries) => {
-                // Canonical content order, never `HamtMap` iteration order (which is
-                // per-process RandomState). Keys are reflexive, so no key holds a closure and
-                // the order is total over every renderable map.
-                let ordered = canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
-                    .map_err(|_| fmt::Error)?;
+                let ordered =
+                    canonical_entries(entries.spine().iter().map(|(k, v)| (&k.key, v)).collect())
+                        .map_err(|_| fmt::Error)?;
                 write!(f, "{{")?;
                 for (i, (k, v)) in ordered.into_iter().enumerate() {
                     if i > 0 {
@@ -1663,28 +1991,12 @@ impl fmt::Display for Value {
 }
 
 impl Value {
-    /// A value may key a map only if it equals ITSELF, and `Value` has inhabitants that do not:
-    /// `Float(f64::NAN)` compares false to itself under IEEE semantics, and the variants this
-    /// `PartialEq` does not match (a `Closure`, say) fall to its `false` arm. Admitting either
-    /// would make `impl Eq for CanonKey` a lie and its `Hash` unreachable for its own key.
-    ///
-    /// The test is `self == self`, spelled ONCE and named, because that is the only expression
-    /// that stays correct as `PartialEq` above grows arms: a hand-written structural check would
-    /// be a second authority for reflexivity and would silently disagree the day a variant is
-    /// added. `clippy::eq_op` is deny-by-default and cannot see that a non-reflexive inhabitant
-    /// exists, so the lint is refused here, at the one site whose whole content is that test --
-    /// not at a crate root on behalf of everything under it.
     #[allow(clippy::eq_op)]
     fn is_reflexive(&self) -> bool {
         self == self
     }
 }
 
-// TEST-ONLY WORK OBSERVATION: how many times structural equality ran. The memo's verification
-// equality (`value_fast_eq`) is a cost contract, not only a result contract -- a top-level-only
-// shortcut followed by `==` returns the same answers while walking every shared part -- so its
-// control must observe the WORK, and this counter is that observation. Compiled only under
-// cfg(test): production equality pays nothing.
 #[cfg(test)]
 thread_local! {
     static VALUE_EQ_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -1695,25 +2007,6 @@ fn value_eq_calls() -> u64 {
     VALUE_EQ_CALLS.with(|c| c.get())
 }
 
-/// DROP IS ITERATIVE BECAUSE VALUE DEPTH IS UNBOUNDED BY ANY CALL LIMIT. A value's depth is the depth
-/// of the data it carries -- a right-nested parse of a large module is one Variant per token -- and
-/// the derived drop recursed once per level on the host stack, so a 262,144-deep chain aborted the
-/// process (rc=134, no location) after its claim had already passed. A drop cannot refuse, so the
-/// only total answer is a drop that uses no host stack per level: each uniquely owned child is moved
-/// onto a heap worklist and dropped from there with its own children already detached. Shared
-/// children (`Rc` strong count above one) are left in place; their last owner detaches them.
-/// Class: gunbc.recurring_failure_mode recursion_over_value_depth_uncounted_by_the_call_limit.
-///
-/// A PERSISTENT CARRIER IS DETACHED ONLY ONCE DROP NESTING IS DEEP. A List or Map is an RRB / HAMT
-/// tree whose nodes may be shared with other values -- a `skip` or `map_insert` result shares
-/// all but a logarithmic boundary with its source -- and consuming one into the worklist clones
-/// every member out of the shared nodes, so dropping a slice cost its source's length and a walk
-/// that slices by offset was quadratic in the drop alone. Detaching exists for host-stack depth,
-/// and depth only accrues where one carrier's drop nests another's: below
-/// `VALUE_DROP_INLINE_DEPTH` nested drops the carrier is released by its own drop, which frees
-/// shared nodes by reference count and runs each member's `Value::drop` (itself iterative over
-/// Variant / Record depth); at or beyond it the carrier is detached as before, so a list nested
-/// to any depth still drops in bounded host stack (`value_depth_walker_tests::a_deep_list_drops`).
 impl Drop for Value {
     fn drop(&mut self) {
         let depth = VALUE_DROP_DEPTH
@@ -1729,9 +2022,6 @@ impl Drop for Value {
         while let Some(mut child) = pending.pop() {
             detach_owned_children(&mut child, &mut pending, detach_carriers);
         }
-        // A carrier left attached is released HERE, while the depth is raised: drop glue would
-        // release it only after this function returns and the depth is restored, and a nested
-        // carrier's members would then never see the depth they are at.
         match self {
             Value::List(items) => drop(std::mem::replace(items, empty_list_carrier())),
             Value::Map(entries) => drop(std::mem::replace(entries, empty_map_carrier())),
@@ -1743,7 +2033,7 @@ impl Drop for Value {
 
 thread_local! {
     static EMPTY_LIST_CARRIER: Rc<RrbVector<Value>> = Rc::new(RrbVector::new());
-    static EMPTY_MAP_CARRIER: Rc<HamtMap<CanonKey, Value>> = Rc::new(HamtMap::new());
+    static EMPTY_MAP_CARRIER: Rc<MapCarrier> = Rc::new(MapCarrier::unbound(HamtMap::new()));
 }
 
 fn empty_list_carrier() -> Rc<RrbVector<Value>> {
@@ -1752,10 +2042,10 @@ fn empty_list_carrier() -> Rc<RrbVector<Value>> {
         .unwrap_or_else(|_| Rc::new(RrbVector::new()))
 }
 
-fn empty_map_carrier() -> Rc<HamtMap<CanonKey, Value>> {
+fn empty_map_carrier() -> Rc<MapCarrier> {
     EMPTY_MAP_CARRIER
         .try_with(Rc::clone)
-        .unwrap_or_else(|_| Rc::new(HamtMap::new()))
+        .unwrap_or_else(|_| Rc::new(MapCarrier::unbound(HamtMap::new())))
 }
 
 const VALUE_DROP_INLINE_DEPTH: u32 = 64;
@@ -1764,18 +2054,11 @@ thread_local! {
     static VALUE_DROP_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-// TEST-ONLY WORK OBSERVATION: members moved out of a persistent carrier by drop, so the drop's
-// cost contract is observed as work rather than time.
 #[cfg(test)]
 thread_local! {
     static DROP_DETACHED_CARRIER_MEMBERS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// The portable form is a plain tree with no sharing, so it is as deep as the value it was taken
-/// from and needs the same iterative drop (`impl Drop for Value`): a recursive drop of a deep
-/// portable chain aborted the process (stack overflow) in
-/// `value_depth_walker_tests::a_deep_value_round_trips_through_the_portable_form`.
-/// Class: gunbc.recurring_failure_mode recursion_over_value_depth_uncounted_by_the_call_limit.
 impl Drop for PortableValue {
     fn drop(&mut self) {
         let mut pending: Vec<PortableValue> = Vec::new();
@@ -1802,45 +2085,6 @@ fn detach_portable_children(value: &mut PortableValue, pending: &mut Vec<Portabl
     }
 }
 
-/// UNIQUELY OWNED CARRIERS ARE DRAINED EVEN WHEN A `Weak` HANDLE IS OUTSTANDING.
-///
-/// `Rc::get_mut` is the obvious test for "nobody else can observe this carrier", and it is too strict
-/// for THIS interpreter: it returns `None` whenever any `Weak` exists, even with the strong count at
-/// one, and this interpreter deliberately keeps `Weak` handles on live carriers (`CompositeWeak` in the
-/// recompute memo, taken by `Rc::downgrade` in the `EvalRecomputeFrameKind` finalizers). So a carrier
-/// can be uniquely owned and still refuse `get_mut`; its members were then never moved to the worklist,
-/// and `Value::drop`'s own return released them through drop glue -- one host frame per value level,
-/// which is the abort this function exists to prevent.
-///
-/// THE INSTRUMENT FOR THAT CLAIM is this module's `a_weak_held_list_chain_drops` and
-/// `a_weak_held_variant_chain_drops`: a 262,144-level chain whose every carrier is uniquely owned but
-/// has a `Weak` outstanding. Take the three fallback arms out and they abort the test process with a
-/// host stack overflow; with them they pass, and they pass in one module run beside the pre-existing
-/// `a_deep_variant_chain_drops` / `a_deep_list_drops` guards, which already passed with and without
-/// this change -- that pair is what says the escape was specific to `Weak`-held carriers rather than
-/// to deep values in general.
-///
-/// `Rc::try_unwrap` is the route that works, and that is pinned rather than assumed:
-/// `an_outstanding_weak_blocks_get_mut_but_not_try_unwrap` asserts that a `Weak` blocks `get_mut` and
-/// does NOT block `try_unwrap`, and says so if a future std changes either way. It is also the honest
-/// route, because it re-checks ownership itself instead of trusting the guard above it: it returns
-/// `Err` unless the strong count is one, so a genuinely SHARED carrier is left in place for its other
-/// owners -- the invariant the `VALUE_DROP_INLINE_DEPTH` note above states, pinned on the shared side
-/// by this module's `a_shared_deep_chain_drops_once_per_owner`, by `slice_cost_tests`'
-/// `dropping_a_slice_of_a_shared_list_moves_no_member` /
-/// `the_detaching_drop_moves_the_slice_members` pair, and on this fallback's own side by
-/// `a_weak_held_but_shared_carrier_keeps_its_members_for_its_other_owner`. The `strong_count` test
-/// above is what keeps the common shared case off the `try_unwrap` path entirely; the `Err` branch only
-/// reverts to the previous behaviour, and restores the carrier.
-///
-/// A `Weak` OBSERVER OF A DRAINED CARRIER SEES WHAT IT WOULD SEE AFTER AN ORDINARY DROP:
-/// `strong_count` 0. Draining the members does not resurrect the carrier or keep the chain alive, so
-/// the recompute memo's liveness check — `CompositeWeak::alive`, which consults `strong_count` and
-/// never the contents — reads the same answer it read before this change.
-///
-/// This is NARROW by construction: it adds a fallback where the drain previously did nothing. It does
-/// not touch `value_depth_guarded` or any `stacker::maybe_grow` site, so the separate unfired-guard
-/// item (an interpreted recursion whose frames keep allocating) is NOT retired here.
 fn detach_owned_children(value: &mut Value, pending: &mut Vec<Value>, detach_carriers: bool) {
     match value {
         Value::List(items) if detach_carriers => {
@@ -1849,8 +2093,6 @@ fn detach_owned_children(value: &mut Value, pending: &mut Vec<Value>, detach_car
                 DROP_DETACHED_CARRIER_MEMBERS.with(|c| c.set(c.get() + items.len() as u64));
                 pending.extend(std::mem::take(items));
             } else if Rc::strong_count(items) == 1 {
-                // Uniquely owned but `Weak`-held: take the carrier out and put it back if the unwrap
-                // refuses, so no path can leave this value looking at an emptied carrier.
                 let carrier = std::mem::replace(items, Rc::new(RrbVector::new()));
                 match Rc::try_unwrap(carrier) {
                     Ok(mut owned) => {
@@ -1865,15 +2107,18 @@ fn detach_owned_children(value: &mut Value, pending: &mut Vec<Value>, detach_car
         Value::Map(entries) if detach_carriers => {
             if let Some(entries) = Rc::get_mut(entries) {
                 #[cfg(test)]
-                DROP_DETACHED_CARRIER_MEMBERS.with(|c| c.set(c.get() + entries.len() as u64));
-                pending.extend(std::mem::take(entries).into_iter().map(|(_, v)| v));
+                DROP_DETACHED_CARRIER_MEMBERS
+                    .with(|c| c.set(c.get() + entries.spine().len() as u64));
+                let taken = std::mem::replace(entries, MapCarrier::unbound(HamtMap::new()));
+                pending.extend(taken.spine().clone().into_iter().map(|(_, v)| v));
             } else if Rc::strong_count(entries) == 1 {
-                let carrier = std::mem::replace(entries, Rc::new(HamtMap::new()));
+                let carrier = std::mem::replace(entries, empty_map_carrier());
                 match Rc::try_unwrap(carrier) {
                     Ok(owned) => {
                         #[cfg(test)]
-                        DROP_DETACHED_CARRIER_MEMBERS.with(|c| c.set(c.get() + owned.len() as u64));
-                        pending.extend(owned.into_iter().map(|(_, v)| v));
+                        DROP_DETACHED_CARRIER_MEMBERS
+                            .with(|c| c.set(c.get() + owned.spine().len() as u64));
+                        pending.extend(owned.spine().clone().into_iter().map(|(_, v)| v));
                     }
                     Err(restored) => *entries = restored,
                 }
@@ -1894,13 +2139,6 @@ fn detach_owned_children(value: &mut Value, pending: &mut Vec<Value>, detach_car
     }
 }
 
-// A PLANNED `==`/`!=` is an ORDINARY call of the synthesized derived-equality declaration
-// (checker redirect, ruling 2026-12-03 back-door deletion): the checker keys the call to
-// `equality_derived_<T>` in `call_semantics`, `eval_call` resolves it via the qualified
-// recorded target, and this interpreter runs it like any other function. The former
-// `derived_equality_call` helper (a name-keyed lookup + call driven by the ExprBinOp's
-// `derived` field) is DELETED: with the redirect no ExprBinOp ever carries a derived target,
-// and a name-keyed call in the interpreter is exactly the keyed back door this work removes.
 
 impl PartialEq for Value {
     fn eq(&self, other: &Self) -> bool {
@@ -1915,7 +2153,9 @@ impl PartialEq for Value {
                 (Value::Str(a), Value::Str(b)) => a == b,
                 (Value::Unit, Value::Unit) => true,
                 (Value::List(a), Value::List(b)) => a == b,
-                (Value::Map(a), Value::Map(b)) => a == b,
+                (Value::Map(a), Value::Map(b)) => {
+                    Rc::ptr_eq(a, b) || (a.same_establishment_as(b) && a.spine() == b.spine())
+                }
                 (Value::Set(a), Value::Set(b)) => a == b,
                 (
                     Value::Variant {
@@ -1959,11 +2199,6 @@ pub struct Env {
     parent: Option<Rc<Env>>,
 }
 
-/// An Env chain is as deep as the data that built it (each frame's parent, and every closure a
-/// binding holds, owns another Env), so the derived drop recursed one host frame per level and
-/// aborted the process on a deep chain. The outermost Env drop drains iteratively: contents of any
-/// Env released while it runs are queued on `ENV_DROP_QUEUE` rather than dropped in place.
-/// Class: gunbc.recurring_failure_mode recursion_over_value_depth_uncounted_by_the_call_limit.
 type EnvContents = (HashMap<Symbol, Value>, Option<Rc<Env>>);
 
 thread_local! {
@@ -1983,7 +2218,6 @@ impl Drop for Env {
                 .try_with(|q| q.borrow_mut().push(contents))
                 .is_err()
             {
-                // thread teardown: no queue to defer to
             }
             return;
         }
@@ -2041,7 +2275,6 @@ impl Env {
         }
     }
 
-    /// Outermost frame of the parent-linked chain (globals / eager data env).
     pub fn root(env: &Rc<Self>) -> Rc<Self> {
         let mut current = env.clone();
         while let Some(parent) = current.parent.clone() {
@@ -2075,14 +2308,6 @@ pub enum InterpError {
     TypeError {
         msg: String,
     },
-    /// The interpreted call chain reached `CALL_DEPTH_LIMIT`. Its own variant, not a `TypeError`
-    /// string: the count is the refusal's whole content, and a sentence cannot be told apart from
-    /// any other type error by a caller or a witness classifier. `at` names the fn, or the closure
-    /// application, whose frame crossed the limit.
-    /// A tail self-call frame loop (TAIL FRAME REUSE) exceeded TAIL_ITERATION_LIMIT inside ONE
-    /// activation. This is the refusal `CallDepthExceeded` issued for the same run before frame
-    /// reuse, kept fail-closed at the same count: a divergent tail self-recursion refuses,
-    /// typed and located, it does not hang.
     TailDivergenceExceeded {
         limit: u32,
         at: String,
@@ -2097,64 +2322,28 @@ pub enum InterpError {
     StringRealizationStraddle {
         detail: String,
     },
-    /// A pool root contributed NO `.dag` files to a parse-only corpus walk.
-    ///
-    /// Its own variant, not a `TypeError`: this is DESIGN's empty-observation narrow — a pool
-    /// that silently lost its subject looked like one that matched nothing, so every row over it
-    /// passed on a smaller population than declared.
-    ///
-    /// The variant CARRIES the classification (missing / names a file / directory with no `.dag`)
-    /// rather than a sentence: the three have different causes and fixes, and a `String` would
-    /// re-commit the state-space conflation at the boundary. `Display` derives the message from
-    /// the fields — the one direction that cannot lose them.
     PoolRootContributesNothing {
         caller: &'static str,
         declared: usize,
         defects: Vec<(String, crate::coproduct_reflection::PoolRootDefect)>,
     },
-    /// A keyed declaration read could not look at a file the asked key DERIVES — the file that
-    /// carries the module the name is spelled from.
-    ///
-    /// Its own variant, not a `TypeError`: the file and the parse's reason are the refusal's whole
-    /// content, and a sentence cannot be told apart from any other type error by a caller or a
-    /// witness classifier (`PoolRootContributesNothing` above states the same law one layer up).
-    /// Before this variant existed the failure was not even a refusal: the unparseable file
-    /// contributed no rows and the read answered from the files it did read — a silent miss, the
-    /// zero an absent declaration also produces (DESIGN: fail_closed).
-    ///
-    /// The variant CARRIES the classification as a type; `Display` renders it through
-    /// `decl_facts_keyed_refusal_sentence`, the one direction that cannot lose the file or the why.
     DeclFactsKeyedReadRefused {
         refusal: crate::coproduct_reflection::DeclFactsKeyedRefusal,
     },
     PatternMatchFailure {
         value: String,
     },
-    /// A match-arm guard evaluated to a non-`Bool`. The guard decides whether a structurally
-    /// matching arm admits; a value that is neither `true` nor `false` answers neither, so the
-    /// match refuses at the guard's location rather than choosing an arm.
     MatchGuardNotBool {
         at: String,
         found: String,
     },
-    /// A variant occurrence of a natively realized coproduct (std.types Bool over the host `bool`)
-    /// whose realization could not be decided -- its owning coproduct was not recovered, or the
-    /// row set refused -- so it is refused rather than matched or constructed by its arm NAME.
-    /// The decision is `v1.compiler.coercion` `rust_variant_value_realization`, the same one the
-    /// Rust emitter consumes.
     VariantRealizationRefused {
         detail: String,
     },
-    /// A REST response value did not inhabit the coproduct its declared output type names.
-    /// Raised by `decode_json_by_declared_type`; see `RestResponseDecodeRefusal`.
     RestResponseUndecodable {
         refusal: RestResponseDecodeRefusal,
     },
     DivisionByZero,
-    /// A native `Int` binop's true result does not fit `i64` (`std/integer.dag`'s
-    /// `Compose<Int, MachineWidth<64>>` row). Wrapping would answer a different number — the
-    /// fabricated-plausible-output failure gunbc.design_argument::fail_closed forbids, the same class
-    /// `DivisionByZero` refuses above.
     IntegerOverflow {
         op: &'static str,
         lhs: i64,
@@ -2178,28 +2367,12 @@ pub enum InterpError {
         key: String,
         service: String,
     },
-    /// The caller-agnostic evaluation-budget result the kernel RAISES; the two witness-named
-    /// variants below are domain refusals the witness lane maps this into at its boundary, never
-    /// produced by `eval_expr` directly.
-    ///
-    /// Without a neutral result, a served HTTP request (not a witness) raising `EvalBudgetExceeded`
-    /// would carry the fast-lane witness ruling and its "relocating the file does not discharge
-    /// it" guidance into an HTTP 5xx body — the gunbc.design_argument::single_authority nickname failure applied to a diagnostic
-    /// (operator review 2026-08-09). `entry` names which evaluation crossed; `clock` which bound
-    /// fired (CPU vs wall is spin vs stall, different remedies); `elapsed_nanos` is nanoseconds,
-    /// not floored milliseconds, per `std.measure`'s `nanosecond_millisecond_projection_note`: a
-    /// declared limit is policy in milliseconds, an observed crossing is a measurement and is
-    /// never floored into the carrier.
     EvaluationBudgetExceeded {
         entry: String,
         clock: EvaluationClock,
         elapsed_nanos: u128,
         limit_ms: u64,
     },
-    /// The CPU safety ceiling fired while an admitted cross-claim fill was in flight. The
-    /// computation has not published, so it is not a shared artifact; naming the producer keeps
-    /// the refusal on the prospective fill instead of silently presenting first-touch order as
-    /// intrinsic claim cost.
     FillBudgetExceeded {
         entry: String,
         producer: String,
@@ -2207,18 +2380,10 @@ pub enum InterpError {
         marginal_cpu_nanos: u128,
         limit_ms: u64,
     },
-    /// The fast-lane per-witness eval budget, enforced on THREAD CPU by the cooperative
-    /// stride-poll in `eval_expr`. The measured field is named for its clock: this and the
-    /// wall-clock budget below are different quantities of one occurrence, and a shared
-    /// `elapsed_ms` spelling let CPU be read as wall downstream (2026-08-05 — the conflation that
-    /// leaves the enforced quantity absent from every cost receipt; `witness_cost_clock_basis_note`).
     EvalBudgetExceeded {
         cpu_ms: u64,
         budget_ms: u64,
     },
-    /// The whole-receipt wall budget (falsifier wet/silent-pick lane). Genuinely wall:
-    /// emit+cargo subprocess I/O counts against it, which is why it cannot share the CPU
-    /// carrier above.
     WitnessWallBudgetExceeded {
         wall_ms: u64,
         budget_ms: u64,
@@ -2228,97 +2393,45 @@ pub enum InterpError {
         limit_bytes: usize,
         argv0: String,
     },
-    /// The shell transport could not spawn argv[0] (absent, not executable): no process ran, so
-    /// no exit status exists. Raised only for an operation that declares no
-    /// `extdeps.transports.shell` `ShellOutcome` field; one that declares it receives
-    /// `ShellSpawnRefused` as a value instead and the evaluation continues.
     ShellSpawnRefused {
         argv0: String,
         cause: String,
     },
-    /// An operation issued while a modeled operation realization is active that the realization
-    /// does not answer: uncovered, bound to another handler, unbound, bound twice, a harness fault,
-    /// or a frame admitted outside Hermetic execution. No real transport, fixture or mock is tried.
     ModeledOperationRefused {
         operation: String,
         cause: String,
     },
-    /// A modeled realization reported that the worker died after this operation and before any
-    /// reply. The evaluation stops here; the frame returns `WitnessInterrupted`.
     ModeledWorkerKilled {
         operation: String,
     },
-    /// `--record` was asked to capture a CREDENTIAL-BEARING operation: its service declares auth
-    /// (`auth` / `auth_input` / `auth_source`) or the operation takes a `Secret` input. A recorded
-    /// fixture writes every input and the full response in clear, so the token sent and any
-    /// credential returned would land on disk. Refused BEFORE the inputs are serialized and before
-    /// any request is built; record a credential path with a modeled realization instead.
     RecordRefusedCredentialOperation {
         operation: String,
     },
-    /// A REST operation would place credential material in its URL: a path placeholder names a
-    /// `Secret` input or the `auth_input` field, the realized path or a query value contains the
-    /// resolved auth token or a `Secret` input's value, or the endpoint carries userinfo. The URL is
-    /// printed by the `[rest]` trace and kept in proxy and server logs, so a credential has no URL
-    /// position; refused BEFORE the trace line and before any request is built. `position` names the
-    /// URL part, never its value.
     RestUrlRefusedCredentialPosition {
         operation: String,
         position: String,
     },
-    /// A host-tool program could not be resolved to an existing executable path.
-    /// `probed` carries every candidate location examined so the refusal is located
-    /// and countable by class rather than by grepping a format string.
     HostToolUnresolved {
         name: String,
         probed: Vec<String>,
     },
-    /// A slash-containing tool name that is not an absolute path. Refused because
-    /// `is_file()` is cwd-relative while emit-host spawns set `.current_dir(workspace)`,
-    /// so a relative path would mean different things at check vs spawn time.
     HostToolRelativePathAmbiguous {
         name: String,
     },
-    /// Shell child stdout exceeded the seed complete-within bound — never surfaced as a prefix.
     ShellOutputLimitExceeded {
         stream: &'static str,
         total_bytes: u64,
         limit_bytes: u64,
         argv0: String,
     },
-    /// Application-site contract mismatch between the caller's argument list and the callee's
-    /// parameters. Typed and located (callee + offending label) so the line stops here rather
-    /// than later as `NoSuchVariable` for an unbound parameter — or never, when mismatched names
-    /// overlap. gunbc.design_argument::fail_closed: a failure arm refuses, never widens.
     CallContractMismatch {
         callee: String,
         detail: String,
     },
-    /// A HOST EFFECT THAT THE HERMETIC ROUTE HAS NO ARM FOR — a fact about which EXECUTION
-    /// ROUTE the caller must supply, never a fact about the caller's verdict.
-    ///
-    /// Its own variant for the reason `TimedOut`/`HostToolUnresolved` are at the witness
-    /// boundary: a route fact recovered by substring-matching prose is one fact in two
-    /// representations (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority). Previously the three refusal sites below all produced
-    /// `TypeError { msg: "hermetic mode: …" }`, so telling "ASSERTED false" from "never given a
-    /// runnable route" meant matching the sentence or conflating them; the required floor
-    /// conflated them by not executing the population at all.
-    ///
-    /// `ground` carries WHY, because the remedies differ: an unpublished mock case is closed by
-    /// publishing it, a missing `mock_response` by authoring one, a filesystem REMOVAL by a wet
-    /// route (removal has no mock arm). One sentence for all three is the state-space
-    /// conflation DESIGN's recurring-failure list names.
     HostEffectRefused {
         operation: String,
         ground: EffectRefusalGround,
     },
-    /// A HOST FILESYSTEM EFFECT FAILED: the realization asked the host to create or write a path
-    /// and the host refused. Its own variant, never a `TypeError`: nothing about the program's
-    /// values was ill-typed, the WORLD said no, and the remedy (permissions, an occupied path, a
-    /// full disk) lives outside the corpus. Reported as `type-error`, a permission-denied cache
-    /// write sent every reader looking for a type defect that did not exist (the
-    /// `emit_host_identity_cast_native` floor rows). `operation` names the effect site, `path` the
-    /// path the host refused, `kind` the host's own classification, `detail` its text.
     HostIoFailed {
         operation: &'static str,
         path: String,
@@ -2328,8 +2441,6 @@ pub enum InterpError {
 }
 
 impl InterpError {
-    /// The one constructor for `HostIoFailed`, so every effect site maps the host error the same
-    /// way.
     pub fn host_io(operation: &'static str, path: &std::path::Path, e: &std::io::Error) -> Self {
         InterpError::HostIoFailed {
             operation,
@@ -2340,23 +2451,11 @@ impl InterpError {
     }
 }
 
-/// WHY A RUN COULD NOT REALIZE ONE OPERATION. Closed, and each arm names a
-/// different remedy — see `InterpError::HostEffectRefused`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EffectRefusalGround {
-    /// The service is corpus-governed and no published mock case names this operation.
-    /// `published_cases` carries the cases that DO exist for the service, so the refusal
-    /// states its own remedy rather than sending the reader to look for it.
     UnpublishedMockCase { published_cases: Vec<String> },
-    /// The operation node carries no `mock_response` property, so the hermetic arm would
-    /// have to fabricate a Unit — the fabricated-plausible-output failure gunbc.design_argument::fail_closed forbids.
     NoMockResponse,
-    /// A filesystem REMOVAL. Distinct from the two above because there is no mock arm to
-    /// author: the operation's whole content is the effect, so only a wet route can run it.
     FilesystemRemoval,
-    /// A witness frame whose modeled realization is admitted only under Hermetic execution,
-    /// reached by a run that dispatches real effects. The one ground refused UNDER a non-hermetic
-    /// mode, so its remedy is the opposite of the three above: run it hermetically.
     FrameNotRealizableUnderMode,
 }
 
@@ -2587,16 +2686,10 @@ impl fmt::Display for InterpError {
     }
 }
 
-/// Three-way auth resolution: splits the conflated `Option<String>` into named states so the
-/// dispatch site cannot reach the send path with auth declared but no token (gunbc.design_argument::fail_closed construction).
 #[derive(Debug, Clone)]
 pub enum AuthResolution {
-    /// The service declares no auth; unauthenticated send is correct.
     NoAuthDeclared,
-    /// Auth is declared and a non-empty token was resolved; attach the header.
     Resolved { header: String, token: String },
-    /// Auth is declared (svc_auth / svc_auth_input / svc_auth_source present) but no token
-    /// resolved — the caller must raise a typed error, never send unauthenticated.
     DeclaredButUnwired { reason: String },
 }
 
@@ -2606,27 +2699,11 @@ type ServiceOp = (Rc<Node>, Rc<Node>);
 
 #[derive(Default)]
 struct AllocationKeyedMemo {
-    map: HashMap<(usize, Vec<usize>), Value>,
+    map: HashMap<(usize, Vec<u64>), Value>,
     keepalive: Vec<Value>,
     keepalive_fns: Vec<Rc<Node>>,
 }
 
-/// Origin-free mirror of `Value`, used as the cross-claim memo's storage shape.
-///
-/// Required-floor builds a FRESH `InterpContext` per claim by design (`cli_run.rs`
-/// `evaluation_frame`, "FRESH PER CLAIM"), while this memo survives across claims for one
-/// prepared-subject run. Before `Symbol` identity became spelling-backed, caching a raw `Value`
-/// here leaked producer-frame ordinals into a consumer frame (gunbc#8505). Symbols themselves
-/// are now frame-independent, but this positive portable shape remains the store's authority
-/// for total publication, structural collision verification, byte accounting, and exclusion of
-/// origin-bound closures/functions.
-///
-/// The fix is the boundary translation the Realization pattern (gunbc.design_argument::closed_grounded_substrate) already
-/// prescribes: reify to `PortableValue` at store time while the producing ctx is still alive.
-/// Process-canonical `Symbol`s are themselves frame-independent, so the portable shape carries
-/// them directly and a served value does not walk a second global-interner path. `Closure`/`Fn`
-/// are not portable this way (their `Env` chain isn't a content snapshot) and are refused rather
-/// than guessed at — `prepare_grammar` never returns them.
 #[derive(Debug, Clone)]
 enum PortableValue {
     Null,
@@ -2649,27 +2726,6 @@ enum PortableValue {
     },
 }
 
-/// THE CANONICAL CONTENT ORDER -- the interpreter's realization of `std.algebra`
-/// `TotalOrder` over value content (docs/plans/canonical-content-order-draft.md). ONE
-/// comparator serves every caller: map rendering (`Display`/`Debug` of `Value::Map`), the
-/// portable encoding's map-entry order (`portable_value_from_ctx_at`), and the emitted-agreeing
-/// sorts (`sorted_map_keys`, `sort_by`, through `admit_emitted_ord_keys`). A
-/// second comparator beside it would be a second order (gunbc.design_argument::single_authority), so both carriers
-/// (`Value`, `PortableValue`) expose a borrowed `ContentView` and nothing else.
-///
-/// * Kind rank is `ContentKind`'s DECLARATION order (derived `Ord`), which is
-///   `PortableValue`'s variant order -- never a hand list beside it.
-/// * Within a kind: Bool false<true; Int numeric; Float by IEEE 754-2019 section 5.10
-///   totalOrder (`f64::total_cmp`); Str byte-lexicographic; List lexicographic then length;
-///   Map lexicographic over its entries in canonical key order, comparing (key, value); Set
-///   lexicographic over its (already ordered) member strings; Record by type spelling then
-///   fields in spelling order as (name, value); Variant by type spelling, arm spelling, then
-///   full payload as a record. A function value ranks last, by name.
-/// * SPELLING IS AN ORDERING STAND-IN, NEVER IDENTITY: `Value::Variant` carries no owner
-///   identity (gunbc.guarantee_stall.variant_owner_identity_stall, NS-0B). Because the
-///   payload is compared after the spelling, two keys tie only when they render to identical
-///   bytes, so tie order is unobservable in output. Declared drop:
-///   gunbc.rung_drop canonical_order_variant_spelling_stand_in.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum ContentKind {
     Null,
@@ -2727,8 +2783,6 @@ impl<T> ContentView<'_, T> {
     }
 }
 
-/// A carrier whose content the canonical order reads. `None` = the value has no content
-/// order (a closure), which every caller REFUSES rather than placing.
 pub(crate) trait CanonicalContent: Sized {
     fn content_view(&self) -> Option<ContentView<'_, Self>>;
 }
@@ -2752,8 +2806,6 @@ fn seq_cmp<T>(
     Ok(xs.len().cmp(&ys.len()))
 }
 
-/// Map entries in canonical key order (then value): the one entry order rendering and
-/// encoding both use.
 pub(crate) fn canonical_entries<'a, T: CanonicalContent>(
     mut entries: Vec<(&'a T, &'a T)>,
 ) -> Result<Vec<(&'a T, &'a T)>, NoContentOrder> {
@@ -2922,7 +2974,7 @@ impl CanonicalContent for Value {
             Value::Float(f) => ContentView::Float(*f),
             Value::Str(s) => ContentView::Str(s.as_ref()),
             Value::List(items) => ContentView::List(items.iter().collect()),
-            Value::Map(m) => ContentView::Map(m.iter().map(|(k, v)| (&k.key, v)).collect()),
+            Value::Map(m) => ContentView::Map(m.spine().iter().map(|(k, v)| (&k.key, v)).collect()),
             Value::Set(members) => ContentView::Set(members.iter().map(|m| m.as_str()).collect()),
             Value::Record { type_name, fields } => ContentView::Record {
                 type_name: type_name.0,
@@ -2943,15 +2995,10 @@ impl CanonicalContent for Value {
     }
 }
 
-/// The portable encoding's order: the canonical content order. Total over `PortableValue`
-/// (it has no closure inhabitant), so the refusal arm is unreachable here by construction.
 fn portable_value_cmp(a: &PortableValue, b: &PortableValue) -> std::cmp::Ordering {
     canonical_content_cmp(a, b).expect("PortableValue has no inhabitant without a content order")
 }
 
-/// Structural equality over portable values — the cross-claim tier's verification relation.
-/// `Fn` compares by shared-graph identity (the same relation the memo key uses); floats by
-/// bits, so a NaN-carrying argument row still verifies against itself.
 fn portable_value_eq(a: &PortableValue, b: &PortableValue) -> bool {
     value_depth_guarded(|| match (a, b) {
         (PortableValue::Null, PortableValue::Null) | (PortableValue::Unit, PortableValue::Unit) => {
@@ -3012,8 +3059,6 @@ fn portable_value_eq(a: &PortableValue, b: &PortableValue) -> bool {
     })
 }
 
-/// The full argument row in portable form, or `None` when any argument is not portable —
-/// such a call can be neither verified nor stored.
 fn portable_args_from_ctx(
     ctx: &InterpContext,
     args: &[(Option<String>, Value)],
@@ -3025,9 +3070,6 @@ fn portable_args_from_ctx(
     Some(out)
 }
 
-/// A typed reification refusal: the first non-portable child, named by its path into the
-/// value and the kind encountered. Publication into the cross-claim store is TOTAL — a value
-/// is either fully reified or refused HERE, never discovered unportable at retrieval.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServeCacheValueNotPortable {
     pub path_into_value: String,
@@ -3064,16 +3106,19 @@ fn portable_value_from_ctx_at(
                 PortableValue::List(out)
             }
             Value::Map(m) => {
-                let mut out = Vec::with_capacity(m.len());
-                for (k, v) in m.iter() {
+                if matches!(m.establishment(), MapKeyEstablishment::Admitted(_)) {
+                    return Err(ServeCacheValueNotPortable {
+                        path_into_value: path.clone(),
+                        encountered_kind: "admitted-map-key-realization",
+                    });
+                }
+                let mut out = Vec::with_capacity(m.spine().len());
+                for (k, v) in m.spine().iter() {
                     out.push((
                         descend!(".<map-key>".to_string(), &k.key),
                         descend!(".<map-value>".to_string(), v),
                     ));
                 }
-                // CANONICAL ENTRY ORDER. `HamtMap` iterates in its per-process `RandomState` order,
-                // which is a fact about the process and not the value; the portable form is what
-                // crosses a process boundary and is content-keyed, so its order is the keys' own.
                 out.sort_by(|(a, _), (b, _)| portable_value_cmp(a, b));
                 PortableValue::Map(out)
             }
@@ -3151,9 +3196,6 @@ fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Val
                 map_value(fields)
             }
             PortableValue::Set(members) => Value::Set(members.clone()),
-            // Re-sort after reconstruction so the representation invariant stays local to this
-            // constructor. Symbols are already process-canonical; no consuming-frame re-interning
-            // is needed. Retaining the sort keeps `fields_get`'s binary-search contract explicit.
             PortableValue::Record { type_name, fields } => Value::Record {
                 type_name: *type_name,
                 fields: Rc::new(sorted_fields(
@@ -3170,7 +3212,6 @@ fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Val
             } => Value::Variant {
                 type_name: *type_name,
                 variant_name: *variant_name,
-                // Sorted for the same reason as the Record arm above.
                 fields: Rc::new(sorted_fields(
                     fields
                         .iter()
@@ -3183,67 +3224,25 @@ fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Val
 }
 
 thread_local! {
-    /// The most recent typed store refusal, retained for the warm path's line-stop message.
     static CROSS_CLAIM_LAST_UNPORTABLE: RefCell<Option<(String, ServeCacheValueNotPortable)>> =
         const { RefCell::new(None) };
 }
 
-/// The most recent typed store refusal `(producer bare name, refusal)`, taken (cleared).
 pub fn cross_claim_take_last_unportable() -> Option<(String, ServeCacheValueNotPortable)> {
     CROSS_CLAIM_LAST_UNPORTABLE.with(|c| c.borrow_mut().take())
 }
 
 #[derive(Default)]
 struct CrossClaimPureMemo {
-    /// Hash-bucketed like the eval-frame memo, served ONLY after the stored argument row
-    /// verifies structurally equal in portable (interner-free) form — a collision degrades to
-    /// recompute, never a wrong value. Served-on-hash-alone, main's floor produced six emit
-    /// failures whose values belonged to OTHER calls of the same producer (no field
-    /// 'produced_decl_support' on type 'TargetModel', run 33269961629).
-    /// THE RETAINED VALUE IS THE REIFIED `Value`, NOT THE PORTABLE FORM, AND THAT IS WHAT
-    /// MAKES A SERVE ZERO-WALK. Publication still reifies to `PortableValue` first — that walk
-    /// is the TOTAL portability check and the byte-budget measurement — but the portable form
-    /// is then converted ONCE, here, and every later claim is handed an `Rc` clone. `Value`'s
-    /// containers are all `Rc`-backed and `Symbol` is a process-canonical `&'static str`, so a
-    /// value reconstructed from a portable form carries nothing frame-bound: field order sorts
-    /// on process-global pointer identity, and equality no longer depends on which frame
-    /// interned a spelling. Serving the stored `Value` is therefore the SAME value the walk
-    /// used to rebuild per consuming frame, at O(1) instead of O(size).
-    map: std::collections::HashMap<(usize, u64), Vec<CrossClaimEntry>>,
-    /// THE SERVED-INSTANCE REGISTRY: the root of every value this tier serves, mapped to the
-    /// content digest computed once, at publication, from its portable form. A served value is
-    /// handed out by `Rc` clone and retained here for the tier's lifetime, so its root pointer
-    /// names it for as long as the entry stands. It lets a caller that passes a served value as
-    /// an ARGUMENT be verified by digest instead of by reifying the whole argument again.
+    map: std::collections::HashMap<(usize, u64, Vec<u64>), Vec<CrossClaimEntry>>,
     served_instances: std::collections::HashMap<ServedInstanceKey, Rc<str>>,
-    /// Argument rows totally reified on the lookup path. A served instance passed as an argument
-    /// adds nothing here; everything else adds one per composite argument per call.
     lookup_arg_reifies: u64,
-    /// Stores refused at `CROSS_CLAIM_PURE_MEMO_ENTRY_CAP` or because the entry would push
-    /// `bytes` past `CROSS_CLAIM_PURE_MEMO_BYTE_BUDGET`. Counted, never silent: the producer
-    /// recomputes, and the receipt reads the count so saturation is visible, not inferred
-    /// from missing hits.
     overflow: u64,
-    /// Estimated retained bytes over every stored entry (argument rows AND values, collision
-    /// buckets included), measured on the `PortableValue` at publication — reification is
-    /// total, so the size is known before the store lands. It is measured on the portable form
-    /// and CHARGED for the `Value` retained in its place: the two carry the same reachable
-    /// content (the same `Rc<str>` spellings, the same numbers, the same field count), so the
-    /// portable walk is a sound estimator of what the retained value holds. The ACTUAL byte bound review
-    /// 57446's F2 demanded: the entry cap bounded bucket count while each value was unbounded.
     bytes: usize,
-    /// Derived-share fills declined below the declared cost floor (recomputed, not retained).
     below_cost_floor: u64,
-    /// Stores refused because the value failed TOTAL reification (`ServeCacheValueNotPortable`).
-    /// Counted, and the most recent refusal is retained for the warm path's diagnostics.
     unportable_refusals: u64,
 }
 
-/// One retained call: its argument row in portable form, each composite argument's content digest
-/// (`None` for a scalar, which is compared directly), the served-instance identity each argument
-/// WAS when stored (`None` unless the caller passed a value this tier served), and the value
-/// served. The digest is a 64-bit hash and so only a PRE-FILTER: a match is established by
-/// instance identity or by the portable row, never by digest equality alone.
 struct CrossClaimEntry {
     args: Vec<(Option<String>, PortableValue)>,
     arg_digests: Vec<Option<Rc<str>>>,
@@ -3251,8 +3250,6 @@ struct CrossClaimEntry {
     served: Value,
 }
 
-/// The identity of a served value's root: its container pointer, with the kind and the type and
-/// variant symbols beside it, because a record and a re-branded record may share one field vector.
 type ServedInstanceKey = (usize, u8, Option<Symbol>, Option<Symbol>);
 
 fn served_instance_key(v: &Value) -> Option<ServedInstanceKey> {
@@ -3288,8 +3285,6 @@ fn portable_is_composite(v: &PortableValue) -> bool {
     )
 }
 
-/// What the lookup holds for one caller argument: a served instance's identity and digest (no
-/// walk unless an entry needs the structural fallback), or the argument reified in full.
 enum CrossClaimArgProbe {
     Served {
         key: ServedInstanceKey,
@@ -3298,11 +3293,6 @@ enum CrossClaimArgProbe {
     Reified(PortableValue),
 }
 
-/// One probe per caller argument. AN ARGUMENT THAT IS ITSELF A VALUE THIS TIER SERVED IS NAMED BY
-/// ITS INSTANCE, with the digest computed once when it was published as a pre-filter; reifying it again on every call re-walked the
-/// whole value each time (a derived site whose argument is a served grammar or target model paid
-/// that per call). Any other argument is reified as before, and refuses the lookup when it is not
-/// portable.
 fn cross_claim_arg_probes(
     ctx: &InterpContext,
     args: &[(Option<String>, Value)],
@@ -3331,14 +3321,6 @@ fn cross_claim_arg_probes(
     Some(out)
 }
 
-/// Whether a retained entry's argument row is the caller's. A served probe matches an entry that
-/// stored the SAME instance (exact: a registered instance is retained for the tier's lifetime, so
-/// its root pointer cannot be reused while the entry stands). A served probe whose instance the
-/// entry did not store falls back to the structural comparison, reifying the caller's argument at
-/// most once per lookup into `fallback` (counted in `reifies`); the digest only rules a candidate
-/// OUT, because a 64-bit FNV digest is not injective and equality of digests proves nothing.
-/// A reified probe matches structurally, as it always has. Returns `None` when a fallback
-/// reification refuses (the argument is not portable), which refuses the lookup.
 fn cross_claim_entry_matches(
     ctx: &InterpContext,
     entry: &CrossClaimEntry,
@@ -3379,32 +3361,16 @@ fn cross_claim_entry_matches(
     Some(true)
 }
 
-/// Composite-argument reifications performed by lookups so far (see `lookup_arg_reifies`).
 pub fn cross_claim_lookup_arg_reify_count() -> u64 {
     CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().lookup_arg_reifies)
 }
 
-/// Entry-count admission for the cross-claim tier: distinct (fn, args) keys stop being STORED
-/// past this. Enrolled producers are roster-declared and mostly nullary (tens of keys); the cap
-/// guards a mis-enrolled parametric producer with a claim-shaped argument space. Bounds
-/// POPULATION, not RETENTION — the byte budget below bounds retention.
 const CROSS_CLAIM_PURE_MEMO_ENTRY_CAP: usize = 4096;
 
-/// Byte budget on the tier's RETAINED representation, enforced at publication against the
-/// estimated reified portable entry (arguments + value). The store lives for a whole prepared
-/// floor run (harm class: the 2026-07-10 20GiB ctx-lifetime regression), so the bound is bytes,
-/// not entries — one mis-enrolled producer returning whole-corpus values exhausts memory under
-/// any entry count. 256 MiB is ~25x observed retention (run 33273530722: 320 fills of
-/// target-model/grammar values) and well under the session container's headroom; an
-/// over-budget store refuses counted (`overflow`) and the producer recomputes per claim as if
-/// never enrolled.
 const CROSS_CLAIM_PURE_MEMO_BYTE_BUDGET: usize = 256 * 1024 * 1024;
 
 #[cfg(test)]
 thread_local! {
-    /// Test-only budget override: the production budget is far above any value a unit test
-    /// should allocate, so the budget RED shrinks the line instead of the fixture. Read
-    /// only through `cross_claim_byte_budget`, never by production code directly.
     static CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE: std::cell::Cell<Option<usize>> =
         const { std::cell::Cell::new(None) };
 }
@@ -3417,10 +3383,6 @@ fn cross_claim_byte_budget() -> usize {
     CROSS_CLAIM_PURE_MEMO_BYTE_BUDGET
 }
 
-/// Estimated retained size of one portable value: enum footprint plus every reachable owned
-/// heap allocation. Allocator overhead and `Vec` spare capacity are not modeled, but it walks
-/// the same total reification the store publishes, so unlike a shallow `size_of` it cannot
-/// miss a child.
 fn portable_value_size_bytes(v: &PortableValue) -> usize {
     value_depth_guarded(|| {
         use std::mem::size_of;
@@ -3440,9 +3402,6 @@ fn portable_value_size_bytes(v: &PortableValue) -> usize {
                     .map(|(k, v)| portable_value_size_bytes(k) + portable_value_size_bytes(v))
                     .sum(),
                 PortableValue::Set(s) => s.iter().map(|x| x.len() + size_of::<String>()).sum(),
-                // Symbols point into the process-wide canonical table. Their pointer-sized slots
-                // are already included in the enum/Vec allocation; no spelling allocation is
-                // retained per portable entry.
                 PortableValue::Record { fields, .. } => fields
                     .iter()
                     .map(|(_, f)| portable_value_size_bytes(f))
@@ -3455,23 +3414,10 @@ fn portable_value_size_bytes(v: &PortableValue) -> usize {
     })
 }
 
-/// Observes cross-claim memo traffic for the floor's shared-fill ledger. Installed by
-/// required-floor preparation; `None` outside it. The interpreter nets fill CPU via
-/// `record_shared_artifact_fill_cpu_nanos`; the observer carries the ledger rows and wall
-/// clock, which live in `cli_run`.
 pub struct CrossClaimShareObserver {
-    /// Called when an admitted call MAY become a fill — before it computes. Paired with
-    /// exactly one `on_fill` or `on_fill_abandon`, so a nesting ledger on the other side
-    /// (the floor's shared-fill child stack) stays balanced.
     pub on_fill_begin: Box<dyn Fn()>,
-    /// (producer name, inclusive fill wall nanos, SELF fill wall nanos — inclusive minus
-    /// stored descendants) — called once per store that landed. CPU is netted inside the
-    /// interpreter (`record_shared_artifact_fill_cpu_nanos`) and appears nowhere here.
     pub on_fill: Box<dyn Fn(&str, u128, u128)>,
-    /// The admitted call computed but did not store (effects, unportable value, cap,
-    /// duplicate key) — closes the `on_fill_begin`.
     pub on_fill_abandon: Box<dyn Fn()>,
-    /// producer name — called once per served hit.
     pub on_hit: Box<dyn Fn(&str)>,
 }
 
@@ -3479,38 +3425,18 @@ thread_local! {
     static CROSS_CLAIM_PURE_MEMO: RefCell<CrossClaimPureMemo> =
         RefCell::new(CrossClaimPureMemo::default());
     static CROSS_CLAIM_FN_KEEPALIVE: RefCell<Vec<Rc<Node>>> = RefCell::new(Vec::new());
-    /// Fn-NODE identities admitted to the cross-claim tier beyond the built-in
-    /// `prepare_grammar` arm. Admission is by RESOLVED DECLARATION IDENTITY: qualified roster
-    /// spellings resolve to fn nodes at install, so a bare-name homonym in a non-rostered
-    /// module is never eligible — review 57446's F1 (name-set admission cached any same-named
-    /// fn in the subject). Nodes are kept alive by `CROSS_CLAIM_FN_KEEPALIVE` at install.
     static CROSS_CLAIM_PURE_ROSTER: RefCell<std::collections::HashSet<usize>> =
         RefCell::new(std::collections::HashSet::new());
     static CROSS_CLAIM_SHARE_OBSERVER: RefCell<Option<CrossClaimShareObserver>> =
         const { RefCell::new(None) };
-    /// Producers admitted by the DERIVED share (`v2.workflow.floor_pure_producer_share`
-    /// `derive_cross_claim_share`): fn nodes whose admission is not the producer but specific
-    /// call sites of it, so a call from any other site -- whose argument row the derivation never
-    /// judged closed -- stays outside the tier.
     static CROSS_CLAIM_SITE_GATED: RefCell<std::collections::HashSet<usize>> =
         RefCell::new(std::collections::HashSet::new());
-    /// The admitted sites whose fill is NETTED BUT NOT RETAINED: single-claim fill debt. Exactly
-    /// one declared claim demands the identity, so no later claim will ever ask for the value;
-    /// retaining it would spend the tier's byte budget on values nobody reads (floor probe
-    /// 37142207751: 638 stores declined at the byte budget, each leaving its fill on the claim).
-    /// The fill is measured and netted from the claim exactly as a retained one is.
     static CROSS_CLAIM_NET_ONLY_SITES: RefCell<CrossClaimSiteSet> =
         RefCell::new(CrossClaimSiteSet::default());
-    /// The admitted call sites of site-gated producers, as `(file, start, end)` byte spans.
     static CROSS_CLAIM_ADMITTED_SITES: RefCell<CrossClaimSiteSet> =
         RefCell::new(CrossClaimSiteSet::default());
 }
 
-/// A set of call sites, indexed so that MEMBERSHIP COSTS NO ALLOCATION. The check runs on every
-/// call of every site-gated producer, admitted site or not; keyed on `(String, i64, i64)` it
-/// allocated and hashed the file path each time, which same-revision floor pairs showed as about
-/// 30% more native time per evaluator step across the whole claim fold. The byte span is hashed
-/// first (two integers), and the file is compared as a borrowed string only on a span match.
 #[derive(Default)]
 struct CrossClaimSiteSet {
     by_span: std::collections::HashMap<(i64, i64), Vec<String>>,
@@ -3546,10 +3472,6 @@ impl CrossClaimSiteSet {
     }
 }
 
-/// Clears stored values, roster and observer together: the tier's lifetime is ONE prepared
-/// execution frame (called from register/clear of the floor's prepared authority), and a
-/// roster outliving its subject would let a later, differently-prepared evaluation store
-/// under it.
 pub fn clear_cross_claim_pure_memos() {
     CROSS_CLAIM_PURE_MEMO.with(|m| *m.borrow_mut() = CrossClaimPureMemo::default());
     CROSS_CLAIM_SERVED_HASH_MEMO.with(|m| m.borrow_mut().clear());
@@ -3564,22 +3486,12 @@ pub fn clear_cross_claim_pure_memos() {
     CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.set(0));
     CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.set(0));
     CROSS_CLAIM_SHARE_OBSERVER.with(|o| *o.borrow_mut() = None);
-    // The prepared effect inputs are tier state too, and for the sharpest reason: a carry that
-    // outlived its subject would serve a later, differently-prepared evaluation a value acquired
-    // from ANOTHER COMMIT — a stale serve the key cannot catch, because the key represents the
-    // carried content and the carried content would be exactly what is wrong.
     CROSS_CLAIM_PREPARED_INPUT.with(|m| m.borrow_mut().clear());
     CROSS_CLAIM_PREPARED_INPUT_PRESENT.with(|p| p.set(false));
     CROSS_CLAIM_IMPLICIT_CARRY.with(|m| m.borrow_mut().clear());
-    // The retained refusal is tier state too: leaving it across a reset is how a stale path
-    // outlives the store that produced it (review 57554).
     CROSS_CLAIM_LAST_UNPORTABLE.with(|c| *c.borrow_mut() = None);
 }
 
-/// Install the declared producer roster as RESOLVED fn nodes (the caller resolves each
-/// qualified spelling in a frame over the prepared subject). Replaces any previous roster and
-/// keeps the nodes alive for the tier's lifetime; the built-in `prepare_grammar` arm stays
-/// admitted, so roster-less surfaces (`gunbc run`) are unchanged.
 pub fn install_cross_claim_pure_share_roster<I: IntoIterator<Item = Rc<Node>>>(nodes: I) {
     let nodes: Vec<Rc<Node>> = nodes.into_iter().collect();
     CROSS_CLAIM_PURE_ROSTER.with(|r| {
@@ -3590,9 +3502,6 @@ pub fn install_cross_claim_pure_share_roster<I: IntoIterator<Item = Rc<Node>>>(n
     }
 }
 
-/// Install the DERIVED share: each producer node is admitted at the listed call sites only.
-/// Adds to whatever the roster install admitted (carried-input producers keep their own
-/// admission); the site set replaces any previous derivation's.
 pub fn install_cross_claim_derived_share<I: IntoIterator<Item = Rc<Node>>>(
     nodes: I,
     sites: std::collections::HashSet<(String, i64, i64)>,
@@ -3600,8 +3509,6 @@ pub fn install_cross_claim_derived_share<I: IntoIterator<Item = Rc<Node>>>(
     install_cross_claim_derived_share_with_net_only(nodes, sites, std::collections::HashSet::new())
 }
 
-/// As `install_cross_claim_derived_share`, with the subset of `sites` that are net-only (see
-/// `CROSS_CLAIM_NET_ONLY_SITES`). A net-only site must also be in `sites`.
 pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc<Node>>>(
     nodes: I,
     sites: std::collections::HashSet<(String, i64, i64)>,
@@ -3610,16 +3517,8 @@ pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc
     CROSS_CLAIM_NET_ONLY_SITES
         .with(|n| *n.borrow_mut() = CrossClaimSiteSet::from_sites(net_only_sites));
     let nodes: Vec<Rc<Node>> = nodes.into_iter().collect();
-    // REPLACES the previous derivation rather than adding to it: a producer dropped from the
-    // derived set must leave the roster too, or it would remain admitted with no site gate --
-    // admitted everywhere, the widening this gate exists to prevent.
     let previous: Vec<usize> =
         CROSS_CLAIM_SITE_GATED.with(|g| g.borrow().iter().copied().collect());
-    // A SITE GATE MAY ONLY NARROW WHAT THE DERIVATION ALONE ADMITS. A producer already admitted
-    // without a gate -- a carried-input producer on the roster, or the built-in `prepare_grammar`
-    // arm admitted by name -- keeps every call site: gating it would withdraw an admission the
-    // derivation never granted, which is how floor probe 37114012751 made 59 claims each
-    // re-prepare the grammar.
     let gated: Vec<usize> = CROSS_CLAIM_PURE_ROSTER.with(|r| {
         let mut r = r.borrow_mut();
         for ptr in &previous {
@@ -3643,8 +3542,6 @@ pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc
     }
 }
 
-/// Whether THIS call site may use the cross-claim tier for `fn_node`. True for every producer
-/// admitted without a site gate; for a derived producer, only at a site the derivation admitted.
 fn cross_claim_site_admitted(fn_node: &Rc<Node>, call_node: &Node) -> bool {
     let gated =
         CROSS_CLAIM_SITE_GATED.with(|g| g.borrow().contains(&(Rc::as_ptr(fn_node) as usize)));
@@ -3658,7 +3555,6 @@ fn cross_claim_site_admitted(fn_node: &Rc<Node>, call_node: &Node) -> bool {
         })
 }
 
-/// Whether this call site is a net-only (single-claim fill debt) site.
 fn cross_claim_site_is_net_only(call_node: &Node) -> bool {
     CROSS_CLAIM_NET_ONLY_SITES.with(|n| {
         n.borrow().contains(
@@ -3669,11 +3565,6 @@ fn cross_claim_site_is_net_only(call_node: &Node) -> bool {
     })
 }
 
-/// Retire a derived producer's call site for the rest of the run after its fill came in below the
-/// cost floor. A site carries one closed argument row, so one identity, so the same small work on
-/// every later call; leaving it admitted would make every such call pay the tier's key (argument
-/// hash and total reification), open a fill and be declined again -- several hundred thousand
-/// declined publications on a planning probe. A producer admitted without a site gate is untouched.
 fn retire_cross_claim_site_below_cost_floor(fn_node: &Rc<Node>, call_node: &Node) {
     let gated =
         CROSS_CLAIM_SITE_GATED.with(|g| g.borrow().contains(&(Rc::as_ptr(fn_node) as usize)));
@@ -3685,13 +3576,6 @@ fn retire_cross_claim_site_below_cost_floor(fn_node: &Rc<Node>, call_node: &Node
     CROSS_CLAIM_NET_ONLY_SITES.with(|n| n.borrow_mut().remove(&call_node.span.file, start, end));
 }
 
-/// Whether a fill is BELOW the cost floor: it performed fewer evaluator steps than the step floor
-/// AND spent less thread CPU than the CPU floor. STEPS ALONE UNDERCOUNT A FILL WHOSE COST IS
-/// NATIVE: a nullary wrapper around an already-served producer performs a handful of steps and
-/// still pays the content hash and total reification of that producer's argument row to key the
-/// lookup (`dag_prepared_grammar` over `prepare_grammar(grammar:)`: 466 ms and 1140 ms on two
-/// measured fills). Judged on steps it was declined, so every claim re-paid that keying natively
-/// and outside its step budget. A CPU floor of zero (nothing installed) judges on steps alone.
 fn cross_claim_fill_below_cost_floor(guard: &CrossClaimFillGuard) -> bool {
     let steps = evaluator_steps().wrapping_sub(guard.steps_started);
     if steps >= CROSS_CLAIM_COST_FLOOR_STEPS.with(|c| c.get()) {
@@ -3701,9 +3585,6 @@ fn cross_claim_fill_below_cost_floor(guard: &CrossClaimFillGuard) -> bool {
     cpu_floor == 0 || thread_cpu_nanos().saturating_sub(guard.cpu_started) < cpu_floor
 }
 
-/// Publish one completed admitted fill: retain it in the tier, or -- at a net-only site -- net its
-/// cost from the paying claim without retaining the value. The cost floor applies to both: a fill
-/// below it is neither retained nor netted. Every declined outcome is counted by producer.
 fn publish_cross_claim_fill(
     ctx: &InterpContext,
     call_node: &Node,
@@ -3736,20 +3617,15 @@ fn publish_cross_claim_fill(
     }
 }
 
-/// Install the shared-fill observer for the cross-claim tier. `None` uninstalls.
 pub fn install_cross_claim_share_observer(observer: Option<CrossClaimShareObserver>) {
     CROSS_CLAIM_SHARE_OBSERVER.with(|o| *o.borrow_mut() = observer);
 }
 
 thread_local! {
-    /// Every store the tier DECLINED for an admitted fill, by (producer, cause): the fill ran and
-    /// was not retained, so its cost stayed on the paying claim. Counted here so a claim that pays
-    /// for an admitted identity is explained by the run's own log rather than inferred.
     static CROSS_CLAIM_STORE_DECLINES: RefCell<std::collections::BTreeMap<(String, &'static str), u64>> =
         const { RefCell::new(std::collections::BTreeMap::new()) };
 }
 
-/// The declined stores of admitted fills on this thread, as (producer, cause, count).
 pub fn cross_claim_store_declines() -> Vec<(String, &'static str, u64)> {
     CROSS_CLAIM_STORE_DECLINES.with(|d| {
         d.borrow()
@@ -3770,12 +3646,10 @@ fn note_cross_claim_store_outcome(func_name: &str, outcome: &CrossClaimStoreOutc
     });
 }
 
-/// Derived-share fills declined below the cost floor on this thread — receipt fodder only.
 pub fn cross_claim_below_cost_floor_count() -> u64 {
     CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().below_cost_floor)
 }
 
-/// (stores, overflow) for the cross-claim tier on this thread — receipt fodder only.
 pub fn cross_claim_pure_memo_counts() -> (usize, u64) {
     CROSS_CLAIM_PURE_MEMO.with(|m| {
         let m = m.borrow();
@@ -3808,10 +3682,6 @@ fn cross_claim_observe_hit(func_name: &str) {
 }
 
 thread_local! {
-    /// One accumulator per admitted fill in flight, innermost last, holding the inclusive CPU
-    /// of STORED fills completed inside it. Enrolled producers compose (a full target model
-    /// reads its staging core), and netting outer and inner inclusive CPU from the paying claim
-    /// would net the inner twice — the shared-fill ledger's child stack, at this tier's grain.
     static CROSS_CLAIM_FILL_FRAMES: RefCell<Vec<CrossClaimFillFrame>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -3825,9 +3695,6 @@ struct CrossClaimFillFrame {
     stored_children_steps: u64,
 }
 
-/// RAII scope for one admitted call that missed the cross-claim memo. Every path out of the
-/// call — store, non-store, error — runs `Drop`, which keeps the child stack and the
-/// observer's begin/record/abandon protocol balanced by construction.
 struct CrossClaimFillGuard {
     func_name: String,
     cpu_started: u128,
@@ -3890,7 +3757,6 @@ impl Drop for CrossClaimFillGuard {
         let children_wall = frame.stored_children_wall;
         let children_steps = frame.stored_children_steps;
         if self.stored.get() {
-            // Net SELF time only: stored descendants already netted their own inclusive time.
             record_shared_artifact_fill_cpu_nanos(inclusive_cpu.saturating_sub(children_cpu));
             record_shared_artifact_fill_eval_steps(inclusive_steps.saturating_sub(children_steps));
             let self_wall = inclusive_wall.saturating_sub(children_wall);
@@ -3910,8 +3776,6 @@ impl Drop for CrossClaimFillGuard {
                 }
             });
         } else {
-            // Not stored: this frame's own cost stays the caller's, but its STORED
-            // descendants were netted, so their total rolls up for the parent to subtract.
             CROSS_CLAIM_FILL_FRAMES.with(|s| {
                 if let Some(parent) = s.borrow_mut().last_mut() {
                     parent.stored_children_cpu =
@@ -3941,11 +3805,6 @@ fn keep_cross_claim_fn(fn_node: &Rc<Node>) {
     });
 }
 
-/// One content hash over ALL of a call's arguments (names and values). `None` when any
-/// argument is not content-hashable — such a call is never admitted to the cross-claim tier.
-/// The interner/hash-memo borrows stay local to this function. Portable reconstruction now
-/// carries process-canonical symbols directly, but keeping these borrows narrow also keeps the
-/// hashing boundary explicit and independent from the caller's cache mutations.
 fn cross_claim_args_hash(ctx: &InterpContext, args: &[(Option<String>, Value)]) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     let mut hash_memo = ctx.eval_recompute_hash_memo.borrow_mut();
@@ -3959,11 +3818,6 @@ fn cross_claim_args_hash(ctx: &InterpContext, args: &[(Option<String>, Value)]) 
     Some(hasher.finish())
 }
 
-// This tier is the generic cross-claim pure memo, keyed on fn-node identity +
-// content-hashed args, admission held to a DECLARED
-// roster (`v2.workflow.floor_pure_producer_share`) plus the built-in `prepare_grammar` arm,
-// not every pure call: cross-claim retention is byte-unbounded by construction (the
-// 2026-07-10 20GiB ctx-lifetime regression), so admission stays a bounded row.
 fn try_cross_claim_pure_memo(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
@@ -3973,22 +3827,18 @@ fn try_cross_claim_pure_memo(
     if !cross_claim_pure_admitted(fn_node, func_name) {
         return None;
     }
-    // A nullary call of a producer bound to a carried input is keyed on that input's CONTENT,
-    // so the entry a claim serves is the one preparation stored for THIS carrier and no other.
     let carried_key_args = cross_claim_key_args(fn_node, args);
     let args: &[(Option<String>, Value)] = match &carried_key_args {
         Some(rows) => rows,
         None => args,
     };
     let args_hash = cross_claim_args_hash(ctx, args)?;
-    let memo_key = (Rc::as_ptr(fn_node) as usize, args_hash);
-    // Hash first, then the argument row itself, so a hash collision cannot alias: each argument
-    // is verified by the digest of the served instance it is, or by its full portable form.
+    let memo_key = (
+        Rc::as_ptr(fn_node) as usize,
+        args_hash,
+        key_retention_instantiation_ids(fn_node),
+    );
     let probes = cross_claim_arg_probes(ctx, args)?;
-    // A SERVE IS AN `Rc` CLONE. There is no per-frame reconstruction left to amortize, so the
-    // per-context hit cache this path used to maintain is gone with the walk it existed to
-    // avoid — the gunbc.design_argument::guarantee_ladder (dissolution on climb) dissolution: a climb deletes the lower-rung production
-    // machinery it obsoletes.
     let mut fallback: Vec<Option<PortableValue>> = vec![None; args.len()];
     let mut reifies = 0u64;
     let value = CROSS_CLAIM_PURE_MEMO.with(|m| {
@@ -4010,50 +3860,20 @@ fn try_cross_claim_pure_memo(
     Some(value)
 }
 
-/// Store a just-computed admitted call. Fill cost is recorded (netted from the paying claim,
-/// reported to the ledger) by the guard's `Drop`, only when the store lands — an
-/// overflow-refused store leaves the cost the caller's, since every later caller recomputes.
-/// What one cross-claim publication attempt did. A BOOLEAN CONFLATED TWO DIFFERENT FACTS
-/// (#9721): `AlreadyPresent` — the value is in the tier under this exact key with a
-/// structurally equal argument row — SATISFIES the warm's obligation ("later claims can serve
-/// this", not "this call put it there"); a rostered producer reachable from an earlier one is
-/// stored by that traversal, so its own warm finds its work done. The `Refused*` arms are the
-/// opposite: nothing is servable, a warm hitting one would relocate its fill onto the first
-/// toucher and must stop the line. Reporting both as `stored=false` made the floor refuse a
-/// correctly populated tier and print "duplicate key, entry cap, or byte budget" for the cause
-/// — the `diagnostic_name_mechanism_silent` failure mode, named in DESIGN.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CrossClaimStoreOutcome {
-    /// This call published the entry.
     Stored,
-    /// An entry for this key with a structurally equal argument row was already retained.
-    /// Servable, and therefore not a refusal.
     AlreadyPresent,
-    /// The producer is not on the installed roster (or its identity does not match).
     NotAdmitted,
-    /// The argument row is not content-hashable, so no key exists to store under.
     RefusedArgsNotHashable,
-    /// The argument row failed TOTAL reification.
     RefusedArgsNotPortable,
-    /// The VALUE failed TOTAL reification. THE LOCATED REFUSAL IS CARRIED ON THE VARIANT, not
-    /// a side channel: review 57554 found that reading `CROSS_CLAIM_LAST_UNPORTABLE` for EVERY
-    /// non-servable outcome decorated a byte-budget or entry-cap refusal with a stale path/kind
-    /// from an earlier producer (only this arm writes the slot, nothing clears it) — one cause
-    /// carrying another's evidence, the fabrication this type removes. Binding the detail to
-    /// its arm makes the mismatch UNCONSTRUCTIBLE, not guarded (gunbc.design_argument::fail_closed).
     RefusedValueNotPortable(ServeCacheValueNotPortable),
-    /// The key population is at `CROSS_CLAIM_PURE_MEMO_ENTRY_CAP`.
     RefusedEntryCap,
-    /// Landing the entry would push retention past `CROSS_CLAIM_PURE_MEMO_BYTE_BUDGET`.
     RefusedByteBudget,
-    /// A derived share's fill performed fewer evaluator steps than the declared cost floor, so the
-    /// value is recomputed rather than retained (gunbc.design_argument::demand_before_materialization's economic realization).
     RefusedBelowCostFloor,
 }
 
 impl CrossClaimStoreOutcome {
-    /// Whether the value is retained and servable to later claims after this attempt —
-    /// true for a fresh store AND for one that found its entry already present.
     pub fn is_servable(&self) -> bool {
         matches!(
             self,
@@ -4061,8 +3881,6 @@ impl CrossClaimStoreOutcome {
         )
     }
 
-    /// The located detail for the ONE arm that has any, so a caller cannot pair a cause with
-    /// another cause's evidence.
     pub fn not_portable_detail(&self) -> Option<&ServeCacheValueNotPortable> {
         match self {
             CrossClaimStoreOutcome::RefusedValueNotPortable(refusal) => Some(refusal),
@@ -4070,7 +3888,6 @@ impl CrossClaimStoreOutcome {
         }
     }
 
-    /// The cause, for a refusal's located line-stop message.
     pub fn cause(&self) -> &'static str {
         match self {
             CrossClaimStoreOutcome::Stored => "Stored",
@@ -4097,9 +3914,6 @@ fn store_cross_claim_pure_memo(
     if !cross_claim_pure_admitted(fn_node, func_name) {
         return CrossClaimStoreOutcome::NotAdmitted;
     }
-    // THE COST FLOOR, applied to a derived producer's fill at the moment it would be retained: the
-    // guard measured the fill's evaluator steps AND its thread CPU, so the decision rests on this
-    // fill's own work, native work included (`cross_claim_fill_below_cost_floor`).
     if let Some(guard) = fill_guard {
         let gated =
             CROSS_CLAIM_SITE_GATED.with(|g| g.borrow().contains(&(Rc::as_ptr(fn_node) as usize)));
@@ -4108,8 +3922,6 @@ fn store_cross_claim_pure_memo(
             return CrossClaimStoreOutcome::RefusedBelowCostFloor;
         }
     }
-    // The same substitution the lookup makes, in the same place in the fold, so a warm and a
-    // serve cannot disagree about what the key represents.
     let carried_key_args = cross_claim_key_args(fn_node, args);
     let args: &[(Option<String>, Value)] = match &carried_key_args {
         Some(rows) => rows,
@@ -4118,24 +3930,23 @@ fn store_cross_claim_pure_memo(
     let Some(args_hash) = cross_claim_args_hash(ctx, args) else {
         return CrossClaimStoreOutcome::RefusedArgsNotHashable;
     };
-    let memo_key = (Rc::as_ptr(fn_node) as usize, args_hash);
+    let memo_key = (
+        Rc::as_ptr(fn_node) as usize,
+        args_hash,
+        key_retention_instantiation_ids(fn_node),
+    );
     let Some(portable_args) = portable_args_from_ctx(ctx, args) else {
         return CrossClaimStoreOutcome::RefusedArgsNotPortable;
     };
     let portable = match portable_value_from_ctx_at(ctx, result, &mut String::new()) {
         Ok(p) => p,
         Err(refusal) => {
-            // TOTAL publication check: the first origin-bound child refuses the whole store,
-            // typed and located, and is retained so the warm path can stop the line with the
-            // exact path instead of a bare "not stored".
             CROSS_CLAIM_LAST_UNPORTABLE
                 .with(|c| *c.borrow_mut() = Some((func_name.to_string(), refusal.clone())));
             CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().unportable_refusals += 1);
             return CrossClaimStoreOutcome::RefusedValueNotPortable(refusal);
         }
     };
-    // The evaluated value's content identity, recorded for the caller BEFORE the presence
-    // check, so an `AlreadyPresent` warm still reports what THIS evaluation produced.
     let value_digest = portable_value_digest(&portable);
     CROSS_CLAIM_LAST_STORE_DIGEST
         .with(|d| *d.borrow_mut() = Some((func_name.to_string(), value_digest.clone())));
@@ -4153,8 +3964,6 @@ fn store_cross_claim_pure_memo(
             m.overflow += 1;
             return CrossClaimStoreOutcome::RefusedEntryCap;
         }
-        // Byte budget on the retained representation, charged for the WHOLE entry —
-        // argument row and value, collision-bucket entries included — before it lands.
         let entry_bytes = portable_value_size_bytes(&portable)
             + portable_args
                 .iter()
@@ -4165,15 +3974,8 @@ fn store_cross_claim_pure_memo(
             return CrossClaimStoreOutcome::RefusedByteBudget;
         }
         m.bytes += entry_bytes;
-        // Reify ONCE, at publication, and retain the value every later claim will be handed.
-        // The portable form has done its two jobs by here — it proved total portability and it
-        // measured the entry — and nothing downstream needs it again.
         let served = value_from_portable_ctx(ctx, &portable);
-        // Its content hash, once, for every fresh context that will key a call on it.
         carry_cross_claim_served_hash(ctx, &served);
-        // The served value's root is registered under its digest, so a later call that passes
-        // this value as an argument is verified without walking it; and each composite argument
-        // of THIS entry carries its digest for the same comparison from the other side.
         if let Some(key) = served_instance_key(&served) {
             m.served_instances
                 .insert(key, Rc::from(value_digest.as_str()));
@@ -4196,8 +3998,6 @@ fn store_cross_claim_pure_memo(
         });
         CrossClaimStoreOutcome::Stored
     });
-    // Only a FRESH store bills a fill: an already-present entry did no work to charge, and
-    // marking the guard would double-count the fill that actually landed the value.
     if outcome == CrossClaimStoreOutcome::Stored {
         keep_cross_claim_fn(fn_node);
         if let Some(guard) = fill_guard {
@@ -4211,9 +4011,6 @@ thread_local! {
     static CROSS_CLAIM_LAST_STORE_DIGEST: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
-/// The portable-form digest of the value the most recent cross-claim store evaluated for
-/// `func_name`, taken (and cleared) so a later caller can never read an earlier producer's
-/// identity. `None` when that store refused before the value was reified.
 pub fn take_cross_claim_store_digest(func_name: &str) -> Option<String> {
     CROSS_CLAIM_LAST_STORE_DIGEST.with(|d| match d.borrow_mut().take() {
         Some((name, digest)) if name == func_name => Some(digest),
@@ -4221,24 +4018,6 @@ pub fn take_cross_claim_store_digest(func_name: &str) -> Option<String> {
     })
 }
 
-/// ONE PREPARED EFFECT INPUT, ACQUIRED ONCE AND CARRIED.
-///
-/// The floor acquires a committed carrier's content at PREPARATION and binds it for the
-/// prepared subject's lifetime, so the pure fold over it is a warm row: nullary from the row's
-/// point of view, because the input is bound before any claim runs. This is NOT a memo of an
-/// effect. Hermetic evaluation already classifies a readonly `Filesystem.Read`/`List` of a path
-/// `hermetic_checkout_input_disposition` confirms under the checkout root as INPUT ACCESS rather
-/// than a host effect, so the value is a function of the commit the run prepared and is constant
-/// across the whole subject; anything that wall cannot confirm is refused there and is therefore
-/// never carryable here.
-///
-/// `digest` is the carried CONTENT IDENTITY, minted through the same fnv1a64 structural family
-/// as `std.content_hash.content_hash_atom` (`v1_rt::atom_identity_hash` / `hash_combine`) — not
-/// a `DefaultHasher` hex wearing that carrier. `variant` is the outermost variant name when the
-/// carried value is one, carried for the floor's phase line so a run whose carrier REFUSED is
-/// diagnosable rather than silent: the floor never reads a domain type, but it can print which
-/// arm it carried, and "all seven claims refused identically" then reads as a carrier problem
-/// instead of a corpus one.
 #[derive(Clone)]
 pub struct PreparedEffectInputCarry {
     pub identity: String,
@@ -4248,8 +4027,6 @@ pub struct PreparedEffectInputCarry {
 }
 
 impl PreparedEffectInputCarry {
-    /// The carried value's own disposition, for the receipt: the outermost variant name, or the
-    /// value's shape when it is not a variant. Never an interpretation of what the arm MEANS.
     pub fn disposition(&self) -> String {
         match &self.variant {
             Some(v) => v.clone(),
@@ -4258,15 +4035,6 @@ impl PreparedEffectInputCarry {
     }
 }
 
-/// A structural digest over the portable form — total, like the reification it walks, so no
-/// child can be silently excluded from the identity. Field and element ORDER is part of the
-/// digest because the portable form's order is canonical (fields sort on process-global symbol
-/// identity), so two equal values digest equally and two different ones do not collide by
-/// construction of the fold rather than by luck.
-/// A symbol's spelling without a context: `Symbol` is a process-canonical `&'static str`, so a
-/// portable value's symbols are already interner-free and the digest can be taken without a
-/// frame. That is the same property that lets a stored value be served to a later claim by `Rc`
-/// clone rather than rebuilt per frame.
 fn ctx_free_symbol_text(s: &Symbol) -> String {
     s.0.to_string()
 }
@@ -4352,42 +4120,13 @@ fn portable_value_digest(v: &PortableValue) -> String {
 }
 
 thread_local! {
-    /// ACQUISITION fn node -> the value acquired once at preparation. A claim's call of that
-    /// declaration is served this value instead of re-dispatching the read. Keyed on RESOLVED
-    /// NODE IDENTITY like every other admission here, so a bare-name homonym in another module
-    /// is a different declaration and is never served.
     static CROSS_CLAIM_PREPARED_INPUT: RefCell<HashMap<usize, Rc<PreparedEffectInputCarry>>> =
         RefCell::new(HashMap::new());
-    /// Whether ANY prepared input is installed on this thread. `eval_call` consults the carry on
-    /// every nullary call, and a `RefCell` borrow plus a hash lookup per call is a cost-shape
-    /// defect on the interpreter's hottest path when the usual answer is "none installed" —
-    /// gunbc.design_argument::how_to_work's bare-minimum-cost rule, which is not priced per site. A `Cell<bool>`
-    /// read answers the common case without touching the map, and is set only where the map is.
     static CROSS_CLAIM_PREPARED_INPUT_PRESENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// PRODUCER fn node -> the carried input its value depends on, for rows whose producer
-    /// reaches the acquisition INSIDE itself (`ImplicitAcquisition`). The carried content is
-    /// folded into the key on both the warm and the serve, so such an entry is content-keyed
-    /// exactly as a parameterised one is — an entry stored under the EMPTY argument row would
-    /// serve a stale value the moment the carrier changed, which is the defect this map exists
-    /// to make unwritable.
-    ///
-    /// IT HOLDS THE ACQUISITION NODE AND NOT THE CARRY, and the difference is a real stale serve
-    /// rather than a style preference: an earlier cut stored a CLONE of the carry here, so
-    /// re-binding the acquisition to a different content left this map pointing at the old value,
-    /// the key stayed the same, and the producer was SERVED a value derived from the PREVIOUS
-    /// carrier. Its own control caught it before this landed
-    /// (`a_changed_carrier_content_is_not_served_the_value_derived_from_the_old_one`). One
-    /// authority for the carried value — the acquisition's binding — read through at every key
-    /// derivation.
     static CROSS_CLAIM_IMPLICIT_CARRY: RefCell<HashMap<usize, usize>> =
         RefCell::new(HashMap::new());
 }
 
-/// Acquire one prepared effect input: evaluate the NULLARY acquisition once in `ctx`, reify its
-/// value totally, and return the carry. Every failure is typed and located and none of them has
-/// an empty default — an unreadable or absent carrier reaches this as an evaluation error or as
-/// the domain's OWN refusal arm, and in the second case the refusal is what gets carried, so
-/// every claim receives the identical typed value it would have computed for itself.
 pub fn acquire_prepared_effect_input(
     ctx: &InterpContext,
     qualified_fn: &str,
@@ -4408,9 +4147,6 @@ pub fn acquire_prepared_effect_input(
         let env = Env::empty();
         let value = with_lexical_base_env(&env, || call_function(ctx, &fn_node, &[], &env))
             .map_err(|e| format!("{qualified_fn}: {e}"))?;
-        // TOTAL reification is the portability check AND the identity walk in one pass: a value
-        // carrying any origin-bound child refuses here, located, rather than being discovered
-        // when a later claim is handed something frame-bound.
         let portable =
             portable_value_from_ctx_at(ctx, &value, &mut String::new()).map_err(|r| {
                 format!(
@@ -4436,9 +4172,6 @@ pub fn acquire_prepared_effect_input(
     })
 }
 
-/// Bind an acquired input to its acquisition node for the prepared subject's lifetime. Cleared
-/// with the tier by `clear_cross_claim_pure_memos`, because a carry outliving its subject would
-/// serve a later, differently-prepared evaluation a value acquired from another commit.
 pub fn install_prepared_effect_input(acquisition_node: &Rc<Node>, carry: PreparedEffectInputCarry) {
     let carry = Rc::new(carry);
     CROSS_CLAIM_PREPARED_INPUT.with(|m| {
@@ -4449,8 +4182,6 @@ pub fn install_prepared_effect_input(acquisition_node: &Rc<Node>, carry: Prepare
     keep_cross_claim_fn(acquisition_node);
 }
 
-/// Declare that a producer's value depends on an already-installed carried input, for the
-/// `ImplicitAcquisition` shape.
 pub fn install_carried_input_producer(
     producer_node: &Rc<Node>,
     acquisition_node: &Rc<Node>,
@@ -4471,10 +4202,6 @@ pub fn install_carried_input_producer(
     Ok(())
 }
 
-/// Whether an acquisition node currently has a carried value bound. The tier's lifetime is one
-/// prepared subject, and this is how a caller (or a control) asks whether that is still true —
-/// the binding must be gone once the tier is cleared, or a later differently-prepared evaluation
-/// could be served a value acquired from another commit.
 pub fn prepared_effect_input_is_bound(acquisition_node: &Rc<Node>) -> bool {
     prepared_input_for(acquisition_node).is_some()
 }
@@ -4486,18 +4213,12 @@ fn prepared_input_for(fn_node: &Rc<Node>) -> Option<Rc<PreparedEffectInputCarry>
     CROSS_CLAIM_PREPARED_INPUT.with(|m| m.borrow().get(&(Rc::as_ptr(fn_node) as usize)).cloned())
 }
 
-/// The CURRENT carried value a producer's key depends on, read through its acquisition's binding
-/// rather than from a snapshot taken at install.
 fn implicit_carry_for(fn_node: &Rc<Node>) -> Option<Rc<PreparedEffectInputCarry>> {
     let acquisition = CROSS_CLAIM_IMPLICIT_CARRY
         .with(|m| m.borrow().get(&(Rc::as_ptr(fn_node) as usize)).copied())?;
     CROSS_CLAIM_PREPARED_INPUT.with(|m| m.borrow().get(&acquisition).cloned())
 }
 
-/// The KEY ARGUMENT ROW for a call: the caller's own arguments, except that a nullary call of a
-/// producer declared to depend on a carried input is keyed on that input's CONTENT. The value
-/// passed to the call is untouched — the producer is nullary and stays nullary; only the key
-/// learns what the call read.
 fn cross_claim_key_args(
     fn_node: &Rc<Node>,
     args: &[(Option<String>, Value)],
@@ -4509,14 +4230,6 @@ fn cross_claim_key_args(
         .map(|carry| vec![(Some(carry.identity.clone()), carry.value.clone())])
 }
 
-/// Evaluate one carried-input warm row at preparation and seed the tier under its content key.
-///
-/// THE EFFECT WALL, and it is the check that separates "its only input is this carrier" from
-/// "we hope its only input is this carrier": with the carry installed, an `ImplicitAcquisition`
-/// producer's warm must dispatch NO effect. One that still reaches the world has a second input
-/// the key does not represent, so a stored value would be servable under a key that cannot see
-/// what it depended on — the stale serve this row kind exists to make unwritable. The floor
-/// refuses the row rather than storing it.
 pub fn warm_cross_claim_carried_input_producer(
     ctx: &InterpContext,
     qualified_fn: &str,
@@ -4544,13 +4257,6 @@ pub fn warm_cross_claim_carried_input_producer(
                  must be bound to its prepared input before it is warmed"
             )
         })?;
-        // THE TWO SHAPES DIFFER ONLY IN WHERE THE CONTENT ENTERS THE KEY, which is exactly the
-        // distinction the roster's `CarriedInputDependence` names. `BoundParameter` passes the
-        // carried value as the producer's own argument, so the ordinary key already represents
-        // it and a claim making the same call keys identically. `ImplicitAcquisition` calls the
-        // producer nullary and lets `cross_claim_key_args` fold the carried content into the key
-        // on the warm and on every serve — one substitution, made in one place, so a warm and a
-        // serve cannot disagree about what the key represents.
         let call_args: Vec<(Option<String>, Value)> = match parameter {
             Some(param) => vec![(Some(param.to_string()), carry.value.clone())],
             None => {
@@ -4594,11 +4300,6 @@ pub fn warm_cross_claim_carried_input_producer(
 
 #[cfg(test)]
 mod cross_claim_demand_census_tests {
-    //! THE CENSUS'S OWN EVIDENCE. The discriminating fact is not that a fold aggregates — it is
-    //! that the aggregate SEES a demand shape the per-frame ledger cannot represent, so each
-    //! test below asserts the frame ledger's blindness beside the census's answer. Re-scope the
-    //! census back to one frame and the first test reds; that is what makes it a wall rather
-    //! than a decoration.
     use std::rc::Rc;
 
     use im::{vector as im_vec, HashMap};
@@ -4636,8 +4337,6 @@ mod cross_claim_demand_census_tests {
         )
     }
 
-    /// Evaluate `producer` once inside one claim's frame, at the given cost, and fold that frame
-    /// into the census exactly as the floor's claim loop does.
     fn one_claim(
         producer: &str,
         fn_node: &Rc<crate::v1_std_core::Node>,
@@ -4656,8 +4355,6 @@ mod cross_claim_demand_census_tests {
         totals
     }
 
-    /// One claim's demand through the PARTIAL path: an argument list carrying a closure, which has
-    /// no sound identity, beside an `Int` that does.
     fn one_partial_claim(
         producer: &str,
         fn_node: &Rc<crate::v1_std_core::Node>,
@@ -4680,20 +4377,6 @@ mod cross_claim_demand_census_tests {
         totals
     }
 
-    /// THE RED FOR THE PARTIAL KEY, which is the whole subject of gunbc#11275. Two claims call ONE
-    /// declaration with DIFFERENT keyable arguments and an unkeyable position in both. They must
-    /// produce TWO rows.
-    ///
-    /// IT GOES RED IF PARTIAL KEYING COLLAPSES BACK, which is the failure this guards: keying on
-    /// the function name alone, or dropping the keyable positions and sending an empty `args`,
-    /// merges these two into ONE row — and that merged row is precisely the artifact this change
-    /// exists to refute. In the measured run it was one `bind_outcome` row standing for 3,792
-    /// distinct argument shapes, 2,040 of which were single-claim and never cross-claim demand.
-    ///
-    /// THE CONTROL IS THE SECOND HALF AND IT IS NOT DECORATION. Two claims agreeing on the keyable
-    /// argument must land in the SAME row, because that is what makes the first assertion mean
-    /// "split by argument identity" rather than "split by anything at all" — a key that separated
-    /// every call would also pass the first assertion while measuring nothing.
     #[test]
     fn two_claims_differing_in_a_keyable_arg_beside_an_unkeyable_one_are_two_partial_rows() {
         super::refresh_eval_recompute_trace_enabled_cache_for_tests();
@@ -4740,10 +4423,6 @@ mod cross_claim_demand_census_tests {
         );
     }
 
-    /// THE RED THIS INSTRUMENT EXISTS FOR. One producer, evaluated ONCE in each of two claims —
-    /// the shape that dominates the required floor's tail cost — is invisible to every frame's
-    /// own ledger (`duplicated_keys = 0`, because `count = 1` in each), and the census reports
-    /// it as one identity demanded by two claims across two modules.
     #[test]
     fn a_producer_demanded_once_per_claim_is_invisible_per_frame_and_visible_across_claims() {
         super::refresh_eval_recompute_trace_enabled_cache_for_tests();
@@ -4790,9 +4469,6 @@ mod cross_claim_demand_census_tests {
         clear_cross_claim_demand_census();
     }
 
-    /// THE CONTROL THAT KEEPS `claims > 1` MEANINGFUL: a producer demanded by ONE claim is
-    /// retained and ranks at zero. Its cost is that claim's own work and belongs to the cost
-    /// receipt; a census that scored it would be reporting every expensive call as shareable.
     #[test]
     fn a_single_claim_producer_ranks_at_zero_cross_claim_waste() {
         super::refresh_eval_recompute_trace_enabled_cache_for_tests();
@@ -4813,9 +4489,6 @@ mod cross_claim_demand_census_tests {
         clear_cross_claim_demand_census();
     }
 
-    /// TWO DECLARATIONS SPELLED THE SAME ARE TWO PRODUCERS. Keying on the name alone would merge
-    /// them into one row reporting a producer that does not exist — and it would do so in the
-    /// direction that manufactures cross-claim sharing out of two unrelated single-claim costs.
     #[test]
     fn same_named_producers_at_distinct_declaration_sites_do_not_merge() {
         super::refresh_eval_recompute_trace_enabled_cache_for_tests();
@@ -4840,9 +4513,6 @@ mod cross_claim_demand_census_tests {
         clear_cross_claim_demand_census();
     }
 
-    /// THE RETENTION FLOOR DISCLOSES WHAT IT DROPS. A sub-millisecond first sighting is not
-    /// retained at identity grain, and the omitted count and its summed cost are reported — an
-    /// artifact that truncated silently would be read as the population.
     #[test]
     fn the_retention_floor_omits_loudly_rather_than_silently() {
         super::refresh_eval_recompute_trace_enabled_cache_for_tests();
@@ -4874,28 +4544,6 @@ mod cross_claim_demand_census_tests {
     }
 }
 
-// THE DISCRIMINATING RED FOR THE AUTHORED-PATH MODULE INDEX.
-//
-// `data_initializer_identity::typed_module_for_path` answered "which TypedModule owns this
-// module path?" with a linear scan over `ctx.modules` that re-sliced each module's authored name
-// out of its source span. `decl_facts` asks it once per DataItem row, so one whole-corpus
-// declaration inventory cost declarations x modules source-text slices -- a cost shape, not a
-// large constant, and gunbc.design_argument::how_to_work fixes those regardless of the realized n.
-//
-// A test that merely asserts the lookup ANSWERS is not a red for that: the scan answered too.
-// What separates an index from a scan is that the corpus is walked ONCE however many times it is
-// asked, so this reads the fill counter. Restoring the scan removes the accessor named here -- a
-// compile error in `cargo clippy --all-targets`, which IS a required lane
-// (`gunbc.repo.repo_self_build` `repo_self_clippy_command`) -- and weakening the index to refill per
-// lookup fails the assertion.
-//
-// Rung honesty: the assertion executes under `cargo test`, which no CI step runs as of the
-// 2026-09-04 runner-capacity ruling (declared drop `gunbc.rung_drop`
-// `rust_unit_tests_off_the_merge_path`). The required-path evidence for the repair is the cost
-// gate on `v2.test.claim.construction_justification.outside_modeled_guarantee_witness`
-// reaching a verdict inside its budget; this is the authorable red at the fixture boundary, and
-// it is what attributes a future regression to this lookup rather than to whatever change
-// happens to be in flight when a witness goes slow.
 #[cfg(test)]
 mod typed_module_index_tests {
     use std::rc::Rc;
@@ -4963,11 +4611,6 @@ mod cross_claim_memo_tests {
         InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
     }
 
-    // Discriminating RED for the required-floor failure in
-    // `english_emit_add_ingest_round_trip_holds`: three source spellings resolve to one declared
-    // arm and are evaluated in three fresh frames, while a fourth frame evaluates a distinct
-    // declaration with the same short arm name. Equality follows the resolved parent+arm, not
-    // encounter order and not the nickname used at the source site.
     #[test]
     fn structural_variant_equality_is_independent_of_evaluation_frame() {
         use crate::v1_compiler_compile::SourceFile;
@@ -5027,15 +4670,9 @@ mod cross_claim_memo_tests {
         };
         assert_eq!(eval("literal_true"), Value::Bool(true));
         assert_eq!(eval("literal_false"), Value::Bool(false));
-        // Executable bounded residual: `Zero` is still the intentional native Nat encoding, but
-        // the seed receives no declaration identity with which to distinguish it from this user
-        // coproduct. NS-0B must make this select the native representation by declaration rather
-        // than by lexeme.
         assert_eq!(eval("user_zero"), Value::Int(0));
     }
 
-    // Bounded residual: the runtime carrier still has only parent and arm spellings. This
-    // executable specimen stays equal until NS-0B threads owner-module declaration identity.
     #[test]
     fn same_spelled_variants_from_distinct_owners_reproduce_identity_residual() {
         use crate::v1_compiler_compile::SourceFile;
@@ -5061,19 +4698,6 @@ mod cross_claim_memo_tests {
         assert_eq!(eval("left_none"), eval("right_none"));
     }
 
-    // INTERPRETER-LAYER fail-closed control for the claim-run route defect (gunbc.design_argument::fail_closed). A claim run is
-    // executed in Hermetic mode — the mode is chosen by the ONE shared authority
-    // `cli_run::execution_mode_for` (a claim ⇒ Hermetic), which the `run` verb
-    // calls; this unit test pins the interpreter half of that guarantee (Hermetic ⇒ refuses an unbound
-    // mock), while `main.rs::claim_run_mode_tests` pins the route half (the claim route selects Hermetic
-    // AND discriminates Wet). This is the INTERPRETER layer, so it drives `InterpContext::new(.., Hermetic)`
-    // directly; the route-driven test in main.rs is what exercises the mode the route actually selects.
-    // This fixture declares a shell effect
-    // with NO `mock_response` (no mock bound on the entry route). Under Hermetic it must refuse typed
-    // (`no mock_response ... refusing`) via `eval_mock_response`, and NEVER reach `dispatch_shell` --
-    // so nothing is spawned against the host. Before the fix, `gunbc run --claim-run` ran this entry
-    // in WET mode and dispatched the real effect (the mocked journalctl ran live against srv1's
-    // journal). Host-free by construction: the refusal short-circuits before any transport.
     #[test]
     fn hermetic_claim_route_refuses_an_unbound_mocked_effect_without_dispatching() {
         use crate::v1_compiler_compile::SourceFile;
@@ -5106,11 +4730,6 @@ mod cross_claim_memo_tests {
         }
     }
 
-    // `--record` NEVER CAPTURES A CREDENTIAL-BEARING OPERATION. A recorded fixture writes every
-    // input and the full response in clear, so an operation whose service declares auth (or that
-    // takes a `Secret`) is refused BEFORE its inputs are serialized and before any request is built.
-    // The endpoint is the TEST-NET-1 documentation address (RFC 5737), unroutable by definition, so
-    // a refusal that came too late would show up as a transport error rather than this typed one.
     #[test]
     fn record_refuses_a_credential_bearing_operation_before_any_request() {
         use crate::v1_compiler_compile::SourceFile;
@@ -5148,8 +4767,6 @@ mod cross_claim_memo_tests {
         }
     }
 
-    // CONTROL: the credential test reads the declaration, so an operation with neither declared auth
-    // nor a Secret input is NOT credential-bearing (and stays recordable).
     #[test]
     fn an_operation_with_no_auth_and_no_secret_input_is_not_credential_bearing() {
         use crate::v1_compiler_compile::SourceFile;
@@ -5175,10 +4792,6 @@ mod cross_claim_memo_tests {
         ));
     }
 
-    // A LOCAL TCP STUB that proves whether a request was attempted. Bound on an ephemeral loopback
-    // port in nonblocking mode: after the interpreter returns, `accepted()` drains the backlog, so 0
-    // means no connection was ever made. `answer_once` instead serves one canned 200 on a thread,
-    // the positive control that the stub route is reachable at all.
     struct RestStub {
         listener: std::net::TcpListener,
     }
@@ -5244,8 +4857,6 @@ mod cross_claim_memo_tests {
         )
     }
 
-    // (1) --record refuses BEFORE the credential operation is dispatched: the stub sees ZERO
-    // connections, so no request was attempted, not merely none recorded.
     #[test]
     fn record_refusal_dispatches_nothing_to_a_live_stub() {
         let stub = RestStub::bind();
@@ -5264,9 +4875,6 @@ mod cross_claim_memo_tests {
         assert_eq!(stub.accepted(), 0, "the refused operation reached the stub");
     }
 
-    // (1, output side) An operation that RETURNS a Secret is credential-bearing too: recording
-    // `gcloud auth print-access-token` would write the token. The shell effect would create a file;
-    // its absence proves the effect never ran.
     #[test]
     fn record_refuses_a_secret_returning_shell_operation_before_its_effect() {
         let marker = std::env::temp_dir().join(format!(
@@ -5321,8 +4929,6 @@ mod cross_claim_memo_tests {
         assert_eq!(stub.accepted(), 0, "the refused request reached the stub");
     }
 
-    // (2) A credential has no URL position: each reachable way into the URL refuses before the
-    // `[rest]` trace and before the request, naming the position and never the value.
     #[test]
     fn a_secret_interpolated_into_the_path_refuses_before_the_trace() {
         assert_url_refused(
@@ -5353,9 +4959,6 @@ mod cross_claim_memo_tests {
         );
     }
 
-    // CONTROL: the same credential-bearing operation with the token only in its header is sent:
-    // the stub receives exactly one request whose request line carries no marker, and whose
-    // Authorization header does. So the guard discriminates position, not the operation.
     #[test]
     fn the_token_in_its_header_is_sent_and_absent_from_the_request_line() {
         let stub = RestStub::bind();
@@ -5391,10 +4994,6 @@ mod cross_claim_memo_tests {
         );
     }
 
-    // The mirror-image defect is silent wrongness rather than a false negative: before symbols
-    // were process-canonical, two different first-seen spellings occupied the same ordinal in
-    // two frames and compared equal. Keep this direction separate so an always-equal repair
-    // cannot satisfy the reported `None == None` case.
     #[test]
     fn distinct_spellings_at_the_same_frame_ordinal_are_not_equal() {
         let left_frame = fresh_ctx();
@@ -5419,9 +5018,6 @@ mod cross_claim_memo_tests {
         assert_ne!(left, same_arm_name_from_another_declaration);
     }
 
-    // RED1 (operator ruling, 2026-08-29): a value carrying an origin-bound fn ANYWHERE
-    // refuses at PUBLICATION with the exact path — never admitted and later discovered as
-    // a no-such-field at retrieval (six emit reds on run 33269961629 were this class).
     #[test]
     fn an_origin_bound_fn_refuses_at_store_with_its_path() {
         use super::{portable_value_from_ctx_at, Env};
@@ -5447,7 +5043,6 @@ mod cross_claim_memo_tests {
         assert_eq!(refusal.path_into_value, ".transform");
         assert_eq!(refusal.encountered_kind, "OriginBoundNode");
 
-        // RED2: contamination several levels down names the whole path.
         let nested = Value::Record {
             type_name: ctx.sym("Outer"),
             fields: Rc::new(vec![(
@@ -5471,9 +5066,6 @@ mod cross_claim_memo_tests {
         assert_eq!(refusal.encountered_kind, "Closure");
     }
 
-    // RED3: the same argument row under a DIFFERENT producer identity (a re-prepared
-    // subject builds new fn nodes) MISSES — emitter implementation identity is part of the
-    // key, so a stale subject's value can never serve a new subject's call.
     #[test]
     fn the_same_args_under_a_different_fn_identity_miss() {
         use super::{store_cross_claim_pure_memo, try_cross_claim_pure_memo};
@@ -5506,16 +5098,10 @@ mod cross_claim_memo_tests {
         super::clear_cross_claim_pure_memos();
     }
 
-    // GREEN control beside RED1, and regression control for the field-ORDER defect: a portable
-    // record stored from frame A must have EVERY field readable in frame B via `fields_get`,
-    // which binary-searches on the consuming interner's ordinals — frame A's order is unsorted
-    // in B and misses every lookup (run 33269961629's "no field 'produced_decl_support' on
-    // type 'TargetModel'").
     #[test]
     fn every_field_of_a_served_record_resolves_under_a_reordered_interner() {
         use super::{fields_get, portable_value_from_ctx, value_from_portable_ctx};
         let ctx_a = fresh_ctx();
-        // Field names interned in one order in frame A...
         let value = Value::Record {
             type_name: ctx_a.sym("TargetModelish"),
             fields: Rc::new(super::sorted_fields(vec![
@@ -5527,8 +5113,6 @@ mod cross_claim_memo_tests {
         let portable = portable_value_from_ctx(&ctx_a, &value).expect("portable");
 
         let ctx_b = fresh_ctx();
-        // ...and pre-interned in a DIFFERENT order in frame B, so B's ordinals disagree
-        // with A's field order.
         let _ = ctx_b.sym("alpha");
         let _ = ctx_b.sym("midfield");
         let _ = ctx_b.sym("zeta");
@@ -5544,9 +5128,6 @@ mod cross_claim_memo_tests {
         }
     }
 
-    // THE GATE NEVER NARROWS AN EXISTING ADMISSION: a producer admitted ungated before the derived
-    // share is installed (here, by the roster) keeps every call site even when the derivation also
-    // admits it at one site.
     #[test]
     fn a_derived_admission_never_gates_a_producer_already_admitted_ungated() {
         use super::{
@@ -5581,9 +5162,6 @@ mod cross_claim_memo_tests {
         super::clear_cross_claim_pure_memos();
     }
 
-    // A NET-ONLY FILL IS NETTED AND NOT RETAINED. The pair varies only whether the site is
-    // net-only: the same fill at a net-only site marks the guard (so the claim is netted) and
-    // leaves the tier empty; at a retained site it lands in the tier.
     #[test]
     fn a_net_only_fill_is_netted_without_retaining_its_value() {
         use super::{
@@ -5641,8 +5219,6 @@ mod cross_claim_memo_tests {
         super::clear_cross_claim_pure_memos();
     }
 
-    // THE COST FLOOR IS APPLIED AT RETENTION, TO THE FILL'S OWN STEPS. The pair varies only the
-    // floor: the same derived producer's fill is declined below it and stored at zero.
     #[test]
     fn a_derived_fill_below_the_cost_floor_is_declined_and_one_above_is_stored() {
         use super::{
@@ -5687,11 +5263,6 @@ mod cross_claim_memo_tests {
         super::clear_cross_claim_pure_memos();
     }
 
-    // A SERVED INSTANCE PASSED AS AN ARGUMENT IS VERIFIED BY ITS INSTANCE, WITH NO REIFY; anything
-    // else is still reified and still refuses on a mismatch. Producer A's value is published and
-    // served; producer B is published over that served value as its argument. Three lookups of B:
-    // with the served instance (hit, zero reifies), with an equal value built afresh (hit, one
-    // reify -- the old path, still sound), and with a different value (miss).
     #[test]
     fn a_served_instance_argument_is_verified_by_instance_and_others_still_reify() {
         use super::{
@@ -5752,13 +5323,6 @@ mod cross_claim_memo_tests {
         super::clear_cross_claim_pure_memos();
     }
 
-    // A FRESH CONTEXT KEYS A SERVED VALUE WITHOUT RE-HASHING IT. Producer A's value (a list of
-    // lists) is published; a fresh context then keys a call on the served value AND on one list
-    // INSIDE it (the `prepared_exprs` shape: a field of a served grammar). Neither walk lands in
-    // the fresh context's own memo, because both hashes are read from the run-scoped served memo,
-    // and each key equals the one a cold walk computes with that memo emptied. The control is an
-    // EQUAL value that is not the served instance: it is walked in the context (its memo grows)
-    // and keys the same, so the carried hash changes cost only, never the key.
     #[test]
     fn a_fresh_context_keys_a_served_value_and_its_parts_without_rehashing() {
         use super::{
@@ -5834,12 +5398,6 @@ mod cross_claim_memo_tests {
         assert_eq!(cross_claim_served_hash_count(), 0, "cleared with the tier");
     }
 
-    // A DIGEST IS NOT AN IDENTITY. `portable_value_digest` is a 64-bit FNV hash, so two distinct
-    // values can share one. An entry is forged whose argument digest EQUALS the served probe's but
-    // whose stored argument is a different value and a different instance: it must not match (the
-    // structural fallback refuses it). The positive control is the same entry carrying the probe's
-    // instance key, which matches with no reify; and an equal digest over an EQUAL value that is
-    // not the stored instance matches through the fallback, reifying once.
     #[test]
     fn two_values_sharing_a_digest_are_not_served_as_one_another() {
         use super::{
@@ -5889,10 +5447,6 @@ mod cross_claim_memo_tests {
         );
     }
 
-    // THE COST FLOOR COUNTS NATIVE WORK. The pair varies only the CPU rate: one fill that performs
-    // NO evaluator steps but burns thread CPU is declined when CPU is not counted (rate zero) and
-    // retained when it is. This is the `dag_prepared_grammar` shape -- a wrapper whose cost is the
-    // native keying of the producer beneath it -- which a steps-only floor declined on every claim.
     #[test]
     fn a_fill_with_native_cost_and_no_steps_is_retained_only_at_or_above_the_cpu_floor() {
         use super::{
@@ -5907,8 +5461,6 @@ mod cross_claim_memo_tests {
                 acc = std::hint::black_box(acc.wrapping_mul(31).wrapping_add(7));
             }
         }
-        // The fill burns 2 ms of CPU and performs no steps. With no CPU floor it is judged on
-        // steps and declined; under a 1 ms CPU floor it is retained; under a 1000 ms one it is not.
         for (cpu_floor_ms, expected) in [
             (0u64, CrossClaimStoreOutcome::RefusedBelowCostFloor),
             (1u64, CrossClaimStoreOutcome::Stored),
@@ -5944,10 +5496,6 @@ mod cross_claim_memo_tests {
         super::clear_cross_claim_pure_memos();
     }
 
-    // THE EXCUSAL IS BOUNDED BY THE FILL'S OWN WORK. The stalled control is the point: a fill in
-    // flight that performs NO evaluator steps is excused nothing, however long it has run, so the
-    // claim's wall deadline fires on it. The same fill after doing work is excused in proportion
-    // to its steps, and never past the outer cap.
     #[test]
     fn a_stalled_in_flight_fill_is_excused_nothing_and_a_working_one_by_its_steps() {
         use super::{
@@ -5992,11 +5540,6 @@ mod cross_claim_memo_tests {
         super::clear_cross_claim_pure_memos();
     }
 
-    // THE SITE GATE OF THE DERIVED SHARE. A derived producer is admitted at the call sites the
-    // derivation judged closed and nowhere else: the same producer called from another site has an
-    // argument row nobody judged, so it must stay outside the tier. The discriminating pair varies
-    // only the call site; the control is a producer admitted without a gate (a carried-input
-    // producer), which is unaffected by any site set.
     #[test]
     fn a_derived_producer_is_admitted_only_at_its_admitted_sites() {
         use super::{
@@ -6037,9 +5580,6 @@ mod cross_claim_memo_tests {
             cross_claim_site_admitted(&ungated, &node_at(200, 240)),
             "control: a producer admitted without a site gate is unaffected"
         );
-        // A SITE WHOSE FILL CAME IN BELOW THE COST FLOOR IS RETIRED, so its later calls skip the
-        // tier instead of keying and being declined again. Only the site named is retired, a
-        // same-span site in another file is a different site, and an ungated producer keeps all.
         let mut two = std::collections::HashSet::new();
         two.insert(("workspace/src/n7.dag".to_string(), 100, 140));
         two.insert(("workspace/src/n7.dag".to_string(), 300, 340));
@@ -6069,10 +5609,6 @@ mod cross_claim_memo_tests {
         );
     }
 
-    // RED (review 57446 F1): admission is by RESOLVED DECLARATION IDENTITY, so a bare-name
-    // HOMONYM in a non-rostered module must NOT store — name-set admission cached any
-    // same-named fn in the subject. Fn-node identity in the key stopped cross-SERVING between
-    // homonyms but not CACHING the unintended fn; this red does.
     #[test]
     fn a_homonym_outside_the_roster_identity_does_not_store() {
         use super::{
@@ -6093,7 +5629,7 @@ mod cross_claim_memo_tests {
             )
         };
         let rostered = mk();
-        let homonym = mk(); // same bare name, different declaration — a different module's fn
+        let homonym = mk();
         install_cross_claim_pure_share_roster([rostered.clone()]);
         let args = [(None, list_value(vec![Value::Int(3)]))];
         store_cross_claim_pure_memo(
@@ -6123,14 +5659,6 @@ mod cross_claim_memo_tests {
         super::clear_cross_claim_pure_memos();
     }
 
-    // RED FOR THE ZERO-WALK SERVE. The re-enrol trigger `v2.workflow.floor_pure_producer_share`
-    // carries is "a serve that does not re-intern and re-sort per consuming frame — an
-    // interner-stable representation the tier can hand over without walking the whole value".
-    // This is the executed evidence that it holds, and it discriminates: under the previous
-    // serve every consuming frame ran `value_from_portable_ctx` over the whole value, so two
-    // frames received two DISTINCT allocations of an equal value and `Rc::ptr_eq` was false.
-    // Structural equality cannot see the difference — it was equal before and is equal now —
-    // so the assertion is on ALLOCATION IDENTITY, which is what "did not walk it" means.
     #[test]
     fn two_frames_are_served_the_same_allocation_rather_than_two_reconstructions() {
         use super::{
@@ -6146,7 +5674,6 @@ mod cross_claim_memo_tests {
             no_span(),
         );
         let args: [(Option<String>, Value); 0] = [];
-        // A nested value, so a walk would have to rebuild an inner container too.
         let value = list_value(vec![
             Value::Str(RcStr::from("alpha")),
             list_value(vec![Value::Int(1), Value::Int(2)]),
@@ -6171,22 +5698,11 @@ mod cross_claim_memo_tests {
             "two consuming frames must share one allocation: a serve that reconstructs the \
              value per frame is the cost this tier's re-enrol trigger names"
         );
-        // And the served value is still the value that was stored, in both frames.
         assert_eq!(served_a, value);
         assert_eq!(served_b, value);
         super::clear_cross_claim_pure_memos();
     }
 
-    // RED (#9721): AN ALREADY-PRESENT ENTRY IS SERVABLE AND IS NOT A REFUSAL, and each decline
-    // names its OWN cause. The replaced boolean reported a correctly populated tier as
-    // `stored=false`, which the floor printed as "PureProducerShareWarmNotStored ... duplicate
-    // key, entry cap, or byte budget" — one line for three causes, wrong verdict for the fourth.
-    // That refused #9721's floor run: `rust_target_model_staging` is reachable from
-    // `rust_target_model`, so warming the first stored it and its own warm found it present.
-    //
-    // The discriminating pair: AlreadyPresent and RefusedByteBudget both decline to write and
-    // the OLD boolean could not tell them apart; one is servable, one is not, so re-conflating
-    // them reds.
     #[test]
     fn an_already_present_entry_is_servable_while_a_declined_one_is_not() {
         use super::{store_cross_claim_pure_memo, CrossClaimStoreOutcome};
@@ -6207,7 +5723,6 @@ mod cross_claim_memo_tests {
         assert_eq!(first, CrossClaimStoreOutcome::Stored);
         assert!(first.is_servable());
 
-        // The SECOND publication of the same key with a structurally equal argument row.
         let second =
             store_cross_claim_pure_memo(&ctx, &fn_node, "prepare_grammar", &args, &value, None);
         assert_eq!(
@@ -6222,7 +5737,6 @@ mod cross_claim_memo_tests {
         let (_, overflow) = super::cross_claim_pure_memo_counts();
         assert_eq!(overflow, 0, "an already-present entry is not an overflow");
 
-        // The discriminating half: a genuine decline is NOT servable and names its cause.
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(Some(512)));
         let big_args = [(None, list_value(vec![Value::Int(8)]))];
         let big = Value::Str(RcStr::from("x".repeat(4096)));
@@ -6243,15 +5757,6 @@ mod cross_claim_memo_tests {
         super::clear_cross_claim_pure_memos();
     }
 
-    // RED (review 57554): A CAUSE MUST NEVER CARRY ANOTHER CAUSE'S EVIDENCE. The located
-    // path/kind lives on the RefusedValueNotPortable arm, so a later byte-budget or entry-cap
-    // refusal has nothing to borrow. `CROSS_CLAIM_LAST_UNPORTABLE` is written ONLY by the
-    // unportable arm and cleared by nothing, so a runner reading it for every non-servable
-    // outcome printed a stale `path=.produced_decl_support.render kind=OriginBoundNode` beside
-    // a ByteBudgetExceeded cause.
-    //
-    // ORDER is the discriminator: the unportable refusal happens FIRST and populates the slot;
-    // the budget refusal must still report no detail.
     #[test]
     fn a_budget_refusal_after_an_unportable_one_carries_no_borrowed_detail() {
         use super::{store_cross_claim_pure_memo, CrossClaimStoreOutcome};
@@ -6265,7 +5770,6 @@ mod cross_claim_memo_tests {
             no_span(),
         );
 
-        // A fn-carrying record refuses reification and populates the retained slot.
         let unportable = Value::Record {
             type_name: ctx.sym("TargetModelish"),
             fields: Rc::new(vec![(
@@ -6291,7 +5795,6 @@ mod cross_claim_memo_tests {
         assert_eq!(carried.path_into_value, ".transform");
         assert_eq!(carried.encountered_kind, "OriginBoundNode");
 
-        // Now a DIFFERENT refusal, with the slot still populated by the one above.
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(Some(512)));
         let big_args = [(None, list_value(vec![Value::Int(2)]))];
         let big = Value::Str(RcStr::from("x".repeat(4096)));
@@ -6307,9 +5810,6 @@ mod cross_claim_memo_tests {
         super::clear_cross_claim_pure_memos();
     }
 
-    // RED (#9721): an already-present publication must not bill a second fill. The guard
-    // marks stored only on a FRESH write, so the value's cost is charged once, to the
-    // call that actually did the work.
     #[test]
     fn an_already_present_publication_bills_no_second_fill() {
         use super::{store_cross_claim_pure_memo, CrossClaimFillGuard, CrossClaimStoreOutcome};
@@ -6356,9 +5856,6 @@ mod cross_claim_memo_tests {
         super::clear_cross_claim_pure_memos();
     }
 
-    // RED (review 57446 F2): the retention bound is a BYTE budget on the reified entry
-    // (args + value), not an entry count — a store that would cross the budget refuses
-    // counted, and later smaller stores still land within the remaining budget.
     #[test]
     fn a_store_past_the_byte_budget_refuses_counted() {
         use super::{
@@ -6399,25 +5896,13 @@ mod cross_claim_memo_tests {
         super::clear_cross_claim_pure_memos();
     }
 
-    // Regression for gunbc#8505: the cross-claim `prepare_grammar` memo cached a raw `Value`
-    // (`Symbol`s indexing the PRODUCING ctx's interner) keyed on fn-node identity + content
-    // hash, unscoped to the consuming `InterpContext`. Required-floor builds a fresh ctx per
-    // claim, so a value stored under `ctx_a` and served to `ctx_b` resolved against the wrong
-    // interner. Pre-`PortableValue` this failed: `ctx_b`'s decoy vocabulary is interned in a
-    // different order, so a leaked `Symbol` index resolves to the WRONG name (or out of bounds)
-    // rather than happening to work.
     #[test]
     fn cross_claim_memo_survives_a_fresh_consuming_context() {
         let ctx_a = fresh_ctx();
-        // Decoy vocabulary interned into ctx_a BEFORE the memoized value's symbols, so
-        // "PreparedModeledGrammar"/"GrammarFirstAnalysis"/"stage" do not land at index 0.
         let _ = ctx_a.sym("alpha_decoy_a");
         let _ = ctx_a.sym("beta_decoy_a");
 
         let ctx_b = fresh_ctx();
-        // A DIFFERENT decoy vocabulary, interned in a different order, so any symbol
-        // index that leaked unresolved from ctx_a would resolve to a different (or
-        // out-of-bounds) name under ctx_b rather than accidentally lining up.
         let _ = ctx_b.sym("zzz_decoy_b_one");
         let _ = ctx_b.sym("zzz_decoy_b_two");
         let _ = ctx_b.sym("zzz_decoy_b_three");
@@ -6430,9 +5915,6 @@ mod cross_claim_memo_tests {
             no_span(),
         );
 
-        // A non-empty List argument routes through `EvalRecomputeArgKey::ContentHash`
-        // (a bare `Value::Str` would take the `StrHash` arm instead and never reach the
-        // cross-claim memo at all).
         let arg = list_value(vec![Value::Int(42)]);
         let args = [(None, arg)];
 
@@ -6466,17 +5948,6 @@ mod cross_claim_memo_tests {
         }
     }
 
-    // Regression for the SECOND half of gunbc#8505's follow-up (dashboard adhoc-e78c4260-d3a):
-    // the test above covers the STORED VALUE (PortableValue), not the memo KEY, which
-    // `eval_recompute_arg_key`/`eval_recompute_value_hash` still built from interner-local
-    // `Symbol` ordinals (`type_name.0`, `variant_name.0`) rather than resolved TEXT. Ordinals
-    // are per-context encounter order, so distinct arguments from independently-interned
-    // contexts can share an ordinal pattern for DIFFERENT strings, aliasing one memo entry onto
-    // an unrelated call -- silent wrongness one level above the PortableValue bug. Under the
-    // ordinal-keyed code this passed wrongly (returning ctx_a's result): "TypeFoo" is ctx_a's
-    // first NON-well-known symbol and "TypeBar" is ctx_c's -- the SAME ordinal (well-known
-    // free-monoid symbols are pre-interned identically in every fresh context), so the old
-    // `UnitVariant(u32, u32)` key was identical for two types.
     #[test]
     fn cross_claim_memo_key_is_content_addressed_not_ordinal_addressed() {
         let ctx_a = fresh_ctx();
@@ -6531,9 +6002,6 @@ mod cross_claim_memo_tests {
         );
     }
 
-    // Same defect class via the Record/Fields-frame path (`eval_recompute_frame_integrate`'s
-    // per-field mixing) rather than the `UnitVariant` fast path: a FIELD name ordinal
-    // collision must not alias two records of one type with different field identity.
     #[test]
     fn cross_claim_memo_key_distinguishes_field_names_across_ordinal_collisions() {
         let ctx_a = fresh_ctx();
@@ -6583,14 +6051,6 @@ mod cross_claim_memo_tests {
         );
     }
 
-    // Regression for the `RefCell already borrowed` panic CI surfaced on gunbc#8565 (dashboard
-    // adhoc-e78c4260-d3a): `eval_recompute_value_hash` hashes a `Value::Map` arg via each
-    // `CanonKey`, whose `hash` calls `value_hash`, which for String/List/Variant calls
-    // `free_monoid_to_vec`. That used to intern Cons/Empty/head/tail via `ctx.sym()` (MUTABLE
-    // borrow of `ctx.symbols`) while the memo-key computation held an IMMUTABLE
-    // `ctx.symbols.borrow()` -- a same-thread double-borrow that panics. Needs `active_ctx()` to
-    // be the SAME ctx whose `symbols` is borrowed, hence `with_active_context` (as production
-    // evaluation always is).
     #[test]
     fn cross_claim_memo_key_hashes_a_map_arg_with_string_keys_without_panicking() {
         let ctx = fresh_ctx();
@@ -6620,15 +6080,6 @@ mod cross_claim_memo_tests {
         });
     }
 
-    // Regression for the follow-up on 975f2b166d (dashboard warm-boar-256):
-    // `free_monoid_ctx_syms`'s read-only fallback (taken when the interner is already borrowed)
-    // must FIND a real Cons/Empty-encoded value's symbols, not merely not panic. Missing or
-    // wrong pre-interning at context construction would let a free-monoid `Value::Variant`
-    // under a held borrow fall through `value_hash`'s generic Variant arm (gunbc.design_argument::fail_closed's
-    // empty-observation narrow: a contention miss reported as "not a list"). Builds a
-    // Cons(1, Cons(2, Empty)) chain as a `Value::Map` key -- hashed inside
-    // `eval_recompute_key`'s held borrow -- and proves the memo round-trips, which holds only
-    // if Cons/head/tail resolved.
     #[test]
     fn cross_claim_memo_key_hashes_a_map_arg_with_a_free_monoid_list_key_under_held_borrow() {
         let ctx = fresh_ctx();
@@ -6680,17 +6131,9 @@ mod cross_claim_memo_tests {
         });
     }
 
-    // Sharper version of the test above: calls `free_monoid_to_vec` directly under a held
-    // immutable `ctx.symbols` borrow (the shape `eval_recompute_key`/`eval_recompute_value_hash`
-    // create) and asserts the FLATTENED CONTENT, not just no panic. A silent narrow (fallback
-    // missing a symbol and reporting `None`, or a stale offset assumption) returns `None` or a
-    // wrong vec rather than panicking.
     #[test]
     fn free_monoid_to_vec_resolves_well_known_syms_under_a_held_immutable_borrow() {
         let ctx = fresh_ctx();
-        // Decoy vocabulary interned before the free-monoid symbols come up again, so
-        // a wrong assumption about a fixed well-known ordinal would not accidentally
-        // still work.
         let _ = ctx.sym("decoy_one");
         let _ = ctx.sym("decoy_two");
 
@@ -6710,8 +6153,6 @@ mod cross_claim_memo_tests {
         };
 
         super::with_active_context(&ctx, || {
-            // Held for the whole call -- forces free_monoid_ctx_syms's read-only
-            // fallback rather than its mutable intern path.
             let _interner_guard = ctx.symbols.borrow();
             let items = super::free_monoid_to_vec(&cons)
                 .expect("Cons/Empty chain must resolve under a held immutable interner borrow");
@@ -6720,56 +6161,24 @@ mod cross_claim_memo_tests {
     }
 }
 
-// Recompute-trace ledger (diagnostic READ mode: reports, never gates — gunbc.design_argument::fail_closed stopped-line
-// audit). Counts evaluations of pure named fns (empty `uses` row) per (fn identity, argument
-// identity). Keying is SOUND-ONLY: an argument without a cheap sound identity (composite
-// values) goes to the unkeyed bucket — the ledger never merges distinct work. Durations
-// include callees. Enabled via GUNBC_RECOMPUTE_TRACE=1.
 #[derive(Default)]
 struct EvalRecomputeTrace {
     map: std::collections::HashMap<EvalRecomputeKey, EvalRecomputeEntry>,
-    // (calls, inclusive nanos, name, declaration site) per PARTIAL KEY. The nanos half is here
-    // for the CROSS-CLAIM census below: a producer whose arguments have no cheap sound identity is
-    // exactly as capable of costing a claim 300ms once as a nullary one, and a bucket that counted
-    // calls without duration could name it and never rank it.
-    //
-    // KEYED BY THE PARTIAL KEY, NOT BY `func_name`, AND THAT IS TWO REPAIRS IN ONE MAP.
-    //
-    // FIRST, THE ARGUMENTS. This bucket used to be keyed by function name alone, so every call of a
-    // declaration merged however different its arguments were. For a generic combinator that is the
-    // whole population: `v2.std.diagnostic` `bind_outcome<T,U>(o, f)` takes a FUNCTION argument, so
-    // every one of its calls has an unkeyable position and every one landed here -- 67,674 calls
-    // across 162 modules reported as ONE producer row. The partial key splits them by the arguments
-    // that DO have identity.
-    //
-    // SECOND, THE HOMONYM. The site used to live in the VALUE, filled by `or_insert_with`, so the
-    // first writer won and every later declaration of the same bare name inherited a site that is
-    // not its own. The keyed census deliberately keys on the declaration site because "two modules
-    // may declare the same bare name, and merging them would report one producer that does not
-    // exist" -- this bucket did not get that protection. `fn_ptr` is in the partial key and the site
-    // travels beside the name, so two declarations sharing a spelling are now two rows.
     unkeyed_by_fn: std::collections::HashMap<EvalRecomputePartialKey, (u64, u128, Rc<str>, String)>,
-    // fn-node Rcs kept alive so fn_ptr keys stay valid for the ctx lifetime
-    // (same discipline as AllocationKeyedMemo.keepalive_fns).
     keepalive_fns: Vec<Rc<Node>>,
-    // fn_ptr -> interned display name, so millions of ledger entries share
-    // one allocation per function instead of a String clone per key.
     fn_names: std::collections::HashMap<usize, Rc<str>>,
     keyed_calls: u64,
     unkeyed_calls: u64,
-    // Calls refused a NEW ledger key once map hits EVAL_RECOMPUTE_KEY_CAP —
-    // disclosed, never silently dropped (existing keys keep counting).
     overflow_calls: u64,
 }
 
-// Ceiling on distinct ledger keys so a diagnostic run cannot OOM the host;
-// overflow is counted and disclosed in the report.
 const EVAL_RECOMPUTE_KEY_CAP: usize = 4_000_000;
 
 #[derive(PartialEq, Eq, Hash, Clone)]
 struct EvalRecomputeKey {
     fn_ptr: usize,
     args: Vec<EvalRecomputeArgKey>,
+    instantiation: Vec<u64>,
 }
 
 #[derive(PartialEq, Eq, Hash, Clone)]
@@ -6779,33 +6188,16 @@ enum EvalRecomputeArgKey {
     Int(i64),
     FloatBits(u64),
     StrHash(u64),
-    // Content hashes of resolved symbol TEXT, not interner ordinals (see eval_recompute_str_hash
-    // callers): ordinals are stable only within one SymbolInterner and this key must compare
-    // equal across InterpContexts (gunbc#8505 follow-up: the cross-claim prepare_grammar memo).
     UnitVariant(u64, u64),
     EmptyList,
-    // Recursive content hash of a composite value (Record/Variant/List/Map/Set/Fn/Unit),
-    // memoized per allocation with Weak-liveness validation so a reused address never serves a
-    // stale hash. Closures remain unkeyed (captured-env identity is not computed).
     ContentHash(u64),
-    /// ONE ARGUMENT POSITION THAT HAS NO SOUND IDENTITY, carried so the OTHER positions can still
-    /// key. It is deliberately NOT a hash and deliberately NOT distinguishing: two calls whose
-    /// keyable arguments agree and whose unkeyable arguments differ produce the SAME partial key.
-    ///
-    /// THAT IS WHY A ROW CONTAINING THIS MARKER IS AN UPPER BOUND AND NEVER A CARRY. The ledger's
-    /// standing discipline is sound-only -- it never merges distinct work -- and a marker that
-    /// merges is a violation of it unless the merge is declared at the point of reading. So the
-    /// census labels such a row `partial` rather than `keyed`, its cross-claim time is reported as
-    /// an upper bound on recoverable duplication, and `v2.workflow.floor_pure_producer_share` may
-    /// not carry a producer on it. What the marker buys is the SPLIT: before it, every call with
-    /// any unkeyable argument collapsed into one row per declaration.
     Unkeyable,
 }
 
 enum CompositeWeak {
     List(std::rc::Weak<RrbVector<Value>>),
     Fields(std::rc::Weak<Vec<(Symbol, Value)>>),
-    Map(std::rc::Weak<HamtMap<CanonKey, Value>>),
+    Map(std::rc::Weak<MapCarrier>),
     Set(std::rc::Weak<OrdSet<String>>),
 }
 
@@ -6827,10 +6219,6 @@ struct EvalRecomputeEntry {
     fn_name: Rc<str>,
     count: u64,
     total_ns: u128,
-    // Distinct call-site node ptrs (capped) with "file:offset" labels. One site recomputing =
-    // the same call expression re-evaluated (loop-invariant hoist or value coincidence —
-    // Share/memoize territory, invisible to static analysis when value-coincident). Multiple
-    // sites = cross-site duplicate demand (static rewire candidate).
     sites: Vec<(usize, String)>,
 }
 
@@ -6861,33 +6249,14 @@ pub fn eval_recompute_trace_enabled() -> bool {
     }
 }
 
-/// Test harness only: re-read `GUNBC_RECOMPUTE_TRACE` into the process-wide cache, which
-/// production initializes once per process; claim_executor's parallel tests set the env var
-/// after siblings may have latched tracing off (review 45756).
 #[doc(hidden)]
 pub fn refresh_eval_recompute_trace_enabled_cache_for_tests() {
     eval_recompute_trace_refresh_cache();
 }
 
-// The eval-frame memo: the ladder's single-site discharge provider, realized in the seed.
-// Buckets by the ledger key (fn identity x argument identity), serves only after the stored
-// call's argument names AND values verify equal — a collision degrades to recompute, never a
-// wrong value. Eviction is ScopeExit at the WITNESS frame: batch surfaces share one ctx across
-// an entry's witnesses and call eval_call_memo_frame_exit after each claim fn (ctx-lifetime
-// retention of argument+result values is byte-unbounded — the 2026-07-10 20GiB-class
-// regression). Admission stops at the entry cap with the refusal COUNTED (overflow). Default
-// ON everywhere; GUNBC_EVAL_MEMO=0 is a diagnostic realization switch (recompute instead of
-// serve, semantics identical), and the receipt discloses hits/misses so a disabled memo shows
-// as memo_hits=0, never assumed working.
 struct EvalCallMemo {
-    // Per-ctx realization switch (GUNBC_EVAL_MEMO read at ctx construction, not a
-    // process-wide latch): provider-attribution tests pin the outer eval-frame provider off on
-    // their own ctx so an inner provider's hit counters stay discriminating; semantics are
-    // identical either way.
     enabled: bool,
     map: std::collections::HashMap<EvalRecomputeKey, Vec<(Vec<(Option<String>, Value)>, Value)>>,
-    // fn-node Rcs kept alive so fn_ptr keys stay valid for the ctx lifetime
-    // (same discipline as EvalRecomputeTrace.keepalive_fns).
     keepalive_fns: Vec<Rc<Node>>,
     hits: u64,
     misses: u64,
@@ -6909,16 +6278,11 @@ impl Default for EvalCallMemo {
 
 const EVAL_CALL_MEMO_ENTRY_CAP: usize = 1_000_000;
 
-// THE EVAL-FRAME MEMO'S PROCESS-WIDE HITS AND MISSES, for the required floor's receipt. The
-// per-context counters (eval_call_memo_counters) die with each context, and the floor runs many;
-// a process total is what a whole-floor before/after comparison reads. Maintained at the same two
-// points as the per-context counters, so the two cannot disagree about what a hit is.
 static EVAL_CALL_MEMO_PROCESS: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) = (
     std::sync::atomic::AtomicU64::new(0),
     std::sync::atomic::AtomicU64::new(0),
 );
 
-/// Process-wide eval-frame memo (hits, misses) since start.
 pub fn eval_call_memo_process_counts() -> (u64, u64) {
     (
         EVAL_CALL_MEMO_PROCESS
@@ -6936,99 +6300,40 @@ fn eval_call_memo_env_default() -> bool {
         .unwrap_or(true)
 }
 
-/// Realization switch, per ctx: an inner provider's by-execution receipt suite (e.g. the
-/// parse-table MemoTier's amortization tests) pins the eval-frame provider off so pass-2
-/// demands re-execute and the inner door's hit counters keep discriminating. Values are
-/// identical either way.
 pub fn set_eval_call_memo_enabled(ctx: &InterpContext, enabled: bool) {
     ctx.eval_call_memo.borrow_mut().enabled = enabled;
 }
 
-/// Frame exit for the eval-call memo: eviction scope is the WITNESS frame, not the ctx. Batch
-/// surfaces (claim_executor, the claim route) share one ctx across an entry's witnesses for the
-/// resolve-side ReferenceTier share, but the memo stores full argument+result VALUES, so
-/// ctx-lifetime retention across N witnesses is byte-unbounded (measured 2026-07-10: one
-/// witness plateaus ~3.4GiB, six in one ctx pass ~20GiB to SIGKILL). Called after each claim
-/// function; map and keepalives drain, counters stay CUMULATIVE so receipts remain honest.
-/// Cross-witness serving is an outer-frame promotion that must arrive as a conscious provider
-/// row with byte-bounded admission — never a default.
 pub fn eval_call_memo_frame_exit(ctx: &InterpContext) {
     let mut m = ctx.eval_call_memo.borrow_mut();
     m.map.clear();
     m.keepalive_fns.clear();
 }
 
-// THE DEMAND SHARE: Share in `std.realization`, keyed by the demand key the compiler derives
-// (`v1.compiler.infer_demand_key`, gunbc.plans.demand_engine_program section 2.3.1). Two calls whose
-// keys are equal are the same computation, so the first actual demand evaluates it and every later
-// demand in the same root receives that value. It is NOT a memo: nothing here is keyed on an
-// argument value. The key is a fact about the call SITE, fixed before anything runs, and a call with
-// no key (any open form) is never served from here.
-//
-// THE KEYED DECLARATION IS THE EXECUTED DECLARATION. A keyed call executes the declaration its row
-// names (`DemandKeyRow` `target`, the compiler's resolution), never the one the interpreter's
-// spelling lookup would pick, so the identity in the key and the producer of the value are one fact.
-// A row whose target the scope cannot find is not admitted.
-//
-// ADMISSION NEEDS POSITIVE EVIDENCE THAT THE DECLARATION'S REACH IS PURE. The absence of a declared
-// effect is not that evidence: `v1.compiler.infer_service` contributes no edge for a runtime
-// primitive, and a primitive such as `toolchain_home_interference_probe` reads the environment and
-// starts processes with nothing declared. So the declaration's whole reach is walked
-// (`DemandShareReach`), and every operation in it must carry evidence:
-//   - a source declaration: no service or resource (`v1.compiler.infer_items`
-//     `item_is_effectful_callee`, over the identity-keyed graph registry
-//     `PreparedScopeIndexes` `declaration_item_registry`), no `uses`, and its own reach pure;
-//   - a runtime primitive: an operation of a declared algebra (`std.algebra`
-//     `all_algebra_field_templates`), which is a function of its operands by what an algebra is;
-//   - a method: algebra method semantics.
-// A call of a function value or a local binding, a function or service referenced as a value, an
-// unresolved callee and every other primitive withhold the row, and the trace names the first such
-// operation. Withholding can only miss a share. What DID observe on one execution is still checked:
-// the service dispatch and the `observed_*` measurement seams advance the effect counter, and a
-// value whose production advanced it is not stored.
-//
-// SCOPE IS ONE ROOT. `DemandShareRoot` opens a table for one claim evaluation and releases it on
-// every exit. A repeated key across independent roots is the materialization ladder's decision, not
-// this table's.
-//
-// KEYS ARE BUILT FOR THE MODULES A ROOT REACHES: the first call evaluated in a module builds that
-// module's rows, so a claim pays for the modules it executes, not for every module in scope.
 #[derive(Clone)]
 struct DemandShareSite {
     key: Rc<str>,
     producer: Rc<str>,
-    // The declaration this site executes.
     declaration: Rc<Node>,
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DemandShareProducerCounts {
-    /// Productions whose value was stored for later demands of the same key.
     pub produced: u64,
-    /// Demands served from a stored value.
     pub served: u64,
-    /// Productions that advanced the effect counter, so nothing was stored.
     pub observed: u64,
 }
 
 #[derive(Default)]
 pub(crate) struct DemandShare {
-    // `None` records a call node that belongs to a keyed module but has no admitted key.
     by_call: HashMap<usize, Option<DemandShareSite>>,
-    // The rows own their call nodes, so an admitted pointer in `by_call` cannot be reused by another
-    // node while this table lives. A `None` entry for a node that is later freed can only withhold a
-    // share, never serve one.
     rows: Vec<Rc<crate::v1_compiler_infer_demand_key::DemandKeyRow>>,
     keyed_modules: std::collections::HashSet<String>,
     key_build_nanos: u128,
     admitted: u64,
-    // Withheld rows by the first operation whose purity has no evidence.
     withheld: std::collections::BTreeMap<Rc<str>, u64>,
-    // The reach verdict of each declaration decided so far: `None` is pure.
     reach: std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
-    // The primitives with evidence of purity, built on first use.
     pure_operations: Option<Rc<std::collections::HashSet<String>>>,
-    // Per root.
     root_open: bool,
     values: HashMap<Rc<str>, Value>,
     producers: HashMap<Rc<str>, DemandShareProducerCounts>,
@@ -7037,7 +6342,6 @@ pub(crate) struct DemandShare {
     traced_body_entries: u64,
 }
 
-/// The primitives whose purity has evidence: the operations of every declared algebra.
 fn demand_share_pure_operations() -> std::collections::HashSet<String> {
     crate::std_algebra::all_algebra_field_templates()
         .iter()
@@ -7045,8 +6349,6 @@ fn demand_share_pure_operations() -> std::collections::HashSet<String> {
         .collect()
 }
 
-/// One walk of a declaration's reach. `visited` holds every declaration this walk entered; a
-/// declaration met again, including recursively, adds nothing to the conjunction being decided.
 struct DemandShareReach<'a> {
     ctx: &'a InterpContext,
     pure_operations: &'a std::collections::HashSet<String>,
@@ -7073,14 +6375,10 @@ impl DemandShareReach<'_> {
         if !declaration.uses.is_empty() {
             return Some(format!("{identity} uses a resource").into());
         }
-        // The evidence must be about what runs. Where the interpreter supplies the implementation,
-        // the authored body is not it.
         match executed_implementation(self.ctx, &declaration) {
             ExecutedImplementation::SourceBody => self.node(&declaration),
             ExecutedImplementation::HostPrimitive(name) => {
                 if self.pure_operations.contains(name.as_str()) {
-                    // A modeled projection falls back to its body when the host declines the
-                    // arguments, so the body must be pure too.
                     self.node(&declaration)
                 } else {
                     Some(
@@ -7149,10 +6447,6 @@ impl DemandShareReach<'_> {
                 }
                 _ => {}
             },
-            // A derived-equality comparison is no longer an ExprBinOp carrying a derived
-            // declaration: the checker redirects it to an ordinary ExprCall to
-            // `equality_derived_<T>`, which the call arm above already walks via its recorded
-            // target. A plain ExprBinOp adds no purity reason (the `_ => {}` below).
             _ => {}
         }
         let nested = node
@@ -7169,8 +6463,6 @@ impl DemandShareReach<'_> {
     }
 }
 
-/// Whether every operation `identity` reaches is known pure (`None`), or the first that is not. A
-/// pure verdict holds for every declaration the walk entered, since each one's reach is inside it.
 fn demand_share_reach(
     ctx: &InterpContext,
     identity: &str,
@@ -7278,8 +6570,6 @@ fn demand_share_key_module(ctx: &InterpContext, file: &str) {
     }
 }
 
-/// Count one entry into the traced producer's body. Called where a declaration's body is
-/// evaluated, after every provider that could have answered instead.
 fn demand_share_note_body_entry(ctx: &InterpContext, fn_node: &Rc<Node>) {
     let traced = ctx.demand_share.borrow().traced_node;
     if traced == Some(Rc::as_ptr(fn_node) as usize) {
@@ -7297,8 +6587,6 @@ fn demand_share_site(ctx: &InterpContext, node: &Rc<Node>) -> Option<DemandShare
     share.by_call.entry(ptr).or_insert(None).clone()
 }
 
-/// One root of evaluation: a claim. Entering resets the demand share's per-root counts; leaving,
-/// on success, refusal or unwind, releases every value the share and the eval-frame memo stored.
 pub struct DemandShareRoot<'a> {
     ctx: &'a InterpContext,
     label: String,
@@ -7310,7 +6598,6 @@ impl<'a> DemandShareRoot<'a> {
         Self::enter_tracing(ctx, label, traced.as_deref())
     }
 
-    /// Enter a root whose producer `traced` (`owner.decl`) has its body entries counted.
     fn enter_tracing(ctx: &'a InterpContext, label: &str, traced: Option<&str>) -> Self {
         let mut share = ctx.demand_share.borrow_mut();
         share.root_open = true;
@@ -7373,14 +6660,10 @@ impl Drop for DemandShareRoot<'_> {
         share.root_open = false;
         share.values.clear();
         drop(share);
-        // The eval-frame memo's eviction scope is the same root: one lifetime for every value a
-        // claim's evaluation retains, released here and nowhere else.
         eval_call_memo_frame_exit(self.ctx);
     }
 }
 
-/// The current root's counts for one producer (a source declaration's `owner.decl`, or a runtime
-/// primitive's name). They stay readable after the root closes, until the next root opens.
 pub fn demand_share_producer_counts(
     ctx: &InterpContext,
     producer: &str,
@@ -7393,7 +6676,6 @@ pub fn demand_share_producer_counts(
         .unwrap_or_default()
 }
 
-/// How many effect dispatches and world observations this context has performed.
 pub fn effect_observations(ctx: &InterpContext) -> u64 {
     ctx.effect_observation_count.get()
 }
@@ -7419,9 +6701,6 @@ pub struct MutationCounters {
 
 impl fmt::Display for MutationCounters {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // The map rows report calls only: no entries-copied quantity is incremented, and a
-        // literal 0 would read as a measurement. The quantity is well defined (rc_map_merge
-        // clones every overlay entry, so it is the overlay's size) but never computed.
         writeln!(
             f,
             "  {:<12} {:>12} calls",
@@ -7610,11 +6889,11 @@ fn account_value(
                 }
                 acc.add_unique(
                     label,
-                    (entries.len()
+                    (entries.spine().len()
                         * (std::mem::size_of::<CanonKey>() + std::mem::size_of::<Value>()))
                         as u64,
                 );
-                for (k, v) in entries.iter() {
+                for (k, v) in entries.spine().iter() {
                     account_value(&k.key, visited, acc);
                     account_value(v, visited, acc);
                 }
@@ -7670,63 +6949,19 @@ impl ExecutionMode {
     }
 }
 
-/// THE IMMUTABLE HALF OF AN EVALUATION CONTEXT — built once per distinct scope, shared by
-/// every claim that scope serves.
-///
-/// These indexes are a pure function of the module population, so building them belongs to
-/// preparing a scope, not running a claim.
-///
-/// The naive "fresh context per claim so witnesses cannot contaminate each other" rebuilt ALL
-/// of this per claim: on the required floor, 9,573 reconstructions of maps that only 1,155
-/// distinct scopes can differ in — the entry-major cost shape reproduced one layer below the
-/// compiler after the compiler's own copy was removed. Fresh state per claim is correct; fresh
-/// INDEXES per claim is the same defect wearing the word "fresh".
-/// ONE MODULE'S CONTRIBUTION TO A SCOPE'S INDEXES, derived from that module alone.
-///
-/// WHY THIS EXISTS. `build_scope_indexes_with_module_order` used to re-read every item of
-/// every module of every scope: on the required floor that is 660 scopes over a mean of 427
-/// modules each, and the derivation per item — `authored_name_at`, `item_kind`, the import
-/// list, a `format!` per qualified name — was repaid once per scope the module appeared in.
-/// The measured cost was 44.5s of a 75.3s scope-construction total (`[floor-scope-split]`).
-///
-/// The derivation reads nothing but the module, so its result is the same in every scope that
-/// contains it. What is NOT module-local is which module WINS a colliding bare name, and that
-/// is exactly what stayed in the per-scope fold: the fragment carries the module's entries in
-/// the module's own order, and the fold applies the scope's precedence to them.
-///
-/// ORDER IS PRESERVED ACROSS THE TWO KINDS, not grouped by kind: the original walk emitted a
-/// bare slot and then its qualified slot per item, and grouping would change which write lands
-/// last if a bare name ever spells a qualified one.
 pub struct ModuleScopeFragment {
     fn_entries: Vec<FragmentFnEntry>,
     file_module_paths: Vec<(String, String)>,
     file_import_bindings: Vec<((String, String), String)>,
     service_ops: Vec<(String, ServiceOp)>,
-    /// (declaring module path, coproduct name, arm name) for every VARIANT ARM this module's
-    /// top-level coproducts declare.
-    ///
-    /// `fn_entries` is built by walking `module.items`, so it holds top-level declarations and
-    /// nothing else. An arm of `type TestClass = Unit | Hermetic | Integration` is not a
-    /// top-level item, so it is reachable from neither `fn_nodes` slot -- which made a bare read
-    /// of an arm indistinguishable from a read that falls through to the shared name slot, even
-    /// when the arm's coproduct is declared in the reading module itself. That is the third
-    /// resolution tier's input; see `site_resolved_variant_arm_module`.
     variant_arm_entries: Vec<(String, String, String)>,
 }
 
-/// A `fn_nodes` write, tagged with which slot it targets. The bare slot is subject to the
-/// scope's precedence rule (first-write-wins under an order); the qualified slot names exactly
-/// one declaration and is written unconditionally, as the original walk did.
 enum FragmentFnEntry {
     Bare { name: String, item: Rc<Node> },
     Qualified { name: String, item: Rc<Node> },
 }
 
-/// Per-prepared-subject memo for [`ModuleScopeFragment`], keyed by the module's authored name.
-///
-/// Optional at every call site: passing `None` derives each fragment on the spot, which is what
-/// the entry-major (`build_scope_indexes`) path does. A cache is a caller's fact about how many
-/// scopes it is about to build over ONE subject, not a property of the fold.
 pub type ScopeFragmentCache = std::cell::RefCell<HashMap<String, Rc<ModuleScopeFragment>>>;
 
 fn module_scope_fragment(
@@ -7748,7 +6983,6 @@ fn module_scope_fragment(
     built
 }
 
-/// The module-local derivation, lifted VERBATIM out of the per-scope walk it used to sit in.
 fn derive_module_scope_fragment(
     module: &Rc<TypedModule>,
     source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -7759,12 +6993,6 @@ fn derive_module_scope_fragment(
     let mut file_import_bindings: Vec<((String, String), String)> = Vec::new();
     let mut variant_arm_entries: Vec<(String, String, String)> = Vec::new();
     let mut service_ops: Vec<(String, ServiceOp)> = Vec::new();
-    // WHAT THE AUTHOR WROTE ABOUT WHERE EACH NAME COMES FROM, read once per module from
-    // the parser's import list. FIRST WRITE WINS within a file: two imports of one
-    // spelling from different modules is a double bind the grammar does not yet refuse,
-    // and picking the later would make this tier depend on statement order exactly as it
-    // exists to stop depending on walk order. The or_insert that enforces it stays in the
-    // fold, so the rule still spans every module in the scope and not just this one.
     for imp in crate::v1_std_core::module_imports(module.module.clone()).iter() {
         if import_is_all(imp.clone()) {
             continue;
@@ -7800,13 +7028,6 @@ fn derive_module_scope_fragment(
                 });
             }
         }
-        // VARIANT ARMS, recorded so a bare read of one is not mistaken for a shared-slot read.
-        // Node-local for the same reason the service branch below is: the coproduct is either
-        // this item or the node its inference resolved to, and both are on the item in hand. An
-        // alias whose right-hand side names a coproduct in ANOTHER module is deliberately not
-        // followed -- resolving it needs the whole scope, which does not exist yet at fragment
-        // derivation, and a missed arm leaves the read in the ambiguous population (the
-        // conservative direction) rather than silently excusing it.
         if let Some(disj) = fragment_coproduct_disj_node(item) {
             for arm in disj.children.iter() {
                 let arm_name = authored_name_at(source_indices.clone(), arm.clone());
@@ -7816,13 +7037,6 @@ fn derive_module_scope_fragment(
                 variant_arm_entries.push((module_path.clone(), name.clone(), arm_name));
             }
         }
-        // Service-item detection is node-local: the node carries the `transport` that
-        // *defines* it as a service, so its own `item_kind` is the single authority.
-        // Do NOT gate on a name-keyed `item_registry` lookup — two top-level items can
-        // share a name (`std.resources` `resource Filesystem` is an OtherItem;
-        // `extdeps.filesystem` `service Filesystem` is a ServiceItem), and in one import
-        // closure the non-service entry can win the registry merge and silently drop the
-        // service's operations (-> "unknown service operation" at runtime).
         if item_kind(item.clone()) == ItemKind::ServiceItem {
             for op in item.children.iter() {
                 let op_name = authored_name_at(source_indices.clone(), op.clone());
@@ -7853,72 +7067,19 @@ fn derive_module_scope_fragment(
 pub struct PreparedScopeIndexes {
     pub modules: Rc<im::Vector<Rc<TypedModule>>>,
     pub item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    // The graph registry itself, keyed on declaration identity (`v1.std.core` `callable_identity`).
-    // `item_registry` above is its leaf-keyed projection for bare-name resolution, where two
-    // declarations sharing a leaf name collapse to one; anything that asks about a DECLARATION,
-    // such as the demand share's effect admission, reads this map instead.
     pub declaration_item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     fn_nodes: HashMap<String, Rc<Node>>,
-    // Target selection belongs to scope preparation, once per declaration, not to each call.
-    // Alias slots share the node and therefore share this decision; no per-call roster rebuild.
     fn_call_targets: HashMap<usize, Rc<crate::v1_std_core::CallTargetIdentity>>,
-    // Alias lookup uses the first authored declaration in graph order, independently of
-    // function precedence. Derived from the same module fragments and shared with the scope;
-    // a fresh evaluation frame must not re-read the corpus to resolve its first cast.
     type_items: HashMap<String, Rc<Node>>,
     ambiguous_bare_function_names: std::collections::HashSet<String>,
-    /// ARM NAME -> the (declaring module, COPRODUCT) pairs that declare an arm of that name.
-    ///
-    /// Keyed on the coproduct and not merely on the module, because the question the third tier
-    /// has to answer is "does exactly ONE coproduct visible to this site declare this arm". A
-    /// module-only key cannot tell one coproduct from two in the same module, and would resolve
-    /// a genuinely ambiguous arm read to whichever matched first -- silencing exactly the class
-    /// the refusal exists to catch. See `site_resolved_variant_arm_module`.
     variant_arm_owners: HashMap<String, std::collections::BTreeSet<(String, String)>>,
-    /// SOURCE FILE -> DECLARING MODULE PATH, for the one lookup tier that needs to know where a
-    /// reference was authored.
-    ///
-    /// `fn_nodes` holds one bare slot per name and one qualified slot per declaration, so two
-    /// modules declaring `section_1` fight over the bare slot and the loser's callers execute
-    /// the winner's body. This map lets a reference reach ITS OWN module's declaration first --
-    /// the `local`-before-`parents` order `v1_compiler_infer_sigs::lookup_resolved_sig` applies
-    /// at typecheck, which is why the collapse was silent: the type layer resolved per module,
-    /// the runtime did not.
     file_module_paths: HashMap<String, String>,
-    /// (SOURCE FILE, IMPORTED NAME) -> THE MODULE PATH THAT FILE IMPORTED THE NAME FROM.
-    ///
-    /// The braced list of `import a.b.c { x, y }` survives on the module node's `params`, so
-    /// WHERE the author said a name comes from is recoverable rather than guessed from
-    /// precedence. It cannot come from `ResolvedFuncEnv.parents`, the FLATTENED TRANSITIVE
-    /// closure: that keeps module identity only, drops the per-import name list, and does not
-    /// separate a direct import from a transitively reachable module — a first-hit fold over it
-    /// is the same silent pick one level out.
-    ///
-    /// Wildcard (`import a.b.c` with no braces) binds no names and contributes nothing here.
     file_import_bindings: HashMap<(String, String), String>,
     service_ops: HashMap<String, ServiceOp>,
 }
 
 impl PreparedScopeIndexes {
-    /// THE SITE-RELATIVE TIERS, AND THE ONLY IMPLEMENTATION OF THEM.
-    ///
-    /// A bare reference resolves first through the site file's OWN module's qualified
-    /// declaration, then through the module that file explicitly imported the name FROM — and
-    /// also when the spelling is unique in the closure: presence in the shared slot is not an
-    /// explicit binding. `None` leaves the legacy ambient tier available to the caller.
-    ///
-    /// `InterpContext::lookup_fn_from` IS this method plus that slot, and the bare-name
-    /// ambiguity census asks this same method whether a reference falls through to it. They
-    /// cannot drift, because there is nothing to drift from: an earlier revision stated "one
-    /// rule, one home" while leaving the interpreter its own copy, and the two copies had
-    /// already disagreed on this gate.
-    ///
-    /// `ResolvedFuncEnv.parents` is exactly wrong for the second tier and was tried — this
-    /// carrier's own `file_import_bindings` note says why: it is the FLATTENED TRANSITIVE
-    /// closure, which "does not separate a direct import from a transitively reachable module".
-    /// A wildcard import binds no names and contributes nothing here, which is the residue the
-    /// census exists to find.
     fn site_resolved_fn(&self, site_file: &str, name: &str) -> Option<&Rc<Node>> {
         if name.contains('.') {
             return self.fn_nodes.get(name);
@@ -7942,17 +7103,6 @@ impl PreparedScopeIndexes {
         None
     }
 
-    /// THE CHECKER'S PAIR, READ OUT OF THE QUALIFIED SLOT.
-    ///
-    /// `module_scope_fragment` writes every authored top-level declaration into `fn_entries` twice
-    /// — once bare, once under its `module.name` — so a recorded (declaring module, authored name)
-    /// selects a body here without a spelling picking a winner between two modules. This is the
-    /// read `eval_call`'s recorded tier uses; the bare slot below it is what load order chooses,
-    /// and `ambiguous_bare_function_names` is the census of names where the two can disagree.
-    ///
-    /// Deliberately NOT `site_resolved_fn`: that answers from where a reference was AUTHORED and
-    /// what its file imported, which is the right question for an unresolved name and the wrong one
-    /// for a name the checker already answered.
     pub(crate) fn recorded_target_fn(
         &self,
         owner_module_path: &str,
@@ -7962,34 +7112,12 @@ impl PreparedScopeIndexes {
             .get(&format!("{owner_module_path}.{decl_name}"))
     }
 
-    /// THE THIRD TIER: is this bare read a VARIANT ARM the site can already see?
-    ///
-    /// The two `fn_nodes` tiers above answer only about TOP-LEVEL declarations, because
-    /// `fn_entries` is built by walking `module.items`. An arm of `type TestClass = Unit |
-    /// Hermetic | Integration` is not a top-level item, so a site reading that arm matched
-    /// neither tier and was reported as falling through to the shared slot -- even when the
-    /// coproduct is declared in the reading module itself, and even when the arm is explicitly
-    /// imported by name. Measured on the corpus at the revision this landed against: five such
-    /// sites, `std.fidelity` and `v2.extdeps.languages.cpp` reading arms of their OWN
-    /// coproducts, and `gunbc.live_deploy.unit_standing`, `v2.test.lens_cost.valuation` and
-    /// `v2.test.claim.manual.infer_ground_add` reading arms they import by name. None of the five
-    /// means either claimant type, so all five are sites a refusal keyed on this population
-    /// must NOT refuse.
-    ///
-    /// Same two-step shape as `site_resolved_fn`, and deliberately so: the site's own module
-    /// first, then the file's own import binding. A module that merely SITS in the scope does
-    /// not answer here, which is the whole point -- reaching a declaration is not naming it.
     pub(crate) fn site_resolved_variant_arm_module(
         &self,
         site_file: &str,
         name: &str,
     ) -> Option<String> {
         let owners = self.variant_arm_owners.get(name)?;
-        // WHICH COPRODUCTS THIS SITE CAN ACTUALLY NAME. Same two-step shape as
-        // `site_resolved_fn`, and deliberately so: the site's own module, then the module its
-        // own file binds this name to. A module that merely SITS in the scope answers nothing --
-        // reaching a declaration is not naming it, which is the whole distinction this census
-        // measures.
         let own_module = self.file_module_paths.get(site_file);
         let bound_module = self
             .file_import_bindings
@@ -8001,16 +7129,6 @@ impl PreparedScopeIndexes {
                     || bound_module.is_some_and(|bound| bound == module)
             })
             .collect();
-        // EXACTLY ONE, OR NOTHING. Two visible coproducts each declaring an arm of this name is
-        // a genuinely ambiguous read and stays in the ambiguous population, because nothing the
-        // author wrote ranks them. Resolving it to the first match would silence precisely the
-        // class the refusal exists to catch.
-        //
-        // This is deliberately STRICTER than the two tiers above, which let the site's own
-        // module win unconditionally. Those tiers can, because a top-level declaration in one's
-        // own module is the authored answer by construction. Arms carry no such precedence rule
-        // -- an arm of one's own coproduct and an arm of an imported one are both named by the
-        // author with equal standing -- so the fail-closed arm is the honest one here (gunbc.design_argument::fail_closed).
         match visible.len() {
             1 => visible
                 .into_iter()
@@ -8020,9 +7138,6 @@ impl PreparedScopeIndexes {
         }
     }
 
-    /// DOES A BARE VALUE REFERENCE AT THIS SITE FALL THROUGH TO THE SHARED SLOT? The census's
-    /// question and the wall's, answered by the resolution the interpreter performs rather than
-    /// by a restatement of it.
     pub fn falls_through_to_shared_slot(&self, site_file: &str, name: &str) -> bool {
         self.site_resolved_fn(site_file, name).is_none()
             && self
@@ -8030,26 +7145,13 @@ impl PreparedScopeIndexes {
                 .is_none()
     }
 
-    /// AND WHICH MODULE ANSWERED, when one did. The census's negative — a pair that has left the
-    /// ambiguous-read list — proves only that the list moved; this says what the reference now
-    /// resolves TO, which is what a qualification is actually for. Derived from the resolved
-    /// declaration's own source file through the same `file_module_paths` the first tier reads,
-    /// so it names the module that answered rather than the module the census hoped would.
     pub fn site_resolved_module(&self, site_file: &str, name: &str) -> Option<String> {
         if let Some(node) = self.site_resolved_fn(site_file, name) {
             return self.file_module_paths.get(node.span.file.as_str()).cloned();
         }
-        // A variant-arm read names the module whose coproduct declares the arm. Reported through
-        // the same `resolves_to` channel as the other two tiers, so the census says WHICH
-        // declaration answered rather than only that the site left the ambiguous list.
         self.site_resolved_variant_arm_module(site_file, name)
     }
 
-    /// EVERY RESOLUTION THIS INDEX SET CAN ANSWER, rendered at identity grain and sorted, so
-    /// two index sets can be compared for equality of ANSWERS rather than of construction path.
-    /// Items are identified by `Rc` address: the same declaration node, not merely an equal
-    /// spelling — a fold that resolved a colliding bare name to the other module's declaration
-    /// differs here even though every key is identical.
     #[cfg(any(test, feature = "interp_test_witness"))]
     pub fn resolution_fingerprint(&self) -> Vec<String> {
         let mut lines: Vec<String> = Vec::new();
@@ -8062,12 +7164,6 @@ impl PreparedScopeIndexes {
         for name in self.ambiguous_bare_function_names.iter() {
             lines.push(format!("ambiguous\t{}", name));
         }
-        // THE VARIANT-ARM TIER IS PART OF "EVERY RESOLUTION THIS INDEX SET CAN ANSWER", so it
-        // belongs in the fingerprint the memo-equivalence witness compares. Without it the tier
-        // travelled the memo path with ZERO equivalence coverage, and a divergence there flows
-        // straight into `falls_through_to_shared_slot` -- i.e. into whether the wall fires. The
-        // fail-open direction (an arm tier wrongly resolving a genuinely ambiguous read) is gunbc.design_argument::fail_closed's
-        // absorbing fallback, which is the one direction a silent divergence must not take.
         for (arm, owners) in self.variant_arm_owners.iter() {
             for (module, coproduct) in owners.iter() {
                 lines.push(format!("variant_arm\t{}\t{}\t{}", arm, module, coproduct));
@@ -8096,9 +7192,6 @@ impl PreparedScopeIndexes {
 }
 
 thread_local! {
-    /// How many times the immutable index set has been constructed. The acceptance bar is
-    /// `full interpreter index constructions <= distinct prepared scope identities`; this
-    /// counter makes the per-claim rebuild observable rather than inferred from a profile.
     static SCOPE_INDEX_CONSTRUCTIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -8111,9 +7204,6 @@ pub fn reset_scope_index_construction_count() {
 }
 
 pub struct InterpContext {
-    /// The heavy maps, SHARED across every claim this scope serves. The four `Rc` handles
-    /// below are cloned per frame because cloning a handle is free; these three are behind one
-    /// handle because BUILDING them is not.
     indexes: Rc<PreparedScopeIndexes>,
     pub modules: Rc<im::Vector<Rc<TypedModule>>>,
     pub item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
@@ -8121,83 +7211,33 @@ pub struct InterpContext {
     pub execution_mode: ExecutionMode,
     pub fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
     data_cache: std::cell::RefCell<HashMap<usize, Value>>,
-    // Module lookup BY AUTHORED PATH, built once per ctx. `ctx.modules` is a vector, so the only
-    // way to answer "which TypedModule is `v2.lens.cost`?" was a linear scan that re-sliced every
-    // module's name out of its source span (authored_name_at). One `decl_facts` marshal asks that
-    // question once per DataItem row, so the whole-corpus inventory was a PRODUCT of the two
-    // populations -- a cost-shape defect (gunbc.design_argument::how_to_work, bare minimum cost), not a large
-    // constant. Same discipline as param_name_cache above: derived from ctx-owned Rc handles,
-    // filled lazily on first ask, dies with the ctx.
     typed_module_by_path:
         std::cell::RefCell<Option<Rc<std::collections::HashMap<String, Rc<TypedModule>>>>>,
-    // How many times the index above was BUILT. The property that matters is not that a lookup
-    // answers -- a per-lookup scan answers too -- but that the corpus is walked ONCE however many
-    // times it is asked. Counting the fills is what makes that property observable to a test, so
-    // reintroducing the scan fails an assertion instead of surfacing as a slow witness nobody
-    // attributes to it.
     typed_module_by_path_fills: std::cell::Cell<u64>,
-    // The same repair one layer down, for the two type-declaration lookups `decl_facts` reaches
-    // per DataItem row. See `data_initializer_identity::TypeDeclIndex` for what they cost before.
     type_decl_index:
         std::cell::RefCell<Option<Rc<crate::data_initializer_identity::TypeDeclIndex>>>,
-    // Every `CoproductWireContract` row in the loaded closure, keyed by the declaration identity
-    // its `coproduct` field names. Built once per ctx on the first REST response that reaches a
-    // coproduct-typed field; see `decode_json_by_declared_type`.
     coproduct_wire_contract_index: std::cell::RefCell<Option<Rc<CoproductWireContractIndex>>>,
-    // Parameter-name derivation is invariant per fn_node but was re-sliced from source spans
-    // per call (authored_name_at). Memoized per fn_node pointer. The pointer alone is unsound:
-    // the ctx does not own fn_nodes (borrowed `Rc<Node>`s droppable while the ctx lives), so a
-    // freed address can be reused and collide. keepalive_fns retains the `Rc<Node>` behind each
-    // key for the ctx's lifetime (as AllocationKeyedMemo.keepalive_fns / EvalRecomputeTrace.keepalive_fns
-    // / EvalCallMemo.keepalive_fns), and the cache dies with the ctx (as data_cache).
-    // Value = every per-parameter fact call_function reads (FnParamFacts): the declaration fixes
-    // all of them, so none is re-derived per call.
     param_name_cache: std::cell::RefCell<HashMap<usize, Rc<FnParamFacts>>>,
     param_name_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    // The same discipline for a match: which arms see an optional's present value is a function
-    // of the match node alone (MatchArmFacts), memoized per match-node pointer and kept alive by
-    // match_arm_facts_keepalive for the ctx's lifetime.
     match_arm_facts: std::cell::RefCell<HashMap<usize, Rc<MatchArmFacts>>>,
     match_arm_facts_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    // A pattern's field-binding name (and its interned symbol), per binding-node pointer, kept
-    // alive by field_binding_names_keepalive; see field_binding_name_cached.
     field_binding_names: std::cell::RefCell<HashMap<usize, Rc<FieldBindingName>>>,
     field_binding_names_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    // Same chokepoint, ExprVar arm: eval_var rebuilt the name String from its span
-    // (expr_var_name_at) and re-interned it (ctx.sym) per read. The interned Symbol is memoized
-    // per ExprVar node pointer, kept alive via var_sym_cache_keepalive as param_name_cache above;
-    // eval goes straight to env.lookup(sym), materializing the String only on the registry slow path.
+    key_retention_demand_cache: std::cell::RefCell<HashMap<usize, Rc<Vec<String>>>>,
+    key_retention_demand_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
     var_sym_cache: std::cell::RefCell<HashMap<usize, Symbol>>,
     var_sym_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    /// A refusal raised inside `match_pattern` (which answers match / no-match as an `Option`),
-    /// taken by the one caller that owns the match and turned into
-    /// `InterpError::VariantRealizationRefused` -- so an undecidable native arm stops the match
-    /// instead of falling through to the next arm.
     variant_realization_refusal: std::cell::RefCell<Option<String>>,
-    // Same chokepoint, ExprCall callee name: eval_call re-sliced the callee name from its source
-    // span (expr_call_func_at -> authored_name_at) on every call. Memoize the decoded name per
-    // call node — keyed by node pointer, kept alive via call_func_name_cache_keepalive as above.
     call_func_name_cache: std::cell::RefCell<HashMap<usize, String>>,
     call_func_name_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    // Cast names are pure functions of target node + module set. The alias walk reads the
-    // prepared scope's type_items; only the per-expression result lives in the evaluation frame,
-    // keyed and kept alive like call_func_name_cache above.
     cast_kernel_cache: std::cell::RefCell<HashMap<usize, Rc<CastTargetNames>>>,
     cast_kernel_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    // The cast's SOURCE-side name, same class as cast_kernel_cache above (see
-    // cast_expr_inferred_type_name).
     cast_source_name_cache: std::cell::RefCell<HashMap<usize, String>>,
     cast_source_name_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
     allocation_keyed_memo: std::cell::RefCell<AllocationKeyedMemo>,
     eval_recompute_trace: std::cell::RefCell<EvalRecomputeTrace>,
     eval_call_memo: std::cell::RefCell<EvalCallMemo>,
     demand_share: std::cell::RefCell<DemandShare>,
-    // World-observation odometer, incremented per service-operation dispatch and per reading of an
-    // `observed_*` measurement seam. The eval-call memo and the demand share compare it across a
-    // call and refuse to store any value produced while it advanced
-    // — a WorldRead/effect is never served stale (the uses-empty purity gate is vacuous
-    // corpus-wide: no corpus func declares `uses`, so every effectful wrapper was memo-eligible;
-    // found via the artifact-store List-after-Delete staleness).
     effect_observation_count: std::cell::Cell<u64>,
     eval_recompute_hash_memo: std::cell::RefCell<EvalRecomputeHashMemo>,
     mutation_counters: std::cell::RefCell<MutationCounters>,
@@ -8205,40 +7245,11 @@ pub struct InterpContext {
     published_mock_keys: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
     whole_tree_published_keys: Option<Rc<std::collections::HashSet<String>>>,
     governed_services: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
-    // Cooperative per-witness eval deadline (operator ruling 2026-08-17). THE REQUIRED FLOOR NO
-    // LONGER SUPPLIES ONE: since 2026-09-12 its claim loop passes `None` here for every claim and
-    // gates on `v2.workflow.required_floor` `claim_eval_step_budget_for_identity` instead, so the
-    // only caller that arms this clock is the fast lane, from its own ceiling. The mechanism is
-    // unchanged and is deliberately retained rather than deleted — it is the fast lane's wall.
-    // It must unwind from INSIDE eval as a typed error: witness evals run on in-process worker
-    // threads with no kill authority, so an outside wall-clock bound cannot terminate them (the
-    // Phase A governor lesson). Denominated in THREAD CPU TIME, not wall: the fast-lane rule
-    // targets the eval-wedge (a non-terminating eval burning a core), so a witness inflated by
-    // cold I/O or governor time-slicing must not be misclassified — "assuming the infra isn't
-    // the problem" is the CPU-vs-wall gap. Stored pair: (cpu_baseline_nanos, budget_ms).
     eval_deadline: std::cell::Cell<Option<(u128, u64)>>,
     eval_deadline_stride: std::cell::Cell<u32>,
-    /// Entry identity the armed budget belongs to, so the neutral `EvaluationBudgetExceeded`
-    /// can name what crossed rather than leaving the caller to infer it.
     budget_entry: std::cell::RefCell<Option<String>>,
-    // Lane-level budget: when set, run_claim_measured re-arms the deadline per witness.
     witness_eval_budget_ms: std::cell::Cell<Option<u64>>,
-    // Whole-receipt wall budget for Wet self-host receipts (emit+cargo subprocess I/O included).
     witness_wall_budget_ms: std::cell::Cell<Option<u64>>,
-    // Kill-at-deadline arm for the wall budget (Finding 1, 2026-07-25):
-    // (start, budget_ms, shared-artifact fill wall nanos at arm time).
-    // Shell waits poll this and SIGKILL the process group at the ceiling; the completion-side
-    // `wall_budget_completion_outcome` remains a backstop for non-subprocess spend. Without it
-    // the refusal fires only after the overrun is spent (707s on a 600s budget; 21–34min
-    // receipts in the original finding).
-    //
-    // THE THIRD ELEMENT IS WHY THE ENFORCED FIGURE EQUALS THE REPORTED ONE. Shared-artifact fill
-    // is not the paying claim's marginal cost (operator ruling, 2026-08-27), and
-    // `required_floor_runner` already nets it out of the wall figure it REPORTS. The CPU deadline
-    // nets it too, through `budgeted_cpu_nanos`. This clock did not, so one question -- has this
-    // claim spent its wall budget -- had two answers, and the repo had already adjudicated which
-    // one is right. The fill nanos standing at arm time are captured here so every poll can
-    // subtract what accrued since, exactly as the CPU side's subtraction cancels its own baseline.
     witness_wall_deadline: std::cell::Cell<Option<(Instant, u64, u128)>>,
 }
 
@@ -8249,9 +7260,6 @@ pub struct SelectedFunctionIdentity {
     pub bare_name_ambiguous: bool,
 }
 
-/// The module path a source file authors, or `None` when the index cannot name exactly one.
-/// Public for the FLOOR2 qualified-witness lookup: under one shared prepared subject a witness
-/// is invoked by `module.function`, and re-deriving the mapping in the caller would fork this.
 pub fn selected_module_path(
     file: &str,
     module_path_index: &HashMap<String, String>,
@@ -8285,8 +7293,6 @@ pub fn selected_module_path(
 }
 
 impl InterpContext {
-    /// The authored-path -> `TypedModule` index behind [`InterpContext::typed_module_by_path`].
-    /// First declarer wins, which is the answer the linear `find` this replaced returned.
     pub fn typed_module_for_authored_path(&self, module_path: &str) -> Option<Rc<TypedModule>> {
         let index = {
             let cached = self.typed_module_by_path.borrow().clone();
@@ -8312,13 +7318,10 @@ impl InterpContext {
         index.get(module_path).cloned()
     }
 
-    /// Corpus walks performed by [`InterpContext::typed_module_for_authored_path`] on this ctx.
-    /// Reading it is how a test tells an index apart from a scan.
     pub fn typed_module_by_path_fill_count(&self) -> u64 {
         self.typed_module_by_path_fills.get()
     }
 
-    /// The type-declaration lookup index, built once per ctx on first ask.
     pub fn type_decl_index(&self) -> Rc<crate::data_initializer_identity::TypeDeclIndex> {
         let cached = self.type_decl_index.borrow().clone();
         match cached {
@@ -8334,7 +7337,6 @@ impl InterpContext {
         }
     }
 
-    /// The coproduct wire-contract index, built once per ctx on first ask.
     fn coproduct_wire_contract_index(&self) -> Rc<CoproductWireContractIndex> {
         let cached = self.coproduct_wire_contract_index.borrow().clone();
         match cached {
@@ -8432,9 +7434,6 @@ impl InterpContext {
         )
     }
 
-    /// Build the immutable index set for one module population. THE EXPENSIVE HALF: it walks
-    /// every module and every item, so its cost is denominated in the scope, and a caller that
-    /// runs it per claim has re-introduced a multiplier.
     pub fn build_scope_indexes(
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -8442,26 +7441,6 @@ impl InterpContext {
         Self::build_scope_indexes_with_module_order(graph, source_indices, None, None)
     }
 
-    /// Same walk as [`build_scope_indexes`], but with `module_order` present modules are visited
-    /// in that precedence and bare `fn_nodes` keys are first-write-wins — the resolution
-    /// `claim_scope_for` applies to `item_registry`. Without an order the walk follows
-    /// `graph.modules` and bare keys stay last-write-wins for entry-major callers.
-    ///
-    /// THIS IS STILL NAME-BASED RESOLUTION WITH A PRECEDENCE RULE, not a wall. An entry module
-    /// wins its own colliding helper, making the compute_board `refusal_is` theft unwritable
-    /// for that caller.
-    ///
-    /// AND PRECEDENCE NO LONGER DECIDES A NON-ENTRY MODULE'S OWN REFERENCES. The former
-    /// "a non-entry homonym in the same scope still binds by order" state emitted one plan
-    /// document carrying another's entire body: two carriers declaring `section_1` ..
-    /// `section_9`, one bare slot, the loser's body fold executing the winner's sections.
-    /// [`InterpContext::lookup_fn_from`] now resolves to the referring file's OWN module first
-    /// whenever a bare name is claimed by more than one module. The named residue: a bare
-    /// reference to a name the referring module does NOT declare, claimed by two OTHER modules,
-    /// is still picked by order with nothing said.
-    ///
-    /// Next rung: gunbc.design_argument::single_authority namespace-only — a qualified reference has exactly one declarer, so
-    /// ambiguous bare binding has no constructor (`floor_bare_name_ambiguity_next_rung_trigger`).
     pub fn build_scope_indexes_with_module_order(
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -8470,8 +7449,6 @@ impl InterpContext {
     ) -> Rc<PreparedScopeIndexes> {
         SCOPE_INDEX_CONSTRUCTIONS.with(|c| c.set(c.get() + 1));
         let first_write_wins = module_order.is_some();
-        // Derive each module's authored entries once. Alias precedence is graph order even
-        // when the caller supplies a different function order (or a subset of modules).
         let mut type_items = HashMap::new();
         let module_fragments: Vec<_> = graph
             .modules
@@ -8494,9 +7471,6 @@ impl InterpContext {
                     .iter()
                     .map(|(module, fragment)| (module.func_env.name.as_str(), fragment))
                     .collect();
-                // Walk `order`, not the graph. `claim_scope_for` built this graph's
-                // `modules` from the same `order` (`in_scope` is that list), so the
-                // filter_map cannot drop a scoped member.
                 order
                     .iter()
                     .filter_map(|name| by_name.get(name.as_str()).copied())
@@ -8567,13 +7541,6 @@ impl InterpContext {
                     });
             }
         }
-        // The graph registry is keyed on declaration identity (owner module path plus declared
-        // name). The interpreter resolves BARE names -- that is what a bare call or data reference
-        // in source is -- so it takes a leaf-keyed projection rather than the identity map. The
-        // projection reproduces exactly the map this field used to receive, since the graph
-        // registry itself was leaf-keyed with last-write-wins; the difference is that the
-        // ambiguity now lives in one derived index instead of in the authority every consumer
-        // shares.
         let bare_item_registry: Rc<HashMap<String, Rc<ItemInfo>>> = Rc::new(
             graph
                 .item_registry
@@ -8597,12 +7564,6 @@ impl InterpContext {
         })
     }
 
-    /// Join shared immutable indexes with FRESH MUTABLE STATE — the per-claim constructor,
-    /// cheap by construction: clones `Rc` handles, allocates empty caches, walks no module.
-    ///
-    /// Every mutable field is fresh, not shared: memos, name caches, the effect odometer and the
-    /// deadline arms carry state from the previous claim, and sharing them is how one witness's
-    /// evaluation becomes another's answer.
     pub fn over_scope_indexes(
         indexes: Rc<PreparedScopeIndexes>,
         execution_mode: ExecutionMode,
@@ -8623,6 +7584,8 @@ impl InterpContext {
             coproduct_wire_contract_index: std::cell::RefCell::new(None),
             param_name_cache: std::cell::RefCell::new(HashMap::new()),
             param_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
+            key_retention_demand_cache: std::cell::RefCell::new(HashMap::new()),
+            key_retention_demand_keepalive: std::cell::RefCell::new(Vec::new()),
             match_arm_facts: std::cell::RefCell::new(HashMap::new()),
             match_arm_facts_keepalive: std::cell::RefCell::new(Vec::new()),
             field_binding_names: std::cell::RefCell::new(HashMap::new()),
@@ -8672,35 +7635,16 @@ impl InterpContext {
         self.eval_deadline.set(None);
     }
 
-    /// Milliseconds left on the armed CPU deadline, or `None` when none is armed.
-    /// `Some(0)` means already past.
     pub fn eval_deadline_remaining_ms(&self) -> Option<u64> {
         let (baseline, budget_ms) = self.eval_deadline.get()?;
         let elapsed_ms = (budgeted_cpu_nanos().saturating_sub(baseline) / 1_000_000) as u64;
         Some(budget_ms.saturating_sub(elapsed_ms))
     }
 
-    /// The entry identity the currently-armed budget belongs to, for the neutral result.
     pub fn budget_entry(&self) -> Option<String> {
         self.budget_entry.borrow().clone()
     }
 
-    /// Enter a scoped evaluation budget that can only ever TIGHTEN what is already armed.
-    ///
-    /// The paired `arm_*` / `clear_*` calls compose wrongly, in the fail-open direction
-    /// (verified 2026-08-09): `arm_eval_deadline` sets its cell unconditionally with a FRESH
-    /// baseline, so a nested arm restarts the clock and grants the outer evaluation a new budget;
-    /// `clear_*` sets `None` rather than restoring, so an inner clear disarms an outer deadline.
-    /// Both silently.
-    ///
-    /// The guard fixes composition once: the effective limit is the smaller of what REMAINS on
-    /// the outer deadline and what this scope requests (remaining, not declared — equal declared
-    /// limits armed at different instants have different time left, which decides which fires
-    /// first), and every exit path restores the displaced state because `Drop` runs on early
-    /// return and unwind. A leaked deadline is worse than an absent bound: its CPU baseline is
-    /// captured at arm time, so surviving into a later evaluation it measures against a baseline
-    /// already spent and refuses immediately — on `gunbc serve`, sharing one `InterpContext`
-    /// across requests, every subsequent request for the life of the process.
     pub fn enter_evaluation_budget(
         &self,
         entry: &str,
@@ -8712,8 +7656,6 @@ impl InterpContext {
         let prior_stride = self.eval_deadline_stride.get();
         let prior_entry = self.budget_entry.borrow().clone();
 
-        // Earliest-deadline-wins on both clocks. `None` requested means "this scope declares no
-        // bound on this clock" — which must NOT disarm an outer bound, so the prior survives.
         if let Some(requested) = cpu_limit_ms {
             let effective = match self.eval_deadline_remaining_ms() {
                 Some(remaining) => remaining.min(requested),
@@ -8775,13 +7717,6 @@ impl InterpContext {
         self.witness_wall_deadline.set(None);
     }
 
-    /// Wall nanos this deadline has to answer for: everything since it was armed, less the
-    /// shared-artifact fill that accrued in that interval. Both halves are still counted and both
-    /// are still reported by `required_floor_runner`; what changes is only WHO is charged, and by
-    /// the 2026-08-27 ruling it is not the claim that happened to pay a fill every later claim
-    /// reads warm. MONOTONE, as a deadline requires: the fill counter only rises, and it rises
-    /// inside the same interval, so the subtraction can never make elapsed time run backwards --
-    /// the saturating subtraction covers sampling skew between the two reads.
     fn wall_deadline_marginal_nanos(&self) -> Option<(u128, u64)> {
         let (start, budget_ms, fill_at_arm) = self.witness_wall_deadline.get()?;
         let fill_since =
@@ -8796,8 +7731,6 @@ impl InterpContext {
         ))
     }
 
-    /// Remaining wall-budget milliseconds, or `None` when no deadline is armed.
-    /// `Some(0)` means the ceiling is already past — callers must refuse now.
     pub fn wall_deadline_remaining_ms(&self) -> Option<u64> {
         let (elapsed_nanos, budget_ms) = self.wall_deadline_marginal_nanos()?;
         let elapsed_ms = (elapsed_nanos / 1_000_000) as u64;
@@ -8808,10 +7741,6 @@ impl InterpContext {
         let (elapsed_nanos, budget_ms) = self.wall_deadline_marginal_nanos()?;
         let elapsed = std::time::Duration::from_nanos(elapsed_nanos as u64);
         if elapsed.as_millis() as u64 > budget_ms {
-            // WHEN A FILL IS IN FLIGHT, THE REFUSAL NAMES IT: the producer, the steps it has
-            // performed and its wall, beside what was excused. A fill that stopped advancing, or
-            // outran the outer cap, is then visible as such rather than as an unexplained
-            // interrupted claim.
             if let Some((producer, fill_steps, fill_wall)) = in_flight_cross_claim_fill_progress() {
                 eprintln!(
                     "[cross-claim-fill-wall-deadline] entry={} producer={producer} \
@@ -8835,9 +7764,6 @@ impl InterpContext {
         }
     }
 
-    /// Entry identity for a budget result. `arm_*` callers setting no entry (the witness lane,
-    /// which supplies the witness name in its own refusal) get an explicit placeholder, not an
-    /// empty string, so an unnamed entry is visibly unnamed rather than a read empty name.
     fn budget_entry_or_unnamed(&self) -> String {
         self.budget_entry
             .borrow()
@@ -8892,9 +7818,6 @@ impl InterpContext {
         self.indexes.fn_nodes.get(name)
     }
 
-    /// The (declaring module, coproduct) pairs that declare a variant arm of this spelling in this
-    /// run's closure. A runtime variant value carries only its spellings, so this is how a host
-    /// boundary establishes WHICH declaration a spelling can denote before acting on it.
     pub(crate) fn variant_arm_declarers(&self, arm: &str) -> Vec<(String, String)> {
         self.indexes
             .variant_arm_owners
@@ -8903,16 +7826,9 @@ impl InterpContext {
             .unwrap_or_default()
     }
 
-    /// Is this bare spelling claimed by more than one module in this scope?
     pub(crate) fn bare_name_is_ambiguous(&self, name: &str) -> bool {
         self.indexes.ambiguous_bare_function_names.contains(name)
     }
-    /// Which module, if any, ANSWERS a bare arm read at `site_file`. A delegation, not a second rule:
-    /// this is the population the ambiguous-read census already resolves (`site_resolved_variant_arm_module`
-    /// -- the site's own declarations, then the names its own file imports), reached from the
-    /// interpreter's context the way `variant_arm_declarers` reaches the owner index. `declaring_scope_env`
-    /// needs it because a default travels with its declaration but is evaluated at a call site, and the
-    /// call site's file is the wrong answer to "which module names this spelling".
     pub(crate) fn declaring_module_for_arm_read(
         &self,
         site_file: &str,
@@ -8922,48 +7838,7 @@ impl InterpContext {
             .site_resolved_variant_arm_module(site_file, name)
     }
 
-    /// [`lookup_fn`], but a BARE name resolves through the
-    /// referring file's own declarations, then its explicit imports, before the shared bare slot
-    /// — the `local`-then-declared-source order the type layer applies in `lookup_resolved_sig`.
-    /// The two layers DISAGREEING made this class silent: typecheck bound per module, execution
-    /// rebound globally, nothing refused, the program ran a different function.
-    ///
-    /// The bare slot is one map entry owned by the last-visited module (first, under precedence);
-    /// every other module's references to that spelling execute the winner's body. Not authored
-    /// shadowing -- a module losing its own declaration to a homonym. It produced
-    /// the `import-namespace-program` plan document carrying `v2-corpus-self-host`'s entire body,
-    /// both plan carriers declaring `section_1` .. `section_9` and `status_block`.
-    ///
-    /// The explicit tier also answers unique spellings, so the evaluator can distinguish an
-    /// authored binding from a name that merely occurs in the closure before ambient dispatch.
-    ///
-    /// WHY THE IMPORT TIER IS NOT OPTIONAL (established by a floor red, not reasoning):
-    /// `test.claim.ilm4926_designation_witness` imports `extdeps_external_authority_anchor`
-    /// explicitly from `extdeps.cpu_attachment.ilm4926` — a name 630 modules declare, one per
-    /// extdeps module by convention. With the own-module tier alone the import was inert: the
-    /// reference landed on `extdeps.vendor.lotes` (imported one line earlier, winning the shared
-    /// slot) while the attestation row inside `ilm4926` reached ilm4926's own; row and query
-    /// disagreed and the filter returned empty. Before the own-module tier BOTH sides read lotes,
-    /// so the witness was green on a query that meant nothing.
-    ///
-    /// THIS IS NOT THE NAMESPACE PROGRAM. Two residues stay on the shared slot, picked by
-    /// precedence with nothing said: a bare reference to a name the referring module neither
-    /// declares nor imports, and a name reached through a WILDCARD import (binds no names, says
-    /// nothing about origin). That residue is `PreparedClaimScope::ambiguous_bare_names`'s
-    /// subject and retires with namespace-only resolution, where a reference has exactly one
-    /// declarer by construction.
     fn lookup_fn_from(&self, name: &str, site_file: &str) -> Option<&Rc<Node>> {
-        // WHERE THE REFERENCE WAS WRITTEN ANSWERS FIRST: the site file's own module's
-        // declaration, then where the author said the name comes from -- an explicitly imported
-        // name resolves to the module it was imported FROM, a fact the shared slot discards.
-        // Without that tier `import a.b.c { anchor }` is inert whenever another module in scope
-        // declares `anchor`: the reference lands on the precedence winner and the import line
-        // reads as though it decided something.
-        //
-        // Both tiers live in `PreparedScopeIndexes::site_resolved_fn`, which is also what the
-        // bare-name ambiguity census asks whether a reference falls through to the slot below.
-        // One implementation, so the population the census names is the population execution
-        // resolves.
         self.indexes
             .site_resolved_fn(site_file, name)
             .or_else(|| self.indexes.fn_nodes.get(name))
@@ -8984,9 +7859,6 @@ impl InterpContext {
         }
     }
 
-    /// Report identity from the exact fn_nodes entry used by lookup_fn. The
-    /// module path comes from the existing collision-checked module index; this
-    /// accessor does not select, resolve, traverse the graph, or alter lookup.
     pub fn selected_function_identity(
         &self,
         name: &str,
@@ -9068,9 +7940,6 @@ pub fn run_in_context_with_args(
     })
 }
 
-/// The authored parameter names `entry_fn` declares, in declaration order; `None` when the
-/// closure holds no such function. A host seam that calls one entry reads this to supply
-/// arguments from the entry's declaration rather than from a host-side list of names.
 pub fn declared_parameter_names(ctx: &InterpContext, entry_fn: &str) -> Option<Vec<String>> {
     let fn_node = ctx.lookup_fn(entry_fn)?;
     Some(
@@ -9082,7 +7951,6 @@ pub fn declared_parameter_names(ctx: &InterpContext, entry_fn: &str) -> Option<V
     )
 }
 
-/// Authored `(name, type-expr)` pairs `entry_fn` declares, in declaration order.
 pub fn declared_parameter_type_exprs(
     ctx: &InterpContext,
     entry_fn: &str,
@@ -9102,27 +7970,11 @@ pub fn declared_parameter_type_exprs(
     )
 }
 
-/// Peak parent-chain depth observed across `call_function` frames in the last
-/// `run_in_context*` invocation (test witness for lexical-base scoping).
 #[cfg(any(test, feature = "interp_test_witness"))]
 pub fn call_env_depth_peak_snapshot() -> usize {
     CALL_ENV_DEPTH_PEAK.with(|peak| peak.get())
 }
 
-/// Pre-evaluate module-level `data` into the base environment.
-///
-/// A NAME CLAIMED BY MORE THAN ONE MODULE IS DELIBERATELY NOT PRE-BOUND — that is what makes
-/// [`InterpContext::lookup_fn_from`] reachable for `data`. This binds by BARE name via the
-/// global `lookup_fn`, and `eval_var` consults the environment BEFORE the item registry, so a
-/// pre-bound ambiguous name shadows per-module resolution everywhere — the `fn_nodes`
-/// single-slot collapse one layer earlier, disguised as a variable lookup succeeding. Measured:
-/// with the tiers in place and this loop unchanged, a `data` reference explicitly imported from
-/// one of two declarers still read the other's value, while the function form resolved
-/// correctly — functions are not pre-bound here.
-///
-/// Skipping them is unobservable: the reference falls through to `eval_var`'s registry path,
-/// resolving per module and memoizing via `data_cache`; a name ONE module declares keeps this
-/// fast path. Locals live in extended scopes and shadow lexically either way.
 fn build_initial_env(ctx: &InterpContext) -> InterpResult<Rc<Env>> {
     let mut bindings = HashMap::new();
     for (name, info) in ctx.item_registry.iter() {
@@ -9141,15 +7993,6 @@ fn build_initial_env(ctx: &InterpContext) -> InterpResult<Rc<Env>> {
     Ok(Env::extend(&Env::empty(), bindings))
 }
 
-// Both helpers classify the node they evaluate, not the bare-name registry entry, so the kind can
-// no longer describe a different declaration from the node (see `eval_var`'s slow path). THAT IS
-// ALL THIS REPAIRS HERE, stated because the rung is the minimum across paths: unlike `eval_var`,
-// these helpers are asked by bare name with no referring file, so they still SELECT the node
-// through `lookup_fn`'s shared bare slot, whose owner for a colliding spelling is chosen by walk
-// order, not by declaration. For a data name that collides with a same-spelled item elsewhere they
-// can therefore still evaluate -- or, now consistently, decline -- the wrong declaration. That
-// residue is the shared-slot ambiguity the next layer refuses
-// (gunbc.recurring_failure_mode surface_shorthand_preempts_resolved_identity).
 pub fn eval_data_initializer_values(ctx: &InterpContext) -> InterpResult<Vec<Value>> {
     let mut out = Vec::new();
     for name in ctx.item_registry.keys() {
@@ -9181,8 +8024,6 @@ thread_local! {
     static CALL_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// One `.dag` declaration frame an error unwound through: the declaration's name and the span
-/// of its node. `file` + `start` is the declaration's own position, not the raise site's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RaiseFrame {
     pub decl: String,
@@ -9190,37 +8031,19 @@ pub struct RaiseFrame {
     pub start: i64,
 }
 
-/// WHERE A RUNTIME ERROR WAS RAISED, as declarations rather than prose. Most `InterpError` arms
-/// carry no source position at their raise site (only field-access `TypeError`s were ever
-/// located, and only those got a call chain appended), so the location every arm CAN carry is the
-/// innermost `.dag` declaration being evaluated when the error was raised, plus the call path
-/// that reached it. `frames[0]` is that innermost declaration; the last frame is the outermost
-/// one recorded (for a claim, the claim function itself, unless `elided` > 0).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RaisePath {
     pub frames: Vec<RaiseFrame>,
     pub elided: usize,
 }
 
-/// Frames kept per error. The innermost frames locate the raise; beyond this a deep chain only
-/// grows the line.
 const RAISE_PATH_FRAME_LIMIT: usize = 12;
 
 thread_local! {
-    /// The unwind path of the error currently propagating, each entry tagged with its call depth.
-    /// Written only by `call_function`; read and cleared by `take_raise_path`.
     static RAISE_PATH: std::cell::RefCell<(Vec<(u32, RaiseFrame)>, usize)> =
         const { std::cell::RefCell::new((Vec::new(), 0)) };
 }
 
-/// Record `fn_node` as a frame of the propagating error, or forget a path that is no longer
-/// propagating.
-///
-/// The interpreter DOES recover from some errors (an `Err(_)` arm that retries another access
-/// style, for one), so a recorded path can outlive its error. Two rules keep a stale path from
-/// being attributed to a later error: any frame that returns `Ok` clears it (the error it held
-/// was absorbed below that frame), and a frame is appended only when it is the direct caller of
-/// the last recorded one (depth exactly one less); otherwise the new error starts a fresh path.
 fn record_raise_frame(result: &InterpResult<Value>, fn_node: &Rc<Node>, depth: u32) {
     match result {
         Ok(_) => RAISE_PATH.with(|p| {
@@ -9230,7 +8053,6 @@ fn record_raise_frame(result: &InterpResult<Value>, fn_node: &Rc<Node>, depth: u
                 p.1 = 0;
             }
         }),
-        // Control flow, not a failure: `return` unwinds to its own function frame.
         Err(InterpError::EarlyReturn { .. }) => {}
         Err(_) => RAISE_PATH.with(|p| {
             let mut p = p.borrow_mut();
@@ -9249,8 +8071,6 @@ fn record_raise_frame(result: &InterpResult<Value>, fn_node: &Rc<Node>, depth: u
                     },
                 ));
             } else {
-                // Keep tagging the depth so the contiguity check still sees the unwind
-                // continuing; only the frame itself is dropped.
                 if let Some(last) = p.0.last_mut() {
                     last.0 = depth;
                 }
@@ -9260,8 +8080,6 @@ fn record_raise_frame(result: &InterpResult<Value>, fn_node: &Rc<Node>, depth: u
     }
 }
 
-/// Take the raise path of the error that just escaped `run_in_context`, leaving none behind.
-/// Call it immediately after the evaluation returns `Err`, on the same thread.
 pub fn take_raise_path() -> RaisePath {
     RAISE_PATH.with(|p| {
         let (frames, elided) = std::mem::take(&mut *p.borrow_mut());
@@ -9272,36 +8090,13 @@ pub fn take_raise_path() -> RaisePath {
     })
 }
 
-/// Bounded execution (gunbc.design_argument::closed_grounded_substrate): a call chain deeper than this is a typed, located refusal naming
-/// the frontier function — never a host stack overflow, which aborts the process and every
-/// later witness's measurement (measured: a cycle in live_deploy script assembly under
-/// census-resolved bare names killed batch-2 at entry 214/619). Deep-but-terminating recursion
-/// lives under `stacker::maybe_grow`; 100_000 frames is far past any legitimate corpus chain.
 const CALL_DEPTH_LIMIT: u32 = 100_000;
 
-/// THE TAIL-SELF-CALL FRAME LOOP (node namespace-reference-derived-producer-bounded, leaf
-/// 'the stage0 interpreter reuses the activation frame of a tail self-call', gunbc#17935).
-///
-/// A tail self-call rebinds its arguments and re-enters the body in the SAME activation: no new
-/// Rust recursion, no new stacker segment, no CALL_DEPTH increment per iteration (the activation
-/// counts 1, as the emitted route's loop counts one frame). Only SELF-calls loop, mirroring the
-/// emitter's fail-closed loop lowering and TRMC (05_emit_rust `trmc_tail_ok`,
-/// v1.tests.claim.tco_tail_call_assigns_every_loop_slot_witness): a cross-function tail call
-/// keeps the caller's continuation, which this grain does not model -- named follow-up, not
-/// silence, together with self-tail closures reached through `std.core.the_apply` (no flag path).
-///
-/// FAIL-CLOSED DIVERGENCE BOUND (manager ruling msg_db10cec5 A): before frame reuse, a divergent
-/// tail self-recursion was refused by `CallDepthExceeded` at `CALL_DEPTH_LIMIT` frames. After
-/// reuse it is refused at `TAIL_ITERATION_LIMIT` iterations of one activation -- the SAME number,
-/// so the executable refusal boundary is unchanged. A non-tail recursion still counts every call
-/// against `CALL_DEPTH_LIMIT` and still refuses `CallDepthExceeded`.
 const TAIL_ITERATION_LIMIT: u32 = CALL_DEPTH_LIMIT;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TailIdent {
-    /// A named fn activation, keyed by its declaration node pointer.
     Fn(usize),
-    /// A closure application, keyed by (body node, closure capture env) pointers.
     Clos(usize, usize),
 }
 
@@ -9316,23 +8111,10 @@ struct TailCapture {
 }
 
 thread_local! {
-    /// Set by an admitted TAIL POSITION (fn body root, if then/else branch, let body, match arm
-    /// body, block final statement) immediately before evaluating its tail subexpression, and
-    /// CONSUMED at the entry of `eval_expr`. Non-tail subexpressions are therefore never armed:
-    /// the flag does not survive a delegation the position table does not admit.
     static TAIL_ARMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// The flag as consumed by `eval_expr` for the node it is entering. Read at entry by
-    /// `eval_call_unshared` and `apply_closure` -- the two rungs where a call dispatches.
     static CALL_TAIL_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// One entry per live frame-loop activation; the INNERMOST is the activation whose tail
-    /// self-call would loop. A nested activation (including a nested self-call in NON-tail
-    /// position) pushes its own entry, so its tail self-call records into its own capture.
     static TAIL_CAPTURES: std::cell::RefCell<Vec<TailCapture>> =
         const { std::cell::RefCell::new(Vec::new()) };
-    /// Handoff from the CALL RUNG (`eval_call_unshared`'s closure tier) to `apply_closure`:
-    /// THIS APPLICATION is in tail position. Only that rung arms it; every other application
-    /// site (builtin combinators, claim frames, method-field calls) leaves it false, so a
-    /// placeholder value can only ever be consumed by a real frame loop.
     static APPLY_DISPATCH_TAIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -9361,7 +8143,6 @@ fn tail_capture_record_last(args: TailArgs) {
     });
 }
 
-/// Evaluate a subexpression admitted as being IN TAIL POSITION (see TAIL_ARMED).
 fn eval_tail_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
     let prev = TAIL_ARMED.with(|a| a.replace(true));
     let r = eval_expr(node, env, ctx);
@@ -9380,11 +8161,6 @@ fn call_function(
         d.set(v);
         v
     });
-    // TAIL FRAME REUSE: one activation, N iterations. The capture entry makes this activation the
-    // innermost candidate; a tail self-call dispatch (`eval_call_unshared`) records its arguments
-    // there, and the loop re-enters the body with them -- no new call frame on any axis (Rust
-    // stack, CALL_DEPTH, capture stack). A nested call pushes its own activation and its own
-    // capture, so only a SELF-call of THIS fn can ever record here.
     TAIL_CAPTURES.with(|c| {
         c.borrow_mut().push(TailCapture {
             ident: TailIdent::Fn(Rc::as_ptr(fn_node) as usize),
@@ -9412,9 +8188,6 @@ fn call_function(
                     Some(next_args) => {
                         tail_iterations += 1;
                         if tail_iterations > TAIL_ITERATION_LIMIT {
-                            // The refusal the pre-reuse route issued as CallDepthExceeded at the
-                            // same count, kept: typed, located, raised from inside the budget of
-                            // the loop's own work (the body's eval_expr steps still poll clocks).
                             break Err(InterpError::TailDivergenceExceeded {
                                 limit: TAIL_ITERATION_LIMIT,
                                 at: format!(
@@ -9434,9 +8207,6 @@ fn call_function(
     TAIL_CAPTURES.with(|c| c.borrow_mut().pop());
     CALL_DEPTH.with(|d| d.set(d.get() - 1));
     record_raise_frame(&result, fn_node, depth);
-    // A located TypeError carries its raise site but no route back up the call chain, which made
-    // a production-path defect (harness_probe_cli, 2026-09-18) expensive to attribute. Append each
-    // frame as the error unwinds, bounded so a deep chain cannot grow the message without limit.
     match result {
         Err(InterpError::TypeError { msg })
             if msg.contains(" [at ") && msg.matches(" <- ").count() < 12 =>
@@ -9462,8 +8232,6 @@ fn call_function_guarded(
             at: format!("fn '{}'", fn_node.name),
         });
     }
-    // Grow the host stack in slices so DEEP-but-bounded chains below the limit
-    // never abort the process between guard checks.
     stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || {
         call_function_dispatch(ctx, fn_node, args, env)
     })
@@ -9492,59 +8260,6 @@ fn call_function_dispatch(
     result
 }
 
-/// THE SCOPE A DEFAULT IS READ IN: the module that WROTE the declaration, never the module that is
-/// calling it.
-///
-/// WHY THE CALLER'S ENVIRONMENT IS THE WRONG SCOPE. A parameter or field default is part of the
-/// DECLARATION, so its names belong to the scope that wrote the declaration — which is exactly how the
-/// callee's body is already read, a few frames below, in `Env::extend(&lexical_base_env(env),
-/// bindings)`. The default was the one piece of a declaration still read in the caller's chain, so one
-/// declaration meant two things depending on who called it: a caller that happens to bind the spelling
-/// got its own value, and a caller that never imported it got `NoSuchVariable`. The second half is
-/// what stopped heal-publish on every candidate — `extdeps.cloud.gcp.sts` declares
-/// `subject_token_type: SubjectTokenType = Jwt` in the `gcp.STS.Exchange` input block,
-/// `gunbc.heal_publication` imported the module but not the arm, and the run died with
-/// `undefined variable: Jwt` (`gunbc.recurring_failure_mode::a_field_default_is_evaluated_in_the_callers_scope`);
-/// #16185 (e4112bea) passed that field explicitly at the one call site and the class stayed open under
-/// it. Witnessed by `test.claim.field_default_declaring_scope_witness`.
-///
-/// WHAT IS ADDED ON TOP OF THE BASE ENVIRONMENT, AND WHY ONLY THAT. A bare constructor read is the one
-/// read the runtime cannot answer any other way: `Value::Variant` carries spellings rather than
-/// declarations, so `eval_var` answers a bare arm from the type layer's `binding_kind` stamp or from
-/// the environment, and a default naming a constructor only its declaring module can name has neither
-/// at a caller that never imported it. So the arm a declaring site can NAME is bound, by spelling, over
-/// the base environment — and WHICH arm that is comes from the corpus's existing authority,
-/// `declaring_module_for_arm_read` (a delegation to `site_resolved_variant_arm_module`, the tier the
-/// ambiguous-read census already uses): the site's own coproduct, or the coproduct its own file imports
-/// that name from. A module that merely sits in the scope answers nothing, two visible coproducts
-/// spelling the same arm answer nothing, and an arm a native realization could claim keeps its native
-/// answer. NOTHING HERE REACHES THE CORPUS POOL — so a name the declaring module itself cannot name is
-/// still `NoSuchVariable`, which is what the unimported-bare-name floor
-/// (`unimported_bare_name_floor_test`) demands. An already-bound parameter is deliberately NOT
-/// reachable, which is today's behaviour: defaults are evaluated before any binding exists.
-///
-/// WHAT THIS MOVES, AND WHAT IT LEAVES (review 92681 asked the scope be stated rather than
-/// inferred). MOVED: a bare read of a fieldless arm of a coproduct the DECLARING module can name — its
-/// own coproduct's arm (the `Jwt` shape, the shape this class was reported with) or one its own file
-/// imports by name. Also moved, as a consequence of the base:
-/// a default no longer sees the CALLING frame's locals, only the program's entry environment — which
-/// is the rule the callee's body already lives under, and the reason a default cannot spell a caller's
-/// local. LEFT ALONE, because it was never broken: every other read keeps the answer it has today. A
-/// `data` row answers from the program-wide eager data environment (which is why
-/// `extdeps.cloud.gcp.sts`'s `scope: NonEmptyStr = cloud_platform_scope`, a default reading a row from
-/// ANOTHER module, was never among the failures while `Jwt` was), and a call resolves through
-/// `lookup_fn`, which is already anchored to the referring file. So this change touches exactly the
-/// arm population — the one read the runtime can answer no other way — and the latent remainder of the
-/// class is what `gunbc.recurring_failure_mode::a_field_default_is_evaluated_in_the_callers_scope`
-/// carries on its row as the climb to `StructurallyGuaranteed`. What the executed pair establishes, in
-/// the same words the row uses: `test.claim.field_default_declaring_scope_witness` (three cells, a
-/// caller that names no arm) is red at base with the reported runtime `[no-such-variable]` and green
-/// here; `test.claim.field_default_importing_caller_control` was written as a control and the run
-/// refused that reading — a caller that DOES name the arms in its import clause is red at base too, so
-/// it proves something stronger instead: nothing a caller imports ever reached a default, and the line
-/// this function draws is "can the declaring site name the read", not "did the caller import the arm".
-/// The only both-sides-green anchor in the set is the fixture's supplied-argument cell, which evaluates
-/// no default at all.
 fn declaring_scope_env(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
@@ -9560,19 +8275,12 @@ fn declaring_scope_env(
     collect_bare_read_names(ctx, default_node, &mut reads);
     let mut bindings: HashMap<Symbol, Value> = HashMap::new();
     for name in reads {
-        // A dotted read already has its own answer (the qualified item and coproduct-arm paths), and
-        // an arm a native realization could claim must keep the answer `eval_var` gives it.
         if name.is_empty() || name.contains('.') {
             continue;
         }
         if crate::v1_compiler_coercion::rust_variant_arm_is_bound_somewhere(name.clone()) {
             continue;
         }
-        // WHICH MODULE NAMES THIS SPELLING AT THE SITE THAT WROTE THE DECLARATION -- the census's own
-        // authority, so a default means what the same read outside a default would mean in that file:
-        // the declaring module's own coproduct, or the one its file imports this name from. A module
-        // that merely sits in the scope answers nothing, and a read two visible coproducts could mean
-        // answers nothing either.
         let Some(module) = ctx.declaring_module_for_arm_read(site_file, &name) else {
             continue;
         };
@@ -9583,7 +8291,6 @@ fn declaring_scope_env(
         let Some((owner_module, coproduct)) = owners.next() else {
             continue;
         };
-        // Two coproducts of that module spell the same arm: no answer here, and none from the pool.
         if owners.next().is_some() {
             continue;
         }
@@ -9606,12 +8313,6 @@ fn declaring_scope_env(
     }
 }
 
-/// The bare spellings a default expression reads. The walk is EXHAUSTIVE over the default's own
-/// subtree: it is finite (the parser built it), it is the same subtree `eval_expr` walks a few lines
-/// later to evaluate the default, and the cost is paid once per OMITTED argument. There is no cap and
-/// therefore no silent fallback: a capped walk would hand a name past the cap back to the caller's
-/// scope, which is the defect this function exists to close, and a defect that degrades by size rather
-/// than refusing is uncounted (`gunbc.design_argument::fail_closed`).
 fn collect_bare_read_names(ctx: &InterpContext, node: &Rc<Node>, out: &mut Vec<String>) {
     if let ExprData::ExprVar { .. } = &*node.expr_data {
         out.push(expr_var_name_at(node.clone(), ctx.si()));
@@ -9622,8 +8323,6 @@ fn collect_bare_read_names(ctx: &InterpContext, node: &Rc<Node>, out: &mut Vec<S
     }
 }
 
-/// Is `arm` an arm of `module.coproduct` that carries no fields? A parameterized arm is built by a
-/// constructor with arguments, never spelled alone, so it is not what a bare default read denotes.
 fn is_unit_arm(ctx: &InterpContext, module: &str, coproduct: &str, arm: &str) -> bool {
     let qualified = format!("{module}.{coproduct}");
     let Some(node) = ctx.lookup_fn_node(&qualified) else {
@@ -9635,26 +8334,14 @@ fn is_unit_arm(ctx: &InterpContext, module: &str, coproduct: &str, arm: &str) ->
         .is_some_and(|child| child.children.is_empty())
 }
 
-/// EVERY PER-PARAMETER FACT `call_function_inner` READS, DERIVED ONCE PER DECLARATION.
-///
-/// A parameter's name, whether it is a value parameter (its type expression is not its own name),
-/// its default expression and its interned symbol are all fixed by the declaration, yet the binder
-/// re-sliced each from the source span (`authored_name_at`) up to five times per parameter on
-/// EVERY call -- three of those passes only to count arguments for a refusal message that almost
-/// never fires. Measured on the restricted compile route's tree decode (gunbc run, srv1), binding
-/// alone was ~5 us of each interpreted call. The facts are read off the same nodes in the same
-/// way as before; only the number of times they are read changes.
 struct FnParamFacts {
-    /// Value parameters in declaration order: the slots a positional actual fills.
     positional: Vec<String>,
     positional_syms: Vec<Symbol>,
-    /// Every parameter's authored name, in declaration order.
     all: Vec<String>,
     all_syms: Vec<Symbol>,
-    /// Each parameter's default expression, when it declares one.
     defaults: Vec<Option<Rc<Node>>>,
-    /// A value parameter with no default: a call that does not supply it refuses.
     required: Vec<bool>,
+    param_type_nodes: Vec<Option<Rc<Node>>>,
 }
 
 impl FnParamFacts {
@@ -9696,18 +8383,17 @@ impl FnParamFacts {
             all,
             defaults,
             required,
+            param_type_nodes: fn_node
+                .params
+                .iter()
+                .map(|p| p.children.first().cloned())
+                .collect(),
         }
     }
 }
 
-/// The declaration's parameter facts, cached per call node. Moved out of
-/// `call_function_inner` unchanged so the named-argument correspondence has ONE owner: the
-/// resolved-declaration realization (`try_resolved_declaration_realization`) binds through it too,
-/// because it runs before that path's binder and cannot wait for it.
 fn cached_param_facts(ctx: &InterpContext, fn_node: &Rc<Node>) -> Rc<FnParamFacts> {
     let key = Rc::as_ptr(fn_node) as usize;
-    // Bind the lookup to a local so the immutable borrow is released before the
-    // None branch takes a mutable borrow (an `if let ...borrow()` would hold it through `else`).
     let hit = ctx.param_name_cache.borrow().get(&key).cloned();
     if let Some(c) = hit {
         return c;
@@ -9720,10 +8406,6 @@ fn cached_param_facts(ctx: &InterpContext, fn_node: &Rc<Node>) -> Rc<FnParamFact
     c
 }
 
-/// A caller label names a declared parameter when it is that parameter's authored name, or the
-/// parameter is marked unused (`_ctx`, `_spelling`, or bare `_`) and the call writes the name
-/// without the underscore. One rule, one owner; `param_name_matches_declared` is its
-/// many-declared-names form and `formal_binding` reads through it.
 fn caller_label_matches_param(param_name: &str, arg_label: &str) -> bool {
     param_name == arg_label
         || param_name == "_"
@@ -9732,17 +8414,6 @@ fn caller_label_matches_param(param_name: &str, arg_label: &str) -> bool {
             .is_some_and(|stripped| stripped == arg_label)
 }
 
-/// THE named-argument / positional correspondence authority: bind one call's arguments to that
-/// declaration's formals, filling declared defaults and refusing a label that names no parameter,
-/// a label supplied twice, surplus positional arguments, and a required formal the call left
-/// unbound. `call_function_inner` binds through this before evaluating a body, and the
-/// resolved-declaration realization binds through it as well: `call_function_inner` enters
-/// `try_resolved_declaration_realization` BEFORE the code below runs, inference preserves the
-/// correspondence the source wrote, and the interpreter collects arguments in that authored order
-/// -- so a host-seam arm that reads `args` by position misbinds
-/// `concat_separated(separator: ",", fields: ["a", "b"])` (it would take the separator as the field
-/// list) and cannot see a default-valued formal at all. An arm therefore reads formals through
-/// `formal_binding` over these bindings, never by position.
 fn bind_call_arguments(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
@@ -9758,17 +8429,6 @@ fn bind_call_arguments(
         let mut positional_idx = 0;
         for (opt_name, val) in args {
             if let Some(name) = opt_name {
-                // A caller label naming no declared parameter is a contract mismatch, not an
-                // extra binding: it would shadow nothing while the real parameter stays unbound.
-                // Refuse here (typed, located) rather than fail later as `NoSuchVariable` — or
-                // silently compute when the stray label collides with an in-scope name.
-                // The corpus marks an unused parameter with a leading underscore (`_ctx`,
-                // `_spelling`) or `_`, and call sites label it WITHOUT the underscore
-                // (`bash_fold_stmt_kind_tag_emit_transform(spelling: ..)` against
-                // (`(_spelling: String)`; the fold-step `(acc, _: Edge, child)` labelled `e:`).
-                // Not a mismatch: the body cannot read it, so nothing is dropped. Accept `x`
-                // against a declared `x`, `_x`, or `_` (centralised in param_name_matches_declared
-                // — one authority for the rule, not a second copy per call site).
                 if !param_name_matches_declared(name, all_param_names) {
                     return Err(InterpError::CallContractMismatch {
                         callee: fn_node.name.clone(),
@@ -9779,17 +8439,6 @@ fn bind_call_arguments(
                         ),
                     });
                 }
-                // A duplicate caller label silently overwrote the earlier binding via
-                // HashMap::insert, losing the earlier value unlocatably (gunbc.design_argument::fail_closed: the
-                // compile-side wall must not report a fact the runtime keeps quiet about).
-                // Refuse instead of taking the last value.
-                //
-                // An anonymous key ("_") is excluded from the collision check but still inserted:
-                // the body cannot read "_", so two anonymous parameters are distinct unreadable
-                // slots, not a collision, and the insert keeps the required-argument "supplied"
-                // check below (`bindings.contains_key`) seeing it as filled (review from parent
-                // session loyal-ant-382, 2026-08-05 — the prior form keyed AND refused every
-                // anonymous param under the literal "_", false-refusing two or more of them).
                 let name_sym = ctx.sym(name);
                 if name != "_" && bindings.contains_key(&name_sym) {
                     return Err(InterpError::CallContractMismatch {
@@ -9799,15 +8448,6 @@ fn bind_call_arguments(
                 }
                 bindings.insert(name_sym, val.clone());
             } else if positional_idx < param_names.len() {
-                // A positional actual is keyed by its resolved declared parameter, as the named
-                // branch is — so one filling a parameter an earlier named actual bound
-                // (`two(a: 1, 2)` against `fn two(a, b)`: slot 0 is `a`, already bound) must
-                // refuse the same way, not overwrite last-write-wins (gunbc.design_argument::fail_closed fail-closed;
-                // review 48817).
-                //
-                // An anonymous declared parameter ("_") is excluded from the collision check (see
-                // the named-branch note): two anonymous slots are distinct and unreadable. The
-                // insert still happens so the required-argument check below sees it filled.
                 let pname = &param_names[positional_idx];
                 let pname_sym = cached_params.positional_syms[positional_idx];
                 if pname != "_" && bindings.contains_key(&pname_sym) {
@@ -9819,8 +8459,6 @@ fn bind_call_arguments(
                 bindings.insert(pname_sym, val.clone());
                 positional_idx += 1;
             } else {
-                // The pre-existing `else if` guard dropped surplus positional arguments on the
-                // floor. Silently discarding an evaluated argument is the gunbc.design_argument::fail_closed absorbing arm.
                 return Err(InterpError::CallContractMismatch {
                     callee: fn_node.name.clone(),
                     detail: format!(
@@ -9837,7 +8475,6 @@ fn bind_call_arguments(
         let psym = cached_params.all_syms[i];
         if let Some(default_node) = default_node {
             if !bindings.contains_key(&psym) {
-                // Read where it was written, not where it is called from: `declaring_scope_env`.
                 let default_env = declaring_scope_env(ctx, fn_node, default_node, env);
                 let default_val = eval_expr(default_node, &default_env, ctx)?;
                 bindings.insert(psym, default_val);
@@ -9860,9 +8497,6 @@ fn bind_call_arguments(
         false
     };
 
-    // A parameter is REQUIRED when it is a value parameter with no default; both facts are the
-    // declaration's (FnParamFacts), so the per-call work is only whether the call supplied it.
-    // The two counts are read by the refusal's text alone, so they are counted only when it fires.
     for (i, required) in cached_params.required.iter().enumerate() {
         if *required && !param_supplied_at_call(i) {
             let required_count = cached_params.required.iter().filter(|r| **r).count();
@@ -9879,14 +8513,24 @@ fn bind_call_arguments(
         }
     }
 
+    for (index, name) in cached_params.all.iter().enumerate() {
+        let Some(type_node) = cached_params
+            .param_type_nodes
+            .get(index)
+            .and_then(|t| t.as_ref())
+        else {
+            continue;
+        };
+        let Some(Value::Map(ref carrier)) = formal_binding(&cached_params, &bindings, args, name)
+        else {
+            continue;
+        };
+        carrier.establish_from_declared_map_type(ctx, type_node, name)?;
+    }
+
     Ok((cached_params, bindings))
 }
 
-/// The value a call bound to one of the declaration's formals, read out of the bindings
-/// `bind_call_arguments` produced by the same label-tolerance rule that check uses: a formal
-/// supplied under an underscore-stripped label is found, and a formal the call never reached is
-/// `None` (its declared default is already in the bindings, so `None` means genuinely absent --
-/// which a consuming arm refuses rather than defaulting).
 fn formal_binding(
     facts: &FnParamFacts,
     bindings: &HashMap<Symbol, Value>,
@@ -9912,7 +8556,7 @@ fn call_function_inner(
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
 ) -> InterpResult<Value> {
-    if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args) {
+    if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args, env) {
         return result;
     }
     if let Some(result) = try_resolved_declaration_realization(ctx, fn_node, args, env) {
@@ -9935,7 +8579,6 @@ fn call_function_inner(
     record_call_env_depth(&call_env);
 
     demand_share_note_body_entry(ctx, fn_node);
-    // The fn body's final expression is a tail position (TAIL FRAME REUSE).
     let body_result = eval_tail_expr(body, &call_env, ctx);
     match body_result {
         Err(InterpError::EarlyReturn { value }) => Ok(value),
@@ -9943,25 +8586,6 @@ fn call_function_inner(
     }
 }
 
-/// Thread CPU time in nanoseconds — the fast-lane eval budget's metric. Advances only while
-/// THIS thread runs on a core, so it excludes blocking-I/O waits (a cold live-tree read) and
-/// scheduler time-slicing (many witnesses sharing cores under the adaptive governor) — the
-/// "assuming the infra isn't the problem" clause of the operator's eval-budget ruling: a
-/// non-terminating eval burns CPU and is caught; a bounded scan with infra-inflated WALL time
-/// is not misclassified. Unix reads `CLOCK_THREAD_CPUTIME_ID`; elsewhere (dev only — CI is
-/// linux) a process-monotonic wall clock. A clock error yields 0, so the deadline under-counts
-/// rather than fires spuriously (the witness still returns its real Pass/Fail; the budget is a
-/// performance guard, not a correctness gate).
-/// Maps the kernel's caller-agnostic budget result into the WITNESS lane's refusal vocabulary.
-///
-/// The kernel raises `EvaluationBudgetExceeded` for every caller (see that variant for why it
-/// must not raise a witness concept). The witness lane's diagnostics carry operator rulings its
-/// consumers depend on — the 5s fast-lane rule, and the "relocating the file does not discharge
-/// it" guidance that exists because a witness was once re-homed under `long/` to silence this
-/// error — so that text stays at the witness boundary, neither leaking into an HTTP response
-/// nor deleted.
-///
-/// Any non-budget error passes through untouched.
 pub fn map_budget_error_to_witness_refusal(err: InterpError) -> InterpError {
     match err {
         InterpError::EvaluationBudgetExceeded {
@@ -9983,9 +8607,6 @@ pub fn map_budget_error_to_witness_refusal(err: InterpError) -> InterpError {
     }
 }
 
-/// Which bound fired. Carried in the neutral result because CPU and wall are different
-/// quantities of the same occurrence and the remedies differ: a CPU crossing is a spin, a wall
-/// crossing with small CPU is a stall. Mirrors `std.evaluation_budget.EvaluationClock`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EvaluationClock {
     ThreadCpu,
@@ -9993,7 +8614,6 @@ pub enum EvaluationClock {
 }
 
 impl EvaluationClock {
-    /// Stable wire key. Must equal `std.evaluation_budget.evaluation_clock_key`.
     pub fn key(&self) -> &'static str {
         match self {
             EvaluationClock::ThreadCpu => "thread_cpu",
@@ -10002,8 +8622,6 @@ impl EvaluationClock {
     }
 }
 
-/// Restores the evaluation-budget state it displaced, on every exit path including unwind.
-/// See `InterpContext::enter_evaluation_budget` for why paired arm/clear calls are not enough.
 pub struct EvaluationBudgetScope<'a> {
     ctx: &'a InterpContext,
     prior_eval: Option<(u128, u64)>,
@@ -10022,52 +8640,23 @@ impl Drop for EvaluationBudgetScope<'_> {
 }
 
 thread_local! {
-    /// CPU SPENT FILLING SHARED MEMOIZED ARTIFACTS ON THIS THREAD. Lives here, not beside the
-    /// memos, because it has TWO readers with opposite lifetimes: the claim loop nets it at
-    /// completion, the evaluation deadline WHILE the claim runs. A counter with two homes is the
-    /// gunbc.design_argument::single_authority failure this work closes, so there is one cell and `cli_run` delegates to it.
     static SHARED_ARTIFACT_FILL_CPU_NANOS: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
 }
 
 thread_local! {
-    /// EVALUATOR STEPS TAKEN ON THIS THREAD — one per `eval_expr` entry, counted
-    /// UNCONDITIONALLY. This is a WORK measure, not a time measure: its value is a property of
-    /// the program and the arguments it was evaluated on, and it carries no term for clock
-    /// frequency, cache state, co-tenant pressure or scheduler preemption. That is the whole
-    /// point — `gunbc.rung_drop` `floor_cost_claim_qualification_unavailable` names "a deterministic work
-    /// measure such as evaluator steps" as one of the three arms of its restoration trigger,
-    /// and a measure that is only available under a profiling flag is not available in the
-    /// envelopes the row is about. So this counter is NOT gated on `eval_profile_enabled`: the
-    /// per-variant `EVAL_COUNTS` array beside it is a profiling instrument that pays two
-    /// `Instant::now()` calls per node, while this is a single wrapping increment.
-    ///
-    /// IT IS A COUNT AND NOT YET A VERDICT. Nothing compares it against a line, and this
-    /// declaration deliberately does not introduce one: there is no calibrated step ceiling in
-    /// the tree, and inventing one would be the "looks principled and is not" threshold the
-    /// same row already refuses on the calibration arm.
     static EVAL_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 
-    /// Evaluator steps taken inside STORED shared-artifact fills, netted by exactly the rule
-    /// `SHARED_ARTIFACT_FILL_CPU_NANOS` nets CPU by. Without this the measure would not be
-    /// envelope-invariant after all: a claim that happened to be the one to fill a shared memo
-    /// would count the fill's steps while every later claim reading the same artifact counted
-    /// none, so the value would be a function of EXECUTION ORDER — the same defect the
-    /// 2026-08-27 fill-attribution ruling closed on the CPU clock, at the same grain.
     static SHARED_ARTIFACT_FILL_EVAL_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// One evaluator step. Called from `eval_expr` and from nowhere else, so the count has one
-/// producer and its unit is stated by that single call site rather than by convention.
 fn record_eval_step() {
     EVAL_STEPS.with(|c| c.set(c.get().wrapping_add(1)));
 }
 
-/// The running evaluator-step total for this thread. Deltas across a claim, never the absolute.
 pub fn evaluator_steps() -> u64 {
     EVAL_STEPS.with(|c| c.get())
 }
 
-/// The running total of steps taken inside stored shared-artifact fills on this thread.
 pub fn shared_artifact_fill_eval_steps() -> u64 {
     SHARED_ARTIFACT_FILL_EVAL_STEPS.with(|c| c.get())
 }
@@ -10076,53 +8665,34 @@ fn record_shared_artifact_fill_eval_steps(steps: u64) {
     SHARED_ARTIFACT_FILL_EVAL_STEPS.with(|c| c.set(c.get().wrapping_add(steps)));
 }
 
-/// Accumulate CPU spent filling a shared memoized artifact. Called only from a memo MISS path.
 pub fn record_shared_artifact_fill_cpu_nanos(nanos: u128) {
     SHARED_ARTIFACT_FILL_CPU_NANOS.with(|c| c.set(c.get().saturating_add(nanos)));
 }
 
-/// The running fill total for this thread.
 pub fn shared_artifact_fill_cpu_nanos() -> u128 {
     SHARED_ARTIFACT_FILL_CPU_NANOS.with(|c| c.get())
 }
 
 thread_local! {
-    /// THE OUTER HARD CAP on the wall an in-flight admitted fill may be excused from a claim's
-    /// wall deadline, so a fill that advances forever still terminates. Zero (the default)
-    /// excuses nothing. The floor installs its preparation wall safety limit.
     static CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
-    /// THE WORK BOUND: wall is excused only in proportion to the evaluator steps the fill has
-    /// performed, at this declared ceiling of nanoseconds per step
-    /// (`v2.workflow.floor_pure_producer_share`
-    /// `floor_cross_claim_fill_wall_per_step_ceiling`). A fill that is blocked or descheduled
-    /// accrues wall without steps and is therefore not excused. Zero excuses nothing.
     static CROSS_CLAIM_FILL_NS_PER_STEP_CEILING: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
-    /// The declared cost floor (evaluator steps) below which a derived share's fill is not
-    /// retained. Zero (the default) retains every admitted fill.
     static CROSS_CLAIM_COST_FLOOR_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// The declared CPU floor (thread CPU nanoseconds): a fill at or above it is retained however
-    /// few evaluator steps it performed. Zero judges on steps alone.
     static CROSS_CLAIM_COST_FLOOR_CPU_NANOS: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
 }
 
-/// Install the in-flight fill excusal: the outer hard cap and the nanoseconds-per-step ceiling.
 pub fn install_cross_claim_in_flight_wall_bound(cap_ms: u64, ns_per_step_ceiling: u64) {
     CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.set(u128::from(cap_ms) * 1_000_000));
     CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.set(u128::from(ns_per_step_ceiling)));
 }
 
-/// Install the derived share's cost floor (see `CROSS_CLAIM_COST_FLOOR_STEPS`).
 pub fn install_cross_claim_cost_floor_steps(steps: u64) {
     CROSS_CLAIM_COST_FLOOR_STEPS.with(|c| c.set(steps));
 }
 
-/// Install the CPU arm of the cost floor, in milliseconds (see `CROSS_CLAIM_COST_FLOOR_CPU_NANOS`).
 pub fn install_cross_claim_cost_floor_cpu_ms(cpu_ms: u64) {
     CROSS_CLAIM_COST_FLOOR_CPU_NANOS.with(|c| c.set(u128::from(cpu_ms) * 1_000_000));
 }
 
-/// The outermost in-flight admitted fill, as (producer, its own steps so far, its own wall so
-/// far), each less the stored children already netted when they completed.
 fn in_flight_cross_claim_fill_progress() -> Option<(String, u64, u128)> {
     CROSS_CLAIM_FILL_FRAMES.with(|frames| {
         frames.borrow().first().map(|outermost| {
@@ -10141,11 +8711,6 @@ fn in_flight_cross_claim_fill_progress() -> Option<(String, u64, u128)> {
     })
 }
 
-/// Wall the outermost in-flight admitted fill is EXCUSED from a claim's wall deadline: its own
-/// wall so far, bounded by its own WORK (steps so far times the declared ceiling) and by the
-/// outer hard cap. This is the wall-clock sibling of `in_flight_cross_claim_fill`: a claim that
-/// first-touches a fill is not charged the fill's wall while the fill is doing work, and is
-/// charged all of it the moment the fill stops advancing.
 fn in_flight_cross_claim_fill_wall_nanos() -> u128 {
     let cap = CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.get());
     let ceiling = CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.get());
@@ -10170,25 +8735,6 @@ fn in_flight_cross_claim_fill(raw_cpu_nanos: u128) -> Option<(String, u128)> {
     })
 }
 
-/// THE CLOCK EVERY CPU BUDGET IS MEASURED ON: thread CPU, less what this thread spent filling
-/// shared artifacts that every later claim naming the same source reads free.
-///
-/// WHY A CLOCK RATHER THAN A BASELINE THREADED THROUGH EACH DEADLINE: arming and polling
-/// instants both read this function, so fill accrued between them cancels in the subtraction
-/// every site already does — no second baseline, and no site can forget to net.
-///
-/// MONOTONE, as a deadline requires: fill is measured on this same thread clock inside the miss
-/// path, so thread CPU rises at least as much as fill over any interval. The saturating
-/// subtraction covers only sampling skew between the two reads.
-///
-/// THE WALL DEADLINE NETS THE SAME FILL, BY ITS OWN BASELINE RATHER THAN THIS CLOCK.
-/// `arm_wall_deadline` captures `shared_artifact_fill_wall_nanos()` at arm time and
-/// `wall_deadline_marginal_nanos` subtracts the fill accrued since, so both enforced figures
-/// exclude the fill and neither is a function of which claim happened to pay it. Until
-/// gunbc#10748 the wall half was armed on a raw `Instant`, and this comment said so beside a
-/// receipt for why that residue was unexercised; the residue was exercised, repaired, and the
-/// sentence stayed. It is replaced rather than annotated because a reader diagnosing a wall
-/// refusal needs the mechanism that runs, not the one that used to.
 pub fn budgeted_cpu_nanos() -> u128 {
     thread_cpu_nanos().saturating_sub(shared_artifact_fill_cpu_nanos())
 }
@@ -10197,26 +8743,10 @@ pub fn budgeted_cpu_nanos() -> u128 {
 mod budgeted_cpu_clock_tests {
     use super::*;
 
-    /// THE DISCRIMINATING RED FOR THE DEADLINE HALF OF THE FILL-ATTRIBUTION RULING. A claim
-    /// paying a shared fill must not have it counted against its own CPU deadline — every later
-    /// claim naming the same source reads the artifact free, so charging it makes an interrupt a
-    /// function of discovery order, not the row.
-    ///
-    /// ASSERTED AS A DECREASE, NOT A RATIO AGAINST MEASURED WORK. An earlier version burned CPU
-    /// in a spin loop, called the measured cost a fill, and compared the clock's advance against
-    /// `burned / 2`; on the remote runner `burned` was ZERO (thread CPU did not advance across the
-    /// loop), making the assertion unsatisfiable for an unsigned quantity — it measured clock
-    /// granularity, not netting. Recording a KNOWN fill makes the fill an input, not an
-    /// observation.
     #[test]
     fn a_recorded_fill_moves_the_budget_clock_backwards_relative_to_raw_cpu() {
         const FILL_NANOS: u128 = 1_000_000;
 
-        // SPEND MORE CPU THAN THE FILL BEFORE RECORDING IT: a fill exceeding the thread's own
-        // CPU is unreachable in production (fill is measured FROM CPU spent inside the miss
-        // path, so the raw clock bounds it). An earlier version recorded 1ms of fill on a fresh
-        // thread that had not spent 1ms, saturated the clock to zero, and failed on an input the
-        // system cannot produce — a defect in the test's premise, not the netting.
         let mut spin = 0u64;
         let mut rounds = 0u32;
         while thread_cpu_nanos() < FILL_NANOS * 4 && rounds < 100_000 {
@@ -10237,20 +8767,12 @@ mod budgeted_cpu_clock_tests {
         record_shared_artifact_fill_cpu_nanos(FILL_NANOS);
         let budgeted_after = budgeted_cpu_nanos();
 
-        // THE DISCRIMINATING ASSERTION. Raw CPU only ever rises, so a budget clock that moved
-        // BACKWARDS across a recorded fill can only have subtracted it. Without the netting the
-        // two clocks move together and this fails.
         assert!(
             budgeted_after < budgeted_before,
             "recording a {FILL_NANOS}ns fill must move the budget clock backwards: \
              {budgeted_before} -> {budgeted_after}"
         );
 
-        // AND THE EXACT RELATION, BRACKETED RATHER THAN DIFFERENCED. `budget_drop + raw_advance
-        // == FILL` (an earlier version) is false: the two deltas span different overlapping
-        // intervals, so their CPU does not cancel. Bracketing needs no tolerance or clock-speed
-        // assumption — `budgeted + fill` IS a raw CPU reading, so it falls between two raw reads
-        // taken either side.
         let lo = thread_cpu_nanos();
         let budgeted = budgeted_cpu_nanos();
         let hi = thread_cpu_nanos();
@@ -10261,13 +8783,6 @@ mod budgeted_cpu_clock_tests {
         );
     }
 
-    /// THE CONTROL THAT KEEPS THE ONE ABOVE HONEST: a frozen clock would satisfy "fills do not
-    /// advance it" and disarm every deadline, so ordinary CPU (no fill recorded) must still
-    /// move it.
-    ///
-    /// The loop runs until the RAW clock advances, not for a fixed count — a fixed count made
-    /// the previous version depend on runner clock granularity. The cap makes a never-advancing
-    /// clock a loud failure, not a hang.
     #[test]
     fn ordinary_work_still_advances_the_budget_clock() {
         let raw_start = thread_cpu_nanos();
@@ -10294,9 +8809,6 @@ mod budgeted_cpu_clock_tests {
         );
     }
 
-    /// The clock a deadline is armed on must never run backwards, or an armed deadline could
-    /// stop being reachable. Fill is measured on the same thread clock inside the miss path, so
-    /// the difference is monotone; this pins the saturating floor that covers sampling skew.
     #[test]
     fn the_budget_clock_never_runs_backwards_even_if_fill_overshoots() {
         let before = budgeted_cpu_nanos();
@@ -10306,10 +8818,6 @@ mod budgeted_cpu_clock_tests {
     }
 }
 
-/// The one read of the calling thread's CPU clock (extdeps.posix.clock_gettime
-/// ClockThreadCputimeId), FALLIBLE: POSIX makes the clock an option, so its absence is an error
-/// the caller must decide about, never a number. `thread_cpu_nanos` below is the budget clock's
-/// lenient view of this read; `observed_thread_cpu_nanos` refuses on the error arm.
 pub fn thread_cpu_nanos_checked() -> std::io::Result<u128> {
     #[cfg(unix)]
     {
@@ -10317,7 +8825,6 @@ pub fn thread_cpu_nanos_checked() -> std::io::Result<u128> {
             tv_sec: 0,
             tv_nsec: 0,
         };
-        // SAFETY: `ts` is a valid, owned timespec written once by clock_gettime.
         let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
         if rc == 0 {
             return Ok((ts.tv_sec as u128) * 1_000_000_000 + (ts.tv_nsec as u128));
@@ -10336,8 +8843,6 @@ pub fn thread_cpu_nanos_checked() -> std::io::Result<u128> {
 pub fn thread_cpu_nanos() -> u128 {
     #[cfg(unix)]
     {
-        // CLOCK_THREAD_CPUTIME_ID is supported on linux/macos; the error arm (unreachable
-        // there) falls through to 0 for the budget clock.
         thread_cpu_nanos_checked().unwrap_or(0)
     }
     #[cfg(not(unix))]
@@ -10352,23 +8857,9 @@ pub fn thread_cpu_nanos() -> u128 {
 }
 
 fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
-    // THE DETERMINISTIC WORK MEASURE, counted before anything below can return early: a step is
-    // an ENTRY to this function, so the count is the same whether the budget poll fires, whether
-    // a clock is armed at all, and whether profiling is on.
     record_eval_step();
-    // TAIL FRAME REUSE: consume the position arm for THIS node; the dispatch below (notably
-    // `eval_call_unshared` and `apply_closure`) reads the consumed value from CALL_TAIL_HERE.
-    // Any nested evaluation that is not an admitted tail position therefore sees the flag false.
     let tail_here = TAIL_ARMED.with(|a| a.replace(false));
     CALL_TAIL_HERE.with(|c| c.set(tail_here));
-    // The stride poll runs when EITHER clock is armed. Gating on the CPU deadline alone was a
-    // real defect, found by executing a wall-only serve process: with no CPU limit the poll was
-    // unreachable, so a wall-only caller — the configuration that bounds a low-CPU stall — had
-    // no in-eval crossing point.
-    //
-    // Neither clock contains an evaluation blocked inside one native primitive: it never returns
-    // to `eval_expr`, so nothing is polled. That residue is why worker isolation, not a budget,
-    // bounds the listener unconditionally.
     let cpu_armed = ctx.eval_deadline.get();
     let wall_armed = ctx.witness_wall_deadline.get().is_some();
     if cpu_armed.is_some() || wall_armed {
@@ -10439,14 +8930,6 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
     match (*node.expr_data).clone() {
         ExprData::ExprLiteral { value } => eval_literal(&value, ctx),
 
-        // An elaborated literal (std.literal_elaboration) carries its image under the declared
-        // homomorphism as its one child. A Peano unfolding's destination is STRUCTURAL on every
-        // route -- a carrier that realizes as the kernel integer has a KernelGrounding row instead
-        // and never reaches this arm, because v1.compiler.infer ground_kernel_views folds it to a
-        // plain literal -- so its value here is the constructor image, the same tree emission
-        // renders. The other two unfoldings keep the kernel value: this interpreter realizes
-        // v2.std.logic Bool as bool and text as the host string, so their image under that
-        // grounding IS the literal.
         ExprData::ExprElaboratedLiteral { value, elaboration } => {
             match (
                 &*elaboration.homomorphism.producer,
@@ -10462,35 +8945,12 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
 
         ExprData::ExprVar { binding_kind } => eval_var(node, binding_kind.as_deref(), env, ctx),
 
-        // WHICH OPERANDS ARE EVALUATED IS READ FROM THE DECLARED ROW, NOT DECIDED HERE.
-        //
-        // This arm used to evaluate BOTH operands through `?` and then dispatch, which made the
-        // interpreter strict for every operator while the Rust emitter rendered `&&`, `||` and
-        // `??` as host forms that demand the right operand only conditionally. One accepted
-        // program, two behaviours: `false && Filesystem.Write(..)` wrote the file under this arm
-        // and not under the emitted one, and `n != 0 && (100 / n) > 1` at n = 0 refused here and
-        // returned false there. The class is gunbc.recurring_failure_mode
-        // realization_arms_diverge_on_whether_the_program_refuses, whose next-rung trigger named
-        // the capability this now consumes: std.operator_realization operand_demand, one row that
-        // THIS ARM AND THE RUST EMITTER read -- those two, and not every realization of BinOp. The
-        // Rust emitter derives its rendering from the same fold (v1.compiler.emit_rust
-        // emit_rust_demanded_host_bin_op), so neither of those two arms carries an evaluation-order
-        // decision of its own. The Go, Python and dag emission paths still reach BinOp through
-        // v1.compiler.emit emit_default_bin_op, which consults no demand row; that gap and its
-        // trigger are recorded on the failure-mode row rather than implied away here.
-        //
-        // The row is derived from std.logic, not invented: classical_and is
-        // `match a { False => False  True => b }`, so the right operand is demanded only under one
-        // left value, and the interpreter was the arm disagreeing with the corpus's own logic
-        // authority.
         ExprData::ExprBinOp { op, .. } => {
             let left = eval_expr(&binop_left(node.clone()), env, ctx)?;
             match &*crate::std_operator_realization::operand_demand(op.clone()) {
                 crate::std_operator_realization::OperandDemand::DemandsRightOnlyWhenLeftIs {
                     deciding,
                 } if left.is_truthy() != *deciding => {
-                    // `a && b` with a false, or `a || b` with a true: the result IS the left
-                    // value's truth and the right operand is never asked for.
                     Ok(Value::Bool(left.is_truthy()))
                 }
                 crate::std_operator_realization::OperandDemand::DemandsRightOnlyWhenLeftIsAbsent => {
@@ -10499,10 +8959,6 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
                         None => eval_expr(&binop_right(node.clone()), env, ctx),
                     }
                 }
-                // A derived-equality `Eq`/`Ne` no longer reaches here as a binop: the checker
-                // redirects it to an ordinary positional call to `equality_derived_<T>`
-                // (`SourceDeclarationCall` in `call_semantics`), which `eval_call` runs via the
-                // qualified recorded target. Every node left here is an ordinary operator.
                 _ => {
                     let right = eval_expr(&binop_right(node.clone()), env, ctx)?;
                     eval_binop(&op, left, right, ctx)
@@ -10565,9 +9021,6 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
         }
 
         ExprData::ExprError { message, .. } => Err(InterpError::TypeError {
-            // Located: an inference-side error node reaching evaluation is a
-            // fail-open seam (typed error without a blocking diagnostic); the
-            // span is the only thread back to the source.
             msg: format!(
                 "{message} at {}:{}-{}",
                 node.span.file, node.span.start, node.span.end
@@ -10575,10 +9028,6 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
         }),
 
         ExprData::NoExprData => {
-            // A List/Set type node (make_container_type) is NoExprData. Evaluating it as
-            // [] was a fabricated default (review 77868, gunbc.design_argument::fail_closed, gunbc.design_argument::earliest_unjustified_boundary). Empty list
-            // values keep ExprListLit and evaluate in that arm. A type used as a value
-            // refuses.
             let ty = match node.inferred.as_deref() {
                 Some(InferredNode::Resolved { node: t, .. }) => t.clone(),
                 _ => node.clone(),
@@ -10595,8 +9044,6 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
     }
 }
 
-// `none` and `null` lower to one LitNull (extdeps.languages.dag syntax table); the value it
-// denotes is the optional's Absent, built by the one constructor, not a host Null.
 fn eval_literal(lit: &LiteralValue, ctx: &InterpContext) -> InterpResult<Value> {
     match lit {
         LiteralValue::LitBool { value } => Ok(Value::Bool(*value)),
@@ -10619,8 +9066,6 @@ fn eval_var(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    // Resolve and intern this ExprVar's name once, then reuse the Symbol on every eval
-    // (skips the per-eval source-span slice in expr_var_name_at and the ctx.sym re-intern).
     let sym = {
         let key = Rc::as_ptr(node) as usize;
         let existing = ctx.var_sym_cache.borrow().get(&key).copied();
@@ -10646,18 +9091,12 @@ fn eval_var(
             NativeVariantReading::HostBool(b) => return Ok(Value::Bool(b)),
             NativeVariantReading::Structural => {}
             NativeVariantReading::Refused(detail) => {
-                // A value construction refuses only for an arm a native row could have claimed;
-                // an unrecovered owner whose arm no row mentions is structural, as in emission.
                 if crate::v1_compiler_coercion::rust_variant_arm_is_bound_somewhere(arm.to_string())
                 {
                     return Err(InterpError::VariantRealizationRefused { detail });
                 }
             }
         }
-        // Bounded residual: Nat's intentional native representation is still selected by the
-        // arm lexeme because the seed binding carrier lacks exact owner declaration identity.
-        // The executable shorthand test and GuaranteeStall keep that silent-wrongness path
-        // visible until NS-0B can select the representation from typed identity instead.
         if ctx.sym_eq(sym, "Zero") {
             return Ok(Value::Int(0));
         }
@@ -10669,11 +9108,6 @@ fn eval_var(
         });
     }
 
-    // The untyped `none` shorthand denotes the optional's Absent, built by the one constructor
-    // (`optional_absent`), not a host Null second representation. A resolved coproduct arm named
-    // `None` was handled above and retains its declaration identity (`parent_enum`, terminal
-    // arm), so `Diagnostics.None`, an imported `None`, and a re-export construct the same value
-    // while an unrelated coproduct's `None` remains distinct.
     if ctx.sym_eq(sym, "none") || ctx.sym_eq(sym, "None") {
         return Ok(optional_absent(ctx));
     }
@@ -10682,16 +9116,8 @@ fn eval_var(
         return Ok(val.clone());
     }
 
-    // Slow path (not a bound variable). WHAT THIS NAME DENOTES IS ONE FACT, READ FROM ONE
-    // LOOKUP: the file-aware resolver picks the node, and the node's own shape gives its kind
-    // (`item_kind`, the same function that computed the registry's `ItemInfo.kind`). The kind used
-    // to come from `item_registry`, a bare-name projection that collapses homonyms last-write-wins
-    // in hash-seed order, so a `data` reference could be classified by a same-spelled `fn` in
-    // another module and evaluate as `Value::Fn` on some runs and not others.
     let name = ctx.resolve(sym);
     let value_reference = ctx.lookup_fn_from(&name, node.span.file.as_str());
-    // Counted, not changed: the two rungs below the record still answer a value reference. See
-    // `census_value_reference` for what the ledger says about them and why `same=` is `n/a` there.
     #[cfg(any(test, feature = "interp_test_witness"))]
     let value_reference = {
         census_value_reference(ctx, node, &name, value_reference);
@@ -10731,9 +9157,6 @@ fn eval_var(
         }
     }
 
-    // Qualified module.member value projection: the flat item_registry is keyed by
-    // bare name, so dotted references resolve through the qualified fn_nodes keys
-    // and classify by the node itself (mirrors the service-item note above).
     if name.contains('.') {
         if let Some(fn_node) = ctx.lookup_fn(&name) {
             match item_kind(fn_node.clone()) {
@@ -10763,9 +9186,6 @@ fn eval_var(
                 _ => {}
             }
         }
-        // Qualified unit-variant value (module.Variant): the compile-side projection
-        // resolved the owning coproduct into this node's inferred — reuse that binding
-        // rather than re-looking the name up (single authority; fail-closed otherwise).
         if let Some(inf) = node.inferred.as_deref() {
             if let crate::v1_std_core::InferredNode::Resolved { node: ty, .. } = inf {
                 if ty.connective == crate::v1_std_core::Connective::Disj {
@@ -10811,9 +9231,6 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
         };
         match (&left, &right) {
             (l, Value::Str(s)) => {
-                // String grounding: a string-like left operand concatenated with
-                // a native String realizes as a native `Value::Str`, never a
-                // mixed `[codepoint.., Str]` list (model↔realization).
                 if let Some(ls) = free_monoid_to_string(l) {
                     return Ok(str_value(format!("{}{}", ls, s)));
                 }
@@ -10841,8 +9258,6 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
                 }
             }
             _ => {
-                // A persistent RRB append, never an element copy: a `Value::List` operand is
-                // shared as-is and only a free-monoid chain is materialized (and charged).
                 if let (Some((a_items, a_copied)), Some((b_items, b_copied))) =
                     (value_to_list_carrier(&left), value_to_list_carrier(&right))
                 {
@@ -11181,17 +9596,6 @@ fn eval_unaryop(op: &UnaryOpKind, val: Value) -> InterpResult<Value> {
 
 #[cfg(test)]
 mod argv_representation_ambiguity_tests {
-    //! THE RED FOR THE ARGV AMBIGUITY REFUSAL.
-    //!
-    //! A unit-level construction, not an executed process, by necessity: in hermetic mode
-    //! `eval_mock_response` replays an operation's RESULT off its declaration and never touches
-    //! argv, so NO argv is constructed in the mode CI runs; a witness waiting for one would
-    //! assert nothing.
-    //!
-    //! What discriminates: both cases carry the SAME two strings and declared meaning; only the
-    //! runtime representation differs. The native list expands to two argv words; the
-    //! monoid-encoded form used to collapse to the single word "mainHEAD" and now refuses. Delete
-    //! the refusal and `monoid_encoded_string_sequence_refuses` fails with one argv word.
     use crate::v1_rt::RcStr;
     use std::rc::Rc;
 
@@ -11214,7 +9618,6 @@ mod argv_representation_ambiguity_tests {
         InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
     }
 
-    /// `Cons { head, tail }` over `Empty` — the representation a fold produces.
     fn monoid_of(ctx: &InterpContext, items: &[&str]) -> Value {
         let mut cur = Value::Variant {
             type_name: ctx.sym("FreeMonoid"),
@@ -11264,8 +9667,6 @@ mod argv_representation_ambiguity_tests {
                         "the refusal must name the ambiguity, got: {msg}"
                     );
                 }
-                // The pre-refusal behaviour: one concatenated word. Named explicitly so the
-                // regression is legible rather than appearing as a bare count mismatch.
                 Ok(()) => panic!(
                     "expected a refusal; the ambiguity was resolved silently into argv {argv:?} \
                      (pre-fix this was the single word \"mainHEAD\")"
@@ -11279,9 +9680,6 @@ mod argv_representation_ambiguity_tests {
     fn codepoint_monoid_still_decodes_to_one_word() {
         let ctx = fresh_ctx();
         with_active_ctx(&ctx, || {
-            // An Int-element monoid is a code-point sequence: unambiguous under one reading only,
-            // so it must keep decoding. This is the control that keeps the refusal from widening
-            // into every modeled string.
             let mut cur = Value::Variant {
                 type_name: ctx.sym("FreeMonoid"),
                 variant_name: ctx.sym("Empty"),
@@ -11311,8 +9709,6 @@ mod eval_int_binop_overflow_tests {
 
     #[test]
     fn mul_overflow_refuses_instead_of_wrapping() {
-        // i64::MAX is ~9.2e18; 4_000_000_000 * 4_000_000_000 = 1.6e19 does not fit and
-        // must not silently wrap to a negative value (the fabrication this guards against).
         match eval_int_binop(&BinOp::Mul, 4_000_000_000, 4_000_000_000) {
             Err(InterpError::IntegerOverflow { op: "*", lhs, rhs }) => {
                 assert_eq!((lhs, rhs), (4_000_000_000, 4_000_000_000));
@@ -11344,7 +9740,6 @@ mod eval_int_binop_overflow_tests {
 
     #[test]
     fn div_min_by_negative_one_refuses_instead_of_overflowing() {
-        // i64::MIN / -1 is not representable as i64 and must not panic or wrap.
         match eval_int_binop(&BinOp::Div, i64::MIN, -1) {
             Err(InterpError::IntegerOverflow { op: "/", .. }) => {}
             other => panic!("expected IntegerOverflow, got {other:?}"),
@@ -11371,7 +9766,6 @@ mod eval_unaryop_overflow_tests {
 
     #[test]
     fn neg_of_i64_min_refuses_instead_of_wrapping() {
-        // -i64::MIN is not representable as i64 (wraps to i64::MIN in release).
         match eval_unaryop(&UnaryOpKind::Neg, Value::Int(i64::MIN)) {
             Err(InterpError::IntegerOverflow { op: "-", rhs, .. }) => {
                 assert_eq!(rhs, i64::MIN);
@@ -11426,9 +9820,6 @@ fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                 last_val = val;
             }
             _ => {
-                // The block's value is its final statement's value, so that statement -- and
-                // only it -- is a tail position. A trailing `let` keeps today's semantics (its
-                // value is not admitted here; the emitter's walk admits no more either).
                 last_val = if stmt_index + 1 == stmt_count {
                     eval_tail_expr(stmt, &current_env, ctx)?
                 } else {
@@ -11441,20 +9832,9 @@ fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     Ok(last_val)
 }
 
-/// WHAT A MATCH NODE FIXES ABOUT ITS ARMS, DERIVED ONCE PER NODE.
-///
-/// Which arm, if any, is the unguarded `Absent` arm and which arms therefore see an optional
-/// scrutinee's PRESENT value is the checker's decision (`v1.compiler.infer`
-/// `match_unguarded_absent_arm_index`, `optional_match_arm_sees_present_value`) over the scrutinee's
-/// inferred type and the arms' patterns -- every input is the match node's own, so the answer is too.
-/// It was re-derived on every evaluation, cloning each arm's pattern and the scrutinee's resolved
-/// type to do so: measured on the restricted compile route's tree decode, ~5 us of each ~16 us
-/// interpreted match. The same two checker functions answer, once.
 struct MatchArmFacts {
     arms: Rc<im::Vector<Rc<Node>>>,
     patterns: Vec<Rc<MatchPattern>>,
-    /// Whether the scrutinee carries an inferred type at all; an untyped scrutinee cannot be asked
-    /// the checker's predicate, so no arm of it sees a present value.
     typed: bool,
     sees_present_value: Vec<bool>,
 }
@@ -11505,16 +9885,6 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     let scrutinee_val = eval_expr(&scrutinee, env, ctx)?;
     let facts = match_arm_facts(ctx, node);
     let arms = &facts.arms;
-    // WHICH arms of a match over an optional see the PRESENT value is one checker decision,
-    // `v1.compiler.infer` `optional_match_arm_sees_present_value` (a bare binding after an
-    // unguarded Absent arm; a non-null literal arm), and every Rust match rendering reads the same
-    // predicate. The interpreter reads it too and decides nothing of its own. What is interpreter
-    // specific is only HOW the payload is reached: an optional's value has ONE runtime
-    // representation, the `Optional` variant, and `optional_present_payload` peels it.
-    // An untyped scrutinee cannot be asked the predicate. That is harmless while its value is a
-    // bare value (every arm then sees the same value either way) and a silent wrong answer when it
-    // is an `Optional.Present` variant (the literal arm would miss, the binding would hold the
-    // variant), so that one case refuses, located, rather than falling back (gunbc.design_argument::fail_closed).
     if !facts.typed && is_optional_variant(&scrutinee_val, ctx) {
         return Err(InterpError::TypeError {
             msg: format!(
@@ -11523,20 +9893,8 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
             ),
         });
     }
-    // A host integer has no constructors here. A carrier realized as the kernel integer
-    // (std.literal_elaboration KernelGrounding) has every constructor pattern folded to integer
-    // form by v1.compiler.infer ground_kernel_views before this tree is evaluated, so a
-    // constructor arm over an integer subject means that fold did not run on it. No arm could
-    // match and a later wildcard would take the value silently, so this refuses, located.
     if let Value::Int(_) = &scrutinee_val {
         if let Some(name) = facts.patterns.iter().find_map(|pattern| match &**pattern {
-            // The optional and witness carriers ARE matched against a raw integer payload
-            // (their value-or-Null representation), so their constructors are not this case.
-            // The exemption is keyed on the pattern's PARENT carrier, the same key match_pattern's
-            // raw-unwrap arms use to accept such a payload, so it admits exactly the patterns those
-            // arms answer; a user coproduct with a variant spelled Some or Holds still refuses
-            // (review 73985). A DeclarationRef on the pattern is the next rung; see the seed-growth
-            // row gunbc.kernel_grounding_interpreter_seed_growth.
             MatchPattern::VariantPattern {
                 name, parent_enum, ..
             } if !kernel_raw_payload_constructor(name, parent_enum.as_ref()) => {
@@ -11569,8 +9927,6 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
         }
         if let Some(bindings) = matched {
             let arm_env = Env::extend(env, bindings);
-            // A guard is part of the arm's admission, evaluated in the arm's bindings: a false
-            // guard falls through to the next arm, exactly as the emitted `pat if guard =>` does.
             if let Some(guard) = arm_guard(arm.clone()) {
                 match eval_expr(&guard, &arm_env, ctx)? {
                     Value::Bool(true) => {}
@@ -11592,9 +9948,6 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     })
 }
 
-/// `left ?? right`: the present payload of an `Optional` left, `None` (take the right operand) when
-/// it is `Absent`. One rule for the lazy arm and `eval_binop`; a left that is not an `Optional`
-/// refuses rather than passing through.
 fn coalesce_present(left: &Value, ctx: &InterpContext) -> InterpResult<Option<Value>> {
     optional_present_payload(left, ctx)
 }
@@ -11603,10 +9956,6 @@ fn is_optional_variant(value: &Value, ctx: &InterpContext) -> bool {
     matches!(value, Value::Variant { type_name, .. } if *type_name == ctx.sym("Optional"))
 }
 
-/// The present payload of an optional value, `None` when it is `Optional.Absent`. A value that is
-/// not an `Optional` variant (host null or a bare element) refuses: there is one representation.
-/// An `Optional.Present` without its `value` field is malformed and refuses rather than reading
-/// as absent.
 fn optional_present_payload(value: &Value, ctx: &InterpContext) -> InterpResult<Option<Value>> {
     match value {
         Value::Variant {
@@ -11669,48 +10018,10 @@ fn native_map_absent_diagnostic_value(ctx: &InterpContext) -> Value {
     }
 }
 
-// HAND-RUST GATE explicit deferral (review 46616): bounded growth in the seed interpreter, not
-// a new Rust authority. The evaluation-boundary POLICY is modeled — `v2.std.witness_evaluation`
-// owns `WitnessEvaluation`/`WitnessEvaluationFrame`, `extdeps.transports.rest`
-// `rest_exchange_resolution` owns lookup, equality and handler selection; here lives only the
-// dynamic-extent realization of pushing/popping a frame, which no modeled construct can express
-// while the seed is the evaluator.
-//
-// Lane: ROADMAP `v1-materialization-kernel` (rn_53JPH6BB7G588K7DMZNWM0E3AS,
-// witness-realization-plan (plan doc deleted 2026-08-28)) — the lane
-// `extdeps.realization.emit_on_demand_host` the `emit_on_demand_host_seed_deferral_note` annotation defers
-// to; counted against `v1-honest-frontier`, terminating at `v1-interpreter-quarantine` →
-// `v1-interpreter-delete`.
-//
-// Deletion condition, checkable by execution: witnesses emit to native code and the emitted
-// runtime realizes the evaluation frame; then this stack, its `WITNESS_EVALUATION_MODULE`
-// dispatch, and `witness_evaluation_diagnostic_value` delete together while
-// `rest_replay_binding_does_not_escape_its_frame` stays green without them — that witness is
-// the regression control for the deletion as well as the frame, failing if a binding survives
-// its frame under either realization.
-//
-// Citation note: the two sibling deferrals here and in the `emit_on_demand_host_seed_deferral_note` annotation
-// name a `dag/gunbc/v1/v1_deletion_plan.dag ^witness_realization_kernel` deletion row that no
-// longer exists — its brick ledger was retired 2026-07-28 by that file's the `v1_exit_model_doc` annotation,
-// which moved per-node acceptance onto roadmap tickets. This deferral names the live roadmap
-// node instead; repointing the two stale siblings is left to their owning lane.
 thread_local! {
-    /// Dynamically scoped witness frames; the .dag carrier owns their contents, this stack is
-    /// only the v1 seed realization of the boundary. Pushed immediately before the subject
-    /// closure, removed by `WitnessFramePop`'s Drop on every exit path — returned, refused, or
-    /// unwound — so replay bindings cannot become ambient.
     static WITNESS_EVALUATION_FRAMES: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Pops the frame its constructor's caller pushed, on EVERY exit path including unwind. The
-/// pop used to be a statement after `apply_closure`, holding only because no path between
-/// returned early — a property of the current body, not the code, so the "removed on both
-/// returned/refused paths" comment was a promise the shape did not keep (review 46767).
-///
-/// Closed by construction because a leaked frame is not merely a stale binding:
-/// `dispatch_service` consults `current_witness_evaluation_frame()` to decide whether a
-/// hermetic op routes to the real dispatcher, so an escaped frame would silently route
-/// *subsequent* ops out of the mock layer. Drop makes the escape unwritable (gunbc.design_argument::fail_closed).
 struct WitnessFramePop;
 
 impl Drop for WitnessFramePop {
@@ -11769,35 +10080,13 @@ fn current_witness_evaluation_frame() -> Option<Value> {
     WITNESS_EVALUATION_FRAMES.with(|frames| frames.borrow().last().cloned())
 }
 
-// HAND-RUST GATE, seed-retained, admitted by `gunbc.modeled_operation_realization_seed_growth`
-// `modeled_operation_realization_seed_growth_justification` (gunbc#12486, #12423 decision
-// 5858742863). This is the seed realization of a .dag contract: selection
-// (`operation_handler_selection`), duplicate admission, the virtual clock and every scenario
-// transition are .dag; this code keeps a state value, a clock value and the dispatch log, and
-// dispatches. Lane: ROADMAP `v1-materialization-kernel` (rn_53JPH6BB7G588K7DMZNWM0E3AS), with the
-// witness-frame stack above. Deletion condition, checkable by execution: the emitted runtime realizes
-// the evaluation frame and its modeled realization, and `test.claim.operation_realization_witness`
-// stays green without this code.
-/// The dynamic-extent state of one witness frame's modeled operation realization. The model is
-/// `.dag` (`v2.std.operation_realization`): this slot only holds its current state, the virtual
-/// clock and the dispatch log the dispatcher writes. It is pushed and popped with its frame, so a
-/// nested frame has its own slot and an outer slot is untouched by an inner scenario.
 struct ModeledRealizationSlot {
     envelope: Value,
     realization: Value,
-    /// The realization's bindings by operation identity (`operation_realization_index`), built
-    /// once at admission so no dispatch rescans the binding list.
     index: Value,
-    /// Handler selections already decided in this frame, keyed by the COMPLETE input of
-    /// `operation_handler_selection` that varies: the operation's declaring file, service,
-    /// operation and whether it is readonly. The envelope, the realization and its index are fixed
-    /// for the frame's extent and the selection reads nothing else of the invocation, so a hit is
-    /// the same fact recomputed, never a different one.
     selections: HashMap<String, Value>,
     identity: String,
     state: Value,
-    /// The virtual clock, an opaque `std.measure` `Second`: the dispatcher never reads its
-    /// representation, it only passes it to `virtual_clock_after`.
     now: Value,
     route: Vec<Value>,
     interrupted: Option<Value>,
@@ -11806,7 +10095,6 @@ struct ModeledRealizationSlot {
 thread_local! {
     static MODELED_REALIZATION_SLOTS: RefCell<Vec<Option<ModeledRealizationSlot>>> =
         const { RefCell::new(Vec::new()) };
-    /// Nonzero while a modeled handler or advance function is being applied.
     static MODELED_HANDLER_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
@@ -11835,10 +10123,6 @@ fn apply_modeled_handler(
     apply_closure(closure, args, env, ctx)
 }
 
-/// The declarations the witness frame realization calls from host code, each by its full path. The
-/// set is declared once in .dag, as `v2.std.witness_evaluation witness_frame_host_reads`; the
-/// compiler's `runtime_key_readers` seeds that row into every demanded run that loads the frame
-/// module, and `witness_frame_host_reads_match_the_declared_row` holds this list to the row.
 pub(crate) mod witness_frame_host_read {
     pub(crate) const MODELED_REALIZATION_ADMITTED_IN: &str =
         "v2.std.operation_realization.modeled_realization_admitted_in";
@@ -11918,20 +10202,11 @@ fn variant_value(
     }
 }
 
-/// Admits a frame's realization before its subject runs. Refuses outside Hermetic execution (the
-/// realization is the DRY arm; a Wet or Record run -- including any physical qualification -- can
-/// never be answered by a model), a realization binding one identity twice, and a binding whose
-/// identity resolves to no declared operation.
 fn admit_modeled_realization(
     frame: &Value,
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Option<ModeledRealizationSlot>> {
-    // FRAME COMPOSITION: while a modeled realization is active, NO further witness frame may open
-    // inside it -- not one without a realization, not one with another realization, not one with
-    // the same. Any nested frame would sit above the active slot and could only weaken it (a
-    // realization-less frame would let the dispatcher fall through to ordinary dispatch while the
-    // parent is still in force). The refusal is independent of what the nested frame carries.
     let enclosing_modeled =
         MODELED_REALIZATION_SLOTS.with(|slots| slots.borrow().iter().any(|slot| slot.is_some()));
     if enclosing_modeled {
@@ -11976,10 +10251,6 @@ fn admit_modeled_realization(
         false,
     )?;
     if !matches!(admitted, Value::Bool(true)) {
-        // A ROUTE GAP, NOT A VERDICT: the run was never given a route that can realize this
-        // frame, so the claim did not reach its subject. Returned as the typed route-gap error and
-        // not as `modeled_refused`, which the frame builtin turns into a `WitnessRefused` value a
-        // claim can map to false.
         return Err(InterpError::HostEffectRefused {
             operation: "(frame)".to_string(),
             ground: EffectRefusalGround::FrameNotRealizableUnderMode,
@@ -12038,10 +10309,6 @@ fn admit_modeled_realization(
             .get(&format!("{service}.{operation}"))
             .is_some_and(|(_, op_node)| op_node.span.file.as_ref() as &str == path.as_str());
         if !resolves {
-            // A LOADER OMISSION IS NOT A VERDICT. An operation this run's program declares at that
-            // path, but which the run did not realize, is no observation that the binding is
-            // invalid: it leaves the frame as the unloaded-declaration error, never as the
-            // `WitnessRefused` value a claim can map to false.
             if operation_declared_but_unloaded(ctx, &path, &service, &operation) {
                 return Err(InterpError::NoSuchFunction {
                     name: format!("{service}.{operation} (declared at {path})"),
@@ -12057,9 +10324,6 @@ fn admit_modeled_realization(
     }
     let initial = record_field(ctx, &realization, "initial")
         .ok_or_else(|| modeled_refused("(frame)", "the realization carries no initial state"))?;
-    // The realization's clock starts at its declared epoch -- the origin for a fresh scenario, the
-    // interrupted attempt's clock (plus any absence the supervisor declares) for a resume -- and
-    // every event due by then fires before the subject issues anything.
     let now = record_field(ctx, &realization, "epoch")
         .ok_or_else(|| modeled_refused("(frame)", "the realization carries no epoch"))?;
     let advance = record_field(ctx, &realization, "advance")
@@ -12084,10 +10348,6 @@ fn admit_modeled_realization(
     }))
 }
 
-/// Whether this run's program declares `service.operation` in the file `path` -- read from every
-/// declaration of the run's modules, realized or not, under the two spellings `service_ops` keys a
-/// service by. Asked only after the loaded index missed, so the answer separates a declaration the
-/// run did not load from a binding whose identity names no declaration at all.
 fn operation_declared_but_unloaded(
     ctx: &InterpContext,
     path: &str,
@@ -12120,8 +10380,6 @@ fn op_declared_readonly(op_node: &Rc<Node>, ctx: &InterpContext) -> bool {
     })
 }
 
-/// The BoundOperationInvocation (`std.operation_argv`) of one dispatched operation: its resolved
-/// identity -- declaring file, service, operation -- and each declared input by name.
 fn bound_operation_invocation_value(
     service_name: &str,
     op_name: &str,
@@ -12137,9 +10395,6 @@ fn bound_operation_invocation_value(
             continue;
         };
         let bound = match value {
-            // An argv expansion binds as the words a real spawn receives, expanded by the same
-            // seed realization of v2.std.compilers.cli_surface ProcessArgvExpansion the shell
-            // dispatcher uses, never as a rendering of the carrier.
             Value::Record { type_name, fields }
                 if resolve_sym(*type_name).rsplit('.').next() == Some("ProcessArgvExpansion") =>
             {
@@ -12193,9 +10448,6 @@ fn render_input(value: &Value) -> String {
     }
 }
 
-/// Answers one operation from the active modeled realization, or `None` when no frame carries one.
-/// While one is active this is the ONLY route: every refusal is terminal and nothing falls through
-/// to a real transport, the recorded fixture store, a published mock or the checkout carve-out.
 fn dispatch_modeled_operation(
     service_name: &str,
     op_name: &str,
@@ -12346,10 +10598,6 @@ fn dispatch_modeled_operation(
         "OperationCall",
         vec![("invocation", invocation.clone()), ("now", now.clone())],
     );
-    // A HANDLER OR advance THAT FAILS STILL LEAVES A RECORD. The dispatch happened -- this operation,
-    // at this ordinal -- so its record is finalized with the original cause, the last established
-    // state and the unadvanced clock, and the cause then propagates unchanged. No completion is
-    // manufactured: the outcome is a callback failure, never an observation.
     let callback_failed = |stage: &str, error: &InterpError, state: Option<Value>| {
         log(
             variant_value(
@@ -12419,9 +10667,6 @@ fn dispatch_modeled_operation(
                     .map_err(&harness_fault)
                     .map(|shell| shell_result_projection(shell, op_node, ctx))
             } else {
-                // The path is the transport's own (file_transport_path), resolved exactly as the wet
-                // dispatch resolves it; one that is missing or empty refuses, never an empty path the
-                // projection would report as if the operation had named one.
                 match file_transport_path(transport, param_env, ctx) {
                     Ok(p) => match file_result_of_observation(&observation, &p, ctx) {
                         Ok(file) => Ok(file),
@@ -12482,9 +10727,6 @@ fn dispatch_modeled_operation(
     }
 }
 
-/// Why a modeled file observation did not project onto a file result: the observation itself is
-/// malformed (a harness fault the dispatcher reports), or one of the frame's declared host reads is
-/// not in this run's loaded index, which is no observation of the subject and propagates unchanged.
 enum FileProjectionFault {
     Malformed(String),
     Unloaded(InterpError),
@@ -12502,9 +10744,6 @@ impl From<String> for FileProjectionFault {
     }
 }
 
-/// A modeled FileExchangeObservation as the file transport result the real dispatcher produces.
-/// The failure kind is named by its closed .dag authority (`filesystem_failure_kind_name`), the same
-/// channel a host `io::Error` is projected onto, so a consumer's kind admission reads it unchanged.
 fn file_result_of_observation(
     observation: &Value,
     path: &str,
@@ -12583,7 +10822,6 @@ fn file_result_of_observation(
     }
 }
 
-/// A modeled ShellExchangeObservation as the shell transport result the real dispatcher produces.
 fn shell_result_of_observation(
     observation: &Value,
     ctx: &InterpContext,
@@ -12631,7 +10869,6 @@ fn shell_result_of_observation(
     }
 }
 
-/// A `v2.std.witness_evaluation` declaration the interpreter realizes in place of its body.
 #[derive(Clone, Copy)]
 enum WitnessFrameHandler {
     FrameActive,
@@ -12639,8 +10876,6 @@ enum WitnessFrameHandler {
     EvaluateInFrame,
 }
 
-/// The one selection of a witness-frame handler: the call dispatch executes it and the demand
-/// share's admission reads it. Every other declaration of the module runs its authored body.
 fn witness_frame_handler(ctx: &InterpContext, fn_node: &Rc<Node>) -> Option<WitnessFrameHandler> {
     let owner = ctx
         .indexes
@@ -12666,8 +10901,6 @@ fn try_witness_evaluation_dispatch(
 ) -> Option<InterpResult<Value>> {
     match witness_frame_handler(ctx, fn_node)? {
         WitnessFrameHandler::FrameActive => {
-            // The answer depends on the frame stack, not on the arguments, so it is an observation:
-            // no memo may store a value computed from it.
             note_effect_observation(ctx);
             Some(Ok(Value::Bool(
                 WITNESS_EVALUATION_FRAMES.with(|frames| !frames.borrow().is_empty()),
@@ -12702,8 +10935,6 @@ fn try_witness_evaluation_dispatch(
             };
             let empty_route = || list_value(Vec::<Value>::new());
             let absent_state = || variant_value(ctx, "Optional", "Absent", vec![]);
-            // A route gap, or a declaration the run did not load, is no observation of the subject:
-            // either leaves the frame as the error, never as a `WitnessRefused` verdict value.
             let admitted = match admit_modeled_realization(&frame, env, ctx) {
                 Ok(slot) => slot,
                 Err(
@@ -12735,8 +10966,6 @@ fn try_witness_evaluation_dispatch(
                     .with(|slots| slots.borrow_mut().last_mut().and_then(|s| s.take()));
                 (evaluated, slot)
             };
-            // A route gap or an unloaded declaration raised inside the subject is no observation
-            // either, so it leaves the frame as the error and never as a `WitnessRefused` value.
             if let Err(
                 error
                 @ (InterpError::HostEffectRefused { .. } | InterpError::NoSuchFunction { .. }),
@@ -12794,11 +11023,6 @@ fn try_witness_evaluation_dispatch(
     }
 }
 
-/// THE INTERPRETER'S HALF OF THE NATIVE-VARIANT LOWERING. The interpreter is a Rust-hosted
-/// realization whose `Value::Bool` holds a Rust `bool`, so it asks the SAME identity-keyed decision
-/// the Rust emitter asks (`v1.compiler.coercion` `rust_variant_value_realization`, over
-/// `gunbc.rust_source_type_bindings` `rust_source_variant_value_rows`) and reads the row's value
-/// with Rust's own `bool` parse -- the projection of that row onto this host, not a second table.
 enum NativeVariantReading {
     HostBool(bool),
     Structural,
@@ -12829,9 +11053,6 @@ fn native_variant_reading(
     }
 }
 
-/// A field binding's authored name and its interned symbol. The name is the binding node's own
-/// (`field_binding_name_at`), so it is sliced from the source once per node rather than once per
-/// attempted match arm, and the symbol a field read keys on is interned with it.
 struct FieldBindingName {
     text: String,
     sym: Symbol,
@@ -12893,27 +11114,7 @@ fn match_pattern(
                 field_bindings,
                 parent_identity,
             } => {
-                // A qualified pattern spelling (`module.Variant`) resolves the arm name to its
-                // containment path, but values are constructed with the bare last segment (the
-                // short-name normalization at value construction). Every name-vs-literal
-                // reconciliation below — native Int/Str/List coproducts, Optional/Witness raw
-                // (value-or-Null) unwraps — compares that short segment, as the `Value::Variant`
-                // arm's fallback does; otherwise a qualified `Empty`/`Cons` or
-                // `Present`/`Absent` pattern misses and the match falls
-                // through non-exhaustive.
                 let name_last = name.rsplit('.').next().unwrap_or(name);
-                // Kernel-optional / witness raw representation (value-or-Null): the `_ if
-                // Present+Optional` / `_ if Holds+Witness` unwrap arms below the kind-specific arms
-                // were UNREACHABLE for Record/List/Str/Int payloads — Value::Record etc. match
-                // their kind arm first and return None inside it, so `match xs |> first { Present
-                // { value: t } => ... }` failed non-exhaustive on any record element (pre-existing
-                // on main; located via the interpreted-parse suite reds). Hoisted here verbatim;
-                // Variant payloads excluded so the Variant arm's inline raw-value handling stays
-                // authoritative. A host Bool payload is a raw value like any other: these unwraps
-                // run BEFORE the host-bool arm below, which otherwise answered `Present`/`Absent`
-                // against a raw `Bool?` as a native True/False arm and missed, so a REST-decoded
-                // `email_verified: Bool?` failed non-exhaustive on `true` (gunbc.recurring_failure_mode
-                // optional_bool_payload_read_as_a_native_arm).
                 if name_last == "Present"
                     && parent_enum_is(parent_enum.as_ref(), "Optional")
                     && !matches!(value, Value::Null)
@@ -12940,10 +11141,6 @@ fn match_pattern(
                     }
                     return Some(bindings);
                 }
-                // Otherwise a variant pattern against a HOST bool is a native arm or nothing: the identity
-                // inference carried decides which value it denotes, and an undecidable one refuses.
-                // Variant values (a module-local coproduct whose arms happen to be spelled True/False)
-                // never reach this branch and keep their structural match below.
                 if let Value::Bool(held) = value {
                     let arm = name.rsplit('.').next().unwrap_or(name);
                     return match native_variant_reading(parent_identity, arm) {
@@ -13080,10 +11277,6 @@ fn match_pattern(
                                 for fb in field_bindings.iter() {
                                     let field_name = field_binding_name_cached(ctx, fb);
                                     let fb_pat = field_binding_pattern(fb.clone());
-                                    // THE TAIL IS BUILT ONLY FOR A PATTERN THAT CONSUMES IT. A
-                                    // wildcard binds nothing, so skipping it changes no binding;
-                                    // `list_head` and `is_empty`, which the lexer calls once per
-                                    // character, bind `tail: _` and paid for a list they dropped.
                                     if matches!(*fb_pat, MatchPattern::Wildcard) {
                                         match field_name.as_str() {
                                             "head" | "tail" => continue,
@@ -13096,12 +11289,6 @@ fn match_pattern(
                                             record_list_cons_tail_split(items.len());
                                             let mut rest = (**items).clone();
                                             let tail = list_value(rest.split_off(1));
-                                            // PRODUCER 2 OF THE CONTRACT — the front-drop a
-                                            // suffix recursion walks by. The tail is the parent
-                                            // without its first member, so its evidence is one
-                                            // `dropped_front` step on the parent the call's key
-                                            // already paid for, instead of a fresh fold of the
-                                            // whole remaining suffix.
                                             eval_recompute_extend_range_hash(
                                                 ctx,
                                                 items,
@@ -13140,9 +11327,6 @@ fn match_pattern(
                                     for fb in field_bindings.iter() {
                                         let field_name = field_binding_name_cached(ctx, fb);
                                         let fb_pat = field_binding_pattern(fb.clone());
-                                        // The same laziness as the native-list arm above: the
-                                        // rest of the string is copied only for a pattern that
-                                        // consumes it.
                                         if matches!(*fb_pat, MatchPattern::Wildcard) {
                                             match field_name.as_str() {
                                                 "head" | "tail" => continue,
@@ -13228,9 +11412,6 @@ fn match_pattern(
     })
 }
 
-/// Handler bodies for v4 std-bridge dispatch. Roster authority is
-/// `v1_interpreter_authored_roster_arms()` in `.dag`; generated `lookup_eval_call_bridge` routes
-/// spellings before this macro matches on the generated enum variant per arm identity.
 macro_rules! v1_bridge_family_arms {
     ($cb:ident, $fname:ident, $args:ident, $node:ident, $ctx:ident, $env:ident) => {
         $cb! {
@@ -13242,10 +11423,6 @@ macro_rules! v1_bridge_family_arms {
                 arm "v4_bridge.symbol_lexeme" { "symbol_lexeme" } =>
                     crate::coproduct_reflection::eval_symbol_lexeme($ctx, &$args),
             }
-            // std.host_text chars (operator ruling H4): a HostRealizedSeam reached by DECLARATION, the
-            // module literal below, never by the bare spelling -- `is_v4_bridge_family` admits the arm
-            // only when the selected declaration's source owner IS std.host_text. Unicode scalar
-            // values in source order: a Rust `char` is exactly one scalar value.
             family STD_HOST_TEXT_BRIDGE_FNS "std.host_text"
                 lookup_eval_call_bridge_std_host_text eval_call_bridge__std_host_text_arm {
                 arm "v4_bridge.host_text_chars" { "chars" } =>
@@ -13254,18 +11431,11 @@ macro_rules! v1_bridge_family_arms {
                     eval_host_text_text_of_chars(&$args),
                 arm "v4_bridge.host_text_char_at" { "char_at" } =>
                     eval_host_text_char_at(&$args, $node, $ctx, $env),
-                // Host realization of the projected std.host_text declaration: an evaluated call
-                // answers from the bridge, exactly as the emitted form does through
-                // crate::v1_rt::concat_separated, instead of re-entering the temporary total fold body
-                // (which answers the same values, but copies its accumulator once per field).
                 arm "v4_bridge.host_text_concat_separated" { "concat_separated" } =>
                     eval_host_text_concat_separated(&$args, $node, $ctx, $env),
                 arm "v4_bridge.host_text_text_concat" { "text_concat" } =>
                     eval_host_text_text_concat(&$args, $node, $ctx, $env),
             }
-            // std.machine_word machine_word_native_operate: a HostRealizedSeam reached by DECLARATION
-            // (same admission as std.host_text above). The operator rows are v1_rt's, the same table the
-            // emitted Rust runtime carries, so the seed and the emitted binary cannot disagree on a row.
             family STD_MACHINE_WORD_BRIDGE_FNS "std.machine_word"
                 lookup_eval_call_bridge_std_machine_word eval_call_bridge__std_machine_word_arm {
                 arm "v4_bridge.machine_word_native_operate" { "machine_word_native_operate" } =>
@@ -13275,7 +11445,6 @@ macro_rules! v1_bridge_family_arms {
     };
 }
 
-/// Expansion 1: the name lists the guard predicate tests.
 macro_rules! v1_bridge_consts {
     ($f:ident, $a:ident, $n:ident, $c:ident, $e:ident;
      $(family $cname:ident $module:literal $lookup_fn:ident $arm_macro:ident {
@@ -13305,8 +11474,6 @@ macro_rules! v1_bridge_dispatch {
     };
 }
 
-/// std.host_text chars: the host text's Unicode scalar values, in source order, as the
-/// `List<Char>` it is declared to return (a `Char` is an `Int` scalar on this carrier).
 fn eval_host_text_chars(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
     let text = expect_str_free_monoid(args.first().map(|(_, v)| v), "chars")?;
     let items: Vec<Value> = text.chars().map(|c| Value::Int(c as i64)).collect();
@@ -13334,20 +11501,6 @@ fn eval_host_text_text_of_chars(args: &[(Option<String>, Value)]) -> InterpResul
     Ok(str_value(text))
 }
 
-/// `std.host_text.concat_separated(fields, separator)`: host realization of the projected
-/// declaration, admitted in the same std.host_text family block as chars / text_of_chars /
-/// char_at. Its arguments arrive BOUND TO THE DECLARATION'S FORMALS through `bind_call_arguments`
-/// -- the same correspondence authority the ordinary call path uses, which this realization cannot
-/// wait for because `call_function_inner` enters it first -- and are read by formal name through
-/// `formal_binding`, never by position. The field list is decoded through the scalar-sequence
-/// authority the sibling arms use, every element is required to be host text, and the answer is the
-/// runtime join, so an evaluated call matches the emitted bridge and the declared fold without
-/// re-entering the primitive body.
-///
-/// FAIL CLOSED on every argument it cannot decode -- a missing or undecodable `fields`, a missing
-/// separator, a field that is not host text each raise a `TypeError` naming `concat_separated`,
-/// rather than answering with a plausible value. A valid empty `fields` sequence is not a refusal:
-/// it is the empty join, and reaches `v1_rt::concat_separated` below.
 fn eval_host_text_concat_separated(
     args: &[(Option<String>, Value)],
     node: &Rc<Node>,
@@ -13377,24 +11530,6 @@ fn eval_host_text_concat_separated(
     )))
 }
 
-/// `std.host_text.text_concat(left, right)`: host realization of the projected binary join, in the
-/// same std.host_text family block as chars / text_of_chars / char_at / concat_separated. Its
-/// arguments arrive bound to the declaration's formals through `bind_call_arguments` and are read
-/// by formal name through `formal_binding`, never by position. Both are decoded with the STRICT host-text
-/// reader `expect_str`, and the answer is `v1_rt::concat` -- the same authority the emitted form reaches,
-/// the declaration's `std.primitive_projection` row (HostRealizedSeam) selecting the
-/// `extdeps.languages.rust.emit` `rust_host_bridge_shapes` shape keyed by that `PrimitiveIdentity`
-/// (bridge_name `concat`) -- so the seed and the emitted Rust cannot disagree on a join.
-///
-/// WHY `expect_str` AND NOT THE FAMILY'S `expect_str_free_monoid`: the latter tries
-/// `free_monoid_to_string` first, which reads a structural `Empty`/`Cons` chain of integer scalars as a
-/// host string. A `Cons { head: 65, tail: Cons { head: 66, tail: Empty } }` reaching this arm would then
-/// answer "AB" with nothing in the value carrying `Char` and no declared crossing behind it -- an implicit
-/// text crossing, the class filed on `gunbc.recurring_failure_mode
-/// .a_structural_pattern_walk_over_host_text_is_admitted_with_no_unfold`. A structural sequence crosses at
-/// the declaration `text_of_chars`, whose arm reads it, and reaches this join as a host text; supplied
-/// directly, an operand is refused here with a `TypeError` naming `text_concat`, as is a missing one. Two
-/// empty texts are the empty join, not a refusal, and the declaration's dead fold body is never entered.
 fn eval_host_text_text_concat(
     args: &[(Option<String>, Value)],
     node: &Rc<Node>,
@@ -13413,14 +11548,6 @@ fn eval_host_text_text_concat(
     Ok(str_value(v1_rt::concat::<String>(left, right)))
 }
 
-/// std.host_text.char_at, the host seam the declaration reaches (operator ruling H4, same admission
-/// as `chars`/`text_of_chars`/`concat_separated` above). The two formals are read BY NAME through the
-/// call's declared correspondence, `bind_call_arguments` + `formal_binding`, not by position: the
-/// declaration is `char_at(text: HostText, pos: Nat)`, and a positional read answers a
-/// labels-reversed call with a type error (`char_at(pos: 1, text: "ab")` was refusing "expects a
-/// string argument, got Int") — the same defect the separator join carried, and reachable today
-/// because `char_at` has two formals. A position past the end of the text is `Absent`, never a
-/// plausible character and never a panic.
 fn eval_host_text_char_at(
     args: &[(Option<String>, Value)],
     node: &Rc<Node>,
@@ -13445,8 +11572,6 @@ fn eval_host_text_char_at(
     }
 }
 
-/// std.machine_word machine_word_native_operate: one operator row applied to residues; an operand or
-/// amount outside its range refuses (the runtime's panic is a typed InterpError here).
 fn eval_machine_word_native_operate(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
     let op = expect_str_free_monoid(
         args.first().map(|(_, v)| v),
@@ -13463,8 +11588,6 @@ fn eval_machine_word_native_operate(args: &[(Option<String>, Value)]) -> InterpR
         .map_err(|msg| InterpError::TypeError { msg })
 }
 
-/// One guard for every bridge family.
-/// predicates that differed only in their name list and module string.
 fn is_v4_bridge_family(ctx: &InterpContext, node: &Rc<Node>, names: &[&str], module: &str) -> bool {
     if !names.contains(&node.name.as_str()) {
         return false;
@@ -13475,9 +11598,6 @@ fn is_v4_bridge_family(ctx: &InterpContext, node: &Rc<Node>, names: &[&str], mod
         .is_some_and(|owner| owner == module)
 }
 
-/// Handler bodies for v2.std.collection map grounding. Roster authority is
-/// `v1_interpreter_authored_roster_arms()`; generated lookup routes spellings
-/// before this macro matches on the generated enum variant.
 macro_rules! v1_map_grounding_arms {
     ($cb:ident, $fname:ident) => {
         $cb! {
@@ -13490,7 +11610,6 @@ macro_rules! v1_map_grounding_arms {
     };
 }
 
-/// Expansion 1: the name list the guard predicate tests.
 macro_rules! v1_map_grounding_names {
     ($f:ident; $(arm $id:tt { $($lit:literal)|+ } => $body:expr ,)*) => {
         const STD_COLLECTION_MAP_GROUNDED_FNS: &[&str] = &[$($($lit),+),*];
@@ -13499,7 +11618,6 @@ macro_rules! v1_map_grounding_names {
 
 v1_map_grounding_arms!(v1_map_grounding_names, name);
 
-/// Expansion 2: the spelling -> builtin mapping (R1: roster-generated lookup).
 macro_rules! v1_map_grounding_dispatch {
     ($f:ident; $(arm $id:tt { $($lit:literal)|+ } => $body:expr ,)*) => {
         match $crate::v1_interpreter_dispatch_generated::lookup_try_v2_std_collection_map_primitive_grounding($f) {
@@ -13523,11 +11641,6 @@ fn is_v2_std_collection_map_grounded_fn(ctx: &InterpContext, fn_node: &Rc<Node>)
         .is_some_and(|owner| owner == V2_STD_COLLECTION_MODULE)
 }
 
-/// THE `get` PRIMITIVE'S TOTAL PROJECTION (`v2.std.collection` `list_at_optional`). A native list is
-/// indexed on its persistent carrier, `log n` as `std.primitives` `get_contract` declares; an index
-/// outside the list, negative included, is `Absent`. The raw `get` builtin keeps its `Null` miss for
-/// its v1 callers, which is why this does not route through it: a `Null` element and a miss would be
-/// one value there. A value that is not a free-monoid list refuses typed.
 fn list_at_as_optional(
     args: &[(Option<String>, Value)],
     ctx: &InterpContext,
@@ -13576,6 +11689,7 @@ fn try_v2_std_collection_map_primitive_grounding(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
     args: &[(Option<String>, Value)],
+    env: &Rc<Env>,
 ) -> Option<InterpResult<Value>> {
     if !is_v2_std_collection_map_grounded_fn(ctx, fn_node) {
         return None;
@@ -13585,7 +11699,7 @@ fn try_v2_std_collection_map_primitive_grounding(
     if builtin_name == "get" {
         return Some(list_at_as_optional(args, ctx));
     }
-    match eval_builtin(builtin_name, args, ctx) {
+    match eval_builtin(builtin_name, args, ctx, Some(env)) {
         Ok(Some(v)) => Some(Ok(v)),
         Ok(None) => Some(Err(InterpError::TypeError {
             msg: format!(
@@ -13597,9 +11711,6 @@ fn try_v2_std_collection_map_primitive_grounding(
     }
 }
 
-/// Handler bodies for native fold intercepts (run before free-call dispatch). Roster authority
-/// is `v1_interpreter_authored_roster_arms()`; generated `lookup_eval_call_native_intercept`
-/// routes spellings before this macro matches on the generated enum variant.
 macro_rules! v1_native_intercept_arms {
     ($cb:ident, $fname:ident, $args:ident, $env:ident, $ctx:ident) => {
         $cb! {
@@ -13634,15 +11745,9 @@ macro_rules! v1_bound_native_intercept_dispatch {
     };
 }
 
-/// The implementation the interpreter executes for a declaration, read from the same guards that
-/// decide it at a call: `try_witness_evaluation_dispatch`, `try_v2_std_collection_map_primitive_grounding`
-/// and `try_resolved_declaration_realization` (bridge families, `std.algebra` native intercepts, and a
-/// declaration whose resolved target is a runtime primitive).
 enum ExecutedImplementation {
     SourceBody,
-    /// A runtime primitive runs in place of the body; its name is the evidence key.
     HostPrimitive(String),
-    /// A host operation with no purity evidence of its own.
     HostSeam(String),
 }
 
@@ -13659,13 +11764,11 @@ macro_rules! v1_bridge_supplies {
     };
 }
 
-/// The bridge family module whose host arm executes `node`, if any.
 fn bridge_family_supplying(ctx: &InterpContext, node: &Rc<Node>) -> Option<&'static str> {
     v1_bridge_family_arms!(v1_bridge_supplies, func_name, args, node, ctx, env);
     None
 }
 
-/// The builtin a map-grounded `std.algebra` declaration executes.
 fn map_grounding_builtin(grounded_name: &str) -> Option<&'static str> {
     Some(v1_map_grounding_arms!(
         v1_map_grounding_dispatch,
@@ -13716,8 +11819,6 @@ fn executed_implementation(ctx: &InterpContext, fn_node: &Rc<Node>) -> ExecutedI
     ExecutedImplementation::SourceBody
 }
 
-// The node is already bound, including for a callable passed through a local variable.
-// Read its owner from the prepared source index; never rebind its name in item_registry.
 fn try_resolved_declaration_realization(
     ctx: &InterpContext,
     node: &Rc<Node>,
@@ -13727,7 +11828,6 @@ fn try_resolved_declaration_realization(
     let owner = ctx.indexes.file_module_paths.get(node.span.file.as_str())?;
     let func_name = node.name.clone();
     v1_bridge_family_arms!(v1_bridge_dispatch, func_name, args, node, ctx, env);
-    // These are realizations of the declared list folds, not names that may shadow another fn.
     if owner == "std.algebra" {
         v1_native_intercept_arms!(
             v1_bound_native_intercept_dispatch,
@@ -13745,24 +11845,15 @@ fn try_resolved_declaration_realization(
         crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall {
             primitive_name,
             projected_from,
-        } => match eval_builtin(primitive_name, args, ctx) {
+        } => match eval_builtin(primitive_name, args, ctx, Some(env)) {
             Ok(Some(value)) => Some(Ok(value)),
             Err(error) => Some(Err(error)),
-            // The projected declaration serves as the realization only when it HAS one: a
-            // `ModeledProjection` (`std.algebra.length` and the rest) models the operation in
-            // source, so executing its body is the checker's own answer. A `HostRealizedSeam`
-            // (`fn X(..) { X(..) }`) has no such body — executing it re-enters the primitive that
-            // this host does not realize, which is the loop the Rust emitter refuses with
-            // `v1_rt::unrealized_host_seam`. Same rule as the call arm, one function:
-            // `primitive_call_disposition`.
             Ok(None) if projected_from.is_some() => {
                 match primitive_call_disposition(
                     false,
                     true,
                     declaration_is_host_seam(owner, &func_name),
                 ) {
-                    // Asked and declined: the host does not realize these arguments, and the
-                    // declaration models the operation, so its body runs.
                     PrimitiveCallDisposition::RealizeFromHost
                     | PrimitiveCallDisposition::ExecuteProjectedDeclaration => None,
                     PrimitiveCallDisposition::RefuseLocated => Some(Err(InterpError::TypeError {
@@ -13786,15 +11877,7 @@ fn try_resolved_declaration_realization(
     }
 }
 
-/// The projection row says whether this declaration is a host seam (`fn X(..) { X(..) }`) rather
-/// than a model of the primitive. Read from the row, not from a name list: the fidelity is recorded
-/// once for the whole corpus, and `resolved_declaration_call_target` (`v1_compiler_infer_lookup.rs`)
-/// is the only other reader.
 fn declaration_is_host_seam(owner: &str, decl_name: &str) -> bool {
-    // The roster is the seed's own -- nothing adds a row at runtime -- and this is asked on the hot
-    // path: a host seam called from a lexer loop asks it once per call, and a roster fold per call
-    // is a six-fold slowdown measured on the native seven. The answer is therefore remembered per
-    // declaration, which is all the question depends on.
     thread_local! {
         static SEAM_ANSWERS: std::cell::RefCell<
             std::collections::HashMap<(String, String), bool>,
@@ -13815,28 +11898,10 @@ fn declaration_is_host_seam(owner: &str, decl_name: &str) -> bool {
     answer
 }
 
-/// What a recorded `RuntimePrimitiveCall` is allowed to run. The rule lives in this one function,
-/// and both places that realize a recorded primitive ask it -- the call arm in
-/// `eval_call_unshared` and the declaration-bound `try_resolved_declaration_realization` -- so the
-/// interpreter cannot hold two opinions about it.
-///
-/// The three inputs are read, never guessed: whether this host realizes the recorded primitive
-/// (asked of the same table the by-spelling entry used to enter by itself), whether the record names
-/// a declaration at all (`CallTargetIdentity::RuntimePrimitiveCall { projected_from }`, which the
-/// checker fills for every seam and every modeled projection at
-/// `resolved_declaration_call_target`), and whether that declaration is a host seam. Nothing here
-/// consults how the call was spelled, which is the point: a primitive with neither a realization nor
-/// a declaration able to serve REFUSES, located, exactly where the emitted build refuses
-/// (`v1_rt::unrealized_host_seam`, `call_target_is_unrealized_primitive`) rather than letting a name
-/// search supply a callable the checker never named.
 #[derive(Debug, PartialEq, Eq)]
 enum PrimitiveCallDisposition {
-    /// This host realizes the recorded primitive; run it.
     RealizeFromHost,
-    /// A modeled projection runs its declaration's body, which is the checker's own model of the
-    /// operation (`std.algebra.length`, `std.algebra.empty_map`, ...).
     ExecuteProjectedDeclaration,
-    /// Nothing can serve it: refuse, located.
     RefuseLocated,
 }
 
@@ -13858,14 +11923,6 @@ fn primitive_call_disposition(
 mod recorded_primitive_disposition_tests {
     use super::{declaration_is_host_seam, primitive_call_disposition, PrimitiveCallDisposition};
 
-    // THE RED OF THIS PR: a seam call whose record lacks the declaration it was projected from
-    // REFUSES, located. It does not fall through to a name search. Before this PR the record left
-    // `projected_from` empty for every host seam (`resolved_declaration_call_target`,
-    // `v1_compiler_infer_lookup.rs`), and the interpreter's own by-name search supplied a callable
-    // the checker had never named -- 520 distinct call sites in the native seven, on heads
-    // `symbol_intern_lexeme`, `symbol_lexeme`, `list_push`, `text_of_chars`, `chars`. With the record
-    // repaired the refusal below is reachable only where a realization is genuinely missing, and this
-    // is the test that keeps it a refusal rather than a search.
     #[test]
     fn a_recorded_primitive_with_neither_realization_nor_declaration_refuses() {
         assert_eq!(
@@ -13905,20 +11962,12 @@ mod recorded_primitive_disposition_tests {
 
     #[test]
     fn the_seam_question_is_read_from_the_projection_row_and_not_from_a_name_list() {
-        // The five heads whose sites this PR moves from the deleted name search to the record, and
-        // the two modeled projections that must keep their body path.
         for (module, decl) in [
             ("v2.std.node", "symbol_intern_lexeme"),
             ("v2.std.node", "symbol_lexeme"),
             ("std.algebra", "list_push"),
             ("std.host_text", "text_of_chars"),
             ("std.host_text", "chars"),
-            // The one this repo CANNOT realize: `sha256_hex_of_text` has a `HostRealizedSeam`
-            // projection row but no shape row in
-            // `extdeps.languages.rust.emit::rust_host_bridge_shapes`, so its seam declaration is the only thing the record could
-            // name -- and calling it would be the self-call that hangs. Both realizations ask this
-            // same row instead of trusting a name; the emitter's refusal is pinned by
-            // `dag/test/claim/sha256_hex_of_text_declared_home_witness.dag`.
             ("std.content_hash", "sha256_hex_of_text"),
         ] {
             assert!(
@@ -13950,16 +11999,6 @@ mod imported_seam_builtin_record_tests {
     use super::{run_in_context, run_in_context_with_args, ExecutionMode, Value};
     use std::rc::Rc;
 
-    // THE FIXTURE, AND WHY IT EXISTS. A `data` item whose initializer calls a head that is both a
-    // builtin and a declared import -- the `dag/extdeps/tailscale/serve.dag:400` shape. The checker
-    // resolves such a head through the BUILTIN arm of `call_target_for_direct_call`
-    // (`src/v1/04_infer.dag`), and until that arm carried the declaration it resolved with, the
-    // record named only `RuntimePrimitiveCall { primitive_name: "chars" }`: no declaration to
-    // realize it through, so `eval_call`'s primitive arm held a primitive its host table declines
-    // and could only refuse, located. The wet regen route evaluates `data` initializers and hit
-    // exactly that (`no host realization for extdeps.tailscale.serve.chars (chars)`) while every
-    // claim stayed green, because no claim evaluated one. These two tests are that pair: the value,
-    // and the refusal that must stay where a declaration is genuinely absent.
 
     const IMPORTED_SEAM_FIXTURE: &str = "dag/test/fixture/imported_seam_builtin_data_item.dag";
     const IMPORTED_SEAM_MODULE: &str = "test.fixture.imported_seam_builtin_data_item";
@@ -13986,10 +12025,6 @@ mod imported_seam_builtin_record_tests {
         tree_graph_and_context(entry_rel).1
     }
 
-    /// The controls run on a 64 MB stack like the rest of the interpreter's tests, and they
-    /// ASSERT INSIDE the thread: `Value` holds `Rc`s and is deliberately not `Send`, so a value
-    /// may not be the return type across this boundary. Only `Send` things (a `String` message)
-    /// may leave; everything else is checked where it was produced.
     fn in_big_stack(f: impl FnOnce() + Send + 'static) {
         std::thread::Builder::new()
             .stack_size(64 * 1024 * 1024)
@@ -14006,11 +12041,6 @@ mod imported_seam_builtin_record_tests {
         }
     }
 
-    // THE VALUE, NOT A REFUSAL, AND NOT A SPELLING ANSWER. 2 is reachable only through the bridge
-    // family that `try_resolved_declaration_realization` opens on the declaration the record names
-    // -- so this is red (with the located refusal, as the wet route saw it) on any checker whose
-    // builtin arm declines to carry the declaration, and green only on one that records it. The
-    // data item and the call-site twin run side by side: same record path, different position.
     #[test]
     fn a_data_item_calling_an_imported_seam_builtin_evaluates_through_its_record() {
         in_big_stack(|| {
@@ -14043,39 +12073,11 @@ mod imported_seam_builtin_record_tests {
         });
     }
 
-    // THE CONTROL, AT RUNTIME: a bare seam head whose primitive the host realizes, asserted on BOTH
-    // halves of the ruling. `std.content_hash.sha256_hex_of_text` is `fn sha256_hex_of_text(text:
-    // String) -> String { sha256_hex_of_text(text: text) }` -- a host seam -- and this fixture calls
-    // it with NO import of that module, so the census hands the site no declaration: the record can
-    // only be `RuntimePrimitiveCall { primitive_name: "sha256_hex_of_text", projected_from: none }`.
-    // The ruling says such a call is realized FROM THAT RECORD, through the interpreter's host table,
-    // and never by a spelling; a primitive with neither a host realization nor a seam refuses, located
-    // -- and that refusal half is pinned where it belongs, by
-    // `recorded_primitive_disposition_tests::a_recorded_primitive_with_neither_realization_nor_declaration_refuses`.
-    //
-    // WHY THE TEXT ARRIVES AS A PARAMETER, AND WHY HEADS DIFFER. Measured on this head with the
-    // capture armed: a bare `chars` under `count` with a literal text is CONSTANT-FOLDED above the
-    // ladder -- the value comes back 2 with zero calls reaching `eval_call` (`visits=0`) -- so a record
-    // assertion at that site would be an assertion about a call that never ran. `sha256_hex_of_text`
-    // has no such fold: the same run reports one call reaching the ladder and its row. The value below
-    // is therefore also a fact about that call having RUN -- the digest of "ab" is not a value any
-    // spelling tier could produce, and the two spelling tiers this node deletes no longer exist.
-    //
-    // WHY THE LADDER IS ASKED RATHER THAN A TREE WALKED. `call_semantics` is an `Rc<ExprData>` written
-    // when the node is built, and the prepared closure holds several copies of one module's source;
-    // measured, a walk of the typed module and of the qualified slot finds this fixture's calls with
-    // `not_recorded` on each. So the control arms `arm_call_row_capture` and reads what `eval_call`
-    // itself read at the occurrence -- `census_call_tier` and `recorded_target_label`, the same two
-    // functions the file ledger consults. An assertion that the ladder answered from a bare recorded
-    // primitive is then a statement about the answerer, not about a copy someone guessed right.
     #[test]
     fn a_bare_seam_head_with_no_declaration_in_scope_is_realized_from_its_recorded_primitive() {
         const BARE_SEAM_FIXTURE: &str = "dag/test/fixture/bare_seam_sha256_head.dag";
         const BARE_SEAM_MODULE: &str = "test.fixture.bare_seam_sha256_head";
         const BARE_SEAM_FILE: &str = "bare_seam_sha256_head.dag";
-        // sha256("ab"), computed outside this repo (`python3 -c "import hashlib;
-        // print(hashlib.sha256(b'ab').hexdigest())") -- the point is that the number is not this
-        // file's opinion of what the primitive returns.
         const SHA256_OF_AB: &str =
             "fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603";
         let value_sink = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
@@ -14083,8 +12085,6 @@ mod imported_seam_builtin_record_tests {
         let value_holder = std::sync::Arc::clone(&value_sink);
         let rows_holder = std::sync::Arc::clone(&rows_sink);
         in_big_stack(move || {
-            // ARMED BEFORE THE CONTEXT EXISTS: the row has to be written by the evaluation that
-            // answers the call, whenever that evaluation happens.
             super::arm_call_row_capture();
             let ctx = tree_context(BARE_SEAM_FIXTURE);
             let value = match run_in_context_with_args(
@@ -14207,8 +12207,6 @@ fn eval_call_unshared(
             *visits += 1;
         }
     });
-    // TAIL FRAME REUSE: this call site's consumed tail flag, read BEFORE argument evaluation
-    // (arguments are NOT tail positions; their eval_expr entries overwrite the cell).
     let tail_here = CALL_TAIL_HERE.with(|c| c.get());
     let func_name = {
         let key = Rc::as_ptr(node) as usize;
@@ -14227,21 +12225,8 @@ fn eval_call_unshared(
         }
     };
 
-    // THE CENSUS, TAKEN BEFORE ANY TIER IS DELETED: which rung of this function's own name
-    // search would answer this call, set beside what the checker recorded for the occurrence.
-    // Taken BEFORE the arguments are evaluated, so a call that refuses mid-argument still says
-    // what its head would have been served by.
-    // WHAT THE CHECKER RESOLVED THIS OCCURRENCE TO. The occurrence is the key — this node, whose
-    // `occurrence_identity` says it is one call site — and it is the same record the Rust emitter
-    // consumes, so the two realizations bind a call once, at the checker's answer, which is the
-    // defect this node retires (gunbc.recurring_failure_mode
-    // .an_unimported_bare_name_binds_differently_per_realization).
     let recorded = recorded_read(ctx, node);
 
-    // THE CENSUS, taken before the arguments are evaluated, so a call that refuses mid-argument
-    // still says what its head would have been served by. One line per distinct (site, head, record,
-    // tier, answer, same): the tier that answers, with what it answers, and whether that is the node
-    // the checker named.
     #[cfg(any(test, feature = "interp_test_witness"))]
     if call_tier_trace_path().is_some() {
         let tier = census_call_tier(ctx, env, &func_name, keyed_declaration, &recorded, false).0;
@@ -14252,10 +12237,6 @@ fn eval_call_unshared(
         }
     }
 
-    // THE SAME CENSUS, FOR A CONTROL THAT ASKED FOR IT IN PROCESS. `census_call_tier` is the ladder's
-    // own reading of this occurrence, so an armed control asserts the tier and the record without
-    // reaching for a node copy this function never evaluated. The `false` here is the no-renderings
-    // form: the label and `same` are comparisons, and the renderings only the file ledger needs.
     #[cfg(test)]
     if capture_rows_armed() {
         let (tier, _answer, same) =
@@ -14275,34 +12256,6 @@ fn eval_call_unshared(
         })
         .collect::<InterpResult<_>>()?;
 
-    // A LEXICAL BINDING SHADOWS EVERY NAME-KEYED TIER (nearest-first, the law 04_infer states at
-    // call_locals_shadow_note). A parameter or let named `lookup`, `count`, `filter`, ... is a
-    // function VALUE; answering its call from the builtin or module free-function table by
-    // spelling silently calls a different function wherever arities agree.
-    //
-    // THE GATE IS THE BINDING, NOT THE VALUE'S REPRESENTATION. It formerly matched
-    // `Value::Closure` only, so the law held for a LAMBDA and failed for a NAMED top-level
-    // function -- `Value::Fn` (the `ItemKind::FnItem` arm of `eval_expr`'s identifier
-    // path), which fell past every tier and was answered by `ctx.lookup_fn` at the FREE FUNCTION
-    // sharing its spelling. Measured on the 3x2 grid (let / parameter / pattern x named-fn /
-    // lambda) in `v2.test.claim.local_binding_shadow`: the three named-fn cells reached the free
-    // function, the three lambda cells the local. Both variants are one concept -- a lexical
-    // binding holding something callable -- so the gate names that.
-    //
-    // THE TWO AUTHORITY RUNGS, in the order the ladder runs them.
-    //
-    // A KEYED call executes the declaration its demand key names, and that key is NOT a spelling:
-    // `demand_share_site` is keyed by the call node's identity, and the declaration it carries comes
-    // from the recorded `CallTargetIdentity` of `demand_key_rows_of_module` — the rung executes what
-    // the checker recorded for the occurrence, which is why it can sit here rather than being a
-    // second name search to retire.
-    //
-    // A RECORDED call executes the declaration the checker named for this occurrence. Both sit above
-    // the lexical binding for one reason each: the share because it has already paid for that
-    // declaration, the record because the checker resolved this occurrence. A site whose head is a
-    // local callable carries `LocallyBoundCall` or `FunctionValueCallSemantics`, which the read above
-    // answers with no declaration at all, so the shadowing law holds by the record's own arm and not
-    // by an exception made here.
     let lexically_bound_fn: Option<Rc<Node>> =
         if let Some(declaration) = keyed_declaration.or(recorded.declaration.as_ref()) {
             Some(declaration.clone())
@@ -14322,71 +12275,31 @@ fn eval_call_unshared(
             }
         };
 
-    // THE NAME SEARCH DELETED HERE, each with the population the pre-deletion ledger measured it
-    // serving -- the native seven over 43,402 distinct call sites and the 27-module claim sample over
-    // 3,402, both taken with the census feature on from the artifact at sha256 e9743042b872c1e9…,
-    // each run cited on the PR.
-    //
-    //   * `eval_builtin(&func_name, ...)` — the generated `lookup_eval_builtin_inner` table entered
-    //     BY THE HEAD'S SPELLING. The arms stay; the record's primitive arm below enters them by the
-    //     RECORDED primitive name. Its measured population (12 sites in the seven — `concat`,
-    //     `atom_identity_hash` — and 63 in the sample — `to_string`, `char_at`, `string_contains`,
-    //     `parse_int`, ...) was recorded `RuntimePrimitiveCall` at every one of those sites, which is
-    //     what makes the swap the same answer rather than a new one.
-    //   * `ctx.lookup_fn_from(&func_name, site_file)`, whose second rung is the bare-name `fn_nodes`
-    //     slot — one map into which every module's declarations are written, the winner for a shared
-    //     spelling first-/last-write-wins by module order. Its measured population was two sites, and
-    //     the checker had recorded for both the very declaration the slot happened to hold.
-    //   * `ctx.indexes.site_resolved_fn(...)` — the site-relative reading: from where the call was
-    //     authored, and what that file imported. It answered 43,148 of the seven's sites and 2,953 of
-    //     the sample's, and everywhere but one population it handed back the declaration the checker
-    //     had ALREADY recorded for that same occurrence. That exception is 520 sites — heads
-    //     `symbol_intern_lexeme`, `symbol_lexeme`, `list_push`, `text_of_chars`, `chars`, every one a
-    //     host seam (`fn X(..) { X(..) }` at v2.std.node, std.algebra, std.host_text) — recorded
-    //     `RuntimePrimitiveCall` with NO declaration in the record, where this tier supplied a
-    //     callable the record had not named. That is the deficit this node exists to remove, so it is
-    //     closed where the record is made: `resolved_declaration_call_target`
-    //     (`src/v1/04_lookup.dag`, whose emitted mirror is `v1_compiler_infer_lookup.rs`) now records
-    //     the seam declaration as the projection's
-    //     `projected_from` for every seam, the same rule `std.algebra.length` has always carried. With
-    //     the record complete the arm below serves those sites, and the tier goes.
-    //
-    // A call the record does not answer, and no lexical binder answers, REFUSES as unbound. It never
-    // falls through to a spelling.
-    //
-    // WHAT SURVIVES BELOW THIS POINT IS STATED, NOT IMPLIED AWAY. These two tiers are gone from the
-    // call ladder only: `eval_var` still asks `InterpContext::lookup_fn_from` for every bare name that
-    // is not a bound variable — a function taken as a VALUE, and a `data` item — and that method is
-    // `PreparedScopeIndexes::site_resolved_fn` plus the bare-name `fn_nodes` slot. So the site-relative
-    // reading and the slot are alive and spelling-keyed on the value-reference path, where no
-    // `CallTargetIdentity` exists to bind a call's target (a reference carries no `CallSemantics`), and
-    // this PR neither cuts them nor claims they are cut. `census_value_reference` counts them on the
-    // same ledger — `tier=value_ref_site_resolved`, `value_ref_bare_slot`, `value_ref_qualified_key`,
-    // `value_ref_unbound`, `same=n/a` because the record names nothing to compare with — and the cut
-    // there is the value-reference follow-up node.
-    //
-    // WHAT A RECORDED PRIMITIVE THIS HOST CANNOT REALIZE RUNS INSTEAD: the declaration the record
-    // names, when that declaration MODELS the operation — `length`, `empty_map`, ..., 900 sites in the
-    // seven, which pre-deletion the site-relative tier answered by spelling and executed as
-    // `std.algebra.length`. When the declaration is a HOST SEAM there is no body to serve, and the
-    // call refuses, located — the answer the emitted build already gives for the same record
-    // (`v1_rt::unrealized_host_seam`). One rule, `primitive_call_disposition`.
+    {
+        let primitive_spelling: Option<&str> = recorded.primitive.as_ref().map(|(p, _)| p.as_str());
+        if is_map_key_operation_spelling(func_name.as_str())
+            || primitive_spelling.is_some_and(is_map_key_operation_spelling)
+        {
+            let positions: Vec<(Rc<Node>, Value)> = arg_nodes
+                .iter()
+                .filter(|arg_node| !arg_node.children.is_empty())
+                .zip(args.iter())
+                .map(|(arg_node, (_, value))| (arg_node.clone(), value.clone()))
+                .collect();
+            establish_at_operation_boundary(
+                ctx,
+                &positions,
+                func_name.as_str(),
+                primitive_spelling,
+            )?;
+        }
+    }
     let mut projected_declaration: Option<Rc<Node>> = None;
     if lexically_bound_fn.is_none() {
         if let Some((primitive_name, _)) = &recorded.primitive {
-            // THE RECORD'S PRIMITIVE ARM: the realization the by-spelling entry reached, entered by
-            // the name the checker wrote on this occurrence — never by how the call was spelled.
-            match eval_builtin(primitive_name, &args, ctx)? {
+            match eval_builtin(primitive_name, &args, ctx, Some(env))? {
                 Some(value) => return Ok(value),
                 None => {
-                    // The host table declines this primitive for these arguments. The record's own
-                    // declaration takes it next -- `try_resolved_declaration_realization` asks the
-                    // bridge families (which is where `chars`, `text_of_chars`,
-                    // `symbol_intern_lexeme`, `symbol_lexeme` and `list_push` are realized, keyed by
-                    // the declaration the record names), and only if those decline too does
-                    // `primitive_call_disposition` decide between the declaration's model body and a
-                    // refusal. What this arm decides, and decides alone, is that a record naming no
-                    // declaration has nothing left to run: no spelling is asked.
                     if let Some(decl) = recorded.projected_declaration.clone() {
                         projected_declaration = Some(decl);
                     } else {
@@ -14406,10 +12319,6 @@ fn eval_call_unshared(
             }
         }
         if projected_declaration.is_none() {
-            // THE LAST SPELLING TIER, and not this node's to retire: the by-spelling native intercept
-            // is the free-call intercept's own roadmap node. The ledger counts it apart, so its
-            // population is measured rather than assumed, and the claim that no call is answered by a
-            // spelling is read off that count.
             v1_native_intercept_arms!(v1_native_intercept_dispatch, func_name, args, env, ctx);
         }
     }
@@ -14423,39 +12332,19 @@ fn eval_call_unshared(
         }
     };
 
-    // A PREPARED EFFECT INPUT IS SERVED BEFORE EVERY OTHER TIER, and it sits HERE rather than in
-    // `eval_pure_named_call` for a reason that decides correctness: a declaration that reaches the
-    // world may declare `uses`, and a fn with non-empty `uses` never reaches the pure path at all.
-    // Serving it one tier down would leave exactly the acquisitions this mechanism exists for
-    // re-dispatching their read per claim while the receipt said they were carried.
-    //
-    // It is deliberately NOT the pure memo: that tier refuses to store any call that dispatched an
-    // effect, which is correct and stays. This is a different admission — a roster-declared
-    // binding, resolved to a node, installed for one prepared subject — and what it serves is the
-    // value the run already acquired from a committed checkout input, so the claim receives
-    // exactly what its own read would have returned.
     if args.is_empty() {
         if let Some(carry) = prepared_input_for(&fn_node) {
-            // NAMED APART IN THE LEDGER, because it is a different mechanism from a share hit and
-            // a reader counting `cross_claim_pure_share` rows must not read a carried-input serve
-            // as a rostered producer's hit. The row is still RECORDED — a carry invisible to the
-            // receipt would be a mechanism nobody could measure.
             cross_claim_observe_hit(&format!("prepared-effect-input/{func_name}"));
             return Ok(carry.value.clone());
         }
     }
 
+    let _key_retention_frame = push_key_retention_frame(ctx, node, &fn_node)?;
+
     if let Some(result) = try_witness_evaluation_dispatch(ctx, node, &fn_node, &args, env) {
         return result;
     }
 
-    // TAIL FRAME REUSE: a tail call whose resolved declaration IS the innermost frame-loop
-    // activation records its arguments there and returns a placeholder; the activation's loop
-    // re-enters the body. This check sits ABOVE the memo and pure tiers on purpose: a tail self
-    // call of a looping activation must reach the loop no matter which tier would otherwise have
-    // served it -- the tiers answer a CALL, the loop continues an ACTIVATION. (A tail call that is
-    // not a self-call of the innermost activation -- other fn, non-tail, no capture -- dispatches
-    // exactly as before, through every tier unchanged.)
     if tail_here {
         let ident = TailIdent::Fn(Rc::as_ptr(&fn_node) as usize);
         if tail_capture_matches_last(ident) {
@@ -14477,13 +12366,452 @@ fn eval_call_unshared(
     call_function(ctx, &fn_node, &args, env)
 }
 
-/// Pure named-fn calls flow through here: the demand ledger records every keyed call, and the
-/// eval-frame memo (the ladder's single-site discharge provider) serves repeats from the first
-/// evaluation. A hit still records the DEMAND — the receipt counts plurality; the provider
-/// changes cost, never count. Soundness: hash-bucketed on the ledger key but served only after
-/// argument names AND values verify equal (Value::eq, the one equality authority) — a collision
-/// degrades to recompute, never a wrong value. Unkeyed calls (closure args) stay unmemoized
-/// and are counted.
+fn is_map_key_operation_spelling(name: &str) -> bool {
+    crate::v1_compiler_infer::is_map_key_operation_spelling(name.to_string())
+}
+
+fn key_retention_demand_for_call(ctx: &InterpContext, fn_node: &Rc<Node>) -> Rc<Vec<String>> {
+    let key = Rc::as_ptr(fn_node) as usize;
+    if let Some(hit) = ctx.key_retention_demand_cache.borrow().get(&key) {
+        return hit.clone();
+    }
+    let demand = match fn_node.body.clone() {
+        Some(body) => {
+            let owner = ctx
+                .indexes
+                .file_module_paths
+                .get(fn_node.span.file.as_str())
+                .cloned();
+            let fn_decls: im::HashMap<String, Rc<Node>> = match owner.as_deref() {
+                Some(owner_path) => {
+                    let mut built: im::HashMap<String, Rc<Node>> = im::HashMap::new();
+                    if let Some(tm) = ctx.typed_module_for_authored_path(owner_path) {
+                        for item in tm.items.iter() {
+                            if (item.module_item_kind.clone()
+                                == crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction)
+                            {
+                                let nm =
+                                    crate::v1_std_core::authored_name_at(ctx.si(), item.clone());
+                                built.insert(format!("{}::{}", owner_path, nm), item.clone());
+                            }
+                        }
+                    }
+                    built
+                }
+                None => im::HashMap::new(),
+            };
+            let __walked = crate::v1_compiler_infer::v1_key_retention_demand_for_fn(
+                body.clone(),
+                crate::v1_std_core::item_generic_param_names(fn_node.clone(), ctx.si()),
+                ctx.si(),
+                fn_node.params.clone(),
+                Rc::new(fn_decls.into_iter().map(|(k, v)| (k, v)).collect()),
+                owner.unwrap_or_default(),
+                0,
+                crate::v1_compiler_infer::map_key_retention_collect_let_inits(
+                    body.clone(),
+                    Rc::new(im::HashMap::new()),
+                ),
+            );
+            Rc::new(__walked.iter().cloned().collect())
+        }
+        None => Rc::new(Vec::new()),
+    };
+    ctx.key_retention_demand_keepalive
+        .borrow_mut()
+        .push(fn_node.clone());
+    ctx.key_retention_demand_cache
+        .borrow_mut()
+        .insert(key, demand.clone());
+    demand
+}
+
+fn push_key_retention_frame(
+    ctx: &InterpContext,
+    call_node: &Rc<Node>,
+    fn_node: &Rc<Node>,
+) -> InterpResult<Option<KeyRetentionFrameGuard>> {
+    let demand = key_retention_demand_for_call(ctx, fn_node);
+    if demand.is_empty() {
+        return Ok(None);
+    }
+    let plan: Vec<crate::v1_std_core::ResolvedCallFormal> =
+        match recorded_call_semantics(call_node).as_deref() {
+            Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
+                application_plan,
+                ..
+            }) => application_plan.iter().map(|f| (**f).clone()).collect(),
+            _ => Vec::new(),
+        };
+    let arg_nodes: Vec<Rc<Node>> = call_node.children.iter().cloned().collect();
+    let resolve = |node: &Rc<Node>| -> Option<Rc<Node>> {
+        let inner = if node.children.is_empty() {
+            node.clone()
+        } else {
+            crate::v1_std_core::arg_value(node.clone())
+        };
+        match inner.inferred.as_deref() {
+            Some(crate::v1_std_core::InferredNode::Resolved { node: ty, .. }) => Some(ty.clone()),
+            _ => None,
+        }
+    };
+    let mut record: HashMap<String, Rc<Node>> = HashMap::new();
+    let frame_limit = KEY_RETENTION_FRAMES.with(|stack| stack.borrow().len());
+    for binder in demand.iter() {
+        let declared_te = |identity: &str| {
+            fn_node
+                .params
+                .iter()
+                .find(|pp| {
+                    crate::v1_std_core::authored_name_at(ctx.si(), (*pp).clone()) == identity
+                })
+                .and_then(|pp| pp.children.first().cloned())
+        };
+        let source_a = plan.iter().find_map(|step| {
+            let declared = declared_te(&step.formal.parameter_identity)?;
+            extract_binder_substitution(&declared, &step.formal.declared_type, binder)
+        });
+        let source_b = plan.iter().find_map(|step| {
+            let idx = (*step.matched_argument_index.as_ref()?) as usize;
+            let declared = declared_te(&step.formal.parameter_identity)?;
+            let resolved = arg_nodes.get(idx).and_then(&resolve)?;
+            extract_binder_substitution(&declared, &resolved, binder)
+        });
+        let own_key = declared_te(binder)
+            .as_ref()
+            .and_then(|te| te.declaration.clone())
+            .map(|d| crate::std_decl_ref::declaration_ref_display_key(d))
+            .or_else(|| {
+                fn_node
+                    .params
+                    .iter()
+                    .filter_map(|pp| pp.children.first().cloned())
+                    .find_map(|te| type_param_identity_for(ctx.si(), &te, binder))
+            })
+            .ok_or_else(|| InterpError::TypeError {
+                msg: format!(
+                    "key retention refused at call '{}': demanded key binder '{}' is named as a type parameter nowhere in the declared signature",
+                    fn_node.name, binder
+                ),
+            })?;
+        let mut recorded = false;
+        let mut spoke = false;
+        for node in source_a.into_iter().chain(source_b.into_iter()) {
+            spoke = true;
+            match carried_declaration_ref(&node, 8) {
+                CarriedRef::Ref(reference)
+                    if crate::std_decl_ref::declaration_ref_is_type_parameter(
+                        reference.clone(),
+                    ) =>
+                {
+                    match resolve_key_identity_in_frames(&reference, frame_limit) {
+                        Some(resolved) => {
+                            record.insert(own_key.clone(), resolved);
+                            recorded = true;
+                            break;
+                        }
+                        None => continue,
+                    }
+                }
+                CarriedRef::Ref(_) | CarriedRef::NoRef => {
+                    record.insert(own_key.clone(), node);
+                    recorded = true;
+                    break;
+                }
+                CarriedRef::BoundExhausted => {
+                    continue;
+                }
+            }
+        }
+        if !recorded && spoke {
+            return Err(InterpError::TypeError {
+                msg: format!(
+                    "key retention refused at call '{}': demanded key binder '{}' of '{}' delivered candidates that resolve to no concrete instantiation",
+                    fn_node.name, binder, fn_node.name
+                ),
+            });
+        }
+    }
+    if record.is_empty() {
+        return Ok(None);
+    }
+    debug_assert!(!record.is_empty());
+    let fn_ptr = Rc::as_ptr(fn_node) as usize;
+    KEY_RETENTION_FRAMES.with(|stack| {
+        stack.borrow_mut().push((fn_ptr, Rc::new(record)));
+    });
+    KEY_RETENTION_DEPTH.with(|depth| {
+        let next = depth.get() + 1;
+        depth.set(next);
+        KEY_RETENTION_PEAK.with(|peak| peak.set(peak.get().max(next)));
+    });
+    Ok(Some(KeyRetentionFrameGuard))
+}
+
+struct KeyRetentionFrameGuard;
+
+thread_local! {
+    static KEY_RETENTION_FRAMES: std::cell::RefCell<Vec<(usize, Rc<HashMap<String, Rc<Node>>>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    static KEY_RETENTION_PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static KEY_RETENTION_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub(crate) fn key_retention_frames_peak() -> usize {
+    KEY_RETENTION_PEAK.with(|peak| peak.get())
+}
+
+pub(crate) fn key_retention_probe_reset() {
+    KEY_RETENTION_DEPTH.with(|depth| depth.set(0));
+    KEY_RETENTION_PEAK.with(|peak| peak.set(0));
+}
+
+pub(crate) fn key_retention_frames_installed() -> usize {
+    KEY_RETENTION_FRAMES.with(|stack| stack.borrow().len())
+}
+
+impl Drop for KeyRetentionFrameGuard {
+    fn drop(&mut self) {
+        KEY_RETENTION_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+        KEY_RETENTION_FRAMES.with(|stack| {
+            if stack.borrow_mut().pop().is_none() {
+                panic!("key_retention_frames popped out of order");
+            }
+        });
+    }
+}
+
+fn extract_binder_substitution(
+    declared: &Rc<Node>,
+    substituted: &Rc<Node>,
+    binder: &str,
+) -> Option<Rc<Node>> {
+    if declared.name == binder {
+        return Some(substituted.clone());
+    }
+    if declared.children.len() != substituted.children.len() || declared.children.is_empty() {
+        return None;
+    }
+    for (d, s) in declared.children.iter().zip(substituted.children.iter()) {
+        if let Some(node) = extract_binder_substitution(d, s, binder) {
+            return Some(node);
+        }
+    }
+    None
+}
+
+fn type_param_identity_for(
+    si: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+    te: &Rc<Node>,
+    binder: &str,
+) -> Option<String> {
+    if let CarriedRef::Ref(d) = carried_declaration_ref(te, 8) {
+        if crate::std_decl_ref::declaration_ref_is_type_parameter(d.clone())
+            && crate::v1_std_core::authored_name_at(si.clone(), te.clone()) == binder
+        {
+            return Some(crate::std_decl_ref::declaration_ref_display_key(d));
+        }
+    }
+    te.children
+        .iter()
+        .find_map(|c| type_param_identity_for(si.clone(), c, binder))
+}
+
+#[derive(Debug)]
+pub(crate) enum CarriedRef {
+    Ref(Rc<crate::std_decl_ref::DeclarationRef>),
+    NoRef,
+    BoundExhausted,
+}
+
+fn carried_declaration_ref(n: &Rc<Node>, hops: i64) -> CarriedRef {
+    let mut current = n.clone();
+    let mut hops = hops;
+    loop {
+        if let Some(d) = current.declaration.clone() {
+            return CarriedRef::Ref(d);
+        }
+        if hops <= 0 {
+            return CarriedRef::BoundExhausted;
+        }
+        match current.inferred.as_deref() {
+            Some(crate::v1_std_core::InferredNode::Resolved { node: r, .. }) => {
+                current = r.clone();
+                hops -= 1;
+            }
+            _ => return CarriedRef::NoRef,
+        }
+    }
+}
+
+fn resolve_key_identity_in_frames(
+    reference: &Rc<crate::std_decl_ref::DeclarationRef>,
+    limit: usize,
+) -> Option<Rc<Node>> {
+    let frames = KEY_RETENTION_FRAMES.with(|stack| stack.borrow().clone());
+    let mut position = limit.min(frames.len());
+    let mut current = reference.clone();
+    while position > 0 {
+        position -= 1;
+        let key = crate::std_decl_ref::declaration_ref_display_key(current.clone());
+        if let Some(entry) = frames[position].1.get(&key) {
+            match carried_declaration_ref(entry, 8) {
+                CarriedRef::Ref(carried)
+                    if crate::std_decl_ref::declaration_ref_is_type_parameter(carried.clone()) =>
+                {
+                    current = carried;
+                    continue;
+                }
+                CarriedRef::Ref(_) | CarriedRef::NoRef => {
+                    return Some(entry.clone());
+                }
+                CarriedRef::BoundExhausted => continue,
+            }
+        }
+    }
+    None
+}
+
+fn establish_at_operation_boundary(
+    ctx: &InterpContext,
+    positions: &[(Rc<Node>, Value)],
+    name: &str,
+    primitive: Option<&str>,
+) -> InterpResult<()> {
+    for (arg_node, value) in positions {
+        let Value::Map(carrier) = value else { continue };
+        if carrier.is_admitted() {
+            continue;
+        }
+        let mut type_node: Option<Rc<Node>> = None;
+        if let Some(InferredNode::Resolved { node: ty, .. }) = arg_node.inferred.as_deref() {
+            type_node = Some(ty.clone());
+        } else if !arg_node.children.is_empty() {
+            let inner = arg_value(arg_node.clone());
+            if let Some(InferredNode::Resolved { node: ty, .. }) = inner.inferred.as_deref() {
+                type_node = Some(ty.clone());
+            }
+        }
+        if let Some(ty) = type_node {
+            if !crate::v1_compiler_infer_types::node_is_keyed_collection(ty.clone(), ctx.si()) {
+                continue;
+            }
+            let mut ev =
+                crate::v1_compiler_infer::map_key_realization_evidence(ty.clone(), ctx.si());
+            if let Some(key_child) = ty.children.first() {
+                if let CarriedRef::Ref(carried) = carried_declaration_ref(key_child, 8) {
+                    if crate::std_decl_ref::declaration_ref_is_type_parameter(carried.clone()) {
+                        match resolve_key_identity_in_frames(
+                            &carried,
+                            usize::MAX,
+                        ) {
+                            Some(concrete) => {
+                                ev = crate::v1_compiler_infer::map_key_evidence_from_key_type(
+                                    concrete,
+                                );
+                            }
+                            None => {
+                                let key_argument_type = positions
+                                    .iter()
+                                    .find(|(n, _)| n.name == "key")
+                                    .and_then(|(n, _)| {
+                                        if let Some(InferredNode::Resolved { node: ty, .. }) =
+                                            n.inferred.as_deref()
+                                        {
+                                            return Some(ty.clone());
+                                        }
+                                        if !n.children.is_empty() {
+                                            let inner = arg_value(n.clone());
+                                            if let Some(InferredNode::Resolved {
+                                                node: ty, ..
+                                            }) = inner.inferred.as_deref()
+                                            {
+                                                return Some(ty.clone());
+                                            }
+                                        }
+                                        None
+                                    });
+                                let answered = match key_argument_type.as_ref() {
+                                    Some(kty) => match carried_declaration_ref(kty, 8) {
+                                        CarriedRef::Ref(reference)
+                                            if crate::std_decl_ref::declaration_ref_is_type_parameter(
+                                                reference.clone(),
+                                            ) =>
+                                        {
+                                            resolve_key_identity_in_frames(
+                                                &reference,
+                                                usize::MAX,
+                                            )
+                                        }
+                                        CarriedRef::Ref(_) | CarriedRef::NoRef => {
+                                            Some(kty.clone())
+                                        }
+                                        CarriedRef::BoundExhausted => None,
+                                    },
+                                    None => None,
+                                };
+                                match answered {
+                                    Some(concrete) => {
+                                        ev =
+                                            crate::v1_compiler_infer::map_key_evidence_from_key_type(
+                                                concrete,
+                                            );
+                                    }
+                                    None => {
+                                        let demanded = crate::v1_compiler_infer::is_map_key_write_operation_spelling(name.to_string())
+                                            || primitive
+                                                .map(|p| {
+                                                    crate::v1_compiler_infer::is_map_key_write_operation_spelling(
+                                                        p.to_string(),
+                                                    )
+                                                })
+                                                .unwrap_or(false);
+                                        if demanded {
+                                            return Err(InterpError::TypeError {
+                                                msg: format!(
+                                                    "key retention refused at operation '{}': no frame answers the declaring identity {} of the map key's binder, and the key argument answers nothing",
+                                                    name,
+                                                    crate::std_decl_ref::declaration_ref_display_key(carried.clone()),
+                                                ),
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            match &*ev {
+                crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceAdmitted {
+                    ..
+                } => {
+                    carrier.try_establish(
+                        ev,
+                        &format!(
+                            "operation boundary {name}{}",
+                            primitive.map_or(String::new(), |p| format!(" (primitive {p})"))
+                        ),
+                    )?;
+                }
+                crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceRefused {
+                    carrier: refused_carrier,
+                    reason,
+                    ..
+                } => {
+                    return Err(InterpError::TypeError {
+                        msg: format!(
+                            "map {name}: the checker refuses key realization for carrier {refused_carrier} ({reason}); the operation is refused, not answered by a relation the source never stated"
+                        ),
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 fn eval_pure_named_call(
     ctx: &InterpContext,
     call_node: &Rc<Node>,
@@ -14492,8 +12820,6 @@ fn eval_pure_named_call(
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
 ) -> InterpResult<Value> {
-    // A derived producer is admitted at its admitted call sites only; from any other site the
-    // call neither serves nor stores, exactly as if the producer were not admitted at all.
     let share_site = cross_claim_site_admitted(fn_node, call_node);
     let net_only = share_site && cross_claim_site_is_net_only(call_node);
     if share_site && !net_only {
@@ -14501,9 +12827,6 @@ fn eval_pure_named_call(
             return Ok(v);
         }
     }
-    // Guard runs only for admitted calls: a store that lands must carry what it cost, so the
-    // paying claim's receipt can net it and the shared-fill ledger can attribute it. Its
-    // `Drop` closes the fill on every path out of this function.
     let fill_guard = if share_site && cross_claim_pure_admitted(fn_node, func_name) {
         Some(CrossClaimFillGuard::enter(func_name))
     } else {
@@ -14516,9 +12839,6 @@ fn eval_pure_named_call(
         let result = call_function(ctx, fn_node, args, env);
         if let Ok(v) = &result {
             if share_site && ctx.effect_observation_count.get() == effects_before {
-                // The ordinary call path publishes opportunistically: every outcome,
-                // servable or refused, is already counted inside the store, and this
-                // call recomputes on a refusal exactly as if never enrolled.
                 publish_cross_claim_fill(
                     ctx,
                     call_node,
@@ -14540,17 +12860,9 @@ fn eval_pure_named_call(
             if !trace_on {
                 return call_function(ctx, fn_node, args, env);
             }
-            // TIMED, not merely counted: the composite-argument bucket feeds the cross-claim
-            // census, which ranks by duration. Recording after the call is what makes the two
-            // buckets comparable; the earlier count-only form could name a producer it could
-            // never rank.
             let partial = eval_recompute_partial_key(ctx, fn_node, args);
             let effects_before = ctx.effect_observation_count.get();
             let result = call_function(ctx, fn_node, args, env);
-            // THE RECOMPUTE LEDGER'S KEY IS NOT THE TIER'S. This branch is taken when the ledger
-            // cannot key the arguments; the tier keys them itself (or refuses, counted), and a
-            // net-only fill needs no key at all. Returning here without publishing left an
-            // admitted fill on the paying claim with nothing said (floor probe 37142207751).
             if share_site {
                 if let Ok(v) = &result {
                     if ctx.effect_observation_count.get() == effects_before {
@@ -14640,15 +12952,6 @@ fn eval_fold_list_native(
             })
         }
     };
-    // NOTE (nimble-otter-476, adhoc-c328b166-bca): a streaming left-fold over the Cons-chain
-    // without this Vec was BUILT, proven byte-identical (parse-tree content hash equal on
-    // tiny/small across two independently-built binaries), and MEASURED: neither wall-clock
-    // (~20s both, within noise) nor peak RSS (~168 MiB both) moved on the small file. The
-    // datetime driver folds `elem=Int` codepoint lists (trivial copy) and the Vec is transient
-    // (freed each fold, never in peak RSS). The real O(n^2) is the CALLER re-folding the whole
-    // source (`lex_repeat_loop`, 01_tokenize.dag:158 -- routed to the tokenize lane). Kept as
-    // `free_monoid_to_vec` rather than churning the seed for a measured-zero rewrite (
-    // gunbc.design_argument::how_to_work: denominate in displaced cost; a no-op displaces nothing).
     let items = free_monoid_to_vec(xs).ok_or_else(|| InterpError::TypeError {
         msg: format!("fold_list expects a list, got {}", xs.type_label()),
     })?;
@@ -14723,89 +13026,11 @@ fn eval_recompute_canon_key_hash(k: &CanonKey) -> u64 {
     h.finish()
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-// THE ORDERED-LIST KEY-EVIDENCE CONTRACT
-// (roadmap node `memo-key-carries-a-fresh-list-suffix-forward`; the fourth sighting
-// of gunbc.recurring_failure_mode::memo_key_rehashes_a_growing_persistent_value.)
-// ══════════════════════════════════════════════════════════════════════════════
-//
-// ONE REPRESENTATION, THE CHOICE ON ITS MERITS. The evidence a list allocation carries
-// is the triple `(len, summary, pow)` with
-//
-//     summary = Σ_{i<len} E_i · B^(len-1-i)   (mod 2^64),   pow = B^len
-//
-// where `E_i` is the element's content hash — the very value the whole key derivation
-// computes for that element (`eval_recompute_value_hash`) — and `B` is a fixed odd
-// constant, so a unit of the ring Z/2^64Z and therefore invertible. `summary` is the
-// Horner form of the sequence polynomial; a list's content hash is
-// `mix(mix(FINAL_SEED, summary), len)`, one fixed finalizer over the two facts that
-// define ordered content: the summary and the length.
-//
-// This is candidate (i) of the row's two, a COMPOSABLE SEQUENCE SUMMARY, chosen over
-// (ii) evidence aligned with the persistent sequence structure. The reason is the row's
-// own soundness limit: EQUAL ORDERED CONTENTS MUST KEY EQUAL REGARDLESS OF
-// CONSTRUCTION HISTORY OR RRB BALANCING. The shape of an `im::Vector` IS a function of
-// its update history (that sharing is why a tail is O(log n) rather than a copy), so a
-// structure-aligned digest must be proved invariant under rebalancing — which means it
-// must reduce to a function of the ordered element hashes alone, i.e. it must become
-// (i). (ii) would buy an O(log n) arbitrary-range derivation and pay for it with a
-// soundness argument resting on the layout of a host data structure, which is not a
-// shared time-stable framework (`gunbc.design_argument::grounding_is_intersubjective`)
-// but an implementation detail. Under (i) every producer's derivation is a polynomial
-// identity over Z/2^64Z — a framework the claim does not own — and the three existing
-// leaves keep their shared COST PRINCIPLE (a constructor carries evidence forward in
-// O(1) from an already-paid parent) without sharing an algorithm with the map's
-// commutative sum or the string's carried lazily-computed hash (#12065).
-//
-// ONE DERIVATION RULE. Every value the contract produces comes from four elementary
-// steps (`pushed`, `dropped_front`, `trimmed_back`, `concatenated`) — and the cold fold
-// IS `pushed` applied once per element from `EMPTY`, so there is not a second rule for
-// "derive it fresh": carried evidence and a fresh derivation are the same arithmetic on
-// the same element hashes, hence equal by construction. The producers compose those
-// steps:
-//
-//   push            `pushed(parent, E_x)`                        O(1)  (folds #12066's forward mix in)
-//                   (every spelling that appends ONE member takes this step: the free call,
-//                   the `list_push` method, and `.push(x)` - which dispatches through the
-//                   concat arm's single-non-list-argument case)
-//   tail / skip     `dropped_front` once per member dropped      O(dropped)
-//   take / slice    `dropped_front` + `trimmed_back`             O(dropped)
-//   concat          `concatenated(left, right)`                  O(1)
-//
-// A range therefore costs Θ(min(retained, dropped)): a whole-list summary does NOT
-// answer every slice in constant time, and that is the representation's stated limit,
-// not an omission — the constructor takes the CHEAPER of correcting the parent over the
-// dropped members and folding the retained range from `EMPTY`, so deriving a child's
-// evidence never costs more than keying that child would.
-//
-// DEMAND GATING, kept from #12066: a child is extended only when its parent's evidence
-// is already alive in the memo — a key derivation already paid for that parent. A
-// program that never keys a list never has it hashed here. A closure member bails the
-// derivation and leaves the child unmemoized, to be refused by the ordinary walk, so
-// closure arguments stay unkeyable. A collision recomputes rather than serving a wrong
-// value, because serving still verifies exact arguments (`eval_call_memo_args_match`,
-// which reads values, not this digest). Evidence ownership stays explicit and weak: one
-// entry per allocation joined by the live `Rc` pointer exactly as the other composites
-// do — the contract acquires no strong reference to any historical root.
-//
-// THE ODOMETER (`ListKeyEvidenceWork`) counts the COMPLETE production and consumption
-// of this evidence — cold preparation, constructor-side steps, mixes, entry insertions
-// and carried-evidence reads — so the node's red control is a work COUNT and not a wall
-// time. It is always on, so the instrumented route IS the production route; it is a
-// property of the thread that did the work, and the harness takes a fresh context (and
-// a reset) per size.
 
-/// The base `B` of the ordered-list sequence summary. Odd, hence a unit of Z/2^64Z, so
-/// `dropped_front` and `trimmed_back` can undo a factor of it exactly; its high-bit
-/// density is what spreads an element hash over the summary.
 const EVAL_LIST_EVIDENCE_BASE: u64 = 0x9E37_79B9_7F4A_7C15;
 
-/// The one finalizer over `(summary, len)`. Mixing the length in is what keeps a list
-/// whose members all hash to zero distinct from the empty list.
 const EVAL_LIST_EVIDENCE_FINAL_SEED: u64 = 0xA5A5_0060;
 
-/// The multiplicative inverse of `EVAL_LIST_EVIDENCE_BASE` mod 2^64 (Newton iteration;
-/// the base is odd, so it exists and six doublings of precision reach 64 bits).
 const fn eval_list_evidence_base_inverse() -> u64 {
     let mut inv = EVAL_LIST_EVIDENCE_BASE;
     let mut i = 0;
@@ -14818,15 +13043,10 @@ const fn eval_list_evidence_base_inverse() -> u64 {
 
 const EVAL_LIST_EVIDENCE_BASE_INVERSE: u64 = eval_list_evidence_base_inverse();
 
-/// THE ordered-list key-evidence representation. See the contract header: one triple,
-/// four elementary steps, and a cold fold that is those steps over the whole list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct EvalListEvidence {
-    /// Members. Mixed into the content hash by the finalizer, so length is content.
     len: u64,
-    /// Σ E_i · B^(len-1-i), the Horner form of the sequence polynomial.
     summary: u64,
-    /// B^len, carried so a front-drop and a back-trim cost O(1) per member dropped.
     pow: u64,
 }
 
@@ -14837,13 +13057,6 @@ impl EvalListEvidence {
         pow: 1,
     };
 
-    /// The digest this evidence contributes to a key. One function, used by every
-    /// consumer, so a carried triple and a freshly folded one answer alike. The two
-    /// finalizer ring operations ARE key-evidence work and are counted here, at the one
-    /// place the finalization happens: an uncounted finalizer would let a repair move the
-    /// last two mixes of every list key outside the odometer, which is exactly what the
-    /// node's work bound must not permit (the read/finalization unit is one carried-evidence
-    /// read plus these two mixes).
     fn content_hash(&self) -> u64 {
         record_list_evidence_mixes(2);
         eval_recompute_mix(
@@ -14852,8 +13065,6 @@ impl EvalListEvidence {
         )
     }
 
-    /// Append one member: `summary' = summary·B + E`, the forward step the push
-    /// constructor carries. Three ring operations, all counted.
     fn pushed(&self, item_h: u64) -> Self {
         record_list_evidence_mixes(3);
         Self {
@@ -14866,8 +13077,6 @@ impl EvalListEvidence {
         }
     }
 
-    /// Drop the front member: subtract its term `E_0·B^(len-1)`. The remaining terms
-    /// already stand at the exponents the shorter list gives them, so no rescale.
     fn dropped_front(&self, head_h: u64) -> Self {
         record_list_evidence_mixes(4);
         Self {
@@ -14879,8 +13088,6 @@ impl EvalListEvidence {
         }
     }
 
-    /// Drop the back member: subtract its term `E_(len-1)`, then divide the rest by `B`,
-    /// which every remaining member's exponent must lose.
     fn trimmed_back(&self, last_h: u64) -> Self {
         record_list_evidence_mixes(3);
         Self {
@@ -14893,8 +13100,6 @@ impl EvalListEvidence {
         }
     }
 
-    /// Concatenate: the polynomial identity `Σa·B^|b| + Σb`, which is why a composable
-    /// summary answers append and front-removal with one algebra.
     fn concatenated(&self, right: &Self) -> Self {
         record_list_evidence_mixes(3);
         Self {
@@ -14907,8 +13112,6 @@ impl EvalListEvidence {
         }
     }
 
-    /// `B^k` by square-and-multiply — needed once per cold fold, to fill in the pow the
-    /// fold's element steps do not carry. Counted, and O(log k).
     fn pow_of(len: u64) -> u64 {
         let mut acc: u64 = 1;
         let mut base = EVAL_LIST_EVIDENCE_BASE;
@@ -14928,11 +13131,6 @@ impl EvalListEvidence {
     }
 }
 
-/// WHAT THE CONTENT-HASH MEMO CARRIES FOR ONE COMPOSITE ALLOCATION. The ordered-list
-/// family carries the contract's triple; every other composite (fields, map, set) is
-/// outside that family and keeps its single aggregate. One entry per allocation, joined
-/// by the live pointer — this is not a second cache, it is the entry type of the memo
-/// the interpreter already had.
 #[derive(Clone, Copy, Debug)]
 enum EvalCompositeEvidence {
     List(EvalListEvidence),
@@ -14955,25 +13153,14 @@ impl EvalCompositeEvidence {
     }
 }
 
-/// THE LIST KEY-EVIDENCE ODOMETER. Every unit of work the contract does to produce or
-/// consume list key evidence, so the node's red control can count it instead of timing
-/// it. Always on: an instrument that only exists under a switch is a second route, and
-/// the control must measure the one route production takes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ListKeyEvidenceWork {
-    /// Elements the cold fold consumed (each is one element hash the key paid for).
     pub cold_fold_elements: u64,
-    /// Lists the cold fold had to open — a cold derivation of one whole list.
     pub cold_fold_lists: u64,
-    /// Constructor-side derivations performed (push, tail, skip, take, slice, concat).
     pub constructor_derivations: u64,
-    /// Element hashes read by a constructor-side derivation from an already-paid parent.
     pub constructor_element_reads: u64,
-    /// Ring operations executed by the derivation rule.
     pub evidence_mixes: u64,
-    /// Evidence entries inserted into a memo.
     pub evidence_entries: u64,
-    /// Carried evidence read by a consumer (the key path or a constructor's demand gate).
     pub evidence_reads: u64,
 }
 
@@ -14988,9 +13175,6 @@ impl ListKeyEvidenceWork {
         evidence_reads: 0,
     };
 
-    /// THE RED CONTROL'S MEASURE: the complete production and consumption of list key
-    /// evidence as one number. Every field is a unit of that work, so a repair cannot
-    /// dodge the bound by moving work to a field the control does not read.
     pub fn total(&self) -> u64 {
         self.cold_fold_elements
             + self.cold_fold_lists
@@ -15008,9 +13192,6 @@ thread_local! {
 }
 
 fn record_list_evidence_work(f: impl FnOnce(&mut ListKeyEvidenceWork)) {
-    // `.with`, not `.try_with`: a silently dropped count would fail the red control OPEN,
-    // which is the one failure mode an instrument must not have. Same discipline as the
-    // eval-step counter beside it (a destroyed thread-local mid-walk is the panic case).
     LIST_KEY_EVIDENCE_WORK.with(|c| {
         let mut w = c.get();
         f(&mut w);
@@ -15022,41 +13203,27 @@ fn record_list_evidence_mixes(n: u64) {
     record_list_evidence_work(|w| w.evidence_mixes += n);
 }
 
-/// Zero the odometer. The harness calls it between sizes, each of which also runs in a
-/// fresh `InterpContext`, so a figure belongs to one traversal of one size.
 pub fn reset_list_key_evidence_work() {
     record_list_evidence_work(|w| *w = ListKeyEvidenceWork::ZERO);
 }
 
-/// Read the odometer: what this thread has produced and consumed since the last reset.
 pub fn list_key_evidence_work() -> ListKeyEvidenceWork {
     LIST_KEY_EVIDENCE_WORK.with(|c| c.get())
 }
 
-// Content hash of a Value, memoized per composite allocation. Equal values (Value::eq) hash
-// equal; the pointer memo is validated by Weak-liveness so a freed-then-reused address
-// recomputes rather than serving a stale hash. None when the value contains a Closure (no
-// identity for captured envs) — the caller routes to the disclosed unkeyed bucket. Iterative
-// (explicit frame stack): Cons-chain lists and deep node trees have data-sized depth, so
-// recursion would overflow the host stack.
 enum EvalRecomputeFrameKind {
     List {
         rc: Rc<RrbVector<Value>>,
     },
     Fields {
         rc: Rc<Vec<(Symbol, Value)>>,
-        // Content hashes of the resolved symbol TEXT (type/variant name, each field name) —
-        // never the interner ordinal. The cross-claim prepare_grammar memo (gunbc#8505) is a
-        // thread_local outliving any InterpContext, so an ordinal key is a function of
-        // interning ORDER, and two same-shaped, semantically different grammars from different
-        // contexts could alias onto one memo entry.
         type_sym_hash: u64,
         variant_sym_hash: u64,
         is_variant: bool,
         field_name_hashes: Vec<u64>,
     },
     Map {
-        rc: Rc<HamtMap<CanonKey, Value>>,
+        rc: Rc<MapCarrier>,
         key_hashes: Vec<u64>,
         values: Vec<Value>,
     },
@@ -15079,9 +13246,6 @@ fn eval_recompute_frame_child(f: &EvalRecomputeFrame, idx: usize) -> Option<Valu
 fn eval_recompute_frame_integrate(f: &mut EvalRecomputeFrame, child_h: u64) {
     match &f.kind {
         EvalRecomputeFrameKind::List { .. } => {
-            // THE COLD FOLD IS THE CONTRACT'S `pushed` STEP applied once per member — the
-            // same arithmetic on the same element hashes, which is what makes carried
-            // evidence and a fresh derivation equal by construction rather than by test.
             record_list_evidence_work(|w| {
                 w.cold_fold_elements += 1;
                 w.evidence_mixes += 2;
@@ -15097,18 +13261,12 @@ fn eval_recompute_frame_integrate(f: &mut EvalRecomputeFrame, child_h: u64) {
             f.h = eval_recompute_mix(mixed, child_h);
         }
         EvalRecomputeFrameKind::Map { key_hashes, .. } => {
-            // Order-independent combine: im map iteration order is not
-            // content-canonical, so entries fold commutatively.
             f.h =
                 f.h.wrapping_add(eval_recompute_mix(key_hashes[f.idx], child_h));
         }
     }
 }
 
-/// THE ONLY WAY A LIST'S EVIDENCE ENTERS A MEMO. Both the cold fold's close and every
-/// constructor-side derivation insert through here, so the odometer's entry count is a
-/// bound on the entries that exist: metadata copied around this function would show up
-/// as entries the counter never saw, which is what the red control's lower bound reads.
 fn eval_list_evidence_put(
     memo: &mut EvalRecomputeHashMemo,
     rc: &Rc<RrbVector<Value>>,
@@ -15144,9 +13302,6 @@ fn eval_recompute_frame_finalize(memo: &mut EvalRecomputeHashMemo, f: EvalRecomp
             is_variant,
             ..
         } => {
-            // The fields-content hash is memoized independently of the owning type/variant
-            // symbols (a fields Rc could be shared across constructions), so the entry never
-            // bakes in the wrapper identity.
             memo.insert(
                 Rc::as_ptr(&rc) as usize,
                 (
@@ -15187,32 +13342,10 @@ enum EvalRecomputeStep {
 }
 
 thread_local! {
-    /// THE CONTENT HASHES OF EVERY VALUE THE CROSS-CLAIM TIER SERVES, computed once, at
-    /// publication, over the served instance and each composite inside it. A served value is
-    /// handed to every claim by `Rc` clone, but each claim runs in a FRESH `InterpContext`, whose
-    /// own memo is empty, so the first call in each claim that took a served value (or any part of
-    /// it, such as a prepared grammar's `prepared_exprs`) as an argument re-hashed the whole thing
-    /// natively: a per-claim cost proportional to the served value's size, outside the step budget.
-    /// The hash is a fact about the instance, not the context: it reads only content and
-    /// process-canonical symbol spellings. So it is computed once and carried with the tier.
-    ///
-    /// THE JOIN IS INSTANCE IDENTITY, NEVER A DIGEST. An entry is consulted by `Rc` pointer and
-    /// used only while its allocation is alive, and the tier retains every served value for its
-    /// lifetime, so the pointer cannot be reused while the entry stands: the hash read is exactly
-    /// the one a fresh walk of that instance would compute. Serving a memoized call still verifies
-    /// its arguments, so this memo decides only the cost of a key, never what a key admits.
-    /// Cleared with the tier (`clear_cross_claim_pure_memos`).
     static CROSS_CLAIM_SERVED_HASH_MEMO: RefCell<EvalRecomputeHashMemo> =
         RefCell::new(EvalRecomputeHashMemo::default());
 }
 
-/// A composite's memoized content hash: the context's own memo first, then the hashes carried
-/// for tier-served instances. Both are joined by the live allocation the pointer names. While the
-/// served memo is itself being filled (`memo` IS that memo, mutably borrowed), the second read is
-/// skipped.
-/// Test-visible presence probe: does an entry for this allocation EXIST and pass the same
-/// liveness rule `eval_recompute_memo_get` applies? One rule, one place - the probe reads
-/// through the consumer, so a producer cannot satisfy the probe while the consumer misses.
 #[cfg(test)]
 pub(crate) fn list_evidence_entry_present(ctx: &InterpContext, rc: &Rc<RrbVector<Value>>) -> bool {
     let memo = ctx.eval_recompute_hash_memo.borrow();
@@ -15237,9 +13370,6 @@ fn eval_recompute_memo_get(
     })
 }
 
-/// Hash a value the tier is about to serve, once, into the served-instance memo. A value carrying
-/// a closure has no content hash and is simply not carried; every later key derivation then
-/// refuses it exactly as before.
 fn carry_cross_claim_served_hash(ctx: &InterpContext, served: &Value) {
     let interner = ctx.symbols.borrow();
     CROSS_CLAIM_SERVED_HASH_MEMO.with(|memo| {
@@ -15247,7 +13377,6 @@ fn carry_cross_claim_served_hash(ctx: &InterpContext, served: &Value) {
     });
 }
 
-/// Composite hashes carried for tier-served instances (the served-instance memo's population).
 pub fn cross_claim_served_hash_count() -> usize {
     CROSS_CLAIM_SERVED_HASH_MEMO.with(|m| m.borrow().len())
 }
@@ -15260,7 +13389,6 @@ fn eval_recompute_value_hash(
     let mut frames: Vec<EvalRecomputeFrame> = Vec::new();
     let mut cursor: Value = root.clone();
     loop {
-        // Phase 1: reduce cursor to a hash, opening frames for uncached composites.
         let mut child_h: u64 = loop {
             let step = match &cursor {
                 Value::Null => EvalRecomputeStep::Have(0xA5A5_0001),
@@ -15304,8 +13432,6 @@ fn eval_recompute_value_hash(
                     let ptr = Rc::as_ptr(xs) as usize;
                     match eval_recompute_memo_get(memo, ptr) {
                         Some(ev) => {
-                            // CONSUMPTION of carried evidence: the key reads the triple a
-                            // producer already derived instead of walking the members.
                             record_list_evidence_work(|w| w.evidence_reads += 1);
                             EvalRecomputeStep::Have(ev.content_hash())
                         }
@@ -15314,8 +13440,6 @@ fn eval_recompute_value_hash(
                             frames.push(EvalRecomputeFrame {
                                 kind: EvalRecomputeFrameKind::List { rc: xs.clone() },
                                 idx: 0,
-                                // The fold starts at the empty summary, and each member is
-                                // one `pushed` step (see `eval_recompute_frame_integrate`).
                                 h: 0,
                             });
                             EvalRecomputeStep::Opened
@@ -15391,9 +13515,9 @@ fn eval_recompute_value_hash(
                     match eval_recompute_memo_get(memo, ptr) {
                         Some(ev) => EvalRecomputeStep::Have(ev.content_hash()),
                         _ => {
-                            let mut key_hashes = Vec::with_capacity(m.len());
-                            let mut values = Vec::with_capacity(m.len());
-                            for (k, v) in m.iter() {
+                            let mut key_hashes = Vec::with_capacity(m.spine().len());
+                            let mut values = Vec::with_capacity(m.spine().len());
+                            for (k, v) in m.spine().iter() {
                                 key_hashes.push(eval_recompute_canon_key_hash(k));
                                 values.push(v.clone());
                             }
@@ -15426,8 +13550,6 @@ fn eval_recompute_value_hash(
                 }
             }
         };
-        // Phase 2: feed the completed child hash upward until a frame needs
-        // its next child (back to phase 1) or all frames close (done).
         loop {
             match frames.last_mut() {
                 None => return Some(child_h),
@@ -15450,19 +13572,6 @@ fn eval_recompute_value_hash(
     }
 }
 
-/// PRODUCER 1 OF THE CONTRACT — PUSH. `hash(push(xs, x))` is the summary step
-/// `summary' = summary·B + E_x`, so the push constructor carries the triple forward in O(1)
-/// from the parent the key already paid for — #12066's forward mix, now one of the contract's
-/// four elementary steps instead of a second mechanism beside it. A recursion that threads a
-/// growing `list_push` accumulator hands every call a NEW `Rc`, so the identity memo missed on
-/// every step and the key rehashed the whole accumulator; once the key is O(item), a call that
-/// never recurs costs a bounded constant, so no "can this recur" heuristic decides admission.
-///
-/// DEMAND-GATED: it extends only a parent whose evidence a key derivation already paid for
-/// (alive in the memo). An accumulator no call ever keyed is never hashed here, so a program
-/// that does not key lists pays nothing. The item is hashed through the same memo the key uses,
-/// so the carried triple is what the whole fold would have derived; a Closure item bails and the
-/// child is simply left unmemoized, to be refused by the ordinary derivation.
 fn eval_recompute_extend_push_hash(
     ctx: &InterpContext,
     parent: &Rc<RrbVector<Value>>,
@@ -15489,18 +13598,6 @@ fn eval_recompute_extend_push_hash(
     eval_list_evidence_put(&mut memo, child, ev);
 }
 
-/// PRODUCERS 2 AND 3 OF THE CONTRACT — TAIL / FRONT-DROP AND SLICE. `child` is exactly the
-/// members `parent[start..end]`, so its summary is the parent summary with the dropped members'
-/// terms removed: `dropped_front` once for each of the `start` members at the front and
-/// `trimmed_back` once for each of the `end..len` members at the back. That is the whole-list
-/// summary's stated limit — an arbitrary range is Θ(min(retained, dropped)), not O(1) — so the
-/// constructor takes the CHEAPER of correcting the parent and folding the retained range from
-/// `EMPTY`, and both routes are the same derivation rule on the same element hashes. Neither can
-/// cost more than keying the child would.
-///
-/// DEMAND-GATED like push, and it refuses (leaving the ordinary derivation to the key path)
-/// unless the parent's evidence is alive AND `child` really is that exact range of `parent`,
-/// which the length check settles together with the producer's own construction.
 fn eval_recompute_extend_range_hash(
     ctx: &InterpContext,
     parent: &Rc<RrbVector<Value>>,
@@ -15532,8 +13629,6 @@ fn eval_recompute_extend_range_hash(
         Some(h)
     };
     let ev = if dropped <= retained {
-        // Correct the parent: one elementary step per dropped member, front first (each drop
-        // exposes the next head), then back last-to-first.
         let mut ev = parent_ev;
         let mut i = 0;
         while i < start {
@@ -15555,7 +13650,6 @@ fn eval_recompute_extend_range_hash(
         }
         ev
     } else {
-        // Fold the retained range: the same rule, from the empty summary.
         let mut ev = EvalListEvidence::EMPTY;
         let mut i = start;
         while i < end {
@@ -15571,11 +13665,6 @@ fn eval_recompute_extend_range_hash(
     eval_list_evidence_put(&mut memo, child_rc, ev);
 }
 
-/// PRODUCER 4 OF THE CONTRACT — CONCAT. `summary(a ++ b) = summary(a)·B^|b| + summary(b)` is the
-/// polynomial identity the representation was chosen for: appending and front-removal share one
-/// algebra, so `list_concat` costs O(1) in already-paid evidence and needs no walk of either
-/// side. Demand-gated on BOTH parents — if either side is a list no key ever paid for, the child
-/// is left unmemoized and the key path derives it the ordinary way.
 fn eval_recompute_extend_concat_hash(
     ctx: &InterpContext,
     left: &Rc<RrbVector<Value>>,
@@ -15602,8 +13691,6 @@ fn eval_recompute_extend_concat_hash(
     eval_list_evidence_put(&mut memo, child_rc, ev);
 }
 
-/// The contract's demand gate: the evidence a list allocation already carries, if a key
-/// derivation paid for it and the allocation is still alive.
 fn eval_list_evidence_of(
     memo: &EvalRecomputeHashMemo,
     rc: &Rc<RrbVector<Value>>,
@@ -15611,25 +13698,9 @@ fn eval_list_evidence_of(
     eval_recompute_memo_get(memo, Rc::as_ptr(rc) as usize).and_then(|ev| ev.list())
 }
 
-/// THE INSERT CONSTRUCTOR CARRIES THE MAP KEY FORWARD, exactly as the push constructor carries the
-/// list key (`eval_recompute_extend_push_hash`, #12066). The map content hash is an order-independent
-/// wrapping sum of `mix(key_hash, value_hash)` over its entries, finalized once by
-/// `mix(EVAL_RECOMPUTE_MAP_FINAL_SEED, sum)`; `mix` multiplies by an odd constant, so the finalizer
-/// is invertible and the parent's sum is recovered from its memoized hash. An insert of a new key
-/// adds one term; an overwrite also subtracts the replaced entry's term. So
-/// `hash(insert(m, k, v))` is derived in O(1) plus the hash of `v` (and of the replaced value),
-/// never by re-walking `m`. A threaded accumulator map rebuilt per step -- 02_parse's `ParseTable`
-/// memo map, a new `Rc` after every insert -- otherwise missed the identity memo on every call and
-/// was rehashed whole: O(n) per call, O(n^2) per parse. The failing link is key derivation, not
-/// admission (#12066's ruling), so no recurrence criterion is added.
-///
-/// DEMAND-GATED like the push extension: only a parent whose hash a key derivation already paid for
-/// is extended. A Closure key or value bails and leaves the child unmemoized, so the ordinary
-/// derivation refuses it. Serving still verifies argument equality (`eval_call_memo_args_match`), so
-/// a hash collision recomputes rather than serves a wrong value.
 fn eval_recompute_extend_insert_hash(
     ctx: &InterpContext,
-    parent: &Rc<HamtMap<CanonKey, Value>>,
+    parent: &Rc<MapCarrier>,
     key: &CanonKey,
     value: &Value,
     inserted: &Value,
@@ -15643,8 +13714,14 @@ fn eval_recompute_extend_insert_hash(
     };
     let interner = ctx.symbols.borrow();
     let key_h = eval_recompute_canon_key_hash(key);
+    if !matches!(
+        parent.establishment(),
+        MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural
+    ) {
+        return;
+    }
     let mut sum = eval_recompute_map_sum_from_hash(parent_h.content_hash());
-    if let Some(replaced) = parent.get(key) {
+    if let Some(replaced) = parent.spine().get(key) {
         let Some(replaced_h) = eval_recompute_value_hash(&mut memo, &interner, replaced) else {
             return;
         };
@@ -15669,8 +13746,6 @@ fn eval_recompute_extend_insert_hash(
 const EVAL_RECOMPUTE_MIX_PRIME: u64 = 0x100000001b3;
 const EVAL_RECOMPUTE_MAP_FINAL_SEED: u64 = 0xA5A5_0090;
 
-/// The multiplicative inverse of `EVAL_RECOMPUTE_MIX_PRIME` mod 2^64 (Newton iteration; the prime is
-/// odd, so it exists and five doublings of precision reach 64 bits).
 const fn eval_recompute_mix_prime_inverse() -> u64 {
     let mut inv = EVAL_RECOMPUTE_MIX_PRIME;
     let mut i = 0;
@@ -15681,7 +13756,6 @@ const fn eval_recompute_mix_prime_inverse() -> u64 {
     inv
 }
 
-/// Inverse of the map finalizer: recovers the entry sum from a finalized map hash.
 fn eval_recompute_map_sum_from_hash(h: u64) -> u64 {
     h.wrapping_mul(eval_recompute_mix_prime_inverse())
         ^ EVAL_RECOMPUTE_MAP_FINAL_SEED.rotate_left(5)
@@ -15718,12 +13792,6 @@ fn eval_recompute_key(
     fn_node: &Rc<Node>,
     args: &[(Option<String>, Value)],
 ) -> Option<EvalRecomputeKey> {
-    // A closure argument has no sound identity, so the key is None whatever the other arguments
-    // hash to. Asking that first matters for cost, not for the answer: hashing walks every
-    // composite argument that is not already memoized by pointer, and a recursion over a list
-    // (std.algebra zip_map: `zip_map(a: tail, b: tail, f: f)`) hands each level a FRESH tail, so
-    // walking it before reaching `f` made every level O(n) and the recursion O(n^2) only to
-    // answer None.
     if args.iter().any(|(_, v)| matches!(v, Value::Closure { .. })) {
         return None;
     }
@@ -15736,6 +13804,7 @@ fn eval_recompute_key(
     Some(EvalRecomputeKey {
         fn_ptr: Rc::as_ptr(fn_node) as usize,
         args: keys,
+        instantiation: key_retention_instantiation_ids(fn_node),
     })
 }
 
@@ -15769,10 +13838,6 @@ mod eval_recompute_key_closure_first_tests {
         )
     }
 
-    // A recursion over a list hands every level a FRESH tail beside the same closure
-    // (std.algebra zip_map). A key that walks the tail before it reaches the closure answers None
-    // only after an O(n) hash, so the recursion is O(n^2) for nothing. RED: hash the arguments in
-    // order again and the memo below is no longer empty -- the list was walked to reach None.
     #[test]
     fn a_closure_argument_answers_no_key_without_hashing_the_others() {
         let ctx = fresh_ctx();
@@ -15788,22 +13853,11 @@ mod eval_recompute_key_closure_first_tests {
             ctx.eval_recompute_hash_memo.borrow().is_empty(),
             "the list was hashed although the closure already made the key absent"
         );
-        // Control: the same list with no closure beside it is keyed, and hashing it fills the memo.
         assert!(eval_recompute_key(&ctx, &node(), &[(None, tail)]).is_some());
         assert!(!ctx.eval_recompute_hash_memo.borrow().is_empty());
     }
 }
 
-/// THE SAME KEY, BUT TOLERATING UNKEYABLE POSITIONS. Where `eval_recompute_key` answers `None` if
-/// ANY argument lacks a sound identity, this keys every argument that has one and marks the rest.
-///
-/// IT IS A STRICT REFINEMENT OF THE OLD BUCKETING, WHICH IS THE ONLY WAY IT CAN BE SOUND. The
-/// previous absorb path keyed the whole unkeyable class as `args: Vec::new()`, so every call of a
-/// declaration collapsed to one row however different its arguments were; the partial key can only
-/// SPLIT that row further, never merge two rows that were previously apart. The ledger's
-/// never-merge-distinct-work rule is therefore preserved in the direction that matters, and the
-/// residual merge -- calls differing only in an unkeyable position -- is disclosed at the reading
-/// site rather than hidden in the key.
 fn eval_recompute_partial_key(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
@@ -15888,28 +13942,11 @@ fn eval_recompute_record_unkeyed(
 ) {
     let mut t = ctx.eval_recompute_trace.borrow_mut();
     t.unkeyed_calls += 1;
-    // THE SAME KEY CAP THE KEYED LEDGER HONOURS. The partial key splits a bucket that used to hold
-    // one row per declaration into one row per distinct argument prefix, which is exactly the point
-    // and is also exactly how a diagnostic run could grow without a ceiling. Overflow is counted and
-    // disclosed, never silently dropped; existing rows keep counting.
     let is_new_key = !t.unkeyed_by_fn.contains_key(&key);
     if t.unkeyed_by_fn.len() >= EVAL_RECOMPUTE_KEY_CAP && is_new_key {
         t.overflow_calls += 1;
         return;
     }
-    // KEEP THE FN NODE ALIVE, because `fn_ptr` is part of the partial key and a reused address
-    // would otherwise let a freed declaration's key collide with a live one. Same discipline the
-    // keyed ledger applies for the same reason.
-    //
-    // ON A NEW KEY ONLY, WHICH IS THE GRAIN THE KEYED TWIN USES AND THE ONE ITS CONSUMER ASSUMES.
-    // An earlier revision of this function pushed on EVERY call (review 65464). One `Rc` clone per
-    // evaluation rather than per distinct key made the vector grow with call VOLUME, on exactly the
-    // population this change exists to split -- 82,918 partial evaluations over 6,528 distinct
-    // rows in the run this PR measures, so the vector would have been ~13x longer than it needs to
-    // be. `absorb_claim_recompute_demand` then walks it once per frame and its own comment states
-    // the invariant "the map holds one entry per (fn, argument row) and the vector one per fn",
-    // which the per-call push silently falsified. A cost-shape defect inside an instrument whose
-    // subject is cost is fixed regardless of realized n (gunbc.design_argument::how_to_work).
     if is_new_key {
         t.keepalive_fns.push(fn_node.clone());
     }
@@ -15919,17 +13956,6 @@ fn eval_recompute_record_unkeyed(
         .entry(fn_ptr)
         .or_insert_with(|| Rc::from(func_name))
         .clone();
-    // THE SITE IS BUILT LAZILY, ON INSERT ONLY, because it is a `format!` and therefore a heap
-    // allocation. An earlier revision of this function hoisted it out of the closure -- only
-    // because `key` is moved into `entry` -- and so paid one allocation per EVALUATION rather than
-    // per distinct key: 82,918 of them over 6,528 rows in the run this change measures, while the
-    // keyed twin `eval_recompute_record` does no per-call site allocation at all.
-    //
-    // IT IS THE SAME DEFECT AS THE `keepalive_fns` GRAIN FIXED FOUR LINES ABOVE, which is the part
-    // worth recording: the neighbour was repaired and this one was walked past in the same commit
-    // (review 65488). The closure captures `fn_node` and `name` instead, which costs nothing and
-    // restores the grain the keyed path uses. A proven cost-shape defect is fixed regardless of
-    // realized n (gunbc.design_argument::how_to_work), and doubly so inside an instrument whose subject is cost.
     let row = t
         .unkeyed_by_fn
         .entry(key)
@@ -15938,18 +13964,10 @@ fn eval_recompute_record_unkeyed(
     row.1 += elapsed_ns;
 }
 
-/// A producer's DECLARATION site, `file:offset`. The cross-claim census below keys on it beside
-/// the name because `func_name` is the call's spelling: two modules may declare the same bare
-/// name, and merging them would report one producer that does not exist. Unlike `fn_ptr`, a span
-/// is derived from the source and is therefore equal across the fresh evaluation frame the floor
-/// builds per claim — which is the whole boundary this census has to cross.
 fn eval_recompute_decl_site(fn_node: &Rc<Node>) -> String {
     format!("{}:{}", fn_node.span.file, fn_node.span.start)
 }
 
-/// Print the recompute-trace ledger to stderr. No-op unless GUNBC_RECOMPUTE_TRACE=1.
-/// Report-only: ranked re-evaluated pure calls (count >= 2), the unkeyed-coverage disclosure,
-/// and totals; never alters the run's outcome.
 pub fn print_eval_recompute_trace(ctx: &InterpContext) {
     if !eval_recompute_trace_enabled() {
         return;
@@ -16022,174 +14040,24 @@ pub fn print_eval_recompute_trace(ctx: &InterpContext) {
     );
 }
 
-// Everything a re-evaluated key cost beyond one evaluation's amortized share.
 fn entry_wasted_ns(e: &EvalRecomputeEntry) -> u128 {
     e.total_ns - e.total_ns / u128::from(e.count)
 }
 
-// ── THE CROSS-CLAIM DEMAND CENSUS ────────────────────────────────────────────────────────────
-//
-// WHAT IT IS FOR, stated first because the mechanism is small and the reason is the whole point:
-// it names, as a RUN PRODUCT, the pure producers the required floor re-derives once per claim
-// across many claims — the candidate population for `v2.workflow.floor_pure_producer_share`.
-//
-// THE BLINDNESS IT CLOSES. `EvalRecomputeTrace` is scoped to one `InterpContext` and reports
-// keys with `count >= 2`; the floor builds a FRESH FRAME PER CLAIM and prints and drops the
-// ledger at every claim boundary. So a producer evaluated EXACTLY ONCE per claim, in thousands
-// of claims, has `count = 1` in every ledger and appears in none of them — the instrument that
-// exists to rank redundant recompute cannot see the one recurrence shape that dominates the
-// floor's per-claim cost. Measured on main run 33615659836 (`required_floor_claim_cost.tsv`,
-// 3477 rows): a witness and its discriminating RED, which do materially different work, cost
-// within 2ms of each other at 294/296, 331/333 and 382/384 while p50 for the corpus is 2ms. A
-// cost that does not move when the assertion changes is not the assertion's cost; it is the
-// closure's fixed re-derivation, and gunbc.design_argument::minimize_redundancy prices it as authored duplication whose least
-// common ancestor is the RUN. This census is the demand side of that: it does not share, cache
-// or enrol anything — it reports which identity is being re-demanded across the frame boundary,
-// so roster candidacy stops being discovered by a red landing on an unrelated lane's PR.
-//
-// IT IS AN OBSERVATION AND NEVER A GATE. Nothing refuses on these figures. Durations are
-// wall-of-the-calling-thread inclusive of callees and are as environment-sensitive as every
-// other cost reading on a shared runner (`gunbc.rung_drop floor_cost_claim_qualification_unavailable`); the
-// CLAIM COUNT is the stable half, and it is a property of the corpus and the plan rather than
-// of the machine.
-//
-// THE COST COLUMN IS NOT ADDITIVE, AND THIS PARAGRAPH EXISTS BECAUSE THE ARTIFACT INVITES THE
-// ERROR. Durations are INCLUSIVE OF CALLEES — the ledger times a producer's whole subtree — so a
-// producer and everything it calls both appear, and their figures OVERLAP. Summing the column
-// therefore counts the same nanoseconds once per level of nesting. Measured on the first run that
-// produced the artifact: summing cross-claim over the shared rows gives ~1850s against a run
-// whose ENTIRE claim-side CPU was 130s — a 14x overcount, which is the nesting and nothing else.
-// So a per-row figure is a valid statement about THAT producer, and no sum of rows is a valid
-// statement about the run. The run's own total claim CPU travels in the summary line as the
-// ceiling any true total must sit under.
-//
-// SO THE DISPLACED-COST SENTENCE IS UNDERIVABLE TODAY, NOT MERELY UNSTATED, and the difference is
-// the whole reason this paragraph is a trigger rather than a caveat. "This floor recomputes N
-// seconds of pure producer work per run" is the sentence that makes the stake legible, and NO
-// arithmetic over this artifact produces it: the quantity it needs does not exist in the column.
-//
-// NEXT-RUNG TRIGGER, AS A CAPABILITY: SELF TIME — a producer's inclusive duration minus the
-// callees the same pass already counted. With it the column is ADDITIVE, the sum becomes a true
-// statement about the run, and the displaced-cost sentence is derivable. WHERE IT ALREADY LIVES,
-// so this is a tracked stall and not a wish: `CrossClaimFillGuard`'s `Drop` in this file computes
-// exactly that quantity one tier over — `inclusive_cpu.saturating_sub(children_cpu)` against the
-// `CROSS_CLAIM_FILL_FRAMES` child stack — for the shared-fill ledger. The mechanism exists; what
-// is missing is a child stack over the RECOMPUTE ledger's frames. Deliberately not built here:
-// this bridge is what stops the next four lanes paying, and a new measurement tier would put it
-// behind a fresh review cycle on the fleet condition it exists to explain.
-//
-// AN OUT-OF-SCOPE OBSERVATION THE CEILING COLUMN MADE, RECORDED HERE BECAUSE ITS ONLY OTHER HOME
-// IS TWO LOGS THAT AGE OUT. `claim_cpu_total_ms` — added purely as a bound against summing the
-// cost column — measured 130335 on run 33615659836 and 99943 on run 33631458679 (both
-// `run_attempt=1`), over the same corpus. A THIRTY PERCENT SWING IN A RUN'S TOTAL CLAIM CPU, and
-// a per-closure constant cannot produce it: the constant is by construction identical on two runs
-// of one tree. It is the same variance term measured independently as byte-identical evaluator
-// steps against 1.31-1.80x cpu, reached here from the opposite direction and at whole-run grain.
-// UNEXPLAINED AND DELIBERATELY NOT PURSUED HERE — this census's subject is the LEVEL — but it is
-// a property of the ENVIRONMENT measured from inside the run, which is what a fleet-variance
-// account has so far lacked. THE TWO FIGURES ARE TRANSCRIBED, as a declared exception to naming
-// the instrument instead of copying its output, for the reason the floor-cost carrier grants the
-// same exception: THE SUBJECT IS THE DIVERGENCE BETWEEN TWO RUNS, which no single producer on
-// this side of the boundary can re-derive once the logs expire.
-//
-// WHAT THIS CENSUS CANNOT SEE, DECLARED HERE RATHER THAN DISCOVERED BY A LATER READER. Two
-// boundaries, and neither is a defect in the aggregation — they are properties of the ledger it
-// folds, and a reader who does not know them will read absence as evidence.
-//
-// (1) IT EXPLAINS THE LEVEL, NOT THE VARIANCE. A per-closure constant is BY CONSTRUCTION the
-// same on two runs of the same tree, so it cannot produce a run-to-run delta — and one is
-// measured: 32 rows with byte-identical `eval_steps` and cpu up 1.31-1.80x between two runs over
-// a byte-identical payload module (gentle-wolf-793, 2026-09-02). The two compose into the shape
-// the floor keeps showing: the constant puts a family AT the line, and something run-to-run
-// decides WHICH of its rows cross it, and there are TWO INDEPENDENT RECEIPTS for that, neither of
-// which is a cross-run comparison. (i) ZERO MARGIN, single attempt: two rows of one module
-// COMPLETED over budget — so these are measured values, not preemption bounds — at 502ms and
-// EXACTLY 500ms against the 500ms budget. (ii) A ROW OBSERVED CROSSING THE
-// TWO POPULATIONS ON ONE TREE: run 33620893203, attempt 1, records
-// `test.claim.self_host_compile_phase_live_gate_witness.an_empty_receipt_series_leaves_the_live_tree_unmeasured_rather_than_held`
-// as INTERRUPTED-BEFORE-VERDICT with `cost=UNMEASURED`, and ATTEMPT 2 of the SAME RUN records it
-// as COMPLETED-OVER-COST-REQUIREMENT at cpu_ms=500 — reaching its verdict. Those are the two
-// populations the 2026-08-19 budget cut separated BECAUSE THEY ARE DIFFERENT FACTS WITH DIFFERENT
-// REMEDIES, and at this margin which one a row lands in is decided by whether the poll fired
-// before or after the work finished. A fact about the poll, not about the row.
-//
-// AND THE PAIR IS NOT TWO MEASUREMENTS OF ONE QUANTITY — one is a BOUND and one is a VALUE, which
-// is why no cost figure is written for attempt 1 here. The interrupted arm knows only that the
-// cost exceeded 500ms by an unknown amount; its `interrupt_point` names where the poll observed
-// the ceiling, so it is a property of the BUDGET and the diagnostic says so in three clauses.
-// Writing it as "502ms in attempt 1 against 500ms in attempt 2" would say the row got two
-// milliseconds cheaper and crossed a line — a story about the row, and the instrument-property-
-// as-subject-property misreading this very census exists to stop. What changed between the
-// attempts is what the OBSERVER could say.
-//
-// CITE THE ATTEMPT, NOT THE RUN. Both readings above are pinned to
-// `/actions/runs/<id>/attempts/<n>/logs`, because a bare run id and a bare job id BOTH resolve to
-// the latest attempt: a rerun silently changes what a stable citation serves, with no error and
-// nothing visible from the citing end. A near-disjointness reading was retracted and then
-// partially restored on exactly that discovery. This file's other figures come from run
-// 33615659836 and run 33622954427, both `run_attempt=1` at the time of writing — recorded so a
-// reader can tell whether the citation still points at what was read. Neither half alone predicts
-// the wandering — a constant alone gives
-// the same rows every run, and runner noise alone over a corpus with p50=2ms tips nobody. This
-// census addresses the charge; the tipping variable is separately open and is not this
-// instrument's subject.
-//
-// (2) A COST THAT LIVES INSIDE A NATIVE BUILTIN CALLED DIRECTLY IS NOT A ROW HERE. The ledger
-// keys PURE NAMED FN evaluations; a `free_call.*` arm dispatched straight to Rust from a claim
-// body is not one, so its cost is invisible to this census — while the same work reached THROUGH
-// a .dag producer is captured, because the producer's own timing spans it. `std.evaluation_budget`
-// `evaluation_budget_opaque_host_call_note` records the matching fact for the deadline: no poll
-// stride falls inside an opaque host call, so such a claim cannot be interrupted at all and
-// surfaces as completed-over-cost instead. So a producer missing from this ranking is not
-// evidence that nothing is re-derived under it.
-//
-// ADMISSION TO THIS CENSUS IS NOT ADMISSION TO THE SHARE ROSTER. A row here is a CANDIDATE.
-// `v2.workflow.floor_pure_producer_share` records the criterion that decides enrolment and the
-// measurement that refuted the obvious case: the two rust target models were enrolled and
-// REMOVED because SERVING them costs more than recomputing them. So this artifact ranks demand;
-// it does not price the serve, and reading a top row as an enrolment instruction would trade a
-// measured red for an unmeasured regression.
 
-/// One producer identity, aggregated across claim frames.
 #[derive(Clone)]
 pub struct CrossClaimDemandRow {
-    /// The call's spelling.
     pub producer: String,
-    /// `file:offset` of the DECLARATION. Frame-independent, and the disambiguator that keeps two
-    /// same-named producers in different modules from merging into one row that does not exist.
     pub decl_site: String,
-    /// `keyed` — one row per (declaration, argument row), every argument position carrying a sound
-    /// identity — or `partial`, one row per (declaration, argument PREFIX) where at least one
-    /// position has no sound identity.
-    ///
-    /// A `partial` ROW IS AN UPPER BOUND AND MAY NOT BE SERVED ON. `Unkeyable` is deliberately not
-    /// a hash and deliberately not distinguishing, so two calls agreeing on every keyable position
-    /// and differing in an unkeyable one land in the SAME row. Its claim and cost columns therefore
-    /// bound recoverable duplication from above rather than measuring it, and
-    /// `v2.workflow.floor_pure_producer_share` may not carry a producer on the figure.
-    ///
-    /// IT REPLACED `unkeyed`, WHICH WAS A STRICTLY COARSER SUBJECT: that bucket keyed on the
-    /// function NAME alone, so one row covered every argument row of a declaration AND merged two
-    /// modules declaring the same bare name. The split is the point — in the run gunbc#11275
-    /// measures, one `unkeyed` row for `bind_outcome` became 3,792 `partial` rows, of which 2,040
-    /// turned out to be single-claim and so were never cross-claim demand at all.
     pub arg_shape: &'static str,
-    /// Distinct claims in which this identity was evaluated at least once.
     pub claims: u64,
-    /// Evaluations across all of them.
     pub evals: u64,
-    /// Inclusive nanos across all of them.
     pub total_ns: u128,
-    /// Distinct consumer modules, and a bounded sample of their names.
     pub modules: u64,
     pub module_sample: Vec<String>,
 }
 
 impl CrossClaimDemandRow {
-    /// What a provider whose scope reached the RUN would have saved: everything beyond one
-    /// evaluation's amortized share across the claims that demanded it. Zero for a producer
-    /// demanded by exactly one claim, which is the point — a single-claim cost is a claim's own
-    /// work and belongs to the cost receipt, not to this census.
     pub fn cross_claim_wasted_ns(&self) -> u128 {
         if self.claims <= 1 {
             return 0;
@@ -16202,18 +14070,7 @@ impl CrossClaimDemandRow {
 struct CrossClaimDemandKey {
     producer: String,
     decl_site: String,
-    /// THE CANONICAL ARGUMENT ROW, NOT A DIGEST OF IT. A 64-bit hash stood here and it could
-    /// merge two distinct argument rows into one row reporting cross-claim demand that never
-    /// happened — a fabricated identity, which gunbc.design_argument::fail_closed forbids outright and which the header
-    /// above simultaneously promised not to do ("sound argument identity"). The ledger already
-    /// keys on this exact vector; carrying it costs the memory the retention floor and key cap
-    /// are here to bound, and it makes the collision unrepresentable rather than unlikely.
-    /// Found by review 58673.
     args: Vec<EvalRecomputeArgKey>,
-    /// `keyed` and `partial` are DIFFERENT SUBJECTS and must not share a key: a nullary keyed call
-    /// and a partial row whose every position is unkeyable can both present an argument vector that
-    /// compares equal, and merging them would sum a sound identity's cost with an upper bound.
-    /// The discriminant stays in the key so the two cannot collide even when their `args` agree.
     arg_shape: &'static str,
 }
 
@@ -16222,28 +14079,13 @@ struct CrossClaimDemandCell {
     evals: u64,
     total_ns: u128,
     last_claim: String,
-    /// THE COMPLETE consumer-module set, interned so one name costs one allocation for the whole
-    /// census. It is complete because the reported count must be exact: the earlier form kept a
-    /// bounded SAMPLE and counted against it, so once the sample filled, every later claim from
-    /// an unsampled module incremented the count again and the column reported CLAIM OCCURRENCES
-    /// while promising distinct modules. Bounding and counting cannot share one container.
-    /// Found by review 58673.
     modules: std::collections::BTreeSet<Rc<str>>,
 }
 
-/// Rows below this are not retained at identity grain. The census's subject is a producer whose
-/// per-claim cost is a visible share of a 500ms ceiling; a sub-millisecond frame cost cannot be
-/// one however often it recurs at this grain, and retaining every such key across thousands of
-/// claims is the memory the floor does not have. THE OMITTED MASS IS DISCLOSED — count and
-/// summed nanos — because an artifact that truncates silently is read as a population
-/// (`gunbc.recurring_failure_mode instrument_output_read_as_subject_content`).
 const CROSS_CLAIM_DEMAND_RETENTION_FLOOR_NS: u128 = 1_000_000;
 
-/// Distinct census keys retained. Overflow is counted and disclosed, never silent.
 const CROSS_CLAIM_DEMAND_KEY_CAP: usize = 200_000;
 
-/// Consumer-module names RENDERED per row. The count is exact and comes from the complete set;
-/// this bounds only how many names a row shows.
 const CROSS_CLAIM_DEMAND_MODULE_SAMPLE_CAP: usize = 8;
 
 #[derive(Default)]
@@ -16253,24 +14095,12 @@ struct CrossClaimDemandCensus {
     omitted_keys: u64,
     omitted_ns: u128,
     overflow_keys: u64,
-    /// One `Rc<str>` per distinct module name, shared by every row that names it.
     module_names: std::collections::HashMap<String, Rc<str>>,
-    /// WHAT THE INSTRUMENT ITSELF COSTS, measured rather than argued. A discovery instrument that
-    /// materially raised every claim's cost would recreate the incident it explains, on a floor
-    /// that preempts on marginal cost. Two facts make that checkable rather than assumed: the
-    /// absorb runs AFTER `run_claim_measured` returns, so it is outside the measured window and
-    /// cannot enter any claim's charged clocks or trip the deadline — and its own total and worst
-    /// single claim are reported beside the census, so "outside the window" is not asked to stand
-    /// alone.
     absorb_ns_total: u128,
     absorb_ns_max: u128,
 }
 
 thread_local! {
-    /// Process-lifetime on the thread that runs the claim loop. The floor executes its claims
-    /// sequentially in one process over one prepared subject, which is exactly the scope this
-    /// census is about; a run whose claims were distributed would observe only its own share and
-    /// the artifact would say so by its claim count rather than by a silent partial answer.
     static CROSS_CLAIM_DEMAND: RefCell<CrossClaimDemandCensus> =
         RefCell::new(CrossClaimDemandCensus::default());
 }
@@ -16312,46 +14142,21 @@ fn cross_claim_demand_absorb_one(
             last_claim: String::new(),
             modules: std::collections::BTreeSet::new(),
         });
-    // One claim contributes ONE to `claims` however many times it evaluated the identity —
-    // within-frame repetition is the existing ledger's subject and double-counting it here would
-    // make an intra-claim loop look like cross-claim recurrence.
     if cell.last_claim != claim {
         cell.claims += 1;
         cell.last_claim = claim.to_string();
-        // A set insert, so a module already present is not counted twice however many of its
-        // claims arrive — the count is `len()` of the complete set and never an incremented
-        // tally that can drift from it.
         cell.modules.insert(module);
     }
     cell.evals += evals;
     cell.total_ns += total_ns;
 }
 
-/// Fold ONE finished claim's recompute ledger into the cross-claim census, before the claim's
-/// frame is dropped. Call it after the claim has run and before the next frame is built; a
-/// no-op unless `GUNBC_RECOMPUTE_TRACE=1`, which the floor sets for itself.
-///
-/// THE CALLER MUST OWN A FRESH FRAME PER CLAIM, and that is a real precondition rather than a
-/// style note. The ledger accumulates for the lifetime of its `InterpContext` and is NOT
-/// cleared by `eval_call_memo_frame_exit`, so a surface that shares one context across several
-/// claims — the claim route shares one per ENTRY — would fold each claim's ledger again on the
-/// next call, inflating both `evals` and `total_ns` and, worse, reporting cross-claim demand
-/// where there is only one frame's. The required floor builds a frame per claim
-/// (`required_floor_runner`, "FRESH PER CLAIM"), which is exactly the boundary this census
-/// exists to measure across, so it is the only caller today. A shared-context surface wanting
-/// this census needs a per-claim ledger reset first; getting that wrong would commit the class
-/// this instrument was built to close, one grain up.
 pub fn absorb_claim_recompute_demand(ctx: &InterpContext, claim: &str, module_path: &str) {
     if !eval_recompute_trace_enabled() {
         return;
     }
     let started = Instant::now();
     let t = ctx.eval_recompute_trace.borrow();
-    // One declaration-site lookup per fn pointer for this frame, rather than a linear scan of
-    // the keepalive vector per ledger key: the map holds one entry per (fn, argument row) and
-    // the vector one per fn, so the scan was quadratic in a frame's producer count -- the
-    // cost-shape defect gunbc.design_argument::how_to_work says is always fixed, inside an instrument whose whole
-    // subject is cost.
     let mut decl_sites: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
     for node in t.keepalive_fns.iter() {
         decl_sites
@@ -16383,13 +14188,6 @@ pub fn absorb_claim_recompute_demand(ctx: &InterpContext, claim: &str, module_pa
                     producer: name.to_string(),
                     decl_site: site.clone(),
                     args: key.args.clone(),
-                    // `partial` AND `unkeyed` ARE DIFFERENT CLAIMS ABOUT A ROW, so the shape is
-                    // renamed rather than reused. `unkeyed` said "the arguments were not looked at";
-                    // `partial` says "these arguments are identified and these positions are not",
-                    // which is the distinction a reader needs before treating the row's cross-claim
-                    // time as recoverable. A fully-unkeyable call (every position a marker) still
-                    // lands here and still reads `partial` -- its argument row is all markers, which
-                    // is a true statement about it rather than a separate shape.
                     arg_shape: "partial",
                 },
                 *calls,
@@ -16406,15 +14204,6 @@ pub fn absorb_claim_recompute_demand(ctx: &InterpContext, claim: &str, module_pa
     });
 }
 
-/// The census in deterministic identity order. EVERY retained row is returned,
-/// single-claim rows included — they rank at zero and they are the control population that makes
-/// `claims > 1` mean something, so filtering them here would leave an artifact in which every
-/// row looks shared. Selecting the shared ones is the READER's move and it is a view rather than
-/// the population: the runner applies it at the print site and the TSV keeps both.
-///
-/// (An earlier revision of this sentence said single-claim rows were dropped here. They never
-/// were, the tests and the writer both assert they are not, and the sentence pointed a reader at
-/// the wrong side of the census's one load-bearing claim. Found by review 58659.)
 pub fn cross_claim_demand_rows() -> Vec<CrossClaimDemandRow> {
     CROSS_CLAIM_DEMAND.with(|c| {
         let census = c.borrow();
@@ -16428,8 +14217,6 @@ pub fn cross_claim_demand_rows() -> Vec<CrossClaimDemandRow> {
                 claims: cell.claims,
                 evals: cell.evals,
                 total_ns: cell.total_ns,
-                // EXACT, read from the complete set. The bound below is on how many NAMES a
-                // reader is shown and it cannot reach the count.
                 modules: cell.modules.len() as u64,
                 module_sample: cell
                     .modules
@@ -16439,12 +14226,6 @@ pub fn cross_claim_demand_rows() -> Vec<CrossClaimDemandRow> {
                     .collect(),
             })
             .collect();
-        // IDENTITY ORDER, NOT COST ORDER, and that is a gunbc.design_argument::single_authority distinction rather than
-        // a taste. An ordering by cost is a RANKING, and a ranking is a judgment about which
-        // demands matter -- meaning, which belongs to .dag folding this artifact, not to the seed
-        // whose warrant here is carrying facts across a frame boundary only the seed can reach.
-        // So rows leave in a deterministic identity order with every cost column beside them, and
-        // the runner's log preview sorts a COPY and says in band that it is a preview.
         rows.sort_by(|a, b| {
             a.producer
                 .cmp(&b.producer)
@@ -16456,10 +14237,6 @@ pub fn cross_claim_demand_rows() -> Vec<CrossClaimDemandRow> {
     })
 }
 
-/// What the census did not retain, and what it cost to run. Both halves travel with the rows,
-/// because either one read alone invites a wrong conclusion: the omissions bound what the ranking
-/// cannot contain, and the overhead answers whether a discovery instrument on a cost-preempting
-/// floor is paying for itself.
 pub struct CrossClaimDemandDisclosure {
     pub claims_absorbed: u64,
     pub omitted_keys: u64,
@@ -16469,8 +14246,6 @@ pub struct CrossClaimDemandDisclosure {
     pub absorb_ns_max: u128,
 }
 
-/// The census's own statement of what it did not retain and what it cost. Every consumer of the
-/// rows above must report this beside them.
 pub fn cross_claim_demand_disclosure() -> CrossClaimDemandDisclosure {
     CROSS_CLAIM_DEMAND.with(|c| {
         let census = c.borrow();
@@ -16485,14 +14260,10 @@ pub fn cross_claim_demand_disclosure() -> CrossClaimDemandDisclosure {
     })
 }
 
-/// Reset — for tests, and for any caller that runs two independent floors in one process.
 pub fn clear_cross_claim_demand_census() {
     CROSS_CLAIM_DEMAND.with(|c| *c.borrow_mut() = CrossClaimDemandCensus::default());
 }
 
-/// Ledger totals for one InterpContext — the materialization demand receipt at
-/// the eval-frame grain. Key counts are deterministic for a fixed corpus and
-/// entry set; wasted_ns durations are observational and must never gate.
 #[derive(Default, Clone)]
 pub struct EvalRecomputeTotals {
     pub keyed_calls: u64,
@@ -16575,21 +14346,6 @@ fn value_rc_identity(v: &Value) -> Option<usize> {
     }
 }
 
-// Same-allocation composites are equal without a walk AT EVERY LEVEL; everything else takes the
-// structural equality of Value::eq (the one equality authority), arm for arm.
-//
-// THE SHORTCUT MUST RECURSE, because a persistent value is rebuilt around shared parts. A threaded
-// record (02_parse's ParseTable) is a NEW fields allocation after every rebuild while its large
-// parts -- the memo entries map, the carried grammar analysis -- are the SAME allocations. A
-// top-level-only shortcut missed on the rebuilt record and fell into Value::eq, which walked every
-// shared part in full: verifying one served hit cost O(|table|), and the parse's repeated
-// equal-content calls made verification quadratic in list length (the #12377 blocker). Descending
-// to the first differing allocation keeps the verification O(changed structure).
-//
-// The shortcut agrees with Value::eq except where Value::eq is not reflexive (a NaN inside an
-// allocation): there one allocation is still one value, and a pure call over it has one result,
-// which is the only thing a memo verification decides. The top-level shortcut already made that
-// disposition; recursing does not widen it.
 fn value_fast_eq(a: &Value, b: &Value) -> bool {
     value_depth_guarded(|| {
         if let (Some(x), Some(y)) = (value_rc_identity(a), value_rc_identity(b)) {
@@ -16617,10 +14373,12 @@ fn value_fast_eq(a: &Value, b: &Value) -> bool {
                 xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(x, y)| value_fast_eq(x, y))
             }
             (Value::Map(xm), Value::Map(ym)) => {
-                xm.len() == ym.len()
+                xm.same_establishment_as(ym)
+                    && xm.spine().len() == ym.spine().len()
                     && xm
+                        .spine()
                         .iter()
-                        .all(|(k, v)| ym.get(k).is_some_and(|w| value_fast_eq(v, w)))
+                        .all(|(k, v)| ym.spine().get(k).is_some_and(|w| value_fast_eq(v, w)))
             }
             _ => a == b,
         }
@@ -16635,9 +14393,6 @@ fn value_fields_fast_eq(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> bool 
             .all(|((an, av), (bn, bv))| an == bn && value_fast_eq(av, bv))
 }
 
-// A stored call matches only when argument NAMES and values both agree —
-// names participate in parameter binding, so value-equal args under different
-// labels are a different call, never served.
 fn eval_call_memo_args_match(
     stored: &[(Option<String>, Value)],
     args: &[(Option<String>, Value)],
@@ -16678,9 +14433,6 @@ fn eval_call_memo_put(
     value: Value,
 ) {
     let mut m = ctx.eval_call_memo.borrow_mut();
-    // Counter invariant: a miss means the call was NOT served (it evaluated), so a cap-refused
-    // store is still a miss — overflow ⊆ misses, and hits + misses == keyed Ok-resulting calls
-    // through the memo path, including under overflow. `misses` is NOT "entries stored".
     m.misses += 1;
     EVAL_CALL_MEMO_PROCESS
         .1
@@ -16694,8 +14446,6 @@ fn eval_call_memo_put(
     m.map.entry(key).or_default().push((stored_args, value));
 }
 
-/// Per-ctx memo counters (hits, misses, overflow) — for witnesses and
-/// diagnostics; the process receipt aggregates these via ctx Drop.
 pub fn eval_call_memo_counters(ctx: &InterpContext) -> (u64, u64, u64) {
     let m = ctx.eval_call_memo.borrow();
     (m.hits, m.misses, m.overflow)
@@ -16704,24 +14454,221 @@ fn allocation_keyed_memo_key(
     fn_node: &Rc<Node>,
     func_name: &str,
     args: &[(Option<String>, Value)],
-) -> Option<(usize, Vec<usize>)> {
+) -> Option<(usize, Vec<u64>)> {
     if !allocation_keyed_memo_admits_spelling(func_name) {
         return None;
     }
     let fid = Rc::as_ptr(fn_node) as usize;
     let mut ids = Vec::with_capacity(args.len());
     for (_, v) in args {
-        ids.push(value_rc_identity(v)?);
+        ids.push(value_rc_identity(v)? as u64);
     }
+    ids.extend(key_retention_instantiation_ids(fn_node));
     Some((fid, ids))
 }
-fn allocation_keyed_memo_get(ctx: &InterpContext, key: &(usize, Vec<usize>)) -> Option<Value> {
+
+fn key_retention_instantiation_ids(fn_node: &Rc<Node>) -> Vec<u64> {
+    let fn_ptr = Rc::as_ptr(fn_node) as usize;
+    KEY_RETENTION_FRAMES.with(|stack| {
+        let frames = stack.borrow();
+        match frames.last() {
+            Some((owner, record)) if *owner == fn_ptr => {
+                if record.is_empty() {
+                    return Vec::new();
+                }
+                let entries: Rc<
+                    im::Vector<Rc<crate::v1_compiler_infer::KeyRetentionInstantiationEntry>>,
+                > = Rc::new(
+                    record
+                        .iter()
+                        .map(|(binder, node)| {
+                            Rc::new(crate::v1_compiler_infer::KeyRetentionInstantiationEntry {
+                                binder: binder.clone(),
+                                node: node.clone(),
+                            })
+                        })
+                        .collect::<im::Vector<_>>(),
+                );
+                let identity =
+                    crate::v1_compiler_infer::key_retention_instantiation_identity(entries);
+                vec![v1_rt::str_content_hash(&identity)]
+            }
+            _ => Vec::new(),
+        }
+    })
+}
+
+#[cfg(test)]
+mod key_retention_memo_identity_tests {
+    use std::rc::Rc;
+
+    use im::HashMap;
+
+    use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind, Node};
+
+    use super::{key_retention_instantiation_ids, KEY_RETENTION_FRAMES};
+    use crate::v1_compiler_infer::key_retention_node_hash;
+
+    fn tnode(name: &str, children: Vec<Rc<Node>>) -> Rc<Node> {
+        let mut n = (*make_expr_error_node(
+            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
+            ExprErrorKind::InternalExprError,
+            name.to_string(),
+            no_span(),
+        ))
+        .clone();
+        n.name = name.to_string();
+        n.children = Rc::new(children.into_iter().collect::<im::Vector<Rc<Node>>>());
+        Rc::new(n)
+    }
+
+    fn leaf(name: &str) -> Rc<Node> {
+        tnode(name, vec![])
+    }
+
+    #[test]
+    fn equal_instantiations_share_the_identity() {
+        let a = tnode("Col", vec![leaf("Edge"), leaf("String")]);
+        let b = tnode("Col", vec![leaf("Edge"), leaf("String")]);
+        assert_ne!(
+            Rc::as_ptr(&a),
+            Rc::as_ptr(&b),
+            "fixtures must be distinct allocations"
+        );
+        assert_eq!(
+            key_retention_node_hash(a).digest,
+            key_retention_node_hash(b).digest,
+            "one instantiation rendered twice must serve from one memo entry"
+        );
+    }
+
+    #[test]
+    fn child_order_the_checker_considers_significant_splits_the_identity() {
+        let fwd = tnode("Col", vec![leaf("Edge"), leaf("String")]);
+        let swapped = tnode("Col", vec![leaf("String"), leaf("Edge")]);
+        assert_ne!(
+            key_retention_node_hash(fwd).digest,
+            key_retention_node_hash(swapped).digest,
+            "an order-significant permutation must not share a memo entry"
+        );
+    }
+
+    #[test]
+    fn same_leaf_different_declaration_splits_the_identity() {
+        let stamp = |module_path: &str, decl_name: &str| {
+            let mut n = (*leaf("Key")).clone();
+            n.declaration = Some(crate::std_decl_ref::decl_ref(
+                module_path.to_string(),
+                decl_name.to_string(),
+            ));
+            Rc::new(n)
+        };
+        let left = stamp("v2.std.node", "NodeOccurrence");
+        let right = stamp("v2.compiler.emit_info", "NodeOccurrence");
+        let right_again = stamp("v2.compiler.emit_info", "NodeOccurrence");
+        assert_ne!(
+            Rc::as_ptr(&left),
+            Rc::as_ptr(&right),
+            "fixtures must be distinct allocations"
+        );
+        assert_ne!(
+            key_retention_node_hash(left.clone()).digest,
+            key_retention_node_hash(right.clone()).digest,
+            "same leaf, different established declarations are different realizations and must not share a memo entry"
+        );
+        assert_eq!(
+            key_retention_node_hash(right_again).digest,
+            key_retention_node_hash(right).digest,
+            "the same declaration rendered twice must share one memo entry"
+        );
+    }
+
+    #[test]
+    fn resolver_shaped_slots_split_on_the_carried_identity() {
+        let slot = |module_path: &str, decl_name: &str| {
+            let mut inner = (*leaf("Key")).clone();
+            inner.declaration = Some(crate::std_decl_ref::decl_ref(
+                module_path.to_string(),
+                decl_name.to_string(),
+            ));
+            let mut outer = (*leaf("Key")).clone();
+            outer.ident = None;
+            outer.declaration = None;
+            outer.inferred = Some(Rc::new(crate::v1_std_core::InferredNode::Resolved {
+                node: Rc::new(inner),
+            }));
+            Rc::new(outer)
+        };
+        let admitted = slot("v2.std.node", "NodeOccurrence");
+        let not_admitted = slot("v2.compiler.emit_info", "NodeOccurrence");
+        let admitted_again = slot("v2.std.node", "NodeOccurrence");
+        let ev_admitted = crate::v1_compiler_infer::map_key_evidence_from_key_type(admitted.clone());
+        let ev_plain = crate::v1_compiler_infer::map_key_evidence_from_key_type(not_admitted.clone());
+        assert!(
+            matches!(&*ev_admitted, crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceAdmitted { .. }),
+            "the v2.std.node::NodeOccurrence slot must answer Admitted through the carried authority"
+        );
+        assert!(
+            matches!(
+                &*ev_plain,
+                crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceStructural { .. }
+            ),
+            "the v2.compiler.emit_info::NodeOccurrence slot must answer Structural -- the judgment reads under inferred.Resolved"
+        );
+        assert_ne!(
+            key_retention_node_hash(admitted.clone()).digest,
+            key_retention_node_hash(not_admitted.clone()).digest,
+            "two resolver-shaped slots identical on every outer field but differing under inferred.Resolved must not share a memo entry"
+        );
+        assert_eq!(
+            key_retention_node_hash(admitted_again).digest,
+            key_retention_node_hash(admitted).digest,
+            "one carried identity rendered twice must serve from one memo entry"
+        );
+    }
+
+    #[test]
+    fn binder_substitution_association_splits_the_identity() {
+        let fn_node = leaf("producer");
+        let fn_ptr = Rc::as_ptr(&fn_node) as usize;
+        let edge = leaf("Edge");
+        let text = leaf("String");
+        let mut rec_ab: HashMap<String, Rc<Node>> = HashMap::new();
+        rec_ab.insert("K".to_string(), edge.clone());
+        rec_ab.insert("V".to_string(), text.clone());
+        let mut rec_ba: HashMap<String, Rc<Node>> = HashMap::new();
+        rec_ba.insert("K".to_string(), text.clone());
+        rec_ba.insert("V".to_string(), edge.clone());
+        let ids_for = |record: Rc<HashMap<String, Rc<Node>>>| {
+            KEY_RETENTION_FRAMES.with(|stack| {
+                stack.borrow_mut().push((fn_ptr, record));
+            });
+            let ids = key_retention_instantiation_ids(&fn_node);
+            KEY_RETENTION_FRAMES.with(|stack| {
+                stack.borrow_mut().pop();
+            });
+            ids
+        };
+        assert_ne!(
+            ids_for(Rc::new(rec_ab.clone())),
+            ids_for(Rc::new(rec_ba)),
+            "swapping which binder carries which type is a different instantiation"
+        );
+        assert_eq!(
+            ids_for(Rc::new(rec_ab.clone())),
+            ids_for(Rc::new(rec_ab)),
+            "one binding re-recorded is the same instantiation"
+        );
+        assert!(key_retention_instantiation_ids(&leaf("other")).is_empty());
+    }
+}
+fn allocation_keyed_memo_get(ctx: &InterpContext, key: &(usize, Vec<u64>)) -> Option<Value> {
     ctx.allocation_keyed_memo.borrow().map.get(key).cloned()
 }
 fn allocation_keyed_memo_put(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
-    key: (usize, Vec<usize>),
+    key: (usize, Vec<u64>),
     args: &[(Option<String>, Value)],
     result: Value,
 ) {
@@ -16740,9 +14687,6 @@ fn eval_method_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inte
     if let Some(MethodSemantics::ServiceMethodSemantics { service_name, .. }) = semantics.as_deref()
     {
         let extra_args = method_arg_nodes(node.clone());
-        // The declared-expectation edge is read off THIS node — the call site — and
-        // partitioned out before anything becomes a bound param. See
-        // EFFECT_EXPECTATION_ARG for why the call node is the only correct home.
         let mut named_args: Vec<(Option<String>, Value)> = Vec::new();
         let mut declared_expectation: Option<ExpectedOutcome> = None;
         for a in extra_args.iter() {
@@ -16773,6 +14717,20 @@ fn eval_method_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inte
         .iter()
         .map(|a| eval_expr(&arg_value(a.clone()), env, ctx))
         .collect::<InterpResult<_>>()?;
+    {
+        if is_map_key_operation_spelling(&method_name) {
+            let mut positions: Vec<(Rc<Node>, Value)> =
+                vec![(method_receiver(node.clone()), receiver_val.clone())];
+            positions.extend(
+                extra_args
+                    .iter()
+                    .cloned()
+                    .zip(args.iter().cloned())
+                    .map(|(arg_node, value)| (arg_node, value)),
+            );
+            establish_at_operation_boundary(ctx, &positions, method_name.as_str(), None)?;
+        }
+    }
 
     if method_name == "lookup" {
         let key = args.first().ok_or_else(|| InterpError::TypeError {
@@ -16820,15 +14778,6 @@ fn eval_field_access(
 
     let access_style = summary.map(|s| &s.access_style);
 
-    // The checker DECLARES the read: `04_lookup` `field_summary_for_type` styles `.value` on an
-    // optional `OptionalUnwrap` (typed required: peel Present, refuse Absent with a typed error)
-    // and every other field read off an optional with value shape `OptionalValue` (typed
-    // OPTIONAL: peel Present and re-wrap the field, propagate Absent). The interpreter never
-    // reads a field off the variant itself, and never refuses what the checker types as optional.
-    // `OptionalValue` carries two meanings in the checker's summary: the BASE is optional
-    // (`field_summary_for_type`), or the FIELD's own value is optional (a struct field declared
-    // `T?`, `field_value_shape_from_type_node`). Only the first peels; a record base is never an
-    // Optional variant, so a field declared `T?` on a record is returned as the stored Optional.
     let unwrap_style = matches!(access_style, Some(FieldAccessStyle::OptionalUnwrap));
     let optional_base_read = !unwrap_style
         && matches!(
@@ -16860,8 +14809,6 @@ fn eval_field_access(
     eval_field_access_on(&base_val, access_style, &field_name, node, env, ctx)
 }
 
-// A field read off an optional is typed optional (one layer): an already-Optional field value is
-// returned as is, a bare one is Present, Null is Absent.
 fn declared_optional_field_value(value: Value, ctx: &InterpContext) -> Value {
     match value {
         Value::Null => optional_absent(ctx),
@@ -16889,7 +14836,7 @@ fn eval_field_access_on(
             Ok(items) => Ok(items.get(1).cloned().unwrap_or(Value::Null)),
             Err(_) => extract_field(&base_val, &field_name, env, ctx),
         },
-        Some(FieldAccessStyle::OptionalUnwrap) => Ok(base_val), // already peeled above
+        Some(FieldAccessStyle::OptionalUnwrap) => Ok(base_val),
         Some(FieldAccessStyle::EnumAccessor) => extract_field(&base_val, &field_name, env, ctx)
             .map_err(|e| locate_field_access_error(e, node)),
         _ => extract_field(&base_val, &field_name, env, ctx)
@@ -16897,8 +14844,6 @@ fn eval_field_access_on(
     }
 }
 
-// A field-access TypeError named no location, which made a production-path defect
-// (harness_probe_cli, 2026-09-18) unlocatable without a bisect scaffold. Attach the span.
 fn locate_field_access_error(e: InterpError, node: &Rc<Node>) -> InterpError {
     match e {
         InterpError::TypeError { msg } => InterpError::TypeError {
@@ -16940,42 +14885,6 @@ fn extract_field(
     }
 }
 
-/// HAND-RUST GATE explicit deferral (review 50372), covering this function and the
-/// keyed-collection branch dispatching to it in `eval_record_lit`: bounded growth in the seed
-/// interpreter, not a new Rust authority. Every DECISION is modeled and read out of `.dag` —
-/// keyed-collection-ness is `04_types` `node_is_keyed_collection`, key string-likeness is
-/// `05_emit_rust` `map_literal_key_is_string`, the SAME functions the emitter consults about
-/// the same literal: the seed decides nothing, it projects one modeled decision onto its own
-/// `Value` representation. Removing this without grounding that representation reopens the
-/// fork — infer saying map, eval building a record.
-///
-/// Lane: ROADMAP `v1-interpreter-quarantine` → `v1-interpreter-delete`, counted against
-/// `v1-honest-frontier`; the class is DESIGN's model↔realization fork thread (every primitive
-/// modeled as a coproduct, realized as a native `Value`, reconciled by per-site bridges), of
-/// which this is one bridge repaired, not added.
-///
-/// Checkable receipt, by execution: `w_map_typed_literal_is_a_map` in
-/// `src/v1/tests/claim/ordinary_frontend_observation_test.dag` goes RED without this code
-/// (`map_keys expects a map, got Record` — the refusal that made the ordinary front end
-/// unreachable); `w_record_literal_is_still_a_record` goes RED if it over-converts. Both are
-/// enrolled on the v1 claim scoped roster, so the deferral is counted, not asserted.
-///
-/// Deletion condition, narrower than the lane's: when a brace literal's representation is
-/// DERIVED from its inferred type rather than reconstructed per consumer — the grounding half
-/// of the thread, the move `#5428` made for the numeric tower — this function deletes outright
-/// and the witness above is REPLACED by one over the grounded representation, not retired.
-///
-/// Build the `Value::Map` a keyed-collection literal denotes. Keys are the authored field
-/// names, and string-likeness must be POSITIVELY established first via
-/// `map_literal_key_is_string` — the function `05_emit_rust` asks about the same literal when
-/// deciding quoted-and-owned vs bare — so interpreter and emitter cannot disagree about one
-/// literal's keys. Anything not established is a typed, located refusal, not a guessed key: a
-/// deny-list of bad key types lets every unlisted one through, the partial refusal that later
-/// fails open (gunbc.design_argument::fail_closed; codex review 50168 caught exactly that shape here). The refusal arm
-/// has no witness: a refusing data initializer stops module evaluation rather than returning a
-/// Bool. That is can-climb-now-but-unbuilt, not cannot-climb — the trigger is an expecting-red
-/// quarantine probe declaring a non-string-keyed map literal, the mechanism named beside the
-/// witnesses in `src/v1/tests/claim/ordinary_frontend_observation_test.dag`.
 fn eval_map_lit(
     node: &Rc<Node>,
     map_type: &Rc<Node>,
@@ -17024,13 +14933,6 @@ fn eval_record_lit(
 ) -> InterpResult<Value> {
     let type_name = record_lit_type_name_at(node.clone(), ctx.si()).unwrap_or_default();
 
-    // A brace literal in a keyed-collection position IS a map; the single authority is the
-    // literal's inferred type — the `node_is_keyed_collection` relation `05_emit_rust` reads
-    // when rendering the same literal as a `HashMap`. Reading it here keeps interpreter and
-    // emitter agreeing on one value's representation (gunbc.design_argument::single_authority, gunbc.design_argument::fail_closed: derived from one authority,
-    // not reconciled per consumer). Before this the interpreter built a `Record`, `map_get`
-    // limped through `raw_map_lookup`'s Record arm, and `map_keys(kernel_type_set)` refused —
-    // the whole ordinary front end unreachable from interpreted `.dag`.
     if type_name.is_empty() {
         if let Some(InferredNode::Resolved { node: ty, .. }) = node.inferred.as_deref() {
             if crate::v1_compiler_infer_types::node_is_keyed_collection(ty.clone(), ctx.si()) {
@@ -17039,10 +14941,34 @@ fn eval_record_lit(
         }
     }
 
+    let declared_record_item = if type_name.is_empty() {
+        None
+    } else {
+        lookup_type_item_across_modules(ctx, &type_name)
+    };
     let mut fields: Vec<(Symbol, Value)> = Vec::new();
     for child in node.children.iter() {
         let fname = field_init_node_name_at(child.clone(), ctx.si());
         let fval = eval_expr(&field_init_node_value(child.clone()), env, ctx)?;
+        if let Value::Map(carrier) = &fval {
+            if let Some(item) = &declared_record_item {
+                if let Some(field_decl) = item
+                    .children
+                    .iter()
+                    .find(|f| authored_name_at(ctx.si(), (*f).clone()) == fname)
+                {
+                    if let Some(InferredNode::Resolved { node: field_ty, .. }) =
+                        field_decl.inferred.as_deref()
+                    {
+                        carrier.establish_from_declared_map_type(
+                            ctx,
+                            &field_ty.clone(),
+                            &format!("record field {}.{}", type_name, fname),
+                        )?;
+                    }
+                }
+            }
+        }
         fields.push((ctx.sym(&fname), fval));
     }
     fields.sort_unstable_by_key(|(k, _)| k.0);
@@ -17054,9 +14980,6 @@ fn eval_record_lit(
             fields: Rc::new(fields),
         })
     } else {
-        // No record is collapsed into an integer by its spelling. A GroupCompletion<Nat> is a pair --
-        // std.integer int_of_group_completion is the declared mapping onto the integers -- and the
-        // emitted Rust keeps it a record, so the interpreter must too.
         Ok(Value::Record {
             type_name: ctx.sym(&type_name),
             fields: Rc::new(fields),
@@ -17080,9 +15003,6 @@ fn eval_string_interp(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> In
     Ok(str_value(result))
 }
 
-/// The wire key a record field is encoded under: its declared `from` key when the record's type
-/// declares one for that field, else the authored name. The encode-side twin of the lookup
-/// `decode_json_by_declared_type` performs, so one declaration governs both directions.
 pub(crate) fn record_field_wire_key(ctx: &InterpContext, type_name: &str, field: &str) -> String {
     lookup_type_item_across_modules(ctx, type_name)
         .and_then(|ty| {
@@ -17101,7 +15021,6 @@ fn lookup_type_item_across_modules(ctx: &InterpContext, type_name: &str) -> Opti
     ctx.indexes.type_items.get(type_name).cloned()
 }
 
-/// RHS of a type declaration, when the item is an alias or resolved target.
 pub fn type_declaration_rhs(item: &Rc<Node>) -> Option<Rc<Node>> {
     if let Some(rhs) = item.children.iter().next().cloned() {
         return Some(rhs);
@@ -17109,6 +15028,343 @@ pub fn type_declaration_rhs(item: &Rc<Node>) -> Option<Rc<Node>> {
     match item.inferred.as_deref() {
         Some(InferredNode::Resolved { node }) => Some(node.clone()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod key_retention_call_entry_tests {
+    use super::*;
+
+    fn kgr_run(entry: &str) -> (Value, usize) {
+        let mut root = std::env::current_dir().expect("a test process has a working directory");
+        loop {
+            if root.join("dag/gunbc/http_ingress.dag").exists()
+                && root.join("src/v1/04_infer.dag").exists()
+            {
+                break;
+            }
+            root = root
+                .parent()
+                .expect("an ancestor holds the corpus")
+                .to_path_buf();
+        }
+        let roots = crate::cli_run::default_source_roots();
+        let (graph, indices) = crate::cli_run::resolve_required_lane_graph(
+            &roots,
+            root.join("dag/test/fixture/generic_key_retention.dag")
+                .to_str()
+                .expect("the fixture path is utf-8"),
+        )
+        .unwrap_or_else(|e| panic!("generic_key_retention fixture must resolve: {e}"));
+        assert_eq!(
+            super::key_retention_frames_installed(),
+            0,
+            "the control starts from an EMPTY frame stack -- the first frame must be established by the call-entry path itself"
+        );
+        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
+        super::key_retention_probe_reset();
+        let value = run_in_context(&ctx, entry, false)
+            .unwrap_or_else(|e| panic!("kgr entry {entry} must evaluate: {e}"));
+        assert_eq!(
+            super::key_retention_frames_installed(),
+            0,
+            "every installed frame popped with its call -- guards balance on the real path"
+        );
+        (value, super::key_retention_frames_peak())
+    }
+
+    #[test]
+    fn demanded_callee_under_a_frameless_generic_caller_is_answered_by_the_checkers_stamp() {
+        let (value, peak) = kgr_run("kgr_relay_without_frame_is_answered_by_the_checkers_stamp");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the demanded sink's writes must keep the representative with no frame above it"
+        );
+        assert!(
+            peak >= 1,
+            "the callee's own frame must still install from the checker's stamped instantiation"
+        );
+    }
+
+    #[test]
+    fn the_call_entry_path_establishes_the_first_frame_from_an_empty_stack() {
+        let (value, peak) = kgr_run("kgr_generic_build_and_query_returns_the_stored_value");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the positive arm must answer through the frame the call entry established"
+        );
+        assert_eq!(
+            peak, 1,
+            "the call-entry path itself installed exactly one demanded frame from the empty stack"
+        );
+    }
+
+    #[test]
+    fn nested_forwarding_reaches_the_inner_frame_from_the_entry_push() {
+        let (value, peak) = kgr_run("kgr_nested_forwarding_completes_both_instantiations");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "both the outer and the inner demanded instantiation must run to completion"
+        );
+        assert_eq!(
+            peak, 3,
+            "the entry call installed the first frame from the empty stack, and each nested demanded call (inner, dual) nested one more through the recorded chain"
+        );
+    }
+
+    #[test]
+    fn differently_named_forwarding_reaches_the_inner_frame_from_the_entry_push() {
+        let (value, peak) = kgr_run("kgr_named_forwarding_completes_both_instantiations");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the renamed chain must establish every frame AND the forwarded map must answer the retained representative (a lost disposition is the located boundary refusal; a re-keyed overwrite loses the single-entry arm)"
+        );
+        assert_eq!(
+            peak, 3,
+            "the entry call installed the first frame from the empty stack and both renamed hops nested one more through the recorded chain"
+        );
+    }
+
+    #[test]
+    fn deep_renamed_forwarding_resolves_beyond_the_retired_depth_cap() {
+        let (value, peak) = kgr_run("kgr_deep_forwarding_completes_from_the_entry_push");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "ten nested renamed frames must resolve outward to the caller's instantiation and keep the representative through all nine hops"
+        );
+        assert_eq!(
+            peak, 9,
+            "all nine renamed relay frames -- one per forwarding hop, the terminal overwrite executing at the bottom of the stack -- installed through the production call-entry push"
+        );
+    }
+
+    #[test]
+    fn an_unadmitted_instantiation_keeps_ordinary_behaviour_on_the_interpreted_route() {
+        let (value, peak) = kgr_run("kgr_unadmitted_instantiation_keeps_ordinary_behaviour");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the handoff changed nothing where it must not"
+        );
+        assert_eq!(
+            peak, 1,
+            "the frame discipline still installs the generic frame itself"
+        );
+    }
+
+    #[test]
+    fn two_instantiations_of_one_callee_get_distinct_memo_ids() {
+        let mut root = std::env::current_dir().expect("a test process has a working directory");
+        loop {
+            if root.join("dag/gunbc/http_ingress.dag").exists()
+                && root.join("src/v1/04_infer.dag").exists()
+            {
+                break;
+            }
+            root = root
+                .parent()
+                .expect("an ancestor holds the corpus")
+                .to_path_buf();
+        }
+        let roots = crate::cli_run::default_source_roots();
+        let (graph, indices) = crate::cli_run::resolve_required_lane_graph(
+            &roots,
+            root.join("dag/test/fixture/generic_key_retention.dag")
+                .to_str()
+                .expect("the fixture path is utf-8"),
+        )
+        .unwrap_or_else(|e| panic!("generic_key_retention fixture must resolve: {e}"));
+        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
+        let value = run_in_context(
+            &ctx,
+            "kgr_two_instantiations_one_call_site_distinct_results",
+            false,
+        )
+        .unwrap_or_else(|e| panic!("two-instantiations control must evaluate: {e}"));
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the admitted arm keeps the representative and the plain arm keeps the ordinary insert"
+        );
+        let callee_ptr = ctx
+            .modules
+            .iter()
+            .flat_map(|m| m.items.iter())
+            .find(|item| item.name == "kgr_store_and_overwrite" && item.body.is_some())
+            .map(|item| Rc::as_ptr(item) as usize)
+            .expect("the fixture defines kgr_store_and_overwrite as a function item");
+        let vecs: std::collections::HashSet<Vec<u64>> = ctx
+            .eval_call_memo
+            .borrow()
+            .map
+            .keys()
+            .filter(|k| k.fn_ptr == callee_ptr && !k.instantiation.is_empty())
+            .map(|k| k.instantiation.clone())
+            .collect();
+        assert!(
+            vecs.len() >= 2,
+            "ONE call expression executed under two caller instantiations must record the production instantiation component (EvalRecomputeKey::instantiation) for THAT callee twice, distinctly; deleting the component empties it and raw (unresolved) forwarding entries collapse the two activations onto one vector (got {vecs:?})"
+        );
+    }
+
+    #[test]
+    fn recursive_self_forwarding_keeps_the_representative_from_the_entry_push() {
+        let (value, peak) = kgr_run("kgr_recursive_self_forwarding_keeps_the_representative");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the recursive, tail-recursive self-forwarding must keep the representative"
+        );
+        assert!(
+            peak >= 1,
+            "the recursion installed no demanded key-retention entry at all"
+        );
+    }
+
+    #[test]
+    fn tail_recursion_per_activation_keeps_the_representative_at_every_activation() {
+        let (value, peak) = kgr_run("kgr_tail_recursion_per_activation_keeps_the_representative");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "every tail activation kept the representative through ITS OWN resolved record on a fresh unadmitted map"
+        );
+        assert!(
+            peak >= 1,
+            "the recursion installed no demanded key-retention entry at all"
+        );
+    }
+
+    #[test]
+    fn non_tail_recursion_per_activation_keeps_the_representative_at_every_activation() {
+        let (value, peak) = kgr_run("kgr_non_tail_recursion_per_activation_keeps_the_representative");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "every non-tail activation kept the representative through ITS OWN resolved record on a fresh unadmitted map"
+        );
+        assert!(
+            peak >= 1,
+            "the recursion installed no demanded key-retention entry at all"
+        );
+    }
+
+    fn kgr_demand_of(entry: &str) -> Vec<String> {
+        let mut root = std::env::current_dir().expect("a test process has a working directory");
+        loop {
+            if root.join("dag/gunbc/http_ingress.dag").exists()
+                && root.join("src/v1/04_infer.dag").exists()
+            {
+                break;
+            }
+            root = root
+                .parent()
+                .expect("an ancestor holds the corpus")
+                .to_path_buf();
+        }
+        let roots = crate::cli_run::default_source_roots();
+        let (graph, indices) = crate::cli_run::resolve_required_lane_graph(
+            &roots,
+            root.join("dag/test/fixture/generic_key_retention.dag")
+                .to_str()
+                .expect("the fixture path is utf-8"),
+        )
+        .unwrap_or_else(|e| panic!("generic_key_retention fixture must resolve: {e}"));
+        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
+        let fn_node = ctx
+            .lookup_fn(entry)
+            .unwrap_or_else(|| panic!("kgr fixture fn {entry} must exist"))
+            .clone();
+        let demand = super::key_retention_demand_for_call(&ctx, &fn_node);
+        demand.iter().cloned().collect()
+    }
+
+    #[test]
+    fn list_element_generic_with_string_keyed_method_write_gets_no_retention_demand() {
+        let (value, _peak) = kgr_run(
+            "kgr_string_keyed_write_under_list_element_generic_keeps_ordinary_behaviour",
+        );
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the String-keyed write must answer through the ordinary bridge with the stored value"
+        );
+        let demands = kgr_demand_of("kgr_string_keyed_write_under_list_element");
+        assert!(
+            demands.is_empty(),
+            "neither the List<T> element nor the fn(T) -> Bool parameter may lend T to a String-keyed map write: demand {demands:?}"
+        );
+    }
+
+    #[test]
+    fn generic_keyed_method_write_keeps_the_binder_demand() {
+        let demands = kgr_demand_of("kgr_store_and_overwrite");
+        assert_eq!(
+            demands,
+            vec!["K".to_string()],
+            "the genuine generic method-write on a Map<K, Int> keeps its binder demand"
+        );
+    }
+
+    #[test]
+    fn entry_list_key_keeps_the_demand_and_the_write_answers() {
+        let (value, _peak) = kgr_run("kgr_entries_put_keeps_the_entry_key_demand");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the entry-record first field must reach the map write as the key"
+        );
+        let demands = kgr_demand_of("kgr_entries_put");
+        assert_eq!(
+            demands,
+            vec!["K".to_string()],
+            "a key carried through a List of entry records keeps its demand"
+        );
+    }
+
+    #[test]
+    fn unrelated_product_under_string_keyed_write_gets_no_retention_demand() {
+        let (value, peak) = kgr_run("kgr_payload_value_write_keeps_ordinary_behaviour");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the Payload value must answer through the ordinary bridge and the tail loop must answer through ordinary eligibility"
+        );
+        let demands = kgr_demand_of("kgr_payload_value_write");
+        assert!(
+            demands.is_empty(),
+            "a two-field product whose first argument happens to be generic may never lend its binder to a String-keyed write: demand {demands:?}"
+        );
+        let (caller_value, caller_peak) =
+            kgr_run("kgr_payload_generic_caller_answers_through_the_ordinary_bridge");
+        assert!(
+            matches!(caller_value, Value::Bool(true)),
+            "the write must answer through the ordinary bridge even when the payload arrives from a generic caller: {caller_value:?}"
+        );
+        let caller_demands = kgr_demand_of("kgr_payload_write_under_generic_caller");
+        assert!(
+            caller_demands.is_empty(),
+            "the generic caller must not inherit a key demand from an unrelated two-field payload parameter: demand {caller_demands:?}"
+        );
+        assert_eq!(
+            peak, 0,
+            "the payload write and its tail loop kept ordinary execution: no hidden retention parameter, so no retention frame is installed and ordinary tail-call eligibility is unchanged"
+        );
+        assert_eq!(
+            caller_peak, 0,
+            "the payload write from a generic caller installs no retention frame either"
+        );
+    }
+
+    #[test]
+    fn entry_record_only_carries_the_key_demand() {
+        let (value, _peak) = kgr_run("kgr_entry_only_put_arises_and_answers");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the entry record's key field must reach the map write and answer"
+        );
+        let demands = kgr_demand_of("kgr_entry_only_put");
+        assert_eq!(
+            demands,
+            vec!["K".to_string()],
+            "with no generic map parameter in sight, only the entry record may carry the key demand"
+        );
+        assert!(
+            _peak >= 1,
+            "the entry record's key demand must be consequential: the call entry installed no retention frame"
+        );
     }
 }
 
@@ -17141,8 +15397,6 @@ mod cast_scope_index_tests {
         ((**graph).clone(), result.source_indices.clone())
     }
 
-    // Offline differential oracle for the removed scan, never reachable in production.
-    // This explicitly resolves the lane's real scope; ordinary unit runs stay fixture-bounded.
     #[test]
     #[ignore = "real repository scope; run explicitly on a remote worker"]
     fn real_scope_cast_index_matches_the_retired_scan() {
@@ -17150,15 +15404,11 @@ mod cast_scope_index_tests {
             claim_scope_for, evaluation_frame, prepare_repository_closure,
             process_shared_index_or_refuse, witness_exclusion_substrings,
         };
-        // Locate the runtime checkout: remote builds can remap CARGO_MANIFEST_DIR to a
-        // relative compilation path, which is not a usable execution-time source root.
         let cwd = std::env::current_dir().expect("test working directory");
         let root = cwd
             .ancestors()
             .find(|path| path.join("dag").is_dir() && path.join("src/v2").is_dir())
             .expect("test runs inside the repository checkout");
-        // Repository preparation resolves indexed, repo-relative entry paths against cwd.
-        // This ignored probe runs alone with --test-threads=1; restore cwd even on panic.
         struct RestoreDirectory(std::path::PathBuf);
         impl Drop for RestoreDirectory {
             fn drop(&mut self) {
@@ -17239,25 +15489,15 @@ fn type_item_alias_rhs_name(ctx: &InterpContext, item: &Rc<Node>) -> Option<Stri
     alias_rhs_next_name(ctx, rhs)
 }
 
-/// Both authored names a cast needs for its target, resolved once per target node.
 struct CastTargetNames {
     seed: String,
     kernel: String,
 }
 
-/// Resolve-and-memoize the cast target's authored names. Sound because both are functions of
-/// the target node and `ctx.modules` / `ctx.source_indices`, all fixed for the ctx's lifetime.
 fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetNames> {
     let key = Rc::as_ptr(&target) as usize;
     let existing = ctx.cast_kernel_cache.borrow().get(&key).cloned();
     if let Some(hit) = existing {
-        // A pointer-keyed memo's one silent-wrongness class is address reuse: a freed cached
-        // node replaced at the same address would answer a cast with ANOTHER type's name — no
-        // crash, wrong type. Unreachable on the normal path (cast_target returns an AST-owned
-        // child alive for the ctx's lifetime), but expr_child_at SYNTHESIZES a temporary error
-        // node when a child is missing. Rather than imitate the keepalive discipline,
-        // GUNBC_MEMO_VERIFY=1 recomputes on every hit and REFUSES on divergence, so the class is
-        // checked by execution over the real corpus.
         if memo_verify_enabled() {
             let recomputed_seed = cast_target_seed_name_uncached(ctx, target.clone());
             if recomputed_seed != hit.seed {
@@ -17273,14 +15513,6 @@ fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetName
     let seed = cast_target_seed_name_uncached(ctx, target.clone());
     let kernel = cast_target_underlying_kernel_uncached(ctx, seed.clone());
     let fresh = Rc::new(CastTargetNames { seed, kernel });
-    // DEGENERATE RESOLUTIONS ARE NEVER CACHED, and the bound is load-bearing. expr_child_at
-    // falls back to make_expr_error_node for a malformed cast, Rc::new-ing a FRESH node per
-    // call (name "", ident_span None, inferred CompilerError). That resolves to an empty seed,
-    // eval_cast's identity arm returns the Value::Str unchanged, the run continues, and a
-    // malformed cast in a loop allocates a new address per iteration: permanent miss, unbounded
-    // keepalive growth. Skipping the insert bounds the cache by the AST's real cast nodes, at
-    // the cost of recomputing a path that short-circuits before any module scan; an empty seed
-    // is exactly the signature of a target with no resolvable authored name.
     if fresh.seed.is_empty() {
         return fresh;
     }
@@ -17362,11 +15594,6 @@ fn cast_target_underlying_kernel_uncached(ctx: &InterpContext, seed: String) -> 
     current
 }
 
-/// The cast's SOURCE type name. Same defect and repair as the target side: a pure function of
-/// the expression node that re-extracted source text per evaluation. One daily-page render:
-/// +27.1ms across 59,858 casts (~452ns each, ExprCast 42.8ms -> 69.9ms) once #8098 added this
-/// second `authored_name_at`. Memoized per node under the same pointer-key + keepalive
-/// discipline as `cast_kernel_cache`.
 fn cast_expr_inferred_type_name(ctx: &InterpContext, expr: Rc<Node>) -> String {
     let key = Rc::as_ptr(&expr) as usize;
     let existing = ctx.cast_source_name_cache.borrow().get(&key).cloned();
@@ -17384,9 +15611,6 @@ fn cast_expr_inferred_type_name(ctx: &InterpContext, expr: Rc<Node>) -> String {
         return hit;
     }
     let fresh = cast_expr_inferred_type_name_uncached(ctx, expr.clone());
-    // Same unbounded-growth bound as cast_target_names: an error node's inferred is
-    // CompilerError rather than Resolved, so it yields "" — never cache it, or a malformed
-    // cast in a loop grows this keepalive without bound on freshly allocated nodes.
     if fresh.is_empty() {
         return fresh;
     }
@@ -17406,19 +15630,6 @@ fn cast_expr_inferred_type_name_uncached(ctx: &InterpContext, expr: Rc<Node>) ->
     }
 }
 
-/// Runtime identity casts mirror `validate_cast`'s `source_name == target_name` arm,
-/// plus String-valued casts to types whose alias chain grounds on `String`.
-///
-/// node://adhoc-897a90b6-a9c item 1: this also used to treat an EMPTY resolved kernel as
-/// identity -- answering "the target's alias chain could not be resolved" with a value instead
-/// of falling through to `eval_cast`'s typed `TypeError` arm (gunbc.design_argument::fail_closed, ⊥-as-ignorance as an
-/// answer). Measured by execution (an unconditional counter, a positive/negative-control unit
-/// test proving the counter wired, then 1507 requested witnesses across every
-/// `*cast*`/`*refinement*`-named file in `dag/test/claim` plus a sixth-sample of the rest):
-/// zero hits, `kernel_calls=19` real resolutions. The arm is reachable only when the target AST
-/// node is itself a `CompilerError` node (malformed, missing-child target) -- a resolve-time
-/// defect elsewhere, and resolve already refuses before such a node reaches eval on any real
-/// program. Clean deletion; the fallthrough below answers instead.
 fn cast_identity_result(
     val: &Value,
     ctx: &InterpContext,
@@ -17440,11 +15651,6 @@ fn cast_identity_result(
 
 #[cfg(test)]
 mod cast_identity_empty_kernel_tests {
-    //! Regression control for node://adhoc-897a90b6-a9c item 1: a cast target with an
-    //! unresolvable alias chain (empty kernel) must NOT get silent Str identity. A malformed
-    //! target node -- the shape `expr_child_at`'s fallback produces for a cast missing its
-    //! target child -- makes `cast_identity_result` return `None`, so `eval_cast` falls through
-    //! to its typed `TypeError` arm.
     use crate::v1_rt::RcStr;
     use std::rc::Rc;
 
@@ -17468,9 +15674,6 @@ mod cast_identity_empty_kernel_tests {
     #[test]
     fn malformed_cast_target_no_longer_returns_silent_identity() {
         let ctx = fresh_ctx();
-        // Exactly the node `expr_child_at`/`make_expr_error_node` produce for a cast whose
-        // target child is missing: name "", inferred CompilerError (not Resolved) — the only
-        // shape `cast_target_seed_name_uncached` returns "" for, i.e. an empty kernel.
         let malformed_target = make_expr_error_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             ExprErrorKind::InternalExprError,
@@ -17489,9 +15692,6 @@ mod cast_identity_empty_kernel_tests {
     #[test]
     fn well_formed_string_kernel_cast_still_returns_identity() {
         let ctx = fresh_ctx();
-        // A target node named "String" resolves the seed directly (no alias walk), so the
-        // kernel is non-empty and lands on the `kernel == "String"` arm. Negative control: the
-        // deletion above did not remove the legitimate String-kernel identity case.
         let string_target = make_expr_error_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             ExprErrorKind::InternalExprError,
@@ -17521,29 +15721,10 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
         return Ok(v);
     }
 
-    // A refused cast names the DECLARED source type the typechecker admitted, beside the runtime
-    // carrier the interpreter actually holds. Printing only the carrier made `Nat as Int` read as
-    // "cannot cast Int to Int" -- a diagnostic that could not name what it rejected.
     let refused = |v: &Value, target: &str| InterpError::TypeError {
         msg: cast_refusal_message(&source_name, v.type_label(), target),
     };
 
-    // The "Int"/"Float" arms convert between runtime CARRIERS, so a value already on the target's
-    // carrier is an identity cast whatever its declared type: Nat (grounded onto Int by the numeric
-    // tower, std.coercion grounded_primitive_coproduct_identities), Milliseconds, Octet, Int8, ...
-    // The carrier is the authority here, not a kernel-name comparison: Nat's grounding is not an
-    // alias chain (`type Nat = CommutativeSemiring<Magnitude>`), so a name walk cannot reach Int.
-    // This sheds a BRAND, never a UNIT: `Milliseconds = Int where brand(..)` already flows into any
-    // Int position without a cast, so `as Int` removes nothing a position enforced. A unit-bearing
-    // type is a `std.measure` Measure, carried as a Record, and still refuses here.
-    //
-    // A REFINEMENT cast (std.coercion refinement_cast_rules, e.g. `Int as Nat`) is refused by the
-    // checker (v1.compiler.infer validate_cast) from the same rows, so no accepted program reaches
-    // this arm with one; it refuses here as the echo of that refusal, not as a second authority.
-    // `Bool as Int` is refused by the checker too since dag_cast_rules withdrew that row. The
-    // residue this fold still decides alone: validate_cast abstains whenever either side is outside
-    // dag_cast_rules -- rostered in gunbc.recurring_failure_mode
-    // the_checker_admits_a_cast_the_evaluator_refuses.
     if crate::std_coercion::dag_cast_requires_proof(source_name.clone(), target_name.clone()) {
         return Err(InterpError::TypeError {
             msg: format!(
@@ -17649,10 +15830,6 @@ fn eval_slice(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
             let e = (*e as usize).min(items.len());
             let mut work = (*items).clone();
             let sliced = list_value(work.slice(s..e));
-            // PRODUCER 3 OF THE CONTRACT — slice. A whole-list summary does not answer an
-            // arbitrary range in O(1); the rule derives it in Θ(min(retained, dropped)) and
-            // only from evidence a key derivation already paid for, so a range costs no more
-            // than keying the range would.
             eval_recompute_extend_range_hash(ctx, &items, s, e, &sliced);
             Ok(sliced)
         }
@@ -17660,8 +15837,6 @@ fn eval_slice(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
             if *s >= 0 && *e >= 0 {
                 Ok(str_value(str_val.substring(*s, *e)))
             } else {
-                // Negative indices wrap under the pre-carrier `as usize` cast; preserved
-                // verbatim off the carrier path, which clamps to 0.
                 let s = *s as usize;
                 let e = *e as usize;
                 let sliced: String = str_val.chars().skip(s).take(e.saturating_sub(s)).collect();
@@ -17695,9 +15870,6 @@ fn eval_algebra_method(
     result
 }
 
-/// Handler bodies for algebra method dispatch. Roster authority is
-/// `v1_interpreter_authored_roster_arms()`; generated `lookup_eval_algebra_method_inner`
-/// routes spellings before this macro matches on the generated enum variant.
 macro_rules! v1_algebra_method_arms {
     ($cb:ident, $method:ident, $receiver:ident, $args:ident, $env:ident, $ctx:ident) => {
         $cb! {
@@ -17840,11 +16012,6 @@ macro_rules! v1_algebra_method_arms {
                     }
                     return Ok(str_value(result));
                 }
-                // String grounding (model↔realization): a native String arg makes the whole
-                // `concat` a String realized as one `Value::Str` — provided the receiver is
-                // string-like (all-codepoint). A `List<String>` receiver (`Str` *elements*) is
-                // rejected by `free_monoid_to_string` and falls to the list path below, so
-                // `["a","b"].concat("c")` stays a list.
                 if $method == "concat" && $args.iter().any(|a| matches!(a, Value::Str(_))) {
                     if let Some(base) = free_monoid_to_string(&$receiver) {
                         if let Some(rest) = $args
@@ -17857,13 +16024,6 @@ macro_rules! v1_algebra_method_arms {
                     }
                 }
                 if let Ok(items) = expect_list(&$receiver, "concat") {
-                    // Fail-closed backstop (gunbc.design_argument::fail_closed): a native String arg meeting a
-                    // codepoint-bearing `Cons`-chain receiver here is the model↔realization
-                    // straddle grounding above did not dissolve — refuse rather than push the
-                    // `Str` into a mixed `[codepoint.., Str]` list. A `Value::List` receiver
-                    // is a generic collection (`[1].append("ab")` is a legitimate two-element
-                    // list) and a homogeneous `List<String>` carries no codepoint — both pass
-                    // (the `orig` representation guard).
                     if $args.iter().any(|a| matches!(a, Value::Str(_))) {
                         let snapshot: Vec<Value> = items.iter().cloned().collect();
                         if let Some(detail) = string_realization_straddle_detail(&$receiver, &snapshot) {
@@ -17873,15 +16033,7 @@ macro_rules! v1_algebra_method_arms {
                     let mut result = (*items).clone();
                     let mut merged_items = 0usize;
                     let mut copied_items = 0usize;
-                    // The one shape the concat producer can carry in O(1): a receiver joined to
-                    // exactly one list argument, which is `list_concat` under the method spelling.
                     let mut concat_right: Option<Rc<RrbVector<Value>>> = None;
-                    // THIS arm also spells PUSH: `.push(x)` dispatches here, and one non-list
-                    // argument is a member append (the counters below already call that case
-                    // `list_push_calls`). Push is the contract's first producer, so the spelling
-                    // advances the parent's evidence through the SAME elementary `pushed` step the
-                    // free call and the interpreter's own constructor use - one derivation rule,
-                    // not a second push leaf.
                     let mut pushed_single: Option<Value> = None;
                     for arg in $args {
                         if matches!(arg, Value::Str(_)) {
@@ -17919,11 +16071,8 @@ macro_rules! v1_algebra_method_arms {
                     drop(counters);
                     let joined = list_value(result);
                     if let Some(right) = concat_right {
-                        // PRODUCER 4 OF THE CONTRACT, method spelling.
                         eval_recompute_extend_concat_hash($ctx, &items, &right, &joined);
                     } else if let Some(item) = pushed_single.as_ref() {
-                        // PRODUCER 1 OF THE CONTRACT, method spelling: `.push(x)` IS a push, so it
-                        // carries the parent's evidence forward by one member.
                         eval_recompute_extend_push_hash($ctx, &items, item, &joined);
                     }
                     return Ok(joined);
@@ -17938,7 +16087,7 @@ macro_rules! v1_algebra_method_arms {
                 None => match free_monoid_to_vec(&$receiver) {
                     Some(items) => Ok(Value::Int(items.len() as i64)),
                     None => match &$receiver {
-                        Value::Map(m) => Ok(Value::Int(m.len() as i64)),
+                        Value::Map(m) => Ok(Value::Int(m.spine().len() as i64)),
                         _ => Err(InterpError::TypeError {
                             msg: format!("cannot get length of {}", $receiver.type_label()),
                         }),
@@ -17946,15 +16095,12 @@ macro_rules! v1_algebra_method_arms {
                 },
             },
 
-            // Known-method bridge parity: infer rewrites bare `is_empty(xs)` on import-stripped
-            // modules into a method call (the census never serves algebra template names), so
-            // eval implements the same member — emptiness via the shared length authority above.
             arm "method_call.is_empty" { "is_empty" } => match native_len(&$receiver) {
                 Some(n) => Ok(Value::Bool(n == 0)),
                 None => match free_monoid_to_vec(&$receiver) {
                     Some(items) => Ok(Value::Bool(items.is_empty())),
                     None => match &$receiver {
-                        Value::Map(m) => Ok(Value::Bool(m.is_empty())),
+                        Value::Map(m) => Ok(Value::Bool(m.spine().is_empty())),
                         _ => Err(InterpError::TypeError {
                             msg: format!("cannot check is_empty of {}", $receiver.type_label()),
                         }),
@@ -17986,7 +16132,6 @@ macro_rules! v1_algebra_method_arms {
                     (n as usize).min(items.len())
                 };
                 let skipped = Value::List(Rc::new(rrb_skip(&items, n)));
-                // PRODUCER 2 OF THE CONTRACT — front-drop: the same rule `Cons` uses, for k.
                 eval_recompute_extend_range_hash($ctx, &items, dropped, items.len(), &skipped);
                 Ok(skipped)
             },
@@ -18000,7 +16145,6 @@ macro_rules! v1_algebra_method_arms {
                     (n as usize).min(items.len())
                 };
                 let taken = Value::List(Rc::new(rrb_take(&items, n)));
-                // PRODUCER 3 OF THE CONTRACT — the back-trim half of the range rule.
                 eval_recompute_extend_range_hash($ctx, &items, 0, kept, &taken);
                 Ok(taken)
             },
@@ -18026,10 +16170,7 @@ macro_rules! v1_algebra_method_arms {
                     let key = $args.first().ok_or_else(|| InterpError::TypeError {
                         msg: "contains requires a key argument".to_string(),
                     })?;
-                    match CanonKey::new(key.clone()) {
-                        Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
-                        None => Ok(Value::Bool(false)),
-                    }
+                    m.op_contains_value($ctx, Some($env), key).map(Value::Bool)
                 }
                 Value::Str(s) => {
                     let sub = expect_str($args.first(), "contains")?;
@@ -18054,11 +16195,6 @@ macro_rules! v1_algebra_method_arms {
             },
 
             arm "method_call.chars" { "chars" } => {
-                // gunbc.design_argument::how_to_work residue: materializes a string as a `Value::List` of codepoint `Int`s,
-                // indistinguishable from a generic `Int` list — the named hole in the
-                // String-straddle wall (`string_realization_straddle_detail`'s `Value::List`
-                // exemption). Closed by regrounding `Char`/codepoint-sequence so the realization
-                // is distinguishable (grounding root, sibling #5428).
                 let s = expect_str_free_monoid(Some(&$receiver), "chars")?;
                 let items: Vec<Value> = s.chars().map(|c| Value::Int(c as i64)).collect();
                 Ok(list_value(items))
@@ -18089,28 +16225,21 @@ macro_rules! v1_algebra_method_arms {
                 }
             },
 
-            // These 4 arms were absent here but present in the free-function builtin dispatch --
-            // eval_algebra_method (method/pipe calls) and that dispatch (direct calls) are two
-            // diverged surfaces over one builtin set that should be one authority. Pure-eval
-            // logic in scope of ROADMAP HAND kernel D (`v1_interpreter` pure-eval dissolution,
-            // interpreter-kernel-d (plan doc deleted 2026-08-28)): dissolution trigger is the
-            // pure-eval seam (`emit_host` transport wiring) grounding this dispatch into
-            // `v2.compiler.eval`, after which per-builtin arms stop being hand-Rust here.
             arm "method_call.map_keys" { "map_keys" } => {
                 let m = expect_map(&$receiver, "map_keys")?;
-                let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
+                let keys: Vec<Value> = m.spine().keys().map(|k| k.key.clone()).collect();
                 Ok(list_value((keys)))
             },
 
             arm "method_call.sorted_map_keys" { "sorted_map_keys" } => {
                 let m = expect_map(&$receiver, "sorted_map_keys")?;
-                let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
+                let keys: Vec<Value> = m.spine().keys().map(|k| k.key.clone()).collect();
                 Ok(list_value((sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?)))
             },
 
             arm "method_call.map_values" { "map_values" } => {
                 let m = expect_map(&$receiver, "map_values")?;
-                let vals: Vec<Value> = m.values().cloned().collect();
+                let vals: Vec<Value> = m.spine().values().cloned().collect();
                 Ok(list_value((vals)))
             },
 
@@ -18119,15 +16248,12 @@ macro_rules! v1_algebra_method_arms {
                 let key = $args.first().ok_or_else(|| InterpError::TypeError {
                     msg: "map_contains_key requires a key argument".to_string(),
                 })?;
-                match CanonKey::new(key.clone()) {
-                    Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
-                    None => Ok(Value::Bool(false)),
-                }
+                m.op_contains_value($ctx, Some($env), key).map(Value::Bool)
             },
 
             arm "method_call.map_is_empty" { "map_is_empty" } => {
                 let m = expect_map(&$receiver, "map_is_empty")?;
-                Ok(Value::Bool(m.is_empty()))
+                Ok(Value::Bool(m.spine().is_empty()))
             },
 
             arm "method_call.insert" { "insert" | "map_insert" } => {
@@ -18140,14 +16266,16 @@ macro_rules! v1_algebra_method_arms {
                         })
                     }
                 };
-                let ck = CanonKey::new(key).ok_or_else(|| InterpError::TypeError {
+                let ck = CanonKey::new(key.clone()).ok_or_else(|| InterpError::TypeError {
                     msg: "insert key is not a valid map key (closure/fn/NaN)".to_string(),
                 })?;
                 let mut counters = $ctx.mutation_counters.borrow_mut();
                 counters.map_insert_calls += 1;
                 drop(counters);
-                let inserted = map_value(m.update(ck.clone(), val.clone()));
-                eval_recompute_extend_insert_hash($ctx, &m, &ck, &val, &inserted);
+                let inserted = map_value_from(m.op_insert_value($ctx, Some($env), &key, val.clone())?);
+                if !m.is_admitted() {
+                    eval_recompute_extend_insert_hash($ctx, &m, &ck, &val, &inserted);
+                }
                 Ok(inserted)
             },
 
@@ -18157,7 +16285,7 @@ macro_rules! v1_algebra_method_arms {
                 let mut counters = $ctx.mutation_counters.borrow_mut();
                 counters.map_merge_calls += 1;
                 drop(counters);
-                Ok(map_value((*overlay).clone().union((*base).clone())))
+                Ok(map_value_from(base.op_union_value($ctx, Some($env), &overlay)?))
             },
 
             arm "method_call.replace" { "replace" } => {
@@ -18207,8 +16335,6 @@ macro_rules! v1_algebra_method_arms {
                         if s_idx >= 0 && e_idx >= 0 {
                             Ok(str_value(s.substring(s_idx, e_idx)))
                         } else {
-                            // Negative indices wrap under the pre-carrier `as usize` cast;
-                            // preserved verbatim off the carrier path, which clamps to 0.
                             let s_idx = s_idx as usize;
                             let e_idx = e_idx as usize;
                             let sliced: String = s
@@ -18262,7 +16388,6 @@ macro_rules! v1_algebra_method_arms {
     };
 }
 
-/// Dispatch via roster-generated lookup + exhaustive enum match (R1).
 macro_rules! v1_algebra_dispatch {
     ($m:ident, $r:ident, $a:ident, $e:ident, $c:ident; $(arm $id:tt { $($lit:literal)|+ } => $body:expr ,)*) => {
         match $crate::v1_interpreter_dispatch_generated::lookup_eval_algebra_method_inner($m) {
@@ -18319,9 +16444,6 @@ fn wet_service_call(
             msg: format!("no transport for service {}", key),
         })?;
     let param_env = build_service_param_env(op_node, args, env, ctx)?;
-    // No call node here: this is the interpreter's own internal seam (Clock.UnixSecs
-    // and friends), not a .dag call site, so it declares the default explicitly
-    // rather than inheriting one.
     dispatch_service_wet(
         service_node,
         op_node,
@@ -18367,10 +16489,6 @@ fn realize_clock_unix_secs_transport() -> Result<u64, crate::recorded_fixture::F
         .map_err(|_| crate::recorded_fixture::FixtureError::ClockUnavailable)
 }
 
-/// Native read of THIS process's environment, matching the former `printenv` subprocess:
-/// unset → None, empty → None, value trimmed. `dispatch_service_wet` routes `shell.Env.Get`
-/// here for OnTarget locality (shell-to-dag residual census §0b); shell argv remains the
-/// remote handler.
 fn wet_env_var(name: &str) -> Option<String> {
     let s = std::env::var(name).ok()?.trim().to_string();
     if s.is_empty() {
@@ -18380,19 +16498,6 @@ fn wet_env_var(name: &str) -> Option<String> {
     }
 }
 
-/// WHY THIS SEAM STAYS `ExpectSuccess` EVEN THOUGH ITS OUTCOME LOOKS LIKE DATA.
-///
-/// The consumer below swallows every failure arm into `None` (`_ => None`) — the tell that an
-/// exit code is an observation, the shape `OutcomeIsData` exists for. Re-arming on that tell
-/// alone would be wrong, by a state-space conflation one level down: `None` means BOTH "the
-/// variable is unset" (a legitimate answer) and "the `shell.Env.Get` dispatch failed" (a broken
-/// probe). `OutcomeIsData` would make a broken env service indistinguishable from an empty
-/// environment — a silent conflation, worse than the crude loud arm.
-///
-/// The fix is a PAIR: split the consumer's `None` into probe-broken (refuses) vs answer-absent
-/// (`None`), then re-arm this site to `OutcomeIsData`. Recorded rather than done here because
-/// the split changes this function's return type and every caller — its own change with its
-/// own witnesses.
 fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> Option<String> {
     if ctx.indexes.service_ops.contains_key("shell.Env.Get") {
         let args = [(Some("name".to_string()), str_value(var_name.to_string()))];
@@ -18402,9 +16507,6 @@ fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> Option<String> 
             &args,
             &Env::empty(),
             ctx,
-            // Interpreter-own seam: no .dag call node carries `expect:`, so the arm is stated
-            // here, not defaulted. See `resolve_env_var_token_expectation_note` below for why
-            // ExpectSuccess and not OutcomeIsData despite the swallowing consumer.
             ExpectationDeclaration::Declared(ExpectedOutcome::ExpectSuccess),
         ) {
             Ok(Value::Record { ref fields, .. }) => {
@@ -18423,11 +16525,6 @@ fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> Option<String> 
     }
 }
 
-/// Decide whether a hermetic readonly `Filesystem` operation on `requested` is checkout-input
-/// access under `root`: the canonicalized path must sit under the canonicalized root with no
-/// `.git` or `target` component below it (branch state and build artifacts are host state, not
-/// commit-deterministic input). Err carries the typed refusal cause; the caller never widens
-/// a failure into a canned response.
 fn hermetic_checkout_input_disposition_under(
     root: &std::path::Path,
     requested: &str,
@@ -18440,43 +16537,17 @@ fn hermetic_checkout_input_disposition_under(
     } else {
         root.join(requested_path)
     };
-    // AN ABSENT PATH UNDER THE ROOT IS AS COMMIT-DETERMINISTIC AS A PRESENT ONE, which
-    // canonicalizing the REQUESTED leaf could not express: `canonicalize` requires the whole
-    // path to exist, so it failed identically for three dispositions with different remedies —
-    // a file the commit says is NOT THERE, a path RESOLVING OUTSIDE the root, and one
-    // UNRESOLVABLE otherwise. One error string for three states is the conflation
-    // `EffectRefusalGround` was split to prevent, twenty lines above the enum recording it.
-    //
-    // The commit determines absence as it determines contents: "no such file" is read OFF THE
-    // INPUT, not host state, so it belongs on the same wet arm as a successful read, not in the
-    // mock layer — a canned response there would serve every unconfirmed path, fabricating
-    // "not found" for out-of-root and `.git` reads too.
-    //
-    // So resolve the deepest ancestor that DOES exist and carry the absent tail separately. The
-    // existing prefix is what symlinks can move, so it is what must be proven under the root;
-    // the absent tail cannot be a symlink. A `..` in the tail yields no `file_name`, so it
-    // exits through the unresolvable arm -- refusing what cannot be confirmed.
     let mut probe = joined.as_path();
     let mut absent_tail: Vec<std::ffi::OsString> = Vec::new();
     let canon = loop {
         match std::fs::canonicalize(probe) {
             Ok(resolved) => break resolved,
             Err(e) => {
-                // ONLY A GENUINE ABSENCE MAY PEEL A COMPONENT. A permission-denied or
-                // symlink-loop error from `canonicalize` says the path CANNOT BE CONFIRMED —
-                // the unresolvable arm, not a missing component. Treating every error as
-                // absence would climb past a component that is really there.
                 if e.kind() != std::io::ErrorKind::NotFound {
                     return Err(format!(
                         "path does not canonicalize under the checkout ({e})"
                     ));
                 }
-                // A DANGLING SYMLINK IS PRESENT, NOT ABSENT, AND `canonicalize` CANNOT SAY SO:
-                // it resolves symlinks, so a link with a missing target returns the SAME
-                // NotFound as an empty name. `symlink_metadata` does not follow, answering the
-                // real question: is there an entry here? If so, its resolution depends on a
-                // target the commit does not contain -- host state whose later appearance
-                // would silently change this read -- so it refuses rather than peeling.
                 if std::fs::symlink_metadata(probe).is_ok() {
                     return Err(format!(
                         "path does not canonicalize under the checkout (`{}` exists but does \
@@ -18513,9 +16584,6 @@ fn hermetic_checkout_input_disposition_under(
         std::path::Component::Normal(name) => Some(name.to_os_string()),
         _ => None,
     });
-    // The tail is checked on the SAME rule as the existing prefix: `target/does-not-exist` is
-    // no more commit-deterministic than `target/receipt.txt`, and admitting it because it is
-    // missing would make the wall depend on the state of the directory it exists to exclude.
     for name in existing_names.chain(absent_tail.into_iter()) {
         if name == std::ffi::OsStr::new(".git") || name == std::ffi::OsStr::new("target") {
             return Err(format!(
@@ -18527,8 +16595,6 @@ fn hermetic_checkout_input_disposition_under(
     Ok(())
 }
 
-/// The runner contract binds the process cwd to the checkout root (claim_executor runs
-/// from the repo root), so cwd IS the injected input root.
 fn hermetic_checkout_input_disposition(requested: &str) -> Result<(), String> {
     let cwd =
         std::env::current_dir().map_err(|e| format!("checkout root (cwd) unresolvable: {e}"))?;
@@ -18545,9 +16611,6 @@ fn eval_service_call(
 ) -> InterpResult<Value> {
     let expected = declared.resolve(service_name, op_name);
     let key = format!("{}.{}", service_name, op_name);
-    // A modeled handler is a pure transition over its scenario state: it receives no effect
-    // context, so an operation issued from inside one refuses before anything is counted or
-    // dispatched -- including an operation reached indirectly through a helper it calls.
     if MODELED_HANDLER_DEPTH.with(|d| d.get()) > 0 {
         return Err(InterpError::ModeledOperationRefused {
             operation: key,
@@ -18573,9 +16636,6 @@ fn eval_service_call(
         })?;
 
     let param_env = build_service_param_env(op_node, args, env, ctx)?;
-    // A modeled operation realization, when one is active, answers EXCLUSIVELY: it is consulted
-    // before the checkout-input carve-out, the recorded fixture store, the published mocks and wet
-    // dispatch, and none of those is reached while it is active (v2.std.operation_realization).
     if let Some(answered) = dispatch_modeled_operation(
         service_name,
         op_name,
@@ -18587,9 +16647,6 @@ fn eval_service_call(
     )? {
         return Ok(answered);
     }
-    // A credential-bearing operation is never recorded: the refusal comes BEFORE the inputs are
-    // hashed or serialized and before any request is built, so neither the token sent nor a
-    // credential returned can reach the fixture store.
     if ctx.execution_mode.is_record()
         && service_op_is_credential_bearing(service_node, op_node, ctx)
     {
@@ -18602,22 +16659,7 @@ fn eval_service_call(
             .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
 
     if ctx.execution_mode.is_hermetic() {
-        // Checkout-input carve-out: the commit IS the run's injected input, so a readonly
-        // Filesystem.Read or Filesystem.List of a path proven under the checkout root stays a
-        // REAL read in hermetic mode — input access, not a host effect. Everything else is
-        // fail-closed: an out-of-root path, a `.git`/`target` component (not
-        // commit-deterministic), or an unresolvable path each refuse with a typed diagnostic —
-        // never a canned response.
         if service_name == "Filesystem" && matches!(op_name, "Read" | "List") {
-            // Single-authority split (gunbc.design_argument::single_authority): a readonly Filesystem operation whose path the
-            // disposition CONFIRMS is a committed checkout input reads directly — input access,
-            // not a host effect, needing no fixture. Everything it cannot confirm — a recorded
-            // fixture's scratch path, a `target/`/`.git` artifact, an out-of-root or absent
-            // path — FALLS THROUGH to the fixture-store / published-mock / fail-closed machinery
-            // below, which owns non-deterministic host state. The carve-out never pre-empts the
-            // recorded-fixture mechanism (record/replay/staleness) nor widens a host-state read
-            // into a refusal belonging to the mock layer. Checkout inputs read from the commit;
-            // host state is mocked or fails closed — no path is served by both.
             let confirmed_checkout_input = param_env
                 .lookup(ctx.sym("path"))
                 .and_then(|v| match v {
@@ -18672,32 +16714,6 @@ fn eval_service_call(
             return crate::recorded_fixture::value_from_fixture_json(&fixture.response, ctx)
                 .map_err(|e| InterpError::TypeError { msg: e.to_string() });
         }
-        // An active witness replay frame OUTRANKS the published-mock layer: `eval_mock_response`
-        // replays the operation RESULT off the declaration; a replay frame supplies the
-        // transport OBSERVATION and requires the real dispatcher fold on top of it. Mock-first
-        // is the fail-open the seam closes: the fixture greens while the dispatcher is never
-        // reached, so a broken dispatcher is unobservable in the mode CI runs (hermetic).
-        // Measured: `rest_transport_failure_is_persistable` returns true under `gunbc run
-        // --claim-run` (Wet, reaches `dispatch_rest`) and false under `claim_batch` (Hermetic,
-        // answered here) on one binary and one tree.
-        //
-        // Fail-closed on both arms, never a widen (gunbc.design_argument::fail_closed): a REST transport routes to ordinary wet
-        // dispatch so `rest_exchange_selection` decides, and that already refuses
-        // `RestReplayExchangeAbsent`/`Ambiguous` BEFORE any socket opens — an active frame with
-        // no matching fixture is a typed refusal, not a live request escaping hermetic mode.
-        // Every other transport refuses here: a replay intent this machinery cannot honor stops
-        // the line rather than degrading to the mock (a fabricated answer) or a real shell/file
-        // effect.
-        //
-        // HAND-RUST GATE — seed-retained, lane `v1-materialization-kernel`
-        // (rn_53JPH6BB7G588K7DMZNWM0E3AS, witness-realization-plan (plan doc deleted 2026-08-28)),
-        // terminating at `v1-interpreter-quarantine` → `v1-interpreter-delete`; the lane the
-        // `WITNESS_EVALUATION_FRAMES` deferral above names. Deletion condition, checkable by
-        // execution: when witnesses emit to native code and the emitted runtime realizes the
-        // evaluation frame, this arm deletes with that stack while
-        // `rest_transport_failure_is_persistable` stays green under the corpus runner without
-        // it — that witness is this arm's regression control, not merely the frame's, and reds
-        // if the mock layer ever preempts a replay frame again.
         if current_witness_evaluation_frame().is_some() {
             if is_shell_transport(transport.clone())
                 || is_file_transport(transport.clone(), ctx.si())
@@ -18725,8 +16741,6 @@ fn eval_service_call(
             OutputChannel::Instrumentation,
             &format!("[hermetic:mock] {}.{}", service_name, op_name),
         );
-        // A REST operation's mock is its decoded-200 body, so it reaches the caller in the
-        // answered arm of the same coproduct a wet exchange yields.
         let mocked = eval_mock_response(op_node, ctx)?;
         return Ok(if is_rest_transport(transport.clone(), ctx.si()) {
             rest_answered_value(ctx, mocked)
@@ -18775,20 +16789,10 @@ fn dispatch_service_wet(
     intent: &str,
     expected: ExpectedOutcome,
 ) -> InterpResult<Value> {
-    // Local Env.Get: reading THIS process's environment is not a host effect (shell-to-dag
-    // residual census §0b / gunbc.design_argument::single_authority(b)). `printenv` was the wrong hardwired transport —
-    // unset vars exited 1 and, under ExpectSuccess, every optional floor_diff_observe
-    // injection (GUNBC_CI_DIFF_*) painted Anomaly Failed lines (operator live-log 2026-07-25).
-    // Native handler; shell printenv remains the remote-target realization.
     if intent == "shell.Env.Get" {
         return dispatch_env_get_native(op_node, param_env, ctx);
     }
 
-    // Native `posix.Process.StartDetached` + `posix.Process.Reap`: the spawn detaches (own
-    // process group, stdio to declared files, NOT waited) and waitpid is answerable only about
-    // THIS process's own children (otherwise ECHILD). No foreign argv can realize either edge,
-    // so like shell.Env.Get these are native handlers; the modeled authority is
-    // dag/extdeps/posix/process.dag (POSIX spawn anchor), which the seed only realizes.
     if intent == "posix.Process.StartDetached" {
         return dispatch_start_detached_native(op_node, param_env, ctx, intent);
     }
@@ -18797,9 +16801,6 @@ fn dispatch_service_wet(
     }
 
     if is_shell_transport(transport.clone()) {
-        // An operation declaring an `extdeps.transports.shell` `ShellOutcome` field receives the
-        // spawn failure as a value, with every other declared field absent; one declaring none
-        // keeps refusing the evaluation, now with the typed `ShellSpawnRefused` diagnostic.
         return shell_result_projection(
             dispatch_shell(transport, param_env, ctx, intent, expected),
             op_node,
@@ -18815,9 +16816,6 @@ fn dispatch_service_wet(
     dispatch_rest(service_node, op_node, transport, param_env, ctx)
 }
 
-/// The ONE projection from a shell transport result to an operation's declared output: the real
-/// process result and a modeled realization's observation both reach it, so a modeled observation
-/// is decoded by exactly the declared-output mapping a spawned process's result is.
 fn shell_result_projection(
     dispatched: InterpResult<ShellResult>,
     op_node: &Rc<Node>,
@@ -18856,9 +16854,6 @@ fn shell_result_projection(
     }
 }
 
-/// Native realization of `shell.Env.Get` for OnTarget locality — same Absent/Present
-/// semantics as printenv (unset/empty → Null optional; value trimmed), with no
-/// ObservationEvent and no child process.
 fn dispatch_env_get_native(
     op_node: &Rc<Node>,
     param_env: &Rc<Env>,
@@ -18894,8 +16889,6 @@ fn build_service_param_env(
     ctx: &InterpContext,
 ) -> InterpResult<Rc<Env>> {
     let mut bindings = HashMap::new();
-    // Build the declared parameter name list (mirrors the fn-call path's cached_params).
-    // `all_param_names` includes underscored variants.
     let all_param_names: Vec<String> = op_node
         .params
         .iter()
@@ -18904,8 +16897,6 @@ fn build_service_param_env(
 
     for (opt_name, val) in args {
         if let Some(name) = opt_name {
-            // Single authority for the name-matching rule (param_name_matches_declared —
-            // shared with the fn-call path). Accept `x` against a declared `x`, `_x`, or `_`.
             if !param_name_matches_declared(name, &all_param_names) {
                 let detail = format!(
                     "no parameter named '{}' (declared: [{}])",
@@ -18917,10 +16908,6 @@ fn build_service_param_env(
                     detail,
                 });
             }
-            // Duplicate label guard: same rule as fn-call path. An anonymous key ("_") is
-            // excluded from the collision check: two anonymous parameters are distinct
-            // unreadable slots, and the insert must still happen so the required-argument
-            // contains_key check below sees it filled.
             if name != "_" && bindings.contains_key(&ctx.sym(name)) {
                 return Err(InterpError::CallContractMismatch {
                     callee: op_node.name.clone(),
@@ -18951,7 +16938,6 @@ fn build_service_param_env(
         let name = param_node_name_at(param.clone(), ctx.si());
         if !bindings.contains_key(&ctx.sym(&name)) {
             if let Some(default_node) = param_node_default_value(param.clone()) {
-                // Read where it was written, not where it is called from: `declaring_scope_env`.
                 let default_env = declaring_scope_env(ctx, op_node, &default_node, env);
                 let default_val = eval_expr(&default_node, &default_env, ctx)?;
                 bindings.insert(ctx.sym(&name), default_val);
@@ -18967,46 +16953,15 @@ pub(crate) struct ShellResult {
     pub(crate) exit_code: i32,
     pub(crate) stdout: bounded_shell_host_drain::CapturedStreamEvidence,
     pub(crate) stderr: bounded_shell_host_drain::CapturedStreamEvidence,
-    // The per-leg outcome at the MODEL boundary — a SUM, not the ambiguous `overran: bool` +
-    // `wall_deadline_seconds: Option` pair (which admitted 'overran with no deadline' and 'completed
-    // but carrying a deadline'). A leg COMPLETED (a real exit code) or OVERRAN the caller-passed
-    // total-wall deadline, which is carried here as a VALUE (the caller's own `Second`, echoed
-    // verbatim) so the located leg names the exact ceiling that tripped. Set ONLY by the sink's own
-    // per-leg wall kill (see wait_child_honoring_wall_deadline); an overrun is never an exit-124
-    // sentinel and never an InterpError. The outer whole-receipt budget (ctx.witness_wall_deadline)
-    // is a SEPARATE bound that still refuses with an error and never sets this.
     pub(crate) leg_exec: ShellLegExec,
 }
 
-/// The per-leg exec outcome at the model boundary, replacing the `overran: bool` +
-/// `wall_deadline_seconds: Option<Value>` pair. Only the ssh.Session wire record (the service JSON)
-/// keeps that pair as its on-the-wire shape; it is decoded back into a sum at the ONE .dag site
-/// (`extdeps.ssh.session` `ssh_session_exec_outcome`), which refuses the two illegal combinations by
-/// name. Here the illegal combinations are unrepresentable: an overrun CANNOT omit the deadline.
 #[derive(Debug)]
 pub(crate) enum ShellLegExec {
     Completed,
     Overran { wall_deadline_seconds: Value },
 }
 
-/// Expand a `ProcessArgvExpansion` into argv words, one word per `CliArgument`.
-///
-/// SEED REALIZATION OF A MODELED LAW, not a seed-only special case. The authority is
-/// `v2.std.compilers.cli_surface` `ProcessArgvExpansion`, which states:
-///
-///     across the surface's arguments   -- ITERATE, never concatenate
-///     within one argument's fragments  -- CONCATENATE into exactly one word
-///
-/// WHY AN EXPLICIT ARM RATHER THAN A BETTER GUESS. `push_shell_argv_tokens` below decides
-/// "one word or many?" from the RUNTIME ENCODING, which erases the distinction: a
-/// `FreeMonoid<Str>` is equally a String assembled from fragments and a list of strings.
-/// `value_as_host_string` and `free_monoid_to_vec` BOTH succeed on it, so no branch order
-/// recovers intent -- reordering splices lists correctly and shreds modeled strings. The
-/// missing fact is the transport ROLE, supplied nominally by this carrier.
-///
-/// FAIL-CLOSED. Every shape mismatch is a typed error; no arm falls through to the guessing
-/// path — a carrier saying "expand this" that silently produced one joined word would be the
-/// defect it exists to remove (gunbc.design_argument::fail_closed).
 fn push_process_argv_expansion(
     argv: &mut Vec<String>,
     fields: &[(Symbol, Value)],
@@ -19087,18 +17042,9 @@ fn push_process_argv_expansion(
                 })
             }
         };
-        // Concatenation is CORRECT here and only here: this is one argument's own text.
         let word = value_as_host_string(&text).ok_or_else(|| InterpError::TypeError {
             msg: "CliArgument.text is not a host string".to_string(),
         })?;
-        // An EMPTY argument is real and pushed unchanged: `jq ""` passes one empty word, and
-        // dropping it would change arity -- the concatenating path's boundary destruction in
-        // the other direction.
-        //
-        // An embedded NUL REFUSES before the exec boundary: a C argv is NUL-terminated, so
-        // std::process would reject it at spawn with an errno-shaped error naming neither the
-        // argument nor the surface. Refusing here yields a located diagnostic (DESIGN section
-        // 5: refuse, never widen or fabricate).
         if word.contains('\0') {
             return Err(InterpError::TypeError {
                 msg: format!(
@@ -19131,38 +17077,6 @@ fn push_shell_argv_tokens(argv: &mut Vec<String>, val: Value) -> InterpResult<()
                 }
                 Ok(())
             }
-            // THE AMBIGUITY IS REFUSED HERE, NOT RESOLVED — both readings are well-formed, so no
-            // ordering of the old arms could be correct.
-            //
-            // A free monoid of `Str` satisfies BOTH: `value_as_host_string` folds it into one word
-            // (its `Value::Str(s) => out.push_str(&s)` arm), `free_monoid_to_vec` splices it into N.
-            // The value records no choice, so the previous code took the first — one declared
-            // `List<String>` produced ONE argv word monoid-encoded and N words as a native list.
-            // Same type, opposite arity, decided by a representation the author never selected.
-            //
-            // The measured specimen: `extdeps.git.git` `git_diff_range_argv` returns `[base, head]`
-            // on its TwoDot arm, spliced into `git diff -U0 <range>`. Monoid-encoded it reaches the
-            // process as `mainHEAD` — and on any pair whose concatenation names a real object git
-            // succeeds with a diff of the WRONG RANGE: fabricated plausible output, not a crash
-            // (gunbc.design_argument::fail_closed).
-            //
-            // A state-space conflation, not a missing wall: "one argument whose text is the
-            // concatenation" and "N arguments" are different states with different remedies, and a
-            // position that cannot tell them apart must refuse rather than pick.
-            //
-            // WHAT DELIBERATELY DOES NOT CHANGE:
-            //   * Int-element monoids stay char-decoded into one word: a code-point sequence is a
-            //     host string under one reading only.
-            //   * A native `Value::List` keeps its N-word expansion (arm above) — it states the list
-            //     reading structurally.
-            //   * `ProcessArgvExpansion` stays authoritative (arm at the top) — it states the role.
-            //   * `value_as_host_string` is UNTOUCHED. `value_to_host_string` wraps it for general
-            //     use, and narrowing a shared helper for one caller is the forked-logic trap this
-            //     lane removes. The discrimination belongs to the argv position, so it lives here.
-            //
-            // An EMPTY monoid is the empty string, preserving existing behaviour. Stated explicitly:
-            // it is the one input where the two readings differ in arity (one empty word vs none)
-            // and this arm still picks — a deliberate narrow choice with no observed consumer.
             Value::Variant { .. } => {
                 if let Some(items) = free_monoid_to_vec(&val) {
                     let has_str_element = items.iter().any(|i| matches!(i, Value::Str(_)));
@@ -19226,10 +17140,6 @@ fn value_to_host_string(val: &Value) -> String {
     value_as_host_string(val).unwrap_or_else(|| format!("{}", val))
 }
 
-/// Why a generic argv materialization refused. Mirrors `ArgvRefusalCause` in
-/// `dag/std/operation_argv.dag` arm for arm — the .dag module owns the vocabulary, this
-/// enum is its seed realization. Every arm refuses; none widens, defaults, or sanitizes
-/// (gunbc.design_argument::fail_closed).
 #[derive(Debug, Clone)]
 pub enum ArgvRefusalCause {
     OperationNotFound,
@@ -19243,17 +17153,6 @@ pub enum ArgvRefusalCause {
     BindingMalformed(String),
 }
 
-/// The AUTHORED name of an `ExprData` form, TOTAL over the closed `.dag` vocabulary
-/// (`v1.core` `ExprData`), and the single such authority in the seed.
-///
-/// Lets a projection with no rule for a form REFUSE BY NAME instead of substituting a
-/// plausible value, using the `.dag` declaration's own name. Replaced `argv_expr_kind_label`,
-/// which returned hyphenated nicknames (`call`, `record-literal`): a refusal naming `call`
-/// cannot be grepped back to `ExprCall`, and two spellings of one closed vocabulary is the
-/// gunbc.design_argument::single_authority nickname at the diagnostic layer.
-///
-/// NO catch-all, on purpose: a form added to the `.dag` coproduct must break this compile,
-/// keeping the seed's vocabulary equal to the substrate's rather than merely older.
 pub(crate) fn expr_data_form_name(expr_data: &ExprData) -> &'static str {
     match expr_data {
         ExprData::NoExprData => "NoExprData",
@@ -19282,9 +17181,6 @@ pub(crate) fn expr_data_form_name(expr_data: &ExprData) -> &'static str {
     }
 }
 
-/// The authored name of a `LiteralValue` form, TOTAL over the closed `.dag` vocabulary
-/// (`std.syntax` `LiteralValue`). Same construction and same reason as
-/// `expr_data_form_name`: no catch-all, so a new literal form stops the compile here.
 pub(crate) fn literal_value_form_name(value: &crate::std_syntax::LiteralValue) -> &'static str {
     use crate::std_syntax::LiteralValue;
     match value {
@@ -19297,10 +17193,6 @@ pub(crate) fn literal_value_form_name(value: &crate::std_syntax::LiteralValue) -
     }
 }
 
-/// A declared default, read from the declaration. Only literal *data* is admitted (a string
-/// literal, or a list literal of string literals): a call or reference default is left
-/// UNBOUND, so an argv position needing it refuses by name rather than being filled with a
-/// guess (gunbc.design_argument::fail_closed — a fabricated plausible default is the failure this avoids).
 fn declared_default_value(node: &Rc<Node>) -> Option<Value> {
     match node.expr_data.as_ref() {
         ExprData::ExprLiteral { value } => match value.as_ref() {
@@ -19324,7 +17216,6 @@ fn declared_default_value(node: &Rc<Node>) -> Option<Value> {
     }
 }
 
-/// Read one `OperationInputBinding` record from the `.dag` side.
 fn operation_input_binding_entry(
     item: &Value,
     ctx: &InterpContext,
@@ -19392,10 +17283,6 @@ fn operation_input_binding_entry(
     Ok((name.to_string(), bound))
 }
 
-/// Bindings ∪ declared defaults, validated against the operation's OWN declared inputs. A
-/// binding naming an undeclared input is refused, not injected — the previous materializer
-/// unconditionally injected `package`, `bin`, `args`, `unit` and `property` into every
-/// operation, the channel a generic binder must not keep open.
 fn operation_input_binding_env(
     bindings: &Value,
     declared: &[(String, Option<Rc<Node>>)],
@@ -19486,11 +17373,6 @@ fn bind_argv_expr(
     })
 }
 
-/// Materialize an operation's transport argv by binding its own declared inputs.
-///
-/// The executable position is a construction wall, not a lenient check: `argv[0]` must be
-/// a string literal in the declaration, so no binding — declared or not — decides which
-/// program runs.
 pub fn materialize_operation_argv(
     path: &str,
     service: &str,
@@ -19580,16 +17462,6 @@ fn operation_ref_value(path: &str, service: &str, operation: &str, ctx: &InterpC
     }
 }
 
-/// Projects a host diagnostic census into the `gunbc.compile_diagnostic_census` coproduct.
-/// The two arms stay distinct to the substrate — `CensusNotRunnable` must never arrive as
-/// `CensusObserved` with an empty row list, byte-identical to a clean compile, letting
-/// could-not-measure read as the subject passing (gunbc.design_argument::fail_closed).
-/// Encode one `ReferenceDerivedClosureAdmission` as an interpreter value.
-///
-/// Pure encoding. The judgement was made by
-/// `gunbc.namespace_cut.namespace_reference_derived_closure_admission assess_reference_binding_observation`,
-/// which the `.dag` producer calls; nothing here decides, reclassifies, or defaults. The
-/// three payload vocabularies are nullary coproducts, carried by name.
 fn reference_derived_closure_admission_value(
     admission: &crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureAdmission,
     ctx: &InterpContext,
@@ -19600,12 +17472,6 @@ fn reference_derived_closure_admission_value(
         variant_name: ctx.sym(&variant_name),
         fields: Rc::new(Vec::new()),
     };
-    // The variant NAME is spelled by a total match, never derived from `Debug` (review 57100).
-    // Debug prints exactly the variant name for these nullary enums today and stops the moment
-    // a variant gains a payload (`Foo { .. }`), minting a name no `.dag` match accepts — loud,
-    // but at RUNTIME; a total match makes it a COMPILE error (construction over validation,
-    // gunbc.design_argument::fail_closed) and stops the Rust identifier being a second representation of the variant's
-    // identity (gunbc.design_argument::single_authority).
     let capability = |c: &crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureCapability| {
         use crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureCapability as C;
         let name = match c {
@@ -19679,17 +17545,6 @@ fn reference_derived_closure_admission_value(
     }
 }
 
-/// Encode the rows for one in-memory source: each admission the `.dag` producer computed,
-/// paired with the module path that producer read out of the same parse.
-///
-/// Both producer exports are pure functions of `(file, source)` and the caller passes one
-/// pair to both, so this join cannot pair a module path with another subject's admissions.
-/// Mechanical, never a decision; the split exists because a `.dag` record embedding a
-/// `sole_constructor`-bearing coproduct does not emit compilably today (see the producer's
-/// note).
-/// Encode the subject's identity as the observation it is: the module the parse declared, or
-/// a typed refusal naming the gap. No spelling makes "the parse refused" and "the module
-/// path is empty" the same value.
 fn subject_module_value(
     subject: &crate::std_reference_binding_observation::StructuralObservationSubjectModule,
     ctx: &InterpContext,
@@ -19731,8 +17586,6 @@ fn subject_module_value(
     }
 }
 
-/// Project the acquired seed tokens into the canonical lexical carrier. Shape identity is
-/// unchanged. Raw lexemes come from the acquired scalar coordinates, never cooked token text.
 fn acquired_source_tokens_value(
     tokens: &RrbVector<Rc<crate::v1_std_core::Token>>,
     source_index: &crate::v1_std_core::NewlineIndex,
@@ -19766,9 +17619,6 @@ fn acquired_source_tokens_value(
                 })?;
             lexeme.push(ch);
         }
-        // Preserve v1.std.core.TokenShape constructor identities at this seed boundary.
-        // shape_display_name is a diagnostic label, not this identity projection.
-        // No wildcard: a changed constructor must stop compilation, never shrink a census.
         let class = match token.shape {
             crate::v1_std_core::TokenShape::ShKeyword => "ShKeyword",
             crate::v1_std_core::TokenShape::ShLBrace => "ShLBrace",
@@ -19828,8 +17678,6 @@ fn acquired_source_tokens_value(
     Ok(list_value(projected))
 }
 
-/// Encode the parser's import extents or its typed refusal without conflating a refused parse
-/// with a successful parse that found no imports.
 fn parsed_import_statements_value(
     outcome: &crate::std_import_statement::ParsedImportStatements,
     ctx: &InterpContext,
@@ -19928,16 +17776,6 @@ fn namespace_structural_observation_admissions_value(
     )
 }
 
-/// ONE PROJECTION OF `CompileDiagnosticCensusRow`, CALLED BY EVERY PRODUCER OF IT.
-///
-/// Three independent hand-copies of this four-field build existed -- in
-/// `compile_diagnostic_census_value`, in `claim_scope_fixture_value`, and in
-/// `multi_module_compile_fixture_value` forty lines apart in this file -- which is gunbc.design_argument::minimize_redundancy's duplicated
-/// work and fails its own test: "net concepts must not grow by re-invention". The cost is not
-/// style. The day the `.dag` row gains a field, two of the three keep emitting the old shape and
-/// the new field arrives NULL at its first reader -- which is precisely the defect this instrument
-/// already paid for once, when a declared `diagnostics` field that no projection set killed a
-/// control with `type error: filter expects a list, got Null`.
 fn compile_diagnostic_census_row_value(
     ctx: &InterpContext,
     diagnostic_class: String,
@@ -19946,9 +17784,6 @@ fn compile_diagnostic_census_row_value(
     count: i64,
     rendered_pair: Option<crate::cli_run::RenderedPair>,
 ) -> Value {
-    // The model's Optional<RenderedPair>: `None` here is the optional's OWN absence (a class the
-    // extractor's total match says carries no pair) projected to the model's Absent — never a
-    // stand-in for "the pair was equal", which is Uniform { expected, got } with expected == got.
     let rendered_pair_value = match rendered_pair {
         None => optional_absent(ctx),
         Some(crate::cli_run::RenderedPair::Uniform { expected, got }) => optional_present(
@@ -20081,12 +17916,6 @@ fn compile_diagnostic_census_value(
     }
 }
 
-/// Projects a host CLAIM SCOPE fixture outcome into the `gunbc.instruments.multi_module_compile_fixture`
-/// coproduct. Four arms, kept distinct for the reason the compile projection keeps three: a
-/// refusal about the HOST PROCESS (`ClaimScopeInstrumentRefused`) and one about the SUBJECT
-/// (`ClaimScopeRefused`) must not wear each other's verdict, and a manifest that never reached
-/// scope construction must arrive as `ClaimScopeCompileRefused` carrying its diagnostics rather
-/// than as a bare non-acceptance (gunbc.design_argument::fail_closed — could-not-measure conflated with a verdict).
 fn claim_scope_fixture_value(
     outcome: crate::cli_run::ClaimScopeFixtureOutcome,
     ctx: &InterpContext,
@@ -20102,18 +17931,6 @@ fn claim_scope_fixture_value(
             vec![(ctx.sym("cause"), str_value(cause))],
         ),
         crate::cli_run::ClaimScopeFixtureOutcome::CompileRefused { diagnostics } => {
-            // THE ROWS, NOT JUST THE COUNT, AND THE .dag TYPE IS WHY THIS IS NOT OPTIONAL.
-            // `ClaimScopeCompileRefused` declares `diagnostics: List<CompileDiagnosticCensusRow>`,
-            // so a projection that sets only `blocking_count` leaves that field NULL and any
-            // reader folding over it fails at runtime -- measured on this branch as
-            // `type error: filter expects a list, got Null` from
-            // `claim_scope_compile_refusal_has_class`. A field a type declares and a projection
-            // never sets is not a smaller answer; it is an unwritable one.
-            //
-            // Carrying the rows is also what makes the instrument able to say WHY a manifest
-            // failed to compile, rather than only THAT it did: diagnosing one otherwise means
-            // reproducing the compile by hand outside the instrument, and a guessed cause is what
-            // gunbc.design_argument::epistemic_humility calls asserting as deduced what is only inferred.
             let rows = list_value(
                 diagnostics
                     .iter()
@@ -20151,11 +17968,6 @@ fn claim_scope_fixture_value(
     }
 }
 
-/// Projects a host multi-module fixture outcome into the `gunbc.instruments.multi_module_compile_fixture`
-/// coproduct. The three arms stay distinct to the substrate: a broken harness must never wear
-/// the compiler's verdict, and a compile that never ran must never arrive as
-/// `FixtureCompileCompleted` with an empty diagnostic list (gunbc.design_argument::fail_closed — could-not-measure
-/// conflated with passing).
 fn multi_module_compile_fixture_value(
     outcome: crate::cli_run::MultiModuleCompileFixtureOutcome,
     ctx: &InterpContext,
@@ -20458,10 +18270,6 @@ fn argv_materialization_value(
     }
 }
 
-/// SGR foreground parameters per `SemanticColor`, mirroring the `extdeps.render.ansi`
-/// authority (`ansi_mappings` in `dag/extdeps/render/ansi.dag`). Seed realization until the
-/// interpreter consumes that table directly; dissolution is the checkable receipt ROADMAP §1
-/// "interpreter terminal-output de-fork" (`dag/gunbc/roadmap/roadmap_authority.dag`).
 pub mod sgr {
     pub const SUCCESS: &str = "38;5;34";
     pub const ERROR: &str = "38;5;196";
@@ -20470,10 +18278,6 @@ pub mod sgr {
     pub const DIM: &str = "2";
 }
 
-/// Whether the CLI should emit ANSI color, mirroring the `color` arm of
-/// `extdeps.render.terminal_capability.detect_capability`: NO_COLOR and TERM=dumb force it
-/// off; otherwise on for an interactive TTY or a CI log viewer (renders SGR). CI keeps color
-/// though it loses cursor addressing — the CI/interactive split this PR models.
 pub fn color_enabled() -> bool {
     use std::io::IsTerminal;
     thread_local! {
@@ -20493,8 +18297,6 @@ pub fn color_enabled() -> bool {
     })
 }
 
-/// Wrap `text` in the given SGR parameters when color is enabled, else return it
-/// plain — the single funnel so a NO_COLOR/redirected run never leaks escapes.
 pub fn paint(text: &str, sgr_params: &str) -> String {
     if color_enabled() {
         format!("\x1b[{sgr_params}m{text}\x1b[0m")
@@ -20503,10 +18305,6 @@ pub fn paint(text: &str, sgr_params: &str) -> String {
     }
 }
 
-/// CLI output verbosity. Seed realization of `gunbc.output_policy.Verbosity`
-/// (`dag/gunbc/output_policy.dag`); precedence mirrors `resolve_verbosity` (verbose wins over
-/// quiet, default Normal). Dissolves into consuming the .dag policy when the interpreter
-/// self-hosts.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Verbosity {
     Quiet,
@@ -20514,9 +18312,6 @@ pub enum Verbosity {
     Verbose,
 }
 
-/// Read the CLI verbosity once. The env-var names are the dispatch grounded by
-/// `gunbc.output_policy.env_var_for` (verbose=`GUNBC_VERBOSE`,
-/// quiet=`GUNBC_QUIET`); the precedence mirrors `resolve_verbosity`.
 pub fn cli_verbosity() -> Verbosity {
     thread_local! {
         static POLICY: Cell<Option<Verbosity>> = const { Cell::new(None) };
@@ -20543,11 +18338,6 @@ pub fn cli_verbosity() -> Verbosity {
     })
 }
 
-/// The output channels of `gunbc.output_policy.OutputChannel`, as a carrier so host-effect
-/// trace sites can name their channel. The *decision* per channel is NOT computed here — the
-/// entry binary evaluates it from the .dag authority (`channel_decision` via
-/// `resolve_channel_policy`) and installs it with `set_output_policy`. Order matches the
-/// policy array index below.
 #[derive(Clone, Copy, PartialEq)]
 pub enum OutputChannel {
     Diagnostic = 0,
@@ -20557,9 +18347,6 @@ pub enum OutputChannel {
     Instrumentation = 4,
 }
 
-/// Carrier for `gunbc.output_policy.OutputDecision`. The mapping from a channel +
-/// verbosity to one of these lives entirely in the .dag authority; this enum only
-/// transports the evaluated verdict across the seed↔.dag boundary.
 #[derive(Clone, Copy, PartialEq)]
 pub enum OutputDecision {
     Suppressed,
@@ -20569,16 +18356,10 @@ pub enum OutputDecision {
 
 static OUTPUT_POLICY: std::sync::OnceLock<[OutputDecision; 5]> = std::sync::OnceLock::new();
 
-/// Install the per-channel decisions the entry binary evaluated from
-/// `gunbc.output_policy.resolve_channel_policy`. Set once at startup (before discovery threads
-/// spawn), read process-wide. Idempotent: the first install wins.
 pub fn set_output_policy(decisions: [OutputDecision; 5]) {
     let _ = OUTPUT_POLICY.set(decisions);
 }
 
-/// The installed decision for a channel. Falls back to `Full` (emit everything —
-/// the pre-funnel behavior) when no entry binary has installed a policy, so bins
-/// that don't opt in are unaffected.
 pub fn output_decision(channel: OutputChannel) -> OutputDecision {
     match OUTPUT_POLICY.get() {
         Some(p) => p[channel as usize],
@@ -20586,24 +18367,6 @@ pub fn output_decision(channel: OutputChannel) -> OutputDecision {
     }
 }
 
-/// Whether a call site DECLARED its expectation, kept distinct from WHAT it declared.
-///
-/// The dispatch boundary takes this rather than a bare `ExpectedOutcome`, so "the site said
-/// nothing" is a value the caller constructs, not a default the boundary manufactures. Before
-/// 2026-07-26 the boundary used `declared_expectation.unwrap_or(ExpectSuccess)` — gunbc.design_argument::fail_closed's
-/// absorbing fallback: the substitution inside the callee left no trace, so undeclared sites
-/// counted zero by construction and never ranked for fixing.
-///
-/// `UntracedDefault` resolves to the SAME `ExpectSuccess` — not a behaviour change, and not a
-/// floor-time refusal (operator guardrail, 2026-07-26: the wall is construction at the
-/// boundary, not a refusal sweep redding sites nobody has looked at). The substitution is now
-/// typed, located and COUNTED, so the frontier is observable and shrinks under trace evidence.
-/// A site re-arms to `Declared` only once its expectation is established — never
-/// speculatively, since a wrong `ExpectFailure` would silence a real fault.
-///
-/// 🟡 dissolve-on: when the counted frontier reaches zero corpus-wide, this arm is deleted
-/// and an undeclared site becomes a hard typed refusal at the boundary — absence unwritable
-/// rather than counted.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ExpectationDeclaration {
     Declared(ExpectedOutcome),
@@ -20611,9 +18374,6 @@ pub enum ExpectationDeclaration {
 }
 
 impl ExpectationDeclaration {
-    /// Resolve to the outcome the dispatch grades against, counting the untraced case at its
-    /// located call site. A tallied absorbed default is a declared interim frontier; an
-    /// untallied one is the fail-open this type deletes.
     fn resolve(self, service_name: &str, op_name: &str) -> ExpectedOutcome {
         match self {
             ExpectationDeclaration::Declared(e) => e,
@@ -20626,7 +18386,6 @@ impl ExpectationDeclaration {
 }
 
 thread_local! {
-    /// `service.op` -> times that site dispatched without a declared expectation.
     static UNTRACED_EXPECTATION_SITES: std::cell::RefCell<std::collections::BTreeMap<String, u64>> =
         const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
@@ -20638,22 +18397,10 @@ fn record_untraced_expectation_site(service_name: &str, op_name: &str) {
     });
 }
 
-/// The frontier as `(service.op, dispatch_count)`, ascending by key. Empty means
-/// every effect that ran declared its expectation — the dissolution condition.
 pub fn untraced_expectation_frontier() -> Vec<(String, u64)> {
     UNTRACED_EXPECTATION_SITES.with(|m| m.borrow().iter().map(|(k, v)| (k.clone(), *v)).collect())
 }
 
-/// The `[expectation-frontier]` receipt, rendered in ONE place.
-///
-/// The tally above is a declared interim frontier only if something PRINTS it — a counter that is
-/// never read is the same lie as no counter — and the line's format is the contract a consumer
-/// parses: `dag/test/claim/expectation_frontier_witness.dag` reads it out of a real child's stderr,
-/// and `gunbc.ci.ci_layer_roots` carries the row that bills that read. Having the claim route and
-/// the legacy batch each format it is how a receipt and its counter start to disagree, which is the
-/// same two-renderers defect this cutover deletes elsewhere; so neither call site formats, both
-/// call this. `None` is the dissolution condition: every effect this process dispatched declared its
-/// arm, and silence is then the correct output rather than an empty line to parse.
 pub fn expectation_frontier_receipt_line() -> Option<String> {
     let frontier = untraced_expectation_frontier();
     if frontier.is_empty() {
@@ -20677,20 +18424,11 @@ pub fn expectation_frontier_receipt_line() -> Option<String> {
 mod expectation_frontier_receipt_tests {
     use super::{expectation_frontier_receipt_line, record_untraced_expectation_site};
 
-    /// An empty tally renders NOTHING, not an empty receipt. The line's presence is the
-    /// observation, and a fully-annotated subject is the negative half of the pair at
-    /// `dag/test/claim/expectation_frontier_witness.dag`: were the empty case rendered as a line,
-    /// that control would pass on a counter that always fires.
     #[test]
     fn an_untouched_tally_renders_no_receipt_line() {
         assert!(expectation_frontier_receipt_line().is_none());
     }
 
-    /// The format is the consumer's contract, byte for byte: marker, site count, dispatch total,
-    /// then `service.op=count` ascending by key. Two sites and a repeat pin the plural forms and the
-    /// ordering, so a rename of the marker or a dropped count cannot pass by coincidence. Each Rust
-    /// test runs on its own thread and the tally is thread-local, so this records without
-    /// disturbing the empty-tally control above.
     #[test]
     fn the_receipt_names_sites_dispatches_and_each_located_site() {
         record_untraced_expectation_site("Filesystem", "Write");
@@ -20705,48 +18443,15 @@ mod expectation_frontier_receipt_tests {
     }
 }
 
-/// Carrier for `gunbc.output_policy.ExpectedOutcome` — what the caller DECLARED an effect
-/// would do. Deliberately no `ExpectAny`: an unknown expectation makes every observation
-/// agree, the empty set the untyped `exit != 0` proxy assumed (gunbc.design_argument::fail_closed — a failure arm
-/// refuses, never widens).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ExpectedOutcome {
     ExpectSuccess,
     ExpectFailure,
-    /// The exit code is an OBSERVATION consumed by a typed downstream verdict, not a pass/fail
-    /// — a probe whose non-zero exit means "subject absent". Renders ambient regardless of
-    /// code; only dispatch failure (the probe could not run) stays anomalous. Admissible ONLY
-    /// where the annotated helper returns a typed observation or verdict, never unit — see
-    /// `gunbc.output_policy` outcome_is_data_note.
     OutcomeIsData,
 }
 
-/// The reserved call-site argument through which a caller DECLARES what it expects
-/// an effect to do — the sibling edge on the CALL node (operator decision
-/// 2026-07-25), resolving the open question this file carried at `dispatch_shell`.
-///
-/// Stripped from the argument list before `build_service_param_env`, so it never becomes a
-/// bound param and never reaches `content_hash_service_inputs` (which iterates
-/// `op_node.params` against `param_env`). The exclusion is structural, not a remembered
-/// filter — why a service-op `input {}` was the wrong home: that IS a param, would join the
-/// digest, and two invocations differing only in expectation would get different cache
-/// identities for one request.
-///
-/// Equally NOT a transport property, despite `transport_stdin` / `transport_response_format`
-/// as local precedent: `dispatch_service_wet` takes the transport from
-/// `op_node.transport.or(service_node.transport)`, the extdeps DECLARATION shared by every
-/// caller. There it would be per-operation, so a red control and a genuine check both calling
-/// `shell.Test.IsFile` could not differ, and caller policy in extdeps is the gunbc.design_argument::single_authority layer
-/// inversion — typechecking and reading green while wrong in both directions.
 pub const EFFECT_EXPECTATION_ARG: &str = "expect";
 
-/// Read the caller's declared expectation off the reserved argument's value.
-///
-/// Absent is handled by the caller as `ExpectSuccess` — the DECLARED migration default,
-/// behaviour-identical to the untyped `exit != 0` proxy it replaces. A PRESENT but unreadable
-/// value REFUSES: `gunbc.output_policy` has no `ExpectAny` arm, so an unreadable value is
-/// ignorance, and a default would be ⊤-as-answer conflated with ⊤-as-ignorance (gunbc.design_argument::fail_closed —
-/// a failure arm refuses, never widens).
 fn expectation_from_declared_arg(val: &Value) -> InterpResult<ExpectedOutcome> {
     match val {
         Value::Variant { variant_name, .. } => match resolve_sym(*variant_name).as_str() {
@@ -20767,9 +18472,6 @@ fn expectation_from_declared_arg(val: &Value) -> InterpResult<ExpectedOutcome> {
     }
 }
 
-/// Carrier for `gunbc.output_policy.StreamDisposition` — what becomes of an effect's CAPTURED
-/// SUBJECT STREAMS. Distinct from `OutputDecision`, which grades a trace line this repo
-/// authored; the `.dag` authority's note says why it is not a second spelling.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StreamDisposition {
     SurfaceContent,
@@ -20777,13 +18479,8 @@ pub enum StreamDisposition {
     StreamSuppressed,
 }
 
-/// The `.dag` authority's four corners of `effect_stream_disposition` at the ShellTrace
-/// channel and the run's verbosity, plus the guard literal `neutralize_workflow_commands`
-/// prefixes each subject line with. The seed holds evaluated verdicts and one literal —
-/// never the rule.
 #[derive(Clone)]
 pub struct InstalledEffectStreamPolicy {
-    /// Indexed by `stream_policy_index(expected, observed_success)`.
     pub dispositions: [StreamDisposition; 6],
     pub subject_line_guard: String,
 }
@@ -20791,23 +18488,15 @@ pub struct InstalledEffectStreamPolicy {
 static EFFECT_STREAM_POLICY: std::sync::OnceLock<InstalledEffectStreamPolicy> =
     std::sync::OnceLock::new();
 
-/// Uninstalled default, as DATA rather than a re-derivation of the `.dag` rule: the four
-/// corners at `Normal` verbosity. Behaviour-preserving — at the migration default
-/// `ExpectSuccess` it says "content on non-zero exit, counts on zero", as before the
-/// expectation axis. `effect_stream_policy_mirror_matches_dag_authority` pins it to the golden
-/// the `.dag` witness asserts, so the two cannot drift silently.
 const EFFECT_STREAM_POLICY_FALLBACK: [StreamDisposition; 6] = [
-    StreamDisposition::SummarizeCounts, // ExpectSuccess × observed success
-    StreamDisposition::SurfaceContent,  // ExpectSuccess × observed failure
-    StreamDisposition::SurfaceContent,  // ExpectFailure × observed success
-    StreamDisposition::SummarizeCounts, // ExpectFailure × observed failure
-    StreamDisposition::SummarizeCounts, // OutcomeIsData × observed success
-    StreamDisposition::SummarizeCounts, // OutcomeIsData × observed failure — the exit is
-                                        // an answer, so neither pole is an anomaly
+    StreamDisposition::SummarizeCounts,
+    StreamDisposition::SurfaceContent,
+    StreamDisposition::SurfaceContent,
+    StreamDisposition::SummarizeCounts,
+    StreamDisposition::SummarizeCounts,
+    StreamDisposition::SummarizeCounts,
 ];
 
-/// Mirror of `extdeps.github.log_annotations.subject_text_line_guard`, used when no
-/// entry binary installed a policy. Pinned by the mirror test above.
 const SUBJECT_LINE_GUARD_FALLBACK: &str = "| ";
 
 fn stream_policy_index(expected: ExpectedOutcome, observed_success: bool) -> usize {
@@ -20821,15 +18510,10 @@ fn stream_policy_index(expected: ExpectedOutcome, observed_success: bool) -> usi
     }
 }
 
-/// Install the effect-stream policy the entry binary evaluated from
-/// `gunbc.output_policy.resolve_shell_trace_stream_policy`. Same lifecycle as
-/// `set_output_policy`: set once at startup, first install wins.
 pub fn set_effect_stream_policy(policy: InstalledEffectStreamPolicy) {
     let _ = EFFECT_STREAM_POLICY.set(policy);
 }
 
-/// The installed disposition for an effect whose caller declared `expected` and
-/// whose observed exit is `exit_code`.
 pub fn effect_stream_disposition(expected: ExpectedOutcome, exit_code: i32) -> StreamDisposition {
     let idx = stream_policy_index(expected, exit_code == 0);
     match EFFECT_STREAM_POLICY.get() {
@@ -20845,20 +18529,11 @@ fn subject_line_guard() -> String {
     }
 }
 
-/// Transport of `extdeps.github.log_annotations.neutralize_workflow_commands`: prefix every
-/// relayed subject line with the guard so it cannot occupy the line-initial `::` position
-/// GitHub reads as a workflow command. Unconditional — no target probe to be wrong, and the
-/// guard reads fine on a plain terminal. The transformation is the `.dag` authority's; this
-/// applies the literal it published.
 fn neutralize_workflow_commands(text: &str) -> String {
     let guard = subject_line_guard();
     format!("{guard}{}", text.replace('\n', &format!("\n{guard}")))
 }
 
-/// Carrier for `extdeps.render.surface.GroupSyntax` — the per-target group-marker strings the
-/// entry binary evaluated from `resolve_group_syntax(github_actions)`. `close_line` is `None`
-/// on a plain terminal (implicit close) and `Some("::endgroup::")` under GitHub Actions. The
-/// seed only TRANSPORTS these literals; syntax choice per target stays the .dag authority's.
 #[derive(Clone)]
 pub struct InstalledGroupSyntax {
     pub open_prefix: String,
@@ -20868,31 +18543,18 @@ pub struct InstalledGroupSyntax {
 
 static GROUP_SYNTAX: std::sync::OnceLock<InstalledGroupSyntax> = std::sync::OnceLock::new();
 
-/// Install the group-marker syntax evaluated from the .dag authority. Set once at
-/// startup, before the parallel walk spawns. Without it, `group_begin`/`group_end`
-/// are no-ops (bins that don't opt in emit ungrouped, as before).
 pub fn set_group_syntax(syntax: InstalledGroupSyntax) {
     let _ = GROUP_SYNTAX.set(syntax);
 }
 
-/// Whether grouping should bracket host-effect output: a syntax is installed AND at least one
-/// trace-bearing channel is visible. With every host-effect channel Suppressed (e.g. Quiet)
-/// there is nothing to group, so callers skip the brackets and leave no empty groups.
 pub fn host_trace_grouping_active() -> bool {
     GROUP_SYNTAX.get().is_some()
         && (output_decision(OutputChannel::ShellTrace) != OutputDecision::Suppressed
             || output_decision(OutputChannel::Instrumentation) != OutputDecision::Suppressed)
 }
 
-/// Tracks an open host-effect group so `group_end` is idempotent — law 4 closes the
-/// group before an Anomaly shell failure, and the batch-end `group_end` must not emit
-/// a second `::endgroup::`.
 static GROUP_OPEN: AtomicBool = AtomicBool::new(false);
 
-/// Open a titled group on stderr — the host-effect trace stream, so the runner folds those
-/// lines under the marker. No-op without an installed syntax. Pair with `group_end`; keep the
-/// bracket tight (open → run+join the effectful work → close) and defer non-trace output
-/// (PASS/FAIL) until after `group_end` so it stays outside the collapsed section.
 pub fn group_begin(title: &str) {
     if let Some(s) = GROUP_SYNTAX.get() {
         eprintln!("{}{}{}", s.open_prefix, title, s.open_suffix);
@@ -20900,9 +18562,6 @@ pub fn group_begin(title: &str) {
     }
 }
 
-/// Close the current group. Emits the close line only when the target defines one
-/// (GitHub Actions) and a group is actually open. Idempotent: a second call is a
-/// no-op (law 4 may have already closed for an Anomaly).
 pub fn group_end() {
     if !GROUP_OPEN.swap(false, Ordering::SeqCst) {
         return;
@@ -20914,9 +18573,6 @@ pub fn group_end() {
     }
 }
 
-/// Emit a host-effect trace line under its channel's installed decision:
-/// Suppressed drops it, Condensed prints a dim indented summary, Full prints it
-/// verbatim. The decision is the .dag authority's, not a Rust re-derivation.
 fn trace_emit(channel: OutputChannel, line: &str) {
     match output_decision(channel) {
         OutputDecision::Suppressed => {}
@@ -20925,30 +18581,6 @@ fn trace_emit(channel: OutputChannel, line: &str) {
     }
 }
 
-/// Mirror of `gunbc.observation_seed_render.seed_file_effect_begin_line`.
-///
-/// The `[file]` family's seven emit sites all fire BEFORE their effect, so the subject is the
-/// named intent from `extdeps.filesystem.filesystem_io`'s operation roster and the path is the
-/// operand — never the raw verb. Keeping the path on the line is load-bearing rather than
-/// decorative: the pre-attempt trace is what made twelve failed publication writes (srv1,
-/// 2026-08-19) log exactly like successes, so a projection that dropped the operand would
-/// re-create that defect.
-///
-/// `clause` is the ALREADY-RENDERED parenthetical body, the same argument
-/// `ci_file_effect_line` takes: "" for a path-only operation, "N bytes" or "N bytes, mode M" for a
-/// write. Passing the rendered clause rather than a count-plus-flag keeps the mirror from
-/// inventing a second representation of the payload sum the authority declares.
-///
-/// ORACLE RED, AT A STATED RUNG: the seed test `file_effect_begin_mirror_matches_seed_oracle`
-/// renders this fn's .dag counterpart through the interpreter on the same inputs and asserts
-/// byte-equality, so the format authority stays in `ci_file_effect_line` (the same pairing
-/// `render_shell_effect_*_line_mirror` and `render_heartbeat_line_mirror` carry). That test is a
-/// `--lib` test and the job running that population is `continue-on-error`, NOT read by the
-/// required aggregate -- see `gunbc.rung_drop` `rust_unit_tests_off_the_merge_path`, and review
-/// 72597 for why this comment states the rung rather than the stronger claim: a semantic drift
-/// between the two representations can land green. What the required path does buy is
-/// ATTRIBUTION: this module compiles under the required `generated` lane's clippy step, so
-/// deleting or renaming these declarations and their call sites still cannot land silently.
 pub fn render_file_effect_begin_line_mirror(
     intent: &str,
     path: &str,
@@ -20964,10 +18596,6 @@ pub fn render_file_effect_begin_line_mirror(
     format!("{glyph} started {intent} {path}{detail}")
 }
 
-/// The payload clause a write carries: bytes, plus the mode's octal spelling when one is declared.
-/// The spelling is produced HERE for the seed mirror the same way `file_mode_octal` produces it for
-/// the authority — a write site that declared a mode passes it, and the two agree because the
-/// oracle test feeds both the same mode.
 pub fn file_payload_clause(bytes: u64, mode: Option<u32>) -> String {
     match mode {
         None => format!("{bytes} bytes"),
@@ -20975,17 +18603,6 @@ pub fn file_payload_clause(bytes: u64, mode: Option<u32>) -> String {
     }
 }
 
-/// The octal spelling of a mode, mirroring `extdeps.access.posix file_mode_octal` — four digits,
-/// most significant first (setuid/setgid/sticky, then owner, group, other).
-///
-/// THE CALLER ADMITS THE RANGE, AND `u32` IS NOT THE ADMISSION. `dispatch_file` refuses a mode
-/// outside 0..=0o7777 before dispatch ("needs an Int `mode` within 0..=0o7777"), so every value
-/// reaching here is already four octal digits wide; the mask makes that precondition explicit
-/// instead of relying on it. An earlier draft of this comment claimed the range was guaranteed by
-/// the TYPE, which is false — a u32 holds far more — and a fabricated claim beside a
-/// silently-masking body is the widening gunbc.design_argument::fail_closed forbids. The claim now names where the refusal lives,
-/// and `file_mode_octal_agrees_with_the_posix_authority_over_the_admitted_range` holds the two
-/// together by execution rather than by assertion.
 fn file_mode_octal(mode: u32) -> String {
     let special = (mode >> 9) & 0o7;
     let owner = (mode >> 6) & 0o7;
@@ -20994,9 +18611,6 @@ fn file_mode_octal(mode: u32) -> String {
     format!("{special}{owner}{group}{other}")
 }
 
-/// Collapse argv into one readable line — runs of whitespace become a single space —
-/// so a multiline `sh -c` script reads as one command. Used in Failed.error (uncapped:
-/// an anomaly expands fully). Ambient subjects are named intents, not argv.
 fn shell_argv_collapsed(argv: &[String]) -> String {
     argv.join(" ")
         .split_whitespace()
@@ -21018,13 +18632,11 @@ fn shell_obs_human_duration(ms: u64) -> String {
     }
 }
 
-/// Mirror of `gunbc.observation_seed_render.shell_effect_begin_line`.
 pub fn render_shell_effect_begin_line_mirror(intent: &str, emoji: bool) -> String {
     let glyph = if emoji { "🔄" } else { "◐" };
     format!("{glyph} started {intent}")
 }
 
-/// Mirror of `gunbc.observation_seed_render.shell_effect_done_line`.
 pub fn render_shell_effect_done_line_mirror(intent: &str, elapsed_ms: u64, emoji: bool) -> String {
     let glyph = if emoji { "✅" } else { "✓" };
     format!(
@@ -21033,8 +18645,6 @@ pub fn render_shell_effect_done_line_mirror(intent: &str, elapsed_ms: u64, emoji
     )
 }
 
-/// Mirror of `gunbc.observation_seed_render.shell_effect_failed_line`.
-/// Subject is the named intent; `argv_collapsed` (WITHOUT `$ `) feeds Failed.error only.
 pub fn render_shell_effect_failed_line_mirror(
     intent: &str,
     argv_collapsed: &str,
@@ -21049,7 +18659,6 @@ pub fn render_shell_effect_failed_line_mirror(
     )
 }
 
-// Ambient shell Begin — named intent subject, ShellTrace-gated (Suppressed at Normal).
 fn render_shell_trace(intent: &str) {
     if output_decision(OutputChannel::ShellTrace) == OutputDecision::Suppressed {
         return;
@@ -21058,12 +18667,6 @@ fn render_shell_trace(intent: &str) {
     trace_emit(OutputChannel::ShellTrace, &line);
 }
 
-/// Post-wait completion: Ambient Done via ShellTrace, or Anomaly Failed via
-/// `effect_stream_disposition` alone (never silenced by ShellTrace Suppressed). Law 4:
-/// `group_end` before an Anomaly so it lands OutsideGroup.
-///
-/// Subject is the typed service.op intent. Failed.error carries `$ <argv> (exit=N)`; empty
-/// stderr still surfaces via the Failed line alone.
 fn render_shell_completion_trace(
     expected: ExpectedOutcome,
     exit_code: i32,
@@ -21101,17 +18704,10 @@ fn render_shell_completion_trace(
     trace_emit(OutputChannel::ShellTrace, &line);
 }
 
-/// Whether a SurfaceContent failure should emit a Failed observation line. Pure: disposition
-/// alone, never the ShellTrace channel. Empty stderr still returns true (the Failed line is
-/// the sole signal). RED control for the installed-policy path: pair with
-/// `effect_stream_disposition`.
 fn shell_failure_surfaces(disposition: StreamDisposition) -> bool {
     disposition == StreamDisposition::SurfaceContent
 }
 
-/// Pure tail-bounding of captured stderr following a Failed observation line. `None` with no
-/// stderr to surface; `Some(block)` is content only (the Failed line carries `$ argv
-/// (exit=N)`). Subject lines are guarded so relayed text cannot mint workflow commands.
 fn shell_completion_stderr_content(stderr: &[u8]) -> Option<String> {
     if stderr.is_empty() {
         return None;
@@ -21132,8 +18728,6 @@ fn shell_completion_stderr_content(stderr: &[u8]) -> Option<String> {
     };
     Some(format!(
         "{prefix}{}",
-        // Trailing newlines are stripped before guarding so a subject whose stderr
-        // ends in `\n` (almost all of them) does not render a stray guard-only line.
         neutralize_workflow_commands(String::from_utf8_lossy(tail).trim_end_matches('\n'))
     ))
 }
@@ -21147,18 +18741,8 @@ fn shell_stdin_payload(val: &Value) -> InterpResult<Vec<u8>> {
     }
 }
 
-/// Host per-argument byte ceiling, mirroring the single authority
-/// `extdeps.exec.exec_arg_limit.host_exec_arg_max_strlen` (Linux execve(2) MAX_ARG_STRLEN =
-/// 32 * PAGE_SIZE = 131072). A longer argv (or env) string fails `execve` with E2BIG
-/// ("Argument list too long"). `argv_arg_limit_test::mirror_matches_extdeps_authority` pins
-/// this to the modeled value.
 pub const HOST_ARG_MAX_STRLEN_BYTES: usize = 131072;
 
-/// Pure argv-size wall: refuse (typed, located) an invocation whose largest single argv token
-/// exceeds the host per-argument ceiling, rather than get an opaque `os error 7` from
-/// `execve`. Per single argument as MAX_ARG_STRLEN is, not the argv total (the separate,
-/// larger ARG_MAX). `None` = within limit, `Some(err)` = refuse — no truncation, no widening
-/// (gunbc.design_argument::fail_closed: a failure arm refuses, never absorbs).
 fn argv_arg_limit_refusal(argv: &[String], limit_bytes: usize) -> Option<InterpError> {
     let offending = argv.iter().map(|a| a.len()).max().unwrap_or(0);
     if offending > limit_bytes {
@@ -21172,20 +18756,6 @@ fn argv_arg_limit_refusal(argv: &[String], limit_bytes: usize) -> Option<InterpE
     }
 }
 
-/// THE PER-LEG CEILING OF A SHELL LEG, READ FROM THE TRANSPORT DECLARATION (review 96999).
-///
-/// `wall_deadline:` is a FIELD OF THE DECLARED `transport shell` BLOCK, read through v1.std.core's
-/// `transport_wall_deadline` exactly as the declared `stdin:` field is read at the dispatch, and the
-/// field's expression is evaluated in the call's environment. It used to be looked up in the
-/// caller's parameter environment BY NAME (`param_env.lookup(ctx.sym("wall_deadline"))`), which
-/// installed a second, unmodeled authority in the seed's symbol table: an operation whose input
-/// happened to be spelled `wall_deadline` became killable whether or not its transport meant to
-/// carry a ceiling, and a transport that wanted one under any other input name silently had none.
-/// The transport declaration is the only authority the seed reads. Absent is unbounded under the
-/// outer whole-receipt budget; Present(N) arms a per-leg ceiling; a non-positive count is refused,
-/// never folded to "none" (0-means-none is forbidden by the design). The second half of the pair is
-/// the `Second` the ceiling was built from, which the shell result echoes -- both come from here, so
-/// no consumer can be handed an overrun with no deadline, or a deadline with no overrun.
 fn declared_shell_leg_ceiling(
     ctx: &InterpContext,
     intent: &str,
@@ -21236,28 +18806,6 @@ fn declared_shell_leg_ceiling(
     }
 }
 
-/// Arm the process-group kill ONLY when some ceiling actually exists.
-///
-/// Two independent ceilings can need it: the OUTER whole-receipt witness budget
-/// (`ctx.witness_wall_deadline`) and the PER-LEG wall deadline declared on the shell transport
-/// (`leg_deadline`, read by `declared_shell_leg_ceiling` above). Either one
-/// armed means a group kill must be possible, so the child leads its own group. NEITHER armed
-/// means NO `process_group(0)`: the child then stays in the gunbc process's own foreground
-/// group, exactly as before the per-leg deadline existed, so Ctrl-C at a terminal still kills
-/// gunbc AND its ssh/sshpass children together. Putting every shell dispatch in its own group
-/// "in case" a ceiling is armed later would silently break that: an interactive Ctrl-C would
-/// leave a leg running on the remote host for up to its ceiling while the local gunbc died,
-/// which is not fail-closed. `dispatch_shell` decodes the ceiling from the request BEFORE it
-/// spawns, so the decision is always known at this point -- there is nothing to pre-arm.
-///
-/// `process_group(0)`, NEVER a `pre_exec` closure. A `pre_exec` forces std off `posix_spawn`
-/// onto a real `fork()` of this whole process, and the kernel's page-table copy and the
-/// parent's copy-on-write faults are SYSTEM time charged to the calling thread -- the quantity
-/// `CLOCK_THREAD_CPUTIME_ID` reports as evaluation CPU. On a multi-GB serve process, system time
-/// was nearly all of a dispatch's thread CPU, so the evaluation budget was bounding how often the
-/// process forked, not how much it evaluated (gunbc.recurring_failure_mode
-/// metered_clock_charges_a_cost_the_budget_does_not_intend_to_bound names the instrument).
-/// `process_group(0)` sets the same group through `POSIX_SPAWN_SETPGROUP` with no fork.
 fn configure_shell_process_group_for_wall_kill(
     cmd: &mut std::process::Command,
     ctx: &InterpContext,
@@ -21278,11 +18826,6 @@ fn configure_shell_process_group_for_wall_kill(
     }
 }
 
-/// Kill the child itself, then its process group (set when a wall deadline is armed) so
-/// cargo→rustc descendants die with the parent; the direct pid kill covers the no-setpgid path.
-/// This IS `process_group::signal_process_group` with SIGKILL -- the leader-and-group pair and the
-/// refusal of a pid outside 2..=i32::MAX have one authority there, so a pid of 0, 1 or one whose
-/// `as i32` would wrap to -1 is refused with no signal sent, never widened into "every process".
 fn kill_shell_process_group(pid: u32) -> Result<(), crate::process_group::UnsignalablePid> {
     #[cfg(unix)]
     {
@@ -21295,8 +18838,6 @@ fn kill_shell_process_group(pid: u32) -> Result<(), crate::process_group::Unsign
     }
 }
 
-/// A group kill that was REFUSED is not a killed group: the child is still ours and running, so the
-/// leg cannot report an overrun as if its group had died. Typed and located, never a widened signal.
 fn shell_group_kill_refused(
     argv0: &str,
     refusal: crate::process_group::UnsignalablePid,
@@ -21306,21 +18847,6 @@ fn shell_group_kill_refused(
     }
 }
 
-/// Wait for a shell child, killing the process group when the whole-receipt wall
-/// deadline elapses. Streams are drained concurrently with bounded capture policies
-/// while the child runs — never `wait_with_output` (srv1 jq stderr wedge, 2026-08-09).
-/// Wait for a shell child. Two INDEPENDENT bounds, never conflated:
-///
-///   * the OUTER whole-receipt budget (`ctx.witness_wall_deadline`) — a separate bound that
-///     still KILLS the group and REFUSES with an error (it is not a per-leg overrun);
-///   * the caller-passed PER-LEG `leg_deadline` — the fleet leg's own wall ceiling. Its trip is
-///     a VALUE: kill the group (so ssh + its descendants die), drain the streams, and return
-///     `overran = true`; the caller turns that into `overran` + `wall_deadline_seconds`. It is
-///     never an exit-124 sentinel, never an InterpError, and never a 0-means-none.
-///
-/// Streams are drained concurrently with bounded capture policies while the child runs —
-/// never `wait_with_output` (srv1 jq stderr wedge, 2026-08-09). The child is always in its own
-/// process group (configure_shell_process_group_for_wall_kill), so the group kill is total.
 fn wait_child_honoring_wall_deadline(
     child: std::process::Child,
     ctx: &InterpContext,
@@ -21329,7 +18855,6 @@ fn wait_child_honoring_wall_deadline(
     stderr_policy: bounded_shell_host_drain::StreamCapturePolicy,
     leg_deadline: Option<std::time::Duration>,
 ) -> InterpResult<(Option<bounded_shell_host_drain::ShellCaptureResult>, bool)> {
-    // Neither bound armed: plain bounded capture, never an overrun.
     if leg_deadline.is_none() && ctx.witness_wall_deadline.get().is_none() {
         return bounded_shell_host_drain::capture_child_output(child, stdout_policy, stderr_policy)
             .map(|output| (Some(output), false))
@@ -21346,23 +18871,14 @@ fn wait_child_honoring_wall_deadline(
         let _ = tx.send(result);
     });
 
-    // The per-leg clock starts when the child is ours, independent of the outer budget.
     let leg_start = std::time::Instant::now();
 
     loop {
-        // OUTER bound: still a refusal, never a per-leg overrun.
         if let Some(err) = ctx.wall_deadline_exceeded_error() {
             if let Err(refusal) = kill_shell_process_group(pid) {
-                // No signal was sent, so the drain cannot be expected to end: detach it and
-                // refuse with the located cause rather than waiting on a child nobody killed.
                 drop(worker);
                 return Err(shell_group_kill_refused(argv0, refusal));
             }
-            // The settlement is BOUNDED, under the same contract as the per-leg trip below. A
-            // descendant that escaped the group with `setsid` can hold a stream open, so the
-            // drain worker may never return; the unconditional `worker.join()` that followed the
-            // 2s grace waited forever, delaying the outer refusal without changing it. Settle on
-            // the grace, and if the worker has not returned, detach it.
             if rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok() {
                 let _ = worker.join();
             } else {
@@ -21370,36 +18886,25 @@ fn wait_child_honoring_wall_deadline(
             }
             return Err(err);
         }
-        // PER-LEG bound: its trip is a value. Kill the group, drain, report overran.
         if let Some(leg) = leg_deadline {
             if leg_start.elapsed() >= leg {
                 if let Err(refusal) = kill_shell_process_group(pid) {
-                    // An overrun is a value only when the group was killed; this one was not.
                     drop(worker);
                     return Err(shell_group_kill_refused(argv0, refusal));
                 }
-                // The drain worker returns once the killed child's pipes close.
                 let captured = match rx.recv_timeout(std::time::Duration::from_secs(5)) {
                     Ok(Ok(output)) => {
                         let _ = worker.join();
                         Some(output)
                     }
                     _ => {
-                        // Drain did not return within the grace period. Detach the worker: it
-                        // holds a reference to the (killed) child's pipes and may never finish
-                        // (e.g. a setsid daemon holding stderr). Dropping the JoinHandle
-                        // detaches; the thread is cleaned up when the process exits.
                         drop(worker);
-                        // An overrun is a VALUE, not an error. The streams are empty because
-                        // the drain never returned; the caller sees overran=true with the
-                        // deadline intact, never an InterpError.
                         None
                     }
                 };
                 return Ok((captured, true));
             }
         }
-        // Poll at min(outer remaining, leg remaining, 250ms) so neither bound is overslept.
         let outer_ms = ctx.wall_deadline_remaining_ms().unwrap_or(u64::MAX);
         let leg_ms = leg_deadline.map_or(u64::MAX, |d| {
             let total = d.as_millis() as u64;
@@ -21430,16 +18935,6 @@ fn wait_child_honoring_wall_deadline(
     }
 }
 
-/// The stdin writer is part of the leg, so its completion settles on the SAME bounded contract as
-/// the drain worker. A descendant that escapes the process group with `setsid` keeps stdin's READ
-/// end open without ever reading it; with a payload larger than the pipe capacity the writer is
-/// parked inside `write_all` when the group kill lands, because the escapee still holds the pipe.
-/// An unconditional `writer.join()` after the wait returned then blocked the dispatch forever: the
-/// wait helper had already reported the trip, and the typed overrun was never handed back (the
-/// wait helper alone cannot show this — it never owns the writer). Bounded settle, exactly like the
-/// drain: wait the grace, and if the writer has not returned, detach it and let the leg's own
-/// outcome stand. Only a PANICKED writer is an error, as before; a refused write stays ordinary
-/// pipe behaviour and the child's exit status stays authoritative.
 const SHELL_STDIN_SETTLE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn settle_shell_stdin_writer(
@@ -21448,17 +18943,12 @@ fn settle_shell_stdin_writer(
     argv0: &str,
 ) -> InterpResult<()> {
     match done.recv_timeout(SHELL_STDIN_SETTLE_GRACE) {
-        // The writer returned, or its sender died with it: the join is immediate either way, and a
-        // panicked writer is still the typed refusal it was. The write's own io::Error is NOT
-        // reported (broken pipe on a child that exited early is ordinary), as before.
         Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => match writer.join() {
             Ok(_) => Ok(()),
             Err(_) => Err(InterpError::TypeError {
                 msg: format!("shell transport stdin writer for '{}' panicked", argv0),
             }),
         },
-        // Still parked on a pipe someone else holds open. Detach, as the drain worker is detached:
-        // the leg's outcome — completion or overrun — is already decided and must not be stranded.
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
             drop(writer);
             Ok(())
@@ -21473,9 +18963,6 @@ fn dispatch_shell(
     intent: &str,
     expected: ExpectedOutcome,
 ) -> InterpResult<ShellResult> {
-    // `expected` is the caller's DECLARED expectation from the call node's sibling edge
-    // (EFFECT_EXPECTATION_ARG). Absent it is ExpectSuccess, keeping every undeclared site
-    // behaviour-identical to the untyped `exit != 0` proxy this replaces.
     let argv_nodes = &transport.children;
     let mut argv: Vec<String> = Vec::new();
     for node in argv_nodes.iter() {
@@ -21491,16 +18978,10 @@ fn dispatch_shell(
 
     render_shell_trace(intent);
 
-    // Arg-size wall: an argv token over the host MAX_ARG_STRLEN would kill the spawn below with
-    // an opaque `os error 7` (E2BIG). Refuse here, typed and located, so the deficit is
-    // diagnosable and countable. Large payloads belong in stdin (extdeps.shell
-    // shell.Exec.Run), not argv.
     if let Some(err) = argv_arg_limit_refusal(&argv, HOST_ARG_MAX_STRLEN_BYTES) {
         return Err(err);
     }
 
-    // Refuse before spawn when the whole-receipt wall ceiling is already past
-    // (prior subprocess spent the budget; don't start another cargo).
     if let Some(err) = ctx.wall_deadline_exceeded_error() {
         return Err(err);
     }
@@ -21645,21 +19126,6 @@ fn dispatch_shell(
         },
     };
 
-    // THE CEILING IS DECLARED BY THE TRANSPORT. `wall_deadline:` is a field of the shell transport
-    // block -- extdeps.ssh.session and extdeps.ssh.password_session declare it, naming the call's
-    // Optional<Second> -- and it is read through v1.std.core's `transport_wall_deadline`, exactly the
-    // way the declared `stdin:` field is read a few lines below. It used to be looked up in the
-    // caller's parameter environment BY NAME, which installed a second, unmodeled authority in the
-    // seed's symbol table: any operation whose input happened to be spelled `wall_deadline` became
-    // killable whether or not its transport meant to carry a ceiling, and a transport that wanted one
-    // under any other input name silently had none. The transport declaration is now the only
-    // authority: no declared field means the dispatch is byte-identical to before the field existed
-    // (no group, no kill, no overrun arm); Absent is unbounded under the outer whole-receipt budget;
-    // Present(N) arms a per-leg ceiling; a non-positive count is refused, never folded to "none"
-    // (0-means-none is forbidden by the design). Review 96999.
-    // THE CEILING IS DECLARED BY THE TRANSPORT -- see `declared_shell_leg_ceiling`, whose comment
-    // carries the authority story (review 96999). A transport without the declared field keeps
-    // main's behaviour byte for byte.
     let (leg_deadline, leg_deadline_value) =
         declared_shell_leg_ceiling(ctx, &intent, &transport, param_env)?;
 
@@ -21684,8 +19150,6 @@ fn dispatch_shell(
             let stdin_writer = child.stdin.take().map(|mut stdin| {
                 std::thread::spawn(move || {
                     let wrote = stdin.write_all(&stdin_bytes);
-                    // The completion signal is sent whether or not the write succeeded: the
-                    // settlement below asks only whether the writer is still parked.
                     let _ = stdin_done_tx.send(());
                     wrote
                 })
@@ -21701,11 +19165,6 @@ fn dispatch_shell(
             )?;
 
             if let Some(writer) = stdin_writer {
-                // A stdin-write error (e.g. broken pipe) is not the failure to report: the child
-                // may have exited before consuming all of stdin, ordinary POSIX pipe behavior. The
-                // child's exit_code/stdout/stderr in `output` is authoritative and already flows
-                // to the `exit { .. }` clause of the .dag transport declaration. The settle is
-                // BOUNDED, so an escaped pipe holder cannot strand the outcome the wait returned.
                 settle_shell_stdin_writer(writer, stdin_done_rx, &argv[0])?;
             }
             if let Some(ref capture) = capture_opt {
@@ -21782,9 +19241,6 @@ fn dispatch_shell(
             shell_result_from_capture(&capture, &argv[0])?
         }
         None => {
-            // The drain never returned after the group kill. An overrun is a value, not an
-            // error: build the ShellResult with empty streams so the caller's .dag decode
-            // sees overran=true with the deadline, and stdout/stderr empty by construction.
             ShellResult {
                 exit_code: -1,
                 stdout: bounded_shell_host_drain::CapturedStreamEvidence {
@@ -21801,14 +19257,10 @@ fn dispatch_shell(
                     digest_hex: None,
                     retained_text: String::new(),
                 },
-                leg_exec: ShellLegExec::Completed, // overwritten below
+                leg_exec: ShellLegExec::Completed,
             }
         }
     };
-    // Set ONLY by the sink's own per-leg kill. On a trip, the caller's `Second` is echoed verbatim
-    // so the located leg names the ceiling that tripped; if that value was somehow absent, fall to
-    // Null so the ONE .dag decode refuses it as OverrunWithoutDeadline rather than fabricating a
-    // green completion or a phantom deadline. The outer whole-receipt budget never sets this.
     result.leg_exec = if overran {
         ShellLegExec::Overran {
             wall_deadline_seconds: leg_deadline_value.unwrap_or(Value::Null),
@@ -21819,9 +19271,6 @@ fn dispatch_shell(
     Ok(result)
 }
 
-/// The one place a spawn failure becomes a value: both spawn sites above (with and without stdin)
-/// route here, and `dispatch_service_wet` is the one place it is either delivered as
-/// `ShellSpawnRefused` or left to refuse the evaluation.
 fn shell_spawn_refused(argv0: &str, err: &std::io::Error) -> InterpError {
     InterpError::ShellSpawnRefused {
         argv0: argv0.to_string(),
@@ -21829,8 +19278,6 @@ fn shell_spawn_refused(argv0: &str, err: &std::io::Error) -> InterpError {
     }
 }
 
-/// `extdeps.posix.process` `ProcessSpawnOutcome`, projected the way `shell_outcome_variant`
-/// projects `ShellOutcome`.
 fn process_spawn_outcome_variant(
     ctx: &InterpContext,
     variant: &str,
@@ -21844,7 +19291,6 @@ fn process_spawn_outcome_variant(
     }
 }
 
-/// The closed waitpid observation, projected the same way (`ProcessReapOutcome`).
 fn process_reap_outcome_variant(
     ctx: &InterpContext,
     variant: &str,
@@ -21858,8 +19304,6 @@ fn process_reap_outcome_variant(
     }
 }
 
-/// Outputs of a detached-spawn operation OTHER than the `ProcessSpawnOutcome` field (StartDetached
-/// declares none today; fail-closed Nulls keep a future extra field honest instead of guessed).
 fn map_detached_outputs(op_node: &Rc<Node>, ctx: &InterpContext) -> InterpResult<Value> {
     let return_type = match op_node.inferred.as_deref() {
         Some(crate::v1_std_core::InferredNode::Resolved { node }) => node.clone(),
@@ -21884,10 +19328,6 @@ fn map_detached_outputs(op_node: &Rc<Node>, ctx: &InterpContext) -> InterpResult
     })
 }
 
-/// Detached children of THIS process, keyed by pid. `posix.Process.Reap` is answerable only about
-/// these (waitpid(3) semantics: a pid that is not our child is ECHILD, and an arbitrary pid is
-/// simply not ours to wait on). A spawned-but-never-reaped child stays a zombie until this
-/// process exits; callers that start servers reap them (the node-http smoke does).
 static DETACHED_CHILDREN: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<u32, std::process::Child>>,
 > = std::sync::OnceLock::new();
@@ -21897,13 +19337,6 @@ fn detached_children(
     DETACHED_CHILDREN.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
-/// The detached half of `extdeps.posix.process` StartDetached: spawn argv into its own process
-/// group with stdio redirected to the declared files and do NOT wait. The upstream is POSIX
-/// spawn(3) with POSIX_SPAWN_SETPGROUP (pgid 0) and stdio file actions -- the child is its own
-/// process group so a wall-deadline group-kill aimed at a LATER transport call cannot reach it,
-/// and a kill can name exactly one process (the fact `&` / `$!` carried in the retired heredoc,
-/// now typed). File actions fail the spawn per POSIX, so an unopenable stdio file is a typed
-/// SpawnRefused, not a panic and not a silent fallback.
 fn spawn_shell_detached(
     argv: &[String],
     stdout_path: &str,
@@ -21925,7 +19358,6 @@ fn spawn_shell_detached(
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(stdout_file))
         .stderr(std::process::Stdio::from(stderr_file));
-    // The child leads its own process group: detached by contract, killable by exactly one pid.
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -21944,12 +19376,6 @@ fn spawn_shell_detached(
     Ok(pid)
 }
 
-/// Native realization of `extdeps.posix.process` StartDetached. The op is transport-less in the
-/// model: no argv can spawn a process that survives its own transport call while this process
-/// holds the pid, so the seed IS the realization domain (the fact `&` / `$!` carried in the
-/// retired heredoc). Inputs arrive as modeled: the argv is `program` followed by `arguments`
-/// words (never a joined script), stdio lands in the two declared files, and the typed answer is
-/// the ProcessSpawnOutcome field.
 fn dispatch_start_detached_native(
     op_node: &Rc<Node>,
     param_env: &Rc<Env>,
@@ -22002,7 +19428,6 @@ fn dispatch_start_detached_native(
     argv.push(program.clone());
     argv.extend(arguments);
 
-    // Same ceilings as the piped shell transport: no spawn past the receipt wall, no oversized argv.
     if let Some(err) = ctx.wall_deadline_exceeded_error() {
         return Err(err);
     }
@@ -22083,14 +19508,6 @@ fn render_shell_detached_trace(pid: u32, stdout_path: &str, argv: &[String], int
     eprintln!("{line}");
 }
 
-/// Native realization of `extdeps.posix.process` `Reap` for THIS process's detached children.
-/// waitpid(3) is parent-only; no argv transport can answer it for a pid that is not our child,
-/// so the registry the detached spawn keeps IS the realization. Non-blocking (WNOHANG): a server
-/// still running answers `StillRunning`; a reaped child is removed from the registry so the pid
-/// cannot be answered twice. The answer is the closed `ProcessReapOutcome`: `Exited { code }`
-/// decomposes by WIFEXITED, `Signaled { signal }` by WIFSIGNALED (SIGTERM is not an exit 143),
-/// and ECHILD -- a pid this process never owned, already reaped, or nonpositive -- answers
-/// `ReapRefused { cause }`, never a fabricated "still running".
 fn dispatch_process_reap_native(
     op_node: &Rc<Node>,
     param_env: &Rc<Env>,
@@ -22105,14 +19522,6 @@ fn dispatch_process_reap_native(
         }
     };
 
-    // One waitpid(2) observation, typed exactly as the modeled authority
-    // (dag/extdeps/posix/process.dag ProcessReapOutcome) reports it: StillRunning is WNOHANG's 0,
-    // Exited is WIFEXITED's raw code, Signaled is WIFSIGNALED's signal number (a killed child is
-    // NOT an exit; folding 15 into 128+15 would make SIGTERM indistinguishable from a normal exit
-    // 143), and ReapRefused is ECHILD or any waitpid error -- a typed answer about a pid this
-    // process does not own, never a fabricated "still running". A nonpositive pid is closed over
-    // the same way: it is a ReapRefused answer about a pid no child can have, not an interpreter
-    // error.
     enum ReapObservation {
         StillRunning,
         Exited(i32),
@@ -22204,8 +19613,6 @@ pub(crate) fn shell_result_from_capture(
         exit_code: capture.exit_status.code().unwrap_or(-1),
         stdout: bounded_shell_host_drain::CapturedStreamEvidence::from_observation(&capture.stdout),
         stderr: bounded_shell_host_drain::CapturedStreamEvidence::from_observation(&capture.stderr),
-        // The clean (not-overrun) default. dispatch_shell overwrites this ONLY on its own per-leg
-        // wall kill; a capture that ran to completion carries no overrun.
         leg_exec: ShellLegExec::Completed,
     })
 }
@@ -22228,10 +19635,6 @@ fn shell_evidence_value(result: &ShellResult, from_key: &str) -> Option<Value> {
             Some(digest) => str_value(digest.clone()),
             None => Value::Null,
         }),
-        // Set ONLY by the sink's own per-leg wall kill. `overran` is the Bool that drives the
-        // typed refusal (FleetPrincipalLegOverran / TreeLegDeadlineExceeded); `wall_deadline_seconds`
-        // is the caller's own Second echoed back so the receipt names the ceiling. Both are the
-        // absence (false / Absent) unless the sink itself killed the leg.
         "overran" => Some(Value::Bool(matches!(
             result.leg_exec,
             ShellLegExec::Overran { .. }
@@ -22321,12 +19724,6 @@ fn map_shell_outputs(
     })
 }
 
-// ONE SPELLING, read from the authority the parser mints against
-// (`v1_std_core::field_from_key_property_name`). This accepted BOTH "from_key"
-// and "from" while every emitter reader compared against "from_key" alone, which
-// is span-derived and therefore never matched: the two directions of one
-// procedure disagreed and nothing went red. Accepting both here is what kept the
-// nickname alive, so the lenient arm is gone rather than mirrored (gunbc.design_argument::single_authority).
 fn extract_from_key(field_node: &Rc<Node>, ctx: &InterpContext) -> Option<String> {
     for prop in field_node.properties.iter() {
         let prop_name = field_init_node_name_at(prop.clone(), ctx.si());
@@ -22342,52 +19739,7 @@ fn extract_from_key(field_node: &Rc<Node>, ctx: &InterpContext) -> Option<String
     None
 }
 
-/// Collect a directory listing's entry names, REFUSING rather than narrowing.
-///
-/// THE THREE ROUTES ARE THREE DIFFERENT FAULTS, and calling them all "a silent drop" -- as an
-/// earlier revision of this annotation did -- gets two of them wrong. Only the first NARROWS a
-/// population in a way a caller can currently observe; the second narrows one nobody can currently
-/// ask about; and the third does not narrow at all, it WIDENS. They shared only the success channel
-/// that reported `true` over each of them, in the seed where no `.dag` wall can observe it.
-///
-/// Each says which:
-///
-/// - ADVANCEMENT, and this is the one with a reachable wrong answer. `read_dir` returning
-///   its iterator does not mean iteration succeeds; the API permits an error at any step,
-///   and iteration may CONTINUE afterwards -- so what a discarding filter collects is not
-///   even guaranteed to be a prefix, merely a subset. An ordinary askable name can go
-///   missing from it, and `filesystem_io::filesystem_entry_presence` then establishes
-///   `FilesystemEstablishedAbsence` from non-membership in a population that was silently
-///   narrowed. That is a REACHABLE ROUTE to an unsupported absence, which is a different
-///   and smaller claim than saying any particular absence in the tree is wrong.
-/// - REPRESENTATION, which changes no answer today. A native name that is not valid UTF-8
-///   has no faithful spelling in this listing encoding, and it cannot be the name a caller
-///   asked about either, since that name arrives as a `String`. So dropping it narrowed a
-///   population nobody could currently query. It is refused anyway, because the operation
-///   cannot carry it and silent omission is not faithful enumeration -- the refusal says
-///   the representation is unsupported, invents no host I/O error, and reports nothing
-///   missing.
-/// - AMBIGUITY. A name containing the LINE FEED that joins this listing makes one entry
-///   indistinguishable from two: `"prefix\nrepo.json"` and the pair `"prefix"`,
-///   `"repo.json"` produce identical bytes, and the membership predicate answers
-///   `repo.json` present for both. That is a fabricated PRESENCE -- the dual of the false
-///   absence above, and the one route here that does not narrow a population at all -- and
-///   admitting the queried name does not constrain it, because the collision is in the
-///   RETURNED name. Escaping it here without a matching decoder would
-///   introduce a second representation, so the listing refuses while this encoding stands.
-///
-/// Carriage return is deliberately NOT refused. It does not collide under the exact-`\n`
-/// join and split, and inventing a refusal for it here would be a restriction with no
-/// demonstrated defect behind it. Its disposition belongs to the structured-listing cut
-/// that retires this encoding, alongside the LF case.
-///
-/// The accumulated names are dropped on refusal rather than returned as a diagnostic
-/// payload: this function's caller has one listing channel, and a partial population
-/// reachable through it is a partial population that will be read as the listing.
 fn collect_listing_entry_names(entries: std::fs::ReadDir) -> Result<Vec<String>, String> {
-    // The DirEntry -> name projection is total and lives here; every DECISION lives in the
-    // function below, so the specimen that injects an advancement error exercises the same
-    // code this call reaches rather than a second implementation of enumeration.
     collect_listing_names_from(entries.map(|entry| entry.map(|admitted| admitted.file_name())))
 }
 
@@ -22437,8 +19789,6 @@ fn write_file_owner_only(path: &str, content: &[u8]) -> std::io::Result<()> {
         use std::fs::OpenOptions;
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
-        // create_new (O_EXCL): mode applies at creation; an existing path refuses rather than
-        // truncating with stale permissions (create+truncate would leave prior mode on reuse).
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -22457,79 +19807,11 @@ fn write_file_owner_only(path: &str, content: &[u8]) -> std::io::Result<()> {
     }
 }
 
-/// Create-only write: the existence test and the creation are ONE syscall (O_CREAT|O_EXCL), so a
-/// path that appears between an observation and this call refuses instead of being truncated.
-///
-/// Deliberately NOT `write_file_owner_only` with a different name. That function sets mode 0600 at
-/// creation and uses `create_new` because a creation-time mode is meaningless on an existing path --
-/// its O_EXCL is incidental to owner-only mode, not a contract. Owner-only MODE and create-only
-/// EXISTENCE are independent facts; a caller that obtained create-only from it would silently also
-/// get 0600, and would break if owner-only ever stopped needing O_EXCL. This is portable and sets no
-/// mode, because setting one would be the same conflation in reverse.
-/// THE TARGET IS PUBLISHED ONLY WHEN ITS CONTENT IS COMPLETE.
-///
-/// The first cut of this was `create_new(true).open(path)` followed by `write_all`, and review on
-/// gunbc#10026 found the state that construction cannot describe: if the open SUCCEEDS and the
-/// write then fails, the target has already been created and holds zero or partial bytes. The
-/// helper returned an ordinary error, the transport reported `success=false, bytes_written=0`, and
-/// the caller classified it as merely unwritable -- so the model said the create did not happen
-/// while a new, incomplete artifact sat at the path. That collapses "nothing was created" into "a
-/// truncated repository now exists", which is a worse lie than the overwrite race this operation
-/// was added to close: the original race could destroy someone else's bytes, and this one
-/// FABRICATES a repository nobody wrote.
-///
-/// Two dispositions are not modeled here, because a construction that cannot reach the bad state
-/// is available (gunbc.design_argument::guarantee_ladder: construction over proof, proof over validation). Content is
-/// written to a sibling temporary that is itself created with O_EXCL, and the target name is
-/// claimed by `hard_link`, which FAILS IF THE TARGET EXISTS -- so exclusivity is preserved by the
-/// publish step rather than by the open. Every failure before the link leaves the target absent,
-/// which is exactly what the operation reports.
-///
-/// The temporary is removed on every path. Its removal failure is deliberately NOT propagated: it
-/// leaves a stray sibling and does not affect what the target is, and reporting it as a write
-/// failure would say the repository was not created when it was.
-// THE CREATE-NEW REALIZATION IS NOT WRITTEN HERE ANY MORE, AND THAT IS THE POINT.
-//
-// This function used to be a hand-written twin of the Rust source string
-// v1.compiler.emit_rust emitted into every compiled program. One fact, two authorities: review
-// 5089156132 on gunbc#10069 repaired the defect in THIS one while the emitted spelling still
-// opened the target directly, so a failed emitted write left a partial repository the model
-// reported as never created. The two were brought back into agreement by hand, and #10069's own
-// annotation admitted that nothing but review held them there.
-//
-// The implementation now has ONE home, extdeps.filesystem.rust_realization, and both consumers
-// receive its exact bytes: the emitted crate through its lib.rs root, the seed through the
-// committed generated artifact this call resolves to. The regeneration and fixed-point gates
-// refuse drift on that artifact, so the agreement is machine-held rather than review-held.
 use crate::gunbc_file_transport_generated::gunbc_file_link_create_new as link_file_create_new;
 use crate::gunbc_file_transport_generated::gunbc_file_write_create_new as write_file_create_new;
 
-// ------------------------------------------------------------------------------------------------
-// THE PRIMITIVE'S OWN EVIDENCE. gunbc.scm.init's witnesses cover the DECISION -- which observation
-// arms may write -- and cannot reach this, because the decision is pure and the race lives in the
-// write. These two cells are the write's half: an existing path refuses AND KEEPS ITS BYTES, and an
-// absent one is created. Without the second, the first is satisfied by a function that never writes.
-// ------------------------------------------------------------------------------------------------
 #[cfg(test)]
 mod write_file_create_new_tests {
-    // ---------------------------------------------------------------------------------------
-    // PROJECTION INTEGRITY, EXECUTED RATHER THAN ASSERTED.
-    //
-    // This module's whole claim is that ONE authority
-    // (extdeps.filesystem.rust_realization rust_file_write_create_new_fn_def) reaches two committed
-    // consumers verbatim. A one-time manual comparison is a receipt about the tree that existed when
-    // someone ran it; it is not enforcement, and external review required this to execute. A future
-    // rustfmt release or a generator edit could reopen the difference without touching the authority
-    // at all, and nothing would say so.
-    //
-    // THIS IS NOT THE FORBIDDEN EQUALITY WITNESS. That pattern pins two independently authored
-    // implementations to each other and calls the agreement a guarantee. There is one implementation
-    // here; this checks that its two PROJECTIONS carry it unchanged, which is necessary precisely
-    // because one of those paths passes through an external canonicalizer this repo does not own.
-    //
-    // The fourth assertion is the load-bearing one: `cargo fmt --all --check` is a declared rung
-    // drop as a merge gate, so nothing else in CI would notice the seed artifact drifting out of
-    // rustfmt's fixed point.
     fn repo_root() -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
@@ -22538,11 +19820,6 @@ mod write_file_create_new_tests {
             .to_path_buf()
     }
 
-    // THE BLOCK, NOT THE FUNCTION. Extraction starts at the generated CONSTANT, not at `pub fn`.
-    // Starting at the function would leave a real blind spot the moment the limit became a named
-    // authority: seed renders 1024, v1_rt renders a stale 512, the function bytes match, BOTH
-    // projections compile, this control stays green, and the two behave differently. "It would not
-    // compile without the constant" proves presence, never agreement.
     const CANONICAL_BLOCK_MARKER: &str = "pub const GUNBC_CREATE_STAGING_CANDIDATE_ATTEMPT_LIMIT";
 
     fn extract_create_new_definition(source: &str, what: &str) -> String {
@@ -22568,8 +19845,6 @@ mod write_file_create_new_tests {
         let seed = extract_create_new_definition(&seed_src, "the generated seed module");
         let runtime = extract_create_new_definition(&runtime_src, "emitted v1_rt");
 
-        // (2) exactly once in the runtime projection -- a second copy would be a second authority,
-        // checked for the constant AND the function, since either alone could be duplicated.
         for marker in [CANONICAL_BLOCK_MARKER, "pub fn gunbc_file_write_create_new"] {
             assert_eq!(
                 runtime_src.matches(marker).count(),
@@ -22577,18 +19852,15 @@ mod write_file_create_new_tests {
                 "v1_rt must carry {marker} exactly once",
             );
         }
-        // The block really must carry the limit, or the extraction range proves nothing about it.
         assert!(
             seed.starts_with(CANONICAL_BLOCK_MARKER),
             "the compared range must begin at the generated limit, not at the function",
         );
-        // (3) the two extracted byte ranges are identical
         assert_eq!(
             seed, runtime,
             "the seed artifact and emitted v1_rt must carry byte-identical definitions",
         );
 
-        // (4) the seed artifact is already at rustfmt's fixed point
         let fmt = std::process::Command::new("rustfmt")
             .args(["--edition", "2021", "--emit", "stdout", "--quiet"])
             .arg(&seed_path)
@@ -22604,53 +19876,8 @@ mod write_file_create_new_tests {
         );
     }
 
-    // ---------------------------------------------------------------------------------------
-    // THE SAME-PROCESS STAGING COLLISION, AND WHY THE FIRST FORMULATION OF THIS CONTROL WAS
-    // NOT DISCRIMINATING.
-    //
-    // Review 58836 on gunbc#10069 found that the staging name was `{path}.gunbc-create-{pid}`:
-    // unique per TARGET, but not per THREAD. Two threads of one process creating the same target
-    // derived the SAME staging name, so the loser failed its exclusive open on the TEMPORARY and
-    // reported AlreadyExists against an internal name it never asked to write -- and if the winner
-    // then failed too, both calls could refuse with no target ever published.
-    //
-    // The obvious control -- race N threads and assert exactly one wins -- PASSES under the
-    // defective construction, because there too exactly one wins and the losers report
-    // AlreadyExists. Same verdict, same ErrorKind, no information. It would have been a decoration
-    // (gunbc.design_argument::guarantee_ladder), and #10069 already paid for one of those.
-    //
-    // THIS ONE IS DETERMINISTIC AND SEPARATES THE TWO CONSTRUCTIONS. It plants exactly the staging
-    // file the OLD naming rule would have chosen and leaves the TARGET ABSENT. The old rule
-    // collides with that leftover and refuses a create that was entirely legitimate; the sequence
-    // suffix makes each attempt's staging name its own, so the create proceeds. Red on the defect,
-    // green on the repair, with no timing dependence.
-    // THE GENERALIZED CONTROL: AN OCCUPIED CANDIDATE UNDER THE *CURRENT* RULE.
-    //
-    // External review established that the previous control, which plants the PID-only name #10069
-    // used, does not prove the class closed -- it only proves the literal suffix changed. Under the
-    // current rule that planted file is not a candidate at all, so the test passes without ever
-    // exercising an occupied candidate.
-    //
-    // The defect it failed to catch is real: a per-attempt sequence makes the name unique among LIVE
-    // calls in one process, but this function deliberately ignores removal failure after
-    // publication, so stale staging files are an admitted physical state, and a later process may
-    // reuse the pid and restart its sequence at zero. A one-shot candidate that returned its own
-    // AlreadyExists would reproduce the identical defect -- target absent, legitimate create refused
-    // because an INTERNAL name was occupied -- at a frequency low enough to be harder to observe.
-    //
-    // So this control plants the FIRST candidate the current rule derives, in a freshly spawned
-    // process so the sequence is known to start at zero, and requires the operation to SKIP it,
-    // acquire the next, and publish the requested target -- leaving the planted file untouched,
-    // because it belongs to another attempt and deleting it would turn a naming collision into data
-    // loss. It goes red against a one-shot candidate, which the previous control could not do.
     #[test]
     fn an_occupied_staging_candidate_is_skipped_rather_than_refused() {
-        // A FRESH PROCESS, NOT A FORK. The previous version of this control forked and asserted the
-        // child's first candidate was seq 0. That was wrong, and external review caught it: fork
-        // COPIES the counter's current value, and cargo runs these tests as threads of ONE process
-        // where sibling tests have already advanced it. The planted name was then not a candidate at
-        // all, so the control passed without ever exercising an occupied candidate -- the identical
-        // vacuity this test exists to rule out. Only a new process gives the static its initializer.
         let exe = std::env::current_exe().expect("test binary");
         let helper = exact_helper_name(&exe, HELPER_LEAF);
         let out = std::process::Command::new(exe)
@@ -22663,8 +19890,6 @@ mod write_file_create_new_tests {
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr),
         );
-        // The helper is inert without the variable, so prove the child actually RAN it -- otherwise a
-        // renamed test would leave this green while asserting nothing.
         assert!(
             rendered.contains("1 passed"),
             "the helper child must run exactly one test; got:\n{rendered}",
@@ -22676,10 +19901,6 @@ mod write_file_create_new_tests {
         );
     }
 
-    // THE BUDGET REFUSAL HAS TO BE REACHED, NOT ASSERTED. Nothing above this exercises the arm that
-    // ends the candidate search, so without it the limit is a number no executed path ever meets.
-    // It occupies exactly the CONFIGURED number of candidates -- read from the one authority, never
-    // retyped -- so that changing the limit changes this control rather than leaving it stale.
     #[test]
     fn the_candidate_budget_refuses_rather_than_publishing_or_looping() {
         let exe = std::env::current_exe().expect("test binary");
@@ -22720,7 +19941,6 @@ mod write_file_create_new_tests {
         let path = dir.join("repo.json");
         let target = path.to_str().unwrap().to_string();
 
-        // Occupy every candidate this call is permitted to try, and no more.
         let planted: Vec<String> = (0..limit)
             .map(|seq| format!("{}.gunbc-create-{}-{}", target, std::process::id(), seq))
             .collect();
@@ -22730,8 +19950,6 @@ mod write_file_create_new_tests {
 
         let refusal = super::write_file_create_new(&target, b"a fresh repository", None)
             .expect_err("an exhausted candidate budget must refuse");
-        // NOT AlreadyExists: the target is absent, and conflating the two is the defect this
-        // whole module exists to remove.
         assert_eq!(refusal.kind(), std::io::ErrorKind::Other, "{refusal}");
         let rendered = refusal.to_string();
         assert!(
@@ -22754,8 +19972,6 @@ mod write_file_create_new_tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    // Ask the harness for a helper's own full path rather than spelling it here: a hardcoded module
-    // path would go stale on a rename and leave the control running nothing at all.
     fn exact_helper_name(exe: &std::path::Path, leaf: &str) -> String {
         let listed = std::process::Command::new(exe)
             .args(["--list"])
@@ -22778,8 +19994,6 @@ mod write_file_create_new_tests {
     const HELPER_ENV: &str = "GUNBC_OCCUPIED_STAGING_CANDIDATE_CHILD";
     const HELPER_LEAF: &str = "::occupied_staging_candidate_child_helper";
 
-    // Runs for real ONLY in the child process the control above spawns, where this is the first and
-    // only caller and the sequence therefore starts at its initializer.
     #[test]
     fn occupied_staging_candidate_child_helper() {
         if std::env::var(HELPER_ENV).is_err() {
@@ -22799,8 +20013,6 @@ mod write_file_create_new_tests {
             std::fs::read(&path).expect("target must be published"),
             b"a fresh repository",
         );
-        // The occupied candidate must survive: it is another attempt's file, and removing it would
-        // convert a naming collision into data loss.
         assert_eq!(
             std::fs::read(&planted).expect("the planted candidate must survive"),
             b"a stale internal candidate",
@@ -22808,8 +20020,6 @@ mod write_file_create_new_tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    // Kept as the historical mutation control for #10069's PID-only naming. It is NOT sufficient on
-    // its own -- see the generalized control above -- but it still pins the specific regression.
     #[test]
     fn a_leftover_staging_file_does_not_refuse_a_legitimate_create() {
         let dir = std::env::temp_dir().join(format!("gunbc-stale-staging-{}", std::process::id()));
@@ -22817,7 +20027,6 @@ mod write_file_create_new_tests {
         let path = dir.join("repo.json");
         let target = path.to_str().unwrap().to_string();
 
-        // Exactly the name the pre-repair rule derived, and nothing else.
         let collided = format!("{}.gunbc-create-{}", target, std::process::id());
         std::fs::write(&collided, b"a leftover from an earlier attempt")
             .expect("plant the leftover");
@@ -22833,10 +20042,6 @@ mod write_file_create_new_tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    // AND THE RACE ITSELF STILL HAS TO BEHAVE. This one is not discriminating on its own -- see
-    // above -- but it is the positive control for the claim the repair makes about concurrency:
-    // every refusal must name a target that REALLY exists, so no caller is told AlreadyExists about
-    // a target nobody published, and no staging file may survive the run.
     #[test]
     fn concurrent_same_target_creates_produce_one_winner_and_no_residue() {
         let dir = std::env::temp_dir().join(format!("gunbc-race-{}", std::process::id()));
@@ -22862,9 +20067,6 @@ mod write_file_create_new_tests {
         for r in results.iter().filter(|r| r.is_err()) {
             let e = r.as_ref().unwrap_err();
             assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
-            // Every loser reaches the `error_kind` channel as the occupied arm, which is what lets
-            // a put-if-absent consumer (std.materialization_object store_commit_settle) read back
-            // and converge instead of refusing.
             assert_eq!(super::io_error_kind_name(e), "already_exists");
         }
         assert!(path.exists(), "the winner's target must be published");
@@ -22895,8 +20097,6 @@ mod write_file_create_new_tests {
             .expect_err("a path that exists must refuse, not be truncated");
         assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
 
-        // THE ASSERTION THAT CARRIES THE FINDING. A refusal that had already truncated would still
-        // return an error; what makes this a fix rather than a report is that the bytes survive.
         let after = std::fs::read(&path).expect("the file is still there");
         assert_eq!(
             after, b"SOMEONE ELSE'S BYTES",
@@ -22905,23 +20105,6 @@ mod write_file_create_new_tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    // THE POST-OPEN FAILURE CONTROL, and it took two attempts to make it real.
-    //
-    // Review on gunbc#10026 found that neither existing cell observes a failure AFTER the target
-    // name would have been claimed -- exactly where the old open-then-write construction left a
-    // created-but-incomplete file while reporting that nothing was created.
-    //
-    // THE FIRST ATTEMPT WAS A DECORATION AND IS RECORDED HERE SO IT IS NOT REBUILT. It put a
-    // DIRECTORY at the target and asserted the target was untouched. Measured against the old
-    // construction, it PASSED: `create_new` fails at the OPEN when the name exists, so nothing was
-    // ever created and the assertion was satisfied by the defect. A check that cannot go red on the
-    // fault it names is worse than absent (gunbc.design_argument::guarantee_ladder) because it gets cited as coverage.
-    //
-    // THIS ONE REACHES THE FAULT. RLIMIT_FSIZE makes `write_all` fail with EFBIG on a path that is
-    // ABSENT, so the create genuinely succeeds and the write genuinely fails -- the one ordering
-    // that distinguishes the two constructions. It runs in a forked child because the limit and the
-    // SIGXFSZ disposition are process-wide and this binary runs tests concurrently; the parent only
-    // reads the filesystem afterwards.
     #[test]
     fn a_write_failure_after_creation_leaves_no_target_behind() {
         let dir =
@@ -22930,7 +20113,6 @@ mod write_file_create_new_tests {
         let target = dir.join("repo.json");
         let target_s = target.to_str().unwrap().to_string();
 
-        // 64 bytes allowed, 4 KiB written: the create succeeds, the write cannot.
         let content = vec![b'x'; 4096];
 
         let pid = unsafe { libc::fork() };
@@ -22950,9 +20132,6 @@ mod write_file_create_new_tests {
         let mut status: libc::c_int = 0;
         unsafe { libc::waitpid(pid, &mut status, 0) };
 
-        // THE LOAD-BEARING ASSERTION. Under the old construction the target was created by the open
-        // and survived the failed write as a zero-or-partial file -- a repository nobody wrote.
-        // Publishing only when the content is complete means there is nothing at the target at all.
         assert!(
             !target.exists(),
             "a write that failed after creation must leave NO target behind"
@@ -22969,12 +20148,6 @@ mod write_file_create_new_tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    // MUTATION CONTROL FOR DIRECT FINAL-PATH OPEN-THEN-WRITE. Production uses
-    // stage-then-hard_link. This helper IS the retired construction, kept so the
-    // partial-publication control above has a RED specimen: if production is
-    // reverted to this helper, a_write_failure_after_creation_leaves_no_target_behind
-    // turns red. This test itself must keep finding a leftover target, or the
-    // discriminating input has gone inert.
     fn write_file_create_new_direct_final_path(path: &str, content: &[u8]) -> std::io::Result<()> {
         use std::fs::OpenOptions;
         use std::io::Write;
@@ -23033,16 +20206,6 @@ mod write_file_create_new_tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    // THE DECLARED MODE IS THE PUBLISHED MODE, WHATEVER THE UMASK. A fleet-converge step runs
-    // `umask 077` in its credential prelude and then invokes gunbc in the same shell, so every
-    // create-new it performs used to publish 0600 -- a fabric-store object the other declared
-    // reader could not open. The child sets exactly that umask and publishes with a declared mode
-    // the umask would narrow; the published inode must carry the declared bits. RED against the
-    // umask-only construction: it publishes 0600 here.
-    //
-    // The paired control is the Absent arm under the same umask: a caller that declares no mode
-    // keeps today's behaviour exactly (0666 & !umask), so widening the signature changed nothing
-    // for the callers that did not ask.
     fn create_new_mode_under_umask(label: &str, umask: libc::mode_t, declared: Option<u32>) -> u32 {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!(
@@ -23107,16 +20270,10 @@ struct FileResult {
     byte_count: i64,
     path: String,
     error: String,
-    // The host error's kind, projected onto extdeps.filesystem.filesystem_io FilesystemFailureKind's
-    // closed names ("" on success). Carried so a consumer can separate NotFound from
-    // PermissionDenied / AlreadyExists without reading `error`'s text.
     error_kind: String,
     content: String,
 }
 
-/// The one projection from a host `std::io::Error` onto the `error_kind` channel's closed roster
-/// (extdeps.filesystem.filesystem_io admit_filesystem_failure_kind). Every kind outside the three
-/// named ones is "other" -- the host still distinguished it, but no consumer has asked for it yet.
 fn io_error_kind_name(e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::NotFound => "not_found",
@@ -23129,11 +20286,6 @@ fn io_error_kind_name(e: &std::io::Error) -> String {
     .to_string()
 }
 
-/// THE ONE RESOLUTION OF A FILE OPERATION'S PATH: the transport's own `path` property, evaluated and
-/// template-substituted over the operation's inputs. The wet dispatch and the modeled realization both
-/// read it here, so a modeled answer is recorded against exactly the path the real transport would
-/// touch -- including an operation whose path is a literal in its transport and not an input
-/// (linux.Procfs ReadUptime). A missing or empty path refuses.
 fn file_transport_path(
     transport: &Rc<Node>,
     param_env: &Rc<Env>,
@@ -23172,10 +20324,6 @@ fn dispatch_file(
 
     let path = file_transport_path(transport, param_env, ctx)?;
 
-    // Optional explicit verb on the transport row (`transport file { path: ..., verb: "delete" }`).
-    // Delete/List are structurally indistinguishable from Read (path-only inputs), so the
-    // transport declares its own action; absent verb keeps the content-param convention
-    // (write iff a `content` param exists, else read).
     let verb = find_property(transport.properties.clone(), "verb".to_string(), si.clone())
         .map(|verb_node| eval_expr(&verb_node, param_env, ctx).map(|v| format!("{}", v)))
         .transpose()?;
@@ -23346,10 +20494,6 @@ fn dispatch_file(
                         shell_obs_emoji(),
                     ),
                 );
-                // One link(2) through the same realization the emitted program calls
-                // (extdeps.filesystem.rust_realization gunbc_file_link_create_new): an existing
-                // target answers already_exists and a source on another filesystem answers
-                // cross_device, both by the host's io::ErrorKind; nothing falls back to a copy.
                 return match link_file_create_new(&source, &path) {
                     Ok(()) => Ok(FileResult {
                         success: true,
@@ -23400,10 +20544,6 @@ fn dispatch_file(
                         error_kind: String::new(),
                         content: String::new(),
                     }),
-                    // The refusal carries the host's message verbatim in `error` and the host
-                    // error's KIND in `error_kind`, so "already existed" is classified by the host's
-                    // own io::ErrorKind -- never by matching the error TEXT, which would be a
-                    // heuristic standing in for an observation.
                     Err(e) => Ok(FileResult {
                         success: false,
                         byte_count: 0,
@@ -23414,11 +20554,6 @@ fn dispatch_file(
                     }),
                 };
             }
-            // THE DECLARED-MODE ARM. Same canonical realization as write_create_new; the only
-            // difference is that the staged inode is given the caller's declared permission bits
-            // before publication, so the published mode is the model's and not the process umask's.
-            // `mode` is the permission-bit VALUE (extdeps.access.posix file_mode_bits), refused
-            // rather than truncated when it is not a mode.
             "write_create_new_with_mode" => {
                 let content = match param_env.lookup(ctx.sym("content")) {
                     Some(v) => format!("{}", v),
@@ -23602,9 +20737,6 @@ fn map_file_outputs(
     })
 }
 
-/// Standard base64 (RFC 4648 §4, with `=` padding) — the fixed alphabet an HTTP Basic
-/// credential requires (RFC 7617). Hand-rolled to keep the shrinking bootstrap seed free of a
-/// direct base64 dependency; deterministic and total over any byte slice.
 fn base64_encode_std(input: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
@@ -23629,9 +20761,6 @@ fn base64_encode_std(input: &[u8]) -> String {
     out
 }
 
-/// The `Authorization: Basic …` header value for RFC 7617 credentials — the single-authority
-/// derivation dispatch_rest uses for a transport `auth_basic` property. Pure so it is
-/// execution-witnessable without a live server.
 fn rest_basic_auth_header_value(username: &str, password: &str) -> String {
     format!(
         "Basic {}",
@@ -23639,11 +20768,6 @@ fn rest_basic_auth_header_value(username: &str, password: &str) -> String {
     )
 }
 
-/// The interpreter's disposition for a rest transport `tls:` posture (extdeps.transports.rest
-/// TlsPosture). `VerifyPeer` proceeds on the stock verifier; `InsecureAcceptAnyCert` is
-/// emit-only (operator decision 2026-07-16), so the interpreter refuses it rather than carry
-/// a cert-verification bypass into the retiring seed; an unrecognized posture also refuses.
-/// Pure so each arm is execution-witnessable.
 fn rest_tls_posture_interp_disposition(posture: &str) -> Result<(), String> {
     match posture {
         "VerifyPeer" => Ok(()),
@@ -23660,40 +20784,16 @@ fn rest_tls_posture_interp_disposition(posture: &str) -> Result<(), String> {
     }
 }
 
-/// The single-authority rule (gunbc.design_argument::single_authority): a rest operation must not declare both config-level auth and a
-/// transport `auth_basic` property. Pure so the conflict rule is execution-witnessable.
 fn rest_auth_authority_conflict(config_auth_resolved: bool, has_auth_basic: bool) -> bool {
     config_auth_resolved && has_auth_basic
 }
 
-/// Whether a caller's named argument `name` matches a declared parameter `p`, following the
-/// fn-call path's convention: accept `x` against a declared `x`, `_x`, or `_`. Single authority
-/// for the rule — one site, shared by the fn-call path and the service-rest binding path
-/// (gunbc.design_argument::single_authority nicknaming: a second copy of one rule at a second call site drifts).
 fn param_name_matches_declared(name: &str, declared: &[String]) -> bool {
     declared.iter().any(|p| {
         p == name || p == "_" || p.strip_prefix('_').is_some_and(|stripped| stripped == name)
     })
 }
 
-/// HAND-RUST GATE explicit deferral (review 46616), covering the REST result/replay bridge
-/// below through `dispatch_rest`: bounded growth in the seed interpreter, not a new Rust
-/// authority nor a second transport convention. Every DECISION is modeled — result states
-/// `extdeps.transports.rest` `RestResult` / `RestRefusal`, observation states
-/// `RestExchangeObservation`, replay identity and 0/1/many lookup `rest_bound_invocation_eq` /
-/// `rest_exchange_fixture_lookup`, resolution selected by calling `rest_exchange_resolution`
-/// back into `.dag`. Seed-side is only the projection onto the operation's declared output
-/// record, which needs the interpreter's `Value`/`Node` representation.
-///
-/// Lane: ROADMAP `v1-interpreter-quarantine` → `v1-interpreter-delete`, counted against
-/// `v1-honest-frontier`.
-///
-/// The shell opt-in seam declared by `extdeps.transports.shell` `ShellOutcome`.
-///
-/// A shell operation asks for transport observations by declaring an output field of type
-/// ShellOutcome; one without it keeps raise-on-failure. Inspect the field's TYPE, not its
-/// spelling. REST no longer has this seam: every REST operation yields `RestResult` over its
-/// declared output, so there is no field to detect and no raise to fall back to.
 fn transport_outcome_output_field(
     op_node: &Rc<Node>,
     ctx: &InterpContext,
@@ -23727,8 +20827,6 @@ fn rest_refusal_variant(
     }
 }
 
-/// `extdeps.transports.rest` `RestResult`: the one value a REST operation yields. The body's
-/// fields exist only inside `RestAnswered`, so no output field is ever produced without a value.
 fn rest_answered_value(ctx: &InterpContext, answer: Value) -> Value {
     Value::Variant {
         type_name: ctx.sym("RestResult"),
@@ -23745,8 +20843,6 @@ fn rest_refused_value(ctx: &InterpContext, refusal: Value) -> Value {
     }
 }
 
-/// `extdeps.transports.shell` `ShellOutcome`, projected the way `rest_refusal_variant` projects
-/// `RestRefusal`.
 fn shell_outcome_variant(
     ctx: &InterpContext,
     variant: &str,
@@ -23840,18 +20936,6 @@ fn rest_auth_identity_value(
     match secret_identity {
         None => rest_variant(ctx, "RestAuthSensitiveIdentity", "RestUnauthenticated"),
         Some((scheme, secret)) => {
-            // Only the hash crosses into the authored fixture carrier. The secret is
-            // never persisted in, or made displayable through, a replay identity.
-            //
-            // The digest is minted through `v1_rt::atom_identity_hash` — the SAME fnv1a64
-            // primitive realizing `std.content_hash.content_hash_atom` — because (1) the model
-            // types `RestAuthenticated.digest` as `Fnv1a64Structural`, and a `DefaultHasher`
-            // (SipHash) hex would be a value outside that family wearing its carrier (the
-            // labeling the constructor-wall note forbids); (2) an authored fixture can
-            // reproduce it via `content_hash_atom(value: "<scheme>\0<secret>")`, so
-            // authenticated replay identities are expressible in .dag without opaque literals.
-            // Pinned by `rest_authenticated_identity_matches_dag_constructed_value` in
-            // src/v1/tests/src/cross_representation_equality_test.rs.
             let digest = v1_rt::atom_identity_hash(format!("{}\0{}", scheme, secret));
             Value::Variant {
                 type_name: ctx.sym("RestAuthSensitiveIdentity"),
@@ -23865,11 +20949,6 @@ fn rest_auth_identity_value(
     }
 }
 
-/// The runtime `Value` shape of `std.content_hash.Fnv1a64Structural` — the single mint for
-/// every seed-side crossing into a `Fnv1a64Structural`-typed carrier of the REST replay model
-/// (`RestBoundOperationInvocation.input_digest`, `RestAuthenticated.digest`). A bare
-/// `Value::Str` at either position is the model↔realization fork: fixture matching compares
-/// a record against a string and silently never matches (gunbc.design_argument::fail_closed).
 fn fnv1a64_structural_value(digest: String, ctx: &InterpContext) -> Value {
     Value::Record {
         type_name: ctx.sym("Fnv1a64Structural"),
@@ -23877,10 +20956,6 @@ fn fnv1a64_structural_value(digest: String, ctx: &InterpContext) -> Value {
     }
 }
 
-/// Witness export: lets the tests crate pin `rest_auth_identity_value`'s authenticated arm
-/// `==`-equal to a dag-authored `RestAuthenticated { scheme, digest: content_hash_atom(…) }`,
-/// so drift on either side (mint shape, hash family, preimage layout) goes red instead of
-/// silently failing every authenticated fixture match.
 #[cfg(any(test, feature = "interp_test_witness"))]
 pub fn rest_authenticated_identity_for_witness(token: &str, ctx: &InterpContext) -> Value {
     rest_auth_identity_value(
@@ -23935,11 +21010,6 @@ fn rest_bound_invocation_value(
             (ctx.sym("target"), rest_uri_value(url, ctx)?),
             (
                 ctx.sym("input_digest"),
-                // Grounding, gunbc#7480 Phase A: RestBoundOperationInvocation.input_digest is
-                // modelled as std.content_hash Fnv1a64Structural (the member
-                // content_hash_service_inputs produces), not bare text. The realization must
-                // construct the SAME shape, or fixture matching compares a record against a
-                // string and silently never matches -- the model/realization fork.
                 fnv1a64_structural_value(input_digest, ctx),
             ),
             (
@@ -24008,11 +21078,6 @@ fn rest_observation_from_value(
     }
 }
 
-/// Renders a `Uri` record back to its canonical `scheme://locator` string, for a refusal
-/// message that must name the bound target. `rest_uri_value` split the scheme into the
-/// `UriScheme` variant and stripped it from the locator, so the two halves are recombined here
-/// rather than read off either alone. A `Uri` that is not the expected record falls back to the
-/// ordinary value rendering rather than dropping the evidence entirely.
 fn rest_uri_render(ctx: &InterpContext, uri: &Value) -> String {
     let scheme = match record_field(ctx, uri, "scheme") {
         Some(Value::Variant { variant_name, .. }) => ctx.resolve(variant_name).to_lowercase(),
@@ -24081,13 +21146,6 @@ fn rest_exchange_selection(
             ))
         }
         "RestReplayExchangeAbsent" => {
-            // This variant carries the host-computed bound invocation. A bare TypeError that
-            // dropped it left the zero-fixture op-route probe refusing with no evidence of
-            // WHICH invocation went unbound — the second field-default-scope blind spot after
-            // #16196 read a declaring-site default in its own module's scope: the value the
-            // route bound was unobservable at the refusal. Surface its `target` so a refusal
-            // witness can read the bound value (the second PR removes #16185's explicit Jwt
-            // fields once this executed reading shows the default binds).
             let bound_target = ctx
                 .field(&fields, "invocation")
                 .and_then(|invocation| record_field(ctx, invocation, "target"))
@@ -24219,10 +21277,6 @@ fn decide_rest_exchange(
     rest_answered_value(ctx, mapped)
 }
 
-/// Project a shell observation into the operation's declared output record. On a non-success
-/// ShellOutcome the transport-derived fields are Null: the outcome is the only inhabited branch
-/// and so the only consumable fact. On ShellExited keep the mapped fields and replace just the
-/// outcome field. REST does not come through here: its result is the `RestResult` coproduct.
 fn attach_transport_outcome(
     mapped: Option<Value>,
     op_node: &Rc<Node>,
@@ -24274,10 +21328,6 @@ fn dispatch_rest(
 ) -> InterpResult<Value> {
     let si = ctx.si();
 
-    // An unresolvable endpoint REFUSES rather than defaulting to "": an empty base fails with
-    // the same `RelativeUrlWithoutBase` as a garbage one, so `unwrap_or_default()` was a
-    // second unlocated route for one defect. An ABSENT key is its own refusal: "declared
-    // nothing" and "declared something unreadable" are different mistakes with different fixes.
     let base_url =
         match find_service_config_string(service_node, "svc_endpoint", &si, param_env, ctx) {
             Some(Ok(url)) => url,
@@ -24397,15 +21447,6 @@ fn dispatch_rest(
             None => None,
         };
 
-    // THE RESPONSE FORMAT IS THE AUTHORED std.serialization WireFormat VARIANT, READ THE WAY THE
-    // EMITTER READS IT (v1.compiler.emit_rust emit_plain_response_body: transport_response_format,
-    // then authored_name_at), so the interpreter and emitted code cannot disagree on one
-    // declaration. This site used to read only a string literal and default every other spelling
-    // to Json, so `response_format: Text` -- the typed spelling github.Pulls.Diff writes -- was
-    // silently JSON-decoded here while emitted code read it as text
-    // (gunbc.recurring_failure_mode response_format_variant_silently_read_as_json). Absent is
-    // Json, as before; a present value that is not a WireFormat variant refuses rather than
-    // defaulting.
     let response_format = match crate::v1_std_core::transport_response_format(
         transport.clone(),
         si.clone(),
@@ -24427,14 +21468,6 @@ fn dispatch_rest(
         }
     };
 
-    // TLS posture (extdeps.transports.rest TlsPosture). Absent = VerifyPeer, the fail-closed
-    // default (ureq's stock rustls verifier). InsecureAcceptAnyCert is the modeled dissolution
-    // of curl's `-k` for self-signed BMC endpoints, realized EMIT-ONLY (operator, 2026-07-16):
-    // emitted reqwest code uses `.danger_accept_invalid_certs(true)`; the interpreter refuses
-    // it rather than carry an accept-any rustls verifier into the retiring seed. So a present
-    // InsecureAcceptAnyCert is a typed refusal here (redfish etc. run through emitted code) —
-    // never a silent no-op sending under VerifyPeer while the row asked for insecure. An
-    // unrecognized posture also refuses.
     if let Some(tls_node) =
         find_property(transport.properties.clone(), "tls".to_string(), si.clone())
     {
@@ -24492,12 +21525,6 @@ fn dispatch_rest(
         }
     }
 
-    // Basic auth (RFC 7617), from a `auth_basic: { username: <input>, password: <input> }`
-    // transport-block property — the modeled dissolution of curl's `-u user:pass` / netrc: the
-    // credential never touches argv or a temp file, and the header value is derived in one
-    // place (gunbc.design_argument::single_authority the rest_auth_value_single_authority_note annotation). Fail-closed: a non-record `auth_basic`,
-    // a missing username/password field, or a non-Str credential is a typed refusal, never an
-    // unauthenticated send or a stringified-debug header.
     let mut basic_auth_header: Option<String> = None;
     if let Some(basic_node) = find_property(
         transport.properties.clone(),
@@ -24552,8 +21579,6 @@ fn dispatch_rest(
         request = request.query(name, val);
     }
 
-    // Bind replay identity to the HTTP client's fully realized target, including
-    // its encoded query string, rather than the pre-query service/path join.
     let realized_target = request.url().to_string();
     let invocation = rest_bound_invocation_value(
         service_node,
@@ -24575,9 +21600,6 @@ fn dispatch_rest(
     ))
 }
 
-/// THE CREDENTIAL-BEARING TEST, read off the declaration: the service declares auth (the same three
-/// properties `resolve_auth` reads), or an operation input is declared `Secret`. Both facts are the
-/// model's own, so the record refusal needs no list of operation names beside it.
 fn service_op_is_credential_bearing(
     service_node: &Rc<Node>,
     op_node: &Rc<Node>,
@@ -24603,15 +21625,6 @@ fn service_op_is_credential_bearing(
         .any(|o| crate::v1_compiler_infer::resolved_type_name(o.clone(), si.clone()) == "Secret")
 }
 
-/// THE URL-POSITION CREDENTIAL TEST for one REST exchange, run after the URL and query are
-/// computed and before the `[rest]` trace line or any request. Returns the offending URL part,
-/// never its value. Two readings, each refusing:
-/// - realized: the base-plus-path URL or a query value contains the resolved auth token or the
-///   value of a `Secret` input or the `auth_input` field. It reads the REALIZED text because a
-///   path literal's `{name}` is interpolated when the literal evaluates, so no template survives
-///   to be read statically. Containment catches a concatenation; an ENCODED secret is not caught,
-///   and that residue is the declaration's: a credential is declared `Secret`, never laundered;
-/// - the endpoint's authority carries userinfo (`user:pass@host`).
 fn rest_url_credential_position(
     op_node: &Rc<Node>,
     service_node: &Rc<Node>,
@@ -24680,9 +21693,6 @@ pub fn resolve_auth(
 ) -> AuthResolution {
     let mut header_name = "Authorization".to_string();
     let mut env_var_name: Option<String> = None;
-    // `auth_input: <field>` (gunbc.design_argument::single_authority): the token is an operation INPUT the caller supplies,
-    // not ambient env. Resolve it from the per-call param env. A config never declares it beside
-    // `auth_source`: the parse refuses the pair.
     let mut input_field_name: Option<String> = None;
     let mut auth_declared = false;
 
@@ -24712,7 +21722,6 @@ pub fn resolve_auth(
             }
             "svc_auth_input" => {
                 auth_declared = true;
-                // `auth_input: access_token` — the value node is the input field name (an identifier).
                 let field = authored_name_at(si.clone(), val_node.clone());
                 if !field.is_empty() {
                     input_field_name = Some(field);
@@ -24741,14 +21750,6 @@ pub fn resolve_auth(
         return AuthResolution::NoAuthDeclared;
     }
 
-    // ONE AUTH AUTHORITY. A declared `auth_input` is the ONLY source of the token: the parse refuses a
-    // config that also declares `auth_source` (v1.compiler.parse parse_config_fields), and an input
-    // that is unresolved, empty or not a String refuses here before any request is built. This site
-    // used to fall through to the `auth_source` environment variable whenever the input was empty, so
-    // `auth_token: ""` silently borrowed the process's ambient GITHUB_TOKEN -- and the emitter, reading
-    // the same declaration, ignored the input altogether. A caller that means the ambient credential now
-    // reads it explicitly (extdeps.github.auth github_token). The String payload is extracted
-    // explicitly: a non-Str Value must NOT produce a stringified-debug Bearer header.
     if let Some(ref field) = input_field_name {
         if let Some(Value::Str(tok)) = param_env.lookup(ctx.sym(field)) {
             if !tok.is_empty() {
@@ -24786,17 +21787,6 @@ fn extract_string_value(node: &Rc<Node>) -> Option<String> {
     None
 }
 
-// A service-config value is EVALUATED, like the `path` template two lines below its only
-// caller — one authority for "what does this config entry say". The previous reading had a
-// literal fast-path plus a fallback returning `authored_name_at`, the SOURCE TEXT of the
-// identifier: `endpoint: default_api_base` became the string "default_api_base", a plausible
-// non-empty value and a nonsense base URL. Every `github.Pulls` caller in the corpus failed
-// on it with `RelativeUrlWithoutBase` — modeled, cited, mock-covered, with production
-// callers, and its live path had never once succeeded.
-//
-// The fallback is deleted, not repaired, because it hid the defect: "the configured literal"
-// and "the name of something unresolvable" were both `Some(String)`, so the failure surfaced
-// only downstream as a malformed URL instead of a located refusal at the config read.
 fn find_service_config_string(
     service_node: &Rc<Node>,
     key: &str,
@@ -24809,9 +21799,6 @@ fn find_service_config_string(
         if name == key {
             let val_node = field_init_node_value(prop.clone());
             let spelled = authored_name_at(si.clone(), val_node.clone());
-            // Narrowed to Str as the deleted branch narrowed to LitStr: Display renders every
-            // Value, so `format!` would turn Null into "null" and Int into digits, and the
-            // non-empty check would pass both as a base URL — the original defect one layer down.
             return Some(match eval_expr(&val_node, param_env, ctx) {
                 Ok(Value::Str(ref s)) if !s.is_empty() => Ok(s.to_string()),
                 Ok(_) => Err(spelled),
@@ -24899,27 +21886,11 @@ fn rest_optional_output_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
         .unwrap_or_default()
 }
 
-/// WHICH NAMES THESE ARE: the members of a response that were left uninhabited, and whether every one
-/// of them is a field the operation's declared output actually names. The distinction decides what the
-/// refusal may say, so it is carried with the names rather than re-derived at the renderer.
-///
-/// Names out of the declaration tree may be published on a credential path -- they are facts about this
-/// repository, the same class of fact `rest_response_declared_cause` already publishes as its located
-/// field. Names the RESPONSE presented may not, and `map_response_to_value_json` / `map_response_to_value`
-/// fall through to `json_to_value` when the output type resolves to no children at all, which puts the
-/// body's own keys into the record. Hence `declared`, computed once from the declaration here.
 pub struct RestNullMembers {
     pub paths: Vec<String>,
     pub declared: bool,
 }
 
-/// WHO VOUCHEs FOR A PATH: whether a member path named on a REST decode refusal is a name the
-/// operation's own output declaration uses, or a key the RESPONSE body spelled. The arm is decided
-/// where the path is BUILT and never from how the name reads -- `Declared` paths are assembled from
-/// member names read off the resolved declaration plus indices this interpreter computed itself, and
-/// `Presented` paths came out of the body. That is what `RestNullMembers::declared` reports, and why a
-/// spelling is not evidence: `"a.b"` or `"weird[0]"` arriving as a JSON key is a key the response chose,
-/// exactly like `"message"`, and publishing it on a credential path is what this type exists to prevent.
 enum RestMemberPath {
     Declared(String),
     Presented(String),
@@ -24951,26 +21922,22 @@ fn rest_output_declared_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
         .unwrap_or_default()
 }
 
-/// THE MEMBER LOOKUP BOTH DEPTHS USE. `map_response_to_value_json` stores a declared field under its
-/// AUTHORED name at the root and `decode_json_by_declared_type` does the same for a nested record it
-/// built, so the authored name the declaration carries is what finds the presented value at either
-/// depth.
-fn mapped_member<'a>(mapped: &'a Value, authored: &str, ctx: &InterpContext) -> Option<&'a Value> {
+fn mapped_member(
+    mapped: &Value,
+    authored: &str,
+    ctx: &InterpContext,
+    env: Option<&Rc<Env>>,
+) -> InterpResult<Option<Value>> {
     match mapped {
-        Value::Record { fields, .. } => fields
+        Value::Record { fields, .. } => Ok(fields
             .iter()
             .find(|(name, _)| ctx.resolve(*name) == authored)
-            .map(|(_, value)| value),
-        Value::Map(entries) => {
-            let key = CanonKey::new(str_value(authored))?;
-            entries.get(&key)
-        }
-        _ => None,
+            .map(|(_, value)| value.clone())),
+        Value::Map(entries) => entries.op_lookup_value(ctx, env, &str_value(authored)),
+        _ => Ok(None),
     }
 }
 
-/// Whether the declaration lets this member be absent or null: by cardinality (`field?`) or by the
-/// `Optional` spelling the decoder itself dispatches on.
 fn rest_declared_member_is_nullable(field: &Rc<Node>, ctx: &InterpContext) -> bool {
     rest_output_child_is_optional(field)
         || matches!(
@@ -24980,8 +21947,6 @@ fn rest_declared_member_is_nullable(field: &Rc<Node>, ctx: &InterpContext) -> bo
         )
 }
 
-/// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES, for one presented value of one declared
-/// field. The authority and its bounds are documented on `rest_declared_uninhabited_member_paths`.
 fn rest_declared_field_uninhabited_members(
     field: &Rc<Node>,
     value: &Value,
@@ -24993,8 +21958,6 @@ fn rest_declared_field_uninhabited_members(
         Some(InferredNode::Resolved { node }) => {
             rest_declared_type_uninhabited_members(node, value, path, ctx, out)
         }
-        // Unresolved: the decoder itself decodes it body-shaped, so nothing is declared about its
-        // members and this authority has nothing to hold the body to.
         _ => {}
     }
 }
@@ -25006,18 +21969,12 @@ fn rest_declared_type_uninhabited_members(
     ctx: &InterpContext,
     out: &mut Vec<RestMemberPath>,
 ) {
-    // Dispatch in the order `decode_json_by_declared_type` dispatches, so this walk can only judge a
-    // shape that decoder actually read.
     let name = authored_name_at(ctx.si(), ty.clone());
     let last = name.rsplit('.').next().unwrap_or(name.as_str());
     if last == "ExactDecimal" || ty.connective == Connective::Disj {
-        // a number carried on the wire, or a spelling: neither is a member shape this authority reads
-        // (the coproduct leg is the wire contract's own authority, settled separately).
         return;
     }
     if last == "Optional" {
-        // `T?` declares null and absence as its OWN inhabitants; a value that is presented still has
-        // to inhabit the T declared under the optional layer.
         let presented = match value {
             Value::Null => None,
             Value::Variant {
@@ -25060,16 +22017,9 @@ fn rest_declared_type_uninhabited_members(
         return;
     }
     if ty.connective != Connective::Conj || ty.children.is_empty() {
-        // Map, Set, scalar, opaque type: no members are declared, so none can be missing.
         return;
     }
     if !(matches!(value, Value::Map(_) | Value::Record { .. })) {
-        // The body presented something that is not a record where one is declared. That is the wrong
-        // SHAPE rather than an uninhabited MEMBER, and it is the population the row keeps outside this
-        // wall ("a 200 whose JSON is the wrong shape but not Null at those fields"); a constrained
-        // alias over a string reaches here too, its declaration carrying children the wire never
-        // presents as members. Guessing a member out of a string would refuse a shape the walk was
-        // not given, so the walk stops at the shape it can actually read.
         return;
     }
     for member in ty.children.iter() {
@@ -25080,37 +22030,22 @@ fn rest_declared_type_uninhabited_members(
             format!("{path}.{member_name}")
         };
         let nullable = rest_declared_member_is_nullable(member, ctx);
-        match mapped_member(value, &member_name, ctx) {
+        let found_member = match mapped_member(value, &member_name, ctx, None) {
+            Ok(found) => found,
+            Err(_) => return,
+        };
+        match found_member {
             None if nullable => {}
             None => out.push(RestMemberPath::Declared(member_path)),
             Some(Value::Null) if nullable => {}
             Some(Value::Null) => out.push(RestMemberPath::Declared(member_path)),
             Some(presented) => {
-                rest_declared_field_uninhabited_members(member, presented, &member_path, ctx, out)
+                rest_declared_field_uninhabited_members(member, &presented, &member_path, ctx, out)
             }
         }
     }
 }
 
-/// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES.
-///
-/// `rest_payload_null_fields` below is the ONE authority for which declared members a response left
-/// uninhabited, and `decide_rest_exchange` consults it for every observed body: the wet transport's
-/// real response and a witness frame's `RestReplayExchangeFound` observation are decided by the same
-/// call, so what is admitted here is admitted on both routes and nothing can be looser on replay
-/// than it is in production. It used to stop at the mapped ROOT, and the root was not the whole
-/// contract. The type-directed decode builds a nested record out of the members the BODY presented,
-/// so a required member of a nested declaration could be answered by OMITTING it; and it answers a
-/// JSON null with `Value::Null` before asking what the declared type was, so null could inhabit a
-/// member the declaration does not make optional. Both shapes were refused at the root and admitted
-/// one level down -- the failure `gunbc.recurring_failure_mode.rest_response_coproduct_decoded_type_blind`
-/// records ("a null admitted at a non-optional declared field"), at the depth its repair did not reach.
-///
-/// The walk reads the DECLARATION and never the body, so every name it emits is a declared member's
-/// authored name -- which is what lets the refusal publish it on a credential path. Where the
-/// declaration stops being a shape this authority can read -- an unresolved type, a coproduct, a
-/// `Map`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
-/// refuse a shape it has not been told about.
 fn rest_declared_uninhabited_member_paths(
     mapped: &Value,
     op_node: &Rc<Node>,
@@ -25129,15 +22064,16 @@ fn rest_declared_uninhabited_member_paths(
     let mut out = Vec::new();
     for child in return_type.children.iter() {
         let member_name = authored_name_at(ctx.si(), child.clone());
-        // The root itself stays `rest_payload_null_fields`' decision, in its own un-dotted wording;
-        // this walk starts BELOW it, and a member it is already going to refuse adds nothing here.
-        let Some(presented) = mapped_member(mapped, &member_name, ctx) else {
+        let Some(presented) = mapped_member(mapped, &member_name, ctx, None)
+            .ok()
+            .flatten()
+        else {
             continue;
         };
         if matches!(presented, Value::Null) {
             continue;
         }
-        rest_declared_field_uninhabited_members(child, presented, &member_name, ctx, &mut out);
+        rest_declared_field_uninhabited_members(child, &presented, &member_name, ctx, &mut out);
     }
     out
 }
@@ -25151,13 +22087,6 @@ fn rest_payload_null_fields(
     let declared = rest_output_declared_field_names(op_node, ctx);
     match mapped {
         Value::Record { fields, .. } => {
-            // Each root name carries WHO VOUCHEs FOR IT, decided where the name is built and never from
-            // how it reads. Today every name here is one `map_response_to_value_json` assembled from a
-            // declared child -- a body-shaped mapping arrives as `Value::Map`, which has no names to
-            // name -- but this is the one place a name could arrive from the body, so it is vouched for
-            // only by a lookup against the declared output field names. A key like `"a.b"` or
-            // `"weird[0]"` would be a key the response chose: punctuation is not a receipt, and it stays
-            // unpublished exactly as `"message"` does.
             let mut paths: Vec<RestMemberPath> = fields
                 .iter()
                 .filter(|(name, value)| {
@@ -25173,13 +22102,6 @@ fn rest_payload_null_fields(
                     }
                 })
                 .collect();
-            // THE SAME TEST BELOW THE ROOT. The filter above names the declared members the mapped
-            // root left uninhabited; the walk below names the ones a NESTED declaration left
-            // uninhabited, by dotted path. One authority decides both, and `decide_rest_exchange`
-            // consults it for the real transport's body and for a witness frame's replayed body
-            // alike, so neither route can admit a shape the other refuses. The walk reads every name
-            // off the resolved declaration and computes its own indices, so what it returns is
-            // `Declared` by construction -- it is never re-checked against a spelling.
             for nested in rest_declared_uninhabited_member_paths(mapped, op_node, ctx) {
                 if !paths.iter().any(|path| path.name() == nested.name()) {
                     paths.push(nested);
@@ -25188,9 +22110,6 @@ fn rest_payload_null_fields(
             if paths.is_empty() {
                 None
             } else {
-                // Every name must be vouched for, not just most of them: one body-shaped record in a
-                // mixed set would put a presented key on the credential path beside the declared names,
-                // so a single `Presented` arm withholds the whole set.
                 Some(RestNullMembers {
                     declared: paths
                         .iter()
@@ -25199,7 +22118,6 @@ fn rest_payload_null_fields(
                 })
             }
         }
-        // No record at all: there is no name to vouch for, only the fact that one was expected.
         Value::Null => Some(RestNullMembers {
             paths: vec!["<mapped-null>".to_string()],
             declared: false,
@@ -25274,25 +22192,7 @@ fn map_response_to_value_json(
     })
 }
 
-// TYPE-DIRECTED REST RESPONSE DECODE.
-//
-// `json_to_value` alone is type-blind: a JSON string lands as `Value::Str` whatever the declared
-// output field says, so a field declared as a nullary coproduct (`status: WorkflowRunStatus`)
-// carried the wire spelling "completed" into a program that matches on `Completed`. Every such
-// match took its wildcard arm or refused non-exhaustively -- silent wrongness at the language
-// layer, measured live on gunbc.fleet.fleet_desired_admission's merge-queue route, which refused every
-// real landing as RequiredCiMergeGroupRunUnconcluded while its fold witness, fed constructed
-// records, stayed green (gunbc.recurring_failure_mode
-// rest_response_coproduct_decoded_type_blind).
-//
-// The walk follows the declared output type the compiler already resolved onto the operation
-// node. A nullary coproduct is decoded through the ONE authority for its wire spelling: the
-// `std.serialization` `CoproductWireContract` row naming its declaration, read with the same
-// readers the Rust emitter uses (`coproduct_wire_contract_encoding`, `naming_policy_node`).
-// Every failure arm refuses; none widens back to the raw string.
 
-/// Why a REST response value could not inhabit its declared coproduct. Located by `field_path`
-/// (the dotted/indexed path from the operation output) and by the coproduct's declaration.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RestResponseDecodeRefusal {
     pub field_path: String,
@@ -25302,85 +22202,26 @@ pub struct RestResponseDecodeRefusal {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum RestResponseDecodeCause {
-    /// The coproduct's declaration identity (module path) could not be established, so no
-    /// contract can be selected for it.
     DeclarationUnresolved,
-    /// No `CoproductWireContract` row names this coproduct and its declaring module has no
-    /// `wire_contract` encoding: its wire spelling is undeclared.
     NoWireContract,
-    /// The declaring module's `wire_contract` does not resolve to an encoding.
     ModuleWireContractUnresolved { cause: String },
-    /// More than one contract row names this coproduct.
     AmbiguousWireContract { count: usize },
-    /// The contract's encoding is not `StringVariant`, the only encoding a nullary JSON string
-    /// can inhabit.
     UnsupportedEncoding { encoding: String },
-    /// The contract's naming policy has no realization here.
     UnsupportedNaming { naming: String },
-    /// The JSON value is not a string.
     NotAString { json_kind: &'static str },
-    /// The string names no arm under the contract's naming policy.
     UnknownSpelling { spelling: String },
-    /// A record member is spelled as a renamed field's AUTHORED name rather than its declared
-    /// wire key (`from`). The authored name is reserved: it is not a wire spelling of that field.
     AuthoredNameIsNotTheWireKey { authored: String, wire: String },
-    /// Both the wire key and the authored name of one renamed field are present; which one
-    /// populates the field would be decided by iteration order.
     AmbiguousWireSpelling { authored: String, wire: String },
-    /// A field declared `std.decimal` `ExactDecimal` was answered by a JSON value that is not a
-    /// finite decimal number whose digits fit the record's Int units.
     NotAnExactDecimal { json_text: String },
 }
 
-/// THE DECLARED-SIDE CAUSE TEXT, safe to publish on a credential path. The `Display` below can carry a
-/// value the RESPONSE put there — `spelling`, `json_text`, the wire spelling of an ambiguous arm — and this
-/// string leaves the interpreter inside refusal text that the publish path may echo, which is why
-/// `rest_refusal_text` published only 'status 200 undecodable' and the 2026-11-10 heal-publish outage
-/// (every `github.Pulls.Get` refused at `NoWireContract`) was undiagnosable from CI. This rendering keeps
-/// what is DECLARED — the cause kind, the coproduct's name, the encoding and naming policy, the row count
-/// — and drops what the body supplied. The overall shape, `... at <located field> (<coproduct>)`, is
-/// pinned by claims this module does not own (`an_unknown_spelling_refuses_at_the_located_field` and
-/// `a_coproduct_with_no_declared_wire_spelling_refuses_even_an_authored_match` in
-/// `dag/test/claim/rest_exchange_replay.dag`), so it is not free to drift. The located `field_path` is
-/// KEPT, for the mirror-image reason:
-/// every part of it is an authored name out of the DECLARATION, never a key out of the body —
-/// `decode_json_by_declared_field` seeds it from `authored_name_at` of the declared field, a list descent
-/// appends the position, and the coproduct arm appends a DECLARED member's authored name. That is also
-/// what `the_text_true_under_a_declared_bool_refuses_at_decode` in
-/// `dag/test/claim/rest_exchange_replay.dag` pins: the located field has to be readable in the cause.
-/// THE OTHER THREE `RestBodyUndecodable` CAUSES, RENDERED FROM DECLARED FACTS ONLY.
-///
-/// `rest_refusal_text` (gunbc.heal_publication) publishes this cause on a credential path, so the
-/// invariant has to hold for EVERY place that mints the refusal, not only for the type-directed decode:
-/// each renderer below takes the host- or body-derived text it refuses to publish, and the accompanying
-/// test plants a marker in that exact value. Dropping the text costs diagnosis, so the loss is stated
-/// rather than hidden: a body-read failure keeps only the status (the transport's own io text echoed
-/// request material into a token-bearing path), a non-JSON body keeps that it was not JSON plus how many
-/// bytes arrived (a `serde_json` message carries offsets into the body and sometimes the offending token,
-/// while the byte count is a number out of the transport's own buffer), and uninhabited members keep how
-/// many there were plus their names WHEN THOSE NAMES ARE DECLARATIONS. The distinction is carried by
-/// `RestNullMembers`: `rest_payload_null_fields` reports its names out of the mapped record, and that
-/// record is NOT reliably declared-side -- `map_response_to_value_json` falls through to `json_to_value`
-/// when the output type resolves to no children, which puts the keys the body PRESENTED into the record --
-/// so a record whose members are all fields the declared output names publishes them, as every segment of
-/// `field_path` above is an authored name out of the declaration tree, and any other record publishes only
-/// the count.
 fn rest_body_read_refused_cause(io_error: &str) -> String {
-    // The parameter is the text being dropped; it stays visible so the test can plant a marker in the
-    // exact value this renderer refuses to publish.
     let _ = io_error;
     rest_cause_text::rest_body_read_refused_cause_text()
 }
 
 fn rest_body_not_json_cause(parse_error: &str, received_bytes: usize) -> String {
-    // The parse message is still dropped -- a `serde_json` message carries offsets into the body and
-    // sometimes the offending token -- but the SIZE of what arrived is kept, because it is a count out of
-    // the transport's own buffer and not a byte of the body. It is what separates a truncated or partial
-    // 200 (the likeliest transient, and the one a replay of the same bytes cannot reproduce) from a
-    // complete body that simply does not fit the declaration; before it those two printed the same line.
     let _ = parse_error;
-    // The phrase is the single authority's; the byte count is interpreter-only -- a count out of the
-    // transport's own buffer, not a byte of the body -- so it is appended here, not declared.
     format!(
         "{}, after {received_bytes} bytes received",
         rest_cause_text::rest_body_not_json_cause_text()
@@ -25391,30 +22232,15 @@ fn rest_body_null_members_cause(members: &RestNullMembers) -> String {
     let count = members.paths.len();
     let noun = if count == 1 { "member" } else { "members" };
     if members.declared {
-        // The names are the operation's own declared members, so publishing them is the same class of
-        // fact as the located field the decode arm prints. "3 members were left uninhabited" is the
-        // sentence that made the 2026-11-10 outage need a human: it does not say which.
         format!(
             "body did not inhabit the declared output: {count} declared {noun} left uninhabited: {}",
             members.paths.join(", ")
         )
     } else {
-        // The record is body-shaped (its output type resolved to no children, or there was no record at
-        // all), so these names may be keys the response presented and they stay withheld. The sentence is
-        // the single authority's; the caller supplies only the count and the noun's number (both
-        // compiler-known), and the authority states the names are withheld -- it does not call them
-        // "declared", because their provenance is unknown here.
         rest_cause_text::rest_body_null_members_cause_text(count.to_string(), noun.to_string())
     }
 }
 
-/// THE ONE PLACE the two renamed-member sentences are worded, shared by the published declared-side cause
-/// below and by `Display`, so the two renderers of one cause cannot drift apart. Both sentences name
-/// DECLARATIONS, never body material: at the renamed-member loop of `decode_record_by_declared_type` the
-/// `authored` name is `authored_name_at(ctx.si(), f)` and the `wire` key is `extract_from_key(f, ctx)`,
-/// each read off the declared child `f`. The response decides only WHICH of the two causes fires, by which
-/// keys it presents, so it cannot put a string into either name -- which is what licenses publishing them
-/// on a credential path, by the same test `rest_body_null_members_cause` applies to member names.
 fn rest_authored_name_sentence(authored: &str, wire: &str) -> String {
     format!(
         "member `{}` is the authored name of a field whose declared wire key is `{}`",
@@ -25422,8 +22248,6 @@ fn rest_authored_name_sentence(authored: &str, wire: &str) -> String {
     )
 }
 
-/// The ambiguous-spelling companion of [`rest_authored_name_sentence`]: the body presented both spellings
-/// ONE declaration owns. Both names are declared, for the reason given there.
 fn rest_ambiguous_spelling_sentence(authored: &str, wire: &str) -> String {
     format!(
         "both `{}` and its authored name `{}` are present; the field's spelling is ambiguous",
@@ -25431,18 +22255,6 @@ fn rest_ambiguous_spelling_sentence(authored: &str, wire: &str) -> String {
     )
 }
 
-/// THE TYPE-DIRECTED DECODE'S CAUSE, published by `rest_refusal_text` (gunbc.heal_publication) on a
-/// credential path. What is withheld is decided PAYLOAD BY PAYLOAD, not by which renderer a cause reaches:
-/// dropped are `UnknownSpelling`'s `spelling` and `NotAnExactDecimal`'s `json_text`, both copied from the
-/// body's own key and text, and `ModuleWireContractUnresolved`'s `cause`, an upstream message a body can
-/// influence -- `undecodable_cause_is_declared_side_only` plants a sentinel in exactly those payloads.
-/// Published are the coproduct, the located field path (every segment an authored name out of the
-/// declaration tree), the declared members in `rest_body_null_members_cause` when they are declarations,
-/// and the renamed-member pair below, whose two names are read off the declaration. A new arm must be
-/// classified the same way, on the same evidence: where does its payload come from.
-///
-/// `AmbiguousWireContract` counts the rows rather than listing them because a `CoproductWireContract` row
-/// is repository content, not response content, and printing one would report a row an operator can read.
 fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
     let declared = match &refusal.cause {
         RestResponseDecodeCause::DeclarationUnresolved => "the coproduct's declaration identity is unresolved".to_string(),
@@ -25453,11 +22265,6 @@ fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
         RestResponseDecodeCause::UnsupportedNaming { naming } => format!("the contract's naming policy {} has no realization here", naming),
         RestResponseDecodeCause::NotAString { json_kind } => format!("the member is a {} where a string was declared", json_kind),
         RestResponseDecodeCause::UnknownSpelling { .. } => "the presented string names no arm of the declared coproduct".to_string(),
-        // DECLARED, not presented -- so the pair is published, through the one sentence each shares with
-        // `Display`. Withholding it was the defect this closes: the operator of the heal publisher was told
-        // "a renamed member is spelled by its authored name" with no spelling named, which the person who
-        // owns the workload identity pool provider cannot act on. Measured by the claims at
-        // dag/test/claim/dedicated_federation_provision_witness.dag.
         RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => {
             rest_authored_name_sentence(authored, wire)
         }
@@ -25466,9 +22273,6 @@ fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
         }
         RestResponseDecodeCause::NotAnExactDecimal { .. } => "the member is not a finite exact decimal number".to_string(),
     };
-    // The assembly template is the single authority's. The `declared` phrase above is the enum's
-    // SELECTED cause -- that selection is a decision and stays Rust (see the module header) -- and
-    // `field_path`/`coproduct` are compiler-known, never body-presented.
     rest_cause_text::rest_declared_cause_text(
         declared,
         refusal.field_path.clone(),
@@ -25504,10 +22308,6 @@ impl fmt::Display for RestResponseDecodeRefusal {
             RestResponseDecodeCause::NotAString { json_kind } => {
                 write!(f, "expected a JSON string, found {}", json_kind)
             }
-            // Delegates rather than re-wording: one owner per sentence, shared with the published
-            // declared-side cause. Two renderers wording the same cause differently is what let the
-            // published line and the claims in dag/test/claim/dedicated_federation_provision_witness.dag fall out
-            // of step without any model changing.
             RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => {
                 write!(f, "{}", rest_authored_name_sentence(authored, wire))
             }
@@ -25526,10 +22326,6 @@ impl fmt::Display for RestResponseDecodeRefusal {
     }
 }
 
-/// The two declared forms of a coproduct's wire encoding, in the precedence the Rust emitter
-/// applies them: a `CoproductWireContract` row naming the declaration, else the declaring
-/// module's `wire_contract: VariantEncoding` (declared there or imported, alias chains followed).
-/// (declaring module path, coproduct name) -> every contract row's encoding node naming it.
 pub(crate) struct CoproductWireContractIndex {
     pub(crate) encodings: std::collections::HashMap<(String, String), Vec<Rc<Node>>>,
     pub(crate) module_defaults: std::collections::HashMap<String, Result<Rc<Node>, String>>,
@@ -25537,9 +22333,6 @@ pub(crate) struct CoproductWireContractIndex {
 
 const MODULE_WIRE_CONTRACT_NAME: &str = "wire_contract";
 
-/// The `VariantEncoding` node a module's data item `name` denotes: declared in the module, or
-/// imported by name, following `data x: VariantEncoding = other` aliases. `None` when the module
-/// neither declares nor imports the name; `Err` on a chain that does not end in an encoding.
 fn resolve_module_encoding(
     modules: &std::collections::HashMap<String, Rc<TypedModule>>,
     module_path: &str,
@@ -25605,11 +22398,6 @@ fn resolve_module_encoding(
 pub(crate) fn build_coproduct_wire_contract_index(
     ctx: &InterpContext,
 ) -> CoproductWireContractIndex {
-    // Row admission and target reading are the emitter's predicates, not a second copy:
-    // `is_coproduct_wire_contract_row` (typed CoproductWireContract imported from
-    // std.serialization, not a local homonym, both fields present) and
-    // `coproduct_decl_ref_decl_name`. The DeclarationRef's module_path is the one field the
-    // emitter has no reader for, because it only ever matches rows in the declaring module.
     use crate::v1_compiler_emit_rust::{
         coproduct_decl_ref_decl_name, coproduct_wire_contract_encoding, field_value_by_name,
         is_coproduct_wire_contract_row, record_string_field,
@@ -25672,9 +22460,6 @@ pub(crate) fn build_coproduct_wire_contract_index(
     }
 }
 
-/// The wire spelling of `arm` under a `VariantNaming`, through the emitter's own spelling
-/// authority (`v1.compiler.emit_core_support` `to_snake` / `to_screaming_snake`), so the
-/// interpreter and the emitted crate read one contract row to one spelling.
 fn variant_wire_spelling(naming: &str, arm: &str) -> Option<String> {
     use crate::v1_compiler_emit_core_support::{to_screaming_snake, to_snake};
     match naming {
@@ -25742,15 +22527,6 @@ fn decode_json_by_declared_type(
             _ => Ok(json_to_value(json, ctx)),
         };
     }
-    // A field declared `std.decimal` `ExactDecimal { units, fraction_digits }` is carried on the wire
-    // as a JSON number (extdeps.cloud.vast_ai money fields). serde_json's arbitrary_precision keeps the
-    // number's wire text, so it is decoded from the wire's own digits and scale; a number that is not a
-    // finite decimal whose digits fit Int units refuses. Without this arm the number fell through to `json_to_value` and
-    // the declared ExactDecimal arrived as a Float (gunbc.recurring_failure_mode
-    // rest_response_declared_exact_decimal_decoded_as_float).
-    // `T?` on the wire is T or null; null returned above, so a present value decodes as the declared T
-    // (a present value is carried raw, as `json_to_value` carries it). Without this the declared type
-    // under the optional layer was never consulted.
     if name.rsplit('.').next() == Some("Optional") {
         if let Some(inner) = ty.children.first() {
             return decode_json_by_declared_type(json, inner, path, ctx);
@@ -25789,12 +22565,9 @@ fn decode_json_by_declared_type(
         let nullary =
             !ty.children.is_empty() && ty.children.iter().all(|arm| arm.children.is_empty());
         if !nullary {
-            // A payload-carrying coproduct is not a JSON string and is outside this decode.
             return Ok(json_to_value(json, ctx));
         }
         if json.is_boolean() && name.rsplit('.').next() == Some("Bool") {
-            // `Bool = True | False` is carried natively (`Value::Bool`), and a JSON boolean is
-            // its wire form; every other nullary coproduct is spelled as a string.
             return Ok(json_to_value(json, ctx));
         }
         return decode_nullary_coproduct(json, ty, &name, path, ctx);
@@ -25802,18 +22575,6 @@ fn decode_json_by_declared_type(
     if let serde_json::Value::Object(obj) = json {
         if ty.connective == Connective::Conj && !ty.children.is_empty() {
             let mut fields: HamtMap<CanonKey, Value> = HamtMap::new();
-            // A declared field is found by its WIRE key -- its `from` key when it carries one,
-            // else its authored name -- and the decoded value is stored under the AUTHORED name,
-            // which is the only name a program's field access reads. Keying the record by the
-            // wire spelling left every renamed nested field (`issuerUri` for `issuer_uri`) absent
-            // to its reader: gunbc.auth.dedicated_federation_provision read a live provider whose
-            // oidc.issuerUri, attributeCondition and attributeMapping all matched and refused it
-            // as "issuer is null" (gunbc.recurring_failure_mode
-            // rest_response_nested_from_key_ignored).
-            // A renamed field's AUTHORED name is reserved: it is not a wire spelling, so a member
-            // carrying it refuses rather than populating the field around `from` and the typed
-            // decode, and a body carrying both spellings refuses rather than letting iteration
-            // order choose.
             for f in ty.children.iter() {
                 if let Some(wire) = extract_from_key(f, ctx) {
                     let authored = authored_name_at(ctx.si(), f.clone());
@@ -25940,11 +22701,6 @@ fn decode_nullary_coproduct(
     }))
 }
 
-/// THE DEPTH A JSON ENCODING MAY REACH, DERIVED FROM THE READER RATHER THAN RESTATED. Every serde_json
-/// text reader in this build parses with the crate's default recursion limit (no `unbounded_depth`
-/// feature is enabled), and serde_json exports that limit as no symbol -- so it is PROBED, once, as the
-/// deepest `[[...]]` nesting `serde_json::from_str` admits. A second literal would be a fork of the
-/// reader's own configuration (gunbc.design_argument::single_authority) that a crate upgrade silently invalidates.
 pub(crate) fn serde_json_read_depth_limit() -> usize {
     static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *LIMIT.get_or_init(|| {
@@ -25970,12 +22726,9 @@ pub(crate) fn serde_json_read_depth_limit() -> usize {
 }
 
 thread_local! {
-    /// The containers the JSON encoding in progress has opened, outermost first, each with the
-    /// value-path segment it was opened for.
     static JSON_ENCODE_NESTING: RefCell<Vec<(usize, String)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Releases the containers a `claim_json_nesting` opened, on every exit path.
 pub(crate) struct JsonNestingClaim;
 
 impl Drop for JsonNestingClaim {
@@ -25986,11 +22739,6 @@ impl Drop for JsonNestingClaim {
     }
 }
 
-/// An encoder claims the JSON containers it is about to open around a child BEFORE encoding it. A
-/// claim that would take the encoding past `serde_json_read_depth_limit` refuses there, naming the
-/// value path, so no JSON value deeper than the limit is ever built and serde_json's own recursive
-/// Drop and Serializer never meet one. Process death on a deep value is what this replaces
-/// (gunbc.recurring_failure_mode recursion_over_value_depth_uncounted_by_the_call_limit).
 pub(crate) fn claim_json_nesting(levels: usize, segment: &str) -> Result<JsonNestingClaim, String> {
     JSON_ENCODE_NESTING.with(|n| {
         let mut nesting = n.borrow_mut();
@@ -26008,7 +22756,6 @@ pub(crate) fn claim_json_nesting(levels: usize, segment: &str) -> Result<JsonNes
     })
 }
 
-/// Containers in an already-built JSON value, counted without recursion.
 pub(crate) fn json_container_depth(json: &serde_json::Value) -> usize {
     let mut deepest = 0;
     let mut pending = vec![(json, 0usize)];
@@ -26028,17 +22775,10 @@ pub(crate) fn json_container_depth(json: &serde_json::Value) -> usize {
     deepest
 }
 
-/// The largest decimal exponent an i64-unit decimal can carry: i64::MAX has 19 digits, 18 of them free.
 const EXACT_DECIMAL_MAX_DECIMAL_EXPONENT: u64 = 18;
 
-/// The largest scale (fraction digits) a decoded ExactDecimal may carry: 18 free significant digits whose
-/// leading digit lies at most 18 places past the point.
 const EXACT_DECIMAL_MAX_SCALE: i64 = 2 * EXACT_DECIMAL_MAX_DECIMAL_EXPONENT as i64;
 
-/// The exact `(units, fraction_digits)` of a JSON number's decimal text: `-?D+(.D+)?([eE][+-]?D+)?`.
-/// `units` is the signed mantissa digits and `fraction_digits` the count of digits after the point less
-/// the exponent; a negative scale is folded into `units`. `None` when the text is not that grammar or
-/// the digits do not fit i64, so the caller refuses rather than rounding.
 fn exact_decimal_from_json_number_text(text: &str) -> Option<(i64, i64)> {
     let (negative, rest) = match text.strip_prefix('-') {
         Some(r) => (true, r),
@@ -26048,16 +22788,6 @@ fn exact_decimal_from_json_number_text(text: &str) -> Option<(i64, i64)> {
         Some(i) => (&rest[..i], rest[i + 1..].parse::<i64>().ok()?),
         None => (rest, 0),
     };
-    // The exponent is bounded BEFORE any scaling: an i64 holds at most 18 full decimal digits, so an
-    // exponent beyond that either overflows the units or names a scale no Int-unit decimal carries. Without
-    // the bound a zero mantissa (`0e9223372036854775807`) never overflows and the scaling loop below does
-    // not return, and `1e-999999999` would be accepted with a billion fraction digits (review 82479).
-    // The scale is capped separately, because the exponent bound does not limit it: `parse::<i64>` accepts
-    // leading zeros, so `0.` followed by ten thousand zeros and a `1` has exponent 0 and scale 10001
-    // (review 82586). The cap is EXACT_DECIMAL_MAX_SCALE (36): at most 18 free significant digits whose
-    // leading digit lies at most 18 places past the point. An earlier cap at 19 refused a live price with 17
-    // significant digits at 20 fraction digits (`0.00026041666666666666`, fleet-converge run 39222150650)
-    // and with it the whole offer page.
     if exponent.unsigned_abs() > EXACT_DECIMAL_MAX_DECIMAL_EXPONENT {
         return None;
     }
@@ -26091,7 +22821,6 @@ fn exact_decimal_from_json_number_text(text: &str) -> Option<(i64, i64)> {
     ))
 }
 
-/// JSON null is absence: it builds the one `Optional.Absent` constructor, like `none`.
 fn json_to_value(json: &serde_json::Value, ctx: &InterpContext) -> Value {
     value_depth_guarded(|| match json {
         serde_json::Value::Null => optional_absent(ctx),
@@ -26138,8 +22867,6 @@ pub(crate) fn resolve_published_mock_keys(
     ctx: &InterpContext,
 ) -> InterpResult<std::collections::HashSet<String>> {
     let mut keys = std::collections::HashSet::new();
-    // Classify the node evaluated, not the bare-name registry entry (see `eval_var`'s slow path);
-    // selection is still the shared bare slot, as in `eval_data_item_value`.
     for name in ctx.item_registry.keys() {
         let Some(node) = ctx.lookup_fn(name) else {
             continue;
@@ -26227,9 +22954,6 @@ fn eval_filesystem_read_builtin(path: String, ctx: &InterpContext) -> InterpResu
         &args,
         &Env::empty(),
         ctx,
-        // Interpreter-own seam (import resolution reading a source file): no
-        // .dag call node, and a failed read here IS a fault, so ExpectSuccess is
-        // the stated arm rather than an inherited default.
         ExpectationDeclaration::Declared(ExpectedOutcome::ExpectSuccess),
     )?;
 
@@ -26320,11 +23044,6 @@ fn eval_toolchain_home_interference_probe_builtin(ctx: &InterpContext) -> Value 
         std::fs::copy("/bin/true", &reader_probe)
             .map_err(|e| format!("install safe probe: {e}"))?;
 
-        // The hostile tool replacement makes the discriminator deterministic. Mutating the same
-        // tool again during exec is not portable (Linux may return ETXTBSY), so the writer
-        // mutates a neighboring bin entry inside the readers' start/finish interval — real
-        // concurrent toolchain-home mutation without an executable-open race becoming fixture
-        // failure.
         let start = Arc::new(Barrier::new(3));
         let finish = Arc::new(Barrier::new(3));
         let spawn_reader =
@@ -26426,14 +23145,6 @@ fn eval_toolchain_home_interference_probe_builtin(ctx: &InterpContext) -> Value 
     })
 }
 
-/// Host tap for `v2.compiler.emit_host.run_host_process` (kernel-D emit_host transport):
-/// materialize a workspace from resolved `{path, text}` rows, run the build argvs then the run
-/// argv with typed argv (no shell), return exit/stdout/stderr/build-log as data. Wet-mode
-/// only — hermetic refuses instead of mocking (no fabricated receipt). The effects flip
-/// (build_transport_admission.dag: "runs only on an Permit verdict"): host builds are admitted
-/// by the modeled build_workspace_grant envelope, not execution mode — the verdict is path
-/// containment, mode-independent, so one law holds hermetic and wet. Anything but Permit is a
-/// typed refusal; the per-file escape guard below stays as the realization-side belt.
 fn require_permitted_transport(
     admission_arg: Option<&Value>,
     ctx: &InterpContext,
@@ -26613,49 +23324,6 @@ fn eval_emit_host_run_transport_builtin(
     result
 }
 
-/// SCAFFOLD (gunbc.design_argument::self_hosting seed-retained HAND-RUST — authority: gunbc.roadmap.roadmap_authority
-/// v1-materialization-kernel; receipt: dag/std/emit_on_demand.dag P3 kernel +
-/// extdeps.realization.emit_on_demand_host + emit_on_demand_kernel_witness_test):
-/// content-addressed emit_host transport persists the workspace under workspace_dir and skips
-/// build when `.native_ready` is present. workspace_dir carries the caller's computation and
-/// input-realization segments; this boundary derives the resolved build-context identity and
-/// appends it before consulting the marker (the effective path modeled by
-/// extdeps.realization.emit_on_demand_host.native_cache_resolved_build_context_workspace_root).
-/// A different closure, materialized input, build argv, resolved compiler, admitted
-/// subprocess environment, or Cargo configuration MUST land in a different workspace
-/// (benign-by-identity on partial writes before `.native_ready`). `.native_ready` is written
-/// only after a successful run, not build alone: the P3 kernel's warm boundary is build+run
-/// proof, so a transient run failure must not skip rebuild on retry. Registered in
-/// 04_method.dag as emit_host_run_transport_cached; dissolve-on: witness_realization_kernel
-/// emits this builtin from v2 self-hosted transport rows (same dissolution as
-/// emit_host_run_transport seed handler).
-/// HAND-RUST GATE explicit deferral: bounded growth in the existing seed file, not a
-/// census-shrink receipt nor a new Rust authority. Lane: ROADMAP "Make native materialization
-/// the shared execution kernel", witness-realization-plan (plan doc deleted 2026-08-28) P3/P6,
-/// deletion row dag/gunbc/v1/v1_deletion_plan.dag ^witness_realization_kernel. Delete these
-/// observation/apply helpers when the self-emitted transport consumes the modeled
-/// ResolvedBuildContext and the dispatcher-change, environment-change, and cold/warm
-/// agreement witnesses remain green without them.
-/// Durable re-root (realization-side config): the
-/// root is WHERE the cache lives, never WHAT identifies an artifact — the content-hash path
-/// component stays the key. Opt-in; only the declared /tmp/gunbc_ scratch prefix
-/// (std.emit_on_demand root authority) is rebased, so an arbitrary caller path never silently
-/// moves. SINGLE authority for every host op on the native-cache namespace: the cached run
-/// transport AND emit_host_native_cache_evict share this mapping, so eviction targets the
-/// workspace the transport warms (a fork here silently un-evicts).
-///
-/// NO HOST-GLOBAL DEFAULT. With GUNBC_NATIVE_CACHE_ROOT unset the namespace used to land at its
-/// literal /tmp/gunbc_ spelling: one directory shared by every user and every runner instance on
-/// the host, written in place with no owner. On srv1 a directory left by one runner user refused
-/// the next user's write (Permission denied), and concurrent instances raced on the same content-
-/// keyed path -- a wet-witness host premise of the runner-keyed class #12467 fixed for its own
-/// fixed paths. Unset now roots the namespace in the running user's cache directory
-/// (`$XDG_CACHE_HOME/gunbc_native_cache`, else `$HOME/.cache/gunbc_native_cache`), which that user
-/// owns; on the floor runners `$HOME` is the instance's own job temp, so no other instance writes it.
-/// Not under the checkout: a crate inside the repository's Cargo workspace is refused by cargo
-/// ("current package believes it's in a workspace when it's not"), measured. The content-hash
-/// components are untouched, so this moves WHERE and never WHAT. With neither variable set the
-/// namespace refuses rather than falling back to /tmp.
 fn native_cache_rebase_workspace_dir(workspace_dir: String) -> InterpResult<String> {
     let configured = std::env::var("GUNBC_NATIVE_CACHE_ROOT")
         .ok()
@@ -26676,8 +23344,6 @@ fn native_cache_rebase_workspace_dir(workspace_dir: String) -> InterpResult<Stri
     Ok(native_cache_rebased(&workspace_dir, &root))
 }
 
-/// The part of a native-cache path after its declared `/tmp/` prefix, or None for a path outside
-/// the namespace (which is never moved).
 fn native_cache_namespace_rest(workspace_dir: &str) -> Option<&str> {
     workspace_dir
         .strip_prefix("/tmp/")
@@ -26710,8 +23376,6 @@ fn native_cache_rebased(workspace_dir: &str, root: &str) -> String {
 mod native_cache_root_tests {
     use super::*;
 
-    // The srv1 refusal: an unset root must not leave a namespace path at its host-global /tmp
-    // spelling, which another runner user may own.
     #[test]
     fn unset_root_moves_the_namespace_to_the_user_cache_never_to_tmp() {
         let root = native_cache_user_root(None, Some("/runner/_temp")).unwrap();
@@ -26728,14 +23392,12 @@ mod native_cache_root_tests {
         );
     }
 
-    // No user cache directory refuses; it never falls back to the host-global spelling.
     #[test]
     fn no_user_cache_directory_has_no_root() {
         assert_eq!(native_cache_user_root(None, None), None);
         assert_eq!(native_cache_user_root(Some(""), Some("relative")), None);
     }
 
-    // WHERE, never WHAT: the content-keyed components survive the move byte for byte.
     #[test]
     fn a_configured_root_keeps_the_content_keyed_components() {
         assert_eq!(
@@ -26744,7 +23406,6 @@ mod native_cache_root_tests {
         );
     }
 
-    // Outside the namespace nothing moves, under either root.
     #[test]
     fn a_path_outside_the_namespace_is_never_moved() {
         assert_eq!(native_cache_namespace_rest("/tmp/other/x"), None);
@@ -26756,11 +23417,6 @@ mod native_cache_root_tests {
     }
 }
 
-/// Evict one native-cache workspace (the witness content-change/cold legs' evictor). Beside
-/// the cached transport so both sides of the lifecycle read the SAME rebase mapping; a
-/// shell.Remove on the .dag-composed /tmp path would miss a rebased workspace and leave it
-/// falsely warm. Wet-only like the transport's other host effects; an absent workspace is a
-/// no-op success (idempotent).
 fn eval_emit_host_native_cache_evict_builtin(
     workspace_dir_arg: Option<&Value>,
     ctx: &InterpContext,
@@ -26936,9 +23592,6 @@ fn eval_emit_host_run_transport_cached_builtin(
     )
 }
 
-/// Native-bundle execution seam used by the production selector. The `.dag` selector owns
-/// the exact files and argv values; this seed helper only realizes that typed process spec
-/// through the same cache/toolchain identity path as `emit_host_run_transport_cached`.
 pub fn run_native_bundle_process_cached(
     ctx: &InterpContext,
     workspace_dir: String,
@@ -26986,14 +23639,6 @@ fn run_cached_process_spec(
             &e,
         )
     })?;
-    // ONE WRITER PER CONTENT-KEYED WORKSPACE. Two runs that share a cache root (two same-user runs
-    // outside CI share ~/.cache) would otherwise materialize, build and mark one directory at once:
-    // a reader can see a file another writer has just truncated. Every step from materialization to
-    // the ready marker happens under an exclusive lock on the realization workspace, so a second run
-    // waits, then finds the first run's `.native_ready` and runs warm, or rebuilds a partial
-    // directory (no marker) in place. A lock rather than build-elsewhere-then-rename: cargo records
-    // absolute paths, and a renamed build recompiles the crate on its first warm run while reporting
-    // compile_skipped (measured), so the publish would not be what the receipt says it is.
     let publish_lock = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -27032,37 +23677,6 @@ fn run_cached_process_spec(
     )
 }
 
-/// Host-tool program resolution for the emit-host transports (fleet incident 2026-07-22: srv2
-/// runner env has no `cargo` on PATH — repo-checkout build steps get it via the CI prelude,
-/// but the transport spawns from an emitted workspace with only the process env). Order: bare
-/// name if it resolves on PATH; else $CARGO_HOME/bin/<name>; else $HOME/.cargo/bin/<name>;
-/// else refuse (gunbc.design_argument::fail_closed: never return the bare name and widen to ambient PATH at spawn —
-/// the absorbing fallback hermetic-tool-provisioning-design (deleted) gunbc.design_argument::goal_safe_efficient_predictable names).
-///
-/// HAND-RUST GATE explicit deferral (review 44883): seed retained, not a new resolver
-/// authority. Lane: ROADMAP `toolchain-single-resolver` (gunbc.roadmap.roadmap_authority,
-/// hermetic-tool-provisioning-design (plan doc deleted 2026-08-28) P2 — "one resolver",
-/// handback: delete `resolve_host_tool_program` and the bash ladder). This PR repairs only the
-/// fail-open terminal arm; no parallel key, no census growth. Delete the whole function when
-/// P2's `membership_reconcile` instantiation routes emit-host spawns and the P2 RED control
-/// (unpinned tool refuses before spawn) is witnessed in `.dag`.
-///
-/// A name containing `/` is one of three cases:
-/// - **`./<rel>`** — the `ProducedProgram` wire format from `emit_host.dag`
-///   `process_program_name`; passed through because emit-host spawns set
-///   `.current_dir(workspace)` and the path is workspace-relative.
-/// - **Absolute path** — caller-declared executable; must exist as a file.
-/// - **Other relative paths** (e.g. `target/release/foo`) — refused as
-///   `HostToolRelativePathAmbiguous`: `is_file()` is process-cwd-relative but spawn uses the
-///   workspace, so check and spawn would disagree.
-/// Bare names are ambient divination; absolute paths are declared intent, but a nonexistent
-/// path still refuses before `Command::new`.
-// Both host-tool spawn sites resolve argv[0] to a concrete path and exec THAT path, so a
-// spawn failure is a fact about the resolved file, not the authored spelling. Reporting only
-// the spelling discards the fact discriminating the mechanism -- a rustup shim, a system
-// cargo and a per-job copy fail identically under `spawn "cargo"` with different remedies --
-// and the resolved path is a live local at both sites. Carrying BOTH keeps the spelling
-// greppable and the next occurrence self-diagnosing.
 fn host_tool_spawn_failure(
     operation: &str,
     spelling: &str,
@@ -27135,24 +23749,8 @@ struct EmitHostBuildEnvironment {
     digest: String,
 }
 
-/// Construct the complete environment admitted to build and run subprocesses.
-/// Commands use env_clear() and receive exactly these rows, so an undeclared
-/// ambient variable cannot affect an artifact outside the realization identity.
-///
-/// THE ADMITTED NAMES ARE A DECLARED ROW, NOT A RUST PREFIX TABLE. `admitted_names` is the
-/// target's `HostTransportDescriptor.build_environment.ambient_names`
-/// (`v2.std.host_transport HostBuildEnvironment`), passed by every transport call; a variable
-/// is admitted only by exact name. Prefix admission of `RUST*` / `CARGO_*` / `*FLAGS` let the
-/// required floor's seed-build policy (`RUSTFLAGS=-D warnings`) reach the EMITTED program's
-/// build: four emit_host expected-red rows built clean on every flagless runner and were
-/// `RunFailed` only in CI, on `-D dead-code` (gunbc#9727). A build flag is policy; the
-/// emitted program's build environment is realization; a prefix must not smuggle one into
-/// the other (gunbc.design_argument::single_authority).
 fn emit_host_constructed_build_environment(admitted_names: &[String]) -> EmitHostBuildEnvironment {
     use std::os::unix::ffi::OsStrExt;
-    // No seed-side veto: the row is the whole policy. CARGO_TARGET_DIR is constructed at the
-    // realization boundary below (the workspace's own target dir), and a wrapper variable is
-    // admitted iff a row names it.
     let admitted = |name: &str| -> bool { admitted_names.iter().any(|n| n == name) };
     let mut entries: Vec<_> = std::env::vars_os()
         .filter(|(name, _)| name.to_str().map(admitted).unwrap_or(false))
@@ -27175,9 +23773,6 @@ fn emit_host_apply_build_environment(
     command.envs(environment.entries.iter().cloned());
 }
 
-/// Seed mirror of std.artifact_store.artifact_realization_digest. The `.dag`
-/// function is the authority for the ordered/tagged shape; this helper disappears
-/// with the enclosing witness-realization HAND-RUST boundary.
 fn emit_host_artifact_realization_digest(inputs: &[(&str, String)]) -> String {
     let mut digest = v1_rt::atom_identity_hash("artifact_store.realization".to_string());
     for (identity, content_digest) in inputs {
@@ -27241,15 +23836,6 @@ fn emit_host_cargo_configuration_digest(
     Ok(digest)
 }
 
-/// Observe the host tools that will realize a cached build, inside the wet host-transport
-/// boundary: the `.dag` substrate owns the effective path shape, only the host can resolve
-/// PATH/rustup shims and read executable bytes. Failure to resolve, read, or execute a version
-/// probe refuses the cached realization; a nominal label would recreate srv2-05.
-///
-/// Cargo is a driver, not the compiler identity, so its observation is paired with the rustc
-/// selected by the same process environment. The transport runs under the target's declared
-/// build environment, where no shipped row names RUSTC_WRAPPER or RUSTC_WORKSPACE_WRAPPER,
-/// so wrappers are not part of this identity.
 #[derive(Debug, Clone)]
 struct ObservedToolIdentity {
     tool_name: String,
@@ -27427,14 +24013,9 @@ fn emit_host_run_transport_cached_in_workspace(
 ) -> InterpResult<Value> {
     let ready_marker = workspace.join(".native_ready");
     let cold_compile_receipt = workspace.join(".native_cold_compile_nanos");
-    // Cold control (falsifier cadence): widen-only — ignoring the ready marker can
-    // only force a FULL cold rebuild, never skip work (the compile-clean cold-control
-    // pattern). Not an escape hatch: no value of the env makes the run do less.
     let cold_control = std::env::var("GUNBC_CI_NATIVE_CACHE_COLD_CONTROL")
         .map(|v| v == "1")
         .unwrap_or(false);
-    // An ABSENT receipt is the ordinary warm miss. Any other read failure is the host refusing,
-    // and is refused as such rather than absorbed into a rebuild that hides it.
     let recorded_cold_compile_nanos = match std::fs::read_to_string(&cold_compile_receipt) {
         Ok(s) => s.trim().parse::<u128>().ok().filter(|n| *n > 0),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -27446,8 +24027,6 @@ fn emit_host_run_transport_cached_in_workspace(
             ))
         }
     };
-    // The timing receipt is part of readiness for the production transition: an old marker
-    // without its measured cold wall is a warm miss and widens to a rebuild, never a zero.
     let compile_skipped = !cold_control
         && ready_marker.exists()
         && (!require_transition_timing || recorded_cold_compile_nanos.is_some());
@@ -27578,8 +24157,6 @@ fn emit_host_run_transport_in_workspace(
     let run_command = |argv: &[String]| -> InterpResult<std::process::Output> {
         let program = resolve_host_tool_program(&argv[0])?;
         let mut command = std::process::Command::new(&program);
-        // The uncached transport inherited the WHOLE ambient environment until gunbc#9727;
-        // it now receives exactly the declared admitted rows, as the cached transport does.
         emit_host_apply_build_environment(&mut command, build_environment);
         command
             .args(&argv[1..])
@@ -27626,44 +24203,25 @@ fn emit_host_run_transport_in_workspace(
     ))
 }
 
-/// THE RUNTIME-OPERATION TABLE, entered by a NAME THE CALLER SUPPLIES.
-///
-/// No caller reaches it with a call head's spelling any more: the two call-target rungs in
-/// `eval_call` pass the `primitive_name` the checker recorded for the occurrence (here, and in the
-/// pointer-keyed rung above it), and the method-dispatch sites below pass the operation they are
-/// implementing — whose remaining by-spelling family is `spelling-is-not-identity`'s, not this
-/// node's. Which arm runs is therefore the checker's answer and not a property of how the call
-/// happened to be written.
 fn eval_builtin(
     name: &str,
     args: &[(Option<String>, Value)],
     ctx: &InterpContext,
+    env: Option<&Rc<Env>>,
 ) -> InterpResult<Option<Value>> {
     if !residual_hunt_forensics_enabled() {
-        return eval_builtin_inner(name, args, ctx);
+        return eval_builtin_inner(name, args, ctx, env);
     }
     let started = std::time::Instant::now();
-    let result = eval_builtin_inner(name, args, ctx);
+    let result = eval_builtin_inner(name, args, ctx, env);
     if matches!(result, Ok(Some(_))) {
         record_builtin_time_inclusive(name, false, started.elapsed().as_nanos() as u64);
     }
     result
 }
 
-/// Handler bodies for free-call builtin dispatch. Roster authority is
-/// `v1_interpreter_authored_roster_arms()` in `.dag`; generated
-/// `lookup_eval_builtin_inner` routes spellings before this macro matches on
-/// the generated enum variant for each arm identity.
-///
-/// Call-site locals are passed as identifiers (`$name`, `$positional`, `$ctx`) because
-/// macro_rules hygiene would not resolve them otherwise: arm bodies live here, values at the
-/// expansion site.
-///
-/// `name` is also re-bound here, not only threaded as `$name`: two arm bodies use it as an
-/// inline format capture (`"{name} requires ..."`), unreachable by token substitution; binding
-/// it inside THIS definition gives it the arms' hygiene context.
 macro_rules! v1_builtin_arms {
-    ($cb:ident, $name:ident, $positional:ident, $ctx:ident) => {{
+    ($cb:ident, $name:ident, $positional:ident, $ctx:ident, $env:ident) => {{
         #[allow(unused_variables)]
         let name = $name;
         $cb! {
@@ -27799,17 +24357,11 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.record_source_chars_index_lookup" { "record_source_chars_index_lookup" } => Ok(Some(Value::Unit)),
 
-            // The conversion counterpart of the lookup arm above: it counts the conversion where the
-            // interpreter realizes it, so the count does not depend on which realization ran the
-            // body (parse_witness source_chars reads the same number either way). The emitted
-            // counterpart is in src/v1/runtime_rust.dag, empty without the instrument feature.
             arm "free_call.record_host_text_chars_conversion" { "record_host_text_chars_conversion" } => {
                 v1_rt::record_host_text_chars_conversion();
                 Ok(Some(Value::Unit))
             },
 
-            // Scaffold arm — a member of the trace_mark scaffold set named on
-            // `v1_rt::trace_mark`'s doc comment.
             arm "free_call.trace_mark" { "trace_mark" } => {
                 if let [Value::Str(s)] = $positional.as_slice() {
                     v1_rt::trace_mark(s.to_string());
@@ -27890,27 +24442,6 @@ macro_rules! v1_builtin_arms {
                 None => Ok(None),
             },
 
-            // THE ONE PLACE A MAC IS ACTUALLY COMPUTED, and it is a host builtin rather than a
-            // shell transport for a specific reason: every shell form of HMAC
-            // (`openssl dgst -hmac <key>`) puts the KEY IN THE ARGV, which is the exposure
-            // gunbc.credential_argv_exposure exists to forbid. A process listing is enough to
-            // learn a signing key, and with a symmetric MAC the signing key is also the
-            // verification key, so leaking it forges approvals rather than merely reading them.
-            //
-            // The comparison is RustCrypto's `verify_slice`, not an equality on bytes we
-            // computed. That is the whole reason extdeps.crypto.mac exposes no accessor for a
-            // computed tag: an ordinary `==` over MAC bytes leaks, through timing, how many
-            // leading bytes of a forged tag were correct, which turns forging a 32-byte tag from
-            // infeasible into a few thousand requests.
-            //
-            // Key and tag arrive as lowercase hex because the corpus already models digests that
-            // way (extdeps.crypto.hash Digest.hex) and hex has one spelling per value -- base64
-            // has several, and a decoder that accepts more spellings than it should is how one
-            // envelope acquires two representations.
-            //
-            // Every malformed input answers FALSE rather than raising: a caller cannot tell a
-            // bad key encoding from a wrong tag, which is correct here, because both mean the
-            // same thing to the only consumer -- this message is not authenticated.
             arm "free_call.hmac_sha256_verify_hex" { "hmac_sha256_verify_hex" } => {
                 use hmac::{Hmac, Mac};
                 use sha2::Sha256;
@@ -27933,24 +24464,12 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(Value::Bool(mac.verify_slice(&tag).is_ok())))
             },
 
-            // SHA-256 OF A TEXT: total, no refusal -- every text has a digest (the host realization
-            // of the declared seam std.content_hash sha256_hex_of_text).
             arm "free_call.sha256_hex_of_text" { "sha256_hex_of_text" } => {
                 Ok(Some(str_value(sha256_hex_of_text_digest(
                     expect_value_str($positional.first().copied(), "sha256_hex_of_text text")?.as_str(),
                 ))))
             },
 
-            // ISSUANCE, THE KEY HOLDER'S OWN OPERATION, and a second primitive rather than a
-            // widening of verify: the verify arm above deliberately yields one bit, so a verifier
-            // is never handed a computed tag to compare in variable time. Minting is the only
-            // purpose a computed tag has, and with a symmetric MAC only the key holder (the
-            // broker) can perform it (extdeps.crypto.mac symmetric_verification_is_issuance_note).
-            //
-            // Same RustCrypto Hmac<Sha256>, same hex key spelling as verify. A key that is not
-            // hex answers ABSENT (the optional's null), never a tag: there is no key to have
-            // signed with, and a fabricated tag would be a plausible output standing where a
-            // refusal belongs. extdeps.crypto.mac mac_sign turns that absence into its typed arm.
             arm "free_call.hmac_sha256_hex" { "hmac_sha256_hex" } => {
                 Ok(Some(match hmac_sha256_hex_tag(
                     expect_value_str($positional.first().copied(), "hmac_sha256_hex key")?.as_str(),
@@ -27966,19 +24485,12 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(Value::Int(s.string_length())))
             },
 
-            // THE NATIVE STRING-SPAN SCAN THE JSON GRAMMAR'S PRODUCTIONS USE (RFC 8259 string
-            // body scan, escapes honored) -- v1_rt::scan_string_end is indexed in CHARS like
-            // every other string carrier here, so the position it returns is the position the
-            // interpreted parser's own indexing speaks.
             arm "free_call.scan_string_end" { "scan_string_end" } => {
                 let s = expect_value_str($positional.first().copied(), "scan_string_end")?;
                 let start = expect_int($positional.get(1).copied(), "scan_string_end start")?;
                 Ok(Some(Value::Int(v1_rt::scan_string_end(&s, start))))
             },
 
-            // THE VALIDATED JSON UNESCAPE, NATIVE (RFC 8259 section 7; \u decodes through
-            // from_code_point's own semantics, lone surrogates included). None is the escape-set
-            // refusal: the grammar maps it to its parse failure before any value is built.
             arm "free_call.json_unescape_checked" { "json_unescape_checked" } => {
                 let s = expect_str($positional.first().copied(), "json_unescape_checked")?;
                 match v1_rt::json_unescape_checked(&s) {
@@ -27988,8 +24500,6 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.substring" { "substring" } => {
-                // `v1_rt::substring` clamps negative start/end to 0, and `RcStr::substring`
-                // clamps identically, so routing through the carrier preserves this arm exactly.
                 let s = expect_value_str($positional.first().copied(), "substring")?;
                 let start = expect_int($positional.get(1).copied(), "substring start")?;
                 let end = expect_int($positional.get(2).copied(), "substring end")?;
@@ -27997,8 +24507,6 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.char_at" { "char_at" } => {
-                // `v1_rt::char_at` clamps a negative pos to 0, and `RcStr::char_at` clamps
-                // identically, so routing through the carrier preserves this arm exactly.
                 let s = expect_value_str($positional.first().copied(), "char_at")?;
                 let pos = expect_int($positional.get(1).copied(), "char_at pos")?;
                 Ok(Some(str_value(s.char_at(pos))))
@@ -28100,8 +24608,6 @@ macro_rules! v1_builtin_arms {
                         let mut result = (*a_items).clone();
                         result.append((*b_items).clone());
                         let joined = list_value(result);
-                        // PRODUCER 4 OF THE CONTRACT — concat, O(1) in the two parents'
-                        // already-paid evidence by the polynomial identity.
                         eval_recompute_extend_concat_hash($ctx, &a_items, &b_items, &joined);
                         Ok(Some(joined))
                     }
@@ -28151,8 +24657,10 @@ macro_rules! v1_builtin_arms {
                         let mut counters = $ctx.mutation_counters.borrow_mut();
                         counters.map_insert_calls += 1;
                         drop(counters);
-                        let inserted = map_value(m.update(ck.clone(), (*v).clone()));
-                        eval_recompute_extend_insert_hash($ctx, m, &ck, v, &inserted);
+                        let inserted = map_value_from(m.op_insert_value($ctx, $env, k, (*v).clone())?);
+                        if !m.is_admitted() {
+                            eval_recompute_extend_insert_hash($ctx, m, &ck, v, &inserted);
+                        }
                         Ok(Some(inserted))
                     }
                     None => Err(InterpError::TypeError {
@@ -28175,7 +24683,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.map_keys" { "map_keys" } => match $positional.first() {
                 Some(Value::Map(m)) => {
-                    let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
+                    let keys: Vec<Value> = m.spine().keys().map(|k| k.key.clone()).collect();
                     Ok(Some(list_value((keys))))
                 }
                 _ => Ok(None),
@@ -28183,7 +24691,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.sorted_map_keys" { "sorted_map_keys" } => match $positional.first() {
                 Some(Value::Map(m)) => {
-                    let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
+                    let keys: Vec<Value> = m.spine().keys().map(|k| k.key.clone()).collect();
                     Ok(Some(list_value((sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?))))
                 }
                 _ => Ok(None),
@@ -28191,22 +24699,19 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.map_values" { "map_values" } => match $positional.first() {
                 Some(Value::Map(m)) => {
-                    let vals: Vec<Value> = m.values().cloned().collect();
+                    let vals: Vec<Value> = m.spine().values().cloned().collect();
                     Ok(Some(list_value((vals))))
                 }
                 _ => Ok(None),
             },
 
             arm "free_call.map_contains_key" { "map_contains_key" | "map_has" } => match $positional.as_slice() {
-                [Value::Map(m), k] => match CanonKey::new((*k).clone()) {
-                    Some(ck) => Ok(Some(Value::Bool(m.contains_key(&ck)))),
-                    None => Ok(Some(Value::Bool(false))),
-                },
+                [Value::Map(m), k] => m.op_contains_value($ctx, $env, k).map(|b| Some(Value::Bool(b))),
                 _ => Ok(None),
             },
 
             arm "free_call.map_is_empty" { "map_is_empty" } => match $positional.as_slice() {
-                [Value::Map(m)] => Ok(Some(Value::Bool(m.is_empty()))),
+                [Value::Map(m)] => Ok(Some(Value::Bool(m.spine().is_empty()))),
                 _ => Ok(None),
             },
 
@@ -28220,7 +24725,7 @@ macro_rules! v1_builtin_arms {
                     let mut counters = $ctx.mutation_counters.borrow_mut();
                     counters.map_merge_calls += 1;
                     drop(counters);
-                    Ok(Some(map_value((**overlay).clone().union((**base).clone()))))
+                    base.op_union_value($ctx, $env, overlay).map(|c| Some(map_value_from(c)))
                 }
                 _ => Ok(None),
             },
@@ -28237,22 +24742,11 @@ macro_rules! v1_builtin_arms {
                 }),
             },
 
-            // ObservePeakResidentAtSubject realization seam (witness-realization plan P1):
-            // process peak resident set (VmHWM) in bytes. Fail-closed when the host
-            // cannot report it — a fabricated 0 would be a Measured lie (gunbc.design_argument::fail_closed).
             arm "free_call.observed_peak_resident_bytes" { "observed_peak_resident_bytes" } => match {
-                // A measurement seam observes the world: what it returns is a reading of this moment,
-                // so no value produced through it is stored for a later demand.
                 note_effect_observation($ctx);
                 $positional.as_slice()
             } {
                 [] => {
-                    // Routed through the single peak reader (VmHWM on Linux, getrusage on macOS; see its docblock). This arm previously carried
-                    // its OWN /proc/self/status VmHWM read — a second implementation of one
-                    // observation (gunbc.design_argument::single_authority), and the copy executing for witnesses, so fixing
-                    // only cli_run's would have left this Linux-only. Authority for the
-                    // interface and per-implementation units: dag/extdeps/posix/rusage.dag with
-                    // dag/extdeps/{linux,darwin}/rusage.dag.
                     let bytes = crate::cli_run::peak_rss_vhwm_bytes().and_then(|b| i64::try_from(b).ok());
                     match bytes {
                         Some(b) => Ok(Some(Value::Int(b))),
@@ -28267,11 +24761,7 @@ macro_rules! v1_builtin_arms {
                 }),
             },
 
-            // ObserveElapsedAtSubject realization seam: a process-relative monotonic
-            // reading. Only differences between two observations are meaningful.
             arm "free_call.observed_monotonic_nanos" { "observed_monotonic_nanos" } => match {
-                // A measurement seam observes the world: what it returns is a reading of this moment,
-                // so no value produced through it is stored for a later demand.
                 note_effect_observation($ctx);
                 $positional.as_slice()
             } {
@@ -28289,12 +24779,7 @@ macro_rules! v1_builtin_arms {
                 }),
             },
 
-            // ObserveThreadCpuAtSubject realization seam: the calling thread's CPU time
-            // (extdeps.posix.clock_gettime ClockThreadCputimeId). An unsupported clock refuses;
-            // the monotonic wall is never substituted for it.
             arm "free_call.observed_thread_cpu_nanos" { "observed_thread_cpu_nanos" } => match {
-                // A measurement seam observes the world: what it returns is a reading of this moment,
-                // so no value produced through it is stored for a later demand.
                 note_effect_observation($ctx);
                 $positional.as_slice()
             } {
@@ -28311,12 +24796,7 @@ macro_rules! v1_builtin_arms {
                 }),
             },
 
-            // ObserveAllocationAtSubject availability: the seed interpreter runs under the default
-            // allocator and selected no counting provider, so the answer is the typed `false`, not a
-            // refusal and not a count (std.realization_measurement allocation_reading).
             arm "free_call.observed_allocation_available" { "observed_allocation_available" } => match {
-                // A measurement seam observes the world: what it returns is a reading of this moment,
-                // so no value produced through it is stored for a later demand.
                 note_effect_observation($ctx);
                 $positional.as_slice()
             } {
@@ -28326,12 +24806,7 @@ macro_rules! v1_builtin_arms {
                 }),
             },
 
-            // ObserveAllocationAtSubject has no interpreter realization: the seed interpreter runs
-            // under the default allocator, so there is no counter to read. It REFUSES; zero is not a
-            // reading (std.realization_measurement AllocationCounter).
             arm "free_call.observed_allocation_operations" { "observed_allocation_operations" } => match {
-                // A measurement seam observes the world: what it returns is a reading of this moment,
-                // so no value produced through it is stored for a later demand.
                 note_effect_observation($ctx);
                 $positional.as_slice()
             } {
@@ -28343,12 +24818,7 @@ macro_rules! v1_builtin_arms {
                 }),
             },
 
-            // ObserveAllocationAtSubject has no interpreter realization: the seed interpreter runs
-            // under the default allocator, so there is no counter to read. It REFUSES; zero is not a
-            // reading (std.realization_measurement AllocationCounter).
             arm "free_call.observed_allocation_bytes" { "observed_allocation_bytes" } => match {
-                // A measurement seam observes the world: what it returns is a reading of this moment,
-                // so no value produced through it is stored for a later demand.
                 note_effect_observation($ctx);
                 $positional.as_slice()
             } {
@@ -28443,13 +24913,6 @@ macro_rules! v1_builtin_arms {
                     "dependency_resolution_facts_accounted",
                     &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
                 )?;
-                // The same union as `dependency_resolution_facts`, as ONE accounted outcome. Rows:
-                //   ["outcome=complete", "<path>\t<module>\t<1|0>", ...] -- only when the whole
-                //     acquisition ran; the line is EXACTLY the relation's edge record, so the
-                //     consumer's decode is the same law for a fresh acquisition and a hit.
-                //   ["outcome=refused", <stage>, <location>, <cause>] -- contained, never an exit.
-                // A row is never line-split downstream, so a field may keep any bytes; tabs are
-                // normalized only in the refusal strings, whose location/cause ride into verdicts.
                 let rows: Vec<String> = match crate::cli_run::dependency_resolution_facts_accounted(
                     &pool_roots,
                     &importer_roots,
@@ -28640,7 +25103,6 @@ macro_rules! v1_builtin_arms {
     }};
 }
 
-/// Dispatch via roster-generated lookup + exhaustive enum match (R1).
 macro_rules! v1_builtin_dispatch {
     ($n:ident, $p:ident, $c:ident; $(arm $id:tt { $($lit:literal)|+ } => $body:expr ,)*) => {
         match $crate::v1_interpreter_dispatch_generated::lookup_eval_builtin_inner($n) {
@@ -28652,61 +25114,27 @@ macro_rules! v1_builtin_dispatch {
     };
 }
 
-// ── OPAQUE-HOST-CALL REACH: OBSERVED AT THE ONE DISPATCH THAT CAN SEE IT ──────────────────
-//
-// WHY THIS EXISTS AND WHY IT IS HERE RATHER THAN AT THE FLOOR. `v2.workflow.required_floor`
-// classifies a completed-over-limit claim as `CompletedPastSafetyLimit` CARRYING a
-// `ClaimPreemptionReachability`, and `gunbc.v1.v1_interpreter_opaque_host_call` already grounds
-// which operations are unpollable. But the seed had no way to say which arm a claim actually
-// REACHED, so the field was supplied by hand in `test.claim.preemption_reachability` and
-// discarded everywhere else -- the two populations the model distinguishes arrived at the floor
-// as one bucket. `eval_builtin_inner` is the single point every `free_call.*` arm passes
-// through, so recording reach here costs one site rather than one per arm, and no arm can be
-// added that silently escapes it.
-//
-// IT RECORDS, IT DOES NOT DECIDE. Nothing here compares a cost or blocks a claim: the floor
-// reads this to REPORT which population a crossing belongs to, and blocking behaviour is
-// unchanged. The roster is NOT duplicated in Rust -- the floor reads
-// `gunbc.v1.v1_interpreter_opaque_host_call.opaque_host_call_surface()` and arms this recorder with
-// it, so the surface keeps one authority and an ungrounded surface refuses the run rather than
-// arming an empty one (an empty roster would report every crossing as pollable, which is the
-// reassuring direction and exactly the absorbing fallback gunbc.design_argument::fail_closed forbids).
 thread_local! {
     static OPAQUE_HOST_CALL_SURFACE: std::cell::RefCell<Option<Vec<String>>> =
         const { std::cell::RefCell::new(None) };
     static OPAQUE_HOST_CALL_REACHED: std::cell::RefCell<Vec<String>> =
         const { std::cell::RefCell::new(Vec::new()) };
-    // THE DENOMINATOR FOR THE REACH RECORD, AND THE ONLY THING THAT SEPARATES ITS TWO FAILURES.
-    // A claim reporting no reach is either a claim that called no opaque arm (the finding the
-    // column exists to report) or a claim whose calls never passed this hook at all (the column
-    // being a decoration). Those are indistinguishable from an empty list, so the hook counts
-    // EVERY dispatch it sees beside the ones it matches: `dispatches` is the population the
-    // identity test was applied to, and zero dispatches under a claim that provably compiled a
-    // module says the hook is not on the path — a statement the reach list alone cannot make.
     static BUILTIN_DISPATCHES_OBSERVED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static BUILTIN_DISPATCH_LAST_NAME: std::cell::RefCell<Option<String>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// Arm the recorder with the grounded surface. `None` DISARMS it, which is not the same fact as
-/// an empty surface: a disarmed recorder answers `SurfaceUnarmed` and a caller that cannot tell
-/// those apart would read "no opaque call reached" out of "nobody told me what opaque means".
 pub fn set_opaque_host_call_surface(operations: Option<Vec<String>>) {
     OPAQUE_HOST_CALL_SURFACE.with(|s| *s.borrow_mut() = operations);
     OPAQUE_HOST_CALL_REACHED.with(|r| r.borrow_mut().clear());
 }
 
-/// Clear the per-claim record. Called by the floor before each claim; the surface stays armed.
 pub fn reset_opaque_host_call_reach() {
     OPAQUE_HOST_CALL_REACHED.with(|r| r.borrow_mut().clear());
     BUILTIN_DISPATCHES_OBSERVED.with(|c| c.set(0));
     BUILTIN_DISPATCH_LAST_NAME.with(|n| *n.borrow_mut() = None);
 }
 
-/// How many builtin dispatches passed the reach hook since the last reset, and the last name it
-/// saw. Reported beside the reach so an empty reach can be read: with dispatches > 0 the hook ran
-/// and the claim genuinely reached no listed arm; with dispatches == 0 the hook never ran and the
-/// reach is not an observation at all.
 pub fn builtin_dispatches_observed() -> (u64, Option<String>) {
     (
         BUILTIN_DISPATCHES_OBSERVED.with(|c| c.get()),
@@ -28714,7 +25142,6 @@ pub fn builtin_dispatches_observed() -> (u64, Option<String>) {
     )
 }
 
-/// Which armed opaque operations this claim reached, in first-reach order, deduplicated.
 pub fn opaque_host_call_reach() -> OpaqueHostCallReach {
     let armed = OPAQUE_HOST_CALL_SURFACE.with(|s| s.borrow().is_some());
     if !armed {
@@ -28730,9 +25157,6 @@ pub fn opaque_host_call_reach() -> OpaqueHostCallReach {
     }
 }
 
-/// The seed's spelling of `v2.workflow.floor_terminal_ledger`'s `ClaimPreemptionReachability`,
-/// plus the third state the model does not need and the seed does: the surface was never armed.
-/// `SurfaceUnarmed` is a REFUSAL cause at the floor, never a synonym for `CooperativelyPollable`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpaqueHostCallReach {
     SurfaceUnarmed,
@@ -28740,10 +25164,6 @@ pub enum OpaqueHostCallReach {
     OpaqueHostCallUnbounded { operations: Vec<String> },
 }
 
-/// Record a dispatch if the arm identity is on the armed surface. The identity compared is the
-/// AUTHORED SPELLING, which is the BARE dispatch key and is what
-/// `gunbc.v1.v1_interpreter_opaque_host_call` `opaque_host_call_surface` actually publishes -- not
-/// the `free_call.*` arm identity, which is the join's INPUT and never its output.
 fn note_opaque_host_call_reach(name: &str) {
     BUILTIN_DISPATCHES_OBSERVED.with(|c| c.set(c.get().saturating_add(1)));
     BUILTIN_DISPATCH_LAST_NAME.with(|n| *n.borrow_mut() = Some(name.to_string()));
@@ -28752,37 +25172,6 @@ fn note_opaque_host_call_reach(name: &str) {
         let Some(surface) = borrowed.as_ref() else {
             return;
         };
-        // THE SURFACE PUBLISHES `authored_spelling`, WHICH IS THE BARE DISPATCH KEY, AND THIS
-        // COMPARED AN ARM IDENTITY AGAINST IT. `gunbc.v1.v1_interpreter_opaque_host_call`
-        // `opaque_host_call_surface` projects `roster_arms_for_identity(..) |> map(a =>
-        // a.authored_spelling)`, and `gunbc.v1.v1_interpreter_primitive_surface` carries
-        // an `authored_spelling` beside the `free_call.` identity for one free-call arm, since
-        // deleted with its fixtures moved onto the test runner under
-        // `gunbc.plans.interpreter_back_doors` layer 1. This built the identity form and compared it
-        // to a list of spellings, so the two vocabularies never intersected and no claim could ever
-        // be recorded as reaching an opaque arm. The account stays because it is what the fix was
-        // MEASURED on, and deleting the evidence of a measured defect is how it comes back.
-        //
-        // MEASURED, NOT INFERRED: on run 33832137832 the published column read
-        // `cooperatively_pollable` for 3602 of 3602 claims including a witness authored to enter
-        // a listed arm, and gunbc#10336's probe then printed `dispatches=2
-        // last_builtin=<that arm> reach=cooperatively_pollable` -- the hook ran,
-        // saw the exact arm, and the identity test rejected it.
-        //
-        // THE BARE SPELLING IS THE CORRECT SIDE TO MOVE, AND NOT ONLY BECAUSE IT IS THE SMALLER
-        // DIFF. The whole `.dag` tower is authored in bare spellings -- the grandfather population
-        // in `v2.workflow.required_floor`, `claim_preemption_admission`, and the identity join
-        // `w_grandfather_population_matches_the_grounded_surface` that binds them -- so changing
-        // the projection would have reddened that wall and forked a vocabulary three authorities
-        // already agree on.
-        //
-        // WHAT MAKES THE BARE COMPARISON SAFE HERE IS THE CALL SITE, NOT THE STRING. An earlier
-        // note argued that matching a bare name could admit an arm the surface never listed,
-        // because the roster carries several spellings for one arm. That hazard is real for a
-        // comparison made anywhere; it cannot arise at THIS site. `eval_builtin_inner` is the
-        // free-call dispatch site and dispatches nothing else, and the grounded surface is
-        // all-`FreeCall` by construction -- `opaque_host_call_surface` refuses through
-        // `not_free_call` otherwise. So the form is fixed on both sides before the comparison.
         if surface.iter().any(|op| op == name) {
             OPAQUE_HOST_CALL_REACHED.with(|r| {
                 let mut reached = r.borrow_mut();
@@ -28798,10 +25187,11 @@ fn eval_builtin_inner(
     name: &str,
     args: &[(Option<String>, Value)],
     ctx: &InterpContext,
+    env: Option<&Rc<Env>>,
 ) -> InterpResult<Option<Value>> {
     let positional: Vec<&Value> = args.iter().map(|(_, v)| v).collect();
     note_opaque_host_call_reach(name);
-    v1_builtin_arms!(v1_builtin_dispatch, name, positional, ctx)
+    v1_builtin_arms!(v1_builtin_dispatch, name, positional, ctx, env)
 }
 
 fn apply_closure(
@@ -28810,8 +25200,6 @@ fn apply_closure(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    // Same bounded-execution guard as call_function — closures are the other
-    // call grain, and a recursion cycle through them never passes call_function.
     let depth = CALL_DEPTH.with(|d| {
         let v = d.get() + 1;
         d.set(v);
@@ -28824,13 +25212,8 @@ fn apply_closure(
             at: "closure application".to_string(),
         });
     }
-    // TAIL FRAME REUSE (closure grain): only a CALL RUNG dispatch (ApplyDispatchTailArm) arms
-    // this; every other application site evaluates this closure with today's semantics.
     let own_tail = APPLY_DISPATCH_TAIL.with(|c| c.replace(false));
     let loop_ident = match closure {
-        // A CLOSURE application loops over its own (body, capture-env) identity. A Fn VALUE
-        // never loops here (it re-dispatches through call_function each attempt); its tail
-        // self-call records into the enclosing call_function loop's capture, if any.
         Value::Closure {
             body,
             env: closure_env,
@@ -28921,9 +25304,6 @@ fn apply_closure_inner(
                 bindings.insert(param.clone(), val);
             }
             let call_env = Env::extend(closure_env, bindings);
-            // The closure body's final expression is a tail position only when THIS application
-            // was dispatched by the call rung (own_tail); combinator-internal applications
-            // (map/fold/...) keep today's semantics.
             let body_result = if own_tail {
                 eval_tail_expr(body, &call_env, ctx)
             } else {
@@ -28938,8 +25318,6 @@ fn apply_closure_inner(
             let node = node.clone();
             let named: Vec<(Option<String>, Value)> =
                 args.iter().map(|v| (None, v.clone())).collect();
-            // TAIL FRAME REUSE: calling a Fn VALUE whose declaration is the innermost frame
-            // loop's own fn, from a rung-dispatched tail position, records into that loop.
             if own_tail && tail_capture_matches_last(TailIdent::Fn(Rc::as_ptr(&node) as usize)) {
                 tail_capture_record_last(TailArgs::Named(named));
                 return Ok(Value::Unit);
@@ -28974,9 +25352,6 @@ thread_local! {
     static FLATTEN_COUNTERS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
 }
 
-/// Process-global (not thread-local): a background dump thread reads this
-/// concurrently with the interpreting thread, so this map must be visible
-/// across threads rather than per-thread like `FLATTEN_COUNTERS` above.
 static FLATTEN_BY_SITE: std::sync::Mutex<
     Option<std::collections::HashMap<(&'static str, u32), (u64, u64)>>,
 > = std::sync::Mutex::new(None);
@@ -28985,10 +25360,6 @@ pub fn flatten_counters_snapshot() -> (u64, u64) {
     FLATTEN_COUNTERS.with(|c| c.get())
 }
 
-/// Per-call-site attribution for the `free_monoid_to_vec` O(n) materialization cost, keyed by
-/// the immediate caller's `file:line` (`#[track_caller]`). Residual-hunt instrumentation for
-/// adhoc-c328b166-bca's follow-on (datetime.dag still DNF after the three parse-stage fixes)
-/// -- MEASURE FIRST before any cut.
 pub fn flatten_by_site_snapshot() -> Vec<(&'static str, u32, u64, u64)> {
     let guard = FLATTEN_BY_SITE.lock().unwrap();
     match guard.as_ref() {
@@ -29000,10 +25371,6 @@ pub fn flatten_by_site_snapshot() -> Vec<(&'static str, u32, u64, u64)> {
     }
 }
 
-/// adhoc-c328b166-bca follow-on: `flatten_by_site_snapshot` attributes big materializations
-/// to the interpreter-internal call site, always `eval_fold_list_native` for the residual
-/// whale -- useless granularity. This keys the same signal by the fold closure's .dag source
-/// span, so the dump names the v2-level fold owning the cost.
 static BIG_FOLD_BY_DAG_SITE: std::sync::Mutex<
     Option<std::collections::HashMap<String, (u64, u64)>>,
 > = std::sync::Mutex::new(None);
@@ -29032,10 +25399,6 @@ pub fn big_fold_by_dag_site_snapshot() -> Vec<(String, u64, u64)> {
     }
 }
 
-/// adhoc-c328b166-bca follow-on: inclusive wall-time per native builtin (function-style and
-/// method-style dispatch), to localize the residual whale in native code the fold counters
-/// cannot see (the medium-fixture run showed ~10 minutes of frozen fold counters and climbing
-/// RSS). Inclusive: a fold's time contains its closure applies.
 static BUILTIN_TIME: std::sync::Mutex<Option<std::collections::HashMap<String, (u64, u64)>>> =
     std::sync::Mutex::new(None);
 
@@ -29063,10 +25426,6 @@ pub fn builtin_time_snapshot() -> Vec<(String, u64, u64)> {
     }
 }
 
-// adhoc-c328b166-bca follow-on: self-time profile per .dag function. The builtin-time table
-// showed native builtins near zero while wall-clock climbed, so the residual whale is
-// tree-walk residency inside .dag bodies; this names them. Self-time = inclusive minus child
-// call_function frames (closure applies inside a body attribute to that body).
 thread_local! {
     static DAG_PROF_CHILD_STACK: std::cell::RefCell<Vec<u64>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -29097,13 +25456,6 @@ pub fn dag_fn_self_time_snapshot() -> Vec<(String, u64, u64)> {
     }
 }
 
-// SCAFFOLD (adhoc-c328b166-bca residual hunt, nimble-otter-476): the innermost `.dag`
-// function name, pushed on each `call_function` entry (RAII-popped). `fold_list` is a builtin
-// dispatched WITHOUT its own `call_function` frame, so the stack top names the `.dag`
-// function CONTAINING the fold_list call -- the O(n^2) re-fold caller the datetime DNF hunt
-// is chasing. Gated behind `GUNBC_FLATTEN_SITE_DUMP_SECS`; no push/pop otherwise.
-// dissolve-on: as the recorders above -- delete with the residual-hunt work item, not a
-// permanent profiler.
 thread_local! {
     static CURRENT_DAG_FN: std::cell::RefCell<Vec<Rc<str>>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -29139,11 +25491,6 @@ fn current_dag_fn() -> String {
     })
 }
 
-/// Caller attribution for LARGE left-folds (`eval_fold_list_native`, the datetime driver:
-/// ~5k-element lists folded thousands of times), keyed by the `.dag` function containing the
-/// `fold_list` call. Tuple = (calls, total_items, max_len, sample element `type_label`) --
-/// the element type answers clever-koi's deep-clone-vs-Rc-bump axis (Str => deep,
-/// Variant/List => Rc-bump).
 static FOLD_CALLER_STATS: std::sync::Mutex<
     Option<std::collections::HashMap<String, (u64, u64, u64, &'static str)>>,
 > = std::sync::Mutex::new(None);
@@ -29178,11 +25525,6 @@ pub fn fold_caller_snapshot() -> Vec<(String, u64, u64, u64, &'static str)> {
     }
 }
 
-/// SCAFFOLD (adhoc-c328b166-bca residual hunt): the recorders below are opt-in, gated on the
-/// dump's env var (`GUNBC_FLATTEN_SITE_DUMP_SECS`), read once via OnceLock so the unset
-/// production path pays one relaxed load per call, not a mutex lock or HashMap/HashSet write.
-/// dissolve-on: the residual-hunt work item closes (adhoc-c328b166-bca) -- delete these
-/// recorders and their call sites, not a permanent profiler.
 #[cfg(any(test, feature = "test_hooks"))]
 static FORCE_FORENSICS_FOR_TEST: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -29219,12 +25561,6 @@ fn record_flatten_site(items: usize, loc: &'static std::panic::Location<'static>
     entry.1 += items as u64;
 }
 
-/// Hypothesis-B instrumentation (adhoc-c328b166-bca residual hunt): every `Cons { head, tail
-/// }` match against a native `Value::List` clones the receiver and `split_off(1)`s it for
-/// `tail`. `im::Vector` makes this O(log n) once tree-ified, not the O(n) `free_monoid_to_vec`
-/// disease -- but `list_tail`'s call volume across a memoized parse (one per position, via
-/// `parse_current_position`) could still sum superlinear. `calls` and `receiver_len_sum`
-/// answer that by execution instead of reading `im`'s source.
 static LIST_CONS_TAIL_SPLIT: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) = (
     std::sync::atomic::AtomicU64::new(0),
     std::sync::atomic::AtomicU64::new(0),
@@ -29322,38 +25658,14 @@ thread_local! {
     static CHILD_NANOS: Cell<u128> = const { Cell::new(0) };
     static PROFILE_FLAG: Cell<Option<bool>> = const { Cell::new(None) };
     static MEMO_VERIFY_FLAG: Cell<Option<bool>> = const { Cell::new(None) };
-    /// DIAGNOSTIC (2026-08-10 wedge RCA, behind GUNBC_INTERP_PROFILE=1 only). `ExprCast`
-    /// measured 72.9% of daily-page render self-time at ~38.5us/cast; suspected shape: a cast
-    /// resolves its target by SCANNING every item of every module, extracting source text per
-    /// item, once per alias-chain hop. These three counters make the multiplier observable:
-    /// kernel-walk calls, lookups it drives, items those lookups touch.
     static CAST_KERNEL_CALLS: Cell<u64> = const { Cell::new(0) };
     static TYPE_LOOKUP_CALLS: Cell<u64> = const { Cell::new(0) };
     static TYPE_LOOKUP_ITEMS: Cell<u64> = const { Cell::new(0) };
 
-    /// DIAGNOSTIC (2026-09-05 floor-cost-w3 investigation, behind GUNBC_INTERP_PROFILE=1
-    /// only). SUSPECTED: `data` declarations are re-evaluated per claim because each fresh
-    /// `InterpContext` initialises an empty `data_cache` (`InterpContext::over_scope_indexes`,
-    /// field `data_cache: HashMap::new()`), and required-floor builds one `InterpContext` per
-    /// claim (noted "FRESH PER CLAIM" at the `InterpContext` allocation in
-    /// `required_floor_runner.rs`). The suspected shape: a claim whose call graph
-    /// reaches a `data` declaration pays the cost of evaluating its initialiser (List<String>
-    /// with 233 strings, a `phase_board_from_census_identities` fold over them, etc.) on the
-    /// first access, then caches it in the per-claim cache — only for the next claim to repeat
-    /// it. DATA_EVAL_LOOKUPS and DATA_EVAL_EVALS make the multiplier observable.
-    ///
-    /// NEGATIVE RESULT: #10544's after-artifact (run 33958329744 vs parent 33956318599) showed
-    /// the ~65ms floor in self_host_compile_phase_frontier_witness was the **type_index**, not
-    /// data_cache — module total went 2,140 -> 269 ms with these counters uninvolved. The
-    /// data_cache mechanism is real but was not the dominant cost in this module. A residual gap
-    /// in that same module (three claims at ~73ms on ~95k steps) and a 4.96ms probe scan vs
-    /// ~55ms observed floor on #10544 remain unassigned. These counters exist to settle that
-    /// class of question directly, not to establish a saving.
     static DATA_EVAL_LOOKUPS: Cell<u64> = const { Cell::new(0) };
     static DATA_EVAL_EVALS: Cell<u64> = const { Cell::new(0) };
 }
 
-/// Diagnostic counters for the cast cost center. Zero-cost when profiling is off.
 pub fn cast_lookup_counters() -> (u64, u64, u64) {
     (
         CAST_KERNEL_CALLS.with(|c| c.get()),
@@ -29362,12 +25674,6 @@ pub fn cast_lookup_counters() -> (u64, u64, u64) {
     )
 }
 
-/// Diagnostic counters for the data-eval cost center. One thread-local read and an Option match
-/// per data-declaration access when profiling is off — not compiled out, same cost pattern as
-/// the cast counters above (whose own "Zero-cost" doc comment is incorrect in the same way and
-/// is pre-existing; not corrected here).
-/// `(data_eval_lookups, data_eval_evals)` — the gap between lookups and evals is the
-/// per-cache-hit saving that would be lost per-claim if the cache were shared across frames.
 pub fn data_eval_counters() -> (u64, u64) {
     (
         DATA_EVAL_LOOKUPS.with(|c| c.get()),
@@ -29375,8 +25681,6 @@ pub fn data_eval_counters() -> (u64, u64) {
     )
 }
 
-/// Verification mode for the pointer-keyed cast memo (see cast_target_names). Off by default;
-/// when on, every cache hit is checked against a fresh uncached resolution.
 fn memo_verify_enabled() -> bool {
     MEMO_VERIFY_FLAG.with(|c| match c.get() {
         Some(b) => b,
@@ -29406,53 +25710,11 @@ pub fn eval_profile_enabled() -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerformanceReceipt {
     pub subject_key: String,
-    /// WHICH PREEMPTION POPULATION THIS CLAIM BELONGS TO, OBSERVED RATHER THAN ASSUMED.
-    ///
-    /// `v2.workflow.required_floor` classifies a completed-over-limit claim as
-    /// `CompletedPastSafetyLimit` carrying a `ClaimPreemptionReachability`, because completion is
-    /// evidence of safety ONLY for a claim the poll could have stopped. For a claim whose cost
-    /// accrued inside an opaque host call no stride point falls inside it, so it completes
-    /// however far over the ceiling and the limit observed nothing. Until this field the seed
-    /// could not tell the two apart: the reachability was hand-supplied in
-    /// `test.claim.preemption_reachability` and every real crossing arrived at the floor as one
-    /// undifferentiated bucket, which is why nobody could say how many crossings were missed
-    /// interrupts and how many were near-line overshoots.
-    ///
-    /// IT REPORTS; IT DOES NOT GATE. Blocking behaviour is unchanged by this field's presence.
     pub opaque_host_call_reach: OpaqueHostCallReach,
     pub work_shape: String,
-    /// Wall-clock duration of the witness — the MEASUREMENT basis, and what every
-    /// existing receipt column projects.
     pub wall_nanos: u128,
-    /// Thread-CPU duration of the witness — the ENFORCEMENT basis the fast-lane cap compares
-    /// against, in both the cooperative stride-poll (`EvalBudgetExceeded`) and the
-    /// completion-side backstop (`BudgetKind::Cpu`).
-    ///
-    /// Beside `wall_nanos`, not replacing it: two clocks on one occurrence, neither
-    /// substitutes. Before this field the enforced quantity was computed, spent on the budget
-    /// decision, and dropped — no artifact recorded the number the cap reads, so a threshold
-    /// built on a cost receipt selected a different population than the cap kills.
-    ///
-    /// Recording both is correct; provisional is that this one names its clock only by its
-    /// NAME. See `WITNESS_COST_CLOCK_BASIS_NOTE` for the ruled replacement (a basis-carrying
-    /// measurement) and the dissolution trigger.
-    ///
-    /// Since eval is single-threaded, CPU <= wall: a wall UNDER the cap proves CPU under it, so
-    /// "lands under the fast-lane budget" triggers were always decidable from wall alone. Wall
-    /// cannot answer the other direction — how near the cap a row sits, or whether an over-cap
-    /// wall reflects CPU at all — the ranking question the per-witness cost-envelope lane needs.
     pub cpu_nanos: u128,
     pub eval_self_nanos: u128,
-    /// THE THIRD BASIS, AND THE ONLY ONE THAT IS NOT A CLOCK: evaluator steps taken by this
-    /// witness, marginal of stored shared-artifact fills — the same netting rule `cpu_nanos`
-    /// carries, so the two quantities describe the same window.
-    ///
-    /// It is here BESIDE the clocks and replaces neither. A step count says how much evaluation
-    /// work the claim performed and says nothing about how long that took on this machine; the
-    /// clocks say the opposite. `gunbc.rung_drop` `floor_cost_claim_qualification_unavailable` is the row
-    /// this field answers to, and it is answered only in part: the field makes a deterministic
-    /// work measure EXIST and be RECORDED per claim. It is not yet compared against anything,
-    /// so no cost verdict rests on it and the row stays standing.
     pub eval_steps: u64,
     pub sample_count: u64,
 }
@@ -29521,13 +25783,6 @@ pub fn eval_subject_timing_reset() {
     CHILD_NANOS.set(0);
 }
 
-/// Both clocks are REQUIRED parameters. Defaulting `cpu_nanos` would reintroduce exactly
-/// the defect this field closes: a caller that forgot it would silently record zero for the
-/// enforced quantity, which reads as "measured, and free" rather than "not measured".
-///
-/// `eval_steps` is required for the same reason and one more: a defaulted zero on a work measure
-/// reads as "this claim evaluated nothing", which is a claim about the program rather than a
-/// gap in the instrument.
 pub fn performance_receipt_from_witness(
     subject_key: String,
     work_shape: &str,
@@ -29570,32 +25825,11 @@ pub fn eval_profile_reset() {
     CHILD_NANOS.set(0);
 }
 
-/// O(1) length for values whose native realization tracks it, bypassing
-/// `free_monoid_to_vec`'s O(n) materialization. `parse_current_position` (v2 02_parse.dag)
-/// calls `length` on the full token stream every parse attempt — an O(n) clone per attempt,
-/// an O(n^2) tax the Rust-emitted realization never pays. Method-call `.length()` on native
-/// `Value::Str` routes through `v1_rt::string_length` so strings are not flattened into
-/// per-codepoint `Value`s (LIST-CARRIER-0 / materialize OOM). Free-call
-/// `length`/`string_length` already used `chars().count()` on `Str`; this closes the
-/// method-call gap only.
 pub(crate) fn native_len(val: &Value) -> Option<i64> {
     match val {
         Value::List(items) => Some(items.len() as i64),
-        Value::Map(m) => Some(m.len() as i64),
+        Value::Map(m) => Some(m.spine().len() as i64),
         Value::Set(s) => Some(s.len() as i64),
-        // Method-call `.length()` on a native `Value::Str` must not fall through to
-        // `free_monoid_to_vec` (one `Value` per codepoint). JSON parsing alone calls
-        // `.length()` O(n) times on the input buffer — O(n^2) allocations pinning
-        // multi-gigabyte RSS on ~500KB inputs (srv1 materialize_codex_runtime_bundle bisect,
-        // 2026-08-14).
-        //
-        // LIMIT: non-ASCII .length()/.count() stays O(n) per call via the chars() walk.
-        // REASON: the ASCII fast path covers the dominant repeated-query case, and non-ASCII
-        // strings in this corpus are constructed-then-queried-once-or-never, so a precomputed
-        // codepoint count would not amortize. The ASCII-in-practice half is AN ASSUMPTION about
-        // workloads, not a modeled fact — gunbc.design_argument::how_to_work: "n is small here" is not time-stable.
-        // NEXT-RUNG TRIGGER: a workload repeatedly length-querying the same non-ASCII string;
-        // then the amortization inverts and a carried count becomes correct.
         Value::Str(s) => Some(s.string_length()),
         _ => None,
     }
@@ -29621,7 +25855,7 @@ mod native_len_tests {
 
     #[test]
     fn native_len_str_counts_unicode_scalar_length() {
-        let s = str_value("é"); // one scalar, two UTF-8 bytes
+        let s = str_value("é");
         assert_eq!(native_len(&s), Some(1));
     }
 }
@@ -29694,7 +25928,6 @@ mod chars_receiver_tests {
     #[test]
     fn chars_receiver_still_refuses_non_strings() {
         let ctx = fresh_ctx();
-        // A Cons chain whose head is not a codepoint is not a String.
         let non_codepoint_chain = Value::Variant {
             type_name: ctx.sym("String"),
             variant_name: ctx.sym("Cons"),
@@ -29703,7 +25936,6 @@ mod chars_receiver_tests {
                 (ctx.sym("tail"), empty_string(&ctx)),
             ]),
         };
-        // An unrelated variant is not an Empty/Cons chain at all.
         let optional_some = Value::Variant {
             type_name: ctx.sym("Optional"),
             variant_name: ctx.sym("Some"),
@@ -29726,23 +25958,9 @@ mod chars_receiver_tests {
     }
 }
 
-// The well-known free-monoid encoding symbols. Pre-interned at context construction
-// (`over_scope_indexes`) so a lookup for any of them can never miss -- see
-// `free_monoid_ctx_syms` for why a miss must not be possible, only detected.
 const FREE_MONOID_WELL_KNOWN_SYMS: [&str; 4] = ["Empty", "Cons", "head", "tail"];
 
 #[track_caller]
-// `free_monoid_to_vec` uses the ambient `active_ctx()` to resolve the well-known
-// Cons/Empty/head/tail symbols. It is reached (via `value_hash`/`CanonKey::hash`, for a Map
-// key that is itself free-monoid) from `eval_recompute_value_hash` while that holds an
-// immutable `ctx.symbols.borrow()` -- so the mutable `ctx.sym()` intern would double-borrow
-// and panic. The fallback takes a read-only lookup, which requires the four symbols already
-// interned. That is NOT "a free-monoid value must already carry them" (no help if IT is
-// about to be constructed, or lookup races an unrelated borrow) -- it is guaranteed by
-// pre-interning at context construction, so a `.get()` miss is an invariant violation, not
-// "not a list". Reporting it as `None` would be gunbc.design_argument::fail_closed's empty-observation narrow
-// (⊥-as-ignorance conflated with ⊥-as-answer), so this panics rather than misreport a
-// Cons/Empty value as not one.
 fn free_monoid_ctx_syms(ctx: &InterpContext) -> Option<(Symbol, Symbol, Symbol, Symbol)> {
     if let Ok(mut symbols) = ctx.symbols.try_borrow_mut() {
         return Some((
@@ -29767,8 +25985,6 @@ fn free_monoid_ctx_syms(ctx: &InterpContext) -> Option<(Symbol, Symbol, Symbol, 
     Some((get("Empty"), get("Cons"), get("head"), get("tail")))
 }
 
-/// The elements of a list value in either representation -- a kernel `List` or the structural
-/// `FreeMonoid` (`Cons`/`Empty`) that `std.algebra` folds return -- read in `ctx`.
 pub fn list_value_items(ctx: &InterpContext, val: &Value) -> Option<Vec<Value>> {
     with_active_ctx(ctx, || free_monoid_to_vec(val))
 }
@@ -29820,31 +26036,7 @@ pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
     }
 }
 
-/// Fail-closed backstop for the model↔realization String straddle (gunbc.design_argument::fail_closed). At a
-/// String-meeting point (a free monoid concatenated with a native `Value::Str`), grounding
-/// (`free_monoid_to_string`) has already consumed every well-typed all-codepoint String, so
-/// reaching the list path means the operand is *not* a pure codepoint list — and if it still
-/// contains a `Char` codepoint (`Value::Int`) it is a *mixed* `[codepoint.., non-codepoint]`
-/// value, the straddle grounding dissolves. Refuse LOUDLY (the prior fail-open: `Accepted`
-/// carrying a wrong-type mixed list) rather than fabricate. A homogeneous `List<String>`
-/// carries no codepoint and passes. Completeness insurance: any future un-grounded
-/// `FreeMonoid<Char>` × `Str` meeting point surfaces here as a loud error.
 fn string_realization_straddle_detail(orig: &Value, items: &[Value]) -> Option<String> {
-    // A `Value::List` is a generic collection, never a straddled String (see
-    // `free_monoid_to_string`); its `Int` elements are data, so an appended `Str` is a
-    // legitimate heterogeneous element. Only a `Cons`-chain / `Str`-derived flattening carries
-    // codepoint semantics.
-    //
-    // OPEN THREAD (gunbc.design_argument::how_to_work residue, named): this `Value::List` exemption makes the wall a
-    // RATCHET WITH A NAMED HOLE. The `"chars"` method (this file) materializes a string as a
-    // `Value::List` of codepoint `Int`s, identical to a generic `Int` list — so a `.chars()`
-    // result straddled with a native `Str` would be exempted and fail open (the original bug).
-    // Undecidable at the Value level (element-identical), so honest gunbc.design_argument::how_to_work residue, the
-    // `Value::Null` pattern. LATENT today: no `.dag` program evaluates the interpreter `chars`
-    // method into a concat/`+` with a `Str` (the two `.chars()` rows in `languages.dag` /
-    // `rust/emit.dag` are emit *templates*). DISSOLVES WHEN `.chars()` / `Char` is regrounded
-    // so a codepoint-sequence is distinguishable from a generic `Int` list at the realization
-    // level (the grounding root, sibling to Int↔Nat #5428).
     if matches!(orig, Value::List(_)) {
         return None;
     }
@@ -29858,24 +26050,10 @@ fn string_realization_straddle_detail(orig: &Value, items: &[Value]) -> Option<S
     }
 }
 
-/// String grounding (gunbc.design_argument::goal_safe_efficient_predictable, gunbc.design_argument::minimize_redundancy, gunbc.design_argument::self_hosting, model↔realization fork): render a string-like free
-/// monoid (`String = FreeMonoid<Char>`, `Char = Nat`) to its native realization. A native
-/// `Value::Str` is already grounded; a modeled `Empty`/`Cons` chain or `List` is a String
-/// **only** when every element is a `Char` codepoint (`Value::Int`). A `Value::Str` *element*
-/// means `List<String>`, so it returns `None` — the discriminator keeping `List<String>`
-/// push/concat from collapsing into one string. Lets a folded String concatenation realize
-/// as one `Value::Str` instead of a mixed `[codepoint.., Str]` list failing `==` against a
-/// native String oracle (the held emit-weld debt).
 pub(crate) fn free_monoid_to_string(val: &Value) -> Option<String> {
     if let Value::Str(s) = val {
         return Some(s.to_string());
     }
-    // A `Value::List` is a generic ordered collection (the `[1]`/`[1,2,3]` literal
-    // representation), NEVER a modeled `String`; a `FreeMonoid<Char>` realizes as an
-    // `Empty`/`Cons` `Value::Variant` chain. Treating a `List` as string-like would collapse
-    // `List<Int>` append/`+`/concat into one string — what the `list_free_monoid_chokepoint`
-    // tests forbid (`[1] + "ab"` stays length 2). Only a native `Str` or a `Cons`-chain is a
-    // String candidate; representation is the only discriminator the Value level affords.
     if matches!(val, Value::List(_)) {
         return None;
     }
@@ -29900,10 +26078,6 @@ fn value_to_list_carrier(val: &Value) -> Option<(Rc<RrbVector<Value>>, u64)> {
     }
 }
 
-/// The members of a code-point (or any FreeMonoid) value as the persistent carrier, sharing a
-/// `Value::List`'s tree rather than flattening it. `free_monoid_to_vec` copies all n members, so a
-/// consumer that reads a slice through it pays O(n) per read and O(n^2) over a walk; this reads the
-/// list form in O(1) and flattens only the Str and Cons forms, which have no shared tree to borrow.
 fn free_monoid_items(val: &Value) -> Option<Rc<RrbVector<Value>>> {
     match val {
         Value::List(items) => Some(Rc::clone(items)),
@@ -29911,9 +26085,6 @@ fn free_monoid_items(val: &Value) -> Option<Rc<RrbVector<Value>>> {
     }
 }
 
-/// std.primitives skip_contract on the persistent carrier: the suffix after `n` members, sharing
-/// the receiver's tree, O(log n) rather than a copy of the remainder. A negative `n` keeps the
-/// reading the copying form had (`n as usize` saturates past the end), which skips everything.
 pub(crate) fn rrb_skip<T: Clone>(items: &RrbVector<T>, n: i64) -> RrbVector<T> {
     let k = if n < 0 {
         items.len()
@@ -29923,8 +26094,6 @@ pub(crate) fn rrb_skip<T: Clone>(items: &RrbVector<T>, n: i64) -> RrbVector<T> {
     items.skip(k)
 }
 
-/// std.primitives take_contract on the persistent carrier: the first `n` members, sharing the
-/// receiver's tree. A negative `n` keeps every member, as the copying form's saturating cast did.
 pub(crate) fn rrb_take<T: Clone>(items: &RrbVector<T>, n: i64) -> RrbVector<T> {
     let k = if n < 0 {
         items.len()
@@ -29943,8 +26112,6 @@ mod slice_cost_tests {
         static CLONES: Cell<u64> = const { Cell::new(0) };
     }
 
-    /// A code point whose every copy is counted, so a slice's cost is read off the carrier's
-    /// own work rather than a clock.
     #[derive(Debug, PartialEq)]
     struct CountedCodePoint(u32);
 
@@ -29961,8 +26128,6 @@ mod slice_cost_tests {
         (r, CLONES.with(|c| c.get()) - before)
     }
 
-    // Non-ASCII on purpose: the interpreter's string carrier is O(1) per index only on ASCII,
-    // which is the case a byte-offset decode is NOT linear on.
     fn non_ascii_code_points(n: usize) -> RrbVector<CountedCodePoint> {
         "\u{e9}\u{4e2d}\u{1f600}a"
             .chars()
@@ -29973,8 +26138,6 @@ mod slice_cost_tests {
     }
 
     const N: usize = 200_000;
-    // im's RRB split copies at most one boundary chunk per tree level; this is that bound with
-    // headroom, and three orders of magnitude below N.
     const SLICE_COPY_BUDGET: u64 = 2_048;
 
     #[test]
@@ -29989,8 +26152,6 @@ mod slice_cost_tests {
         assert_eq!(slice.iter().map(|c| c.0).collect::<Vec<_>>(), expected);
     }
 
-    // THE RED CONTROL: the copying form these arms had, on the same input and bound. It must
-    // exceed the budget, or the budget does not discriminate the quadratic.
     #[test]
     fn the_copying_slice_form_exceeds_the_budget() {
         let cps = non_ascii_code_points(N);
@@ -30029,9 +26190,6 @@ mod slice_cost_tests {
         DROP_DETACHED_CARRIER_MEMBERS.with(|c| c.get())
     }
 
-    // The slice's drop is part of the slice's cost: a walk drops one slice per step. Below the
-    // nesting threshold the RRB tree releases its nodes by reference count, so dropping a slice
-    // of a shared list moves no member; the copying drop moved the whole suffix.
     #[test]
     fn dropping_a_slice_of_a_shared_list_moves_no_member() {
         let base = list_value((0..N as i64).map(Value::Int).collect::<Vec<_>>());
@@ -30045,8 +26203,6 @@ mod slice_cost_tests {
         assert_eq!(items.len(), N, "the source survives its slice's drop");
     }
 
-    // THE RED CONTROL: the same drop once nesting is past the threshold, which is the detaching
-    // path every list drop used to take. It moves the slice's members, so the counter discriminates.
     #[test]
     fn the_detaching_drop_moves_the_slice_members() {
         let base = list_value((0..N as i64).map(Value::Int).collect::<Vec<_>>());
@@ -30071,14 +26227,11 @@ mod slice_cost_tests {
             before,
             "free_monoid_items flattened a Value::List"
         );
-        // RED CONTROL: the flattening read the get / count / chars_to_string arms used.
         free_monoid_to_vec(&list).expect("a list is a free monoid");
         assert_eq!(flatten_counters_snapshot().1 - before.1, N as u64);
     }
 }
 
-/// A list element read is the declared `Optional<T>` (v2 `list_at_optional` is the referent):
-/// `Present { value }` in range, `Absent` otherwise, never a bare element or host null.
 fn list_element_as_optional(element: Option<Value>, ctx: &InterpContext) -> Value {
     match element {
         Some(value) => optional_present(value, ctx),
@@ -30122,12 +26275,10 @@ fn raw_map_lookup(
     ctx: &InterpContext,
 ) -> InterpResult<RawMapLookup> {
     match map {
-        Value::Map(m) => match CanonKey::new(key.clone()) {
-            Some(ck) => Ok(RawMapLookup::NeedsWrap(
-                m.get(&ck).cloned().unwrap_or(Value::Null),
-            )),
-            None => Ok(RawMapLookup::NeedsWrap(Value::Null)),
-        },
+        Value::Map(m) => Ok(RawMapLookup::NeedsWrap(
+            m.op_lookup_value(ctx, Some(env), key)?
+                .unwrap_or(Value::Null),
+        )),
         Value::Record { fields, .. } | Value::Variant { fields, .. } => {
             let lookup_sym = ctx.sym("lookup");
             match fields_get(fields, lookup_sym) {
@@ -30160,7 +26311,7 @@ fn raw_map_lookup(
     }
 }
 
-fn expect_map(val: &Value, context: &str) -> InterpResult<Rc<HamtMap<CanonKey, Value>>> {
+fn expect_map(val: &Value, context: &str) -> InterpResult<Rc<MapCarrier>> {
     match val {
         Value::Map(m) => Ok(m.clone()),
         _ => Err(InterpError::TypeError {
@@ -30178,17 +26329,10 @@ fn expect_string(val: &Value, context: &str) -> InterpResult<String> {
     }
 }
 
-// SHA-256 of the text's UTF-8 bytes, lowercase hex: the host realization of the builtin
-// sha256_hex_of_text (declared at std.content_hash sha256_hex_of_text). It answers through the one
-// runtime body emitted code also calls (v1.runtime_rust `v1_rt::sha256_hex_of_text`, reached by the
-// declaration's rust_host_bridge_shapes row), so the interpreter and the emitted route cannot disagree
-// on the digest. The pure fold extdeps.crypto.sha2 sha256_hex shares its known answers.
 fn sha256_hex_of_text_digest(text: &str) -> String {
     v1_rt::sha256_hex_of_text(text.to_string())
 }
 
-/// The `hmac_sha256_hex` builtin's computation: the lowercase hex HMAC-SHA256 tag of `message`
-/// under the hex-encoded key, or `None` when the key is not hex -- no key, no tag.
 fn hmac_sha256_hex_tag(key_hex: &str, message: &str) -> Option<String> {
     use hmac::{Hmac, Mac};
     use sha2::Sha256;
@@ -30202,7 +26346,6 @@ fn hmac_sha256_hex_tag(key_hex: &str, message: &str) -> Option<String> {
 mod hmac_sha256_hex_tests {
     use super::hmac_sha256_hex_tag;
 
-    // RFC 4231 publishes these so an implementation is checked against values it did not produce.
     #[test]
     fn rfc4231_case1_tag_is_produced() {
         assert_eq!(
@@ -30229,9 +26372,6 @@ mod hmac_sha256_hex_tests {
     }
 }
 
-/// Like `expect_str`, but returns the `Value::Str` carrier itself instead of an owned
-/// copy: the caller gets the `&str` view AND the carried ASCII fact, and pays no O(n)
-/// `.to_string()` for a read-only use (STRING-INDEX-0).
 fn expect_value_str<'a>(val: Option<&'a Value>, context: &str) -> InterpResult<&'a RcStr> {
     match val {
         Some(Value::Str(s)) => Ok(s),
@@ -30264,12 +26404,6 @@ fn expect_str(val: Option<&Value>, context: &str) -> InterpResult<String> {
     }
 }
 
-/// Like `expect_str`, but grounds a modeled String first: a String reaches a consumer in any
-/// of its realizations — native `Str`, `Empty`/`Cons` codepoint chain, or a compacted mix —
-/// and `free_monoid_to_string` already decides which values ARE strings (a generic
-/// `Value::List` and a non-codepoint chain are not, and keep `expect_str`'s typed refusal).
-/// `length`/`fold_list` already read every realization through `free_monoid_to_vec`; this is
-/// the same realization-agnosticism for a consumer that needs the codepoints as one string.
 fn expect_str_free_monoid(val: Option<&Value>, context: &str) -> InterpResult<String> {
     match val.and_then(free_monoid_to_string) {
         Some(s) => Ok(s),
@@ -30306,11 +26440,6 @@ fn expect_byte_vec(val: Option<&Value>, context: &str) -> InterpResult<Vec<u8>> 
     }
 }
 
-/// A ROOT THAT IS NOT A WALKABLE DIRECTORY REFUSES HERE, TYPED AND LOCATED, before the host anchors
-/// it. `cli_run` `anchor_source_root` panics on a file, which crossed the builtin boundary as a
-/// process abort rather than an answer the caller can read (gunbc.design_argument::fail_closed). The classification is
-/// `coproduct_reflection` `pool_root_defects`, the one the parse-only pool walks already refuse with,
-/// so a file root reads `NamesFile` here exactly as it does there.
 fn refuse_roots_that_are_not_walkable_directories(
     caller: &'static str,
     roots: &[String],
@@ -30339,7 +26468,6 @@ mod walkable_root_refusal_tests {
             .into_owned()
     }
 
-    // THE RED: a module FILE handed where a root directory is owed refuses NamesFile, naming it.
     #[test]
     fn a_file_path_root_refuses_names_file() {
         let file = repo_path("dag/gunbc/auth/approval_broker_serve.dag");
@@ -30362,8 +26490,6 @@ mod walkable_root_refusal_tests {
         }
     }
 
-    // THE POSITIVE CONTROL: a directory holding .dag files is admitted, so the red above is the
-    // file-ness of the root and not a refusal of every root.
     #[test]
     fn a_directory_root_with_dag_files_is_admitted() {
         assert!(refuse_roots_that_are_not_walkable_directories(
@@ -30552,50 +26678,16 @@ fn expect_int(val: Option<&Value>, context: &str) -> InterpResult<i64> {
     }
 }
 
-/// Order map keys exactly as the EMITTED Rust realization orders them.
-///
-/// The emitted realization is `v1_rt::sorted_map_keys<K: Ord + Clone, V>` -- `map_keys(m)`
-/// then `Vec::sort()`, i.e. `K`'s own `Ord`. This arm is the interpreter's side of that one
-/// primitive, so the ORDER must be the same order, or the two realizations of one `.dag`
-/// program disagree.
-///
-/// Admitted key kinds are exactly those whose interpreter carrier has a proven-identical
-/// `Ord` in the emitted realization: `Value::Str(Rc<str>)` vs `String` (both
-/// byte-lexicographic over UTF-8), `Value::Int(i64)` vs `i64`, `Value::Bool` vs `bool`
-/// (`false < true`). Everything else REFUSES with a typed diagnostic:
-///
-/// * `Value::Float` -- `f64` is not `Ord`, so the emitted call does not compile; an order
-///   here is one the other realization cannot express.
-/// * records, variants, lists, sets, maps, null -- the emitted order comes from a
-///   `derive(Ord)` this arm cannot observe (variant declaration order, field order), so any
-///   order here is a guess.
-/// * a heterogeneous key set -- `HashMap<K, V>` has one `K`, so no emitted ordering exists.
-///
-/// A fabricated order is the worst wrong: `sorted_map_keys` exists to make a fold
-/// deterministic, so a silently-different permutation is a plausible, stable, WRONG artifact
-/// (gunbc.design_argument::fail_closed -- no fabricated plausible output).
-///
-/// `cmp_values` -- which answered `Ordering::Equal` for every pair it did not recognise, an
-/// absorbing fallback that let `sort_by` silently disagree with the emitted `derive(Ord)` --
-/// was deleted in favour of the canonical content order behind `admit_emitted_ord_keys`.
 fn sorted_map_keys_in_emitted_order(
     keys: Vec<Value>,
     what: &str,
 ) -> Result<Vec<Value>, InterpError> {
     admit_emitted_ord_keys(keys.iter(), what)?;
     let mut keys = keys;
-    // Admitted kinds are homogeneous Str/Int/Bool, on which the canonical content order IS
-    // the emitted `Ord` (byte-lexicographic, numeric, false<true) -- one order, not a copy.
     keys.sort_by(|a, b| canonical_content_cmp(a, b).expect("admitted scalar keys are ordered"));
     Ok(keys)
 }
 
-/// The ONE admission for an interpreter sort that must agree with an emitted `K: Ord` sort
-/// (`sorted_map_keys`, `sort_by`): homogeneous Str, Int or Bool keys, whose emitted `Ord` is
-/// proven identical to the canonical content order. Every other kind refuses, typed: the
-/// emitted order there is a `derive(Ord)` in DECLARATION order (or does not compile, for
-/// `f64`), which the canonical spelling order does not reproduce, so any order here would be
-/// a silent disagreement between the two realizations (gunbc.design_argument::fail_closed).
 fn admit_emitted_ord_keys<'a>(
     keys: impl IntoIterator<Item = &'a Value>,
     what: &str,
@@ -30648,7 +26740,6 @@ mod base64_std_tests {
 
     #[test]
     fn rfc4648_test_vectors() {
-        // RFC 4648 §10 test vectors — the fixed alphabet + padding a Basic credential relies on.
         assert_eq!(base64_encode_std(b""), "");
         assert_eq!(base64_encode_std(b"f"), "Zg==");
         assert_eq!(base64_encode_std(b"fo"), "Zm8=");
@@ -30660,12 +26751,10 @@ mod base64_std_tests {
 
     #[test]
     fn basic_credential_shape() {
-        // The exact header value a BMC Basic auth op must send for user:pass.
         assert_eq!(
             base64_encode_std(b"bmcadmin:s3cret"),
             "Ym1jYWRtaW46czNjcmV0"
         );
-        // Bytes with high bits set exercise the +/ tail of the alphabet.
         assert_eq!(base64_encode_std(&[0xfb, 0xff, 0xfe]), "+//+");
     }
 }
@@ -30678,12 +26767,10 @@ mod dispatch_rest_decision_tests {
 
     #[test]
     fn basic_auth_header_is_exact_rfc7617_value() {
-        // The header dispatch_rest sets for auth_basic — discriminating: the exact Base64(user:pass).
         assert_eq!(
             rest_basic_auth_header_value("bmcadmin", "s3cret"),
             "Basic Ym1jYWRtaW46czNjcmV0"
         );
-        // A different credential must produce a different header (no fixed/empty header).
         assert_ne!(
             rest_basic_auth_header_value("bmcadmin", "s3cret"),
             rest_basic_auth_header_value("bmcadmin", "wrong")
@@ -30692,7 +26779,6 @@ mod dispatch_rest_decision_tests {
 
     #[test]
     fn tls_posture_disposition_fails_closed() {
-        // VerifyPeer proceeds; InsecureAcceptAnyCert and unknown refuse (emit-only decision).
         assert!(rest_tls_posture_interp_disposition("VerifyPeer").is_ok());
         assert!(rest_tls_posture_interp_disposition("InsecureAcceptAnyCert").is_err());
         assert!(rest_tls_posture_interp_disposition("TrustEveryone").is_err());
@@ -30700,7 +26786,6 @@ mod dispatch_rest_decision_tests {
 
     #[test]
     fn dual_auth_conflict_rule() {
-        // Both authorities present is the only conflict; either alone (or neither) is fine.
         assert!(rest_auth_authority_conflict(true, true));
         assert!(!rest_auth_authority_conflict(true, false));
         assert!(!rest_auth_authority_conflict(false, true));
@@ -30715,16 +26800,6 @@ mod file_effect_trace_tests {
     use super::render_file_effect_begin_line_mirror;
     use super::Value;
 
-    /// THE ORACLE RED for `render_file_effect_begin_line_mirror`: the mirror must be BYTE-EQUAL to
-    /// the .dag renderer on the same inputs, and the .dag renderer is EXECUTED here through the
-    /// interpreter rather than restated. Three specimens cover the three payload states the seed
-    /// can produce: a write with a mode, a write without one, and a path-only operation.
-    ///
-    /// THE EXPECTED STRINGS ARE ASSERTED TOO, so the three agree over one input: if the .dag
-    /// moves, this reds; if the mirror moves, this reds; and neither can pass by the other's
-    /// construction. The operand is asserted separately in every case, because that is the half
-    /// the retired raw line carried and the half whose loss gunbc.roadmap.roadmap_dispatch_actuator
-    /// records as the srv1 2026-08-19 publication incident.
     fn oracle_context() -> super::InterpContext {
         let root = crate::cli_run::workspace_root();
         let roots = vec![
@@ -30762,10 +26837,6 @@ mod file_effect_trace_tests {
         .expect("std.measure byte_size constructs")
     }
 
-    /// The mode field as `FileMode?`, built by the authority itself: `extdeps.access.posix
-    /// file_mode_of_octal_text` reads a chmod spelling back into a FileMode, so the fixture never
-    /// hand-builds a `Present { value: Int }` that the authority would not accept. An unreadable
-    /// spelling yields the Absent arm — the same call, the other direction.
     fn mode_bound(ctx: &super::InterpContext, spelling: &str) -> Value {
         super::run_in_context_with_args(
             ctx,
@@ -30816,8 +26887,6 @@ mod file_effect_trace_tests {
         }
     }
 
-    /// The mirror keeps the operand in every payload state — the property the raw line supplied
-    /// and the one a "started <intent>"-only projection would silently drop.
     #[test]
     fn file_effect_begin_mirror_keeps_the_operand() {
         for clause in ["", "7 bytes", "7 bytes, mode 0600"] {
@@ -30850,9 +26919,6 @@ mod shell_completion_trace_tests {
         EFFECT_STREAM_POLICY_FALLBACK, SUBJECT_LINE_GUARD_FALLBACK,
     };
 
-    /// Convenience for the tests below: the disposition a failing effect gets when
-    /// its caller declared success — the migration default, and what every call
-    /// site issues today.
     fn surfacing() -> StreamDisposition {
         StreamDisposition::SurfaceContent
     }
@@ -30877,8 +26943,6 @@ mod shell_completion_trace_tests {
 
     #[test]
     fn shell_effect_failed_mirror_is_self_describing() {
-        // Failed.error carries `$ <argv> (exit=N)` so the line stands alone when
-        // stderr is empty (the common CI miss).
         let line =
             render_shell_effect_failed_line_mirror("shell.Exec.Run", "echo hi", 1, 2000, true);
         assert_eq!(
@@ -30910,9 +26974,6 @@ mod shell_completion_trace_tests {
 
     #[test]
     fn failure_surfaces_from_disposition_alone_not_channel() {
-        // RED control: the Failed observation is gated on the .dag disposition, not
-        // on a local `exit != 0` re-derivation — and empty stderr does NOT suppress it
-        // (the Failed line is the sole signal once Ambient counts are observation Done).
         assert!(shell_failure_surfaces(surfacing()));
         assert!(!shell_failure_surfaces(StreamDisposition::SummarizeCounts));
         assert!(!shell_failure_surfaces(StreamDisposition::StreamSuppressed));
@@ -30920,10 +26981,6 @@ mod shell_completion_trace_tests {
 
     #[test]
     fn at_normal_a_failing_effect_surfaces_its_command_a_passing_one_is_silent() {
-        // Composes the .dag disposition (ExpectSuccess × exit → the Normal four corners via
-        // the uninstalled fallback mirroring Normal) with the failure-surfaces predicate.
-        // GREEN: passing → SummarizeCounts → silent. Discriminating RED: failing →
-        // SurfaceContent → Failed line fires even with empty stderr (self-describing `$ argv`).
         assert!(!shell_failure_surfaces(effect_stream_disposition(
             ExpectedOutcome::ExpectSuccess,
             0
@@ -30950,9 +27007,6 @@ mod shell_completion_trace_tests {
 
     #[test]
     fn surfaced_subject_text_cannot_mint_workflow_commands() {
-        // The priced incident: a child's stderr legitimately carrying `::error::`
-        // annotated the PARENT run as failing. Every relayed line is guarded, so no
-        // subject text can occupy the line-initial `::` position GitHub parses.
         let block = shell_completion_stderr_content(
             b"::error::build verification: artifact absent\n::warning::next\n",
         )
@@ -30968,10 +27022,6 @@ mod shell_completion_trace_tests {
 
     #[test]
     fn effect_stream_policy_mirror_matches_dag_authority() {
-        // Mirror pin for the uninstalled fallback: the six corners the .dag witness
-        // `w_shell_trace_stream_policy_projects_the_four_corners` asserts at Normal verbosity,
-        // and the guard literal `extdeps.github.log_annotations.subject_text_line_guard`
-        // publishes. If the authority moves and this does not, both go red together.
         assert_eq!(
             EFFECT_STREAM_POLICY_FALLBACK,
             [
@@ -30979,7 +27029,6 @@ mod shell_completion_trace_tests {
                 StreamDisposition::SurfaceContent,
                 StreamDisposition::SurfaceContent,
                 StreamDisposition::SummarizeCounts,
-                // OutcomeIsData: neither pole is an anomaly — the exit is an answer.
                 StreamDisposition::SummarizeCounts,
                 StreamDisposition::SummarizeCounts,
             ]
@@ -30990,9 +27039,6 @@ mod shell_completion_trace_tests {
 
     #[test]
     fn divergence_surfaces_and_agreement_counts() {
-        // The whole rule, both directions. The second pair is the leak nobody had
-        // hit: an effect declared to fail that SUCCEEDS is the most
-        // diagnosis-worthy event in the system and previously logged nothing.
         assert_eq!(
             effect_stream_disposition(ExpectedOutcome::ExpectSuccess, 1),
             StreamDisposition::SurfaceContent
@@ -31030,9 +27076,6 @@ mod shell_completion_trace_tests {
 
     #[test]
     fn hermetic_checkout_input_admits_an_absent_path_under_root() {
-        // THE COMMIT DETERMINES ABSENCE: a repository lacking a file is as deterministic an
-        // input as one containing it, so an absent path under the root confirms and the read
-        // runs wet -- `success: false` on its own, not off a canned response.
         let dir =
             std::env::temp_dir().join(format!("hermetic-carveout-absent-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("dag/test/fixture")).unwrap();
@@ -31041,8 +27084,6 @@ mod shell_completion_trace_tests {
             Ok(()),
             "an absent file under the root is a commit-deterministic input"
         );
-        // Absent INTERMEDIATE directories too: nothing in the tail exists, and nothing in the
-        // tail can be a symlink to anywhere, precisely because it is not there.
         assert_eq!(
             hermetic_checkout_input_disposition_under(&dir, "dag/absent_dir/absent_file.json"),
             Ok(()),
@@ -31051,19 +27092,9 @@ mod shell_completion_trace_tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    // GATED ON UNIX BECAUSE AUTHORING THE RED REQUIRES A SYMLINK. `std::os::unix::fs::symlink`
-    // is the only API that constructs the present-but-unresolvable state, and an unguarded
-    // reference breaks test COMPILATION on non-unix targets (review 57247). The guard is on
-    // the test, not the wall: the peel loop's symlink refusal in
-    // `hermetic_checkout_input_disposition_under` is unconditional; only the witness is lost.
     #[cfg(unix)]
     #[test]
     fn hermetic_checkout_refuses_a_dangling_symlink_rather_than_peeling_it_as_absent() {
-        // A DANGLING SYMLINK IS PRESENT AND UNRESOLVABLE, WHICH IS NOT ABSENCE. `canonicalize`
-        // follows links, so a missing target returns the SAME NotFound as an empty name.
-        // Peeling it would climb past a real entry, admit the path, and dispatch a host read
-        // whose result CHANGES IF THE TARGET LATER APPEARS -- host state in a hermetic run.
-        // BLOCKING in review 57219 against the first cut of this repair.
         let dir =
             std::env::temp_dir().join(format!("hermetic-carveout-dangling-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -31075,8 +27106,6 @@ mod shell_completion_trace_tests {
         std::os::unix::fs::symlink(&outside_target, dir.join("dangling_out")).unwrap();
         std::os::unix::fs::symlink("./never_created_inside", dir.join("dangling_in")).unwrap();
 
-        // Control first: the discriminator must not be "any ENOENT refuses", or the
-        // absent-path admission this whole change exists for would be gone.
         assert_eq!(
             hermetic_checkout_input_disposition_under(&dir, "genuinely_absent.json"),
             Ok(()),
@@ -31101,7 +27130,6 @@ mod shell_completion_trace_tests {
             "a dangling symlink inside the checkout must refuse, got {inside:?}"
         );
 
-        // And it must not be defeated by sitting mid-path rather than at the leaf.
         let through = hermetic_checkout_input_disposition_under(&dir, "dangling_out/under.json");
         assert!(
             through.as_ref().err().is_some(),
@@ -31113,11 +27141,6 @@ mod shell_completion_trace_tests {
 
     #[test]
     fn hermetic_checkout_absent_paths_keep_the_three_dispositions_distinct() {
-        // THE DISCRIMINATING RED FOR THE ABSENT-PATH REPAIR. Admitting absent-under-root is
-        // correct only if the other two refusals survive AT THEIR OWN MESSAGES; if an absent
-        // out-of-root or `.git` path started confirming, the repair moved the conflation rather
-        // than removed it. Every assertion is on a path that DOES NOT EXIST -- the case the old
-        // canonicalize-the-leaf form could not tell apart.
         let dir =
             std::env::temp_dir().join(format!("hermetic-carveout-absent3-{}", std::process::id()));
         std::fs::create_dir_all(dir.join(".git")).unwrap();
@@ -31399,12 +27422,6 @@ mod map_shell_outputs_optional_stream_tests {
             span.clone(),
             span.clone(),
         );
-        // make_field_node's from_key stub is not a LitStr; extract_from_key needs one.
-        // MINTED UNDER THE AUTHORITY, not under a literal. The fixture used to
-        // spell "from_key" here and passed only because extract_from_key carried
-        // a lenient arm accepting that spelling alongside "from". With the arm
-        // gone the literal names a property nothing reads, so the fixture would
-        // be testing a field the mechanism never sees.
         let from_key_prop = make_field_init_node(
             Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
             crate::v1_std_core::field_from_key_property_name(),
@@ -31541,11 +27558,6 @@ mod wall_deadline_kill_tests {
         InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Wet)
     }
 
-    /// REGRESSION CONTROL ON EXISTING BEHAVIOR, not new coverage. Against the paired
-    /// `arm_eval_deadline` / `clear_eval_deadline` calls this replaces, the second assertion
-    /// fails: `arm_*` overwrites with a fresh baseline, so an inner scope asking for a LONGER
-    /// limit extends its caller's bound. Asserting only the tightening direction would pass
-    /// against that and prove nothing.
     #[test]
     fn nested_budget_scope_can_only_tighten() {
         let ctx = wet_ctx();
@@ -31561,7 +27573,6 @@ mod wall_deadline_kill_tests {
         }
 
         {
-            // The direction that fails against the displaced implementation.
             let _inner = ctx.enter_evaluation_budget("inner", Some(5_000), None);
             let inner = ctx.eval_deadline_remaining_ms().expect("inner armed");
             assert!(
@@ -31571,12 +27582,6 @@ mod wall_deadline_kill_tests {
         }
     }
 
-    /// PINS THE DEFECT THE GUARD EXISTS FOR, so `nested_budget_scope_can_only_tighten` is not
-    /// decoration. The raw paired calls, directly: a nested `arm_eval_deadline` with a LOOSER
-    /// limit replaces the tighter outer bound, and a nested `clear_eval_deadline` disarms it.
-    /// Both fail-open, both silent. If either assertion flips, the raw calls have been fixed
-    /// and the guard's tightening can be re-examined; until then callers must not use them
-    /// directly around a nestable evaluation.
     #[test]
     fn raw_arm_and_clear_compose_fail_open() {
         let ctx = wet_ctx();
@@ -31597,10 +27602,6 @@ mod wall_deadline_kill_tests {
         );
     }
 
-    /// The poisoning case. `gunbc serve` shares one `InterpContext` across requests and the CPU
-    /// baseline is captured at arm time, so a deadline surviving its scope measures the NEXT
-    /// request against a spent baseline and refuses it immediately — worse than no bound: one
-    /// stuck request becomes a permanently broken process.
     #[test]
     fn budget_scope_restores_prior_state_on_exit() {
         let ctx = wet_ctx();
@@ -31624,18 +27625,6 @@ mod wall_deadline_kill_tests {
         assert_eq!(ctx.budget_entry(), None, "entry identity leaked past scope");
     }
 
-    /// THE DISCRIMINATING PAIR FOR THE FILL NETTING, both arms over one budget and one elapsed
-    /// interval so the only variable is whether a shared-artifact fill happened inside it.
-    ///
-    /// The RED arm is the first assertion: before the netting, a claim that paid a fill wider than
-    /// its own budget was refused on the enforced clock while `required_floor_runner` reported its
-    /// marginal wall as a small figure well under the line — one question, two answers, and the
-    /// 2026-08-27 ruling already says the reported one is right. It is authorable exactly here,
-    /// because a fill is a process-wide counter a test can move directly.
-    ///
-    /// The second assertion is the positive control that keeps the first from passing by simply
-    /// never refusing: with no fill recorded, the same elapsed interval past the same budget still
-    /// refuses. Without it, deleting the deadline entirely would satisfy the RED.
     #[test]
     fn wall_deadline_charges_marginal_wall_and_still_refuses_without_a_fill() {
         let ctx = wet_ctx();
@@ -31662,7 +27651,6 @@ mod wall_deadline_kill_tests {
         );
     }
 
-    /// An unset clock is a declared policy state and must not disarm what an outer scope armed.
     #[test]
     fn unset_inner_clock_does_not_disarm_outer_bound() {
         let ctx = wet_ctx();
@@ -31680,8 +27668,6 @@ mod wall_deadline_kill_tests {
         }
     }
 
-    /// The kernel result must stay caller-agnostic, and the witness lane must still be able to
-    /// recover its own vocabulary from it. Both directions asserted: neutral in, witness out.
     #[test]
     fn budget_error_maps_into_witness_refusal_per_clock() {
         let cpu = InterpError::EvaluationBudgetExceeded {
@@ -31710,24 +27696,18 @@ mod wall_deadline_kill_tests {
             other => panic!("expected WitnessWallBudgetExceeded, got {other:?}"),
         }
 
-        // Non-budget errors pass through untouched.
         match map_budget_error_to_witness_refusal(InterpError::DivisionByZero) {
             InterpError::DivisionByZero => {}
             other => panic!("pass-through broken: {other:?}"),
         }
     }
 
-    /// The clock keys are a wire contract shared with `std.evaluation_budget.evaluation_clock_key`.
-    /// Pinned here so the two go red together rather than drifting silently.
     #[test]
     fn evaluation_clock_keys_match_dag_authority() {
         assert_eq!(EvaluationClock::ThreadCpu.key(), "thread_cpu");
         assert_eq!(EvaluationClock::MonotonicWall.key(), "monotonic_wall");
     }
 
-    /// The kill-group property survives the move off `pre_exec`: with a wall deadline armed, the
-    /// configured child leads its own process group (pgid == pid), which is what lets
-    /// `kill_shell_process_group` reach its descendants. Unarmed, it stays in ours.
     #[cfg(target_os = "linux")]
     #[test]
     fn armed_wall_deadline_spawns_the_child_as_its_own_process_group_leader() {
@@ -31770,18 +27750,6 @@ mod wall_deadline_kill_tests {
         let _ = child.wait();
     }
 
-    /// Review 96950: the process group exists only where a ceiling exists. Two cases, one
-    /// regression each direction:
-    ///
-    ///   * NEITHER ceiling armed (no outer witness budget, no per-leg `wall_deadline`) -- the
-    ///     child stays in gunbc's own foreground group, byte-identical to main. A terminal
-    ///     Ctrl-C then still kills ssh/sshpass legs along with gunbc; reparenting them into
-    ///     their own group would leave a leg running on the remote host for up to its ceiling.
-    ///   * ONLY the per-leg ceiling armed -- the child leads its own group, which is what lets
-    ///     the per-leg kill reach ssh AND its descendants.
-    ///
-    /// Discriminates: with the guard dropped (the previous state of this branch) case (a) fails
-    /// because every dispatch was reparented; with the per-leg ceiling ignored, case (b) fails.
     #[cfg(target_os = "linux")]
     #[test]
     fn group_is_armed_only_where_a_ceiling_exists() {
@@ -31794,7 +27762,6 @@ mod wall_deadline_kill_tests {
                 .parse()
                 .expect("int")
         }
-        // (a) no ceiling at all: the child must remain in OUR group.
         let bare = wet_ctx();
         assert!(
             bare.witness_wall_deadline.get().is_none(),
@@ -31813,7 +27780,6 @@ mod wall_deadline_kill_tests {
         let _ = child.kill();
         let _ = child.wait();
 
-        // (b) per-leg ceiling only: the child must lead its own group.
         let leg_only = wet_ctx();
         assert!(
             leg_only.witness_wall_deadline.get().is_none(),
@@ -31860,11 +27826,6 @@ mod wall_deadline_kill_tests {
         assert!(!overran, "a leg with no deadline can never report overran");
     }
 
-    /// The incident leg, red control: a 30s `sleep` under a 2s PER-LEG deadline must come back
-    /// as an OVERRUN — a value (`overran = true`), promptly (on the 2s bound, not after 30s),
-    /// and NOT as a green exit. The group is killed (SIGKILL) so the exit status is not a
-    /// success. This is the per-leg bound, NOT the outer whole-receipt witness budget: it returns
-    /// `Ok`, never `Err`, and never a 124 sentinel.
     #[test]
     fn per_leg_deadline_trip_is_overran_within_bound() {
         let ctx = wet_ctx();
@@ -31898,8 +27859,6 @@ mod wall_deadline_kill_tests {
             elapsed < std::time::Duration::from_secs(15),
             "the overrun must return on the 2s bound, not after the full 30s: {elapsed:?}"
         );
-        // The drain may or may not return (the child uses Stdio::null so it usually does);
-        // either way the result is a value.
         if let Some(output) = &output_opt {
             assert!(
                 !output.exit_status.success(),
@@ -31908,9 +27867,6 @@ mod wall_deadline_kill_tests {
         }
     }
 
-    /// Green control: a fast `echo` under a GENEROUS per-leg deadline is a normal completion —
-    /// exit 0 and NOT an overrun. Without this the red test above would also pass against a sink
-    /// that always reports overran, proving nothing.
     #[test]
     fn green_leg_under_per_leg_deadline_exits_zero_not_overran() {
         let ctx = wet_ctx();
@@ -31939,15 +27895,6 @@ mod wall_deadline_kill_tests {
         assert!(output.exit_status.success(), "the green leg must exit 0");
     }
 
-    /// Output-preservation control for the fleet leg's completion half (side-chat review of the
-    /// fleet-leg-wall-clock-deadline acceptance, gunbc #17555, 2026-12-07). The control above
-    /// spawns with both streams on `Stdio::null`, so it can only ever establish completion, exit
-    /// success and the absence of an overrun — it never sees a byte the leg wrote. A leg that
-    /// converges inside its ceiling must still hand back the output it produced, so this control
-    /// spawns the way the production sink does (`dispatch_shell` pipes stdout and stderr) and
-    /// compares what the bounded drain retained, byte for byte, against what the command wrote.
-    /// A per-leg deadline that swallowed a converging leg's output fails HERE, where the control
-    /// above cannot notice.
     #[test]
     fn green_leg_under_per_leg_deadline_preserves_captured_output() {
         let ctx = wet_ctx();
@@ -31995,19 +27942,9 @@ mod wall_deadline_kill_tests {
         );
     }
 
-    /// Review 96717: when the drain worker does not return within 5s after the group kill,
-    /// the function must still return Ok((None, true)) — an overrun is a VALUE, not an error.
-    /// This test forces the scenario by spawning a process whose stdout goes to a pipe that a
-    /// backgrounded grandchild inherits; after the group kill the grandchild is reaped, so the
-    /// drain normally returns (Some). The key assertion is the API contract: the function NEVER
-    /// returns Err for a per-leg overrun, regardless of whether the drain completes.
     #[test]
     fn drain_stall_on_overrun_never_returns_error() {
         let ctx = wet_ctx();
-        // A setsid grandchild escapes the process group, so the group-kill cannot reach it.
-        // It inherits stderr, blocking the drain. Under the old code the unbounded worker.join()
-        // after recv_timeout hung here. The fix drops the JoinHandle on timeout.
-        // Discriminates: red against unbounded join (hangs past 10s), green against drop.
         let mut cmd = Command::new("/bin/sh");
         cmd.arg("-c")
             .arg("setsid sleep 600 >&2 & sleep 600")
@@ -32030,27 +27967,17 @@ mod wall_deadline_kill_tests {
             Some(std::time::Duration::from_secs(2)),
         );
         let elapsed = started.elapsed();
-        // Must be Ok — an overrun is never an InterpError.
         let (output_opt, overran) = result.expect("per-leg overrun must return Ok, never Err");
         assert!(overran, "2s deadline on a 600s sleep must overrun");
         assert!(
             elapsed < std::time::Duration::from_secs(10),
             "deadline+grace must bound the wait even with an escaped grandchild: {elapsed:?}"
         );
-        // The drain may or may not return (the setsid grandchild holds stderr open);
-        // when it does not, capture is None and the caller builds empty-stream ShellResult.
         if let Some(ref output) = output_opt {
             assert!(!output.exit_status.success(), "killed group is not green");
         }
     }
 
-    // THE CEILING IS THE TRANSPORT'S DECLARATION, NOT A PARAMETER SPELLING (review 96999). A call
-    // whose environment binds an input named `wall_deadline` but whose transport does NOT declare
-    // the field gets no per-leg ceiling -- and so no process group, so a terminal Ctrl-C still
-    // reaches the child. The same environment through a transport that DOES declare the field gets
-    // exactly the ceiling that field carries. Absent on a declared field is a decision made on the
-    // transport, not a default applied behind the caller's back; a non-positive ceiling is refused
-    // rather than folded into "none".
     #[test]
     fn the_ceiling_is_the_transport_declaration_not_a_parameter_spelling() {
         use crate::std_occurrence_identity::NodeOccurrenceIdentity;
@@ -32091,7 +28018,6 @@ mod wall_deadline_kill_tests {
             no_span(),
             kernel_span("argv".to_string()),
         );
-        // `wall_deadline: wall_deadline` -- the transport field naming the call's Optional<Second>.
         let ceiling_expr = make_named_expr_node(
             occ.clone(),
             "wall_deadline".to_string(),
@@ -32123,8 +28049,6 @@ mod wall_deadline_kill_tests {
             no_span(),
         );
 
-        // The call BINDS an input spelled `wall_deadline`, carrying a real 2s ceiling. Under the old
-        // seed behaviour that alone armed a kill; under the transport declaration it decides nothing.
         let env = Env::with_binding(
             &Env::empty(),
             ctx.sym("wall_deadline"),
@@ -32165,7 +28089,6 @@ mod wall_deadline_kill_tests {
             "the ceiling's Second is echoed with it"
         );
 
-        // A declared field may SAY unbounded; that is a decision on the transport.
         let absent_env = Env::with_binding(
             &Env::empty(),
             ctx.sym("wall_deadline"),
@@ -32179,7 +28102,6 @@ mod wall_deadline_kill_tests {
             "Absent is unbounded under the outer budget"
         );
 
-        // A declared non-positive ceiling is refused, never folded to "none".
         let zero_env = Env::with_binding(
             &Env::empty(),
             ctx.sym("wall_deadline"),
@@ -32203,8 +28125,6 @@ mod wall_deadline_kill_tests {
             "a 0-second ceiling is refused, not treated as no deadline"
         );
 
-        // The observable consequence: the spelling alone leaves the child in OUR group (so Ctrl-C
-        // kills it); the declared field puts it in its own group (so the per-leg kill can reach it).
         let mut bare_cmd = Command::new("sleep");
         bare_cmd
             .arg("5")
@@ -32269,9 +28189,6 @@ mod emit_host_admission_flip_test {
         }
     }
 
-    /// The flip: a Permit decision runs in EVERY mode — hermetic included — because
-    /// the law is path containment, not a mode bit. The old blanket is_hermetic()
-    /// refusal is gone; this is its replacement's discriminating input.
     #[test]
     fn permitted_passes_in_hermetic_mode() {
         let ctx = ctx_in(ExecutionMode::Hermetic);
@@ -32344,7 +28261,6 @@ mod argv_arg_limit_test {
         InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Wet)
     }
 
-    /// `shell.Exec.Check`-shaped argv: `sh -c "<command>"` as three literal tokens.
     fn shell_check_style_transport(command: &str) -> Rc<Node> {
         let span = no_span();
         shell_transport_node(
@@ -32374,37 +28290,26 @@ mod argv_arg_limit_test {
             ]),
             Rc::new(im_vec![]),
             None,
-            // The transport's declared wall_deadline field is absent here: these fixtures build a
-            // shell transport with no ceiling, which is exactly main's behaviour.
             None,
             span,
         )
     }
 
-    // Pin the Rust seed mirror to the single authority modeled in
-    // extdeps/os/exec_arg_limit.dag (host_exec_arg_max_strlen = byte_size(131072),
-    // Linux execve(2) MAX_ARG_STRLEN = 32 * 4096). Drift on either side reds a test.
     #[test]
     fn mirror_matches_extdeps_authority() {
         assert_eq!(HOST_ARG_MAX_STRLEN_BYTES, 131072);
     }
 
-    // Discriminating boundary: exactly the limit passes (proceed to exec), one byte
-    // over refuses with the typed, located error — carrying the offending byte count,
-    // the modeled limit, and argv0 — never a truncation or a widen (gunbc.design_argument::fail_closed).
     #[test]
     fn wall_refuses_one_byte_over_and_passes_at_limit() {
         let limit = HOST_ARG_MAX_STRLEN_BYTES;
 
-        // GREEN control: a small command-sequence argv proceeds (no refusal).
         let small = vec!["sh".to_string(), "-c".to_string(), "echo hi".to_string()];
         assert!(argv_arg_limit_refusal(&small, limit).is_none());
 
-        // GREEN boundary: a single argument of exactly the limit is still admitted.
         let at_limit = vec!["sh".to_string(), "-c".to_string(), "x".repeat(limit)];
         assert!(argv_arg_limit_refusal(&at_limit, limit).is_none());
 
-        // RED: one byte over the ceiling is refused with the typed diagnostic.
         let over = vec!["sh".to_string(), "-c".to_string(), "x".repeat(limit + 1)];
         match argv_arg_limit_refusal(&over, limit) {
             Some(InterpError::ArgvExceedsHostArgMax {
@@ -32420,23 +28325,15 @@ mod argv_arg_limit_test {
         }
     }
 
-    // The ceiling is per SINGLE argument (MAX_ARG_STRLEN), not the argv total: many
-    // small args summing over the limit are admitted — refusing them would be an
-    // over-approximation (ARG_MAX is a separate, larger limit not modeled here).
     #[test]
     fn wall_is_per_argument_not_argv_total() {
         let limit = HOST_ARG_MAX_STRLEN_BYTES;
         let many_small: Vec<String> = std::iter::once("echo".to_string())
             .chain((0..8).map(|_| "y".repeat(limit / 4)))
             .collect();
-        // total is ~2x the limit, but no single token exceeds it.
         assert!(argv_arg_limit_refusal(&many_small, limit).is_none());
     }
 
-    // Wiring proof: `dispatch_shell` must reach `argv_arg_limit_refusal` on the evaluated argv
-    // and refuse BEFORE any exec branch; without the guard arm it proceeds to `Command::spawn`
-    // and surfaces an opaque spawn error instead of `ArgvExceedsHostArgMax` (RED control —
-    // predicate-only tests do not exercise this path).
     #[test]
     fn dispatch_shell_wiring_refuses_oversized_argv() {
         let ctx = argv_limit_test_context();
@@ -32465,8 +28362,6 @@ mod argv_arg_limit_test {
         }
     }
 
-    // GREEN control on the wiring path: a small argv is not refused by the wall
-    // (dispatch proceeds to spawn — wet, but the discriminating RED is pre-spawn).
     #[test]
     fn dispatch_shell_wiring_admits_small_argv() {
         let ctx = argv_limit_test_context();
@@ -32486,7 +28381,6 @@ mod argv_arg_limit_test {
         }
     }
 
-    /// `argv[0]` alone, so the program itself is the thing that may fail to spawn.
     fn single_program_transport(program: &str) -> Rc<Node> {
         let span = no_span();
         shell_transport_node(
@@ -32500,16 +28394,11 @@ mod argv_arg_limit_test {
             )]),
             Rc::new(im_vec![]),
             None,
-            // The transport's declared wall_deadline field is absent here: these fixtures build a
-            // shell transport with no ceiling, which is exactly main's behaviour.
             None,
             span,
         )
     }
 
-    // DISCRIMINATING RED: a program absent from PATH never runs, and the refusal is the typed
-    // ShellSpawnRefused carrying the program -- not the untyped TypeError it replaced, which is
-    // what this test fails on if the spawn sites regress to it.
     #[test]
     fn dispatch_shell_missing_binary_is_typed_spawn_refusal() {
         let ctx = argv_limit_test_context();
@@ -32530,8 +28419,6 @@ mod argv_arg_limit_test {
         }
     }
 
-    // POSITIVE CONTROL: a present program spawns and yields an exit status, so the refusal above
-    // is caused by the absent binary and not by the transport shape.
     #[test]
     fn dispatch_shell_present_binary_yields_exit_status() {
         let ctx = argv_limit_test_context();
@@ -32547,23 +28434,9 @@ mod argv_arg_limit_test {
         }
     }
 
-    // ── The stdin writer settles on a BOUND, like every other participant of the leg ──────────
-    //
-    // Side-chat review of #16737 at f7ea34833c (P1): the wait helper is bounded, but
-    // `dispatch_shell` joined its stdin writer UNCONDITIONALLY after the wait returned. A
-    // descendant that escapes the process group with `setsid` keeps stdin's READ end open without
-    // ever reading it; with a payload past the pipe capacity the writer is parked inside
-    // `write_all` when the group kill lands, so the dispatch never handed back the typed overrun
-    // the wait had already reported. These controls therefore drive the WHOLE stdin-bearing
-    // dispatch, not the wait helper with Stdio::null(): a null stdin cannot exhibit the mechanism.
-    // The bound assertions are what make them red on an unbounded settle rather than merely slow.
 
     const ESCAPED_HOLDER_PIDFILE: &str = "/tmp/gunbc_seed_leg_escape.pid";
 
-    /// The escapee: it inherits the leg's stream, writes its own pid for cleanup, then sleeps far
-    /// past every bound in these tests. It is started by the leg's own shell, and the only thing
-    /// that takes it out of the killable group is `setsid` -- the shape an ordinary build script
-    /// leaves behind. `stream_redirect` aims the held stream ("" is stdin, ">&2" is stderr).
     fn escaped_stream_holder_script(stream_redirect: &str) -> String {
         format!(
             "setsid sh -c 'echo $$ > {pid}; exec sleep 120' {redir} & sleep 120",
@@ -32572,8 +28445,6 @@ mod argv_arg_limit_test {
         )
     }
 
-    /// The escapee is a real process, so the control cleans it up: its recorded pid is a session
-    /// and process-group leader after `setsid`, so the group is killed as well as the pid.
     fn kill_escaped_stream_holder() {
         if let Ok(text) = std::fs::read_to_string(ESCAPED_HOLDER_PIDFILE) {
             if let Ok(pid) = text.trim().parse::<i64>() {
@@ -32592,7 +28463,6 @@ mod argv_arg_limit_test {
         Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic)
     }
 
-    /// A three-word argv (`sh -c <script>`, or a plain command) as text-part nodes.
     fn leg_argv(word: &str, second: &str, third: &str) -> Rc<im::Vector<Rc<Node>>> {
         Rc::new(im_vec![
             make_text_part_node(synthetic_occ(), word.to_string(), no_span()),
@@ -32601,11 +28471,6 @@ mod argv_arg_limit_test {
         ])
     }
 
-    /// A declared transport ceiling spelled exactly as the corpus spells it -- the same shape the
-    /// per-leg kill controls build: the transport block's `wall_deadline:` field NAMES the caller's
-    /// Optional<Second>, so the node is a variable carrying a kernel name span, and the value
-    /// (`Present` holding `Second.MeasureSecond { count }`) is bound in the parameter environment
-    /// the dispatch evaluates the declaration in.
     fn bound_leg_ceiling(ctx: &InterpContext, secs: i64) -> (Rc<Node>, Rc<Env>) {
         let ceiling_node = crate::v1_std_core::make_named_expr_node(
             synthetic_occ(),
@@ -32637,8 +28502,6 @@ mod argv_arg_limit_test {
         (ceiling_node, env)
     }
 
-    /// `bytes` bytes of stdin payload. Past the 64 KiB pipe capacity is the point: a payload that
-    /// fits never blocks the writer, so an unbounded join looks harmless.
     fn stdin_payload_node(bytes: usize) -> Rc<Node> {
         make_text_part_node(synthetic_occ(), "x".repeat(bytes), no_span())
     }
@@ -32737,8 +28600,6 @@ mod argv_arg_limit_test {
     #[test]
     fn dispatch_shell_stdin_leg_under_a_generous_ceiling_completes_with_its_payload_written() {
         let ctx = argv_limit_test_context();
-        // The green half: a reader that consumes stdin, under a ceiling it never reaches. The
-        // bounded settle must not cost a real leg its payload or its completion.
         let argv = leg_argv("sh", "-c", "cat > /dev/null");
         let (ceiling_node, param_env) = bound_leg_ceiling(&ctx, 30);
         let transport = shell_transport_node(
@@ -32770,9 +28631,6 @@ mod argv_arg_limit_test {
     #[test]
     fn dispatch_shell_stdin_leg_whose_child_never_reads_is_a_completion_not_an_error() {
         let ctx = argv_limit_test_context();
-        // The child exits without touching stdin, so the writer dies on a broken pipe. That stays a
-        // completion: the child's exit status is authoritative, and a refused write is ordinary
-        // pipe behaviour -- the bounded settle must not turn it into a refusal.
         let argv = leg_argv("sh", "-c", "exit 3");
         let (ceiling_node, param_env) = bound_leg_ceiling(&ctx, 30);
         let transport = shell_transport_node(
@@ -32801,9 +28659,6 @@ mod argv_arg_limit_test {
     fn outer_budget_refusal_with_an_escaped_stderr_holder_returns_within_bound() {
         use std::process::Command as OsCommand;
         use std::process::Stdio;
-        // The outer whole-receipt bound used to join its drain worker after its own 2s grace, so an
-        // escaped holder of the stderr WRITE end delayed the refusal indefinitely. The refusal is
-        // the same value either way: what this control fixes is that it ARRIVES.
         let ctx = argv_limit_test_context();
         ctx.arm_wall_deadline(2000);
         let script = escaped_stream_holder_script(">&2");
@@ -32813,8 +28668,6 @@ mod argv_arg_limit_test {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        // The same group configuration the dispatch itself installs, so the control exercises the
-        // group-kill shape the seed actually uses.
         configure_shell_process_group_for_wall_kill(
             &mut cmd,
             &ctx,
@@ -32845,10 +28698,6 @@ mod argv_arg_limit_test {
     }
 }
 
-/// Interim seed witnesses for the fail-closed arms above. HAND-RUST GATE explicit deferral
-/// (review 44883): not permanent — delete with `resolve_host_tool_program` when ROADMAP
-/// `toolchain-single-resolver` lands (hermetic-tool-provisioning-design (deleted) P2 RED:
-/// unpinned tool refuses before spawn, witnessed in `.dag`).
 #[cfg(test)]
 mod resolve_host_tool_program_tests {
     use super::host_tool_spawn_failure;
@@ -32895,10 +28744,6 @@ mod resolve_host_tool_program_tests {
         }
     }
 
-    // The root carries the process id: `temp_dir()` is the HOST's shared /tmp on a self-hosted
-    // runner, so a fixed name collides with a directory another runner slot (another uid) left
-    // behind, and the write refuses PermissionDenied on a test that never touched it (observed
-    // on the first CI run of this crate's unit tests).
     fn isolated_probe_root(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
             "gunbc_resolve_host_tool_{label}_{}",
@@ -32995,12 +28840,9 @@ mod resolve_host_tool_program_tests {
         }
     }
 
-    // The discriminating property: spelling and resolved path are DIFFERENT strings and the
-    // message must carry both. Asserting only "cargo" would pass against the old
-    // spelling-only text, so the resolved path is asserted as a distinct substring.
     #[test]
     fn host_tool_spawn_failure_names_the_resolved_path_not_only_the_spelling() {
-        let err = std::io::Error::from_raw_os_error(26); // ETXTBSY
+        let err = std::io::Error::from_raw_os_error(26);
         let refusal = host_tool_spawn_failure(
             "emit_host_run_transport",
             "cargo",
@@ -33024,9 +28866,6 @@ mod resolve_host_tool_program_tests {
         );
     }
 
-    // A resolved path that merely repeats the spelling must not be mistaken for
-    // evidence: this pins that the two positions are rendered independently, so a
-    // future edit collapsing them back into one value fails here.
     #[test]
     fn host_tool_spawn_failure_renders_spelling_and_resolution_independently() {
         let err = std::io::Error::from_raw_os_error(2);
@@ -33048,19 +28887,12 @@ mod resolve_host_tool_program_tests {
 mod process_termination_tests {
     use super::process_termination_label;
 
-    /// A child killed by a signal has NO exit code. The seed rendered `.code().unwrap_or(-1)`
-    /// for both, so an OOM-killed cargo build and a process exiting -1 produced the same
-    /// bytes. Discriminating control for that split: a raw wait status carrying a signal must
-    /// never render as an exit.
     #[cfg(unix)]
     #[test]
     fn signal_death_is_not_flattened_to_an_exit_code() {
         use std::os::unix::process::ExitStatusExt;
         use std::process::ExitStatus;
 
-        // Raw wait status encoding: low 7 bits are the terminating signal, and
-        // `code()` is None for those. 9 = SIGKILL (the OOM-killer's signal),
-        // 11 = SIGSEGV.
         for signal in [9, 11] {
             let status = ExitStatus::from_raw(signal);
             assert_eq!(status.code(), None, "expected a signalled status");
@@ -33074,7 +28906,6 @@ mod process_termination_tests {
             );
         }
 
-        // An ordinary exit still reports its code: status >> 8 is the exit code.
         assert_eq!(
             process_termination_label(&ExitStatus::from_raw(0)),
             "exit 0"
@@ -33086,24 +28917,11 @@ mod process_termination_tests {
     }
 }
 
-/// Discriminating controls for the `RcStr` string carrier (STRING-INDEX-0).
-///
-/// The carrier's point is that `char_at`/`substring`/`string_length` read a PRECOMPUTED
-/// ascii flag instead of testing per call, which adds exactly one way to be wrong: the byte
-/// path over text where byte index is not code-point index. These tests are that RED: each
-/// carrier method against the free `v1_rt` function it shadows (pre-carrier semantics) over
-/// multibyte text at every index, so a wrong flag or an unconditional byte path disagrees at
-/// the first non-ASCII code point.
-///
-/// The flag is unforgeable, not checked: `RcStr`'s field is private and `RcStr::new` its
-/// only producer, so "carrier says ASCII, string is not" has no constructor (gunbc.design_argument::guarantee_ladder --
-/// structurally impossible, so no probe can author its RED).
 #[cfg(test)]
 mod rc_str_carrier_tests {
     use super::*;
 
     const ASCII: &str = "hello world";
-    // 5 bytes, 4 code points: a byte-offset implementation disagrees from index 2 on.
     const MIXED: &str = "ab\u{e9}c";
 
     fn carrier(s: &str) -> RcStr {
@@ -33157,8 +28975,6 @@ mod rc_str_carrier_tests {
 
     #[test]
     fn carrier_indexes_code_points_not_bytes_on_multibyte_text() {
-        // The receipt behind the differential above, stated absolutely so it survives a
-        // change to the free functions: MIXED is 5 bytes and 4 code points.
         let c = carrier(MIXED);
         assert_eq!(c.string_length(), 4);
         assert_eq!(c.char_at(2), "\u{e9}");
@@ -33168,9 +28984,6 @@ mod rc_str_carrier_tests {
     }
 }
 
-/// Semantic parity receipts for `Value::Str(Rc<str>)` — shared-allocation invariant
-/// (clone shares `Rc` allocation; buffer immutable under sharing; equality/hash by
-/// content), plus map/set keys, display, and CanonKey surfaces.
 #[cfg(test)]
 mod value_str_rc_semantic_parity_tests {
     use super::*;
@@ -33217,7 +29030,7 @@ mod value_str_rc_semantic_parity_tests {
             panic!("expected Map");
         };
         let ck = CanonKey::new(k2).expect("lookup key");
-        assert_eq!(stored.get(&ck), Some(&str_value("v")));
+        assert_eq!(stored.spine().get(&ck), Some(&str_value("v")));
     }
 
     #[test]
@@ -33302,11 +29115,6 @@ mod sorted_map_keys_order_tests {
     use crate::v1_rt;
     use im::HashMap;
 
-    /// The discriminating key set: every pair separates Rust's byte-lexicographic `Ord` from
-    /// a plausible alternative — `"B" < "a"` fails case-insensitive collation, `"Z10" < "Z9"`
-    /// fails natural/numeric sorting, `"z"` before `"\u{e9}"` fails a Unicode collation filing
-    /// `é` next to `e`. An arm that merely *returns something sorted* goes red; only the
-    /// emitted realization's order passes.
     const KEYS: [&str; 7] = ["b", "B", "Z9", "Z10", "\u{e9}", "z", "a"];
 
     fn interpreted() -> std::vec::Vec<String> {
@@ -33321,9 +29129,6 @@ mod sorted_map_keys_order_tests {
             .collect()
     }
 
-    /// The oracle is the EMITTED realization itself -- `v1_rt::sorted_map_keys`, the very
-    /// function `.dag` `sorted_map_keys` compiles into -- not a golden literal transcribed
-    /// from a run. Comparing to a literal would only pin whatever this arm happens to do.
     #[test]
     fn interpreter_order_equals_emitted_rust_order() {
         let mut m: HashMap<String, i64> = HashMap::new();
@@ -33334,10 +29139,6 @@ mod sorted_map_keys_order_tests {
         assert_eq!(interpreted(), emitted);
     }
 
-    /// The order the two realizations agree ON, spelled out once — RED control for the oracle
-    /// above: if `v1_rt::sorted_map_keys` and this arm drifted TOGETHER (say to
-    /// case-insensitive), the equality test would still pass. Byte order is a fact about
-    /// UTF-8, statable independently of either implementation.
     #[test]
     fn agreed_order_is_utf8_byte_lexicographic() {
         let expected: std::vec::Vec<String> = ["B", "Z10", "Z9", "a", "b", "z", "\u{e9}"]
@@ -33347,9 +29148,6 @@ mod sorted_map_keys_order_tests {
         assert_eq!(interpreted(), expected);
     }
 
-    /// `sorted_map_keys` makes a fold deterministic, so the output must be a function of the
-    /// key SET alone. `HashMap` iteration order is unspecified in both realizations; this
-    /// controls that the sort, not the incidental traversal, produces the answer.
     #[test]
     fn order_is_independent_of_insertion_order_in_both_realizations() {
         let mut forward: HashMap<String, i64> = HashMap::new();
@@ -33454,11 +29252,6 @@ mod evaluator_step_work_measure_tests {
     use crate::v1_compiler_compile::SourceFile;
     use std::sync::Arc;
 
-    /// One fixture, parameterised by the size of the list it builds, so a work CONTROL is
-    /// authorable: the same shape at a different size must produce a different count. Without
-    /// that control every assertion below is satisfied by a counter frozen at any constant --
-    /// including zero -- and a frozen counter is exactly the failure a work measure fails
-    /// toward.
     fn list_fixture(
         module: &str,
         items: usize,
@@ -33473,9 +29266,6 @@ mod evaluator_step_work_measure_tests {
         }),]))
     }
 
-    /// Evaluate `fixture.<module>.total` once in a fresh context and return the evaluator steps
-    /// it took. The delta is taken across the call, never the absolute, because the counter is
-    /// per-thread and cumulative and every other test in this file also evaluates.
     fn steps_of(
         result: &crate::v1_compiler_compile::ResolvedPipelineResult,
         module: &str,
@@ -33497,11 +29287,6 @@ mod evaluator_step_work_measure_tests {
         evaluator_steps().wrapping_sub(before)
     }
 
-    /// THE WORK CONTROL, and the reason the equality above is readable. A counter frozen at a
-    /// constant satisfies every invariance assertion in this file; only a size change can tell
-    /// an invariant measure from a dead one. Asserted as strict growth rather than as a ratio,
-    /// because the per-element step cost is an implementation fact of the evaluator and not
-    /// something this test is entitled to pin.
     #[test]
     fn a_larger_workload_takes_strictly_more_steps() {
         let small = list_fixture("step_control_small", 100);
@@ -33516,29 +29301,10 @@ mod evaluator_step_work_measure_tests {
     }
 }
 
-// ── OPAQUE-HOST-CALL REACH: THE EXECUTED EVIDENCE ────────────────────────────────────────────
-//
-// These are the discriminating controls for the recorder, not a demonstration that it runs. Each
-// one is RED under a specific wrong behaviour, and the third is the one that matters most: an
-// unarmed surface must NOT answer `CooperativelyPollable`, because that is the reassuring
-// direction — it would report every completed-over-ceiling crossing as an ordinary overshoot on
-// a run that never observed reachability at all.
 #[cfg(test)]
 mod opaque_host_call_reach_tests {
     use super::*;
 
-    // The tests share one thread-local recorder, so each arms the surface it needs rather than
-    // inheriting whatever ran before it. Serial by construction within a thread; the arming call
-    // is itself the reset.
-    // THE SURFACE IS SPELLED THE WAY THE AUTHORITY SPELLS IT. `opaque_host_call_surface` projects
-    // `authored_spelling`, which is the BARE dispatch key, so these fixtures carry bare names. The
-    // previous fixtures armed the surface with `free_call.` identities, which is the join's INPUT
-    // vocabulary and never its output -- so they passed while the real surface could never match,
-    // and the column read `cooperatively_pollable` for 3602 of 3602 claims in production.
-    //
-    // THE SAMPLE ARM NAMES must be live members of `gunbc.v1.v1_interpreter_primitive_surface`:
-    // what these fixtures guard is the RECORDER's rule -- a name on the armed surface moves a claim,
-    // a name off it does not -- which is no arm's own fact.
     #[test]
     fn a_listed_arm_is_recorded_and_an_unlisted_one_is_not() {
         set_opaque_host_call_surface(Some(vec!["compile_dag_multi_module_fixture".to_string()]));
@@ -33559,13 +29325,6 @@ mod opaque_host_call_reach_tests {
         );
     }
 
-    // THE REGRESSION CONTROL FOR THE DEFECT ITSELF, AND IT IS THE ONE THAT WOULD HAVE CAUGHT IT.
-    // A surface spelled the way the AUTHORITY spells it must move a claim out of the benign
-    // population. Under the previous comparison this went red: the hook built the `free_call.`
-    // identity form of the arm the sample named, and no bare-spelled surface could ever contain it,
-    // which is exactly the production reading. The old suite had the mirror of this test asserting
-    // that a bare surface must NOT match -- it enshrined the defect as the intended behaviour, so
-    // it is deleted rather than kept beside this one.
     #[test]
     fn the_authoritys_own_spelling_moves_a_claim_out_of_the_benign_population() {
         set_opaque_host_call_surface(Some(vec![
@@ -33581,7 +29340,6 @@ mod opaque_host_call_reach_tests {
         );
     }
 
-    // THE ONE THAT GUARDS THE REASSURING DIRECTION.
     #[test]
     fn an_unarmed_surface_is_unknown_and_never_the_benign_population() {
         set_opaque_host_call_surface(None);
@@ -33594,18 +29352,8 @@ mod opaque_host_call_reach_tests {
         );
     }
 
-    // Reach is per claim: the floor clears it between claims and the surface survives that.
     #[test]
     fn reset_clears_the_reach_but_leaves_the_surface_armed() {
-        // THE PRE-RESET ASSERTION IS THE HALF THIS TEST IS NAMED FOR, AND IT WAS DEAD. The
-        // fixture armed the surface with an arm's `free_call.` IDENTITY while the recorder compares
-        // the bare `authored_spelling` the authority publishes, so no reach was ever recorded and "reset CLEARS the reach" asserted nothing:
-        // the post-reset value would have been `CooperativelyPollable` whether reset ran or not.
-        // Only the surviving half, that the surface stays armed rather than going
-        // `SurfaceUnarmed`, was carrying any weight. A vocabulary change under a test leaves the
-        // test green and its name false, which is why the spelling is now taken from the
-        // authority and the cleared state is asserted against a reach that DEMONSTRABLY existed
-        // first.
         set_opaque_host_call_surface(Some(vec!["compile_dag_multi_module_fixture".to_string()]));
         note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_eq!(
@@ -33624,8 +29372,6 @@ mod opaque_host_call_reach_tests {
         );
     }
 
-    // A claim reaching two opaque arms reports both: naming only the first would under-state the
-    // surface a repair has to cover.
     #[test]
     fn multiple_reached_operations_are_all_carried_and_deduplicated() {
         set_opaque_host_call_surface(Some(vec![
@@ -33648,12 +29394,6 @@ mod opaque_host_call_reach_tests {
     }
 }
 
-/// THE LISTING COLLECTOR'S OWN EVIDENCE.
-///
-/// Every specimen here enters `collect_listing_names_from`, which is the function the production
-/// `list` verb reaches through a total projection -- not a second implementation of enumeration.
-/// A fixture that started from an already-failed listing would exercise the downstream `.dag`
-/// fold and leave the host producer, which is where the information was lost, untested.
 #[cfg(test)]
 mod listing_collector_refuses_rather_than_narrowing {
     use super::collect_listing_names_from;
@@ -33668,9 +29408,6 @@ mod listing_collector_refuses_rather_than_narrowing {
         ))
     }
 
-    /// THE DECISIVE ONE. An ordinary name is read, then advancement fails. Discarding that error
-    /// returned the one name collected so far as a COMPLETE listing, and non-membership in it then
-    /// established an absence for every entry the iterator never reached.
     #[test]
     fn an_advancement_error_after_one_entry_refuses_rather_than_returning_the_prefix() {
         let refusal =
@@ -33686,9 +29423,6 @@ mod listing_collector_refuses_rather_than_narrowing {
         );
     }
 
-    /// AND THE ERROR NEED NOT COME LAST. Rust permits iteration to continue after an error, so
-    /// what a discarding filter collects is not even guaranteed to be a PREFIX of the directory --
-    /// it is an arbitrary subset. This specimen is the one that makes "prefix" the wrong word.
     #[test]
     fn an_advancement_error_between_two_entries_refuses_rather_than_returning_a_subset() {
         let refusal =
@@ -33697,8 +29431,6 @@ mod listing_collector_refuses_rather_than_narrowing {
         assert!(refusal.contains("after 1 entr(ies)"), "{refusal}");
     }
 
-    /// A native name this listing encoding cannot carry is refused, not dropped. The old code
-    /// discarded it into a `success: true` listing, which claims a completeness it does not have.
     #[test]
     fn a_native_name_that_is_not_unicode_refuses_rather_than_being_dropped() {
         #[cfg(unix)]
@@ -33715,11 +29447,6 @@ mod listing_collector_refuses_rather_than_narrowing {
         }
     }
 
-    /// THE FABRICATED PRESENCE, WHICH IS THE DUAL OF THE FALSE ABSENCE. One entry named
-    /// "prefix\nrepo.json" joins to exactly the bytes two entries "prefix" and "repo.json" join
-    /// to, so the newline-delimited membership predicate answers `repo.json` PRESENT for a
-    /// directory that holds no such entry. Admitting the QUERIED name does not reach this: the
-    /// collision is in the name the directory RETURNED.
     #[test]
     fn a_returned_name_containing_the_delimiter_refuses_rather_than_fabricating_an_entry() {
         let refusal = collect_listing_names_from([ok("prefix\nrepo.json")].into_iter()).expect_err(
@@ -33729,10 +29456,6 @@ mod listing_collector_refuses_rather_than_narrowing {
         assert!(refusal.contains("indistinguishable from two"), "{refusal}");
     }
 
-    /// CARRIAGE RETURN IS DELIBERATELY ADMITTED. It does not collide under the exact-`\n` join and
-    /// split, so refusing it here would be a restriction with no defect behind it -- the inverse of
-    /// leaving one standing on a lapsed justification. This claim is what keeps the LF refusal from
-    /// silently widening into "any control character".
     #[test]
     fn a_returned_name_containing_a_carriage_return_is_still_admitted() {
         let names = collect_listing_names_from([ok("odd\rname")].into_iter())
@@ -33740,7 +29463,6 @@ mod listing_collector_refuses_rather_than_narrowing {
         assert_eq!(names, vec!["odd\rname".to_string()]);
     }
 
-    /// THE CONTROLS, and they are what keep the repair from being "refuse every listing".
     #[test]
     fn an_empty_directory_is_still_a_successful_empty_listing() {
         assert_eq!(
@@ -33759,43 +29481,8 @@ mod listing_collector_refuses_rather_than_narrowing {
     }
 }
 
-/// THE SECOND PRODUCER'S OWN EVIDENCE, BY EXECUTION.
-///
-/// `src/v1/05_emit_rust.dag` `file_list_match_expr` is a SEPARATE COPY of the listing decision --
-/// the emitted Rust runtime cannot call the interpreter's collector -- so the specimens above
-/// establish nothing about it. Neither does a clean regeneration or a standalone compile: one shows
-/// the mirror agrees with its authority, the other that the emitted text is well-formed Rust. Both
-/// are silent about what it DECIDES.
-///
-/// So this compiles the emitted expression and RUNS it against real directories. Two of the three
-/// routes are provokable that way -- a name carrying the delimiter, and a native name that is not
-/// Unicode -- and both fixtures are created here rather than committed, because a repository
-/// carrying such filenames would be a hazard to every tool that walks the tree for reasons
-/// unrelated to this repair.
-///
-/// The advancement error is NOT provokable this way and is deliberately not faked: a fixture that
-/// forced `read_dir` to fail at a chosen step would be a second implementation of enumeration
-/// wearing the emitted code's name. That route's evidence is the injected collector specimen above,
-/// and the two implementations' agreement on it rests on review of both, which is stated rather
-/// than claimed as executed.
-///
-/// THE EXPRESSION COMES FROM THE GENERATED ACCESSOR, NOT FROM A SECOND READING OF THE `.dag`. An
-/// earlier revision opened `05_emit_rust.dag` at test time, found the declaration by line prefix,
-/// stripped quotes and interpreted escapes by hand. That made this witness a SECOND AUTHORITY for
-/// what the declaration means, and one that would drift silently the moment the language grew an
-/// escape it did not know. The two checks now compose instead: the regeneration gate establishes
-/// that `file_list_match_expr()` agrees with its `.dag` authority, and this witness establishes
-/// what the value that accessor returns DOES.
-///
-/// AND THE PROBE ASSERTS ITS OWN RESULT RATHER THAN REPORTING ONE BACK. The first revision printed
-/// `success` and `error` on a tab-separated line for the test to parse, which made a malformed
-/// observation decode into a Boolean filesystem answer -- a broken instrument answering as though
-/// it were the subject. The expectations are compiled INTO the probe, so a probe that cannot
-/// observe what it claims to fails as a probe: it exits non-zero and this test reads that status.
 #[cfg(test)]
 mod the_emitted_listing_producer_refuses_too {
-    /// Compile the emitted expression with `expectations` asserted inside it, run it over `dir`,
-    /// and answer the probe's own stderr on failure. The probe's exit status is the verdict.
     fn run_emitted_listing_probe(
         name: &str,
         dir_setup: &dyn Fn(&std::path::Path),
@@ -33835,11 +29522,6 @@ mod the_emitted_listing_producer_refuses_too {
             .arg(&src)
             .output()
             .expect("rustc runs");
-        // CLEAN UP BEFORE ASSERTING, NOT AFTER. A cleanup that trails the asserts runs only on the
-        // path where nothing went wrong, so every FAILING probe -- the run a maintainer repeats --
-        // leaks a scratch tree under the system temp dir, and the leak accumulates precisely while
-        // someone is iterating on the failure. Both outcomes are captured first, the tree is removed
-        // once, and the diagnostics are asserted from the captured values.
         let run = if compiled.status.success() {
             Some(
                 std::process::Command::new(&bin)
@@ -33864,16 +29546,6 @@ mod the_emitted_listing_producer_refuses_too {
         );
     }
 
-    /// THE CONTROL, AND IT ASSERTS THE POPULATION RATHER THAN THE ARM. Checking only `success`
-    /// left a mutation live: changing the emitted healthy tuple alone to `(true, String::new(),
-    /// String::new(), 0i64)` keeps every refusal intact and still publishes an EMPTY successful
-    /// listing for a directory holding three entries. Nothing in the interpreter's collector tests
-    /// can see a mutation confined to the emitted implementation, so the contents and the byte
-    /// count are asserted here.
-    ///
-    /// TWO ORDINARY NAMES MAKE THE SORT OBSERVABLE, and the third carries a CARRIAGE RETURN, which
-    /// establishes that the EMITTED collector preserves it too -- the interpreter's CR control
-    /// speaks only for the interpreter.
     #[test]
     fn a_supported_directory_lists_its_whole_population_in_order() {
         run_emitted_listing_probe(
@@ -33942,19 +29614,14 @@ mod push_hash_extension_tests {
     }
 
     fn full_fold_hash(ctx: &InterpContext, v: &Value) -> u64 {
-        // A fresh memo: the reference is the whole fold, with nothing served from identity.
         let mut fresh = EvalRecomputeHashMemo::default();
         eval_recompute_value_hash(&mut fresh, &ctx.symbols.borrow(), v).expect("keyable")
     }
 
-    /// THROUGH THE PRODUCTION ARMS, never the helper: `i` selects the free-call arm
-    /// (`eval_builtin`) or the method arm (`eval_algebra_method_inner`), alternating so deleting
-    /// the extension from EITHER arm turns the test red (gunbc.design_argument::single_authority: deleting the
-    /// integration must make a control fail).
     fn push(ctx: &InterpContext, xs: &Rc<RrbVector<Value>>, item: Value, i: i64) -> Value {
         let receiver = Value::List(xs.clone());
         if i % 2 == 0 {
-            eval_builtin("list_push", &[(None, receiver), (None, item)], ctx)
+            eval_builtin("list_push", &[(None, receiver), (None, item)], ctx, None)
                 .expect("free list_push evaluates")
                 .expect("free list_push is a builtin")
         } else {
@@ -33963,14 +29630,10 @@ mod push_hash_extension_tests {
         }
     }
 
-    /// The extended entry must be the value the full fold computes, for scalar and composite
-    /// items alike -- otherwise two equal accumulators would key apart (or two distinct ones
-    /// together). And it must be demand-gated: an unkeyed parent is never extended.
     #[test]
     fn pushed_list_hash_is_the_full_fold_and_is_demand_gated() {
         let ctx = test_ctx();
         let mut acc = list_value(Vec::<Value>::new());
-        // Unkeyed parent: no entry may appear for the child.
         let Value::List(ref rc0) = acc.clone() else {
             unreachable!()
         };
@@ -33983,7 +29646,6 @@ mod push_hash_extension_tests {
             .borrow()
             .get(&(Rc::as_ptr(child_rc) as usize))
             .is_none());
-        // Key the root once, then thread the accumulator.
         {
             let mut m = ctx.eval_recompute_hash_memo.borrow_mut();
             eval_recompute_value_hash(&mut m, &ctx.symbols.borrow(), &acc).unwrap();
@@ -34011,33 +29673,27 @@ mod push_hash_extension_tests {
         }
     }
 
-    /// THROUGH THE PRODUCTION ARMS: even `i` is the free `map_insert` (`eval_builtin`), odd is the
-    /// method `insert`, so deleting the extension from either arm turns the property red.
-    fn insert(
-        ctx: &InterpContext,
-        m: &Rc<HamtMap<CanonKey, Value>>,
-        k: Value,
-        v: Value,
-        i: u64,
-    ) -> Value {
+    fn insert(ctx: &InterpContext, m: &Rc<MapCarrier>, k: Value, v: Value, i: u64) -> Value {
         let receiver = Value::Map(m.clone());
         if i % 2 == 0 {
-            eval_builtin("map_insert", &[(None, receiver), (None, k), (None, v)], ctx)
-                .expect("free map_insert evaluates")
-                .expect("free map_insert is a builtin")
+            eval_builtin(
+                "map_insert",
+                &[(None, receiver), (None, k), (None, v)],
+                ctx,
+                None,
+            )
+            .expect("free map_insert evaluates")
+            .expect("free map_insert is a builtin")
         } else {
             eval_algebra_method_inner("insert", receiver, &[k, v], &Env::empty(), ctx)
                 .expect("method insert evaluates")
         }
     }
 
-    /// The derived map key equals the from-scratch fold over a randomized sequence of inserts and
-    /// overwrites (a small key space forces overwrites; values mix scalars, strings and composites),
-    /// and an unkeyed parent is never extended.
     #[test]
     fn inserted_map_hash_is_the_full_fold_under_insert_and_overwrite() {
         let ctx = test_ctx();
-        let empty = Value::Map(Rc::new(HamtMap::new()));
+        let empty = map_value(HamtMap::new());
         let Value::Map(ref rc0) = empty.clone() else {
             unreachable!()
         };
@@ -34075,7 +29731,10 @@ mod push_hash_extension_tests {
             let Value::Map(ref rc) = acc.clone() else {
                 unreachable!()
             };
-            if rc.contains_key(&CanonKey::new(key.clone()).expect("key")) {
+            if rc
+                .spine()
+                .contains_key(&CanonKey::new(key.clone()).expect("key"))
+            {
                 overwrites += 1;
             }
             acc = insert(&ctx, &rc, key, value, i);
@@ -34103,11 +29762,6 @@ mod push_hash_extension_tests {
         }
     }
 
-    /// The memo's verification equality agrees with Value::eq, the equality authority, on values
-    /// that share nothing, AND on records rebuilt around shared parts -- the ParseTable shape: a
-    /// new fields allocation whose large map field is the same allocation. The shared case must
-    /// decide equality and inequality alike (a differing small field beside a shared large one is
-    /// unequal), so the recursion cannot degrade into "shares a part, therefore equal".
     #[test]
     fn memo_verification_equality_agrees_with_value_eq_and_descends_to_sharing() {
         let ctx = test_ctx();
@@ -34118,7 +29772,7 @@ mod push_hash_extension_tests {
                 list_value(vec![Value::Int(i), str_value(format!("e{i}"))]),
             );
         }
-        let shared = Value::Map(Rc::new(big));
+        let shared = map_value(big);
         let t1 = record(
             &ctx,
             vec![("entries", shared.clone()), ("hits", Value::Int(1))],
@@ -34131,10 +29785,6 @@ mod push_hash_extension_tests {
             &ctx,
             vec![("entries", shared.clone()), ("hits", Value::Int(2))],
         );
-        // WORK: two records rebuilt around the SAME 512-entry map must be compared in O(changed)
-        // structural-equality calls (the one small field), never by walking the shared map. A
-        // top-level-only shortcut followed by `==` returns the same answer and fails here: the
-        // derived walk recurses into every entry.
         for other in [&t1_rebuilt, &t2_rebuilt] {
             let before = value_eq_calls();
             let _ = value_fast_eq(&t1, other);
@@ -34148,7 +29798,6 @@ mod push_hash_extension_tests {
         assert_eq!(value_fast_eq(&t1, &t1_rebuilt), t1 == t1_rebuilt);
         assert!(!value_fast_eq(&t1, &t2_rebuilt));
         assert_eq!(value_fast_eq(&t1, &t2_rebuilt), t1 == t2_rebuilt);
-        // Unshared, deep: a copy equal by content and a copy differing in one nested element.
         let deep = |last: i64| {
             let mut m = HamtMap::new();
             for i in 0..64 {
@@ -34160,7 +29809,7 @@ mod push_hash_extension_tests {
             }
             record(
                 &ctx,
-                vec![("entries", Value::Map(Rc::new(m))), ("hits", Value::Int(0))],
+                vec![("entries", map_value(m)), ("hits", Value::Int(0))],
             )
         };
         let (a, b, c) = (deep(63), deep(63), deep(-1));
@@ -34193,15 +29842,6 @@ mod push_hash_extension_tests {
 
 #[cfg(test)]
 mod value_depth_walker_tests {
-    //! EVERY RECURSION OVER A VALUE'S STRUCTURE, DRIVEN AT A DEPTH NO HOST STACK HOLDS. A value is as
-    //! deep as its data, and that depth is bounded by the heap rather than by CALL_DEPTH_LIMIT, so the
-    //! derived Drop and each unguarded walker aborted the process (rc=134, no location) on a
-    //! 262,144-deep chain -- measured on the seed, after the owning claim had already printed PASS.
-    //! Each test drives one walker over that chain on the default 2 MiB test-thread stack; remove
-    //! value_depth_guarded from a walker, or make Drop recursive again, and that test aborts.
-    //! The census of unguarded recursive walkers is not here: v1-compiler's build.rs refuses the
-    //! build on one (`unguarded_recursive_value_walkers`), so it is enforced on every merge.
-    //! Class: gunbc.recurring_failure_mode recursion_over_value_depth_uncounted_by_the_call_limit.
     use std::rc::Rc;
 
     use im::{vector as im_vec, HashMap};
@@ -34213,7 +29853,7 @@ mod value_depth_walker_tests {
         free_monoid_symbol_value_to_dotted_string, json_to_value, list_value, map_value,
         optional_absent, portable_value_digest, portable_value_eq, portable_value_from_ctx_at,
         portable_value_size_bytes, value_fast_eq, value_from_portable_ctx, value_hash, CanonKey,
-        ExecutionMode, InterpContext, MemoryAccounting, Value,
+        ExecutionMode, InterpContext, MapCarrier, MemoryAccounting, Value,
     };
 
     const DEPTH: usize = 262_144;
@@ -34228,8 +29868,6 @@ mod value_depth_walker_tests {
         InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
     }
 
-    /// `Link { next: Link { next: ... End } }`, built iteratively so construction itself uses no
-    /// host stack per level.
     fn deep_chain(ctx: &InterpContext) -> Value {
         let (chain, link, end, next) = (
             ctx.sym("Chain"),
@@ -34252,7 +29890,6 @@ mod value_depth_walker_tests {
         value
     }
 
-    /// `[[[...[]...]]]`, the same depth through the List carrier, whose drop path is separate.
     fn deep_list() -> Value {
         let mut value = list_value(Vec::<Value>::new());
         for _ in 0..DEPTH {
@@ -34261,14 +29898,6 @@ mod value_depth_walker_tests {
         value
     }
 
-    // THE RED: A UNIQUELY OWNED CARRIER HELD BY A `Weak` STILL REACHES THE WORKLIST.
-    //
-    // `Rc::get_mut` refuses any carrier with an outstanding `Weak`, even at strong count one, and this
-    // interpreter keeps such handles on live carriers on purpose (`CompositeWeak` in the recompute
-    // memo). Before the fallback in detach_owned_children, no level's members were moved, so
-    // `Value::drop`'s return released them through drop glue and the 262,144-deep chain aborted the
-    // process on the default 2 MiB test-thread stack -- the same host abort the wet lane shows after a
-    // reported refusal. Remove the fallback and THIS test aborts; that is its discriminating input.
     #[test]
     fn a_weak_held_list_chain_drops() {
         let mut weaks: Vec<std::rc::Weak<_>> = Vec::with_capacity(DEPTH);
@@ -34282,8 +29911,6 @@ mod value_depth_walker_tests {
         drop(weaks);
     }
 
-    // Same through the fields carrier, which detach_owned_children drains at EVERY depth rather than
-    // only past VALUE_DROP_INLINE_DEPTH, so it is the arm the wet-lane Variant/Record values take.
     #[test]
     fn a_weak_held_variant_chain_drops() {
         let ctx = fresh_ctx();
@@ -34312,10 +29939,6 @@ mod value_depth_walker_tests {
         drop(weaks);
     }
 
-    // THE THIRD CARRIER TYPE, TESTED THE SAME WAY. detach_owned_children has three fallback arms
-    // (List, Map, fields), and the two above cover List and fields; without this one the Map arm could
-    // be deleted and the suite would stay green. Same shape: uniquely owned at every level, one `Weak`
-    // outstanding at every level, deep enough that detach_carriers is on.
     #[test]
     fn a_weak_held_map_chain_drops() {
         let mut weaks: Vec<std::rc::Weak<_>> = Vec::with_capacity(DEPTH);
@@ -34326,7 +29949,7 @@ mod value_depth_walker_tests {
                 CanonKey::new(Value::Int(level as i64)).expect("reflexive key"),
                 value,
             );
-            let carrier = Rc::new(entries);
+            let carrier = Rc::new(MapCarrier::unbound(entries));
             weaks.push(Rc::downgrade(&carrier));
             value = Value::Map(carrier);
         }
@@ -34334,11 +29957,6 @@ mod value_depth_walker_tests {
         drop(weaks);
     }
 
-    // THE POSITIVE CONTROL: A SHARED CARRIER IS STILL NOT STOLEN. The fallback must drain only what the
-    // dropping value exclusively owns. Here every level's carrier has a SECOND STRONG OWNER held
-    // elsewhere, so the strong_count guard must keep it off the try_unwrap path entirely: after the
-    // chain is dropped, each retained carrier still holds its one member. Widen the fallback to ignore
-    // the strong count and this fails instead of passing.
     #[test]
     fn a_weak_held_but_shared_carrier_keeps_its_members_for_its_other_owner() {
         const SHARED_DEPTH: usize = 1_024;
@@ -34361,10 +29979,6 @@ mod value_depth_walker_tests {
         drop(weaks);
     }
 
-    // WHY try_unwrap AND NOT A STRONGER get_mut TEST: the fallback rests on `Weak` not blocking
-    // `Rc::try_unwrap` while it does block `Rc::get_mut`. That is std behaviour this file now depends
-    // on, so it is pinned here rather than trusted: if a future std made `Weak` block try_unwrap, the
-    // two deep tests above would abort again and THIS one would say why.
     #[test]
     fn an_outstanding_weak_blocks_get_mut_but_not_try_unwrap() {
         let mut carrier: Rc<Vec<(crate::v1_interpreter::Symbol, Value)>> = Rc::new(vec![]);
@@ -34413,8 +30027,6 @@ mod value_depth_walker_tests {
         drop(second);
     }
 
-    /// The bound is the reader's, so a value at exactly the bound still encodes and its bytes
-    /// read back -- the refusal removes nothing a reader could have accepted.
     #[test]
     fn a_value_at_the_read_limit_encodes_and_reads_back() {
         let ctx = fresh_ctx();
@@ -34436,11 +30048,7 @@ mod value_depth_walker_tests {
         let text = serde_json::to_string(&wire).expect("serializes");
         assert!(serde_json::from_str::<serde_json::Value>(&text).is_ok());
         assert!(json_to_value(&wire, &ctx) == value);
-        // JSON null is absence: the one `Optional.Absent` constructor, not host Null.
         assert!(json_to_value(&serde_json::Value::Null, &ctx) == optional_absent(&ctx));
-        // The fixture encoding spends two containers per List level (its tag object and its items
-        // array), the empty leaf included, so limit / 2 Lists -- limit / 2 - 1 wrapping levels --
-        // fit inside the limit.
         let mut shallow = list_value(Vec::<Value>::new());
         for _ in 0..limit / 2 - 1 {
             shallow = list_value(vec![shallow]);
@@ -34461,8 +30069,6 @@ mod portable_canonical_order_tests {
     use super::*;
     use im::vector as im_vec;
 
-    /// The value both processes build: a map whose HAMT iteration order follows the process's
-    /// `RandomState`, with variant-bearing values.
     fn subject_digest() -> String {
         let mut entries = HamtMap::new();
         for i in 0..64 {
@@ -34534,7 +30140,6 @@ mod portable_canonical_order_tests {
 
     #[test]
     fn value_hash_of_a_variant_depends_on_spelling_not_address() {
-        // Two distinct allocations of one spelling: what two processes' canonical tables are.
         let t1: &'static str = Box::leak("T".to_string().into_boxed_str());
         let t2: &'static str = Box::leak("T".to_string().into_boxed_str());
         assert!(!std::ptr::eq(t1, t2));
@@ -34553,7 +30158,6 @@ mod portable_canonical_order_tests {
     }
 }
 
-/// Controls for the canonical content order as the RENDERING order (node adhoc-77383faf-d07).
 #[cfg(test)]
 mod canonical_render_order_tests {
     use super::*;
@@ -34572,8 +30176,6 @@ mod canonical_render_order_tests {
         }
     }
 
-    /// A map whose HAMT iteration order follows the process's RandomState: 64 string keys,
-    /// plus same-spelled variant keys that differ only in payload (the stand-in's tie case).
     fn subject() -> Value {
         let mut entries = HamtMap::new();
         for i in 0..64 {
@@ -34613,7 +30215,6 @@ mod canonical_render_order_tests {
         let test = "rendered_map_bytes_are_equal_across_two_processes";
         let (a, b) = (child_output(test, "RENDER="), child_output(test, "RENDER="));
         assert_eq!(a, b, "two processes rendered one map differently");
-        // Same-spelled variants with different payloads render in payload order.
         let v0 = a.find("V { n: 0 }").expect("V0 rendered");
         let v7 = a.find("V { n: 7 }").expect("V7 rendered");
         assert!(v0 < v7, "tied-spelling variants must order by payload: {a}");
@@ -34634,7 +30235,6 @@ mod canonical_render_order_tests {
         canonical_content_cmp(a, b).expect("content order")
     }
 
-    /// One inhabitant of every kind, listed in ContentKind DECLARATION order.
     fn one_of_each_kind() -> Vec<Value> {
         vec![
             Value::Null,
@@ -34692,8 +30292,6 @@ mod canonical_render_order_tests {
         }
     }
 
-    /// A generated corpus covering every kind pair, empty vs non-empty collections, and nested
-    /// maps and sets.
     fn corpus() -> Vec<Value> {
         let mut out = one_of_each_kind();
         out.push(list_value(Vec::<Value>::new()));
@@ -34741,14 +30339,11 @@ mod canonical_render_order_tests {
                     portable_value_cmp(&ps[i], &ps[j]),
                     "Value and PortableValue disagree on {a:?} vs {b:?}"
                 );
-                // Antisymmetry: the order is total, not merely consistent.
                 assert_eq!(cmp(a, b), cmp(b, a).reverse(), "{a:?} vs {b:?}");
             }
         }
     }
 
-    /// The emitted realization sorts admitted keys by Rust's native `Ord` on String/i64/bool;
-    /// the canonical order must BE that order on exactly those kinds.
     #[test]
     fn canonical_order_is_native_ord_on_emitted_admitted_key_kinds() {
         let strs = ["", "a", "B", "b", "\u{e9}", "z", "\u{1F600}"];
@@ -34793,13 +30388,6 @@ mod canonical_render_order_tests {
 
 #[cfg(test)]
 mod t9_host_recursion_probes {
-    //! Regression controls for the host-stack drop of closure/Env chains deeper than the stack: `Env`
-    //! drops iteratively (`impl Drop for Env`), one discipline with `impl Drop for Value` and
-    //! `impl Drop for PortableValue` -- the outermost drop drains a worklist (a local Vec for Value,
-    //! a thread-local queue for Env). Each test drops a 262,144-deep chain on the default test
-    //! thread; the two `_1m` tests run the Env.parent-only shapes at 1,000,000 (the depth where
-    //! they discriminate; peak ~2.4 GB, so they are `--ignored` and run on a sized host).
-    //! Class: gunbc.recurring_failure_mode recursion_over_value_depth_uncounted_by_the_call_limit.
     use std::rc::Rc;
 
     use im::{vector as im_vec, HashMap};
@@ -34848,8 +30436,6 @@ mod t9_host_recursion_probes {
         })
     }
 
-    /// 262,144 discriminates the closure-capture shapes; the two Env.parent-only shapes hold at that
-    /// depth and abort only at 1,000,000 (srv1, pre-fix), so they default to the deeper figure.
     fn depth_or(default: usize) -> usize {
         std::env::var("T9_DEPTH")
             .ok()
@@ -34892,7 +30478,6 @@ mod t9_host_recursion_probes {
         }
     }
 
-    /// Env.parent-only chain: no Value anywhere, so only an iterative Env Drop holds it.
     #[test]
     fn probe_env_parent_chain_drops() {
         env_parent_chain(depth());
@@ -34904,7 +30489,6 @@ mod t9_host_recursion_probes {
         env_parent_chain(parent_depth());
     }
 
-    /// Each closure captures an env binding the previous closure.
     #[test]
     fn probe_closure_capture_chain_drops() {
         let ctx = fresh_ctx();
@@ -34916,7 +30500,6 @@ mod t9_host_recursion_probes {
         drop(value);
     }
 
-    /// Closure chain threaded through Env.parent: each env's parent binds the previous closure.
     #[test]
     fn probe_closure_via_env_parent_chain_drops() {
         closure_via_env_parent_chain(depth());
@@ -34928,7 +30511,6 @@ mod t9_host_recursion_probes {
         closure_via_env_parent_chain(parent_depth());
     }
 
-    /// Closure env binds a List holding the previous closure.
     #[test]
     fn probe_closure_env_list_of_closures_drops() {
         let ctx = fresh_ctx();
@@ -34941,7 +30523,6 @@ mod t9_host_recursion_probes {
         drop(value);
     }
 
-    /// Closure env binds a Map whose value is the previous closure.
     #[test]
     fn probe_closure_env_map_value_drops() {
         let ctx = fresh_ctx();
@@ -34959,7 +30540,6 @@ mod t9_host_recursion_probes {
         drop(value);
     }
 
-    /// Positive control: shallow chain drops fine (proves the probe builds what it claims).
     #[test]
     fn control_shallow_closure_chain_drops() {
         let ctx = fresh_ctx();
@@ -34971,19 +30551,6 @@ mod t9_host_recursion_probes {
         drop(value);
     }
 
-    /// THE UNDECODABLE CAUSE IS DECLARED-SIDE ONLY (heal-publish outage, 2026-11-10). The publish path
-    /// prints `rest_response_declared_cause` on a credential path (gunbc.heal_publication
-    /// rest_refusal_text), so nothing the RESPONSE presented may appear in it: the cause kind, the
-    /// coproduct, the located field and the declared encoding/naming/count are kept -- the path is an
-    /// authored name out of the declaration tree, never a key out of the body -- and the strings the body
-    /// presented are dropped. Every variant of `RestResponseDecodeCause` that
-    /// carries a RESPONSE-supplied payload is planted here -- `UnknownSpelling`, `NotAnExactDecimal` and
-    /// `ModuleWireContractUnresolved` -- so an arm edited later to interpolate its payload turns red
-    /// instead of publishing it. The two renamed-member causes are NOT among them and are asserted the
-    /// other way, below: their payloads are read off the declaration (`authored_name_at(ctx.si(), f)` and
-    /// `extract_from_key(f, ctx)` on the declared child), so the response cannot put a string into them and
-    /// the operator is owed the pair. Classify a new arm by where its payload comes from, not by which
-    /// renderer it reaches.
     #[test]
     fn undecodable_cause_is_declared_side_only() {
         let located = |cause: crate::v1_interpreter::RestResponseDecodeCause| {
@@ -35032,12 +30599,6 @@ mod t9_host_recursion_probes {
             !module_contract.contains("FAKE-SECRET-MARKER"),
             "cause echoed the module's own unresolved text: {module_contract}"
         );
-        // The renamed-member pair is declared-side, so the published cause must NAME it -- worded by the
-        // sentence `Display` shares, which is what keeps the published line, this test and the DAG claims
-        // from drifting apart. That a body VALUE never reaches the line is checked end to end by
-        // `the_provider_refusal_names_the_declared_pair_and_echoes_no_body_value` in
-        // dag/test/claim/dedicated_federation_provision_witness.dag, which decodes a body whose value is
-        // "https://attacker.invalid" and requires that value to be absent.
         let authored_key = crate::v1_interpreter::rest_response_declared_cause(&located(
             crate::v1_interpreter::RestResponseDecodeCause::AuthoredNameIsNotTheWireKey {
                 authored: "issuer_uri".to_string(),
@@ -35079,8 +30640,6 @@ mod t9_host_recursion_probes {
             "a non-JSON cause lost how many bytes arrived, which is what tells a truncated 200 from a \
              complete body that does not fit: {not_json}"
         );
-        // Declared members: the names are the operation's own, so they are published -- this is the
-        // sentence a run needs, and the one the 2026-11-10 outage never printed.
         let declared_members = crate::v1_interpreter::rest_body_null_members_cause(
             &crate::v1_interpreter::RestNullMembers {
                 paths: vec!["pulls.head.sha".to_string(), "pulls.user".to_string()],
@@ -35093,7 +30652,6 @@ mod t9_host_recursion_probes {
                 && declared_members.contains("2"),
             "an uninhabited-member cause lost the declared names or the count: {declared_members}"
         );
-        // Body-shaped record: those names may be keys the response presented, so they stay withheld.
         let presented_members = crate::v1_interpreter::rest_body_null_members_cause(
             &crate::v1_interpreter::RestNullMembers {
                 paths: vec!["FAKE-SECRET-MARKER".to_string(), "head".to_string()],
@@ -35107,7 +30665,6 @@ mod t9_host_recursion_probes {
     }
 }
 
-// Evidence for the runtime entry emitted into the v2 compiler.
 #[cfg(test)]
 mod whole_list_host_text_realization_tests {
     use std::rc::Rc;
@@ -35151,8 +30708,6 @@ mod demand_share_tests {
                         })
                         .collect(),
                 ));
-                // A fixture that does not typecheck has no call semantics to key, so every
-                // control first requires a clean compile.
                 assert!(
                     resolved.diagnostics.is_empty(),
                     "fixture must compile clean: {:?}",
@@ -35192,8 +30747,6 @@ mod demand_share_tests {
         fn param_use(n: Int) -> Int { plus_one(n: n) + plus_one(n: n) }\n\
         fn param_root() -> Int { param_use(n: 5) }\n";
 
-    // POSITIVE CONTROL AND ROOT LIFETIME. `roster()` is demanded once per `has` activation; in one
-    // root it is produced once and served twice, and a second root produces it again.
     #[test]
     fn a_repeated_closed_pure_call_is_produced_once_per_root() {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
@@ -35216,7 +30769,6 @@ mod demand_share_tests {
         });
     }
 
-    // A call whose argument is a parameter has no key in this slice, so it is never shared.
     #[test]
     fn a_call_on_a_parameter_is_not_keyed() {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
@@ -35231,8 +30783,6 @@ mod demand_share_tests {
         });
     }
 
-    // THE KEY NAMES THE DECLARATION, NOT ITS LEAF NAME. Two modules each declare `roster` with a
-    // different result; in one root each `twice` must see its own module's roster.
     #[test]
     fn same_named_declarations_in_two_modules_are_two_computations() {
         let a = "module share_a\n\
@@ -35270,9 +30820,6 @@ mod demand_share_tests {
         });
     }
 
-    // OBSERVATIONS STAY FRESH. A clock reading is never stored, directly or through a helper: the
-    // helper's reach contains a primitive with no evidence of purity, so it is not keyed, and two
-    // demands are two observations.
     #[test]
     fn a_measurement_seam_is_observed_at_every_demand() {
         let clock = "module share_clock\n\
@@ -35302,10 +30849,6 @@ mod demand_share_tests {
         });
     }
 
-    // A SHARE MAY NOT SKIP AN OBSERVATION IN AN ARGUMENT. `echo(n: t)` and `echo(n: stamp())` would
-    // have one key if a let-bound name were keyed by the expression it names; serving the second
-    // from the first would skip the second clock reading. Calls with arguments are open in this
-    // slice, so both readings happen and `echo`'s body is entered twice.
     #[test]
     fn a_shared_call_never_skips_an_observation_in_its_argument() {
         let ordered = "module share_order\n\
@@ -35330,11 +30873,6 @@ mod demand_share_tests {
         });
     }
 
-    // A HOST OPERATION WITH NO DECLARED EFFECT IS NOT SHARED. `toolchain_home_interference_probe`
-    // reads the environment, writes files and starts processes; it declares nothing and advances no
-    // counter, so only positive evidence keeps its zero-argument source wrapper unshared. Decided at
-    // admission, without running the probe: the wrapper's call site is withheld, and the reason names
-    // the primitive.
     #[test]
     fn a_nullary_wrapper_over_an_unvouched_host_operation_is_not_shared() {
         let probe = "module v2.extdeps.toolchain_interference\n\
@@ -35357,11 +30895,6 @@ mod demand_share_tests {
         });
     }
 
-    // THE EVIDENCE IS ABOUT WHAT RUNS, THROUGH AN ORDINARY CALLER. `witness_evaluation_frame_active`
-    // is authored as `false` and executed as a read of the frame stack. `frame_now` lives outside
-    // the authority module, so only its call can withhold it. One root demands it inside a frame and
-    // again after the frame exits, with the evaluation memo on and off: true, then false.
-    // `unintercepted` is declared beside the handlers and runs its authored body, so it is pure.
     #[test]
     fn a_wrapper_over_a_frame_read_is_withheld_and_never_outlives_its_frame() {
         let authority = "module v2.std.witness_evaluation\n\
@@ -35424,8 +30957,6 @@ mod demand_share_tests {
         );
     }
 
-    // POSITIVE CONTROL FOR THE REACH. A nullary declaration whose reach is source declarations and
-    // algebra operations (`filter`, `count`, `>`, a lambda) is admitted, and its body is entered once.
     #[test]
     fn a_reach_of_algebra_operations_is_admitted() {
         let algebra = "module share_reach\n\
@@ -35454,9 +30985,6 @@ mod demand_share_tests {
         });
     }
 
-    // THE REACH MEMO IS SOUND UNDER RECURSION. Walking `ra` meets `ra` again inside `rb` and assumes
-    // nothing about it; `rb` also reads the clock. Both verdicts must withhold, in either order, so a
-    // pure verdict recorded while `ra` was still undecided would be red here.
     #[test]
     fn a_recursive_reach_is_decided_as_a_whole() {
         let recursive = "module share_rec\n\
@@ -35480,31 +31008,12 @@ mod demand_share_tests {
     }
 }
 
-// ========================================================================================
-// THE ORDERED-LIST KEY-EVIDENCE CONTRACT TESTS
-// (roadmap node `memo-key-carries-a-fresh-list-suffix-forward`).
-//
-// Three tiers, each with its own teeth:
-//   - `derivation_rule_tests`: the ONE derivation rule as algebra - every elementary step
-//     equals the cold fold of the same ordered contents.
-//   - `key_evidence_producer_tests`: every producer of the contract (push, tail /
-//     front-drop, slice, concat) carries evidence exactly equal to a fresh derivation,
-//     gates on demand, and is driven through its PRODUCTION route, so deleting an
-//     extension from its arm turns the control that names it red.
-//   - `suffix_witness_tests`: the suffix-recursion workload of the witness carrier, where
-//     the native work odometer must show the contract's linear bound at n and at 2n.
-// ========================================================================================
 
 #[cfg(test)]
 mod witness_carrier {
     use super::*;
     use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind};
 
-    /// The carrier's path, spelled once as a repo-relative const the way the other
-    /// `fixtures/` lanes spell theirs (`cli_run/native_lane_runner.rs`'s `fixtures/...`
-    /// consts). It is BOTH the path the file is read from (joined to the workspace root)
-    /// and the path the resolver keys the module on, so the module identity in the graph
-    /// is the file's real location.
     pub(crate) const FILE_PATH: &str =
         "fixtures/list_key_evidence_suffix_walk/list_key_evidence_suffix_walk.dag";
 
@@ -35538,9 +31047,6 @@ mod witness_carrier {
         }
     }
 
-    /// Does this root ALREADY carry an evidence entry? Probing the memo directly is the
-    /// only honest demand-gating test: `key_content` on an unkeyed root cold-folds it, so a
-    /// `None`/`Some` reading there cannot tell a carried entry from a fresh derivation.
     pub(crate) fn has_entry(ctx: &InterpContext, v: &Value) -> bool {
         match v {
             Value::List(xs) => list_evidence_entry_present(ctx, xs),
@@ -35563,11 +31069,6 @@ mod witness_carrier {
         }
     }
 
-    /// THE IDENTITY THE CONTRACT STATES: the evidence a producer carried for ITS OWN result
-    /// root equals a fresh derivation of the same ordered contents. Witnessed on the
-    /// producer's own root: in the producing ctx the key path reads the carried entry (zero
-    /// additional cold folds - the entry is joined by allocation, as the memo is), and a ctx
-    /// that never saw the producer derives the same content hash by cold fold.
     pub(crate) fn assert_carried_evidence_equals_fresh_derivation(
         ctx: &InterpContext,
         produced: &Value,
@@ -35594,37 +31095,6 @@ mod witness_carrier {
         );
     }
 
-    /// The carrier's IMPORT CLOSURE over the repository's own source roots, built by the
-    /// production closure route (`resolve_virtual_entry_compile_closure`), so the carrier is
-    /// a real program - `std.types` and `std.algebra` arrive the way the CLI brings them.
-    ///
-    /// WHY THE CARRIER LIVES UNDER TOP-LEVEL `fixtures/` AND NOT UNDER `src/v1`. The stage0
-    /// emitted tree's source corpus is `regen_input_sources` (cli_run.rs): every `.dag` file
-    /// with a `module` declaration under the two seed roots `src/v1` and `dag`
-    /// (`regen_source_roots`, pinned by `regen_source_root_tests`), admitted by
-    /// `DemandAcquisition::seed_root_closure` on the strength of its module declaration alone -
-    /// no importer required. A module declared there therefore joins the emitted tree and must
-    /// be covered by a module-bearing partition row in
-    /// `src/v2/workflow/rust_crate_partition.dag` or by the host shell, or
-    /// `gunbc stage0 emit-generated` refuses the candidate with `Stage0EmittedEdgesNotCovered`
-    /// naming its endpoints (established by execution: the heal lane refused this carrier's 7
-    /// endpoints on the first push, and again at `src/v1/tests/fixtures/`; the pre-existing
-    /// carriers there - `v1.tests.claim.*` - are covered precisely because they ARE emitted
-    /// stage0 modules, registered in `lib.rs`, `emitted_population.rs` and
-    /// `v1_compiler_compiler_tests_rust.rs` and called from generated Rust test code, which a
-    /// witness carrier that only the interpreter evaluates is not). The moduleless fragment form
-    /// under `src/v1/stage0/tests/fixtures/` (`fact_cardinality_split_brace.dag`) is not
-    /// available either: the production resolve route this witness is driven through is
-    /// module-mandatory and the fragment refuses at `resolve_virtual_entry_compile_closure`,
-    /// established by execution rather than argued. The repository's answer to exactly this
-    /// shape - a module-declaring `.dag` that a Rust driver resolves but the emitted tree must
-    /// not adopt - is the top-level `fixtures/` corpus, outside both seed roots: 187 such files,
-    /// e.g. `fixtures/algebra_length_homonym/probe.dag` (`module algebra_length_homonym_probe`)
-    /// and the `fixtures/annotation_reference_holds/**` carriers that
-    /// `cli_run/native_lane_runner.rs` names as `fixtures/...` consts. This carrier joins them,
-    /// named by `FILE_PATH` the same way. Nothing about what the witness measures, or the route
-    /// it is driven through, depends on the location: the file is read from its path and resolved
-    /// exactly as the CLI resolves an entry file.
     pub(crate) fn witness_sources() -> Vec<Rc<crate::v1_compiler_compile::SourceFile>> {
         let manifest = env!("CARGO_MANIFEST_DIR");
         let ws = std::fs::canonicalize(format!("{manifest}/../../.."))
@@ -35641,8 +31111,6 @@ mod witness_carrier {
     }
 
     pub(crate) fn witness_graph() -> Rc<crate::v1_compiler_infer_items::ResolvedGraph> {
-        // THE PRODUCTION RESOLVE ROUTE: the same source-root module index, import closure
-        // and resolver the CLI `run` uses, so the carrier is evaluated as a real program.
         let (graph, _nl) = crate::cli_run::resolved_graph_from_sources(witness_sources())
             .expect("the witness carrier resolves");
         graph
@@ -35653,10 +31121,6 @@ mod witness_carrier {
         function: &str,
         args: &[(Option<String>, Value)],
     ) -> InterpResult<Value> {
-        // The production host route: the entry is looked up in the resolved graph the
-        // production resolve route built, and the interpreter's own call path runs it.
-        // eager_data_env=false, the same setting `cli_run::run_claim` passes: the prelude's
-        // eager data env belongs to the host-binding route, not to a std-only program.
         run_in_context_with_args(ctx, function, args, false)
     }
 }
@@ -35706,7 +31170,6 @@ mod derivation_rule_tests {
             fold(&[base.clone(), hashes(&[2, 8])].concat()).content_hash(),
             "concat is not the fold of the whole"
         );
-        // And the producers COMPOSE: drop-drop-trim-concat-drop must equal the direct fold.
         let composed = all
             .dropped_front(base[0])
             .dropped_front(base[1])
@@ -35721,10 +31184,6 @@ mod derivation_rule_tests {
 
     #[test]
     fn an_unextended_list_costs_exactly_one_cold_fold() {
-        // THE ODOMETER SEES THE FOLD, NOT ONLY THE PRODUCERS. Keying an unextended list is
-        // one fold and one entry; a member of another composite kind (a Set here) folds
-        // through the frame stack, so the fold cannot be reduced to a scalar loop; a second
-        // keying of equal contents costs no further fold.
         let ctx = test_ctx();
         let mut members: Vec<Value> = (0..64i64).map(Value::Int).collect();
         let mut set: im::OrdSet<String> = im::OrdSet::new();
@@ -35745,10 +31204,6 @@ mod derivation_rule_tests {
             "the fold mixes summary AND length"
         );
         assert_eq!(work.evidence_entries, 1);
-        // Presence is a property of the ALLOCATION, not of the contents: the keyed root
-        // carries the entry, and an independently built equal root carries none until it is
-        // keyed itself. (A presence assertion on a fresh allocation would pass only by
-        // pointer luck, so it is asserted FALSE here before that root is ever keyed.)
         assert!(
             has_entry(&ctx, &whole_list),
             "the keyed root must carry its evidence entry"
@@ -35758,9 +31213,6 @@ mod derivation_rule_tests {
             !has_entry(&ctx, &twin),
             "an unkeyed root of equal contents cannot carry an entry"
         );
-        // The same ROOT keyed again is a carried read, not a second fold (the memo joins by
-        // allocation); the independently built equal root pays exactly one fresh fold and
-        // derives the same content hash.
         assert_eq!(key_content(&ctx, list_items(&whole_list)), Some(h));
         assert_eq!(
             list_key_evidence_work().cold_fold_lists,
@@ -35797,32 +31249,26 @@ mod key_evidence_producer_tests {
         let ctx = test_ctx();
         let xs = ints(&[3, 4, 5]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, xs.clone())]);
-        // Free builtin arm.
         let pushed_free = eval_builtin(
             "list_push",
             &[(None, xs.clone()), (None, Value::Int(9))],
             &ctx,
+            None,
         )
         .expect("push builtin")
         .expect("list_push is a known builtin");
         assert_eq!(list_items(&pushed_free).len(), 4);
         assert_carried_evidence_equals_fresh_derivation(&ctx, &pushed_free, &[3, 4, 5, 9]);
-        // Method arm.
         let pushed_method =
             eval_algebra_method_inner("push", xs.clone(), &[Value::Int(9)], &Env::empty(), &ctx)
                 .expect("push method");
-        // The method arm answers to the IDENTITY, not to the free arm's key path: comparing two
-        // key paths passes with either arm's extension deleted (both sides then cold-fold to the
-        // same content), which is the false green this control must not be.
         assert_carried_evidence_equals_fresh_derivation(&ctx, &pushed_method, &[3, 4, 5, 9]);
-        // Demand gating (#12066's condition, kept): a parent nobody keyed gains no entry
-        // for itself and its pushed child is not eagerly entered either. Probed on the memo,
-        // because keying on demand would fold it regardless.
         let unkeyed = ints(&[1, 2]);
         let child = eval_builtin(
             "list_push",
             &[(None, unkeyed.clone()), (None, Value::Int(3))],
             &ctx,
+            None,
         )
         .expect("push builtin")
         .expect("list_push is a known builtin");
@@ -35838,19 +31284,12 @@ mod key_evidence_producer_tests {
 
     #[test]
     fn the_tail_arms_carry_evidence_through_the_cons_pattern_in_the_interpreter() {
-        // The tail arm's evidence is produced where the `Cons` pattern binds `fewer` (the
-        // self-recursive walk's constructor), so this control runs the INTERPRETER over the
-        // witness carrier's `tail_of` - deleting the extension from that match arm turns it
-        // red.
         let graph = witness_graph();
         let ctx = InterpContext::new(
             graph.as_ref(),
             Rc::new(im::HashMap::new()),
             ExecutionMode::Hermetic,
         );
-        // The gate is #12066's: the tail arm extends only a parent a key derivation already
-        // paid for, so the control pays for the argument root first (as the walk's own key
-        // path does at every step) and then demands the tail through the interpreter.
         let arg = ints(&[9, 4, 7]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, arg.clone())]);
         reset_list_key_evidence_work();
@@ -35865,21 +31304,16 @@ mod key_evidence_producer_tests {
         let ctx = test_ctx();
         let xs = ints(&[3, 4, 5, 7, 11]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, xs.clone())]);
-        // `skip`: the k-member front-drop - the suffix walk's own step.
         let dropped =
             eval_algebra_method_inner("skip", xs.clone(), &[Value::Int(2)], &Env::empty(), &ctx)
                 .expect("skip method");
         assert_eq!(list_items(&dropped).len(), 3);
         assert_carried_evidence_equals_fresh_derivation(&ctx, &dropped, &[5, 7, 11]);
-        // `take`: the back-trim.
         let kept =
             eval_algebra_method_inner("take", xs.clone(), &[Value::Int(3)], &Env::empty(), &ctx)
                 .expect("take method");
         assert_eq!(list_items(&kept).len(), 3);
         assert_carried_evidence_equals_fresh_derivation(&ctx, &kept, &[3, 4, 5]);
-        // `slice`: the general range, both ends moving at once. Slicing is an AST form
-        // (`xs[lo..hi]`, ExprSlice -> eval_slice), so the production route is the carrier's
-        // `ranged`, driven by the interpreter's own slice arm.
         let graph = witness_graph();
         let rctx = InterpContext::new(
             graph.as_ref(),
@@ -35896,7 +31330,6 @@ mod key_evidence_producer_tests {
         .expect("ranged");
         assert_eq!(list_items(&ranged).len(), 3);
         assert_carried_evidence_equals_fresh_derivation(&rctx, &ranged, &[4, 5, 7]);
-        // The boundary shapes: dropping nothing and dropping everything.
         let same =
             eval_algebra_method_inner("skip", xs.clone(), &[Value::Int(0)], &Env::empty(), &ctx)
                 .expect("skip zero");
@@ -35920,6 +31353,7 @@ mod key_evidence_producer_tests {
             "list_concat",
             &[(None, left.clone()), (None, right.clone())],
             &ctx,
+            None,
         )
         .expect("concat builtin")
         .expect("list_concat is a known builtin");
@@ -35927,29 +31361,29 @@ mod key_evidence_producer_tests {
         let joined_method =
             eval_algebra_method_inner("concat", left, &[right], &Env::empty(), &ctx)
                 .expect("concat method");
-        // As above: the method arm is held to the identity itself, not to the free arm's key.
         assert_carried_evidence_equals_fresh_derivation(&ctx, &joined_method, &[1, 2, 3, 4, 5]);
     }
 
     #[test]
     fn equal_ordered_contents_key_alike_whatever_the_construction_history() {
-        // Every producer route - push chain, concat of halves, front-drop, back-trim,
-        // slice - must key equal to the literal. This is also the RRB-shape control: a
-        // push-built vector and a from-iter built vector have different internal shapes
-        // and must still key equal.
         let ctx = test_ctx();
         let mut by_push = ints(&[3]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, by_push.clone())]);
         for k in [4i64, 5, 7] {
-            by_push = eval_builtin("list_push", &[(None, by_push), (None, Value::Int(k))], &ctx)
-                .expect("push chain")
-                .expect("list_push is a known builtin");
+            by_push = eval_builtin(
+                "list_push",
+                &[(None, by_push), (None, Value::Int(k))],
+                &ctx,
+                None,
+            )
+            .expect("push chain")
+            .expect("list_push is a known builtin");
         }
         let half_a = ints(&[3, 4]);
         let half_b = ints(&[5, 7]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, half_a.clone())]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, half_b.clone())]);
-        let by_concat = eval_builtin("list_concat", &[(None, half_a), (None, half_b)], &ctx)
+        let by_concat = eval_builtin("list_concat", &[(None, half_a), (None, half_b)], &ctx, None)
             .expect("concat")
             .expect("list_concat is a known builtin");
         let drop_source = ints(&[0, 3, 4, 5, 7]);
@@ -36038,8 +31472,6 @@ mod suffix_witness_tests {
         );
         set_eval_call_memo_enabled(&ctx, true);
         reset_list_key_evidence_work();
-        // THIS context's counters, not the process-wide ones: a parallel test must not be
-        // able to move the positive control.
         let (hits0, misses0, _) = eval_call_memo_counters(&ctx);
         let out = run_witness(&ctx, "suffix_sum_twice", &[(None, xs)])
             .expect("suffix_sum_twice evaluates");
@@ -36053,9 +31485,6 @@ mod suffix_witness_tests {
 
     #[test]
     fn the_witness_carrier_evaluates_its_producers() {
-        // The carrier is a real program through the production resolve route; each
-        // producer function returns the ordered contents the contract promises, and the
-        // carried evidence equals the cold fold of the same contents.
         let graph = witness_graph();
         let ctx = InterpContext::new(
             graph.as_ref(),
@@ -36064,8 +31493,6 @@ mod suffix_witness_tests {
         );
         let wide = ints(&[0, 3, 4, 5, 7, 9]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, wide.clone())]);
-        // The tail through the carrier's `Cons` match, against an INDEPENDENT expectation
-        // (the fold built by hand from the member hashes), not against the production fold.
         let tail_arg = ints(&[9, 4, 7]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, tail_arg.clone())]);
         let out = run_witness(&ctx, "tail_of", &[(None, tail_arg)]).expect("tail_of");
@@ -36105,9 +31532,6 @@ mod suffix_witness_tests {
         )
         .expect("ranged");
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[4, 5, 7]);
-        // The concat arm is exercised THROUGH THE CARRIER too (not only through the Rust
-        // producer controls), so the carrier really evaluates every producer the contract
-        // names: push, tail/front-drop, slice, concat.
         let head_half = ints(&[0, 3]);
         let tail_half = ints(&[4, 5, 7, 9]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, head_half.clone())]);
@@ -36121,15 +31545,6 @@ mod suffix_witness_tests {
 
     #[test]
     fn suffix_recursion_key_work_is_bounded_linearly_at_n_and_2n() {
-        // THE RED CONTROL. The witness walk (receipt #17505's shape) must pay, per step,
-        // O(1) key-evidence work: a bounded number of constructor derivations, member
-        // reads and mixes - never a re-derivation of the remaining suffix. The bound is
-        // stated as an absolute linear ceiling (with the per-step constants of the
-        // implementation: one tail derivation + one push derivation + their member reads
-        // + key-path reads), so it is NOT the ratio claim the old keying could fake by
-        // cheap constants: the quadratic witness at these sizes is orders above the
-        // ceiling. The same claim at 2n is what a restored-old-keying probe fails at with
-        // the quadratic count.
         let (value_n, work_n, counters_n) = walk_work(N);
         let (value_2n, work_2n, counters_2n) = walk_work(2 * N);
         eprintln!(
@@ -36144,10 +31559,6 @@ mod suffix_witness_tests {
             2 * N,
             "the doubled walk must count the even members, twice"
         );
-        // POSITIVE CONTROL: keys are still built and used - the walk keyed its calls
-        // (misses), repeated equal demands hit (hits), entries exist.
-        // POSITIVE CONTROL: keys are BUILT (the walk's n+1 distinct demands miss) and USED
-        // (the carrier's repeated equal demand hits, once per size).
         assert!(
             counters_n.0 >= 1,
             "the repeated equal demand must hit: {counters_n:?}"
@@ -36165,15 +31576,6 @@ mod suffix_witness_tests {
             "the doubled walk's demands must miss: {counters_2n:?}"
         );
         assert!(work_n.evidence_entries > 0 && work_2n.evidence_entries > 0);
-        // LINEAR CEILING at both sizes. The model per walk step is a constant amount of
-        // field arithmetic: one front-drop derivation (4 mixes) + one push derivation
-        // (3 mixes) + the member-hash reads those constructors need + the entries they
-        // publish + the key path's reads of the carried evidence, including the two finalizer
-        // mixes each content hash charges. That is what the measured 20.5 units per element
-        // at n = 6,528 (133,840 / 6,528) is made of, and the ceiling charges 24 units per
-        // element (measured plus ~17%) with a 4,096 constant for the walk's fixed-size setup.
-        // It is an ABSOLUTE bound, so a keying that folds each fresh suffix is refused by the
-        // count itself - not by a ratio the old keying could satisfy with cheap constants.
         let ceiling = |scale: i64| 24 * scale + 4096;
         assert!(
             work_n.total() as i64 <= ceiling(N),
@@ -36187,24 +31589,12 @@ mod suffix_witness_tests {
             work_2n.total(),
             ceiling(2 * N)
         );
-        // The doubling step cannot leave the linear band. This is an UPPER bound on W(2n)
-        // (a lower bound like `2 * W(n) <= 3 * W(2n) / 2 + c` is satisfied by a quadrupling,
-        // so it cannot be the contract). The work model is Theta(n): two linear families
-        // (n front-drop derivations + n push derivations, each a fixed number of member
-        // reads and field operations) plus per-finalization constant field arithmetic, so
-        // doubling may at most double W plus a per-element allowance for the fixed-size
-        // reads and constructor derivations the extra scale brings. 4,096 is one 16-member
-        // RRB node's worth of member reads: far above the real per-element constant
-        // (measured W(n) = 133,840 against W(2n) = 267,665 <= 271,776, i.e. 20.5 units per
-        // element), and orders of magnitude below any quadratic excess (the restored old
-        // keying at the same sizes: 80,127,113 and 320,089,003).
         assert!(
             work_2n.total() as i64 <= 2 * work_n.total() as i64 + 4096,
             "work did not scale like n: total(n)={}, total(2n)={}",
             work_n.total(),
             work_2n.total()
         );
-        // The odometer is not a constant: the walk really produced evidence.
         assert!(
             work_n.constructor_derivations >= N as u64,
             "one tail derivation per step minimum"
@@ -36217,8 +31607,6 @@ mod suffix_witness_tests {
 
     #[test]
     fn memo_off_produces_identical_values_through_the_same_carrier() {
-        // GUNBC_EVAL_MEMO=0 is a values-identical diagnostic: the same program, the same
-        // answer, no key use.
         let xs = ints(&(0..1024i64).collect::<Vec<_>>());
         let graph = witness_graph();
         let ctx = InterpContext::new(
@@ -36226,8 +31614,6 @@ mod suffix_witness_tests {
             Rc::new(im::HashMap::new()),
             ExecutionMode::Hermetic,
         );
-        // The comparison arm is enabled EXPLICITLY (the default is an environment read, and
-        // this test's claim is about the two realizations, not about a default).
         set_eval_call_memo_enabled(&ctx, true);
         let (on_hits0, on_misses0, _) = eval_call_memo_counters(&ctx);
         let on = run_witness(&ctx, "suffix_sum", &[(None, xs.clone())]).expect("memo on");
@@ -36253,11 +31639,185 @@ mod suffix_witness_tests {
             0,
             "the disabled diagnostic must not build the key"
         );
-        // The positive side of the same comparison: with the realization ON, the very same
-        // carrier program does consult built keys.
         assert!(
             on_hits1 - on_hits0 > 0 || on_misses1 - on_misses0 > 0,
             "the enabled realization must build and use keys"
+        );
+    }
+}
+
+#[cfg(test)]
+mod admitted_map_reuse_controls {
+    use super::witness_carrier::*;
+    use super::*;
+    use crate::std_decl_ref::{DeclField, DeclarationRef};
+    use crate::v1_compiler_infer::MapKeyRealizationEvidence as Ev;
+
+    fn ref_(module: &str, name: &str) -> Rc<DeclarationRef> {
+        Rc::new(DeclarationRef {
+            module_path: module.into(),
+            decl_name: name.into(),
+            field: Rc::new(DeclField::WholeDeclaration),
+        })
+    }
+
+    fn admitted_evidence(carrier: &str) -> Rc<Ev> {
+        Rc::new(Ev::MapKeyEvidenceAdmitted {
+            carrier_identity: carrier.to_string(),
+            comparison: ref_("control/realization", &format!("{carrier}_equals")),
+            hash: ref_("control/realization", &format!("{carrier}_hash")),
+        })
+    }
+
+    fn empty_admitted(carrier: &str) -> Value {
+        let v = map_value(im::HashMap::new());
+        let Value::Map(carrier_value) = &v else {
+            unreachable!("map_value yields a map carrier")
+        };
+        carrier_value
+            .try_establish(admitted_evidence(carrier), "control")
+            .expect("empty + unused establishes");
+        v
+    }
+
+    #[test]
+    fn two_empty_maps_at_different_realization_authorities_are_not_fast_equal() {
+        let a = empty_admitted("alpha");
+        let b = empty_admitted("beta");
+        let a2 = empty_admitted("alpha");
+        assert!(
+            !value_fast_eq(&a, &b),
+            "different authorities must not fast-equal"
+        );
+        assert!(
+            value_fast_eq(&a, &a2),
+            "the same authority on empty carriers must fast-equal"
+        );
+    }
+
+    #[test]
+    fn the_eval_call_memo_never_serves_across_realization_identities() {
+        let ctx = test_ctx();
+        set_eval_call_memo_enabled(&ctx, true);
+        let fn_node = node();
+        let alpha = empty_admitted("alpha");
+        let args = vec![(None, alpha.clone())];
+        let key = eval_recompute_key(&ctx, &fn_node, &args)
+            .expect("derivation key for an established map");
+        eval_call_memo_put(&ctx, &fn_node, key.clone(), &args, Value::Int(1));
+        let same = empty_admitted("alpha");
+        let served = eval_call_memo_get(&ctx, &key, &[(None, same)]);
+        assert!(
+            matches!(served, Some(Value::Int(1))),
+            "the same authority must serve the recorded result"
+        );
+        let beta = empty_admitted("beta");
+        let served = eval_call_memo_get(&ctx, &key, &[(None, beta)]);
+        assert!(
+            served.is_none(),
+            "a different realization identity must not be served"
+        );
+    }
+
+    #[test]
+    fn an_admitted_map_refuses_portable_publication_by_name() {
+        let ctx = test_ctx();
+        let admitted = empty_admitted("alpha");
+        let err = portable_value_from_ctx_at(&ctx, &admitted, &mut String::new())
+            .expect_err("admitted maps refuse publication");
+        assert_eq!(err.encountered_kind, "admitted-map-key-realization");
+        assert_eq!(err.path_into_value, "");
+        let nested = list_value(vec![empty_admitted("alpha")]);
+        let err = portable_value_from_ctx_at(&ctx, &nested, &mut String::new())
+            .expect_err("a nested admitted map refuses too");
+        assert_eq!(err.encountered_kind, "admitted-map-key-realization");
+        assert_eq!(err.path_into_value, "[0]");
+    }
+
+    #[test]
+    fn cross_claim_store_and_lookup_refuse_an_admitted_map_argument() {
+        let ctx = test_ctx();
+        let args = vec![(None, empty_admitted("alpha"))];
+        assert!(
+            portable_args_from_ctx(&ctx, &args).is_none(),
+            "the store must refuse an admitted map argument"
+        );
+        assert!(
+            cross_claim_arg_probes(&ctx, &args).is_none(),
+            "the lookup must refuse an admitted map argument"
+        );
+        let plain = map_value(im::HashMap::new());
+        let args = vec![(None, plain)];
+        assert!(
+            portable_args_from_ctx(&ctx, &args).is_some(),
+            "an unbound map still publishes"
+        );
+        assert!(
+            cross_claim_arg_probes(&ctx, &args).is_some(),
+            "and still probes"
+        );
+    }
+
+    #[test]
+    fn a_portable_round_trip_preserves_answers_for_published_maps() {
+        let ctx = test_ctx();
+        let mut entries = im::HashMap::new();
+        for i in 0..4i64 {
+            let key = Value::Str(RcStr::from(format!("krc-round-trip-{i}")));
+            entries.insert(CanonKey::new(key).expect("string key"), Value::Int(i * 10));
+        }
+        let m = map_value(entries);
+        let portable = portable_value_from_ctx(&ctx, &m).expect("unbound map publishes");
+        let rebuilt = value_from_portable_ctx(&ctx, &portable);
+        assert!(value_fast_eq(&m, &rebuilt), "round trip preserves answers");
+    }
+
+    #[test]
+    fn an_unused_empty_map_admits_establishment_before_any_answer() {
+        let ctx = test_ctx();
+        let _ = ctx;
+        let v = map_value(im::HashMap::new());
+        let Value::Map(carrier) = &v else {
+            unreachable!("map_value yields a map carrier")
+        };
+        carrier
+            .try_establish(admitted_evidence("window_open"), "control")
+            .expect("a map that has answered nothing qualifies for admitted establishment");
+        assert!(carrier.is_admitted());
+    }
+
+    #[test]
+    fn a_queried_empty_map_refuses_later_admission_through_the_real_lookup_door() {
+        let ctx = test_ctx();
+        let v = map_value(im::HashMap::new());
+        let Value::Map(carrier) = &v else {
+            unreachable!("map_value yields a map carrier")
+        };
+        let miss = carrier.op_lookup_value(&ctx, None, &Value::Int(1)).expect(
+            "an absent lookup on a spine map SUCCEEDS (it answers absent, it does not refuse)",
+        );
+        assert!(miss.is_none(), "the queried empty map answers absent");
+        assert!(
+            carrier
+                .try_establish(admitted_evidence("window_closed"), "control")
+                .is_err(),
+            "a map that already answered -- even absent -- is out of the establishment window"
+        );
+        let v2 = map_value(im::HashMap::new());
+        let Value::Map(carrier2) = &v2 else {
+            unreachable!("map_value yields a map carrier")
+        };
+        assert!(
+            !carrier2
+                .op_contains_value(&ctx, None, &Value::Int(1))
+                .expect("an absent contains on a spine map succeeds"),
+            "the contains door answers absent"
+        );
+        assert!(
+            carrier2
+                .try_establish(admitted_evidence("window_closed_contains"), "control")
+                .is_err(),
+            "the contains door closes the window too"
         );
     }
 }
