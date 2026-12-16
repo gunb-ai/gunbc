@@ -335,7 +335,10 @@ fn filter<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> FreeMonoid<T> {
 
 
 fn concat<T>(left: FreeMonoid<T>, right: FreeMonoid<T>) -> FreeMonoid<T> {
-  concat(left: left, right: right)
+  match left {
+    Empty => right
+    Cons { head: first, tail: rest } => Cons { head: first, tail: concat(left: rest, right: right) }
+  }
 }
 
 fn collection_first_shape() -> AlgebraFieldTemplate {
