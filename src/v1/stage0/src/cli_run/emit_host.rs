@@ -2775,3 +2775,153 @@ mod qualified_type_reference_row_tests {
         );
     }
 }
+
+/// Direct merge-result controls for the single head-safe merge rule of adhoc-ef848be7-b10 (context
+/// node generic-casts-in-host-effect-realize-closure-realize; piece
+/// empty-list-fold-accumulator-takes-its-element-from-the-grow).
+///
+/// These exercise [`structural_merge_self`] directly, on hand-built type nodes, so they are
+/// cold-pool and interpreter independent — the decisive behaviour of the rule is observed here
+/// rather than inferred from a fixture compile (whose pool-warm state an isolated cargo test cannot
+/// reproduce for a builtin `concat` grow). Every case first asserts its own node shapes
+/// ([`is_single_type_variable`], [`fully_concrete_type_node`]) so a malformed node can never make a
+/// case pass for the wrong reason (gunbc.design_argument::fail_closed).
+#[cfg(test)]
+mod structural_merge_self_takes_the_element_from_the_concrete_operand {
+    use crate::v1_compiler_infer_types::{
+        fully_concrete_type_node, is_single_type_variable, structural_merge_self,
+        type_variable_node, unsolved_type_variable_ids,
+    };
+    use crate::v1_std_core::{Connective, InferredNode, NewlineIndex};
+    use im::HashMap;
+    use std::rc::Rc;
+
+    fn source_indices() -> Rc<HashMap<String, Rc<NewlineIndex>>> {
+        Rc::new(HashMap::<String, Rc<NewlineIndex>>::new())
+    }
+
+    /// A type node built from a valid base (all Node fields populated by the compiler's own
+    /// `type_variable_node`), with the four merge-relevant fields overridden.
+    fn node(
+        name: &str,
+        connective: Connective,
+        children: Vec<Rc<crate::v1_std_core::Node>>,
+        inferred: Option<Rc<InferredNode>>,
+    ) -> Rc<crate::v1_std_core::Node> {
+        let mut n = (*type_variable_node("seed".to_string())).clone();
+        n.name = name.to_string();
+        n.connective = connective;
+        n.children = Rc::new(children.into_iter().collect::<im::Vector<_>>());
+        n.params = Rc::new(im::Vector::new());
+        n.inferred = inferred;
+        Rc::new(n)
+    }
+
+    /// A child slot whose [`child_type_node`] projection is `target`: the merge descends through
+    /// `Resolved` wrappers, so the element under test is wrapped exactly as the compiler wraps it.
+    fn slot(target: Rc<crate::v1_std_core::Node>) -> Rc<crate::v1_std_core::Node> {
+        node(
+            "",
+            Connective::NoConnective,
+            vec![],
+            Some(Rc::new(InferredNode::Resolved { node: target })),
+        )
+    }
+
+    fn list_of(element: Rc<crate::v1_std_core::Node>) -> Rc<crate::v1_std_core::Node> {
+        node("List", Connective::NoConnective, vec![slot(element)], None)
+    }
+
+    fn unsolved_ids(n: Rc<crate::v1_std_core::Node>) -> Vec<String> {
+        unsolved_type_variable_ids(n, 0).iter().cloned().collect()
+    }
+
+    /// The one rule: merging a `List<unsolved var>` with a fully-concrete `List<Row>` binds the
+    /// unsolved element to the concrete element, so no unsolved variable survives. This is the
+    /// `[]`-seeded fold accumulator taking its element from the grow.
+    #[test]
+    fn a_list_of_unsolved_element_adopts_the_element_from_a_concrete_list() {
+        let var = type_variable_node("elemvar".to_string());
+        let row = node("Row", Connective::NoConnective, vec![], None);
+        // node-shape sanity: the existing element IS a bare variable, the candidate IS concrete.
+        assert!(
+            is_single_type_variable(var.clone()),
+            "the element under test is a single type variable"
+        );
+        assert!(
+            fully_concrete_type_node(row.clone(), 0),
+            "the candidate element is fully concrete"
+        );
+
+        let merged = structural_merge_self(list_of(var), list_of(row), source_indices());
+        assert_eq!(
+            unsolved_ids(merged),
+            Vec::<String>::new(),
+            "the element var is grounded by the concrete operand"
+        );
+    }
+
+    /// Head safety: a `List<var>` merged against a record-headed operand does NOT descend — the
+    /// heads are not compatible — so the accumulator keeps its unsolved element rather than adopting
+    /// a foreign head (a `[]` accumulator whose step returns a different container head refuses).
+    #[test]
+    fn a_list_of_unsolved_element_does_not_adopt_a_record_head() {
+        let var = type_variable_node("elemvar".to_string());
+        let row = node("Row", Connective::NoConnective, vec![], None);
+        let existing = list_of(var.clone());
+        // record-headed actual: is_record_node is Conj-with-children, so merge_heads_compatible differs.
+        let actual = node("Boxed", Connective::Conj, vec![slot(row.clone())], None);
+        assert!(
+            !is_single_type_variable(existing.clone()),
+            "existing is a container, not a bare var"
+        );
+
+        let merged = structural_merge_self(existing, actual, source_indices());
+        assert_eq!(
+            unsolved_ids(merged),
+            vec!["elemvar".to_string()],
+            "a head mismatch keeps the existing unsolved element (fails closed)"
+        );
+    }
+
+    /// Concrete existing is preserved (first-wins): with no unsolved variable in the existing operand
+    /// the merge returns it untouched, so a concrete accumulator is never overwritten by a later operand.
+    #[test]
+    fn a_concrete_existing_binding_is_preserved_not_overwritten() {
+        let row = node("Row", Connective::NoConnective, vec![], None);
+        let other = node("Int", Connective::NoConnective, vec![], None);
+        let existing = list_of(row.clone());
+        assert!(
+            fully_concrete_type_node(existing.clone(), 0),
+            "existing has no unsolved variable"
+        );
+
+        let merged = structural_merge_self(existing.clone(), list_of(other), source_indices());
+        assert_eq!(
+            &*merged, &*existing,
+            "a concrete existing binding is returned unchanged"
+        );
+    }
+
+    /// The self-host `E0614` guard: an unsolved variable merged against a NON-concrete candidate
+    /// (another variable — e.g. the callee's own unsubstituted `T`) does NOT adopt it. This is why
+    /// grounding comes only from a concrete operand; adopting the callee's free type variable is
+    /// what would clobber the seed and reach the never type.
+    #[test]
+    fn an_unsolved_variable_does_not_adopt_a_non_concrete_candidate() {
+        let var = type_variable_node("elemvar".to_string());
+        let callee_free = type_variable_node("callee_T".to_string());
+        assert!(is_single_type_variable(var.clone()));
+        assert!(
+            !fully_concrete_type_node(callee_free.clone(), 0),
+            "the callee's free type variable is NOT concrete"
+        );
+
+        let merged = structural_merge_self(var.clone(), callee_free, source_indices());
+        assert_eq!(
+            unsolved_ids(merged),
+            vec!["elemvar".to_string()],
+            "the unsolved variable is kept, not replaced by the non-concrete candidate"
+        );
+    }
+}
