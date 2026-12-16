@@ -92,7 +92,7 @@ import gunbc.materialization_provider_targets {
   materialization_provider_targets_contain,
   materialization_provider_targets_all_bound,
 }
-import v2.compiler.self_host.generation { PreMaterializationIdentity }
+import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -804,12 +804,12 @@ test fn incomplete_artifact_derives_unknown_identity() -> Bool {
 fn witness_native_compiler_request() -> ArtifactRequest {
   NativeCompilerArtifactRequest {
     generation: PreMaterializationIdentity {
-      producer_compiler: content_hash_atom(value: "tree-1"),
-      source_closure: content_hash_atom(value: "closure-1"),
-      target_model: content_hash_atom(value: "rust"),
-      toolchain: content_hash_atom(value: "rustc-1.93.0"),
-      build_configuration: content_hash_atom(value: "release"),
-      required_lens_contract: content_hash_atom(value: "lens-contract-1")
+      producer_compiler: sha256_digest_text(text: "tree-1"),
+      source_closure: sha256_digest_text(text: "closure-1"),
+      target_model: sha256_digest_text(text: "rust"),
+      toolchain: sha256_digest_text(text: "rustc-1.93.0"),
+      build_configuration: sha256_digest_text(text: "release"),
+      required_lens_contract: sha256_digest_text(text: "lens-contract-1")
     }
   }
 }
@@ -1240,3 +1240,4 @@ test fn two_parses_occurrence_qualification_is_an_explicit_frontier() -> Bool {
     && d.contains("OccurrenceIdAllocator")
     && d.contains("split-on-whitespace")
 }
+

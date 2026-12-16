@@ -101,6 +101,21 @@ fn names_without_imports_body() -> List<MarkdownBlock> {
   ]
 }
 
+fn v1_reference_and_type_decisions() -> List<MarkdownBlock> {
+  [
+    h2(text: "What remains of inference in v1"),
+    p(text: "Use one supplier returning a.UserId and two callers requiring a.UserId and b.UserId. The two products have identical fields. Changing the expectation must change the verdict while leaving the function, result and field declarations intact. Repeat through a local binding and a generic field, then add a third unrelated UserId and permute the files."),
+    ul(items: [
+      li(text: "**Read a full path once.** Under `full-path-direct-read`, repeat the service check for types, functions, data and variants without imports. Reject duplicate providers at index construction. A missing path or wrong kind fails at the reference even if a nearby module offers the same last segment. Keep visibility failures separate while imports still govern admission."),
+      li(text: "**Carry the binding.** Under `declaration-identity-switchover`, move each writer and its readers together. Check lexical captures in disjoint arms, kernel names beside same-named user types, and members on distinct receivers. Follow a variant through `expected_deciding_variant_owner`. An expected type may check an already bound variant. It cannot silently select another owner."),
+      li(text: "**Substitute by parameter identity.** Give two nested declarations a parameter named T and instantiate them differently. Change the outer argument and check that only its own occurrences change. Compare both the constructor and the applied arguments. In particular, distinguish Boxed<Int> from Boxed<Bool> even when their heads agree."),
+      li(text: "**Constrain local inference.** Under `v1-one-type-checker`, let a known signature supply a lambda parameter type. Follow the actual result through a block, a branch and a lambda. Change only the required result. Neither a pending constraint nor recovery from a previous error can establish a successful check. Exercise optional and unresolved components separately from concrete required ones."),
+      li(text: "**Order bodies by declaration dependencies.** Under `v1-checks-in-declaration-order`, split a mutually dependent pair across modules. Publish complete signatures once, then check both bodies together. Change one body to violate its signature and move the pair between files. The failing declaration must stay the same. Exercise the missing-annotation diagnostic path in `resolve_func_sigs` separately."),
+    ]),
+    p(text: "For each remaining independent rule, find the earliest stage that has enough information to decide it. Move the decision and its consumers together, remove the displaced lookup, and run the same accepting and refusing examples through each affected position. Regrouping emitted files must preserve the checked result."),
+  ]
+}
+
 fn v1_declared_position_controls() -> List<MarkdownBlock> {
   [
     h2(text: "Where v1 must finish each decision"),
@@ -109,7 +124,7 @@ fn v1_declared_position_controls() -> List<MarkdownBlock> {
     p(text: "Use the following review units under the existing plan. Move the writer and all readers of each fact together. Keep the duplicate field and variant refusals from #18080 as parser controls. Reuse of a field name under distinct owners remains valid."),
     ol(items: [
       li(text: "**Which type owns a pattern arm?** For `declaration-identity-switchover`, compare a local `type Optional = Present \{ value: Int } | Absent` with the standard optional and with `Int?`. Inspect the owner assigned by `annotate_pattern_parent_enums` and the paths emitted for both arms. The local enum keeps its own arms. Only the standard owner or optional cardinality authorizes the standard optional here. Exercise a scalar, a string and a nested record payload through ordinary and reference-counted patterns."),
-      li(text: "**Does the Rust signature keep the checked owner?** For `namespace-reference-derived-closure`, define the same `type UserId \{ number: Int }` in a and b. In p write `fn read(id: a.UserId) -> a.UserId \{ id }`. Add b to the population, then try `import b \{ UserId }` above and below `import a`. Carry the declaration through signature rendering, import selection and the check for rebound names. Assign the emitted function to a Rust function pointer taking and returning a::UserId. It must compile. The corresponding b::UserId pointer must fail. Keep a genuinely ambiguous bare use as a refusal."),
+      li(text: "**Does the Rust signature keep the checked owner?** For `namespace-reference-derived-closure`, define the same `type UserId \{ number: Int }` in a and b. In p write `fn read(id: a.UserId) -> a.UserId \{ id }`. Add b to the population, then try `import b \{ UserId }` above and below `import a`. Carry the declaration through signature rendering, import selection and the check for rebound names. Assign the emitted function to a Rust function pointer taking and returning a::UserId. It must compile. The corresponding b::UserId pointer must fail. Also construct a.UserId in the body and verify that the literal and signature name the same Rust type. Keep a genuinely ambiguous bare use as a refusal."),
       li(text: "**Does the caller get the declared result?** For `full-path-direct-read`, let supplier declare `fn issue() -> a.UserId \{ a.UserId \{ number: 1 } }`. Vary the supplier import between `import a` and `import a \{ UserId }`. Inspect both the declaration lookup and the result delivered to the caller. A selective import must not cause a successful qualified lookup to fall back to syntax. A failed lookup must keep its diagnostic. Repeat with a missing declaration and a transparent alias."),
       li(text: "**Can a second lookup reverse the comparison?** For `v1-one-type-checker`, use `supplier.issue()` as a return, direct argument, record field, annotated let, data value and parameter default. Require a.UserId, b.UserId and Int in turn. Exchange the two owners, reverse the imports and reverse the source files independently. The matching owner passes. Distinct products and the scalar mismatch must be rejected at the use in all six positions. Compare the recorded declarations after legitimate alias expansion. Neither a last segment nor the last entry for that name in the caller environment can overrule the comparison. A pending verdict cannot authorize output."),
       li(text: "**Does the same obligation hold inside a function type?** For `v1-one-type-checker`, define `type Key \{ v: Int }` and `fn key(x: Int) -> Key \{ Key \{ v: x } }`. Compare returning `key(x: x)` as Int with returning `x => key(x: x)` as `fn(Int) -> Int`. Both must fail. Check the reverse mismatch, a matching product, a matching primitive and a generic identity function whose argument is known. Retain contextual parameter inference. An unsupported comparison must remain visible until discharged or refused."),
@@ -122,6 +137,6 @@ data names_without_imports_plan: Plan = Plan {
   projection: PlanIsAuthorityOnly,
   slug: "names-without-imports",
   title: "Names without imports: every name decided one way, and the import concept gone before v2 is accepted",
-  body: concat(names_without_imports_body(), v1_declared_position_controls()),
+  body: concat(names_without_imports_body(), concat(v1_reference_and_type_decisions(), v1_declared_position_controls())),
   retirement: PlanRetiresWhen { condition: unbound_dissolution(description: "Section 1 is achieved: no import grammar, every reference carrying its declaration through the one kernel, the legacy mechanisms at zero, and native-production-admission consuming it.") },
 }
