@@ -274,6 +274,31 @@ fn cli_realization_missing_refusal(realization: CliArmRealization) -> String? {
   }
 }
 
+type CliClaimLabelForm {
+  example: String,
+  meaning: String,
+}
+
+fn cli_claim_label_forms() -> List<CliClaimLabelForm> {
+  [
+    CliClaimLabelForm { example: "//test/claim/<module>:<test_fn>", meaning: "one claim" },
+    CliClaimLabelForm { example: "//test/claim/<module>:all", meaning: "every claim of one module" },
+    CliClaimLabelForm { example: "//test/claim/<dir>/...", meaning: "the module at `<dir>` and every module beneath it" },
+    CliClaimLabelForm { example: "//test/claim/<module>", meaning: "the one claim named like the module's last segment" },
+  ]
+}
+
+fn cli_claim_label_forms_doc() -> List<String> {
+  concat(
+    cli_claim_label_forms() |> map(f => join(["`", f.example, "`: ", f.meaning, ";"], "")),
+    [
+      "`<module>` is the declared module path after test.claim with `.` written `/`",
+      "(module test.claim.a.b_witness is `//test/claim/a/b_witness:all`), never the",
+      "storage path: `//dag/test/claim:<file>` is refused.",
+    ],
+  )
+}
+
 fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
   [
     CliSubcommandRow {
@@ -567,8 +592,9 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
       doc: [
         "Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:",
         "`gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.",
-        "The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a",
-        "full roster refuses rather than queues, and the receipt names every host tried and its answer. A test",
+        "The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it. A",
+        "host that answers full is asked again after its own retry allowance while the wait fits --wait-bound (else",
+        "the re-attach window); a wait that would not fit ends, typed, and the receipt names every host tried and its answer. A test",
         "packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered."
       ],
       operands: [
@@ -585,7 +611,7 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
           placeholder: "TARGET",
           value: CliRemoteBuildRequestOperand {},
           arity: CliExactlyOneOperand {},
-          doc: ["compile: the .dag entry, relative to the worktree root and under dag/. test: a target pattern, as for `gunbc test`"],
+          doc: concat(["compile: the .dag entry, relative to the worktree root and under dag/. test: a claim label or pattern, as for `gunbc test`:"], cli_claim_label_forms_doc()),
           emission: CarriedByGeneratedDispatch
         }
       ],
@@ -678,14 +704,10 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
           placeholder: "TARGET_PATTERN",
           value: CliTargetPatternOperand {},
           arity: CliOneOrMoreOperands {},
-          doc: [
-            "Names of the claims to run: an exact label (`//test/claim/x:the_claim`),",
-            "every claim of one module (`//test/claim/x:all`), or a module and everything",
-            "beneath it (`//test/claim/x/...`). A bare `//test/claim/x` is bazel shorthand",
-            "for the one claim `//test/claim/x:x`. Several operands run exactly the claims",
-            "they denote, together in ONE process; an identity two operands both denote",
-            "is selected once.",
-          ],
+          doc: concat(concat(["Names of the claims to run:"], cli_claim_label_forms_doc()), [
+            "Several operands run exactly the claims they denote, together in ONE process;",
+            "an identity two operands both denote is selected once.",
+          ]),
           emission: CarriedByGeneratedDispatch
         }
       ],

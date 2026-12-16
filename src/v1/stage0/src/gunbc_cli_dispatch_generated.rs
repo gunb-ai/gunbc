@@ -124,14 +124,22 @@ pub enum Commands {
     },
     /// Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:
     /// `gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.
-    /// The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a
-    /// full roster refuses rather than queues, and the receipt names every host tried and its answer. A test
+    /// The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it. A
+    /// host that answers full is asked again after its own retry allowance while the wait fits --wait-bound (else
+    /// the re-attach window); a wait that would not fit ends, typed, and the receipt names every host tried and its answer. A test
     /// packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.
     Remote {
         /// compile | test
         #[arg(value_name = "OPERATION")]
         operation: String,
-        /// compile: the .dag entry, relative to the worktree root and under dag/. test: a target pattern, as for `gunbc test`
+        /// compile: the .dag entry, relative to the worktree root and under dag/. test: a claim label or pattern, as for `gunbc test`:
+        /// `//test/claim/<module>:<test_fn>`: one claim;
+        /// `//test/claim/<module>:all`: every claim of one module;
+        /// `//test/claim/<dir>/...`: the module at `<dir>` and every module beneath it;
+        /// `//test/claim/<module>`: the one claim named like the module's last segment;
+        /// `<module>` is the declared module path after test.claim with `.` written `/`
+        /// (module test.claim.a.b_witness is `//test/claim/a/b_witness:all`), never the
+        /// storage path: `//dag/test/claim:<file>` is refused.
         #[arg(value_name = "TARGET")]
         target: String,
         /// SSH key for the serving hosts. Empty: $GUNBC_REMOTE_BUILD_IDENTITY_FILE when set, else $HOME/.ssh/gunbc-remote-build
@@ -156,12 +164,16 @@ pub enum Commands {
     /// A form the pattern grammar does not admit, or an unbound or unknown target,
     /// refuses rather than reporting a pass.
     Test {
-        /// Names of the claims to run: an exact label (`//test/claim/x:the_claim`),
-        /// every claim of one module (`//test/claim/x:all`), or a module and everything
-        /// beneath it (`//test/claim/x/...`). A bare `//test/claim/x` is bazel shorthand
-        /// for the one claim `//test/claim/x:x`. Several operands run exactly the claims
-        /// they denote, together in ONE process; an identity two operands both denote
-        /// is selected once.
+        /// Names of the claims to run:
+        /// `//test/claim/<module>:<test_fn>`: one claim;
+        /// `//test/claim/<module>:all`: every claim of one module;
+        /// `//test/claim/<dir>/...`: the module at `<dir>` and every module beneath it;
+        /// `//test/claim/<module>`: the one claim named like the module's last segment;
+        /// `<module>` is the declared module path after test.claim with `.` written `/`
+        /// (module test.claim.a.b_witness is `//test/claim/a/b_witness:all`), never the
+        /// storage path: `//dag/test/claim:<file>` is refused.
+        /// Several operands run exactly the claims they denote, together in ONE process;
+        /// an identity two operands both denote is selected once.
         #[arg(value_name = "TARGET_PATTERN", num_args = 1..)]
         operands: Vec<String>,
         /// Hermetic execution (the default): no clock, entropy, random, wall time,
