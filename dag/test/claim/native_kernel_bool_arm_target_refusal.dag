@@ -1,0 +1,151 @@
+module test.claim.native_kernel_bool_arm_target_refusal
+
+import std.algebra { string_contains }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.optional { Absent, Optional, Present, optional_absent, optional_present }
+import std.types { List }
+import v2.compiler.target_serialize { serialize_concrete_syntax_tokens_to_source_string }
+import v2.extdeps.languages.rust {
+  rust_operator_realizations_catalog_node,
+  rust_target_model,
+  rust_value_expression_projection
+}
+import v2.std.compilers.target_model {
+  ConcreteSyntaxToken,
+  FixedToken,
+  PrimitiveRealizationsUnwired,
+  TargetRealizationCatalog,
+  TargetValueExprMatchArmSlot,
+  render_target_text,
+  target_value_expr_match_arm_tokens,
+  target_value_expression_bool_literal,
+  target_value_expression_to_concrete_tokens,
+  target_value_expression_match,
+  target_value_expression_symbol_identity
+}
+import v2.std.diagnostic { Accepted, Rejected, Some, diagnostics_has_reason }
+import v2.std.node { Symbol }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn kernel_bool_catalog() -> TargetRealizationCatalog {
+  TargetRealizationCatalog {
+    operators: rust_operator_realizations_catalog_node(),
+    primitives: PrimitiveRealizationsUnwired
+  }
+}
+
+fn constructor_arms() -> List<TargetValueExprMatchArmSlot> {
+  [
+    TargetValueExprMatchArmSlot {
+      pattern: target_value_expression_symbol_identity(identity: ^True),
+      body: target_value_expression_bool_literal(value: false)
+    },
+    TargetValueExprMatchArmSlot {
+      pattern: target_value_expression_symbol_identity(identity: ^False),
+      body: target_value_expression_bool_literal(value: true)
+    }
+  ]
+}
+
+fn literal_arms() -> List<TargetValueExprMatchArmSlot> {
+  [
+    TargetValueExprMatchArmSlot {
+      pattern: target_value_expression_bool_literal(value: true),
+      body: target_value_expression_bool_literal(value: false)
+    },
+    TargetValueExprMatchArmSlot {
+      pattern: target_value_expression_bool_literal(value: false),
+      body: target_value_expression_bool_literal(value: true)
+    }
+  ]
+}
+
+fn constructor_arm_tokens() -> Optional<List<ConcreteSyntaxToken>> {
+  match target_value_expr_match_arm_tokens(
+    arms: constructor_arms(),
+    projection: rust_value_expression_projection(),
+    catalog: kernel_bool_catalog()
+  ) {
+    Accepted { value: tokens, diagnostics: _ } => optional_present(value: tokens)
+    Rejected { diagnostics: _ } => optional_absent()
+  }
+}
+
+test fn kernel_bool_constructor_arms_refuse_at_the_lex_fold() -> Bool {
+  match constructor_arm_tokens() {
+    Absent => false
+    Present { value: tokens } =>
+      match serialize_concrete_syntax_tokens_to_source_string(
+        target: rust_target_model(),
+        tokens: tokens
+      ) {
+        Accepted { value: _, diagnostics: _ } => false
+        Rejected { diagnostics: d } =>
+          diagnostics_has_reason(d: Some { diagnostics: d }, reason: ^target_lex_rule_literal_not_found)
+      }
+  }
+}
+
+test fn a_match_over_the_kernel_bool_with_literal_arms_tokenizes_on_the_production_profile() -> Bool {
+  match target_value_expr_match_arm_tokens(
+    arms: literal_arms(),
+    projection: rust_value_expression_projection(),
+    catalog: kernel_bool_catalog()
+  ) {
+    Accepted { value: arms_tokens, diagnostics: _ } =>
+      match serialize_concrete_syntax_tokens_to_source_string(
+        target: rust_target_model(),
+        tokens: arms_tokens
+      ) {
+        Accepted { value: text, diagnostics: _ } =>
+          let spelled = render_target_text(t: text)
+          string_contains(s: spelled, pattern: "true")
+            && string_contains(s: spelled, pattern: "false")
+            && string_contains(s: spelled, pattern: " => ")
+        Rejected { diagnostics: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn the_match_shell_tokenizes_on_the_production_profile() -> Bool {
+  match target_value_expression_to_concrete_tokens(
+    expr: target_value_expression_match(
+      scrutinee: target_value_expression_bool_literal(value: true),
+      arms: literal_arms()
+    ),
+    projection: rust_value_expression_projection(),
+    catalog: kernel_bool_catalog()
+  ) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: shell_tokens, diagnostics: _ } => match serialize_concrete_syntax_tokens_to_source_string(
+      target: rust_target_model(),
+      tokens: shell_tokens
+    ) {
+    Accepted { value: text, diagnostics: _ } =>
+      let spelled = render_target_text(t: text)
+      string_contains(s: spelled, pattern: "match") && string_contains(s: spelled, pattern: " => ")
+    Rejected { diagnostics: _ } => false
+    }
+  }
+}
+
+fn arm_asked_class(tokens: List<ConcreteSyntaxToken>) -> Optional<Symbol> {
+  match tokens {
+    Cons { head: FixedToken { token_class: token_class }, tail: _ } =>
+      optional_present(value: token_class)
+    _ => optional_absent()
+  }
+}
+
+test fn the_arm_pattern_reaches_the_lexer_by_the_source_leaf_alone() -> Bool {
+  match constructor_arm_tokens() {
+    Absent => false
+    Present { value: tokens } =>
+      match arm_asked_class(tokens: tokens) {
+        Absent => false
+        Present { value: asked } => asked == ^True
+      }
+  }
+}
