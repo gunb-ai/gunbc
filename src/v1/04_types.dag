@@ -203,7 +203,14 @@ fn dotted_head_holds_std_types_container_home(n: Node, source_indices: Map<Strin
     if !(leaf == "List" || leaf == "Map" || leaf == "Set") {
       false
     } else {
-      std.kernel_spelling.kernel_spelling_holds_home(module_path: v1.compiler.infer_env.qualified_all_but_last(name: authored), decl_name: leaf)
+      // PROBE-ONLY MUTATION v3 (red-control): the LIVE identity/home gate consulted by
+      // reground_dotted_container_head (src/v1/05_emit_rust.dag render_rust_type_without_applied_binding
+      // calls it FIRST) is FORCED FALSE. A full-path container head is never regrounded to its bare
+      // canonical head, container_head_is_lowerable then refuses the dotted trio, and the emitter
+      // falls back to the pre-#17568 shapes: field refuses 'unrecognized container spelling', return
+      // renders the Dag module path verbatim. v2 (forcing container_head_is_lowerable) was a no-op
+      // BECAUSE reground rewrites the head to bare before that gate is consulted. Probe branch only.
+      false
     }
   }
 }
@@ -229,13 +236,7 @@ fn container_head_is_lowerable(n: Node, source_indices: Map<String, NewlineIndex
     if !(leaf == "List" || leaf == "Map" || leaf == "Set") {
       true
     } else {
-      // PROBE-ONLY MUTATION v2 (red-control: pre-#17568 keying restored): the identity/home gate
-      // for a dotted std.types trio head is FORCED FALSE — a full-path container head is refused
-      // lowering (its leaf spelling alone no longer resolves), so a field position refuses with
-      // 'unrecognized container spelling' and a return renders its Dag module path verbatim:
-      // exactly the shapes quiet-bear-113 measured at 1af11a56059. v1 (bypass->true) was a no-op:
-      // lowering is keyed on resolved identity downstream, so admitting by spelling changed nothing.
-      false
+      std.kernel_spelling.kernel_spelling_holds_home(module_path: v1.compiler.infer_env.qualified_all_but_last(name: authored), decl_name: leaf)
     }
   }
 }

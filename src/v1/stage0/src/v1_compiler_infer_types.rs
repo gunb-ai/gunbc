@@ -382,10 +382,12 @@ pub fn dotted_head_holds_std_types_container_home(
                 {
                     false
                 } else {
-                    crate::std_kernel_spelling::kernel_spelling_holds_home(
-                        crate::v1_compiler_infer_env::qualified_all_but_last(authored.clone()),
-                        leaf.clone(),
-                    )
+                    // PROBE-ONLY MUTATION v3 (red-control): LIVE home gate of
+                    // dotted_head_holds_std_types_container_home FORCED FALSE — reground_dotted_container_head
+                    // never rewrites a full-path container head to its bare canonical head, so the
+                    // dotted trio is refused lowering: field refuses, return renders the Dag module
+                    // path verbatim (pre-#17568 shapes). Mirrors the src/v1/04_types.dag hunk.
+                    false
                 }
             }
         }
@@ -427,11 +429,10 @@ pub fn container_head_is_lowerable(
                 {
                     true
                 } else {
-                    // PROBE-ONLY MUTATION v2 (red-control: pre-#17568 keying restored): identity/
-                    // home gate for dotted std.types trio head FORCED FALSE — full-path container
-                    // heads refused lowering (field refuses; return renders path verbatim). Mirrors
-                    // the src/v1/04_types.dag hunk. Probe branch only; never merges.
-                    false
+                    crate::std_kernel_spelling::kernel_spelling_holds_home(
+                        crate::v1_compiler_infer_env::qualified_all_but_last(authored.clone()),
+                        leaf.clone(),
+                    )
                 }
             }
         }
