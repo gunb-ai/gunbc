@@ -28,7 +28,7 @@ import v2.compiler.normalized_tree { NormalizedTree, normalized_tree_roots_to_bi
 import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared_seeded, prepare_grammar }
 import v2.compiler.program_assembly { program_assembly_phase_tokenize }
 import v2.compiler.program_partition { emit_for_target_with_declarations }
-import v2.compiler.reference_closure { ReferenceOwnerless, ReferencesOwned, reference_closure_ownership }
+import v2.compiler.reference_closure { ReferenceOwnerless, ReferencesOwned, reference_closure_collect }
 import v2.compiler.resolve { empty_module_outcome_index, ResolvedTree, resolved_tree_outcome, type_declaration_modifier_channel_of_trees }
 import v2.compiler.body_lowering_fold { TypeDeclarationModifierChannel }
 import v2.compiler.source_authority {
@@ -95,7 +95,11 @@ type ClosureMember {
 }
 
 type ClosureMemberEmission
-  = ClosureMemberEmitted { module: QualifiedName, text: String }
+  = ClosureMemberEmitted {
+      module: QualifiedName,
+      text: String,
+      references: FreeMonoid<String>
+    }
   | ClosureMemberRefused { module: QualifiedName, diagnostics: NonEmptyDiagnostics }
 
 type ClosureEmission {
@@ -216,22 +220,28 @@ fn closure_member_emission(
   target: TargetModel,
   type_declaration_modifiers: TypeDeclarationModifierChannel
 ) -> ClosureMemberEmission {
-  let emitted = bind_outcome(
-    o: closure_resolve_member(
-      context: context,
-      member_module: member.module,
-      type_declaration_modifiers: type_declaration_modifiers
-    ),
-    f: fn(resolved) {
-      match reference_closure_ownership(
+  match closure_resolve_member(
+    context: context,
+    member_module: member.module,
+    type_declaration_modifiers: type_declaration_modifiers
+  ) {
+    Rejected { diagnostics: d } => ClosureMemberRefused { module: member.module, diagnostics: d }
+    Accepted { value: resolved, diagnostics: _ } =>
+      let collected = reference_closure_collect(
         resolved: resolved.root,
         import_targets: list_map(xs: member.tree.import_bindings, f: fn(row) { row.target }),
         roster: roster
-      ) {
+      )
+      match collected.ownership {
         ReferenceOwnerless { target: _, at: at } =>
-          outcome_rejected(d: closure_emission_diagnostic(reason: ^reference_closure_target_ownerless, at: at))
+          ClosureMemberRefused {
+            module: member.module,
+            diagnostics: diagnostics_singleton(
+              d: closure_emission_diagnostic(reason: ^reference_closure_target_ownerless, at: at)
+            )
+          }
         ReferencesOwned =>
-          bind_outcome(
+          match bind_outcome(
             o: infer_and_discharge(tree: resolved),
             f: fn(inferred) {
               emit_for_target_with_declarations(
@@ -243,13 +253,16 @@ fn closure_member_emission(
                 declarations: resolved.resolved_declarations
               )
             }
-          )
+          ) {
+            Rejected { diagnostics: d } => ClosureMemberRefused { module: member.module, diagnostics: d }
+            Accepted { value: source, diagnostics: _ } =>
+              ClosureMemberEmitted {
+                module: member.module,
+                text: source.carried,
+                references: collected.owners
+              }
+          }
       }
-    }
-  )
-  match emitted {
-    Rejected { diagnostics: d } => ClosureMemberRefused { module: member.module, diagnostics: d }
-    Accepted { value: source, diagnostics: _ } => ClosureMemberEmitted { module: member.module, text: source.carried }
   }
 }
 
@@ -365,7 +378,7 @@ fn emit_closure_from_ingest_located(
 fn closure_emission_refused_count(emission: ClosureEmission) -> Int {
   fold_list(xs: emission.modules, empty: 0, cons: fn(n, m) {
     match m {
-      ClosureMemberEmitted { module: _, text: _ } => n
+      ClosureMemberEmitted { module: _, text: _, references: _ } => n
       ClosureMemberRefused { module: _, diagnostics: _ } => n + 1
     }
   })
@@ -460,10 +473,13 @@ fn closure_refused_row_json(module_qn: QualifiedName, d: NonEmptyDiagnostics, sp
 
 fn closure_member_emission_json(m: ClosureMemberEmission, spans: SpanIndex) -> JsonValue {
   match m {
-    ClosureMemberEmitted { module: module_qn, text: text } =>
+    ClosureMemberEmitted { module: module_qn, text: text, references: references } =>
       json_object(members: [
         json_kv(key: "module", value: json_string(s: qualified_name_to_dotted_string(qn: module_qn))),
-        json_kv(key: "emitted", value: json_string(s: text))
+        json_kv(key: "emitted", value: json_string(s: text)),
+        json_kv(key: "references", value: json_array(elements: list_map(xs: references, f: fn(member) {
+          json_string(s: member)
+        })))
       ])
     ClosureMemberRefused { module: module_qn, diagnostics: d } =>
       closure_refused_row_json(module_qn: module_qn, d: d, spans: spans)
@@ -488,7 +504,7 @@ fn closure_emission_first_refusal(emission: ClosureEmission) -> Optional<NonEmpt
       Present { value: _ } => found
       Absent =>
         match m {
-          ClosureMemberEmitted { module: _, text: _ } => found
+          ClosureMemberEmitted { module: _, text: _, references: _ } => found
           ClosureMemberRefused { module: _, diagnostics: d } => Present { value: d }
         }
     }
