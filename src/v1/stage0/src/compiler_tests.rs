@@ -2159,6 +2159,82 @@ mod compiler_tests {
     }
 
     #[test]
+    fn borrowed_result_uses_the_suppliers_qualified_imports() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::{CompilerDiagnostic, InferredNode};
+        use std::rc::Rc;
+
+        for (imports, result, expected) in [
+            ("import a", "a.UserId", Some("UserId")),
+            ("import a { UserId }", "a.UserId", Some("UserId")),
+            ("import a\nimport b { UserId }", "a.UserId", Some("UserId")),
+            ("import a { UserId, Id }", "a.Id", Some("Id")),
+            ("import a { Other }", "a.UserId", None),
+            ("import b { UserId }", "a.UserId", None),
+            ("import a", "a.Unknown", None),
+        ] {
+            let file = |path: &str, content: String| {
+                Rc::new(SourceFile {
+                    path: path.into(),
+                    content,
+                })
+            };
+            let sources = im::vector![
+                file("a.dag", "module a\ntype UserId { number: Int }\ntype Other { x: Int }\ntype Id = UserId\n".into()),
+                file("b.dag", "module b\ntype UserId { number: Int }\n".into()),
+                file("supplier.dag", format!("module supplier\n{imports}\nfn issue() -> {result} {{ a.UserId {{ number: 1 }} }}\n")),
+                file("p.dag", "module p\nimport a\nfn test() -> a.UserId { supplier.issue() }\n".into()),
+            ];
+            let checked = compile_to_resolved(Rc::new(sources));
+            if let Some(owner) = expected {
+                assert!(
+                    checked.diagnostics.is_empty(),
+                    "{imports} {:?}",
+                    checked.diagnostics
+                );
+                let caller = checked
+                    .graph
+                    .as_ref()
+                    .unwrap()
+                    .modules
+                    .iter()
+                    .find(|m| m.type_env.module_path == "p")
+                    .unwrap();
+                let call = caller.items.last().unwrap().body.as_ref().unwrap();
+                let Some(InferredNode::Resolved { node }) = call.inferred.as_deref() else {
+                    panic!("{imports} {result}")
+                };
+                let declaration = node
+                    .declaration
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("{imports} {result}"));
+                assert_eq!(
+                    (
+                        declaration.module_path.as_str(),
+                        declaration.decl_name.as_str()
+                    ),
+                    ("a", owner)
+                );
+            } else {
+                assert!(
+                    checked
+                        .diagnostics
+                        .iter()
+                        .any(|d| match d.diagnostic.as_ref() {
+                            CompilerDiagnostic::UnlistedImportUse { name, .. } =>
+                                name == "a.UserId" && result == "a.UserId",
+                            CompilerDiagnostic::UnresolvedType { name, .. } =>
+                                name == "a.Unknown" && result == "a.Unknown",
+                            _ => false,
+                        }),
+                    "{imports} {result} {:?}",
+                    checked.diagnostics
+                );
+            }
+        }
+    }
+
+    #[test]
     fn unlisted_import_use_witness() {
         // Discriminating witness for the selective-import fail-closed mask
         // (resolve_node_bounded masked boundary). module_b references `Widget`
