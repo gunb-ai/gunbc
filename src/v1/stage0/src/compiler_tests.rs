@@ -737,6 +737,33 @@ mod compiler_tests {
     }
 
     #[test]
+    fn product_fields_are_not_generic_arguments() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic;
+        use std::rc::Rc;
+
+        let check = |body: &str| {
+            let file = SourceFile {
+                path: "p.dag".into(),
+                content: format!("module p\ntype Path<N> {{ value: N }}\ntype Ref<N> {{ path: Path<N> }}\n{body}\n"),
+            };
+            compile_to_resolved(Rc::new(im::vector![Rc::new(file)]))
+        };
+        let ok = check("fn wrap(x: Path<Int>) -> Ref<Int> { Ref { path: x } }");
+        assert!(ok.diagnostics.is_empty(), "{:?}", ok.diagnostics);
+        let wrong = check("fn change(x: Ref<Int>) -> Ref<Bool> { x }");
+        assert!(
+            wrong.diagnostics.iter().any(|d| matches!(
+                d.diagnostic.as_ref(),
+                CompilerDiagnostic::TypeMismatch { .. }
+                    | CompilerDiagnostic::DeclaredTypeNotInhabited { .. }
+            )),
+            "{:?}",
+            wrong.diagnostics
+        );
+    }
+
+    #[test]
     fn product_owners_survive_import_order_at_declared_uses() {
         use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
         use crate::v1_std_core::CompilerDiagnostic;

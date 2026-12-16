@@ -10384,6 +10384,11 @@ pub fn applied_type_arguments_conflict(
     scope: Rc<InferScope>,
 ) -> bool {
     {
+        if ((declared.connective.clone() != Connective::NoConnective)
+            || (produced.connective.clone() != Connective::NoConnective))
+        {
+            return false;
+        }
         let declared_args = declared.children.clone();
         let produced_args = produced.children.clone();
         if (((declared_args.clone().len() as i64) == 0)
