@@ -9580,12 +9580,11 @@ pub fn collect_rc_pattern_prelude_parent_enums(
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
+                parent_identity: pid,
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-                if (is_optional_variant_name(bare_n.clone())
-                    && is_optional_parent(parent_enum.clone()))
-                {
+                if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                     if ((fbs.clone().len() as i64) == 1) {
                         match fbs.clone().first().cloned() {
                             Some(fb) => {
@@ -25587,6 +25586,21 @@ pub fn host_option_arm_reading(
     }
 }
 
+pub fn pattern_uses_host_option(
+    identity: Rc<VariantParentIdentity>,
+    bare_name: String,
+    parent_enum: Option<String>,
+) -> bool {
+    ((is_optional_variant_name(bare_name.clone())
+        && (parent_enum.clone() != std::option::Option::None))
+        && (host_option_arm_reading(
+            identity,
+            bare_name.clone(),
+            parent_enum.clone(),
+            parent_enum.clone(),
+        ) == HostOptionArmReading::HostOptionArmIsHostOption))
+}
+
 pub fn emit_variant_pattern(
     name: String,
     parent_enum: Option<String>,
@@ -26020,9 +26034,7 @@ pub fn analyze_rc_pattern(
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-                if (is_optional_variant_name(bare_n.clone())
-                    && is_optional_parent(parent_enum.clone()))
-                {
+                if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                     if ((fbs.clone().len() as i64) == 1) {
                         match fbs.clone().first().cloned() {
                             Some(fb) => {
@@ -26145,11 +26157,11 @@ pub fn box_bound_fields_for_pattern(
             name: n,
             parent_enum,
             field_bindings: fbs,
+            parent_identity: pid,
             ..
         } => {
             let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-            if (is_optional_variant_name(bare_n.clone()) && is_optional_parent(parent_enum.clone()))
-            {
+            if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                 Rc::new(vec![])
             } else {
                 Rc::new({
@@ -26874,12 +26886,11 @@ pub fn collect_pattern_rc_variant_guards(
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
+                parent_identity: pid,
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-                if (is_optional_variant_name(bare_n.clone())
-                    && is_optional_parent(parent_enum.clone()))
-                {
+                if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                     if ((fbs.clone().len() as i64) == 1) {
                         match fbs.clone().first().cloned() {
                             Some(fb) => {
@@ -27201,12 +27212,11 @@ pub fn rc_pattern_preludes(
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
+                parent_identity: pid,
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-                if (is_optional_variant_name(bare_n.clone())
-                    && is_optional_parent(parent_enum.clone()))
-                {
+                if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                     if ((fbs.clone().len() as i64) == 1) {
                         match fbs.clone().first().cloned() {
                             Some(fb) => {

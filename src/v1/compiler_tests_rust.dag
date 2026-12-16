@@ -2377,6 +2377,46 @@ fn ct_an_optional_over_a_collection_of_optional_refuses_test() -> String {
   ] |> join(separator: "")
 }
 
+fn ct_optional_pattern_owner_test() -> String {
+  [
+    "    #[test]\n",
+    "    fn optional_patterns_keep_the_scrutinee_declaration() \{\n",
+    "        use crate::std_target_representation::\{VariantParentIdentity, VariantParentKey};\n",
+    "        use crate::v1_compiler_artifact::RenderTarget;\n",
+    "        use crate::v1_compiler_compile::\{compile_to_resolved, emit_resolved_for_target, SourceFile};\n",
+    "        use crate::v1_std_core::\{arm_pattern, match_arm_nodes, MatchPattern};\n",
+    "        use std::rc::Rc;\n",
+    "\n",
+    "        for (declaration, subject, owner, present, absent) in [\n",
+    "            (\"\", \"Int?\", \"std.optional\", \"Some(\", \"std::option::Option::None\"),\n",
+    "            (\"\", \"Optional<Int>\", \"std.optional\", \"Some(\", \"std::option::Option::None\"),\n",
+    "            (\"type Optional = Present \{ value: Int } | Absent\", \"Optional\", \"p\", \"crate::p::Optional::Present\", \"crate::p::Optional::Absent\"),\n",
+    "        ] \{\n",
+    "            let content = format!(\"module p\\n\{declaration}\\nfn read(c: \{subject}) -> Int \{\{ match c \{\{ Present \{\{ value: v }} => v Absent => 0 }} }}\\n\");\n",
+    "            let file = SourceFile \{ path: \"p.dag\".into(), content };\n",
+    "            let result = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));\n",
+    "            assert!(result.diagnostics.is_empty(), \"\{subject} \{:?}\", result.diagnostics);\n",
+    "            let read = result.graph.as_ref().unwrap().modules[0].items.last().unwrap();\n",
+    "            let arms = match_arm_nodes(read.body.clone().unwrap());\n",
+    "            assert_eq!(arms.len(), 2);\n",
+    "            for arm in arms.iter() \{\n",
+    "                let pat = arm_pattern(arm.clone());\n",
+    "                let MatchPattern::VariantPattern \{ parent_identity, .. } = pat.as_ref() else \{ panic!(\"\{pat:?}\") };\n",
+    "                let VariantParentIdentity::VariantParentIdentified \{ key } = parent_identity.as_ref() else \{ panic!(\"\{pat:?}\") };\n",
+    "                let VariantParentKey::VariantParentDeclaration \{ declaration } = key.as_ref() else \{ panic!(\"\{pat:?}\") };\n",
+    "                assert_eq!(declaration.module_path, owner, \"\{subject}\");\n",
+    "                assert_eq!(declaration.decl_name, \"Optional\");\n",
+    "            }\n",
+    "            let emitted = emit_resolved_for_target(result, RenderTarget::Rust);\n",
+    "            assert!(emitted.diagnostics.is_empty(), \"\{subject} \{:?}\", emitted.diagnostics);\n",
+    "            let rust = &emitted.files.iter().find(|f| f.path == \"src/p.rs\").unwrap().content;\n",
+    "            assert!(rust.contains(present) && rust.contains(absent), \"\{subject}\\n\{rust}\");\n",
+    "        }\n",
+    "    }\n",
+    "\n",
+  ] |> join(separator: "")
+}
+
 fn ct_a_coproduct_named_optional_emits_as_its_own_enum_test() -> String {
   [
     "    // A COPRODUCT NAMED Optional EMITS AS ITS OWN ENUM. still-raven-321's fixture,\n",
@@ -2770,6 +2810,7 @@ fn ct_coercion_tests() -> String {
     ct_fold_declared_accumulator_is_not_read_as_an_unbound_generic_test(),
     ct_same_leaf_type_elsewhere_leaves_other_modules_emission_unchanged_test(),
     ct_unstamped_bare_optional_follows_the_lookup_binding_order_test(),
+    ct_optional_pattern_owner_test(),
     ct_a_coproduct_named_optional_emits_as_its_own_enum_test(),
     ct_an_optional_over_a_collection_of_optional_refuses_test(),
     ct_duplicate_type_parameter_refuses_test(),

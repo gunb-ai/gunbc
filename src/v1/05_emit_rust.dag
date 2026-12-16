@@ -4060,9 +4060,9 @@ fn collect_pattern_rc_prelude_parent_enums(pattern: MatchPattern, scrut_type: St
 
 fn collect_rc_pattern_prelude_parent_enums(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> List<String> {
   match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
+    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
-      if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
+      if pattern_uses_host_option(identity: pid, bare_name: bare_n, parent_enum: parent_enum) {
         if fbs |> count == 1 {
           match fbs |> first {
             Present { value: fb } =>
@@ -9966,6 +9966,11 @@ fn host_option_arm_reading(identity: VariantParentIdentity, bare_name: String, i
   }
 }
 
+fn pattern_uses_host_option(identity: VariantParentIdentity, bare_name: String, parent_enum: String?) -> Bool {
+  is_optional_variant_name(name: bare_name) && parent_enum != none
+    && host_option_arm_reading(identity: identity, bare_name: bare_name, inferred_parent: parent_enum, resolved_parent: parent_enum) == HostOptionArmIsHostOption
+}
+
 fn emit_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   refuse_disagreeing_unrecovered_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info,
     rendered: refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
@@ -10113,7 +10118,7 @@ fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v
   match pattern {
     VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
-      if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
+      if pattern_uses_host_option(identity: pid, bare_name: bare_n, parent_enum: parent_enum) {
         if fbs |> count == 1 {
           match fbs |> first {
             Present { value: fb } =>
@@ -10168,9 +10173,9 @@ fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v
 
 fn box_bound_fields_for_pattern(pattern: MatchPattern, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, scope: InferScope) -> List<String> {
   match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
+    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
-      if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
+      if pattern_uses_host_option(identity: pid, bare_name: bare_n, parent_enum: parent_enum) {
         []
       } else {
         fbs |> flat_map(fb =>
@@ -10409,9 +10414,9 @@ fn resolved_variant_pattern_shape_for(name: String, parent_enum: String?, scrut_
 
 fn collect_pattern_rc_variant_guards(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
+    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
-      if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
+      if pattern_uses_host_option(identity: pid, bare_name: bare_n, parent_enum: parent_enum) {
         if fbs |> count == 1 {
           match fbs |> first {
             Present { value: fb } =>
@@ -10516,9 +10521,9 @@ fn rust_as_ref_let_is_irrefutable(pattern: MatchPattern, emit_info: EmitGraphInf
 
 fn rc_pattern_preludes(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match pattern {
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
+    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: pid } =>
       let bare_n = qualified_last_segment(name: n)
-      if is_optional_variant_name(name: bare_n) && is_optional_parent(parent_enum: parent_enum) {
+      if pattern_uses_host_option(identity: pid, bare_name: bare_n, parent_enum: parent_enum) {
         if fbs |> count == 1 {
           match fbs |> first {
             Present { value: fb } =>
