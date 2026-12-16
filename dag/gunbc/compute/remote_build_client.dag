@@ -78,7 +78,8 @@ import gunbc.target_invocation {
 }
 import gunbc.compute.remote_build_wire {
   remote_build_payload_stage_pool, remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_entry_admitted,
-  remote_build_probe_text, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
+  remote_build_probe_text, remote_build_keyed_probe_words, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
+import gunbc.compute.restricted_request_attempt { restricted_request_attempt_key }
 import gunbc.compute.remote_build {
   RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
   remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words, remote_build_claim_module_words,
@@ -285,7 +286,11 @@ type RemoteBuildDeliveryRecord {
 }
 
 fn remote_build_probe_host(context: FleetSshExecutionContext, candidate: RemoteBuildCandidate) -> RemoteBuildSurveyed {
-  match remote_build_client_leg(kind: remote_build_probe_leg_kind(), context: context, host: candidate.host, words: split(s: remote_build_probe_text as String, delimiter: " ")) {
+  remote_build_probe_host_with(context: context, candidate: candidate, words: split(s: remote_build_probe_text as String, delimiter: " "))
+}
+
+fn remote_build_probe_host_with(context: FleetSshExecutionContext, candidate: RemoteBuildCandidate, words: List<String>) -> RemoteBuildSurveyed {
+  match remote_build_client_leg(kind: remote_build_probe_leg_kind(), context: context, host: candidate.host, words: words) {
     RemoteBuildLegNotSent { detail } => SurveyedAnswered { attempt: RemoteBuildAttempt { host: candidate.host, answer: HostUnreachable { detail: detail } } }
     RemoteBuildLegRan { target: _, outcome: probe } =>
       match probe {
@@ -302,6 +307,24 @@ fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, re
   match remote_build_probe_host(context: context, candidate: candidate) {
     SurveyedAnswered { attempt } => RemoteBuildHostTry { answer: attempt.answer, delivery: none }
     SurveyedReady { ready: _ } => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline)
+  }
+}
+
+fn remote_build_reattach_probe_words(request: RemoteBuildRequest) -> List<String>? {
+  match restricted_request_attempt_key(request_words: remote_build_request_words(r: remote_build_request_work(r: request, commit: request.snapshot.parentless))) {
+    Absent => none
+    Present { value: key } => Present { value: remote_build_keyed_probe_words(key: key) }
+  }
+}
+
+fn remote_build_reattach_try_host(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildHostTry {
+  match remote_build_reattach_probe_words(request: request) {
+    Absent => RemoteBuildHostTry { answer: HostCannotServe { detail: "the request's words name no attempt identity, so whether its work is still open on the host cannot be read back and nothing is re-sent" }, delivery: none }
+    Present { value: words } =>
+      match remote_build_probe_host_with(context: context, candidate: candidate, words: words) {
+        SurveyedAnswered { attempt } => RemoteBuildHostTry { answer: attempt.answer, delivery: none }
+        SurveyedReady { ready: _ } => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline)
+      }
   }
 }
 
@@ -888,7 +911,7 @@ fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: Strin
               if !remote_build_resend_admitted(now: now, deadline: deadline.at) {
                 spent
               } else {
-                let tried = remote_build_try_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: Present { value: deadline })
+                let tried = remote_build_reattach_try_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: Present { value: deadline })
                 let sent = concat(deliveries, match tried.delivery { Absent => []  Present { value: d } => [d] })
                 let step = remote_build_reattach_reading(open: open, a: tried.answer)
                 match step.reading {

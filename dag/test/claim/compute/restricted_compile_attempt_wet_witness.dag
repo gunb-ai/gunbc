@@ -2,34 +2,53 @@ module test.claim.compute.restricted_compile_attempt_wet_witness
 
 import extdeps.shell
 import std.types { Bool, Int, NonEmptyStr, String }
-import std.measure { kibibyte }
-import gunbc.compute.host_capacity { ComputeReservation, ComputeReserved, compute_release }
-import gunbc.compute.restricted_compile_serve {
-  restricted_compile_attempt, RestrictedCompileAttempt, RestrictedCompileAttemptOpened, RestrictedCompileAttemptUnopened,
-  restricted_compile_reservation_reference,
+import std.optional { Present, Absent }
+import std.measure { kibibyte, Kibibyte }
+import gunbc.compute.host_capacity { ComputeCapacitySubject }
+import gunbc.compute.restricted_request_attempt {
+  RestrictedRequestAttemptHeld, RestrictedRequestAttemptOpening, AttemptOpened, AttemptAlreadyOpen,
+  restricted_request_attempt_open_with, restricted_request_attempt_release_on, restricted_request_ledger_of,
+  restricted_request_attempt_reference, restricted_request_open_charge_count, restricted_request_record_head,
+  RequestLedgerRead, RecordHeadAt, restricted_request_attempt_key,
 }
 import test.claim.compute.host_capacity_wet_witness {
-  fresh_root, subject_at, reserve_with_room, reserved_amount, is_ledger_refusal, released, one_gibibyte_in_kibibytes,
+  fresh_root, subject_at, reserve_with_room, is_ledger_refusal, released, one_gibibyte_in_kibibytes,
 }
 
-fn attempt_ordinal(a: RestrictedCompileAttempt) -> Int {
-  match a {
-    RestrictedCompileAttemptOpened { ordinal: n, reference: _, reservation: _ } => n
-    RestrictedCompileAttemptUnopened { reason: _ } => 0
+fn w_open(records: String, subject: ComputeCapacitySubject, app: Kibibyte, req: Kibibyte, key: NonEmptyStr) -> RestrictedRequestAttemptOpening {
+  restricted_request_attempt_open_with(
+    records_root: records as NonEmptyStr,
+    key: key,
+    read_ledger: _ => restricted_request_ledger_of(subject: subject),
+    reserve: r => reserve_with_room(subject: subject, appropriation: app, request: req, reference: r),
+  )
+}
+
+fn w_ordinal(o: RestrictedRequestAttemptOpening) -> Int {
+  match o {
+    AttemptOpened { attempt } => attempt.ordinal
+    _ => 0
   }
 }
 
-fn attempt_reserved(a: RestrictedCompileAttempt) -> Int {
-  match a {
-    RestrictedCompileAttemptOpened { ordinal: _, reference: _, reservation: r } => reserved_amount(r: r)
-    RestrictedCompileAttemptUnopened { reason: _ } => 0
+fn w_released(subject: ComputeCapacitySubject, o: RestrictedRequestAttemptOpening) -> Bool {
+  match o {
+    AttemptOpened { attempt } => released(r: restricted_request_attempt_release_on(subject: subject, attempt: attempt, reason: "witness attempt ended" as NonEmptyStr))
+    _ => false
   }
 }
 
-fn attempt_released(a: RestrictedCompileAttempt) -> Bool {
-  match a {
-    RestrictedCompileAttemptOpened { ordinal: _, reference: _, reservation: r } => released(r: compute_release(reservation: r, reason: "witness attempt ended" as NonEmptyStr))
-    RestrictedCompileAttemptUnopened { reason: _ } => false
+fn w_open_charges(subject: ComputeCapacitySubject) -> Int {
+  match restricted_request_ledger_of(subject: subject) {
+    RequestLedgerRead { scans, seats: _, now } => restricted_request_open_charge_count(scans: scans, now: now) as Int
+    _ => 0 - 1
+  }
+}
+
+fn w_key() -> NonEmptyStr {
+  match restricted_request_attempt_key(request_words: ["remote-build-v2", "0123456789abcdef0123456789abcdef01234567", "src", "bundle", "shared-os", "compile", "dag/x.dag"]) {
+    Present { value: k } => k
+    Absent => "absent" as NonEmptyStr
   }
 }
 
@@ -40,18 +59,51 @@ test fn a_released_attempt_does_not_refuse_the_next_one_for_its_identity_by_real
   let made = shell.Mkdir.Parents(path: records).success
   let app = kibibyte(count: one_gibibyte_in_kibibytes * 4)
   let req = kibibyte(count: one_gibibyte_in_kibibytes)
-  let id = "wet-restricted-identity" as NonEmptyStr
-  let burned = reserve_with_room(subject: subject, appropriation: app, request: req, reference: id)
-  let burned_back = released(r: compute_release(reservation: burned, reason: "the identity-keyed route's charge" as NonEmptyStr))
-  let first = restricted_compile_attempt(records_root: records as NonEmptyStr, identity: id, reserve: r => reserve_with_room(subject: subject, appropriation: app, request: req, reference: r))
-  let first_back = attempt_released(a: first)
-  let second = restricted_compile_attempt(records_root: records as NonEmptyStr, identity: id, reserve: r => reserve_with_room(subject: subject, appropriation: app, request: req, reference: r))
-  let second_back = attempt_released(a: second)
-  let verdict = root != "" && made && burned_back
-    && attempt_ordinal(a: first) == 1 && attempt_reserved(a: first) == one_gibibyte_in_kibibytes && first_back
-    && attempt_ordinal(a: second) == 2 && attempt_reserved(a: second) == one_gibibyte_in_kibibytes && second_back
-    && is_ledger_refusal(r: reserve_with_room(subject: subject, appropriation: app, request: req, reference: id))
-    && is_ledger_refusal(r: reserve_with_room(subject: subject, appropriation: app, request: req, reference: restricted_compile_reservation_reference(identity: id, ordinal: 1)))
+  let key = w_key()
+  let first = w_open(records: records, subject: subject, app: app, req: req, key: key)
+  let first_back = w_released(subject: subject, o: first)
+  let second = w_open(records: records, subject: subject, app: app, req: req, key: key)
+  let second_back = w_released(subject: subject, o: second)
+  let verdict = root != "" && made
+    && w_ordinal(o: first) == 1 && first_back
+    && w_ordinal(o: second) == 2 && second_back
+    && is_ledger_refusal(r: reserve_with_room(subject: subject, appropriation: app, request: req, reference: restricted_request_attempt_reference(attempt: RestrictedRequestAttemptHeld { key: key, ordinal: 1 })))
+  let removed = shell.Remove.RecursiveForce(path: root)
+  verdict && removed.success
+}
+
+test fn a_second_open_for_a_held_attempt_takes_no_second_charge_by_real_execution() -> Bool {
+  let root = fresh_root()
+  let subject = subject_at(root: root)
+  let records = concat(root, "/restricted-compile-consumption")
+  let made = shell.Mkdir.Parents(path: records).success
+  let app = kibibyte(count: one_gibibyte_in_kibibytes * 4)
+  let req = kibibyte(count: one_gibibyte_in_kibibytes)
+  let key = w_key()
+  let first = w_open(records: records, subject: subject, app: app, req: req, key: key)
+  let head_after_open = match first {
+    AttemptOpened { attempt } => match restricted_request_record_head(records_root: records as NonEmptyStr, attempt: attempt) {
+      RecordHeadAt { generation } => generation == attempt.ordinal
+      _ => false
+    }
+    _ => false
+  }
+  let second = w_open(records: records, subject: subject, app: app, req: req, key: key)
+  let one_charge = w_open_charges(subject: subject) == 1
+  let second_named_the_first = match first {
+    AttemptOpened { attempt } => match second {
+      AttemptAlreadyOpen { reference } => (reference as String) == (restricted_request_attempt_reference(attempt: attempt) as String)
+      _ => false
+    }
+    _ => false
+  }
+  let first_back = w_released(subject: subject, o: first)
+  let third = w_open(records: records, subject: subject, app: app, req: req, key: key)
+  let third_back = w_released(subject: subject, o: third)
+  let verdict = root != "" && made
+    && w_ordinal(o: first) == 1 && head_after_open
+    && second_named_the_first && one_charge
+    && first_back && w_ordinal(o: third) > 1 && third_back
   let removed = shell.Remove.RecursiveForce(path: root)
   verdict && removed.success
 }

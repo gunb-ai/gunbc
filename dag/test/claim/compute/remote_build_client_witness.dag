@@ -84,8 +84,11 @@ import gunbc.compute.remote_build_client {
   RemoteBuildRun, RemoteBuildRan, RemoteBuildNotSent, RemoteBuildRequestResult,
   remote_build_snapshot_commit_args,
   RemoteBuildClientJobRoot, JobRootReady, JobRootRefused, remote_build_client_job_root_decision,
-  materialize_remote_build_client_job_root,
+  materialize_remote_build_client_job_root, remote_build_reattach_probe_words,
 }
+import gunbc.compute.remote_build_wire { remote_build_leg_probe_key }
+import gunbc.compute.remote_build_serve_front_door { remote_build_door_attempt_key }
+import gunbc.compute.restricted_request_attempt { restricted_request_attempt_key }
 
 data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
 
@@ -893,4 +896,22 @@ test fn a_measuring_pin_waits_the_measuring_ceiling_and_the_roster_keeps_its_own
     && second_count(s: remote_build_pre_seat_budget()) == 2135
     && remote_build_reattach_rounds(pin: pin) * second_count(s: remote_build_reattach_interval()) <= second_count(s: remote_build_reattach_window(pin: pin))
     && remote_build_reattach_rounds(pin: pin) >= remote_build_reattach_rounds()
+}
+
+test fn the_reattach_reads_back_the_attempt_under_the_key_the_door_takes_its_seat_by() -> Bool {
+  match w_request() {
+    Absent => false
+    Present { value: r } => {
+      let sent = remote_build_request_words(r: remote_build_request_work(r: r, commit: r.snapshot.parentless))
+      let door_key = match remote_build_door_attempt_key(raw: join(remote_build_raw_payload_words(byte_count: 4096, request_words: sent), " ")) { Present { value: k } => k as String  Absent => "" }
+      let worktree_key = match restricted_request_attempt_key(request_words: remote_build_request_words(r: remote_build_request_work(r: r, commit: r.snapshot.worktree_commit))) { Present { value: k } => k as String  Absent => "" }
+      match remote_build_reattach_probe_words(request: r) {
+        Absent => false
+        Present { value: words } =>
+          door_key != ""
+            && (match remote_build_leg_probe_key(raw: join(words, " ")) { Present { value: k } => (k as String) == door_key  Absent => false })
+            && worktree_key != door_key
+      }
+    }
+  }
 }

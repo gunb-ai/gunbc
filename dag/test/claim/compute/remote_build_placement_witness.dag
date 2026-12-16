@@ -21,7 +21,7 @@ import gunbc.compute.remote_build_wire {
 import gunbc.compute.remote_build_serve_principal { RemoteBuildServePrincipal, remote_build_serve_principal_account_of }
 import gunbc.compute.remote_build_serve_front_door {
   RemoteBuildFrontDoorTurn, FrontDoorAnswer, FrontDoorHandOffToChild, remote_build_serve_front_door_turn,
-  RemoteBuildDoorAdmission, DoorAdmitted, DoorPoolFull,
+  RemoteBuildDoorAdmission, DoorAdmitted, DoorNotAdmitted, DoorPoolFull, DoorAttemptNotTaken,
 }
 import gunbc.compute.remote_build {
   RemoteBuildCandidate, RemoteBuildRequest, RemoteBuildRunSnapshot, RemoteCompileEntry, RemoteBuildAttempt,
@@ -58,7 +58,8 @@ fn w_door_probe(host: HostIdentity, admission: RemoteBuildDoorAdmission) -> Remo
     accept_instant: "1700000000",
     raw_command: Present { value: remote_build_probe_text as String },
     principal: w_principal(),
-    ask_admission: _ => admission,
+    ask_admission: (_, _) => admission,
+    open_attempt: (_, _) => DoorAttemptNotTaken { refusal: DoorPoolFull { held: 0, seats: 0 } },
   )
 }
 
@@ -138,7 +139,7 @@ type WSeatRow {
 }
 
 fn w_survey_rows(rows: List<WSeatRow>) -> List<RemoteBuildSurveyed> {
-  rows |> map(r => w_surveyed_through_the_door(host: r.host, admission: if r.held < r.seats { DoorAdmitted { held: r.held, seats: r.seats } } else { DoorPoolFull { held: r.held, seats: r.seats } }))
+  rows |> map(r => w_surveyed_through_the_door(host: r.host, admission: if r.held < r.seats { DoorAdmitted { held: r.held, seats: r.seats } } else { DoorNotAdmitted { refusal: DoorPoolFull { held: r.held, seats: r.seats } } }))
 }
 
 fn w_place_once(rows: List<WSeatRow>) -> List<WSeatRow> {
