@@ -9,7 +9,7 @@ import std.optional { Optional }
 import std.nat { Nat, Zero, Succ }
 import std.algebra { Cons, Empty, empty_map, map_insert, map_lookup, contains, FreeSemigroup }
 import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, ClaimGrain, Pathless, AtPath }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, ClaimGrain, Pathless, AtPath, roadmap_parent_ids, roadmap_parent_index, roadmap_parent_ids_in }
 
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, declared_roadmap_edges, nid }
 
@@ -294,8 +294,26 @@ fn stages_owners(stages: List<WorkStage>) -> List<RoadmapNodeId> {
   fold(stages, init: [], f: fn(acc, s) { concat(acc, fold(s.pieces, init: [], f: fn(a, p) { concat(a, piece_owners(p: p)) })) })
 }
 
+fn count_for_node(counts: Map<RoadmapNodeId, Int>, node: RoadmapNodeId) -> Int {
+  match map_lookup(m: counts, key: node) {
+    Present { value: n } => n
+    Absent => 0
+  }
+}
+
+fn node_id_counts(ids: List<RoadmapNodeId>) -> Map<RoadmapNodeId, Int> {
+  let empty: Map<RoadmapNodeId, Int> = empty_map()
+  fold(ids, init: empty, f: (acc, id) => match map_lookup(m: acc, key: id) {
+    Absent => map_insert(m: acc, key: id, value: 1)
+    Present { value: n } => map_insert(m: acc, key: id, value: n + 1)
+  })
+}
+
+data decomposition_authority_ids: List<RoadmapNodeId> = declared_roadmap_nodes() |> map(n => n.node)
+data declared_node_counts: Map<RoadmapNodeId, Int> = node_id_counts(ids: decomposition_authority_ids)
+
 fn node_is_declared(node: RoadmapNodeId) -> Bool {
-  count(filter(declared_roadmap_nodes(), n => n.node == node)) == 1
+  count_for_node(counts: declared_node_counts, node: node) == 1
 }
 
 fn decompositions_owners_declared() -> Bool {
@@ -392,14 +410,21 @@ fn roadmap_claimed_grain_refusal_text(reason: ClaimedGrainRefusal) -> String {
   }
 }
 
-fn parent_stage_count(item: RoadmapNodeId) -> Int {
-  fold(decomposition_for(node: item), init: 0, f: fn(acc, d) { acc + count(d.stages) })
+fn stages_per_node(pieces: List<WorkDecomposition>) -> Map<RoadmapNodeId, Int> {
+  let empty: Map<RoadmapNodeId, Int> = empty_map()
+  fold(pieces, init: empty, f: (acc, d) =>
+    map_insert(m: acc, key: d.node, value: count_for_node(counts: acc, node: d.node) + count(d.stages)))
+}
+
+fn dependency_fits(d: WorkDecomposition, w: StageDependency, parents: List<RoadmapNodeId>, parent_stages: Int) -> Bool {
+  count(filter(parents, p => p == w.item)) == 1
+    && w.from_stage >= 0 && w.from_stage < parent_stages
+    && w.into_stage >= 0 && w.into_stage < count(d.stages)
 }
 
 fn dependency_is_well_formed(d: WorkDecomposition, w: StageDependency) -> Bool {
-  count(filter(declared_roadmap_edges(), e => e.child == d.node && e.parent == w.item)) == 1
-    && w.from_stage >= 0 && w.from_stage < parent_stage_count(item: w.item)
-    && w.into_stage >= 0 && w.into_stage < count(d.stages)
+  let parent_stages = fold(decomposition_for(node: w.item), init: 0, f: fn(acc, row) { acc + count(row.stages) })
+  dependency_fits(d: d, w: w, parents: roadmap_parent_ids(edges: declared_roadmap_edges(), node: d.node), parent_stages: parent_stages)
 }
 
 fn decomposition_dependencies_well_formed(d: WorkDecomposition) -> Bool {
@@ -407,24 +432,42 @@ fn decomposition_dependencies_well_formed(d: WorkDecomposition) -> Bool {
 }
 
 fn decompositions_dependencies_well_formed() -> Bool {
-  all(roadmap_decompositions, d => decomposition_dependencies_well_formed(d: d))
+  let parents = roadmap_parent_index(edges: declared_roadmap_edges())
+  let stages = stages_per_node(pieces: roadmap_decompositions)
+  all(roadmap_decompositions, fn(d) {
+    let ids = roadmap_parent_ids_in(parents: parents, node: d.node)
+    all(d.waits_on, w => dependency_fits(d: d, w: w, parents: ids, parent_stages: count_for_node(counts: stages, node: w.item)))
+  })
+}
+
+fn waits_cover_parents(d: WorkDecomposition, parents: List<RoadmapNodeId>, stages: Map<RoadmapNodeId, Int>) -> Bool {
+  all(parents, p => match map_lookup(m: stages, key: p) {
+    Absent => true
+    Present { value: _ } => count(filter(d.waits_on, w => w.item == p)) >= 1
+  })
 }
 
 fn decomposition_waits_on_every_decomposed_parent(d: WorkDecomposition) -> Bool {
-  let parents = declared_roadmap_edges() |> filter(e => e.child == d.node) |> map(e => e.parent)
-  all(parents, p => count(decomposition_for(node: p)) == 0 || count(filter(d.waits_on, w => w.item == p)) >= 1)
+  waits_cover_parents(d: d, parents: roadmap_parent_ids(edges: declared_roadmap_edges(), node: d.node), stages: stages_per_node(pieces: roadmap_decompositions))
 }
 
 fn decompositions_wait_on_every_decomposed_parent() -> Bool {
-  all(roadmap_decompositions, d => decomposition_waits_on_every_decomposed_parent(d: d))
+  let parents = roadmap_parent_index(edges: declared_roadmap_edges())
+  let stages = stages_per_node(pieces: roadmap_decompositions)
+  all(roadmap_decompositions, d => waits_cover_parents(d: d, parents: roadmap_parent_ids_in(parents: parents, node: d.node), stages: stages))
 }
 
-fn decomposition_has_node(d: WorkDecomposition) -> Bool { node_is_declared(node: d.node) }
+fn decomposition_has_node(d: WorkDecomposition) -> Bool {
+  count(filter(decomposition_authority_ids, id => id == d.node)) == 1
+}
 
-fn decompositions_all_have_nodes() -> Bool { all(roadmap_decompositions, d => decomposition_has_node(d: d)) }
+fn decompositions_all_have_nodes() -> Bool {
+  all(roadmap_decompositions, d => node_is_declared(node: d.node))
+}
 
 fn decomposition_nodes_unique() -> Bool {
-  all(roadmap_decompositions, d => count(filter(roadmap_decompositions, e => e.node == d.node)) == 1)
+  let counts = node_id_counts(ids: roadmap_decompositions |> map(d => d.node))
+  all(roadmap_decompositions, d => count_for_node(counts: counts, node: d.node) == 1)
 }
 
 fn decompositions_leaf_days_bounded() -> Bool { all(roadmap_decompositions, d => stages_leaf_days_within(stages: d.stages)) }
