@@ -158,7 +158,7 @@ fn w_run(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
 }
 
 fn w_result(step: RemoteBuildStep, standing: RemoteBuildDelivery?) -> RemoteBuildRequestResult {
-  remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: step, deliveries: [], reattach: ReattachNotOpened, standing: standing, capacity: remote_build_no_capacity_wait() })
+  remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: step, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: standing, capacity: remote_build_no_capacity_wait() })
 }
 
 fn w_open_capacity_result(host: HostIdentity, standing: RemoteBuildDelivery) -> RemoteBuildRequestResult {
@@ -854,7 +854,7 @@ test fn red_an_unreadable_allowance_excludes_that_host_with_its_cause() -> Bool 
   let b = operator_host_srv4
   let w = w_first_round(attempts: [RemoteBuildAttempt { host: a, answer: w_full(retry: w_unreadable()) }, RemoteBuildAttempt { host: b, answer: w_full(retry: w_seconds(n: 600)) }])
   let excluded = match w { CapacityWaitThenRewalk { wake: _, eligible: _, waiting: _, excluded } => excluded  _ => [] }
-  let receipt = serialize_json(v: remote_build_run_json(r: w_run(results: [remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: RemoteBuildNoHostAvailable { attempts: [] }, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: RemoteBuildCapacityWaits { waits: 1, waited: second(count: 600), ending: CapacityWaitBoundSpent { wait: second(count: 600), detail: "no further walk" }, excluded: excluded } })])))
+  let receipt = serialize_json(v: remote_build_run_json(r: w_run(results: [remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: RemoteBuildNoHostAvailable { attempts: [] }, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: RemoteBuildCapacityWaits { waits: 1, waited: second(count: 600), ending: CapacityWaitBoundSpent { wait: second(count: 600), detail: "no further walk" }, excluded: excluded } })])))
   w_eligible(w: w) == [b as String] && w_wake(w: w) == 1600
     && w_excluded_unreadable(w: w) == [a as String]
     && receipt.contains("\"cause\": \"hint-unreadable\"") && receipt.contains(join(["\"host\": \"", a as String, "\""], ""))
@@ -907,8 +907,8 @@ test fn only_a_capacity_answer_offers_a_wait_and_an_unread_clock_ends_it_typed()
 
 test fn the_receipt_names_the_capacity_wait_only_when_a_host_answered_full() -> Bool {
   let full = RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: w_full(retry: RetryHintNone) }] }
-  let quiet = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })
-  let spent = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: RemoteBuildCapacityWaits { waits: 2, waited: second(count: 1064), ending: CapacityWaitBoundSpent { wait: second(count: 532), detail: "no further walk" }, excluded: [] } })
+  let quiet = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })
+  let spent = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: RemoteBuildCapacityWaits { waits: 2, waited: second(count: 1064), ending: CapacityWaitBoundSpent { wait: second(count: 532), detail: "no further walk" }, excluded: [] } })
   let a = serialize_json(v: remote_build_run_json(r: w_run(results: [quiet])))
   let b = serialize_json(v: remote_build_run_json(r: w_run(results: [spent])))
   !a.contains("capacity_wait")
