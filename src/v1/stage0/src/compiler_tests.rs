@@ -737,6 +737,117 @@ mod compiler_tests {
     }
 
     #[test]
+    fn record_construction_checks_keep_source_and_declaration_order() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic::{FieldNotFound, MissingField};
+        use std::rc::Rc;
+
+        let check = |content: &str| {
+            let file = SourceFile {
+                path: "p.dag".into(),
+                content: content.into(),
+            };
+            let result = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));
+            result
+                .diagnostics
+                .iter()
+                .map(|e| match e.diagnostic.as_ref() {
+                    FieldNotFound { field, .. } => ("unknown", field.clone()),
+                    MissingField { field, .. } => ("missing", field.clone()),
+                    other => panic!("unexpected diagnostic {other:?}"),
+                })
+                .collect::<Vec<_>>()
+        };
+        let errors = check("module p\ntype Pair { a: Int, b: String }\nfn make() -> Pair { Pair { d: 1, c: 1 } }\n");
+        assert_eq!(
+            errors,
+            [
+                ("unknown", "d".to_string()),
+                ("unknown", "c".to_string()),
+                ("missing", "a".to_string()),
+                ("missing", "b".to_string()),
+            ]
+        );
+        let empty = check("module p\ntype Choice = Reset | Add { n: Int }\nfn make() -> Choice { Reset { n: 1 } }\n");
+        assert_eq!(empty, [("unknown", "n".to_string())]);
+    }
+
+    #[test]
+    fn a_lambda_field_before_its_sibling_keeps_its_type_and_position() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::{authored_name_at, field_init_node_value, InferredNode};
+        use std::rc::Rc;
+
+        let file = SourceFile {
+            path: "p.dag".into(),
+            content: "module p\ntype Apply<T> { seed: T, run: fn(T) -> T }\nfn make() -> Apply<Int> { Apply { run: x => x, seed: 1 } }\n".into(),
+        };
+        let result = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let items = &result.graph.as_ref().unwrap().modules[0].items;
+        let fields = &items[1].body.as_ref().unwrap().children;
+        let name = |node| authored_name_at(result.source_indices.clone(), node);
+        assert_eq!(name(fields[0].clone()), "run");
+        assert_eq!(name(fields[1].clone()), "seed");
+        let lambda = field_init_node_value(fields[0].clone());
+        match lambda.children[0].inferred.as_deref() {
+            Some(InferredNode::Resolved { node }) => assert_eq!(name(node.clone()), "Int"),
+            other => panic!("expected a resolved lambda parameter, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn repeated_members_refuse_at_the_second_name_in_the_same_owner() {
+        use crate::v1_compiler_compile::{front_end_sources, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic::ParseError;
+        use std::rc::Rc;
+
+        let check = |body: &str| {
+            front_end_sources(Rc::new(im::vector![Rc::new(SourceFile {
+                path: "members.dag".into(),
+                content: format!("module members\n{body}\n"),
+            })]))
+        };
+        for (body, role, name) in [
+            ("type Pair { x: Int, x: String }", "field", "x"),
+            ("type Pair = { x: Int, x: Int }", "field", "x"),
+            ("type Outer { nested: { x: Int, x: Int } }", "field", "x"),
+            ("type Choice = Done | Pair { x: Int, x: Int }", "field", "x"),
+            ("type Choice = Done | Step | Done", "variant", "Done"),
+            (
+                "type Choice = | Start | Done | Done { x: Int }",
+                "variant",
+                "Done",
+            ),
+        ] {
+            let result = check(body);
+            let first = body.find(name).unwrap() + 1;
+            let again = body.rfind(name).unwrap() + 1;
+            let expected = format!(
+                "duplicate {role} '{name}' in declaration: first at 2:{first}, again at 2:{again}"
+            );
+            assert!(result.diagnostics.iter().any(|d| matches!(d.diagnostic.as_ref(),
+                ParseError { message, span } if message == &expected && span.file == "members.dag"
+                    && span.start as usize == "module members\n".len() + again - 1
+                    && (span.end - span.start) as usize == name.len()
+            )), "{body} expected {expected}, got {:?}", result.diagnostics);
+        }
+        for body in [
+            "type Left { x: Int }\ntype Right { x: String }",
+            "type Outer { x: Int, nested: { x: String } }",
+            "type Choice = | Left { x: Int } | Right { x: String }",
+            "type Named { x: Int }\ntype Choice = Done | Step { x: Int }",
+        ] {
+            let result = check(body);
+            assert!(
+                result.diagnostics.is_empty(),
+                "{body} {:?}",
+                result.diagnostics
+            );
+        }
+    }
+
+    #[test]
     fn diagnosed_import_still_closes_a_module_cycle() {
         use crate::v1_compiler_compile::{front_end_sources, SourceFile};
         use crate::v1_std_core::CompilerDiagnostic::{CircularDependency, MissingExport};

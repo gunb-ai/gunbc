@@ -1,0 +1,68 @@
+module v2.test.claim.name_resolve.generated_callee_mint_from_declaration
+
+
+fn gcpm_ref(module_path: String, decl_name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name)
+}
+
+fn gcpm_mint(ref: std.decl_ref.DeclarationRef) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_from_decl_ref(ref: ref)
+}
+
+fn gcpm_retired_concat(ref: std.decl_ref.DeclarationRef) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_from_dotted_string(
+    dotted: concat(ref.module_path as String, ".", ref.decl_name as String)
+  )
+}
+
+fn gcpm_path(segments: List<String>) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_from_string_segments(segments: segments)
+}
+
+fn gcpm_the_name_is_minted_from_the_declaration_holds() -> Bool {
+  gcpm_mint(ref: gcpm_ref("probe.a", "b.c")) == gcpm_path(["probe", "a", "b.c"])
+}
+
+fn gcpm_differently_segmented_homonyms_mint_apart_holds() -> Bool {
+  let r1 = gcpm_ref("probe.a", "b.c")
+  let r2 = gcpm_ref("probe.a.b", "c")
+  gcpm_mint(ref: r1) != gcpm_mint(ref: r2)
+    && gcpm_retired_concat(ref: r1) == gcpm_retired_concat(ref: r2)
+}
+
+fn gcpm_the_discriminant_row_mints_unchanged_holds() -> Bool {
+  match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
+    Present { value: row } => gcpm_mint(ref: row.declaration) == gcpm_path(["std", "reflection", "discriminant"])
+    Absent => false
+  }
+}
+
+
+fn gcpm_the_name_is_minted_from_the_declaration_leg() -> std.process.ProcessExit {
+  if gcpm_the_name_is_minted_from_the_declaration_holds() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "gcpm: cell the_name_is_minted_from_the_declaration did not hold")
+  }
+}
+
+fn gcpm_differently_segmented_homonyms_mint_apart_leg() -> std.process.ProcessExit {
+  if gcpm_differently_segmented_homonyms_mint_apart_holds() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "gcpm: cell differently_segmented_homonyms_mint_apart did not hold")
+  }
+}
+
+fn gcpm_the_discriminant_row_mints_unchanged_leg() -> std.process.ProcessExit {
+  if gcpm_the_discriminant_row_mints_unchanged_holds() {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "gcpm: cell the_discriminant_row_mints_unchanged did not hold")
+  }
+}
+
+
+test fn gcpm_the_name_is_minted_from_the_declaration() -> Bool { gcpm_the_name_is_minted_from_the_declaration_holds() }
+test fn gcpm_differently_segmented_homonyms_mint_apart() -> Bool { gcpm_differently_segmented_homonyms_mint_apart_holds() }
+test fn gcpm_the_discriminant_row_mints_unchanged() -> Bool { gcpm_the_discriminant_row_mints_unchanged_holds() }

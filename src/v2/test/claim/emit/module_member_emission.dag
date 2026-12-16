@@ -18,7 +18,7 @@ import v2.std.cross_tree.import_model { DagTree }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v2.std.node { Atom, Conj, Edge, Authored, Node, Symbol, TypeNode, node_synthetic, symbol_lexeme, NotADeclaration }
-import std.optional { Absent, Present }
+import std.optional { Absent, Present, optional_absent }
 import v2.std.qualified_name { qualified_name_from_dotted_string }
 import v2.std.text { String }
 import v2.compiler.normalize { normalize }
@@ -62,7 +62,7 @@ fn member_emission_verdict_of(source: String) -> MemberEmissionVerdict {
     Accepted { value: ce, diagnostics: _ } =>
       match first(ce.modules) {
         Absent => MemberClosureRefused { reason: ^member_emission_no_member }
-        Present { value: ClosureMemberEmitted { module: _, text: t } } => MemberEmitted { text: t }
+        Present { value: ClosureMemberEmitted { module: _, text: t, references: _ } } => MemberEmitted { text: t }
         Present { value: ClosureMemberRefused { module: _, diagnostics: d } } => MemberRefused { reason: diagnostics_fatal_reason(d: d) }
       }
   }
@@ -178,7 +178,8 @@ fn member_emission_supplied_refinement() -> String {
     realization_host: rust_target_model(),
     kinds: [DeclaredRefinement { name: ^Pos }],
     tree: InferredTree { root: member.target, facts: PartialFunction { lookup: fn(n) { Absent } } },
-    declarations: empty_symbol_index()
+    declarations: empty_symbol_index(),
+    resolved_declarations: optional_absent()
   ) {
     Accepted { value: m, diagnostics: _ } => m.carried
     Rejected { diagnostics: d } => concat("REFUSED ", symbol_lexeme(sym: diagnostics_fatal_reason(d: d)))
