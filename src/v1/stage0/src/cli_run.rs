@@ -12188,10 +12188,6 @@ fn reconcile_with_typed_cache(
                 resolve_stage_slot_add(|s| {
                     s.assembly_environment += environment_started.elapsed().as_nanos()
                 });
-                // The stall governor's boundary (`gunbc.host.memory_stall_refusal`): one windowed
-                // observation per completed module, so a resolve spending its wall refaulting
-                // evicted pages refuses here with a located diagnostic instead of holding for
-                // hours (2026-08-30 default-VM treadmill, memory_stall_observed_receipt_note).
                 memory_stall_check(index, &mod_name)?;
                 progressed = true;
             }

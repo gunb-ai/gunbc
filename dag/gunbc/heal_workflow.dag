@@ -100,7 +100,7 @@ fn heal_checkout_step() -> Step {
     uses: checkout_action,
     with: Present {
       value: [
-        kv(key: "fetch-depth", value: yaml_int(n: 1)),
+        kv(key: "fetch-depth", value: yaml_int(n: 0)),
         checkout_ref_entry(ref_expression: heal_checkout_ref),
         kv(key: "persist-credentials", value: yaml_bool(b: false))
       ]
@@ -114,12 +114,14 @@ fn heal_checkout_step() -> Step {
 
 data heal_check_step_name: String = "Check that the generated files are the candidate's own fixed point"
 
-fn heal_check_step() -> Outcome<Step> {
+data string_data_step_name: String = "Reject changed string data without a reader"
+
+fn heal_run_step(name: String, target: GunbcRunStepTarget) -> Outcome<Step> {
   bind_outcome(
-    o: gunbc_ci_heal_check_invoke(),
+    o: gunbc_run_step_script_for_target(source_roots: witness_layer_roots, target: target, receipt_rel: none),
     f: fn(zesty_run) {
       outcome_accepted(value: RunStep {
-        name: Present { value: heal_check_step_name },
+        name: Present { value: name },
         id: none,
         run: zesty_run,
         shell: none,
@@ -167,7 +169,12 @@ fn heal_workflow_bound_steps() -> List<HealBoundStep> {
       step_name: heal_build_step_name,
     },
     HealBoundStep {
-      step: heal_check_step(),
+      step: heal_run_step(name: string_data_step_name, target: string_data_gate_target),
+      role: consumes_only(capabilities: [CargoCapability]),
+      step_name: string_data_step_name,
+    },
+    HealBoundStep {
+      step: heal_run_step(name: heal_check_step_name, target: gunbc_ci_heal_check_target),
       role: consumes_only(capabilities: [RustfmtCapability]),
       step_name: heal_check_step_name,
     },
@@ -419,13 +426,10 @@ data gunbc_ci_heal_check_target: GunbcRunStepTarget = gunbc_run_step_target(
   function: "heal_check",
 )
 
-fn gunbc_ci_heal_check_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
-    target: gunbc_ci_heal_check_target,
-    receipt_rel: none
-  )
-}
+data string_data_gate_target: GunbcRunStepTarget = gunbc_run_step_target(
+  module: "gunbc.instruments.prose_row_introduction_gate",
+  function: "run_prose_row_introduction_gate",
+)
 
 fn heal_workflow_yaml_artifact_generated() -> ArtifactGenerationOutcome {
   match expected_heal_workflow_yml() {

@@ -498,8 +498,6 @@ fn scp_command(local_path: NonEmptyStr, remote_target: NonEmptyStr) -> ArgvComma
   )
 }
 
-data command_over_transport_composition_note: String = "The SshExec arm no longer does append(ssh_exec_prefix, command.argv) (that prefix helper is itself gone now that the outer invocation is minted through argv_command with sshpass as its program): that concatenated an outer local ssh/sshpass argv with an inner remote-shell argv as if they were one target's words, which is wrong in KIND (gunbc.remote_shell_command remote_exec_command_string_note) -- RFC 4254 section 6.5 carries the remote program as ONE command string, not a suffixed argv. The inner ArgvCommand is now folded through remote_exec_command_string into that one NonEmptyStr, cited to IEEE 1003.1-2017 section 2.2.2, and carried as the SINGLE final element of the outer ssh argv -- a composition of two targets, never a flattening of one into the other. Quoting stays a property of the interpretation arm named on SshExec, never of the transport itself: LocalExec never quotes anything, and an Unknown interpretation refuses here exactly as it refuses inside remote_exec_command_string, rather than this function inventing its own default."
-
 type CommandOverTransportOutcome
   = CommandOverTransportBuilt { command: ArgvCommand }
   | CommandOverTransportRefused { cause: RemoteExecCommandRefusalCause }
