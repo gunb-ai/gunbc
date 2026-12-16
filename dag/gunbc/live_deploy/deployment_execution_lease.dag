@@ -27,13 +27,13 @@ fn deployment_execution_lease_path(
   join(
     [
       base_root,
-      "/.gunbc-deployment-execution.",
+      deployment_execution_lease_path_name_infix as String,
       host_identity,
       ".",
       deployment_name,
       ".",
       instance_id,
-      ".lock",
+      deployment_execution_lease_lock_suffix as String,
     ],
     "",
   ) as NonEmptyStr
@@ -339,8 +339,14 @@ data deployment_execution_lease_lock_file_mode: FileMode = FileMode {
   sticky: false,
 }
 
+data deployment_execution_lease_path_name_infix: NonEmptyStr = "/.gunbc-deployment-execution."
+
+data deployment_execution_lease_lock_suffix: NonEmptyStr = ".lock"
+
+data deployment_execution_lease_stage_infix: NonEmptyStr = ".stage."
+
 fn deployment_execution_lease_stage_path(lock_path: NonEmptyStr, token: NonEmptyStr) -> String {
-  concat(concat(lock_path as String, ".stage."), token as String)
+  concat(concat(lock_path as String, deployment_execution_lease_stage_infix as String), token as String)
 }
 
 type DeploymentExecutionInstallAuthority
@@ -371,7 +377,7 @@ fn deployment_execution_lease_elevated_argv(program: ProgramIdentity, words: Lis
 }
 
 fn deployment_execution_lease_elevated_stage_dir(lock_path: NonEmptyStr, token: NonEmptyStr) -> String {
-  concat(concat(lock_path as String, ".stage."), token as String)
+  concat(concat(lock_path as String, deployment_execution_lease_stage_infix as String), token as String)
 }
 
 data deployment_execution_lease_row_src_prefix: NonEmptyStr = "/tmp/gunbc-deployment-execution-lease-row."

@@ -73,6 +73,9 @@ import gunbc.live_deploy.release_pair_activation {
 }
 import gunbc.live_deploy.deployment_execution_lease {
   deployment_execution_lease_path,
+  deployment_execution_lease_path_name_infix,
+  deployment_execution_lease_lock_suffix,
+  deployment_execution_lease_stage_infix,
   deployment_execution_under_lease_command,
   deployment_execution_lease_outcome,
   LeaseAcquiredRan,
@@ -165,7 +168,8 @@ import gunbc.live_deploy.deployment_execution_lease {
 }
 import extdeps.tools.mkdir { mkdir_parents_command }
 import gunbc.live_deploy.apply { live_deploy_prod_role_gate_verdict_exit, live_deploy_transaction_gate_verdict_exit, live_deploy_retraction_gate_verdict_exit, live_deploy_retraction_transaction_name, live_deploy_transaction_name, live_deploy_apply_prod_role_operator_wet, live_deploy_retract_prod_role_wet }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_sudo_grants, fleet_ln_sudoers_argument_shape }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_sudo_grants, fleet_lease_ln_shape_words, fleet_lease_mkdir_shape_words, fleet_ci_deployment_tree_root }
+import gunbc.ci.ci_deploy_access { ci_deploy_srv1_local_access }
 import std.host_text { replace }
 import gunbc.live_deploy.apply_receipt {
   LiveDeployTransactionOuterFailed,
@@ -2180,7 +2184,7 @@ fn w_lease_adopt_setup(claim: String) -> Bool {
 }
 
 fn w_lease_adopt_lock(claim: String) -> NonEmptyStr {
-  concat(w_lease_adopt_dir(claim: claim), "/deploy-adopt.lock") as NonEmptyStr
+  concat(concat(w_lease_tmp(), deployment_execution_lease_path_name_infix as String), concat("adopt-", concat(claim, deployment_execution_lease_lock_suffix as String))) as NonEmptyStr
 }
 
 fn w_lease_adopt_owners() -> List<NonEmptyStr> {
@@ -2207,21 +2211,34 @@ data w_lease_adopt_sudo_roster: NonEmptyStr = fold_list(
   cons: (acc, term) => if acc == "" { term as String } else { concat(concat(acc as String, "|"), term as String) },
 ) as NonEmptyStr
 
+fn w_lease_adopt_shape_escape(words: List<String>) -> String {
+  fold_list(
+    xs: words,
+    empty: "",
+    cons: (acc, w) => if acc == "" { w as String } else { concat(concat(acc as String, "\\|"), w as String) },
+  )
+}
+
 fn w_lease_adopt_stub_script(log: String, stub: String) -> String {
+  let ln_shape = w_lease_adopt_shape_escape(fleet_lease_ln_shape_words(base_root: w_lease_tmp() as NonEmptyStr))
+  let mk_shape = w_lease_adopt_shape_escape(fleet_lease_mkdir_shape_words(base_root: w_lease_tmp() as NonEmptyStr))
   let p0 = "printf '%s\\n' '#!/bin/sh'"
-  let p1 = concat(concat(p0, " 'echo \"$*\" >> "), log)
+  let p1 = concat(concat(p0, " 'set -f' 'echo \"$*\" >> "), log)
   let p2 = concat(p1, "' 'if [ \"$1\" != \"-n\" ]; then echo \"REFUSED-NOT-SUDO-ROW $*\" >> ")
   let p3 = concat(p2, log)
   let p4 = concat(p3, "; exit 9; fi' 'shift' 'c=\"$1\"' 'shift' 'case \"$c\" in ")
   let p5 = concat(p4, w_lease_adopt_sudo_roster as String)
   let p6 = concat(p5, ") : ;; *) echo \"REFUSED-UNROSTERED $c\" >> ")
   let p7 = concat(p6, log)
-  let p8 = concat(p7, "; exit 8 ;; esac' 'if [ \"$c\" = \"/usr/bin/ln\" ] || [ \"$c\" = \"ln\" ]; then ln_bad=0; ln_i=0; for want in ")
-  let p8a = concat(p8, fleet_ln_sudoers_argument_shape as String)
-  let p8b = concat(p8a, "; do ln_i=$((ln_i + 1)); eval ln_got=\\${$ln_i}; if [ \"$want\" = \"*\" ]; then case \"$ln_got\" in -*) ln_bad=1 ;; esac; elif [ \"$want\" != \"$ln_got\" ]; then ln_bad=1; fi; done; if [ \"$ln_i\" -ne \"$#\" ] || [ \"$ln_bad\" -ne 0 ]; then echo \"REFUSED-LN-SHAPE $c $*\" >> ")
-  let p9 = concat(p8b, log)
-  let p10 = concat(p9, "; exit 8; fi; exec /usr/bin/ln -T -- \"$3\" \"$4\"; fi' 'exec \"$c\" \"$@\"' > ")
-  concat(concat(concat(p10, stub), " && chmod 0755 "), stub)
+  let p8 = concat(p7, "; exit 8 ;; esac' 'if [ \"$c\" = \"/usr/bin/ln\" ] || [ \"$c\" = \"ln\" ]; then ln_bad=0; ln_i=0; ln_shape=")
+  let p8a = concat(concat(p8, ln_shape), "; IFS=|; for want in $ln_shape; do ln_i=$((ln_i + 1)); eval ln_got=\\${$ln_i}; case \"$ln_got\" in $want) : ;; *) ln_bad=1 ;; esac; done; IFS=\" \"; if [ \"$ln_i\" -ne \"$#\" ] || [ \"$ln_bad\" -ne 0 ]; then echo \"REFUSED-LN-SHAPE $c $*\" >> ")
+  let p9 = concat(p8a, log)
+  let p10 = concat(p9, "; exit 8; fi; exec /usr/bin/ln -T -- \"$3\" \"$4\"; fi' ")
+  let p11 = concat(p10, "'if [ \"$c\" = \"/usr/bin/mkdir\" ] || [ \"$c\" = \"mkdir\" ]; then mk_bad=0; mk_i=0; mk_shape=")
+  let p11a = concat(concat(p11, mk_shape), "; IFS=|; for want in $mk_shape; do mk_i=$((mk_i + 1)); eval mk_got=\\${$mk_i}; case \"$mk_got\" in $want) : ;; *) mk_bad=1 ;; esac; done; IFS=\" \"; if [ \"$mk_i\" -ne \"$#\" ] || [ \"$mk_bad\" -ne 0 ]; then echo \"REFUSED-MKDIR-SHAPE $c $*\" >> ")
+  let p12 = concat(p11a, log)
+  let p13 = concat(p12, "; exit 8; fi; exec /usr/bin/mkdir -- \"$2\"; fi' 'exec \"$c\" \"$@\"' > ")
+  concat(concat(concat(p13, stub), " && chmod 0755 "), stub)
 }
 
 fn w_lease_adopt_sudo_stub(claim: String) -> Bool {
@@ -2607,10 +2624,11 @@ test fn witness_lease_adoption_stand_in_refuses_every_unrostered_word() -> Bool 
   } else {
     let dir = w_lease_adopt_dir(claim: "stub-controls")
     let marker = concat(dir, "/marker")
-    let dst = concat(dir, "/dst")
+    let dst = concat(concat(w_lease_tmp(), deployment_execution_lease_path_name_infix as String), "stub.lock")
+    let src_ok = concat(concat(dst, deployment_execution_lease_stage_infix as String), "9/row")
     if !w_exec_ok(w_argv(
       program: w_uncataloged(name: "sh"),
-      arguments: ["-c", "umask 077; printf '%s\\n' keep > \"$1\" && printf '%s\\n' src > \"$2\"", "sh", marker, concat(dir, "/src")],
+      arguments: ["-c", "rm -f \"$4\"; umask 077; printf '%s\\n' keep > \"$1\" && mkdir -p \"$(dirname \"$3\")\" && printf '%s\\n' row > \"$3\" && printf '%s\\n' src > \"$2\"", "sh", marker, concat(dir, "/src"), src_ok, dst],
     )) {
       false
     } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/chown", "root:root", marker], wanted: 8) {
@@ -2621,11 +2639,15 @@ test fn witness_lease_adoption_stand_in_refuses_every_unrostered_word() -> Bool 
       false
     } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["/usr/bin/rm", "-f", marker], wanted: 9) {
       false
-    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/ln", "--", concat(dir, "/src"), dst], wanted: 8) {
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/mkdir", "-p", concat(dir, "/x")], wanted: 8) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/mkdir", "--", "/var/evil.ws85.stage.9"], wanted: 8) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/ln", "--", src_ok, dst], wanted: 8) {
       false
     } else if !w_lease_adopt_path_absent(path: dst) {
       false
-    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/ln", "-T", "--", concat(dir, "/src"), dst], wanted: 0) {
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/ln", "-T", "--", src_ok, dst], wanted: 0) {
       false
     } else {
       let recorded = w_exec_text(w_argv(
@@ -2637,9 +2659,38 @@ test fn witness_lease_adoption_stand_in_refuses_every_unrostered_word() -> Bool 
         string_contains(s: recorded, pattern: "REFUSED-UNROSTERED /usr/bin/touch") &&
         string_contains(s: recorded, pattern: "REFUSED-NOT-SUDO-ROW") &&
         string_contains(s: recorded, pattern: "REFUSED-LN-SHAPE") &&
+        string_contains(s: recorded, pattern: "REFUSED-MKDIR-SHAPE") &&
         w_exec_ok(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", dst]))
     }
   }
+}
+
+test fn witness_lease_adoption_rendered_sudoers_lines_are_constrained() -> Bool {
+  let access = ci_deploy_srv1_local_access()
+  let ln_line = fold_list(
+    xs: access.principal.sudo_grants,
+    empty: "ABSENT",
+    cons: (acc, g) =>
+      if (g.command_path as String) == "/usr/bin/ln" {
+        concat(g.command_path as String, g.sudoers_argument_shape)
+      } else {
+        acc
+      },
+  )
+  let mkdir_line = fold_list(
+    xs: access.principal.sudo_grants,
+    empty: "ABSENT",
+    cons: (acc, g) =>
+      if (g.command_path as String) == "/usr/bin/mkdir" {
+        concat(g.command_path as String, g.sudoers_argument_shape)
+      } else {
+        acc
+      },
+  )
+  ln_line == "/usr/bin/ln -T -- /opt/gunbc/.gunbc-deployment-execution.*.lock.stage.*/row /opt/gunbc/.gunbc-deployment-execution.*.lock" &&
+    mkdir_line == "/usr/bin/mkdir -- /opt/gunbc/.gunbc-deployment-execution.*.lock.stage.*" &&
+    string_contains(s: ln_line, pattern: fleet_ci_deployment_tree_root as String) &&
+    string_contains(s: mkdir_line, pattern: fleet_ci_deployment_tree_root as String)
 }
 
 test fn witness_lease_adoption_stand_in_roster_is_the_declared_grants() -> Bool {
