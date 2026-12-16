@@ -25,7 +25,7 @@ import std.nat { Nat, nat_to_decimal_string }
 import std.integer { int_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_request_seconds, RestrictedCompileSecondsDerived }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_kv, json_string, json_array, json_bool, serialize_json }
+import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_kv, json_string, json_array, json_bool, json_int, serialize_json }
 import product.host_identity { HostIdentity }
 import product.fabric.work { ExecutionRequirements, isolation_material }
 import product.fabric.isolation { IsolationProfile }
@@ -61,13 +61,16 @@ import gunbc.compute.test_selection {
 }
 import std.algebra { zip_map }
 import extdeps.languages.json.emit { JsonArray }
-import gunbc.compute.remote_build_wire { remote_build_claims_word, remote_build_claims_operand_limit, remote_build_claim_standing_members, remote_build_claim_standing_of, RemoteBuildClaimStandingOf, RemoteBuildClaimStandingMalformed }
+import gunbc.compute.remote_build_wire { remote_build_claims_word, remote_build_claims_operand_limit, remote_build_claim_standing_members, remote_build_claim_eval_steps_key, remote_build_claim_standing_of, RemoteBuildClaimStandingOf, RemoteBuildClaimStandingMalformed }
 import gunbc.compute.work_request { work_refusal_memory_grant_exceeded_word, work_refusal_claim_module_not_run_word }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_field, json_field_string, FieldAbsent, FieldRead, FieldMalformed }
 import gunbc.target_invocation {
-  ClaimRouteVerdict, ClaimHeld, claim_route_verdict_of_word, claim_route_verdict_word, claim_route_termination, invocation_exit_status,
-  InvocationTermination, InvocationObservationHeld, InvocationObservationDidNotHold, InvocationSubjectUnreached, InvocationRefused,
-  ClaimRouteEvalStepStanding, claim_route_verdict_under_eval_step_standing,
+  ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_of_word, claim_route_verdict_word, invocation_exit_status,
+  InvocationTermination, InvocationRefused,
+  ClaimRouteEvalStepStanding, claim_route_eval_step_budget_key,
+  ClaimRouteJudgement, ClaimJudgedHeldOverEvalStepBudget, ClaimJudgedHeldEvalStepsUnjudged, ClaimJudgedUnobserved,
+  claim_route_judgement, claim_route_judgement_admitted, ClaimRouteCounts, claim_route_counts,
+  ClaimRouteFinding, ClaimRouteEveryClaimHeld, claim_route_finding, claim_route_finding_termination, claim_route_finding_word,
 }
 import gunbc.compute.remote_build_wire {
   remote_build_payload_stage_pool, remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_entry_admitted,
@@ -1471,8 +1474,8 @@ type RemoteTestClaim {
   eval_step_standing: ClaimRouteEvalStepStanding?
 }
 
-fn remote_test_claim_verdict(c: RemoteTestClaim) -> ClaimRouteVerdict {
-  claim_route_verdict_under_eval_step_standing(verdict: c.verdict, standing: c.eval_step_standing)
+fn remote_test_claim_judgement(c: RemoteTestClaim) -> ClaimRouteJudgement {
+  claim_route_judgement(verdict: c.verdict, standing: c.eval_step_standing)
 }
 
 type RemoteTestReading
@@ -1601,7 +1604,7 @@ fn remote_test_each_no_reading(asked: List<RemoteClaimModule>, detail: String) -
 
 fn remote_test_read_all_held(r: RemoteTestModuleRead) -> Bool {
   match r {
-    RemoteTestModuleClaimsRead { claims } => all(claims, c => remote_test_claim_verdict(c: c) == ClaimHeld)
+    RemoteTestModuleClaimsRead { claims } => all(claims, c => claim_route_judgement_admitted(j: remote_test_claim_judgement(c: c)))
     _ => false
   }
 }
@@ -1726,39 +1729,72 @@ fn remote_test_rounds(modules: List<RemoteClaimModule>, send: fn(List<RemoteBuil
   }
 }
 
-fn remote_test_reading_termination(reading: RemoteTestReading) -> InvocationTermination {
+fn remote_test_reading_judgements(reading: RemoteTestReading) -> List<ClaimRouteJudgement> {
   match reading {
-    RemoteTestNoReading { detail: _ } => InvocationSubjectUnreached {}
-    RemoteTestTooBigForMemory { entry: _, cause: _ } => InvocationSubjectUnreached {}
-    RemoteTestNotRun { entry: _, killed: _ } => InvocationSubjectUnreached {}
-    RemoteTestClaimsRead { claims } => claim_route_termination(verdicts: map(claims, c => remote_test_claim_verdict(c: c)))
+    RemoteTestNoReading { detail: _ } => [ClaimJudgedUnobserved]
+    RemoteTestTooBigForMemory { entry: _, cause: _ } => [ClaimJudgedUnobserved]
+    RemoteTestNotRun { entry: _, killed: _ } => [ClaimJudgedUnobserved]
+    RemoteTestClaimsRead { claims } => if count(claims) == 0 { [ClaimJudgedUnobserved] } else { map(claims, c => remote_test_claim_judgement(c: c)) }
   }
 }
 
-fn remote_test_modules_termination(modules: List<RemoteTestModuleReading>) -> InvocationTermination {
-  let terminations = map(modules, m => remote_test_reading_termination(reading: m.reading))
-  if any(terminations, t => match t { InvocationObservationDidNotHold {} => true  _ => false }) {
-    InvocationObservationDidNotHold {}
-  } else if count(terminations) > 0 && all(terminations, t => match t { InvocationObservationHeld {} => true  _ => false }) {
-    InvocationObservationHeld {}
-  } else {
-    InvocationSubjectUnreached {}
+fn remote_test_finding(run: RemoteTestRounds) -> ClaimRouteFinding {
+  claim_route_finding(judgements: flat_map(run.modules, m => remote_test_reading_judgements(reading: m.reading)))
+}
+
+fn remote_test_sent(run: RemoteTestRounds) -> Bool {
+  match run.rounds |> first {
+    Present { value: first_round } => match first_round.run {
+      RemoteBuildNotSent { step: _, detail: _ } => false
+      RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results: _ } => true
+    }
+    Absent => false
   }
 }
 
 fn remote_test_termination(run: RemoteTestRounds) -> InvocationTermination {
-  match run.rounds |> first {
-    Present { value: first_round } => match first_round.run {
-      RemoteBuildNotSent { step: _, detail: _ } => InvocationRefused {}
-      RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results: _ } => remote_test_modules_termination(modules: run.modules)
-    }
-    Absent => InvocationRefused {}
-  }
+  if remote_test_sent(run: run) { claim_route_finding_termination(finding: remote_test_finding(run: run)) } else { InvocationRefused {} }
+}
+
+fn remote_test_claims(run: RemoteTestRounds) -> List<RemoteTestClaim> {
+  flat_map(run.modules, m => match m.reading { RemoteTestClaimsRead { claims } => claims  _ => [] as List<RemoteTestClaim> })
+}
+
+fn remote_test_claim_counts(run: RemoteTestRounds) -> ClaimRouteCounts {
+  claim_route_counts(judgements: map(remote_test_claims(run: run), c => remote_test_claim_judgement(c: c)))
+}
+
+type RemoteTestOverEvalStepBudget {
+  label: String
+  eval_steps: Int
+  budget_steps: Int
+}
+
+fn remote_test_over_eval_step_budget(run: RemoteTestRounds) -> List<RemoteTestOverEvalStepBudget> {
+  flat_map(remote_test_claims(run: run), c => match remote_test_claim_judgement(c: c) {
+    ClaimJudgedHeldOverEvalStepBudget { eval_steps, budget_steps } => [RemoteTestOverEvalStepBudget { label: c.label, eval_steps: eval_steps, budget_steps: budget_steps }]
+    _ => [] as List<RemoteTestOverEvalStepBudget>
+  })
+}
+
+fn remote_test_eval_steps_unjudged(run: RemoteTestRounds) -> List<String> {
+  flat_map(remote_test_claims(run: run), c => match remote_test_claim_judgement(c: c) {
+    ClaimJudgedHeldEvalStepsUnjudged => [c.label]
+    _ => [] as List<String>
+  })
+}
+
+fn remote_test_modules_without_reading(run: RemoteTestRounds) -> List<String> {
+  flat_map(run.modules, m => match m.reading { RemoteTestClaimsRead { claims: _ } => [] as List<String>  _ => [m.entry] })
+}
+
+fn remote_test_rounds_clean(run: RemoteTestRounds) -> Bool {
+  all(run.rounds, r => remote_build_run_clean(run: r.run))
 }
 
 fn remote_test_exit_status(run: RemoteTestRounds) -> Int {
   let status = invocation_exit_status(t: remote_test_termination(run: run))
-  if status == 0 && !all(run.rounds, r => remote_build_run_clean(run: r.run)) { 1 } else { status }
+  if status == 0 && !remote_test_rounds_clean(run: run) { 1 } else { status }
 }
 
 fn remote_test_claim_json(c: RemoteTestClaim) -> JsonValue {
@@ -1785,15 +1821,68 @@ fn remote_test_module_reading_json(m: RemoteTestModuleReading) -> JsonValue {
 }
 
 fn remote_test_receipt_json(run: RemoteTestRounds) -> JsonValue {
-  json_object(members: [
+  json_object(members: concat(concat([
     json_kv(key: "rounds", value: json_array(elements: map(run.rounds, r => json_object(members: [
       json_kv(key: "requests", value: json_array(elements: map(r.packs, p => json_array(elements: map(p, m => json_string(s: m.entry as String)))))),
       json_kv(key: "run", value: remote_build_run_json(r: r.run)),
       json_kv(key: "modules", value: json_array(elements: map(r.modules, m => remote_test_module_reading_json(m: m)))),
     ])))),
     json_kv(key: "modules", value: json_array(elements: map(run.modules, m => remote_test_module_reading_json(m: m)))),
+  ], remote_test_outcome_members(run: run)), [
     json_kv(key: "exit", value: json_string(s: to_string(value: remote_test_exit_status(run: run)))),
-  ])
+  ]))
+}
+
+fn remote_test_outcome_members(run: RemoteTestRounds) -> List<JsonKeyValue> {
+  if !remote_test_sent(run: run) { [] as List<JsonKeyValue> } else {
+    let counts = remote_test_claim_counts(run: run)
+    [
+      json_kv(key: "outcome", value: json_string(s: claim_route_finding_word(finding: remote_test_finding(run: run)))),
+      json_kv(key: "verdicts", value: json_object(members: [
+        json_kv(key: claim_route_verdict_word(verdict: ClaimHeld), value: json_int(n: counts.held)),
+        json_kv(key: claim_route_verdict_word(verdict: ClaimDidNotHold), value: json_int(n: counts.did_not_hold)),
+        json_kv(key: claim_route_verdict_word(verdict: ClaimUnobserved), value: json_int(n: counts.unobserved)),
+      ])),
+      json_kv(key: "over_eval_step_budget", value: json_array(elements: map(remote_test_over_eval_step_budget(run: run), o => json_object(members: [
+        json_kv(key: "label", value: json_string(s: o.label)),
+        json_kv(key: remote_build_claim_eval_steps_key, value: json_int(n: o.eval_steps)),
+        json_kv(key: claim_route_eval_step_budget_key, value: json_int(n: o.budget_steps)),
+      ])))),
+      json_kv(key: "eval_steps_unjudged", value: json_array(elements: map(remote_test_eval_steps_unjudged(run: run), l => json_string(s: l)))),
+      json_kv(key: "modules_without_reading", value: json_array(elements: map(remote_test_modules_without_reading(run: run), e => json_string(s: e)))),
+    ]
+  }
+}
+
+fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String) -> String {
+  let counts = remote_test_claim_counts(run: run)
+  let finding = remote_test_finding(run: run)
+  let over = remote_test_over_eval_step_budget(run: run)
+  let unjudged = remote_test_eval_steps_unjudged(run: run)
+  let unread = remote_test_modules_without_reading(run: run)
+  let unclean = (match finding { ClaimRouteEveryClaimHeld => true  _ => false }) && !remote_test_rounds_clean(run: run)
+  join(flat_map([
+    [join([
+      claim_route_finding_word(finding: finding), " (exit ", to_string(value: remote_test_exit_status(run: run)), ") -- ",
+      to_string(value: counts.held + counts.did_not_hold + counts.unobserved), " claims: ",
+      to_string(value: counts.held), " ", claim_route_verdict_word(verdict: ClaimHeld), ", ",
+      to_string(value: counts.did_not_hold), " ", claim_route_verdict_word(verdict: ClaimDidNotHold), ", ",
+      to_string(value: counts.unobserved), " ", claim_route_verdict_word(verdict: ClaimUnobserved),
+    ], "")],
+    if count(over) == 0 { [] as List<String> } else { [concat("over the eval-step budget: ", join(map(over, o => join([o.label, " ", to_string(value: o.eval_steps), " > ", to_string(value: o.budget_steps)], "")), ", "))] },
+    if count(unjudged) == 0 { [] as List<String> } else { [concat("eval steps unjudged: ", join(unjudged, ", "))] },
+    if count(unread) == 0 { [] as List<String> } else { [concat("modules without a reading: ", join(unread, ", "))] },
+    if unclean { ["a round did not end clean: its staged payload was not released"] } else { [] as List<String> },
+    [concat("receipt ", receipt_path)],
+  ], xs => xs), "; ")
+}
+
+fn remote_test_exit_reason(run: RemoteTestRounds, receipt_path: String, document: String) -> String {
+  if remote_test_sent(run: run) {
+    join(["gunbc remote test: ", remote_test_summary_line(run: run, receipt_path: receipt_path), "\n", document], "")
+  } else {
+    join(["gunbc remote test: ", document], "")
+  }
 }
 
 fn remote_test_exit(receipt_path: String, run: RemoteTestRounds) -> ProcessExit {
@@ -1803,7 +1892,7 @@ fn remote_test_exit(receipt_path: String, run: RemoteTestRounds) -> ProcessExit 
     ExitFailure { code: 2, reason: join(["gunbc remote test: receipt could not be written to ", receipt_path, ": ", receipt.error, "; report was ", document], "") }
   } else {
     let status = remote_test_exit_status(run: run)
-    if status == 0 { ExitSuccess } else { ExitFailure { code: status, reason: join(["gunbc remote test: ", document], "") } }
+    if status == 0 { ExitSuccess } else { ExitFailure { code: status, reason: remote_test_exit_reason(run: run, receipt_path: receipt_path, document: document) } }
   }
 }
 

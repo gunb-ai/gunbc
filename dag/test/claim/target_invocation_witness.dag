@@ -36,7 +36,9 @@ import gunbc.target_binding {
 import gunbc.target_invocation {
   ClaimRouteLocatedLine, claim_route_located_line, claim_route_verdict_word, claim_route_verdict_of_word,
   ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged,
-  claim_route_eval_step_standing_of_line, claim_route_verdict_under_eval_step_standing,
+  claim_route_eval_step_standing_of_line,
+  ClaimRouteJudgement, ClaimJudgedHeld, ClaimJudgedHeldOverEvalStepBudget, ClaimJudgedHeldEvalStepsUnjudged, ClaimJudgedDidNotHold, ClaimJudgedUnobserved,
+  claim_route_judgement, claim_route_finding, claim_route_finding_word, claim_route_finding_termination,
   BinaryProvenanceObservation, ProvenanceObserved, CheckoutSliceUnreadable,
   BinaryFreshness, BinaryFresh, BinaryStale, BinaryFreshnessUndecided,
   assess_binary_freshness, binary_freshness_rendered,
@@ -98,6 +100,7 @@ import std.types { String, Bool, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.integer { Int }
 import std.measure { millisecond }
+import std.algebra { zip_map }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -854,15 +857,46 @@ test fn a_standing_in_any_other_shape_is_not_read() -> Bool {
     && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 eval_step_standing=unjudged") == "absent"
 }
 
-test fn a_held_claim_stands_only_when_its_standing_admits_it() -> Bool {
+fn w_judged(verdict: ClaimRouteVerdict, standing: ClaimRouteEvalStepStanding?) -> String {
+  match claim_route_judgement(verdict: verdict, standing: standing) {
+    ClaimJudgedHeld => "held"
+    ClaimJudgedHeldOverEvalStepBudget { eval_steps, budget_steps } => join(["held-over-budget", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
+    ClaimJudgedHeldEvalStepsUnjudged => "held-unjudged"
+    ClaimJudgedDidNotHold => "did-not-hold"
+    ClaimJudgedUnobserved => "unobserved"
+  }
+}
+
+test fn a_held_claim_keeps_its_verdict_beside_its_eval_step_standing() -> Bool {
   let blocked: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsBlocked { eval_steps: 300, budget_steps: 100 } }
   let admitted: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsAdmitted { eval_steps: 3, budget_steps: 100 } }
   let unjudged: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsUnjudged }
-  claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimHeld, standing: admitted)) == "HELD"
-    && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimHeld, standing: blocked)) == "UNOBSERVED"
-    && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimHeld, standing: unjudged)) == "UNOBSERVED"
-    && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimHeld, standing: none)) == "HELD"
-    && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimDidNotHold, standing: blocked)) == "DID-NOT-HOLD"
+  w_judged(verdict: ClaimHeld, standing: admitted) == "held"
+    && w_judged(verdict: ClaimHeld, standing: none) == "held"
+    && w_judged(verdict: ClaimHeld, standing: blocked) == "held-over-budget 300 100"
+    && w_judged(verdict: ClaimHeld, standing: unjudged) == "held-unjudged"
+    && w_judged(verdict: ClaimDidNotHold, standing: blocked) == "did-not-hold"
+    && w_judged(verdict: ClaimDidNotHold, standing: none) == "did-not-hold"
+    && w_judged(verdict: ClaimUnobserved, standing: blocked) == "unobserved"
+}
+
+fn w_finding(verdicts: List<ClaimRouteVerdict>, standings: List<ClaimRouteEvalStepStanding?>) -> String {
+  let finding = claim_route_finding(judgements: zip_map(a: verdicts, b: standings, f: (v, s) => claim_route_judgement(verdict: v, standing: s)))
+  join([claim_route_finding_word(finding: finding), to_string(value: invocation_exit_status(t: claim_route_finding_termination(finding: finding)))], " ")
+}
+
+test fn an_over_budget_claim_is_its_own_finding_ranked_below_did_not_hold() -> Bool {
+  let blocked: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsBlocked { eval_steps: 300, budget_steps: 100 } }
+  let admitted: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsAdmitted { eval_steps: 3, budget_steps: 100 } }
+  let unjudged: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsUnjudged }
+  w_finding(verdicts: [ClaimHeld, ClaimHeld], standings: [admitted, none]) == "HELD 0"
+    && w_finding(verdicts: [ClaimHeld, ClaimHeld], standings: [admitted, blocked]) == "OVER-EVAL-STEP-BUDGET 1"
+    && w_finding(verdicts: [ClaimHeld, ClaimDidNotHold], standings: [admitted, none]) == "DID-NOT-HOLD 1"
+    && w_finding(verdicts: [ClaimHeld, ClaimDidNotHold], standings: [blocked, none]) == "DID-NOT-HOLD 1"
+    && w_finding(verdicts: [ClaimHeld, ClaimUnobserved], standings: [blocked, none]) == "OVER-EVAL-STEP-BUDGET 1"
+    && w_finding(verdicts: [ClaimHeld, ClaimHeld], standings: [admitted, unjudged]) == "UNOBSERVED 2"
+    && w_finding(verdicts: [ClaimHeld, ClaimUnobserved], standings: [admitted, none]) == "UNOBSERVED 2"
+    && w_finding(verdicts: [], standings: []) == "UNOBSERVED 2"
 }
 
 test fn each_verdict_word_reads_back_as_its_verdict() -> Bool {
