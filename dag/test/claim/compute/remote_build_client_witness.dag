@@ -82,8 +82,11 @@ import gunbc.compute.remote_build_client {
   RemoteBuildRun, RemoteBuildRan, RemoteBuildNotSent, RemoteBuildRequestResult,
   remote_build_snapshot_commit_args,
   RemoteBuildClientJobRoot, JobRootReady, JobRootRefused, remote_build_client_job_root_decision,
-  materialize_remote_build_client_job_root,
+  remote_build_client_job_root, remote_build_client_job_root_child,
 }
+import extdeps.tools.coreutils_stat { PathIsDirectory, PathIsSymbolicLink, PathIsOtherFileType, PathFileTypeUnobservable, coreutils_stat_path_file_type_of }
+import extdeps.rust.cargo { cargo_default_target_dir }
+import gunbc.cli_dispatch_surface { gunbc_remote_build_operation_binding }
 
 data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
 
@@ -191,24 +194,97 @@ fn w_job_root_ready(r: RemoteBuildClientJobRoot) -> Bool {
   match r { JobRootReady { path: _ } => true  JobRootRefused { cause: _ } => false }
 }
 
-test fn an_owner_owned_job_root_is_adopted() -> Bool {
-  w_job_root_ready(r: remote_build_client_job_root_decision(path: "target", is_dir: true, owner: "gunbc-build", principal: Present { value: "gunbc-build" }))
+fn w_job_root_cause(r: RemoteBuildClientJobRoot) -> String {
+  match r { JobRootReady { path: _ } => ""  JobRootRefused { cause } => cause }
+}
+
+data w_session_principal: String = "node"
+data w_worktree_root: String = "/workspace/gunbc"
+data w_session_cargo_target_dir: String = "/cargo-target"
+
+type WCargoTargetFacts {
+  worktree_root: String
+  cargo_target_dir: String?
+  worktree_target_link: String?
+}
+
+fn w_path_within(path: String, dir: String) -> Bool {
+  path == dir || starts_with(s: path, prefix: concat(dir, "/"))
+}
+
+fn w_resolved_under_worktree(worktree_root: String, path: String) -> String {
+  if starts_with(s: path, prefix: "/") { path } else { join([worktree_root, "/", path], "") }
+}
+
+fn w_job_root_outside_the_cargo_target(job_root: String, facts: WCargoTargetFacts) -> Bool {
+  let resolved = w_resolved_under_worktree(worktree_root: facts.worktree_root, path: job_root)
+  let in_worktree_target = w_path_within(path: resolved, dir: cargo_default_target_dir(build_root: facts.worktree_root))
+  let in_env_target = match facts.cargo_target_dir { Present { value: d } => w_path_within(path: resolved, dir: d)  Absent => false }
+  let in_linked_target = match facts.worktree_target_link { Present { value: d } => w_path_within(path: resolved, dir: d)  Absent => false }
+  w_path_within(path: resolved, dir: facts.worktree_root) && !in_worktree_target && !in_env_target && !in_linked_target
+}
+
+test fn the_job_root_is_the_owner_only_child_of_the_remote_receipt_channel() -> Bool {
+  remote_build_client_job_root() == join([gunbc_remote_build_operation_binding().receipt.path, "/", remote_build_client_job_root_child], "")
+}
+
+test fn the_job_root_is_outside_the_cargo_target_when_cargo_target_dir_is_set() -> Bool {
+  w_job_root_outside_the_cargo_target(
+    job_root: remote_build_client_job_root(),
+    facts: WCargoTargetFacts { worktree_root: w_worktree_root, cargo_target_dir: Present { value: w_session_cargo_target_dir }, worktree_target_link: Absent },
+  )
+}
+
+test fn the_job_root_is_outside_the_cargo_target_when_target_links_to_a_root_owned_directory() -> Bool {
+  w_job_root_outside_the_cargo_target(
+    job_root: remote_build_client_job_root(),
+    facts: WCargoTargetFacts { worktree_root: w_worktree_root, cargo_target_dir: Present { value: w_session_cargo_target_dir }, worktree_target_link: Present { value: w_session_cargo_target_dir } },
+  )
+}
+
+test fn red_a_job_root_inside_the_cargo_target_is_caught_by_the_placement_reading() -> Bool {
+  let facts = WCargoTargetFacts { worktree_root: w_worktree_root, cargo_target_dir: Present { value: w_session_cargo_target_dir }, worktree_target_link: Present { value: w_session_cargo_target_dir } }
+  !w_job_root_outside_the_cargo_target(job_root: "target", facts: facts)
+    && !w_job_root_outside_the_cargo_target(job_root: "/cargo-target/ssh-job", facts: facts)
+}
+
+test fn an_owner_only_job_root_the_principal_owns_is_adopted() -> Bool {
+  w_job_root_ready(r: remote_build_client_job_root_decision(path: remote_build_client_job_root(), entry: PathIsDirectory { path: remote_build_client_job_root() as NonEmptyStr }, mode_text: "700", owner: w_session_principal, principal: Present { value: w_session_principal }))
 }
 
 test fn red_a_regular_file_at_the_job_root_refuses() -> Bool {
-  !w_job_root_ready(r: remote_build_client_job_root_decision(path: "target", is_dir: false, owner: "gunbc-build", principal: Present { value: "gunbc-build" }))
+  !w_job_root_ready(r: remote_build_client_job_root_decision(path: remote_build_client_job_root(), entry: PathIsOtherFileType { path: remote_build_client_job_root() as NonEmptyStr, type_text: "regular file" }, mode_text: "700", owner: w_session_principal, principal: Present { value: w_session_principal }))
 }
 
 test fn red_a_foreign_job_root_owner_refuses() -> Bool {
-  !w_job_root_ready(r: remote_build_client_job_root_decision(path: "target", is_dir: true, owner: "mallory", principal: Present { value: "gunbc-build" }))
+  !w_job_root_ready(r: remote_build_client_job_root_decision(path: remote_build_client_job_root(), entry: PathIsDirectory { path: remote_build_client_job_root() as NonEmptyStr }, mode_text: "700", owner: "root", principal: Present { value: w_session_principal }))
 }
 
 test fn red_a_job_root_of_unreadable_principal_refuses() -> Bool {
-  !w_job_root_ready(r: remote_build_client_job_root_decision(path: "target", is_dir: true, owner: "gunbc-build", principal: Absent))
+  !w_job_root_ready(r: remote_build_client_job_root_decision(path: remote_build_client_job_root(), entry: PathIsDirectory { path: remote_build_client_job_root() as NonEmptyStr }, mode_text: "700", owner: w_session_principal, principal: Absent))
 }
 
-test fn the_real_readback_admits_a_directory_the_principal_owns() -> Bool {
-  w_job_root_ready(r: materialize_remote_build_client_job_root(root: "."))
+test fn red_an_unreadable_job_root_refuses() -> Bool {
+  !w_job_root_ready(r: remote_build_client_job_root_decision(path: remote_build_client_job_root(), entry: PathFileTypeUnobservable { path: remote_build_client_job_root() as NonEmptyStr, reason: "stat could not read the path" }, mode_text: "700", owner: w_session_principal, principal: Present { value: w_session_principal }))
+}
+
+test fn red_a_job_root_that_is_not_owner_only_refuses() -> Bool {
+  let r = remote_build_client_job_root_decision(path: remote_build_client_job_root(), entry: PathIsDirectory { path: remote_build_client_job_root() as NonEmptyStr }, mode_text: "755", owner: w_session_principal, principal: Present { value: w_session_principal })
+  !w_job_root_ready(r: r) && string_contains(s: w_job_root_cause(r: r), pattern: "mode 755")
+}
+
+test fn red_a_symbolic_link_to_a_root_owned_cargo_target_is_refused_not_adopted() -> Bool {
+  let r = remote_build_client_job_root_decision(path: "target", entry: PathIsSymbolicLink { path: "target" as NonEmptyStr }, mode_text: "777", owner: w_session_principal, principal: Present { value: w_session_principal })
+  !w_job_root_ready(r: r) && string_contains(s: w_job_root_cause(r: r), pattern: "symbolic link")
+}
+
+test fn the_file_type_reading_tells_a_link_from_a_directory() -> Bool {
+  let p = "target" as NonEmptyStr
+  let link = match coreutils_stat_path_file_type_of(path: p, success: true, type_text: "symbolic link\n") { PathIsSymbolicLink { path: _ } => true  _ => false }
+  let dir = match coreutils_stat_path_file_type_of(path: p, success: true, type_text: "directory\n") { PathIsDirectory { path: _ } => true  _ => false }
+  let file = match coreutils_stat_path_file_type_of(path: p, success: true, type_text: "regular file\n") { PathIsOtherFileType { path: _, type_text: t } => t == "regular file"  _ => false }
+  let gone = match coreutils_stat_path_file_type_of(path: p, success: false, type_text: "") { PathFileTypeUnobservable { path: _, reason: _ } => true  _ => false }
+  link && dir && file && gone
 }
 
 test fn an_overran_leg_carries_its_ceiling_and_never_judges_the_code() -> Bool {

@@ -15,6 +15,10 @@ import extdeps.git.plumbing
 import extdeps.git.plumbing { GitRepositoryAddress, GitWorktreeAt }
 import extdeps.git.bundle { git_bundle_create_args }
 import extdeps.tools.coreutils_stat
+import extdeps.tools.coreutils_stat {
+  PathFileTypeObservation, PathIsDirectory, PathIsSymbolicLink, PathIsOtherFileType, PathFileTypeUnobservable, coreutils_stat_path_file_type,
+}
+import gunbc.cli_dispatch_surface { gunbc_remote_build_operation_binding }
 import extdeps.ssh.session {
   SshSessionExecOutcome, SessionCompleted, SessionOverran, SessionWireInconsistent,
   ssh_session_exec_wire_refusal_text,
@@ -95,7 +99,8 @@ import gunbc.compute.remote_build {
 
 data remote_build_client_git_program: String = "git"
 data remote_build_client_identity_file_child: String = ".ssh/gunbc-remote-build"
-data remote_build_client_job_root_child: String = "target"
+data remote_build_client_job_root_child: String = "ssh-job"
+data remote_build_client_job_root_mode: String = "700"
 
 data remote_build_client_identity_file_variable: String = "GUNBC_REMOTE_BUILD_IDENTITY_FILE"
 
@@ -130,19 +135,36 @@ type RemoteBuildClientJobRoot
   = JobRootReady { path: String }
   | JobRootRefused { cause: String }
 
-fn remote_build_client_job_root_decision(path: String, is_dir: Bool, owner: String, principal: String?) -> RemoteBuildClientJobRoot {
-  if !is_dir {
-    JobRootRefused { cause: join(["remote-build: the job root ", path, " is not a directory"], "") }
-  } else {
-    match principal {
-      Absent => JobRootRefused { cause: join(["remote-build: the job root ", path, " could not be checked against the running principal"], "") }
-      Present { value: me } =>
-        if owner != me {
-          JobRootRefused { cause: join(["remote-build: the job root ", path, " is owned by ", owner, ", not by the running principal"], "") }
-        } else {
-          JobRootReady { path: path }
-        }
-    }
+fn remote_build_client_job_root_under(receipt_root: String) -> String {
+  join([receipt_root, "/", remote_build_client_job_root_child], "")
+}
+
+fn remote_build_client_job_root() -> String {
+  remote_build_client_job_root_under(receipt_root: gunbc_remote_build_operation_binding().receipt.path)
+}
+
+fn remote_build_client_job_root_decision(path: String, entry: PathFileTypeObservation, mode_text: String, owner: String, principal: String?) -> RemoteBuildClientJobRoot {
+  match entry {
+    PathFileTypeUnobservable { path: _, reason } =>
+      JobRootRefused { cause: join(["remote-build: the job root ", path, " could not be read back: ", reason], "") }
+    PathIsSymbolicLink { path: _ } =>
+      JobRootRefused { cause: join(["remote-build: the job root ", path, " is a symbolic link, so the directory it names is not one this principal created and owns"], "") }
+    PathIsOtherFileType { path: _, type_text } =>
+      JobRootRefused { cause: join(["remote-build: the job root ", path, " is not a directory (", type_text, ")"], "") }
+    PathIsDirectory { path: _ } =>
+      match principal {
+        Absent => JobRootRefused { cause: join(["remote-build: the job root ", path, " could not be checked against the running principal"], "") }
+        Present { value: me } =>
+          if owner != me {
+            JobRootRefused { cause: join(["remote-build: the job root ", path, " is owned by ", owner, ", not by the running principal"], "") }
+          } else {
+            if trim(s: mode_text) != remote_build_client_job_root_mode {
+              JobRootRefused { cause: join(["remote-build: the job root ", path, " reads mode ", trim(s: mode_text), ", not the owner-only ", remote_build_client_job_root_mode], "") }
+            } else {
+              JobRootReady { path: path }
+            }
+          }
+      }
   }
 }
 
@@ -150,12 +172,12 @@ fn materialize_remote_build_client_job_root(root: String) -> RemoteBuildClientJo
   match create_or_adopt_owner_only_directory(path: root) {
     OwnerOnlyDirectoryUnreadable { path: p } =>
       JobRootRefused { cause: join(["remote-build: the job root ", p, " could not be created or read back"], "") }
-    OwnerOnlyDirectoryObserved { path: p, owner: o } => {
-      let is_dir = shell.Test.IsDirectory(path: p as FilePath).is_directory
+    OwnerOnlyDirectoryObserved { path: p, created: _, mode_text: m, owner: o } => {
       let me = shell.Id.UserName()
       remote_build_client_job_root_decision(
         path: p,
-        is_dir: is_dir,
+        entry: coreutils_stat_path_file_type(path: p as NonEmptyStr),
+        mode_text: m,
         owner: o,
         principal: if me.success { Present { value: trim(s: me.stdout) } } else { Absent },
       )
@@ -164,24 +186,24 @@ fn materialize_remote_build_client_job_root(root: String) -> RemoteBuildClientJo
 }
 
 fn remote_build_client_context(attempt_raw: String, identity_file_override: String?) -> FleetSshContextPreparation {
-  match materialize_remote_build_client_job_root(root: remote_build_client_job_root_child) {
+  match materialize_remote_build_client_job_root(root: remote_build_client_job_root()) {
     JobRootRefused { cause } => FleetSshContextRefused { cause: cause }
-    JobRootReady { path: _ } =>
+    JobRootReady { path: job_root } =>
       match fleet_ssh_attempt_identity(raw: attempt_raw) {
         Absent => FleetSshContextRefused { cause: concat("remote-build: the attempt identity is not a safe path segment: ", attempt_raw) }
         Present { value: attempt } =>
           match identity_file_override {
-            Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path)
+            Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path, job_root: job_root)
             Absent => match remote_build_client_identity_file() {
               Absent => FleetSshContextRefused { cause: "remote-build: no key was named (--identity-file), GUNBC_REMOTE_BUILD_IDENTITY_FILE is unset and HOME is unset, so the remote-build key has no path" }
-              Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path as String)
+              Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path as String, job_root: job_root)
             }
           }
       }
   }
 }
 
-fn verify_and_prepare_context(attempt: FleetSshAttemptIdentity, identity_path: String) -> FleetSshContextPreparation {
+fn verify_and_prepare_context(attempt: FleetSshAttemptIdentity, identity_path: String, job_root: String) -> FleetSshContextPreparation {
   match verify_fleet_ssh_credential_admitted_any(identity_file: identity_path as NonEmptyStr, admitted_keys: remote_build_admitted_public_keys) {
     FleetSshCredentialIdentityMismatch { expected_line: e, observed_line: o } =>
       FleetSshContextRefused { cause: fleet_ssh_credential_verification_refusal_reason(verification: FleetSshCredentialIdentityMismatch { expected_line: e, observed_line: o }) }
@@ -194,7 +216,7 @@ fn verify_and_prepare_context(attempt: FleetSshAttemptIdentity, identity_path: S
         attempt: attempt,
         binding: binding,
         rows: known_hosts_file_rows(),
-        job_root: Present { value: remote_build_client_job_root_child },
+        job_root: Present { value: job_root },
       )
   }
 }
