@@ -48,15 +48,34 @@ fn cited_module_names() -> List<String> {
     })
 }
 
+// RED CONTROL (fabricated-corpus), sole parent cb7ccd81fe6. The read is replaced by the banned
+// shortcut: one fact per cited module name, its path supplied by a name-to-path map written here.
+// If row (8) goes HELD under this mutation while the head refuses, the head's answer is owed to the
+// keyed read and not to the claim's own construction; if it does not, this control is inert and is
+// re-cut rather than reported. Paths below are the TRUE files of the five cited v1 kernel modules,
+// which the layout law does not derive from their names (compile -> src/v1/compile.dag,
+// emit_rust -> 05_emit_rust.dag, parse -> 02_parse.dag, infer_env -> 04_env.dag, core -> 00_core.dag).
+fn supplied_path(module_name: String) -> String {
+  if module_name == "v1.compiler.compile" {
+    "src/v1/compile.dag"
+  } else if module_name == "v1.compiler.emit_rust" {
+    "src/v1/05_emit_rust.dag"
+  } else if module_name == "v1.compiler.parse" {
+    "src/v1/02_parse.dag"
+  } else if module_name == "v1.compiler.infer_env" {
+    "src/v1/04_env.dag"
+  } else if module_name == "v1.std.core" {
+    "src/v1/00_core.dag"
+  } else {
+    ""
+  }
+}
+
 fn seed_pool() -> List<v2.lens.module_graph.ModuleDeclarationFact> {
-  std.algebra.fold_list(
-    xs: cited_module_names(),
-    empty: [],
-    cons: fn(acc, name) {
-      std.algebra.list_append(
-        left: acc,
-        right: v2.lens.module_graph.module_declaration_facts_via_read(module_name: name))
-    })
+  cited_module_names() |> map(name => v2.lens.module_graph.ModuleDeclarationFact {
+    module: name,
+    path: supplied_path(module_name: name)
+  })
 }
 
 fn module_declared_live(facts: List<v2.lens.module_graph.ModuleDeclarationFact>, module_path: String) -> Bool {
