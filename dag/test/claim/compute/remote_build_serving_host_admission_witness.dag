@@ -31,6 +31,9 @@ import gunbc.host.host_standup {
   InferenceServingProvision, StandupAssimilationComplete,
 }
 import gunbc.session_residency { host_carries_interactive_sessions, host_absence_is_operator_declared }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_build_seconds_for_host, restricted_compile_request_seconds, RestrictedCompileSecondsDerived }
+import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArchitectureKnown, HostArchitectureUnclassified }
+import extdeps.toolchain.types { Aarch64 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -152,4 +155,20 @@ test fn sams_standup_converges_identity_and_reach_and_deploys_no_runner_session_
 test fn sam_carries_no_sessions_by_the_rulings_declaration() -> Bool {
   !host_carries_interactive_sessions(host: operator_host_33d28b)
     && host_absence_is_operator_declared(host: operator_host_33d28b)
+}
+
+test fn sams_time_rule_derives_and_the_rosters_request_time_still_derives() -> Bool {
+  let sam_build = match restricted_compile_build_seconds_for_host(host: operator_host_33d28b) {
+    RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds > 0
+    _ => false
+  }
+  let request = match restricted_compile_request_seconds() {
+    RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds > 0
+    _ => false
+  }
+  let arch = match executor_host_architecture(host: operator_host_33d28b) {
+    HostArchitectureKnown { host: _, arch: a } => a == Aarch64
+    HostArchitectureUnclassified { host: _ } => false
+  }
+  sam_build && request && arch
 }
