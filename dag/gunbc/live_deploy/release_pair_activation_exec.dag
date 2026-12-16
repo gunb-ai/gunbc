@@ -7,7 +7,7 @@ import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputA
 import extdeps.filesystem.filesystem_io {
   Filesystem,
   filesystem_read_outcome,
-  FilesystemReadSucceeded,
+  FilesystemReadRefused,
   FilesystemEntryLookup,
   filesystem_link_create_new,
   FilesystemLinked,
@@ -745,9 +745,19 @@ fn exec_launcher_admit(base_root: String) -> PairStartupAdmission {
             let read = Filesystem.Read(path: receipt_path)
             filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
           }
-          LocusRefused { cause: _ } => FilesystemReadSucceeded { content: "" }
+          LocusRefused { cause: cause } =>
+            FilesystemReadRefused {
+              error: concat("the receipt was not read: the selector target is not this deployment's pair locus (", cause),
+            }
         }
-      _ => FilesystemReadSucceeded { content: "" }
+      SelectorEstablishedAbsent { path: path } =>
+        FilesystemReadRefused {
+          error: concat("the receipt was not read: the selector is established absent at ", path as String),
+        }
+      SelectorUnreadable { cause: cause } =>
+        FilesystemReadRefused {
+          error: concat("the receipt was not read: the selector could not be observed: ", cause),
+        }
     }
   let candidate = release_pair_candidate_selection(base_root: base_root, reading: reading, receipt_read: receipt_read)
   let verification =
