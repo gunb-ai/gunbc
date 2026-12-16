@@ -7,7 +7,7 @@ import std.integer { int_to_decimal_string }
 import std.occurrence_identity { occurrence_id_allocator_initial }
 import std.optional { Absent, Optional, Present }
 import v2.cli.population_verbs { PopulationReport }
-import v2.cli.reference_check { check_references, reference_check_refused_head, malformed_line, reference_verdicts, reference_walk_empty, reference_walk_go, run_step_target_entry_retention, ReferenceWalkCaller, run_step_target_entry_scan_of, run_step_target_existence_refusal, run_step_target_row_named, run_step_target_scan_cache_empty, CitedModule, CitedModuleRead, EntryScanUnretained, ReferenceVerdicts, RunStepTargetBareCallee, RunStepTargetCallee, RunStepTargetConstructor, RunStepTargetEntryScan, RunStepTargetLiteral, RunStepTargetSite }
+import v2.cli.reference_check { check_references, reference_check_refused_head, malformed_line, reference_verdicts, reference_walk_declared, reference_walk_go, run_step_target_entry_retention, ReferenceWalkCaller, run_step_target_entry_scan_of, run_step_target_existence_refusal, run_step_target_row_named, run_step_target_scan_cache_empty, CitedModule, CitedModuleRead, EntryScanUnretained, ReferenceVerdicts, RunStepTargetBareCallee, RunStepTargetCallee, RunStepTargetConstructor, RunStepTargetEntryScan, RunStepTargetLiteral, RunStepTargetSite }
 import v2.cli.repository_layout { repository_storage_layout }
 import v2.compiler.live_resolution_context { DiscardRawEntries, LiveContextLoad, LiveContextRawEntry, RawEntryDeclared, RawEntryRetention, RawEntryUnlexable, RawEntryUnparseable, RetainRawEntriesFor, live_context_load_demands, live_context_load_empty, live_context_load_modules }
 import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, BoundModulesListed, BoundModulesRefused, SourceRootBinding, acquisition_env, enumerate_bound_modules }
@@ -82,8 +82,8 @@ fn entry_ordered_diagnostics() -> Optional<List<String>> {
       match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
         BoundModulesRefused { subject: _, cause: _ } => Absent
         BoundModulesListed { modules: modules } =>
-          let walk = reference_walk_go(env: env, pending: modules, walk: reference_walk_empty())
-          let verdicts = reference_verdicts(env: env, sites: walk.sites, target_callers: walk.target_sites)
+          let walk = reference_walk_go(pending: modules, walk: reference_walk_declared(env: env, names: modules))
+          let verdicts = reference_verdicts(env: env, view: walk.view, sites: walk.sites, target_callers: walk.target_sites)
           Present { value: concat(walk.unread, concat(list_map(xs: walk.malformed, f: fn(m) { malformed_line(m: m) }), verdicts.lines)) }
       }
   }
