@@ -1,7 +1,7 @@
 module test.claim.one_standard_library_witness
 
 import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { Cons, Empty, fold, for_all, is_empty, list_snoc_item }
+import std.algebra { Cons, Empty, fold_list, for_all, is_empty, list_snoc_item }
 import std.optional { Absent, Optional, Present }
 import std.decl_ref { DeclarationRef, decl_ref }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
@@ -61,7 +61,7 @@ type OslConceptVerdict
   | OslConceptHasSecondHome { homes: List<String>, site: Locus, second: Node }
 
 fn osl_declarations_named(bindings: List<ModuleRootBinding>, wanted: String) -> List<Node> {
-  fold(bindings, init: [], f: fn(acc, binding) {
+  fold_list(xs: bindings, empty: [], cons: fn(acc, binding) {
     if symbol_lexeme(sym: binding.name) == wanted && declaration_names_value(declaration: binding.declaration) {
       Cons { head: binding.declaration, tail: acc }
     } else {
@@ -84,7 +84,7 @@ fn osl_home_evidence(home: String, name: String, prepared: PreparedGrammar, lex:
 }
 
 fn osl_survey(homes: List<String>, name: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> OslSurvey {
-  fold(homes, init: OslSurvey { unread_home: Absent, declared: [] }, f: fn(acc, home) {
+  fold_list(xs: homes, empty: OslSurvey { unread_home: Absent, declared: [] }, cons: fn(acc, home) {
     match osl_home_evidence(home: home, name: name, prepared: prepared, lex: lex) {
       OslOneDeclaration { home: h, file: _, declaration: d } =>
         OslSurvey {
@@ -117,14 +117,14 @@ fn osl_concept_verdict(homes: List<String>, name: String, prepared: PreparedGram
 }
 
 fn osl_contains_name(names: List<String>, wanted: String) -> Bool {
-  fold(names, init: false, f: fn(acc, name) { acc || name == wanted })
+  fold_list(xs: names, empty: false, cons: fn(acc, name) { acc || name == wanted })
 }
 
 fn osl_declaration_names(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<String> {
   match home_module_read(home: home, prepared: prepared, lex: lex) {
     HomeModuleUnread { home: _, file: _, cause: _ } => []
     HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bindings } =>
-      fold(bindings, init: [], f: fn(acc, binding) {
+      fold_list(xs: bindings, empty: [], cons: fn(acc, binding) {
         if declaration_names_value(declaration: binding.declaration) {
           Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
         } else {
