@@ -83,6 +83,7 @@ fn resolving_oracle() -> ValidationOracleRef {
 fn found_observation() -> OracleObservation {
   OracleFound {
     oracle: resolving_oracle(),
+    members: [],
     identity: content_hash_atom(value: "example-oracle" as NonEmptyStr),
   }
 }
@@ -193,7 +194,7 @@ test fn a_validation_whose_oracle_is_missing_refuses() -> Bool {
       (t as String) == "example-node"
         && match blocking {
           OracleMissing { oracle: _, detail: _ } => true
-          OracleFound { oracle: _, identity: _ } => false
+          OracleFound { oracle: _, identity: _, members: _ } => false
           OracleAmbiguous { oracle: _, declaration_count: _ } => false
           OracleDependsOnUnpinnedOracle { oracle: _, imports: _ } => false
         }
@@ -256,7 +257,7 @@ test fn the_validation_projects_the_target_into_its_argv() -> Bool {
   ) {
     ValidationCommandBuilt { command: command } =>
       join(command.args, " ")
-        == "run --source-root dag --source-root src/v2 --entry dag/gunbc/roadmap/roadmap_closing_contract_authoring.dag --function closing_contract_authoring_exit --arg target=example-node --arg runner=/opt/gunbc/bin/gunbc"
+        == "run --source-root dag --source-root src/v2 --source-root src/v1 --entry dag/gunbc/roadmap/roadmap_closing_contract_authoring.dag --function closing_contract_authoring_exit --arg target=example-node --arg runner=/opt/gunbc/bin/gunbc"
     ValidationCommandCapabilityUnrealized => false
     ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => false
   }
