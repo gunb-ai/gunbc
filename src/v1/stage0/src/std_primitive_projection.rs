@@ -533,13 +533,6 @@ pub fn primitive_toolchain_home_interference_probe() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
 pub fn primitive_shell_transport_operation_rows() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
