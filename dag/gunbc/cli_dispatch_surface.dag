@@ -892,3 +892,41 @@ fn gunbc_cli_qualified_option_names() -> List<String> {
     }))
   })
 }
+
+fn cli_dispatch_host_method_name(sub: CliSubcommandRow) -> String? {
+  match sub.realization {
+    CliRetainedHostKernel => Present { value: "retained_host_kernel" }
+    CliDelegatesToHostFn { symbol } => Present { value: symbol }
+    CliInvokesBoundTargetProducer => Present { value: "invoke_bound_target_producer" }
+    CliRefusesUnwired { successor: _ } => none
+    CliKnownOperationNoRealization { operation: _ } => none
+    CliInvokesBootstrapDagOperation { binding: _ } => none
+  }
+}
+
+fn cli_option_rust_type(opt: CliOptionRow) -> String {
+  let base = match opt.value {
+    CliTextValue => "String"
+    CliToggleValue => "bool"
+    CliPortValue => "u16"
+    CliMillisecondValue => "u64"
+  }
+  match opt.arity {
+    CliRequired => base
+    CliAtMostOne => concat("Option<", base, ">")
+    CliRepeated => concat("Vec<", base, ">")
+  }
+}
+
+fn cli_dispatch_field_type(sub: CliSubcommandRow, field: String) -> String {
+  match cli_subcommand_generated_dispatch_operands(sub: sub) |> filter(o => o.field == field) |> first {
+    Present { value: operand } => match operand.arity {
+      CliExactlyOneOperand => "String"
+      CliOneOrMoreOperands => "Vec<String>"
+    }
+    Absent => match cli_subcommand_generated_dispatch_options(sub: sub) |> filter(o => o.field == field) |> first {
+      Present { value: opt } => cli_option_rust_type(opt: opt)
+      Absent => "compile_error!(\"REFUSED: generated CLI dispatch field has no modeled type\")"
+    }
+  }
+}

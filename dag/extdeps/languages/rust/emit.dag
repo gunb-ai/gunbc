@@ -1,6 +1,7 @@
 module extdeps.languages.rust.emit
 
 import std.optional { Present, Absent }
+import std.render_repeat_string_bootstrap { repeat_string }
 import std.dissolution {
   DissolutionCondition,
   unbound_dissolution
@@ -195,6 +196,14 @@ fn fresh_rust_value_binding_name(blocked: List<String>, prefix: String) -> Strin
   fold(candidates, init: Absent, f: fn(found, candidate) {
     rust_value_binding_choose_unblocked(found: found, candidate: candidate, blocked: blocked)
   })
+}
+
+fn rust_indent_unit() -> String {
+  "    "
+}
+
+fn rust_indent(level: Int) -> String {
+  repeat_string(s: rust_indent_unit(), n: level)
 }
 
 data rust_struct_derives: String = rust_trait_derive_attr_from_traits(record_derive_traits_heap())

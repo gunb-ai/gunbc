@@ -143,6 +143,8 @@ import gunbc.cli_dispatch_surface {
   CliToggleValue,
   cli_subcommand_generated_dispatch_operands,
   cli_subcommand_generated_dispatch_options,
+  cli_dispatch_field_type,
+  cli_dispatch_host_method_name,
   dispatch_local_binding_names,
   gunbc_cli_dispatch_executor_binding_prefix,
   gunbc_cli_about,
@@ -3378,7 +3380,6 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
     return EmitResult { files: [], diagnostics: native_effect_refusals, emitted_edges: [], rust_crates: [] }
   }
   let main_file = emit_main_rs(modules: typed.modules, has_services: has_services, crate_name: crate_name, effects: native_effects, ingress: native_ingress)
-  let cli_dispatch_file = if has_pipeline { [emit_gunbc_cli_dispatch_generated(crate_name: crate_name)] } else { [] }
   let rt_file = emit_v2_rt_module()
   let compiler_tests_file = if has_pipeline { [emit_compiler_tests_module()] } else { [] }
   let shared_codec_impls_file = [emit_shared_codec_impls_module(
@@ -3401,14 +3402,13 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   } else {
     []
   }
-  let all_mod_files = concat(module_files, v2_std_text_stub, v2_std_integer_stub, [rt_file], dry_run_file, cli_dispatch_file)
+  let all_mod_files = concat(module_files, v2_std_text_stub, v2_std_integer_stub, [rt_file], dry_run_file)
   let all_mod_paths = concat(
     module_paths,
     v2_std_text_stub |> map(f => f.path),
     v2_std_integer_stub |> map(f => f.path),
     [rt_file.path],
-    dry_run_file |> map(f => f.path),
-    cli_dispatch_file |> map(f => f.path)
+    dry_run_file |> map(f => f.path)
   )
   let lib_path = concat(rust_source_root(), "lib", rust_source_ext())
   let emitted_paths = concat(
@@ -17451,25 +17451,6 @@ fn emit_cargo_features_section(features: List<CargoFeature>) -> String {
   }
 }
 
-fn cli_dispatch_field_type(sub: CliSubcommandRow, field: String) -> String {
-  match cli_subcommand_generated_dispatch_operands(sub: sub) |> filter(o => o.field == field) |> first {
-    Present { value: operand } => match operand.arity {
-      CliExactlyOneOperand => "String"
-      CliOneOrMoreOperands => "Vec<String>"
-    }
-    Absent => match cli_subcommand_generated_dispatch_options(sub: sub) |> filter(o => o.field == field) |> first {
-      Present { value: opt } => cli_option_rust_type(opt: opt)
-      Absent => "compile_error!(\"REFUSED: generated CLI dispatch field has no modeled type\")"
-    }
-  }
-}
-
-fn emit_cli_dispatch_host_method(sub: CliSubcommandRow, method: String) -> String {
-  let fields = modeled_subcommand_bound_fields(sub: sub)
-  let params = fields |> map(field => concat(field, ": ", cli_dispatch_field_type(sub: sub, field: field))) |> join(separator: ", ")
-  concat("    fn ", method, "(&self", if params == "" { "" } else { concat(", ", params) }, ") -> !;\n")
-}
-
 fn emit_candidate_cli_host_method(sub: CliSubcommandRow, method: String) -> String {
   let fields = modeled_subcommand_bound_fields(sub: sub)
   let params = fields |> map(field => concat(field, ": ", cli_dispatch_field_type(sub: sub, field: field))) |> join(separator: ", ")
@@ -17918,76 +17899,6 @@ fn emit_candidate_cli_host(crate_name: String) -> String {
     "}\n\n")
 }
 
-fn cli_dispatch_host_method_name(sub: CliSubcommandRow) -> String? {
-  match sub.realization {
-    CliRetainedHostKernel => Present { value: "retained_host_kernel" }
-    CliDelegatesToHostFn { symbol } => Present { value: symbol }
-    CliInvokesBoundTargetProducer => Present { value: "invoke_bound_target_producer" }
-    CliRefusesUnwired { successor: _ } => none
-    CliKnownOperationNoRealization { operation: _ } => none
-    CliInvokesBootstrapDagOperation { binding: _ } => none
-  }
-}
-
-fn emit_generated_dispatch_match_arm(sub: CliSubcommandRow, crate_name: String, executor_name: String) -> String {
-  let fields = modeled_subcommand_bound_fields(sub: sub)
-  let binds = fields |> join(separator: ", ")
-  let call_args = fields |> join(separator: ", ")
-  match cli_dispatch_host_method_name(sub: sub) {
-    Present { value: method } => concat(
-      "        (Commands::", sub.variant, if binds == "" { "" } else { concat(" { ", binds, " }") }, ", _)" ,
-      " => ", executor_name, ".", method, "(", call_args, "),")
-    Absent => match sub.realization {
-      CliRefusesUnwired { successor } => concat(
-        "        (Commands::", sub.variant, " { .. }, _) => { eprintln!(\"REFUSED: ", successor, " is not wired\"); std::process::exit(2); },")
-      CliKnownOperationNoRealization { operation } => concat(
-        "        (Commands::", sub.variant, " { .. }, _) => { eprintln!(\"REFUSED: known operation, no realization: ", operation.module_path, ".", operation.decl_name, "\"); std::process::exit(2); },")
-      CliInvokesBootstrapDagOperation { binding } => emit_bootstrap_dag_operation_match_arm(sub: sub, binding: binding, crate_name: crate_name)
-      CliRetainedHostKernel => ""
-      CliDelegatesToHostFn { symbol: _ } => ""
-      CliInvokesBoundTargetProducer => ""
-    }
-  }
-}
-
-fn emit_gunbc_cli_dispatch_generated_with_executor_name(crate_name: String, rows: List<CliSubcommandRow>, executor_name: String) -> TextFile {
-  let variants = rows |> map(sub => emit_modeled_subcommand_variant(sub: sub, depth: 0)) |> join(separator: "\n")
-  let host_methods = rows |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
-    Present { value: method } => [emit_cli_dispatch_host_method(sub: sub, method: method)]
-    Absent => []
-  }) |> join(separator: "")
-  let arms = rows |> map(sub => emit_generated_dispatch_match_arm(sub: sub, crate_name: crate_name, executor_name: executor_name)) |> join(separator: "\n")
-  TextFile {
-    path: concat(rust_source_root(), "gunbc_cli_dispatch_generated", rust_source_ext()),
-    content: concat(
-      "// Generated by v1 compiler -- do not edit.\n",
-      "// Authority: gunbc.cli_dispatch_surface.\n\n",
-      "use clap::\{Parser, Subcommand};\n\n",
-      emit_cli_root_struct(binary_name: gunbc_cli_binary_name(), about: gunbc_cli_about(), public: true), "\n\n",
-      "#[derive(Subcommand)]\npub enum Commands {\n", variants, "\n}\n\n",
-      "pub trait CliDispatchHost {\n", host_methods, "}\n\n",
-      "pub fn dispatch<H: CliDispatchHost>(command: Commands, dry_run: bool, ", executor_name, ": &H) -> ! {\n    match (command, dry_run) {\n",
-      arms, "\n    }\n}\n")
-  }
-}
-
-fn emit_gunbc_cli_dispatch_generated_for_rows(crate_name: String, rows: List<CliSubcommandRow>) -> TextFile {
-  match fresh_rust_value_binding_name(
-    blocked: dispatch_local_binding_names(rows: rows),
-    prefix: gunbc_cli_dispatch_executor_binding_prefix()
-  ) {
-    Present { value: executor_name } => emit_gunbc_cli_dispatch_generated_with_executor_name(
-      crate_name: crate_name,
-      rows: rows,
-      executor_name: executor_name
-    )
-    Absent => TextFile {
-      path: concat(rust_source_root(), "gunbc_cli_dispatch_generated", rust_source_ext()),
-      content: "compile_error!(\"REFUSED: generated CLI dispatch has no collision-free executor value binding\");\n",
-    }
-  }
-}
-
 data compiler_entry_driver_type_name: String = "CompilerEntryDriver"
 
 data compiler_entry_retained_host_driver: String = "RetainedHostCliKernel"
@@ -18149,10 +18060,6 @@ fn emit_ambiguous_compiler_pipeline_main_rs(module_names: String) -> TextFile {
       ") -- one emitted crate has one entry point, so no main can be emitted without choosing among them\");\n"
     ),
   }
-}
-
-fn emit_gunbc_cli_dispatch_generated(crate_name: String) -> TextFile {
-  emit_gunbc_cli_dispatch_generated_for_rows(crate_name: crate_name, rows: gunbc_cli_generated_dispatch_subcommands())
 }
 
 type NativeIngressRef {
@@ -21183,132 +21090,6 @@ fn entry_point_absent_refusal_text(crate_name: String) -> String {
     entry_point_absent_refusal_marker(),
     " -- crate ", crate_name,
     " was emitted from a corpus that declares no compiler_pipeline_entry, so it is a library and there is nothing to run")
-}
-
-fn emit_cli_root_struct(binary_name: String, about: String, public: Bool) -> String {
-  let about_attr = if about != "" { concat(", about = \"", about, "\"") } else { "" }
-  let visibility = if public { "pub " } else { "" }
-  concat(
-    "#[derive(Parser)]\n",
-    "#[command(name = \"", binary_name, "\"", about_attr, ")]\n",
-    visibility, "struct Cli {\n",
-    "    #[command(subcommand)]\n",
-    "    ", visibility, "command: Commands,\n",
-    "    /// Run in dry-run mode (mock all service calls)\n",
-    "    #[arg(long, global = true)]\n",
-    "    ", visibility, "dry_run: bool,\n",
-    "}"
-  )
-}
-
-fn emit_modeled_subcommand_variant(sub: CliSubcommandRow, depth: Int) -> String {
-  let doc_lines = sub.doc |> map(d => concat("/// ", d))
-  let doc_str = if doc_lines |> count == 0 {
-    ""
-  } else {
-    concat(doc_lines |> join(separator: concat("\n", make_indent(level: depth + 1))), "\n")
-  }
-  let emitted_operands = cli_subcommand_generated_dispatch_operands(sub: sub)
-  let emitted_options = cli_subcommand_generated_dispatch_options(sub: sub)
-  if (emitted_operands |> count == 0) && (emitted_options |> count == 0) {
-    concat(doc_str, make_indent(level: depth + 1), sub.variant, ",")
-  } else {
-    let operand_fields = emitted_operands |> map(operand => emit_modeled_operand_field(operand: operand, depth: depth + 2))
-    let option_fields = emitted_options |> map(opt => emit_modeled_option_field(opt: opt, depth: depth + 2))
-    let field_str = concat(operand_fields, option_fields) |> join(separator: "")
-    concat(
-      doc_str,
-      make_indent(level: depth + 1), sub.variant, " {\n",
-      field_str,
-      make_indent(level: depth + 1), "},")
-  }
-}
-
-fn emit_modeled_operand_field(operand: CliOperandRow, depth: Int) -> String {
-  let indent = make_indent(level: depth)
-  let doc_str = operand.doc |> map(d => concat(indent, "/// ", d, "\n")) |> join(separator: "")
-  match operand.arity {
-    CliExactlyOneOperand => concat(doc_str, indent, "#[arg(value_name = \"", operand.placeholder, "\")]\n", indent, operand.field, ": String,\n")
-    CliOneOrMoreOperands => concat(doc_str, indent, "#[arg(value_name = \"", operand.placeholder, "\", num_args = 1..)]\n", indent, operand.field, ": Vec<String>,\n")
-  }
-}
-
-fn emit_modeled_option_field(opt: CliOptionRow, depth: Int) -> String {
-  let indent = make_indent(level: depth)
-  let doc_str = opt.doc |> map(d => concat(indent, "/// ", d, "\n")) |> join(separator: "")
-  concat(
-    doc_str,
-    indent, "#[arg(", cli_option_arg_attribute_body(opt: opt), ")]\n",
-    indent, opt.field, ": ", cli_option_rust_type(opt: opt), ",\n")
-}
-
-fn cli_option_arg_attribute_body(opt: CliOptionRow) -> String {
-  let derived_long = replace(opt.field, "_", "-")
-  let long_part = if derived_long == opt.long {
-    "long"
-  } else {
-    concat("long = \"", opt.long, "\"")
-  }
-  match cli_option_default_literal(value: opt.value) {
-    Present { value: v } => concat(long_part, ", default_value = \"", v, "\"")
-    Absent => long_part
-  }
-}
-
-fn cli_option_default_literal(value: CliOptionValue) -> String? {
-  match value {
-    CliTextValue { text_default: d } => d
-    CliToggleValue => none
-    CliPortValue { port_default: d } => match d {
-      Present { value: p } => Present { value: to_string(value: p) }
-      Absent => none
-    }
-    CliMillisecondValue { millisecond_default: d } => match d {
-      Present { value: ms } => Present { value: to_string(value: millisecond_count(m: ms)) }
-      Absent => none
-    }
-  }
-}
-
-fn cli_option_rust_type(opt: CliOptionRow) -> String {
-  let base = match opt.value {
-    CliTextValue => "String"
-    CliToggleValue => "bool"
-    CliPortValue => "u16"
-    CliMillisecondValue => "u64"
-  }
-  match opt.arity {
-    CliRequired => base
-    CliAtMostOne => concat("Option<", base, ">")
-    CliRepeated => concat("Vec<", base, ">")
-  }
-}
-
-fn emit_bootstrap_dag_operation_match_arm(sub: CliSubcommandRow, binding: CliBootstrapDagOperationBinding, crate_name: String) -> String {
-  let operation = admitted_bootstrap_operation_declaration(identity: binding.operation)
-  let fields = modeled_subcommand_bound_fields(sub: sub)
-  let binds = fields |> join(separator: ", ")
-  let roots = binding.source_roots |> map(root => concat("\"", root, "\".to_string()")) |> join(separator: ", ")
-  let public_args = concat(
-      binding.public_operands |> map(arg => concat("(\"", arg.parameter, "\".to_string(), ", arg.operand_field, ")")),
-      binding.public_options |> map(opt => concat("(\"", opt.parameter, "\".to_string(), ", opt.option_field, ")")),
-    )
-    |> join(separator: ", ")
-  match binding.execution_class {
-    BootstrapSuccessorOperation {} => if operation.field != WholeDeclaration {
-      "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");"
-    } else { concat(
-      "(Commands::", sub.variant, " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n",
-      "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::cli_run::run_bootstrap_dag_operation(\n",
-      "            &[", roots, "],\n",
-      "            &crate::cli_run::bootstrap_declaration_entry(\"", operation.module_path, "\"),\n",
-      "            \"", operation.module_path, "\",\n",
-      "            \"", operation.decl_name, "\",\n",
-      "            vec![", public_args, "],\n",
-      "            \"", binding.receipt.parameter, "\",\n",
-      "            \"", binding.receipt.path, "\",\n",
-      "        ),") }
-  }
 }
 
 fn emit_main_pipeline_fns(crate_name: String, pipeline_module: String) -> String {

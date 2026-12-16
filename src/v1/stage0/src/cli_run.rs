@@ -261,12 +261,10 @@ mod generated_cli_dispatch_allocator_integration_tests {
             .into(),
         );
 
-        let emitted = crate::v1_compiler_emit_rust::emit_gunbc_cli_dispatch_generated_for_rows(
-            "fixture_crate".to_string(),
-            rows,
-        )
-        .content
-        .clone();
+        let emitted =
+            crate::gunbc_cli_dispatch_surface_emit::emit_gunbc_cli_dispatch_generated_for_rows(
+                rows,
+            );
         assert_eq!(
             emitted.matches(&format!("{shifted}: &H")).count(),
             1,
