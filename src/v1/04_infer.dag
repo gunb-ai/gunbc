@@ -9268,7 +9268,10 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                 Present { value: _ } => {
                   InferResult {
                     typed: semantic_expr_error_node(message: concat("non-callable data value applied: '", func_name, "'"), span: span),
-                    emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: NonCallableDataValueApplied { name: func_name, span: span }, module_name: scope.module_name)]))
+                    emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: NonCallableDataValueApplied { name: func_name, selected_kind: (match call_target {
+                      LocallyBoundCallee { name: _, binding: _ } => LocalBinding
+                      _ => ModuleData
+                    }), span: span }, module_name: scope.module_name)]))
                   }
                 }
                 Absent =>
