@@ -1,13 +1,18 @@
 module v2.lens.application
 import std.types { List }
 
-import v2.std.node_query { find_labeled_child }
+import v2.std.node_query {
+  ChildLookupAmbiguous,
+  ChildLookupFound,
+  ChildLookupMissing,
+  ChildLookupRefused,
+  labeled_child_verdict
+}
 import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
 import std.disposition { RealizationDispatch }
 
 import std.algebra { Cons, Empty, list_snoc_item, is_empty, fold_list }
 import v2.std.diagnostic {
-  Accepted,
   Diagnostic,
   ExternalContractUnknown,
   NonEmptyDiagnostics,
@@ -19,8 +24,7 @@ import v2.std.diagnostic {
   node_locus,
   non_empty_diagnostics_append,
   outcome_accepted,
-  outcome_rejected,
-  diagnostics_fatal_reason
+  outcome_rejected
 }
 import v2.std.node {
   Conj,
@@ -151,14 +155,12 @@ fn find_child_by_name(root: Node, name: Symbol) -> Outcome<Node> {
 }
 
 fn find_child_by_label(root: Node, label: EdgeLabel) -> Outcome<Node> {
-  match find_labeled_child(root: root, label: label) {
-    Accepted { value: child, diagnostics: d } => Accepted { value: child, diagnostics: d }
-    Rejected { diagnostics: diags } =>
-      if diagnostics_fatal_reason(d: diags) == ^named_child_ambiguous {
-        outcome_rejected(d: path_ambiguous_diagnostic(at: root))
-      } else {
-        outcome_rejected(d: path_unresolvable_diagnostic(at: root))
-      }
+  match labeled_child_verdict(root: root, label: label) {
+    ChildLookupFound { target: child } => outcome_accepted(value: child)
+    ChildLookupRefused { cause: ChildLookupAmbiguous, diagnostics: _ } =>
+      outcome_rejected(d: path_ambiguous_diagnostic(at: root))
+    ChildLookupRefused { cause: ChildLookupMissing, diagnostics: _ } =>
+      outcome_rejected(d: path_unresolvable_diagnostic(at: root))
   }
 }
 

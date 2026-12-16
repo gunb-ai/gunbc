@@ -7,7 +7,7 @@ import std.occurrence_identity { OccurrenceSynthetic }
 import std.algebra { Cons, Empty, list_append, list_snoc_item, is_empty, fold_list, zip_eq, list_head, list_tail, skip, PointwisePower, empty_map, map_insert, map_lookup }
 import v2.std.witness { list_nth, Holds, Violates, Witness }
 import std.optional { Absent, Present, optional_absent, optional_present }
-import v2.std.diagnostic { Accepted, Diagnostic, CorrectionNotModeled, ExternalContractUnknown, Outcome, Rejected, Unavailable, bind_outcome, node_locus, outcome_accepted, outcome_rejected, invariant_port_locus }
+import v2.std.diagnostic { Accepted, Diagnostic, CorrectionNotModeled, Diagnostics, ExternalContractUnknown, NonEmptyDiagnostics, Outcome, Rejected, Unavailable, bind_outcome, diagnostics_merge, diagnostics_singleton, node_locus, outcome_accepted, outcome_rejected, rejected_with_pending, invariant_port_locus }
 import v2.std.node_query { NamedChildAmbiguous, NamedChildFound, NamedChildMissing, find_named_child, named_child_lookup }
 import v2.std.compilers.lexing { LexRules }
 import v2.std.node { node_equal_ignoring_provenance, Arrow, Atom, ComputationNode, Conj, Disj, Edge, Instantiation, Authored, Node, Positional, Symbol, TypeNode, StructuralLabel, symbol_intern_lexeme, fold_list_node, NotADeclaration }
@@ -2916,62 +2916,120 @@ fn grammar_relation_row_reverse_parse_selection_not_found_diagnostic(emitted: No
   }
 }
 
-fn grammar_relation_row_reverse_parse_selection(rules: Node, emitted: Node) -> Outcome<Node> {
-  bind_outcome(
-    o: grammar_relation_rules_formal_productions(rules: rules),
-    f: fn(productions) {
-      match rules.kind {
-        TypeNode { connective: Conj } =>
-          match fold(
-            rules.children,
-            init: BackwardRowNone,
-            f: fn(acc, edge) {
-              match edge.label {
-                Authored { name: n } =>
-                  if n == ^grammar_relation_rules_formal_productions {
-                    acc
-                  } else {
-                    backward_row_select_step(
-                      acc: acc,
-                      productions: productions,
-                      emitted: emitted,
-                      row: edge.target
-                    )
-                  }
-                Positional => acc
-                StructuralLabel { label: _ } => acc
-              }
-            }
-          ) {
-            BackwardRowOne { row: row } => outcome_accepted(value: row)
-            BackwardRowMany =>
-              outcome_rejected(
-                Diagnostic {
-                  reason: ^grammar_relation_row_backward_selection_ambiguous,
-                  at: node_locus(node: emitted),
-                  correction: Unavailable { reason: ExternalContractUnknown }
-                }
-              )
-            BackwardRowNone =>
-              grammar_relation_row_derived_from_productions(
-                productions: productions,
-                emitted: emitted
-              )
-          }
-        TypeNode { connective: Atom { identity: _ } } => grammar_relation_row_reverse_parse_selection_otherwise(emitted: emitted)
-        TypeNode { connective: Disj } => grammar_relation_row_reverse_parse_selection_otherwise(emitted: emitted)
-        TypeNode { connective: Arrow } => grammar_relation_row_reverse_parse_selection_otherwise(emitted: emitted)
-        TypeNode { connective: Instantiation } => grammar_relation_row_reverse_parse_selection_otherwise(emitted: emitted)
-        ComputationNode { behavior: _ } => grammar_relation_row_reverse_parse_selection_otherwise(emitted: emitted)
-      }
-    }
-  )
+type GrammarRelationRowSelectionCause
+  = GrammarRelationRowProductionsUnreadable
+  | GrammarRelationRowBackwardAmbiguous
+  | GrammarRelationRowDerivationRefused
+  | GrammarRelationRowRulesNotConjunctive
+
+type GrammarRelationRowSelection
+  = GrammarRelationRowSelected { row: Node, diagnostics: Diagnostics }
+  | GrammarRelationRowRefused { cause: GrammarRelationRowSelectionCause, diagnostics: NonEmptyDiagnostics }
+
+fn grammar_relation_row_backward_ambiguous_diagnostic(emitted: Node) -> Diagnostic {
+  Diagnostic {
+    reason: ^grammar_relation_row_backward_selection_ambiguous,
+    at: node_locus(node: emitted),
+    correction: Unavailable { reason: ExternalContractUnknown }
+  }
 }
 
-fn grammar_relation_row_reverse_parse_selection_otherwise(emitted: Node) -> Outcome<Node> {
-  outcome_rejected(
-    grammar_relation_row_reverse_parse_selection_not_found_diagnostic(emitted: emitted)
-  )
+fn grammar_relation_row_rules_not_conjunctive_refused(
+  emitted: Node,
+  pending: Diagnostics
+) -> GrammarRelationRowSelection {
+  GrammarRelationRowRefused {
+    cause: GrammarRelationRowRulesNotConjunctive,
+    diagnostics: rejected_with_pending(
+      pending: pending,
+      rejected: diagnostics_singleton(d: grammar_relation_row_reverse_parse_selection_not_found_diagnostic(emitted: emitted))
+    )
+  }
+}
+
+fn grammar_relation_row_backward_verdict(
+  rules: Node,
+  productions: Node,
+  emitted: Node,
+  pending: Diagnostics
+) -> GrammarRelationRowSelection {
+  match fold(
+    rules.children,
+    init: BackwardRowNone,
+    f: fn(acc, edge) {
+      match edge.label {
+        Authored { name: n } =>
+          if n == ^grammar_relation_rules_formal_productions {
+            acc
+          } else {
+            backward_row_select_step(
+              acc: acc,
+              productions: productions,
+              emitted: emitted,
+              row: edge.target
+            )
+          }
+        Positional => acc
+        StructuralLabel { label: _ } => acc
+      }
+    }
+  ) {
+    BackwardRowOne { row: row } => GrammarRelationRowSelected { row: row, diagnostics: pending }
+    BackwardRowMany =>
+      GrammarRelationRowRefused {
+        cause: GrammarRelationRowBackwardAmbiguous,
+        diagnostics: rejected_with_pending(
+          pending: pending,
+          rejected: diagnostics_singleton(d: grammar_relation_row_backward_ambiguous_diagnostic(emitted: emitted))
+        )
+      }
+    BackwardRowNone =>
+      match grammar_relation_row_derived_from_productions(
+        productions: productions,
+        emitted: emitted
+      ) {
+        Accepted { value: row, diagnostics: d } =>
+          GrammarRelationRowSelected { row: row, diagnostics: diagnostics_merge(outer: pending, inner: d) }
+        Rejected { diagnostics: r } =>
+          GrammarRelationRowRefused {
+            cause: GrammarRelationRowDerivationRefused,
+            diagnostics: rejected_with_pending(pending: pending, rejected: r)
+          }
+      }
+  }
+}
+
+fn grammar_relation_row_reverse_parse_verdict(
+  rules: Node,
+  emitted: Node
+) -> GrammarRelationRowSelection {
+  match grammar_relation_rules_formal_productions(rules: rules) {
+    Rejected { diagnostics: r } =>
+      GrammarRelationRowRefused {
+        cause: GrammarRelationRowProductionsUnreadable,
+        diagnostics: r
+      }
+    Accepted { value: productions, diagnostics: pending } =>
+      match rules.kind {
+        TypeNode { connective: Conj } =>
+          grammar_relation_row_backward_verdict(
+            rules: rules,
+            productions: productions,
+            emitted: emitted,
+            pending: pending
+          )
+        TypeNode { connective: Atom { identity: _ } } =>
+          grammar_relation_row_rules_not_conjunctive_refused(emitted: emitted, pending: pending)
+        TypeNode { connective: Disj } =>
+          grammar_relation_row_rules_not_conjunctive_refused(emitted: emitted, pending: pending)
+        TypeNode { connective: Arrow } =>
+          grammar_relation_row_rules_not_conjunctive_refused(emitted: emitted, pending: pending)
+        TypeNode { connective: Instantiation } =>
+          grammar_relation_row_rules_not_conjunctive_refused(emitted: emitted, pending: pending)
+        ComputationNode { behavior: _ } =>
+          grammar_relation_row_rules_not_conjunctive_refused(emitted: emitted, pending: pending)
+      }
+  }
 }
 
 type GrammarRelationForwardRowSelection

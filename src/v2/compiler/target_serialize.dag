@@ -58,7 +58,6 @@ import v2.std.diagnostic {
   Accepted,
   Diagnostic,
   ExternalContractUnknown,
-  NonEmptyDiagnostics,
   node_locus,
   Outcome,
   None,
@@ -70,8 +69,7 @@ import v2.std.diagnostic {
   diagnostics_singleton,
   outcome_accepted,
   outcome_rejected,
-  rejected_with_pending,
-  diagnostics_fatal_reason
+  rejected_with_pending
 }
 import v2.std.node { positional_child_target_nodes,
   Atom,
@@ -170,6 +168,9 @@ import v2.std.compilers.target_model {
 }
 import v2.std.compilers.target_model {
   TargetFunctionSignatureRealization,
+  TargetFunctionSignatureRealizationRowHit,
+  TargetFunctionSignatureRealizationRowMissing,
+  TargetFunctionSignatureRealizationRowRefused,
   FunctionBoundarySite,
   FunctionBoundaryParam,
   FunctionBoundaryReturn,
@@ -203,7 +204,10 @@ import v2.std.text {
   string_eq
 }
 import v2.std.grammar {
-  grammar_relation_row_reverse_parse_selection,
+  GrammarRelationRowBackwardAmbiguous,
+  GrammarRelationRowRefused,
+  GrammarRelationRowSelected,
+  grammar_relation_row_reverse_parse_verdict,
   node_atom_identity_optional
 }
 
@@ -382,15 +386,13 @@ fn grammar_relation_row_tokens_root(row: Node) -> Outcome<Node> {
   conj_named_child(parent: row, edge_name: ^grammar_relation_field_tokens)
 }
 fn grammar_relation_row_for_emitted(rules: Node, emitted: Node) -> Outcome<Node> {
-  match grammar_relation_row_reverse_parse_selection(rules: rules, emitted: emitted) {
-    Accepted { value: row, diagnostics: d } =>
+  match grammar_relation_row_reverse_parse_verdict(rules: rules, emitted: emitted) {
+    GrammarRelationRowSelected { row: row, diagnostics: d } =>
       Accepted { value: row, diagnostics: d }
-    Rejected { diagnostics: r } =>
-      if diagnostics_fatal_reason(d: r) == ^grammar_relation_row_backward_selection_ambiguous {
-        Rejected { diagnostics: r }
-      } else {
-        outcome_rejected(translate_grammar_relation_row_not_found_diagnostic(emitted: emitted))
-      }
+    GrammarRelationRowRefused { cause: GrammarRelationRowBackwardAmbiguous, diagnostics: r } =>
+      Rejected { diagnostics: r }
+    GrammarRelationRowRefused { cause: _, diagnostics: _ } =>
+      outcome_rejected(translate_grammar_relation_row_not_found_diagnostic(emitted: emitted))
   }
 }
 
@@ -2601,12 +2603,6 @@ fn translate_apply_use_site_ownership_to_type_shell(
   }
 }
 
-fn translate_outcome_is_signature_realization_miss(
-  diagnostics: NonEmptyDiagnostics
-) -> Bool {
-  diagnostics_fatal_reason(d: diagnostics) == ^target_function_signature_realization_lookup_miss
-}
-
 fn translate_boundary_source_carrier_node(binding: Symbol) -> Node {
   Node {
     kind: TypeNode { connective: Atom { identity: binding } },
@@ -2647,14 +2643,12 @@ fn translate_target_function_signature_realization_for_boundary(
                 boundary_site: boundary_site,
                 host_target_model: target
               ) {
-                Accepted { value: row, diagnostics: _ } =>
+                TargetFunctionSignatureRealizationRowHit { row: row } =>
                   outcome_accepted(optional_present(row))
-                Rejected { diagnostics: r } =>
-                  if translate_outcome_is_signature_realization_miss(diagnostics: r) {
-                    outcome_accepted(optional_absent())
-                  } else {
-                    Rejected { diagnostics: r }
-                  }
+                TargetFunctionSignatureRealizationRowRefused { cause: TargetFunctionSignatureRealizationRowMissing, diagnostics: _ } =>
+                  outcome_accepted(optional_absent())
+                TargetFunctionSignatureRealizationRowRefused { cause: _, diagnostics: r } =>
+                  Rejected { diagnostics: r }
               }
             }
           )
