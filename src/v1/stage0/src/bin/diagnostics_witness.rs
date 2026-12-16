@@ -19,7 +19,7 @@ use v1_compiler::v1_compiler_compile::{compile_sources, PipelineResult, SourceFi
 use v1_compiler::v1_compiler_emit_rust::reference_derived_row_diagnostics;
 use v1_compiler::v1_std_core::{
     build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
-    CompilerDiagnostic, ErrorNode,
+    CompilerDiagnostic, ErrorNode, SourceSpan,
 };
 
 type WitnessCase = (&'static str, fn());
