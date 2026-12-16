@@ -577,6 +577,13 @@ fn native_hit_product_from_preparation(
 /// `EmittedPreparation` (a real executable on disk in a real private probe root), so the decision a test sees is
 /// the decision the publishing consumer makes (gunbc.design_argument::witness_one_interface).
 fn cli_product_hit_refusal(prepared: &EmittedPreparation) -> Option<String> {
+    // THE GUARD RUNS ONLY ON A RESTORED CANDIDATE. A fresh preparation is a product this run emitted and
+    // built; it carries its own real parse identity and is never a substitution, so it owes no hit-evidence
+    // verification and must not even be stat'd here (the required `fresh` route is untouched, mirroring the
+    // `prepared.restored` gate `run_runtime_calibration` already has).
+    if !prepared.restored {
+        return None;
+    }
     let product = native_hit_product_from_preparation(prepared, NativeProductConsumer::CliProduct);
     native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &product)
 }
@@ -586,6 +593,11 @@ fn cli_product_hit_refusal(prepared: &EmittedPreparation) -> Option<String> {
 /// serves this operation — its decision returns None — while the same preparation the CLI-product operation
 /// refuses is admitted here. Bound to the consuming OPERATION, not the entry.
 fn native_program_hit_refusal(prepared: &EmittedPreparation) -> Option<String> {
+    // THE GUARD RUNS ONLY ON A RESTORED CANDIDATE (see `cli_product_hit_refusal`). A fresh preparation has a
+    // binary this run built and is always usable, so it is never stat'd here.
+    if !prepared.restored {
+        return None;
+    }
     let product =
         native_hit_product_from_preparation(prepared, NativeProductConsumer::NativeProgramRun);
     native_hit_consumer_refusal(NativeProductConsumer::NativeProgramRun, &product)
@@ -891,15 +903,13 @@ fn prepare_emitted_compiler_for_entry(
                 let binary_path = probe_root.target_dir().join("release").join(
                     super::emitted_closure_compile_host::probe_package_name(entry),
                 );
-                std::fs::create_dir_all(binary_path.parent().unwrap_or(Path::new("."))).map_err(
-                    |e| format!("V2-NATIVE REFUSAL cause=NativeProductNotRestored — {e}"),
-                )?;
                 // WRITE THE ALREADY-VERIFIED BYTES AND MAKE THEM EXECUTABLE. `lookup` read and hashed the
                 // store's executable ONCE and returned the bytes proven to hash to `manifest.binary_sha256`;
                 // the restore never re-reads or re-hashes the store, so the bytes this run runs are the
-                // verified bytes (one hash over the whole path, no re-open of the file). The bytes are
-                // written and made executable by `install_restored_executable` (the executed controls drive
-                // that same function and spawn the result).
+                // verified bytes (one hash over the whole path, no re-open of the file). The parent directory
+                // and the executable mode are the installer's job — `install_restored_executable` creates the
+                // parent and chmods (the executed controls drive that same function and spawn the result), so
+                // the caller does not duplicate the mkdir.
                 install_restored_executable(&verified_bytes, &binary_path)
                     .map_err(PreparationRefusal::from)?;
                 // The bytes written are exactly those `lookup` verified against `manifest.binary_sha256`,

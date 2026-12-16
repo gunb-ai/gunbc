@@ -295,10 +295,10 @@ pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
         // after verification — no TOCTOU window between hashing and writing).
         let bytes = std::fs::read(&executable)
             .map_err(|e| format!("reading {}: {e}", executable.display()))?;
-        if hex(&bytes) != manifest.binary_sha256 {
+        let digest = hex(&bytes);
+        if digest != manifest.binary_sha256 {
             return Err(format!(
-                "executable hashes to {}, manifest records {}",
-                hex(&bytes),
+                "executable hashes to {digest}, manifest records {}",
                 manifest.binary_sha256
             ));
         }
