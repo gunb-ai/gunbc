@@ -759,6 +759,79 @@ fn node_with_inferred_carried(n: Node, inferred: InferredNode?) -> Node {
   }
 }
 
+// full-path-direct-read (gunbc.plans.names_without_imports, PR 2 of the import-cut
+// series; lands with v1-one-type-checker and the v1 part of declaration-identity-switchover):
+// a full-path type reference in an ANNOTATION position is read from the declaration census
+// DIRECTLY - one provider, one answer. Three verdicts below. The search chain
+// (local bindings -> global-bare -> lookup_qualified_module_projection) no longer answers
+// this kind: annotation_full_path_type_diagnostics (v1.compiler.infer) refuses Missing and
+// WrongKind at the reference's own span, naming the path and, for WrongKind, the kind found.
+// red_control witnesses: src/v1/tests/src/full_path_annotation_direct_read_test.rs.
+type FullPathTypeRead
+  = FptFound { decl: Node }
+  | FptMissing { qualified_name: String }
+  | FptWrongKind { qualified_name: String, found_kind: String }
+
+fn census_declaration_kind_label(n: Node) -> String {
+  match n.module_item_kind {
+    ModuleItemFunction => "function"
+    ModuleItemDataValue => "data value"
+    ModuleItemService => "service"
+    ModuleItemResource => "resource"
+    ModuleItemUnrecognized => "unrecognized module item"
+    NotAModuleItem => "non-declaration node"
+    ModuleItemTypeDeclaration =>
+      if n.connective == Disj { "variant" } else { "type" }
+  }
+}
+
+fn is_type_denoting_census_declaration(n: Node) -> Bool {
+  match n.module_item_kind {
+    ModuleItemTypeDeclaration => true
+    _ => false
+  }
+}
+
+fn read_full_path_type(census: Map<String, Node>, qualified_name: String) -> FullPathTypeRead {
+  match map_get(census, qualified_name) {
+    Present { value: decl } =>
+      if is_type_denoting_census_declaration(n: decl) {
+        FptFound { decl: decl }
+      } else {
+        FptWrongKind {
+          qualified_name: qualified_name,
+          found_kind: census_declaration_kind_label(n: decl)
+        }
+      }
+    Absent =>
+      // A qualified reference into a variant's arms (mod.Owner.Arm) denotes the
+      // owning variant: honour it as the search chain did (variant_arm_type_projection).
+      let owner_path = qualified_all_but_last(name: qualified_name)
+      let arm_name = qualified_last_segment(name: qualified_name)
+      match map_get(census, owner_path) {
+        Present { value: owner } =>
+          if owner.connective == Disj
+            && any(own_children(n: owner), c => own_child_name(c) == arm_name) {
+            FptFound { decl: owner }
+          } else {
+            FptMissing { qualified_name: qualified_name }
+          }
+        Absent => FptMissing { qualified_name: qualified_name }
+      }
+  }
+}
+
+fn own_children(n: Node) -> List<Node> {
+  match n.type_expr {
+    Present { value: te } => list_push(te.children, n)
+    Absent => [n]
+  }
+}
+
+fn own_child_name(c: Node) -> String {
+  if c.kind != DeclChild { "" } else { c.name }
+}
+
 fn lookup_qualified_module_projection(env: TypeEnv, name: String) -> TypeBinding? {
   match symbol_index_lookup(index: env.symbol_index, qualified_name: name) {
     Present { value: resolved } =>
