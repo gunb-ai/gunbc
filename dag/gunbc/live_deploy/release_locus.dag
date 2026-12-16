@@ -110,7 +110,8 @@ fn release_record_artifact_digest_canonical(digest: String) -> String {
     digest
   } else if starts_with(s: digest, prefix: "sha256:") {
     let tail = substring(s: digest, start: 7, end: string_length(s: digest))
-    if lower_hex_64(value: tail) { tail } else { "" }
+    let first_member = fold(split(s: tail, delimiter: "sha256:"), init: "", f: (acc, m) => if acc != "" { acc } else { m })
+    if lower_hex_64(value: first_member) { digest } else { "" }
   } else {
     ""
   }
