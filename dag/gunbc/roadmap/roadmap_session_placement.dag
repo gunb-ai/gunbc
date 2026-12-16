@@ -8,13 +8,17 @@ import product.capacity.lease { LeaseGrant }
 import product.capacity.event_chain { PartitionId }
 import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
+import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, DemandKey }
+import product.fabric.execution { Attempt, InitialAttempt }
 import gunbc.roadmap.roadmap_session_attempt_slots_root { SessionAttemptSlotsStore, session_attempt_slots_store, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready }
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, AttemptOwner, DispatchOwned, DirectInvocation, AttemptState, AttemptReserved, AttemptLaunching, AttemptTerminal, AttemptRecovered,
   AttemptSlotReading, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
+  AttemptSlotLegacyReading, LegacySlotAbsent, LegacySlotHeld, LegacySlotNotLegacy, legacy_attempt_record_at, attempt_legacy_identity, attempt_legacy_reference,
   attempt_slot_keys, AttemptSlotKeysListed, AttemptSlotKeysAbsent, AttemptSlotKeysRefused,
   AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   attempt_open, attempt_begin_launch, attempt_terminate, attempt_record_with_state, attempt_transition_wire, attempt_state_wire,
+  attempt_record_reference, attempt_record_identity,
   compute_pre_launch_ceiling_seconds,
   UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedFailure, UnitTerminatedCauseUnknown, UnitStillRunning, UnitLifecycleUnknown,
   unit_lifecycle_wire,
@@ -77,6 +81,7 @@ import extdeps.languages.json.parse {
   JsonFieldRead, FieldAbsent, FieldRead, FieldMalformed, json_field, json_field_string, json_field_nat, json_field_int, json_field_string_list,
 }
 import gunbc.systemd_unit_names { dispatch_attempt_unit_name, dispatch_attempt_unit_name_resumed, dispatch_attempt_unit_stem }
+
 
 
 data session_worker_role: String = "worker"
@@ -200,25 +205,41 @@ fn session_worker_ordinals_step(
   } else {
     match attempt_slot_read(store: stores.slots.slots, reference: key) {
       AttemptSlotUnreadable { detail } =>
-        SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " could not be read: ", detail], ""), ordinals: acc.ordinals }
+        match legacy_attempt_record_at(store: stores.slots.slots, reference: key) {
+          LegacySlotHeld { legacy: legacy, generation: _ } =>
+            session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: attempt_legacy_reference(r: legacy), identity: attempt_legacy_identity(r: legacy))
+          LegacySlotAbsent => acc
+          LegacySlotNotLegacy { detail: _ } =>
+            SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " could not be read: ", detail], ""), ordinals: acc.ordinals }
+        }
       AttemptSlotAbsent => acc
       AttemptSlotHeld { record: rec, generation: _ } =>
-        match session_attempt_name_of(identity: rec.identity) {
-          Absent =>
-            SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " carries the identity ", rec.identity, ", which names no node and attempt key"], ""), ordinals: acc.ordinals }
-          Present { value: named } =>
-            if named.node_id != node_id || named.attempt_key != attempt_key {
-              acc
-            } else {
-              match session_reference_ordinal(reference: rec.reference, node_id: node_id, attempt_key: attempt_key) {
-                Absent =>
-                  SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " binds this attempt's identity but its reference ", rec.reference, " is not a unit this attempt's naming can produce"], ""), ordinals: acc.ordinals }
-                Present { value: ordinal } =>
-                  SessionWorkerOrdinalsFold { unobservable: false, detail: acc.detail, ordinals: concat(acc.ordinals, [ordinal]) }
-              }
-            }
-        }
+        session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: attempt_record_reference(r: rec), identity: attempt_record_identity(r: rec))
     }
+  }
+}
+
+fn session_ordinals_fold_by_keys(
+  acc: SessionWorkerOrdinalsFold,
+  node_id: String,
+  attempt_key: String,
+  reference: String,
+  identity: String,
+) -> SessionWorkerOrdinalsFold {
+  match session_attempt_name_of(identity: identity) {
+    Absent =>
+      SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", reference, " carries the identity ", identity, ", which names no node and attempt key"], ""), ordinals: acc.ordinals }
+    Present { value: named } =>
+      if named.node_id != node_id || named.attempt_key != attempt_key {
+        acc
+      } else {
+        match session_reference_ordinal(reference: reference, node_id: node_id, attempt_key: attempt_key) {
+          Absent =>
+            SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", reference, " binds this attempt's identity but its reference ", reference, " is not a unit this attempt's naming can produce"], ""), ordinals: acc.ordinals }
+          Present { value: ordinal } =>
+            SessionWorkerOrdinalsFold { unobservable: false, detail: acc.detail, ordinals: concat(acc.ordinals, [ordinal]) }
+        }
+      }
   }
 }
 
@@ -267,11 +288,11 @@ fn session_current_worker_ordinal_over(reading: SessionWorkerOrdinalReading, sta
 }
 
 fn session_slot_binding_mismatch(record: AttemptRecord, node_id: String, attempt_key: String) -> String {
-  let expected = record.reference
+  let expected = attempt_record_reference(r: record)
   if record.unit != expected {
     join(["the slot's unit is ", record.unit, " and this attempt's reference is ", expected], "")
-  } else if record.identity != session_attempt_identity(node_id: node_id, attempt_key: attempt_key) {
-    join(["the slot binds ", record.identity, " and this attempt is ", session_attempt_identity(node_id: node_id, attempt_key: attempt_key)], "")
+  } else if attempt_record_identity(r: record) != session_attempt_identity(node_id: node_id, attempt_key: attempt_key) {
+    join(["the slot binds ", attempt_record_identity(r: record), " and this attempt is ", session_attempt_identity(node_id: node_id, attempt_key: attempt_key)], "")
   } else if !session_reference_is_this_attempt_unit(reference: expected, node_id: node_id, attempt_key: attempt_key) {
     join(["the slot's reference ", expected, " is not a unit this attempt's own naming can produce (nor its first placement, nor any resumed worker)"], "")
   } else {
@@ -349,9 +370,15 @@ type SessionPlacementAcquisition
   | SessionPlacementRefused { detail: String }
 
 fn session_attempt_record(node_id: String, attempt_key: String, unit: NonEmptyStr, granted: Kibibyte, now: EpochSecs) -> AttemptRecord {
+  let principal = node_id as NonEmptyStr
+  let work_key = session_attempt_identity(node_id: node_id, attempt_key: attempt_key) as NonEmptyStr
   AttemptRecord {
-    identity: session_attempt_identity(node_id: node_id, attempt_key: attempt_key),
-    reference: unit as String,
+    attempt: Attempt {
+      id: FabricIdentity { principal: principal, key: unit as ExecutionAttemptKey },
+      work: FabricIdentity { principal: principal, key: work_key as WorkKey },
+      lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: principal, key: work_key as DemandKey } },
+      created_at: to_string(value: now),
+    },
     unit: unit as String,
     granted: granted,
     opened_at: now,
@@ -406,7 +433,7 @@ fn session_refused_after_open(stores: SessionPlacementStores, record: AttemptRec
   SessionPlacementRefused {
     detail: join([
       refusal, "; session slot ",
-      attempt_transition_wire(t: attempt_terminate(store: stores.slots.slots, reference: record.reference as NonEmptyStr, expected: generation, verdict: AttemptRecovered, detail: join(["reservation refused: ", refusal], ""))),
+      attempt_transition_wire(t: attempt_terminate(store: stores.slots.slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation, verdict: AttemptRecovered, detail: join(["reservation refused: ", refusal], ""))),
     ], ""),
   }
 }
@@ -416,7 +443,7 @@ type SessionLaunchGate
   | SessionLaunchRefused { detail: String }
 
 fn session_placement_begin_launch(stores: SessionPlacementStores, grant: SessionPlacementGrant) -> SessionLaunchGate {
-  match attempt_begin_launch(store: stores.slots.slots, reference: grant.slot.reference as NonEmptyStr, expected: grant.slot_generation) {
+  match attempt_begin_launch(store: stores.slots.slots, reference: attempt_record_reference(grant.slot) as NonEmptyStr, expected: grant.slot_generation) {
     AttemptAdvanced { state: s, generation: g } =>
       SessionLaunchAdmitted { grant: SessionPlacementGrant {
         node_id: grant.node_id, attempt_key: grant.attempt_key, ordinal: grant.ordinal, unit: grant.unit, lease: grant.lease, partition: grant.partition,
@@ -451,7 +478,7 @@ fn session_abandon_kept(why: String) -> SessionAbandonment {
 }
 
 fn session_abandon_terminate_then_release(stores: SessionPlacementStores, grant: SessionPlacementGrant, record: AttemptRecord, generation: CasGeneration, reason: NonEmptyStr, why: String) -> SessionAbandonment {
-  match attempt_terminate(store: stores.slots.slots, reference: record.reference as NonEmptyStr, expected: generation, verdict: AttemptRecovered, detail: join([reason as String, "; ", why], "")) {
+  match attempt_terminate(store: stores.slots.slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation, verdict: AttemptRecovered, detail: join([reason as String, "; ", why], "")) {
     AttemptAdvanced { state: s, generation: _ } => session_abandon_release(stores: stores, grant: grant, reason: reason, closed: join(["closed (", attempt_state_wire(s: s), ") after re-reading: ", why], ""))
     AttemptLostRace { expected: e, observed: o } => session_abandon_kept(why: join(["the slot moved again (expected ", e, ", found ", o, "); the settlement pass decides it from the store"], ""))
     AttemptTransitionRefused { detail: d } => session_abandon_kept(why: join(["the slot would not take the terminal generation: ", d], ""))
@@ -459,7 +486,7 @@ fn session_abandon_terminate_then_release(stores: SessionPlacementStores, grant:
 }
 
 fn session_placement_abandon_at(stores: SessionPlacementStores, grant: SessionPlacementGrant, reason: NonEmptyStr, lifecycle_of: fn(NonEmptyStr) -> UnitLifecycle) -> SessionAbandonment {
-  match attempt_terminate(store: stores.slots.slots, reference: grant.slot.reference as NonEmptyStr, expected: grant.slot_generation, verdict: AttemptRecovered, detail: reason as String) {
+  match attempt_terminate(store: stores.slots.slots, reference: attempt_record_reference(grant.slot) as NonEmptyStr, expected: grant.slot_generation, verdict: AttemptRecovered, detail: reason as String) {
     AttemptAdvanced { state: s, generation: _ } => session_abandon_release(stores: stores, grant: grant, reason: reason, closed: join(["closed (", attempt_state_wire(s: s), ")"], ""))
     AttemptTransitionRefused { detail: d } => session_abandon_kept(why: join(["the slot would not take the terminal generation (", d, "); the settlement pass decides it from the store"], ""))
     AttemptLostRace { expected: _, observed: _ } =>
@@ -1010,6 +1037,7 @@ fn session_placement_observe_for_attempt(instance: HostDashboardInstance, node_i
 
 data session_holder_boot_skew_bound_seconds: Seconds = 120
 
+
 type SessionLaunchManagerReading
   = LaunchManagerRead { manager: UnitLaunchManagerRoute? }
   | LaunchManagerUnreadable { detail: String }
@@ -1135,11 +1163,11 @@ fn session_recorded_launch_manager(stores: SessionPlacementStores, node_id: Stri
 fn session_recorded_launch_manager_for_unit(stores: SessionPlacementStores, unit: NonEmptyStr) -> SessionLaunchManagerReading {
   match attempt_slot_read(store: stores.slots.slots, reference: unit) {
     AttemptSlotHeld { record: rec, generation: _ } =>
-      match session_attempt_name_of(identity: rec.identity) {
-        Absent => LaunchManagerUnreadable { detail: join(["the slot for ", unit as String, " carries the identity ", rec.identity, ", which names no node and attempt key"], "") }
+      match session_attempt_name_of(identity: attempt_record_identity(r: rec)) {
+        Absent => LaunchManagerUnreadable { detail: join(["the slot for ", unit as String, " carries the identity ", attempt_record_identity(r: rec), ", which names no node and attempt key"], "") }
         Present { value: named } =>
           match session_reference_ordinal(reference: unit as String, node_id: named.node_id, attempt_key: named.attempt_key) {
-            Absent => LaunchManagerUnreadable { detail: join(["the slot's reference ", unit as String, " is not a unit the identity ", rec.identity, "'s own naming can produce"], "") }
+            Absent => LaunchManagerUnreadable { detail: join(["the slot's reference ", unit as String, " is not a unit the identity ", attempt_record_identity(r: rec), "'s own naming can produce"], "") }
             Present { value: ordinal } => session_recorded_launch_manager(stores: stores, node_id: named.node_id, attempt_key: named.attempt_key, ordinal: ordinal)
           }
       }
@@ -1488,10 +1516,10 @@ fn session_slot_settlement_admission(key: NonEmptyStr, slot: AttemptSlotReading)
     AttemptSlotAbsent => SlotAdmissionAbsent
     AttemptSlotUnreadable { detail } => SlotAdmissionUnreadable { detail: detail }
     AttemptSlotHeld { record: rec, generation: g } =>
-      match session_attempt_name_of(identity: rec.identity) {
-        Absent => SlotAdmissionUnbindable { identity: rec.identity }
+      match session_attempt_name_of(identity: attempt_record_identity(r: rec)) {
+        Absent => SlotAdmissionUnbindable { identity: attempt_record_identity(r: rec) }
         Present { value: name } => {
-          let mismatch = if (key as String) != rec.reference { join(["the slot keyed ", key as String, " names reference ", rec.reference], "") } else { session_slot_binding_mismatch(record: rec, node_id: name.node_id, attempt_key: name.attempt_key) }
+          let mismatch = if (key as String) != attempt_record_reference(r: rec) { join(["the slot keyed ", key as String, " names reference ", attempt_record_reference(r: rec)], "") } else { session_slot_binding_mismatch(record: rec, node_id: name.node_id, attempt_key: name.attempt_key) }
           if mismatch != "" { SlotAdmissionForeign { mismatch: mismatch } } else { SlotAdmissionAdmitted { record: rec, generation: g, attempt: name } }
         }
       }
@@ -1615,10 +1643,10 @@ fn session_settle_note(stores: SessionPlacementStores, unit: String, why: String
 fn session_release_settled_for_slot(stores: SessionPlacementStores, host: String, slot: AttemptSlotReading) -> Bool {
   match slot {
     AttemptSlotHeld { record: rec, generation: _ } =>
-      match session_attempt_name_of(identity: rec.identity) {
+      match session_attempt_name_of(identity: attempt_record_identity(r: rec)) {
         Absent => false
         Present { value: n } =>
-          match session_reference_ordinal(reference: rec.reference, node_id: n.node_id, attempt_key: n.attempt_key) {
+          match session_reference_ordinal(reference: attempt_record_reference(r: rec), node_id: n.node_id, attempt_key: n.attempt_key) {
             Absent => false
             Present { value: ordinal } =>
               match session_placement_observe_at(stores: stores, host: host, node_id: n.node_id, attempt_key: n.attempt_key, ordinal: ordinal) {
@@ -1643,14 +1671,14 @@ fn session_settle_execute(stores: SessionPlacementStores, host: String, key: Non
     SettleReleaseOnly { record: _, attempt, reason } =>
       session_settle_release(stores: stores, host: host, unit: key, attempt: attempt, reason: reason)
     SettleTerminateAndRelease { record, generation, attempt, reason } =>
-      match attempt_terminate(store: stores.slots.slots, reference: record.reference as NonEmptyStr, expected: generation, verdict: AttemptRecovered, detail: closing(reason)) {
+      match attempt_terminate(store: stores.slots.slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation, verdict: AttemptRecovered, detail: closing(reason)) {
         AttemptLostRace { expected: e, observed: o } =>
           SessionSettlementRefused { unit: key as String, detail: join(["the slot moved while settlement was deciding (expected ", e, ", found ", o, "); the observation is stale, so nothing is released"], "") }
         AttemptTransitionRefused { detail: d } => SessionSettlementRefused { unit: key as String, detail: join(["the slot would not take the terminal generation: ", d], "") }
         AttemptAdvanced { state: _, generation: _ } => session_settle_release(stores: stores, host: host, unit: key, attempt: attempt, reason: reason)
       }
     SettleRetireUncharged { record, generation, attempt: name, returned_at, by: cause, ledger_generation, trigger_reading } =>
-      match attempt_terminate(store: stores.slots.slots, reference: record.reference as NonEmptyStr, expected: generation, verdict: AttemptRecovered, detail: join(["charge returned at ledger generation ", to_string(value: ledger_generation), " at ", to_string(value: returned_at), " (", charge_return_cause_wire(c: cause), "); the slot is retired as bookkeeping: no release is issued and no holder-death claim is made. What would otherwise have kept it: ", trigger_reading], "")) {
+      match attempt_terminate(store: stores.slots.slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation, verdict: AttemptRecovered, detail: join(["charge returned at ledger generation ", to_string(value: ledger_generation), " at ", to_string(value: returned_at), " (", charge_return_cause_wire(c: cause), "); the slot is retired as bookkeeping: no release is issued and no holder-death claim is made. What would otherwise have kept it: ", trigger_reading], "")) {
         AttemptLostRace { expected: e, observed: o } =>
           SessionSettlementRefused { unit: key as String, detail: join(["the slot moved while settlement was deciding (expected ", e, ", found ", o, "); the observation is stale, so nothing is retired"], "") }
         AttemptTransitionRefused { detail: d } => SessionSettlementRefused { unit: key as String, detail: join(["the slot would not take the terminal generation: ", d], "") }

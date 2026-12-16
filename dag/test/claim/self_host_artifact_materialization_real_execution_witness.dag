@@ -14,9 +14,9 @@ import v2.compiler.self_host.generation {
   GenerationIdentity,
   MaterializedArtifactAxis,
   generation_axis_symbol,
-  generation_identity_mismatched_axes
+  generation_identity_mismatched_axes,
+  sha256_digest_text
 }
-import v2.std.node { symbol_identity_digest }
 import std.algebra { trim, for_all, length }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -127,7 +127,6 @@ test fn a_target_the_build_never_produced_refuses_and_does_not_materialize() -> 
   }
 }
 
-
 test fn the_digest_is_of_the_file_cargo_named_not_of_some_other_real_file() -> Bool {
   match build_fixture_once(target_name: fixture_target_name) {
     FixtureSetupRefused { cause: _ } => false
@@ -197,12 +196,12 @@ fn axis_is_materialized(a: GeneratedArtifactIdentity) -> Bool {
 
 fn axis_identity(artifact: GeneratedArtifactIdentity) -> GenerationIdentity {
   GenerationIdentity {
-    producer_compiler: symbol_identity_digest(sym: "axis-derivation-producer-compiler"),
-    source_closure: symbol_identity_digest(sym: "axis-derivation-source-closure"),
-    target_model: symbol_identity_digest(sym: "axis-derivation-target-model"),
-    toolchain: symbol_identity_digest(sym: "axis-derivation-toolchain"),
-    build_configuration: symbol_identity_digest(sym: "axis-derivation-build-configuration"),
-    required_lens_contract: symbol_identity_digest(sym: "axis-derivation-required-lens-contract"),
+    producer_compiler: sha256_digest_text(text: "axis-derivation-producer-compiler"),
+    source_closure: sha256_digest_text(text: "axis-derivation-source-closure"),
+    target_model: sha256_digest_text(text: "axis-derivation-target-model"),
+    toolchain: sha256_digest_text(text: "axis-derivation-toolchain"),
+    build_configuration: sha256_digest_text(text: "axis-derivation-build-configuration"),
+    required_lens_contract: sha256_digest_text(text: "axis-derivation-required-lens-contract"),
     materialized_artifact: artifact
   }
 }

@@ -48,7 +48,7 @@ pub use crate::v1_compiler_closure_stub_v2_std_text_rust::{closure_stub_v2_std_t
 pub use crate::v1_compiler_coercion::{coerce_primitive_type, is_copy, target_callable, rust_lookup_exact_binding, declaration_realizes_natively_on_rust, type_reference_realization, declaration_realization, type_realization_decision, realized_checkpoint, realization_host_numeric_spelling, realization_is_host_numeric, target_checkpoints, rust_variant_value_realization, rust_variant_arm_is_bound_somewhere};
 pub use crate::v1_compiler_compiler_tests_rust::{compiler_tests_source};
 pub use crate::v1_compiler_dag_collect_support::{connective_name};
-pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_leg_bound_declared, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
+pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, render_named_type_arguments, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_leg_bound_declared, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
 pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
 pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, build_value_ref_graph_info, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding};
 pub use crate::v1_compiler_infer_emit_info::{CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, dedupe_nonempty_strings, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
@@ -3245,38 +3245,48 @@ pub fn rust_qualified_type_reference_spelling(
     {
         let authored = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
         let leaf = crate::v1_std_core::qualified_last_segment(authored.clone());
-        if ((rendered.clone() != leaf.clone()) || (leaf.clone() == authored.clone())) {
+        if (rendered.clone() != leaf.clone()) {
             rendered.clone()
         } else {
-            match crate::v1_compiler_infer_env::type_reference_declaration_ref(
-                n.clone(),
-                source_indices.clone(),
-                env.clone(),
-            ) {
-                Some(d) => match (*d.field.clone()).clone() {
-                    crate::std_decl_ref::DeclField::WholeDeclaration => {
-                        if ((d.module_path.clone() == env.module_path.clone())
-                            || (d.decl_name.clone() != leaf.clone()))
-                        {
-                            rendered.clone()
-                        } else {
-                            v1_rt::concat(
+            {
+                let owner = if (leaf.clone() != authored.clone()) {
+                    crate::v1_compiler_infer_env::type_reference_declaration_ref(
+                        n.clone(),
+                        source_indices.clone(),
+                        env.clone(),
+                    )
+                } else {
+                    match v1_rt::map_get(&env.symbol_index.global_bare.clone(), leaf.clone()).as_deref().cloned() {
+    Some(crate::v1_compiler_infer_env::GlobalBareLookupState::GlobalBareAmbiguousBinding { candidates: _, .. }) => n.declaration.clone(),
+    _ => std::option::Option::None,
+}
+                };
+                match owner.clone() {
+                    Some(d) => match (*d.field.clone()).clone() {
+                        crate::std_decl_ref::DeclField::WholeDeclaration => {
+                            if ((d.module_path.clone() == env.module_path.clone())
+                                || (d.decl_name.clone() != leaf.clone()))
+                            {
+                                rendered.clone()
+                            } else {
                                 v1_rt::concat(
                                     v1_rt::concat(
-                                        "crate::".to_string(),
-                                        crate::gunbc_rust_emitted_edge::module_to_filename(
-                                            d.module_path.clone(),
+                                        v1_rt::concat(
+                                            "crate::".to_string(),
+                                            crate::gunbc_rust_emitted_edge::module_to_filename(
+                                                d.module_path.clone(),
+                                            ),
                                         ),
+                                        "::".to_string(),
                                     ),
-                                    "::".to_string(),
-                                ),
-                                leaf.clone(),
-                            )
+                                    leaf.clone(),
+                                )
+                            }
                         }
-                    }
-                    _ => rendered.clone(),
-                },
-                std::option::Option::None => rendered.clone(),
+                        _ => rendered.clone(),
+                    },
+                    std::option::Option::None => rendered.clone(),
+                }
             }
         }
     }
@@ -3304,10 +3314,36 @@ pub fn render_rust_leaf_type_by_declaration(
             source_indices.clone(),
             env.clone(),
         );
-        if (((n.connective.clone() != Connective::NoConnective)
-            || (spelled.clone() == nominal.clone()))
-            || ((n.children.clone().len() as i64) > 0))
+        let named_declaration = ((((n.connective.clone() == Connective::Conj)
+            || (n.connective.clone() == Connective::Disj))
+            && (n.ident_span.clone() != std::option::Option::None))
+            && (n.type_annotation.clone() == std::option::Option::None));
+        let plain_reference = ((n.connective.clone() == Connective::NoConnective)
+            && ((n.children.clone().len() as i64) == 0));
+        if ((spelled.clone() != nominal.clone())
+            && (plain_reference.clone() || named_declaration.clone()))
         {
+            {
+                let qualified = if named_declaration.clone() {
+                    crate::v1_compiler_emit::render_named_type_arguments(
+                        n.clone(),
+                        spelled.clone(),
+                        RenderTarget::Rust,
+                        source_indices.clone(),
+                    )
+                } else {
+                    spelled.clone()
+                };
+                render_rust_shared_type_with_optional(
+                    n.clone(),
+                    crate::v1_std_core::qualified_last_segment(tn.clone()),
+                    qualified,
+                    shared_types.clone(),
+                    source_indices.clone(),
+                    env.clone(),
+                )
+            }
+        } else {
             {
                 let payload_n = if (n.return_cardinality.clone() == Cardinality::CardOptional) {
                     crate::v1_std_core::with_required_cardinality(n.clone())
@@ -3333,15 +3369,6 @@ pub fn render_rust_leaf_type_by_declaration(
                     ),
                 )
             }
-        } else {
-            render_rust_shared_type_with_optional(
-                n.clone(),
-                crate::v1_std_core::qualified_last_segment(tn.clone()),
-                spelled.clone(),
-                shared_types.clone(),
-                source_indices.clone(),
-                env.clone(),
-            )
         }
     }
 }
@@ -9580,12 +9607,11 @@ pub fn collect_rc_pattern_prelude_parent_enums(
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
+                parent_identity: pid,
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-                if (is_optional_variant_name(bare_n.clone())
-                    && is_optional_parent(parent_enum.clone()))
-                {
+                if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                     if ((fbs.clone().len() as i64) == 1) {
                         match fbs.clone().first().cloned() {
                             Some(fb) => {
@@ -25587,6 +25613,21 @@ pub fn host_option_arm_reading(
     }
 }
 
+pub fn pattern_uses_host_option(
+    identity: Rc<VariantParentIdentity>,
+    bare_name: String,
+    parent_enum: Option<String>,
+) -> bool {
+    ((is_optional_variant_name(bare_name.clone())
+        && (parent_enum.clone() != std::option::Option::None))
+        && (host_option_arm_reading(
+            identity,
+            bare_name.clone(),
+            parent_enum.clone(),
+            parent_enum.clone(),
+        ) == HostOptionArmReading::HostOptionArmIsHostOption))
+}
+
 pub fn emit_variant_pattern(
     name: String,
     parent_enum: Option<String>,
@@ -26020,9 +26061,7 @@ pub fn analyze_rc_pattern(
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-                if (is_optional_variant_name(bare_n.clone())
-                    && is_optional_parent(parent_enum.clone()))
-                {
+                if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                     if ((fbs.clone().len() as i64) == 1) {
                         match fbs.clone().first().cloned() {
                             Some(fb) => {
@@ -26145,11 +26184,11 @@ pub fn box_bound_fields_for_pattern(
             name: n,
             parent_enum,
             field_bindings: fbs,
+            parent_identity: pid,
             ..
         } => {
             let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-            if (is_optional_variant_name(bare_n.clone()) && is_optional_parent(parent_enum.clone()))
-            {
+            if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                 Rc::new(vec![])
             } else {
                 Rc::new({
@@ -26874,12 +26913,11 @@ pub fn collect_pattern_rc_variant_guards(
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
+                parent_identity: pid,
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-                if (is_optional_variant_name(bare_n.clone())
-                    && is_optional_parent(parent_enum.clone()))
-                {
+                if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                     if ((fbs.clone().len() as i64) == 1) {
                         match fbs.clone().first().cloned() {
                             Some(fb) => {
@@ -27201,12 +27239,11 @@ pub fn rc_pattern_preludes(
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
+                parent_identity: pid,
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-                if (is_optional_variant_name(bare_n.clone())
-                    && is_optional_parent(parent_enum.clone()))
-                {
+                if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                     if ((fbs.clone().len() as i64) == 1) {
                         match fbs.clone().first().cloned() {
                             Some(fb) => {
@@ -39193,16 +39230,29 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                         path: rust_tn.clone(),
                     })
                 } else {
-                    rust_witness_variant_ctor_path(
-                        rust_tn.clone(),
-                        ctor_name.clone(),
-                        effective_parent.clone(),
-                        resolved_type.clone(),
-                        fields.clone(),
-                        shared_types.clone(),
-                        emit_info.clone(),
-                        si.clone(),
-                    )
+                    if ((effective_parent.clone() == std::option::Option::None)
+                        && crate::v1_compiler_infer_types::is_product_type(resolved_type.clone()))
+                    {
+                        Rc::new(WitnessCtorPathVerdict::WitnessCtorPathResolved {
+                            path: rust_qualified_type_reference_spelling(
+                                resolved_type.clone(),
+                                ctor_name.clone(),
+                                si.clone(),
+                                scope.type_env.clone(),
+                            ),
+                        })
+                    } else {
+                        rust_witness_variant_ctor_path(
+                            rust_tn.clone(),
+                            ctor_name.clone(),
+                            effective_parent.clone(),
+                            resolved_type.clone(),
+                            fields.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                            si.clone(),
+                        )
+                    }
                 };
                 let display_tn = match (*ctor_verdict.clone()).clone() {
     crate::v1_compiler_emit_rust::WitnessCtorPathVerdict::WitnessCtorPathResolved { path: p, .. } => p.clone(),
@@ -49054,6 +49104,10 @@ pub fn emit_candidate_compile_host_method(params: String) -> String {
     v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn retained_host_kernel(&self, ".to_string(), params.clone()), ") -> ! {\n".to_string()), "        let render_targets = parse_render_targets(&target);\n".to_string()), "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n".to_string()), "        let subject = match (&entry, &source_roots.is_empty()) {\n".to_string()), "            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),\n".to_string()), "            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(source_roots[0].clone())),\n".to_string()), "            (None, true) => None,\n".to_string()), "        };\n".to_string()), "        if subject.is_none() {\n".to_string()), "            eprintln!(\"REFUSED: emitted compiler requires --source-root; --source-dir remains a seed-retained host boundary\");\n".to_string()), "            std::process::exit(2);\n".to_string()), "        }\n".to_string()), "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n".to_string()), "            subject: subject.unwrap(),\n".to_string()), "            root_demand: cli_run::RootDemandDeclaration { repository: repository.clone(), measured_root_demands: measured_root_demands.clone() },\n".to_string()), "            source_roots: source_roots.iter().cloned().collect(),\n".to_string()), "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n".to_string()), "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n".to_string()), "            output_form: workspace_final_files_output_form(),\n".to_string()), "        });\n".to_string()), "        match &run.disposition {\n".to_string()), "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n".to_string()), "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Refused { phase, cause } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n".to_string()), "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Completed { emitted_count } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                let multi_target = run.emissions.len() > 1;\n".to_string()), "                let mut total_diagnostics = 0usize;\n".to_string()), "                for emission in &run.emissions {\n".to_string()), "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n".to_string()), "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.verdict().apply(); }\n".to_string()), "                    if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n".to_string()), "                    render_diagnostics(&emission.result);\n".to_string()), "                    total_diagnostics += emission.result.diagnostics.len();\n".to_string()), "                }\n".to_string()), "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(0);\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string())
 }
 
+pub fn emit_candidate_run_host_helpers() -> String {
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\n".to_string(), "fn decode_run_args(raw: &[String]) -> Result<Vec<(String, String)>, String> {\n".to_string()), "    cli_run::parse_run_arg_specs(raw)\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn functions_to_run(functions: &[String]) -> Vec<String> {\n".to_string()), "    if functions.is_empty() {\n".to_string()), "        return vec![\"main\".to_string()];\n".to_string()), "    }\n".to_string()), "    functions.to_vec()\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn run_verb(\n".to_string()), "    source_roots: &[String],\n".to_string()), "    functions: &[String],\n".to_string()), "    entry: Option<&str>,\n".to_string()), "    dry_run: bool,\n".to_string()), "    args: &[String],\n".to_string()), ") -> Verdict {\n".to_string()), "    if source_roots.is_empty() {\n".to_string()), "        return Verdict {\n".to_string()), "            status: 1,\n".to_string()), "            message: Some(format!(\"error: provide at least one --source-root\")),\n".to_string()), "        };\n".to_string()), "    }\n".to_string()), "\n".to_string()), "    // THE WORKSPACE ROOT IS BOUND HERE, AND IT IS BOUND FIRST.\n".to_string()), "    //\n".to_string()), "    // Everything downstream keys module-graph facts and content indices against it, so it must be\n".to_string()), "    // decided before the first read rather than discovered on first use -- and it is decided HERE\n".to_string()), "    // because this is the only place that holds the request's source roots. Discovery is the\n".to_string()), "    // incumbent authority and is asked first, so a run inside a checkout resolves exactly as it\n".to_string()), "    // always did; the request names the base only where there is no checkout to discover one from,\n".to_string()), "    // and a run that can name no base at all refuses with a located cause instead of aborting\n".to_string()), "    // inside a helper thirty frames down.\n".to_string()), "    // THE CHOICE IS REPORTED, NOT INFERRED. Two rules can name the base and they key the module\n".to_string()), "    // graph differently, so which one answered is a fact the operator of a run is entitled to see\n".to_string()), "    // without reconstructing it from their own cwd. A selection nobody can observe is how a\n".to_string()), "    // fall-through becomes indistinguishable from a silent widen.\n".to_string()), "    let bound = cli_run::pre_entry_phase::timed(\n".to_string()), "        \"workspace_discovery\",\n".to_string()), "        cli_run::pre_entry_phase::PhaseScale::Closure,\n".to_string()), "        || cli_run::bind_process_workspace_root(source_roots),\n".to_string()), "    );\n".to_string()), "    match bound {\n".to_string()), "        Ok((root, basis)) => {\n".to_string()), "            eprintln!(\"[workspace-root] {} {}\", basis.wire(), root.display());\n".to_string()), "        }\n".to_string()), "        Err(cause) => {\n".to_string()), "            return Verdict {\n".to_string()), "                status: 2,\n".to_string()), "                message: Some(format!(\"error: {cause}\")),\n".to_string()), "            };\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "\n".to_string()), "    // Refuse a malformed --arg BEFORE the compile, so the diagnostic is the first thing\n".to_string()), "    // printed rather than the last thing after a minute of resolution.\n".to_string()), "    let run_args = match decode_run_args(args) {\n".to_string()), "        Ok(parsed) => parsed,\n".to_string()), "        Err(message) => {\n".to_string()), "            return Verdict {\n".to_string()), "                status: 2,\n".to_string()), "                message: Some(format!(\"error: {message}\")),\n".to_string()), "            };\n".to_string()), "        }\n".to_string()), "    };\n".to_string()), "\n".to_string()), "    let Some(entry_file) = entry else {\n".to_string()), "        return Verdict {\n".to_string()), "            status: 2,\n".to_string()), "            message: Some(format!(\n".to_string()), "                \"error: --entry <file.dag> is required.\\n  \\\n".to_string()), "             cause: this seam resolves an entry's import closure; the whole-tree run the \\\n".to_string()), "             deleted handler also served is not implemented here.\\n  \\\n".to_string()), "             status: refused rather than approximated — loading every file under \\\n".to_string()), "             --source-root would answer a different question with the same exit code.\"\n".to_string()), "            )),\n".to_string()), "        };\n".to_string()), "    };\n".to_string()), "\n".to_string()), "    let to_run = functions_to_run(functions);\n".to_string()), "\n".to_string()), "    // DATED RECORD (claim-execution cutover, gunbc.plans.claim_execution_consolidation): this verb\n".to_string()), "    // once ran claims under `--claim-run`, and a defect in its mode selection let a mocked effect\n".to_string()), "    // with no bound mock dispatch the REAL effect against the host (a gunbc.design_argument::fail_closed\n".to_string()), "    // fail-open with a live side effect: the mocked journalctl ran live against srv1's journal). The\n".to_string()), "    // fix made the claim mode the SAME Hermetic fail-closed mode `--dry-run` already meant, decided by\n".to_string()), "    // the ONE shared authority `cli_run::execution_mode_for`\n".to_string()), "    // (gunbc.design_argument::earliest_unjustified_boundary: one flag-to-mode function for both\n".to_string()), "    // entrypoints, so they cannot diverge again). Claims are no longer executed here at all: the\n".to_string()), "    // `gunbc test` route is the one claim entrypoint and carries that fail-closed rule.\n".to_string()), "    let execution_mode = cli_run::execution_mode_for(None, false, dry_run);\n".to_string()), "    // THE ONE EXECUTION ROUTE (`cli_run::load_entry_for_functions`): the demand-acquired closure,\n".to_string()), "    // scoped to the functions this run executes, is the only resolve -- for this verb and for\n".to_string()), "    // every bootstrap operation row. Whole-tree `resolve_entry_graph` stays the compile / floor\n".to_string()), "    // consumer, never a run fallback. The resolve refuses every interpreter-blocking diagnostic\n".to_string()), "    // itself, so no second gate over the same set follows it here.\n".to_string()), "    // THE RESOLVED-PROGRAM STORE IS NAMED BY THE BINARY: the provisioned directory beside the\n".to_string()), "    // executable this process runs (gunbc.design_ruling\n".to_string()), "    // resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). Every unit already names its\n".to_string()), "    // binary, so no flag and no environment variable carries the store.\n".to_string()), "    let store = match cli_run::resolved_program_store_beside_running_binary() {\n".to_string()), "        Ok(store) => store,\n".to_string()), "        Err(cause) => {\n".to_string()), "            return Verdict {\n".to_string()), "                status: cause.exit_status(),\n".to_string()), "                message: Some(format!(\"error: {cause}\")),\n".to_string()), "            };\n".to_string()), "        }\n".to_string()), "    };\n".to_string()), "    let (graph, ctx) = match cli_run::load_entry_for_functions(\n".to_string()), "        source_roots,\n".to_string()), "        entry_file,\n".to_string()), "        &to_run,\n".to_string()), "        execution_mode,\n".to_string()), "        store.as_deref(),\n".to_string()), "    ) {\n".to_string()), "        Ok(loaded) => loaded,\n".to_string()), "        Err(cause) => {\n".to_string()), "            let what = match cause {\n".to_string()), "                cli_run::LoadEntryRefusal::Resolve(_) => \"resolve failed\",\n".to_string()), "                cli_run::LoadEntryRefusal::Store(_)\n".to_string()), "                | cli_run::LoadEntryRefusal::WrongAccount(_) => \"run refused\",\n".to_string()), "            };\n".to_string()), "            return Verdict {\n".to_string()), "                status: cause.exit_status(),\n".to_string()), "                message: Some(format!(\"error: {what} for {entry_file}\\n  cause: {cause}\")),\n".to_string()), "            };\n".to_string()), "        }\n".to_string()), "    };\n".to_string()), "\n".to_string()), "    // ONE LOAD, MANY FUNCTIONS. Each function's verdict is decided exactly as it was when a run\n".to_string()), "    // executed one; the run's verdict is the FIRST non-zero status, and the run stops at the first\n".to_string()), "    // failure, because a later function may depend on the effects of an earlier one. Claims are not\n".to_string()), "    // run here any more (gunbc.plans.claim_execution_consolidation): the `gunbc test` route is the\n".to_string()), "    // one claim entrypoint and owns the 1 > 2 > 0 precedence over there.\n".to_string()), "    let mut verdict = Verdict {\n".to_string()), "        status: 0,\n".to_string()), "        message: None,\n".to_string()), "    };\n".to_string()), "    let mut failures: Vec<String> = Vec::new();\n".to_string()), "    for function in &to_run {\n".to_string()), "        let one = run_one_function(&ctx, function, entry_file, &run_args);\n".to_string()), "        if one.status != 0 {\n".to_string()), "            if let Some(m) = &one.message {\n".to_string()), "                failures.push(m.clone());\n".to_string()), "            }\n".to_string()), "            if verdict.status == 0 {\n".to_string()), "                verdict.status = one.status;\n".to_string()), "            }\n".to_string()), "            break;\n".to_string()), "        } else if let Some(m) = &one.message {\n".to_string()), "            eprintln!(\"{m}\");\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "    if verdict.status != 0 {\n".to_string()), "        verdict.message = Some(failures.join(\"\\n\"));\n".to_string()), "    }\n".to_string()), "    // THE VERDICT IS DECIDED, SO NOTHING IS FREED. `Verdict::apply` ends the process and the OS\n".to_string()), "    // reclaims the loaded corpus whole; dropping it here first walked its Rc/Value graph (~6.6 GB\n".to_string()), "    // RSS) AFTER the answer was known. Measured on the mtcollins1 SOL notice watcher, whose step\n".to_string()), "    // trap bounds it by its exit (10 s allowance; run 37102391062 went red on it): 27 s from the\n".to_string()), "    // decided verdict to process end before this change, 12.9 s with only this forget, ~1.5 s\n".to_string()), "    // with the `_exit` in `Verdict::apply` as well. Nothing either value owns does work in Drop:\n".to_string()), "    // every effect is performed synchronously during evaluation, and InterpContext holds only\n".to_string()), "    // in-memory caches.\n".to_string()), "    std::mem::forget(ctx);\n".to_string()), "    std::mem::forget(graph);\n".to_string()), "    verdict\n".to_string()), "}\n".to_string()), "\n".to_string()), "fn run_one_function(\n".to_string()), "    ctx: &v1_compiler::v1_interpreter::InterpContext,\n".to_string()), "    function: &str,\n".to_string()), "    entry_file: &str,\n".to_string()), "    run_args: &[(String, String)],\n".to_string()), ") -> Verdict {\n".to_string()), "    match cli_run::run_named_function(ctx, function, run_args) {\n".to_string()), "        // The verdict a `.dag` entry returns IS the run's outcome. A Bool is an ordinary value\n".to_string()), "        // and says nothing about success: claims are executed by the `gunbc test` route, not here. `cli_run::classify_exit`\n".to_string()), "        // is the single authority for reading the ProcessExit variant; `exit_status_for`\n".to_string()), "        // is the total map from that class to a status.\n".to_string()), "        Ok(value) => {\n".to_string()), "            // AN INGRESS BINDING IS A DEPLOYMENT FACT THE RUN REALIZES (gunbc.http_ingress,\n".to_string()), "            // gunbc.plans.converged_ingress). Serving is not a verb: an entry that answers a bound\n".to_string()), "            // HttpIngressAdmission is served by this process -- bind, accept, one independent\n".to_string()), "            // handler evaluation per request -- and a refused one exits before any listener\n".to_string()), "            // exists. Read from the answer's type, never from the entry's name.\n".to_string()), "            match cli_run::http_ingress_host::ingress_answer(&value, ctx) {\n".to_string()), "                cli_run::http_ingress_host::IngressAnswer::NotABinding => {}\n".to_string()), "                cli_run::http_ingress_host::IngressAnswer::Refused(reason) => {\n".to_string()), "                    return Verdict {\n".to_string()), "                        status: 2,\n".to_string()), "                        message: Some(format!(\"REFUSED: ingress binding `{function}`: {reason}\")),\n".to_string()), "                    }\n".to_string()), "                }\n".to_string()), "                cli_run::http_ingress_host::IngressAnswer::Bound(binding) => {\n".to_string()), "                    let (status, message) = cli_run::http_ingress_host::realize(ctx, binding);\n".to_string()), "                    return Verdict {\n".to_string()), "                        status,\n".to_string()), "                        message: Some(message),\n".to_string()), "                    };\n".to_string()), "                }\n".to_string()), "            }\n".to_string()), "            // A `CliWireResponse` is an ANSWER PLUS A VERDICT, and it is the only return shape\n".to_string()), "            // that carries bytes for the operator. Binding it HERE rather than under a new\n".to_string()), "            // `scm` subcommand keeps dispatch peripheral (gunbc.design_argument::single_authority): one binding serves every\n".to_string()), "            // wire-returning entry -- `scm_log_cli_response`, `scm_status_cli_response`, and\n".to_string()), "            // whatever else renders next -- instead of the host growing an arm per verb.\n".to_string()), "            //\n".to_string()), "            // Before this, such a function hit `classify_exit`'s `NotProcessExit` arm and the\n".to_string()), "            // run refused with \"wrap the result in ExitSuccess / ExitFailure\", which is why\n".to_string()), "            // gunbc.scm.render's two wire functions had no consumer outside their witness\n".to_string()), "            // test: the answer was computed and discarded.\n".to_string()), "            //\n".to_string()), "            // A non-wire value falls through unchanged, so every existing `ProcessExit` entry\n".to_string()), "            // behaves exactly as it did.\n".to_string()), "            match cli_run::cli_wire_outcome(cli_run::classify_cli_wire(&value, ctx), function) {\n".to_string()), "                Some(outcome) => {\n".to_string()), "                    if let Some(bytes) = outcome.stdout {\n".to_string()), "                        use std::io::Write;\n".to_string()), "                        let mut out = std::io::stdout();\n".to_string()), "                        // Written verbatim: the .dag renderer already decided every byte,\n".to_string()), "                        // including trailing newlines. `print!` plus an implicit flush-at-exit\n".to_string()), "                        // is not enough when the process exits nonzero, so flush explicitly\n".to_string()), "                        // and refuse rather than silently dropping the answer.\n".to_string()), "                        if let Err(err) = out.write_all(bytes.as_bytes()).and_then(|()| out.flush())\n".to_string()), "                        {\n".to_string()), "                            return Verdict {\n".to_string()), "                                status: 1,\n".to_string()), "                                message: Some(format!(\n".to_string()), "                                    \"error: `{function}` rendered {} bytes that could not be \\\n".to_string()), "                                     written to stdout.\\n  cause: {err}\\n  status: refused — \\\n".to_string()), "                                     exiting nonzero rather than reporting success for an \\\n".to_string()), "                                     answer the operator never received.\",\n".to_string()), "                                    bytes.len()\n".to_string()), "                                )),\n".to_string()), "                            };\n".to_string()), "                        }\n".to_string()), "                    }\n".to_string()), "                    Verdict {\n".to_string()), "                        status: outcome.status,\n".to_string()), "                        message: outcome.message,\n".to_string()), "                    }\n".to_string()), "                }\n".to_string()), "                None => {\n".to_string()), "                    let (status, message) =\n".to_string()), "                        exit_status_for(cli_run::classify_exit(&value, ctx), function);\n".to_string()), "                    Verdict { status, message }\n".to_string()), "                }\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "        // An argument the declared parameter types do not admit is no observation: exit 2.\n".to_string()), "        Err(cli_run::NamedFunctionRefusal::ArgumentRefused(message)) => Verdict {\n".to_string()), "            status: 2,\n".to_string()), "            message: Some(format!(\"error: {message}\")),\n".to_string()), "        },\n".to_string()), "        // An absent function or an evaluation error is a failed run: exit 1. The claim route's\n".to_string()), "        // NO-OBSERVATION (exit 2) discipline for a refused host effect lives with the\n".to_string()), "        // `gunbc test` route now.\n".to_string()), "        Err(cli_run::NamedFunctionRefusal::FunctionAbsent) => Verdict {\n".to_string()), "            status: 1,\n".to_string()), "            message: Some(format!(\n".to_string()), "                \"error: evaluating {function} in {entry_file}\\n  cause: no function \\\n".to_string()), "                 `{function}` is declared in the loaded closure\"\n".to_string()), "            )),\n".to_string()), "        },\n".to_string()), "        Err(cli_run::NamedFunctionRefusal::EvaluationFailed(err)) => Verdict {\n".to_string()), "            status: 1,\n".to_string()), "            message: Some(format!(\n".to_string()), "                \"error: evaluating {function} in {entry_file}\\n  cause: {err:?}\"\n".to_string()), "            )),\n".to_string()), "        },\n".to_string()), "    }\n".to_string()), "}\n".to_string()), "\n".to_string()), "/// Total and pure, the arm has nowhere to drop a verdict: every `ExitClass` yields a status,\n".to_string()), "/// `Failure` cannot yield 0 (its code is the status, and the .dag side cannot construct\n".to_string()), "/// `ExitFailure` with code 0 -- see the assertion below), and re-introducing the defect means\n".to_string()), "/// editing THIS function rather than forgetting a case.\n".to_string()), "///\n".to_string()), "/// RUNG, HONESTLY: a construction, not an enrolled check. The tests below are Rust, and CI runs\n".to_string()), "/// no Rust suite (removed 2026-07-11, operator ruling, local-only), so the class is\n".to_string()), "/// `mechanically preventable` ONLY where the suite is run by hand; in CI it rests on the\n".to_string()), "/// totality above. The planted-drift control is a manual procedure recorded in the PR.\n".to_string()), "fn exit_status_for(class: cli_run::ExitClass, function: &str) -> (i32, Option<String>) {\n".to_string()), "    // ONE AUTHORITY, in the lib. This function used to carry the match itself, and when the\n".to_string()), "    // wire path needed the same decision the copy became a gunbc.design_argument::single_authority fork -- two places deciding what\n".to_string()), "    // a verdict means, free to drift. The body moved to `cli_run::exit_status_for_class`, where\n".to_string()), "    // it is also REACHABLE BY AN EXECUTING TEST: `rust-unit-tests` runs\n".to_string()), "    // `cargo test -p v1-compiler --lib`, and this file is a BIN target whose tests are compiled\n".to_string()), "    // by clippy and run by nobody.\n".to_string()), "    cli_run::exit_status_for_class(class, function)\n".to_string()), "}\n".to_string())
+}
+
 pub fn emit_candidate_cli_host(crate_name: String) -> String {
     {
         let methods = Rc::new({
@@ -51233,7 +51287,7 @@ emit_native_ingress_driver_main_rs(crate_name.clone(), r.clone(), bindings.clone
         } else {
             "".to_string()
         };
-        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(header.clone(), crate_use.clone()), emit_retained_host_main_mod_uses(crate_name.clone(), pipeline_module.clone())), "\n".to_string()), "\n\n".to_string()), "\n\n".to_string()), v1_rt::concat(emit_main_pipeline_fns(crate_name.clone(), pipeline_module.clone()), emit_candidate_cli_host(crate_name.clone()))), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn main() {\n".to_string(), "    // THE OUTER BOUNDARY STARTS HERE (§5a amendment A), before argv decode: the CLI prints the\n".to_string()), "    // invocation rows on its return path (see `cli_run::pre_entry_phase`).\n".to_string()), "    ".to_string()), crate_name.clone()), "::cli_run::pre_entry_phase::record_invocation_start();\n".to_string()), "    ".to_string()), crate_name.clone()), "::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);\n".to_string()), "    let cli = parse_cli();\n".to_string()), "    let host = RetainedCliHost {\n        dry_run: cli.dry_run,\n    };\n".to_string()), "    ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n".to_string()), "}\n\n".to_string()), "// THE ONE PLACE THE COMMIT STAMP IS READ (#test.claim.entry_authority_witness::ea_seed_build_identity_marker:\n".to_string()), "// only the retained-host main may name it). The library never reads it: a compile-time read there\n".to_string()), "// put the commit into the library's dep-info, so every commit recompiled the library even when no\n".to_string()), "// library source moved. This binary hands it over at run time -- to clap as the version, and to\n".to_string()), "// `cli_run` for the bootstrap receipt -- so only the binary's own compilation moves with the commit.\n".to_string()), "const GUNBC_BUILD_IDENTITY: &str = env!(\"GUNBC_BUILD_IDENTITY\");\n\n".to_string()), "fn cli_command() -> clap::Command {\n".to_string()), "    <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()\n".to_string()), "        .version(GUNBC_BUILD_IDENTITY)\n".to_string()), "}\n\n".to_string()), "fn parse_cli() -> ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli {\n".to_string()), "    let mut command = cli_command();\n".to_string()), "    let mut matches = command.clone().get_matches();\n".to_string()), "    match <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(\n".to_string()), "        &mut matches,\n".to_string()), "    ) {\n".to_string()), "        Ok(cli) => cli,\n".to_string()), "        Err(error) => error.format(&mut command).exit(),\n".to_string()), "    }\n".to_string()), "}\n".to_string())), "\n".to_string()), emit_main_diagnostic_fns(crate_name.clone()));
+        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(header.clone(), crate_use.clone()), emit_retained_host_main_mod_uses(crate_name.clone(), pipeline_module.clone())), "\n".to_string()), "\n\n".to_string()), "\n\n".to_string()), v1_rt::concat(v1_rt::concat(emit_main_pipeline_fns(crate_name.clone(), pipeline_module.clone()), emit_candidate_cli_host(crate_name.clone())), emit_candidate_run_host_helpers())), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn main() {\n".to_string(), "    // THE OUTER BOUNDARY STARTS HERE (§5a amendment A), before argv decode: the CLI prints the\n".to_string()), "    // invocation rows on its return path (see `cli_run::pre_entry_phase`).\n".to_string()), "    ".to_string()), crate_name.clone()), "::cli_run::pre_entry_phase::record_invocation_start();\n".to_string()), "    ".to_string()), crate_name.clone()), "::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);\n".to_string()), "    let cli = parse_cli();\n".to_string()), "    let host = RetainedCliHost {\n        dry_run: cli.dry_run,\n    };\n".to_string()), "    ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n".to_string()), "}\n\n".to_string()), "// THE ONE PLACE THE COMMIT STAMP IS READ (#test.claim.entry_authority_witness::ea_seed_build_identity_marker:\n".to_string()), "// only the retained-host main may name it). The library never reads it: a compile-time read there\n".to_string()), "// put the commit into the library's dep-info, so every commit recompiled the library even when no\n".to_string()), "// library source moved. This binary hands it over at run time -- to clap as the version, and to\n".to_string()), "// `cli_run` for the bootstrap receipt -- so only the binary's own compilation moves with the commit.\n".to_string()), "const GUNBC_BUILD_IDENTITY: &str = env!(\"GUNBC_BUILD_IDENTITY\");\n\n".to_string()), "fn cli_command() -> clap::Command {\n".to_string()), "    <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()\n".to_string()), "        .version(GUNBC_BUILD_IDENTITY)\n".to_string()), "}\n\n".to_string()), "fn parse_cli() -> ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli {\n".to_string()), "    let mut command = cli_command();\n".to_string()), "    let mut matches = command.clone().get_matches();\n".to_string()), "    match <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(\n".to_string()), "        &mut matches,\n".to_string()), "    ) {\n".to_string()), "        Ok(cli) => cli,\n".to_string()), "        Err(error) => error.format(&mut command).exit(),\n".to_string()), "    }\n".to_string()), "}\n".to_string())), "\n".to_string()), emit_main_diagnostic_fns(crate_name.clone()));
         Rc::new(TextFile {
             path: v1_rt::concat(
                 v1_rt::concat(rust_source_root(), "main".to_string()),

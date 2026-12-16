@@ -1705,6 +1705,17 @@ pub fn render_named_type_base(
             ),
             tn.clone(),
         );
+        render_named_type_arguments(n.clone(), base, target.clone(), source_indices.clone())
+    }
+}
+
+pub fn render_named_type_arguments(
+    n: Rc<Node>,
+    base: String,
+    target: RenderTarget,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> String {
+    {
         let explicit_params = Rc::new({
             let mut __result = Vec::new();
             for p in n.params.clone().iter().cloned() {

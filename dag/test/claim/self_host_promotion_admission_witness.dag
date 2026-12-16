@@ -8,11 +8,12 @@ import v2.compiler.self_host.generation {
   CandidateGeneration,
   GenerationIdentity,
   SeedGeneration,
-  SuccessorGeneration
+  SuccessorGeneration,
+  sha256_digest_text
 }
 import v2.compiler.self_host.promotion_admission {
   GenerationLensCoverage,
-  contract_axis_of_roster_digest,
+  contract_axis_of_roster_material,
   BehaviorAgrees,
   BehaviorDiverges,
   BehaviorDivergesExactly,
@@ -48,6 +49,7 @@ import v2.compiler.compile {
   CompileLens,
   RequiredLensCoverageRow,
   required_lens_roster_digest_of,
+  required_lens_roster_digest_text,
   CompileLensRoot,
   CompileLensSubtree,
   RequiredLensCoverageClosed,
@@ -59,9 +61,13 @@ import std.occurrence_identity { OccurrenceSynthetic }
 import v2.std.diagnostic { outcome_accepted }
 import v2.std.node { Atom, Node, TypeNode }
 import v2.std.witness { Holds }
-import v2.std.node { Hash, combine_hash, symbol_identity_digest }
+
 import std.optional { Absent, Present }
-import std.content_hash { content_hash_atom, sha512_hex_digest }
+import std.content_hash {
+  content_hash_atom, sha512_hex_digest, Sha256Digest, content_hash_family,
+  as_content_hash_structural, as_content_hash_cryptographic,
+  Sha256Family, Fnv1a64StructuralFamily
+}
 import std.types { NonEmptyStr, List }
 
 fn pa_admitted(o: PromotionOutcome) -> Bool {
@@ -85,8 +91,8 @@ data pa_candidate_artifact_hex: String = "8913ea1d5983297e05f1c0ca75a7f85d551f30
 
 data pa_successor_artifact_hex: String = "cf931ac453463355533c6e57f0bc87105ef261954875975dfcf463e4fcbf9af0f94c76a2bd7f538e84f3264cfaa5291f3b63f34ffd2f6f09214c329d5688c895"
 
-fn pa_digest(label: String) -> Hash {
-  symbol_identity_digest(sym: label)
+fn pa_digest(label: String) -> Sha256Digest {
+  sha256_digest_text(text: label)
 }
 
 fn pa_identity(closure_label: String, artifact_hex: String) -> GenerationIdentity {
@@ -255,9 +261,9 @@ fn pa_contract_material() -> List<CompileLens> {
   [pa_lens_alpha(), pa_lens_beta()]
 }
 
-fn pa_contract_axis() -> Hash {
-  contract_axis_of_roster_digest(
-    digest: required_lens_roster_digest_of(lenses: pa_contract_material())
+fn pa_contract_axis() -> Sha256Digest {
+  contract_axis_of_roster_material(
+    material: required_lens_roster_digest_text(lenses: pa_contract_material())
   )
 }
 
@@ -276,9 +282,9 @@ fn pa_subtree_material() -> List<CompileLens> {
   [pa_lens_alpha(), pa_lens_beta_subtree()]
 }
 
-fn pa_subtree_contract_axis() -> Hash {
-  contract_axis_of_roster_digest(
-    digest: required_lens_roster_digest_of(lenses: pa_subtree_material())
+fn pa_subtree_contract_axis() -> Sha256Digest {
+  contract_axis_of_roster_material(
+    material: required_lens_roster_digest_text(lenses: pa_subtree_material())
   )
 }
 
@@ -309,11 +315,7 @@ fn pa_coverage_for(
 fn pa_closed_over(material: List<CompileLens>) -> RequiredLensCoverage {
   RequiredLensCoverageClosed {
     roster_digest: required_lens_roster_digest_of(lenses: material),
-    rows: fold_list(
-      xs: material,
-      empty: [],
-      cons: fn(acc, lens) { list_snoc_item(xs: acc, item: pa_coverage_row(lens: lens)) }
-    )
+    rows: map(material, lens => pa_coverage_row(lens: lens))
   }
 }
 
@@ -1642,12 +1644,14 @@ test fn a_lens_reported_twice_in_one_coverage_is_refused() -> Bool {
     && !promotion_refusal_carries(o: o, cause: ^refusal_required_lens_coverage_ran_a_different_roster)
 }
 
-test fn the_contract_axis_is_a_structural_digest() -> Bool {
-  let text = required_lens_roster_digest_of(lenses: pa_contract_material())
-  let axis = contract_axis_of_roster_digest(digest: text)
+test fn the_contract_axis_is_a_sha256_digest_of_the_roster_digest() -> Bool {
+  let text = required_lens_roster_digest_text(lenses: pa_contract_material())
+  let axis = contract_axis_of_roster_material(material: text)
   let structural = content_hash_atom(value: text as NonEmptyStr)
-  axis == structural
-    && combine_hash(a: axis, b: structural) == combine_hash(a: structural, b: structural)
+  axis == sha256_digest_text(text: text)
+    && content_hash_family(hash: as_content_hash_cryptographic(digest: axis)) == Sha256Family
+    && content_hash_family(hash: as_content_hash_structural(structural: structural)) ==
+       Fnv1a64StructuralFamily
 }
 
 fn pa_coverage_rows_never_executed() -> GenerationLensCoverage {

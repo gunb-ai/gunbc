@@ -4118,6 +4118,7 @@ fn evaluated_claim_verdict(outcome: &cli_run::ClaimOutcome) -> ClaimRouteVerdict
         | O::CompletedOverBudget { .. }
         | O::HostToolUnresolved { .. }
         | O::HostEffectRefused { .. }
+        | O::CacheNamespaceUnobserved { .. }
         | O::Panicked { .. }
         | O::NotAttempted { .. } => ClaimRouteVerdict::ClaimUnobserved,
     }
@@ -4260,6 +4261,9 @@ fn claim_route_fold(
                         // The runner's own refusal of a fixture row: its token is the closed arm
                         // name, so `cause=` is a key and `detail=` carries the located text.
                         O::FixtureCheckRefused { cause } => Some(cause.token().to_string()),
+                        O::CacheNamespaceUnobserved { cause, .. } => {
+                            Some(cause.token().to_string())
+                        }
                         // The cause token is the TYPED payload kind decided at the catch site, so a
                         // non-string panic renders `non_string_payload`, never `string_payload`.
                         O::Panicked { payload_kind, .. } => Some(payload_kind.token().to_string()),
@@ -4278,6 +4282,7 @@ fn claim_route_fold(
                         O::HostToolUnresolved { name, .. } => Some(name.clone()),
                         O::HostEffectRefused { operation, .. } => Some(operation.clone()),
                         O::FixtureCheckRefused { cause } => Some(cause.to_string()),
+                        O::CacheNamespaceUnobserved { detail, .. } => Some(detail.clone()),
                         _ => None,
                     };
                     (cli_run::claim_outcome_kind(o), cause, code, detail)
@@ -4845,6 +4850,23 @@ pub fn binary_freshness_rendered(f: &BinaryFreshness) -> String {
 /// The effectful half: derive this checkout's build-slice identity, by the same function that
 /// stamped `carried`. A slice that cannot be read refuses. It is never a pass because the
 /// question could not be asked. `binary` names the running program in the message only.
+/// `gunbc build-slice-identity --checkout <dir>`: the two sides of the freshness equality
+/// `assess_binary_freshness` judges, printed for a caller that keys binaries on them (ctrl's
+/// interpreter store). `checkout` is the one derivation `observe_binary_provenance_of` runs;
+/// `carried` is this binary's stamp. Equality is the caller's question, not this verb's.
+pub fn build_slice_identity_report(checkout: &std::path::Path) -> Result<String, String> {
+    let derived =
+        cli_run::build_slice_identity::build_slice_identity(checkout).map_err(|cause| {
+            format!(
+                "the build slice of {} cannot be derived: {cause}",
+                checkout.display()
+            )
+        })?;
+    Ok(format!(
+        "checkout {derived}\ncarried {CARRIED_BUILD_SLICE_IDENTITY}\n"
+    ))
+}
+
 pub fn observe_binary_provenance_of(
     binary: &str,
     carried: &str,
@@ -7509,6 +7531,56 @@ mod binary_freshness_tests {
                 identity: CARRIED_BUILD_SLICE_IDENTITY.into()
             }
         );
+    }
+
+    /// THE REAL PATH of `gunbc build-slice-identity`: over the checkout this test binary was built
+    /// from, the report's two lines are the same identity, the one `gunbc test` judges fresh.
+    #[test]
+    fn the_build_slice_identity_report_over_this_checkout_names_the_carried_identity_twice() {
+        let ws = cli_run::process_workspace_root();
+        assert_eq!(
+            build_slice_identity_report(&ws).expect("this checkout's slice derives"),
+            format!(
+                "checkout {CARRIED_BUILD_SLICE_IDENTITY}\ncarried {CARRIED_BUILD_SLICE_IDENTITY}\n"
+            )
+        );
+    }
+
+    /// THE DISCRIMINATING RED: the checkout line is derived from the named tree, never copied from
+    /// the stamp. A tree with its own slice reports its own identity beside the unchanged stamp,
+    /// and an edit to a member moves the checkout line only.
+    #[test]
+    fn the_build_slice_identity_report_derives_the_checkout_line_from_the_named_tree() {
+        let root = scratch("report");
+        fixture(&root);
+        let derived = build_slice_identity(&root).unwrap();
+        assert_ne!(
+            derived, CARRIED_BUILD_SLICE_IDENTITY,
+            "the fixture is not this checkout"
+        );
+        assert_eq!(
+            build_slice_identity_report(&root).unwrap(),
+            format!("checkout {derived}\ncarried {CARRIED_BUILD_SLICE_IDENTITY}\n")
+        );
+        std::fs::write(root.join("Cargo.lock"), "# edited").unwrap();
+        let edited = build_slice_identity_report(&root).unwrap();
+        let moved = build_slice_identity(&root).unwrap();
+        assert_ne!(moved, derived);
+        assert_eq!(
+            edited,
+            format!("checkout {moved}\ncarried {CARRIED_BUILD_SLICE_IDENTITY}\n")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A tree with no build slice refuses; the verb never prints a checkout line it did not derive.
+    #[test]
+    fn the_build_slice_identity_report_refuses_a_tree_with_no_slice() {
+        let empty = scratch("report-empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let refused = build_slice_identity_report(&empty).expect_err("no slice, no identity");
+        assert!(refused.contains("cannot be derived"), "{refused}");
+        let _ = std::fs::remove_dir_all(&empty);
     }
 
     /// THE ROUTE: a stale verdict refuses with status 2 and never reaches the producer.

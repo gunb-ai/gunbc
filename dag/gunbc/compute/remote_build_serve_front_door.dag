@@ -11,6 +11,7 @@ import extdeps.gunbc
 import extdeps.transports.shell { ShellOutcome, ShellExited, ShellSpawnRefused, ShellParentHeartbeat }
 import product.host_identity { HostIdentity }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_admitted_measuring }
 import gunbc.compute.remote_build_wire {
   RemoteBuildServeEnding, ServeReady, ServeRequestRefused, ServeHostCannotServe, ServeHostFull, ServeServed,
   ServeWorkEndedUnsuccessfully, ServeWorkInFlight, remote_build_leg_is_probe, remote_build_serve_answer,
@@ -75,12 +76,12 @@ fn remote_build_serve_front_door_turn(
       ending: ServeHostCannotServe,
       detail: "remote-build: the front door was given a binary or a checkout that is not a path",
     }
-  } else if !remote_build_host_is_serving(host: host as HostIdentity) {
+  } else if !remote_build_host_is_serving(host: host as HostIdentity) && !restricted_compile_host_admitted_measuring(host: host as HostIdentity) {
     FrontDoorAnswer {
       ending: ServeHostCannotServe,
       detail: concat("remote-build: the roster has no serving instance for host ", host),
     }
-  } else if !remote_build_host_is_restricted_compile(host: host as HostIdentity) {
+  } else if !remote_build_host_is_restricted_compile(host: host as HostIdentity) && !restricted_compile_host_admitted_measuring(host: host as HostIdentity) {
     FrontDoorAnswer {
       ending: ServeHostCannotServe,
       detail: concat("remote-build: host is not on the restricted compile row: ", host),
