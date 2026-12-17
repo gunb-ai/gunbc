@@ -31,7 +31,7 @@ import gunbc.compute.work_provider_local { compute_work_identity, compute_shared
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15 }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_units {
-  RestrictedCompileBundle, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums, restricted_compile_cpu_ceiling_of,
+  RestrictedCompileBundle, restricted_compile_limit_maximums, restricted_compile_answer_bound, CompileAnswerShape, restricted_compile_limits_within_maximums, restricted_compile_cpu_ceiling_of,
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText, RestrictedCompileUnitsRendering,
   restricted_compile_command_line, restricted_compile_service_template_name, restricted_compile_socket_unit_name,
   RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of,
@@ -196,7 +196,7 @@ test fn setup_admits_an_intended_host_before_its_row() -> Bool {
 
 test fn approval_needs_the_bundle_and_limits_within_maximums() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let over = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks + 1, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
+  let over = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks + 1, stop_seconds: max.stop_seconds, free_disk_floor: max.free_disk_floor }
   (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: max }) { RestrictedCompileApproved { bundle: _, limits: _ } => true  _ => false })
     && (match restricted_compile_standing_of(bundle: Absent, limits: Present { value: max }) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
     && (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Absent) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
@@ -302,7 +302,7 @@ fn w_build_line(service: String) -> String {
 
 test fn the_build_runs_as_many_jobs_as_its_cpu_bound() -> Bool {
   let at8 = w_approved()
-  let at4 = RestrictedCompileLimits { memory: at8.memory, cpu: hardware_thread_count(count: 4), tasks: at8.tasks, stop_seconds: at8.stop_seconds, output_bytes: at8.output_bytes, free_disk_floor: at8.free_disk_floor }
+  let at4 = RestrictedCompileLimits { memory: at8.memory, cpu: hardware_thread_count(count: 4), tasks: at8.tasks, stop_seconds: at8.stop_seconds, free_disk_floor: at8.free_disk_floor }
   let s8 = w_unit_text(units: w_units(limits: at8), name: restricted_compile_service_template_name)
   let s4 = w_unit_text(units: w_units(limits: at4), name: restricted_compile_service_template_name)
   let l8 = w_build_line(service: s8)
@@ -335,7 +335,7 @@ test fn a_command_word_systemd_would_reinterpret_refuses() -> Bool {
 
 test fn w_unit_start_checks_read_slice_limits() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let lower = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 16384 }, cpu: max.cpu, tasks: 100, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
+  let lower = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 16384 }, cpu: max.cpu, tasks: 100, stop_seconds: max.stop_seconds, free_disk_floor: max.free_disk_floor }
   let service = w_unit_text(units: w_units(limits: lower), name: restricted_compile_service_template_name)
   let around_unpack = split(s: service, delimiter: "\nExecStart=/usr/bin/tar")
   let before = match around_unpack |> first { Present { value: b } => b  Absent => "" }
@@ -349,7 +349,7 @@ test fn w_unit_start_checks_read_slice_limits() -> Bool {
 
 test fn w_limits_above_maximum_refuse() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let more_memory = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: max.memory.granules + 1 }, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
+  let more_memory = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: max.memory.granules + 1 }, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, free_disk_floor: max.free_disk_floor }
   restricted_compile_limits_within_maximums(limits: max)
     && restricted_compile_command_seconds_maximum() == 2320 && max.stop_seconds == 90 && hardware_thread_count_value(t: max.cpu) == 72
     && !restricted_compile_limits_within_maximums(limits: more_memory)
@@ -467,8 +467,8 @@ test fn a_time_above_the_lease_maximum_refuses() -> Bool {
 
 test fn the_free_disk_floor_may_only_be_raised() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let raised = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) + 1) }
-  let lowered = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) - 1) }
+  let raised = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) + 1) }
+  let lowered = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) - 1) }
   restricted_compile_limits_within_maximums(limits: raised)
     && !restricted_compile_limits_within_maximums(limits: lowered)
     && match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: lowered }) { RestrictedCompileUnapproved { reason: _ } => true  RestrictedCompileApproved { bundle: _, limits: _ } => false }
@@ -573,12 +573,14 @@ data w_invocation: String = "0123456789abcdef0123456789abcdef"
 data w_unit_name: String = "gunbc-compile@3-4242-2000.service"
 data w_attribution: String = "0::/gunbcbuild.slice/gunbc-compile@3-4242-2000.service"
 
+fn w_compile_bound() -> Int { restricted_compile_answer_bound(shape: CompileAnswerShape) }
+
 fn w_answer(text: String) -> Bool {
-  restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: text, size_bytes: string_length(s: text), limits: restricted_compile_limit_maximums()))
+  restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: text, size_bytes: string_length(s: text), bound: w_compile_bound()))
 }
 
 fn w_no_result(text: String, size: Int) -> Bool {
-  match restricted_compile_answer_reading(text: text, size_bytes: size, limits: restricted_compile_limit_maximums()) {
+  match restricted_compile_answer_reading(text: text, size_bytes: size, bound: w_compile_bound()) {
     RestrictedCompileNoResult { reason: _ } => true
     RestrictedCompileStartRefused { step: _, detail: _ } => false
     RestrictedCompileAnswered { invocation: _, body: _, ending: _ } => false
@@ -607,7 +609,7 @@ test fn w_answer_requires_both_markers() -> Bool {
     && w_no_result(text: unnamed, size: string_length(s: unnamed))
     && w_no_result(text: join(w_opened(lines: ["compiled", "success", "exited", "0", ""]), "\n"), size: 90)
     && w_no_result(text: join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiled", "success", "exited", "0"])), "\n"), size: 60)
-    && !restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: good, size_bytes: restricted_compile_limit_maximums().output_bytes, limits: restricted_compile_limit_maximums()))
+    && !restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: good, size_bytes: w_compile_bound(), bound: w_compile_bound()))
 }
 
 test fn the_end_markers_read_as_the_managers_ending() -> Bool {
@@ -615,7 +617,7 @@ test fn the_end_markers_read_as_the_managers_ending() -> Bool {
   let killed = join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiling", "oom-kill", "killed", "TERM", ""])), "\n")
   let killed_numbered = join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiling", "oom-kill", "killed", "0", ""])), "\n")
   let exited_named = join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiling", "success", "exited", "TERM", ""])), "\n")
-  (match restricted_compile_answer_reading(text: killed, size_bytes: string_length(s: killed), limits: max) {
+  (match restricted_compile_answer_reading(text: killed, size_bytes: string_length(s: killed), bound: w_compile_bound()) {
     RestrictedCompileAnswered { invocation: _, body: _, ending } =>
       restricted_unit_ending_wire(ending: ending) == "oom-kill signal(TERM)" && restricted_unit_over_memory_grant(ending: ending)
     _ => false
@@ -632,11 +634,11 @@ test fn a_failed_start_step_reaches_the_client_named() -> Bool {
   let refused = join(w_opened(lines: concat(w_labels(n: 3), ["/proc/net/dev differs", "exit-code", ""])), "\n")
   let shuffled = join(w_opened(lines: concat(concat(w_labels(n: 1), ["start-step unpack"]), ["exit-code", ""])), "\n")
   let skipped = join(w_opened(lines: concat(w_all_labels() |> skip(n: 1), [w_invocation, "compiled", "success", "exited", "0", ""])), "\n")
-  (match restricted_compile_answer_reading(text: refused, size_bytes: string_length(s: refused), limits: max) {
+  (match restricted_compile_answer_reading(text: refused, size_bytes: string_length(s: refused), bound: w_compile_bound()) {
     RestrictedCompileStartRefused { step, detail } => step == third && third != "" && string_contains(s: detail, pattern: "/proc/net/dev differs")
     _ => false
   })
-    && !restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: refused, size_bytes: string_length(s: refused), limits: max))
+    && !restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: refused, size_bytes: string_length(s: refused), bound: w_compile_bound()))
     && string_contains(s: restricted_compile_start_refusal_text(step: third, detail: "x"), pattern: third)
     && w_no_result(text: shuffled, size: string_length(s: shuffled))
     && w_no_result(text: skipped, size: string_length(s: skipped))
@@ -684,13 +686,13 @@ data w_pool_192gib: ByteSize = byte_size(count: 206158430208)
 fn w_approved() -> RestrictedCompileLimits {
   match restricted_compile_approved_limits {
     Present { value: l } => l
-    Absent => RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 0 }, cpu: hardware_thread_count(count: 0), tasks: 0, stop_seconds: 0, output_bytes: 0, free_disk_floor: byte_size(count: 0) }
+    Absent => RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 0 }, cpu: hardware_thread_count(count: 0), tasks: 0, stop_seconds: 0, free_disk_floor: byte_size(count: 0) }
   }
 }
 data w_serving_measured: ByteSize = byte_size(count: 9649573888)
 
 fn w_limits_6gib() -> RestrictedCompileLimits {
-  RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 98304 }, cpu: hardware_thread_count(count: 8), tasks: 42, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) }
+  RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 98304 }, cpu: hardware_thread_count(count: 8), tasks: 42, stop_seconds: 90, free_disk_floor: byte_size(count: 2600000000) }
 }
 
 test fn the_memory_limit_is_whole_granules_rounded_up() -> Bool {
