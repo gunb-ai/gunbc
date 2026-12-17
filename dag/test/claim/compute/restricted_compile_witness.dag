@@ -28,7 +28,7 @@ import gunbc.compute.work_request {
   work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain, WorkSubject, GitTreeProvenance, CompileEntry, WorkSucceeded,
 }
 import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15 }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums, restricted_compile_cpu_ceiling_of,
@@ -140,17 +140,17 @@ fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> Str
 }
 
 test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool {
-  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_srv15 as String]
+  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_srv15 as String, operator_host_srv1 as String]
     && !(remote_build_restricted_compile_hosts() |> any(h => !remote_build_host_is_restricted_compile_intended(host: h)))
-    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_srv15 as String]
+    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_srv15 as String, operator_host_srv1 as String]
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv4)
     && remote_build_host_is_restricted_compile(host: operator_host_srv4)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_e2d4b7)
     && remote_build_host_is_restricted_compile(host: operator_host_e2d4b7)
-    && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv1)
-    && !remote_build_host_is_restricted_compile(host: operator_host_srv1)
+    && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv2)
+    && !remote_build_host_is_restricted_compile(host: operator_host_srv2)
     && match restricted_compile_standing_for_host(host: operator_host_srv4) { RestrictedCompileApproved { bundle: _, limits: _ } => true  RestrictedCompileUnapproved { reason: _ } => false }
 }
 
@@ -179,8 +179,8 @@ test fn setup_admits_an_intended_host_before_its_row() -> Bool {
     && restricted_compile_host_admitted(host: "srv4")
     && restricted_compile_host_admitted(host: "srv3")
     && restricted_compile_host_admitted(host: operator_host_e2d4b7 as String)
-    && !restricted_compile_host_admitted(host: "srv1")
-    && (match restricted_compile_setup_plan(host: operator_host_srv1, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
+    && !restricted_compile_host_admitted(host: operator_host_srv2 as String)
+    && (match restricted_compile_setup_plan(host: operator_host_srv2, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     })
@@ -766,42 +766,49 @@ test fn butchs_rows_reach_the_derivation() -> Bool {
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv14) == Present { value: restricted_compile_slots_for_host(host: operator_host_srv14) }
 }
 
-data w_pool_srv4_ruled: ByteSize = byte_size(count: 30903699861)
+data w_pool_srv4_kept_2026_12_04: ByteSize = byte_size(count: 30903699861)
 
-test fn srv4s_rows_reach_one_build_at_once_in_its_kept_pool() -> Bool {
-  let c = w_concurrency(pool: w_pool_srv4_ruled, threads: 120)
-  let at_engine_bound = restricted_compile_concurrency_of(limits: w_limits_6gib(), pool: w_pool_srv4_ruled, serving_residency: byte_size(count: 6442450944), cpu_budget: hardware_thread_count(count: 120))
+data w_pool_srv4_ruled: ByteSize = byte_size(count: 46524094859)
+
+test fn the_concurrency_fold_prices_srv4s_kept_pool_at_one_build_and_two_at_the_engine_bound() -> Bool {
+  let c = w_concurrency(pool: w_pool_srv4_kept_2026_12_04, threads: 120)
+  let at_engine_bound = restricted_compile_concurrency_of(limits: w_limits_6gib(), pool: w_pool_srv4_kept_2026_12_04, serving_residency: byte_size(count: 6442450944), cpu_budget: hardware_thread_count(count: 120))
   let repriced = w_concurrency_6gib(pool: byte_size(count: 34110822805), threads: 120)
-  let at_6gib = w_concurrency_6gib(pool: w_pool_srv4_ruled, threads: 120)
+  let at_6gib = w_concurrency_6gib(pool: w_pool_srv4_kept_2026_12_04, threads: 120)
+  c.memory_fit == 1 && c.cpu_fit == 13 && c.slots == 1
+    && at_6gib.memory_fit == 1 && at_6gib.slots == 1
+    && at_engine_bound.slots == 2
+    && repriced.slots == 2
+}
+
+test fn srv4s_rows_reach_three_builds_at_once_in_its_ruled_pool() -> Bool {
+  let c = w_concurrency(pool: w_pool_srv4_ruled, threads: 120)
   byte_size_count(b: host_build_pool_reservation(host: operator_host_srv4)) == byte_size_count(b: w_pool_srv4_ruled)
     && byte_size_count(b: serving_child_residency(host: operator_host_srv4)) == byte_size_count(b: w_serving_measured)
     && (match restricted_compile_cpu_budget_for(host: operator_host_srv4) { Present { value: t } => hardware_thread_count_value(t: t) == 120  Absent => false })
-    && c.memory_fit == 1 && c.cpu_fit == 13 && c.slots == 1
-    && at_6gib.memory_fit == 1 && at_6gib.slots == 1
-    && restricted_compile_slots_for_host(host: operator_host_srv4) == 1
-    && w_host_derivation_is(host: operator_host_srv4, slots: 1, memory_fit: 1, cpu_fit: 13, footprint: 15364866043)
-    && build_pool_ruled_seat_count_for_host(host: operator_host_srv4) == Present { value: 1 }
-    && at_engine_bound.slots == 2
-    && repriced.slots == 2
-    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: 1))
-    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) + byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: 1).memory) <= byte_size_count(b: w_pool_srv4_ruled)
+    && c.memory_fit == 3 && c.cpu_fit == 13 && c.slots == 3
+    && restricted_compile_slots_for_host(host: operator_host_srv4) == 3
+    && w_host_derivation_is(host: operator_host_srv4, slots: 3, memory_fit: 3, cpu_fit: 13, footprint: 15364866043)
+    && build_pool_ruled_seat_count_for_host(host: operator_host_srv4) == Present { value: 3 }
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: 3))
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) + byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: 3).memory) <= byte_size_count(b: w_pool_srv4_ruled)
 }
 
-data w_pool_srv3_ruled: ByteSize = byte_size(count: 61377902992)
+data w_pool_srv3_ruled: ByteSize = byte_size(count: 77253826945)
 
-test fn srv3s_rows_reach_three_builds_at_once_in_its_kept_pool() -> Bool {
+test fn srv3s_rows_reach_five_builds_at_once_in_its_ruled_pool() -> Bool {
   let c = w_concurrency(pool: w_pool_srv3_ruled, threads: 120)
   let at_engine_bound = restricted_compile_concurrency_of(limits: w_approved(), pool: w_pool_srv3_ruled, serving_residency: byte_size(count: 6442450944), cpu_budget: hardware_thread_count(count: 120))
   byte_size_count(b: host_build_pool_reservation(host: operator_host_srv3)) == byte_size_count(b: w_pool_srv3_ruled)
     && byte_size_count(b: serving_child_residency(host: operator_host_srv3)) == byte_size_count(b: w_serving_measured)
     && (match restricted_compile_cpu_budget_for(host: operator_host_srv3) { Present { value: t } => hardware_thread_count_value(t: t) == 120  Absent => false })
-    && c.memory_fit == 3 && c.cpu_fit == 13 && c.slots == 3
-    && w_host_derivation_is(host: operator_host_srv3, slots: 3, memory_fit: 3, cpu_fit: 13, footprint: 15364866043)
-    && restricted_compile_slots_for_host(host: operator_host_srv3) == 3
-    && build_pool_ruled_seat_count_for_host(host: operator_host_srv3) == Present { value: 3 }
-    && at_engine_bound.slots == 5
-    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv3)) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: 3))
-    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv3)) + byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: 3).memory) <= byte_size_count(b: w_pool_srv3_ruled)
+    && c.memory_fit == 5 && c.cpu_fit == 13 && c.slots == 5
+    && w_host_derivation_is(host: operator_host_srv3, slots: 5, memory_fit: 5, cpu_fit: 13, footprint: 15364866043)
+    && restricted_compile_slots_for_host(host: operator_host_srv3) == 5
+    && build_pool_ruled_seat_count_for_host(host: operator_host_srv3) == Present { value: 5 }
+    && at_engine_bound.slots == 6
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv3)) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: 5))
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv3)) + byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: 5).memory) <= byte_size_count(b: w_pool_srv3_ruled)
 }
 
 fn w_ledger_after(pool: Pool<Memory, Kibi>, amount: Kibibyte, n: Nat) -> Pool<Memory, Kibi>? {
@@ -1064,7 +1071,7 @@ test fn the_setup_creates_what_the_route_needs() -> Bool {
     && any(lines, l => starts_with(s: l, prefix: "file /etc/systemd/user/"))
     && count(w_setup_plan(shell_declared: true, keys: Absent)) == 0
     && count(w_setup_plan(shell_declared: false, keys: Present { value: "k" })) == 0
-    && match restricted_compile_setup_plan(host: operator_host_srv1, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
+    && match restricted_compile_setup_plan(host: operator_host_srv2, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     }
