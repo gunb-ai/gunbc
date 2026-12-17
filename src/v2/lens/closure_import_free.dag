@@ -16,6 +16,7 @@ import std.algebra {
     map_lookup,
     map_support_keys
   }
+import std.coercion { unicode_scalar_fold, unicode_scalar_unfold }
 import v2.std.text { String, string_split, string_join, string_eq, string_contains_char }
 import std.occurrence_identity { OccurrenceId }
 import v2.std.node { Symbol, symbol_lexeme }
@@ -75,7 +76,7 @@ type CifLineScan {
 }
 
 fn cif_import_target(line: String) -> Optional<String> {
-  if std.host_text.starts_with(text: line, prefix: "import ") {
+  if std.host_text.starts_with(text: unicode_scalar_fold(xs: line), prefix: "import ") {
     Present {
       value: fold_list(
         xs: line,
@@ -177,7 +178,7 @@ fn closure_import_free_closure(entry: String, sources: List<ClosureModuleSource>
 }
 
 fn cif_path_text(path: List<Symbol>) -> String {
-  string_join(fields: list_map(xs: path, f: fn(seg) { symbol_lexeme(sym: seg) }), separator: ".")
+  string_join(fields: list_map(xs: path, f: fn(seg) { unicode_scalar_unfold(s: symbol_lexeme(sym: seg)) }), separator: ".")
 }
 
 fn bare_reference_findings(
