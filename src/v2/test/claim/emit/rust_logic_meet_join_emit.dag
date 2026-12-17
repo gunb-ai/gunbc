@@ -2,7 +2,6 @@ module v2.test.claim.emit.rust_logic_meet_join_emit
 
 
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
 import v2.extdeps.languages.dag {
   dag_meet_arrow_with_body_fixture,
   dag_meet_arrow_with_body_swapped_arms_fixture,
@@ -17,7 +16,6 @@ import v2.extdeps.languages.rust_fixtures {
   rust_logic_join_swapped_arms_source_text,
   rust_logic_join_target_model_staging
 }
-import std.types { Map }
 import std.optional {
   Optional,
   Present,
@@ -37,14 +35,8 @@ import v2.std.diagnostic {
   node_locus
 }
 import v2.std.node { Node }
-import v2.std.witness { Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn meet_join_emit_facts_miss(key: Node) -> Optional<InferredFacts> {
-  optional_absent()
-}
 
 fn meet_join_emit_tree_for(root: Node) -> InferredTree {
   InferredTree {
@@ -54,7 +46,7 @@ fn meet_join_emit_tree_for(root: Node) -> InferredTree {
 }
 
 fn meet_join_emit_source_equals(root: Node, target: TargetModel, expected: String) -> Bool {
-  match emit(tree: meet_join_emit_tree_for(root: root), target: target) {
+  match emit(program: meet_join_emit_tree_for(root: root), target: target) {
     Accepted { value: source, diagnostics: d } =>
       (source.carried == expected) && (d == None)
     Rejected { diagnostics: ds } =>
@@ -68,7 +60,7 @@ fn meet_join_emit_discriminates(
   expected: String,
   wrong: String
 ) -> Bool {
-  match emit(tree: meet_join_emit_tree_for(root: root), target: target) {
+  match emit(program: meet_join_emit_tree_for(root: root), target: target) {
     Accepted { value: source, diagnostics: d } =>
       (source.carried == expected) && (source.carried != wrong) && (d == None)
     Rejected { diagnostics: ds } =>

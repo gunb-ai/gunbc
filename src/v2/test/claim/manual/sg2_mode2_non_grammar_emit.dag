@@ -3,10 +3,7 @@ module v2.test.claim.manual.sg2_mode2_non_grammar_emit
 
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
 import v2.compiler.target_carriers { TargetModel }
-import v2.compiler.translate { translate_type_expression_project, translate }
-import v2.compiler.target_serialize { grammar_relation_row_for_emitted, target_bundle_child, target_serialize_source_from_model, translate_apply_use_site_ownership_to_projected_type }
 import v2.extdeps.languages.rust {
   rust_sg2_arrow_xy_emitted,
   rust_sg2_binding_spellings,
@@ -23,7 +20,6 @@ import v2.extdeps.languages.rust_sg2_mode2 {
   rust_sg2_mode2_shared_target_model
 }
 import std.algebra { is_empty }
-import std.types { Map }
 import std.optional {
   Optional,
   Absent,
@@ -39,7 +35,6 @@ import v2.std.diagnostic {
   Unavailable,
   node_locus
 }
-import v2.std.witness { Violates, Witness }
 import v2.std.node {
   Atom,
   Conj,
@@ -58,7 +53,6 @@ import v2.std.compilers.target_model {
   TypeExprKindNotEmitted,
   target_type_expr_emitted_kind
 }
-import v2.std.witness { Holds, Violates }
 import v2.std.text { String }
 
 data sg2_mode2_fail_text: String = ""
@@ -150,7 +144,7 @@ fn sg2_mode2_serialized_text(emitted: Node) -> String {
 }
 
 fn sg2_mode2_translate_emitted() -> Node {
-  match translate(tree: sg2_mode2_inferred_tree, target: sg2_mode2_target()) {
+  match translate(program: sg2_mode2_inferred_tree, target: sg2_mode2_target()) {
     Accepted { value: emitted, diagnostics: _ } => emitted
     Rejected { diagnostics: _ } => sg2_mode2_fail_node()
   }
@@ -162,21 +156,21 @@ test fn sg2_mode2_translate_matches_golden() -> Bool {
 }
 
 test fn sg2_mode2_emit_accepts() -> Bool {
-  match emit(tree: sg2_mode2_inferred_tree, target: sg2_mode2_target()) {
+  match emit(program: sg2_mode2_inferred_tree, target: sg2_mode2_target()) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
   }
 }
 
 fn sg2_mode2_emit_text() -> String {
-  match emit(tree: sg2_mode2_inferred_tree, target: sg2_mode2_target()) {
+  match emit(program: sg2_mode2_inferred_tree, target: sg2_mode2_target()) {
     Accepted { value: source, diagnostics: _ } => source.carried
     Rejected { diagnostics: _ } => sg2_mode2_fail_text
   }
 }
 
 fn sg2_mode2_perturbed_emit_text() -> String {
-  match emit(tree: sg2_mode2_perturbed_inferred_tree, target: sg2_mode2_target()) {
+  match emit(program: sg2_mode2_perturbed_inferred_tree, target: sg2_mode2_target()) {
     Accepted { value: source, diagnostics: _ } => source.carried
     Rejected { diagnostics: _ } => sg2_mode2_fail_text
   }

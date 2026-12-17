@@ -2,7 +2,6 @@ module v2.test.claim.emit.rust_fold_call_closure_emit
 
 
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
 import v2.extdeps.languages.rust_fixtures {
   rust_fold_call_source_text,
   rust_fold_call_swapped_source_text,
@@ -13,7 +12,6 @@ import v2.test.claim.emit.fold_call_closure_fixture {
   fold_fixture_param_arrow_with_closure
 }
 import extdeps.communication.medium { Medium }
-import std.types { Map }
 import std.optional {
   Optional,
   Present,
@@ -34,21 +32,8 @@ import v2.std.diagnostic {
   node_locus
 }
 import v2.std.node { Node }
-import v2.std.witness { Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn rust_fold_call_emit_facts_miss(key: Node) -> Optional<InferredFacts> {
-  optional_absent()
-}
-
-fn rust_fold_call_emit_inferred_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: rust_fold_call_emit_facts_miss }
-  }
-}
 
 fn rust_fold_call_emit_from_root(root: Node, target: TargetModel) -> Outcome<Medium<String>> {
   bind_outcome(
@@ -56,8 +41,8 @@ fn rust_fold_call_emit_from_root(root: Node, target: TargetModel) -> Outcome<Med
       value: rust_fold_call_emit_inferred_tree_for(root: root),
       diagnostics: None
     },
-    f: fn(tree) {
-      emit(tree: tree, target: target)
+    f: fn(program) {
+      emit(program: program, target: target)
     }
   )
 }

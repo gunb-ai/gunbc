@@ -4,8 +4,6 @@ module v2.test.claim.manual.bash_emit_command
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.compiler.emit { emit }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import extdeps.communication.medium { Lossless, Medium }
 import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
   ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
 import v2.extdeps.languages.bash {
@@ -52,7 +50,6 @@ import v2.extdeps.languages.bash {
   bash_pipe_and_or_flat_wrong_source_text,
   bash_pipe_and_or_flat_wrong_target_model
 }
-import std.types { Map }
 import std.algebra { empty_map }
 import std.optional {
   Optional,
@@ -72,9 +69,6 @@ import v2.std.diagnostic {
   Unavailable,
   node_locus
 }
-import v2.std.node { Arrow, Atom, Conj, Edge, Node, Positional, TypeNode, NotADeclaration }
-import v2.std.witness { Holds, Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -141,7 +135,7 @@ data bash_emit_inferred_tree: InferredTree = InferredTree {
 }
 
 fn anchor_bash_emit_accepts() -> Outcome<Medium<String>> {
-  emit(tree: bash_emit_inferred_tree, target: bash_target_model())
+  emit(program: bash_emit_inferred_tree, target: bash_target_model())
 }
 
 data bash_emit_receipt: Outcome<Medium<String>> = anchor_bash_emit_accepts()
@@ -195,7 +189,7 @@ data bash_embedded_quote_emit_inferred_tree: InferredTree = InferredTree {
 }
 
 fn anchor_bash_embedded_quote_emit() -> Outcome<Medium<String>> {
-  emit(tree: bash_embedded_quote_emit_inferred_tree, target: bash_embedded_quote_target_model())
+  emit(program: bash_embedded_quote_emit_inferred_tree, target: bash_embedded_quote_target_model())
 }
 
 data bash_embedded_quote_emit_receipt: Outcome<Medium<String>> = anchor_bash_embedded_quote_emit()
@@ -217,7 +211,7 @@ fn bash_emit_slice4_holds(
     root: emitted,
     facts: PartialFunction { lookup: bash_facts_lookup }
   }
-  match emit(tree: tree, target: target) {
+  match emit(program: program, target: target) {
     Accepted { value: source, diagnostics: d } => (source.carried == source_text) && (d == None)
     Rejected { diagnostics: _ } => false
   }
@@ -320,7 +314,7 @@ fn bash_emit_pipe_brace_grouped_wrong_flat_model_rejects() -> Bool {
     root: bash_pipe_and_or_brace_grouped_emitted,
     facts: PartialFunction { lookup: bash_facts_lookup }
   }
-  match emit(tree: tree, target: bash_pipe_and_or_flat_wrong_target_model()) {
+  match emit(program: program, target: bash_pipe_and_or_flat_wrong_target_model()) {
     Accepted { value: source, diagnostics: d } =>
       (source.carried != bash_pipe_and_or_brace_grouped_source_text) && (d == None)
     Rejected { diagnostics: _ } => true

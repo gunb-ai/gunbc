@@ -2,7 +2,6 @@ module v2.test.claim.emit.rust_record_construct_emit
 
 
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
 import v2.extdeps.languages.dag {
   dag_fixture_emitted_rec_fn
 }
@@ -13,7 +12,6 @@ import v2.extdeps.languages.rust_fixtures {
   rust_rec_wrong_value_source_text
 }
 import extdeps.communication.medium { Medium }
-import std.types { Map }
 import std.optional {
   Optional,
   Present,
@@ -32,9 +30,6 @@ import v2.std.diagnostic {
   Unavailable,
   node_locus
 }
-import v2.std.node { Node }
-import v2.std.witness { Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -43,16 +38,12 @@ data rust_record_construct_emit_inferred_tree: InferredTree = InferredTree {
   facts: PartialFunction { lookup: rust_record_construct_emit_facts_miss }
 }
 
-fn rust_record_construct_emit_facts_miss(key: Node) -> Optional<InferredFacts> {
-  optional_absent()
-}
-
-fn rust_record_construct_emit_from_tree(target: TargetModel) -> Outcome<Medium<String>> {
-  emit(tree: rust_record_construct_emit_inferred_tree, target: target)
+fn rust_record_construct_emit_from_program(target: TargetModel) -> Outcome<Medium<String>> {
+  emit(program: rust_record_construct_emit_inferred_tree, target: target)
 }
 
 test fn rust_record_construct_emit_mk_accepts() -> Bool {
-  match rust_record_construct_emit_from_tree(target: rust_rec_target_model_staging()) {
+  match rust_record_construct_emit_from_program(target: rust_rec_target_model_staging()) {
     Accepted { value: source, diagnostics: d } =>
       (source.carried == rust_rec_source_text) && (d == None)
     Rejected { diagnostics: _ } => false
@@ -60,7 +51,7 @@ test fn rust_record_construct_emit_mk_accepts() -> Bool {
 }
 
 test fn rust_record_construct_emit_wrong_field_discriminates() -> Bool {
-  match rust_record_construct_emit_from_tree(target: rust_rec_wrong_field_target_model_staging()) {
+  match rust_record_construct_emit_from_program(target: rust_rec_wrong_field_target_model_staging()) {
     Accepted { value: source, diagnostics: d } =>
       (source.carried == rust_rec_wrong_value_source_text) &&
       (source.carried != rust_rec_source_text) &&
