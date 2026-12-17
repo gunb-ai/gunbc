@@ -1,0 +1,35 @@
+module gunbc.recurring_failure_mode.a_node_formal_admits_a_concrete_application_and_is_admitted_by_one
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { AtCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { StructurallyGuaranteed }
+
+data a_node_formal_admits_a_concrete_application_and_is_admitted_by_one: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_node_formal_admits_a_concrete_application_and_is_admitted_by_one" as NonEmptyStr,
+
+  rung: RungRead { found_at: FoundBelowTheLadder, standing: AtCeiling { rung: StructurallyGuaranteed, ceiling_reason: "the pairing is decidable and fully modeled: Node is a declared record (kind: Connective, children: List<Edge>, occurrence_id) and List<FormalProduction> is a declared application of a declared template, so inhabitance between them is a finite comparison over declared type trees with no unsolved variable at either position and no host fact in the way. A judgment that consults the two declarations can refuse both directions on every route that already carries the declared types, so at least structural guarantee is reachable. Whether the seed judging route and the native checker route agree is untested: what is established here is one refusal, from rustc, after acceptance." as NonEmptyStr } },
+
+  receipts: [
+    "**a Node formal admits any concrete type, and is admitted by one** (a value of a concrete instantiated type is accepted at a parameter declared Node, and that same Node-typed value is then accepted at parameters declared as that concrete type; neither hop draws a diagnostic, and the program is emitted).",
+
+    "INVALID STATE: an accepted program in which fn f(x: ConcreteApplication) is reached through a parameter declared Node: the caller hands a value whose declared type is a concrete application (here List<FormalProduction>, taken from the value position of an Accepted arm of an Outcome<List<FormalProduction>>) to a parameter declared Node, and the callee forwards that parameter, unmodified, to two further callees whose parameters are declared List<FormalProduction>. Node is a record type, not a top type, and there is no declared coercion route lifting a concrete application into it, so both judgments are unsound and they are one defect seen from two sides -- a single loose parameter.",
+
+    "HARM: the judge is silent, so nothing upstream of the target refuses. Only rustc, compiling the EMITTED crate, refuses -- three error[E0308]: mismatched types, and the emission itself had already reported success. The failure therefore surfaces as a self-host/bootstrap red one whole stage after the defect, with a CI lane that keeps only first_error: two of the three mismatches, and every expected/found pair, are invisible there, and a reviewer cannot tell from the log that one declaration is at fault rather than three call sites.",
+
+    "REPRO (this occurrence, capture on srv at head 7f37039d207, private build, gunbc compile --source-root src/v2 --source-root dag --target rust --entry src/v2/compiler/source_root_eval.dag: emission rc=0 with 318 emitted .rs files, emitted crate build refused with 3 errors): src/v2/std/grammar.dag declared, at :2950, fn grammar_relation_row_backward_verdict(rules: Node, productions: Node, emitted: Node, pending: Diagnostics) -> GrammarRelationRowSelection. Its only caller, grammar_relation_row_reverse_parse_verdict at :3006-3019, binds the argument at an Accepted arm of grammar_relation_rules_formal_productions (:1064, -> Outcome<List<FormalProduction>>) and passes that List<FormalProduction> value into the Node parameter. Inside the body that parameter is forwarded unmodified to backward_row_select_step (:2890, productions: List<FormalProduction>) and grammar_relation_row_derived_from_productions (:2807, productions: List<FormalProduction>). rustc: v2_std_grammar.rs:2720:47 expected Rc<im::Vector<Rc<FormalProduction>>>, found Rc<Node> (backward_row_select_step); :2733:123 same pair (grammar_relation_row_derived_from_productions); :2754:98 expected Rc<Node>, found Rc<im::Vector<Rc<FormalProduction>>> (the inbound call, at the definition site :2715 whose parameter rendered Rc<Node>). One inbound plus two outbound is the fingerprint of one loose parameter, not three defects; repairing the parameter declaration to productions: List<FormalProduction> cleared all three and touched nothing else.",
+
+    "OBSERVED ROUTE: the seed judging route -- the native CLI built from this checkout's src/v1 judging v2 sources at compile/emission time -- is where the pairing was admitted. Whether the native checker route admits it too is UNTESTED.",
+
+    "CAUSE NOT YET READ (owed before any fix, by the lane's own ordering): which judgment admitted the pairing -- v2.std.inhabitance declared_type_inhabitance, a type-compatibility site keyed on a leaf or head name, or Node being treated as a wildcard at the inhabitance relation -- and on which route, seed or native or both. The scope comes first; a fix that makes other modules refuse is reporting findings, not causing them.",
+
+    "RUNG: found BELOW the ladder -- accepted by the judge with no diagnostic and emitted; the refusal belongs to a downstream consumer, which fail_closed does not count as a typed refusal.",
+
+    "CEILING 3, structurally guaranteed: see ceiling_reason. Positionally comparing two declared applications over a finite type tree needs no new model.",
+
+    "NEXT TRIGGER: the owed cause-reading, then a minimal red fixture -- two fns, one passing a concrete instantiated type to a Node parameter and one passing a Node-typed value to a concrete parameter, each required to refuse, with an accepted control that keeps the honest case green. Until that fixture exists, any PR whose emission is accepted and whose emitted crate refuses with E0308 at a Node boundary re-triggers this row; the tell is a lane log whose only evidence is a single first_error with no expected/found pair.",
+
+    "REVIEW TELL: a declared-type judgment that special-cases a record type by name (Node, or any kernel alias) and returns 'no complaint' for that pair; a parameter declared Node simply because the author had a Node at hand; and any diff that introduces a new function whose parameter is Node while the sole caller's argument comes from a typed container access.",
+  ],
+
+  evidence: [],
+}
