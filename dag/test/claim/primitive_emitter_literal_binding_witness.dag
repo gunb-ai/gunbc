@@ -176,6 +176,18 @@ test fn bridge_text_concat_arm_answers_from_its_generated_literal() -> Bool {
   interpreter_arms_generated_symbol_exactly_once(symbol: "text_concat")
 }
 
+test fn char_at_on_a_multibyte_text_answers_the_scalar_at_that_position() -> Bool {
+  char_at(text: "héllo", pos: 1) == Present { value: "é" }
+    && std.host_text.char_at(text: "héllo", pos: 1) == Present { value: "é" }
+    && char_at(text: "éab", pos: 0) == Present { value: "é" }
+}
+
+test fn char_at_past_the_last_scalar_of_a_multibyte_text_is_absent() -> Bool {
+  char_at(text: "héllo", pos: 5) == Absent
+    && char_at(text: "héllo", pos: 6) == Absent
+    && char_at(text: "héllo", pos: -1) == Absent
+}
+
 test fn bridge_char_at_optional_arm_answers_from_its_generated_literal() -> Bool {
   interpreter_arms_generated_symbol_exactly_once(symbol: "char_at_optional")
 }
