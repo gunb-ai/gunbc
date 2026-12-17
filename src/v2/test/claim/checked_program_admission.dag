@@ -7,7 +7,8 @@ import gunbc.compile_diagnostic_census {
   census_total_count,
   compile_dag_diagnostic_census
 }
-import std.algebra { Cons, Empty, PartialFunction }
+import std.algebra { Cons, Empty, PartialFunction, list_snoc_item }
+import std.occurrence_identity { OccurrenceSynthetic }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.optional { Absent, Optional, Present }
 import std.types { Bool, Int, List }
@@ -34,19 +35,26 @@ import v2.compiler.inferred_tree {
 }
 import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
 import v2.std.cardinality { termination_proof_witness_for_node }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome, outcome_accepted }
 import v2.std.grammar { node_atom_identity_optional }
 import v2.std.node {
+  ArrowEffectClaimsEdge,
   Atom,
   Authored,
+  ComputationNode,
   Conj,
+  Disj,
   Edge,
   Hash,
   Node,
   NotADeclaration,
+  Positional,
   Symbol,
   TypeNode,
+  Value,
   content_hash,
+  core_edge,
+  node_rebuild,
   node_synthetic
 }
 import v2.std.text { String }
@@ -54,6 +62,11 @@ import v2.test.lens_common.checked_program_fixture {
   ClaimSourceFixture,
   claim_checked_program,
   claim_source_fixture
+}
+import v2.extdeps.languages.python { python_emitted_add_fn_node }
+import v2.extdeps.languages.rust { rust_inhabitant_atom }
+import v2.test.claim.complexity_gate.table_fixture_add_subject_producer {
+  table_fixture_add_arrow_with_body
 }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 
@@ -477,4 +490,310 @@ test fn forged_reproject_call_refuses() -> Bool {
 
 test fn forged_witness_enrich_call_refuses() -> Bool {
   cpa_refusals(source: cpa_forged_witness_enrich_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+data cpa_planted_underived_specimen: Node = Node {
+  kind: ComputationNode { behavior: Value },
+  children: [],
+  occurrence_id: OccurrenceSynthetic
+}
+
+fn cpa_planted_conj_root() -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn cpa_planted_disj_root() -> Node {
+  Node {
+    kind: TypeNode { connective: Disj },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn cpa_planted_value_root() -> Node {
+  cpa_planted_underived_specimen
+}
+
+fn cpa_planted_grammar_match_root() -> Node {
+  rust_inhabitant_atom(id: ^rust_surface_fn_item)
+}
+
+data cpa_planted_bodied_arrow: Outcome<Node> = table_fixture_add_arrow_with_body()
+
+data cpa_planted_bodied_arrow_with_poison: Outcome<Node> =
+  bind_outcome(
+    o: cpa_planted_bodied_arrow,
+    f: fn(arrow) {
+      outcome_accepted(
+        value: node_rebuild(
+          n: arrow,
+          children: list_snoc_item(
+            xs: arrow.children,
+            item: Edge {
+              label: Positional,
+              target: cpa_planted_underived_specimen,
+              declaration: NotADeclaration
+            }
+          )
+        )
+      )
+    }
+  )
+
+data cpa_planted_contract_payload_root: Outcome<Node> =
+  bind_outcome(
+    o: cpa_planted_bodied_arrow,
+    f: fn(arrow) {
+      outcome_accepted(
+        value: node_rebuild(
+          n: arrow,
+          children: list_snoc_item(
+            xs: arrow.children,
+            item: core_edge(marker: ArrowEffectClaimsEdge, target: cpa_planted_underived_specimen)
+          )
+        )
+      )
+    }
+  )
+
+data cpa_planted_projection_absent_root: Outcome<Node> =
+  bind_outcome(
+    o: cpa_planted_bodied_arrow_with_poison,
+    f: fn(arrow) {
+      outcome_accepted(
+        value: Node {
+          kind: TypeNode { connective: Conj },
+          children: [
+            Edge { label: Positional, target: arrow, declaration: NotADeclaration }
+          ],
+          occurrence_id: OccurrenceSynthetic
+        }
+      )
+    }
+  )
+
+data cpa_planted_mixed_root: Node = node_rebuild(
+  n: cpa_root(),
+  children: list_snoc_item(
+    xs: cpa_root().children,
+    item: Edge {
+      label: Positional,
+      target: cpa_planted_underived_specimen,
+      declaration: NotADeclaration
+    }
+  )
+)
+
+data cpa_planted_bodyless_root: Node = node_rebuild(
+  n: python_emitted_add_fn_node(),
+  children: list_snoc_item(
+    xs: python_emitted_add_fn_node().children,
+    item: Edge {
+      label: Positional,
+      target: cpa_planted_underived_specimen,
+      declaration: NotADeclaration
+    }
+  )
+)
+
+fn cpa_planted_last_edge_walk(xs: List<Edge>, acc: Optional<Node>) -> Optional<Node> {
+  match xs {
+    Empty => acc
+    Cons { head: e, tail: rest } =>
+      cpa_planted_last_edge_walk(xs: rest, acc: Present { value: e.target })
+  }
+}
+
+fn cpa_planted_bodied_arrow_body(arrow: Node) -> Optional<Node> {
+  cpa_planted_last_edge_walk(xs: arrow.children, acc: Absent)
+}
+
+fn cpa_planted_not_derived_facts(n: Node) -> InferredFacts {
+  InferredFacts {
+    grounding: GroundingNotDerived { node: n, site: LexicalReferenceUntyped, cause: Absent },
+    descent: termination_proof_witness_for_node(n: n),
+    denotation: Absent,
+    type_instances: [],
+    refinement_carrier: Absent
+  }
+}
+
+fn cpa_planted_is_specimen(n: Node) -> Bool {
+  content_hash(n: n) == content_hash(n: cpa_planted_underived_specimen)
+}
+
+fn cpa_planted_facts_except_specimen(n: Node) -> Optional<InferredFacts> {
+  if cpa_planted_is_specimen(n: n) {
+    Present { value: cpa_planted_not_derived_facts(n: n) }
+  } else {
+    Present { value: cpa_derived_facts(n: n) }
+  }
+}
+
+fn cpa_planted_no_facts(_n: Node) -> Optional<InferredFacts> {
+  Absent
+}
+
+fn cpa_planted_root_absent_else_specimen_gap(n: Node) -> Optional<InferredFacts> {
+  if content_hash(n: n) == content_hash(n: cpa_planted_mixed_root) {
+    Absent
+  } else {
+    cpa_planted_facts_except_specimen(n: n)
+  }
+}
+
+fn cpa_planted_bodied_arrow_body_gap(n: Node) -> Optional<InferredFacts> {
+  match cpa_planted_bodied_arrow {
+    Accepted { value: arrow, diagnostics: _ } =>
+      match cpa_planted_bodied_arrow_body(arrow: arrow) {
+        Present { value: body } =>
+          if content_hash(n: n) == content_hash(n: body) {
+            Present { value: cpa_planted_not_derived_facts(n: n) }
+          } else {
+            Present { value: cpa_derived_facts(n: n) }
+          }
+        Absent => Present { value: cpa_derived_facts(n: n) }
+      }
+    Rejected { diagnostics: _ } => Present { value: cpa_derived_facts(n: n) }
+  }
+}
+
+test fn grounded_mint_refuses_underived_conj() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_conj_root(),
+      facts: PartialFunction { lookup: cpa_planted_facts_except_specimen }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_underived_disj() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_disj_root(),
+      facts: PartialFunction { lookup: cpa_planted_facts_except_specimen }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_underived_value() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_value_root(),
+      facts: PartialFunction { lookup: cpa_planted_facts_except_specimen }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_underived_grammar_match_atom() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_grammar_match_root(),
+      facts: PartialFunction { lookup: cpa_planted_facts_except_specimen }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_bodied_arrow_body() -> Bool {
+  match cpa_planted_bodied_arrow) {
+    Accepted { value: root, diagnostics: _ } =>
+      cpa_refused_with(
+        o: cpa_grounded_from(
+          root: root,
+          facts: PartialFunction { lookup: cpa_planted_bodied_arrow_body_gap }
+        ),
+        reason: ^grounded_program_grounding_not_derived
+      )
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn grounded_mint_refuses_mixed_derived_root_underived_child() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_mixed_root,
+      facts: PartialFunction { lookup: cpa_planted_facts_except_specimen }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_absent_parent_underived_child() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_mixed_root,
+      facts: PartialFunction { lookup: cpa_planted_root_absent_else_specimen_gap }
+    ),
+    reason: ^grounded_program_facts_absent
+  )
+}
+
+test fn grounded_mint_refuses_bodyless_emission_root_with_poison_child() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_bodyless_root,
+      facts: PartialFunction { lookup: cpa_planted_facts_except_specimen }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_bodied_arrow_shortcut_underived_descendant() -> Bool {
+  match cpa_planted_bodied_arrow_with_poison) {
+    Accepted { value: root, diagnostics: _ } =>
+      cpa_refused_with(
+        o: cpa_grounded_from(
+          root: root,
+          facts: PartialFunction { lookup: cpa_planted_facts_except_specimen }
+        ),
+        reason: ^grounded_program_grounding_not_derived
+      )
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn grounded_mint_refuses_projection_absent_fold_underived_descendant() -> Bool {
+  match cpa_planted_projection_absent_root) {
+    Accepted { value: root, diagnostics: _ } =>
+      cpa_refused_with(
+        o: cpa_grounded_from(
+          root: root,
+          facts: PartialFunction { lookup: cpa_planted_facts_except_specimen }
+        ),
+        reason: ^grounded_program_grounding_not_derived
+      )
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn grounded_mint_refuses_all_facts_absent() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_root(),
+      facts: PartialFunction { lookup: cpa_planted_no_facts }
+    ),
+    reason: ^grounded_program_facts_absent
+  )
+}
+
+test fn grounded_mint_refuses_effect_claims_contract_payload() -> Bool {
+  match cpa_planted_contract_payload_root) {
+    Accepted { value: root, diagnostics: _ } =>
+      cpa_refused_with(
+        o: cpa_grounded_from(
+          root: root,
+          facts: PartialFunction { lookup: cpa_planted_facts_except_specimen }
+        ),
+        reason: ^grounded_program_grounding_not_derived
+      )
+    Rejected { diagnostics: _ } => false
+  }
 }
