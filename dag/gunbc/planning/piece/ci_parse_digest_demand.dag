@@ -1,14 +1,17 @@
 module gunbc.planning.piece.ci_parse_digest_demand
 
-import gunbc.planning.piece { Piece, pid, changes, seed_tests, native_tests }
+import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, changes, seed_tests, native_tests }
 
 data ci_parse_digest_demand: Piece = Piece {
   id: pid(s: "ci-parse-digest-demand"),
+  identity: minted(s: "rn_PMO5CYZXRAHFIKRLFVY6WMXEXE"),
+  owner: CiPerformanceOwner,
   name: "Parse reuse hashes a source only when a receipt comparison needs it",
   produces: [
     changes(module_path: "v2.cli.population_verbs", decl_name: "population_parse_member"),
     changes(module_path: "v2.std.read_set", decl_name: "read_set_digest_comparison_validity"),
   ],
+  delivers: [],
   needs: [],
   checks: [
     native_tests(module_path: "v2.test.claim.cli.population_verbs", anchor: "parse_verdict_unseen_digest_is_a_typed_miss_holds"),
