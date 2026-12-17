@@ -26,7 +26,7 @@ import extdeps.languages.json.parse {
   JsonString, JsonNumber,
 }
 import std.temporal_effect { HeldLease, LeaseEpoch, HeldLeaseObservedState, LeaseRunningExpected, EffectAttemptIntent, authorization_request_for_attempt }
-import std.scoped_authorization { OperatorGrant, AuthorizationPermitted, AuthorizationRefused, AuthorizationRefusalCause, authorize_granted }
+import std.scoped_authorization { OperatorGrant, AuthorizationRequest, AttemptIdentity, AuthorizationPermitted, AuthorizationRefused, AuthorizationRefusalCause, authorize_granted }
 import std.durable_exclusive_hold {
   DurableHoldSubject, DurableHoldRef, DurableHoldOwnerRef, DurableHoldHolderReport,
   durable_hold_recovery_assess, HoldRecoveryEligible, HoldRecoveryRefused,
@@ -1176,14 +1176,7 @@ fn effect_attempt_admit(bound: EffectAttemptBinding, presenting: EffectAttemptPr
   } else { match presenting.authorization {
     Absent => EffectAttemptRefusedMissingAuthorization { kind: bound.kind }
     Present { value: grant } => {
-      let request = authorization_request_for_attempt(
-        intent: bound.intent,
-        escalation_id: bound.authorization.escalation_id,
-        scopes: bound.authorization.scopes,
-        subject: bound.work_attempt.principal,
-        purpose: effect_attempt_kind_tag(kind: bound.kind) as NonEmptyStr,
-        destructive: match bound.kind { EffectCancellation => true _ => false },
-      )
+      let request = AuthorizationRequest { escalation_id: bound.authorization.escalation_id, scopes: bound.authorization.scopes, subject: bound.work_attempt.principal, purpose: effect_attempt_kind_tag(kind: bound.kind) as NonEmptyStr, attempt: bound.intent.attempt_id as AttemptIdentity, intent_hash: grant.intent_hash, destructive: match bound.kind { EffectCancellation => true _ => false } }
       match authorize_granted(grant: grant, request: request, observed_at: observed_at) {
         AuthorizationRefused { cause: c } => EffectAttemptRefusedByAuthorization { cause: c }
         AuthorizationPermitted { grant: _ } =>
