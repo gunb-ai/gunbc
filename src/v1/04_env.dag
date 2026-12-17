@@ -1232,9 +1232,13 @@ fn global_bare_declarer_in_scope(env: TypeEnv, name: String, declarer: String) -
 }
 
 fn named_import_chain_declares(env: TypeEnv, name: String, declarer: String) -> Bool {
-  match named_import_unique_declaration(index: env.symbol_index, module_path: env.module_path, name: name) {
-    Present { value: only } => only.declaring_module == declarer
-    Absent => false
+  if (named_import_contested_providers(index: env.symbol_index, module_path: env.module_path, name: name) |> count) > 0 {
+    false
+  } else {
+    match named_import_unique_declaration(index: env.symbol_index, module_path: env.module_path, name: name) {
+      Present { value: only } => only.declaring_module == declarer
+      Absent => false
+    }
   }
 }
 
