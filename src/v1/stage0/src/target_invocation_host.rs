@@ -4920,6 +4920,12 @@ pub struct TestInvocationOptions {
     /// `--eval-step-standing`: judge each held claim's eval steps by the required floor's step standing
     /// for its identity and print it on the claim's line (`claim_eval_step_standings`).
     pub eval_step_standing: bool,
+    /// The global `--dry-run`, handed over by the verb kernel the way `run` and `stage0` hand it over.
+    /// It is a demand that NO service call be made, so the route either honours it (a hermetic claim
+    /// batch, where it agrees with the claim default) or refuses it typed: `--wet` and `--record` run
+    /// real effects, a native batch runs a real test binary, and a remote dispatch is itself a service
+    /// call. Never a mode of its own, and never silently dropped.
+    pub dry_run: bool,
 }
 
 impl TestInvocationOptions {
@@ -4933,6 +4939,7 @@ impl TestInvocationOptions {
             fixture_store: None,
             source_roots: Vec::new(),
             eval_step_standing: false,
+            dry_run: false,
         }
     }
 
@@ -4950,11 +4957,14 @@ impl TestInvocationOptions {
     }
 
     /// THE OPTION SURFACE, ADMITTED ONCE FOR THE WHOLE BATCH: `gunbc.target_invocation`
-    /// `admit_test_execution_mode`, mirrored. Three refusals, each naming what the caller typed:
+    /// `admit_test_execution_mode`, mirrored. Five refusals, each naming what the caller typed:
     /// two mode flags (Record is a mode of its own, so `--record --wet` is a conflict rather than a
     /// combination -- naming BOTH is what lets a reader correct it); `--record` with nowhere to write;
-    /// and a fixture store with no mode to belong to. With nothing spelled this returns `Ok(None)` and
-    /// the caller's `execution_mode_for` supplies Hermetic, which is what every existing
+    /// a fixture store with no mode to belong to; and `--dry-run` spelled with `--wet` or with
+    /// `--record`, the two modes whose whole point is that effects really happen. `--dry-run` is no
+    /// mode of its own: with nothing else spelled it agrees with the claim route's Hermetic default and
+    /// is honoured by handing the flag to `execution_mode_for`. With nothing spelled this returns
+    /// `Ok(None)` and the caller's `execution_mode_for` supplies Hermetic, which is what every existing
     /// `gunbc test <label>` depends on -- there is deliberately no refusal arm for an unspelled mode.
     fn admitted_execution_mode(
         &self,
@@ -4973,6 +4983,18 @@ impl TestInvocationOptions {
                 "two mode flags are not one batch's mode: {} and {}. Record is a mode of its own (effects run and fixtures are written), so --record --wet is not a combination",
                 spelled[0], spelled[1]
             ));
+        }
+        if self.dry_run && self.wet {
+            return Err(
+                "--dry-run mocks all service calls and --wet asks for this batch's real effects: a mocked wet claim observes nothing. Drop --dry-run to run the effects, or drop --wet to verify against the declared mocks"
+                    .to_string(),
+            );
+        }
+        if self.dry_run && self.record {
+            return Err(
+                "--dry-run mocks all service calls and --record writes fixtures from effects that must really run: a mocked batch has nothing to record. Drop --dry-run to record, or drop --record to replay from the declared mocks"
+                    .to_string(),
+            );
         }
         let store = self.fixture_store.as_deref().unwrap_or("");
         if self.record && store.trim().is_empty() {
@@ -5039,6 +5061,7 @@ impl TestInvocationOptions {
             None if self.fixture_store.is_some() => Some("--fixture-store"),
             None if !self.source_roots.is_empty() => Some("--source-root"),
             None if self.eval_step_standing => Some("--eval-step-standing"),
+            None if self.dry_run => Some("--dry-run"),
             None => None,
         }
     }
@@ -5909,9 +5932,9 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
     let (exact, native, claim) = (classes.exact, classes.native, classes.claim);
     if !claim.is_empty() {
         let execution_mode = match options.admitted_execution_mode() {
-            Ok(explicit) => cli_run::execution_mode_for(
-                explicit, /*is_claim*/ true, /*dry_run*/ false,
-            ),
+            Ok(explicit) => {
+                cli_run::execution_mode_for(explicit, /*is_claim*/ true, options.dry_run)
+            }
             Err(reason) => {
                 return InvocationOutcome {
                     termination: Termination::Refused,
@@ -7945,6 +7968,7 @@ mod test_batch_admission_controls {
             record: false,
             fixture_store: None,
             source_roots: Vec::new(),
+            dry_run: false,
         }
     }
 
@@ -8566,6 +8590,105 @@ mod test_batch_admission_controls {
             "the line is keyed on the full label: {:?}",
             fold.lines
         );
+    }
+
+    /// THE FLAG PROMISES THAT NO SERVICE CALL IS MADE; THOSE TWO MODES ASK FOR REAL ONES.
+    /// `--dry-run --wet` and `--dry-run --record` are refused typed by the same admission that refuses
+    /// two mode flags, and before any producer is selected: a mocked wet claim observes nothing, and a
+    /// mocked record has nothing to write. The plain `--wet` / `--record` admissions are untouched,
+    /// which is what `each_mode_flag_grants_the_mode_it_names` reads.
+    #[test]
+    fn a_mocked_request_that_asks_for_real_effects_refuses() {
+        let wet = TestInvocationOptions {
+            wet: true,
+            dry_run: true,
+            ..request(&["//test/claim/x:y"])
+        };
+        let reason = wet
+            .admitted_execution_mode()
+            .expect_err("--wet beside --dry-run is no observation");
+        assert!(
+            reason.contains("--dry-run") && reason.contains("--wet"),
+            "{reason}"
+        );
+
+        let record = TestInvocationOptions {
+            record: true,
+            dry_run: true,
+            ..request(&["//test/claim/x:y"])
+        };
+        let reason = record
+            .admitted_execution_mode()
+            .expect_err("--record beside --dry-run is no observation");
+        assert!(
+            reason.contains("--dry-run") && reason.contains("--record"),
+            "{reason}"
+        );
+    }
+
+    /// HONOURED WHERE IT CAN BE: on the claim route with no mode spelled, `--dry-run` is no mode of its
+    /// own -- it reaches `execution_mode_for` and comes back Hermetic, the same answer the claim
+    /// default gives, which is why no existing `gunbc test <label>` changes. `--hermetic --dry-run`
+    /// agrees with itself.
+    #[test]
+    fn a_mocked_hermetic_claim_batch_is_admitted_as_hermetic() {
+        let unspelled = TestInvocationOptions {
+            dry_run: true,
+            ..request(&["//test/claim/x:y"])
+        };
+        assert_eq!(
+            cli_run::execution_mode_for(
+                unspelled
+                    .admitted_execution_mode()
+                    .expect("--dry-run is admissible on the claim route"),
+                true,
+                unspelled.dry_run,
+            ),
+            crate::v1_interpreter::ExecutionMode::Hermetic
+        );
+
+        let spelled = TestInvocationOptions {
+            hermetic: true,
+            dry_run: true,
+            ..request(&["//test/claim/x:y"])
+        };
+        assert_eq!(
+            cli_run::execution_mode_for(
+                spelled
+                    .admitted_execution_mode()
+                    .expect("--hermetic beside --dry-run is admissible"),
+                true,
+                spelled.dry_run,
+            ),
+            crate::v1_interpreter::ExecutionMode::Hermetic
+        );
+    }
+
+    /// AND REFUSED ON THE ROUTES THAT CANNOT RECEIVE IT AT ALL: a native batch builds under the native
+    /// compiler's own authority and a registry operand runs its bound producer; neither evaluates a
+    /// claim, so there is no evaluation for the flag to govern and dropping it silently would let a
+    /// caller read a run that made real calls as a mocked one.
+    #[test]
+    fn a_mocked_native_or_registry_batch_refuses_the_flag() {
+        let native_operand = render_target_pattern(&universes().0);
+        for operand in [
+            native_operand.as_str(),
+            "//gunbc/instruments/registry-absent-subject:x",
+        ] {
+            let classes = admitted(&[operand]);
+            let request = TestInvocationOptions {
+                dry_run: true,
+                ..request(&[operand])
+            };
+            let refused = claim_route_option_refusal(&classes, &request).unwrap_or_else(|| {
+                panic!("{operand} batch must refuse --dry-run; nothing on that route can honour it")
+            });
+            assert!(
+                refused.message.contains("--dry-run"),
+                "the refusal must name what was typed: {:?}",
+                refused.message
+            );
+        }
     }
 }
 

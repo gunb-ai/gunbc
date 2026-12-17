@@ -195,6 +195,7 @@ type TestModeFlags {
   hermetic: Bool
   wet: Bool
   record: Bool
+  dry_run: Bool
   fixture_store: String
 }
 
@@ -203,6 +204,8 @@ type TestExecutionModeRefusal
   | RecordWithoutFixtureStore
   | FixtureStoreWithoutRecordOrHermetic
   | ModeOptionOnNonClaimBatch
+  | DryRunRequestsWetEffects
+  | DryRunRequestsRecordedEffects
 
 type TestExecutionModeAdmission
   = TestExecutionModeGranted { mode: ExecutionMode, fixture_store: String }
@@ -220,6 +223,10 @@ fn admit_test_execution_mode(
     TestExecutionModeDenied { cause: ModeFlagsConflict { first: "--hermetic", second: "--wet" } }
   } else if flags.hermetic && flags.record {
     TestExecutionModeDenied { cause: ModeFlagsConflict { first: "--hermetic", second: "--record" } }
+  } else if flags.dry_run && flags.wet {
+    TestExecutionModeDenied { cause: DryRunRequestsWetEffects }
+  } else if flags.dry_run && flags.record {
+    TestExecutionModeDenied { cause: DryRunRequestsRecordedEffects }
   } else if flags.record && length(flags.fixture_store) == 0 {
     TestExecutionModeDenied { cause: RecordWithoutFixtureStore }
   } else if length(flags.fixture_store) > 0 && !flags.record && !flags.hermetic {
