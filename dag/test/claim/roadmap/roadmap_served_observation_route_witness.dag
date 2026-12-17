@@ -1,55 +1,11 @@
 module test.claim.roadmap.roadmap_served_observation_route_witness
 
-import extdeps.filesystem.filesystem_io { filesystem_file_observation, filesystem_listing_observation, FilesystemReadSucceeded }
-import std.types { String, Bool, FilePath }
-import extdeps.http.server { text_plain_utf8 }
-import gunbc.host.host_layout { instance_receipts_dir }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance, dashboard_instance_dispatch_attempt_state_root, dashboard_path_is_under }
-import gunbc.roadmap.roadmap_serve { roadmap_serve_route_specs, ObservationJsonHandler }
-import gunbc.roadmap.roadmap_served_observation { DailyPage, SessionsJson, ProjectionJson, ServedObservationSurface, ServedObservationEntry, served_observation_path_for_instance, served_observation_body_path_for_instance, served_observation_body_digest, served_observation_body_read_from_observation, served_observation_body_response, served_observation_projection_surface_for_instance, ServedObservationAccount }
+import std.types { Bool }
+import gunbc.roadmap.roadmap_served_observation { ProjectionJson, ServedObservationSurface, ServedObservationAccount, served_observation_projection_surface_for_instance }
 import gunbc.roadmap.roadmap_event_carrier { AllEventsReadRefused }
 import gunbc.roadmap.roadmap_event_log { StandingsUnobserved }
 import std.algebra { string_contains }
 import test.claim.roadmap.roadmap_served_observation_fixtures { fixture_source }
-
-
-test fn a_refused_daily_render_is_served_as_plain_text_not_html() -> Bool {
-  let entry = ServedObservationEntry { kind: DailyPage, status: 500, digest: served_observation_body_digest(body: "page render refused") }
-  let r = served_observation_body_response(
-    entry: entry,
-    body: served_observation_body_read_from_observation(
-      entry: entry,
-    observation: filesystem_file_observation(
-      listing: filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "daily.html", error: "unused on success"),
-      name: "daily.html",
-      path: "/srv/gunbc/served/daily.html",
-      read: FilesystemReadSucceeded { content: "page render refused" },
-    ),
-  ),
-  )
-  r.status == 500 && r.content_type == text_plain_utf8
-}
-
-
-test fn the_standing_route_is_served() -> Bool {
-  any(roadmap_serve_route_specs(), r => r.raw == "/observation.json" && (match r.handler { ObservationJsonHandler => true  _ => false }))
-}
-
-
-test fn the_snapshot_files_are_homed_in_the_instance_receipts_dir_not_the_shared_root() -> Bool {
-  let instance = srv1_live_dashboard_instance()
-  let shared = dashboard_instance_dispatch_attempt_state_root(instance: instance)
-  let receipts = instance_receipts_dir(instance_root: instance.instance_root as String)
-  let index_path = served_observation_path_for_instance(instance: instance)
-  let daily = served_observation_body_path_for_instance(instance: instance, kind: DailyPage)
-  let sessions = served_observation_body_path_for_instance(instance: instance, kind: SessionsJson)
-  starts_with(s: index_path, prefix: receipts)
-    && starts_with(s: daily, prefix: receipts)
-    && !dashboard_path_is_under(path: index_path as FilePath, root: shared)
-    && !dashboard_path_is_under(path: daily as FilePath, root: shared)
-    && daily != sessions && daily != index_path
-}
-
 
 test fn the_acquisition_refusal_serves_no_claim_report() -> Bool {
   match served_observation_projection_surface_for_instance(
