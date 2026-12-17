@@ -8990,15 +8990,6 @@ fn rust_host_seam_call_bridge(call_target: CallTargetIdentity) -> RustHostSeamBr
   }
 }
 
-fn unrealized_seam_emission_refusal(scope_module: String, primitive_name: String, declared: DeclaredCallableIdentity) -> String {
-  emit_rust_compile_error_expr(message: concat(
-    concat(concat("EMIT REFUSED: ", scope_module), " calls primitive "),
-    concat(concat(concat(primitive_name, " which this target does not realize; its only declaration is the seam "),
-      concat(concat(declared.owner_module_path, "."), declared.decl_name)),
-      " whose body re-enters the primitive: give it a row in std.primitive_projection projecting the declaration to the primitive, with a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes beside its body in v1.runtime_rust, or delete this call"))
-  )
-}
-
 fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
   let host_text_op = rust_host_string_op_fn_emit(name: name, module_path: scope.module_name)
@@ -12251,7 +12242,7 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
         match projected_from {
           Present { value: declared } =>
             if projected_declaration_is_the_primitives_seam(declared: declared, primitive_name: unbridged_primitive) {
-              unrealized_seam_emission_refusal(scope_module: scope.module_name, primitive_name: unbridged_primitive, declared: declared)
+              rust_host_seam_call_refusal(scope_module: scope.module_name, reason: rust_host_seam_call_refusal_reason(selection: rust_host_seam_bridge_selection(declaration: decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name))))
             } else if declared.owner_module_path == scope.module_name { emit_ident(name: declared.decl_name, target: Rust) }
             else { concat("crate::", module_to_filename(name: declared.owner_module_path), "::", emit_ident(name: declared.decl_name, target: Rust)) }
           Absent =>

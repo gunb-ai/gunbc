@@ -34,6 +34,13 @@ fn identity_carries_a_bridge_row(primitive: std.primitive_projection.PrimitiveId
   }
 }
 
+fn bridge_absent_for_declaration(declaration: std.decl_ref.DeclarationRef) -> Bool {
+  match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration(declaration: declaration) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
 fn call_decision_refuses_naming(declaration: std.decl_ref.DeclarationRef, wanted: String) -> Bool {
   match extdeps.languages.rust.emit.rust_host_seam_call_decision(
     call_shape: extdeps.languages.rust.emit.CarriesDeclaration { declaration: declaration }) {
@@ -58,33 +65,33 @@ fn call_decision_refuses_naming(declaration: std.decl_ref.DeclarationRef, wanted
   }
 }
 
-fn compile_fixture_emission_refusal(decl_name: String) -> String {
-  v1.compiler.emit_rust.unrealized_seam_emission_refusal(
-    scope_module: "test.fixture.compile_family",
-    primitive_name: decl_name,
-    declared: v1.std.core.DeclaredCallableIdentity {
-      owner_module_path: "gunbc.instruments.multi_module_compile_fixture",
-      decl_name: decl_name,
-    })
+fn emission_refusal_names(declaration: std.decl_ref.DeclarationRef, wanted: String) -> Bool {
+  let refusal = extdeps.languages.rust.emit.rust_host_seam_call_refusal(
+    scope_module: declaration.module_path,
+    reason: extdeps.languages.rust.emit.rust_host_seam_call_refusal_reason(
+      selection: extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: declaration)))
+  std.algebra.string_contains(s: refusal, pattern: "EMIT REFUSED:")
+    && std.algebra.string_contains(s: refusal, pattern: declaration.module_path)
+    && std.algebra.string_contains(s: refusal, pattern: declaration.decl_name)
+    && std.algebra.string_contains(s: refusal, pattern: wanted)
+    && std.algebra.string_contains(s: refusal, pattern: "rust_host_bridge_shapes")
+    && std.algebra.string_contains(s: refusal, pattern: "src/v1/runtime_rust.dag")
 }
 
 test fn both_compile_fixture_seams_are_rostered_host_realized_seams() -> Bool {
   roster_row_count(declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture")) == 1
     && roster_row_count(declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture")) == 1
-    && std.algebra.string_contains(
-      s: compile_fixture_emission_refusal(decl_name: "compile_dag_multi_module_fixture"),
-      pattern: "compile_dag_multi_module_fixture")
+    && std.host_seam_realization.host_seam_declaration_is_host_realized(
+      declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture"))
+    && std.host_seam_realization.host_seam_declaration_is_host_realized(
+      declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture"))
 }
 
 test fn neither_compile_fixture_identity_carries_a_bridge_row() -> Bool {
   identity_has_no_bridge_row(primitive: std.primitive_projection.primitive_compile_dag_multi_module_fixture)
     && identity_has_no_bridge_row(primitive: std.primitive_projection.primitive_claim_scope_dag_multi_module_fixture)
-    && v1.compiler.emit_rust.rust_seam_bridge_exists_for_declaration(
-      module_path: "gunbc.instruments.multi_module_compile_fixture",
-      name: "compile_dag_multi_module_fixture") == false
-    && v1.compiler.emit_rust.rust_seam_bridge_exists_for_declaration(
-      module_path: "gunbc.instruments.multi_module_compile_fixture",
-      name: "claim_scope_dag_multi_module_fixture") == false
+    && bridge_absent_for_declaration(declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture"))
+    && bridge_absent_for_declaration(declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture"))
 }
 
 test fn the_call_decision_refuses_both_seams_naming_their_identity() -> Bool {
@@ -97,17 +104,19 @@ test fn the_call_decision_refuses_both_seams_naming_their_identity() -> Bool {
 }
 
 test fn the_emission_refusal_names_the_seam_and_the_missing_bridge_row() -> Bool {
-  let refusal = compile_fixture_emission_refusal(decl_name: "compile_dag_multi_module_fixture")
-  std.algebra.string_contains(s: refusal, pattern: "EMIT REFUSED:")
-    && std.algebra.string_contains(s: refusal, pattern: "gunbc.instruments.multi_module_compile_fixture")
-    && std.algebra.string_contains(s: refusal, pattern: "rust_host_bridge_shapes")
-    && std.algebra.string_contains(s: refusal, pattern: "v1.runtime_rust")
+  emission_refusal_names(
+    declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture"),
+    wanted: "compile_dag_multi_module_fixture")
+    && emission_refusal_names(
+      declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture"),
+      wanted: "claim_scope_dag_multi_module_fixture")
 }
 
-test fn the_preamble_authority_carries_no_body_for_either_compile_fixture_seam() -> Bool {
-  let preamble = v1.compiler.runtime_rust.rust_runtime_source()
-  !std.algebra.string_contains(s: preamble, pattern: "pub fn compile_dag_multi_module_fixture(")
-    && !std.algebra.string_contains(s: preamble, pattern: "pub fn claim_scope_dag_multi_module_fixture(")
+test fn no_bridge_shape_exists_for_either_compile_fixture_seam() -> Bool {
+  identity_has_no_bridge_row(primitive: std.primitive_projection.primitive_compile_dag_multi_module_fixture)
+    && bridge_absent_for_declaration(declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture"))
+    && identity_has_no_bridge_row(primitive: std.primitive_projection.primitive_claim_scope_dag_multi_module_fixture)
+    && bridge_absent_for_declaration(declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture"))
 }
 
 test fn a_planted_bridge_identity_flips_the_same_declaration_to_seam_realized() -> Bool {
@@ -120,15 +129,14 @@ test fn a_planted_bridge_identity_flips_the_same_declaration_to_seam_realized() 
   }
 }
 
-test fn the_accepted_twin_realizes_by_identity_with_its_preamble_body() -> Bool {
+test fn the_accepted_twin_realizes_by_identity_and_its_body_executes() -> Bool {
   identity_carries_a_bridge_row(primitive: std.primitive_projection.primitive_sha256_hex_of_text)
     && match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(
       declaration: std.decl_ref.decl_ref(module_path: "std.content_hash", decl_name: "sha256_hex_of_text")) {
       extdeps.languages.rust.emit.SeamRealized { bridge: realized } =>
         realized.bridge_name == "sha256_hex_of_text"
-          && std.algebra.string_contains(
-            s: v1.compiler.runtime_rust.rust_runtime_source(),
-            pattern: "pub fn sha256_hex_of_text(text: String) -> String")
+          && std.content_hash.sha256_hex_of_text(text: "abc")
+            == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
       _ => false
     }
 }
