@@ -26,21 +26,10 @@ test fn the_declared_piece_ids_and_the_history_are_disjoint_and_all_minted() -> 
     && all(rows, n => set_contains(keys, n.identity as String))
 }
 
-/// ONE KEY PER EDGE, THE SAME WAY AT INSERTION AND AT LOOKUP. A `PieceId` is a branded
-/// `NonEmptyStr`, and neither the brand nor plan admission forbids `|` inside it, so the join
-/// `child + "|" + parent` is not injective: the edge ("a|b", "c") and the edge ("a", "b|c") both
-/// encode to "a|b|c", and one edge's presence would then satisfy the other's absence. The child is
-/// length-prefixed with the existing `std.judgment_contract` helper, which makes the boundary
-/// between the two fields unambiguous, so a separator inside an id cannot be borrowed as the
-/// separator BETWEEN the ids.
 fn dependency_pair_key(child: String, parent: String) -> String {
   concat(length_prefixed_encode(child), parent)
 }
 
-/// THE COLLISION CONTROL, on a fixture of its own so it does not depend on the roster. The middle
-/// conjunct is the one that is red under the naive join: there, both keys are "a|b|c", so the
-/// single stored edge would answer for the edge that is not there. The last conjunct records that
-/// the fixture really is the collision case rather than a pair that never collided.
 test fn a_dependency_pair_key_never_borrows_a_separator_from_inside_an_id() -> Bool {
   let pairs = fold(["a|b"], init: empty_set(), f: (acc, child) =>
     set_insert(acc, dependency_pair_key(child, "c")))
