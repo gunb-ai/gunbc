@@ -92,6 +92,7 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
   restricted_compile_standing_for, RestrictedCompileStanding, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_claim_trace_line,
   restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir, restricted_compile_attribution_line_bytes,
+  RestrictedCompileAnswerShape, CompileAnswerShape, ClaimsAnswerShape, restricted_compile_answer_bound,
 }
 import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArchitectureKnown, HostArchitectureUnclassified }
 import extdeps.rust.target_triple { render_rust_target_triple, parse_rust_target_triple }
@@ -211,17 +212,17 @@ fn restricted_compile_answer_unit(text: String) -> NonEmptyStr? {
   }
 }
 
-fn restricted_compile_answer_within_bound(size_bytes: Int, limits: RestrictedCompileLimits) -> Bool {
-  size_bytes < limits.output_bytes
+fn restricted_compile_answer_within_bound(size_bytes: Int, bound: Int) -> Bool {
+  size_bytes < bound
 }
 
 fn restricted_compile_answer_unit_of_head(head: String) -> NonEmptyStr? {
   if !string_contains(s: head, pattern: "\n") { none } else { restricted_compile_answer_unit(text: head) }
 }
 
-fn restricted_compile_answer_reading(text: String, size_bytes: Int, limits: RestrictedCompileLimits) -> RestrictedCompileAnswer {
-  if !restricted_compile_answer_within_bound(size_bytes: size_bytes, limits: limits) {
-    RestrictedCompileAnswerOverBound { bound: limits.output_bytes, reached: size_bytes }
+fn restricted_compile_answer_reading(text: String, size_bytes: Int, bound: Int) -> RestrictedCompileAnswer {
+  if !restricted_compile_answer_within_bound(size_bytes: size_bytes, bound: bound) {
+    RestrictedCompileAnswerOverBound { bound: bound, reached: size_bytes }
   } else if !ends_with(s: text, suffix: "\n") {
     RestrictedCompileNoResult { reason: "the answer does not end with a complete line" }
   } else if restricted_compile_answer_unit(text: text) == none {
@@ -1024,6 +1025,13 @@ type RestrictedCompileRun
   = RestrictedCompileEntryRun { entry: FilePath, subject: WorkSubject, op: WorkOperation, identity: String, request: ArtifactRequest }
   | RestrictedClaimRunSet { subject: WorkSubject, toolchain: AdmittedToolchain, identity: String, members: List<RestrictedClaimRunMember>, attached: List<RestrictedClaimModuleResult> }
 
+fn restricted_compile_answer_shape_of(run: RestrictedCompileRun) -> RestrictedCompileAnswerShape {
+  match run {
+    RestrictedCompileEntryRun { entry: _, subject: _, op: _, identity: _, request: _ } => CompileAnswerShape
+    RestrictedClaimRunSet { subject: _, toolchain: _, identity: _, members, attached: _ } => ClaimsAnswerShape { modules: map(members, m => m.labels) }
+  }
+}
+
 fn restricted_compile_run_path_text(run: RestrictedCompileRun) -> String {
   match run {
     RestrictedCompileEntryRun { entry, subject: _, op: _, identity: _, request: _ } => restricted_compile_path_file_text(entry: (entry as String) as NonEmptyStr)
@@ -1106,16 +1114,16 @@ type RestrictedCompileAnswerRead {
   content: String
 }
 
-fn restricted_compile_answer_read(answer: String, size: Int?, limits: RestrictedCompileLimits) -> RestrictedCompileAnswerRead {
+fn restricted_compile_answer_read(answer: String, size: Int?, bound: Int) -> RestrictedCompileAnswerRead {
   match size {
     Absent => RestrictedCompileAnswerRead { reading: RestrictedCompileNoResult { reason: "the answer file's size could not be read" }, content: "" }
     Present { value: n } =>
-      if !restricted_compile_answer_within_bound(size_bytes: n, limits: limits) {
-        RestrictedCompileAnswerRead { reading: restricted_compile_answer_reading(text: "", size_bytes: n, limits: limits), content: "" }
+      if !restricted_compile_answer_within_bound(size_bytes: n, bound: bound) {
+        RestrictedCompileAnswerRead { reading: restricted_compile_answer_reading(text: "", size_bytes: n, bound: bound), content: "" }
       } else {
         let read = Filesystem.Read(path: answer)
         if read.success {
-          RestrictedCompileAnswerRead { reading: restricted_compile_answer_reading(text: read.content, size_bytes: n, limits: limits), content: read.content }
+          RestrictedCompileAnswerRead { reading: restricted_compile_answer_reading(text: read.content, size_bytes: n, bound: bound), content: read.content }
         } else {
           RestrictedCompileAnswerRead { reading: RestrictedCompileNoResult { reason: concat("the answer file could not be read: ", read.error) }, content: "" }
         }
@@ -1125,7 +1133,8 @@ fn restricted_compile_answer_read(answer: String, size: Int?, limits: Restricted
 
 fn restricted_compile_transfer(instance: HostDashboardInstance, attempt: RestrictedRequestAttemptHeld, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, before: Sha256Digest, store: ComputeStore, archive: String, answer: String) -> RestrictedCompileBuilt {
   let unit = restricted_request_attempt_transfer_unit(attempt: attempt)
-  match restricted_compile_transfer_command(unit: unit, archive: archive as NonEmptyStr, answer: answer as NonEmptyStr, limits: limits, command_seconds: command_seconds) {
+  let answer_bound = restricted_compile_answer_bound(shape: restricted_compile_answer_shape_of(run: run))
+  match restricted_compile_transfer_command(unit: unit, archive: archive as NonEmptyStr, answer: answer as NonEmptyStr, answer_bound: answer_bound, limits: limits, command_seconds: command_seconds) {
     SystemdRunCommandRefused { cause } => restricted_compile_run_infrastructure(run: run, transfer: TransferNeverLaunched, unit: none, cause: _ => UnitLaunchRefused { cause: cause }, detail: "the transfer command could not be rendered")
     SystemdRunCommandReady { command } => {
       let words = argv_words(command: command)
@@ -1134,7 +1143,7 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, attempt: Restric
       let build_unit = if head.success { restricted_compile_answer_unit_of_head(head: head.text) } else { none }
       let sized = coreutils.Stat.PathSize(path: answer as NonEmptyStr)
       let size = if sized.success { parse_int(s: trim(s: sized.size_text)) } else { none }
-      let answered = restricted_compile_answer_read(answer: answer, size: size, limits: limits)
+      let answered = restricted_compile_answer_read(answer: answer, size: size, bound: answer_bound)
       let reading = answered.reading
       let transfer = restricted_compile_transfer_of(exit_code: compute_exec_exit_code(e: ran), answer_size: size)
       let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))

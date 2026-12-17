@@ -5,7 +5,7 @@ import std.optional { Present, Absent }
 import std.nat { Nat }
 import std.algebra { string_contains, skip }
 import gunbc.compute.restricted_compile_units {
-  restricted_compile_limit_maximums, restricted_compile_start_step_names, restricted_compile_attribution_line_bytes,
+  restricted_compile_start_step_names, restricted_compile_attribution_line_bytes, restricted_compile_answer_bound, CompileAnswerShape,
 }
 import gunbc.compute.restricted_compile_serve {
   restricted_compile_answer_reading, RestrictedCompileAnswer, RestrictedCompileAnswered, RestrictedCompileStartRefused,
@@ -37,14 +37,13 @@ fn w_over_bound(a: RestrictedCompileAnswer, bound: Int, reached: Int) -> Bool {
 }
 
 test fn an_answer_at_its_output_bound_ends_typed_naming_the_bound_and_the_size_reached() -> Bool {
-  let limits = restricted_compile_limit_maximums()
-  let bound = limits.output_bytes
+  let bound = restricted_compile_answer_bound(shape: CompileAnswerShape)
   let good = w_good_answer()
   let cause = UnitAnswerOverOutputBound { bound: bound, reached: bound }
   let detail = work_refusal_detail(r: cause)
-  restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: good, size_bytes: string_length(s: good), limits: limits))
-    && w_over_bound(a: restricted_compile_answer_reading(text: good, size_bytes: bound, limits: limits), bound: bound, reached: bound)
-    && w_over_bound(a: restricted_compile_answer_reading(text: "", size_bytes: bound + 7, limits: limits), bound: bound, reached: bound + 7)
+  restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: good, size_bytes: string_length(s: good), bound: bound))
+    && w_over_bound(a: restricted_compile_answer_reading(text: good, size_bytes: bound, bound: bound), bound: bound, reached: bound)
+    && w_over_bound(a: restricted_compile_answer_reading(text: "", size_bytes: bound + 7, bound: bound), bound: bound, reached: bound + 7)
     && work_refusal_kind_word(r: cause) == "unit-answer-over-output-bound"
     && string_contains(s: detail, pattern: "output bound")
     && string_contains(s: detail, pattern: to_string(value: bound))
