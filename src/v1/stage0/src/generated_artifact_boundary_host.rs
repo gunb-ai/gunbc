@@ -76,7 +76,7 @@ pub fn run_docs_projection_agreement(source_roots: &[String]) -> DocsProjectionA
         indices,
         crate::v1_interpreter::ExecutionMode::Hermetic,
     );
-    let out = match crate::v1_interpreter::run_in_context_with_args(&ctx, "main", &[]) {
+    let out = match crate::v1_interpreter::evaluate_entry(&ctx, "main", &[]) {
         Ok(v) => v,
         Err(e) => {
             return DocsProjectionAgreement::Refused {
@@ -156,7 +156,7 @@ pub fn generated_artifact_body_for_path(
     ctx: &InterpContext,
     repo_rel_path: &str,
 ) -> Result<GeneratedArtifactPathBody, String> {
-    let out = crate::v1_interpreter::run_in_context_with_args(
+    let out = crate::v1_interpreter::evaluate_entry(
         ctx,
         "generated_artifact_body_for_path",
         &[(
@@ -208,12 +208,8 @@ pub fn generated_artifact_body_for_path(
 /// over one registry. A path list here would be the second roster gunbc.design_argument::single_authority forbids, stale on
 /// the first artifact added.
 fn committed_generated_artifact_paths(ctx: &InterpContext) -> Result<Vec<String>, String> {
-    let out = crate::v1_interpreter::run_in_context_with_args(
-        ctx,
-        "committed_generated_artifact_paths",
-        &[],
-    )
-    .map_err(|e| format!("committed_generated_artifact_paths: {e:?}"))?;
+    let out = crate::v1_interpreter::evaluate_entry(ctx, "committed_generated_artifact_paths", &[])
+        .map_err(|e| format!("committed_generated_artifact_paths: {e:?}"))?;
     let Value::List(items) = &out else {
         return Err("committed_generated_artifact_paths returned a non-list value".to_string());
     };

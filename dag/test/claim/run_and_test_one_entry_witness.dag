@@ -1,7 +1,14 @@
 module test.claim.run_and_test_one_entry_witness
 
+import extdeps.git
+import extdeps.git.inspect
+import extdeps.gunbc
+import extdeps.rust.cargo { cargo_default_release_dir }
+import std.algebra { fold_list, string_contains }
+import std.host_text { string_split_on }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Int, Bool }
+import std.shell_stream_capture { Complete }
+import std.types { Bool, Int, String }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -17,4 +24,109 @@ test fn a_tail_transfer_is_never_served_as_a_value() -> Bool {
 
 test fn a_data_row_on_a_branch_not_taken_is_never_evaluated() -> Bool {
   if 1 == 2 { reads_broken() == 0 } else { true }
+}
+
+data one_entry_fixture_entry: String = "dag/test/claim/run_and_test_one_entry_fixture.dag"
+
+data one_entry_probe_function: String = "one_entry_probe"
+
+data one_entry_probe_expected: String = "2584"
+
+data one_entry_fixture_label: String = "//test/claim/run_and_test_one_entry_fixture"
+
+data one_entry_claim_label: String =
+  "//test/claim/run_and_test_one_entry_fixture:one_entry_probe_matches_the_expected_value_holds"
+
+data one_entry_other_claim_label: String =
+  "//test/claim/run_and_test_one_entry_fixture:one_entry_probe_doubles_consistently_holds"
+
+data claim_held_marker: String = " HELD outcome="
+
+data claim_did_not_hold_marker: String = "DID-NOT-HOLD"
+
+data claim_unobserved_marker: String = "UNOBSERVED"
+
+fn seed_bin_path() -> FilePath {
+  concat(
+    cargo_default_release_dir(build_root: git.Inspect.Toplevel().path as String),
+    "/gunbc"
+  ) as FilePath
+}
+
+fn last_non_empty_line(text: String) -> String {
+  fold_list(
+    xs: string_split_on(s: text, delimiter: "\n"),
+    empty: "",
+    cons: fn(acc, line) { if line == "" { acc } else { line } }
+  )
+}
+
+fn count_lines_containing(text: String, marker: String) -> Int {
+  fold_list(
+    xs: string_split_on(s: text, delimiter: "\n"),
+    empty: 0,
+    cons: fn(acc, line) {
+      if string_contains(s: line, pattern: marker) { acc + 1 } else { acc }
+    }
+  )
+}
+
+test fn both_verbs_evaluate_the_named_function_to_the_same_value() -> Bool {
+  let root = git.Inspect.Toplevel().path
+  let bin = seed_bin_path()
+  let run_side = gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: bin,
+    args: [
+      "run",
+      "--entry", one_entry_fixture_entry,
+      "--function", one_entry_probe_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: Complete
+  )
+  let claim_side = gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: bin,
+    args: [
+      "test",
+      "--local",
+      "--wet",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      one_entry_claim_label
+    ],
+    stderr_capture: Complete
+  )
+  run_side.exit_code == 0 &&
+    claim_side.exit_code == 0 &&
+    last_non_empty_line(text: run_side.stdout) == one_entry_probe_expected &&
+    string_contains(s: claim_side.stdout, pattern: one_entry_claim_label) &&
+    count_lines_containing(text: claim_side.stdout, marker: claim_held_marker) == 1 &&
+    count_lines_containing(text: claim_side.stdout, marker: claim_did_not_hold_marker) == 0 &&
+    count_lines_containing(text: claim_side.stdout, marker: claim_unobserved_marker) == 0
+}
+
+test fn the_entry_grain_route_holds_every_named_function_of_the_fixture() -> Bool {
+  let root = git.Inspect.Toplevel().path
+  let entry_grain = gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--wet",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      concat(one_entry_fixture_label, ":all")
+    ],
+    stderr_capture: Complete
+  )
+  entry_grain.exit_code == 0 &&
+    string_contains(s: entry_grain.stdout, pattern: one_entry_claim_label) &&
+    string_contains(s: entry_grain.stdout, pattern: one_entry_other_claim_label) &&
+    count_lines_containing(text: entry_grain.stdout, marker: claim_held_marker) == 2 &&
+    count_lines_containing(text: entry_grain.stdout, marker: claim_did_not_hold_marker) == 0 &&
+    count_lines_containing(text: entry_grain.stdout, marker: claim_unobserved_marker) == 0
 }

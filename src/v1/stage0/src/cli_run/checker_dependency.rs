@@ -305,7 +305,7 @@ fn evaluate_application(
         (Some("refusal_reason".to_string()), refusal),
         (Some("changed_paths".to_string()), list(changed_paths)),
     ];
-    let result = v1_interpreter::run_in_context_with_args(&ctx, entry_function, &args)
+    let result = v1_interpreter::evaluate_entry(&ctx, entry_function, &args)
         .map_err(|e| format!("{entry_function}: {e}"))?;
     let (variant_name, fields) = match &result {
         Value::Variant {
