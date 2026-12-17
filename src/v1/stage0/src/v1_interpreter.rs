@@ -13496,12 +13496,10 @@ fn eval_host_text_concat_separated(
             &format!("concat_separated field at index {index}"),
         )?);
     }
-    Ok(
-        crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_concat_separated(
-            Rc::new(parts.into()),
-            separator,
-        )?,
-    )
+    Ok(str_value(v1_rt::concat_separated(
+        &Rc::new(parts.into()),
+        separator,
+    )))
 }
 
 /// `std.host_text.text_concat(left, right)`: host realization of the projected binary join, in the
@@ -13537,7 +13535,7 @@ fn eval_host_text_text_concat(
         formal_binding(&facts, &bindings, args, "right").as_ref(),
         "text_concat right",
     )?;
-    Ok(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_text_concat(left, right)?)
+    Ok(str_value(v1_rt::concat::<String>(left, right)))
 }
 
 /// std.host_text.char_at, the host seam the declaration reaches (operator ruling H4, same admission
@@ -13563,11 +13561,11 @@ fn eval_host_text_char_at(
         formal_binding(&facts, &bindings, args, "pos").as_ref(),
         "char_at position",
     )?;
-    let answer = crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at_optional(
-        &text, position,
-    )?;
-    match answer {
-        Some(scalar) => Ok(optional_present(str_value(scalar), ctx)),
+    match usize::try_from(position)
+        .ok()
+        .and_then(|position| text.chars().nth(position))
+    {
+        Some(scalar) => Ok(optional_present(str_value(scalar.to_string()), ctx)),
         None => Ok(optional_absent(ctx)),
     }
 }
@@ -28361,9 +28359,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.string_length" { "string_length" } => {
                 let s = expect_value_str($positional.first().copied(), "string_length")?;
-                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_length(
-                    s.as_str(),
-                )?))
+                Ok(Some(Value::Int(s.string_length())))
             },
 
             // THE NATIVE STRING-SPAN SCAN THE JSON GRAMMAR'S PRODUCTIONS USE (RFC 8259 string
@@ -28388,37 +28384,26 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.substring" { "substring" } => {
-                // The arm's realization is the emitter literal for `substring`
-                // (extdeps.languages.rust.emit native_emitter_literals), generated into
-                // v1_interpreter_dispatch_generated; the carrier's own clamping is value-identical.
+                // `v1_rt::substring` clamps negative start/end to 0, and `RcStr::substring`
+                // clamps identically, so routing through the carrier preserves this arm exactly.
                 let s = expect_value_str($positional.first().copied(), "substring")?;
                 let start = expect_int($positional.get(1).copied(), "substring start")?;
                 let end = expect_int($positional.get(2).copied(), "substring end")?;
-                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_substring(
-                    s.as_str(),
-                    start,
-                    end,
-                )?))
+                Ok(Some(str_value(s.substring(start, end))))
             },
 
             arm "free_call.char_at" { "char_at" } => {
-                // The arm's realization is the adapter literal for `char_at`, generated into
-                // v1_interpreter_dispatch_generated; the carrier's clamp is value-identical.
+                // `v1_rt::char_at` clamps a negative pos to 0, and `RcStr::char_at` clamps
+                // identically, so routing through the carrier preserves this arm exactly.
                 let s = expect_value_str($positional.first().copied(), "char_at")?;
                 let pos = expect_int($positional.get(1).copied(), "char_at pos")?;
-                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at(
-                    s.as_str(),
-                    pos,
-                )?))
+                Ok(Some(str_value(s.char_at(pos))))
             },
 
             arm "free_call.string_contains" { "string_contains" } => {
                 let s = expect_str($positional.first().copied(), "contains")?;
                 let sub = expect_str($positional.get(1).copied(), "contains sub")?;
-                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_contains(
-                    &s,
-                    sub,
-                )?))
+                Ok(Some(Value::Bool(s.contains(&sub))))
             },
 
             arm "free_call.starts_with" { "starts_with" } => {
@@ -28429,7 +28414,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.trim" { "trim" } => {
                 let s = expect_str($positional.first().copied(), "trim")?;
-                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_trim(s)?))
+                Ok(Some(str_value(v1_rt::trim(s))))
             },
 
             arm "free_call.length" { "length" } => match $positional.first() {
