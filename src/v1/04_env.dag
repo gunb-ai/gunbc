@@ -1226,16 +1226,8 @@ fn import_selection_reaches(env: TypeEnv, name: String, declarer: String) -> Boo
 fn global_bare_declarer_in_scope(env: TypeEnv, name: String, declarer: String) -> Bool {
   let declarer_segs = module_path_segments(path: declarer)
   segment_lcp_len(a: declarer_segs, b: module_path_segments(path: env.module_path)) == (declarer_segs |> count)
-    || (import_visible_name(env: env, name: name)
-      && (env.parents |> any(p => p.module_path == declarer) || named_import_chain_declares(env: env, name: name, declarer: declarer)))
+    || (import_visible_name(env: env, name: name) && env.parents |> any(p => p.module_path == declarer))
     || import_selection_reaches(env: env, name: name, declarer: declarer)
-}
-
-fn named_import_chain_declares(env: TypeEnv, name: String, declarer: String) -> Bool {
-  match named_import_unique_declaration(index: env.symbol_index, module_path: env.module_path, name: name) {
-    Present { value: only } => only.declaring_module == declarer
-    Absent => false
-  }
 }
 
 fn global_bare_lookup_candidates(env: TypeEnv, name: String, candidates: GlobalBareLookupState?) -> TypeBinding? {
