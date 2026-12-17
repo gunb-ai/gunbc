@@ -327,24 +327,78 @@ struct EmittedManifest {
     version: String,
     path_deps: Vec<String>,
     registry_deps: Vec<String>,
+    registry_reqs: std::collections::BTreeMap<String, String>,
 }
 
+/// A package carried by one of the committed lock authorities. The repository `Cargo.lock` is the
+/// primary authority; the committed `emitted_async_service.Cargo.lock` carries the async-service set.
+/// A block is a registry authority only when it carries a `source` — path/workspace members are
+/// rendered from the emitted manifests, never copied from a lock. `origin_repo` records which
+/// authority carried the package, so a name-only dependency edge resolves to the version that
+/// authority itself resolved it to.
 #[derive(Clone)]
 struct CommittedPackage {
     name: String,
     version: String,
     body: String,
-    dep_names: Vec<String>,
+    deps: Vec<(String, String)>,
+    origin_repo: bool,
 }
 
 fn toml_unquote(value: &str) -> String {
     value.trim().trim_matches('"').to_string()
 }
 
-fn dep_key_and_kind(line: &str) -> Option<(String, bool)> {
+fn dep_key_and_kind(line: &str) -> Option<(String, bool, String)> {
     let eq = line.find('=')?;
     let key = line[..eq].trim().trim_matches('"').to_string();
-    Some((key, line[eq + 1..].contains("path =")))
+    let value = line[eq + 1..].to_string();
+    Some((key, value.contains("path ="), value))
+}
+
+/// The first dotted version token in a dependency requirement string, so a bare `"1"`, a table's
+/// `version = "0.2"`, or `version = "=1.2.3"` all yield a comparable version prefix.
+fn req_version(value: &str) -> String {
+    let chars: Vec<char> = value.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() && !chars[i].is_ascii_digit() {
+        i += 1;
+    }
+    let mut out = String::new();
+    while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
+        out.push(chars[i]);
+        i += 1;
+    }
+    out.trim_matches('.').to_string()
+}
+
+/// CARGO'S SEMVER COMPATIBILITY CLASS — the rule Cargo itself uses to decide whether two versions of
+/// one package may coexist in a lock. A release `M.m.p` has class `M` when `M > 0`, class `(0, m)`
+/// when `M == 0 && m > 0`, and class `(0, 0, p)` when `M == 0 && m == 0`. Two versions in one class
+/// may not disagree; versions in different classes coexist. Keying the committed authorities on this
+/// class — not the major alone — lets `base64 0.22` and `0.23`, or `syn 2` and `syn 3`, live together
+/// while `libc 0.2.186` and `0.2.190` are recognised as the same single authority disagreeing.
+fn compat_class(name: &str, version: &str) -> (String, Vec<u64>) {
+    let part = |s: &str| -> u64 {
+        s.chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse::<u64>()
+            .unwrap_or(0)
+    };
+    let mut seg = version.split('.');
+    let major = part(seg.next().unwrap_or("0"));
+    let minor = part(seg.next().unwrap_or("0"));
+    let patch = part(seg.next().unwrap_or("0"));
+    let class = if major > 0 {
+        vec![major]
+    } else if minor > 0 {
+        vec![0, minor]
+    } else {
+        vec![0, 0, patch]
+    };
+    (name.to_string(), class)
 }
 
 fn parse_emitted_manifest(path: &str, text: &str) -> Option<EmittedManifest> {
@@ -355,6 +409,7 @@ fn parse_emitted_manifest(path: &str, text: &str) -> Option<EmittedManifest> {
     let mut version = String::new();
     let mut path_deps = Vec::new();
     let mut registry_deps = Vec::new();
+    let mut registry_reqs = std::collections::BTreeMap::new();
     let mut section = String::new();
     for raw in text.lines() {
         let line = raw.trim();
@@ -371,10 +426,11 @@ fn parse_emitted_manifest(path: &str, text: &str) -> Option<EmittedManifest> {
                 }
             }
             "[dependencies]" => {
-                if let Some((key, is_path)) = dep_key_and_kind(line) {
+                if let Some((key, is_path, value)) = dep_key_and_kind(line) {
                     if is_path {
                         path_deps.push(key);
                     } else {
+                        registry_reqs.insert(key.clone(), req_version(&value));
                         registry_deps.push(key);
                     }
                 }
@@ -390,10 +446,11 @@ fn parse_emitted_manifest(path: &str, text: &str) -> Option<EmittedManifest> {
         version,
         path_deps,
         registry_deps,
+        registry_reqs,
     })
 }
 
-fn parse_committed_lock(text: &str) -> Vec<CommittedPackage> {
+fn parse_committed_lock(text: &str, origin_repo: bool) -> Vec<CommittedPackage> {
     let mut blocks: Vec<Vec<String>> = Vec::new();
     let mut current: Option<Vec<String>> = None;
     for line in text.lines() {
@@ -413,7 +470,8 @@ fn parse_committed_lock(text: &str) -> Vec<CommittedPackage> {
     for body_lines in blocks {
         let mut name = String::new();
         let mut version = String::new();
-        let mut dep_names = Vec::new();
+        let mut has_source = false;
+        let mut deps = Vec::new();
         let mut in_deps = false;
         for l in &body_lines {
             let t = l.trim();
@@ -426,7 +484,12 @@ fn parse_committed_lock(text: &str) -> Vec<CommittedPackage> {
                     in_deps = false;
                 } else {
                     let token = t.trim_end_matches(',').trim_matches('"');
-                    dep_names.push(token.split(' ').next().unwrap_or(token).to_string());
+                    let mut it = token.split(' ');
+                    let dname = it.next().unwrap_or("").to_string();
+                    let dver = it.next().unwrap_or("").to_string();
+                    if !dname.is_empty() {
+                        deps.push((dname, dver));
+                    }
                 }
                 continue;
             }
@@ -434,14 +497,19 @@ fn parse_committed_lock(text: &str) -> Vec<CommittedPackage> {
                 name = toml_unquote(v);
             } else if let Some(v) = t.strip_prefix("version = ") {
                 version = toml_unquote(v);
+            } else if t.starts_with("source = ") {
+                has_source = true;
             }
         }
-        if !name.is_empty() {
+        // A committed block governs the emitted build only if it is a registry package: a block with
+        // no `source` is a workspace/path member of the lock that emitted it, never an authority.
+        if !name.is_empty() && has_source {
             out.push(CommittedPackage {
                 body: body_lines.join("\n"),
-                dep_names,
+                deps,
                 name,
                 version,
+                origin_repo,
             });
         }
     }
@@ -460,17 +528,33 @@ fn render_lock_package(name: &str, version: &str, deps: &[String]) -> String {
     s
 }
 
+/// THE RE-MINT RECIPE, named in the refusal so the author whose repository Cargo.lock bump trips a
+/// drifted shared entry knows exactly what to run. It is run once, off emission, and its result is
+/// committed. It never runs at emission — the emitted lock is a projection of the committed
+/// authorities, never a fresh resolve.
+const ASYNC_AUTHORITY_REMINT_RECIPE: &str =
+    "to re-mint the committed async authority: seed the emitted async workspace's Cargo.lock with \
+     the repository Cargo.lock, run `cargo metadata --offline` (adds the async closure while keeping \
+     every shared pin at the repository version), then hold the packages whose libc floor exceeds the \
+     repository pin with `cargo update --offline --precise` on cached versions whose requirement that \
+     pin satisfies (mio 1.2.3, socket2 0.6.5, getrandom@0.4.3 0.4.3) and finally `cargo update \
+     --offline --precise` libc to the repository's version; commit the result as \
+     src/v1/stage0/src/emitted_async_service.Cargo.lock.";
+
 /// THE EMITTED CRATE'S DEPENDENCY LOCK, PROJECTED FROM THE COMMITTED LOCK AUTHORITIES — never a
 /// fresh `cargo` resolve (the un-pinned resolve is what made two builds of one emitted source give
 /// different executable identities). The repository `Cargo.lock` is the primary authority and
 /// governs the sync dependency set; the committed `emitted_async_service.Cargo.lock` is read
-/// alongside it and is the sole authority for the async-service dependency set
-/// (`tokio`/`reqwest`/`async-trait` and their transitive closure), which the repository lock does
-/// not carry. The two authorities together form one package pool and each package has exactly one
-/// authority: a package the repository lock already pins may appear in the async-service lock only
-/// at the same version, or the projection refuses — the authorities can never disagree on what we
-/// build against. Every registry package is copied from its authority at the pinned version and
-/// checksum, restricted to the emitted workspace's dependency closure. A demanded dependency that
+/// alongside it and carries the async-service dependency set, which the repository lock does not.
+/// Together they form one package pool in which every package has exactly one authority, decided by
+/// Cargo's semver compatibility class: a package the repository lock pins may appear in the async
+/// authority only at the same version within its compatibility class, or the projection refuses
+/// rather than choosing between two authorities; versions in a different compatibility class coexist.
+/// Every selected package is copied from its authority verbatim at the pinned version and checksum,
+/// restricted to the emitted workspace's dependency closure, and a package is selected only along the
+/// version-qualified edges its own authority recorded — so a name the two authorities hold at two
+/// classes contributes only the version an edge actually names, and the projected lock is the closure
+/// cargo would resolve, which a `--locked` build accepts without a re-resolve. A demanded dependency
 /// neither authority carries is a located refusal at emission, not a resolve.
 fn project_emitted_cargo_lock(
     files: &im::Vector<Rc<crate::v1_std_core::TextFile>>,
@@ -490,66 +574,124 @@ fn project_emitted_cargo_lock(
         ));
     }
     let member_names: Vec<String> = manifests.iter().map(|m| m.package.clone()).collect();
-    let mut committed_pkgs = parse_committed_lock(committed_repo);
+
+    let mut pool: Vec<CommittedPackage> = Vec::new();
     let mut by_name: std::collections::BTreeMap<String, Vec<usize>> =
         std::collections::BTreeMap::new();
-    for (i, p) in committed_pkgs.iter().enumerate() {
+    for p in parse_committed_lock(committed_repo, true) {
+        let i = pool.len();
+        pool.push(p.clone());
         by_name.entry(p.name.clone()).or_default().push(i);
     }
-    for p in parse_committed_lock(committed_async) {
-        let existing = by_name.get(&p.name).cloned();
-        match existing {
-            Some(idxs) => {
-                if !idxs.iter().any(|j| committed_pkgs[*j].version == p.version) {
-                    return Err(refusal(
-                        "EmittedLockAuthorityConflict",
-                        format!(
-                            "package `{}` is pinned `{}` by the committed repository Cargo.lock but \
-                             `{}` by the committed emitted async-service lock; the two committed \
-                             authorities must agree, so the projection refuses rather than choosing \
-                             between them",
-                            p.name,
-                            committed_pkgs[idxs[0]].version,
-                            p.version
-                        ),
-                    ));
-                }
-            }
-            None => {
-                let i = committed_pkgs.len();
-                committed_pkgs.push(p.clone());
-                by_name.entry(p.name.clone()).or_default().push(i);
-            }
+    // Merge the async authority by compatibility class. The repository lock is primary: an async
+    // package whose class the repository already pins must agree on the version, or the two committed
+    // authorities disagree on what we build against — a located refusal, never a silent choice. A
+    // package in a class the repository does not carry is the async authority for that class.
+    for p in parse_committed_lock(committed_async, false) {
+        let pclass = compat_class(&p.name, &p.version);
+        let carriers: Vec<usize> = by_name
+            .get(&p.name)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|j| compat_class(&pool[*j].name, &pool[*j].version) == pclass)
+            .collect();
+        if carriers.is_empty() {
+            let i = pool.len();
+            pool.push(p.clone());
+            by_name.entry(p.name.clone()).or_default().push(i);
+        } else if !carriers.iter().any(|j| pool[*j].version == p.version) {
+            return Err(refusal(
+                "EmittedLockAuthorityConflict",
+                format!(
+                    "package `{}` is pinned `{}` by the committed repository Cargo.lock but `{}` by \
+                     the committed emitted async-service lock — the same Cargo compatibility class \
+                     `{:?}` at two versions, so the two committed authorities disagree on what we \
+                     build against and the projection refuses rather than choosing between them. \
+                     {ASYNC_AUTHORITY_REMINT_RECIPE}",
+                    p.name,
+                    pool[carriers[0]].version,
+                    p.version,
+                    pclass.1,
+                ),
+            ));
         }
     }
 
+    // Select the closure by walking the version-qualified edges the authorities themselves recorded,
+    // so a name held at two compatibility classes contributes only the version an edge names. A
+    // name-only edge (unambiguous inside its own authority) resolves against that origin authority.
+    let resolve =
+        |name: &str, ver: &str, class_sel: &Option<Vec<u64>>, prefer_repo: bool| -> Vec<usize> {
+            let cand = by_name.get(name).cloned().unwrap_or_default();
+            if !ver.is_empty() {
+                return cand
+                    .into_iter()
+                    .filter(|j| pool[*j].version == ver)
+                    .collect();
+            }
+            if cand.len() <= 1 {
+                return cand;
+            }
+            if let Some(cls) = class_sel {
+                let hit: Vec<usize> = cand
+                    .iter()
+                    .copied()
+                    .filter(|j| compat_class(&pool[*j].name, &pool[*j].version).1 == *cls)
+                    .collect();
+                if !hit.is_empty() {
+                    return hit;
+                }
+            }
+            let pref: Vec<usize> = cand
+                .iter()
+                .copied()
+                .filter(|j| pool[*j].origin_repo == prefer_repo)
+                .collect();
+            if !pref.is_empty() {
+                return pref;
+            }
+            cand
+        };
+
     let mut selected: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
-    let mut queue: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+    let mut queue: std::collections::VecDeque<(String, String, Option<Vec<u64>>, bool)> =
+        std::collections::VecDeque::new();
     for m in &manifests {
         for d in &m.registry_deps {
             if member_names.iter().any(|n| n == d) {
                 continue;
             }
-            queue.push_back(d.clone());
+            let req = m.registry_reqs.get(d).cloned().unwrap_or_default();
+            let class_sel = if req.is_empty() {
+                None
+            } else {
+                Some(compat_class(d, &req).1)
+            };
+            queue.push_back((d.clone(), String::new(), class_sel, true));
         }
     }
-    while let Some(name) = queue.pop_front() {
-        let idxs = by_name.get(&name).cloned().unwrap_or_default();
-        if idxs.is_empty() {
+    while let Some((name, ver, class_sel, prefer_repo)) = queue.pop_front() {
+        let chosen = resolve(&name, &ver, &class_sel, prefer_repo);
+        if chosen.is_empty() {
             return Err(refusal(
                 "EmittedDependencyUnlocked",
                 format!(
                     "the emitted crate demands `{name}`, but neither the committed repository \
                      Cargo.lock nor the committed emitted async-service lock carries such a \
                      package; the emitted lock projects the committed locks rather than resolving \
-                     a new one"
+                     a new one",
                 ),
             ));
         }
-        for i in idxs {
-            if selected.insert(i) {
-                for d in &committed_pkgs[i].dep_names {
-                    queue.push_back(d.clone());
+        for j in chosen {
+            if selected.insert(j) {
+                let next_prefer = pool[j].origin_repo;
+                for (dn, dv) in pool[j].deps.clone() {
+                    if member_names.iter().any(|n| n == &dn) {
+                        continue;
+                    }
+                    queue.push_back((dn, dv, None, next_prefer));
                 }
             }
         }
@@ -571,7 +713,7 @@ fn project_emitted_cargo_lock(
         ));
     }
     for i in &selected {
-        let p = &committed_pkgs[*i];
+        let p = &pool[*i];
         entries.push((
             p.name.clone(),
             p.version.clone(),
@@ -909,6 +1051,9 @@ mod tests {
          [[package]]\nname = \"serde_json\"\nversion = \"1.0.140\"\n\
          source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
          checksum = \"JSONCHECKSUM\"\ndependencies = [\n \"serde_core\",\n]\n\n\
+         [[package]]\nname = \"base64\"\nversion = \"0.22.1\"\n\
+         source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
+         checksum = \"B6422CHECKSUM\"\n\n\
          [[package]]\nname = \"zz-unreachable-extra\"\nversion = \"9.9.9\"\n\
          source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
          checksum = \"EXTRACHECKSUM\"\n"
@@ -924,7 +1069,10 @@ mod tests {
          checksum = \"LIBCCHECKSUM\"\n\n\
          [[package]]\nname = \"tokio\"\nversion = \"1.40.0\"\n\
          source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
-         checksum = \"TOKIOCHECKSUM\"\ndependencies = [\n \"libc\",\n]\n"
+         checksum = \"TOKIOCHECKSUM\"\ndependencies = [\n \"libc\",\n]\n\n\
+         [[package]]\nname = \"base64\"\nversion = \"0.23.1\"\n\
+         source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
+         checksum = \"B6423CHECKSUM\"\n"
             .to_string()
     }
 
@@ -985,25 +1133,65 @@ mod tests {
         );
     }
 
-    /// The two committed authorities must agree: a package both locks pin at different versions is a
-    /// located refusal, never a silent choice between them.
+    /// The two committed authorities must agree within a Cargo compatibility class: a package both
+    /// locks pin at two versions of the SAME class (`libc 0.2.186` and `0.2.190`, both class `(0,2)`)
+    /// is a located refusal naming its re-mint remedy, never a silent choice between them.
     #[test]
-    fn two_committed_locks_disagreeing_on_a_version_refuse_at_the_disagreement() {
+    fn two_committed_locks_disagreeing_within_a_class_refuse_at_the_disagreement() {
         let disagreeing_async = fixture_async_lock().replace(
             "name = \"libc\"\nversion = \"0.2.186\"",
-            "name = \"libc\"\nversion = \"0.3.0\"",
+            "name = \"libc\"\nversion = \"0.2.190\"",
         );
         let refusal = project_emitted_cargo_lock(
             &two_manifest_workspace(),
             &fixture_committed_lock(),
             &disagreeing_async,
         )
-        .expect_err("the two authorities disagree on libc");
+        .expect_err("the two authorities disagree on libc within class (0,2)");
         assert!(
             refusal.contains("EmittedLockAuthorityConflict"),
             "{refusal}"
         );
         assert!(refusal.contains("libc"), "{refusal}");
+        assert!(refusal.contains("0.2.190"), "{refusal}");
+        // The refusal names its remedy so the author tripping it knows what to run.
+        assert!(
+            refusal.contains("re-mint the committed async authority"),
+            "{refusal}"
+        );
+    }
+
+    /// Cargo lets two versions of one package COEXIST when they fall in different compatibility
+    /// classes: the repository lock's `base64 0.22.1` (class `(0,22)`) and the async authority's
+    /// `base64 0.23.1` (class `(0,23)`) are not a disagreement, so the projection accepts them. A
+    /// demand naming one class pulls exactly that version, not the other.
+    #[test]
+    fn coexisting_compatibility_classes_are_not_a_disagreement() {
+        // A projection over the sync demand accepts the two base64 classes side by side in the pool.
+        let lock = project_emitted_cargo_lock(
+            &two_manifest_workspace(),
+            &fixture_committed_lock(),
+            &fixture_async_lock(),
+        )
+        .expect("two base64 compatibility classes coexist, not a conflict");
+        assert!(!lock.contains("EmittedLockAuthorityConflict"), "{lock}");
+
+        // A demand that names the async class (`base64 = "0.23"`) pulls 0.23.1 and not 0.22.1.
+        let files: im::Vector<Rc<crate::v1_std_core::TextFile>> = vec![text_file(
+            "Cargo.toml",
+            "[package]\nname = \"emitted_top\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+             [dependencies]\nbase64 = \"0.23\"\n",
+        )]
+        .into_iter()
+        .collect();
+        let picked =
+            project_emitted_cargo_lock(&files, &fixture_committed_lock(), &fixture_async_lock())
+                .expect("base64 0.23 is carried by the async authority class");
+        assert!(
+            picked.contains("name = \"base64\"") && picked.contains("checksum = \"B6423CHECKSUM\""),
+            "{picked}"
+        );
+        assert!(!picked.contains("B6422CHECKSUM"), "{picked}");
     }
 
     #[test]
