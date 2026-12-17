@@ -259,7 +259,6 @@ type BoundingBox3 sole_constructor {
 }
 
 fn min_int(a: Int, b: Int) -> Int { if a < b { a } else { b } }
-fn max_int(a: Int, b: Int) -> Int { if a > b { a } else { b } }
 
 fn bounding_box3(points: List<Point3>) -> OrthogonalConstruction<BoundingBox3> {
   match points |> first {
@@ -277,9 +276,9 @@ fn bounding_box3(points: List<Point3>) -> OrthogonalConstruction<BoundingBox3> {
           let lo_x = fold(points, init: signed_frame_component_count(c: head.x), f: (acc, p) => min_int(a: acc, b: signed_frame_component_count(c: p.x)))
           let lo_y = fold(points, init: signed_frame_component_count(c: head.y), f: (acc, p) => min_int(a: acc, b: signed_frame_component_count(c: p.y)))
           let lo_z = fold(points, init: signed_frame_component_count(c: head.z), f: (acc, p) => min_int(a: acc, b: signed_frame_component_count(c: p.z)))
-          let hi_x = fold(points, init: signed_frame_component_count(c: head.x), f: (acc, p) => max_int(a: acc, b: signed_frame_component_count(c: p.x)))
-          let hi_y = fold(points, init: signed_frame_component_count(c: head.y), f: (acc, p) => max_int(a: acc, b: signed_frame_component_count(c: p.y)))
-          let hi_z = fold(points, init: signed_frame_component_count(c: head.z), f: (acc, p) => max_int(a: acc, b: signed_frame_component_count(c: p.z)))
+          let hi_x = fold(points, init: signed_frame_component_count(c: head.x), f: (acc, p) => std.realization_width.int_max(a: acc, b: signed_frame_component_count(c: p.x)))
+          let hi_y = fold(points, init: signed_frame_component_count(c: head.y), f: (acc, p) => std.realization_width.int_max(a: acc, b: signed_frame_component_count(c: p.y)))
+          let hi_z = fold(points, init: signed_frame_component_count(c: head.z), f: (acc, p) => std.realization_width.int_max(a: acc, b: signed_frame_component_count(c: p.z)))
           OrthogonalReady { value: BoundingBox3 {
             frame: head.frame,
             min: point3(frame: head.frame, x: lo_x, y: lo_y, z: lo_z),
@@ -324,8 +323,8 @@ fn axis2_eq(a: Axis2, b: Axis2) -> Bool {
 }
 
 fn ranges_overlap(a_lo: Int, a_hi: Int, b_lo: Int, b_hi: Int) -> Bool {
-  min_int(a: a_lo, b: a_hi) <= max_int(a: b_lo, b: b_hi)
-    && min_int(a: b_lo, b: b_hi) <= max_int(a: a_lo, b: a_hi)
+  min_int(a: a_lo, b: a_hi) <= std.realization_width.int_max(a: b_lo, b: b_hi)
+    && min_int(a: b_lo, b: b_hi) <= std.realization_width.int_max(a: a_lo, b: a_hi)
 }
 
 fn segments_touch(a1: Point2, a2: Point2, b1: Point2, b2: Point2) -> Bool {
