@@ -15022,9 +15022,17 @@ fn resolve_and_commit_binary_slice(
     bind_process_workspace_root_to_binary_slice(exported, source_roots).map_err(|message| {
         LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure { message })
     })?;
+    // THE ENTRY IS READ FROM THE SLICE, NOT FROM THE WORKING DIRECTORY. `resolve_path` reads a
+    // relative entry against the process's working directory, which is the caller's worktree; the
+    // imports are read under the bound root. A relative entry here would resolve the worktree's
+    // entry against the slice's imports, so the entry is named by its path inside the export, and
+    // an entry spelled as anything but a plain relative path refuses rather than escaping it.
+    let entry_in_slice = exported_entry_path(exported, entry_file).map_err(|message| {
+        LoadEntryRefusal::Resolve(EntryResolveRefusal::EntryMissing { message })
+    })?;
     let resolved = session.acquisition().and_then(|acquisition| {
         acquisition.replay_admission_facts();
-        acquisition.resolve_path(entry_file, functions)
+        acquisition.resolve_path(&entry_in_slice, functions)
     });
     let recorded = if resolved_program_store_root.is_some() {
         demand_acquire::read_set_collect_take()
@@ -15053,6 +15061,57 @@ fn resolve_and_commit_binary_slice(
         subject: record.subject,
         route: LoadRoute::Resolved { resolve },
     })
+}
+
+/// The entry's path inside an exported slice. The row names its entry relative to the checkout; any
+/// other spelling -- absolute, or stepping out with `..` -- would name a file outside the export, so it
+/// refuses.
+fn exported_entry_path(exported: &Path, entry_file: &str) -> Result<String, String> {
+    let spelled = Path::new(entry_file);
+    if entry_file.is_empty()
+        || !spelled
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err(format!(
+            "the bootstrap entry `{entry_file}` is not a plain path relative to the checkout, so it \
+             names no file of the running binary's source slice"
+        ));
+    }
+    exported
+        .join(spelled)
+        .into_os_string()
+        .into_string()
+        .map_err(|_| format!("the exported path of `{entry_file}` is not valid UTF-8"))
+}
+
+#[cfg(test)]
+mod exported_entry_path_tests {
+    use super::exported_entry_path;
+    use std::path::Path;
+
+    /// The row's entry is named inside the export; a spelling that would leave it refuses. The red:
+    /// a join without the check answers the absolute path, a file outside the slice.
+    #[test]
+    fn an_entry_is_named_inside_the_export_or_refused() {
+        let export = Path::new("/tmp/gunbc-binary-slice-1");
+        assert_eq!(
+            exported_entry_path(export, "dag/gunbc/compute/remote_build_client.dag"),
+            Ok("/tmp/gunbc-binary-slice-1/dag/gunbc/compute/remote_build_client.dag".to_string())
+        );
+        for refused in [
+            "",
+            "/home/x/dag/gunbc/compute/remote_build_client.dag",
+            "../dag/gunbc/compute/remote_build_client.dag",
+            "dag/../../etc/passwd",
+            "./dag/gunbc/compute/remote_build_client.dag",
+        ] {
+            assert!(
+                exported_entry_path(export, refused).is_err(),
+                "{refused:?} must refuse"
+            );
+        }
+    }
 }
 
 /// Why a named function loaded by [`load_entry_for_functions`] produced no value. Three causes,
