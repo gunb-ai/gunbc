@@ -543,8 +543,7 @@ fn wet_rail_body(html: String) -> String {
 
 fn one_read_judgement(
   instance: HostDashboardInstance,
-  layout: RoadmapEventCarrierLayout,
-  scratch: RoadmapEventCarrierScratch
+  layout: RoadmapEventCarrierLayout
 ) -> ProcessExit {
   let doc = wet_doc()
   match wet_row_of(doc: doc) {
@@ -576,74 +575,77 @@ fn one_read_judgement(
                   exit_failure(reason: join(["the real plan projection refused this claim's carrier while the node is accepted: ", d], ""))
                 RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } => {
                   let accepted_page = drive(instance: instance, plan: fn() { real_plan }, node_id: wet_row_id())
-                  let second_root = join([scratch.path, "/second-observation"], "")
-                  if !shell.Mkdir.Parents(path: second_root as FilePath).success {
-                    exit_failure(reason: join(["the single-observation control could not make the second observation directory ", second_root], ""))
-                  } else {
-                    match roadmap_event_carrier_provision(instance: fabric_fixture_instance(root: second_root), scratch: scratch) {
-                      RoadmapEventCarrierRefused { step: step, detail: detail } =>
-                        exit_failure(reason: join(["the second observation refused to stand its carrier up at ", step, ": ", detail], ""))
-                      RoadmapEventCarrierReady { instance: _, layout: second_layout, scratch: _ } => {
-                        let second_accept = issue_command_apply(
-                          layout: second_layout,
-                          command: AcceptNode {
-                            subject: IssueCommandSubject {
-                              node: rn.node, author: wet_principal(),
-                              operation: one_read_second_operation as NonEmptyStr, expected: none },
-                            receipt: wet_receipt(rn: rn, digest: digest),
-                            evidence: AcceptedOnPullRequestHead {
-                              pr_url: wet_pr_url as NonEmptyStr, head_sha: wet_pr_head as NonEmptyStr },
-                          },
-                          recorded_at: one_read_recorded_at)
-                        match second_accept.result {
-                          EventAppendRefused { id: _, step, reason } =>
-                            exit_failure(reason: join(["the second observation's acceptance command refused at ", step, ": ", reason], ""))
-                          EventAlreadyPresent { id: _ } =>
-                            exit_failure(reason: "a freshly provisioned second observation answered this claim's acceptance as already present")
-                          EventAppended { id: _, published_as: _ } => {
-                            let retired_cmd = issue_command_apply(
-                              layout: layout,
-                              command: RetireNode {
-                                subject: IssueCommandSubject {
-                                  node: rn.node, author: wet_principal(),
-                                  operation: one_read_retire_operation as NonEmptyStr,
-                                  expected: Present { value: accepted_id } },
-                                reason: one_read_retire_reason as NonEmptyStr },
-                              recorded_at: one_read_recorded_at)
-                            match retired_cmd.result {
-                              EventAppendRefused { id: _, step, reason } =>
-                                exit_failure(reason: join(["the retirement command refused at ", step, ": ", reason], ""))
-                              EventAlreadyPresent { id: _ } =>
-                                exit_failure(reason: join(["a freshly provisioned carrier answered this claim's retirement for ", wet_row_id(), " before this claim asked"], ""))
-                              EventAppended { id: _, published_as: _ } => {
-                                let after_page = second_observation_drive(
-                                  instance: instance,
-                                  second_worktree: second_layout.worktree as String,
-                                  node_id: wet_row_id())
-                                let judged =
-                                  claim("the accepted answer is 200", accepted_page.status == 200)
-                                  && claim("the accepted answer names the claim voice", string_contains(s: accepted_page.body, pattern: wet_accepted_by))
-                                  && claim("the accepted answer names the acceptance day", string_contains(s: accepted_page.body, pattern: wet_accepted_on))
-                                  && claim("the accepted answer shows the completion the law admits", string_contains(s: accepted_page.body, pattern: ">Done<"))
-                                  && claim("the accepted page's rail carries the completion verdict", string_contains(s: wet_rail_body(html: accepted_page.body), pattern: ">Done<"))
-                                  && claim("with a second observation supplied the post-retirement answer is the contradiction refusal, not a page", after_page.status == 409)
-                                  && claim("the contradiction names the node it cannot answer", string_contains(s: after_page.body, pattern: wet_row_id()))
-                                  && claim("the contradiction says this route answers from one observation", string_contains(s: after_page.body, pattern: "this route answers from one observation"))
-                                  && claim("the contradiction is not dressed as a standing", !string_contains(s: after_page.body, pattern: "acceptance-standing-answer"))
-                                  && claim("the supplied observation changed nothing: no completion is answered after the retirement", !string_contains(s: after_page.body, pattern: ">Done<"))
-                                if judged {
-                                  ExitSuccess
-                                } else {
-                                  exit_failure(reason: join(["judgement failed; the accepted drive for ", wet_row_id(), " answered status ", to_string(accepted_page.status),
-                                    " (voice: ", yes_no(string_contains(s: accepted_page.body, pattern: wet_accepted_by)),
-                                    ", day: ", yes_no(string_contains(s: accepted_page.body, pattern: wet_accepted_on)),
-                                    ", Done: ", yes_no(string_contains(s: accepted_page.body, pattern: ">Done<")),
-                                    ", rail-Done: ", yes_no(string_contains(s: wet_rail_body(html: accepted_page.body), pattern: ">Done<")),
-                                    "); the second-observation post-retirement drive answered status ", to_string(after_page.status),
-                                    " (names node: ", yes_no(string_contains(s: after_page.body, pattern: wet_row_id())),
-                                    ", one-observation sentence: ", yes_no(string_contains(s: after_page.body, pattern: "this route answers from one observation")),
-                                    ", standing markup: ", yes_no(string_contains(s: after_page.body, pattern: "acceptance-standing-answer")),
-                                    ", Done: ", yes_no(string_contains(s: after_page.body, pattern: ">Done<")), ")", ], ""))
+                  match roadmap_event_carrier_run_scoped(
+                    template: "/tmp/gunbc_serve_standing_one_read_second_wet.XXXXXX" as NonEmptyStr,
+                    body: fn(second_scratch) {
+                      match roadmap_event_carrier_provision(
+                        instance: fabric_fixture_instance(root: second_scratch.path),
+                        scratch: second_scratch
+                      ) {
+                        RoadmapEventCarrierRefused { step: step, detail: detail } =>
+                          exit_failure(reason: join(["the second observation refused to stand its carrier up at ", step, ": ", detail], ""))
+                        RoadmapEventCarrierReady { instance: _, layout: second_layout, scratch: _ } => {
+                          let second_accept = issue_command_apply(
+                            layout: second_layout,
+                            command: AcceptNode {
+                              subject: IssueCommandSubject {
+                                node: rn.node, author: wet_principal(),
+                                operation: one_read_second_operation as NonEmptyStr, expected: none },
+                              receipt: wet_receipt(rn: rn, digest: digest),
+                              evidence: AcceptedOnPullRequestHead {
+                                pr_url: wet_pr_url as NonEmptyStr, head_sha: wet_pr_head as NonEmptyStr },
+                            },
+                            recorded_at: one_read_recorded_at)
+                          match second_accept.result {
+                            EventAppendRefused { id: _, step, reason } =>
+                              exit_failure(reason: join(["the second observation's acceptance command refused at ", step, ": ", reason], ""))
+                            EventAlreadyPresent { id: _ } =>
+                              exit_failure(reason: "a freshly provisioned second observation answered this claim's acceptance as already present")
+                            EventAppended { id: _, published_as: _ } => {
+                              let retired_cmd = issue_command_apply(
+                                layout: layout,
+                                command: RetireNode {
+                                  subject: IssueCommandSubject {
+                                    node: rn.node, author: wet_principal(),
+                                    operation: one_read_retire_operation as NonEmptyStr,
+                                    expected: Present { value: accepted_id } },
+                                  reason: one_read_retire_reason as NonEmptyStr },
+                                recorded_at: one_read_recorded_at)
+                              match retired_cmd.result {
+                                EventAppendRefused { id: _, step, reason } =>
+                                  exit_failure(reason: join(["the retirement command refused at ", step, ": ", reason], ""))
+                                EventAlreadyPresent { id: _ } =>
+                                  exit_failure(reason: join(["a freshly provisioned carrier answered this claim's retirement for ", wet_row_id(), " before this claim asked"], ""))
+                                EventAppended { id: _, published_as: _ } => {
+                                  let after_page = second_observation_drive(
+                                    instance: instance,
+                                    second_worktree: second_layout.worktree as String,
+                                    node_id: wet_row_id())
+                                  let judged =
+                                    claim("the accepted answer is 200", accepted_page.status == 200)
+                                    && claim("the accepted answer names the claim voice", string_contains(s: accepted_page.body, pattern: wet_accepted_by))
+                                    && claim("the accepted answer names the acceptance day", string_contains(s: accepted_page.body, pattern: wet_accepted_on))
+                                    && claim("the accepted answer shows the completion the law admits", string_contains(s: accepted_page.body, pattern: ">Done<"))
+                                    && claim("the accepted page's rail carries the completion verdict", string_contains(s: wet_rail_body(html: accepted_page.body), pattern: ">Done<"))
+                                    && claim("with a second observation supplied the post-retirement answer is the contradiction refusal, not a page", after_page.status == 409)
+                                    && claim("the contradiction names the node it cannot answer", string_contains(s: after_page.body, pattern: wet_row_id()))
+                                    && claim("the contradiction says this route answers from one observation", string_contains(s: after_page.body, pattern: "this route answers from one observation"))
+                                    && claim("the contradiction is not dressed as a standing", !string_contains(s: after_page.body, pattern: "acceptance-standing-answer"))
+                                    && claim("the supplied observation changed nothing: no completion is answered after the retirement", !string_contains(s: after_page.body, pattern: ">Done<"))
+                                  if judged {
+                                    ExitSuccess
+                                  } else {
+                                    exit_failure(reason: join(["judgement failed; the accepted drive for ", wet_row_id(), " answered status ", to_string(accepted_page.status),
+                                      " (voice: ", yes_no(string_contains(s: accepted_page.body, pattern: wet_accepted_by)),
+                                      ", day: ", yes_no(string_contains(s: accepted_page.body, pattern: wet_accepted_on)),
+                                      ", Done: ", yes_no(string_contains(s: accepted_page.body, pattern: ">Done<")),
+                                      ", rail-Done: ", yes_no(string_contains(s: wet_rail_body(html: accepted_page.body), pattern: ">Done<")),
+                                      "); the second-observation post-retirement drive answered status ", to_string(after_page.status),
+                                      " (names node: ", yes_no(string_contains(s: after_page.body, pattern: wet_row_id())),
+                                      ", one-observation sentence: ", yes_no(string_contains(s: after_page.body, pattern: "this route answers from one observation")),
+                                      ", standing markup: ", yes_no(string_contains(s: after_page.body, pattern: "acceptance-standing-answer")),
+                                      ", Done: ", yes_no(string_contains(s: after_page.body, pattern: ">Done<")), ")", ], ""))
+                                  }
                                 }
                               }
                             }
@@ -651,6 +653,15 @@ fn one_read_judgement(
                         }
                       }
                     }
+                  ) {
+                    RoadmapCarrierScopedMintRefused { detail: detail } =>
+                      exit_failure(reason: join(["the second observation's scratch mint refused: ", detail], ""))
+                    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+                      if !torn_down {
+                        exit_failure(reason: "the second observation's judgement returned but its scratch was not torn down")
+                      } else {
+                        judged
+                      }
                   }
                 }
               }
@@ -671,7 +682,7 @@ test fn the_served_issue_route_answers_retirement_and_acceptance_from_the_one_ob
         RoadmapEventCarrierRefused { step: step, detail: detail } =>
           exit_failure(reason: join(["the fixture refused to stand the carrier up at ", step, ": ", detail], ""))
         RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } =>
-          one_read_judgement(instance: provisioned, layout: roadmap_event_carrier_layout_for_instance(instance: provisioned), scratch: scratch)
+          one_read_judgement(instance: provisioned, layout: roadmap_event_carrier_layout_for_instance(instance: provisioned))
       }
     }
   ) {
