@@ -24,6 +24,8 @@ import v2.extdeps.languages.rust_fixtures {
 import v2.test.claim.manual.rust_add_emit_translate { rust_add_program() }
 import v2.test.claim.manual.eval_runtime { eval_add_subgraph_node }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root }
+import v2.compiler.checked_program { CheckedProgram }
 import v2.std.cardinality { RankingComponent }
 
 import std.optional {
@@ -214,6 +216,10 @@ fn emit_eval_composed_facts(node: Node) -> Optional<InferredFacts> {
     Present { value: f } => optional_present(value: f)
     Absent => optional_present(value: emit_eval_generic_facts(node: node))
   }
+}
+
+fn emit_eval_subject_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: rust_fixture_emitted_add_fn)
 }
 
 fn emit_eval_subject_tree() -> InferredTree {

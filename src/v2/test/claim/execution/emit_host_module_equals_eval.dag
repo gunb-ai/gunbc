@@ -5,42 +5,61 @@ import v2.compiler.emit_host { run_test_claim_module_emit_vs_eval }
 import v2.compiler.emit_module { emit_module }
 import v2.compiler.target_carriers { emit_module_decl_separator }
 import v2.compiler.eval { TestClaimRun }
-import v2.compiler.infer { InferredTree }
-import v2.extdeps.languages.rust {
-  rust_source_text
-}
-import v2.extdeps.languages.rust_fixtures {
-  rust_add_target_model_staging
-}
+import v2.extdeps.languages.rust { rust_source_text }
+import v2.extdeps.languages.rust_fixtures { rust_add_target_model_staging }
 import v2.test.claim.execution.emit_host_add_equals_eval {
   emit_eval_call_primitive_five,
   emit_eval_call_primitive_six,
   emit_eval_subject,
-  emit_eval_subject_tree,
+  emit_eval_subject_program,
   emit_eval_verdict_is_semantic_mismatch,
   emit_eval_verdict_is_pass
 }
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected }
-import v2.std.node { Node, Symbol }
-import v2.std.runtime { EvaluationEnvironment, RuntimeValue }
+import v2.std.diagnostic {
+  Accepted,
+  None,
+  Outcome,
+  Rejected
+}
+import v2.std.node {
+  Node,
+  Symbol
+}
+import v2.std.runtime {
+  EvaluationEnvironment,
+  RuntimeValue
+}
 import v2.std.text { String }
 import std.algebra { list_append }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.live_tree {
+  LiveTreeDisposition,
+  SubstrateInputsOnly
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn emit_module_single_add_decls() -> List<InferredTree> {
-  [emit_eval_subject_tree()]
+fn emit_module_single_add_decls() -> Outcome<List<CheckedProgram>> {
+  bind_outcome(
+    o: emit_eval_subject_program(),
+    f: fn(program) {
+      outcome_accepted(value: [program])
+    }
+  )
 }
 
 fn emit_module_run(
   cp: fn(Node, List<RuntimeValue>, EvaluationEnvironment) -> Outcome<RuntimeValue>,
   cp_identity: Symbol
 ) -> TestClaimRun<Node, RuntimeValue> {
-  run_test_claim_module_emit_vs_eval(
-    subject: emit_eval_subject(call_primitive: cp, call_primitive_identity: cp_identity),
-    module_decls: emit_module_single_add_decls(),
-    target: rust_add_target_model_staging()
+  bind_outcome(
+    o: emit_module_single_add_decls(),
+    f: fn(decls) {
+      run_test_claim_module_emit_vs_eval(
+        subject: emit_eval_subject(call_primitive: cp, call_primitive_identity: cp_identity),
+        module_decls: decls,
+        target: rust_add_target_model_staging()
+      )
+    }
   )
 }
 
@@ -55,12 +74,22 @@ fn emit_module_expected_two_source() -> String {
   )
 }
 
-fn emit_module_two_add_decls() -> List<InferredTree> {
-  [emit_eval_subject_tree(), emit_eval_subject_tree()]
+fn emit_module_two_add_decls() -> Outcome<List<CheckedProgram>> {
+  bind_outcome(
+    o: emit_eval_subject_program(),
+    f: fn(program) {
+      outcome_accepted(value: [program, program])
+    }
+  )
 }
 
 fn emit_module_two_text() -> Outcome<String> {
-  match emit_module(decls: emit_module_two_add_decls(), target: rust_add_target_model_staging()) {
+  match bind_outcome(
+    o: emit_module_two_add_decls(),
+    f: fn(decls) {
+      emit_module(decls: decls, target: rust_add_target_model_staging())
+    }
+  ) {
     Accepted { value: medium, diagnostics: _ } =>
       Accepted { value: medium.carried, diagnostics: None }
     Rejected { diagnostics: r } => Rejected { diagnostics: r }

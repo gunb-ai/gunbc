@@ -1,16 +1,17 @@
 module v2.test.claim.emit.emit_module_contribution
 
 import std.types { List }
+import v2.compiler.checked_program { CheckedProgram }
+import v2.std.diagnostic { bind_outcome, outcome_accepted }
+import v2.test.claim.execution.emit_host_add_equals_eval { emit_eval_subject_program }
 import v2.compiler.emit_module {
   emit_module_contribution,
   emit_module_text
 }
 import v2.compiler.target_carriers { emit_module_decl_separator }
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredTree }
 import v2.extdeps.languages.rust { rust_source_text }
 import v2.extdeps.languages.rust_fixtures { rust_add_target_model_staging }
-import v2.test.claim.execution.emit_host_add_equals_eval { emit_eval_subject_tree }
 import v2.std.compilers.target_model { TargetModel }
 import v2.std.text { String }
 import std.emission_provenance {
@@ -28,16 +29,25 @@ import std.emission_provenance {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn emc_decls(n: Int) -> List<InferredTree> {
-  if n <= 0 {
+fn emc_repeat(count: Int, program: CheckedProgram) -> List<CheckedProgram> {
+  if count <= 0 {
     []
-  } else if n == 1 {
-    [emit_eval_subject_tree()]
-  } else if n == 2 {
-    [emit_eval_subject_tree(), emit_eval_subject_tree()]
+  } else if count == 1 {
+    [program]
+  } else if count == 2 {
+    [program, program]
   } else {
-    [emit_eval_subject_tree(), emit_eval_subject_tree(), emit_eval_subject_tree()]
+    [program, program, program]
   }
+}
+
+fn emc_programs(n: Int) -> Outcome<List<CheckedProgram>> {
+  bind_outcome(
+    o: emit_eval_subject_program(),
+    f: fn(program) {
+      outcome_accepted(value: emc_repeat(count: n, program: program))
+    }
+  )
 }
 
 fn emc_target() -> TargetModel {
@@ -45,18 +55,28 @@ fn emc_target() -> TargetModel {
 }
 
 fn emc_text(n: Int) -> Outcome<String> {
-  emit_module_text(decls: emc_decls(n: n), target: emc_target())
+  bind_outcome(
+    o: emc_programs(n: n),
+    f: fn(decls) {
+      emit_module_text(decls: decls, target: emc_target())
+    }
+  )
 }
 
 fn emc_contribution(n: Int) -> Outcome<EmissionContribution> {
-  emit_module_contribution(decls: emc_decls(n: n), target: emc_target())
+  bind_outcome(
+    o: emc_programs(n: n),
+    f: fn(decls) {
+      emit_module_contribution(decls: decls, target: emc_target())
+    }
+  )
 }
 
-fn emc_reference_step(acc: Outcome<String>, tree: InferredTree) -> Outcome<String> {
+fn emc_reference_step(acc: Outcome<String>, program: CheckedProgram) -> Outcome<String> {
   match acc {
     Rejected { diagnostics: r } => Rejected { diagnostics: r }
     Accepted { value: partial, diagnostics: _ } =>
-      match emit(program: partial, target: emc_target()) {
+      match emit(program: program, target: emc_target()) {
         Accepted { value: medium, diagnostics: _ } =>
           Accepted {
             value: list_append(
@@ -71,11 +91,16 @@ fn emc_reference_step(acc: Outcome<String>, tree: InferredTree) -> Outcome<Strin
 }
 
 fn emc_reference_text(n: Int) -> Outcome<String> {
-  fold_list(
-    xs: emc_decls(n: n),
-    empty: Accepted { value: Empty, diagnostics: None },
-    cons: fn(acc, tree) {
-      emc_reference_step(acc: acc, tree: tree)
+  bind_outcome(
+    o: emc_programs(n: n),
+    f: fn(decls) {
+      fold_list(
+        xs: decls,
+        empty: Accepted { value: Empty, diagnostics: None },
+        cons: fn(acc, program) {
+          emc_reference_step(acc: acc, program: program)
+        }
+      )
     }
   )
 }
