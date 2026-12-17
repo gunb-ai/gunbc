@@ -5,8 +5,11 @@ import std.types { String, Bool, List, NonEmptyStr, FilePath }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, section_group }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.roadmap.roadmap_authority {
-  declared_roadmap_nodes, RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
+  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
+  roadmap_node, carrier, ticket,
 }
+import gunbc.roadmap.roadmap_status { TicketFields }
+import gunbc.planning.piece { creates, owed_tests }
 import gunbc.roadmap.roadmap_event_log {
   NodeStandingRow, NodeForked, NodeRetired, LegacyEmailPrincipal, roadmap_assignment_empty,
 }
@@ -28,12 +31,25 @@ import gunbc.deployment_risk { deployment_id }
 import extdeps.languages.json.emit { serialize_json }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonString, JsonArray, JsonObject, JsonBool, JsonNull, JsonNumber }
 
+fn supplied_node(id: String) -> RoadmapNode {
+  roadmap_node(
+    identity: "rnfx_STND0000000000000000W1TN355", id: id, owner: "witness",
+    carriers: [carrier(path: "dag/gunbc/roadmap/roadmap_serve.dag")],
+    line: ticket(t: TicketFields {
+      headline: "witness node",
+      produces: [creates(module_path: "dag/test/claim/roadmap/roadmap_standings_document_test")],
+      needs: [],
+      checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_standings_document_test")],
+    }),
+    dispatch: none)
+}
+
 fn declared_pair() -> List<RoadmapNode> {
-  filter(declared_roadmap_nodes(), n => (n.node as String) == "2-scm-git-upstream-model" || (n.node as String) == "2-scm-mercurial-upstream-model")
+  [supplied_node(id: "2-scm-git-upstream-model"), supplied_node(id: "2-scm-mercurial-upstream-model")]
 }
 
 fn declared_named(id: String) -> List<RoadmapNode> {
-  filter(declared_roadmap_nodes(), n => (n.node as String) == id)
+  [supplied_node(id: id)]
 }
 
 fn plan_without_mercurial() -> RoadmapAuthorityProjection {
