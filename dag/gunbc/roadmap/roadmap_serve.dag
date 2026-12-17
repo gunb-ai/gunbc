@@ -714,7 +714,7 @@ fn serve_issue_detail_response_over(
   instance: HostDashboardInstance,
   params: List<PathParamBinding>,
   request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>,
-  second_carrier_worktree: String
+  second_instance: HostDashboardInstance?
 ) -> ServeHttpResponse {
   let node_id = path_param_value(params: params, name: "node_id")
   let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
@@ -723,13 +723,10 @@ fn serve_issue_detail_response_over(
     AllEventsReadRefused { step, reason } => serve_text_response(status: 503, content_type: text_plain_utf8,
       body: join(["Issue history unavailable at ", step, ": ", reason, ". No revision-pinned mutations are available."], ""))
     AllEventsRead { envelopes: all_envelopes } => {
-      let second_read = if second_carrier_worktree == "" { shared } else { roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: RoadmapEventCarrierLayout {
-          remote: layout.remote,
-          repo_root: layout.repo_root,
-          worktree: second_carrier_worktree as FilePath,
-          git_program: layout.git_program,
-          directory_program: layout.directory_program,
-        })) }
+      let second_read = match second_instance {
+          Absent => shared
+          Present { value: second } => roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: roadmap_event_carrier_layout_for_instance(instance: second)))
+        }
       let plan = roadmap_plan_projection_of_read(read: second_read)
       match issue_route_answer(proj: plan, node_id: node_id) {
     RouteRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8,
@@ -1569,7 +1566,7 @@ fn roadmap_serve_invoke_over(
     BeltDispatchHandler =>
       serve_dispatch_handler_response_over(instance: instance, plan: plan, params: params, executor_word: uri_query_param(path: request.path, key: "executor"), request: request, observed_at: fn() { human_write_observed_at(security: request.security) })
     DispatchAssetHandler => serve_text_response(status: 200, content_type: text_javascript_utf8, body: dispatch_client_js_source())
-    IssueDetailPageHandler => serve_issue_detail_response_over(instance: instance, params: params, request: request, second_carrier_worktree: "")
+    IssueDetailPageHandler => serve_issue_detail_response_over(instance: instance, params: params, request: request, second_instance: Absent)
     IssueAssignmentContextHandler => serve_issue_assignment_context_over(instance: instance, plan: plan(), request: request, params: params)
     IssueAssignHandler => serve_issue_assign_response_over(instance: instance, plan: plan, request: request, params: params)
     IssueCommentHandler => serve_issue_comment_response_over(instance: instance, plan: plan, request: request, params: params)

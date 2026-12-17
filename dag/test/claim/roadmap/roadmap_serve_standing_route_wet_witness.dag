@@ -328,12 +328,12 @@ fn issue_page_get_request(node_id: String) -> ServeHttpRequest<RequestAccessPath
   }
 }
 
-fn second_observation_drive(instance: HostDashboardInstance, second_worktree: String, node_id: String) -> ServeHttpResponse {
+fn second_observation_drive(instance: HostDashboardInstance, second: HostDashboardInstance, node_id: String) -> ServeHttpResponse {
   serve_issue_detail_response_over(
     instance: instance,
     params: node_param(node_id: node_id),
     request: issue_page_get_request(node_id: node_id),
-    second_carrier_worktree: second_worktree,
+    second_instance: Present { value: second },
   )
 }
 
@@ -584,7 +584,7 @@ fn one_read_judgement(
                       ) {
                         RoadmapEventCarrierRefused { step: step, detail: detail } =>
                           exit_failure(reason: join(["the second observation refused to stand its carrier up at ", step, ": ", detail], ""))
-                        RoadmapEventCarrierReady { instance: _, layout: second_layout, scratch: _ } => {
+                        RoadmapEventCarrierReady { instance: second_provisioned, layout: second_layout, scratch: _ } => {
                           let second_accept = issue_command_apply(
                             layout: second_layout,
                             command: AcceptNode {
@@ -619,7 +619,7 @@ fn one_read_judgement(
                                 EventAppended { id: _, published_as: _ } => {
                                   let after_page = second_observation_drive(
                                     instance: instance,
-                                    second_worktree: second_layout.worktree as String,
+                                    second: second_provisioned,
                                     node_id: wet_row_id())
                                   let judged =
                                     claim("the accepted answer is 200", accepted_page.status == 200)
