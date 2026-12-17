@@ -12,7 +12,7 @@ pub use crate::extdeps_languages_rust_emit::{rust_trait_derive_attr_from_traits,
 pub use crate::extdeps_languages_rust_representation::{rust_exact_type_checkpoint};
 pub use crate::extdeps_rust_cargo::{CargoFeature};
 pub use crate::extdeps_rust_version::{render_cargo_package_header_prefix};
-pub use crate::gunbc_cli_dispatch_surface::{admitted_bootstrap_operation_declaration, CliArmRealization, CliBootstrapDagOperationBinding, CliOperandRow, CliOptionRow, CliOptionValue, CliSubcommandRow, cli_subcommand_generated_dispatch_operands, cli_subcommand_generated_dispatch_options, dispatch_local_binding_names, gunbc_cli_dispatch_executor_binding_prefix, gunbc_cli_about, gunbc_cli_binary_name, gunbc_cli_generated_dispatch_subcommands, modeled_subcommand_bound_fields, CliBootstrapExecutionClass, CliOptionArity};
+pub use crate::gunbc_cli_dispatch_surface::{admitted_bootstrap_operation_declaration, CliArmRealization, CliBootstrapDagOperationBinding, CliBootstrapSourceOrigin, CliOperandRow, CliOptionRow, CliOptionValue, CliSubcommandRow, cli_subcommand_generated_dispatch_operands, cli_subcommand_generated_dispatch_options, dispatch_local_binding_names, gunbc_cli_dispatch_executor_binding_prefix, gunbc_cli_about, gunbc_cli_binary_name, gunbc_cli_generated_dispatch_subcommands, modeled_subcommand_bound_fields, CliBootstrapExecutionClass, CliOptionArity};
 pub use crate::gunbc_namespace_cut_reference_derived_candidate::{ReferenceDerivedCandidateDisposition, ReferenceDerivedCandidateRow};
 pub use crate::gunbc_rust_decl_type_overlay::{rust_decl_type_container_overlay_is_admitted};
 pub use crate::gunbc_rust_emitted_crate::{EmittedRustCrate, EmittedCrateDependencyDemand};
@@ -73,6 +73,7 @@ use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::{SeamRealize
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::{CarriesDeclaration, CarriesNoDeclaration};
 use crate::gunbc_cli_dispatch_surface::CliArmRealization::{CliDelegatesToHostFn, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer, CliKnownOperationNoRealization, CliRefusesUnwired, CliRetainedHostKernel};
 use crate::gunbc_cli_dispatch_surface::CliBootstrapExecutionClass::{BootstrapSuccessorOperation};
+use crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::{CallerWorktreeSources, RunningBinarySources};
 use crate::gunbc_cli_dispatch_surface::CliOptionArity::{CliAtMostOne, CliRepeated, CliRequired};
 use crate::gunbc_cli_dispatch_surface::CliOptionValue::{CliMillisecondValue, CliPortValue, CliTextValue, CliToggleValue};
 use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::{CandidateSurvived, CandidateOwnModule, CandidateVariantDelegatedToParent, CandidateVariantParentUnresolved, CandidateRegistryAbsent, CandidateLeafAmbiguous, CandidateExportProofFailed};
@@ -7978,17 +7979,21 @@ pub fn emit_rust_selected(
                 v1_rt::rc_map_insert(acc, rust_emitted_module_basename(f.path.clone()), true)
             },
         );
-        let inline_edges = Rc::new({
-            let mut __result = Vec::new();
-            for f in module_files_with_tests.iter().cloned() {
-                __result.extend(
-                    (*emitted_inline_path_edges(f.clone(), module_basenames.clone()))
-                        .iter()
-                        .cloned(),
-                );
-            }
-            __result
-        });
+        let generated_fragment_files = v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone()),
+                Rc::new(vec![rt_file.clone()]),
+            ),
+            v1_rt::concat(
+                v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone()),
+                compiler_tests_file.clone(),
+            ),
+        );
+        let inline_edges = emitted_fragment_edges(
+            published_module_emissions.clone(),
+            generated_fragment_files,
+            module_basenames,
+        );
         Rc::new(EmitResult {
             files: files.clone(),
             diagnostics: module_refusals.clone(),
@@ -8021,17 +8026,13 @@ pub fn rust_line_is_use_declaration(line: String) -> bool {
         || v1_rt::starts_with(line.clone(), "pub(crate) use ".to_string()))
 }
 
-pub fn emitted_inline_path_edges(
-    file: Rc<TextFile>,
-    module_basenames: Rc<HashMap<String, bool>>,
-) -> Rc<Vec<Rc<EmittedEdge>>> {
+pub fn emitted_fragment_crate_targets(content: String) -> Rc<Vec<String>> {
     {
-        let from = rust_emitted_module_basename(file.path.clone());
         let code = rust_code_outside_string_literals(
             Rc::new({
                 let mut __result = Vec::new();
                 for line in Rc::new(
-                    file.content
+                    content
                         .clone()
                         .split(&"\n".to_string())
                         .map(|s| s.to_string())
@@ -8052,7 +8053,7 @@ pub fn emitted_inline_path_edges(
             })
             .join(&"\n".to_string()),
         );
-        let targets = Rc::new({
+        let spellings = Rc::new({
             let mut __result = Vec::new();
             for t in Rc::new({
                 let mut __result = Vec::new();
@@ -8081,35 +8082,100 @@ pub fn emitted_inline_path_edges(
             }
             __result
         });
-        Rc::new({
+        crate::v1_compiler_emit_core_support::unique_strings(spellings)
+    }
+}
+
+pub fn fragment_crate_targets_for(fragments: Rc<Vec<String>>) -> Rc<Vec<String>> {
+    crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
+        let mut __result = Vec::new();
+        for f in fragments.iter().cloned() {
+            __result.extend((*emitted_fragment_crate_targets(f.clone())).iter().cloned());
+        }
+        __result
+    }))
+}
+
+pub fn inline_path_edges_from_targets(
+    from: String,
+    targets: Rc<Vec<String>>,
+    module_basenames: Rc<HashMap<String, bool>>,
+) -> Rc<Vec<Rc<EmittedEdge>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for t in Rc::new({
             let mut __result = Vec::new();
-            for t in Rc::new({
-                let mut __result = Vec::new();
-                for t in crate::v1_compiler_emit_core_support::unique_strings(targets)
-                    .iter()
-                    .cloned()
+            for t in targets.iter().cloned() {
+                if ((t.clone() != from.clone())
+                    && crate::v1_compiler_infer_types::emit_map_has(
+                        module_basenames.clone(),
+                        t.clone(),
+                    ))
                 {
-                    if ((t.clone() != from.clone())
-                        && crate::v1_compiler_infer_types::emit_map_has(
-                            module_basenames.clone(),
-                            t.clone(),
-                        ))
-                    {
-                        __result.push(t);
-                    }
+                    __result.push(t);
                 }
-                __result
-            })
-            .iter()
-            .cloned()
-            {
-                __result.push(crate::gunbc_rust_emitted_edge::inline_path_reference_edge(
-                    from.clone(),
-                    t.clone(),
-                ));
             }
             __result
         })
+        .iter()
+        .cloned()
+        {
+            __result.push(crate::gunbc_rust_emitted_edge::inline_path_reference_edge(
+                from.clone(),
+                t.clone(),
+            ));
+        }
+        __result
+    })
+}
+
+pub fn emitted_inline_path_edges(
+    file: Rc<TextFile>,
+    module_basenames: Rc<HashMap<String, bool>>,
+) -> Rc<Vec<Rc<EmittedEdge>>> {
+    {
+        let from = rust_emitted_module_basename(file.path.clone());
+        inline_path_edges_from_targets(
+            from,
+            emitted_fragment_crate_targets(file.content.clone()),
+            module_basenames,
+        )
+    }
+}
+
+pub fn emitted_fragment_edges(
+    emissions: Rc<Vec<Rc<ModuleEmission>>>,
+    generated_files: Rc<Vec<Rc<TextFile>>>,
+    module_basenames: Rc<HashMap<String, bool>>,
+) -> Rc<Vec<Rc<EmittedEdge>>> {
+    {
+        let from_published = Rc::new({
+            let mut __result = Vec::new();
+            for e in emissions.iter().cloned() {
+                __result.extend(
+                    (*inline_path_edges_from_targets(
+                        rust_emitted_module_basename(e.file.path.clone()),
+                        e.fragment_crate_targets.clone(),
+                        module_basenames.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let from_generated = Rc::new({
+            let mut __result = Vec::new();
+            for f in generated_files.iter().cloned() {
+                __result.extend(
+                    (*emitted_inline_path_edges(f.clone(), module_basenames.clone()))
+                        .iter()
+                        .cloned(),
+                );
+            }
+            __result
+        });
+        v1_rt::concat(from_published.clone(), from_generated.clone())
     }
 }
 
@@ -11574,6 +11640,7 @@ pub fn registry_row_is_type_declared_in(info: Rc<ItemInfo>, module_name: String)
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ModuleEmission {
     pub file: Rc<TextFile>,
+    pub fragment_crate_targets: Rc<Vec<String>>,
     pub reference_rows: Rc<Vec<Rc<ReferenceDerivedCandidateRow>>>,
     pub emitted_edges: Rc<Vec<Rc<EmittedEdge>>>,
     pub module_refusals: Rc<Vec<Rc<ErrorNode>>>,
@@ -11840,7 +11907,7 @@ pub fn emit_module_full(
         })
         .first()
         .cloned();
-        let items_str = Rc::new({
+        let item_fragments = Rc::new({
             let mut __result = Vec::new();
             for item in typed_module.items.clone().iter().cloned() {
                 __result.push(emit_typed_item(
@@ -11861,8 +11928,8 @@ pub fn emit_module_full(
                 ));
             }
             __result
-        })
-        .join(&"\n\n".to_string());
+        });
+        let items_str = item_fragments.clone().join(&"\n\n".to_string());
         let prelude = emit_prelude(this_module_name.clone());
         let rendered_imports = emit_imports(
             crate::v1_std_core::module_imports(m.clone()),
@@ -12205,6 +12272,27 @@ pub fn emit_module_full(
                 content: content.clone(),
             }),
             reference_rows: reference_plan.rows.clone(),
+            fragment_crate_targets: fragment_crate_targets_for(v1_rt::concat(
+                v1_rt::concat(
+                    Rc::new(vec![
+                        module_attrs.clone(),
+                        prelude.clone(),
+                        imports_section.clone(),
+                        svc_imports_str.clone(),
+                    ]),
+                    Rc::new(vec![
+                        local_uses_str.clone(),
+                        coproduct_wire_contract_validation_section.clone(),
+                    ]),
+                ),
+                v1_rt::concat(
+                    item_fragments.clone(),
+                    Rc::new(vec![
+                        phantom_section.clone(),
+                        ctor_tag_refusal_section.clone(),
+                    ]),
+                ),
+            )),
             emitted_edges: v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
@@ -53408,6 +53496,17 @@ pub fn cli_option_rust_type(opt: Rc<CliOptionRow>) -> String {
     }
 }
 
+pub fn bootstrap_dag_operation_launcher(origin: CliBootstrapSourceOrigin) -> String {
+    match origin.clone() {
+        crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::CallerWorktreeSources => {
+            "run_bootstrap_dag_operation".to_string()
+        }
+        crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::RunningBinarySources => {
+            "run_bootstrap_dag_operation_from_running_binary".to_string()
+        }
+    }
+}
+
 pub fn emit_bootstrap_dag_operation_match_arm(
     sub: Rc<CliSubcommandRow>,
     binding: Rc<CliBootstrapDagOperationBinding>,
@@ -53417,6 +53516,7 @@ pub fn emit_bootstrap_dag_operation_match_arm(
         let operation = crate::gunbc_cli_dispatch_surface::admitted_bootstrap_operation_declaration(
             binding.operation.clone(),
         );
+        let launcher = bootstrap_dag_operation_launcher(binding.source_origin.clone());
         let fields =
             crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
         let binds = fields.clone().join(&", ".to_string());
@@ -53470,7 +53570,7 @@ pub fn emit_bootstrap_dag_operation_match_arm(
     crate::gunbc_cli_dispatch_surface::CliBootstrapExecutionClass::BootstrapSuccessorOperation => if (operation.field.clone() != Rc::new(DeclField::WholeDeclaration)) {
             "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");".to_string()
         } else {
-            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("(Commands::".to_string(), sub.variant.clone()), " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n".to_string()), "        (Commands::".to_string()), sub.variant.clone()), " { ".to_string()), binds.clone()), " }, false) => crate::cli_run::run_bootstrap_dag_operation(\n".to_string()), "            &[".to_string()), roots.clone()), "],\n".to_string()), "            &crate::cli_run::bootstrap_declaration_entry(\"".to_string()), operation.module_path.clone()), "\"),\n".to_string()), "            \"".to_string()), operation.module_path.clone()), "\",\n".to_string()), "            \"".to_string()), operation.decl_name.clone()), "\",\n".to_string()), "            vec![".to_string()), public_args.clone()), "],\n".to_string()), "            \"".to_string()), binding.receipt.parameter.clone()), "\",\n".to_string()), "            \"".to_string()), binding.receipt.path.clone()), "\",\n".to_string()), "        ),".to_string())
+            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("(Commands::".to_string(), sub.variant.clone()), " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n".to_string()), "        (Commands::".to_string()), sub.variant.clone()), " { ".to_string()), binds.clone()), " }, false) => crate::cli_run::".to_string()), launcher.clone()), "(\n".to_string()), "            &[".to_string()), roots.clone()), "],\n".to_string()), "            &crate::cli_run::bootstrap_declaration_entry(\"".to_string()), operation.module_path.clone()), "\"),\n".to_string()), "            \"".to_string()), operation.module_path.clone()), "\",\n".to_string()), "            \"".to_string()), operation.decl_name.clone()), "\",\n".to_string()), "            vec![".to_string()), public_args.clone()), "],\n".to_string()), "            \"".to_string()), binding.receipt.parameter.clone()), "\",\n".to_string()), "            \"".to_string()), binding.receipt.path.clone()), "\",\n".to_string()), "        ),".to_string())
         },
 }
     }

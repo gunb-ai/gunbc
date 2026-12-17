@@ -1,12 +1,15 @@
 module gunbc.planning.piece.serving_relocation_realization
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests }
 import gunbc.planning.piece.serving_router_native_transport { serving_router_native_transport }
 
 data serving_relocation_realization: Piece = Piece {
   id: pid(s: "serving-relocation-realization"),
+  identity: minted(s: "rn_NY71EYG7YZ0P69TJN3KEEDN3G6"),
+  owner: FleetOwner,
   name: "A session moves between replicas only through the fenced relocation handoff",
   produces: [changes(module_path: "gunbc.serving.serving_relocation", decl_name: "decide_relocation"), changes(module_path: "gunbc.serving.serving_relocation", decl_name: "decide_evacuation"), creates(module_path: "test.claim.serving.serving_relocation_realization_witness")],
+  delivers: [],
   needs: [serving_router_native_transport.id],
   checks: [
     owed_tests(module_path: "test.claim.serving.serving_relocation_realization_witness"),
