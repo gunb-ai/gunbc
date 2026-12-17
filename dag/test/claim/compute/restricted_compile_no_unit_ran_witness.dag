@@ -1,0 +1,92 @@
+module test.claim.compute.restricted_compile_no_unit_ran_witness
+
+import std.types { Bool, String, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import gunbc.compute.restricted_request_attempt { RestrictedRequestAttemptHeld }
+import gunbc.compute.remote_build_serve_front_door {
+  RemoteBuildBuildService, BuildServiceListening, BuildServiceOff, remote_build_build_service_of, remote_build_door_open_attempt_listening,
+  RemoteBuildDoorAttempt, DoorAttemptTaken, DoorAttemptNotTaken, DoorBuildServiceOff, remote_build_door_refusal_turn,
+  RemoteBuildFrontDoorTurn, FrontDoorAnswer, FrontDoorHandOffToChild,
+}
+import gunbc.compute.restricted_compile_serve {
+  RestrictedCompileTransfer, TransferNeverLaunched, TransferNeverConnected, TransferReturned, restricted_compile_transfer_of,
+  RestrictedCompileBuildEnd, RestrictedCompileBuildOver, RestrictedCompileBuildNeverRan, RestrictedCompileBuildRunning, RestrictedCompileBuildUnconfirmed,
+  restricted_compile_build_end_decide, restricted_compile_build_end_wait, restricted_compile_build_end_releases,
+}
+import gunbc.compute.work_provider_local { ComputeExecOk }
+import gunbc.compute.work_request { BuildServiceUnreachable, work_refusal_detail, work_refusal_kind_word }
+import gunbc.compute.remote_build { remote_build_ending_of_refusal }
+import gunbc.compute.remote_build_wire { ServeHostCannotServe }
+
+fn w_taken() -> RemoteBuildDoorAttempt {
+  DoorAttemptTaken { attempt: RestrictedRequestAttemptHeld { key: "0000000000000000000000000000000000000000000000000000000000000000" as NonEmptyStr, ordinal: 1 } }
+}
+
+fn w_is_taken(a: RemoteBuildDoorAttempt) -> Bool {
+  match a { DoorAttemptTaken { attempt: _ } => true  DoorAttemptNotTaken { refusal: _ } => false }
+}
+
+fn w_refused_off(a: RemoteBuildDoorAttempt) -> Bool {
+  match a {
+    DoorAttemptTaken { attempt: _ } => false
+    DoorAttemptNotTaken { refusal } =>
+      match refusal {
+        DoorBuildServiceOff { unit: _, state: _ } =>
+          match remote_build_door_refusal_turn(refusal: refusal) {
+            FrontDoorAnswer { ending, detail } =>
+              (match ending { ServeHostCannotServe => true  _ => false })
+                && string_contains(s: detail, pattern: "build service is off")
+                && string_contains(s: detail, pattern: "no seat is taken")
+            FrontDoorHandOffToChild { hand_off: _, attempt: _ } => false
+          }
+        _ => false
+      }
+  }
+}
+
+test fn the_door_refuses_without_taking_a_seat_while_the_build_service_is_off() -> Bool {
+  let off = remote_build_build_service_of(active: false, state: "inactive\n")
+  w_refused_off(a: remote_build_door_open_attempt_listening(service: off, open: _ => w_taken()))
+    && w_refused_off(a: remote_build_door_open_attempt_listening(service: remote_build_build_service_of(active: false, state: "failed"), open: _ => w_taken()))
+    && w_refused_off(a: remote_build_door_open_attempt_listening(service: remote_build_build_service_of(active: true, state: "activating"), open: _ => w_taken()))
+    && w_is_taken(a: remote_build_door_open_attempt_listening(service: remote_build_build_service_of(active: true, state: "active\n"), open: _ => w_taken()))
+}
+
+fn w_never_connected(t: RestrictedCompileTransfer) -> Bool {
+  match t { TransferNeverConnected { exit_code } => exit_code == 1  _ => false }
+}
+
+fn w_returned(t: RestrictedCompileTransfer) -> Bool {
+  match t { TransferReturned => true  _ => false }
+}
+
+fn w_never_ran(e: RestrictedCompileBuildEnd) -> Bool {
+  match e { RestrictedCompileBuildNeverRan { reason: _ } => true  _ => false }
+}
+
+data w_unit: String = "gunbc-compile@3-4242-2000.service"
+
+fn w_decided(t: RestrictedCompileTransfer) -> RestrictedCompileBuildEnd {
+  restricted_compile_build_end_decide(transfer: t, unit: Present { value: w_unit as NonEmptyStr }, instances: ComputeExecOk { stdout: concat(w_unit, " loaded active running"), stderr: "" }, unit_events: none)
+}
+
+test fn a_transfer_that_never_reached_the_build_service_releases_its_seat_at_once() -> Bool {
+  w_never_connected(t: restricted_compile_transfer_of(exit_code: 1, answer_size: Present { value: 0 }))
+    && w_returned(t: restricted_compile_transfer_of(exit_code: 0, answer_size: Present { value: 0 }))
+    && w_returned(t: restricted_compile_transfer_of(exit_code: 1, answer_size: Present { value: 5 }))
+    && w_returned(t: restricted_compile_transfer_of(exit_code: 143, answer_size: Present { value: 0 }))
+    && w_returned(t: restricted_compile_transfer_of(exit_code: 1, answer_size: none))
+    && w_never_ran(e: w_decided(t: TransferNeverConnected { exit_code: 1 }))
+    && w_never_ran(e: w_decided(t: TransferNeverLaunched))
+    && !w_never_ran(e: w_decided(t: TransferReturned))
+    && w_never_ran(e: restricted_compile_build_end_wait(observe: _ => w_decided(t: TransferNeverConnected { exit_code: 1 }), pause: _ => true, round: 0, remaining: 5))
+    && restricted_compile_build_end_releases(end: w_decided(t: TransferNeverConnected { exit_code: 1 }))
+    && restricted_compile_build_end_releases(end: w_decided(t: TransferNeverLaunched))
+    && restricted_compile_build_end_releases(end: RestrictedCompileBuildOver)
+    && !restricted_compile_build_end_releases(end: w_decided(t: TransferReturned))
+    && !restricted_compile_build_end_releases(end: RestrictedCompileBuildUnconfirmed { reason: "the answer did not name its build unit" })
+    && work_refusal_kind_word(r: BuildServiceUnreachable { exit_code: 1 }) == "build-service-unreachable"
+    && string_contains(s: work_refusal_detail(r: BuildServiceUnreachable { exit_code: 1 }), pattern: "no build unit ran")
+    && (match remote_build_ending_of_refusal(cause: BuildServiceUnreachable { exit_code: 1 }) { ServeHostCannotServe => true  _ => false })
+}

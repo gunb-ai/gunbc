@@ -325,6 +325,7 @@ type WorkInfrastructureRefusal
   | UnitEndingUnclassifiable { exit_code: Int, cause: String }
   | UnitEndedWithoutResult { result: String, process_end: String }
   | UnitAnswerOverOutputBound { bound: Int, reached: Int }
+  | BuildServiceUnreachable { exit_code: Int }
   | ClaimModuleNotRun { killed_entry: String }
   | UnitLaunchRefused { cause: SystemdRunOptionWordsRefusedCause }
   | SeatStopObservationUnrenderable { detail: String }
@@ -410,6 +411,7 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => "unit-ending-unclassifiable"
     UnitEndedWithoutResult { result: _, process_end: _ } => "unit-ended-without-result"
     UnitAnswerOverOutputBound { bound: _, reached: _ } => "unit-answer-over-output-bound"
+    BuildServiceUnreachable { exit_code: _ } => "build-service-unreachable"
     ClaimModuleNotRun { killed_entry: _ } => work_refusal_claim_module_not_run_word as String
     UnitLaunchRefused { cause: _ } => "unit-launch-refused"
     SeatStopObservationUnrenderable { detail: _ } => "seat-stop-observation-unrenderable"
@@ -444,6 +446,8 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from"], "")
     UnitAnswerOverOutputBound { bound, reached } =>
       join(["the unit's answer exceeded its output bound: it reached ", to_string(value: reached), " bytes against the bound of ", to_string(value: bound), " bytes and was cut there, so its end is missing and no result is read from it"], "")
+    BuildServiceUnreachable { exit_code } =>
+      join(["the build service accepted no connection: the transfer exited ", to_string(value: exit_code), " with an empty answer, so no build unit ran and its seat was released"], "")
     ClaimModuleNotRun { killed_entry } =>
       join(["this module never started: the module run before it in the same unit, ", killed_entry, ", was killed at the unit's memory limit, and that stopped the unit"], "")
     UnitLaunchRefused { cause } =>
