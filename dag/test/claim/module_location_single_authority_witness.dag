@@ -12,6 +12,7 @@ import v2.compiler.module_acquisition {
   AcquisitionState,
   AcquisitionStep,
   AcquisitionStepRefused,
+  AcquisitionLookupRefused,
   AcquireImportedModule,
   HeldSourceAbsent,
   HeldSourcePresent,
@@ -308,15 +309,13 @@ test fn both_layout_projections_refuse_a_name_that_is_no_module() -> Bool {
     && both_layout_projections_answer_nothing(module: "a.b ")
 }
 
-data copy_host_directory: String = "fixtures/module_location_single_authority/dag"
-
 data copy_relative_path: String = "std/coercion_copy.dag"
 
 data copy_marker: String = "copy_marker_probe"
 
-data misfiled_host_directory: String = "fixtures/module_location_single_authority/misfiled/dag"
+data copy_bytes: String = "module std.coercion\n\nfn copy_marker_probe() -> Bool { true }\n"
 
-data misfiled_module: String = "gunbc.misdeclared"
+data disagreeing_module: String = "std.generated_provider"
 
 fn acquisition_environment(host_directory: String) -> Optional<AcquisitionEnv> {
   match acquisition_env(
@@ -360,6 +359,14 @@ fn read_into_the_pool(host_directory: String, relative_path: String) -> Optional
   }
 }
 
+fn supplied_read(relative_path: String, content: String) -> HeldSourceRead {
+  HeldSourceRead { file: ModuleFileRef { tree: DagTree {}, relative_path: relative_path }, content: content }
+}
+
+fn copy_elsewhere_read() -> HeldSourceRead {
+  supplied_read(relative_path: copy_relative_path, content: copy_bytes)
+}
+
 fn step_admits_no_module(step: AcquisitionStep) -> Bool {
   match step {
     AcquisitionAdvanced { state: state } => count(state.modules) == 0
@@ -396,27 +403,51 @@ test fn a_copy_of_the_bytes_held_under_another_path_supplies_neither_position_no
     Present { value: env } =>
       match rule_position_of(name: asked_module) {
         Absent => false
-        Present { value: position } => match read_into_the_pool(host_directory: copy_host_directory, relative_path: copy_relative_path) {
-          Absent => false
-          Present { value: pooled } =>
-            module_file_key(file: pooled.file) != module_file_key(file: position)
-              && contains(pooled.content, copy_marker)
-              && contains(pooled.content, "module std.coercion")
-              && match acquisition_step(
-                env: env,
-                state: acquisition_with_held(state: idle_acquisition_state(), read: pooled),
-                request: request_for(spelling: asked_module)
-              ) {
-                AcquisitionAdvanced { state: state } => match state.modules.first() {
-                  Present { value: acquired } =>
-                    module_file_key(file: acquired.file) == module_file_key(file: position)
-                      && !contains(acquired.content, copy_marker)
-                      && contains(acquired.content, "module std.coercion")
-                      && count(state.reads) == 1
-                  Absent => false
-                }
-                AcquisitionStepRefused { refusal: _, state: _ } => false
+        Present { value: position } => {
+          let copy = copy_elsewhere_read()
+          module_file_key(file: copy.file) != module_file_key(file: position)
+            && contains(copy.content, copy_marker)
+            && contains(copy.content, "module std.coercion")
+            && match acquisition_step(
+              env: env,
+              state: acquisition_with_held(state: idle_acquisition_state(), read: copy),
+              request: request_for(spelling: asked_module)
+            ) {
+              AcquisitionAdvanced { state: state } => match state.modules.first() {
+                Present { value: acquired } =>
+                  acquired.name == asked_module
+                    && module_file_key(file: acquired.file) == module_file_key(file: position)
+                    && !contains(acquired.content, copy_marker)
+                    && contains(acquired.content, "module std.coercion")
+                Absent => false
               }
+              AcquisitionStepRefused { refusal: _, state: _ } => false
+            }
+        }
+      }
+  }
+}
+
+test fn the_step_that_ignores_the_copy_reads_the_module_once_from_its_own_position() -> Bool {
+  match acquisition_environment(host_directory: repository_tree_directory(tree: DagTree {})) {
+    Absent => false
+    Present { value: env } =>
+      match rule_position_of(name: asked_module) {
+        Absent => false
+        Present { value: position } => match acquisition_step(
+          env: env,
+          state: acquisition_with_held(state: idle_acquisition_state(), read: copy_elsewhere_read()),
+          request: request_for(spelling: asked_module)
+        ) {
+          AcquisitionAdvanced { state: state } =>
+            count(state.reads) == 1
+              && match state.reads.first() {
+                Present { value: key } =>
+                  key == module_file_key(file: position)
+                    && key != module_file_key(file: copy_elsewhere_read().file)
+                Absent => false
+              }
+          AcquisitionStepRefused { refusal: _, state: _ } => false
         }
       }
   }
@@ -455,14 +486,43 @@ test fn the_bytes_the_acquisition_step_admits_are_the_bytes_it_was_held_at_that_
   }
 }
 
-test fn acquisition_refuses_the_bytes_at_a_position_that_declare_another_module() -> Bool {
-  match acquisition_environment(host_directory: misfiled_host_directory) {
+test fn bytes_held_at_a_position_that_declare_another_module_are_refused_and_not_relocated() -> Bool {
+  match acquisition_environment(host_directory: repository_tree_directory(tree: DagTree {})) {
     Absent => false
     Present { value: env } =>
-      step_admits_no_module(step: acquisition_step(
-        env: env,
-        state: idle_acquisition_state(),
-        request: request_for(spelling: misfiled_module)
-      ))
+      match rule_position_of(name: asked_module) {
+        Absent => false
+        Present { value: position } => match rule_position_of(name: disagreeing_module) {
+          Absent => false
+          Present { value: other } => match acquisition_step(
+            env: env,
+            state: acquisition_with_held(
+              state: idle_acquisition_state(),
+              read: supplied_read(relative_path: position.relative_path, content: bytes_declaring_another)
+            ),
+            request: request_for(spelling: asked_module)
+          ) {
+            AcquisitionAdvanced { state: state } => false
+            AcquisitionStepRefused { refusal: refusal, state: settled } =>
+              count(settled.modules) == 0
+                && count(filter(settled.reads, key => key == module_file_key(file: other))) == 0
+                && match refusal {
+                  AcquisitionLookupRefused { request: _, lookup: lookup } => match lookup {
+                    ReferenceModuleLineDisagrees { module: name, declared: declared, file: file } =>
+                      name == asked_module
+                        && declared == disagreeing_module
+                        && module_file_key(file: file) == module_file_key(file: position)
+                    ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+                    ReferenceUnknownModule { reference: _ } => false
+                    ReferenceRefused { module: _, file: _, cause: _ } => false
+                    ReferenceModuleLineMissing { module: _, file: _ } => false
+                    ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+                    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+                  }
+                  _ => false
+                }
+          }
+        }
+      }
   }
 }
