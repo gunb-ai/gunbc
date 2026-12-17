@@ -3065,13 +3065,79 @@ pub(crate) fn probe_build_configuration_for_key_with(
     probe_root: &Path,
     cargo_home_override: Option<&Path>,
 ) -> Result<String, String> {
-    let _ = (probe_root, cargo_home_override);
+    let config_digest = discovered_cargo_config_digest(probe_root, cargo_home_override)?;
     Ok(format!(
-        "{};RUSTFLAGS={};ENCODED_RUSTFLAGS={}",
+        "{};RUSTFLAGS={};ENCODED_RUSTFLAGS={};DISCOVERED_CARGO_CONFIG={config_digest}",
         probe_cargo_build_flags().join(" "),
         WARNING_DENIAL_RUSTFLAGS,
         WARNING_DENIAL_ENCODED_RUSTFLAGS
     ))
+}
+
+/// THE CARGO CONFIG THE BUILD'S CARGO DISCOVERS, folded into one digest. Cargo reads its home
+/// config (`$CARGO_HOME/config[.toml]`, the home being the override, else `$CARGO_HOME`, else
+/// `$HOME/.cargo`) and then every `.cargo/config[.toml]` along the ancestor chain of the build's
+/// working directory; each admitted file changes the product bytes it can reach (`[profile.*]`,
+/// `[source]`, `[registries]`, ...), so all of them enter one digest. Labels are machine-
+/// independent (kind and ancestor depth, never absolute paths), and entries sort, so equal
+/// discovery on different hosts mints the same digest. A config that exists but cannot be read
+/// is a typed refusal: it still changes the product while its contents are unknown, so the key
+/// may not be minted over it. The probe crate's own directory chain under the target tree is
+/// created by this lane alone and carries no config; an attacker who can write there can write
+/// anywhere the key cannot defend, so it is out of the digest's admitted roots by intent.
+fn discovered_cargo_config_digest(
+    probe_root: &Path,
+    cargo_home_override: Option<&Path>,
+) -> Result<String, String> {
+    let mut entries: Vec<String> = Vec::new();
+    let cargo_home: Option<PathBuf> = cargo_home_override.map(Path::to_path_buf).or_else(|| {
+        std::env::var_os("CARGO_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")))
+    });
+    if let Some(home) = cargo_home {
+        for name in ["config.toml", "config"] {
+            if let Some(body) = read_discovered_cargo_config(&home.join(name), "cargo-home")? {
+                entries.push(format!("cargo-home/{name}={body}"));
+            }
+        }
+    }
+    let mut depth = 0usize;
+    let mut cursor = probe_root.to_path_buf();
+    loop {
+        for name in ["config.toml", "config"] {
+            let candidate = cursor.join(".cargo").join(name);
+            if let Some(body) = read_discovered_cargo_config(&candidate, "ancestor")? {
+                entries.push(format!("ancestor-{depth}/.cargo/{name}={body}"));
+            }
+        }
+        match cursor.parent() {
+            Some(parent) => {
+                cursor = parent.to_path_buf();
+                depth += 1;
+            }
+            None => break,
+        }
+    }
+    entries.sort();
+    let preimage = entries.join("\u{1f}");
+    Ok(format!("{:x}", sha2::Sha256::digest(preimage.as_bytes())))
+}
+
+/// One admitted config file: `Ok(None)` when cargo would find nothing there (absent), `Err` with
+/// a typed cause when it exists but cannot be named (unreadable, or not a file).
+fn read_discovered_cargo_config(path: &Path, kind: &str) -> Result<Option<String>, String> {
+    match std::fs::metadata(path) {
+        Err(_) => Ok(None),
+        Ok(meta) if !meta.is_file() => Err(format!(
+            "CargoConfigInadmissible: {} at {}: not a regular file",
+            kind,
+            path.display()
+        )),
+        Ok(_) => std::fs::read_to_string(path)
+            .map(Some)
+            .map_err(|e| format!("CargoConfigUnreadable: {} at {}: {e}", kind, path.display())),
+    }
 }
 
 /// The toolchain axis of a native product's key, asked BEFORE any crate exists: the bound
@@ -3099,8 +3165,40 @@ pub(crate) fn toolchain_axis_for_key() -> Result<String, String> {
 /// `toolchain_axis_for_key`, which resolves the cargo exactly as `probe_cargo_command_bound` does;
 /// controls pass a stub path to measure the fold without mutating the environment.
 pub(crate) fn toolchain_axis_for_key_with_cargo(cargo: &str) -> Result<String, String> {
-    let _ = cargo;
-    probe_toolchain_identity_for_key()
+    let rustc_identity = probe_toolchain_identity_for_key()?;
+    let cargo_identity = probe_cargo_identity(cargo)?;
+    Ok(format!("{rustc_identity}; cargo {cargo_identity}"))
+}
+
+/// THE RESOLVED CARGO'S OWN IDENTITY: its `--version --verbose`, read from the same binary
+/// `probe_cargo_command_bound` spawns. A different cargo can resolve, lay out and codegen the
+/// same crate differently, so an identity naming only rustc is incomplete. Its failure is a
+/// typed refusal -- the key may not be minted over a cargo this run could not name.
+fn probe_cargo_identity(cargo: &str) -> Result<String, String> {
+    let output = std::process::Command::new(cargo)
+        .arg("--version")
+        .arg("--verbose")
+        .output()
+        .map_err(|e| format!("CargoIdentityUnreadable: {cargo} --version --verbose: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "CargoIdentityUnreadable: {cargo} --version --verbose exited {}",
+            output.status
+        ));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let identity = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("; ");
+    if identity.is_empty() {
+        return Err(format!(
+            "CargoIdentityUnreadable: {cargo} --version --verbose printed nothing"
+        ));
+    }
+    Ok(identity)
 }
 
 /// THE CARGO THE BUILD RUNS, ONCE: the binary `probe_cargo_command_bound` spawns -- `$CARGO` when
