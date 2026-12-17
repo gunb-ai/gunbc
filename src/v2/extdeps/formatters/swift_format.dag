@@ -5,16 +5,14 @@ import v2.std.diagnostic { Outcome }
 import v2.std.patch { ConfigPatchRecord, config_patch_layer }
 import v2.std.refinement {
   ExactOneInt,
-  NonNegativeInt,
-  PositiveInt,
   exact_one_int_authoritative_literal,
   non_negative_int_authoritative_literal,
   positive_int_authoritative_literal,
 }
 
 type SwiftFormatIndentation
-  = SwiftFormatSpaces { count: Outcome<PositiveInt> }
-  | SwiftFormatTabs { count: Outcome<PositiveInt> }
+  = SwiftFormatSpaces { count: Outcome<v2.std.refinement.AtLeastOneInt> }
+  | SwiftFormatTabs { count: Outcome<v2.std.refinement.AtLeastOneInt> }
 
 type SwiftFormatFileScopedAccessLevel
   = SwiftFormatPrivate
@@ -45,11 +43,11 @@ type SwiftFormatOrderedImports {
 
 type SwiftFormatConfig {
   version: Outcome<ExactOneInt>
-  line_length: Outcome<PositiveInt>
+  line_length: Outcome<v2.std.refinement.AtLeastOneInt>
   indentation: SwiftFormatIndentation,
-  tab_width: Outcome<PositiveInt>
-  maximum_blank_lines: Outcome<NonNegativeInt>
-  spaces_before_end_of_line_comments: Outcome<NonNegativeInt>
+  tab_width: Outcome<v2.std.refinement.AtLeastOneInt>
+  maximum_blank_lines: Outcome<v2.std.refinement.AtLeastZeroInt>
+  spaces_before_end_of_line_comments: Outcome<v2.std.refinement.AtLeastZeroInt>
   respects_existing_line_breaks: Bool,
   line_break_before_control_flow_keywords: Bool,
   line_break_before_each_argument: Bool,
