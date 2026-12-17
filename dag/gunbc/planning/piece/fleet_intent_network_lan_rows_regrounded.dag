@@ -1,15 +1,18 @@
 module gunbc.planning.piece.fleet_intent_network_lan_rows_regrounded
 
-import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, seed_tests }
 import gunbc.planning.piece.old_segment_hosts_reached { old_segment_hosts_reached }
 
 data fleet_intent_network_lan_rows_regrounded: Piece = Piece {
   id: pid(s: "fleet-intent-network-lan-rows-regrounded"),
+  identity: minted(s: "rn_31R1WN2JDBNPFQDZBRVAAZY94J"),
+  owner: FleetOwner,
   name: "No host address in the fleet network authority names the retired LAN segment",
   produces: [
     changes(module_path: "gunbc.fleet.fleet_intent_network", decl_name: "host_lan_address"),
     changes(module_path: "gunbc.fleet.fleet_intent_network", decl_name: "operator_lan_segment"),
   ],
+  delivers: [],
   needs: [old_segment_hosts_reached.id],
   checks: [seed_tests(module_path: "test.claim.fleet.fleet_intent_network_witness", anchor: "fleet_intent_network_srv1_addresses_holds")],
 }

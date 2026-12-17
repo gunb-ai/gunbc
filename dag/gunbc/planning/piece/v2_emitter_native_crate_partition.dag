@@ -1,12 +1,15 @@
 module gunbc.planning.piece.v2_emitter_native_crate_partition
 
-import gunbc.planning.piece { Piece, pid, creates, changes, native_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, changes, native_tests, owed_tests }
 import gunbc.planning.piece.v2_emitter_first_behavioral_module { v2_emitter_first_behavioral_module }
 
 data v2_emitter_native_crate_partition: Piece = Piece {
   id: pid(s: "v2-emitter-native-crate-partition"),
+  identity: minted(s: "rn_1J8QK4XTB6PM09VZDR3HNW5CEY"),
+  owner: SelfHostOwner,
   name: "A leaf edit to the emitted crate workspace rebuilds only its dependents",
   produces: [changes(module_path: "gunbc.emitted_crate_workspace", decl_name: "emitted_workspace_plan_from_emission"), creates(module_path: "v2.test.claim.emitted_workspace_leaf_rebuild_scope")],
+  delivers: [],
   needs: [v2_emitter_first_behavioral_module.id],
   checks: [
     owed_tests(module_path: "v2.test.claim.emitted_workspace_leaf_rebuild_scope"),
