@@ -34,6 +34,10 @@ fn receipt_fold_claim(path: String) -> Bool {
   Filesystem.WriteCreateNewWithMode(path: path, content: "", mode: 420).success
 }
 
+fn receipt_fold_release(claimed: Bool, path: String) -> Bool {
+  if claimed { remove_tree(path: path) } else { true }
+}
+
 fn receipt_fold_verdict(staging_root: String, source_root: String, executables: List<String>) -> ApprovalBrokerTreeInstallVerdict {
   let locus = join([staging_root, "/release"], "")
   let realm = TreeInstallStaged { staging_root: staging_root as NonEmptyStr, archive_owner: "root" as NonEmptyStr }
@@ -180,8 +184,12 @@ test fn install_fold_writes_a_receipt_the_one_parser_reads() -> Bool {
   let source_root = "/tmp/gunbc-install-fold-receipt-source"
   let claimed_staging = receipt_fold_claim(path: staging_root)
   let claimed_source = receipt_fold_claim(path: source_root)
-  let ok_stage = claimed_staging && claimed_source
-    && remove_tree(path: staging_root) && make_dir(path: staging_root)
+  if !claimed_staging || !claimed_source {
+    receipt_fold_release(claimed: claimed_staging, path: staging_root)
+      && receipt_fold_release(claimed: claimed_source, path: source_root)
+      && false
+  } else {
+  let ok_stage = remove_tree(path: staging_root) && make_dir(path: staging_root)
     && remove_tree(path: source_root)
   let planted = ok_stage && plant_release_tree(source_root: source_root, count: receipt_fold_count)
   let verdict = receipt_fold_verdict(staging_root: staging_root, source_root: source_root, executables: approval_broker_release_locus_executables)
@@ -202,6 +210,7 @@ test fn install_fold_writes_a_receipt_the_one_parser_reads() -> Bool {
   }
   let cleaned = remove_tree(path: staging_root) && remove_tree(path: source_root)
   planted && converged && read.success && parses && cleaned
+  }
 }
 
 test fn install_fold_refusal_writes_no_receipt() -> Bool {
@@ -209,8 +218,12 @@ test fn install_fold_refusal_writes_no_receipt() -> Bool {
   let source_root = "/tmp/gunbc-install-fold-refusal-source"
   let claimed_staging = receipt_fold_claim(path: staging_root)
   let claimed_source = receipt_fold_claim(path: source_root)
-  let ok_stage = claimed_staging && claimed_source
-    && remove_tree(path: staging_root) && make_dir(path: staging_root)
+  if !claimed_staging || !claimed_source {
+    receipt_fold_release(claimed: claimed_staging, path: staging_root)
+      && receipt_fold_release(claimed: claimed_source, path: source_root)
+      && false
+  } else {
+  let ok_stage = remove_tree(path: staging_root) && make_dir(path: staging_root)
     && remove_tree(path: source_root)
   let planted = ok_stage && plant_release_tree(source_root: source_root, count: receipt_fold_count)
   let verdict = receipt_fold_verdict(staging_root: staging_root, source_root: source_root, executables: ["absent-required-binary"])
@@ -221,6 +234,7 @@ test fn install_fold_refusal_writes_no_receipt() -> Bool {
   let read = Filesystem.Read(path: receipt_fold_read_path(staging_root: staging_root))
   let cleaned = remove_tree(path: staging_root) && remove_tree(path: source_root)
   planted && refused && !read.success && cleaned
+  }
 }
 
 test fn install_fold_converges_at_large_size() -> Bool {
