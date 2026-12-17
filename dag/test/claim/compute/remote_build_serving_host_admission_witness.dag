@@ -1,0 +1,230 @@
+module test.claim.compute.remote_build_serving_host_admission_witness
+
+import std.types { Bool, Int, List, String, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.list { first_where }
+import std.measure { byte_size_count }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_host_identity { operator_host_33d28b, operator_host_srv15 }
+import gunbc.compute.remote_build_hosts {
+  remote_build_serving_hosts, remote_build_restricted_compile_hosts, remote_build_host_is_serving,
+  remote_build_host_is_restricted_compile_intended, remote_build_serving_login,
+}
+import gunbc.compute.host_capacity {
+  restricted_compile_concurrency_for_host, build_pool_ruled_seat_count_for_host,
+  host_capacity_home_for_host, HostCapacityHomeFound, HostCapacityHomeUnknown,
+}
+import gunbc.compute.restricted_compile_capacity { RestrictedCompileConcurrency }
+import gunbc.runner.runner_slot_desired { host_build_pool_reservation }
+import gunbc.compute.remote_build { remote_build_candidates }
+import gunbc.fleet.fleet_known_hosts_anchor { anchored_ssh_target, anchored_host_key_row, SshTargetResolved, SshTargetRefused }
+import extdeps.ssh.known_hosts { known_hosts_host_field }
+import gunbc.fleet.fleet_enrollment {
+  fleet_enrollments, hosts_enrolled_for, fleet_participation_label,
+  CiRunnerParticipation, InferenceServingParticipation, InteractiveSessionParticipation, RemoteBuildServingParticipation,
+}
+import gunbc.host.host_assimilation_program { assimilation_program_for }
+import gunbc.host.host_standup {
+  Prefix, Assimilation, HostStandupAssimilationPhase,
+  HostIdentityConverge, ReachSecretsNetwork, RunnerDeploySlot, SessionPlacementEnrollment,
+  InferenceServingProvision, StandupAssimilationComplete,
+}
+import gunbc.session_residency { host_carries_interactive_sessions, host_absence_is_operator_declared }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_build_seconds_for_host, restricted_compile_request_seconds, RestrictedCompileSecondsDerived }
+import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArchitectureKnown, HostArchitectureUnclassified }
+import extdeps.toolchain.types { Aarch64 }
+import gunbc.runner.runner_slot_allocation { host_ci_width_is_ruled_zero }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data sam_probe_memtotal_bytes: Int = 134315581440
+
+data sam_probe_memavailable_bytes: Int = 132237955072
+
+data sam_console_ed25519_fingerprint: String = "SHA256:Fnfof+Jzeho5GmsdBslj5PqEDE75cuSRqaD/sOR2Qd4"
+
+data sam_tailnet_name: String = "sam.tailecbe08.ts.net"
+
+data bobo_probe_memtotal_bytes: Int = 269248217088
+
+data bobo_probe_memavailable_bytes: Int = 266199609344
+
+data bobo_console_ed25519_fingerprint: String = "SHA256:oej9SKH+v2AsEoWdEykkO54rEXMgLAd64APX7orPfkA"
+
+data bobo_tailnet_name: String = "bobo.tailecbe08.ts.net"
+
+fn rostered_restricted_hosts() -> List<HostIdentity> {
+  remote_build_restricted_compile_hosts() |> filter(h => remote_build_host_is_serving(host: h))
+}
+
+fn concurrency_slots_positive(c: RestrictedCompileConcurrency?) -> Bool {
+  match c {
+    Present { value: v } => v.slots > 0
+    Absent => false
+  }
+}
+
+fn door_seat_count_positive(host: HostIdentity) -> Bool {
+  match build_pool_ruled_seat_count_for_host(host: host) {
+    Present { value: n } => n > 0
+    Absent => false
+  }
+}
+
+fn same_host(a: HostIdentity, b: HostIdentity) -> Bool {
+  (a as String) == (b as String)
+}
+
+fn holds_ruled_seats_inside_both_fits(host: HostIdentity, slots: Int, memory_fit: Int, cpu_fit: Int) -> Bool {
+  match restricted_compile_concurrency_for_host(host: host) {
+    Absent => false
+    Present { value: c } =>
+      c.slots == slots
+        && c.memory_fit == memory_fit
+        && c.cpu_fit == cpu_fit
+        && match build_pool_ruled_seat_count_for_host(host: host) {
+          Present { value: n } => n == slots
+          Absent => false
+        }
+  }
+}
+
+fn pool_fits_probed_envelope(host: HostIdentity, memtotal: Int, memavailable: Int) -> Bool {
+  let envelope = memtotal * 15 / 16 - (memtotal - memavailable)
+  let pool = byte_size_count(b: host_build_pool_reservation(host: host)) as Int
+  pool > 0 && pool <= envelope
+}
+
+fn rostered_and_walked(host: HostIdentity) -> Bool {
+  remote_build_host_is_serving(host: host)
+    && remote_build_host_is_restricted_compile_intended(host: host)
+    && any(remote_build_candidates(), c => same_host(a: c.host, b: host))
+    && match host_capacity_home_for_host(host: host as String as NonEmptyStr) {
+      HostCapacityHomeFound { home: _ } => true
+      HostCapacityHomeUnknown { host: _ } => false
+    }
+}
+
+fn door_anchored_under_console_key(host: HostIdentity, fingerprint: String, tailnet_name: String) -> Bool {
+  let key_matches = match anchored_host_key_row(host: host) {
+    Present { value: row } => row.sha256_fingerprint == fingerprint && row.key_type == "ssh-ed25519"
+    Absent => false
+  }
+  key_matches
+    && match anchored_ssh_target(host: host, principal: remote_build_serving_login(host: host)) {
+      SshTargetResolved { target: t } => (known_hosts_host_field(address: t.address) as String) == tailnet_name
+      SshTargetRefused { endpoint: _, refusal: _ } => false
+    }
+}
+
+fn enrolled_for_remote_build_serving_only(host: HostIdentity) -> Bool {
+  let labels = match first_where(fleet_enrollments, e => same_host(a: e.host, b: host)) {
+    Present { value: e } => map(e.participation, p => fleet_participation_label(p: p))
+    Absent => []
+  }
+  labels == ["remote-build-serving"]
+    && !any(hosts_enrolled_for(wanted: CiRunnerParticipation), h => same_host(a: h, b: host))
+    && !any(hosts_enrolled_for(wanted: InteractiveSessionParticipation), h => same_host(a: h, b: host))
+    && !any(hosts_enrolled_for(wanted: InferenceServingParticipation), h => same_host(a: h, b: host))
+}
+
+fn program_phases_for(host: HostIdentity) -> List<HostStandupAssimilationPhase> {
+  match first_where(fleet_enrollments, e => same_host(a: e.host, b: host)) {
+    Absent => []
+    Present { value: e } =>
+      assimilation_program_for(intent: e).steps |> flat_map(s => match s.phase {
+        Assimilation { phase: p } => [p]
+        Prefix { phase: _ } => []
+      })
+  }
+}
+
+fn standup_converges_identity_and_reach_only(host: HostIdentity) -> Bool {
+  let phases = program_phases_for(host: host)
+  any(phases, p => p == HostIdentityConverge)
+    && any(phases, p => p == ReachSecretsNetwork)
+    && any(phases, p => p == StandupAssimilationComplete)
+    && !any(phases, p => p == RunnerDeploySlot)
+    && !any(phases, p => p == SessionPlacementEnrollment)
+    && !any(phases, p => p == InferenceServingProvision)
+}
+
+fn carries_no_sessions_by_declaration(host: HostIdentity) -> Bool {
+  !host_carries_interactive_sessions(host: host) && host_absence_is_operator_declared(host: host)
+}
+
+fn time_rule_derives_for(host: HostIdentity) -> Bool {
+  let build = match restricted_compile_build_seconds_for_host(host: host) {
+    RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds > 0
+    _ => false
+  }
+  let request = match restricted_compile_request_seconds() {
+    RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds > 0
+    _ => false
+  }
+  let arch = match executor_host_architecture(host: host) {
+    HostArchitectureKnown { host: _, arch: a } => a == Aarch64
+    HostArchitectureUnclassified { host: _ } => false
+  }
+  build && request && arch
+}
+
+test fn every_rostered_restricted_host_holds_a_positive_seat_count() -> Bool {
+  let hosts = rostered_restricted_hosts()
+  hosts.length() > 0
+    && all(hosts, h => concurrency_slots_positive(c: restricted_compile_concurrency_for_host(host: h)) && door_seat_count_positive(host: h))
+}
+
+test fn every_host_enrolled_for_remote_build_serving_is_on_the_dispatch_roster() -> Bool {
+  let enrolled = hosts_enrolled_for(wanted: RemoteBuildServingParticipation)
+  enrolled.length() > 0 && all(enrolled, h => remote_build_host_is_serving(host: h))
+}
+
+test fn sam_holds_its_seven_ruled_seats_inside_both_fits() -> Bool {
+  holds_ruled_seats_inside_both_fits(host: operator_host_33d28b, slots: 7, memory_fit: 7, cpu_fit: 13)
+}
+
+test fn bobo_holds_its_eight_derived_seats_and_the_cpu_axis_binds() -> Bool {
+  holds_ruled_seats_inside_both_fits(host: operator_host_srv15, slots: 8, memory_fit: 8, cpu_fit: 8)
+}
+
+test fn sams_pool_fits_the_envelope_its_probe_read() -> Bool {
+  pool_fits_probed_envelope(host: operator_host_33d28b, memtotal: sam_probe_memtotal_bytes, memavailable: sam_probe_memavailable_bytes)
+}
+
+test fn bobos_pool_fits_the_envelope_its_probe_read() -> Bool {
+  pool_fits_probed_envelope(host: operator_host_srv15, memtotal: bobo_probe_memtotal_bytes, memavailable: bobo_probe_memavailable_bytes)
+}
+
+test fn sam_and_bobo_are_rostered_and_reached_by_an_unpinned_walk() -> Bool {
+  rostered_and_walked(host: operator_host_33d28b) && rostered_and_walked(host: operator_host_srv15)
+}
+
+test fn sams_door_is_reached_at_its_tailnet_anchor_under_the_console_printed_key() -> Bool {
+  door_anchored_under_console_key(host: operator_host_33d28b, fingerprint: sam_console_ed25519_fingerprint, tailnet_name: sam_tailnet_name)
+}
+
+test fn bobos_door_is_reached_at_its_tailnet_anchor_under_the_console_printed_key() -> Bool {
+  door_anchored_under_console_key(host: operator_host_srv15, fingerprint: bobo_console_ed25519_fingerprint, tailnet_name: bobo_tailnet_name)
+}
+
+test fn sam_and_bobo_are_enrolled_for_remote_build_serving_and_for_nothing_else() -> Bool {
+  enrolled_for_remote_build_serving_only(host: operator_host_33d28b) && enrolled_for_remote_build_serving_only(host: operator_host_srv15)
+}
+
+test fn sam_and_bobo_standups_converge_identity_and_reach_and_deploy_no_runner_session_or_engine() -> Bool {
+  standup_converges_identity_and_reach_only(host: operator_host_33d28b) && standup_converges_identity_and_reach_only(host: operator_host_srv15)
+}
+
+test fn sam_and_bobo_carry_no_sessions_by_the_rulings_declaration() -> Bool {
+  carries_no_sessions_by_declaration(host: operator_host_33d28b) && carries_no_sessions_by_declaration(host: operator_host_srv15)
+}
+
+test fn sam_and_bobo_ci_widths_are_ruled_zero() -> Bool {
+  host_ci_width_is_ruled_zero(host: operator_host_33d28b) && host_ci_width_is_ruled_zero(host: operator_host_srv15)
+}
+
+test fn the_time_rule_derives_for_sam_and_bobo_and_the_rosters_request_time_still_derives() -> Bool {
+  time_rule_derives_for(host: operator_host_33d28b) && time_rule_derives_for(host: operator_host_srv15)
+}
