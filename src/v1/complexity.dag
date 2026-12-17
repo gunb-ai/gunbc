@@ -1798,6 +1798,22 @@ fn is_match_option_descent(val: Node, param_name: String, vars: Map<String, Bool
   }
 }
 
+fn is_children_list_access(val: Node, param_name: String, vars: Map<String, Bool>, si: Map<String, NewlineIndex>) -> Bool {
+  match val.expr_data {
+    ExprFieldAccess =>
+      let base = field_access_base(texpr: val)
+      let field = field_access_field_at(texpr: val, source_indices: si)
+      is_children_list_field(field_name: field)
+      && match base.expr_data {
+        ExprVar { binding_kind: _ } =>
+          let bname = expr_var_name_at(texpr: base, source_indices: si)
+          bname == param_name || set_has(m: vars, key: bname)
+        _ => false
+      }
+    _ => false
+  }
+}
+
 fn collect_descent_vars(body: Node, param_name: String, vars: Map<String, Bool>, check_child: Bool, check_list: Bool, si: Map<String, NewlineIndex>) -> Map<String, Bool> {
   match body.expr_data {
     ExprLet =>
@@ -1839,19 +1855,7 @@ fn collect_descent_vars(body: Node, param_name: String, vars: Map<String, Bool>,
         inner_is_descent || inner_is_var || inner_is_param
       } else { false }
 
-      let is_children_list = match val.expr_data {
-        ExprFieldAccess =>
-          let base = field_access_base(texpr: val)
-          let field = field_access_field_at(texpr: val, source_indices: si)
-          is_children_list_field(field_name: field)
-          && match base.expr_data {
-            ExprVar { binding_kind: _ } =>
-              let bname = expr_var_name_at(texpr: base, source_indices: si)
-              bname == param_name || set_has(m: vars, key: bname)
-            _ => false
-          }
-        _ => false
-      }
+      let is_children_list = is_children_list_access(val: val, param_name: param_name, vars: vars, si: si)
 
       let is_passthrough_descent = if is_list_passthrough_call(expr: val, si: si) {
         match list_passthrough_inner_arg(expr: val, si: si) {
@@ -1945,19 +1949,7 @@ fn all_self_calls_descend_inc(body: Node, func_name: String, param_name: String,
       }
       let is_option = is_if_option_descent(val: val, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si)
 
-      let is_children_list = match val.expr_data {
-        ExprFieldAccess =>
-          let base = field_access_base(texpr: val)
-          let field = field_access_field_at(texpr: val, source_indices: si)
-          is_children_list_field(field_name: field)
-          && match base.expr_data {
-            ExprVar { binding_kind: _ } =>
-              let bname = expr_var_name_at(texpr: base, source_indices: si)
-              bname == param_name || set_has(m: vars, key: bname)
-            _ => false
-          }
-        _ => false
-      }
+      let is_children_list = is_children_list_access(val: val, param_name: param_name, vars: vars, si: si)
       let next_vars = if is_direct || is_var || is_option || is_children_list {
         map_insert(vars, let_binding_name_at(texpr: body, source_indices: si), true)
       } else { vars }
@@ -2244,19 +2236,7 @@ fn collect_evidence_incremental(body: Node, func_name: String, param_name: Strin
         inner_d || inner_v || inner_p
       } else { false }
 
-      let is_children_list = match val.expr_data {
-        ExprFieldAccess =>
-          let base = field_access_base(texpr: val)
-          let field = field_access_field_at(texpr: val, source_indices: si)
-          is_children_list_field(field_name: field)
-          && match base.expr_data {
-            ExprVar { binding_kind: _ } =>
-              let bname = expr_var_name_at(texpr: base, source_indices: si)
-              bname == param_name || set_has(m: vars, key: bname)
-            _ => false
-          }
-        _ => false
-      }
+      let is_children_list = is_children_list_access(val: val, param_name: param_name, vars: vars, si: si)
 
       let is_passthrough = if is_list_passthrough_call(expr: val, si: si) {
         match list_passthrough_inner_arg(expr: val, si: si) {
@@ -2874,19 +2854,7 @@ fn collect_scc_child_edges(body: Node, caller: String, param_name: String, desce
         }
         inner_d || inner_v || inner_p
       } else { false }
-      let is_children_list = match val.expr_data {
-        ExprFieldAccess =>
-          let base = field_access_base(texpr: val)
-          let field = field_access_field_at(texpr: val, source_indices: si)
-          is_children_list_field(field_name: field)
-          && match base.expr_data {
-            ExprVar { binding_kind: _ } =>
-              let bname = expr_var_name_at(texpr: base, source_indices: si)
-              bname == param_name || set_has(m: descent_vars, key: bname)
-            _ => false
-          }
-        _ => false
-      }
+      let is_children_list = is_children_list_access(val: val, param_name: param_name, vars: descent_vars, si: si)
 
       let is_passthrough = if is_list_passthrough_call(expr: val, si: si) {
         match list_passthrough_inner_arg(expr: val, si: si) {
