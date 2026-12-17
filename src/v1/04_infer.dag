@@ -2,7 +2,7 @@ module v1.compiler.infer
 
 import v1.compiler.infer_sigs { call_target_declared_sig, call_target_is_locally_bound, call_target_local_binding }
 import v1.compiler.infer_types { declaration_carried_through_resolution, declaration_is_std_optional, std_optional_declaration_ref, type_node_is_callable, node_declaration_identity, node_declaration_file }
-import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent, FullPathTypeRead, FptFound, FptMissing, FptWrongKind, read_full_path_type }
+import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
 import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments }
 import v1.compiler.ownership { fold_terminal_expr }
 import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
@@ -16523,16 +16523,16 @@ fn annotation_reference_errors(census: Map<String, Node>, known_module_paths: Ma
       // Only references prefixed by a real module path are this kind's to answer;
       // other dotted segments (import aliases, member access) stay with their owners.
       Absent => []
-      Present { value: _ } => match read_full_path_type(census: census, qualified_name: name) {
-        FptFound { decl: _ } => []
-        FptMissing { qualified_name: qualified_name } => [ErrorNode {
+      Present { value: _ } => match v1.compiler.infer_env.read_full_path_type(census: census, qualified_name: name) {
+        v1.compiler.infer_env.FptFound { decl: _ } => []
+        v1.compiler.infer_env.FptMissing { qualified_name: qualified_name } => [ErrorNode {
           kind: UnresolvedType { name: qualified_name, span: span },
           message: concat(concat("unresolved type '", qualified_name), "' - full-path direct read found no declaration at this path in the declaration census"),
           span: span,
           hint: "write the exact full path of the type declaration; full-path annotation type references are read from the declaration census, not by search",
           code: "E001"
         }]
-        FptWrongKind { qualified_name: qualified_name, found_kind: found_kind } => [ErrorNode {
+        v1.compiler.infer_env.FptWrongKind { qualified_name: qualified_name, found_kind: found_kind } => [ErrorNode {
           kind: UnresolvedType { name: qualified_name, span: span },
           message: concat(concat("type reference '", qualified_name), concat("' names a ", concat(found_kind, ", not a type"))),
           span: span,
