@@ -23894,14 +23894,6 @@ pub fn rust_host_seam_call_bridge(
     }
 }
 
-pub fn unrealized_seam_emission_refusal(
-    scope_module: String,
-    primitive_name: String,
-    declared: Rc<DeclaredCallableIdentity>,
-) -> String {
-    emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat("EMIT REFUSED: ".to_string(), scope_module.clone()), " calls primitive ".to_string()), v1_rt::concat(v1_rt::concat(v1_rt::concat(primitive_name.clone(), " which this target does not realize; its only declaration is the seam ".to_string()), v1_rt::concat(v1_rt::concat(declared.owner_module_path.clone(), ".".to_string()), declared.decl_name.clone())), " whose body re-enters the primitive: give it a row in std.primitive_projection projecting the declaration to the primitive, with a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes beside its body in v1.runtime_rust, or delete this call".to_string())))
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BoundForwardingRows {
     pub equality_forwarding_param_names: Rc<Vec<String>>,
@@ -24301,7 +24293,7 @@ pub fn emit_fn_def(
         ) {
             {
                 let kw = rust_items().func_keyword.clone();
-                return v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(rust_visibility_prefix(), kw.clone()), " ".to_string()), crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust)), type_params_str.clone()), "(".to_string()), params_str.clone()), ")".to_string()), ret_str.clone()), " {\n".to_string()), crate::v1_compiler_emit_core_support::make_indent(1)), "panic!(\"unrealized host seam '".to_string()), name.clone()), "' in ".to_string()), scope.module_name.clone()), ": this declaration's whole body is a self-call, so it has no behaviour on this target. ".to_string()), "It compiles as a refusal rather than as recursion. Give it a row in ".to_string()), "std.primitive_projection projecting it, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers.\")\n}".to_string());
+                return v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(rust_visibility_prefix(), kw.clone()), " ".to_string()), crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust)), type_params_str.clone()), "(".to_string()), params_str.clone()), ")".to_string()), ret_str.clone()), " {\n".to_string()), crate::v1_compiler_emit_core_support::make_indent(1)), crate::extdeps_languages_rust_emit::rust_host_seam_definition_refusal(crate::extdeps_languages_rust_emit::rust_host_seam_unrealized_definition_refusal_message(crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone())))), "\n}".to_string());
             }
         }
         if (realized_seam.clone() && ((value_params.clone().len() as i64) == 0)) {
@@ -33289,11 +33281,7 @@ pub fn emit_typed_call(
                             declared.clone(),
                             unbridged_primitive.clone(),
                         ) {
-                            unrealized_seam_emission_refusal(
-                                scope.module_name.clone(),
-                                unbridged_primitive.clone(),
-                                declared.clone(),
-                            )
+                            crate::extdeps_languages_rust_emit::rust_host_seam_call_refusal(scope.module_name.clone(), crate::extdeps_languages_rust_emit::rust_host_seam_call_refusal_reason(crate::extdeps_languages_rust_emit::rust_host_seam_bridge_selection(crate::std_decl_ref::decl_ref(declared.owner_module_path.clone(), declared.decl_name.clone()))))
                         } else {
                             if (declared.owner_module_path.clone() == scope.module_name.clone()) {
                                 crate::v1_compiler_emit::emit_ident(
@@ -33347,7 +33335,25 @@ pub fn emit_typed_call(
                     }
                     _ => "_".to_string(),
                 };
-                v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("v1_rt::unrealized_host_seam::<".to_string(), seam_type.clone()), ">(\"".to_string()), crate::v1_compiler_emit_core_support::escape_string_literal_body(v1_rt::concat(v1_rt::concat("primitive ".to_string(), call_target_unrealized_primitive_name(call_target.clone())), " has no v1_rt realization and no declaration to emit: give it a row in std.primitive_projection, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers".to_string()))), "\")".to_string())
+                let seam_refusal_message = match call_target_projected_declaration(call_target.clone()) {
+    Some(carried) => crate::extdeps_languages_rust_emit::rust_host_seam_call_refusal_reason(crate::extdeps_languages_rust_emit::rust_host_seam_bridge_selection(crate::std_decl_ref::decl_ref(carried.owner_module_path.clone(), carried.decl_name.clone()))),
+    std::option::Option::None => v1_rt::concat(v1_rt::concat("primitive ".to_string(), call_target_unrealized_primitive_name(call_target.clone())), " has no v1_rt realization and no declaration to emit: give it a row in std.primitive_projection, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers".to_string()),
+};
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                "v1_rt::unrealized_host_seam::<".to_string(),
+                                seam_type.clone(),
+                            ),
+                            ">(\"".to_string(),
+                        ),
+                        crate::v1_compiler_emit_core_support::escape_string_literal_body(
+                            seam_refusal_message,
+                        ),
+                    ),
+                    "\")".to_string(),
+                )
             }
         } else {
             if ((is_rt.clone() && (func.clone() == "concat".to_string()))
