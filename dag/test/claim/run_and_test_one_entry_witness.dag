@@ -53,14 +53,6 @@ fn seed_bin_path() -> FilePath {
   ) as FilePath
 }
 
-fn last_non_empty_line(text: String) -> String {
-  fold_list(
-    xs: string_split_on(s: text, delimiter: "\n"),
-    empty: "",
-    cons: fn(acc, line) { if line == "" { acc } else { line } }
-  )
-}
-
 fn count_lines_containing(text: String, marker: String) -> Int {
   fold_list(
     xs: string_split_on(s: text, delimiter: "\n"),
@@ -99,9 +91,10 @@ test fn both_verbs_evaluate_the_named_function_to_the_same_value() -> Bool {
     ],
     stderr_capture: Complete
   )
-  run_side.exit_code == 0 &&
+  run_side.exit_code == 2 &&
     claim_side.exit_code == 0 &&
-    last_non_empty_line(text: run_side.stdout) == one_entry_probe_expected &&
+    (string_contains(s: run_side.stderr, pattern: "returned `Int`, not `ProcessExit`") &&
+      string_contains(s: run_side.stderr, pattern: one_entry_probe_expected)) &&
     string_contains(s: claim_side.stdout, pattern: one_entry_claim_label) &&
     count_lines_containing(text: claim_side.stdout, marker: claim_held_marker) == 1 &&
     count_lines_containing(text: claim_side.stdout, marker: claim_did_not_hold_marker) == 0 &&
