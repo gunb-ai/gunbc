@@ -271,7 +271,7 @@ fn repo_self_build_command(bins: List<String>) -> String {
 }
 
 fn repo_self_seed_pinned_build_command() -> String {
-  "cargo build --release --locked --manifest-path src/v1/seed-pin/Cargo.toml --target-dir src/v1/seed-pin/target -p v1-compiler --features v1-compiler/pinned_stage --bin gunbc-pinned"
+  "cargo build --release --locked --manifest-path src/v1/seed-pin/Cargo.toml --target-dir src/v1/seed-pin/target -p v1-compiler --features v1-compiler/pinned_stage --bin gunbc-pinned || { rc=$?; echo \"seed bootstrap: the pinned build refused; if the compiler errors name src/v1/stage0/src/main.rs (E0050/E0046 class), the file to edit is the CARRIED copy src/v1/seed-pin/src/v1/stage0/src/main.rs, which implements the trait in src/v1/seed-pin/src/v1/stage0/src/gunbc_cli_dispatch_generated.rs (the generated side is heal-regenerated; the hand-maintained side follows the trait)\" >&2; exit $rc; }"
 }
 
 fn repo_self_seed_head_build_command(target_dir: String) -> String {

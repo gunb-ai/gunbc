@@ -738,26 +738,23 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         fixture_store: Option<String>,
         source_roots: Vec<String>,
         eval_step_standing: bool,
+        local: bool,
     ) -> ! {
-        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is
-        // added to a request that named none (the route applies the default pair), and no mode
-        // word is spelled for a request that named none (the route's default is hermetic).
-        let outcome = cli_run::target_invocation_host::test_verb_checked(
-            &cli_run::target_invocation_host::TestInvocationOptions {
-                operands,
-                hermetic,
-                wet,
-                record,
-                fixture_store,
-                source_roots,
-                eval_step_standing,
-            },
-        );
-        Verdict {
-            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),
-            message: Some(outcome.message),
-        }
-        .apply()
+        // The pinned stage is a build tool, not a judge (see the main() gate): claim-test
+        // execution belongs to the head binary only. The refusal lives here too so a bypass of
+        // the gate cannot resurrect a stale judge route from the carried generation; the
+        // parameter list mirrors the head trait (it carries `local`).
+        let _ = (&operands, hermetic, wet, record, &fixture_store, &source_roots, eval_step_standing, local);
+        eprintln!("REFUSED: the pinned seed binary cannot invoke the bound target producer; build the head and use <checkout>/target/release/gunbc");
+        std::process::exit(2);
+    }
+
+    fn build_slice_identity_verb(&self, checkout: String) -> ! {
+        // The pinned stage is a build tool, not a judge: the freshness equality is derived and
+        // judged by the head binary; the carried generation refuses rather than pin a slice.
+        let _ = &checkout;
+        eprintln!("REFUSED: the pinned seed binary cannot build slice identity; build the head and use <checkout>/target/release/gunbc");
+        std::process::exit(2);
     }
 }
 
