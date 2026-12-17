@@ -11,7 +11,11 @@ import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArch
 import extdeps.toolchain.types { Architecture, Aarch64, X86_64, architecture_diagnostic_name }
 import gunbc.fleet.fleet_fan_tier_policy { host_selected_clock_cap, cooling_subject_for }
 import gunbc.fleet.fleet_cpu_heat_rejection { ProcessorKnown, ProcessorUnread }
-import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
+import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum, restricted_compile_slow_commands }
+import std.decl_ref { DeclarationRef }
+import std.list { first_where }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_srv15, operator_host_e2d4b7 }
+import gunbc.design_ruling { remote_build_per_build_time_window_operator_approved_2026_12_17 }
 import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes }
 
 data restricted_compile_time_margin: Nat = 2
@@ -153,11 +157,12 @@ fn restricted_compile_seconds_at(cycles: ClockTickCount, clock: RestrictedCompil
   }
 }
 
-type RestrictedCompileWorkPart = RestrictedCompileBuildPart | RestrictedCompileRequestPart
+type RestrictedCompileWorkPart = RestrictedCompileBuildPart | RestrictedCompileSetupPart | RestrictedCompileRequestPart
 
 fn restricted_compile_part_cycles(part: RestrictedCompileWorkPart, build: RestrictedCompileWorkRead, setup: RestrictedCompileWorkRead) -> ClockTickCount {
   match part {
     RestrictedCompileBuildPart => build.cycles
+    RestrictedCompileSetupPart => setup.cycles
     RestrictedCompileRequestPart => clock_tick_count(count: clock_tick_count_value(t: setup.cycles) + clock_tick_count_value(t: build.cycles))
   }
 }
@@ -220,7 +225,18 @@ type RestrictedCompileTimes
   | RestrictedCompileTimesRefused { reason: String }
 
 fn restricted_compile_times_for_host(host: HostIdentity) -> RestrictedCompileTimes {
-  restricted_compile_times_for(table: restricted_compile_work_by_architecture, intended: remote_build_restricted_compile_intended_hosts(), cutover: remote_build_restricted_compile_hosts(), host: host)
+  restricted_compile_times_windowed(windows: restricted_compile_time_grant_windows, table: restricted_compile_work_by_architecture, intended: remote_build_restricted_compile_intended_hosts(), cutover: remote_build_restricted_compile_hosts(), host: host)
+}
+
+fn restricted_compile_times_windowed(windows: List<RestrictedCompileTimeGrantWindow>, table: List<RestrictedCompileArchitectureWorkRow>, intended: List<HostIdentity>, cutover: List<HostIdentity>, host: HostIdentity) -> RestrictedCompileTimes {
+  match restricted_compile_times_for(table: table, intended: intended, cutover: cutover, host: host) {
+    RestrictedCompileTimesDerived { times: derived } =>
+      match restricted_compile_time_grant_window_in(windows: windows, host: host) {
+        Absent => RestrictedCompileTimesDerived { times: derived }
+        Present { value: w } => restricted_compile_window_times(window: w, setup: restricted_compile_setup_seconds_over(table: table, cutover: cutover), maximum: restricted_compile_command_seconds_maximum())
+      }
+    other => other
+  }
 }
 
 fn restricted_compile_times_for(table: List<RestrictedCompileArchitectureWorkRow>, intended: List<HostIdentity>, cutover: List<HostIdentity>, host: HostIdentity) -> RestrictedCompileTimes {
@@ -233,6 +249,57 @@ fn restricted_compile_times_for(table: List<RestrictedCompileArchitectureWorkRow
       }
     RestrictedCompileHostMeasured { host: _, architecture: _, build: _, setup: _ } =>
       restricted_compile_times_of(build: restricted_compile_build_seconds_for(table: table, intended: intended, host: host), request: restricted_compile_request_seconds_over(table: table, cutover: cutover))
+  }
+}
+
+type RestrictedCompileTimeGrantWindow {
+  host: HostIdentity
+  command_seconds: Int
+  ruling: DeclarationRef
+}
+
+data restricted_compile_measuring_window_command_seconds: Int = 2320
+
+data restricted_compile_time_grant_windows: List<RestrictedCompileTimeGrantWindow> = [
+  RestrictedCompileTimeGrantWindow { host: operator_host_srv3, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: operator_host_srv4, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: operator_host_srv14, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: operator_host_srv15, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: operator_host_e2d4b7, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+]
+
+fn restricted_compile_time_grant_window_in(windows: List<RestrictedCompileTimeGrantWindow>, host: HostIdentity) -> RestrictedCompileTimeGrantWindow? {
+  first_where(windows, w => (w.host as String) == (host as String))
+}
+
+fn restricted_compile_setup_seconds_over(table: List<RestrictedCompileArchitectureWorkRow>, cutover: List<HostIdentity>) -> RestrictedCompileSeconds {
+  restricted_compile_seconds_over(table: table, hosts: cutover, part: RestrictedCompileSetupPart, maximum: restricted_compile_command_seconds_maximum())
+}
+
+fn restricted_compile_window_leg_seconds(setup_seconds: Int, command_seconds: Int) -> Int {
+  setup_seconds + restricted_compile_slow_commands * command_seconds
+}
+
+fn restricted_compile_window_times(window: RestrictedCompileTimeGrantWindow, setup: RestrictedCompileSeconds, maximum: Int) -> RestrictedCompileTimes {
+  if window.command_seconds <= 0 || window.command_seconds > maximum {
+    RestrictedCompileTimesRefused { reason: join(["the time window for ", window.host as String, " grants ", to_string(value: window.command_seconds), " s a command, outside the lease-derived per-command maximum of ", to_string(value: maximum), " s"], "") }
+  } else {
+    match restricted_compile_seconds_refusal(name: "the window's setup time", derived: setup) {
+      Present { value: r } => RestrictedCompileTimesRefused { reason: r }
+      Absent =>
+        match setup {
+          RestrictedCompileSecondsDerived { seconds: s, clock: _ } =>
+            match checked_int_to_nat(n: window.command_seconds) {
+              Absent => RestrictedCompileTimesRefused { reason: "the window's command time is not a whole number of seconds" }
+              Present { value: c } =>
+                match checked_int_to_nat(n: restricted_compile_window_leg_seconds(setup_seconds: s, command_seconds: window.command_seconds)) {
+                  Absent => RestrictedCompileTimesRefused { reason: "the window's client request ceiling is not a whole number of seconds" }
+                  Present { value: leg } => RestrictedCompileTimesDerived { times: RemoteBuildRenderedTimes { leg_ceiling: second(count: leg), command_seconds: c } }
+                }
+            }
+          _ => RestrictedCompileTimesRefused { reason: "the window's setup time is not derived" }
+        }
+    }
   }
 }
 

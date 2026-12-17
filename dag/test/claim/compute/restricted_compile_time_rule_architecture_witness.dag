@@ -7,7 +7,7 @@ import std.nat { nat_ceil_div }
 import std.algebra { string_contains }
 import product.host_identity { HostIdentity }
 import extdeps.toolchain.types { Aarch64, X86_64 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_srv15, operator_host_e2d4b7, operator_host_33d28b }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_restricted_compile_intended_hosts }
 import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
 import gunbc.compute.restricted_compile_time_rule {
@@ -18,7 +18,10 @@ import gunbc.compute.restricted_compile_time_rule {
   RestrictedCompileSecondsDerived, RestrictedCompileSecondsUnmeasured,
   RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused,
   restricted_compile_seconds_refusal, restricted_compile_host_clock,
+  RestrictedCompileTimes, RestrictedCompileTimeGrantWindow, restricted_compile_time_grant_windows, restricted_compile_times_windowed, restricted_compile_times_for_host,
+  restricted_compile_measuring_window_command_seconds,
 }
+import gunbc.design_ruling { remote_build_per_build_time_window_operator_approved_2026_12_17 }
 import gunbc.fabric.fabric_executor_class { HostArchitectureUnclassified, executor_host_architecture }
 
 data w_aarch64_row: RestrictedCompileArchitectureWorkRow = RestrictedCompileArchitectureWorkRow { architecture: Aarch64, work: RestrictedCompileWorkMeasured { build: restricted_compile_build_work, setup: restricted_compile_setup_work } }
@@ -136,4 +139,56 @@ test fn a_measured_x86_64_is_timed_on_its_own_work_and_clock() -> Bool {
     _ => false
   }
   ken && srv4 && request
+}
+
+fn w_window(host: HostIdentity, command_seconds: Int) -> RestrictedCompileTimeGrantWindow {
+  RestrictedCompileTimeGrantWindow { host: host, command_seconds: command_seconds, ruling: remote_build_per_build_time_window_operator_approved_2026_12_17.reference }
+}
+
+fn w_windowed(windows: List<RestrictedCompileTimeGrantWindow>, host: HostIdentity) -> RestrictedCompileTimes {
+  restricted_compile_times_windowed(windows: windows, table: restricted_compile_work_by_architecture, intended: remote_build_restricted_compile_intended_hosts(), cutover: w_aarch64_cutover, host: host)
+}
+
+test fn a_time_window_above_the_lease_maximum_refuses_and_one_at_it_is_granted() -> Bool {
+  let max = restricted_compile_command_seconds_maximum()
+  let over = match w_windowed(windows: [w_window(host: operator_host_srv4, command_seconds: max + 1)], host: operator_host_srv4) {
+    RestrictedCompileTimesRefused { reason } => string_contains(s: reason, pattern: "outside the lease-derived per-command maximum")
+    _ => false
+  }
+  let at = match w_windowed(windows: [w_window(host: operator_host_srv4, command_seconds: max)], host: operator_host_srv4) {
+    RestrictedCompileTimesDerived { times } => (times.command_seconds as Int) == max
+    _ => false
+  }
+  max == 2320 && over && at
+}
+
+test fn a_window_hosts_client_ceiling_covers_three_window_commands_after_setup() -> Bool {
+  let supplied = match w_windowed(windows: [w_window(host: operator_host_srv4, command_seconds: 2000)], host: operator_host_srv4) {
+    RestrictedCompileTimesDerived { times } => times.command_seconds == 2000 && second_count(s: times.leg_ceiling) == 1203 + 3 * 2000
+    _ => false
+  }
+  let real = all([operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_srv15, operator_host_e2d4b7], h => match restricted_compile_times_for_host(host: h) {
+    RestrictedCompileTimesDerived { times } =>
+      (times.command_seconds as Int) == restricted_compile_measuring_window_command_seconds
+        && (second_count(s: times.leg_ceiling) as Int) >= 3 * restricted_compile_measuring_window_command_seconds
+    _ => false
+  })
+  supplied && real && restricted_compile_time_grant_windows.length() == 5
+}
+
+test fn a_host_without_a_time_window_keeps_its_clock_derived_times() -> Bool {
+  let elsewhere = match w_windowed(windows: [w_window(host: operator_host_srv4, command_seconds: 2320)], host: operator_host_srv3) {
+    RestrictedCompileTimesDerived { times } => times.command_seconds == 932 && second_count(s: times.leg_ceiling) == 2135
+    _ => false
+  }
+  let none_at_all = match w_windowed(windows: [], host: operator_host_srv4) {
+    RestrictedCompileTimesDerived { times } => times.command_seconds == 932 && second_count(s: times.leg_ceiling) == 2135
+    _ => false
+  }
+  let sam = !any(restricted_compile_time_grant_windows, w => (w.host as String) == (operator_host_33d28b as String))
+    && match restricted_compile_times_for_host(host: operator_host_33d28b) {
+      RestrictedCompileTimesDerived { times } => times.command_seconds == 932
+      _ => false
+    }
+  elsewhere && none_at_all && sam
 }
