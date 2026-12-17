@@ -1,8 +1,10 @@
 module test.claim.compute.restricted_compile_compiler_reuse_witness
 
-import std.types { Bool, String, List }
+import std.types { Bool, String, List, Int }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
+import std.measure { byte_size }
+import std.content_hash { Sha256Digest }
 import std.materialization_provider { ArtifactRequest }
 import std.materialization_object {
   StoreObjectRead, StoreObjectPresent, StoreObjectAbsent, StoreObjectUnavailable,
@@ -10,15 +12,31 @@ import std.materialization_object {
 }
 import std.judgment_contract { output_native_compiler_executable, output_native_compiler_build_diagnostics }
 import v2.compiler.self_host.generation { PreMaterializationIdentity }
-import gunbc.compute.restricted_compile_units { RestrictedCompileBundle }
+import extdeps.toolchain.types { TargetTriple, X86_64, UnknownVendor, Linux, Gnu }
+import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7 }
+import gunbc.compute.remote_build_hosts { remote_build_serving_account }
+import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
+import gunbc.compute.work_provider_local { compute_store }
+import gunbc.live_deploy.emit { user_work_slice_unit_file_for_host_ceiling }
+import gunbc.compute.restricted_compile_units { RestrictedCompileBundle, restricted_compile_limit_maximums }
+import gunbc.compute.restricted_compile_setup {
+  restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable,
+  RestrictedCompileSetupStep, SetupServeBinary, SetupServeBinaryCommit, SetupServeBinaryBuild,
+  ServeBinaryFromApplyArgument, ServeBinaryFromTheBuild, ServeBinaryFromTheStore,
+  restricted_compile_serve_binary_build_for, RestrictedCompileServeBinaryBuild,
+  ServeBinaryNotBuiltHere, ServeBinaryBuildPlanned, ServeBinaryBuildRefused, ServeBinaryReusedFromStore,
+}
 import gunbc.compute.restricted_compile_compiler_identity {
   RestrictedCompileCompilerObservation, RestrictedCompileCompilerObservationRead, ReadRefused,
   RestrictedCompileCompilerFold, Folded, FoldRefused,
+  RestrictedCompileCompilerStanding, CompilerObserved,
   RestrictedCompileServeBinaryReuse, ReuseRefused, ReuseMiss, ReusedFromStore,
   RestrictedCompileServeBinaryCommitPlan, RestrictedCompileServeBinaryInstall,
   restricted_compile_standing_of_read,
   restricted_compile_compiler_generation, restricted_compile_serve_binary_reuse_decide,
-  restricted_compile_compiler_observation_of
+  restricted_compile_compiler_observation_of,
+  restricted_compile_serve_binary_address_text, restricted_compile_serve_binary_commit_plan_of,
+  restricted_compile_serve_binary_install_of
 }
 import test.claim.compute.restricted_compile_reuse_fixture {
   w_exe_content, w_generation, w_request, w_object, w_store, w_address_text, w_addressed,
@@ -149,5 +167,195 @@ test fn a_refused_observation_read_names_the_path_in_the_standing() -> Bool {
     CompilerUnobserved { path, detail } =>
       path == "/fixture/missing/rustc" && detail == "exec failed"
     CompilerObserved { observation: _ } => false
+  }
+}
+
+data w_x86_bundle: RestrictedCompileBundle = RestrictedCompileBundle {
+  version: "fixture-x86",
+  lockfile_sha256: Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
+  triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+}
+
+fn w_compiler_standing() -> RestrictedCompileCompilerStanding {
+  CompilerObserved {
+    observation: w_observation(w_observation_shape(
+      manifest: "manifest fixture", roster: "roster fixture", toolchain: "rustc fixture")),
+  }
+}
+
+fn w_build_reuse_miss() -> RestrictedCompileServeBinaryReuse {
+  match w_addressed(req: w_request(generation: w_generation())) {
+    Present { value: a } => ReuseMiss { plan: restricted_compile_serve_binary_commit_plan_of(addressed: a) }
+    Absent => ReuseRefused { reason: "the fixture generation does not address a store object" }
+  }
+}
+
+fn w_build_with(reuse: RestrictedCompileServeBinaryReuse) -> RestrictedCompileServeBinaryBuild {
+  restricted_compile_serve_binary_build_for(
+    account: remote_build_serving_account(host: operator_host_e2d4b7).user,
+    instance: remote_build_serving_instance(host: operator_host_e2d4b7),
+    bundle: w_x86_bundle,
+    limits: restricted_compile_limit_maximums(),
+    command_seconds: 707,
+    standing: w_compiler_standing(),
+    store: compute_store(instance: remote_build_serving_instance(host: operator_host_e2d4b7)),
+    reuse: reuse,
+  )
+}
+
+fn w_plan(build: RestrictedCompileServeBinaryBuild) -> List<RestrictedCompileSetupStep> {
+  match restricted_compile_setup_plan_of(
+    account: remote_build_serving_account(host: operator_host_e2d4b7),
+    instance: remote_build_serving_instance(host: operator_host_e2d4b7),
+    ledger: [],
+    keys: Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" },
+    slice: user_work_slice_unit_file_for_host_ceiling(memory_max: byte_size(count: 8589934592)),
+    slice_memory_max: byte_size(count: 8589934592),
+    bundle: w_x86_bundle,
+    units: [],
+    resolved_program_runs: [],
+    serve_binary_build: build,
+  ) {
+    RestrictedCompileSetupPlanned { steps } => steps
+    RestrictedCompileSetupUnplannable { reason: _ } => []
+  }
+}
+
+fn w_step_tags(steps: List<RestrictedCompileSetupStep>) -> List<String> {
+  flat_map(steps, st => match st {
+    SetupServeBinaryBuild { account: _, bundle: _, workdir: _, command: _, built: _ } => ["build"]
+    SetupServeBinaryCommit { address_text: _, store: _, request: _, executable_output_id: _, diagnostics_output_id: _, built: _ } => ["commit"]
+    SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source: _ } => ["install"]
+    _ => []
+  })
+}
+
+fn w_installs_from(steps: List<RestrictedCompileSetupStep>, from_build: Bool) -> List<String> {
+  flat_map(steps, st => match st {
+    SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source {
+      ServeBinaryFromApplyArgument => if from_build { [] } else { [""] }
+      ServeBinaryFromTheBuild { path } => if from_build { [path] } else { [] }
+      ServeBinaryFromTheStore { address_text: _, executable: _ } => if from_build { [] } else { [""] }
+    }
+    _ => []
+  })
+}
+
+data w_reuse_exe_text: String = "ELF-fixture-serve-binary"
+
+data w_reuse_address_text: String = "sha256-6b0f3c1e9a4d7285b6c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6"
+
+fn w_reuse_install() -> RestrictedCompileServeBinaryInstall {
+  restricted_compile_serve_binary_install_of(address_text: w_reuse_address_text, executable: w_reuse_exe_text)
+}
+
+type WCommitRow sole_constructor {
+  address_text: String
+  exe_id: String
+  diag_id: String
+}
+
+fn w_commit_rows(steps: List<RestrictedCompileSetupStep>) -> List<WCommitRow> {
+  flat_map(steps, st => match st {
+    SetupServeBinaryCommit { address_text, store: _, request: _, executable_output_id, diagnostics_output_id, built: _ } =>
+      [WCommitRow { address_text: address_text, exe_id: executable_output_id as String, diag_id: diagnostics_output_id as String }]
+    _ => []
+  })
+}
+
+type WOrder2 {
+  at: Int
+  commit_state: Int
+  install_state: Int
+  ordered: Bool
+}
+
+fn w_commit_precedes_install(steps: List<RestrictedCompileSetupStep>) -> Bool {
+  match fold(w_step_tags(steps: steps), init: WOrder2 { at: 0, commit_state: 0, install_state: 0, ordered: true }, f: (acc, t) => {
+    let commit_first = acc.commit_state == 0 && t == "commit"
+    let install_first = acc.install_state == 0 && t == "install"
+    WOrder2 {
+      at: acc.at + 1,
+      commit_state: if commit_first { 1 } else { acc.commit_state },
+      install_state: if install_first { 1 } else { acc.install_state },
+      ordered: acc.ordered && !(install_first && acc.commit_state == 0),
+    }
+  }) {
+    order => order.commit_state == 1 && order.install_state == 1 && order.ordered
+  }
+}
+
+test fn a_store_hit_installs_without_a_build_or_a_commit() -> Bool {
+  let build = w_build_with(reuse: ReusedFromStore { install: w_reuse_install() })
+  match build {
+    ServeBinaryReusedFromStore { install } =>
+      install.executable == w_reuse_exe_text
+        && install.address_text == w_reuse_address_text
+        && w_step_tags(steps: w_plan(build: build)) == ["install"]
+        && count(w_installs_from(steps: w_plan(build: build), from_build: false)) == 1
+        && all(w_installs_from(steps: w_plan(build: build), from_build: false), e => e == "")
+    _ => false
+  }
+}
+
+test fn an_absent_compilation_plans_the_build_and_its_commit_at_one_address() -> Bool {
+  let build = w_build_with(reuse: w_build_reuse_miss())
+  match build {
+    ServeBinaryBuildPlanned { scratch: _, command: _, built: _, commit } =>
+      commit.executable_output_id == output_native_compiler_executable
+        && commit.diagnostics_output_id == output_native_compiler_build_diagnostics
+        && count(filter(w_step_tags(steps: w_plan(build: build)), t => t == "build")) == 1
+        && count(filter(w_step_tags(steps: w_plan(build: build)), t => t == "commit")) == 1
+        && count(filter(w_step_tags(steps: w_plan(build: build)), t => t == "install")) == 1
+        && w_commit_precedes_install(steps: w_plan(build: build))
+        && w_commit_rows(steps: w_plan(build: build)) == [WCommitRow {
+             address_text: restricted_compile_serve_binary_address_text(addressed: commit.addressed),
+             exe_id: output_native_compiler_executable as String,
+             diag_id: output_native_compiler_build_diagnostics as String,
+           }]
+    _ => false
+  }
+}
+
+test fn a_refused_reuse_refuses_the_build_naming_the_reason() -> Bool {
+  match w_build_with(reuse: ReuseRefused { reason: "the private result store refused opening: fixture fault" }) {
+    ServeBinaryBuildRefused { reason } => string_contains(s: reason, pattern: "refused opening")
+    _ => false
+  }
+}
+
+test fn an_unobserved_compiler_refuses_before_the_store_is_asked() -> Bool {
+  let unobserved = restricted_compile_standing_of_read(
+    read: ReadRefused { path: "/opt/gunbc-compile/bundle/rust/bin/rustc", detail: "exec failed" })
+  match restricted_compile_serve_binary_build_for(
+    account: remote_build_serving_account(host: operator_host_e2d4b7).user,
+    instance: remote_build_serving_instance(host: operator_host_e2d4b7),
+    bundle: w_x86_bundle,
+    limits: restricted_compile_limit_maximums(),
+    command_seconds: 707,
+    standing: unobserved,
+    store: Absent,
+    reuse: w_build_reuse_miss(),
+  ) {
+    ServeBinaryBuildRefused { reason } =>
+      string_contains(s: reason, pattern: "/opt/gunbc-compile/bundle/rust/bin/rustc")
+        && !string_contains(s: reason, pattern: "no private result store")
+    _ => false
+  }
+}
+
+test fn an_instance_without_a_store_refuses_to_plan_a_commit() -> Bool {
+  match restricted_compile_serve_binary_build_for(
+    account: remote_build_serving_account(host: operator_host_e2d4b7).user,
+    instance: remote_build_serving_instance(host: operator_host_e2d4b7),
+    bundle: w_x86_bundle,
+    limits: restricted_compile_limit_maximums(),
+    command_seconds: 707,
+    standing: w_compiler_standing(),
+    store: Absent,
+    reuse: w_build_reuse_miss(),
+  ) {
+    ServeBinaryBuildRefused { reason } => string_contains(s: reason, pattern: "no private result store")
+    _ => false
   }
 }
