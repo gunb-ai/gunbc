@@ -2,6 +2,7 @@ module test.claim.planning.projection_witness
 
 import std.types { Bool, String, List }
 import std.algebra { string_contains }
+import std.judgment_contract { length_prefixed_encode }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.planning.plan { plan }
 import gunbc.planning.piece { Piece, pid, owed_tests, native_tests, approval, creates, changes }
@@ -25,11 +26,27 @@ test fn the_declared_piece_ids_and_the_history_are_disjoint_and_all_minted() -> 
     && all(rows, n => set_contains(keys, n.identity as String))
 }
 
+fn dependency_pair_key(child: String, parent: String) -> String {
+  concat(length_prefixed_encode(child), parent)
+}
+
+test fn a_dependency_pair_key_never_borrows_a_separator_from_inside_an_id() -> Bool {
+  let pairs = fold(["a|b"], init: empty_set(), f: (acc, child) =>
+    set_insert(acc, dependency_pair_key(child, "c")))
+  set_contains(pairs, dependency_pair_key("a|b", "c"))
+    && !set_contains(pairs, dependency_pair_key("a", "b|c"))
+    && dependency_pair_key("a|b", "c") != dependency_pair_key("a", "b|c")
+    && concat("a|b", "|", "c") == concat("a", "|", "b|c")
+}
+
 test fn unaccepted_tests_gate_the_piece_and_all_dependencies_survive() -> Bool {
   let edges = plan_roadmap_edges()
+  let pairs = fold(edges, init: empty_set(), f: (acc, e) =>
+    set_insert(acc, dependency_pair_key(e.child as String, e.parent as String)))
   count(edges) == fold(plan.pieces, init: 0, f: (n, p) => n + count(p.needs))
     && any(edges, e => (e.child as String) == "ci-parse-publication-guard" && (e.parent as String) == "ci-parse-publication-proof")
-    && all(plan.pieces, p => all(p.needs, n => any(edges, e => (e.child as String) == (p.id as String) && (e.parent as String) == (n as String))))
+    && all(plan.pieces, p => all(p.needs, n =>
+      set_contains(pairs, dependency_pair_key(p.id as String, n as String))))
 }
 
 test fn every_agent_piece_names_one_validation_per_check_on_a_runnable_route() -> Bool {
