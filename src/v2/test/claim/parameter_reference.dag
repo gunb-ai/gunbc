@@ -29,6 +29,7 @@ import v2.std.resolution_policy { NamespaceOnlyY }
 import v2.std.symbol_index { empty_symbol_index, symbol_index_lookup }
 import v2.std.text { String }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root, CheckedProgram }
 
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -293,7 +294,7 @@ test fn pr_unkeyed_lexical_reference_refuses_and_type_parameter_stays_atom_holds
 test fn pr_eval_lexical_reference_miss_refuses_holds() -> Bool {
   let reference = lexical_reference_node(label: ^pr_x, occurrence_id: OccurrenceSynthetic)
   match eval_with_context(
-    tree: InferredTree { root: reference, facts: PartialFunction { lookup: pr_facts_lookup } },
+    program: checked_program_from_root(root: reference),
     context: eval_context_with_semantics(
       runtime_identity: ^parameter_reference_runtime_id,
       interpretation: v2_evaluator_interpretation(),
@@ -306,18 +307,10 @@ test fn pr_eval_lexical_reference_miss_refuses_holds() -> Bool {
   }
 }
 
-fn pr_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: claim_inferred_facts_from_nodes(
-    resolved: key,
-    algebra: key,
-    descent: termination_proof_witness_for_node(n: key)
-  ))
-}
-
 test fn pr_eval_refuses_a_parameter_reference_holds() -> Bool {
   let reference = parameter_reference_node(qn: pr_qn(dotted: "p.f.x"), occurrence_id: OccurrenceSynthetic)
   match eval_with_context(
-    tree: InferredTree { root: reference, facts: PartialFunction { lookup: pr_facts_lookup } },
+    program: checked_program_from_root(root: reference),
     context: eval_context_with_semantics(
       runtime_identity: ^parameter_reference_runtime_id,
       interpretation: v2_evaluator_interpretation(),

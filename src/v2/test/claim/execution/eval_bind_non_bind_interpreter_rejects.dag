@@ -1,5 +1,8 @@
 module v2.test.claim.execution.eval_bind_non_bind_interpreter_rejects
 
+import v2.std.diagnostic { bind_outcome }
+import v2.compiler.checked_program { checked_program_carrier }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root, CheckedProgram }
 
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -10,27 +13,24 @@ test fn eval_bind_node_eval_rejects_value_interpreter_holds() -> Bool {
     occurrence_id: OccurrenceSynthetic,
     children: []
   }
-  let tree = InferredTree {
-    root: node,
-    facts: PartialFunction {
-      lookup: fn(n) {
-        Absent
-      }
+  match bind_outcome(
+    o: checked_program_from_root(root: node),
+    f: fn(program) {
+      eval_bind_node_eval(
+        node: node,
+        tree: checked_program_carrier(program: program),
+        interpretation: eval_default_interpretation(),
+        interpreter: ValueRuntimeInterpreter {
+          interpreter: ValueInterpreter {
+            allocate_literal: v2_eval_allocate_literal,
+            identity: ^v2_eval_allocate_literal
+          }
+        },
+        environment: empty_evaluation_environment(),
+        runtime: eval_runtime(),
+        effect_io: EffectIoEvalAbsent
+      )
     }
-  }
-  match eval_bind_node_eval(
-    node: node,
-    tree: tree,
-    interpretation: eval_default_interpretation(),
-    interpreter: ValueRuntimeInterpreter {
-      interpreter: ValueInterpreter {
-        allocate_literal: v2_eval_allocate_literal,
-        identity: ^v2_eval_allocate_literal
-      }
-    },
-    environment: empty_evaluation_environment(),
-    runtime: eval_runtime(),
-    effect_io: EffectIoEvalAbsent
   ) {
     Rejected { diagnostics: d } => d.head.reason == ^eval_rejected_type_node
     Accepted { value: _, diagnostics: _ } => false

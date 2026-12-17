@@ -76,6 +76,7 @@ import v2.std.runtime {
   runtime_reject_match_arm
 }
 import v2.std.machine { Byte }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root, CheckedProgram }
 import v2.std.node { node_same_occurrence,
   Atom,
   ComputationNode,
@@ -291,38 +292,8 @@ fn eval_example_diagnostic(n: Node) -> Diagnostic {
   eval_diagnostic(reason: ^eval_descent_not_derived, node: n)
 }
 
-fn eval_termination_proof() -> v2.std.cardinality.LexicographicDescent {
-  v2.std.cardinality.LexicographicDescent {
-    non_increasing: [],
-    strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^eval_descent_dimension }
-  }
-}
-
-fn eval_facts_for_node(node: Node) -> InferredFacts {
-  claim_inferred_facts_from_nodes(
-    resolved: node,
-    algebra: eval_i64_node(),
-    descent: Holds { value: eval_termination_proof() }
-  )
-}
-
-fn eval_fact_lookup(node: Node) -> Optional<InferredFacts> {
-  if node_same_occurrence(a: node, b: eval_two_literal) {
-    optional_present(value: eval_facts_for_node(node: eval_two_literal))
-  } else if node_same_occurrence(a: node, b: eval_add_subgraph_node) {
-    optional_present(value: eval_facts_for_node(node: eval_add_subgraph_node))
-  } else {
-    optional_absent()
-  }
-}
-
-fn eval_admitted_program() -> InferredTree {
-  InferredTree {
-    root: eval_add_subgraph(),
-    facts: PartialFunction {
-      lookup: eval_fact_lookup
-    }
-  }
+fn eval_admitted_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: eval_add_subgraph())
 }
 
 fn eval_actual() -> Outcome<RuntimeValue> {

@@ -39,6 +39,7 @@ import v2.std.compilers.target_model { TargetModel }
 
 import v2.std.verification { import v2.compiler.refinement_discharge { infer_and_discharge }
 import v2.compiler.checked_program { CheckedProgram }
+import v2.test.lens_common.checked_program_fixture { CheckedProgram }
   BoolWitness,
   BoolWitnessClaim,
   UnifiedTestClaim
@@ -200,12 +201,15 @@ test fn dag_add_domain_coerce_accepts_holds() -> Bool {
   }
 }
 
+fn dag_add_domain_program() -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: claim_resolved_tree_without_declarations(root: dag_arrow_domain_conj_node())
+  )
+}
+
 test fn dag_add_domain_translate_accepts_holds() -> Bool {
-  match translate_emitted_node(
-    tree: InferredTree {
-      root: dag_arrow_domain_conj_node(),
-      facts: PartialFunction { lookup: dag_add_facts_lookup }
-    },
+  match translate(
+    program: dag_add_domain_program(),
     target: dag_add_target_model
   ) {
     Accepted { value: _, diagnostics: d } => d == None
@@ -214,7 +218,7 @@ test fn dag_add_domain_translate_accepts_holds() -> Bool {
 }
 
 test fn dag_add_translate_accepts_holds() -> Bool {
-  match translate_emitted_node(tree: dag_add_program(), target: dag_add_target_model) {
+  match translate(program: dag_add_program(), target: dag_add_target_model) {
     Accepted { value: _, diagnostics: d } => d == None
     Rejected { diagnostics: _ } => false
   }

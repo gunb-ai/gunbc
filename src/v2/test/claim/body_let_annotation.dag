@@ -42,6 +42,7 @@ import v2.compiler.reference_conservation_admission { conservation_subject_of_te
 import v2.compiler.normalized_tree { admit_normalized_tree }
 import v2.compiler.resolve { resolve }
 import v2.extdeps.languages.dag { dag_language_model }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root, CheckedProgram }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -883,16 +884,9 @@ fn bla_bind(annotated: Bool) -> Node {
   }
 }
 
-fn bla_no_facts(key: Node) -> Optional<InferredFacts> {
-  Absent
-}
-
 fn bla_emit_rust(body: Node) -> Outcome<String> {
   match emit(
-    tree: InferredTree {
-      root: dag_arrow_with_body_node(domain: dag_arrow_domain_conj_node(), return_type_binding: ^dag_binding_type_int, body: body),
-      facts: PartialFunction { lookup: bla_no_facts }
-    },
+    program: checked_program_from_root(root: dag_arrow_with_body_node(domain: dag_arrow_domain_conj_node(), return_type_binding: ^dag_binding_type_int, body: body)),
     target: rust_binop_target_model_staging()
   ) {
     Accepted { value: m, diagnostics: d } => Accepted { value: m.carried, diagnostics: d }

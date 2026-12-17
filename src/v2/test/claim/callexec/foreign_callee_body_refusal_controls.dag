@@ -54,6 +54,7 @@ import v2.std.qualified_name { QualifiedName, declaration_reference_node, qualif
 import v2.std.runtime { RuntimePrimitive, RuntimeValue }
 import v2.std.cardinality { RankingComponent }
 import v2.std.witness { Holds, StructuralPropertyWitness }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root, CheckedProgram }
 import v2.test.lens_common.infer_fixture {
   ClaimParam,
   claim_callable_arrow,
@@ -158,20 +159,8 @@ fn fc_facts_for(node: Node, reference: Node, declaration: Node) -> InferredFacts
   }
 }
 
-fn fc_facts_map(reference: Node, declaration: Node) -> PartialFunction<Node, InferredFacts> {
-  PartialFunction {
-    lookup: fn(node) {
-      if well_formed(n: node) {
-        Present { value: fc_facts_for(node: node, reference: reference, declaration: declaration) }
-      } else {
-        Absent
-      }
-    }
-  }
-}
-
 type FcCase {
-  tree: InferredTree
+  admitted: Outcome<CheckedProgram>
   reference: Node
   call: Node
 }
@@ -183,7 +172,7 @@ fn fc_case(grafted: Bool, callee_path: QualifiedName) -> FcCase {
   let members = fc_member_edges(callee: ^fc_callee, declaration: declaration, call: call)
   let root = if grafted { fc_grafted_root(members: members) } else { fc_unnamed_root(members: members) }
   FcCase {
-    tree: InferredTree { root: root, facts: fc_facts_map(reference: reference, declaration: declaration) },
+    admitted: checked_program_from_root(root: root),
     reference: reference,
     call: call
   }
@@ -221,10 +210,7 @@ fn fc_seam_case() -> FcCase {
   }
   let members = fc_member_edges(callee: ^string_length, declaration: declaration, call: call)
   FcCase {
-    tree: InferredTree {
-      root: fc_grafted_root(members: members),
-      facts: fc_facts_map(reference: reference, declaration: declaration)
-    },
+    admitted: checked_program_from_root(root: fc_grafted_root(members: members)),
     reference: reference,
     call: call
   }
@@ -233,7 +219,7 @@ fn fc_seam_case() -> FcCase {
 fn fc_eval_of(subject: FcCase) -> Optional<Outcome<RuntimeValue>> {
   optional_present(
     value: eval(
-      tree: subject.tree,
+      program: subject.admitted,
       interpretation: v2_evaluator_interpretation(),
       inputs: inputs_root_only(root: subject.call)
     )
