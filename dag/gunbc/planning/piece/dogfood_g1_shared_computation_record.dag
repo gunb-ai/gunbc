@@ -1,12 +1,15 @@
 module gunbc.planning.piece.dogfood_g1_shared_computation_record
 
-import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, changes, owed_tests }
 import gunbc.planning.piece.factory_attempt_execution_on_fabric_lease { factory_attempt_execution_on_fabric_lease }
 
 data dogfood_g1_shared_computation_record: Piece = Piece {
   id: pid(s: "dogfood-g1-shared-computation-record"),
+  identity: minted(s: "rn_8JYZHD6GVDME0EYZ3PX0QRBD0Z"),
+  owner: HarnessOwner,
   name: "The route receipt reads an attempt's subject record plus its computation record",
   produces: [changes(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "shared_computation_observe_for_attempt"), creates(module_path: "test.claim.roadmap.dogfood_shared_computation_record_witness")],
+  delivers: [],
   needs: [factory_attempt_execution_on_fabric_lease.id],
   checks: [owed_tests(module_path: "test.claim.roadmap.dogfood_shared_computation_record_witness")],
 }

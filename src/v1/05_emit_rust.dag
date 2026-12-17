@@ -3454,7 +3454,8 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   let files = concat(emitted_files, manifest_files)
   let module_files_with_tests = concat(all_mod_files, compiler_tests_file)
   let module_basenames = module_files_with_tests |> fold(init: empty_map(), f: (acc, f) => map_insert(acc, rust_emitted_module_basename(path: f.path), true))
-  let inline_edges = module_files_with_tests |> flat_map(f => emitted_inline_path_edges(file: f, module_basenames: module_basenames))
+  let generated_fragment_files = concat(concat(concat(v2_std_text_stub, v2_std_integer_stub), [rt_file]), concat(concat(dry_run_file, cli_dispatch_file), compiler_tests_file))
+  let inline_edges = emitted_fragment_edges(emissions: published_module_emissions, generated_files: generated_fragment_files, module_basenames: module_basenames)
   EmitResult {
     files: files,
     diagnostics: module_refusals,
@@ -3471,22 +3472,40 @@ fn rust_line_is_use_declaration(line: String) -> Bool {
   starts_with(s: line, prefix: "use ") || starts_with(s: line, prefix: "pub use ") || starts_with(s: line, prefix: "pub(crate) use ")
 }
 
-fn emitted_inline_path_edges(file: TextFile, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
-  let from = rust_emitted_module_basename(path: file.path)
-  let code = rust_code_outside_string_literals(s: file.content
+fn emitted_fragment_crate_targets(content: String) -> List<String> {
+  let code = rust_code_outside_string_literals(s: content
     |> split(delimiter: "\n")
     |> filter(line => {
       let t = trim(line)
       !starts_with(s: t, prefix: "//") && !rust_line_is_use_declaration(line: t)
     })
     |> join(separator: "\n"))
-  let targets = rust_identifier_tokens(s: replace(code, "crate::", " @crate@"))
+  let spellings = rust_identifier_tokens(s: replace(code, "crate::", " @crate@"))
     |> filter(t => starts_with(s: t, prefix: "@crate@"))
     |> map(t => replace(t, "@crate@", ""))
-  unique_strings(items: targets)
-    |> filter(t => t != from && emit_map_has(m: module_basenames, key: t))
+  unique_strings(items: spellings)
+}
+
+fn fragment_crate_targets_for(fragments: List<String>) -> List<String> {
+  unique_strings(items: fragments |> flat_map(f => emitted_fragment_crate_targets(content: f)))
+}
+
+fn inline_path_edges_from_targets(from: String, targets: List<String>, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
+  targets |> filter(t => t != from && emit_map_has(m: module_basenames, key: t))
     |> map(t => inline_path_reference_edge(from: from, to_module: t))
 }
+
+fn emitted_inline_path_edges(file: TextFile, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
+  let from = rust_emitted_module_basename(path: file.path)
+  inline_path_edges_from_targets(targets: emitted_fragment_crate_targets(content: file.content), from: from, module_basenames: module_basenames)
+}
+
+fn emitted_fragment_edges(emissions: List<ModuleEmission>, generated_files: List<TextFile>, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
+  let from_published = emissions |> flat_map(e => inline_path_edges_from_targets(targets: e.fragment_crate_targets, from: rust_emitted_module_basename(path: e.file.path), module_basenames: module_basenames))
+  let from_generated = generated_files |> flat_map(f => emitted_inline_path_edges(file: f, module_basenames: module_basenames))
+  concat(from_published, from_generated)
+}
+
 
 fn rust_module_emit_path(module_name: String) -> String {
   concat(rust_source_root(), rust_module_emit_filename(module_name: module_name), rust_source_ext())
@@ -4738,6 +4757,7 @@ fn registry_row_is_type_declared_in(info: ItemInfo, module_name: String) -> Bool
 
 type ModuleEmission {
   file: TextFile
+  fragment_crate_targets: List<String>,
   reference_rows: List<ReferenceDerivedCandidateRow>
   emitted_edges: List<EmittedEdge>
   module_refusals: List<ErrorNode>
@@ -4845,9 +4865,9 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
       i.module_item_kind == ModuleItemDataValue
       && authored_name_at(source_indices: scope.type_env.source_indices, node: i) == "wire_contract")
     |> first
-  let items_str = typed_module.items
+  let item_fragments = typed_module.items
     |> map(item => emit_typed_item(item: item, module_name: authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire_contract_item: wire_contract_item, data_items: scoped_data_items, module_items: wire_context_items, imports: wire_context_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
-    |> join(separator: "\n\n")
+  let items_str = item_fragments |> join(separator: "\n\n")
   let prelude = emit_prelude(module_name: this_module_name)
   let rendered_imports = emit_imports(imports: module_imports(n: m), emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index, supplement_items: typed_module.items, module_env: Present { value: scope.type_env }, from_module: rust_module_emit_filename(module_name: this_module_name), applied_type_argument_names: applied_type_argument_names)
   let imports_str = rendered_imports.text
@@ -4929,6 +4949,9 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   ModuleEmission {
     file: TextFile { path: module_emit_path, content: content },
     reference_rows: reference_plan.rows,
+    fragment_crate_targets: fragment_crate_targets_for(fragments: concat(
+      concat(concat([module_attrs, prelude, imports_section, svc_imports_str], [local_uses_str, coproduct_wire_contract_validation_section]),
+      concat(item_fragments, [phantom_section, ctor_tag_refusal_section])))),
     emitted_edges: concat(
       rust_prelude_emitted_edges(module: this_mod_endpoint),
       declared_import_edges(from: this_mod_endpoint, imports: module_imports(n: m), source_indices: scope.type_env.source_indices, module_index: module_index),
