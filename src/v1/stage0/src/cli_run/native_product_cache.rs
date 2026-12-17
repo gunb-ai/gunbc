@@ -510,7 +510,13 @@ pub(super) fn serve_identity_verification(
             manifest.rustc_identity
         ));
     }
-    let _ = observed_seed_sha256;
+    if observed_seed_sha256 != manifest.seed_sha256 {
+        return Err(format!(
+            "cause=NativeProductSeedDiffers — this seed is `{observed_seed_sha256}`, the product \
+             built by `{}`",
+            manifest.seed_sha256
+        ));
+    }
     Ok(())
 }
 
