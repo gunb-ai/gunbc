@@ -1,6 +1,7 @@
 module gunbc.v1.v1_interpreter_primitive_surface
 
 import std.types { NonEmptyStr }
+import std.primitive_projection { PrimitiveIdentity, primitive_identity_slug }
 import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string }
 import std.dissolution { DissolutionCondition, unbound_dissolution, dissolution_description }
 
@@ -1448,6 +1449,32 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       enumeration: AuthoredInRoster,
     },
   ]
+}
+
+type InterpreterLiteralDispatchArm {
+  arm: InterpreterPrimitiveArmId
+  primitive: PrimitiveIdentity
+}
+
+data v1_interpreter_literal_dispatch_arms: List<InterpreterLiteralDispatchArm> = [
+  { arm: InterpreterPrimitiveArmId { identity: "free_call.string_length" },
+    primitive: primitive_identity_slug(name: "string_length") },
+  { arm: InterpreterPrimitiveArmId { identity: "free_call.substring" },
+    primitive: primitive_identity_slug(name: "substring") },
+  { arm: InterpreterPrimitiveArmId { identity: "free_call.char_at" },
+    primitive: primitive_identity_slug(name: "char_at") },
+  { arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_char_at" },
+    primitive: primitive_identity_slug(name: "char_at_optional") },
+  { arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_concat_separated" },
+    primitive: primitive_identity_slug(name: "concat_separated") },
+  { arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_text_concat" },
+    primitive: primitive_identity_slug(name: "text_concat") },
+  { arm: InterpreterPrimitiveArmId { identity: "free_call.trim" },
+    primitive: primitive_identity_slug(name: "trim") },
+]
+
+fn v1_interpreter_literal_dispatch_arm_rows() -> List<InterpreterLiteralDispatchArm> {
+  v1_interpreter_literal_dispatch_arms
 }
 
 type SeedScaffoldDisposition {

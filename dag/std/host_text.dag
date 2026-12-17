@@ -1,9 +1,9 @@
 module std.host_text
 
 import std.types { Char, List, char_eq }
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, fold_list_right, list_head, list_reverse, skip, split_on }
-import std.nat { Nat, Zero, Succ }
-import std.optional { Absent, Optional, Present }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, list_reverse, split_on }
+import std.nat { Nat }
+import std.optional { Optional }
 import std.error_primitives { absurd, pure_dag_seam_unreachable, pure_dag_seam_unreachable_int, pure_dag_seam_unreachable_string }
 
 type HostText
@@ -17,23 +17,15 @@ fn text_of_chars(scalars: List<Char>) -> HostText {
 }
 
 fn string_length(text: HostText) -> Nat {
-  fold_list(xs: chars(text: text), empty: Zero, cons: fn(n, _) { Succ { prev: n } })
+  absurd(pure_dag_seam_unreachable())
 }
 
 fn starts_with(text: HostText, prefix: HostText) -> Bool {
   starts_with(text: text, prefix: prefix)
 }
 
-type SubstringWindow {
-  left: Int
-  kept: List<Char>
-}
-
 fn substring(text: HostText, start: Nat, end: Nat) -> HostText {
-  let window = fold_list(xs: skip(xs: chars(text: text), n: start as Int), empty: SubstringWindow { left: (end as Int) - (start as Int), kept: Empty }, cons: fn(acc, c) {
-    if acc.left > 0 { SubstringWindow { left: acc.left - 1, kept: Cons { head: c, tail: acc.kept } } } else { acc }
-  })
-  text_of_chars(scalars: list_reverse(xs: window.kept))
+  absurd(pure_dag_seam_unreachable())
 }
 
 fn string_split_on(s: String, delimiter: String) -> FreeMonoid<String> {
@@ -55,10 +47,7 @@ fn string_split_on_empty_delimiter() -> FreeMonoid<String> {
 }
 
 fn char_at(text: HostText, pos: Nat) -> Optional<HostText> {
-  match list_head(xs: skip(xs: chars(text: text), n: pos as Int)) {
-    Absent => Absent
-    Present { value: scalar } => Present { value: text_of_chars(scalars: [scalar]) }
-  }
+  absurd(pure_dag_seam_unreachable())
 }
 
 fn trim(s: String) -> String {
@@ -78,16 +67,9 @@ fn chars_to_string(chars: List<Int>, start: Int, end: Int) -> String {
 }
 
 fn concat_separated(fields: FreeMonoid<String>, separator: String) -> String {
-  match fields {
-    Empty => ""
-    Cons { head: first, tail: rest } => fold_list(xs: rest, empty: first, cons: fn(acc, field) { concat(concat(acc, separator), field) })
-  }
+  pure_dag_seam_unreachable_string()
 }
 
 fn text_concat(left: HostText, right: HostText) -> HostText {
-  text_of_chars(scalars: fold_list_right(
-    xs: chars(text: left),
-    empty: chars(text: right),
-    snoc: fn(acc, c) { Cons { head: c, tail: acc } }
-  ))
+  absurd(pure_dag_seam_unreachable())
 }

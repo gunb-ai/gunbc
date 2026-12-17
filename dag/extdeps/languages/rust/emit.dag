@@ -10,6 +10,7 @@ import std.emit_model {
   SimpleMethodSpec
 }
 import std.syntax { BinOp }
+import std.types { NonEmptyStr }
 import std.trait_derive_shape {
   PairCompletionOp,
   PairCompletionOpNeg,
@@ -390,6 +391,186 @@ data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
   { primitive: primitive_identity_slug(name: "pure_dag_seam_unreachable"), bridge_name: "pure_dag_seam_unreachable", passes_by_ref: false, wraps_result: false },
 ]
 
+type RustHostLiteralArgument
+  = HostTextArgument { formal: NonEmptyStr, by_ref: Bool }
+  | HostTextScalarArgument { formal: NonEmptyStr, by_ref: Bool }
+  | IntArgument { formal: NonEmptyStr, cast_to: NonEmptyStr }
+  | BoolArgument { formal: NonEmptyStr }
+  | HostTextListArgument { formal: NonEmptyStr, by_ref: Bool }
+
+type RustHostLiteralAnswer
+  = HostTextAnswer
+  | OptionalHostTextAnswer
+  | IntAnswer
+  | BoolAnswer
+  | HostTextListAnswer
+
+type NativeEmitterLiteral {
+  primitive: PrimitiveIdentity
+  owner: NonEmptyStr
+  bridge: NonEmptyStr
+  arguments: List<RustHostLiteralArgument>
+  answer: RustHostLiteralAnswer
+}
+
+data native_emitter_literals: List<NativeEmitterLiteral> = [
+  { primitive: primitive_identity_slug(name: "string_length"), owner: "string_length" as NonEmptyStr, bridge: "string_length" as NonEmptyStr,
+    arguments: [ HostTextScalarArgument { formal: "text" as NonEmptyStr, by_ref: true } ],
+    answer: IntAnswer },
+  { primitive: primitive_identity_slug(name: "substring"), owner: "substring" as NonEmptyStr, bridge: "substring" as NonEmptyStr,
+    arguments: [ HostTextScalarArgument { formal: "text" as NonEmptyStr, by_ref: true },
+                 IntArgument { formal: "start" as NonEmptyStr, cast_to: "i64" as NonEmptyStr },
+                 IntArgument { formal: "end" as NonEmptyStr, cast_to: "i64" as NonEmptyStr } ],
+    answer: HostTextAnswer },
+  { primitive: primitive_identity_slug(name: "char_at_optional"), owner: "char_at" as NonEmptyStr, bridge: "char_at_optional" as NonEmptyStr,
+    arguments: [ HostTextArgument { formal: "text" as NonEmptyStr, by_ref: true },
+                 IntArgument { formal: "pos" as NonEmptyStr, cast_to: "i64" as NonEmptyStr } ],
+    answer: OptionalHostTextAnswer },
+  { primitive: primitive_identity_slug(name: "concat_separated"), owner: "concat_separated" as NonEmptyStr, bridge: "concat_separated" as NonEmptyStr,
+    arguments: [ HostTextListArgument { formal: "fields" as NonEmptyStr, by_ref: true },
+                 HostTextArgument { formal: "separator" as NonEmptyStr, by_ref: false } ],
+    answer: HostTextAnswer },
+  { primitive: primitive_identity_slug(name: "text_concat"), owner: "text_concat" as NonEmptyStr, bridge: "concat" as NonEmptyStr,
+    arguments: [ HostTextScalarArgument { formal: "left" as NonEmptyStr, by_ref: false },
+                 HostTextScalarArgument { formal: "right" as NonEmptyStr, by_ref: false } ],
+    answer: HostTextAnswer },
+  { primitive: primitive_identity_slug(name: "char_at"), owner: "char_at" as NonEmptyStr, bridge: "char_at" as NonEmptyStr,
+    arguments: [ HostTextScalarArgument { formal: "text" as NonEmptyStr, by_ref: true },
+                 IntArgument { formal: "pos" as NonEmptyStr, cast_to: "i64" as NonEmptyStr } ],
+    answer: HostTextAnswer },
+  { primitive: primitive_identity_slug(name: "trim"), owner: "trim" as NonEmptyStr, bridge: "trim" as NonEmptyStr,
+    arguments: [ HostTextScalarArgument { formal: "s" as NonEmptyStr, by_ref: false } ],
+    answer: HostTextAnswer },
+  { primitive: primitive_identity_slug(name: "string_contains"), owner: "string_contains" as NonEmptyStr, bridge: "string_contains" as NonEmptyStr,
+    arguments: [ HostTextScalarArgument { formal: "s" as NonEmptyStr, by_ref: true },
+                 HostTextScalarArgument { formal: "pattern" as NonEmptyStr, by_ref: false } ],
+    answer: BoolAnswer }
+]
+
+fn native_emitter_literal_by_primitive(primitive: PrimitiveIdentity) -> NativeEmitterLiteral? {
+  native_emitter_literals
+    |> fold(init: none, f: fn(acc, literal) {
+      match acc {
+        Present { value: _ } => acc
+        Absent => if host_seam_primitive_eq(left: literal.primitive, right: primitive) {
+          Present { value: literal }
+        } else {
+          acc
+        }
+      }
+    })
+}
+
+fn native_emitter_literal_bridge_disagreement(literal: NativeEmitterLiteral, bridge_name: String) -> String {
+  if literal.bridge == bridge_name {
+    ""
+  } else {
+    concat(concat(concat(concat("emitter literal for primitive '", primitive_identity_runtime_name(identity: literal.primitive)),
+      "' authors bridge '", literal.bridge), "' while rust_host_bridge_shapes carries bridge '", bridge_name),
+      "' for the same primitive identity: one native literal is authored in extdeps.languages.rust.emit, ",
+      "and its bridge must be the bridge the emitter calls. This is a refusal, not a drift to reconcile at a call site.")
+  }
+}
+
+fn native_emitter_parameter_type(argument: RustHostLiteralArgument) -> String {
+  match argument {
+    HostTextArgument { formal: _, by_ref: _ } => "String"
+    HostTextScalarArgument { formal: _, by_ref: _ } => "String"
+    IntArgument { formal: _, cast_to: _ } => "i64"
+    BoolArgument { formal: _ } => "bool"
+    HostTextListArgument { formal: _, by_ref: _ } => "Rc<Vec<String>>"
+  }
+}
+
+fn native_emitter_answer_type(answer: RustHostLiteralAnswer) -> String {
+  match answer {
+    HostTextAnswer => "String"
+    OptionalHostTextAnswer => "Option<String>"
+    IntAnswer => "i64"
+    BoolAnswer => "bool"
+    HostTextListAnswer => "Vec<String>"
+  }
+}
+
+fn native_emitter_bridge_call_argument(argument: RustHostLiteralArgument) -> String {
+  let name = native_emitter_argument_formal(argument: argument)
+  match argument {
+    HostTextArgument { formal: _, by_ref: flag } => if flag { concat("&", name) } else { name }
+    HostTextScalarArgument { formal: _, by_ref: flag } => if flag { concat("&", name) } else { name }
+    HostTextListArgument { formal: _, by_ref: flag } => if flag { concat("&", name) } else { name }
+    _ => name
+  }
+}
+
+fn native_emitter_argument_formal(argument: RustHostLiteralArgument) -> String {
+  match argument {
+    HostTextArgument { formal: name, by_ref: _ } => name
+    HostTextScalarArgument { formal: name, by_ref: _ } => name
+    IntArgument { formal: name, cast_to: _ } => name
+    BoolArgument { formal: name } => name
+    HostTextListArgument { formal: name, by_ref: _ } => name
+  }
+}
+
+type NativeEmitterJoinState {
+  text: String
+  is_first: Bool
+}
+
+fn native_emitter_join(items: List<String>, separator: String) -> String {
+  let state = items |> fold(init: NativeEmitterJoinState { text: "", is_first: true }, f: fn(acc, item) {
+    NativeEmitterJoinState {
+      text: if acc.is_first { item } else { concat(concat(acc.text, separator), item) },
+      is_first: false,
+    }
+  })
+  state.text
+}
+
+fn render_native_emitter_definition(name: String, literal: NativeEmitterLiteral) -> String {
+  let params = native_emitter_join(
+    items: literal.arguments |> map(a => concat(native_emitter_argument_formal(argument: a),
+      concat(": ", native_emitter_parameter_type(argument: a)))),
+    separator: ", ")
+  let call_arguments = native_emitter_join(
+    items: literal.arguments |> map(a => native_emitter_bridge_call_argument(argument: a)),
+    separator: ", ")
+  concat(concat(concat("pub fn ", name), "(", params), concat(") -> ",
+    concat(native_emitter_answer_type(answer: literal.answer), concat(" {\n    v1_rt::",
+      concat(literal.bridge, concat("(", concat(call_arguments, ")\n}\n")))))))
+}
+
+type NativeEmitterBodyKind
+  = BareSelfCall
+  | DeclaredUnreachableMarker
+  | CarriesProgram
+
+fn rust_declared_unreachable_marker_spelling(spelling: String) -> Bool {
+  spelling == "pure_dag_seam_unreachable"
+    || spelling == "pure_dag_seam_unreachable_string"
+    || spelling == "pure_dag_seam_unreachable_int"
+    || spelling == "absurd"
+}
+
+fn native_emitter_definition_body_allowed(kind: NativeEmitterBodyKind) -> Bool {
+  match kind {
+    BareSelfCall => true
+    DeclaredUnreachableMarker => true
+    CarriesProgram => false
+  }
+}
+
+fn native_emitter_definition_for_declaration(declaration: DeclarationRef) -> String? {
+  match rust_seam_bridge_for_declaration(declaration: declaration) {
+    Present { value: seam } => match native_emitter_literal_by_primitive(primitive: seam.primitive) {
+      Present { value: literal } =>
+        Present { value: render_native_emitter_definition(name: declaration.decl_name, literal: literal) }
+      Absent => none
+    }
+    Absent => none
+  }
+}
+
 type RustHostSeamBridgeDecision
   = SeamRealized { bridge: RustHostSeamBridge }
   | NotAHostSeam { declaration: DeclarationRef }
@@ -586,13 +767,6 @@ fn rust_host_string_op_override_applies_with_rows(
       primitive_identity_runtime_name(identity: selected.primitive) == "string_contains"
     _ => false
   }
-}
-
-fn rust_host_string_op_override_applies(declaration: DeclarationRef) -> Bool {
-  rust_host_string_op_override_applies_with_rows(
-    declaration: declaration,
-    projection_rows: primitive_projection_roster()
-  )
 }
 
 fn rust_host_seam_bridge_by_primitive(primitive: PrimitiveIdentity, declaration: DeclarationRef) -> RustHostSeamBridge? {
