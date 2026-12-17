@@ -8,7 +8,7 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.kernel_spelling { KernelDeclarationHomeAmbiguous, KernelDeclarationHomeDeclared, KernelDeclarationHomeUnlisted, kernel_declaration_home, kernel_spelling_int }
 import std.target_representation { checkpoint_row_migration_for, MigratedToExactBinding, ProvenUniqueKernelBinding, StillBareNameDebt }
 import gunbc.rust_source_type_bindings { checkpoint_row_migration_rows }
-import v2.compiler.lexical_scope { ModuleRootBinding }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
@@ -30,6 +30,11 @@ data planted_second_int_home: String = "test.fixture.one_standard_library.plante
 
 data int_spelling: String = "Int"
 data uint_spelling: String = "UInt"
+data v2_std_text_home: String = "v2.std.text"
+data identity_projection_spelling: String = "grammar_production_identity_node_projection"
+data captured_projection_spelling: String = "grammar_production_captured_node_projection"
+data collapsed_home_declared_carrier: String = "Representation"
+data text_home_declared_carrier: String = "Char"
 
 data retained_int_home_declaration: DeclarationRef = decl_ref(module_path: "std.integer", decl_name: "Int")
 
@@ -132,11 +137,21 @@ fn osl_contains_name(names: List<String>, wanted: String) -> Bool {
   fold_list(xs: names, empty: false, cons: fn(acc, name) { acc || name == wanted })
 }
 
-fn osl_declaration_names(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<String> {
+fn osl_binding_names(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<String> {
   match home_module_read(home: home, prepared: prepared, lex: lex) {
     HomeModuleUnread { home: _, file: _, cause: _ } => []
     HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bindings } =>
       fold_list(xs: bindings, empty: [], cons: fn(acc, binding) {
+        list_snoc_item(xs: acc, item: symbol_lexeme(sym: binding.name))
+      })
+  }
+}
+
+fn osl_declaration_names(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<String> {
+  match home_module_read(home: home, prepared: prepared, lex: lex) {
+    HomeModuleUnread { home: _, file: _, cause: _ } => []
+    HomeModuleParsed { home: _, file: _, root: root, imported: _, bindings: _ } =>
+      fold_list(xs: module_root_declaration_bindings(root: root), empty: [], cons: fn(acc, binding) {
         list_snoc_item(xs: acc, item: symbol_lexeme(sym: binding.name))
       })
   }
@@ -966,5 +981,40 @@ test fn a_planted_second_uint_declaration_is_refused_at_its_own_declaration_hold
         }
     _ => false
   }
+  })
+}
+
+test fn the_declaration_name_survey_skips_the_graft_projections_holds() -> Bool {
+  osl_with_grammar(assertion: fn(prepared, lex) {
+  let raw_collapsed = osl_binding_names(home: collapsed_integer_home, prepared: prepared, lex: lex)
+  let kept_collapsed = osl_declaration_names(home: collapsed_integer_home, prepared: prepared, lex: lex)
+  let raw_text = osl_binding_names(home: v2_std_text_home, prepared: prepared, lex: lex)
+  let kept_text = osl_declaration_names(home: v2_std_text_home, prepared: prepared, lex: lex)
+  osl_contains_name(names: raw_collapsed, wanted: identity_projection_spelling)
+    && osl_contains_name(names: raw_text, wanted: identity_projection_spelling)
+    && !osl_contains_name(names: kept_collapsed, wanted: identity_projection_spelling)
+    && !osl_contains_name(names: kept_collapsed, wanted: captured_projection_spelling)
+    && !osl_contains_name(names: kept_text, wanted: identity_projection_spelling)
+    && !osl_contains_name(names: kept_text, wanted: captured_projection_spelling)
+    && osl_contains_name(names: kept_collapsed, wanted: collapsed_home_declared_carrier)
+    && osl_contains_name(names: kept_text, wanted: text_home_declared_carrier)
+  })
+}
+
+test fn the_declaration_name_survey_counts_a_bare_type_carrier_holds() -> Bool {
+  osl_with_grammar(assertion: fn(prepared, lex) {
+  osl_contains_name(
+    names: osl_declaration_names(home: planted_second_unit_home, prepared: prepared, lex: lex),
+    wanted: unit_spelling
+  )
+  })
+}
+
+test fn the_declaration_name_survey_counts_a_declared_function_holds() -> Bool {
+  osl_with_grammar(assertion: fn(prepared, lex) {
+  osl_contains_name(
+    names: osl_declaration_names(home: planted_second_char_eq_home, prepared: prepared, lex: lex),
+    wanted: char_eq_spelling
+  )
   })
 }
