@@ -8,7 +8,7 @@ import std.occurrence_identity { OccurrenceSynthetic }
 import v2.compiler.resolve { empty_module_outcome_index, module_outcome_index, module_outcome_module, ClosureProviderRefusal, ModuleOutcome, ResolvedTree }
 import v2.std.symbol_index { empty_symbol_index }
 import v2.compiler.infer { DerivedGrounding, InferredFacts, InferredTree, infer_facts_lookup_miss_diagnostic }
-import v2.std.cardinality { RankingComponent, TerminationProof }
+import v2.std.cardinality { RankingComponent }
 import std.types { Map }
 import v2.std.constraints {
   CanonicalGrounding,
@@ -65,7 +65,7 @@ fn claim_canonical_grounding(
 
 fn claim_inferred_facts_witness(
   grounding: CanonicalGrounding,
-  descent: Witness<v2.std.cardinality.TerminationProof>
+  descent: Witness<v2.std.cardinality.LexicographicDescent>
 ) -> InferredFacts {
   InferredFacts {
     grounding: DerivedGrounding { grounding: grounding },
@@ -79,7 +79,7 @@ fn claim_inferred_facts_witness(
 fn claim_inferred_facts_from_nodes(
   resolved: Node,
   algebra: Node,
-  descent: Witness<v2.std.cardinality.TerminationProof>
+  descent: Witness<v2.std.cardinality.LexicographicDescent>
 ) -> InferredFacts {
   claim_inferred_facts_witness(
     grounding: CanonicalGrounding {
@@ -110,9 +110,9 @@ fn claim_inferred_facts(
       algebra_symbol: algebra_symbol,
     ),
     descent: Holds {
-      value: v2.std.cardinality.TerminationProof {
+      value: v2.std.cardinality.LexicographicDescent {
         non_increasing: [],
-        strict: v2.std.cardinality.RankingComponent { measured: descent_symbol }
+        strictly_decreasing: v2.std.cardinality.RankingComponent { measured: descent_symbol }
       }
     }
   )

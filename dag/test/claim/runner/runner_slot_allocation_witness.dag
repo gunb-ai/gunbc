@@ -7,7 +7,7 @@ import gunbc.runner.runner_slot_allocation { host_ci_width_is_ruled_zero, host_w
   authored_microvm_slots_charge_over, memory_admitted_width_of_envelope_over,
   transitional_ci_slot_memory_max_of_envelope_over, committed_width_of_over, committed_width_with_serving,
   srv1_microvm_shakedown_slot_realization, srv1_microvm_revision_job_slot_realization }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, gunbc_runner_slot_memory_max, host_build_pool_reservation, ruled_seats_driven_pool, CpuQuotaResolved, SlotCpuQuotaUnbounded }
+import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, gunbc_runner_slot_memory_max, host_build_pool_reservation, ruled_restricted_seats_pool, CpuQuotaResolved, SlotCpuQuotaUnbounded }
 import gunbc.runner.runner_host_deploy {
   runner_host_deploy_of, RunnerHostDeployAdmitted, RunnerHostDeployZeroWidthAdmitted, RunnerHostDeployWidthRefused, srv1_runner_host_spec,
 }
@@ -106,9 +106,9 @@ test fn runner_slot_allocation_memory_admissions_differ_by_host_class() -> Bool 
     && host_memory_admitted_width(host: operator_host_srv3) == 11
     && host_memory_admitted_width(host: operator_host_srv4) == 12
     && byte_size_count(b: host_build_pool_reservation(host: operator_host_srv3))
-      == byte_size_count(b: ruled_seats_driven_pool(host: operator_host_srv3, seats: 2))
+      == byte_size_count(b: ruled_restricted_seats_pool(host: operator_host_srv3, seats: 5))
     && byte_size_count(b: host_build_pool_reservation(host: operator_host_srv4))
-      == byte_size_count(b: ruled_seats_driven_pool(host: operator_host_srv4, seats: 1))
+      == byte_size_count(b: ruled_restricted_seats_pool(host: operator_host_srv4, seats: 3))
     && match host_memory_denominator(host: operator_host_srv2) {
       MemoryDenominatorEstablished => host_memory_admitted_width(host: operator_host_srv2) == 0
       MemoryDenominatorUnestablished { cause: _ } => false

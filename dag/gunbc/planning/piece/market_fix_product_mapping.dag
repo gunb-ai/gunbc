@@ -1,12 +1,15 @@
 module gunbc.planning.piece.market_fix_product_mapping
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests }
 import gunbc.planning.piece.market_fix_upstream_model { market_fix_upstream_model }
 
 data market_fix_product_mapping: Piece = Piece {
   id: pid(s: "market-fix-product-mapping"),
+  identity: minted(s: "rn_AQTH8TAQ21SE1A99D8N5ZBMXEV"),
+  owner: FleetOwner,
   name: "The market module states what each FIX term means for execution resources",
   produces: [creates(module_path: "product.fabric.market"), creates(module_path: "test.claim.fabric.market_product_mapping_witness")],
+  delivers: [],
   needs: [market_fix_upstream_model.id],
   checks: [
     owed_tests(module_path: "test.claim.fabric.market_product_mapping_witness"),
