@@ -31,10 +31,10 @@ import gunbc.deployment_risk { deployment_id }
 import extdeps.languages.json.emit { serialize_json }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonString, JsonArray, JsonObject, JsonBool, JsonNull, JsonNumber }
 
-fn supplied_node(id: String) -> RoadmapNode {
+fn supplied_node(identity: String, id: String) -> RoadmapNode {
   roadmap_node(
-    identity: "rnfx_STND0000000000000000W1TN355", id: id, owner: "witness",
-    carriers: [carrier(path: "dag/gunbc/roadmap/roadmap_serve.dag")],
+    identity: identity, id: id, owner: "witness",
+    carriers: carrier(path: "dag/gunbc/roadmap/roadmap_serve.dag"),
     line: ticket(t: TicketFields {
       headline: "witness node",
       produces: [creates(module_path: "dag/test/claim/roadmap/roadmap_standings_document_test")],
@@ -45,18 +45,21 @@ fn supplied_node(id: String) -> RoadmapNode {
 }
 
 fn declared_pair() -> List<RoadmapNode> {
-  [supplied_node(id: "2-scm-git-upstream-model"), supplied_node(id: "2-scm-mercurial-upstream-model")]
+  [
+    supplied_node(identity: "rnfx_STND0G1T000000000000000WA1", id: "2-scm-git-upstream-model"),
+    supplied_node(identity: "rnfx_STND0HG00000000000000WA2", id: "2-scm-mercurial-upstream-model"),
+  ]
 }
 
-fn declared_named(id: String) -> List<RoadmapNode> {
-  [supplied_node(id: id)]
+fn declared_named(identity: String, id: String) -> List<RoadmapNode> {
+  [supplied_node(identity: identity, id: id)]
 }
 
 fn plan_without_mercurial() -> RoadmapAuthorityProjection {
   RoadmapAuthorityProjected {
     doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [RoadmapSection {
       title: "witness",
-      elements: [section_group(label: "", nodes: concat(declared_named(id: "2-scm-git-upstream-model"), declared_named(id: "2-scm-pijul-upstream-model")), edges: [])],
+      elements: [section_group(label: "", nodes: concat(declared_named(identity: "rnfx_STND0G1T000000000000000WA1", id: "2-scm-git-upstream-model"), declared_named(identity: "rnfx_STND0PJL00000000000000WA4", id: "2-scm-pijul-upstream-model")), edges: [])],
     }] },
     accepted: ["2-scm-mercurial-upstream-model" as NonEmptyStr as RoadmapNodeId],
     withheld: [],
