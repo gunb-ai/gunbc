@@ -1,7 +1,12 @@
 module v2.test.claim.compiler.data_reference_value
 
 import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.inferred_tree { InferredTree }
+import v2.compiler.checked_program {
+  CheckedProgram,
+  checked_program_carrier,
+  checked_program_root
+}
+import v2.compiler.refinement_discharge { infer_and_discharge }
 import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
 import v2.std.node_query { arrow_constant_member_codomain }
 import std.occurrence_identity { OccurrenceSynthetic }
@@ -16,38 +21,45 @@ fn drv_assembled() -> Outcome<ResolvedTree> {
   cref_assemble(src: drv_source)
 }
 
-fn drv_inferred() -> Outcome<InferredTree> {
+fn drv_program() -> Outcome<CheckedProgram> {
   match drv_assembled() {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } => infer(tree: tree)
+    Accepted { value: tree, diagnostics: _ } => infer_and_discharge(tree: tree)
   }
 }
 
-fn drv_reason(o: Outcome<InferredTree>) -> Symbol {
+fn drv_reason(o: Outcome<CheckedProgram>) -> Symbol {
   match o {
     Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
     Accepted { value: _, diagnostics: _ } => ^accepted
   }
 }
 
-fn drv_eval_reading(o: Outcome<InferredTree>) -> CrefReading {
+fn drv_eval_reading(o: Outcome<CheckedProgram>) -> CrefReading {
   let unfound = CrefReading { call_found: false, declaration_carried: false, executed: false, int_result: Absent, result_bytes: Absent }
   match o {
     Rejected { diagnostics: _ } => unfound
-    Accepted { value: inferred, diagnostics: _ } =>
-      match cref_the_call_to(root: inferred.root, name: ^callee) {
+    Accepted { value: program, diagnostics: _ } =>
+      match cref_the_call_to(root: checked_program_root(program: program), name: ^callee) {
         Absent => unfound
         Present { value: call } =>
           cref_reading_of_outcome(
-            declaration_carried: cref_call_carries_declaration(inferred: inferred, call: call),
-            outcome: eval(program: inferred, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: call))
+            declaration_carried: cref_call_carries_declaration(
+              inferred: checked_program_carrier(program: program),
+              call: call
+            ),
+            outcome: eval(
+              program: program,
+              interpretation: v2_evaluator_interpretation(),
+              inputs: inputs_root_only(root: call)
+            )
           )
       }
   }
 }
 
 test fn drv_a_data_reference_is_typed_at_its_declared_type_and_evaluates_to_its_value() -> Bool {
-  let o = drv_inferred()
+  let o = drv_program()
   drv_reason(o: o) == ^accepted && cref_executes_to(r: drv_eval_reading(o: o), n: 7)
 }
 

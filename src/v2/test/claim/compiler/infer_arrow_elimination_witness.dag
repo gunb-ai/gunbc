@@ -1,7 +1,7 @@
 module v2.test.claim.compiler.infer_arrow_elimination_witness
 
 import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
-import v2.compiler.refinement_discharge { discharge_refinement_obligations }
+import v2.compiler.refinement_discharge { infer_and_discharge }
 import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
 import v2.std.integer { integer_int_type_node }
 import v2.std.logic { bool_node }
@@ -69,14 +69,14 @@ fn ae_refuses_body_return(tree: Node) -> Bool {
 }
 
 fn ae_eval(tree: Node) -> Outcome<RuntimeValue> {
-  match infer(tree: claim_resolved_tree_without_declarations(root: tree)) {
+  match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: tree)) {
     Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: obligated, diagnostics: _ } =>
-      match discharge_refinement_obligations(t: obligated) {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: inferred, diagnostics: _ } =>
-          eval(program: inferred, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: tree))
-      }
+    Accepted { value: program, diagnostics: _ } =>
+      eval(
+        program: program,
+        interpretation: v2_evaluator_interpretation(),
+        inputs: inputs_root_only(root: tree)
+      )
   }
 }
 
