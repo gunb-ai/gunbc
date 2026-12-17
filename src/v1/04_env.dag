@@ -372,12 +372,7 @@ fn named_import_provider_set(index: SymbolIndex, module_path: String, name: Stri
       Present { value: NamedImportSelects { module_path: from_module } } => [from_module]
       Present { value: NamedImportContested { module_paths: providers } } => providers
     }
-    let from_import_rows = match map_get(index.module_imports, module_path) {
-      Absent => []
-      Present { value: rows } =>
-        rows |> filter(row => match map_get(row.names, name) { Present { value: _ } => true Absent => false })
-          |> map(row => row.src_module)
-    }
+    let from_import_rows = []
     let next_visited = string_list_push_new(items: visited, item: module_path)
     let empty_set = NamedImportProviderSet { module_paths: [], unresolved: false }
     # The explicit selection map and the census rows both carry the same named-import edges, so the
