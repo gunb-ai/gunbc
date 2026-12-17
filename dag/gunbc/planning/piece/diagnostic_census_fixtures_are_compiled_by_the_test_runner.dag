@@ -1,12 +1,15 @@
 module gunbc.planning.piece.diagnostic_census_fixtures_are_compiled_by_the_test_runner
 
-import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, changes, seed_tests }
 import gunbc.planning.piece.native_cache_measurement_preconditions_are_runner_owned { native_cache_measurement_preconditions_are_runner_owned }
 
 data diagnostic_census_fixtures_are_compiled_by_the_test_runner: Piece = Piece {
   id: pid(s: "diagnostic-census-fixtures-are-compiled-by-the-test-runner"),
+  identity: minted(s: "rn_BGHVHA0LXQ5F5MA5AGE2QL0SWO"),
+  owner: SelfHostOwner,
   name: "Diagnostic census, multi-module fixtures compile through the test runner",
   produces: [changes(module_path: "gunbc.compile_diagnostic_census", decl_name: "compile_dag_diagnostic_census")],
+  delivers: [],
   needs: [native_cache_measurement_preconditions_are_runner_owned.id],
   checks: [seed_tests(module_path: "test.claim.compile_diagnostic_census_witness", anchor: "census_names_the_class_that_fired"), seed_tests(module_path: "test.claim.multi_module_compile_fixture_witness", anchor: "valid_two_module_program_compiles")],
 }
