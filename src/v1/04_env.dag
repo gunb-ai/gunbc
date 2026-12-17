@@ -380,7 +380,17 @@ fn named_import_provider_set(index: SymbolIndex, module_path: String, name: Stri
     }
     let next_visited = string_list_push_new(items: visited, item: module_path)
     let empty_set = NamedImportProviderSet { module_paths: [], unresolved: false }
-    fold(concat(from_selection, from_import_rows), init: empty_set, f: (acc, provider) =>
+    # The explicit selection map and the census rows both carry the same named-import edges, so the
+    # concatenation repeats providers. Repeated providers are repeated WHOLE SUBTREES: a level with two
+    # duplicates doubles every descendant walk, which on a modelled chain costs 2^fuel invocations
+    # (131,071) where the deduplicated walk costs one per edge (17). Deduplicating here, at the walk, keeps
+    # every caller from having to know that its two sources overlap; a caller that deduplicated instead
+    # would still pay the blowup inside this function.
+    let explicit_outgoing = fold(from_selection, init: [], f: (acc, provider) =>
+      string_list_push_new(items: acc, item: provider))
+    let outgoing = fold(from_import_rows, init: explicit_outgoing, f: (acc, provider) =>
+      string_list_push_new(items: acc, item: provider))
+    fold(outgoing, init: empty_set, f: (acc, provider) =>
       if module_declares_name_in_index(index: index, module_path: provider, name: name) {
         NamedImportProviderSet { module_paths: string_list_push_new(items: acc.module_paths, item: provider), unresolved: acc.unresolved }
       } else {

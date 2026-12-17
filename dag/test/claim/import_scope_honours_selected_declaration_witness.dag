@@ -402,9 +402,30 @@ data reader_deep_order_a: String = "module isx_deep_reader\n\nimport isx_data { 
 data reader_deep_order_b: String = "module isx_deep_reader\n\nimport isx_chain_00 { isx_homonym }\n\nimport isx_data { isx_homonym }\n\nfn probe_deep() -> Bool {\n  any(isx_homonym, p => p == \"row\")\n}\n"
 
 fn deep_chain_fixture(reader: String) -> RunnerFixtureManifest {
-  answer(
-    paths: ["isx_data.dag", "isx_chain_00.dag", "isx_chain_01.dag", "isx_chain_02.dag", "isx_chain_03.dag", "isx_chain_04.dag", "isx_chain_05.dag", "isx_chain_06.dag", "isx_chain_07.dag", "isx_chain_08.dag", "isx_chain_09.dag", "isx_chain_10.dag", "isx_chain_11.dag", "isx_chain_12.dag", "isx_chain_13.dag", "isx_chain_14.dag", "isx_chain_15.dag", "isx_chain_16.dag", "isx_chain_17.dag", "isx_chain_18.dag", "isx_chain_19.dag", "isx_chain_20.dag", "isx_deep_reader.dag"],
-    contents: [provider_data_value, chain_src_00, chain_src_01, chain_src_02, chain_src_03, chain_src_04, chain_src_05, chain_src_06, chain_src_07, chain_src_08, chain_src_09, chain_src_10, chain_src_11, chain_src_12, chain_src_13, chain_src_14, chain_src_15, chain_src_16, chain_src_17, chain_src_18, chain_src_19, chain_src_20, reader],
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_data.dag", content: provider_data_value),
+    inline_fixture_module_at(path: "isx_chain_00.dag", content: chain_src_00),
+    inline_fixture_module_at(path: "isx_chain_01.dag", content: chain_src_01),
+    inline_fixture_module_at(path: "isx_chain_02.dag", content: chain_src_02),
+    inline_fixture_module_at(path: "isx_chain_03.dag", content: chain_src_03),
+    inline_fixture_module_at(path: "isx_chain_04.dag", content: chain_src_04),
+    inline_fixture_module_at(path: "isx_chain_05.dag", content: chain_src_05),
+    inline_fixture_module_at(path: "isx_chain_06.dag", content: chain_src_06),
+    inline_fixture_module_at(path: "isx_chain_07.dag", content: chain_src_07),
+    inline_fixture_module_at(path: "isx_chain_08.dag", content: chain_src_08),
+    inline_fixture_module_at(path: "isx_chain_09.dag", content: chain_src_09),
+    inline_fixture_module_at(path: "isx_chain_10.dag", content: chain_src_10),
+    inline_fixture_module_at(path: "isx_chain_11.dag", content: chain_src_11),
+    inline_fixture_module_at(path: "isx_chain_12.dag", content: chain_src_12),
+    inline_fixture_module_at(path: "isx_chain_13.dag", content: chain_src_13),
+    inline_fixture_module_at(path: "isx_chain_14.dag", content: chain_src_14),
+    inline_fixture_module_at(path: "isx_chain_15.dag", content: chain_src_15),
+    inline_fixture_module_at(path: "isx_chain_16.dag", content: chain_src_16),
+    inline_fixture_module_at(path: "isx_chain_17.dag", content: chain_src_17),
+    inline_fixture_module_at(path: "isx_chain_18.dag", content: chain_src_18),
+    inline_fixture_module_at(path: "isx_chain_19.dag", content: chain_src_19),
+    inline_fixture_module_at(path: "isx_chain_20.dag", content: chain_src_20),
+    inline_fixture_module_at(path: "isx_deep_reader.dag", content: reader)],
     entry: "isx_deep_reader.dag")
 }
 
@@ -417,5 +438,81 @@ test data two_explicit_providers_one_reached_past_the_walk_are_ambiguous: Compil
 test data the_deep_chain_ambiguity_survives_the_reversed_import_order: CompileFixtureRow =
   row_count(
     fixture: deep_chain_fixture(reader: reader_deep_order_b),
+    selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+data provider_whole_data_c: String = "module isx_whole_c\n\ndata isx_homonym: List<String> = [\"whole_c\"]\n"
+
+data provider_whole_data_d: String = "module isx_whole_d\n\ndata isx_homonym: List<String> = [\"whole_d\"]\n"
+
+data reader_local_fn_order_a: String = "module isx_local_reader\n\nimport isx_whole_c\n\nimport isx_whole_d\n\nfn isx_homonym(v: Int) -> Bool {\n  v > 0\n}\n\nfn probe_local(v: Int) -> Bool {\n  isx_homonym(v)\n}\n"
+
+data reader_local_fn_order_b: String = "module isx_local_reader\n\nimport isx_whole_d\n\nimport isx_whole_c\n\nfn isx_homonym(v: Int) -> Bool {\n  v > 0\n}\n\nfn probe_local(v: Int) -> Bool {\n  isx_homonym(v)\n}\n"
+
+data provider_selection_data: String = "module isx_sel_a\n\ndata isx_homonym: List<String> = [\"selected_row\"]\n"
+
+data provider_whole_data_e: String = "module isx_star_c\n\ndata isx_homonym: List<String> = [\"whole_row\"]\n"
+
+data reader_mix_order_a: String = "module isx_mix_reader\n\nimport isx_sel_a { isx_homonym }\n\nimport isx_star_c\n\nfn probe_mix() -> Bool {\n  any(isx_homonym, p => p == \"selected_row\")\n}\n"
+
+data reader_mix_order_b: String = "module isx_mix_reader\n\nimport isx_star_c\n\nimport isx_sel_a { isx_homonym }\n\nfn probe_mix() -> Bool {\n  any(isx_homonym, p => p == \"selected_row\")\n}\n"
+
+fn local_reader_path() -> String {
+  "isx_local_reader.dag"
+}
+
+fn mix_reader_path() -> String {
+  "isx_mix_reader.dag"
+}
+
+fn local_fn_fixture(reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_whole_c.dag", content: provider_whole_data_c),
+    inline_fixture_module_at(path: "isx_whole_d.dag", content: provider_whole_data_d),
+    inline_fixture_module_at(path: local_reader_path(), content: reader)],
+    entry: local_reader_path())
+}
+
+fn mix_fixture(reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "isx_sel_a.dag", content: provider_selection_data),
+    inline_fixture_module_at(path: "isx_star_c.dag", content: provider_whole_data_e),
+    inline_fixture_module_at(path: mix_reader_path(), content: reader)],
+    entry: mix_reader_path())
+}
+
+test data a_reader_local_definition_serves_the_call_despite_contested_whole_module_providers: CompileFixtureRow =
+  row_count(
+    fixture: local_fn_fixture(reader: reader_local_fn_order_a),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data the_local_definition_answer_survives_the_reversed_import_order: CompileFixtureRow =
+  row_count(
+    fixture: local_fn_fixture(reader: reader_local_fn_order_b),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_reader_local_definition_is_what_the_emitted_call_targets: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: local_fn_fixture(reader: reader_local_fn_order_a),
+    expectation: [contains_substring("isx_homonym")],
+    forbidden: [contains_substring("whole_c"), contains_substring("whole_d")])
+
+test data the_local_emission_target_survives_the_reversed_import_order: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: local_fn_fixture(reader: reader_local_fn_order_b),
+    expectation: [contains_substring("isx_homonym")],
+    forbidden: [contains_substring("whole_c"), contains_substring("whole_d")])
+
+test data an_explicit_selection_and_a_whole_module_provider_of_one_spelling_are_ambiguous: CompileFixtureRow =
+  row_count(
+    fixture: mix_fixture(reader: reader_mix_order_a),
+    selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data the_explicit_plus_whole_module_ambiguity_survives_the_reversed_import_order: CompileFixtureRow =
+  row_count(
+    fixture: mix_fixture(reader: reader_mix_order_b),
     selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
     cmp: cmp_eq(), k: 1, measure: measure_occurrences())

@@ -1085,8 +1085,18 @@ fn contested_named_import_providers_in_env(env: TypeEnv, module_path: String, na
   named_import_data_contention_providers(index: env.symbol_index, module_path: module_path, name: name)
 }
 
+fn module_declares_name_itself(scope: InferScope, name: String) -> Bool {
+  # Module-local precedence is decided by declaration IDENTITY, not by which bindings happen to be in
+  # scope.locals: a name the reader's own module declares is the reader's, and no import - contested or
+  # not - can refuse it. scope.locals is not the test, because imported bindings land in the same map.
+  match symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: concat(scope.module_name, ".", name)) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
 fn contested_named_import_providers(scope: InferScope, name: String) -> List<String> {
-  if map_has(scope.body_locals, name) || map_has(scope.match_bound_names, name) {
+  if map_has(scope.body_locals, name) || map_has(scope.match_bound_names, name) || module_declares_name_itself(scope: scope, name: name) {
     []
   } else {
     contested_named_import_providers_in_env(env: scope.type_env, module_path: scope.module_name, name: name)
