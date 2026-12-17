@@ -641,7 +641,7 @@ fn ambiguous_global_name_shadowed_by_local_binder_compiles_clean() {
         ),
         (
             "let_named_like_the_ambiguous_global",
-            format!("{imports}\nfn entry_probe() -> Int {{ let Leaf = 3; Leaf + 1 }}\n\ndata entry_count: Int = entry_probe()\n"),
+            format!("{imports}\nfn entry_probe() -> Int {{\n  let Leaf = 3\n  Leaf + 1\n}}\n\ndata entry_count: Int = entry_probe()\n"),
         ),
     ] {
         let result = compile_multi(&[
