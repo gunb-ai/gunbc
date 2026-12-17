@@ -182,10 +182,11 @@ pub(super) fn derive_key(
     sources: &[std::rc::Rc<crate::v1_compiler_compile::SourceFile>],
     entry: &str,
     workspace: &Path,
+    build_location: &Path,
 ) -> Result<ProductKey, String> {
     let source_closure = sources_axis(sources);
     let rustc_identity = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
-    let toolchain = super::emitted_closure_compile_host::toolchain_axis_for_key()?;
+    let toolchain = super::emitted_closure_compile_host::toolchain_axis_for_key(build_location)?;
     let build_configuration = hex(
         super::emitted_closure_compile_host::probe_build_configuration_for_key(workspace)?
             .as_bytes(),
@@ -569,7 +570,9 @@ mod tests {
             "first root should own std.coercion: {}",
             provider.path
         );
-        let key = |sources: &[_]| derive_key(sources, entry, &workspace).unwrap();
+        let key = |sources: &[_]| {
+            derive_key(sources, entry, &workspace, &build_at("keys-build")).unwrap()
+        };
         let before = key(&first.sources);
 
         fs::write(
@@ -741,6 +744,7 @@ mod tests {
         let baseline =
             crate::cli_run::emitted_closure_compile_host::toolchain_axis_for_key_with_cargo(
                 "cargo",
+                &build_at("axis-baseline"),
             )
             .expect("probe the toolchain axis");
         assert!(
@@ -758,6 +762,7 @@ mod tests {
         let stubbed =
             crate::cli_run::emitted_closure_compile_host::toolchain_axis_for_key_with_cargo(
                 &stub.display().to_string(),
+                &dir,
             )
             .expect("probe the toolchain axis with the stub cargo");
         assert!(
@@ -837,6 +842,132 @@ mod tests {
         root
     }
 
+    fn build_at(name: &str) -> PathBuf {
+        let p = scratch(name);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[test]
+    fn cargo_home_semantics_follow_cargo() {
+        use std::ffi::OsString;
+        let build = std::path::Path::new("/build");
+        assert_eq!(
+            crate::cli_run::emitted_closure_compile_host::resolve_cargo_home(
+                Some(OsString::from("")),
+                Some(OsString::from("/h")),
+                build
+            ),
+            Some(PathBuf::from("/h/.cargo")),
+            "an empty CARGO_HOME behaves as unset"
+        );
+        assert_eq!(
+            crate::cli_run::emitted_closure_compile_host::resolve_cargo_home(
+                Some(OsString::from("rel")),
+                Some(OsString::from("/h")),
+                build
+            ),
+            Some(PathBuf::from("/build/rel")),
+            "a relative CARGO_HOME resolves against the build directory"
+        );
+        assert_eq!(
+            crate::cli_run::emitted_closure_compile_host::resolve_cargo_home(
+                Some(OsString::from("/abs")),
+                None,
+                build
+            ),
+            Some(PathBuf::from("/abs")),
+            "an absolute CARGO_HOME is used as given"
+        );
+        assert_eq!(
+            crate::cli_run::emitted_closure_compile_host::resolve_cargo_home(None, None, build),
+            None,
+            "no home, no home config"
+        );
+    }
+
+    // ROUND-2 CONTROL (review P1-1): cargo discovers config through the BUILD directory's ancestors,
+    // so a config on the build location's chain must move the build-configuration axis even when the
+    // workspace chain is empty. Workspace and build location are disjoint scratch trees.
+    #[test]
+    fn the_config_discovery_follows_the_build_location_not_the_workspace() {
+        let workspace = write_subject_tree(
+            "p11-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let build = build_at("p11-build");
+        let baseline = derive_key(&[], "dag/e", &workspace, &build).expect("baseline key");
+        std::fs::create_dir_all(build.join(".cargo")).unwrap();
+        std::fs::write(
+            build.join(".cargo/config.toml"),
+            "[profile.release]\nopt-level = 1\n",
+        )
+        .unwrap();
+        let with_config =
+            derive_key(&[], "dag/e", &workspace, &build).expect("key with build config");
+        let config_axis = |k: &ProductKey| {
+            k.axes
+                .iter()
+                .find(|(n, _)| n == "build_configuration")
+                .map(|(_, v)| v.clone())
+                .expect("build_configuration axis")
+        };
+        assert_ne!(
+            config_axis(&baseline),
+            config_axis(&with_config),
+            "a .cargo/config.toml on the BUILD directory's chain must move the build-configuration axis"
+        );
+    }
+
+    // ROUND-2 CONTROL (review P1-2): the cargo identity must be observed where the build runs.
+    // The stub answers differently depending on its working directory; the axis must carry the
+    // BUILD-directory answer, not the answer from whatever cwd the observing process has.
+    #[test]
+    fn the_cargo_identity_is_observed_where_the_build_runs() {
+        use std::os::unix::fs::PermissionsExt;
+        let build = build_at("p12-build");
+        let stub = build.join("cargo-stub");
+        std::fs::write(
+            &stub,
+            format!(
+                "#!/bin/sh\nif [ \"$(pwd)\" = \"{}\" ]; then printf 'cargo 2.2.0-inbuild\\n'; \
+                 else printf 'cargo 1.1.0-outside\\n'; fi\n",
+                build.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let axis = crate::cli_run::emitted_closure_compile_host::toolchain_axis_for_key_with_cargo(
+            &stub.display().to_string(),
+            &build,
+        )
+        .expect("probe the toolchain axis at the build location");
+        assert!(
+            axis.contains("2.2.0-inbuild"),
+            "the cargo identity must be observed in the build directory's context: {axis}"
+        );
+    }
+
+    // ROUND-2 CONTROL (review P1-3): a discovered config whose metadata fails for any reason other
+    // than absence (here: a symlink that points at itself) is a typed refusal, never an absence.
+    #[test]
+    fn an_unreadable_discovered_config_refuses_the_key() {
+        let workspace = write_subject_tree(
+            "p13-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let build = build_at("p13-build");
+        std::fs::create_dir_all(build.join(".cargo")).unwrap();
+        let looped = build.join(".cargo/config.toml");
+        std::os::unix::fs::symlink(&looped, &looped).expect("self-referential symlink fixture");
+        let cause = derive_key(&[], "dag/e", &workspace, &build)
+            .expect_err("a config that exists but cannot be named must refuse the key");
+        assert!(
+            cause.contains("CargoConfigUnreadable"),
+            "the refusal must name the classification: {cause}"
+        );
+    }
+
     // CROSS-LANE CONTROL (ruling A'): both lanes observe the same KIND of whole-source-subject cause
     // with the ONE observation function and the ONE fold, so given the same tree and toolchain they
     // derive the SAME producer_compiler. A changed tree rekeys it (the whole subject is observed, never
@@ -850,7 +981,8 @@ mod tests {
         let toolchain =
             crate::cli_run::emitted_closure_compile_host::probe_toolchain_identity_for_key()
                 .expect("probe the observed toolchain the fast lane folds on");
-        let fast_key = derive_key(&[], "dag/e", &tree).expect("derive the fast-lane key");
+        let fast_key = derive_key(&[], "dag/e", &tree, &build_at("lanes-build"))
+            .expect("derive the fast-lane key");
         let fast_producer = &fast_key.axes[0];
         assert_eq!(
             fast_producer.0, "producer_compiler",
@@ -866,7 +998,8 @@ mod tests {
         );
         // A changed whole source subject must rekey the FAST lane too, through the real derive_key.
         std::fs::write(tree.join("src/v1/a.rs"), "fn a(){/*changed*/}").unwrap();
-        let changed_key = derive_key(&[], "dag/e", &tree).expect("rederive after change");
+        let changed_key = derive_key(&[], "dag/e", &tree, &build_at("lanes-build"))
+            .expect("rederive after change");
         assert_ne!(
             fast_key.axes[0].1, changed_key.axes[0].1,
             "a changed whole source subject must rekey the fast lane"

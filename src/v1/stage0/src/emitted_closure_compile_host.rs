@@ -795,7 +795,7 @@ pub fn lane_emit_compile_probe_root() -> Result<PrivateProbeRoot, String> {
     ))
 }
 
-fn probe_crate_dir(probe_root: &PrivateProbeRoot, entry: &str) -> PathBuf {
+pub(crate) fn probe_crate_dir(probe_root: &PrivateProbeRoot, entry: &str) -> PathBuf {
     let slug: String = entry
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -3093,9 +3093,11 @@ fn discovered_cargo_config_digest(
 ) -> Result<String, String> {
     let mut entries: Vec<String> = Vec::new();
     let cargo_home: Option<PathBuf> = cargo_home_override.map(Path::to_path_buf).or_else(|| {
-        std::env::var_os("CARGO_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")))
+        resolve_cargo_home(
+            std::env::var_os("CARGO_HOME"),
+            std::env::var_os("HOME"),
+            probe_root,
+        )
     });
     if let Some(home) = cargo_home {
         for name in ["config.toml", "config"] {
@@ -3128,6 +3130,16 @@ fn discovered_cargo_config_digest(
 
 /// One admitted config file: `Ok(None)` when cargo would find nothing there (absent), `Err` with
 /// a typed cause when it exists but cannot be named (unreadable, or not a file).
+pub(crate) fn resolve_cargo_home(
+    cargo_home: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+    _build_location: &Path,
+) -> Option<PathBuf> {
+    cargo_home
+        .map(PathBuf::from)
+        .or_else(|| home.map(|h| PathBuf::from(h).join(".cargo")))
+}
+
 fn read_discovered_cargo_config(path: &Path, kind: &str) -> Result<Option<String>, String> {
     match std::fs::metadata(path) {
         Err(_) => Ok(None),
@@ -3159,14 +3171,17 @@ pub(crate) fn probe_toolchain_identity_for_key() -> Result<String, String> {
 /// axis naming only rustc could serve a product built by a cargo that judged no part of this run.
 /// The producer axis stays the rustc identity alone (`probe_toolchain_identity_for_key`), which is
 /// what the restricted route and the cross-lane control fold on.
-pub(crate) fn toolchain_axis_for_key() -> Result<String, String> {
-    toolchain_axis_for_key_with_cargo(&probe_resolved_cargo_binary())
+pub(crate) fn toolchain_axis_for_key(build_location: &Path) -> Result<String, String> {
+    toolchain_axis_for_key_with_cargo(&probe_resolved_cargo_binary(), build_location)
 }
 
 /// The same axis with the cargo binary named by the caller: production reaches it only through
 /// `toolchain_axis_for_key`, which resolves the cargo exactly as `probe_cargo_command_bound` does;
 /// controls pass a stub path to measure the fold without mutating the environment.
-pub(crate) fn toolchain_axis_for_key_with_cargo(cargo: &str) -> Result<String, String> {
+pub(crate) fn toolchain_axis_for_key_with_cargo(
+    cargo: &str,
+    _build_location: &Path,
+) -> Result<String, String> {
     let rustc_identity = probe_toolchain_identity_for_key()?;
     let cargo_identity = probe_cargo_identity(cargo)?;
     Ok(format!("{rustc_identity}; cargo {cargo_identity}"))

@@ -855,8 +855,22 @@ fn prepare_emitted_compiler_for_entry(
     let product_key = store
         .as_ref()
         .map(|_| {
-            super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
-                .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
+            {
+                let build_location =
+                    super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+                std::fs::create_dir_all(&build_location).map_err(|e| {
+                    format!(
+                        "V2-NATIVE REFUSAL cause=BuildLocationUnprepared — {build_location:?}: {e}"
+                    )
+                })?;
+                super::native_product_cache::derive_key(
+                    &prepared.sources,
+                    entry,
+                    &workspace,
+                    &build_location,
+                )
+            }
+            .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
         })
         .transpose()?;
     if let (Some(root), Some(key)) = (&store, &product_key) {
