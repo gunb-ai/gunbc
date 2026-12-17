@@ -6,7 +6,8 @@ import std.integer { int_to_decimal_string }
 import std.nat { Nat, nat_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.retry_law { RetryHint, retry_no_hint, retry_hint_from_delta, retry_hint_unresolved }
-import std.algebra { trim, skip, list_append, string_contains }
+import std.algebra { trim, skip, take_prefix, list_append, string_contains }
+import std.content_hash { lower_hex_64 }
 import std.optional { Present, Absent }
 import std.process { ExitSuccess, ExitFailure }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
@@ -285,6 +286,10 @@ type RemoteBuildRenderedTimes {
 }
 data remote_build_accept_instant_argument: NonEmptyStr = "accept_instant"
 
+data remote_build_attempt_key_argument: NonEmptyStr = "attempt_key"
+
+data remote_build_attempt_ordinal_argument: NonEmptyStr = "attempt_ordinal"
+
 fn remote_build_run_words(
   serve_binary: NonEmptyStr,
   repo_root: NonEmptyStr,
@@ -326,6 +331,23 @@ data remote_build_ssh_command_variable: NonEmptyStr = "SSH_ORIGINAL_COMMAND"
 
 fn remote_build_leg_is_probe(raw: String) -> Bool {
   trim(s: raw) == (remote_build_probe_text as String)
+}
+
+fn remote_build_keyed_probe_words(key: NonEmptyStr) -> List<String> {
+  list_append(left: split(s: remote_build_probe_text as String, delimiter: " "), right: [key as String])
+}
+
+fn remote_build_leg_probe_key(raw: String) -> NonEmptyStr? {
+  let words = split(s: trim(s: raw), delimiter: " ")
+  let probe_words = split(s: remote_build_probe_text as String, delimiter: " ")
+  if count(words) != count(probe_words) + 1 || join(take_prefix(xs: words, n: count(probe_words)), " ") != (remote_build_probe_text as String) {
+    none
+  } else {
+    match first(skip(xs: words, n: count(probe_words))) {
+      Present { value: key } => if lower_hex_64(value: key) { Present { value: key as NonEmptyStr } } else { none }
+      Absent => none
+    }
+  }
 }
 
 fn remote_build_ending_of_answer(stdout: String) -> RemoteBuildServeEnding? {
@@ -392,6 +414,17 @@ fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr
     }
     Absent =>
       RemoteBuildHandOff { program: serve_binary, workdir: repo_root, arguments: bound_arguments }
+  }
+}
+
+fn remote_build_attempt_hand_off(hand_off: RemoteBuildHandOff, attempt_key: NonEmptyStr, attempt_ordinal: Int) -> RemoteBuildHandOff {
+  RemoteBuildHandOff {
+    program: hand_off.program,
+    workdir: hand_off.workdir,
+    arguments: concat(hand_off.arguments, [
+      "--arg", concat(remote_build_attempt_key_argument as String, "=", attempt_key as String) as String,
+      "--arg", concat(remote_build_attempt_ordinal_argument as String, "=", int_to_decimal_string(value: attempt_ordinal)) as String,
+    ]),
   }
 }
 

@@ -1,6 +1,6 @@
 module v2.test.claim.self_host.ancestry_witness
 
-import std.content_hash { Sha512Digest, sha512_hex_digest }
+import std.content_hash { Sha512Digest, sha512_hex_digest, Sha256Digest }
 import v2.std.node { Hash, Symbol, symbol_identity_digest }
 import std.optional {
   Absent,
@@ -30,7 +30,8 @@ import v2.compiler.self_host.generation {
   GenerationIdentity,
   ObservedArtifactDigest,
   generation_identity_agrees,
-  observed_artifact_digest
+  observed_artifact_digest,
+  sha256_digest_text
 }
 import v2.compiler.self_host.ancestry {
   ancestor_generation_is_not_the_one_expected,
@@ -109,14 +110,18 @@ fn anc_hash(label: String) -> Hash {
   symbol_identity_digest(sym: label)
 }
 
+fn anc_axis(label: String) -> Sha256Digest {
+  sha256_digest_text(text: label)
+}
+
 fn anc_identity(artifact: GeneratedArtifactIdentity) -> GenerationIdentity {
   GenerationIdentity {
-    producer_compiler: anc_hash(label: "producer-compiler"),
-    source_closure: anc_hash(label: "source-closure"),
-    target_model: anc_hash(label: "target-model"),
-    toolchain: anc_hash(label: "toolchain"),
-    build_configuration: anc_hash(label: "build-configuration"),
-    required_lens_contract: anc_hash(label: "required-lens-contract"),
+    producer_compiler: anc_axis(label: "producer-compiler"),
+    source_closure: anc_axis(label: "source-closure"),
+    target_model: anc_axis(label: "target-model"),
+    toolchain: anc_axis(label: "toolchain"),
+    build_configuration: anc_axis(label: "build-configuration"),
+    required_lens_contract: anc_axis(label: "required-lens-contract"),
     materialized_artifact: artifact
   }
 }

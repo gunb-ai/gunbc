@@ -17,8 +17,8 @@ import v2.compiler.self_host.generation {
   SourceClosureMember, SourceClosureRoster, source_closure_axis_digest,
   SourceClosureAxisDigest, SourceClosureAxisRefused,
   RosterCanonicallyOrdered, RosterNotAscending, RosterDuplicateMember, RosterMemberIdentityEmpty,
+  sha256_digest_text,
 }
-import v2.std.node { symbol_identity_digest }
 
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 
@@ -27,7 +27,6 @@ type StoreClosureCase {
   held: Bool
   observed: String
 }
-
 
 fn held_as(identity: String, observed: String, expected: String) -> StoreClosureCase {
   StoreClosureCase { identity: identity, held: observed == expected, observed: observed }
@@ -69,7 +68,7 @@ fn tree_label_cases() -> List<StoreClosureCase> {
 }
 
 fn roster_member(identity: String) -> SourceClosureMember {
-  SourceClosureMember { identity: identity, content: symbol_identity_digest(sym: "content") }
+  SourceClosureMember { identity: identity, content: sha256_digest_text(text: "content") }
 }
 
 fn roster_verdict_text(roster: SourceClosureRoster) -> String {

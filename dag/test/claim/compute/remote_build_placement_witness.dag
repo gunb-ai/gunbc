@@ -12,7 +12,9 @@ import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4,
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_user, fleet_posix_compute_ledger_group_gid }
 import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount, remote_build_serving_account }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
-import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work, RestrictedCompileHostMeasuring }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work, restricted_compile_host_work_in, RestrictedCompileHostMeasuring, RestrictedCompileArchitectureWorkRow, RestrictedCompileWorkUnmeasured }
+import gunbc.fabric.fabric_executor_class { executor_host_architecture }
+import extdeps.toolchain.types { X86_64 }
 import gunbc.compute.remote_build_wire {
   RemoteBuildServeEnding, ServeReady, ServeHostFull, remote_build_serve_answer, remote_build_serve_exit_code, remote_build_serve_header,
   remote_build_probe_text, remote_build_raw_payload_capability, remote_build_capacity_retry_floor,
@@ -21,7 +23,7 @@ import gunbc.compute.remote_build_wire {
 import gunbc.compute.remote_build_serve_principal { RemoteBuildServePrincipal, remote_build_serve_principal_account_of }
 import gunbc.compute.remote_build_serve_front_door {
   RemoteBuildFrontDoorTurn, FrontDoorAnswer, FrontDoorHandOffToChild, remote_build_serve_front_door_turn,
-  RemoteBuildDoorAdmission, DoorAdmitted, DoorPoolFull,
+  RemoteBuildDoorAdmission, DoorAdmitted, DoorNotAdmitted, DoorPoolFull, DoorAttemptNotTaken,
 }
 import gunbc.compute.remote_build {
   RemoteBuildCandidate, RemoteBuildRequest, RemoteBuildRunSnapshot, RemoteCompileEntry, RemoteBuildAttempt,
@@ -58,7 +60,8 @@ fn w_door_probe(host: HostIdentity, admission: RemoteBuildDoorAdmission) -> Remo
     accept_instant: "1700000000",
     raw_command: Present { value: remote_build_probe_text as String },
     principal: w_principal(),
-    ask_admission: _ => admission,
+    ask_admission: (_, _) => admission,
+    open_attempt: (_, _) => DoorAttemptNotTaken { refusal: DoorPoolFull { held: 0, seats: 0 } },
   )
 }
 
@@ -138,7 +141,7 @@ type WSeatRow {
 }
 
 fn w_survey_rows(rows: List<WSeatRow>) -> List<RemoteBuildSurveyed> {
-  rows |> map(r => w_surveyed_through_the_door(host: r.host, admission: if r.held < r.seats { DoorAdmitted { held: r.held, seats: r.seats } } else { DoorPoolFull { held: r.held, seats: r.seats } }))
+  rows |> map(r => w_surveyed_through_the_door(host: r.host, admission: if r.held < r.seats { DoorAdmitted { held: r.held, seats: r.seats } } else { DoorNotAdmitted { refusal: DoorPoolFull { held: r.held, seats: r.seats } } }))
 }
 
 fn w_place_once(rows: List<WSeatRow>) -> List<WSeatRow> {
@@ -229,7 +232,12 @@ fn w_request() -> RemoteBuildRequest? {
 }
 
 test fn a_measuring_host_is_never_placed_by_a_walk_even_with_the_most_free_seats() -> Bool {
-  let measuring = match restricted_compile_host_work(host: operator_host_e2d4b7) {
+  let supplied_measuring = restricted_compile_host_work_in(
+    table: [RestrictedCompileArchitectureWorkRow { architecture: X86_64, work: RestrictedCompileWorkUnmeasured { read_obligation: "a supplied unmeasured x86_64 row: the walk must set its host aside whatever its seats read" } }],
+    host: operator_host_e2d4b7,
+    architecture: executor_host_architecture(host: operator_host_e2d4b7),
+  )
+  let measuring = match supplied_measuring {
     RestrictedCompileHostMeasuring { host: _, architecture: _, read_obligation: _ } => true
     _ => false
   }
@@ -242,7 +250,7 @@ test fn a_measuring_host_is_never_placed_by_a_walk_even_with_the_most_free_seats
     Present { value: request } => {
       let surveyed = remote_build_survey(
         candidates: [w_candidate(host: operator_host_srv3), w_candidate(host: operator_host_e2d4b7)],
-        refuse: c => remote_build_host_route_placement_on(request: request, host: c.host, restricted: true, work: restricted_compile_host_work(host: c.host)),
+        refuse: c => remote_build_host_route_placement_on(request: request, host: c.host, restricted: true, work: if c.host == operator_host_e2d4b7 { supplied_measuring } else { restricted_compile_host_work(host: c.host) }),
         probe: c => if c.host == operator_host_e2d4b7 {
           SurveyedReady { ready: RemoteBuildReadyHost { candidate: c, reading: RemoteBuildSeatReading { held: 0, seats: 8 } } }
         } else {
