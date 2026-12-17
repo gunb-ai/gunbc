@@ -8,7 +8,7 @@ import std.list { first_where }
 import std.decl_ref { DeclarationRef }
 import product.host_identity { HostIdentity }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_probe_slots_for_host }
-import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits, restricted_compile_request_footprint }
+import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits_for_host, restricted_compile_request_footprint }
 import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15 }
 import gunbc.design_ruling { srv14_serving_memory_charge_retirement_operator_approved_2026_11_24, remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16, remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11, remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16, remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16 }
 import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_for_host, DashboardInstanceForHost, DashboardInstanceHostUnknown, compute_build_memory_ceiling_default }
@@ -119,7 +119,7 @@ fn ruled_seats_driven_pool(host: HostIdentity, seats: Nat) -> ByteSize {
 }
 
 fn ruled_restricted_seats_pool(host: HostIdentity, seats: Nat) -> ByteSize {
-  match restricted_compile_approved_limits {
+  match restricted_compile_approved_limits_for_host(host: host) {
     Absent => byte_size(0)
     Present { value: limits } => {
       let footprint = restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: host))

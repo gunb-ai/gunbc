@@ -8,6 +8,7 @@ import std.nat { Nat }
 import std.decimal { decimal_digits_only }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.content_hash { Sha256Digest }
+import product.host_identity { HostIdentity }
 import extdeps.access.posix { FileMode, PermissionBits }
 import extdeps.exec.command { argv_words }
 import extdeps.toolchain.types { TargetTriple, Architecture, Aarch64, X86_64, UnknownVendor, Linux, Gnu, architecture_diagnostic_name }
@@ -48,7 +49,7 @@ import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
 import gunbc.compute.unit_bounds { compute_unit_lease_margin, compute_unit_stop_timeout }
 import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name, release_locus_tree_receipt_name }
 import gunbc.compute.restricted_compile_capacity {
-  RestrictedCompileLimits, restricted_compile_approved_limits, restricted_compile_cpu_budget_for,
+  RestrictedCompileLimits, restricted_compile_approved_limits_for_host, restricted_compile_cpu_budget_for,
   RestrictedCompileSliceBounds, restricted_compile_slice_bounds,
   RestrictedCompileMemoryLimit, restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes,
 }
@@ -284,10 +285,10 @@ fn restricted_compile_standing_of(bundle: RestrictedCompileBundle?, limits: Rest
   }
 }
 
-fn restricted_compile_standing_for(architecture: Architecture) -> RestrictedCompileStanding {
+fn restricted_compile_standing_for(architecture: Architecture, host: HostIdentity) -> RestrictedCompileStanding {
   let selection = restricted_compile_bundle_for(approved: restricted_compile_approved_bundles, architecture: architecture)
   match selection {
-    RestrictedCompileBundleSelected { bundle } => restricted_compile_standing_of(bundle: Present { value: bundle }, limits: restricted_compile_approved_limits)
+    RestrictedCompileBundleSelected { bundle } => restricted_compile_standing_of(bundle: Present { value: bundle }, limits: restricted_compile_approved_limits_for_host(host: host))
     _ => RestrictedCompileUnapproved { reason: match restricted_compile_bundle_selection_refusal(selection: selection) { Present { value: r } => r  Absent => "" } }
   }
 }

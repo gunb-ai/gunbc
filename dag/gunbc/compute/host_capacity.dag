@@ -37,7 +37,7 @@ import extdeps.posix.identity { PosixOwnerNames }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_probe_slots_for_host }
-import gunbc.compute.restricted_compile_capacity { RestrictedCompileConcurrency, restricted_compile_concurrency_of, restricted_compile_approved_limits, restricted_compile_cpu_budget_for, restricted_compile_request_footprint, restricted_compile_user_slice_memory }
+import gunbc.compute.restricted_compile_capacity { RestrictedCompileConcurrency, restricted_compile_concurrency_of, restricted_compile_approved_limits_for_host, restricted_compile_cpu_budget_for, restricted_compile_request_footprint, restricted_compile_user_slice_memory }
 import gunbc.spool_queue { SpoolComputeExit, PartitionedSpoolKind, partitioned_spool_base_dir, partitioned_spool_done_dir }
 import std.types { FilePath }
 import gunbc.roadmap.roadmap_dashboard_instance {
@@ -263,7 +263,7 @@ fn host_capacity_home_directories_admitted(host: HostIdentity) -> List<OwnedDire
 
 fn host_capacity_build_seat(host: HostIdentity) -> ByteSize {
   if host_capacity_pool_is_restricted_compile(host: host) {
-    match restricted_compile_approved_limits {
+    match restricted_compile_approved_limits_for_host(host: host) {
       Absent => byte_size(0)
       Present { value: limits } => restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: host))
     }
@@ -307,7 +307,7 @@ fn restricted_compile_slots_for_host(host: HostIdentity) -> Nat {
 }
 
 fn restricted_compile_concurrency_for_host(host: HostIdentity) -> RestrictedCompileConcurrency? {
-  match restricted_compile_approved_limits {
+  match restricted_compile_approved_limits_for_host(host: host) {
     Absent => none
     Present { value: limits } =>
       match restricted_compile_cpu_budget_for(host: host) {
