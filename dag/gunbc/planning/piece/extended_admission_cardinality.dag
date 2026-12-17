@@ -1,14 +1,17 @@
 module gunbc.planning.piece.extended_admission_cardinality
 
-import gunbc.planning.piece { Piece, pid, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, seed_tests, owed_tests }
 import gunbc.planning.piece.accepted_floor_obligation_closure { accepted_floor_obligation_closure }
 import gunbc.planning.piece.cardinality_vertical_slice { cardinality_vertical_slice }
 import gunbc.planning.piece.accepted_obligation_door_mechanism { accepted_obligation_door_mechanism }
 
 data extended_admission_cardinality: Piece = Piece {
   id: pid(s: "extended-admission-cardinality"),
+  identity: minted(s: "rn_FAF4MACL7ZXJMZ3GX6DJIR4E5S"),
+  owner: CompilerGuaranteeOwner,
   name: "Acceptance refuses a program whose cardinality judgment is below Required",
   produces: [],
+  delivers: [],
   needs: [accepted_floor_obligation_closure.id, cardinality_vertical_slice.id, accepted_obligation_door_mechanism.id],
   checks: [
     owed_tests(module_path: "test.claim.guarantee_acceptance_door_witness"),
