@@ -377,11 +377,15 @@ fn restricted_compile_start_step_names() -> List<String> {
   map(concat(restricted_compile_check_commands(slice: one), [restricted_compile_unpack_step()]), st => st.name as String)
 }
 
+data restricted_compile_serve_binary_package: NonEmptyStr = "v1-compiler"
+
+data restricted_compile_serve_binary_bin: NonEmptyStr = "gunbc"
+
 fn restricted_compile_bundle_cargo_build(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<String> {
   concat(
     [restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)],
     concat(
-      skip(xs: argv_words(command: cargo_build_release_bin_offline_command(package: "v1-compiler", bin: "gunbc")), n: 1),
+      skip(xs: argv_words(command: cargo_build_release_bin_offline_command(package: restricted_compile_serve_binary_package as String, bin: restricted_compile_serve_binary_bin as String)), n: 1),
       cargo_build_jobs_flag(count: hardware_thread_count_value(t: limits.cpu) as Int),
     ),
   )

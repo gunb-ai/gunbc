@@ -1,0 +1,153 @@
+module test.claim.compute.restricted_compile_compiler_reuse_witness
+
+import std.types { Bool, String, List }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.materialization_provider { ArtifactRequest }
+import std.materialization_object {
+  StoreObjectRead, StoreObjectPresent, StoreObjectAbsent, StoreObjectUnavailable,
+  StoreFault, StoreFaultUnreachable
+}
+import std.judgment_contract { output_native_compiler_executable, output_native_compiler_build_diagnostics }
+import v2.compiler.self_host.generation { PreMaterializationIdentity }
+import gunbc.compute.restricted_compile_units { RestrictedCompileBundle }
+import gunbc.compute.restricted_compile_compiler_identity {
+  RestrictedCompileCompilerObservation, RestrictedCompileCompilerObservationRead, ReadRefused,
+  RestrictedCompileCompilerFold, Folded, FoldRefused,
+  RestrictedCompileServeBinaryReuse, ReuseRefused, ReuseMiss, ReusedFromStore,
+  RestrictedCompileServeBinaryCommitPlan, RestrictedCompileServeBinaryInstall,
+  restricted_compile_standing_of_read,
+  restricted_compile_compiler_generation, restricted_compile_serve_binary_reuse_decide,
+  restricted_compile_compiler_observation_of
+}
+import test.claim.compute.restricted_compile_reuse_fixture {
+  w_exe_content, w_generation, w_request, w_object, w_store, w_address_text, w_addressed,
+  w_bundle, RestrictedCompileCompilerObservationShape, w_observation_shape
+}
+
+fn w_observation(shape: RestrictedCompileCompilerObservationShape) -> RestrictedCompileCompilerObservation {
+  restricted_compile_compiler_observation_of(
+    bundle_manifest_text: shape.manifest,
+    source_closure_roster_text: shape.roster,
+    toolchain_identity_text: shape.toolchain,
+  )
+}
+
+fn w_folded(bundle: RestrictedCompileBundle, shape: RestrictedCompileCompilerObservationShape) -> PreMaterializationIdentity? {
+  match restricted_compile_compiler_generation(bundle: bundle, observed: w_observation(shape)) {
+    Folded { generation } => Present { value: generation }
+    FoldRefused { reason: _ } => Absent
+  }
+}
+
+fn w_fold_address_text(tag: String, shape: RestrictedCompileCompilerObservationShape) -> String {
+  match w_folded(bundle: w_bundle(tag: tag), shape: shape) {
+    Present { value: g } => w_address_text(req: w_request(generation: g))
+    Absent => "fold-refused"
+  }
+}
+
+fn w_is_refused(reuse: RestrictedCompileServeBinaryReuse, part: String) -> Bool {
+  match reuse {
+    ReuseRefused { reason } => string_contains(s: reason, pattern: part)
+    ReuseMiss { plan: _ } => false
+    ReusedFromStore { install: _ } => false
+  }
+}
+
+fn w_is_miss(reuse: RestrictedCompileServeBinaryReuse) -> RestrictedCompileServeBinaryCommitPlan? {
+  match reuse {
+    ReuseMiss { plan } => Present { value: plan }
+    ReuseRefused { reason: _ } => Absent
+    ReusedFromStore { install: _ } => Absent
+  }
+}
+
+fn w_is_reused(reuse: RestrictedCompileServeBinaryReuse) -> RestrictedCompileServeBinaryInstall? {
+  match reuse {
+    ReusedFromStore { install } => Present { value: install }
+    ReuseRefused { reason: _ } => Absent
+    ReuseMiss { plan: _ } => Absent
+  }
+}
+
+test fn the_observed_hit_reuses_the_compilation_at_the_derived_address() -> Bool {
+  let req = w_request(generation: w_generation())
+  let object = w_object(req: req)
+  if object == "" {
+    false
+  } else {
+    let first = restricted_compile_serve_binary_reuse_decide(
+      store: w_store(), generation: w_generation(), read: StoreObjectPresent { content: object })
+    let second = restricted_compile_serve_binary_reuse_decide(
+      store: w_store(), generation: w_generation(), read: StoreObjectPresent { content: object })
+    match w_is_reused(reuse: first) {
+      Present { value: a } => match w_is_reused(reuse: second) {
+        Present { value: b2 } =>
+          a.executable == w_exe_content
+            && a.address_text == w_address_text(req: req)
+            && b2.address_text == a.address_text
+            && b2.executable == a.executable
+        Absent => false
+      }
+      Absent => false
+    }
+  }
+}
+
+test fn an_absent_object_yields_a_commit_plan_naming_both_declared_outputs() -> Bool {
+  let plan = w_is_miss(reuse: restricted_compile_serve_binary_reuse_decide(
+    store: w_store(), generation: w_generation(), read: StoreObjectAbsent))
+  match plan {
+    Present { value: p } =>
+      p.executable_output_id == output_native_compiler_executable
+        && p.diagnostics_output_id == output_native_compiler_build_diagnostics
+        && match w_addressed(req: w_request(generation: w_generation())) {
+             Present { value: a } => a.address == p.addressed.address
+             Absent => false
+           }
+    Absent => false
+  }
+}
+
+test fn an_unreachable_object_refuses_without_a_rebuild() -> Bool {
+  w_is_refused(
+    reuse: restricted_compile_serve_binary_reuse_decide(
+      store: w_store(),
+      generation: w_generation(),
+      read: StoreObjectUnavailable { fault: StoreFault { class: StoreFaultUnreachable, detail: "fixture: store offline" } }),
+    part: "store offline")
+}
+
+test fn a_malformed_object_refuses_without_a_rebuild() -> Bool {
+  match restricted_compile_serve_binary_reuse_decide(
+    store: w_store(), generation: w_generation(), read: StoreObjectPresent { content: "not a store object" }) {
+    ReuseRefused { reason } => reason != ""
+    ReuseMiss { plan: _ } => false
+    ReusedFromStore { install: _ } => false
+  }
+}
+
+test fn every_observed_input_moves_the_derived_address() -> Bool {
+  let shape_a = w_observation_shape(manifest: "m", roster: "r", toolchain: "t")
+  let base_text = w_fold_address_text(tag: "a", shape: shape_a)
+  let manifest_text = w_fold_address_text(tag: "a", shape: w_observation_shape(manifest: "m1", roster: "r", toolchain: "t"))
+  let roster_text = w_fold_address_text(tag: "a", shape: w_observation_shape(manifest: "m", roster: "r2", toolchain: "t"))
+  let toolchain_text = w_fold_address_text(tag: "a", shape: w_observation_shape(manifest: "m", roster: "r", toolchain: "t3"))
+  let bundle_text = w_fold_address_text(tag: "c", shape: shape_a)
+  let texts = [manifest_text, roster_text, toolchain_text, bundle_text]
+  base_text != "fold-refused"
+    && all(texts, t => t != "fold-refused" && t != base_text)
+    && manifest_text != roster_text && manifest_text != toolchain_text && manifest_text != bundle_text
+    && roster_text != toolchain_text && roster_text != bundle_text
+    && toolchain_text != bundle_text
+}
+
+test fn a_refused_observation_read_names_the_path_in_the_standing() -> Bool {
+  match restricted_compile_standing_of_read(
+    read: ReadRefused { path: "/fixture/missing/rustc", detail: "exec failed" }) {
+    CompilerUnobserved { path, detail } =>
+      path == "/fixture/missing/rustc" && detail == "exec failed"
+    CompilerObserved { observation: _ } => false
+  }
+}

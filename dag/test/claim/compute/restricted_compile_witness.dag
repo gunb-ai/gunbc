@@ -87,6 +87,16 @@ import gunbc.compute.remote_build {
   remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation,
 }
 import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding, ServeServed, ServeHostCannotServe, ServeWorkEndedUnsuccessfully }
+import gunbc.compute.restricted_compile_compiler_identity {
+  RestrictedCompileCompilerStanding, CompilerObserved,
+  RestrictedCompileServeBinaryReuse, ReuseMiss, ReuseRefused,
+  restricted_compile_compiler_observation_of, restricted_compile_serve_binary_commit_plan_of,
+}
+import std.materialization_provider {
+  ArtifactRequest, NativeCompilerArtifactRequest, RequestAddressed, RequestAddressRefused, addressed_request,
+  output_native_compiler_executable, output_native_compiler_build_diagnostics,
+}
+import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
 import gunbc.compute.restricted_compile_setup {
   restricted_compile_start_privileged_effect, restricted_compile_start_authorization,
   restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable, RestrictedCompileSetupStep,
@@ -120,6 +130,32 @@ data w_bundle: RestrictedCompileBundle = RestrictedCompileBundle {
   version: "fixture-1",
   lockfile_sha256: Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
   triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+}
+
+fn w_compiler_generation() -> PreMaterializationIdentity {
+  PreMaterializationIdentity {
+    producer_compiler: sha256_digest_text(text: "l2b-manifest"),
+    source_closure: sha256_digest_text(text: "l2b-roster"),
+    target_model: sha256_digest_text(text: "x86_64-unknown-linux-gnu"),
+    toolchain: sha256_digest_text(text: "rustc l2b"),
+    build_configuration: sha256_digest_text(text: "release l2b"),
+    required_lens_contract: sha256_digest_text(text: "lens l2b"),
+  }
+}
+
+fn w_compiler_standing() -> RestrictedCompileCompilerStanding {
+  CompilerObserved { observation: restricted_compile_compiler_observation_of(
+    bundle_manifest_text: "manifest fixture",
+    source_closure_roster_text: "roster fixture",
+    toolchain_identity_text: "rustc fixture",
+  ) }
+}
+
+fn w_compiler_reuse_miss() -> RestrictedCompileServeBinaryReuse {
+  match addressed_request(req: NativeCompilerArtifactRequest { generation: w_compiler_generation() }) {
+    RequestAddressed { addressed: a } => ReuseMiss { plan: restricted_compile_serve_binary_commit_plan_of(addressed: a) }
+    RequestAddressRefused { components: _, scope: _ } => ReuseRefused { reason: "the fixture generation does not address a store object" }
+  }
 }
 
 fn w_units(limits: RestrictedCompileLimits) -> List<RestrictedCompileUnitText> {
@@ -184,15 +220,15 @@ test fn setup_admits_an_intended_host_before_its_row() -> Bool {
     && restricted_compile_host_admitted(host: "srv3")
     && restricted_compile_host_admitted(host: operator_host_e2d4b7 as String)
     && !restricted_compile_host_admitted(host: operator_host_srv2 as String)
-    && (match restricted_compile_setup_plan(host: operator_host_srv2, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
+    && (match restricted_compile_setup_plan(host: operator_host_srv2, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     })
-    && match restricted_compile_setup_plan(host: operator_host_srv3, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
+    && match restricted_compile_setup_plan(host: operator_host_srv3, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
       RestrictedCompileSetupUnplannable { reason: _ } => false
       RestrictedCompileSetupPlanned { steps: _ } => true
     }
-    && match restricted_compile_setup_plan(host: operator_host_e2d4b7, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
+    && match restricted_compile_setup_plan(host: operator_host_e2d4b7, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
       RestrictedCompileSetupUnplannable { reason: _ } => false
       RestrictedCompileSetupPlanned { steps: _ } => true
     }
@@ -1147,7 +1183,7 @@ test fn the_setup_creates_what_the_route_needs() -> Bool {
     && any(lines, l => starts_with(s: l, prefix: "file /etc/systemd/user/"))
     && count(w_setup_plan(shell_declared: true, keys: Absent)) == 0
     && count(w_setup_plan(shell_declared: false, keys: Present { value: "k" })) == 0
-    && match restricted_compile_setup_plan(host: operator_host_srv2, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times) {
+    && match restricted_compile_setup_plan(host: operator_host_srv2, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     }
@@ -1224,7 +1260,7 @@ type WStorePreflight {
 }
 
 fn w_restricted_plan_steps(host: HostIdentity, units: List<RestrictedCompileUnitText>) -> List<RestrictedCompileSetupStep> {
-  match restricted_compile_setup_plan(host: host, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: units, times: w_times) {
+  match restricted_compile_setup_plan(host: host, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: units, times: w_times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
     RestrictedCompileSetupPlanned { steps } => steps
     RestrictedCompileSetupUnplannable { reason: _ } => []
   }
@@ -1347,7 +1383,7 @@ test fn kens_setup_reads_back_the_slice_his_pool_renders() -> Bool {
             match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: slots) {
               RestrictedCompileUnitsRefused { reason: _ } => false
               RestrictedCompileUnitsRendered { units } =>
-                match restricted_compile_setup_plan(host: operator_host_e2d4b7, bundle: bundle, limits: limits, units: units, times: times) {
+                match restricted_compile_setup_plan(host: operator_host_e2d4b7, bundle: bundle, limits: limits, units: units, times: times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
                   RestrictedCompileSetupUnplannable { reason: _ } => false
                   RestrictedCompileSetupPlanned { steps } =>
                     any(steps, st => match st {

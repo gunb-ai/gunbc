@@ -59,7 +59,19 @@ import gunbc.compute.remote_build_serve { serve_identity_document, remote_build_
 import gunbc.compute.remote_build { RemoteBuildCandidate }
 import extdeps.access.posix { file_mode_of_octal_text, FileMode }
 import extdeps.ssh.keys { authorized_key_entry_line }
-import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_store }
+import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_store, ComputeStore, compute_store_open, ComputeStoreOpen, ComputeStoreOpened, ComputeStoreOpenRefused, compute_store_unavailable_detail, compute_store_commit_refusal_detail }
+import std.materialization_provider { ArtifactRequest }
+import std.judgment_contract { ArtifactOutputId }
+import std.materialization_object { ArtifactPayload, StoreCommitSettled, StoreCommitRefused }
+import extdeps.realization.materialization_store_local { local_store_commit, LocalStoreOpened, LocalStoreUnavailable }
+import gunbc.compute.restricted_compile_compiler_identity {
+  RestrictedCompileCompilerStanding, CompilerObserved, CompilerUnobserved,
+  RestrictedCompileServeBinaryReuse, ReuseRefused, ReuseMiss, ReusedFromStore,
+  RestrictedCompileServeBinaryCommitPlan, RestrictedCompileServeBinaryInstall,
+  restricted_compile_serve_binary_reuse, restricted_compile_serve_binary_address_text,
+  restricted_compile_compiler_observation_read, restricted_compile_standing_of_read,
+  restricted_compile_compiler_observation_paths
+}
 import gunbc.compute.restricted_compile_serve { restricted_compile_records_root, restricted_compile_scratch_parent, restricted_compile_standing_for_host }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle,
@@ -104,6 +116,7 @@ type RestrictedCompileApprovedCopy
 
 type RestrictedCompileSetupStep
   = SetupGroup { name: NonEmptyStr, gid: Int }
+  | SetupServeBinaryCommit { address_text: String, store: ComputeStore, request: ArtifactRequest, executable_output_id: ArtifactOutputId, diagnostics_output_id: ArtifactOutputId, built: String }
   | SetupAccount { user: PosixUser, shell: NonEmptyStr, home: String }
   | SetupMembership { group: NonEmptyStr, member: NonEmptyStr }
   | SetupDirectory { target: OwnedDirectoryTarget }
@@ -151,10 +164,12 @@ fn restricted_compile_serve_binary_producer_in(table: List<RestrictedCompileServ
 type RestrictedCompileServeBinarySource
   = ServeBinaryFromApplyArgument
   | ServeBinaryFromTheBuild { path: String }
+  | ServeBinaryFromTheStore { address_text: String, executable: String }
 
 type RestrictedCompileServeBinaryBuild
   = ServeBinaryNotBuiltHere
-  | ServeBinaryBuildPlanned { scratch: String, command: List<String>, built: String }
+  | ServeBinaryBuildPlanned { scratch: String, command: List<String>, built: String, commit: RestrictedCompileServeBinaryCommitPlan }
+  | ServeBinaryReusedFromStore { install: RestrictedCompileServeBinaryInstall }
   | ServeBinaryBuildRefused { reason: String }
 
 data restricted_compile_serve_build_member: NonEmptyStr = "serve-build"
@@ -193,16 +208,30 @@ fn restricted_compile_bundle_build(unit: NonEmptyStr, runner: List<SystemdRunPro
   }
 }
 
-fn restricted_compile_serve_binary_build(producer: RestrictedCompileServeBinaryProducer, account: PosixUser, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
+fn restricted_compile_serve_binary_build(producer: RestrictedCompileServeBinaryProducer, account: PosixUser, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, standing: RestrictedCompileCompilerStanding, store: ComputeStore?, reuse: RestrictedCompileServeBinaryReuse) -> RestrictedCompileServeBinaryBuild {
   match producer {
     ServeBinaryNamedAtApply => ServeBinaryNotBuiltHere
-    ServeBinaryBuiltWithTheBundle => {
-      let scratch = restricted_compile_serve_binary_scratch(instance: instance)
-      match restricted_compile_bundle_build(unit: restricted_compile_serve_build_unit, runner: [rcs_setting(property: User, value: account.name as String)], workdir: instance.repo_root as String, scratch: scratch, bundle: bundle, limits: limits, command_seconds: command_seconds) {
-        BundleBuildRefused { reason } => ServeBinaryBuildRefused { reason: reason }
-        BundleBuildReady { command, built } => ServeBinaryBuildPlanned { scratch: scratch, command: command, built: built }
+    ServeBinaryBuiltWithTheBundle =>
+      match standing {
+        CompilerUnobserved { path, detail } =>
+          ServeBinaryBuildRefused { reason: join(["the compiler generation could not be observed on this host: ", path, ": ", detail], "") }
+        CompilerObserved { observation: _ } =>
+          match store {
+            Absent => ServeBinaryBuildRefused { reason: "the serving instance declares no private result store, so a built serve binary has no durable address" }
+            Present { value: _ } =>
+              match reuse {
+                ReuseRefused { reason } => ServeBinaryBuildRefused { reason: reason }
+                ReusedFromStore { install } => ServeBinaryReusedFromStore { install: install }
+                ReuseMiss { plan } => {
+                  let scratch = restricted_compile_serve_binary_scratch(instance: instance)
+                  match restricted_compile_bundle_build(unit: restricted_compile_serve_build_unit, runner: [rcs_setting(property: User, value: account.name as String)], workdir: instance.repo_root as String, scratch: scratch, bundle: bundle, limits: limits, command_seconds: command_seconds) {
+                    BundleBuildRefused { reason } => ServeBinaryBuildRefused { reason: reason }
+                    BundleBuildReady { command, built } => ServeBinaryBuildPlanned { scratch: scratch, command: command, built: built, commit: plan }
+                  }
+                }
+              }
+          }
       }
-    }
   }
 }
 
@@ -287,7 +316,7 @@ fn rcs_approved_files(mode: FileMode) -> List<RestrictedCompileSetupStep> {
 
 data restricted_compile_root_file_mode_text: String = "0644"
 
-fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, units: List<RestrictedCompileUnitText>, times: RemoteBuildRenderedTimes) -> RestrictedCompileSetupPlan {
+fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, units: List<RestrictedCompileUnitText>, times: RemoteBuildRenderedTimes, standing: RestrictedCompileCompilerStanding, reuse: RestrictedCompileServeBinaryReuse) -> RestrictedCompileSetupPlan {
   if !remote_build_host_is_restricted_compile_intended(host: host) {
     RestrictedCompileSetupUnplannable { reason: concat("the host is not intended for the restricted compile route: ", host as String) }
   } else {
@@ -304,16 +333,30 @@ fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBu
       bundle: bundle,
       units: units,
       resolved_program_runs: restricted_compile_resolved_program_runs(host: host, instance: instance, times: times),
-      serve_binary_build: restricted_compile_serve_binary_build_for(account: account.user, instance: instance, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int),
+      serve_binary_build: restricted_compile_serve_binary_build_for(account: account.user, instance: instance, bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, standing: standing, store: compute_store(instance: instance), reuse: reuse),
     )
   }
 }
 
-fn restricted_compile_serve_binary_build_for(account: PosixUser, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileServeBinaryBuild {
+fn restricted_compile_setup_plan_on_host(host: HostIdentity, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, units: List<RestrictedCompileUnitText>, times: RemoteBuildRenderedTimes) -> RestrictedCompileSetupPlan {
+  let instance = remote_build_serving_instance(host: host)
+  let standing = restricted_compile_standing_of_read(read: restricted_compile_compiler_observation_read(workdir: instance.repo_root as String, paths: restricted_compile_compiler_observation_paths(repo_root: instance.repo_root as String, bundle: bundle)))
+  let reuse = match standing {
+    CompilerObserved { observation } =>
+      match compute_store(instance: instance) {
+        Absent => ReuseRefused { reason: "the serving instance declares no private result store, so a built serve binary has no durable address" }
+        Present { value: store } => restricted_compile_serve_binary_reuse(store: store, bundle: bundle, observed: observation)
+      }
+    CompilerUnobserved { path, detail } => ReuseRefused { reason: join(["the compiler observation was refused: ", path, ": ", detail], "") }
+  }
+  restricted_compile_setup_plan(host: host, bundle: bundle, limits: limits, units: units, times: times, standing: standing, reuse: reuse)
+}
+
+fn restricted_compile_serve_binary_build_for(account: PosixUser, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, standing: RestrictedCompileCompilerStanding, store: ComputeStore?, reuse: RestrictedCompileServeBinaryReuse) -> RestrictedCompileServeBinaryBuild {
   match restricted_compile_serve_binary_producer_in(table: restricted_compile_serve_binary_producers, architecture: bundle.triple.arch) {
     ServeBinaryProducerUndeclared { architecture } => ServeBinaryBuildRefused { reason: rcs_producer_undeclared_reason(architecture: architecture) }
     ServeBinaryProducerAmbiguous { architecture } => ServeBinaryBuildRefused { reason: rcs_producer_ambiguous_reason(architecture: architecture) }
-    ServeBinaryProducerSelected { producer } => restricted_compile_serve_binary_build(producer: producer, account: account, instance: instance, bundle: bundle, limits: limits, command_seconds: command_seconds)
+    ServeBinaryProducerSelected { producer } => restricted_compile_serve_binary_build(producer: producer, account: account, instance: instance, bundle: bundle, limits: limits, command_seconds: command_seconds, standing: standing, store: store, reuse: reuse)
   }
 }
 
@@ -357,17 +400,27 @@ fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance
 
 fn rcs_serve_binary_directories(account: PosixUser, build: RestrictedCompileServeBinaryBuild) -> List<RestrictedCompileSetupStep> {
   match build {
-    ServeBinaryBuildPlanned { scratch, command: _, built: _ } => [rcs_account_directory(account: account, member: restricted_compile_serve_build_member, path: scratch)]
+    ServeBinaryBuildPlanned { scratch, command: _, built: _, commit: _ } => [rcs_account_directory(account: account, member: restricted_compile_serve_build_member, path: scratch)]
     _ => []
   }
 }
 
-fn rcs_serve_binary_steps(account: PosixUser, owner: PosixOwnerNames, mode: FileMode, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, build: RestrictedCompileServeBinaryBuild) -> List<RestrictedCompileSetupStep> {
+fn rcs_serve_binary_steps(account: PosixUser, owner: PosixOwnerNames, mode: FileMode, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, build: RestrictedCompileServeBinaryBuild, store: ComputeStore?) -> List<RestrictedCompileSetupStep> {
   match build {
-    ServeBinaryBuildPlanned { scratch: _, command, built } => [
+    ServeBinaryBuildPlanned { scratch: _, command, built, commit } => concat(concat([
       SetupServeBinaryBuild { account: account.name, bundle: bundle.version, workdir: instance.repo_root as String, command: command, built: built },
-      SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: mode, repo_root: instance.repo_root as String, source: ServeBinaryFromTheBuild { path: built } },
-    ]
+    ], match store {
+      Absent => []
+      Present { value: store_present } => [SetupServeBinaryCommit {
+        address_text: restricted_compile_serve_binary_address_text(addressed: commit.addressed),
+        store: store_present,
+        request: commit.addressed.request,
+        executable_output_id: commit.executable_output_id,
+        diagnostics_output_id: commit.diagnostics_output_id,
+        built: built,
+      }]
+    }), [SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: mode, repo_root: instance.repo_root as String, source: ServeBinaryFromTheBuild { path: built } }])
+    ServeBinaryReusedFromStore { install } => [SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: mode, repo_root: instance.repo_root as String, source: ServeBinaryFromTheStore { address_text: install.address_text, executable: install.executable } }]
     _ => [SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: mode, repo_root: instance.repo_root as String, source: ServeBinaryFromApplyArgument }]
   }
 }
@@ -400,7 +453,7 @@ fn restricted_compile_setup_plan_with(account: RemoteBuildServingAccount, instan
                               let files = concat(concat(concat([SetupBundleInstalled { manifest: restricted_compile_bundle_manifest(bundle: bundle) }], rcs_unit_files(units: units, mode: root_file)), [
                                 SetupFile { path: gunbc_user_work_slice_unit_path() as String, owner: restricted_compile_root_owner, mode: root_file, content: serialize_systemd_unit_file(file: slice_file) },
                                 SetupFile { path: concat(account.home, "/.ssh/authorized_keys"), owner: owner, mode: keys_mode, content: concat(keys_text, "\n") },
-                              ]), rcs_serve_binary_steps(account: account.user, owner: owner, mode: binary_mode, instance: instance, bundle: bundle, build: serve_binary_build))
+                              ]), rcs_serve_binary_steps(account: account.user, owner: owner, mode: binary_mode, instance: instance, bundle: bundle, build: serve_binary_build, store: compute_store(instance: instance)))
                               let host_state = concat(rcs_approved_files(mode: root_file), [
                                 SetupSystemReload,
                                 SetupLinger { account: account.user.name },
@@ -430,6 +483,7 @@ fn rcs_serve_binary_source_text(source: RestrictedCompileServeBinarySource) -> S
   match source {
     ServeBinaryFromApplyArgument => "the apply's serve_binary argument"
     ServeBinaryFromTheBuild { path } => concat("the build's output ", path)
+    ServeBinaryFromTheStore { address_text, executable: _ } => concat("the private result store at address ", address_text)
   }
 }
 
@@ -446,6 +500,7 @@ fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> Strin
     SetupFile { path, owner, mode, content: _ } => join(["file ", path, " owned by ", owner.user as String, ":", owner.group as String, " mode ", file_mode_octal(mode: mode)], "")
     SetupServeBinaryBuild { account, bundle, workdir, command, built } => join(["serve binary built as ", account as String, " in ", workdir, " with the approved bundle ", bundle as String, " into ", built, ": ", join(command, " ")], "")
     SetupServeBinary { install_path, owner, mode, repo_root, source } => join(["serve binary ", install_path, " owned by ", owner.user as String, " mode ", file_mode_octal(mode: mode), ", copied from ", rcs_serve_binary_source_text(source: source), ", and its identity file ", install_path, ".identity naming its sha256 and the revision ", repo_root, " is checked out at"], "")
+    SetupServeBinaryCommit { address_text, store: _, request: _, executable_output_id, diagnostics_output_id, built } => join(["built serve binary from ", built, " committed to the private result store as ", executable_output_id as String, " and ", diagnostics_output_id as String, " at address ", address_text], "")
     SetupApprovedFile { path, copy, mode } => join(["approved copy ", path, " mode ", file_mode_octal(mode: mode), ": ", rcs_approved_copy_text(c: copy)], "")
     SetupSystemReload => "systemctl daemon-reload (no unit is enabled or started)"
     SetupLinger { account } => join(["linger for ", account as String, " (its user manager runs without a login)"], "")
@@ -756,7 +811,38 @@ fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCo
           }
       }
     SetupServeBinary { install_path, owner, mode, repo_root, source } =>
-      rcs_serve_binary(stage: stage, source: match source { ServeBinaryFromApplyArgument => serve_binary_source  ServeBinaryFromTheBuild { path } => path }, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
+      match source {
+        ServeBinaryFromTheStore { address_text: _, executable } => {
+          let fetched = concat(stage, "/serve-binary-from-store")
+          match rcs_file(stage: stage, path: fetched, owner: restricted_compile_root_owner, mode: mode, content: executable) {
+            SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+            SetupStepHeld { detail: _ } => rcs_serve_binary(stage: stage, source: fetched, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
+          }
+        }
+        _ => rcs_serve_binary(stage: stage, source: match source { ServeBinaryFromApplyArgument => serve_binary_source  ServeBinaryFromTheBuild { path } => path  ServeBinaryFromTheStore { address_text: _, executable: _ } => serve_binary_source }, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
+      }
+    SetupServeBinaryCommit { address_text, store, request, executable_output_id, diagnostics_output_id, built } => {
+      let built_read = Filesystem.Read(path: built)
+      if !built_read.success {
+        SetupStepFailed { detail: concat("the built serve binary could not be read for committing: ", built) }
+      } else {
+        match compute_store_open(store: store) {
+          ComputeStoreOpenRefused { detail } => SetupStepFailed { detail: concat("the private result store refused opening: ", detail) }
+          ComputeStoreOpened { opening } =>
+            match opening {
+              LocalStoreUnavailable { root_path, cause } => SetupStepFailed { detail: join(["the private result store at ", root_path, " is unavailable: ", compute_store_unavailable_detail(c: cause)], "") }
+              LocalStoreOpened { capability, durability: _ } =>
+                match local_store_commit(capability: capability, req: request, payloads: [
+                  ArtifactPayload { id: executable_output_id, content: built_read.content },
+                  ArtifactPayload { id: diagnostics_output_id, content: "" },
+                ], parts: []).commit {
+                  StoreCommitSettled { receipt: _ } => SetupStepHeld { detail: concat("committed built serve binary at store address ", address_text) }
+                  StoreCommitRefused { key: _, refusal } => SetupStepFailed { detail: concat("the store refused the built binary: ", compute_store_commit_refusal_detail(r: refusal)) }
+                }
+            }
+        }
+      }
+    }
     SetupApprovedFile { path, copy, mode } =>
       match rcs_approved_content(stage: stage, copy: copy) {
         Absent => SetupStepFailed { detail: concat("could not read ", rcs_approved_copy_text(c: copy)) }
@@ -789,7 +875,7 @@ fn restricted_compile_apply_steps(stage: String, serve_binary_source: String, st
 
 fn restricted_compile_apply_serve_binary_refusal(steps: List<RestrictedCompileSetupStep>, serve_binary_source: String) -> String? {
   let named = any(steps, st => match st {
-    SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source { ServeBinaryFromApplyArgument => true  ServeBinaryFromTheBuild { path: _ } => false }
+    SetupServeBinary { install_path: _, owner: _, mode: _, repo_root: _, source } => match source { ServeBinaryFromApplyArgument => true  ServeBinaryFromTheBuild { path: _ } => false  ServeBinaryFromTheStore { address_text: _, executable: _ } => false }
     _ => false
   })
   if named {
@@ -890,7 +976,7 @@ fn restricted_compile_setup_standing(host: String, mode: String, serve_binary: S
       match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: restricted_compile_slots_for_host(host: host as HostIdentity)) {
         RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused: ", reason))
         RestrictedCompileUnitsRendered { units } => {
-          let plan = restricted_compile_setup_plan(host: host as HostIdentity, bundle: bundle, limits: limits, units: units, times: times)
+          let plan = restricted_compile_setup_plan_on_host(host: host as HostIdentity, bundle: bundle, limits: limits, units: units, times: times)
           match restricted_compile_setup_mode_of(word: mode) {
             RestrictedCompileSetupModeUnknown { word } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: mode is print or apply, not: ", word))
             RestrictedCompileSetupPrint => CliWirePrintable { bytes: concat(restricted_compile_setup_text(host: host as HostIdentity, bundle: bundle, units: units, plan: plan), "\n"), exit: ExitSuccess }

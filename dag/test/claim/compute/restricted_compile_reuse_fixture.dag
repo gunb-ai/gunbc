@@ -1,0 +1,114 @@
+module test.claim.compute.restricted_compile_reuse_fixture
+
+import std.types { String, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.content_hash { ContentHash, Sha256Digest, content_hash_of_value, serialize_content_hash }
+import std.measure { byte_size }
+import std.cache_interface { ReplaceExisting, LeastRecentlyUsed }
+import std.judgment_contract { ArtifactOutputId, output_native_compiler_executable, output_native_compiler_build_diagnostics }
+import std.materialization_provider {
+  ArtifactRequest, NativeCompilerArtifactRequest, AddressedRequest,
+  RequestAddressed, RequestAddressRefused, addressed_request, evaluation_store_address_digest,
+  native_compiler_artifact_kind
+}
+import std.materialization_object {
+  ArtifactPayload, OpenedMaterializationStore, StoreCommitPreparation,
+  StoreCommitPrepared, StoreCommitNotPrepared, store_commit_prepare
+}
+import extdeps.realization.materialization_store_local { LocalStoreFamilyBudget, materialization_store_local_id }
+import extdeps.toolchain.types { TargetTriple, X86_64, UnknownVendor, Linux, Gnu }
+import gunbc.compute.restricted_compile_units { RestrictedCompileBundle }
+import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
+
+data w_exe_content: String = "l2b-elf-fixture"
+
+data w_diag_content: String = ""
+
+data w_store_instance_label: NonEmptyStr = "l2b-reuse-witness"
+
+fn w_observation_shape(manifest: String, roster: String, toolchain: String) -> RestrictedCompileCompilerObservationShape {
+  RestrictedCompileCompilerObservationShape { manifest: manifest, roster: roster, toolchain: toolchain }
+}
+
+fn w_observation_text(tag: String) -> RestrictedCompileCompilerObservationShape {
+  RestrictedCompileCompilerObservationShape {
+    manifest: concat("manifest-", tag),
+    roster: concat("roster-", tag),
+    toolchain: concat("rustc-", tag),
+  }
+}
+
+type RestrictedCompileCompilerObservationShape sole_constructor {
+  manifest: String
+  roster: String
+  toolchain: String
+}
+
+fn w_bundle(tag: String) -> RestrictedCompileBundle {
+  RestrictedCompileBundle {
+    version: concat("l2b-", tag) as NonEmptyStr,
+    lockfile_sha256: Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
+    triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+  }
+}
+
+fn w_generation() -> PreMaterializationIdentity {
+  PreMaterializationIdentity {
+    producer_compiler: sha256_digest_text(text: "l2b-manifest"),
+    source_closure: sha256_digest_text(text: "l2b-roster"),
+    target_model: sha256_digest_text(text: "x86_64-unknown-linux-gnu"),
+    toolchain: sha256_digest_text(text: "rustc l2b"),
+    build_configuration: sha256_digest_text(text: "release l2b"),
+    required_lens_contract: sha256_digest_text(text: "lens l2b"),
+  }
+}
+
+fn w_request(generation: PreMaterializationIdentity) -> ArtifactRequest {
+  NativeCompilerArtifactRequest { generation: generation }
+}
+
+fn w_payloads() -> List<ArtifactPayload> {
+  [
+    ArtifactPayload { id: output_native_compiler_executable, content: w_exe_content },
+    ArtifactPayload { id: output_native_compiler_build_diagnostics, content: w_diag_content },
+  ]
+}
+
+fn w_object(req: ArtifactRequest) -> String {
+  match store_commit_prepare(req: req, payloads: w_payloads(), blobs: []) {
+    StoreCommitPrepared { key: _, object_name: _, object: o, offered_digest: _, offered_result: _ } => o
+    StoreCommitNotPrepared { commit: _ } => ""
+  }
+}
+
+fn w_store() -> OpenedMaterializationStore {
+  OpenedMaterializationStore {
+    provider: materialization_store_local_id,
+    instance: content_hash_of_value(value: w_store_instance_label),
+  }
+}
+
+fn w_address_text(req: ArtifactRequest) -> String {
+  match addressed_request(req: req) {
+    RequestAddressed { addressed: a } =>
+      serialize_content_hash(hash: evaluation_store_address_digest(address: a.address)) as String
+    RequestAddressRefused { components: _, scope: _ } => "unaddressable"
+  }
+}
+
+fn w_addressed(req: ArtifactRequest) -> AddressedRequest? {
+  match addressed_request(req: req) {
+    RequestAddressed { addressed: a } => Present { value: a }
+    RequestAddressRefused { components: _, scope: _ } => Absent
+  }
+}
+
+fn w_family_budgets() -> List<LocalStoreFamilyBudget> {
+  [
+    LocalStoreFamilyBudget {
+      at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed },
+      family: native_compiler_artifact_kind,
+      budget: byte_size(count: 4096),
+    },
+  ]
+}
