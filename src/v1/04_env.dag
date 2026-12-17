@@ -1669,6 +1669,14 @@ fn owner_import_visibility_map(census: SymbolIndex, module_path: String) -> Map<
 
 fn census_declaration_type_env(census: SymbolIndex, module_path: String, tp_names: List<String>, source_indices: Map<String, NewlineIndex>) -> TypeEnv {
   let owner_imports = owner_import_visibility_map(census: census, module_path: module_path)
+  let visible = if map_is_empty(m: owner_imports) && (tp_names |> count) == 0 {
+    owner_imports
+  } else {
+    match map_get(census.module_imports, module_path) {
+      Present { value: rows } => fold(rows, init: owner_imports, f: (acc, row) => map_merge(acc, row.names))
+      Absent => owner_imports
+    }
+  }
   let base = TypeEnv {
     module_path: module_path,
     bindings: empty_map(),
@@ -1680,7 +1688,7 @@ fn census_declaration_type_env(census: SymbolIndex, module_path: String, tp_name
     inductive_fields: empty_map(),
     source_indices: source_indices,
     intern_table: empty_intern_table(),
-    source_visible_names: owner_imports, authored_import_names: owner_imports,
+    source_visible_names: visible, authored_import_names: owner_imports,
     symbol_index: census,
     unit_variant_index: empty_map(),
     unit_variant_index_observed: false,
