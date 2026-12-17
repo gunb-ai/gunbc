@@ -805,11 +805,6 @@ fn missing_generic_args_diagnostics(n: Node, env: TypeEnv, module_name: String) 
   if n.children |> count == 0 && n.params |> count == 0 && is_user_generic_use_site(n: n, env: env) {
     let type_name = authored_name(env: env, node: n)
     let decl = match lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
-    // full-path-direct-read cut-over (root, no fallback): the name search never answers a
-    // type reference whose prefix is a module - annotation_full_path_direct_read_diagnostics
-    // (v1.compiler.infer_env, mounted in compile_to_resolved) is the sole answerer for that
-    // domain (found / missing / wrong-kind all answered there). Bare names and import-alias
-    // prefixed names stay with this search.
     if contains(type_name, ".") {
       let prefix = qualified_all_but_last(name: type_name)
       match map_get(env.type_env.source_indices, prefix) {
