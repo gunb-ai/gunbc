@@ -1,0 +1,186 @@
+module v2.compiler.checked_program
+
+import std.algebra { PartialFunction, empty_map, fold_list, map_insert, map_lookup }
+import std.optional { Absent, Optional, Present }
+import std.types { List, Map }
+import v2.compiler.inferred_tree {
+  DerivedGrounding,
+  GroundingNoValue,
+  GroundingNotDerived,
+  InferredFacts,
+  InferredTree,
+  RefinementObligation
+}
+import v2.std.diagnostic {
+  Diagnostic,
+    Outcome,
+  Unavailable,
+  UserInputBoundary,
+  node_locus,
+  outcome_accepted,
+  outcome_rejected
+}
+import v2.std.node { Hash, Node, Symbol, content_hash }
+import v2.std.witness { Holds, Violates, Witness }
+
+type GroundedProgram sole_constructor {
+  root: Node,
+  facts: PartialFunction<Node, InferredFacts>,
+}
+
+type DischargeComplete sole_constructor {
+  discharged: List<RefinementObligation>,
+}
+
+type CheckedProgram sole_constructor {
+  grounded: GroundedProgram,
+  discharged: Witness<DischargeComplete>,
+}
+
+type GroundingGapState {
+  seen: Map<Hash, Node>
+  gap: Optional<Diagnostic>
+}
+
+fn admit_grounded_program(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram>
+  admit_callers: [
+    decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge")
+  ]
+{
+  match grounded_program_gap(root: root, facts: facts) {
+    Present { value: d } => outcome_rejected(d: d)
+    Absent => outcome_accepted(value: GroundedProgram { root: root, facts: facts })
+  }
+}
+
+fn discharge_complete_mint(discharged: List<RefinementObligation>) -> DischargeComplete
+  admit_callers: [
+    decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "discharge_each")
+  ]
+{
+  DischargeComplete { discharged: discharged }
+}
+
+fn admit_checked_program(grounded: GroundedProgram, discharged: Witness<DischargeComplete>) -> Outcome<CheckedProgram>
+  admit_callers: [
+    decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge")
+  ]
+{
+  match discharged {
+    Holds { value: _ } => outcome_accepted(value: CheckedProgram { grounded: grounded, discharged: discharged })
+    Violates { diagnostic: d } => outcome_rejected(d: d)
+  }
+}
+
+fn checked_program_enriched(program: CheckedProgram, enriched: InferredTree) -> CheckedProgram
+  admit_callers: [
+    decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge")
+  ]
+{
+  CheckedProgram {
+    grounded: GroundedProgram { root: enriched.root, facts: enriched.facts },
+    discharged: program.discharged
+  }
+}
+
+fn checked_program_rescoped_to_partition(program: CheckedProgram, rescoped: InferredTree) -> Outcome<CheckedProgram>
+  admit_callers: [
+    decl_ref(module_path: "v2.compiler.program_partition", decl_name: "partition_checked_program")
+  ]
+{
+  match grounded_program_gap(root: rescoped.root, facts: rescoped.facts) {
+    Present { value: d } => outcome_rejected(d: d)
+    Absent =>
+      outcome_accepted(
+        value: CheckedProgram {
+          grounded: GroundedProgram { root: rescoped.root, facts: rescoped.facts },
+          discharged: program.discharged
+        }
+      )
+  }
+}
+
+fn checked_program_subtree_reprojected(program: CheckedProgram, root: Node) -> CheckedProgram
+  admit_callers: [
+    decl_ref(module_path: "v2.compiler.compile", decl_name: "run_required_lens_gates_on_subtree")
+  ]
+{
+  CheckedProgram { grounded: GroundedProgram { root: root, facts: program.grounded.facts }, discharged: program.discharged }
+}
+
+fn checked_program_root(program: CheckedProgram) -> Node {
+  program.grounded.root
+}
+
+fn checked_program_facts(program: CheckedProgram) -> PartialFunction<Node, InferredFacts> {
+  program.grounded.facts
+}
+
+fn checked_program_discharge(program: CheckedProgram) -> Witness<DischargeComplete> {
+  program.discharged
+}
+
+fn grounded_program_root(program: GroundedProgram) -> Node {
+  program.root
+}
+
+fn grounded_program_facts(program: GroundedProgram) -> PartialFunction<Node, InferredFacts> {
+  program.facts
+}
+
+fn checked_program_carrier(program: CheckedProgram) -> InferredTree {
+  InferredTree { root: program.grounded.root, facts: program.grounded.facts }
+}
+
+fn grounded_program_carrier(program: GroundedProgram) -> InferredTree {
+  InferredTree { root: program.root, facts: program.facts }
+}
+
+fn grounded_program_gap(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Optional<Diagnostic> {
+  grounded_program_gap_walk(
+    node: root,
+    state: GroundingGapState { seen: empty_map(), gap: Absent },
+    facts: facts
+  ).gap
+}
+
+fn grounded_program_gap_walk(node: Node, state: GroundingGapState, facts: PartialFunction<Node, InferredFacts>) -> GroundingGapState {
+  match state.gap {
+    Present { value: _ } => state
+    Absent =>
+      let here = grounded_program_gap_check(node: node, state: state, facts: facts)
+      fold_list(xs: node.children, empty: here, cons: fn(acc, edge) => grounded_program_gap_walk(node: edge.target, state: acc, facts: facts))
+  }
+}
+
+fn grounded_program_gap_check(node: Node, state: GroundingGapState, facts: PartialFunction<Node, InferredFacts>) -> GroundingGapState {
+  let digest = content_hash(n: node)
+  match map_lookup(m: state.seen, key: digest) {
+    Present { value: _ } => state
+    Absent =>
+      let seen_now = map_insert(m: state.seen, key: digest, value: node)
+      match facts.lookup(node) {
+        Absent => grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_facts_absent, n: node)
+        Present { value: f } =>
+          match f.grounding {
+            DerivedGrounding { grounding: _ } => GroundingGapState { seen: seen_now, gap: state.gap }
+            GroundingNotDerived { node: g, site: _, cause: _ } =>
+              grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_grounding_not_derived, n: g)
+            GroundingNoValue { node: g } =>
+              grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_grounding_no_value, n: g)
+          }
+      }
+  }
+}
+
+fn grounded_program_gap_state(seen: Map<Hash, Node>, reason: Symbol, n: Node) -> GroundingGapState {
+  GroundingGapState { seen: seen, gap: Present { value: grounded_program_gap_diagnostic(reason: reason, n: n) } }
+}
+
+fn grounded_program_gap_diagnostic(reason: Symbol, n: Node) -> Diagnostic {
+  Diagnostic {
+    reason: reason,
+    at: node_locus(node: n),
+    correction: Unavailable { reason: UserInputBoundary }
+  }
+}
