@@ -1,0 +1,72 @@
+import v2.compiler.compile.contract { Compilation, CompilationError }
+import v2.compiler.compile.host { assemble_program_from_ingest }
+import v2.workflow.roster_import_sweep { roster_qualified_ref_sweep_controls_wire }
+
+// Stage 0(b) of node native-seven-names-homed: the import sweep extended to resolved
+// qualified references over the native-seven closure. Every check below is judged by
+// the carrier's own controls, and every qualify control's fixed point is re-compared
+// byte-for-byte inside roster_qualify_expect_text_in (a second sweep run over the
+// emitted text must leave it unchanged), so this claim also carries the byte-stability
+// proof for the qualified path spellings.
+
+let n7_control_program_source() -> String {
+  "module c.qualify\n"
+}
+
+fn compilation_text(value: String) -> String {
+  "ok"
+}
+
+fn compilation_error(error: CompilationError) -> String {
+  match error {
+    SourceDiagnostic { diagnostic: diagnostic } => diagnostic.message
+    Stage0Unavailable { reason: reason } => "stage0-unavailable: " + reason
+    NativeMirrorUnavailable { reason: reason } => "native-mirror-unavailable: " + reason
+    AssemblyFailure { reason: reason } => "assembly-failure: " + reason
+    ContractGap { gap: gap } => "contract-gap: " + gap
+  }
+}
+
+fn assemble_n7_control_program() -> Compilation {
+  assemble_program_from_ingest(
+    module_path: "c.qualify",
+    source: n7_control_program_source(),
+    compilation_text: compilation_text,
+    compilation_error: compilation_error
+  )
+}
+
+// The carrier's full qualify controls (including the stage-0(a) discriminator
+// controls) plus the stage-0(b) qualified-reference sweep report no failure.
+test n7_qualified_ref_controls_pass() {
+  match assemble_n7_control_program() {
+    Ok { value: _ } =>
+      match roster_qualified_ref_sweep_controls_wire() {
+        "ok" => true
+        other => claim_fail(msg: concat(xs: ["roster_qualified_ref_sweep_controls_wire reported: ", other]))
+      }
+    Error { errors: errors } =>
+      claim_fail(msg: concat(xs: ["control program must compile, got ", int_to_string(length(errors))]))
+  }
+}
+
+// The shared generator is the only spelling authority: it is what the QualifyHead
+// planner renders, and the same function qualifies appended callees. The sweep report
+// already asserts every declared to-field equals the derived spelling; this row names
+// that red condition as an independent claim label.
+test n7_qualify_spelling_generator_agrees_with_rows() {
+  match assemble_n7_control_program() {
+    Ok { value: _ } =>
+      match roster_qualified_ref_sweep_controls_wire() {
+        "ok" => true
+        other =>
+          if contains(haystack: other, needle: "row-spelling") {
+            claim_fail(msg: concat(xs: ["shared generator disagrees with a row: ", other]))
+          } else {
+            claim_fail(msg: concat(xs: ["carrier controls reported: ", other]))
+          }
+      }
+    Error { errors: errors } =>
+      claim_fail(msg: concat(xs: ["control program must compile, got ", int_to_string(length(errors))]))
+  }
+}
