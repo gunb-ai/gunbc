@@ -1,11 +1,10 @@
 module gunbc.planning.piece.native_route_to_live
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests, NewModule, new_module }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates }
+import gunbc.planning.result.native_route_is_production { native_route_is_production, native_route_to_live_module }
 import gunbc.planning.piece.emitted_build_dependencies_are_pinned { emitted_build_dependencies_are_pinned }
 import gunbc.planning.piece.native_frontier_required_lane { native_frontier_required_lane }
 import gunbc.planning.piece.native_production_admission { native_production_admission }
-
-data native_route_to_live_module: NewModule = new_module(path: "test.claim.closing.native_route_to_live")
 
 data native_route_to_live: Piece = Piece {
   id: pid(s: "native-route-to-live"),
@@ -13,7 +12,7 @@ data native_route_to_live: Piece = Piece {
   owner: SelfHostOwner,
   name: "The native route is the production route",
   produces: [creates(module_path: native_route_to_live_module)],
-  delivers: [],
+  delivers: [native_route_is_production.id],
   needs: [emitted_build_dependencies_are_pinned.id, native_frontier_required_lane.id, native_production_admission.id],
-  checks: [owed_tests(module_path: native_route_to_live_module)],
+  checks: [],
 }

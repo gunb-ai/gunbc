@@ -1,6 +1,7 @@
 module gunbc.planning.piece.vm_service
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates }
+import gunbc.planning.result.vm_service_on_our_fleet { vm_service_on_our_fleet, vm_service_module }
 import gunbc.planning.piece.dedicated_kernel_dependency_build_in_the_vm { dedicated_kernel_dependency_build_in_the_vm }
 import gunbc.planning.piece.failure_billing_outcomes { failure_billing_outcomes }
 import gunbc.planning.piece.guest_workspace_root_supplied_at_spawn { guest_workspace_root_supplied_at_spawn }
@@ -8,15 +9,13 @@ import gunbc.planning.piece.isolation_profile_is_a_canonical_set { isolation_pro
 import gunbc.planning.piece.service_evidence_capture { service_evidence_capture }
 import gunbc.planning.piece.serving_liveness_route_withdrawal { serving_liveness_route_withdrawal }
 
-data vm_service_module: NewModule = new_module(path: "test.claim.closing.vm_service")
-
 data vm_service: Piece = Piece {
   id: pid(s: "vm-service"),
   identity: minted(s: "rn_XSEKT13HXV12Z5BP4RM4S2F0HW"),
   owner: FleetOwner,
   name: "The VM service runs on our own fleet",
   produces: [creates(module_path: vm_service_module)],
-  delivers: [],
+  delivers: [vm_service_on_our_fleet.id],
   needs: [dedicated_kernel_dependency_build_in_the_vm.id, failure_billing_outcomes.id, guest_workspace_root_supplied_at_spawn.id, isolation_profile_is_a_canonical_set.id, service_evidence_capture.id, serving_liveness_route_withdrawal.id],
-  checks: [owed_tests(module_path: vm_service_module)],
+  checks: [],
 }

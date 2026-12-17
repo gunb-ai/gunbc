@@ -1,10 +1,9 @@
 module gunbc.planning.piece.gunb_ai_served_from_gunbc
 
-import gunbc.planning.piece { Piece, pid, minted, SiteOwner, creates, owed_tests, NewModule, new_module }
+import gunbc.planning.piece { Piece, pid, minted, SiteOwner, creates }
+import gunbc.planning.result.gunb_ai_is_served_from_gunbc { gunb_ai_is_served_from_gunbc, gunb_ai_served_from_gunbc_module }
 import gunbc.planning.piece.gunb_ai_content_refresh { gunb_ai_content_refresh }
 import gunbc.planning.piece.gunb_ai_deploy_cutover { gunb_ai_deploy_cutover }
-
-data gunb_ai_served_from_gunbc_module: NewModule = new_module(path: "test.claim.closing.gunb_ai_served_from_gunbc")
 
 data gunb_ai_served_from_gunbc: Piece = Piece {
   id: pid(s: "gunb-ai-served-from-gunbc"),
@@ -12,7 +11,7 @@ data gunb_ai_served_from_gunbc: Piece = Piece {
   owner: SiteOwner,
   name: "gunb.ai is served from gunbc",
   produces: [creates(module_path: gunb_ai_served_from_gunbc_module)],
-  delivers: [],
+  delivers: [gunb_ai_is_served_from_gunbc.id],
   needs: [gunb_ai_content_refresh.id, gunb_ai_deploy_cutover.id],
-  checks: [owed_tests(module_path: gunb_ai_served_from_gunbc_module)],
+  checks: [],
 }

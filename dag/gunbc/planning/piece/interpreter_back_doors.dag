@@ -1,6 +1,7 @@
 module gunbc.planning.piece.interpreter_back_doors
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests, NewModule, new_module }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates }
+import gunbc.planning.result.interpreter_answers_nothing_from_rust { interpreter_answers_nothing_from_rust, interpreter_back_doors_module }
 import gunbc.planning.piece.a_function_has_a_body_or_a_native_literal { a_function_has_a_body_or_a_native_literal }
 import gunbc.planning.piece.applying_a_non_callable_data_value_refuses_at_its_own_occurrence { applying_a_non_callable_data_value_refuses_at_its_own_occurrence }
 import gunbc.planning.piece.diagnostic_census_fixtures_are_compiled_by_the_test_runner { diagnostic_census_fixtures_are_compiled_by_the_test_runner }
@@ -11,15 +12,13 @@ import gunbc.planning.piece.primitives_are_one_emitter_literal { primitives_are_
 import gunbc.planning.piece.remaining_primitives_are_emitter_literals { remaining_primitives_are_emitter_literals }
 import gunbc.planning.piece.resolved_data_initializer_projection_is_compiler_output { resolved_data_initializer_projection_is_compiler_output }
 
-data interpreter_back_doors_module: NewModule = new_module(path: "test.claim.closing.interpreter_back_doors")
-
 data interpreter_back_doors: Piece = Piece {
   id: pid(s: "interpreter-back-doors"),
   identity: minted(s: "rn_51UFQCNB7FJYVG1ZNJY0CGI9HT"),
   owner: SelfHostOwner,
   name: "The interpreter answers no .dag function from Rust",
   produces: [creates(module_path: interpreter_back_doors_module)],
-  delivers: [],
+  delivers: [interpreter_answers_nothing_from_rust.id],
   needs: [a_function_has_a_body_or_a_native_literal.id, applying_a_non_callable_data_value_refuses_at_its_own_occurrence.id, diagnostic_census_fixtures_are_compiled_by_the_test_runner.id, keyed_module_reads_prepare_the_front_end_once_per_run.id, keyed_read_of_a_large_module_parses_in_proportion_to_its_size.id, native_cache_measurement_preconditions_are_runner_owned.id, primitives_are_one_emitter_literal.id, remaining_primitives_are_emitter_literals.id, resolved_data_initializer_projection_is_compiler_output.id],
-  checks: [owed_tests(module_path: interpreter_back_doors_module)],
+  checks: [],
 }
