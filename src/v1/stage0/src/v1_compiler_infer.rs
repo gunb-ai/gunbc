@@ -12147,17 +12147,41 @@ pub fn callable_component_ground_mismatch(
                 (conformance_ground_type(formal_part.clone(), source_indices.clone())
                     || conformance_ground_type(instantiated.clone(), source_indices.clone()))
             } else {
-                if (conformance_ground_type(formal_part.clone(), source_indices.clone())
-                    && conformance_ground_type(instantiated.clone(), source_indices.clone()))
                 {
-                    !crate::v1_compiler_infer_types::node_type_compatible(
-                        formal_part.clone(),
-                        instantiated.clone(),
-                        source_indices.clone(),
-                        Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
-                    )
-                } else {
-                    false
+                    let formal_scalar =
+                        conformance_ground_type(formal_part.clone(), source_indices.clone());
+                    let actual_scalar =
+                        conformance_ground_type(instantiated.clone(), source_indices.clone());
+                    if (formal_scalar.clone() && actual_scalar.clone()) {
+                        !crate::v1_compiler_infer_types::node_type_compatible(
+                            formal_part.clone(),
+                            instantiated.clone(),
+                            source_indices.clone(),
+                            Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
+                        )
+                    } else {
+                        if ((formal_part.return_cardinality.clone() != Cardinality::Required)
+                            || (instantiated.return_cardinality.clone() != Cardinality::Required))
+                        {
+                            false
+                        } else {
+                            if formal_scalar.clone() {
+                                (settled_product_declaration(instantiated.clone(), env.clone())
+                                    != std::option::Option::None)
+                            } else {
+                                if actual_scalar.clone() {
+                                    (settled_product_declaration(formal_part.clone(), env.clone())
+                                        != std::option::Option::None)
+                                } else {
+                                    (product_declarations_agree(
+                                        formal_part.clone(),
+                                        instantiated.clone(),
+                                        env.clone(),
+                                    ) == Some(false))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
