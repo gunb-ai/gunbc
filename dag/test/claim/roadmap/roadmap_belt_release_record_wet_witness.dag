@@ -1,0 +1,151 @@
+module test.claim.roadmap.roadmap_belt_release_record_wet_witness
+
+import std.types { String, Bool, NonEmptyStr, FilePath, CommitSha }
+import std.algebra { string_contains }
+import std.optional { Present }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.roadmap.roadmap_belt_tick_cli { belt_release_record_read }
+import gunbc.live_deploy.release_locus {
+  ReleaseRecordMatched,
+  ReleaseRecordMalformed,
+  ReleaseRecordUnreadable,
+  ReleaseReceiptMinted,
+  ReleaseReceiptMintRefused,
+  RevisionBoundAtEmission,
+  release_locus_dir,
+  release_locus_tree_receipt_mint,
+  release_record_sibling_dir,
+}
+import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
+import test.claim.roadmap.witness_supplied_instance {
+  WitnessSuppliedPrincipal,
+  witness_effective_user_command,
+  witness_gid_command,
+  witness_group_name_command,
+  wet_out,
+  witness_principal_from_texts,
+  witness_supplied_instance,
+  witness_uid_command,
+  witness_unnameable_principal,
+}
+
+fn wet_principal() -> WitnessSuppliedPrincipal {
+  match witness_principal_from_texts(
+    uid_text: wet_out(command: witness_uid_command()),
+    gid_text: wet_out(command: witness_gid_command()),
+    user_text: wet_out(command: witness_effective_user_command()),
+    group_text: wet_out(command: witness_group_name_command()),
+  ) {
+    Present { value: principal } => principal
+    Absent => witness_unnameable_principal()
+  }
+}
+
+fn belt_instance(scratch: String) -> HostDashboardInstance {
+  witness_supplied_instance(
+    scratch_parent: scratch as FilePath,
+    repo: join([scratch, "/repo"], "") as FilePath,
+    principal: wet_principal(),
+  )
+}
+
+fn belt_sha(text: String) -> CommitSha {
+  text as CommitSha
+}
+
+fn belt_minted_body(revision: String, digest: String, metadata: String) -> String {
+  match release_locus_tree_receipt_mint(revision_hex: revision, installed_digest: digest, metadata_digest: metadata) {
+    ReleaseReceiptMinted { body: body } => body
+    ReleaseReceiptMintRefused { cause: _ } => ""
+  }
+}
+
+fn belt_sibling_receipt_path(instance: HostDashboardInstance) -> String {
+  join([release_record_sibling_dir(serve_binary: instance.serve_binary as String), "/", release_locus_tree_receipt_name], "")
+}
+
+fn belt_decoy_receipt_path(instance: HostDashboardInstance, revision: String) -> String {
+  join([release_locus_dir(root: instance.instance_root as String, revision: RevisionBoundAtEmission { revision: belt_sha(revision) }), "/", release_locus_tree_receipt_name], "")
+}
+
+fn belt_real_revision() -> String {
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
+
+fn belt_real_digest() -> String {
+  "1111111111111111111111111111111111111111111111111111111111111111"
+}
+
+fn belt_real_metadata_digest() -> String {
+  "2222222222222222222222222222222222222222222222222222222222222222"
+}
+
+fn belt_decoy_revision() -> String {
+  "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}
+
+fn belt_decoy_digest() -> String {
+  "3333333333333333333333333333333333333333333333333333333333333333"
+}
+
+test fn the_belt_reads_the_serve_binary_sibling_not_the_exec_writers_location() -> Bool {
+  let scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-belt-release-record.XXXXXX").path
+  let instance = belt_instance(scratch: scratch)
+  let sibling = belt_sibling_receipt_path(instance: instance)
+  let decoy = belt_decoy_receipt_path(instance: instance, revision: belt_decoy_revision())
+  let made_sibling_dir = shell.Mkdir.Parents(path: release_record_sibling_dir(serve_binary: instance.serve_binary as String) as FilePath)
+  let made_decoy_dir = shell.Mkdir.Parents(path: join([release_locus_dir(root: instance.instance_root as String, revision: RevisionBoundAtEmission { revision: belt_sha(belt_decoy_revision()) })], "") as FilePath)
+  let wrote_real = Filesystem.Write(path: sibling, content: belt_minted_body(revision: belt_real_revision(), digest: belt_real_digest(), metadata: belt_real_metadata_digest()))
+  let wrote_decoy = Filesystem.Write(path: decoy, content: belt_minted_body(revision: belt_decoy_revision(), digest: belt_decoy_digest(), metadata: ""))
+  let report = belt_release_record_read(instance: instance)
+  let removed = shell.Remove.RecursiveForce(path: scratch as FilePath)
+  match report {
+    ReleaseRecordMatched { source_revision: r, artifact_digest: d } =>
+      made_sibling_dir.success && made_decoy_dir.success && wrote_real.success && wrote_decoy.success
+        && (r as String) == belt_real_revision() && (d as String) == belt_real_digest()
+        && !string_contains(s: (r as String), pattern: belt_decoy_revision())
+        && !string_contains(s: (d as String), pattern: belt_decoy_digest())
+        && removed.success
+    ReleaseRecordMalformed { cause: _ } => false
+    ReleaseRecordUnreadable { cause: _ } => false
+  }
+}
+
+test fn the_belt_reports_unreadable_when_the_declared_sibling_is_absent_though_the_other_location_holds_a_receipt() -> Bool {
+  let scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-belt-release-record-absent.XXXXXX").path
+  let instance = belt_instance(scratch: scratch)
+  let decoy = belt_decoy_receipt_path(instance: instance, revision: belt_decoy_revision())
+  let made_decoy_dir = shell.Mkdir.Parents(path: join([release_locus_dir(root: instance.instance_root as String, revision: RevisionBoundAtEmission { revision: belt_sha(belt_decoy_revision()) })], "") as FilePath)
+  let wrote_decoy = Filesystem.Write(path: decoy, content: belt_minted_body(revision: belt_decoy_revision(), digest: belt_decoy_digest(), metadata: ""))
+  let report = belt_release_record_read(instance: instance)
+  let removed = shell.Remove.RecursiveForce(path: scratch as FilePath)
+  match report {
+    ReleaseRecordUnreadable { cause: c } =>
+      made_decoy_dir.success && wrote_decoy.success
+        && string_contains(s: c, pattern: release_record_sibling_dir(serve_binary: instance.serve_binary as String))
+        && !string_contains(s: c, pattern: belt_decoy_revision())
+        && removed.success
+    ReleaseRecordMatched { source_revision: _, artifact_digest: _ } => false
+    ReleaseRecordMalformed { cause: _ } => false
+  }
+}
+
+test fn the_belt_reports_malformed_at_the_declared_sibling_rather_than_guessing_from_the_other_location() -> Bool {
+  let scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-belt-release-record-malformed.XXXXXX").path
+  let instance = belt_instance(scratch: scratch)
+  let sibling = belt_sibling_receipt_path(instance: instance)
+  let decoy = belt_decoy_receipt_path(instance: instance, revision: belt_decoy_revision())
+  let made_sibling_dir = shell.Mkdir.Parents(path: release_record_sibling_dir(serve_binary: instance.serve_binary as String) as FilePath)
+  let made_decoy_dir = shell.Mkdir.Parents(path: join([release_locus_dir(root: instance.instance_root as String, revision: RevisionBoundAtEmission { revision: belt_sha(belt_decoy_revision()) })], "") as FilePath)
+  let wrote_junk = Filesystem.Write(path: sibling, content: "candidate_revision = not-a-receipt\n")
+  let wrote_decoy = Filesystem.Write(path: decoy, content: belt_minted_body(revision: belt_decoy_revision(), digest: belt_decoy_digest(), metadata: ""))
+  let report = belt_release_record_read(instance: instance)
+  let removed = shell.Remove.RecursiveForce(path: scratch as FilePath)
+  match report {
+    ReleaseRecordMalformed { cause: _ } =>
+      made_sibling_dir.success && made_decoy_dir.success && wrote_junk.success && wrote_decoy.success && removed.success
+    ReleaseRecordMatched { source_revision: _, artifact_digest: _ } => false
+    ReleaseRecordUnreadable { cause: _ } => false
+  }
+}
