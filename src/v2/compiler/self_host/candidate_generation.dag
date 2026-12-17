@@ -12,17 +12,7 @@ import v2.compiler.infer { InferredTree }
 import v2.std.symbol_index { SymbolIndex }
 import v2.compiler.name_resolve { Admission }
 import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.self_host.emitter_producer_provenance {
-  advance_producer_emission_receipt_cargo_green,
-  BehavioralProbeUnbound,
-  mint_producer_emission_receipt,
-  ProducerEmissionReceipt,
-  realized_closure_for_v2_direct_rust_door_emit_run,
-  seed_emit_rust_reachable,
-  source_produced_qualifications,
-  V2EmitterInterpreted,
-  BuildRefused
-}
+import v2.compiler.self_host.emitter_producer_provenance { advance_producer_emission_receipt_cargo_green, BehavioralProbeUnbound, mint_producer_emission_receipt, ProducerEmissionReceipt, realized_closure_for_v2_direct_rust_door_emit_run, source_produced_qualifications, V2EmitterInterpreted, BuildRefused }
 import v2.compiler.source_authority { SourceRootIngest }
 import v2.compiler.translate { translate }
 import v2.extdeps.languages.dag { dag_language_model }
@@ -75,37 +65,9 @@ type WrittenProvenancedRustArtifact {
   write: RustWorkspaceWriteReceipt
 }
 
-data direct_rust_door_scaffold_build_cause: Symbol = ^direct_rust_door_scaffold_build
-
 data direct_rust_door_awaiting_cargo_cause: Symbol = ^direct_rust_door_awaiting_cargo
 
 data direct_rust_door_cargo_toml: String = "[package]\nname = \"direct_rust_door_fixture\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\""
-
-fn generate_stage_candidate_from_ingest(
-  ingest: SourceRootIngest,
-  admission: Admission,
-  target: TargetModel
-) -> Outcome<StageEmissionCandidate> {
-  let lm = dag_language_model()
-  bind_outcome(
-    o: assemble_program_from_ingest(ingest: ingest, admission: admission, lm: lm),
-    f: fn(resolved) {
-      bind_outcome(
-        o: infer_and_discharge(tree: resolved),
-        f: fn(inferred) {
-          bind_outcome(
-            o: translate(tree: inferred, target: target),
-            f: fn(emitted) {
-              outcome_accepted(
-                value: StageEmissionCandidate { emitted: emitted }
-              )
-            }
-          )
-        }
-      )
-    }
-  )
-}
 
 fn generate_translate_self_emit_candidate(
   resolved_module: ResolvedTree,
@@ -120,23 +82,6 @@ fn generate_translate_self_emit_candidate(
           outcome_accepted(
             value: StageEmissionCandidate { emitted: emitted }
           )
-        }
-      )
-    }
-  )
-}
-
-fn generate_rust_emission_candidate(
-  inferred: InferredTree,
-  target: TargetModel
-) -> Outcome<RustEmissionCandidate> {
-  bind_outcome(
-    o: emit(tree: inferred, target: target),
-    f: fn(source) {
-      outcome_accepted(
-        value: RustEmissionCandidate {
-          source: source,
-          emitted: inferred.root
         }
       )
     }
@@ -313,34 +258,6 @@ fn observe_provenanced_rust_emission_from_ingest(
   }
 }
 
-fn provenanced_rust_emission_observation_outcome(
-  observation: ProvenancedRustEmissionObservation
-) -> Outcome<ProvenancedRustArtifact> {
-  match observation {
-    AssemblyRejected { diagnostics: d } => Rejected { diagnostics: d }
-    InferenceRejected { diagnostics: d } => Rejected { diagnostics: d }
-    EmissionRejected { diagnostics: d } => Rejected { diagnostics: d }
-    ProducerReceiptRejected { diagnostics: d } => Rejected { diagnostics: d }
-    ArtifactProduced { artifact: a } => outcome_accepted(value: a)
-  }
-}
-
-fn generate_provenanced_rust_candidate_from_ingest(
-  ingest: SourceRootIngest,
-  admission: Admission,
-  target: TargetModel,
-  module_path: String
-) -> Outcome<ProvenancedRustArtifact> {
-  provenanced_rust_emission_observation_outcome(
-    observation: observe_provenanced_rust_emission_from_ingest(
-      ingest: ingest,
-      admission: admission,
-      target: target,
-      module_path: module_path
-    )
-  )
-}
-
 fn advance_written_provenanced_rust_artifact_cargo_green(
   written: WrittenProvenancedRustArtifact,
   cargo_green: Bool
@@ -364,55 +281,3 @@ fn advance_written_provenanced_rust_artifact_cargo_green(
   }
 }
 
-fn generate_written_rust_candidate_from_ingest(
-  ingest: SourceRootIngest,
-  admission: Admission,
-  target: TargetModel,
-  module_path: String,
-  workspace_dir: String
-) -> Outcome<WrittenProvenancedRustArtifact> {
-  let lm = dag_language_model()
-  bind_outcome(
-    o: assemble_program_from_ingest(ingest: ingest, admission: admission, lm: lm),
-    f: fn(resolved) {
-      bind_outcome(
-        o: infer_and_discharge(tree: resolved),
-        f: fn(inferred) {
-          mint_written_provenanced_rust_artifact(
-            inferred: inferred,
-            target: target,
-            module_path: module_path,
-            workspace_dir: workspace_dir,
-            declarations: resolved.resolved_declarations
-          )
-        }
-      )
-    }
-  )
-}
-
-fn provenanced_rust_artifact_producer_is_v2_interpreted(
-  artifact: ProvenancedRustArtifact
-) -> Bool {
-  artifact.producer_receipt.producer == V2EmitterInterpreted
-}
-
-fn provenanced_rust_artifact_seed_emitter_unreachable(
-  artifact: ProvenancedRustArtifact
-) -> Bool {
-  !seed_emit_rust_reachable(closure: artifact.producer_receipt.realized_closure)
-}
-
-fn provenanced_rust_artifact_seed_independent(
-  artifact: ProvenancedRustArtifact
-) -> Bool {
-  provenanced_rust_artifact_producer_is_v2_interpreted(artifact: artifact)
-    && provenanced_rust_artifact_seed_emitter_unreachable(artifact: artifact)
-}
-
-fn written_provenanced_rust_artifact_ok(
-  written: WrittenProvenancedRustArtifact
-) -> Bool {
-  written.write.workspace_dir_ok && written.write.manifest_write_ok && written.write.main_write_ok
-    && provenanced_rust_artifact_seed_independent(artifact: written.artifact)
-}
