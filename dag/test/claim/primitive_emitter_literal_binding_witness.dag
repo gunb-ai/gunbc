@@ -100,6 +100,29 @@ test fn the_literal_backed_arms_are_the_eight_text_arms() -> Bool {
   count(arms) == 8 && (arms |> all(a => literal_backed_arm_has_one_literal(row: a)))
 }
 
+data text_family_dispatch_names: List<String> = ["string_length", "substring", "char_at", "char_at_optional", "concat_separated", "text_concat", "trim", "string_contains"]
+
+fn roster_row_is_backed_as(row: InterpreterPrimitiveDispatchArm, name: String) -> Bool {
+  match row.literal_primitive {
+    Present { value: primitive } => primitive_identity_runtime_name(identity: primitive) == name
+    Absent => false
+  }
+}
+
+fn roster_arm_is_literal_backed_as(name: String) -> Bool {
+  count(v1_interpreter_literal_backed_arms() |> filter(row => roster_row_is_backed_as(row: row, name: name))) == 1
+}
+
+fn generated_dispatch_function_exists(name: String) -> Bool {
+  string_contains(s: generated_dispatch_text(), pattern: concat(concat("pub fn v1_dispatch_literal_", name), "("))
+}
+
+test fn the_roster_join_is_the_only_authority_for_a_generated_dispatch_function() -> Bool {
+  text_family_dispatch_names |> all(name => roster_arm_is_literal_backed_as(name: name) && generated_dispatch_function_exists(name: name))
+    && count(v1_interpreter_literal_backed_arms()) == count(text_family_dispatch_names)
+}
+
+
 test fn string_length_dispatch_is_generated_from_its_literal() -> Bool {
   generated_dispatch_operands(name: "string_length", operands: "text: &str")
     && generated_dispatch_bridge_call(bridge: "string_length", arguments: "text")
