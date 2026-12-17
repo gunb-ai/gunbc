@@ -133,12 +133,15 @@ fn emit_compiler_import_closure_from_assembled(
     f: fn(resolved) {
       bind_outcome(
         o: infer_and_discharge(tree: resolved),
-        f: fn(inferred) {
-          let closure = compiler_import_closure(root: inferred.root)
-          if compiler_import_closure_is_acyclic(root: inferred.root, closure: closure) {
+        f: fn(checked) {
+          let closure = compiler_import_closure(root: checked_program_root(program: checked))
+          if compiler_import_closure_is_acyclic(
+            root: checked_program_root(program: checked),
+            closure: closure
+          ) {
             bind_outcome(
               o: emit_for_target(
-                program: inferred,
+                program: checked,
                 segment: program_segment_whole_program(),
                 target: target,
                 boundary: partition_boundary_fail_closed()
@@ -147,15 +150,21 @@ fn emit_compiler_import_closure_from_assembled(
                 outcome_accepted(
                   value: CompilerClosureEmitReceipt {
                     closure_size: compiler_closure_frontier_count(closure: closure),
-                    layer_count: compiler_closure_layer_count(root: inferred.root),
-                    ready_size: compiler_closure_ready_count(root: inferred.root),
+                    layer_count: compiler_closure_layer_count(
+                      root: checked_program_root(program: checked)
+                    ),
+                    ready_size: compiler_closure_ready_count(
+                      root: checked_program_root(program: checked)
+                    ),
                     source: source
                   }
                 )
               }
             )
           } else {
-            outcome_rejected(d: compiler_closure_cyclic_diagnostic(root: inferred.root))
+            outcome_rejected(
+              d: compiler_closure_cyclic_diagnostic(root: checked_program_root(program: checked))
+            )
           }
         }
       )

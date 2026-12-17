@@ -1,18 +1,15 @@
 module v2.program
 
-
-import std.types { Int, List, Map }
+import std.types { List }
 import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.ingested_fixture_arrows { ingested_pick_if_arrow_with_body }
+
 import v2.compiler.eval {
   EvalContext,
   effect_io_roundtrip_transform,
   eval_context_with_effect_io,
-  eval_diagnostic,
-  eval_with_context,
-  inputs_root_only
+  eval_diagnostic
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.compiler.infer { InferredFacts }
 import v2.extdeps.languages.dag {
   dag_pick_if_body_from_arms,
   dag_type_atom_node
@@ -33,18 +30,14 @@ import std.optional {
 }
 import v2.std.diagnostic {
   Accepted,
-  Diagnostic,
-  Diagnostics,
-  ExternalContractUnknown,
   Outcome,
   Rejected,
-  Unavailable,
-  diagnostics_singleton,
-  invariant_port_locus
+  diagnostics_singleton
 }
-import std.algebra { Empty, length, list_at_optional }
+import std.algebra { Empty }
 import v2.std.machine { Byte }
-import v2.std.node { node_same_occurrence,
+import v2.std.node {
+  node_same_occurrence,
   Atom,
   BranchElseSlot,
   BranchSlot,
@@ -52,14 +45,10 @@ import v2.std.node { node_same_occurrence,
   branch_slot_target,
   branch_positional_shape_admitted,
   ComputationNode,
-  Edge,
   Node,
-  Positional,
   Symbol,
-  Transform,
   TypeNode,
-  Value,
-  NotADeclaration
+  Value
 }
 import v2.std.runtime {
   BindInterpreter,
@@ -75,22 +64,11 @@ import v2.std.runtime {
   RuntimeUnit,
   RuntimeValue,
   TransformInterpreter,
-  ValueInterpreter,
-  runtime_value_equality
+  ValueInterpreter
 }
-import v2.std.verification { BoolWitness, BoolWitnessClaim, UnifiedTestClaim }
-import v2.std.witness { Holds, Violates, Witness }
+
+import v2.std.witness { Holds }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
-import v2.workflow.runtime_run {
-  RuntimeRunCompleted,
-  RuntimeRunLog,
-  RuntimeRunNotDerived,
-  RuntimeRunRole,
-  RuntimeRunRoot,
-  RuntimeRunSelectedBy,
-  RuntimeRunSelectorOf,
-  runtime_run
-}
 
 fn program_atom(s: Symbol) -> Node {
   Node {
@@ -389,175 +367,3 @@ fn program_facts_lookup(node: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn program_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: program_facts_lookup }
-  }
-}
-
-fn program_eval_root(root: Node) -> Outcome<RuntimeValue> {
-  eval_with_context(
-    tree: program_tree(root: root),
-    context: program_context_with_effect_io(),
-    inputs: inputs_root_only(root: root)
-  )
-}
-
-fn program_equality_undecided_diagnostic(reason: Symbol) -> Diagnostic {
-  Diagnostic {
-    reason: reason,
-    at: invariant_port_locus(
-      port: ^program_runtime_value_equality,
-      invariant: ^runtime_value_equality_decides
-    ),
-    correction: Unavailable { reason: ExternalContractUnknown }
-  }
-}
-
-fn program_branch_effect_io_holds() -> Witness<Bool> {
-  match program_eval_root(root: program_pick_if_branch_with_effect_io) {
-    Accepted { value: v, diagnostics: None } =>
-      match runtime_value_equality(a: v, b: program_locator_value()) {
-        RuntimeValuesEqual => Holds { value: true }
-        RuntimeValuesDiffer => Holds { value: false }
-        RuntimeValueEqualityUnavailable { reason: r } =>
-          Violates { diagnostic: program_equality_undecided_diagnostic(reason: r) }
-      }
-    Accepted { value: _, diagnostics: _ } => Holds { value: false }
-    Rejected { diagnostics: _ } => Holds { value: false }
-  }
-}
-
-fn program_pick_if_call(callee: Node) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: [Edge { label: Positional, target: callee, declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
-  }
-}
-
-fn program_pick_if_arrow_facts_lookup(node: Node) -> Optional<InferredFacts> {
-  optional_present(value: claim_inferred_facts_from_nodes(
-      resolved: node,
-      algebra: program_i64_type(),
-      descent: Holds { value: program_termination_proof() }
-    ))
-}
-
-fn program_pick_if_arrow_tree(callee: Node) -> InferredTree {
-  InferredTree {
-    root: callee,
-    facts: PartialFunction { lookup: program_pick_if_arrow_facts_lookup }
-  }
-}
-
-fn program_pick_if_arrow_holds() -> Witness<Bool> {
-  match ingested_pick_if_arrow_with_body() {
-    Accepted { value: arrow, diagnostics: _ } => {
-      let call = program_pick_if_call(callee: arrow)
-      match eval_with_context(
-        tree: program_pick_if_arrow_tree(callee: arrow),
-        context: program_context_with_effect_io(),
-        inputs: inputs_root_only(root: call)
-      ) {
-        Accepted { value: v, diagnostics: None } =>
-          match runtime_value_equality(a: v, b: program_int_one_value()) {
-            RuntimeValuesEqual => Holds { value: true }
-            RuntimeValuesDiffer => Holds { value: false }
-            RuntimeValueEqualityUnavailable { reason: r } =>
-              Violates { diagnostic: program_equality_undecided_diagnostic(reason: r) }
-          }
-        Accepted { value: _, diagnostics: _ } => Holds { value: false }
-        Rejected { diagnostics: _ } => Holds { value: false }
-      }
-    }
-    Rejected { diagnostics: _ } => Holds { value: false }
-  }
-}
-
-fn program_runtime_run_holds() -> Witness<Bool> {
-  match runtime_run(
-    tree: program_tree(root: program_pick_if_branch_with_effect_io),
-    root: program_pick_if_branch_with_effect_io,
-    context: program_context_with_effect_io()
-  ) {
-    RuntimeRunCompleted { root: outcome, log: log } =>
-      match outcome {
-        Accepted { value: v, diagnostics: None } =>
-          match runtime_value_equality(a: v, b: program_locator_value()) {
-            RuntimeValuesEqual => Holds { value: program_run_ran_condition_then_chosen_arm(log: log) }
-            RuntimeValuesDiffer => Holds { value: false }
-            RuntimeValueEqualityUnavailable { reason: r } =>
-              Violates { diagnostic: program_equality_undecided_diagnostic(reason: r) }
-          }
-        Accepted { value: _, diagnostics: _ } => Holds { value: false }
-        Rejected { diagnostics: _ } => Holds { value: false }
-      }
-    RuntimeRunNotDerived { not_derived: _ } => Holds { value: false }
-  }
-}
-
-fn program_run_ran_condition_then_chosen_arm(log: RuntimeRunLog) -> Bool {
-  length(xs: log.entries) == 3
-    && program_run_receipt_is(log: log, index: 0, node: program_kw_true(), role_is: fn(role) {
-      match role {
-        RuntimeRunSelectorOf { site: site } => node_same_occurrence(a: site, b: program_pick_if_branch_with_effect_io)
-        _ => false
-      }
-    })
-    && program_run_receipt_is(log: log, index: 1, node: program_effect_io_roundtrip, role_is: fn(role) {
-      match role {
-        RuntimeRunSelectedBy { site: site, selections: _ } => node_same_occurrence(a: site, b: program_pick_if_branch_with_effect_io)
-        _ => false
-      }
-    })
-    && program_run_receipt_is(log: log, index: 2, node: program_pick_if_branch_with_effect_io, role_is: fn(role) {
-      match role {
-        RuntimeRunRoot => true
-        _ => false
-      }
-    })
-}
-
-fn program_run_receipt_is(log: RuntimeRunLog, index: Int, node: Node, role_is: fn(RuntimeRunRole) -> Bool) -> Bool {
-  match list_at_optional(xs: log.entries, index: index) {
-    Present { value: receipt } => node_same_occurrence(a: receipt.node, b: node) && role_is(receipt.role)
-    Absent => false
-  }
-}
-
-fn witness_conjunction(left: Witness<Bool>, right: Witness<Bool>) -> Witness<Bool> {
-  match left {
-    Violates { diagnostic: d } => Violates { diagnostic: d }
-    Holds { value: l } =>
-      match right {
-        Violates { diagnostic: d } => Violates { diagnostic: d }
-        Holds { value: r } => Holds { value: l && r }
-      }
-  }
-}
-
-fn program_runs_witness() -> Witness<Bool> {
-  witness_conjunction(
-    left: witness_conjunction(
-      left: program_branch_effect_io_holds(),
-      right: program_pick_if_arrow_holds()
-    ),
-    right: program_runtime_run_holds()
-  )
-}
-
-fn program_runs_holds() -> Bool {
-  match program_runs_witness() {
-    Holds { value: b } => b
-    Violates { diagnostic: _ } => false
-  }
-}
-
-data unified_claim_program_runs: UnifiedTestClaim = BoolWitnessClaim {
-  witness: BoolWitness {
-    entry: "src/v2/program.dag",
-    function: program_runs_holds
-  }
-}

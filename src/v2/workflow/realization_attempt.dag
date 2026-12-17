@@ -247,8 +247,8 @@ fn attempt_joined(program: ResolvedTree, fn_name: Symbol, entry: String) -> Entr
         match infer_and_discharge(tree: ResolvedTree { root: decl, symbol_index: program.symbol_index, resolved_declarations: program.resolved_declarations, occurrence_resolutions: program.occurrence_resolutions, duplicate_binding_records: program.duplicate_binding_records, module_outcomes: program.module_outcomes, outcome_index: program.outcome_index, member_kinds: no_member_declaration_kinds(), type_declaration_modifiers: program.type_declaration_modifiers, constructing_module: program.constructing_module }) {
           Rejected { diagnostics: ds } =>
             attempt_refused_at(entry: entry, phase: PhaseInfer, cause: first_located_cause(ds: ds), located: first_located_file(ds: ds))
-          Accepted { value: inferred, diagnostics: _ } =>
-            match compile_inferred(inferred: inferred, mode: TranslateTo { target: rust_target_model_staging() }) {
+          Accepted { value: checked, diagnostics: _ } =>
+            match compile_inferred(inferred: checked, mode: TranslateTo { target: rust_target_model_staging() }) {
               Rejected { diagnostics: ds } =>
                 attempt_refused_at(entry: entry, phase: PhaseTranslate, cause: first_located_cause(ds: ds), located: first_located_file(ds: ds))
               Accepted { value: out, diagnostics: _ } =>

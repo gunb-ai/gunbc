@@ -72,28 +72,35 @@ fn admit_checked_program(grounded: GroundedProgram, discharged: Witness<Discharg
   }
 }
 
-fn checked_program_enriched(program: CheckedProgram, enriched: InferredTree) -> CheckedProgram
+fn checked_program_enriched(
+  program: CheckedProgram,
+  facts: PartialFunction<Node, InferredFacts>
+) -> CheckedProgram
   admit_callers: [
     decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge")
   ]
 {
   CheckedProgram {
-    grounded: GroundedProgram { root: enriched.root, facts: enriched.facts },
+    grounded: GroundedProgram { root: program.grounded.root, facts: facts },
     discharged: program.discharged
   }
 }
 
-fn checked_program_rescoped_to_partition(program: CheckedProgram, rescoped: InferredTree) -> Outcome<CheckedProgram>
+fn checked_program_rescoped_to_partition(
+  program: CheckedProgram,
+  root: Node,
+  facts: PartialFunction<Node, InferredFacts>
+) -> Outcome<CheckedProgram>
   admit_callers: [
     decl_ref(module_path: "v2.compiler.program_partition", decl_name: "partition_checked_program")
   ]
 {
-  match grounded_program_gap(root: rescoped.root, facts: rescoped.facts) {
+  match grounded_program_gap(root: root, facts: facts) {
     Present { value: d } => outcome_rejected(d: d)
     Absent =>
       outcome_accepted(
         value: CheckedProgram {
-          grounded: GroundedProgram { root: rescoped.root, facts: rescoped.facts },
+          grounded: GroundedProgram { root: root, facts: facts },
           discharged: program.discharged
         }
       )

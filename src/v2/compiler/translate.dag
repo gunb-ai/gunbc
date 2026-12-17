@@ -189,6 +189,10 @@ import std.optional {
   optional_present
 }
 import std.algebra { Cons, Empty, PartialFunction, list_append, list_snoc_item, fold_list, is_empty, length, list_at_optional, collection_count_shape, list_map, zip_map }
+import v2.compiler.checked_program {
+  CheckedProgram,
+  checked_program_carrier
+}
 import v2.compiler.inferred_tree { no_inferred_facts }
 import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
 import v2.std.text {
@@ -2548,6 +2552,13 @@ fn translate_fold_step(
   }
 }
 fn translate(
+  program: CheckedProgram,
+  target: TargetModel
+) -> Outcome<TargetNodeTree> {
+  translate_carrier(tree: checked_program_carrier(program: program), target: target)
+}
+
+fn translate_carrier(
   tree: InferredTree,
   target: TargetModel
 ) -> Outcome<TargetNodeTree> {
@@ -2571,7 +2582,7 @@ fn translate_emitted_tree(node: Node, target: TargetModel) -> Outcome<TargetNode
 
 fn translate_emitted_node(tree: InferredTree, target: TargetModel) -> Outcome<Node> {
   bind_outcome(
-    o: translate(tree: tree, target: target),
+    o: translate_carrier(tree: tree, target: target),
     f: fn(emitted) {
       outcome_accepted(emitted)
     }

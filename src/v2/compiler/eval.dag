@@ -343,7 +343,7 @@ type TestClaimTypedInput<T> {
 type TestClaimEvalSubject<T> {
   claim: TestClaim
   context: EvalContext
-  tree: InferredTree
+  program: CheckedProgram
   input: TestClaimTypedInput<T>
 }
 
@@ -816,7 +816,7 @@ fn test_claim_evaluator_digest_node(input: TestClaimTypedInput<Node>) -> Hash {
 
 fn test_claim_cache_interpretation_hash_node(subject: TestClaimEvalSubject<Node>) -> Hash {
   combine_hash(
-    a: inferred_tree_digest(tree: subject.tree),
+    a: inferred_tree_digest(tree: checked_program_carrier(program: subject.program)),
     b: combine_hash(
       a: test_claim_interpretation_cache_digest(context: subject.context),
       b: test_claim_evaluator_digest_node(input: subject.input)
@@ -3684,6 +3684,18 @@ fn eval_ill_formed_refusal(at: Node) -> Outcome<RuntimeValue> {
 }
 
 fn eval_with_context(
+  program: CheckedProgram,
+  context: EvalContext,
+  inputs: Inputs
+) -> Outcome<RuntimeValue> {
+  eval_with_context_carrier(
+    tree: checked_program_carrier(program: program),
+    context: context,
+    inputs: inputs
+  )
+}
+
+fn eval_with_context_carrier(
   tree: InferredTree,
   context: EvalContext,
   inputs: Inputs
@@ -3729,7 +3741,11 @@ fn eval_carrier(tree: InferredTree, interpretation: InterpretationAlgebra, input
   }
 }
 
-fn eval_node(tree: InferredTree, inputs: Inputs) -> Outcome<Node> {
+fn eval_node(program: CheckedProgram, inputs: Inputs) -> Outcome<Node> {
+  eval_node_carrier(tree: checked_program_carrier(program: program), inputs: inputs)
+}
+
+fn eval_node_carrier(tree: InferredTree, inputs: Inputs) -> Outcome<Node> {
   bind_outcome(
     o: eval_carrier(tree: tree, interpretation: eval_default_interpretation(), inputs: inputs),
     f: fn(value) {
@@ -3921,14 +3937,18 @@ fn runtime_value_equality_verdict<S>(
 
 fn run_test_claim_runtime_assert(
   claim: TestClaim,
-  tree: InferredTree,
+  program: CheckedProgram,
   interpretation: InterpretationAlgebra,
   actual: Outcome<RuntimeValue>,
   at: Node
 ) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
   match claim {
     EqualsClaim { rhs: rhs, label: _, anchor: _, lhs: _, classification: _ } => {
-      let expected = eval_carrier(tree: tree, interpretation: interpretation, inputs: inputs_root_only(root: rhs))
+      let expected = eval_carrier(
+        tree: checked_program_carrier(program: program),
+        interpretation: interpretation,
+        inputs: inputs_root_only(root: rhs)
+      )
       runtime_value_equality_verdict(
         equality: accepted_runtime_value_outcome_equality(a: actual, b: expected),
         actual: actual,
@@ -3937,7 +3957,11 @@ fn run_test_claim_runtime_assert(
     }
 
     StructuralEqualsClaim { rhs: rhs, label: _, anchor: _, lhs: _, classification: _ } => {
-      let expected = eval_carrier(tree: tree, interpretation: interpretation, inputs: inputs_root_only(root: rhs))
+      let expected = eval_carrier(
+        tree: checked_program_carrier(program: program),
+        interpretation: interpretation,
+        inputs: inputs_root_only(root: rhs)
+      )
       runtime_value_equality_verdict(
         equality: accepted_runtime_value_outcome_equality(a: actual, b: expected),
         actual: actual,
@@ -3945,7 +3969,11 @@ fn run_test_claim_runtime_assert(
       )
     }
     CompilesClaim { expected_value: expected, label: _, anchor: _, input: _, classification: _ } => {
-      let expected_outcome = eval_carrier(tree: tree, interpretation: interpretation, inputs: inputs_root_only(root: expected))
+      let expected_outcome = eval_carrier(
+        tree: checked_program_carrier(program: program),
+        interpretation: interpretation,
+        inputs: inputs_root_only(root: expected)
+      )
       runtime_value_equality_verdict(
         equality: accepted_runtime_value_outcome_equality(a: actual, b: expected_outcome),
         actual: actual,
@@ -3989,7 +4017,7 @@ fn run_test_claim_runtime_evaluated(
   at: Node
 ) -> TestClaimRun<Node, RuntimeValue> {
   let actual = eval_with_context(
-    tree: subject.tree,
+    program: subject.program,
     context: subject.context,
     inputs: inputs_root_only(root: subject.input.evaluator_input)
   )
@@ -3999,7 +4027,7 @@ fn run_test_claim_runtime_evaluated(
       rs: [
         run_test_claim_runtime_assert(
           claim: subject.claim,
-          tree: subject.tree,
+          program: subject.program,
           interpretation: eval_context_interpretation(context: subject.context),
           actual: actual,
           at: at
@@ -4046,14 +4074,14 @@ fn run_test_claim(
 fn eval_test_claim_subject(
   claim: TestClaim,
   context: EvalContext,
-  tree: InferredTree,
+  program: CheckedProgram,
   evaluator_pin: Symbol
 ) -> TestClaimEvalSubject<Node> {
   let input = test_claim_input(c: claim)
   TestClaimEvalSubject {
     claim: claim,
     context: context,
-    tree: tree,
+    program: program,
     input: test_claim_typed_input_node(
       evaluator_input: input,
       evaluator_pin: evaluator_pin
