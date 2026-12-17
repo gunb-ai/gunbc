@@ -1,6 +1,6 @@
 module gunbc.planning.piece.v2_emitter_production
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.emitted_contracts_held { emitted_contracts_held }
 import gunbc.planning.piece.emitter_produces_main_rs { emitter_produces_main_rs }
 import gunbc.planning.piece.pderive_source_slot_binding { pderive_source_slot_binding }
@@ -15,13 +15,15 @@ import gunbc.planning.piece.v2_emitter_native_crate_partition { v2_emitter_nativ
 import gunbc.planning.piece.v2_emitter_production_compatible_corpus_module { v2_emitter_production_compatible_corpus_module }
 import gunbc.planning.piece.v2_target_realization_gate { v2_target_realization_gate }
 
+data v2_emitter_production_module: NewModule = new_module(path: "test.claim.closing.v2_emitter_production")
+
 data v2_emitter_production: Piece = Piece {
   id: pid(s: "v2-emitter-production"),
   identity: minted(s: "rn_YYXCOYJGPXICGC4YYL8TPFQH9"),
   owner: SelfHostOwner,
   name: "The new compiler writes its own Rust then rebuilds itself",
-  produces: [creates(module_path: "test.claim.closing.v2_emitter_production")],
+  produces: [creates(module_path: v2_emitter_production_module)],
   delivers: [],
   needs: [emitted_contracts_held.id, emitter_produces_main_rs.id, pderive_source_slot_binding.id, pderive_v2_emitter_consumer.id, second_generation.id, v1_emitter_fixed_point.id, v2_core_emitter_emits_prefix_not_in_value_position.id, v2_core_emitter_lowers_conjunction_in_value_position.id, v2_emitter_first_behavioral_module.id, v2_emitter_native_bootstrap.id, v2_emitter_native_crate_partition.id, v2_emitter_production_compatible_corpus_module.id, v2_target_realization_gate.id],
-  checks: [owed_tests(module_path: "test.claim.closing.v2_emitter_production")],
+  checks: [owed_tests(module_path: v2_emitter_production_module)],
 }

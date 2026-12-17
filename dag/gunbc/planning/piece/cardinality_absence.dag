@@ -1,6 +1,6 @@
 module gunbc.planning.piece.cardinality_absence
 
-import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.cardinality_absence_conformance { cardinality_absence_conformance }
 import gunbc.planning.piece.cardinality_absence_retirement { cardinality_absence_retirement }
 import gunbc.planning.piece.cardinality_carrier_consolidation { cardinality_carrier_consolidation }
@@ -10,13 +10,15 @@ import gunbc.planning.piece.cardinality_realization_conformance { cardinality_re
 import gunbc.planning.piece.cardinality_vertical_slice { cardinality_vertical_slice }
 import gunbc.planning.piece.extended_admission_cardinality { extended_admission_cardinality }
 
+data cardinality_absence_module: NewModule = new_module(path: "test.claim.closing.cardinality_absence")
+
 data cardinality_absence: Piece = Piece {
   id: pid(s: "cardinality-absence"),
   identity: minted(s: "rn_KGZG93FSJ53MTWC2F4V3U9GY9L"),
   owner: CompilerGuaranteeOwner,
   name: "Absence has one model through every retained compiler path",
-  produces: [creates(module_path: "test.claim.closing.cardinality_absence")],
+  produces: [creates(module_path: cardinality_absence_module)],
   delivers: [],
   needs: [cardinality_absence_conformance.id, cardinality_absence_retirement.id, cardinality_carrier_consolidation.id, cardinality_native_closure_cutover.id, cardinality_optional_declaration.id, cardinality_realization_conformance.id, cardinality_vertical_slice.id, extended_admission_cardinality.id],
-  checks: [owed_tests(module_path: "test.claim.closing.cardinality_absence")],
+  checks: [owed_tests(module_path: cardinality_absence_module)],
 }

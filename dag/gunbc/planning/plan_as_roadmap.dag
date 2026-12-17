@@ -77,7 +77,7 @@ fn dispatch_of(p: Piece) -> WorkItemDispatch {
 
 fn identity_index() -> Map<String, PieceIdentity> {
   let empty: Map<String, PieceIdentity> = empty_map()
-  fold(piece_identities, init: empty, f: (acc, row) => map_insert(m: acc, key: row.id, value: row))
+  fold(piece_identities, init: empty, f: (acc, row) => map_insert(m: acc, key: row.id as String, value: row))
 }
 
 fn parent_index(given: Plan) -> Map<String, String> {
@@ -91,14 +91,14 @@ fn parent_index(given: Plan) -> Map<String, String> {
 
 fn identity_of(id: String, identities: Map<String, PieceIdentity>) -> RoadmapNodeIdentity {
   match map_get(identities, id) {
-    Present { value: row } => row.identity as RoadmapNodeIdentity
+    Present { value: row } => (row.identity as String) as RoadmapNodeIdentity
     Absent => join(["unminted:", id], "") as RoadmapNodeIdentity
   }
 }
 
 fn owner_of(id: String, identities: Map<String, PieceIdentity>) -> String {
   match map_get(identities, id) {
-    Present { value: row } => row.owner
+    Present { value: row } => owner_text(owner: row.owner)
     Absent => ""
   }
 }
@@ -135,7 +135,7 @@ fn closed_node_of(id: String, identities: Map<String, PieceIdentity>) -> Roadmap
 fn plan_roadmap_node_ids() -> List<RoadmapNodeId> {
   concat(
     map(plan.pieces, p => (p.id as String) as RoadmapNodeId),
-    map(piece_identities, row => row.id as RoadmapNodeId),
+    map(piece_identities, row => (row.id as String) as RoadmapNodeId),
   )
 }
 
@@ -144,7 +144,7 @@ fn build_plan_nodes() -> List<RoadmapNode> {
   let parents = parent_index(given: plan)
   concat(
     map(plan.pieces, p => node_of(p: p, parents: parents)),
-    map(piece_identities, row => closed_node_of(id: row.id, identities: identities)),
+    map(piece_identities, row => closed_node_of(id: row.id as String, identities: identities)),
   )
 }
 

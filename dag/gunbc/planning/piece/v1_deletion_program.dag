@@ -1,6 +1,6 @@
 module gunbc.planning.piece.v1_deletion_program
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.acceptance_history_parser_seed_builtin_deleted { acceptance_history_parser_seed_builtin_deleted }
 import gunbc.planning.piece.v1_emitter_delete { v1_emitter_delete }
 import gunbc.planning.piece.v1_hand_queue_drain { v1_hand_queue_drain }
@@ -12,13 +12,15 @@ import gunbc.planning.piece.v1_rust_source_observation { v1_rust_source_observat
 import gunbc.planning.piece.v1_seed_standing_admits_improvements { v1_seed_standing_admits_improvements }
 import gunbc.planning.piece.v1_zero_hand_maintained_rust { v1_zero_hand_maintained_rust }
 
+data v1_deletion_program_module: NewModule = new_module(path: "test.claim.closing.v1_deletion_program")
+
 data v1_deletion_program: Piece = Piece {
   id: pid(s: "v1-deletion-program"),
   identity: minted(s: "rn_WNFHYN3C1DA917SQJMLCTUFX3"),
   owner: SelfHostOwner,
   name: "The old compiler is deleted",
-  produces: [creates(module_path: "test.claim.closing.v1_deletion_program")],
+  produces: [creates(module_path: v1_deletion_program_module)],
   delivers: [],
   needs: [acceptance_history_parser_seed_builtin_deleted.id, v1_emitter_delete.id, v1_hand_queue_drain.id, v1_honest_frontier.id, v1_interpreter_delete.id, v1_interpreter_primitive_dispatch_authority.id, v1_products_v1_free.id, v1_rust_source_observation.id, v1_seed_standing_admits_improvements.id, v1_zero_hand_maintained_rust.id],
-  checks: [owed_tests(module_path: "test.claim.closing.v1_deletion_program")],
+  checks: [owed_tests(module_path: v1_deletion_program_module)],
 }
