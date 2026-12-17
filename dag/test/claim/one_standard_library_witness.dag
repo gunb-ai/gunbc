@@ -346,6 +346,11 @@ data max_int_folded_homes: List<String> = [
   source_reference_repoint_home
 ]
 data min_int_folded_homes: List<String> = [std_orthogonal_geometry_home]
+data std_types_home: String = "std.types"
+data unit_spelling: String = "Unit"
+data char_eq_spelling: String = "char_eq"
+data planted_second_unit_home: String = "test.fixture.one_standard_library.planted_second_unit"
+data planted_second_char_eq_home: String = "test.fixture.one_standard_library.planted_second_char_eq"
 
 fn osl_component(sym: v2.std.node.Symbol) -> v2.std.cardinality.RankingComponent {
   v2.std.cardinality.RankingComponent { measured: sym }
@@ -834,4 +839,88 @@ test fn the_moved_sites_bind_and_evaluate_through_the_std_realization_width_pair
     && osl_widest_of(left: 3, right: 7) == 7
     && osl_narrowest_of(left: 3, right: 7) == 3
     && osl_pair_orders_distinctly(left: 3, right: 7)
+}
+
+test fn the_unit_spelling_declares_one_home_at_the_std_types_home_holds() -> Bool {
+  osl_with_grammar(assertion: fn(prepared, lex) {
+  match osl_concept_verdict(
+    homes: [std_types_home],
+    name: unit_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: h, declaration: _ } => h == std_types_home
+    _ => false
+  }
+  })
+}
+
+test fn a_planted_second_unit_declaration_is_refused_at_its_own_declaration_holds() -> Bool {
+  osl_with_grammar(assertion: fn(prepared, lex) {
+  let retained_alone = osl_concept_verdict(
+    homes: [std_types_home],
+    name: unit_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  let planted_with_retained = osl_concept_verdict(
+    homes: [std_types_home, planted_second_unit_home],
+    name: unit_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  match retained_alone {
+    OslConceptHasOneHome { home: h, declaration: only } =>
+      h == std_types_home
+        && match planted_with_retained {
+          OslConceptHasSecondHome { homes: seen, site: _, second: s } =>
+            osl_contains_name(names: seen, wanted: planted_second_unit_home)
+              && node_same_occurrence(a: s, b: only) == false
+          _ => false
+        }
+    _ => false
+  }
+  })
+}
+
+test fn the_char_eq_spelling_declares_one_home_at_the_std_types_home_holds() -> Bool {
+  osl_with_grammar(assertion: fn(prepared, lex) {
+  match osl_concept_verdict(
+    homes: [std_types_home],
+    name: char_eq_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: h, declaration: _ } => h == std_types_home
+    _ => false
+  }
+  })
+}
+
+test fn a_planted_char_eq_declaration_is_reported_at_the_planted_home_holds() -> Bool {
+  osl_with_grammar(assertion: fn(prepared, lex) {
+  let retained_alone = osl_concept_verdict(
+    homes: [std_types_home],
+    name: char_eq_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  let planted_with_retained = osl_concept_verdict(
+    homes: [std_types_home, planted_second_char_eq_home],
+    name: char_eq_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  match retained_alone {
+    OslConceptHasOneHome { home: h, declaration: only } =>
+      h == std_types_home
+        && match planted_with_retained {
+          OslConceptHasSecondHome { homes: seen, site: _, second: s } =>
+            osl_contains_name(names: seen, wanted: planted_second_char_eq_home)
+              && node_same_occurrence(a: s, b: only) == false
+          _ => false
+        }
+    _ => false
+  }
+  })
 }
