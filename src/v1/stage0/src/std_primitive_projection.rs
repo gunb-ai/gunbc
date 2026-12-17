@@ -801,10 +801,6 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
-            "extdeps.realization.emit_on_demand_host".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
             primitive_shell_transport_operation_rows(),
             "gunbc.compile_diagnostic_census".to_string(),
             "shell_transport_operation_rows".to_string(),
