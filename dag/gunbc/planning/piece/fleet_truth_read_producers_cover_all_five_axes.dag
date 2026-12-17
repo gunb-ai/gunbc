@@ -1,10 +1,12 @@
 module gunbc.planning.piece.fleet_truth_read_producers_cover_all_five_axes
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, ModelOwner, creates, changes, seed_tests, owed_tests }
 import gunbc.planning.piece.fleet_truth_per_host_read { fleet_truth_per_host_read }
 
 data fleet_truth_read_producers_cover_all_five_axes: Piece = Piece {
   id: pid(s: "fleet-truth-read-producers-cover-all-five-axes"),
+  identity: minted(s: "rn_92EE4628EE423C51435DD347A9"),
+  owner: ModelOwner,
   name: "Each refused axis of the per-host read has a producer on the converge route",
   produces: [
     creates(module_path: "extdeps.pci.lspci"),
@@ -13,6 +15,7 @@ data fleet_truth_read_producers_cover_all_five_axes: Piece = Piece {
     changes(module_path: "gunbc.fleet.fleet_host_truth_observe", decl_name: "host_truth_observe_unit_refusal"),
     changes(module_path: "gunbc.fleet.fleet_host_truth_observe", decl_name: "host_truth_observe_identity_refusal"),
   ],
+  delivers: [],
   needs: [fleet_truth_per_host_read.id],
   checks: [
     owed_tests(module_path: "test.claim.fleet.five_axis_read_producers_witness"),
