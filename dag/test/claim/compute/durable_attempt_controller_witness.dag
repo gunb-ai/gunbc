@@ -39,7 +39,7 @@ import extdeps.languages.json.emit { json_object, json_kv, json_string, json_int
 import std.measure { hardware_thread_count }
 import product.fabric.work { WorkContract, ExecutionRequirements, MaterializedProgram, WorkStep, ReceiptSatisfiable, ControlPlaneCapacity, Shape, HardRequirements, WarmResidencyRequired, declared_terminal_obligations, work_for }
 import product.fabric.envelope { memory_envelope }
-import product.fabric.isolation { shared_kernel_sandbox_profile }
+import product.fabric.isolation { shared_kernel_sandbox_profile, current_runner_slot_profile }
 import product.fabric.work_restore { work_persist, WorkPersistence, WorkPersisted, WorkPersistRefused }
 import gunbc.compute.work_request { WorkEndedFailed }
 import test.claim.fabric.work_restore_witness { base_wire }
@@ -109,7 +109,7 @@ fn slim_delegated_fixture() -> ControllerDelegation? {
     shape: Shape { hard: HardRequirements { threads: hardware_thread_count(1) }, envelope: memory_envelope(min_bytes: byte_size(count: 1)) },
     capabilities: "ca",
     trust_domain: "td",
-    isolation: shared_kernel_sandbox_profile(),
+    isolation: current_runner_slot_profile(),
     revocation: WarmResidencyRequired,
   }
   let work = work_for(principal: "gunbc" as NonEmptyStr, contract: contract, requirements: requirements)
@@ -769,6 +769,8 @@ test fn an_effect_attempt_authorized_for_one_intent_cannot_be_replayed_for_anoth
       let intent_attempt_swapped = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: EffectAttemptIntent { attempt_id: "r7-intruder" as NonEmptyStr, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), target: "r7-target" as NonEmptyStr, created_at: "2026-12-16T00:00:00Z" }, authorization: Present { value: grant } }, observed_at: observed)
       let grant_intent_swapped = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: Present { value: OperatorGrant { escalation_id: "r7-esc" as NonEmptyStr, scopes: [scope], subject: "r7-subject" as NonEmptyStr, purpose: "r7-purpose" as NonEmptyStr, attempt: "r7-attempt" as AttemptIdentity, intent_hash: content_hash_of_value(value: "r7-forged-intent" as NonEmptyStr), granted_by: "operator" as NonEmptyStr, granted_at: "2026-12-16T00:00:00Z", expires_at: "2026-12-17T00:00:00Z" } } }, observed_at: observed)
       let grant_attempt_swapped = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: intent, authorization: Present { value: OperatorGrant { escalation_id: "r7-esc" as NonEmptyStr, scopes: [scope], subject: "r7-subject" as NonEmptyStr, purpose: "r7-purpose" as NonEmptyStr, attempt: "r7-intruder" as AttemptIdentity, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), granted_by: "operator" as NonEmptyStr, granted_at: "2026-12-16T00:00:00Z", expires_at: "2026-12-17T00:00:00Z" } } }, observed_at: observed)
+      let hash_only = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: replay_intent, authorization: Present { value: grant } }, observed_at: observed)
+      let target_only = effect_attempt_admit(bound: bound, presenting: EffectAttemptPresenting { work_attempt: id, kind: EffectSubmission, intent: EffectAttemptIntent { attempt_id: "r7-attempt" as NonEmptyStr, intent_hash: content_hash_of_value(value: "r7-effect-intent" as NonEmptyStr), target: "r7-other-target" as NonEmptyStr, created_at: "2026-12-16T00:00:00Z" }, authorization: Present { value: grant } }, observed_at: observed)
       (match same { EffectAttemptAdmitted { kind: _, intent_hash: _ } => true _ => false }) &&
         (match replay { EffectAttemptAdmitted { kind: _, intent_hash: _ } => false _ => true }) &&
         (match missing { EffectAttemptRefusedMissingAuthorization { kind: _ } => true _ => false }) &&
@@ -780,7 +782,9 @@ test fn an_effect_attempt_authorized_for_one_intent_cannot_be_replayed_for_anoth
         (match intent_only { EffectAttemptRefusedIntentMismatch { requested: _, granted: _ } => true _ => false }) &&
         (match intent_attempt_swapped { EffectAttemptRefusedIntentMismatch { requested: _, granted: _ } => true _ => false }) &&
         (match grant_intent_swapped { EffectAttemptRefusedByAuthorization { cause: AuthorizationIntentMismatch { requested: _, granted: _ } } => true _ => false }) &&
-        (match grant_attempt_swapped { EffectAttemptRefusedByAuthorization { cause: AuthorizationAttemptMismatch { requested: _, granted: _ } } => true _ => false })
+        (match grant_attempt_swapped { EffectAttemptRefusedByAuthorization { cause: AuthorizationAttemptMismatch { requested: _, granted: _ } } => true _ => false }) &&
+        (match hash_only { EffectAttemptRefusedIntentMismatch { requested: _, granted: _ } => true _ => false }) &&
+        (match target_only { EffectAttemptRefusedTargetMismatch { bound: _, presenting: _ } => true _ => false })
     }
   }
 }
