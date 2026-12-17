@@ -108,6 +108,15 @@ import gunbc.runner.runner_slot_retirement {
   RetirementActuationRefused,
   transition_retirement_admission_over,
   SlotRetirementEvidencePresent,
+  transition_retirement_admission_over_observed,
+  slot_removal_realization,
+  RemovalRetirementPending,
+  RemovalActuationRequired,
+  RemovalRetirementRefused,
+  RemovalTeardownAuthorized,
+  SlotRemovalRealization,
+  srv3_width_cut_2026_12_17_interruption_authorization,
+  interruption_authorization_requires_drain,
   SlotRetirementEvidenceAbsent,
 }
 
@@ -873,9 +882,10 @@ test fn srv1_admission_with_complete_readback_for_07_through_12_is_present() -> 
         auth: auth,
         required: required,
         standings: completed,
+        occupied: [],
       ) {
         SlotRetirementEvidenceAbsent { cause: _ } => false
-        SlotRetirementEvidencePresent { authorization: _, standings: ss } =>
+        SlotRetirementEvidencePresent { authorization: _, standings: ss, occupied: _ } =>
           length(xs: ss) == 6
       }
   }
@@ -901,8 +911,9 @@ test fn srv1_admission_stays_absent_if_07_is_not_complete_on_this_readback() -> 
         auth: auth,
         required: required,
         standings: standings,
+        occupied: [],
       ) {
-        SlotRetirementEvidencePresent { authorization: _, standings: _ } => false
+        SlotRetirementEvidencePresent { authorization: _, standings: _, occupied: _ } => false
         SlotRetirementEvidenceAbsent { cause: c } =>
           string_contains(s: c, pattern: "actions-runner@srv1-07.service")
       }
@@ -1217,4 +1228,76 @@ test fn srv4s_slots_thirteen_to_fifteen_are_retirees_at_width_twelve_and_its_gra
     && all(named, u => any(host_maskable_units(host: operator_host_srv4), g => (g as String) == u))
     && grant_covers_declared_retirees(host: operator_host_srv4)
     && !any(host_maskable_units(host: operator_host_srv4), g => (g as String) == "actions-runner@srv4-12.service")
+}
+
+fn srv3_slot_observation(unit: String, populated: Bool) -> RunnerRetirementObservation {
+  RunnerRetirementObservation {
+    unit: unit,
+    replacement_inhibited: false,
+    service_running: true,
+    occupancy: if populated { CgroupObservedPopulated } else { CgroupObservedEmpty },
+  }
+}
+
+fn srv3_realization_with_busy(busy: List<String>, unit: String) -> SlotRemovalRealization {
+  let required = known_obligation_of(host: operator_host_srv3)
+  match interruption_authorization_for_host(host: operator_host_srv3) {
+    HostInterruptionAuthorizationAbsent { host: _, cause: c } => RemovalRetirementRefused { unit: unit, cause: c }
+    HostInterruptionAuthorizationPresent { authorization: auth } =>
+      match transition_retirement_admission_over_observed(
+        host: operator_host_srv3,
+        auth: auth,
+        required: required,
+        observations: required |> map(u => srv3_slot_observation(unit: u as String, populated: any(busy, b => b == (u as String)))),
+      ) {
+        SlotRetirementEvidenceAbsent { cause: c } => RemovalRetirementRefused { unit: unit, cause: c }
+        SlotRetirementEvidencePresent { authorization: a, standings: ss, occupied: o } =>
+          slot_removal_realization(evidence: SlotRetirementEvidencePresent { authorization: a, standings: ss, occupied: o }, unit: unit)
+      }
+  }
+}
+
+fn realization_is_withheld_for_work_in_flight(r: SlotRemovalRealization) -> Bool {
+  match r {
+    RemovalRetirementPending { unit: _, cause: c } => string_contains(s: c, pattern: "still holds a job")
+    _ => false
+  }
+}
+
+fn realization_actuates(r: SlotRemovalRealization) -> Bool {
+  match r {
+    RemovalActuationRequired { unit: _ } => true
+    _ => false
+  }
+}
+
+test fn a_drain_first_grant_withholds_mask_from_a_populated_retiree_and_masks_an_empty_one() -> Bool {
+  let busy = ["actions-runner@srv3-12.service"]
+  realization_is_withheld_for_work_in_flight(r: srv3_realization_with_busy(busy: busy, unit: "actions-runner@srv3-12.service"))
+    && realization_actuates(r: srv3_realization_with_busy(busy: busy, unit: "actions-runner@srv3-13.service"))
+    && realization_actuates(r: srv3_realization_with_busy(busy: [], unit: "actions-runner@srv3-12.service"))
+    && length(xs: srv3_width_cut_2026_12_17_interruption_authorization.drain_first) == length(xs: srv3_width_cut_2026_12_17_interruption_authorization.scope)
+    && all(srv3_width_cut_2026_12_17_interruption_authorization.scope, u => interruption_authorization_requires_drain(auth: srv3_width_cut_2026_12_17_interruption_authorization, unit: u as String))
+}
+
+test fn a_drain_first_retiree_with_no_bound_readback_is_not_masked() -> Bool {
+  match interruption_authorization_for_host(host: operator_host_srv3) {
+    HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
+    HostInterruptionAuthorizationPresent { authorization: auth } =>
+      unbound_drain_first_is_withheld(r: slot_removal_realization(evidence: SlotRetirementEvidencePresent { authorization: auth, standings: [], occupied: [] }, unit: "actions-runner@srv3-13.service"))
+        && realization_actuates(r: slot_removal_realization(evidence: SlotRetirementEvidencePresent { authorization: auth, standings: [], occupied: [] }, unit: "actions-runner@srv3-14.service"))
+  }
+}
+
+fn unbound_drain_first_is_withheld(r: SlotRemovalRealization) -> Bool {
+  match r {
+    RemovalRetirementPending { unit: _, cause: c } => string_contains(s: c, pattern: "only once drained")
+    _ => false
+  }
+}
+
+test fn the_eleven_eighteen_interruption_grant_still_masks_a_populated_retiree() -> Bool {
+  length(xs: srv3_width_cut_2026_11_18_interruption_authorization.drain_first) == 0
+    && !interruption_authorization_requires_drain(auth: srv3_width_cut_2026_11_18_interruption_authorization, unit: "actions-runner@srv3-14.service")
+    && realization_actuates(r: srv3_realization_with_busy(busy: ["actions-runner@srv3-14.service"], unit: "actions-runner@srv3-14.service"))
 }

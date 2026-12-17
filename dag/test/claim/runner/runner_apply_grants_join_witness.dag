@@ -38,7 +38,7 @@ fn join_pending(unit: String) -> RunnerRetirementStanding {
 fn join_srv1_evidence(host: HostIdentity, units: List<String>) -> SlotRetirementEvidence {
   match interruption_authorization_for_host(host: host) {
     HostInterruptionAuthorizationPresent { authorization: a } =>
-      SlotRetirementEvidencePresent { authorization: a, standings: map(units, u => join_pending(unit: u)) }
+      SlotRetirementEvidencePresent { authorization: a, standings: map(units, u => join_pending(unit: u)), occupied: [] }
     HostInterruptionAuthorizationAbsent { host: _, cause: c } =>
       SlotRetirementEvidenceAbsent { cause: c }
   }
@@ -79,6 +79,7 @@ fn join_foreign_apply_text(deploy: RunnerHostDeploy) -> String {
     evidence: SlotRetirementEvidencePresent {
       authorization: srv4_transition_interruption_authorization,
       standings: [join_pending(unit: "actions-runner@srv4-16.service")],
+      occupied: [],
     },
   )
 }

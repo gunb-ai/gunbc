@@ -163,10 +163,15 @@ fn surplus_observation_from_census_and_retirement(
 type InterruptionAuthorization sole_constructor {
   scope: List<NonEmptyStr>
   operator_reason: NonEmptyStr
+  drain_first: List<NonEmptyStr>
 }
 
 fn interruption_authorization_covers(auth: InterruptionAuthorization, unit: String) -> Bool {
   any(auth.scope, u => (u as String) == unit)
+}
+
+fn interruption_authorization_requires_drain(auth: InterruptionAuthorization, unit: String) -> Bool {
+  any(auth.drain_first, u => (u as String) == unit)
 }
 
 data srv4_transition_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
@@ -182,6 +187,7 @@ data srv4_transition_interruption_authorization: InterruptionAuthorization = Int
     "actions-runner@srv4-21.service" as NonEmptyStr,
   ],
   operator_reason: "operator decision 2026-09-12, scoped to srv4's surplus internal CI slots 13-21: these carry disposable dev/test jobs and may be interrupted for the 26/25 GiB transition; the decision does not extend to sessions, the deployment service, or any other workload on the host. Narrowed to 16-21 on 2026-11-19: srv4's committed width is 15, so 13-15 are kept CI members and this row must not name them. Widened back to 13-21 on 2026-12-16 (gunbc.design_ruling remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16): srv4's derived width is 12 once its pool holds three restricted seats, so 13-15 are retirees again, and the operator's go names their retirement; the drain still never stops a slot with a job in flight" as NonEmptyStr,
+  drain_first: [],
 }
 
 fn srv1_transition_interruption_scope() -> List<NonEmptyStr> {
@@ -191,6 +197,7 @@ fn srv1_transition_interruption_scope() -> List<NonEmptyStr> {
 data srv1_transition_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: srv1_transition_interruption_scope(),
   operator_reason: "operator decision 2026-09-17, scoped to srv1 surplus internal CI slots 13-50 (historical 50-slot remainder 22-50 and the 21-to-12 width-transition retirees 13-21): these may be interrupted for the 26/25 GiB transition; the decision does not name srv1-01..12, sessions, the deployment service, or any other workload on the host" as NonEmptyStr,
+  drain_first: [],
 }
 
 data srv1_width_cut_2026_10_16_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
@@ -201,6 +208,7 @@ data srv1_width_cut_2026_10_16_interruption_authorization: InterruptionAuthoriza
     "actions-runner@srv1-06.service" as NonEmptyStr,
   ],
   operator_reason: "operator decision 2026-10-16 (escalation msg_62d72f56-a906-4379-9223-7e366c11aa45), scoped to srv1 internal CI slots 03-06: the retirees of the 7-to-5 and 5-to-3 width cuts may be interrupted; the decision does not extend to srv1-01, srv1-02, the shakedown slot 13, or anything else srv1 runs" as NonEmptyStr,
+  drain_first: [],
 }
 
 data srv3_width_cut_2026_11_18_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
@@ -215,14 +223,18 @@ data srv3_width_cut_2026_11_18_interruption_authorization: InterruptionAuthoriza
     "actions-runner@srv3-21.service" as NonEmptyStr,
   ],
   operator_reason: "operator decision 2026-11-18 (escalation msg_69d4410c-b034-4683-a9b7-1581a2767212, decided msg_c20ceb2b-75c7-4ab0-a8a7-ec30cd24703c), scoped to srv3 surplus internal CI slots 14-21: the retirees of the cut to 13 (remote-build build-pool carve and the earlier engine charge) may be interrupted; the decision does not extend to srv3's committed slots, its sessions or its serving engine" as NonEmptyStr,
+  drain_first: [],
 }
 
+data srv3_width_cut_2026_12_17_retirees: List<NonEmptyStr> = [
+  "actions-runner@srv3-12.service" as NonEmptyStr,
+  "actions-runner@srv3-13.service" as NonEmptyStr,
+]
+
 data srv3_width_cut_2026_12_17_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
-  scope: [
-    "actions-runner@srv3-12.service" as NonEmptyStr,
-    "actions-runner@srv3-13.service" as NonEmptyStr,
-  ],
+  scope: srv3_width_cut_2026_12_17_retirees,
   operator_reason: "operator rulings of 2026-12-17, relayed by the lead of the remote-build program (paraphrased, not verbatim): srv3's live CI workers above the model's width are retired, a slot with a job in flight is never stopped, and srv3 goes from CI width 11 to 10, and to 9 for the per-build grant window. This row names the retirees at the width this revision commits (11, gunbc.design_ruling remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16): slots 12 and 13, which srv3_width_cut_2026_11_18_interruption_authorization (the cut to 13, slots 14-21) never named, so the retirement witness's grant-coverage claim was red for srv3 from gunb-ai/gunbc#17181, when the derived width reached 11. Slots 10 and 11 join this row with the change that commits srv3's width below 11; naming them here would grant a mask over committed members. The decision does not extend to srv3's committed slots, its sessions or its serving engine" as NonEmptyStr,
+  drain_first: srv3_width_cut_2026_12_17_retirees,
 }
 
 fn host_drain_unit_scope(host: HostIdentity) -> List<NonEmptyStr> {
@@ -238,11 +250,13 @@ fn host_drain_unit_scope(host: HostIdentity) -> List<NonEmptyStr> {
 data srv4_host_drain_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: host_drain_unit_scope(host: operator_host_srv4),
   operator_reason: "operator decision 2026-11-18 (relayed by session clever-raven-401, msg_dd355648-562b-4f67-9aa9-fee2e5255448, quoting the operator verbatim: 'yeah you can drain the hosts, np'), given at host grain: the cap bracket's host drain on srv4 may stop that host's committed CI slots, which may be holding a job, in order to apply its committed width. The scope is the committed population the width authority derives for srv4, not a hand-written list, so it follows a width move. The decision does not extend to srv4's sessions, the deployment service, or anything else the host runs" as NonEmptyStr,
+  drain_first: [],
 }
 
 data srv3_host_drain_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: host_drain_unit_scope(host: operator_host_srv3),
   operator_reason: "operator decision 2026-11-18 (relayed by session clever-raven-401, msg_dd355648-562b-4f67-9aa9-fee2e5255448, quoting the operator verbatim: 'yeah you can drain the hosts, np'), given at host grain on the same day as the srv3 width cut of gunb-ai/gunbc#16665: the cap bracket's host drain on srv3 may stop that host's committed CI slots, which may be holding a job, in order to apply its committed width. The scope is the committed population the width authority derives for srv3, not a hand-written list. It does not reach srv3-14..21, which the width-cut row names, nor srv3's sessions or its serving engine" as NonEmptyStr,
+  drain_first: [],
 }
 
 type HostDrainRow sole_constructor { host: HostIdentity, authorization: InterruptionAuthorization }
@@ -270,6 +284,7 @@ data srv1_width_interruption_authorization: InterruptionAuthorization = Interrup
     " | ",
     srv1_width_cut_2026_10_16_interruption_authorization.operator_reason as String,
   ], "") as NonEmptyStr,
+  drain_first: [],
 }
 
 type HostInterruptionAuthorizationStanding
@@ -317,6 +332,13 @@ fn host_fabric_interruption_reason(host: HostIdentity) -> Optional<NonEmptyStr> 
   }
 }
 
+fn host_width_drain_first(host: HostIdentity) -> List<NonEmptyStr> {
+  match host_width_interruption_authorization(host: host) {
+    WidthDecisionNamed { authorizations: aa } => flat_map(aa, a => a.drain_first)
+    WidthDecisionUnnamed => []
+  }
+}
+
 fn width_decision_reason(authorizations: List<InterruptionAuthorization>) -> String {
   join(map(authorizations, a => a.operator_reason as String), " | ")
 }
@@ -351,6 +373,7 @@ fn interruption_authorization_for_host(host: HostIdentity) -> HostInterruptionAu
         authorization: InterruptionAuthorization {
           scope: scope,
           operator_reason: reason,
+          drain_first: host_width_drain_first(host: host),
         }
       }
     }
@@ -638,12 +661,15 @@ fn retirement_observation_unreadable(unit: NonEmptyStr, cause: String) -> Runner
   }
 }
 
-fn observe_retirement_standings(
-  transport: HostEffectTransport,
-  units: List<NonEmptyStr>,
-) -> List<RunnerRetirementStanding> {
-  units |> map(u => runner_retirement_standing(o: observe_runner_retirement(transport: transport, unit: u)))
+fn retirement_observation_is_occupied(o: RunnerRetirementObservation) -> Bool {
+  match o.occupancy {
+    CgroupObservedPopulated => true
+    CgroupObservedEmpty => false
+    CgroupAbsent => false
+    CgroupUnobserved { cause: _ } => false
+  }
 }
+
 
 
 type SlotRetirementEvidence
@@ -651,6 +677,7 @@ type SlotRetirementEvidence
   | SlotRetirementEvidencePresent {
       authorization: InterruptionAuthorization,
       standings: List<RunnerRetirementStanding>,
+      occupied: List<NonEmptyStr>,
     }
 
 type SlotRemovalRealization
@@ -676,7 +703,7 @@ fn slot_removal_realization(
         unit: unit,
         cause: join(["no retirement evidence is bound to this convergence: ", c], ""),
       }
-    SlotRetirementEvidencePresent { authorization: auth, standings: ss } =>
+    SlotRetirementEvidencePresent { authorization: auth, standings: ss, occupied: busy } =>
       if !interruption_authorization_covers(auth: auth, unit: unit) {
         RemovalRetirementRefused {
           unit: unit,
@@ -684,12 +711,23 @@ fn slot_removal_realization(
         }
       } else {
         let mine = standing_for_unit(standings: ss, unit: unit)
-        if length(xs: mine) == 0 {
+        let drain_first = interruption_authorization_requires_drain(auth: auth, unit: unit)
+        if length(xs: mine) == 0 && drain_first {
+          RemovalRetirementPending {
+            unit: unit,
+            cause: "this unit's grant permits retirement only once drained, and no readback of its slot is bound, so mask --now is withheld",
+          }
+        } else if length(xs: mine) == 0 {
           RemovalActuationRequired { unit: unit }
         } else if any(mine, s => retirement_is_unobserved(s: s)) {
           RemovalRetirementPending {
             unit: unit,
             cause: "the retirement readback for this unit is unobserved, so neither mask nor deletion is authorized",
+          }
+        } else if drain_first && any(busy, u => (u as String) == unit) {
+          RemovalRetirementPending {
+            unit: unit,
+            cause: "this unit's grant permits retirement only once drained, and its slot cgroup still holds a job, so mask --now (which would stop that job) is withheld until the cgroup is empty",
           }
         } else if any(mine, s => !retirement_is_complete(s: s)) {
           RemovalActuationRequired { unit: unit }
@@ -733,11 +771,11 @@ fn observe_transition_retirement_evidence(
         ], ""),
       }
     RetireesKnown { units: units } =>
-      transition_retirement_admission_over(
+      transition_retirement_admission_over_observed(
         host: host,
         auth: auth,
         required: units,
-        standings: observe_retirement_standings(transport: transport, units: units),
+        observations: units |> map(u => observe_runner_retirement(transport: transport, unit: u)),
       )
   }
 }
@@ -753,11 +791,27 @@ fn outstanding_required_retirees(
   )
 }
 
+fn transition_retirement_admission_over_observed(
+  host: HostIdentity,
+  auth: InterruptionAuthorization,
+  required: List<NonEmptyStr>,
+  observations: List<RunnerRetirementObservation>,
+) -> SlotRetirementEvidence {
+  transition_retirement_admission_over(
+    host: host,
+    auth: auth,
+    required: required,
+    standings: observations |> map(o => runner_retirement_standing(o: o)),
+    occupied: observations |> filter(o => retirement_observation_is_occupied(o: o)) |> map(o => o.unit as NonEmptyStr),
+  )
+}
+
 fn transition_retirement_admission_over(
   host: HostIdentity,
   auth: InterruptionAuthorization,
   required: List<NonEmptyStr>,
   standings: List<RunnerRetirementStanding>,
+  occupied: List<NonEmptyStr>,
 ) -> SlotRetirementEvidence {
   match transition_interruption_coverage(
     auth: auth,
@@ -775,7 +829,7 @@ fn transition_retirement_admission_over(
         ),
       }
     TransitionFullyPermitted { units: _ } =>
-      SlotRetirementEvidencePresent { authorization: auth, standings: standings }
+      SlotRetirementEvidencePresent { authorization: auth, standings: standings, occupied: occupied }
   }
 }
 
@@ -827,14 +881,14 @@ fn retirement_standing_admits_drift(planned: RunnerRetirementStanding, observed:
 fn retirement_baseline_header_rows(evidence: SlotRetirementEvidence) -> List<String> {
   match evidence {
     SlotRetirementEvidenceAbsent { cause: _ } => ["retirement:absent"]
-    SlotRetirementEvidencePresent { authorization: _, standings: _ } => ["retirement:observed"]
+    SlotRetirementEvidencePresent { authorization: _, standings: _, occupied: _ } => ["retirement:observed"]
   }
 }
 
 fn retirement_unit_standing_rows(evidence: SlotRetirementEvidence) -> List<String> {
   match evidence {
     SlotRetirementEvidenceAbsent { cause: _ } => []
-    SlotRetirementEvidencePresent { authorization: _, standings: ss } =>
+    SlotRetirementEvidencePresent { authorization: _, standings: ss, occupied: _ } =>
       ss |> map(s => join(["retirement:", retirement_unit(s: s), "=", retirement_standing_wire(s: s)], ""))
   }
 }
