@@ -3,30 +3,20 @@ module test.claim.emit.fragment_reference_facts_witness
 import std.types { Bool, Int, List, Map, String }
 import std.algebra { empty_map, map_insert }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v1.std.core { TextFile }
+import v1.std.core { TextFile, divergent_type }
 import v1.compiler.emit_rust {
   emitted_fragment_crate_targets,
   fragment_crate_targets_for,
   inline_path_edges_from_targets,
   emitted_fragment_edges,
+  collect_item_emit_surface_names,
   ModuleEmission
 }
+import v1.compiler.infer_emit_info { empty_emit_graph_info }
 import gunbc.rust_emitted_edge {
   EmittedEdge,
   emitted_edge_target_module,
   inline_path_reference_edge
-}
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  row_count,
-  selector_classes,
-  selector_all_rows,
-  severity_blocking,
-  cmp_at_least,
-  manifest_fixture,
-  inline_fixture_module_at,
-  measure_occurrences
 }
 import gunbc.planning.piece.ci_emit_fragment_facts { ci_emit_fragment_facts }
 import gunbc.planning.piece { Check, Tests, CheckSubject, TestsThatExist }
@@ -87,23 +77,11 @@ test fn generated_files_keep_their_existing_order_behind_the_carried_edges() -> 
   edge_pairs(edges: edges) == ["fx_a->fx_b", "gen_one->fx_a", "gen_two->fx_b"]
 }
 
-data fx_variants_source: String = "module fxsig.variants\ntype FxSigTagged = FxSigColour | FxSigPlain\n"
-data fx_colour_source: String = "module fxsig.colour\nimport std.types { Int }\ntype FxSigColour {\n  code: Int\n}\n"
-data fx_consumer_source: String = "module fxsig.entry\nimport std.types { Int }\nimport fxsig.variants { FxSigTagged }\nfn use_colour(c: FxSigColour) -> Int { 0 }\nfn use_tagged(t: FxSigTagged) -> Int { 0 }\n"
-
-fn collision_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
-    [
-      inline_fixture_module_at("fxsig/variants.dag", fx_variants_source),
-      inline_fixture_module_at("fxsig/colour.dag", fx_colour_source),
-      inline_fixture_module_at("fxsig/entry.dag", fx_consumer_source)
-    ],
-    "fxsig/entry.dag"
-  )
-}
-
-test fn a_signature_only_name_that_spells_a_variant_keeps_its_registry_diagnostics() -> CompileFixtureRow {
-  row_count(collision_manifest(), selector_classes(["ReferenceDerivedImportExportUnproven"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn signature_surface_names_reach_the_collector_via_the_rows() -> Bool {
+  let item = divergent_type()
+  let with_names = collect_item_emit_surface_names(item: item, source_indices: empty_map(), signature_names: ["fxsig_signature_only_marker"], emit_info: empty_emit_graph_info())
+  let without_names = collect_item_emit_surface_names(item: item, source_indices: empty_map(), signature_names: [], emit_info: empty_emit_graph_info())
+  with_names == ["fxsig_signature_only_marker"] && without_names == []
 }
 
 test fn the_plan_projection_points_at_this_witness() -> Bool {
