@@ -357,8 +357,23 @@ fn acquisition_probe_candidate(
 ) -> CandidateProbe {
   match held_read_of(held: state.held, file: file) {
     HeldReadMisfiled { held: other } =>
-      CandidateProbeSettled {
-        lookup: acquisition_refused_lookup(state: state, lookup: ReferenceRefused { module: module, file: file, cause: held_misfiled_cause(file: file, held: other) })
+      match map_lookup(m: state.held, key: module_file_key(file: file)) {
+        Absent =>
+          CandidateProbeSettled {
+            lookup: acquisition_refused_lookup(state: state, lookup: ReferenceRefused { module: module, file: file, cause: held_misfiled_cause(file: file, held: other) })
+          }
+        Present { value: bytes } =>
+          match reference_after_probe(
+            reader: acquisition_header_reader(env: env),
+            reference: request.spelling,
+            module: module,
+            rest: rest,
+            probe: ModuleFilePresent { file: bytes.file, content: bytes.content }
+          ) {
+            ReferenceContinue { rest: remaining } => CandidateProbeContinue { state: state, rest: remaining }
+            ReferenceDecided { lookup: lookup } =>
+              CandidateProbeSettled { lookup: acquisition_decided_held(state: state, directory: directory, lookup: lookup) }
+          }
       }
     HeldReadFor { read: held } =>
       match reference_after_probe(
