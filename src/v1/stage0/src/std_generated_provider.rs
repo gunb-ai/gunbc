@@ -274,7 +274,8 @@ pub fn distinct_module_paths(xs: Rc<Vec<String>>) -> Rc<Vec<String>> {
                 if {
                     let mut __found = false;
                     for a in acc.iter().cloned() {
-                        if (a.clone() == m.clone()) {
+                        // red control: the dedup is dropped, so an already-owed module path is never recognised.
+                        if (false && (a.clone() == m.clone())) {
                             __found = true;
                             break;
                         }
