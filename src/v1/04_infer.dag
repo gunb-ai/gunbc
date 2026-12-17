@@ -8876,10 +8876,11 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
             emissions: infer_emissions_concat(left: infer_emissions_of_diagnostics(diagnostics: formal_authority_diags), right: arg_emissions)
           }
         } else {
-        let resolved_type = match sig {
+        let resolved_type_raw = match sig {
           Present { value: s } => substitute_generics(n: s.inferred, subst: call_subst, source_indices: scope.type_env.source_indices)
           Absent => error_type
         }
+        let resolved_type = mint_unbound_callee_generics(n: resolved_type_raw, subst: call_subst, generic_names: call_sig_split.generic_names, occurrence_identity: texpr.occurrence_identity, span: span, source_indices: scope.type_env.source_indices)
         let value_params_for_check = call_sig_split.value_params
         let arg_shape_diags = direct_call_shape_diags(
           func_name: func_name,
@@ -15233,6 +15234,69 @@ fn substitute_generics_apply(n: Node, subst: Map<String, Node>, source_indices: 
       }
     }
   }
+  }
+}
+
+fn callee_generic_marker() -> String {
+  "callee_generic#"
+}
+
+fn callee_generic_var_id(occurrence_identity: NodeOccurrenceIdentity, span: SourceSpan, label: String) -> String {
+  match authored_occurrence_of(identity: occurrence_identity) {
+    Present { value: id } => concat(callee_generic_marker(), to_string(value: id.value), "#", label)
+    Absent => concat(callee_generic_marker(), span.file, ":", to_string(value: span.start), "#", label)
+  }
+}
+
+fn is_callee_generic_var_id(id: String) -> Bool {
+  string_contains(s: id, pattern: callee_generic_marker())
+}
+
+fn mint_unbound_callee_generics(n: Node, subst: Map<String, Node>, generic_names: List<String>, occurrence_identity: NodeOccurrenceIdentity, span: SourceSpan, source_indices: Map<String, NewlineIndex>) -> Node {
+  match n.inferred {
+    Present { value: TypeVariable { id: _ } } => n
+    _ =>
+      let nm = type_node_label(n: n, source_indices: source_indices)
+      let is_bare = n.children |> count == 0 && n.connective == NoConnective && n.params |> count == 0
+      if is_bare && (generic_names |> any(g => g == nm)) {
+        let unbound = match map_get(subst, nm) {
+          Absent => true
+          Present { value: c } => unify_binding_is_uninformative(n: c) || (type_node_label(n: c, source_indices: source_indices) == nm)
+        }
+        if unbound {
+          type_variable_node(id: callee_generic_var_id(occurrence_identity: occurrence_identity, span: span, label: nm))
+        } else {
+          n
+        }
+      } else if is_bare {
+        n
+      } else {
+        let new_children = n.children |> map(c => mint_unbound_callee_generics(n: c, subst: subst, generic_names: generic_names, occurrence_identity: occurrence_identity, span: span, source_indices: source_indices))
+        let new_params = n.params |> map(p => mint_unbound_callee_generics(n: p, subst: subst, generic_names: generic_names, occurrence_identity: occurrence_identity, span: span, source_indices: source_indices))
+        let new_inferred = match n.inferred {
+          Present { value: Resolved { node: rt } } =>
+            let m = mint_unbound_callee_generics(n: rt, subst: subst, generic_names: generic_names, occurrence_identity: occurrence_identity, span: span, source_indices: source_indices)
+            if rc_ptr_eq(m, rt) { n.inferred }
+            else { Present { value: Resolved { node: m } } }
+          _ => n.inferred
+        }
+        if rc_vec_ptr_eq(new_children, n.children) && rc_vec_ptr_eq(new_params, n.params) && new_inferred == n.inferred {
+          n
+        } else {
+          Node {
+            ident: Absent,
+            occurrence_identity: OccurrenceSynthetic, name: n.name, span: n.span, ident_span: n.ident_span,
+            children: new_children,
+            connective: n.connective,
+            params: new_params,
+            inferred: new_inferred,
+            return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
+            properties: n.properties, type_annotation: n.type_annotation,
+            is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
+            match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+          }
+        }
+      }
   }
 }
 
