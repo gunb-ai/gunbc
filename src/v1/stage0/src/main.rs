@@ -1347,7 +1347,7 @@ fn run_verb(
             };
         }
     };
-    let (graph, ctx, _subject) = match cli_run::load_entry_for_functions(
+    let (graph, ctx) = match cli_run::load_entry_for_functions(
         &cli_run::EntrySession::per_entry(source_roots),
         cli_run::ProgramEntry::Path(entry_file),
         &to_run,
