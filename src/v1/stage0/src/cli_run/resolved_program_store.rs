@@ -106,17 +106,20 @@ const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;
 pub struct ResolvedProgramRecord {
     pub graph: Rc<ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    pub subject: crate::v1_rt::Hash,
 }
 
 impl SharedCodec for ResolvedProgramRecord {
     fn encode(&self, enc: &mut Encoder) {
         self.graph.encode(enc);
         self.source_indices.encode(enc);
+        self.subject.encode(enc);
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         Ok(ResolvedProgramRecord {
             graph: SharedCodec::decode(dec)?,
             source_indices: SharedCodec::decode(dec)?,
+            subject: SharedCodec::decode(dec)?,
         })
     }
 }
@@ -288,6 +291,7 @@ pub(super) fn program_scope(
     store_root: &Path,
     workspace_root: &Path,
     source_roots: &[String],
+    admission: &str,
     entry_file: &str,
     functions: &[String],
 ) -> Result<ProgramScope, String> {
@@ -314,6 +318,7 @@ pub(super) fn program_scope(
     for root in source_roots {
         field(&mut h, root.as_bytes());
     }
+    field(&mut h, admission.as_bytes());
     field(&mut h, entry_file.as_bytes());
     h.update((functions.len() as u64).to_le_bytes());
     for f in functions {
@@ -440,6 +445,30 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
     }
 }
 
+/// What a directory fact observes now, for an acquisition to keep beside the fact it records.
+pub(super) fn observe_directory(workspace_root: &Path, path: &str) -> String {
+    observe(workspace_root, "dir", path).unwrap_or_else(|cause| format!("unobserved:{cause}"))
+}
+
+/// What a file fact observes for an acquisition to keep: a link keeps its link observation, and a
+/// file whose bytes were consumed keeps their digest, otherwise its content now.
+pub(super) fn file_observation(
+    workspace_root: &Path,
+    path: &str,
+    consumed: Option<&str>,
+) -> String {
+    match consumed {
+        Some(content)
+            if !std::fs::symlink_metadata(anchored(workspace_root, path))
+                .is_ok_and(|m| m.file_type().is_symlink()) =>
+        {
+            format!("sha256:{}", hex(content.as_bytes()))
+        }
+        _ => observe(workspace_root, "file", path)
+            .unwrap_or_else(|cause| format!("unobserved:{cause}")),
+    }
+}
+
 fn is_absent(e: &std::io::Error) -> bool {
     matches!(
         e.kind(),
@@ -523,11 +552,11 @@ fn parse_manifest(text: &str, scope: &ProgramScope) -> Result<Vec<ObservedFact>,
 /// read, so such a resolve commits nothing.
 pub(super) fn observe_read_set(
     workspace_root: &Path,
-    recorded: &BTreeSet<(String, String)>,
+    recorded: &super::demand_acquire::AcquiredReads,
     source_indices: &HashMap<String, Rc<NewlineIndex>>,
 ) -> Result<Vec<ObservedFact>, String> {
-    let mut facts = Vec::with_capacity(recorded.len());
-    for (kind, path) in recorded {
+    let mut facts = Vec::with_capacity(recorded.facts.len());
+    for (kind, path) in &recorded.facts {
         if path.contains('\n') {
             return Err(format!("the read-set path {path:?} cannot be recorded"));
         }
@@ -546,6 +575,15 @@ pub(super) fn observe_read_set(
                     ));
                 }
             }
+        }
+        let held = recorded.observed(kind, path);
+        if (kind == "dir" && held != Some(observation.as_str()))
+            || (kind == "file" && held.is_some_and(|held| held != observation))
+        {
+            return Err(format!(
+                "{path} changed after it was read; this resolve's program is not keyed by what is \
+                 on disk now"
+            ));
         }
         if kind == "probe" && observation == "file" {
             return Err(format!(
@@ -582,7 +620,7 @@ pub(super) enum Lookup {
         record: ResolvedProgramRecord,
         key: String,
         closure: String,
-        facts: usize,
+        facts: Vec<ObservedFact>,
     },
     /// No manifest under this scope holds for the tree as it is now, or the one that holds has no
     /// program (it was removed for the budget). The run resolves and commits.
@@ -701,7 +739,7 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
                     record,
                     key,
                     closure,
-                    facts: facts.len(),
+                    facts,
                 }
             }
             Err(e) => corrupt_program(e.to_string()),
@@ -758,21 +796,20 @@ pub(super) fn commit(
     root: &Path,
     workspace_root: &Path,
     scope: &ProgramScope,
-    recorded: Option<BTreeSet<(String, String)>>,
-    graph: &Rc<ResolvedGraph>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+    recorded: Option<super::demand_acquire::AcquiredReads>,
+    record: &ResolvedProgramRecord,
 ) -> Commit {
     let Some(recorded) = recorded else {
         return Commit::Refused {
             cause: "the resolve's read set was not collected".to_string(),
         };
     };
-    if recorded.is_empty() {
+    if recorded.facts.is_empty() {
         return Commit::Refused {
             cause: "the resolve recorded no read set".to_string(),
         };
     }
-    let facts = match observe_read_set(workspace_root, &recorded, source_indices) {
+    let facts = match observe_read_set(workspace_root, &recorded, &record.source_indices) {
         Ok(f) => f,
         Err(cause) => return Commit::Refused { cause },
     };
@@ -787,10 +824,6 @@ pub(super) fn commit(
             return fault(root, "creating", &dir, e).into();
         }
     }
-    let record = ResolvedProgramRecord {
-        graph: graph.clone(),
-        source_indices: source_indices.clone(),
-    };
     // The program is encoded straight into its private staging file and sealed there, never held
     // whole (shared_codec::seal_root_to), then linked into place create-new.
     let program = program_path(root, &key);
@@ -800,7 +833,7 @@ pub(super) fn commit(
         .create(true)
         .truncate(true)
         .open(&staging)
-        .and_then(|file| shared_codec::seal_root_to(&key32, &record, file));
+        .and_then(|file| shared_codec::seal_root_to(&key32, record, file));
     let size = match sealed {
         Ok((_, size)) => size,
         Err(e) => {
@@ -973,6 +1006,7 @@ mod key_algebra_tests {
             &ws.join("bin").join(STORE_LEAF),
             ws,
             &["dag".to_string()],
+            "Modules/Refuse",
             "dag/probe/serve.dag",
             &functions.iter().map(|f| f.to_string()).collect::<Vec<_>>(),
         )
@@ -987,7 +1021,15 @@ mod key_algebra_tests {
     }
 
     fn facts(ws: &Path, recorded: &BTreeSet<(String, String)>) -> Vec<ObservedFact> {
-        observe_read_set(ws, recorded, &HashMap::new()).expect("observed")
+        let acquired = super::super::demand_acquire::AcquiredReads {
+            facts: recorded.clone(),
+            observed: recorded
+                .iter()
+                .filter(|(kind, _)| kind == "dir")
+                .map(|(kind, path)| ((kind.clone(), path.clone()), observe_directory(ws, path)))
+                .collect(),
+        };
+        observe_read_set(ws, &acquired, &HashMap::new()).expect("observed")
     }
 
     /// THE COMPILER AXIS IS THE CAUSAL FOLD: a build slice differing anywhere, or the same slice under
@@ -1138,6 +1180,7 @@ mod key_algebra_tests {
             &s.0.join("dag").join(STORE_LEAF),
             &s.0,
             &["dag".to_string()],
+            "Modules/Refuse",
             "dag/probe/serve.dag",
             &["serve".to_string()],
         )
