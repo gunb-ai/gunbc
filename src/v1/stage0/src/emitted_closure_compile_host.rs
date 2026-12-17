@@ -68,6 +68,8 @@
 
 use std::path::{Path, PathBuf};
 
+use sha2::Digest;
+
 use super::{
     ci_layer_roots_authority_content, compile_entry_emission, process_workspace_root,
     string_list_data_from_ci_layer_roots_source, CompileDisposition, CompileRun,
