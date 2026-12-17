@@ -326,10 +326,6 @@ fn program_shape_counts(
   }
 }
 
-fn program_int_max(a: Int, b: Int) -> Int {
-  if a > b { a } else { b }
-}
-
 fn program_depth_lookup_map(depths: Map<String, Int>, id: String) -> Int {
   match map_get(depths, id) {
     Present { value: d } => d
@@ -387,7 +383,7 @@ fn program_relax_once(
       fold(
         program_parent_ids_index(index: parent_index, node: id),
         init: 0,
-        f: (pacc, p) => program_int_max(
+        f: (pacc, p) => std.realization_width.int_max(
           a: pacc,
           b: program_depth_lookup_map(depths: depth_map, id: p),
         ),
@@ -703,7 +699,7 @@ fn program_view(
         standings: standings |> filter(s =>
           program_map_member(map: program_scope_map, id: s.node as String)),
         sequential_depth: fold(lines, init: 0, f: (acc, l) =>
-          program_int_max(
+          std.realization_width.int_max(
             a: acc,
             b: program_depth_lookup_map(depths: depth_map, id: l.node as String),
           )),
@@ -742,7 +738,7 @@ fn program_front_view(
       standings: standings |> filter(s =>
         program_map_member(map: scope_map, id: s.node as String)),
       sequential_depth: fold(spec.gates, init: 0, f: (acc, g) =>
-        program_int_max(
+        std.realization_width.int_max(
           a: acc,
           b: program_depth_lookup_map(depths: depth_map, id: g as String),
         )),

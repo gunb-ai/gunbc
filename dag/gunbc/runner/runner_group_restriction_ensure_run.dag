@@ -19,7 +19,7 @@ import gunbc.fleet.org_actions_inspection { read_org_runner_groups, org_admin_to
 import gunbc.auth.approval_gate {
   ApprovalGate, GateAdmitted, GateRefused, approval_refusal_text,
   approval_instant_now, approval_expires_at, approval_poll_ticks, approval_gate_from_outcome,
-  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused, approval_request_window,
+  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused, approval_submit_timeout, approval_request_window,
   approval_poll_tick_budget,
 }
 import gunbc.auth.approval_request_client { stored_request_from_authorization }
@@ -36,7 +36,6 @@ data microvm_runner_group_submit_body_file_name: String = "microvm-runner-group-
 
 data microvm_runner_group_poll_cadence: Second = second(count: 15)
 data microvm_runner_group_dispatch_wait: Second = second(count: 900)
-data microvm_runner_group_submit_timeout: Second = second(count: 30)
 data microvm_runner_group_prelude_allowance: Second = second(count: 120)
 data microvm_runner_group_effect_allowance: Second = second(count: 120)
 
@@ -186,7 +185,7 @@ fn microvm_runner_group_file_and_create(group: RunnerGroupCreateSubject, escalat
       match approval_file_stored_request(
         stored: stored_request_from_authorization(request: request, issued_at: issued, expires_at: expires),
         body_file_name: microvm_runner_group_submit_body_file_name,
-        submit_timeout: microvm_runner_group_submit_timeout,
+        submit_timeout: approval_submit_timeout,
       ) {
         ApprovalFilingRefused { reason: r } => failed(reason: concat("microvm runner group: not filed: ", r))
         ApprovalFiled => microvm_runner_group_after_gate(
