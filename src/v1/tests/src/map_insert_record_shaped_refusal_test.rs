@@ -1,7 +1,7 @@
 //! Inverted control for primitive-backed `map_insert`: a record-shaped Map TypeErrors.
 //!
 //! Floor Bool witnesses cannot enroll a throw (`ExpectedRedArm::RuntimeErrored`). This module
-//! is the expecting-error harness: `run_in_context` of a record-shaped insert must be
+//! is the expecting-error harness: `evaluate_entry` of a record-shaped insert must be
 //! `InterpError::TypeError` naming the HostRealizedSeam. The cost witness is the same fixture
 //! family: n native inserts increment `map_insert_calls` by n (the wrap body never takes the
 //! HAMT arm), and first-key lookup eval-steps at n=8 vs n=64 stay sublinear in n — citing
