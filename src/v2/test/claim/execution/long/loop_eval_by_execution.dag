@@ -33,7 +33,6 @@ import std.optional {
 }
 import v2.std.cardinality {
   RankingComponent,
-  TerminationProof,
   structural_node_size_termination_proof
 }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
@@ -297,14 +296,14 @@ fn loop_node_is_loop(node: Node) -> Bool {
   }
 }
 
-fn loop_loop_termination_proof() -> v2.std.cardinality.TerminationProof {
-  v2.std.cardinality.TerminationProof {
+fn loop_loop_termination_proof() -> v2.std.cardinality.LexicographicDescent {
+  v2.std.cardinality.LexicographicDescent {
     non_increasing: [],
-    strict: v2.std.cardinality.RankingComponent { measured: ^dag_loop_measure_sym }
+    strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^dag_loop_measure_sym }
   }
 }
 
-fn loop_bounded_descent() -> Witness<v2.std.cardinality.TerminationProof> {
+fn loop_bounded_descent() -> Witness<v2.std.cardinality.LexicographicDescent> {
   Holds { value: structural_node_size_termination_proof() }
 }
 
