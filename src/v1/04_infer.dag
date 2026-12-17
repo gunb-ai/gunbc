@@ -7844,7 +7844,10 @@ fn empty_list_at_an_unbound_callee_generic(argument: Node, formal: Node, generic
   equality_operand_is_empty_list_literal(n: argument)
     && ((formal.children |> count == 0 && formal.connective == NoConnective) || match formal.inferred { Present { value: TypeVariable { id: _ } } => true  _ => false })
     && generic_names |> any(g => g == name)
-    && !map_has(subst, name)
+    && match map_get(subst, name) {
+      Absent => true
+      Present { value: b } => binding_is_minted_callee_var(n: b)
+    }
 }
 
 
@@ -7854,8 +7857,8 @@ type ScheduledCallArgumentFold { slots: List<ScheduledCallArgument>, subst: Map<
 
 type SettledCallArgument { index: Int, result: ArgInferResult }
 
-fn infer_call_arguments_generic(call_args: List<Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<ResolvedFormal>, generic_names: List<String>, already_settled: SettledCallArgument?, scope: InferScope) -> ArgGenericFoldState {
-  let settled = fold(call_args |> enumerate, init: ScheduledCallArgumentFold { slots: [], subst: empty_map() }, f: (st, pair) =>
+fn infer_call_arguments_generic(call_args: List<Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<ResolvedFormal>, generic_names: List<String>, already_settled: SettledCallArgument?, scope: InferScope, occurrence_identity: NodeOccurrenceIdentity, span: SourceSpan) -> ArgGenericFoldState {
+  let settled = fold(call_args |> enumerate, init: ScheduledCallArgumentFold { slots: [], subst: seed_callee_generic_vars(generic_names: generic_names, subst: empty_map(), occurrence_identity: occurrence_identity, span: span) }, f: (st, pair) =>
     let presettled = match already_settled {
       Present { value: s } => if s.index == pair.first { Present { value: s.result } } else { none }
       Absent => none
@@ -8819,7 +8822,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           Present { value: fi } => Present { value: SettledCallArgument { index: fold_init_method_arg_index(method_args: call_method_args, source_indices: scope.type_env.source_indices) + 1, result: fi } }
           Absent => none
         }
-        infer_call_arguments_generic(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, already_settled: settled_fold_init, scope: scope)
+        infer_call_arguments_generic(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, already_settled: settled_fold_init, scope: scope, occurrence_identity: texpr.occurrence_identity, span: span)
       }
       let arg_infer_results = payload_arm_tag_reference_waiver_results(target: Present { value: resolved_plain_call_target_for_outcome(outcome: call_target) }, results: arg_call.results, scope: scope)
 
@@ -15250,6 +15253,19 @@ fn callee_generic_var_id(occurrence_identity: NodeOccurrenceIdentity, span: Sour
 
 fn is_callee_generic_var_id(id: String) -> Bool {
   string_contains(s: id, pattern: callee_generic_marker())
+}
+
+fn binding_is_minted_callee_var(n: Node) -> Bool {
+  match n.inferred {
+    Present { value: TypeVariable { id: id } } => is_callee_generic_var_id(id: id)
+    _ => false
+  }
+}
+
+fn seed_callee_generic_vars(generic_names: List<String>, subst: Map<String, Node>, occurrence_identity: NodeOccurrenceIdentity, span: SourceSpan) -> Map<String, Node> {
+  fold(generic_names, init: subst, f: (acc, g) =>
+    if map_has(subst, g) { acc } else { map_insert(acc, g, type_variable_node(id: callee_generic_var_id(occurrence_identity: occurrence_identity, span: span, label: g))) }
+  )
 }
 
 fn mint_unbound_callee_generics(n: Node, subst: Map<String, Node>, generic_names: List<String>, occurrence_identity: NodeOccurrenceIdentity, span: SourceSpan, source_indices: Map<String, NewlineIndex>) -> Node {
