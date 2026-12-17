@@ -96,7 +96,6 @@ import extdeps.languages.rust.emit {
   rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason,
   rust_host_seam_call_ambiguity_refusal_reason_for_emission,
   native_emitter_definition_for_declaration, NativeEmitterBodyKind, native_emitter_definition_body_allowed,
-  rust_declared_unreachable_marker_spelling,
   RustHostSeamBridge, SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent,
   RustHostSeamCallShape, CarriesDeclaration, CarriesNoDeclaration,
   rust_host_seam_call_decision,
@@ -8920,7 +8919,12 @@ fn rust_body_kind(name: String, body: Node, source_indices: Map<String, NewlineI
       let last = qualified_last_segment(name: expr_call_func_at(texpr: body, source_indices: source_indices))
       if last == name {
         BareSelfCall
-      } else if rust_declared_unreachable_marker_spelling(spelling: last) {
+      } else {
+        CarriesProgram
+      }
+    }
+    ExprMatch => {
+      if (match_arm_nodes(texpr: body) |> count) == 0 {
         DeclaredUnreachableMarker
       } else {
         CarriesProgram

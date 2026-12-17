@@ -6,6 +6,7 @@ import std.optional { Absent, Present }
 import std.types { Bool, String }
 import std.integer { nat_to_int }
 import std.decl_ref { decl_ref }
+import extdeps.filesystem.filesystem_io
 import std.primitive_projection { primitive_identity_runtime_name, primitive_identity_slug }
 import extdeps.languages.rust.emit {
   NativeEmitterLiteral,
@@ -18,7 +19,6 @@ import extdeps.languages.rust.emit {
   DeclaredUnreachableMarker,
   CarriesProgram,
   render_native_emitter_definition,
-  rust_declared_unreachable_marker_spelling,
   rust_host_bridge_by_primitive,
 }
 import gunbc.v1.v1_interpreter_primitive_surface {
@@ -62,6 +62,14 @@ fn bridge_row_agrees_with_literal(literal: NativeEmitterLiteral) -> Bool {
 
 fn literal_dispatch_arm_is_in_the_roster(row: InterpreterLiteralDispatchArm) -> Bool {
   v1_interpreter_authored_roster_arms() |> any(r => r.arm.identity == row.arm.identity)
+}
+
+data host_text_mirror_path: String = "src/v1/stage0/src/std_host_text.rs"
+data algebra_mirror_path: String = "src/v1/stage0/src/std_algebra.rs"
+data never_elimination_body: String = "match v1_rt::pure_dag_seam_unreachable()"
+
+fn mirror_text(path: String) -> String {
+  filesystem_read(path: path).content
 }
 
 test fn every_literal_row_agrees_with_the_bridge_row_of_its_primitive() -> Bool {
@@ -203,12 +211,14 @@ test fn the_literal_authors_the_definition_for_a_body_that_carries_no_program() 
     && !(native_emitter_definition_body_allowed(kind: CarriesProgram))
 }
 
-test fn only_the_declared_unreachable_spellings_count_as_no_program() -> Bool {
-  rust_declared_unreachable_marker_spelling(spelling: "pure_dag_seam_unreachable")
-    && rust_declared_unreachable_marker_spelling(spelling: "pure_dag_seam_unreachable_string")
-    && rust_declared_unreachable_marker_spelling(spelling: "pure_dag_seam_unreachable_int")
-    && rust_declared_unreachable_marker_spelling(spelling: "absurd")
-    && !(rust_declared_unreachable_marker_spelling(spelling: "string_length"))
-    && !(rust_declared_unreachable_marker_spelling(spelling: "fold_list"))
-    && !(rust_declared_unreachable_marker_spelling(spelling: "text_concat"))
+test fn the_emitted_text_definitions_never_carry_the_never_elimination_body() -> Bool {
+  !(string_contains(s: mirror_text(path: host_text_mirror_path), pattern: never_elimination_body))
+    && !(string_contains(s: mirror_text(path: algebra_mirror_path), pattern: never_elimination_body))
+    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "pub fn string_length(")
+    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "pub fn substring(")
+    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "pub fn char_at(")
+    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "pub fn concat_separated(")
+    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "pub fn text_concat(")
+    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "pub fn trim(")
+    && string_contains(s: mirror_text(path: algebra_mirror_path), pattern: "pub fn string_contains(")
 }
