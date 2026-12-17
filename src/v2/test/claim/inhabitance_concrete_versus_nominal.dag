@@ -86,17 +86,20 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // once into a single tree, so the twin needs its own name. Both files carry that name.
 // ---------------------------------------------------------------------------
 
-// The specimen, one way round: a value whose declared type is the concrete application List<Int> reaching a
-// parameter declared as the concrete record. The judge must REFUSE it, not count it.
-data list_at_record_formal_source: String = "module zqxinh.bad_one\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn passes_list_to_record() -> Int \{\n  takes_record([1, 2])\n\}\n\n"
+// The specimen, one way round: a value whose declared type is the concrete application ZqxBox<Int> reaching a
+// parameter declared as the concrete record. The judge must REFUSE it, not count it. Both heads are declarations the
+// program itself authors, so neither side can hide behind a container or kernel spelling the relation cannot resolve:
+// a container head with no declaration to resolve simply stays InhabitanceUnmodeled, which is the arm's stated
+// boundary rather than a papered-over one.
+data box_at_record_formal_source: String = "module zqxinh.bad_one\n\ntype ZqxRecord \{\n  value: Int\n\}\n\ntype ZqxBox<T> \{\n  v: T\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn passes_box_to_record() -> Int \{\n  takes_record(ZqxBox \{ v: 1 \})\n\}\n\n"
 
 // The mirror direction: a value whose declared type is the concrete record reaching a parameter declared as the
-// concrete application. Same rule, same arm, opposite side of the argument.
-data record_at_list_formal_source: String = "module zqxinh.bad_two\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_list(xs: List<Int>) -> Int \{\n  0\n\}\n\nfn passes_record_to_list() -> Int \{\n  takes_list(ZqxRecord \{ value: 1 \})\n\}\n\n"
+// concrete application ZqxBox<Int>. Same rule, same arm, opposite side of the argument.
+data record_at_box_formal_source: String = "module zqxinh.bad_two\n\ntype ZqxRecord \{\n  value: Int\n\}\n\ntype ZqxBox<T> \{\n  v: T\n\}\n\nfn takes_box(b: ZqxBox<Int>) -> Int \{\n  b.v\n\}\n\nfn passes_record_to_box() -> Int \{\n  takes_box(ZqxRecord \{ value: 1 \})\n\}\n\n"
 
-// The accepted twin of both specimens: the same two formals, both calls correct. One fact differs -- the argument
-// each call passes -- so the two refused rows cannot be passing because the program is unsound in some other way.
-data honest_calls_source: String = "module zqxinh.ok\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn takes_list(xs: List<Int>) -> Int \{\n  0\n\}\n\nfn honest_calls() -> Int \{\n  takes_record(ZqxRecord \{ value: 1 \}) + takes_list([1, 2])\n\}\n\n"
+// The accepted twin of both specimens: the same two formals, both calls correct. One fact differs per refused row --
+// the argument that call passes -- so neither refused row can be passing because the program is unsound some other way.
+data honest_calls_source: String = "module zqxinh.ok\n\ntype ZqxRecord \{\n  value: Int\n\}\n\ntype ZqxBox<T> \{\n  v: T\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn takes_box(b: ZqxBox<Int>) -> Int \{\n  b.v\n\}\n\nfn honest_calls() -> Int \{\n  takes_record(ZqxRecord \{ value: 1 \}) + takes_box(ZqxBox \{ v: 1 \})\n\}\n\n"
 
 // Accepted control across a TRANSPARENT REFERENCE: ZqxRecordAlias is declared to BE ZqxRecord, so a value of
 // ZqxRecord inhabits it. An implementation that compared spellings rather than declarations would fail here.
@@ -136,8 +139,8 @@ fn icvn_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourc
 }
 
 data icvn_ingest: SourceRootIngest = [
-  icvn_read(source: list_at_record_formal_source, id: ^icvn_bad_one_read, unit: ^icvn_bad_one_cu, path: "src/v2/test/fixture/inhabitance_concrete_versus_nominal/bad_one.dag"),
-  icvn_read(source: record_at_list_formal_source, id: ^icvn_bad_two_read, unit: ^icvn_bad_two_cu, path: "src/v2/test/fixture/inhabitance_concrete_versus_nominal/bad_two.dag"),
+  icvn_read(source: box_at_record_formal_source, id: ^icvn_bad_one_read, unit: ^icvn_bad_one_cu, path: "src/v2/test/fixture/inhabitance_concrete_versus_nominal/bad_one.dag"),
+  icvn_read(source: record_at_box_formal_source, id: ^icvn_bad_two_read, unit: ^icvn_bad_two_cu, path: "src/v2/test/fixture/inhabitance_concrete_versus_nominal/bad_two.dag"),
   icvn_read(source: honest_calls_source, id: ^icvn_ok_read, unit: ^icvn_ok_cu, path: "src/v2/test/fixture/inhabitance_concrete_versus_nominal/ok.dag"),
   icvn_read(source: transparent_alias_control_source, id: ^icvn_alias_ok_read, unit: ^icvn_alias_ok_cu, path: "src/v2/test/fixture/inhabitance_concrete_versus_nominal/alias_ok.dag"),
   icvn_read(source: duplicate_declaration_home_source, id: ^icvn_dup_home_read, unit: ^icvn_dup_home_cu, path: "src/v2/test/fixture/inhabitance_concrete_versus_nominal/dup_home.dag"),

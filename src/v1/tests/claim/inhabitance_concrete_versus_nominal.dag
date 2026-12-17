@@ -24,16 +24,19 @@ import std.types { Bool, String }
 data fixture_file: String = "zqxinh_fixture.dag"
 
 
-// The specimen, one way round: a value whose declared type is the concrete application List<Int> reaching a
-// parameter declared as the concrete record. The judge must REFUSE it, not count it.
-data list_at_record_formal_source: String = "module zqxinh.bad_one\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn passes_list_to_record() -> Int \{\n  takes_record([1, 2])\n\}\n\n"
+// The specimen, one way round: a value whose declared type is the concrete application ZqxBox<Int> reaching a
+// parameter declared as the concrete record. The judge must REFUSE it, not count it. Both heads are declarations the
+// program itself authors, so neither side can hide behind a container or kernel spelling the relation cannot resolve:
+// a container head with no declaration to resolve simply stays InhabitanceUnmodeled, which is the arm's stated
+// boundary rather than a papered-over one.
+data box_at_record_formal_source: String = "module zqxinh.bad_one\n\ntype ZqxRecord \{\n  value: Int\n\}\n\ntype ZqxBox<T> \{\n  v: T\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn passes_box_to_record() -> Int \{\n  takes_record(ZqxBox \{ v: 1 \})\n\}\n\n"
 
 // The mirror direction: a value whose declared type is the concrete record reaching a parameter declared as the
-// concrete application. Same rule, same arm, opposite side of the argument.
-data record_at_list_formal_source: String = "module zqxinh.bad_two\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_list(xs: List<Int>) -> Int \{\n  0\n\}\n\nfn passes_record_to_list() -> Int \{\n  takes_list(ZqxRecord \{ value: 1 \})\n\}\n\n"
+// concrete application ZqxBox<Int>. Same rule, same arm, opposite side of the argument.
+data record_at_box_formal_source: String = "module zqxinh.bad_two\n\ntype ZqxRecord \{\n  value: Int\n\}\n\ntype ZqxBox<T> \{\n  v: T\n\}\n\nfn takes_box(b: ZqxBox<Int>) -> Int \{\n  b.v\n\}\n\nfn passes_record_to_box() -> Int \{\n  takes_box(ZqxRecord \{ value: 1 \})\n\}\n\n"
 
 // Accepted control that keeps the honest case green in both directions.
-data honest_calls_source: String = "module zqxinh.ok\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn takes_list(xs: List<Int>) -> Int \{\n  0\n\}\n\nfn honest_calls() -> Int \{\n  takes_record(ZqxRecord \{ value: 1 \}) + takes_list([1, 2])\n\}\n\n"
+data honest_calls_source: String = "module zqxinh.ok\n\ntype ZqxRecord \{\n  value: Int\n\}\n\ntype ZqxBox<T> \{\n  v: T\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn takes_box(b: ZqxBox<Int>) -> Int \{\n  b.v\n\}\n\nfn honest_calls() -> Int \{\n  takes_record(ZqxRecord \{ value: 1 \}) + takes_box(ZqxBox \{ v: 1 \})\n\}\n\n"
 
 // Accepted control across a TRANSPARENT REFERENCE: ZqxRecordAlias is declared to BE ZqxRecord, so a value of
 // ZqxRecord inhabits it and the arm must abstain. This is the row that stops an implementation which compares
@@ -96,11 +99,11 @@ fn not_refused(result: PipelineResult) -> Bool {
 }
 
 test fn concrete_application_at_a_record_formal_refuses() -> Bool {
-  refused(result: compile_fixture(source: list_at_record_formal_source))
+  refused(result: compile_fixture(source: box_at_record_formal_source))
 }
 
 test fn record_value_at_a_concrete_application_formal_refuses() -> Bool {
-  refused(result: compile_fixture(source: record_at_list_formal_source))
+  refused(result: compile_fixture(source: record_at_box_formal_source))
 }
 
 test fn honest_concrete_arguments_are_accepted() -> Bool {
