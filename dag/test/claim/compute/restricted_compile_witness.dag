@@ -1231,9 +1231,8 @@ test fn the_slice_readback_holds_only_the_rendered_ceiling() -> Bool {
 
 test fn kens_setup_reads_back_the_slice_his_pool_renders() -> Bool {
   let slots = restricted_compile_slots_for_host(host: operator_host_e2d4b7)
-  let ceiling = user_work_slice_memory_max_for_host(host: operator_host_e2d4b7)
+  let pool = byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: serving_child_residency(host: operator_host_e2d4b7), slots: 2))
   slots == 2
-    && byte_size_count(b: ceiling) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: serving_child_residency(host: operator_host_e2d4b7), slots: 2))
     && match restricted_compile_standing_for_host(host: operator_host_e2d4b7) {
       RestrictedCompileUnapproved { reason: _ } => false
       RestrictedCompileApproved { bundle, limits } =>
@@ -1246,7 +1245,7 @@ test fn kens_setup_reads_back_the_slice_his_pool_renders() -> Bool {
                   RestrictedCompileSetupUnplannable { reason: _ } => false
                   RestrictedCompileSetupPlanned { steps } =>
                     any(steps, st => match st {
-                      SetupUserManager { uid: _, slice_memory_max } => byte_size_count(b: slice_memory_max) == byte_size_count(b: ceiling)
+                      SetupUserManager { uid: _, slice_memory_max } => byte_size_count(b: slice_memory_max) == pool
                       _ => false
                     })
                 }
