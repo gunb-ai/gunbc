@@ -1,0 +1,16 @@
+module test.claim.runner.runner_service_slot_release_admission_fixtures
+
+import std.types { Bool, NonEmptyStr, String }
+import gunbc.live_deploy.release_locus { observe_release_tree_receipt }
+import gunbc.runner.runner_service_slot_controller {
+  ServiceSlotReleaseAccepted, ServiceSlotReleaseRefused, service_slot_release_admission,
+}
+
+data baked_receipt_body: String = "candidate_revision=1111111111111111111111111111111111111111\ninstalled_digest=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n"
+
+fn release_standing(body: String, readable: Bool, accepted: String?) -> String {
+  match service_slot_release_admission(receipt: observe_release_tree_receipt(success: readable, body: body, error: "unreadable for the claim" as NonEmptyStr), accepted: accepted) {
+    ServiceSlotReleaseAccepted { revision: r } => concat("accepted ", r as String)
+    ServiceSlotReleaseRefused { cause: c } => concat("refused: ", c)
+  }
+}

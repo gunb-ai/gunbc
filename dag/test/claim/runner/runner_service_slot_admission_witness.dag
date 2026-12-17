@@ -22,10 +22,7 @@ import gunbc.runner.runner_host_unit_slot {
 }
 import gunbc.runner.runner_service_slot_controller {
   ServiceSlotRebuild, ServiceSlotRebuilt, ServiceSlotNotBound, ServiceSlotAdmission, ServiceSlotAdmitted, ServiceSlotAdmissionRefused, service_slot_admit,
-  service_slot_release_admission, ServiceSlotReleaseAccepted, ServiceSlotReleaseRefused,
 }
-import gunbc.live_deploy.release_locus { observe_release_tree_receipt }
-import std.algebra { string_contains }
 import extdeps.github.actions_runner { actions_runner_jitconfig_env_name, actions_runner_base_dir }
 import gunbc.fleet.host_credential_custody_roster {
   HostCredentialCustodyRow, host_credential_custody_row, ServiceSlotAppKey, FabricStateWriterKey
@@ -141,7 +138,6 @@ test fn a_unit_of_another_boot_is_refused() -> Bool {
   }
 }
 
-
 fn census_of(source: String) -> CompileDiagnosticCensus {
   compile_dag_diagnostic_census(source)
 }
@@ -181,7 +177,6 @@ test fn an_outside_bypass_of_the_mint_path_is_refused() -> Bool {
   admitted_fns |> all(f => blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: f) >= 1)
 }
 
-
 fn key_over(file: CustodyPathMetadata, dir: CustodyPathMetadata) -> ServiceSlotKeyStanding admit_callers: [
   decl_ref(module_path: "test.claim.runner.runner_service_slot_admission_witness", decl_name: "the_key_is_held_only_when_both_paths_read_back_as_declared"),
   decl_ref(module_path: "test.claim.runner.runner_service_slot_pass_witness", decl_name: "fixture_pass"),
@@ -203,7 +198,6 @@ test fn the_key_is_held_only_when_both_paths_read_back_as_declared() -> Bool {
     && !key_held(s: key_over(file: CustodyPathAsDeclared, dir: CustodyPathWrongMedium))
     && !key_held(s: key_over(file: CustodyPathAsDeclared, dir: CustodyPathWrongOwner))
 }
-
 
 fn uid_reading(uid: Int) -> RunnerJobUserUidReading {
   JobUserUidObserved { uid: uid, passwd_line: "name:x:uid:0:::/bin/sh" as NonEmptyStr }
@@ -263,7 +257,6 @@ test fn a_listener_user_that_cannot_read_the_key_is_isolated_and_one_that_can_is
     && !is_isolated(i: isolate_as(row: host_credential_custody_row(c: ServiceSlotAppKey), user: "root"))
     && !is_isolated(i: isolate_as(row: host_credential_custody_row(c: FabricStateWriterKey), user: "gunbc-runner"))
 }
-
 
 fn slot_for(m: ManagedHost, id: String, index: Int) -> HostUnitSlot? {
   match rebuilt_for(m: m, id: id, index: index) {
@@ -378,21 +371,4 @@ test fn an_identity_that_did_not_resolve_is_refused_not_assumed_different() -> B
     ServiceSlotIdentityUngrounded { name: _, cause: _ } => true
     _ => false
   }
-}
-
-data baked_receipt_body: String = "candidate_revision=1111111111111111111111111111111111111111\ninstalled_digest=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n"
-
-fn release_standing(body: String, readable: Bool, accepted: String?) -> String {
-  match service_slot_release_admission(receipt: observe_release_tree_receipt(success: readable, body: body, error: "unreadable for the claim" as NonEmptyStr), accepted: accepted) {
-    ServiceSlotReleaseAccepted { revision: r } => concat("accepted ", r as String)
-    ServiceSlotReleaseRefused { cause: c } => concat("refused: ", c)
-  }
-}
-
-test fn the_pass_admits_only_the_accepted_baked_release() -> Bool {
-  release_standing(body: baked_receipt_body, readable: true, accepted: Present { value: "1111111111111111111111111111111111111111" }) == "accepted 1111111111111111111111111111111111111111"
-    && string_contains(s: release_standing(body: baked_receipt_body, readable: true, accepted: Present { value: "2222222222222222222222222222222222222222" }), pattern: "baked release is revision 1111111111111111111111111111111111111111 but the accepted revision is 2222222222222222222222222222222222222222")
-    && string_contains(s: release_standing(body: baked_receipt_body, readable: true, accepted: none), pattern: "is not set")
-    && string_contains(s: release_standing(body: "", readable: false, accepted: Present { value: "1111111111111111111111111111111111111111" }), pattern: "unreadable")
-    && string_contains(s: release_standing(body: "installed_digest=abc123\n", readable: true, accepted: Present { value: "1111111111111111111111111111111111111111" }), pattern: "malformed")
 }
