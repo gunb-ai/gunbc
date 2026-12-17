@@ -704,8 +704,43 @@ pub fn filter<T: Clone>(
     })
 }
 
-pub fn concat<T: Clone>(left: Rc<FreeMonoid<T>>, right: Rc<FreeMonoid<T>>) -> Rc<FreeMonoid<T>> {
-    v1_rt::rc_list_concat(left, right)
+pub fn concat<T: Clone>(
+    mut __tco_loop_left: Rc<FreeMonoid<T>>,
+    mut __tco_loop_right: Rc<FreeMonoid<T>>,
+) -> Rc<FreeMonoid<T>> {
+    {
+        let mut __trmc_out = Rc::new(vec![]);
+        let mut __tco_cursor_left: usize = 0;
+        #[allow(unused_labels)]
+        let __tco_result = '__tco_rebase: loop {
+            let __tco_base_left = __tco_loop_left.clone();
+            #[allow(unused_mut, unused_variables)]
+            let mut __tco_focus_left = __tco_base_left.focus();
+            break loop {
+                #[allow(unused_mut)]
+                let mut right = __tco_loop_right;
+                {
+                    let __fm = __tco_base_left.clone();
+                    if (__fm.len() - __tco_cursor_left) == 0 {
+                        break v1_rt::rc_list_concat(__trmc_out, right.clone());
+                    } else {
+                        let first = __tco_focus_left.index(__tco_cursor_left + 0).clone();
+                        {
+                            __trmc_out = v1_rt::rc_list_push(__trmc_out, first.clone());
+                            {
+                                let __tco_0 = __tco_cursor_left + 1;
+                                let __tco_1 = right;
+                                __tco_cursor_left = __tco_0;
+                                __tco_loop_right = __tco_1;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            };
+        };
+        __tco_result
+    }
 }
 
 pub fn collection_first_shape() -> Rc<AlgebraFieldTemplate> {
