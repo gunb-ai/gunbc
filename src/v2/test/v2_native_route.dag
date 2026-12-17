@@ -1772,7 +1772,10 @@ data frontier_probe_frontier_caused_rows: List<Symbol> = [
 ]
 
 data frontier_probe_rows_outside_the_frontier: List<Symbol> = [
-  ^resolve_reason_unbound_symbol,
+  ^resolve_reason_unbound_symbol
+]
+
+data frontier_probe_head_grain_reasons: List<Symbol> = [
   ^infer_grounding_not_derived
 ]
 
@@ -1808,6 +1811,7 @@ test fn the_grounding_frontier_is_open_over_both_populations() -> Bool {
   let every_probe_row_is_classified =
     !any(xs: frontier_probe_frontier_caused_rows, predicate: fn(c) { !frontier_probe_symbol_in_the_frontier(reason: c) })
     && !any(xs: frontier_probe_rows_outside_the_frontier, predicate: fn(c) { frontier_probe_symbol_in_the_frontier(reason: c) })
+    && !any(xs: frontier_probe_head_grain_reasons, predicate: fn(c) { !frontier_probe_symbol_in_the_frontier(reason: c) })
   match native_route_frontier_retirement_standing(
     retirement: node_grounding_frontier_retirement,
     receipt: grounding_frontier_probe_receipt()
