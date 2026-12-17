@@ -42,6 +42,7 @@ import test.claim.roadmap.roadmap_serve_standing_fixture {
   fixture_plan_refusal,
   declared_node, declared_digest_of, accepted_receipt_for, receipt_of_the_pre_edit_criteria,
   plan_projected, plan_refused, plan_with, acceptance_of, retired_none, doc_carrying,
+  plan_active_operator,
   digest_text_of, claimed_then_accepted, route_shape_standings, standing_of_accepted,
   reopened_after_acceptance, accepted_then_retired,
   detail_launch_html, detail_parts, detail_parts_supplied, DetailParts,
@@ -129,6 +130,18 @@ test fn a_refused_plan_is_answered_by_the_refusal_not_by_an_absence() -> Bool {
   })
   && !issue_detail_node_exists(proj: plan, node_id: specimen_id)
   && count(issue_detail_nodes(proj: plan)) == 0
+}
+
+
+test fn frontier_classification_names_active_accepted_withheld_and_undeclared() -> Bool {
+  let frontier_id = "namespace-legacy-choice-retirement"
+  let row_id = nid(s: frontier_id)
+  let accepted_plan = plan_with(accepted: [row_id], withheld: [])
+  let withheld_plan = plan_with(accepted: [], withheld: [row_id])
+  (match issue_frontier_state(proj: accepted_plan, node_id: frontier_id) { FrontierAccepted => true  _ => false })
+  && (match issue_frontier_state(proj: withheld_plan, node_id: frontier_id) { FrontierWithheld => true  _ => false })
+  && (match issue_frontier_state(proj: accepted_plan, node_id: "a-name-no-plan-declares") { FrontierUndeclared => true  _ => false })
+  && (match issue_frontier_state(proj: plan_active_operator(), node_id: "operator-node") { FrontierActive => true  _ => false })
 }
 
 
