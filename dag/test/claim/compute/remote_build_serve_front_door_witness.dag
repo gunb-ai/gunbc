@@ -21,7 +21,7 @@ import gunbc.compute.remote_build_wire {
   remote_build_probe_text, remote_build_protocol_word, remote_build_leg_is_probe,
   remote_build_ending_of_answer, remote_build_run_words, remote_build_serve_hand_off,
   remote_build_restricted_serve_entry_file, remote_build_restricted_serve_cli_function,
-  remote_build_serve_front_door_run_words, remote_build_raw_payload_capability,
+  remote_build_serve_front_door_run_words, remote_build_raw_payload_capability, remote_build_leg_probe_key,
 }
 import gunbc.compute.remote_build_serve_principal {
   RemoteBuildServePrincipal, RemoteBuildServePrincipalAdmitted, RemoteBuildServePrincipalRefused,
@@ -31,7 +31,9 @@ import gunbc.compute.remote_build_serve_front_door {
   RemoteBuildFrontDoorTurn, FrontDoorAnswer, FrontDoorHandOffToChild,
   remote_build_serve_front_door_turn,
   remote_build_answer_body_is_a_receipt,
-  RemoteBuildDoorAdmission, DoorAdmitted, DoorPoolFull, DoorLedgerUnreadable, DoorSubjectUnresolved,
+  RemoteBuildDoorAdmission, DoorAdmitted, DoorNotAdmitted, DoorPoolFull, DoorLedgerUnreadable, DoorSubjectUnresolved,
+  DoorAttemptInFlight, DoorHostBelowFloor, DoorAttemptNotOpened, RemoteBuildDoorAttempt, DoorAttemptTaken, DoorAttemptNotTaken,
+  remote_build_serving_child_answer, remote_build_front_door_bounded_hand_off, RemoteBuildBound, RemoteBuildBoundRefused,
   remote_build_front_door_settle_stage, remote_build_front_door_payload_admission, DoorPayloadAdmitted, DoorPayloadRefused,
 }
 import gunbc.compute.remote_build_wire {
@@ -40,7 +42,8 @@ import gunbc.compute.remote_build_wire {
 }
 import std.retry_law { RetryHintDelay }
 import gunbc.compute.remote_build_serve { remote_build_candidate_for_host }
-import gunbc.compute.restricted_compile_serve { restricted_compile_serve_cli, restricted_compile_reservation_request }
+import gunbc.compute.restricted_compile_serve { restricted_compile_serve_cli }
+import gunbc.compute.restricted_request_attempt { restricted_compile_reservation_request, RestrictedRequestAttemptHeld }
 import gunbc.compute.remote_build_serve_front_door { remote_build_serve_front_door_admission }
 import gunbc.compute.host_capacity {
   host_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved, ComputeBuildPool,
@@ -57,8 +60,12 @@ import std.measure { second_count }
 import gunbc.compute.remote_build {
   RemoteBuildProbe, ProbeReady, ProbeUnreachable, remote_build_probe_from_exit,
   remote_build_probe_answer, HostRefusedRequest, HostCannotServe, remote_build_answer_of_ending,
-  HostCapacityFull, remote_build_answer_moves_on,
+  HostCapacityFull, remote_build_answer_moves_on, HostWorkInFlight,
 }
+import std.content_hash { lower_hex_64 }
+import std.measure { byte_size_count }
+import product.host_identity { HostIdentity }
+import gunbc.live_deploy.serving_child_observations { serving_child_residency }
 
 data w_bin: String = "/opt/gunbc/bin/gunbc"
 data w_repo: String = "/opt/gunbc/gunbc"
@@ -99,6 +106,12 @@ fn w_admission_admitted() -> RemoteBuildDoorAdmission {
   DoorAdmitted { held: 0, seats: 2 }
 }
 
+data w_attempt_key: String = "8cfecebd8cfecebd8cfecebd8cfecebd8cfecebd8cfecebd8cfecebd8cfecebd"
+
+fn w_attempt_taken() -> RemoteBuildDoorAttempt {
+  DoorAttemptTaken { attempt: RestrictedRequestAttemptHeld { key: w_attempt_key as NonEmptyStr, ordinal: 3 } }
+}
+
 fn w_turn(raw: String?, principal: RemoteBuildServePrincipal) -> RemoteBuildFrontDoorTurn {
   remote_build_serve_front_door_turn(
     host: w_serving_host(),
@@ -108,11 +121,12 @@ fn w_turn(raw: String?, principal: RemoteBuildServePrincipal) -> RemoteBuildFron
     accept_instant: w_accept_instant,
     raw_command: raw,
     principal: principal,
-    ask_admission: _ => w_admission_admitted(),
+    ask_admission: (_, _) => w_admission_admitted(),
+    open_attempt: (_, _) => w_attempt_taken(),
   )
 }
 
-fn w_request_turn(admission: RemoteBuildDoorAdmission) -> RemoteBuildFrontDoorTurn {
+fn w_request_turn(attempt: RemoteBuildDoorAttempt) -> RemoteBuildFrontDoorTurn {
   remote_build_serve_front_door_turn(
     host: w_serving_host(),
     serve_binary: w_bin,
@@ -121,7 +135,8 @@ fn w_request_turn(admission: RemoteBuildDoorAdmission) -> RemoteBuildFrontDoorTu
     accept_instant: w_accept_instant,
     raw_command: Present { value: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag") },
     principal: w_principal_admitted(),
-    ask_admission: _ => admission,
+    ask_admission: (_, _) => w_admission_admitted(),
+    open_attempt: (_, _) => attempt,
   )
 }
 
@@ -190,8 +205,9 @@ test fn a_work_request_hands_off_to_the_serving_entry_with_the_forced_commands_w
     raw: Present { value: w_restricted_raw(request: "remote-build-v2 0123456789abcdef0123456789abcdef01234567 src1 bundle shared-os compile dag/x.dag") },
     principal: w_principal_admitted(),
   ) {
-    FrontDoorHandOffToChild { hand_off } =>
-      hand_off.program as String == w_bin
+    FrontDoorHandOffToChild { hand_off, attempt: _ } =>
+      hand_off.program as String == "systemd-run"
+        && any(hand_off.arguments, a => a == w_bin)
         && hand_off.workdir as String == w_repo
         && any(hand_off.arguments, a => a == concat(w_repo, "/dag/gunbc/compute/restricted_compile_serve.dag"))
         && any(hand_off.arguments, a => a == "restricted_compile_serve_cli")
@@ -210,7 +226,7 @@ test fn the_hand_off_names_nothing_the_client_could_have_written() -> Bool {
     raw: Present { value: w_restricted_raw(request: join(["remote-build-v2 ", client_words, " src1 bundle shared-os compile dag/x.dag"], "")) },
     principal: w_principal_admitted(),
   ) {
-    FrontDoorHandOffToChild { hand_off } => !(any(hand_off.arguments, a => contains(haystack: a, needle: client_words)))
+    FrontDoorHandOffToChild { hand_off, attempt: _ } => !(any(hand_off.arguments, a => contains(haystack: a, needle: client_words)))
     _ => false
   }
 }
@@ -264,7 +280,8 @@ test fn a_host_off_the_serving_row_is_refused_at_the_door() -> Bool {
     accept_instant: w_accept_instant,
     raw_command: Present { value: remote_build_probe_text as String },
     principal: w_principal_admitted(),
-    ask_admission: _ => w_admission_admitted(),
+    ask_admission: (_, _) => w_admission_admitted(),
+    open_attempt: (_, _) => w_attempt_taken(),
   ) {
     FrontDoorAnswer { ending: ServeHostCannotServe, detail: d } =>
       contains(haystack: d, needle: "not-a-serving-host")
@@ -278,32 +295,32 @@ test fn a_host_off_the_serving_row_is_refused_at_the_door() -> Bool {
 
 test fn a_door_rendered_without_a_binary_or_a_checkout_runs_nothing() -> Bool {
   match w_turn(raw: Present { value: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag") }, principal: w_principal_admitted()) {
-    FrontDoorHandOffToChild { hand_off: _ } => true
+    FrontDoorHandOffToChild { hand_off: _, attempt: _ } => true
     _ => false
   }
-    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "", repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted()) {
+    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "", repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: (_, _) => w_admission_admitted(), open_attempt: (_, _) => w_attempt_taken()) {
          FrontDoorAnswer { ending: ServeHostCannotServe, detail: _ } => true
          _ => false
        }
-    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "gunbc", repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted()) {
+    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "gunbc", repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: (_, _) => w_admission_admitted(), open_attempt: (_, _) => w_attempt_taken()) {
          FrontDoorAnswer { ending: ServeHostCannotServe, detail: _ } => true
          _ => false
        }
-    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: "", accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted()) {
+    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: "", accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: (_, _) => w_admission_admitted(), open_attempt: (_, _) => w_attempt_taken()) {
          FrontDoorAnswer { ending: ServeHostCannotServe, detail: _ } => true
          _ => false
        }
 }
 
 test fn an_admitted_ledger_hands_off() -> Bool {
-  match w_request_turn(admission: w_admission_admitted()) {
-    FrontDoorHandOffToChild { hand_off: _ } => true
+  match w_request_turn(attempt: w_attempt_taken()) {
+    FrontDoorHandOffToChild { hand_off: _, attempt: _ } => true
     _ => false
   }
 }
 
 test fn a_full_seat_pool_refuses_the_hand_off_with_the_capacity_vocabulary() -> Bool {
-  match w_request_turn(admission: DoorPoolFull { held: 2, seats: 2 }) {
+  match w_request_turn(attempt: DoorAttemptNotTaken { refusal: DoorPoolFull { held: 2, seats: 2 } }) {
     FrontDoorAnswer { ending: ServeHostFull, detail: detail } =>
       contains(haystack: detail, needle: remote_build_retry_after_word as String)
         && contains(haystack: detail, needle: "seat pool is full")
@@ -323,7 +340,7 @@ test fn a_full_seat_pool_refuses_the_hand_off_with_the_capacity_vocabulary() -> 
 }
 
 test fn an_unreadable_seat_ledger_refuses_the_hand_off() -> Bool {
-  match w_request_turn(admission: DoorLedgerUnreadable { detail: "the seat charge scan could not be read" }) {
+  match w_request_turn(attempt: DoorAttemptNotTaken { refusal: DoorLedgerUnreadable { detail: "the seat charge scan could not be read" } }) {
     FrontDoorAnswer { ending: ServeHostCannotServe, detail: detail } =>
       contains(haystack: detail, needle: "the seat charge scan could not be read")
         && match remote_build_answer_of_ending(ending: ServeHostCannotServe, body: detail, stderr: "") {
@@ -335,7 +352,7 @@ test fn an_unreadable_seat_ledger_refuses_the_hand_off() -> Bool {
 }
 
 test fn an_unresolvable_capacity_subject_refuses_the_hand_off() -> Bool {
-  match w_request_turn(admission: DoorSubjectUnresolved { detail: "host srv-test has no capacity home" }) {
+  match w_request_turn(attempt: DoorAttemptNotTaken { refusal: DoorSubjectUnresolved { detail: "host srv-test has no capacity home" } }) {
     FrontDoorAnswer { ending: ServeHostCannotServe, detail: detail } =>
       contains(haystack: detail, needle: "capacity home")
     _ => false
@@ -348,7 +365,8 @@ fn w_probe_turn(admission: RemoteBuildDoorAdmission) -> RemoteBuildFrontDoorTurn
     accept_instant: w_accept_instant,
     raw_command: Present { value: remote_build_probe_text as String },
     principal: w_principal_admitted(),
-    ask_admission: _ => admission,
+    ask_admission: (_, _) => admission,
+    open_attempt: (_, _) => w_attempt_taken(),
   )
 }
 
@@ -357,16 +375,16 @@ test fn a_probe_answers_with_the_ledger_s_own_reading_and_refuses_as_the_request
     FrontDoorAnswer { ending: ServeReady, detail } => contains(haystack: detail, needle: "\nseats 1 2") && contains(haystack: detail, needle: remote_build_raw_payload_capability())
     _ => false
   })
-    && (match w_probe_turn(admission: DoorPoolFull { held: 2, seats: 2 }) {
+    && (match w_probe_turn(admission: DoorNotAdmitted { refusal: DoorPoolFull { held: 2, seats: 2 } }) {
       FrontDoorAnswer { ending: ServeHostFull, detail } =>
         contains(haystack: detail, needle: "seat pool is full") && contains(haystack: detail, needle: "2 of 2")
-          && match w_request_turn(admission: DoorPoolFull { held: 2, seats: 2 }) {
+          && match w_request_turn(attempt: DoorAttemptNotTaken { refusal: DoorPoolFull { held: 2, seats: 2 } }) {
                FrontDoorAnswer { ending: ServeHostFull, detail: request_detail } => request_detail == detail
                _ => false
              }
       _ => false
     })
-    && (match w_probe_turn(admission: DoorLedgerUnreadable { detail: "no ledger" }) {
+    && (match w_probe_turn(admission: DoorNotAdmitted { refusal: DoorLedgerUnreadable { detail: "no ledger" } }) {
       FrontDoorAnswer { ending: ServeHostCannotServe, detail } => contains(haystack: detail, needle: "no ledger")
       _ => false
     })
@@ -545,6 +563,104 @@ test fn the_door_roster_lists_every_test_fn_and_nothing_else() -> Bool {
     && !any(rostered, r => first_where(fns, n => n == r) == Absent)
 }
 
+test fn a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_child() -> Bool {
+  let raw = w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag")
+  let keyed_on_the_work = remote_build_serve_front_door_turn(
+    host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds,
+    accept_instant: w_accept_instant, raw_command: Present { value: raw }, principal: w_principal_admitted(),
+    ask_admission: (_, _) => DoorNotAdmitted { refusal: DoorPoolFull { held: 2, seats: 2 } },
+    open_attempt: (_, k) => if lower_hex_64(value: k as String) { w_attempt_taken() } else { DoorAttemptNotTaken { refusal: DoorAttemptNotOpened { detail: "no key" } } },
+  )
+  (match keyed_on_the_work {
+    FrontDoorHandOffToChild { hand_off, attempt } =>
+      (attempt.key as String) == w_attempt_key && attempt.ordinal == 3
+        && any(hand_off.arguments, a => a == concat("attempt_key=", w_attempt_key))
+        && any(hand_off.arguments, a => a == "attempt_ordinal=3")
+    _ => false
+  })
+    && (match w_request_turn(attempt: DoorAttemptNotTaken { refusal: DoorAttemptInFlight { reference: "k#restricted-compile#1" as NonEmptyStr } }) {
+      FrontDoorAnswer { ending: ServeWorkInFlight, detail } => contains(haystack: detail, needle: "k#restricted-compile#1")
+      _ => false
+    })
+    && (match w_request_turn(attempt: DoorAttemptNotTaken { refusal: DoorHostBelowFloor }) {
+      FrontDoorAnswer { ending: ServeHostFull, detail: _ } => true
+      _ => false
+    })
+}
+
+test fn the_serving_child_runs_under_its_own_memory_bound() -> Bool {
+  let host = w_serving_host()
+  let bound = to_string(value: byte_size_count(b: serving_child_residency(host: host as HostIdentity)))
+  match w_turn(raw: Present { value: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag") }, principal: w_principal_admitted()) {
+    FrontDoorHandOffToChild { hand_off, attempt: _ } => {
+      let args = hand_off.arguments
+      any(args, a => a == "--scope") && any(args, a => a == "--user")
+        && any(args, a => contains(haystack: a, needle: concat("MemoryMax=", bound)))
+        && any(args, a => contains(haystack: a, needle: "gunbc-user-work.slice"))
+        && match first_where(args, a => a == "--") {
+             Present { value: _ } => true
+             Absent => false
+           }
+    }
+    _ => false
+  }
+}
+
+fn w_in_flight_when_keyed(key: NonEmptyStr?) -> RemoteBuildDoorAdmission {
+  match key {
+    Present { value: k } => DoorNotAdmitted { refusal: DoorAttemptInFlight { reference: concat(k as String, "#restricted-compile#2") as NonEmptyStr } }
+    Absent => DoorAdmitted { held: 1, seats: 2 }
+  }
+}
+
+fn w_keyed_probe_turn(raw: String) -> RemoteBuildFrontDoorTurn {
+  remote_build_serve_front_door_turn(
+    host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds,
+    accept_instant: w_accept_instant, raw_command: Present { value: raw }, principal: w_principal_admitted(),
+    ask_admission: (_, k) => w_in_flight_when_keyed(key: k), open_attempt: (_, _) => w_attempt_taken(),
+  )
+}
+
+test fn a_keyed_probe_reads_back_an_open_attempt_as_in_flight_and_the_client_does_not_send() -> Bool {
+  let keyed = join([remote_build_probe_text as String, w_attempt_key], " ")
+  (match remote_build_leg_probe_key(raw: keyed) { Present { value: k } => (k as String) == w_attempt_key  Absent => false })
+    && (match remote_build_leg_probe_key(raw: join([remote_build_probe_text as String, "not-a-key"], " ")) { Absent => true  Present { value: _ } => false })
+    && (match w_keyed_probe_turn(raw: keyed) {
+      FrontDoorAnswer { ending: ServeWorkInFlight, detail: _ } =>
+        match remote_build_probe_answer(p: w_client_probe_reading(ending: ServeWorkInFlight)) {
+          Present { value: HostWorkInFlight { receipt: _ } } => true
+          _ => false
+        }
+      _ => false
+    })
+    && (match w_keyed_probe_turn(raw: remote_build_probe_text as String) {
+      FrontDoorAnswer { ending: ServeReady, detail: _ } => true
+      _ => false
+    })
+}
+
+test fn a_child_that_ends_without_an_answer_is_a_typed_refusal_not_an_unknown_outcome() -> Bool {
+  match remote_build_serving_child_answer(code: 137, stdout: "", stderr: "Killed", diagnostic: _ => "remote-build door diagnostic: witness") {
+    CliWirePrintable { bytes, exit: _ } =>
+      (match remote_build_ending_of_answer(stdout: bytes) { Present { value: ServeHostCannotServe } => true  _ => false })
+        && contains(haystack: bytes, needle: "exit 137")
+        && contains(haystack: bytes, needle: "remote-build door diagnostic: witness")
+        && (match remote_build_answer_of_ending(ending: ServeHostCannotServe, body: bytes, stderr: "") { HostCannotServe { detail: _ } => true  _ => false })
+    _ => false
+  }
+    && (match remote_build_serving_child_answer(code: 0, stdout: w_answer_bytes(ending: ServeServed), stderr: "noise", diagnostic: _ => "unused") {
+      CliWirePrintable { bytes, exit: _ } => bytes == w_answer_bytes(ending: ServeServed)
+      _ => false
+    })
+}
+
+test fn the_child_refuses_to_build_without_a_seat_holding_attempt() -> Bool {
+  match restricted_compile_serve_cli(host: "host-e2d4b7", leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, command_seconds: w_command_seconds) {
+    CliWirePrintable { bytes, exit: _ } => string_contains(s: bytes, pattern: "no seat-holding attempt")
+    _ => false
+  }
+}
+
 fn check_or_name(name: String, held: Bool) -> String {
   if held { return "" }
   return concat(name, "\n")
@@ -582,6 +698,11 @@ fn run_remote_build_serve_front_door_witness() -> ProcessExit {
     check_or_name(name: "the_door_admits_a_measured_cutover_host_against_the_restricted_pool_its_setup_built", held: the_door_admits_a_measured_cutover_host_against_the_restricted_pool_its_setup_built()),
     check_or_name(name: "the_door_resolves_no_capacity_subject_for_a_host_with_neither_standing", held: the_door_resolves_no_capacity_subject_for_a_host_with_neither_standing()),
     check_or_name(name: "the_restricted_probe_offers_its_seat_reading_and_nothing_more", held: the_restricted_probe_offers_its_seat_reading_and_nothing_more()),
+    check_or_name(name: "a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_child", held: a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_child()),
+    check_or_name(name: "the_serving_child_runs_under_its_own_memory_bound", held: the_serving_child_runs_under_its_own_memory_bound()),
+    check_or_name(name: "a_keyed_probe_reads_back_an_open_attempt_as_in_flight_and_the_client_does_not_send", held: a_keyed_probe_reads_back_an_open_attempt_as_in_flight_and_the_client_does_not_send()),
+    check_or_name(name: "a_child_that_ends_without_an_answer_is_a_typed_refusal_not_an_unknown_outcome", held: a_child_that_ends_without_an_answer_is_a_typed_refusal_not_an_unknown_outcome()),
+    check_or_name(name: "the_child_refuses_to_build_without_a_seat_holding_attempt", held: the_child_refuses_to_build_without_a_seat_holding_attempt()),
   ], "")
   if red == "" {
     ExitSuccess {}
@@ -605,7 +726,8 @@ fn w_restricted_turn(raw: String) -> RemoteBuildFrontDoorTurn {
     accept_instant: w_accept_instant,
     raw_command: Present { value: raw },
     principal: w_principal_admitted(),
-    ask_admission: _ => DoorPoolFull { held: 1, seats: 1 },
+    ask_admission: (_, _) => DoorNotAdmitted { refusal: DoorPoolFull { held: 1, seats: 1 } },
+    open_attempt: (_, _) => DoorAttemptNotTaken { refusal: DoorPoolFull { held: 1, seats: 1 } },
   )
 }
 
@@ -616,7 +738,7 @@ fn w_restricted_raw(request: String) -> String {
 fn w_restricted_ends(raw: String, ending: RemoteBuildServeEnding) -> Bool {
   match w_restricted_turn(raw: raw) {
     FrontDoorAnswer { ending: e, detail: _ } => e == ending
-    FrontDoorHandOffToChild { hand_off: _ } => false
+    FrontDoorHandOffToChild { hand_off: _, attempt: _ } => false
   }
 }
 
@@ -649,7 +771,8 @@ fn w_request_turn_on(host: String) -> RemoteBuildFrontDoorTurn {
     accept_instant: w_accept_instant,
     raw_command: Present { value: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag") },
     principal: w_principal_admitted(),
-    ask_admission: _ => w_admission_admitted(),
+    ask_admission: (_, _) => w_admission_admitted(),
+    open_attempt: (_, _) => w_attempt_taken(),
   )
 }
 
@@ -661,7 +784,7 @@ fn w_serve_cli_text(host: String) -> String {
 }
 
 test fn a_measured_host_on_the_cutover_row_is_served_and_a_host_neither_rostered_nor_measuring_is_not() -> Bool {
-  (match w_request_turn_on(host: "host-e2d4b7") { FrontDoorHandOffToChild { hand_off: _ } => true  _ => false })
+  (match w_request_turn_on(host: "host-e2d4b7") { FrontDoorHandOffToChild { hand_off: _, attempt: _ } => true  _ => false })
     && (match w_request_turn_on(host: "srv1") { FrontDoorAnswer { ending: ServeHostCannotServe, detail: d } => contains(haystack: d, needle: "srv1")  _ => false })
     && (match remote_build_candidate_for_host(host: "host-e2d4b7") { Present { value: c } => c.host as String == "host-e2d4b7"  Absent => false })
     && (match remote_build_candidate_for_host(host: "srv1") { Present { value: _ } => false  Absent => true })
@@ -671,7 +794,7 @@ test fn a_measured_host_on_the_cutover_row_is_served_and_a_host_neither_rostered
 
 fn w_door_subject_unresolved(admission: RemoteBuildDoorAdmission) -> Bool {
   match admission {
-    DoorSubjectUnresolved { detail: _ } => true
+    DoorNotAdmitted { refusal: DoorSubjectUnresolved { detail: _ } } => true
     _ => false
   }
 }
@@ -697,7 +820,7 @@ test fn the_door_resolves_no_capacity_subject_for_a_host_with_neither_standing()
   !remote_build_host_is_serving(host: host)
     && !restricted_compile_host_admitted_measuring(host: host)
     && !remote_build_host_is_restricted_compile_intended(host: host)
-    && w_door_subject_unresolved(admission: remote_build_serve_front_door_admission(host: host as String))
+    && w_door_subject_unresolved(admission: remote_build_serve_front_door_admission(host: host as String, key: none))
     && (match host_capacity_home_for_host(host: host as NonEmptyStr) {
       HostCapacityHomeUnknown { host: h } => h as String == host as String
       HostCapacityHomeFound { home: _ } => false

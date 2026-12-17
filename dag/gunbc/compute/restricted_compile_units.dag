@@ -133,6 +133,13 @@ fn restricted_compile_slice_cgroup_dir() -> String { join(["/sys/fs/cgroup/", re
 
 fn restricted_compile_attribution_prefix() -> String { join(["0::/", restricted_compile_slice_unit_name as String, "/"], "") }
 
+data restricted_compile_attribution_field_digits: Int = 20
+
+fn restricted_compile_attribution_line_bytes() -> Int {
+  string_length(s: restricted_compile_attribution_prefix()) + string_length(s: restricted_compile_service_template_name as String)
+    + 3 * restricted_compile_attribution_field_digits + 2 + 1
+}
+
 fn restricted_compile_unit_of_attribution(line: String) -> NonEmptyStr? {
   let stem = match split(s: restricted_compile_service_template_name as String, delimiter: "@") |> first { Present { value: x } => concat(x, "@")  Absent => "" }
   let suffix = ".service"

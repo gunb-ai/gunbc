@@ -31,7 +31,7 @@ import gunbc.compute.work_request {
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
-  SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitEndedWithoutResult, ClaimModuleNotRun, UnitLaunchRefused,
+  SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitEndedWithoutResult, UnitAnswerOverOutputBound, ClaimModuleNotRun, UnitLaunchRefused,
   SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
@@ -590,7 +590,7 @@ fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> Readback<RemoteBuildHos
     HostRefusedRequest { detail } => ReadbackUnavailable { cause: detail }
     HostCannotServe { detail } => ReadbackUnavailable { cause: detail }
     HostWorkInFlight { receipt } => ObservedRunning { at: receipt }
-    HostOutcomeUnknown { detail } => ObservedRunning { at: detail }
+    HostOutcomeUnknown { detail } => ReadbackUnavailable { cause: concat(["the leg ended without the host's answer, so it observed nothing about this identity: ", detail]) }
     HostUnreachable { detail } => ReadbackUnavailable { cause: detail }
     HostUnknown { exit_code: _, detail } => ReadbackUnavailable { cause: detail }
     HostLegOverran { deadline: _ } => ReadbackUnavailable { cause: "the read-back leg overran its wall clock before the host answered about this identity" }
@@ -738,6 +738,7 @@ type RemoteBuildProbe
   | ProbeCannotServe { detail: String }
   | ProbeUnrecognized { exit_code: Int, detail: String }
   | ProbeNameUnresolved { name: String, detail: String }
+  | ProbeWorkInFlight { receipt: String }
 
 fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) -> RemoteBuildProbe {
   let answer = remote_build_split_answer(stdout: stdout)
@@ -753,6 +754,12 @@ fn remote_build_probe_from_exit(exit_code: Int, stdout: String, stderr: String) 
         ProbeCapacityFull { detail: concat(answer.body, stderr), retry: remote_build_retry_hint_of_body(body: answer.body) }
       } else {
         ProbeCannotServe { detail: join(["the probe answered full but exited ", to_string(value: exit_code), ": ", answer.body, stderr], "") }
+      }
+    Present { value: ServeWorkInFlight } =>
+      if exit_code == remote_build_serve_exit_code(e: ServeWorkInFlight) {
+        ProbeWorkInFlight { receipt: answer.body }
+      } else {
+        ProbeCannotServe { detail: join(["the probe answered in-flight but exited ", to_string(value: exit_code), ": ", answer.body, stderr], "") }
       }
     Present { value: other } =>
       ProbeCannotServe { detail: join(["the probe answered ", remote_build_serve_ending_word(e: other) as String, " (exit ", to_string(value: exit_code), "): ", answer.body, stderr], "") }
@@ -781,6 +788,7 @@ fn remote_build_probe_answer(p: RemoteBuildProbe) -> RemoteBuildHostAnswer? {
     ProbeUnrecognized { exit_code, detail } => Present { value: HostUnknown { exit_code: exit_code, detail: detail } }
     ProbeNameUnresolved { name, detail } => Present { value: HostNameUnresolved { name: name, detail: detail } }
     ProbeCannotServe { detail } => Present { value: HostCannotServe { detail: detail } }
+    ProbeWorkInFlight { receipt } => Present { value: HostWorkInFlight { receipt: receipt } }
   }
 }
 
@@ -842,6 +850,7 @@ fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBui
     UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => ServeWorkEndedUnsuccessfully
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => ServeWorkEndedUnsuccessfully
     UnitEndedWithoutResult { result: _, process_end: _ } => ServeWorkEndedUnsuccessfully
+    UnitAnswerOverOutputBound { bound: _, reached: _ } => ServeWorkEndedUnsuccessfully
     ClaimModuleNotRun { killed_entry: _ } => ServeWorkEndedUnsuccessfully
   }
 }

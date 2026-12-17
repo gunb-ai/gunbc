@@ -60,18 +60,20 @@ import gunbc.compute.restricted_compile_source {
 import extdeps.toolchain.types { TargetTriple, Aarch64, UnknownVendor, Linux, Gnu }
 import gunbc.compute.restricted_compile_serve {
   restricted_compile_standing_for_host,
-  restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileStartRefused, RestrictedCompileNoResult, restricted_compile_answer_succeeded,
+  restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileStartRefused, RestrictedCompileNoResult, RestrictedCompileAnswerOverBound, restricted_compile_answer_succeeded,
   restricted_unit_ending_wire, restricted_unit_over_memory_grant,
   restricted_compile_declared_files, restricted_compile_checkout_steps, restricted_compile_checkout_order_admitted, CheckoutMakeSourceDirectory, CheckoutGitStep,
   RestrictedCompileDiskReading, restricted_compile_disk_admission, RestrictedCompileDiskAdmitted, RestrictedCompileDiskBelowFloor, RestrictedCompileDiskUnread,
   restricted_compile_failed_answer_text, restricted_compile_start_refusal_text,
-  restricted_compile_consumption_expectation,
-  restricted_compile_reservation_reference, restricted_compile_transfer_unit,
   restricted_compile_stored_result, restricted_compile_stored_consumption, RestrictedCompileStored, RestrictedCompileNotStored, RestrictedCompileStoreCommit,
-  restricted_compile_build_end_decide, RestrictedCompileBuildOver, RestrictedCompileBuildUnconfirmed,
-  restricted_compile_answer_unit, restricted_compile_disk_floor_for, restricted_compile_reservation_request,
+  restricted_compile_build_end_decide, RestrictedCompileBuildOver, RestrictedCompileBuildUnconfirmed, RestrictedCompileBuildRunning,
+  restricted_compile_answer_unit, restricted_compile_disk_floor_for,
   restricted_compile_serving_program, RestrictedCompileServingProgramRead, RestrictedCompileServingProgramUnread,
   restricted_compile_environment_preimage,
+}
+import gunbc.compute.restricted_request_attempt {
+  restricted_compile_consumption_expectation, restricted_compile_reservation_reference, restricted_compile_transfer_unit,
+  restricted_compile_reservation_request,
 }
 import gunbc.compute.remote_build_serve { ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused, remote_build_ending_of_provide }
 import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
@@ -579,6 +581,7 @@ fn w_no_result(text: String, size: Int) -> Bool {
     RestrictedCompileNoResult { reason: _ } => true
     RestrictedCompileStartRefused { step: _, detail: _ } => false
     RestrictedCompileAnswered { invocation: _, body: _, ending: _ } => false
+    RestrictedCompileAnswerOverBound { bound: _, reached: _ } => false
   }
 }
 
@@ -603,7 +606,7 @@ test fn w_answer_requires_both_markers() -> Bool {
     && w_no_result(text: unnamed, size: string_length(s: unnamed))
     && w_no_result(text: join(w_opened(lines: ["compiled", "success", "exited", "0", ""]), "\n"), size: 90)
     && w_no_result(text: join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiled", "success", "exited", "0"])), "\n"), size: 60)
-    && w_no_result(text: good, size: restricted_compile_limit_maximums().output_bytes)
+    && !restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: good, size_bytes: restricted_compile_limit_maximums().output_bytes, limits: restricted_compile_limit_maximums()))
 }
 
 test fn the_end_markers_read_as_the_managers_ending() -> Bool {
@@ -651,9 +654,9 @@ test fn release_needs_all_four_conditions() -> Bool {
     && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: none_listed, unit_events: Present { value: "populated 0\nfrozen 0\n" }) { RestrictedCompileBuildOver => true  _ => false })
     && (match restricted_compile_build_end_decide(transfer_returned: false, unit: unit, instances: none_listed, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
     && (match restricted_compile_build_end_decide(transfer_returned: true, unit: Absent, instances: none_listed, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: ComputeExecOk { stdout: concat(w_unit_name, " loaded active running"), stderr: "" }, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: ComputeExecOk { stdout: concat(w_unit_name, " loaded active running"), stderr: "" }, unit_events: Absent) { RestrictedCompileBuildRunning { reason: _ } => true  _ => false })
     && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: ComputeExecFailed { exit_code: 1, stdout: "", stderr: "x" }, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: none_listed, unit_events: Present { value: "populated 1\n" }) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: none_listed, unit_events: Present { value: "populated 1\n" }) { RestrictedCompileBuildRunning { reason: _ } => true  _ => false })
     && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: none_listed, unit_events: Present { value: "unreadable" }) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
 }
 
