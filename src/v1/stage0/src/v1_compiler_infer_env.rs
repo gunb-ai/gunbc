@@ -2569,26 +2569,6 @@ pub fn global_bare_declarer_in_scope(env: Rc<TypeEnv>, name: String, declarer: S
     }
 }
 
-pub fn global_bare_candidates_in_scope(
-    env: Rc<TypeEnv>,
-    name: String,
-    candidates: Rc<Vec<Rc<GlobalBareCandidate>>>,
-) -> Rc<Vec<Rc<GlobalBareCandidate>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for candidate in candidates.iter().cloned() {
-            if global_bare_declarer_in_scope(
-                env.clone(),
-                name.clone(),
-                candidate.module_path.clone(),
-            ) {
-                __result.push(candidate);
-            }
-        }
-        __result
-    })
-}
-
 pub fn named_import_chain_declares(env: Rc<TypeEnv>, name: String, declarer: String) -> bool {
     match named_import_unique_declaration(env.symbol_index.clone(), env.module_path.clone(), name) {
         Some(only) => (only.declaring_module.clone() == declarer.clone()),
@@ -2617,24 +2597,23 @@ pub fn global_bare_lookup_candidates(
             candidates: cands,
             ..
         }) => {
-            let visible = global_bare_candidates_in_scope(env.clone(), name.clone(), cands.clone());
             if v1_rt::name_resolution_policy_is_namespace_only() {
-                match global_bare_unique_chain_candidate(env.module_path.clone(), visible.clone()) {
+                match global_bare_unique_chain_candidate(env.module_path.clone(), cands.clone()) {
                     Some(cand) => Some(cand.binding.clone()),
                     std::option::Option::None => std::option::Option::None,
                 }
             } else {
                 {
                     if (v1_rt::resolution_silent_pick_is_enabled()
-                        && ((visible.clone().len() as i64) >= 2))
+                        && ((cands.clone().len() as i64) >= 2))
                     {
                         record_global_bare_ambiguous_silent_pick(
                             env.module_path.clone(),
                             name.clone(),
-                            visible.clone(),
+                            cands.clone(),
                         )
                     }
-                    global_bare_nearest_ancestor(env.module_path.clone(), visible.clone())
+                    global_bare_nearest_ancestor(env.module_path.clone(), cands.clone())
                 }
             }
         }
