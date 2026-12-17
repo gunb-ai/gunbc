@@ -1,7 +1,7 @@
 module test.claim.module_location_single_authority_witness
 
 import std.types { Bool, List, String }
-import std.algebra { empty_map }
+import std.algebra { empty_map, map_insert }
 import std.optional { Absent, Optional, Present }
 import v2.compiler.module_acquisition {
   AcquisitionAdvanced,
@@ -382,6 +382,18 @@ fn bytes_at_position_declaring_another_module(position: ModuleFileRef) -> Option
   Present { value: HeldSourceRead { file: position, content: bytes_declaring_another } }
 }
 
+fn state_holding_copy_under_the_position(position: ModuleFileRef, copy: HeldSourceRead) -> AcquisitionState {
+  AcquisitionState {
+    pending: [],
+    modules: [],
+    known: empty_map(),
+    absent: empty_map(),
+    absent_probes: 0,
+    reads: [],
+    held: map_insert(m: empty_map(), key: module_file_key(file: position), value: copy)
+  }
+}
+
 fn step_admits_no_module(step: AcquisitionStep) -> Bool {
   match step {
     AcquisitionAdvanced { state: state } => count(state.modules) == 0
@@ -549,6 +561,55 @@ test fn bytes_held_at_a_position_that_declare_another_module_are_refused_and_not
                   }
             }
           }
+        }
+      }
+  }
+}
+
+test fn bytes_stored_under_the_position_key_that_belong_elsewhere_are_refused_and_never_adopted() -> Bool {
+  match acquisition_environment(host_directory: repository_tree_directory(tree: DagTree {})) {
+    Absent => false
+    Present { value: env } =>
+      match rule_position_of(name: asked_module) {
+        Absent => false
+        Present { value: position } => match copy_elsewhere_read() {
+          Absent => false
+          Present { value: copy } =>
+            module_file_key(file: copy.file) != module_file_key(file: position)
+            && match acquisition_step(
+              env: env,
+              state: state_holding_copy_under_the_position(position: position, copy: copy),
+              request: request_for(spelling: asked_module)
+            ) {
+              AcquisitionAdvanced { state: _ } => false
+              AcquisitionStepRefused { refusal: refusal, state: settled } =>
+                count(settled.modules) == 0
+                  && count(filter(settled.reads, key => key == module_file_key(file: copy.file))) == 0
+                  && match refusal {
+                    AcquisitionLookupRefused { request: _, lookup: lookup } => match lookup {
+                      ReferenceRefused { module: name, file: file, cause: cause } =>
+                        name == asked_module
+                          && module_file_key(file: file) == module_file_key(file: position)
+                          && contains(cause, module_file_key(file: position))
+                          && contains(cause, module_file_key(file: copy.file))
+                      ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+                      ReferenceUnknownModule { reference: _ } => false
+                      ReferenceModuleLineMissing { module: _, file: _ } => false
+                      ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+                      ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+                      ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+                    }
+                    AcquisitionGrammarUnprepared { diagnostics: _ } => false
+                    AcquisitionEntryUnderivable { entry: _, cause: _ } => false
+                    AcquisitionEntryNamespaceUndeclared { entry: _, namespace: _ } => false
+                    AcquisitionTreeUnbound { tree: _, request: _ } => false
+                    AcquisitionUnknownModule { request: _ } => false
+                    AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
+                    AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
+                    AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
+                    AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
+                  }
+            }
         }
       }
   }
