@@ -100,7 +100,7 @@ import gunbc.clock_read { clock_now_probed_at, clock_now_probed_at_or_unknown }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import extdeps.clock { ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read, epoch_secs_of_millis }
 import std.algebra { trim }
-import std.types { String, Int, Bool, List, NonEmptyStr, Email, CommitSha, HttpStatus, Timestamp }
+import std.types { String, Int, Bool, List, NonEmptyStr, Email, CommitSha, HttpStatus, Timestamp, FilePath }
 import extdeps.uri_path { PathParamBinding, path_param_value, uri_query_param }
 import std.markup { Fragment }
 import std.disposition { Disposition, Scaffold, RealizationDispatch }
@@ -161,7 +161,7 @@ import gunbc.roadmap.roadmap_authority {
   RoadmapAuthorityProjected,
   roadmap_acceptance_event_history_load_over, roadmap_retired_node_ids_load_over, roadmap_retired_node_ids_of_read, roadmap_acceptance_receipts,
 }
-import gunbc.roadmap.roadmap_serve_standing { roadmap_issue_acceptance_standing }
+import gunbc.roadmap.roadmap_serve_standing { roadmap_issue_acceptance_standing, IssueAcceptanceRetiredWithLiveReceipt }
 import gunbc.roadmap.roadmap_operator_acceptance {
   OperatorPrRow, OperatorPrReadback, PrRoster, PrReadbackUnavailable,
   OperatorCloseInputs, OperatorCloseWrite, OperatorCloseRefusal,
@@ -710,10 +710,23 @@ fn roadmap_serve_approval_cutover_route_specs() -> List<ServedRouteSpec<RoadmapS
   }
 }
 
+/// Serves one issue's detail page from one observation of the instance's carrier:
+/// the handler opens the carrier once, seals ONE snapshot, and derives both the
+/// authority projection and the history/receipts/retired facts from that same
+/// observation, so an accepted page and a retirement can never come from
+/// different revisions. The current status is the whole chain replayed, with the
+/// acceptance's frontier type deciding its interpretation; an acceptance revoked
+/// with the reopen disposition leaves the node Open with the acceptance still in
+/// history, and a retired chain reads Retired. `second_carrier_worktree` is the
+/// single-observation control's injection point: an observation the caller can
+/// distinguish from the shared one. It is the only read besides the shared one,
+/// it never changes the answer (the shared read's refusal still ends the route),
+/// and an empty worktree means it is absent.
 fn serve_issue_detail_response_over(
   instance: HostDashboardInstance,
   params: List<PathParamBinding>,
   request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>,
+  second_carrier_worktree: String
 ) -> ServeHttpResponse {
   let node_id = path_param_value(params: params, name: "node_id")
   let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
@@ -722,7 +735,15 @@ fn serve_issue_detail_response_over(
     AllEventsReadRefused { step, reason } => serve_text_response(status: 503, content_type: text_plain_utf8,
       body: join(["Issue history unavailable at ", step, ": ", reason, ". No revision-pinned mutations are available."], ""))
     AllEventsRead { envelopes: all_envelopes } => {
-      let plan = roadmap_plan_projection_of_read(read: shared)
+      let second_read = if second_carrier_worktree == "" => shared
+        else => roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: RoadmapEventCarrierLayout {
+          remote: layout.remote,
+          repo_root: layout.repo_root,
+          worktree: second_carrier_worktree as FilePath,
+          git_program: layout.git_program,
+          directory_program: layout.directory_program,
+        }))
+      let plan = roadmap_plan_projection_of_read(read: second_read)
       match issue_route_answer(proj: plan, node_id: node_id) {
     RouteRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8,
       body: join(["issue not answerable for ", node_id, ": the authority projection is refused: ", d, "\n"], ""))
@@ -758,18 +779,25 @@ fn serve_issue_detail_response_over(
           acceptance: fn() { roadmap_acceptance_receipts(history: roadmap_operator_acceptance_history_of_read(read: shared)) },
           retired: fn() { roadmap_retired_node_ids_of_read(read: shared) },
           node_id: node_id)
-        let page = issue_detail_page_for(proj: plan, node_id: node_id, attempts: attempts,
-          attempts_refused: attempts_refused,
-          standings: StandingsObserved { rows: [NodeStandingRow { node_id: node_id, standing: standing, assignment: state.assignment }] },
-          launch: launch,
-          stale_nodes: stale_attempt_nodes(
-            observations: served_attempt_revision_observations(instance: instance, attempts: attempts),
-            current_revision_hex: served_current_revision_hex(launch: launch)),
-          events: envelopes,
-          viewer: authenticated_viewer_label(evidence: request.security.authentication), recents: recents, command_context: context,
-          profiles: serve_profiles_for_instance(instance: instance), standing: acceptance_standing)
-        let response = serve_page_response_with_status(page: page, status: 200)
-        response
+        match acceptance_standing {
+          IssueAcceptanceRetiredWithLiveReceipt { node: n, cause: c } =>
+            serve_text_response(status: 409, content_type: text_plain_utf8,
+              body: join(["cannot serve ", n, ": ", c, ". The observation the caller supplied disagrees with the observation this route read; this route answers from one observation and never renders a page from a contradiction.", "\n"], ""))
+          _ => {
+            let page = issue_detail_page_for(proj: plan, node_id: node_id, attempts: attempts,
+              attempts_refused: attempts_refused,
+              standings: StandingsObserved { rows: [NodeStandingRow { node_id: node_id, standing: standing, assignment: state.assignment }] },
+              launch: launch,
+              stale_nodes: stale_attempt_nodes(
+                observations: served_attempt_revision_observations(instance: instance, attempts: attempts),
+                current_revision_hex: served_current_revision_hex(launch: launch)),
+              events: envelopes,
+              viewer: authenticated_viewer_label(evidence: request.security.authentication), recents: recents, command_context: context,
+              profiles: serve_profiles_for_instance(instance: instance), standing: acceptance_standing)
+            let response = serve_page_response_with_status(page: page, status: 200)
+            response
+          }
+        }
       }
       }
     }
@@ -1554,7 +1582,7 @@ fn roadmap_serve_invoke_over(
     BeltDispatchHandler =>
       serve_dispatch_handler_response_over(instance: instance, plan: plan, params: params, executor_word: uri_query_param(path: request.path, key: "executor"), request: request, observed_at: fn() { human_write_observed_at(security: request.security) })
     DispatchAssetHandler => serve_text_response(status: 200, content_type: text_javascript_utf8, body: dispatch_client_js_source())
-    IssueDetailPageHandler => serve_issue_detail_response_over(instance: instance, params: params, request: request)
+    IssueDetailPageHandler => serve_issue_detail_response_over(instance: instance, params: params, request: request, second_carrier_worktree: "")
     IssueAssignmentContextHandler => serve_issue_assignment_context_over(instance: instance, plan: plan(), request: request, params: params)
     IssueAssignHandler => serve_issue_assign_response_over(instance: instance, plan: plan, request: request, params: params)
     IssueCommentHandler => serve_issue_comment_response_over(instance: instance, plan: plan, request: request, params: params)
