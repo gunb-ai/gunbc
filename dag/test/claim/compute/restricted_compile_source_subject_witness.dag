@@ -14,7 +14,9 @@ import gunbc.persistent_instance_roots { MacbookLocal, Srv2Deploy, RestrictedCom
 import gunbc.materialization_store_budgets { materialization_store_family_budgets_for, materialization_store_durable_family_budgets }
 import extdeps.realization.materialization_store_local { store_marker_catalog_field }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
-import gunbc.compute.work_provider_local { compute_materialization_plan, ComputeMaterializationPlanned, ComputeMaterializationRefused, ComputeMemoized, ComputeRecomputed }
+import gunbc.compute.work_provider_local { compute_materialization_plan, ComputeMaterializationPlanned, ComputeMaterializationRefused, ComputeMemoized, ComputeRecomputed, compute_subject_in_declared_source }
+import gunbc.compute.remote_build_wire { remote_build_entry_admitted_under }
+import gunbc.ci.ci_layer_roots { witness_layer_roots }
 import gunbc.compute.restricted_compile_source_subject {
   RestrictedCompileSourceSubject,
   restricted_compile_source_subject_text, restricted_compile_source_subject_decode,
@@ -156,4 +158,13 @@ fn record_round_trips(one: Sha256Digest, two: Sha256Digest) -> Bool {
     && undecodable(text: join(["build_manifest ", b, "\nmanifest ", m, "\nCargo.toml\n"], ""))
     && undecodable(text: join(["manifest ", m, "\nbuild_manifest ", "ABC", "\nCargo.toml\n"], ""))
     && undecodable(text: "")
+}
+
+fn w_entry_roots_the_archive_does_not_ship(roots: List<String>) -> List<String> {
+  roots |> filter(r => remote_build_entry_admitted_under(roots: roots, entry: concat(r, "/x.dag")) && !compute_subject_in_declared_source(path: concat(r, "/x.dag")))
+}
+
+test fn every_root_a_remote_entry_may_name_is_shipped_in_the_archive() -> Bool {
+  count(w_entry_roots_the_archive_does_not_ship(roots: witness_layer_roots)) == 0
+    && join(w_entry_roots_the_archive_does_not_ship(roots: ["dag", "work"]), ",") == "work"
 }

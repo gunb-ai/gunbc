@@ -16,6 +16,7 @@ import gunbc.target_invocation {
   claim_route_eval_step_standing_word_admits, claim_route_eval_step_standing_word_blocks, claim_route_eval_step_standing_word_unjudged,
 }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_string, json_int }
+import gunbc.ci.ci_layer_roots { witness_layer_roots }
 import extdeps.languages.json.parse { json_field_string, json_field_int, FieldAbsent, FieldRead, FieldMalformed }
 
 type RemoteBuildServeEnding
@@ -142,10 +143,25 @@ fn remote_build_word_opens_claim_module(word: String) -> Bool {
   string_contains(s: word, pattern: "/")
 }
 
-fn remote_build_entry_admitted(entry: String) -> Bool {
-  starts_with(s: entry, prefix: "dag/")
+fn remote_build_entry_root(roots: List<String>, entry: String) -> String? {
+  roots |> filter(r => starts_with(s: entry, prefix: concat(r, "/"))) |> first
+}
+
+fn remote_build_entry_admitted_under(roots: List<String>, entry: String) -> Bool {
+  match remote_build_entry_root(roots: roots, entry: entry) {
+    Present { value: _ } => true
+    Absent => false
+  }
     && ends_with(s: entry, suffix: ".dag")
     && !(split(s: entry, delimiter: "/") |> any(seg => seg == ".." || seg == "." || seg == ""))
+}
+
+fn remote_build_entry_admitted(entry: String) -> Bool {
+  remote_build_entry_admitted_under(roots: witness_layer_roots, entry: entry)
+}
+
+fn remote_build_entry_roots_phrase() -> String {
+  join(witness_layer_roots |> map(r => concat(r, "/")), " or ")
 }
 
 type RemoteBuildRestrictedShape
@@ -200,12 +216,12 @@ fn remote_build_restricted_words_refusal(words: List<String>) -> String? {
   } else if !claims && operation != (remote_build_compile_word as String) {
     Present { value: concat("this host accepts only the compile or claims operation, not ", operation) }
   } else if !claims && !remote_build_entry_admitted(entry: remote_build_restricted_word(words: words, i: 6)) {
-    Present { value: concat("the entry is not a .dag file under dag/: ", remote_build_restricted_word(words: words, i: 6)) }
+    Present { value: join(["the entry is not a .dag file under ", remote_build_entry_roots_phrase(), ": ", remote_build_restricted_word(words: words, i: 6)], "") }
   } else if claims && !remote_build_word_opens_claim_module(word: remote_build_restricted_word(words: words, i: remote_build_restricted_operation_word_index + 1)) {
     Present { value: concat("a claims request opens with a module, not ", remote_build_restricted_word(words: words, i: remote_build_restricted_operation_word_index + 1)) }
   } else {
     match operands |> filter(w => claims && remote_build_word_opens_claim_module(word: w) && !remote_build_entry_admitted(entry: w)) |> first {
-      Present { value: w } => Present { value: concat("a claims module is not a .dag file under dag/: ", w) }
+      Present { value: w } => Present { value: join(["a claims module is not a .dag file under ", remote_build_entry_roots_phrase(), ": ", w], "") }
       Absent => none
     }
   }
