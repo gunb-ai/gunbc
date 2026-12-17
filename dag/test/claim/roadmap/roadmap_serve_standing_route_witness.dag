@@ -1,0 +1,51 @@
+module test.claim.roadmap.roadmap_serve_standing_route_witness
+
+import std.types { String, Bool }
+import gunbc.roadmap.roadmap_serve { roadmap_serve_handle_over, DailyBodyRenderedUnderThisPlan }
+import gunbc.roadmap.roadmap_dashboard_instance { srv2_preview_dashboard_instance }
+import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
+import gunbc.auth.request_authentication { IngressUnattested }
+import test.claim.roadmap.roadmap_serve_standing_fixture {
+  specimen_id, brief_before_edit, declared_node, plan_projected, plan_refused,
+}
+
+test fn the_served_issue_route_answers_404_for_an_id_the_plan_does_not_declare() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let r = roadmap_serve_handle_over(
+    instance: srv2_preview_dashboard_instance(),
+    plan: fn() { plan_projected(withheld: [], mismatched: []) },
+    daily_body: DailyBodyRenderedUnderThisPlan,
+    method: "GET",
+    path: "/issue/a-name-no-plan-declares",
+    body: "",
+    tailscale_identity: "",
+    ingress: IngressUnattested,
+    request_headers: [],
+    release_revision: deploy_witness_release_revision,
+  )
+  r.status == 404
+    && string_contains(s: r.body, pattern: "a-name-no-plan-declares")
+    && string_contains(s: r.body, pattern: "is declared in the roadmap authority")
+    && !string_contains(s: r.body, pattern: "acceptance-standing-answer accepted")
+}
+
+
+test fn the_served_issue_route_answers_503_naming_id_and_cause_when_the_plan_refuses() -> Bool {
+  let r = roadmap_serve_handle_over(
+    instance: srv2_preview_dashboard_instance(),
+    plan: fn() { plan_refused() },
+    daily_body: DailyBodyRenderedUnderThisPlan,
+    method: "GET",
+    path: concat("/issue/", specimen_id),
+    body: "",
+    tailscale_identity: "",
+    ingress: IngressUnattested,
+    request_headers: [],
+    release_revision: deploy_witness_release_revision,
+  )
+  r.status == 503
+    && string_contains(s: r.body, pattern: specimen_id)
+    && string_contains(s: r.body, pattern: fixture_plan_refusal)
+    && string_contains(s: r.body, pattern: "the authority projection is refused")
+    && r.status != 404
+}

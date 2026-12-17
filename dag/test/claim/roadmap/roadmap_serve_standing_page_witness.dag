@@ -1,0 +1,226 @@
+module test.claim.roadmap.roadmap_serve_standing_page_witness
+
+import std.types { String, Int, Bool, NonEmptyStr, List }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
+import gunbc.roadmap.roadmap_authority {
+  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
+  RoadmapAcceptanceReceiptsProjection, RoadmapAcceptanceReceiptsProjected,
+  RoadmapAcceptanceReceiptsProjectionRefused,
+  nid, roadmap_node, carrier, ticket, declared_roadmap_nodes,
+}
+import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
+import gunbc.roadmap.roadmap_model {
+  RoadmapNode, RoadmapNodeId, RoadmapAcceptanceReceipt, node_criteria_digest,
+  Pathless, section_group,
+}
+import gunbc.roadmap.roadmap_event_log {
+  RoadmapRetiredNodeIds, RetiredNodeIdsLoaded, RetiredNodeIdsRefused,
+  RoadmapEvent, RoadmapEventEnvelope, RoadmapEventKind, RoadmapEventId,
+  Claimed, AcceptanceRecordedEvent,
+  NodeAccepted, RoadmapStandings, StandingsObserved, NodeStandingRow,
+  EventPrincipal, EventPrincipalAuthenticated, AcceptedOnPullRequestHead,
+  roadmap_assignment_empty,
+}
+import gunbc.roadmap.roadmap_serve_standing {
+  RoadmapIssueAcceptanceStanding,
+  IssueAcceptanceUndeclared, IssueAcceptanceAccountRefused, IssueAcceptanceAccepted, IssueAcceptanceOpen,
+  IssueAcceptanceWithheld, IssueAcceptanceVoided, IssueAcceptanceUnverified,
+  IssueAcceptanceRetiredWithLiveReceipt, IssueAcceptanceAcceptanceAmbiguous,
+  roadmap_issue_acceptance_standing, roadmap_issue_acceptance_standing_word,
+  roadmap_issue_acceptance_standing_sentence,
+}
+import gunbc.roadmap.roadmap_page {
+  acceptance_standing_markup,
+  issue_detail_nodes, issue_detail_node_exists,
+  issue_route_answer, RouteAnswered, RouteUnknown, RouteRefused,
+  issue_frontier_state, FrontierActive, FrontierAccepted, FrontierWithheld, FrontierUndeclared, FrontierRefused,
+  issue_detail_page_for,
+}
+import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
+import gunbc.roadmap.roadmap_spawner { doc_all_nodes }
+import test.claim.roadmap.roadmap_serve_standing_fixture {
+  specimen_id, brief_before_edit, brief_after_edit, fixture_accepted_by, fixture_accepted_on,
+  fixture_plan_refusal, real_declared_id,
+  declared_node, declared_digest_of, accepted_receipt_for, receipt_of_the_pre_edit_criteria,
+  empty_document, plan_projected, plan_refused, plan_with, acceptance_of, retired_none,
+  doc_carrying, plan_active_operator, real_row, row_with_digest, row_pinning_other_criteria,
+  digest_text_of, claimed_then_accepted, accepted_row_standings, standing_of_accepted,
+}
+
+fn standing_html(s: RoadmapIssueAcceptanceStanding) -> String {
+  match try_serialize_html_source(node: acceptance_standing_markup(standing: s)) {
+    EmitOk { html } => html
+    EmitRejected { reason: _ } => ""
+  }
+}
+
+
+fn voided_law(rn: RoadmapNode, receipt: RoadmapAcceptanceReceipt) -> RoadmapIssueAcceptanceStanding {
+  roadmap_issue_acceptance_standing(
+    plan: RoadmapAuthorityProjected {
+      doc: doc_carrying(rn: rn), accepted: [], withheld: [], receipt_mismatched: [rn.node],
+    },
+    nodes: [rn],
+    acceptance: acceptance_of([receipt]),
+    retired: retired_none(),
+    node_id: rn.node as String)
+}
+
+
+fn occurrences(haystack: String, needle: String) -> Int {
+  if needle == "" { 0 } else { count(haystack.split(needle)) - 1 }
+}
+
+
+fn yes_no(b: Bool) -> String { if b { "yes" } else { "no" } }
+
+
+fn voided_page_report(s: RoadmapIssueAcceptanceStanding, html: String, receipt_a: RoadmapAcceptanceReceipt, declared_digest: String) -> String {
+  join(["word=", roadmap_issue_acceptance_standing_word(s: s),
+    "; sentence=", roadmap_issue_acceptance_standing_sentence(s: s),
+    "; voided-class=", yes_no(occurrences(haystack: html, needle: "acceptance-standing-answer voided") == 1),
+    "; recorded-digest-present=", yes_no(string_contains(s: html, pattern: digest_text_of(r: receipt_a))),
+    "; declared-digest-present=", yes_no(string_contains(s: html, pattern: declared_digest)),
+    "; history-acceptance-line=", yes_no(string_contains(s: html, pattern: "accepted the closing check on ")),
+    "; done-chip=", yes_no(string_contains(s: html, pattern: ">Done<")),
+    "; accepted-arm=", yes_no(string_contains(s: html, pattern: "acceptance-standing-answer accepted")),
+    "; not-found-page=", yes_no(string_contains(s: html, pattern: "issue-not-found"))], "")
+}
+
+
+fn page_html(
+  proj: RoadmapAuthorityProjection, node_id: String, events: List<RoadmapEventEnvelope>,
+  standings: RoadmapStandings, standing: RoadmapIssueAcceptanceStanding) -> String {
+  match try_serialize_html_source(node: issue_detail_page_for(
+    proj: proj, node_id: node_id, attempts: [], attempts_refused: none,
+    standings: standings, launch: launch_host_unobserved_static_render(), stale_nodes: [],
+    events: events, viewer: "", recents: [], profiles: [], standing: standing)) {
+    EmitOk { html } => html
+    EmitRejected { reason: _ } => ""
+  }
+}
+
+
+test fn the_standing_is_rendered_with_its_word_in_its_class_and_its_sentence_in_its_body() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let html = standing_html(s: standing_of_accepted(rn: rn))
+  string_contains(s: html, pattern: "acceptance-standing")
+    && string_contains(s: html, pattern: "acceptance-standing-answer accepted")
+    && string_contains(s: html, pattern: fixture_accepted_by)
+    && string_contains(s: html, pattern: declared_digest_of(rn: rn))
+}
+
+
+test fn a_voided_standing_is_rendered_naming_its_word_its_cause_and_both_digests() -> Bool {
+  let before = declared_node(brief: brief_before_edit)
+  let after = declared_node(brief: brief_after_edit)
+  let s = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [], mismatched: [nid(s: specimen_id)]),
+    nodes: [after],
+    acceptance: acceptance_of([receipt_of_the_pre_edit_criteria(rn_before: before, rn_after: after)]),
+    retired: retired_none(),
+    node_id: specimen_id)
+  let html = standing_html(s: s)
+  string_contains(s: html, pattern: "acceptance-standing-answer voided")
+    && string_contains(s: html, pattern: declared_digest_of(rn: before))
+    && string_contains(s: html, pattern: declared_digest_of(rn: after))
+}
+
+
+test fn the_read_route_answers_a_dropped_accepted_row_and_the_frontier_guard_still_refuses_it() -> Bool {
+  let node_id = "namespace-legacy-choice-retirement"
+  let row_id = node_id as NonEmptyStr as RoadmapNodeId
+  let accepted_plan = plan_with(accepted: [row_id], withheld: [])
+  let premise = !any(doc_all_nodes(doc: empty_document()), n => (n.node as String) == node_id)
+  premise
+  && (match issue_route_answer(proj: accepted_plan, node_id: node_id) { RouteAnswered => true  _ => false })
+  && any(issue_detail_nodes(proj: accepted_plan), n => (n.node as String) == node_id)
+  && (match issue_frontier_state(proj: accepted_plan, node_id: node_id) { FrontierAccepted => true  _ => false })
+  && (match issue_route_answer(proj: plan_with(accepted: [], withheld: [row_id]), node_id: node_id) { RouteAnswered => true  _ => false })
+  && (match issue_frontier_state(proj: plan_with(accepted: [], withheld: [row_id]), node_id: node_id) { FrontierWithheld => true  _ => false })
+  && (match issue_route_answer(proj: accepted_plan, node_id: "a-name-no-plan-declares") { RouteUnknown => true  _ => false })
+  && (match issue_frontier_state(proj: accepted_plan, node_id: "a-name-no-plan-declares") { FrontierUndeclared => true  _ => false })
+  && (match issue_frontier_state(proj: plan_active_operator(), node_id: "operator-node") { FrontierActive => true  _ => false })
+}
+
+
+test fn a_refused_plan_is_answered_by_the_refusal_not_by_an_absence() -> Bool {
+  let plan = plan_refused()
+  (match issue_route_answer(proj: plan, node_id: specimen_id) {
+    RouteRefused { detail } => detail == fixture_plan_refusal
+    _ => false
+  })
+  && (match issue_frontier_state(proj: plan, node_id: specimen_id) {
+    FrontierRefused { detail } => detail == fixture_plan_refusal
+    _ => false
+  })
+  && !issue_detail_node_exists(proj: plan, node_id: specimen_id)
+  && count(issue_detail_nodes(proj: plan)) == 0
+}
+
+
+test fn the_voided_page_never_claims_completion_and_keeps_the_acceptance_in_history() -> ProcessExit {
+  match real_row() {
+    Absent => exit_failure(reason: concat("the plan declares no row named ", real_declared_id))
+    Present { value: rn } => {
+      let receipt_a = row_pinning_other_criteria(rn: rn)
+      let declared_digest = declared_digest_of(rn: rn)
+      let s = voided_law(rn: rn, receipt: receipt_a)
+      let html = page_html(
+        proj: RoadmapAuthorityProjected {
+          doc: doc_carrying(rn: rn), accepted: [], withheld: [], receipt_mismatched: [rn.node],
+        },
+        node_id: rn.node as String,
+        events: claimed_then_accepted(rn: rn, receipt: receipt_a),
+        standings: accepted_row_standings(rn: rn, receipt: receipt_a),
+        standing: s)
+      let report = voided_page_report(s: s, html: html, receipt_a: receipt_a, declared_digest: declared_digest)
+      let ok = roadmap_issue_acceptance_standing_word(s: s) == "voided"
+        && occurrences(haystack: html, needle: "acceptance-standing-answer voided") == 1
+        && string_contains(s: html, pattern: digest_text_of(r: receipt_a))
+        && string_contains(s: html, pattern: declared_digest)
+        && string_contains(s: html, pattern: "accepted the closing check on ")
+        && !string_contains(s: html, pattern: ">Done<")
+        && !string_contains(s: html, pattern: "acceptance-standing-answer accepted")
+      if ok { ExitSuccess } else { exit_failure(reason: report) }
+    }
+  }
+}
+
+
+test fn the_accepted_page_shows_the_completion_the_law_admits_and_the_history_agrees() -> ProcessExit {
+  match real_row() {
+    Absent => exit_failure(reason: concat("the plan declares no row named ", real_declared_id))
+    Present { value: rn } => {
+      let receipt = row_with_digest(rn: rn)
+      let s = roadmap_issue_acceptance_standing(
+        plan: RoadmapAuthorityProjected {
+          doc: empty_document(), accepted: [rn.node], withheld: [], receipt_mismatched: [],
+        },
+        nodes: [rn],
+        acceptance: acceptance_of([receipt]),
+        retired: retired_none(),
+        node_id: rn.node as String)
+      let html = page_html(
+        proj: RoadmapAuthorityProjected {
+          doc: empty_document(), accepted: [rn.node], withheld: [], receipt_mismatched: [],
+        },
+        node_id: rn.node as String,
+        events: claimed_then_accepted(rn: rn, receipt: receipt),
+        standings: accepted_row_standings(rn: rn, receipt: receipt),
+        standing: s)
+      let ok = roadmap_issue_acceptance_standing_word(s: s) == "accepted"
+        && string_contains(s: html, pattern: "acceptance-standing-answer accepted")
+        && string_contains(s: html, pattern: ">Done<")
+        && string_contains(s: html, pattern: fixture_accepted_by)
+        && string_contains(s: html, pattern: digest_text_of(r: receipt))
+      let report = join(["word=", roadmap_issue_acceptance_standing_word(s: s),
+        "; accepted-arm=", yes_no(occurrences(haystack: html, needle: "acceptance-standing-answer accepted") == 1),
+        "; done-chip=", yes_no(string_contains(s: html, pattern: ">Done<")),
+        "; voice=", yes_no(string_contains(s: html, pattern: fixture_accepted_by)),
+        "; digest=", yes_no(string_contains(s: html, pattern: digest_text_of(r: receipt)))], "")
+      if ok { ExitSuccess } else { exit_failure(reason: report) }
+    }
+  }
+}
