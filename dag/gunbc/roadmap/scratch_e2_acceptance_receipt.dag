@@ -1,0 +1,58 @@
+module gunbc.roadmap.scratch_e2_acceptance_receipt
+
+import std.types { String, Bool, NonEmptyStr, CommitSha }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import std.optional { Optional, Present, Absent }
+import std.algebra { list_find_first }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapAcceptanceReceipt, node_criteria_digest }
+import gunbc.roadmap.roadmap_status { RedControlExecuted, RedObservedOnMain, RedProbe, HandbackDelivered }
+import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_acceptance_receipt_line, roadmap_operator_acceptance_line_parse, RoadmapAcceptanceLineParse, AcceptanceLineParsed, AcceptanceLineRefused }
+
+data e2_node_id: String = "ci-emit-bound-propagation"
+data e2_green_at: CommitSha = "4717b9a469c5e97e56e525c5517b60b25639a5ef"
+data e2_probe_sha: CommitSha = "d0e9b93156cc542b417095d3d054dfa280b6daaa"
+data e2_witness_module: NonEmptyStr = "test.claim.emit.bound_propagation_witness"
+data e2_witness_fn: NonEmptyStr = "worklist_table_equals_the_fold_table"
+
+fn e2_find_node() -> Optional<RoadmapNode> {
+  list_find_first(xs: declared_roadmap_nodes(), predicate: rn => (rn.node as String) == e2_node_id)
+}
+
+fn e2_receipt_entry() -> ProcessExit {
+  match e2_find_node() {
+    Absent => exit_failure(reason: "the E2 node is not among declared_roadmap_nodes()")
+    Present { value: rn } =>
+      match node_criteria_digest(rn: rn) {
+        Absent => exit_failure(reason: "node_criteria_digest is Absent for the E2 node")
+        Present { value: digest } => {
+          let receipt = RoadmapAcceptanceReceipt {
+            node: e2_node_id as String as RoadmapNodeId,
+            criteria_digest: digest,
+            red_control: RedControlExecuted {
+              witness_module: e2_witness_module,
+              witness_fn: e2_witness_fn,
+              executed_on: "2026-12-17" as NonEmptyStr,
+              observation: RedProbe { red_at: e2_probe_sha, red_base: e2_green_at, green_at: e2_green_at, probe_ref: "red-control/ci-emit-bound-propagation" as NonEmptyStr }
+            },
+            handback: HandbackDelivered {
+              first_artifact: "src/v1/05_emit_rust.dag" as NonEmptyStr,
+              further_artifacts: ["dag/test/claim/emit/bound_propagation_witness.dag" as NonEmptyStr, "src/v1/stage0/src/v1_compiler_emit_rust.rs" as NonEmptyStr]
+            },
+            accepted_by: "operator" as NonEmptyStr,
+            accepted_on: "2026-12-17" as NonEmptyStr
+          }
+          let line = roadmap_operator_acceptance_receipt_line(receipt: receipt)
+          let parsed = roadmap_operator_acceptance_line_parse(text: line)
+          let parsed_text = match parsed {
+            AcceptanceLineParsed { line: _ } => "ROUNDTRIP_OK"
+            AcceptanceLineRefused { reason: r } => concat("ROUNDTRIP_REFUSED: ", r as String)
+          }
+          let out = concat(line, "\n", parsed_text, "\n")
+          let w = Filesystem.Write(path: "/tmp/e2_receipt_line.json", content: out)
+          if w.success { ExitSuccess } else { exit_failure(reason: concat("could not write /tmp/e2_receipt_line.json: ", w.error)) }
+        }
+      }
+  }
+}
