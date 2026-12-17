@@ -23,10 +23,6 @@ import std.types { Bool, String }
 
 data fixture_file: String = "zqxinh_fixture.dag"
 
-// The honest module: one concrete record declaration and one concrete application of a declared template.
-// Nothing here is generic, optional, kernel, callable or a coproduct, which is exactly the ground the arm
-// claims to be able to judge.
-data honest_source: String = "module zqxinh.honest\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn takes_list(xs: List<Int>) -> Int \{\n  0\n\}\n\nfn takes_record_alias(a: ZqxRecordAlias) -> Int \{\n  0\n\}\n\n"
 
 // The specimen, one way round: a value whose declared type is the concrete application List<Int> reaching a
 // parameter declared as the concrete record. The judge must REFUSE it, not count it.
@@ -56,7 +52,7 @@ data same_spelling_other_module_source: String = "module zqxinh.dup_caller\n\nty
 // declaration instead. One fact differs -- which declaration the formal resolves to -- so the refused row cannot
 // be passing because the cross-module name simply failed to resolve: the twin proves the program is otherwise
 // sound, and it is the cross-module pairing alone that the arm refuses.
-data same_spelling_one_declaration_source: String = "module zqxinh.dup_caller\n\ntype ZqxShared \{\n  value: Int\n\}\n\nfn takes_own(h: ZqxShared) -> Int \{\n  h.value\n\}\n\nfn passes_own_shared() -> Int \{\n  takes_own(ZqxShared \{ value: 1 \})\n\}\n\n"
+data same_spelling_one_declaration_source: String = "module zqxinh.dup_caller_ok\n\ntype ZqxShared \{\n  value: Int\n\}\n\nfn takes_own(h: ZqxShared) -> Int \{\n  h.value\n\}\n\nfn passes_own_shared() -> Int \{\n  takes_own(ZqxShared \{ value: 1 \})\n\}\n\n"
 
 data duplicate_home_file: String = "zqxinh_home.dag"
 
