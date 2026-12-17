@@ -1,6 +1,7 @@
 module gunbc.v1.v1_interpreter_primitive_surface
 
 import std.types { NonEmptyStr }
+import std.optional { Optional, Present, Absent, optional_is_absent }
 import std.primitive_projection { PrimitiveIdentity, primitive_identity_slug }
 import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string }
 import std.dissolution { DissolutionCondition, unbound_dissolution, dissolution_description }
@@ -39,6 +40,8 @@ type InterpreterPrimitiveDispatchArm {
   dispatch_symbol: NonEmptyStr
   dispatch_emit_site: InterpreterDispatchEmitSite
   enumeration: ArmEnumeration
+  literal_primitive: Optional<PrimitiveIdentity>
+      literal_primitive: Absent,
 }
 
 type ShapeDerivability
@@ -91,6 +94,7 @@ fn v1_interpreter_declared_arms() -> List<InterpreterPrimitiveDispatchArm> {
       dispatch_symbol: "eval_method_call",
       dispatch_emit_site: EvalMethodCallShortCircuitSite,
       enumeration: DeclaredHere { dissolution: unbound_dissolution(description: "eval_method_call's lookup short-circuit is an if-guard rather than a match arm, so it has no token authority to expand from. It dissolves when the short-circuit is either deleted in favour of the algebra arm it shadows, or rewritten as an arm of a v1_method_short_circuit_arms macro in the shape the other five sites now use.") },
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "service_dispatch.Filesystem.checkout_input" },
@@ -100,6 +104,7 @@ fn v1_interpreter_declared_arms() -> List<InterpreterPrimitiveDispatchArm> {
       dispatch_symbol: "eval_service_call",
       dispatch_emit_site: EvalServiceCallCarveOutSite,
       enumeration: DeclaredHere { dissolution: unbound_dissolution(description: "the hermetic checkout carve-out in eval_service_call is the interpreter's only service-name dispatch of its own; every other service operation resolves against ctx.service_ops from the declared .dag corpus. This row dissolves when the carve-out does.") },
+      literal_primitive: Absent,
     },
   ]
 }
@@ -205,6 +210,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.utf8_decode_bytes" },
@@ -214,6 +220,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.bytes_octets" },
@@ -223,6 +230,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.octets_bytes" },
@@ -232,6 +240,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.utf8_encode_bytes" },
@@ -241,6 +250,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.pure_dag_seam_unreachable" },
@@ -250,6 +260,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.discriminant" },
@@ -259,6 +270,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.chars_to_string" },
@@ -268,6 +280,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.get" },
@@ -277,6 +290,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.parse_int" },
@@ -286,6 +300,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.record_source_chars_index_lookup" },
@@ -295,6 +310,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.record_host_text_chars_conversion" },
@@ -304,6 +320,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.trace_mark" },
@@ -313,6 +330,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.concat" },
@@ -322,6 +340,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.count" },
@@ -331,6 +350,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.reverse" },
@@ -340,6 +360,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.hmac_sha256_verify_hex" },
@@ -349,6 +370,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.sha256_hex_of_text" },
@@ -358,6 +380,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.hmac_sha256_hex" },
@@ -367,6 +390,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.string_length" },
@@ -376,6 +400,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Present { value: primitive_identity_slug(name: "string_length") },
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.substring" },
@@ -385,6 +410,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Present { value: primitive_identity_slug(name: "substring") },
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.scan_string_end" },
@@ -394,6 +420,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.json_unescape_checked" },
@@ -403,6 +430,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.char_at" },
@@ -412,6 +440,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Present { value: primitive_identity_slug(name: "char_at") },
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.string_contains" },
@@ -421,6 +450,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Present { value: primitive_identity_slug(name: "string_contains") },
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.starts_with" },
@@ -430,6 +460,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.trim" },
@@ -439,6 +470,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Present { value: primitive_identity_slug(name: "trim") },
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.length" },
@@ -448,6 +480,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.contains" },
@@ -457,6 +490,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.replace" },
@@ -466,6 +500,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.code_point" },
@@ -475,6 +510,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.is_xid_start" },
@@ -484,6 +520,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.is_xid_continue" },
@@ -493,6 +530,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.is_emoji_ident" },
@@ -502,6 +540,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.list_push" },
@@ -511,6 +550,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.list_push" },
@@ -520,6 +560,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.list_concat" },
@@ -529,6 +570,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.empty_map" },
@@ -538,6 +580,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.empty_set" },
@@ -547,6 +590,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.set_insert" },
@@ -556,6 +600,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.set_union" },
@@ -565,6 +610,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.set_contains" },
@@ -574,6 +620,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.map_insert" },
@@ -583,6 +630,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.lookup" },
@@ -592,6 +640,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.map_keys" },
@@ -601,6 +650,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.sorted_map_keys" },
@@ -610,6 +660,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.map_values" },
@@ -619,6 +670,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.map_contains_key" },
@@ -628,6 +680,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.map_contains_key" },
@@ -637,6 +690,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.map_is_empty" },
@@ -646,6 +700,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.rc_ptr_eq" },
@@ -655,6 +710,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.rc_ptr_eq" },
@@ -664,6 +720,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.map_merge" },
@@ -673,6 +730,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.str_eq" },
@@ -682,6 +740,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.atom_identity_hash" },
@@ -691,6 +750,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.observed_peak_resident_bytes" },
@@ -700,6 +760,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.observed_monotonic_nanos" },
@@ -709,6 +770,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.observed_thread_cpu_nanos" },
@@ -718,6 +780,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.observed_allocation_available" },
@@ -727,6 +790,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.observed_allocation_operations" },
@@ -736,6 +800,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.observed_allocation_bytes" },
@@ -745,6 +810,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.hash_combine" },
@@ -754,6 +820,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.filesystem_read" },
@@ -763,6 +830,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.toolchain_home_interference_probe" },
@@ -772,6 +840,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.emit_host_run_transport" },
@@ -781,6 +850,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.emit_host_run_transport_cached" },
@@ -790,6 +860,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.emit_host_native_cache_evict" },
@@ -799,6 +870,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.contiguous_loop_elementwise_kernel" },
@@ -808,6 +880,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.contiguous_loop_elementwise_float_kernel" },
@@ -817,6 +890,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.dependency_resolution_facts_accounted" },
@@ -826,6 +900,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.shell_materialize_operation_argv" },
@@ -835,6 +910,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.shell_transport_operation_rows" },
@@ -844,6 +920,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.parsed_import_statements" },
@@ -853,6 +930,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.namespace_structural_observation_admissions" },
@@ -862,6 +940,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.compile_dag_diagnostic_census" },
@@ -871,6 +950,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.compile_dag_multi_module_fixture" },
@@ -880,6 +960,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.claim_scope_dag_multi_module_fixture" },
@@ -889,6 +970,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_builtin_inner",
       dispatch_emit_site: EvalBuiltinInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.lookup" },
@@ -898,6 +980,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.map" },
@@ -907,6 +990,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.filter" },
@@ -916,6 +1000,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.fold" },
@@ -925,6 +1010,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.flat_map" },
@@ -934,6 +1020,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.any" },
@@ -943,6 +1030,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.all" },
@@ -952,6 +1040,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.sort_by" },
@@ -961,6 +1050,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.list_push" },
@@ -970,6 +1060,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.concat" },
@@ -979,6 +1070,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.concat" },
@@ -988,6 +1080,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.concat" },
@@ -997,6 +1090,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.length" },
@@ -1006,6 +1100,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.length" },
@@ -1015,6 +1110,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.length" },
@@ -1024,6 +1120,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.is_empty" },
@@ -1033,6 +1130,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.first" },
@@ -1042,6 +1140,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.last" },
@@ -1051,6 +1150,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.reverse" },
@@ -1060,6 +1160,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.skip" },
@@ -1069,6 +1170,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.take" },
@@ -1078,6 +1180,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.enumerate" },
@@ -1087,6 +1190,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.contains" },
@@ -1096,6 +1200,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.join" },
@@ -1105,6 +1210,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.chars" },
@@ -1114,6 +1220,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.map_get" },
@@ -1123,6 +1230,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.get" },
@@ -1132,6 +1240,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.map_keys" },
@@ -1141,6 +1250,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.sorted_map_keys" },
@@ -1150,6 +1260,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.map_values" },
@@ -1159,6 +1270,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.map_contains_key" },
@@ -1168,6 +1280,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.map_contains_key" },
@@ -1177,6 +1290,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.map_is_empty" },
@@ -1186,6 +1300,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.insert" },
@@ -1195,6 +1310,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.insert" },
@@ -1204,6 +1320,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.merge" },
@@ -1213,6 +1330,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.replace" },
@@ -1222,6 +1340,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.split" },
@@ -1231,6 +1350,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.trim" },
@@ -1240,6 +1360,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.starts_with" },
@@ -1249,6 +1370,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.ends_with" },
@@ -1258,6 +1380,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.substring" },
@@ -1267,6 +1390,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.char_at" },
@@ -1276,6 +1400,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "method_call.index_by" },
@@ -1285,6 +1410,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_algebra_method_inner",
       dispatch_emit_site: EvalAlgebraMethodInnerSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "v4_bridge.symbol_intern_lexeme" },
@@ -1294,6 +1420,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_resolved_declaration_realization",
       dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "v2.std.node") },
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "v4_bridge.symbol_lexeme" },
@@ -1303,6 +1430,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_resolved_declaration_realization",
       dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "v2.std.node") },
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_chars" },
@@ -1312,6 +1440,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_resolved_declaration_realization",
       dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.host_text") },
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_text_of_chars" },
@@ -1321,6 +1450,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_resolved_declaration_realization",
       dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.host_text") },
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_char_at" },
@@ -1330,6 +1460,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_resolved_declaration_realization",
       dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.host_text") },
       enumeration: AuthoredInRoster,
+      literal_primitive: Present { value: primitive_identity_slug(name: "char_at_optional") },
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_concat_separated" },
@@ -1339,6 +1470,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_resolved_declaration_realization",
       dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.host_text") },
       enumeration: AuthoredInRoster,
+      literal_primitive: Present { value: primitive_identity_slug(name: "concat_separated") },
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_text_concat" },
@@ -1348,6 +1480,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_resolved_declaration_realization",
       dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.host_text") },
       enumeration: AuthoredInRoster,
+      literal_primitive: Present { value: primitive_identity_slug(name: "text_concat") },
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "v4_bridge.machine_word_native_operate" },
@@ -1357,6 +1490,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_resolved_declaration_realization",
       dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.machine_word") },
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "map_grounding.empty_map" },
@@ -1366,6 +1500,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_v2_std_collection_map_primitive_grounding",
       dispatch_emit_site: TryV2StdCollectionMapPrimitiveGroundingSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "map_grounding.empty_map" },
@@ -1375,6 +1510,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_v2_std_collection_map_primitive_grounding",
       dispatch_emit_site: TryV2StdCollectionMapPrimitiveGroundingSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "map_grounding.map_insert" },
@@ -1384,6 +1520,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_v2_std_collection_map_primitive_grounding",
       dispatch_emit_site: TryV2StdCollectionMapPrimitiveGroundingSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "map_grounding.map_insert" },
@@ -1393,6 +1530,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_v2_std_collection_map_primitive_grounding",
       dispatch_emit_site: TryV2StdCollectionMapPrimitiveGroundingSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "map_grounding.lookup" },
@@ -1402,6 +1540,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_v2_std_collection_map_primitive_grounding",
       dispatch_emit_site: TryV2StdCollectionMapPrimitiveGroundingSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "map_grounding.lookup" },
@@ -1411,6 +1550,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_v2_std_collection_map_primitive_grounding",
       dispatch_emit_site: TryV2StdCollectionMapPrimitiveGroundingSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "map_grounding.list_at" },
@@ -1420,6 +1560,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_v2_std_collection_map_primitive_grounding",
       dispatch_emit_site: TryV2StdCollectionMapPrimitiveGroundingSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "map_grounding.list_at" },
@@ -1429,6 +1570,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "try_v2_std_collection_map_primitive_grounding",
       dispatch_emit_site: TryV2StdCollectionMapPrimitiveGroundingSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "native_intercept.fold_list" },
@@ -1438,6 +1580,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_call",
       dispatch_emit_site: EvalCallNativeInterceptSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "native_intercept.fold_list_right" },
@@ -1447,34 +1590,13 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       dispatch_symbol: "eval_call",
       dispatch_emit_site: EvalCallNativeInterceptSite,
       enumeration: AuthoredInRoster,
+      literal_primitive: Absent,
     },
   ]
 }
 
-type InterpreterLiteralDispatchArm {
-  arm: InterpreterPrimitiveArmId
-  primitive: PrimitiveIdentity
-}
-
-data v1_interpreter_literal_dispatch_arms: List<InterpreterLiteralDispatchArm> = [
-  { arm: InterpreterPrimitiveArmId { identity: "free_call.string_length" },
-    primitive: primitive_identity_slug(name: "string_length") },
-  { arm: InterpreterPrimitiveArmId { identity: "free_call.substring" },
-    primitive: primitive_identity_slug(name: "substring") },
-  { arm: InterpreterPrimitiveArmId { identity: "free_call.char_at" },
-    primitive: primitive_identity_slug(name: "char_at") },
-  { arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_char_at" },
-    primitive: primitive_identity_slug(name: "char_at_optional") },
-  { arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_concat_separated" },
-    primitive: primitive_identity_slug(name: "concat_separated") },
-  { arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_text_concat" },
-    primitive: primitive_identity_slug(name: "text_concat") },
-  { arm: InterpreterPrimitiveArmId { identity: "free_call.trim" },
-    primitive: primitive_identity_slug(name: "trim") },
-]
-
-fn v1_interpreter_literal_dispatch_arm_rows() -> List<InterpreterLiteralDispatchArm> {
-  v1_interpreter_literal_dispatch_arms
+fn v1_interpreter_literal_backed_arms() -> List<InterpreterPrimitiveDispatchArm> {
+  v1_interpreter_authored_roster_arms() |> filter(row => !optional_is_absent(opt: row.literal_primitive))
 }
 
 type SeedScaffoldDisposition {

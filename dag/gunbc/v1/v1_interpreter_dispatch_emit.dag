@@ -9,11 +9,9 @@ import gunbc.v1.v1_interpreter_primitive_surface {
   EvalBuiltinInnerSite,
   FreeCall,
   InterpreterDispatchEmitSite,
-  InterpreterLiteralDispatchArm,
   InterpreterPrimitiveArmId,
   InterpreterPrimitiveDispatchArm,
   v1_interpreter_authored_roster_arms,
-  v1_interpreter_literal_dispatch_arm_rows,
 }
 import extdeps.languages.rust.emit {
   BoolAnswer,
@@ -31,7 +29,6 @@ import extdeps.languages.rust.emit {
   native_emitter_literal_by_primitive,
 }
 import std.primitive_projection { PrimitiveIdentity, primitive_identity_runtime_name }
-import std.integer { int_to_decimal_string }
 import std.algebra { fold_list }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string }
@@ -361,140 +358,35 @@ fn render_dispatch_generated_rs(rows: List<InterpreterPrimitiveDispatchArm>) -> 
   )
 }
 
-type LiteralArgumentRenderState {
-  text: String
-  next_index: Int
-}
-
 type LiteralArgumentJoinState {
   text: String
   is_first: Bool
-}
-
-fn literal_dispatch_arm_rows() -> List<InterpreterLiteralDispatchArm> {
-  v1_interpreter_literal_dispatch_arm_rows()
-}
-
-fn literal_dispatch_arm_is_bound(rows: List<InterpreterPrimitiveDispatchArm>, arm: NonEmptyStr) -> Bool {
-  match rows |> filter(x => x.arm.identity == arm) |> first() {
-    Present { value: row } => match row.dispatch_emit_site {
-      EvalCallBridgeFamilySite { module: _ } => true
-      _ => false
-    }
-    Absent => false
-  }
 }
 
 fn literal_argument_formal(argument: RustHostLiteralArgument) -> String {
   match argument {
     HostTextArgument { formal: name, by_ref: _ } => name
     HostTextScalarArgument { formal: name, by_ref: _ } => name
+    HostTextListArgument { formal: name, by_ref: _ } => name
     IntArgument { formal: name, cast_to: _ } => name
     BoolArgument { formal: name } => name
-    HostTextListArgument { formal: name, by_ref: _ } => name
   }
 }
 
-fn literal_argument_is_list(argument: RustHostLiteralArgument) -> Bool {
+fn literal_operand_type(argument: RustHostLiteralArgument) -> String {
   match argument {
-    HostTextListArgument { formal: _, by_ref: _ } => true
-    _ => false
+    HostTextArgument { formal: _, by_ref: flag } => if flag { "&str" } else { "String" }
+    HostTextScalarArgument { formal: _, by_ref: flag } => if flag { "&str" } else { "String" }
+    HostTextListArgument { formal: _, by_ref: _ } => "std::rc::Rc<Vec<String>>"
+    IntArgument { formal: _, cast_to: _ } => "i64"
+    BoolArgument { formal: _ } => "bool"
   }
 }
 
-fn literal_argument_by_ref(argument: RustHostLiteralArgument) -> Bool {
-  match argument {
-    HostTextArgument { formal: _, by_ref: flag } => flag
-    HostTextScalarArgument { formal: _, by_ref: flag } => flag
-    HostTextListArgument { formal: _, by_ref: flag } => flag
-    _ => false
-  }
-}
-
-fn literal_int_cast(argument: RustHostLiteralArgument) -> String {
-  match argument {
-    IntArgument { formal: _, cast_to: target } => target
-    _ => "i64"
-  }
-}
-
-fn literal_argument_context(owner: String, formal: String) -> String {
-  escape_rust_cooked_string_literal_body(s: concat(concat(owner, " "), formal))
-}
-
-fn render_literal_argument_binding(argument: RustHostLiteralArgument, index: Int, bound: Bool, owner: String) -> String {
-  let formal = literal_argument_formal(argument: argument)
-  let accessor = if bound {
-    concat("crate::v1_interpreter::formal_binding(&facts, &bindings, args, \"",
-      concat(escape_rust_cooked_string_literal_body(s: formal), "\")"))
-  } else {
-    concat("positional.get(",
-      concat(concat(int_to_decimal_string(value: index), "usize).copied().cloned()")))
-  }
-  let base = concat("    let literal_",
-    concat(formal, concat(" = ", concat(accessor, ";\n"))))
-  if literal_argument_is_list(argument: argument) {
-    let context = literal_argument_context(owner: owner, formal: formal)
-    concat(base, concat("    let literal_",
-      concat(formal, concat("_carrier: std::rc::Rc<Vec<String>> = std::rc::Rc::new(crate::v1_interpreter::free_monoid_items(literal_",
-        concat(formal, concat(".as_ref().ok_or_else(|| crate::v1_interpreter::InterpError::TypeError { msg: \"",
-          concat(context, " expects a sequence of host text\".to_string() })?).iter().map(|item| crate::v1_interpreter::expect_str_free_monoid(Some(item), \"",
-            concat(context, "\")).collect::<crate::v1_interpreter::InterpResult<Vec<String>>>()?);\n"))))))))
-  } else {
-    base
-  }
-}
-
-fn render_literal_argument_bindings(arguments: List<RustHostLiteralArgument>, bound: Bool, owner: String) -> String {
-  let state = arguments |> fold(init: LiteralArgumentRenderState { text: "", next_index: 0 }, f: fn(acc, argument) {
-    LiteralArgumentRenderState {
-      text: concat(acc.text, render_literal_argument_binding(argument: argument, index: acc.next_index, bound: bound, owner: owner)),
-      next_index: acc.next_index + 1,
-    }
-  })
-  state.text
-}
-
-fn render_literal_call_argument(argument: RustHostLiteralArgument, owner: String) -> String {
-  let formal = literal_argument_formal(argument: argument)
-  let context = literal_argument_context(owner: owner, formal: formal)
-  let local = concat("literal_", formal)
-  match argument {
-    HostTextScalarArgument { formal: _, by_ref: flag } => if flag {
-      concat("crate::v1_interpreter::expect_value_str(",
-        concat(local, concat(".as_ref(), \"",
-          concat(context, "\")?.as_str()"))))
-    } else {
-      concat("crate::v1_interpreter::expect_value_str(",
-        concat(local, concat(".as_ref(), \"",
-          concat(context, "\")?.to_string()"))))
-    }
-    HostTextArgument { formal: _, by_ref: flag } => if flag {
-      concat("&crate::v1_interpreter::expect_str_free_monoid(",
-        concat(local, concat(".as_ref(), \"",
-          concat(context, "\")?"))))
-    } else {
-      concat("crate::v1_interpreter::expect_str_free_monoid(",
-        concat(local, concat(".as_ref(), \"",
-          concat(context, "\")?"))))
-    }
-    IntArgument { formal: _, cast_to: target } => concat("crate::v1_interpreter::expect_int(",
-      concat(local, concat(".as_ref(), \"",
-        concat(context, concat("\")? as ", target)))))
-    BoolArgument { formal: _ } => concat("(match ",
-      concat(local, concat(" { Some(crate::v1_interpreter::Value::Bool(flag)) => flag, _ => return Err(crate::v1_interpreter::InterpError::TypeError { msg: \"",
-        concat(context, " requires a bool argument\".to_string() }) })"))))
-    HostTextListArgument { formal: _, by_ref: flag } => if flag {
-      concat("&literal_", concat(formal, "_carrier"))
-    } else {
-      concat("literal_", concat(formal, "_carrier"))
-    }
-  }
-}
-
-fn render_literal_call_arguments(arguments: List<RustHostLiteralArgument>, owner: String) -> String {
+fn literal_operands(arguments: List<RustHostLiteralArgument>) -> String {
   let state = arguments |> fold(init: LiteralArgumentJoinState { text: "", is_first: true }, f: fn(acc, argument) {
-    let rendered = render_literal_call_argument(argument: argument, owner: owner)
+    let rendered = concat(literal_argument_formal(argument: argument),
+      concat(": ", literal_operand_type(argument: argument)))
     LiteralArgumentJoinState {
       text: if acc.is_first { rendered } else { concat(concat(acc.text, ", "), rendered) },
       is_first: false,
@@ -503,52 +395,73 @@ fn render_literal_call_arguments(arguments: List<RustHostLiteralArgument>, owner
   state.text
 }
 
+fn literal_call_argument(argument: RustHostLiteralArgument) -> String {
+  let formal = literal_argument_formal(argument: argument)
+  match argument {
+    HostTextListArgument { formal: _, by_ref: flag } => if flag { concat("&", formal) } else { formal }
+    _ => formal
+  }
+}
+
+fn literal_call_arguments(arguments: List<RustHostLiteralArgument>) -> String {
+  let state = arguments |> fold(init: LiteralArgumentJoinState { text: "", is_first: true }, f: fn(acc, argument) {
+    let rendered = literal_call_argument(argument: argument)
+    LiteralArgumentJoinState {
+      text: if acc.is_first { rendered } else { concat(concat(acc.text, ", "), rendered) },
+      is_first: false,
+    }
+  })
+  state.text
+}
+
+fn literal_answer_type(answer: RustHostLiteralAnswer) -> String {
+  match answer {
+    OptionalHostTextAnswer => "std::option::Option<String>"
+    _ => "crate::v1_interpreter::Value"
+  }
+}
+
 fn render_literal_answer_return(answer: RustHostLiteralAnswer) -> String {
   match answer {
     HostTextAnswer => "    Ok(crate::v1_interpreter::str_value(answer))\n}\n"
-    OptionalHostTextAnswer => "    match answer {\n        Some(value) => Ok(crate::v1_interpreter::optional_present(crate::v1_interpreter::str_value(value), ctx)),\n        None => Ok(crate::v1_interpreter::optional_absent(ctx)),\n    }\n}\n"
+    OptionalHostTextAnswer => "    Ok(answer)\n}\n"
     IntAnswer => "    Ok(crate::v1_interpreter::Value::Int(answer))\n}\n"
     BoolAnswer => "    Ok(crate::v1_interpreter::Value::Bool(answer))\n}\n"
-    HostTextListAnswer => "    Ok(crate::v1_interpreter::list_value(answer.into_iter().map(|item| crate::v1_interpreter::str_value(item)).collect::<Vec<_>>()))\n}\n"
+    HostTextListAnswer => "    compile_error!(\"a literal-backed arm cannot answer a host text list: the seed has no public list carrier constructor\");\n    Ok(crate::v1_interpreter::Value::Null)\n}\n"
   }
 }
 
-fn render_literal_dispatch_fn(name: String, literal: NativeEmitterLiteral, bound: Bool) -> String {
-  let signature = if bound {
-    concat("pub fn ", concat(name,
-      "(args: &[(Option<String>, crate::v1_interpreter::Value)], node: &std::rc::Rc<crate::v1_std_core::Node>, ctx: &crate::v1_interpreter::InterpContext, env: &std::rc::Rc<crate::v1_interpreter::Env>) -> crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value> {\n    let (facts, bindings) = crate::v1_interpreter::bind_call_arguments(ctx, node, args, env)?;\n"))
-  } else {
-    concat("pub fn ", concat(name,
-      "(positional: &[&crate::v1_interpreter::Value], ctx: &crate::v1_interpreter::InterpContext) -> crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value> {\n"))
-  }
+fn literal_dispatch_fn_name(primitive: PrimitiveIdentity) -> String {
+  concat("v1_dispatch_literal_", primitive_identity_runtime_name(identity: primitive))
+}
+
+fn v1_interpreter_literal_dispatch_symbol(primitive: PrimitiveIdentity) -> String {
+  literal_dispatch_fn_name(primitive: primitive)
+}
+
+fn render_literal_dispatch_fn(name: String, literal: NativeEmitterLiteral) -> String {
+  let signature = concat("pub fn ", concat(name,
+    concat("(", concat(literal_operands(arguments: literal.arguments),
+      concat(") -> crate::v1_interpreter::InterpResult<",
+        concat(literal_answer_type(answer: literal.answer), "> {\n"))))))
   let call = concat("    let answer = crate::v1_rt::", concat(literal.bridge,
-    concat("(", concat(render_literal_call_arguments(arguments: literal.arguments, owner: literal.owner), ");\n"))))
-  concat("#[rustfmt::skip]\n", concat(signature,
-    concat(render_literal_argument_bindings(arguments: literal.arguments, bound: bound, owner: literal.owner),
-      concat(call, render_literal_answer_return(answer: literal.answer)))))
+    concat("(", concat(literal_call_arguments(arguments: literal.arguments), ");\n"))))
+  concat("#[rustfmt::skip]\n", concat(signature, concat(call, render_literal_answer_return(answer: literal.answer))))
 }
 
 fn render_literal_dispatch_fns(rows: List<InterpreterPrimitiveDispatchArm>) -> String {
-  fold_list(literal_dispatch_arm_rows(), empty: "", cons: fn(acc, row) {
-    let block = match native_emitter_literal_by_primitive(primitive: row.primitive) {
-      Present { value: literal } => render_literal_dispatch_fn(
-        name: literal_dispatch_fn_name(primitive: row.primitive, bound: literal_dispatch_arm_is_bound(rows: rows, arm: row.arm.identity)),
-        literal: literal,
-        bound: literal_dispatch_arm_is_bound(rows: rows, arm: row.arm.identity))
+  fold_list(rows, empty: "", cons: fn(acc, row) {
+    let block = match row.literal_primitive {
+      Present { value: primitive } => match native_emitter_literal_by_primitive(primitive: primitive) {
+        Present { value: literal } => render_literal_dispatch_fn(
+          name: literal_dispatch_fn_name(primitive: primitive),
+          literal: literal)
+        Absent => ""
+      }
       Absent => ""
     }
     if acc == "" { block } else { concat(acc, block) }
   })
-}
-
-fn literal_dispatch_fn_name(primitive: PrimitiveIdentity, bound: Bool) -> String {
-  let entry = if bound { "bound" } else { "positional" }
-  concat("v1_dispatch_literal_",
-    concat(primitive_identity_runtime_name(identity: primitive), concat("_", entry)))
-}
-
-fn v1_interpreter_literal_dispatch_symbol(primitive: PrimitiveIdentity, bound: Bool) -> String {
-  literal_dispatch_fn_name(primitive: primitive, bound: bound)
 }
 
 fn bridge_family_module_of(row: InterpreterPrimitiveDispatchArm) -> Optional<QualifiedName> {
