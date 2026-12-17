@@ -1,13 +1,16 @@
 module gunbc.planning.piece.roadmap_leaf_realized_duration
 
-import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, changes, owed_tests }
 import gunbc.planning.piece.roadmap_schedule_list_scheduling { roadmap_schedule_list_scheduling }
 import gunbc.planning.piece.roadmap_schedule_calendar_binding { roadmap_schedule_calendar_binding }
 
 data roadmap_leaf_realized_duration: Piece = Piece {
   id: pid(s: "roadmap-leaf-realized-duration"),
+  identity: minted(s: "rn_01M7NPVR8S3EY06Q6JCZA2F57G"),
+  owner: PlanningOwner,
   name: "A completed leaf's realized duration, read from the log, replaces its prior",
   produces: [creates(module_path: "test.claim.roadmap.roadmap_leaf_realized_duration_test"), changes(module_path: "gunbc.roadmap.roadmap_leaf_realized_duration", decl_name: "realized_duration_fold")],
+  delivers: [],
   needs: [roadmap_schedule_list_scheduling.id, roadmap_schedule_calendar_binding.id],
   checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_leaf_realized_duration_test")],
 }
