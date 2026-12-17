@@ -76,7 +76,7 @@ type CifLineScan {
 }
 
 fn cif_import_target(line: String) -> Optional<String> {
-  if std.host_text.starts_with(text: unicode_scalar_fold(xs: line), prefix: "import ") {
+  if std.host_text.starts_with(text: line, prefix: "import ") {
     Present {
       value: fold_list(
         xs: line,
@@ -102,7 +102,7 @@ fn cif_import_findings_of(source: ClosureModuleSource) -> List<ImportLineFinding
     xs: string_split(source: source.text, delimiter: FreeSemigroup { head: cif_newline, tail: Empty }),
     empty: CifLineScan { n: 0, out: [] },
     cons: fn(acc, line) {
-      match cif_import_target(line: line) {
+      match cif_import_target(line: unicode_scalar_fold(xs: line)) {
         Absent => CifLineScan { n: acc.n + 1, out: acc.out }
         Present { value: imported } =>
           CifLineScan {
@@ -178,7 +178,7 @@ fn closure_import_free_closure(entry: String, sources: List<ClosureModuleSource>
 }
 
 fn cif_path_text(path: List<Symbol>) -> String {
-  string_join(fields: list_map(xs: path, f: fn(seg) { unicode_scalar_unfold(s: symbol_lexeme(sym: seg)) }), separator: ".")
+  unicode_scalar_fold(xs: string_join(fields: list_map(xs: path, f: fn(seg) { unicode_scalar_unfold(s: symbol_lexeme(sym: seg)) }), separator: "."))
 }
 
 fn bare_reference_findings(
