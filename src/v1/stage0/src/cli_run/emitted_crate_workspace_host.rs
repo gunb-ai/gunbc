@@ -575,47 +575,83 @@ fn project_emitted_cargo_lock(
     }
     let member_names: Vec<String> = manifests.iter().map(|m| m.package.clone()).collect();
 
+    // SELECT one authority per emitted build; never merge the two committed locks into one. A merged
+    // lock would put a single name at two compatibility classes (the repository's `syn 2` beside the
+    // async authority's `syn 3`) and force cargo to re-qualify edges it never wrote, so `--locked`
+    // refuses a lock that is otherwise byte-for-byte the authorities'. The committed repository
+    // `Cargo.lock` is the sole authority for a build that demands nothing beyond it. A build that
+    // demands a package the repository lock does not carry takes the committed emitted async-service
+    // lock as its whole lock: that authority was minted by cargo from the repository lock as its seed,
+    // so it already carries every shared package at the repository version with cargo-correct edges,
+    // plus the async-only set. The two authorities are then guarded by a drift check, never joined, and
+    // cargo stays the only writer of its lockfile format.
+    let repo_packages = parse_committed_lock(committed_repo, true);
+    let async_packages = parse_committed_lock(committed_async, false);
+    // A build is an async-service build when it demands a compatibility class the repository lock does
+    // not carry. A bare requirement is carried if the repository names the package at all; a versioned
+    // requirement is carried only if the repository names it at that compatibility class — so
+    // `base64 = "0.23"` against a repository pinning only `base64 0.22` selects the async authority
+    // rather than mis-serving the repository's incompatible pin.
+    let repo_carries = |name: &str, req: &str| -> bool {
+        if req.is_empty() {
+            repo_packages.iter().any(|r| r.name == name)
+        } else {
+            let want = compat_class(name, req).1;
+            repo_packages
+                .iter()
+                .any(|r| r.name == name && compat_class(&r.name, &r.version).1 == want)
+        }
+    };
+    let needs_async = manifests.iter().any(|m| {
+        m.registry_deps.iter().any(|d| {
+            !member_names.iter().any(|n| n == d)
+                && !repo_carries(d, &m.registry_reqs.get(d).cloned().unwrap_or_default())
+        })
+    });
+
+    // The repository lock is the single source of truth for every shared pin: an async package in a
+    // compatibility class the repository already carries must hold the repository's version, or the
+    // committed authorities disagree on what we build against — a located refusal naming its remedy,
+    // never a silent choice. Checked on every emission, so a repository bump the async authority has
+    // not followed is caught at the next build rather than quietly served from a stale async lock.
+    for p in &async_packages {
+        let pclass = compat_class(&p.name, &p.version);
+        if let Some(carrier) = repo_packages
+            .iter()
+            .find(|r| r.name == p.name && compat_class(&r.name, &r.version) == pclass)
+        {
+            if carrier.version != p.version {
+                return Err(refusal(
+                    "EmittedLockAuthorityConflict",
+                    format!(
+                        "package `{}` is pinned `{}` by the committed repository Cargo.lock but `{}` \
+                         by the committed emitted async-service lock — the same Cargo compatibility \
+                         class `{:?}` at two versions, so the two committed authorities disagree on \
+                         what we build against and the projection refuses rather than choosing between \
+                         them. {ASYNC_AUTHORITY_REMINT_RECIPE}",
+                        p.name,
+                        carrier.version,
+                        p.version,
+                        pclass.1,
+                    ),
+                ));
+            }
+        }
+    }
+
+    // The chosen authority is the whole lock; its blocks are copied verbatim, so cargo's own edge
+    // format is never re-implemented here.
     let mut pool: Vec<CommittedPackage> = Vec::new();
     let mut by_name: std::collections::BTreeMap<String, Vec<usize>> =
         std::collections::BTreeMap::new();
-    for p in parse_committed_lock(committed_repo, true) {
+    for p in if needs_async {
+        async_packages
+    } else {
+        repo_packages
+    } {
         let i = pool.len();
-        pool.push(p.clone());
+        pool.push(p);
         by_name.entry(p.name.clone()).or_default().push(i);
-    }
-    // Merge the async authority by compatibility class. The repository lock is primary: an async
-    // package whose class the repository already pins must agree on the version, or the two committed
-    // authorities disagree on what we build against — a located refusal, never a silent choice. A
-    // package in a class the repository does not carry is the async authority for that class.
-    for p in parse_committed_lock(committed_async, false) {
-        let pclass = compat_class(&p.name, &p.version);
-        let carriers: Vec<usize> = by_name
-            .get(&p.name)
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|j| compat_class(&pool[*j].name, &pool[*j].version) == pclass)
-            .collect();
-        if carriers.is_empty() {
-            let i = pool.len();
-            pool.push(p.clone());
-            by_name.entry(p.name.clone()).or_default().push(i);
-        } else if !carriers.iter().any(|j| pool[*j].version == p.version) {
-            return Err(refusal(
-                "EmittedLockAuthorityConflict",
-                format!(
-                    "package `{}` is pinned `{}` by the committed repository Cargo.lock but `{}` by \
-                     the committed emitted async-service lock — the same Cargo compatibility class \
-                     `{:?}` at two versions, so the two committed authorities disagree on what we \
-                     build against and the projection refuses rather than choosing between them. \
-                     {ASYNC_AUTHORITY_REMINT_RECIPE}",
-                    p.name,
-                    pool[carriers[0]].version,
-                    p.version,
-                    pclass.1,
-                ),
-            ));
-        }
     }
 
     // Select the closure by walking the version-qualified edges the authorities themselves recorded,
@@ -1085,7 +1121,6 @@ mod tests {
         )
         .expect("the base demand is covered by the committed lock");
         assert!(lock.contains("version = 4"), "{lock}");
-        // Every demanded package keeps the committed version and checksum (one authority).
         assert!(
             lock.contains("name = \"serde_json\"") && lock.contains("checksum = \"JSONCHECKSUM\""),
             "{lock}"
@@ -1094,16 +1129,12 @@ mod tests {
             lock.contains("name = \"libc\"") && lock.contains("checksum = \"LIBCCHECKSUM\""),
             "{lock}"
         );
-        // A transitive dependency of a demanded crate is carried too.
         assert!(
             lock.contains("name = \"serde_core\"") && lock.contains("checksum = \"CORECHECKSUM\""),
             "{lock}"
         );
-        // The projection is RESTRICTED to the closure: an unreachable committed package is dropped,
-        // and so is an async-authority package the sync demand never reaches.
         assert!(!lock.contains("zz-unreachable-extra"), "{lock}");
         assert!(!lock.contains("name = \"tokio\""), "{lock}");
-        // Workspace members carry their own package entries naming their direct dependencies.
         assert!(lock.contains("name = \"emitted_top\""), "{lock}");
         assert!(lock.contains("name = \"v2-emitted-runtime\""), "{lock}");
     }
@@ -1126,7 +1157,6 @@ mod tests {
             lock.contains("name = \"tokio\"") && lock.contains("checksum = \"TOKIOCHECKSUM\""),
             "{lock}"
         );
-        // tokio's transitive libc is pulled in and keeps the repository lock's checksum.
         assert!(
             lock.contains("name = \"libc\"") && lock.contains("checksum = \"LIBCCHECKSUM\""),
             "{lock}"
@@ -1167,7 +1197,6 @@ mod tests {
     /// demand naming one class pulls exactly that version, not the other.
     #[test]
     fn coexisting_compatibility_classes_are_not_a_disagreement() {
-        // A projection over the sync demand accepts the two base64 classes side by side in the pool.
         let lock = project_emitted_cargo_lock(
             &two_manifest_workspace(),
             &fixture_committed_lock(),
@@ -1176,7 +1205,6 @@ mod tests {
         .expect("two base64 compatibility classes coexist, not a conflict");
         assert!(!lock.contains("EmittedLockAuthorityConflict"), "{lock}");
 
-        // A demand that names the async class (`base64 = "0.23"`) pulls 0.23.1 and not 0.22.1.
         let files: im::Vector<Rc<crate::v1_std_core::TextFile>> = vec![text_file(
             "Cargo.toml",
             "[package]\nname = \"emitted_top\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
