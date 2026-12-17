@@ -6,7 +6,6 @@ import extdeps.communication.medium { Lossless, Medium }
 import v2.compiler.name_resolve { Admission, ResolutionSubject }
 import v2.compiler.program_assembly { assemble_program_from_ingest }
 import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.occurrence_resolution_census { OccurrenceResolutionContribution, occurrence_resolution_contribution }
 import v2.compiler.source_authority { DagSourceReadWitness }
 import v2.extdeps.languages.dag { dag_language_model }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -16,9 +15,9 @@ import v2.std.diagnostic { Accepted, Outcome, Rejected }
 import v2.std.node { Symbol }
 import v2.std.text { String }
 import v2.workflow.n7_caller_class_probe {
-  N7RecordedClassKind, N7RecordedRow, N7Verdict,
-  RecordedSingleDeclaration, RecordedAmbiguous, RecordedNoSameSpelledDeclaration, RecordedKernelConstant,
-  n7_probe_fold, n7_all_agree, n7_no_unclassified
+  N7RecordedRow, N7SiteRow, N7Verdict,
+  RecordedSingleDeclaration, RecordedAmbiguous, RecordedNoSameSpelledDeclaration,
+  n7_probe_fold, n7_all_agree, n7_no_unclassified, n7_site_rows
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -61,9 +60,9 @@ fn n7_assemble_caller() -> Outcome<ResolvedTree> {
   )
 }
 
-fn n7_caller_contribution() -> List<OccurrenceResolutionContribution> {
+fn n7_caller_rows() -> List<N7SiteRow> {
   match n7_assemble_caller() {
-    Accepted { value: tree } => [occurrence_resolution_contribution(module: "n7c", tree: tree, loci: empty_map())]
+    Accepted { value: tree } => n7_site_rows(tree: tree, module: "n7c", loci: empty_map())
     Rejected { diagnostics: _ } => []
   }
 }
@@ -80,7 +79,7 @@ fn n7_recorded_fixtures() -> List<N7RecordedRow> {
 
 fn n7_find_verdict(name: String) -> N7Verdict {
   fold_list(
-    xs: n7_probe_fold(recorded: n7_recorded_fixtures(), contributions: n7_caller_contribution()),
+    xs: n7_probe_fold(recorded: n7_recorded_fixtures(), rows: n7_caller_rows()),
     empty: N7Verdict {
       name: name, recorded: "missing", observed: "missing", agreement: false,
       sites: 0, distinct_targets: 0, shadowed_sites: 0, unclassified_sites: 0, unclassified_reasons: []
@@ -90,7 +89,7 @@ fn n7_find_verdict(name: String) -> N7Verdict {
 }
 
 test fn n7_probe_records_single_and_ambiguous_agreement() -> Bool {
-  let verdicts = n7_probe_fold(recorded: n7_recorded_fixtures(), contributions: n7_caller_contribution())
+  let verdicts = n7_probe_fold(recorded: n7_recorded_fixtures(), rows: n7_caller_rows())
   let length_v = n7_find_verdict(name: "length")
   let contains_v = n7_find_verdict(name: "contains")
   let absent_v = n7_find_verdict(name: "zz_absent")
@@ -118,7 +117,7 @@ test fn n7_probe_reports_shadowed_sites_for_lexical_parameter_capture() -> Bool 
 }
 
 test fn n7_probe_clean_rows_have_no_unclassified_contract_cases() -> Bool {
-  let verdicts = n7_probe_fold(recorded: n7_recorded_fixtures(), contributions: n7_caller_contribution())
+  let verdicts = n7_probe_fold(recorded: n7_recorded_fixtures(), rows: n7_caller_rows())
   fold_list(
     xs: verdicts,
     empty: true,
