@@ -454,14 +454,20 @@ fn w_terminations_lines(asked: List<RemoteClaimModule>) -> List<String> {
       else { ["gunbc test: //test/claim/c_witness:k refused: dag/test/claim/c_witness.dag:2:1: name 'k_input' not found in scope", w_recorded(labels: m.labels, status: 2)] }))
 }
 
+fn w_terminations_run(selections: List<ClaimModuleMatch>) -> RemoteTestRounds {
+  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_lines(asked: w_op_modules(op: op), lines: w_terminations_lines(asked: w_op_modules(op: op)))))))
+}
+
 test fn the_three_terminations_of_gunbc_test_arrive_at_the_client_distinctly() -> Bool {
-  let run = remote_test_rounds(modules: remote_test_claim_modules(selections: w_three_modules()), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_lines(asked: w_op_modules(op: op), lines: w_terminations_lines(asked: w_op_modules(op: op)))))))
+  let run = w_terminations_run(selections: w_three_modules())
+  let alone = w_terminations_run(selections: [w_selected(path: "dag/test/claim/c_witness.dag", stem: "c_witness", planned: ["k"])])
   let c_cause = match run.modules |> skip(n: 2) |> first {
     Present { value: m } => match m.reading { RemoteTestModuleRefusedByTheHost { entry: _, refusal: _, cause } => cause  _ => "" }
     Absent => ""
   }
   w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1", "dag/test/claim/c_witness.dag refused:claim-module-made-no-observation"]
-    && remote_test_exit_status(run: run) == 2 && count(run.rounds) == 1
+    && remote_test_exit_status(run: run) == 1 && count(run.rounds) == 1
+    && w_modules_words(run: alone) == ["dag/test/claim/c_witness.dag refused:claim-module-made-no-observation"] && remote_test_exit_status(run: alone) == 2
     && string_contains(s: c_cause, pattern: "name 'k_input' not found in scope") && string_contains(s: c_cause, pattern: "gunbc test exited 2")
     && string_contains(s: serialize_json(v: remote_test_receipt_json(run: run)), pattern: "\"refused_by_the_host\"")
 }
