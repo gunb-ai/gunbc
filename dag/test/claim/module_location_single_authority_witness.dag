@@ -438,21 +438,6 @@ data step_with_copy_held: Optional<AcquisitionState> = match step_env {
   }
 }
 
-data step_with_own_bytes_held: Optional<AcquisitionState> = match step_env {
-  Absent => Absent
-  Present { value: env } => match step_own_bytes {
-    Absent => Absent
-    Present { value: own } => match acquisition_step(
-      env: env,
-      state: acquisition_with_held(state: idle_acquisition_state(), read: own),
-      request: step_request_for(spelling: asked_step_module)
-    ) {
-      AcquisitionAdvanced { state: state } => Present { value: state }
-      AcquisitionStepRefused { refusal: _, state: _ } => Absent
-    }
-  }
-}
-
 test fn the_acquisition_step_locates_the_module_where_the_layout_puts_it() -> Bool {
   match step_from_idle {
     Absent => false
@@ -514,8 +499,8 @@ test fn the_step_that_ignores_the_copy_reads_the_module_once_from_its_own_positi
   }
 }
 
-test fn the_bytes_the_acquisition_step_admits_are_the_bytes_it_was_held_at_that_position() -> Bool {
-  match step_with_own_bytes_held {
+test fn the_bytes_the_acquisition_step_admits_are_the_bytes_its_own_read_at_the_position_supplied() -> Bool {
+  match step_from_idle {
     Absent => false
     Present { value: state } => match step_position {
       Absent => false
@@ -528,7 +513,11 @@ test fn the_bytes_the_acquisition_step_admits_are_the_bytes_it_was_held_at_that_
                 acquired.name == asked_step_module
                   && module_file_key(file: acquired.file) == module_file_key(file: position)
                   && acquired.content == own.content
-                  && count(state.reads) == 0
+                  && count(state.reads) == 1
+                  && match state.reads.first() {
+                    Present { value: key } => key == module_file_key(file: position)
+                    Absent => false
+                  }
               Absent => false
             }
       }
