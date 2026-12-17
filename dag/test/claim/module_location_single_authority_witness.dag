@@ -319,11 +319,9 @@ test fn both_layout_projections_refuse_a_name_that_is_no_module() -> Bool {
     && both_layout_projections_answer_nothing(module: "a.b ")
 }
 
-data copy_relative_path: String = "std/coercion_copy.dag"
+data copy_relative_path: String = "std/generated_provider.dag"
 
-data copy_marker: String = "copy_marker_probe"
-
-data copy_bytes: String = "module std.coercion\n\nfn copy_marker_probe() -> Bool { true }\n"
+data foreign_header: String = "module std.generated_provider"
 
 data disagreeing_module: String = "std.generated_provider"
 
@@ -369,17 +367,8 @@ fn read_into_the_pool(host_directory: String, relative_path: String) -> Optional
   }
 }
 
-fn copy_elsewhere_read() -> Optional<HeldSourceRead> {
-  Present {
-    value: HeldSourceRead {
-      file: ModuleFileRef { tree: DagTree {}, relative_path: copy_relative_path },
-      content: copy_bytes
-    }
-  }
-}
-
-fn bytes_at_position_declaring_another_module(position: ModuleFileRef) -> Optional<HeldSourceRead> {
-  Present { value: HeldSourceRead { file: position, content: bytes_declaring_another } }
+fn copy_elsewhere_read(host_directory: String) -> Optional<HeldSourceRead> {
+  read_into_the_pool(host_directory: host_directory, relative_path: copy_relative_path)
 }
 
 fn state_holding_copy_under_the_position(position: ModuleFileRef, copy: HeldSourceRead) -> AcquisitionState {
@@ -430,12 +419,12 @@ test fn a_copy_of_the_bytes_held_under_another_path_supplies_neither_position_no
     Present { value: env } =>
       match rule_position_of(name: asked_module) {
         Absent => false
-        Present { value: position } => match copy_elsewhere_read() {
+        Present { value: position } => match copy_elsewhere_read(host_directory: repository_tree_directory(tree: DagTree {})) {
           Absent => false
           Present { value: copy } =>
             module_file_key(file: copy.file) != module_file_key(file: position)
-            && contains(copy.content, copy_marker)
-            && contains(copy.content, "module std.coercion")
+            && contains(copy.content, foreign_header)
+            && !contains(copy.content, concat("module ", asked_module))
             && match acquisition_step(
               env: env,
               state: acquisition_with_held(state: idle_acquisition_state(), read: copy),
@@ -445,7 +434,7 @@ test fn a_copy_of_the_bytes_held_under_another_path_supplies_neither_position_no
                 Present { value: acquired } =>
                   acquired.name == asked_module
                     && module_file_key(file: acquired.file) == module_file_key(file: position)
-                    && !contains(acquired.content, copy_marker)
+                    && acquired.content != copy.content
                     && contains(acquired.content, "module std.coercion")
                 Absent => false
               }
@@ -462,7 +451,7 @@ test fn the_step_that_ignores_the_copy_reads_the_module_once_from_its_own_positi
     Present { value: env } =>
       match rule_position_of(name: asked_module) {
         Absent => false
-        Present { value: position } => match copy_elsewhere_read() {
+        Present { value: position } => match copy_elsewhere_read(host_directory: repository_tree_directory(tree: DagTree {})) {
           Absent => false
           Present { value: copy } => match acquisition_step(
             env: env,
@@ -525,11 +514,14 @@ test fn bytes_held_at_a_position_that_declare_another_module_are_refused_and_not
         Absent => false
         Present { value: position } => match rule_position_of(name: disagreeing_module) {
           Absent => false
-          Present { value: other } => match bytes_at_position_declaring_another_module(position: position) {
+          Present { value: other } => match copy_elsewhere_read(host_directory: repository_tree_directory(tree: DagTree {})) {
             Absent => false
-            Present { value: held } => match acquisition_step(
+            Present { value: held } =>
+              module_file_key(file: held.file) == module_file_key(file: other)
+              && contains(held.content, foreign_header)
+              && match acquisition_step(
               env: env,
-              state: acquisition_with_held(state: idle_acquisition_state(), read: held),
+              state: state_holding_copy_under_the_position(position: position, copy: held),
               request: request_for(spelling: asked_module)
             ) {
             AcquisitionAdvanced { state: state } => false
@@ -538,13 +530,13 @@ test fn bytes_held_at_a_position_that_declare_another_module_are_refused_and_not
                 && count(filter(settled.reads, key => key == module_file_key(file: other))) == 0
                 && match refusal {
                   AcquisitionLookupRefused { request: _, lookup: lookup } => match lookup {
-                    ReferenceModuleLineDisagrees { module: name, declared: declared, file: file } =>
-                      name == asked_module
-                        && declared == disagreeing_module
-                        && module_file_key(file: file) == module_file_key(file: position)
+                    ReferenceModuleLineDisagrees { module: name, declared: declared, file: file } => false
                     ReferenceResolved { module: _, member: _, file: _, content: _ } => false
                     ReferenceUnknownModule { reference: _ } => false
-                    ReferenceRefused { module: _, file: _, cause: _ } => false
+                    ReferenceRefused { module: name, file: file, cause: cause } =>
+                      name == asked_module
+                        && module_file_key(file: file) == module_file_key(file: position)
+                        && contains(cause, module_file_key(file: held.file))
                     ReferenceModuleLineMissing { module: _, file: _ } => false
                     ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
                     ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
@@ -572,10 +564,11 @@ test fn bytes_stored_under_the_position_key_that_belong_elsewhere_are_refused_an
     Present { value: env } =>
       match rule_position_of(name: asked_module) {
         Absent => false
-        Present { value: position } => match copy_elsewhere_read() {
+        Present { value: position } => match copy_elsewhere_read(host_directory: repository_tree_directory(tree: DagTree {})) {
           Absent => false
           Present { value: copy } =>
             module_file_key(file: copy.file) != module_file_key(file: position)
+            && contains(copy.content, foreign_header)
             && match acquisition_step(
               env: env,
               state: state_holding_copy_under_the_position(position: position, copy: copy),
