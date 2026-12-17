@@ -2508,6 +2508,7 @@ mod tests {
     /// nobody changed, and this control is the assertion that fails.
     #[test]
     fn successive_settle_rounds_over_unchanged_bytes_reuse_the_acquired_snapshot() {
+        type Acquired = Rc<v1_compiler_compile::SourceFile>;
         use crate::cli_run::provider_acquire::tests::supplied;
         let dir = fixture_dir();
         for (module, body) in [
@@ -2520,8 +2521,7 @@ mod tests {
         let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
         let source = session.read("probe").unwrap().unwrap();
         let options = v1_compiler_compile::default_compile_pipeline_options();
-        let rounds: std::cell::RefCell<Vec<Vec<Rc<SourceFile>>>> =
-            std::cell::RefCell::new(Vec::new());
+        let rounds: std::cell::RefCell<Vec<Vec<Acquired>>> = std::cell::RefCell::new(Vec::new());
         let run = || {
             session
                 .settle_with(
@@ -2561,7 +2561,7 @@ mod tests {
             [1, 2, 1, 2].as_slice(),
             "each run must owe the provider in its first round and compile against it in its second"
         );
-        let holds = |files: &[Rc<SourceFile>], suffix: &str| -> Option<Rc<SourceFile>> {
+        let holds = |files: &[Acquired], suffix: &str| -> Option<Acquired> {
             files.iter().find(|f| f.path.ends_with(suffix)).cloned()
         };
         // Provider expansion, not a seed, is what brought the provider's file into the run.
@@ -2572,7 +2572,7 @@ mod tests {
         );
         // One acquisition of unchanged bytes per run: across both runs every path keeps ONE
         // allocation, so the second run reused the snapshot instead of acquiring again.
-        let mut acquired: std::collections::HashMap<String, Rc<SourceFile>> =
+        let mut acquired: std::collections::HashMap<String, Acquired> =
             std::collections::HashMap::new();
         for round in observed.iter() {
             for file in round {
