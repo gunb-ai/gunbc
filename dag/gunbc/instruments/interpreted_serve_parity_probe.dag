@@ -1206,37 +1206,52 @@ fn scalar_count(text: String) -> Int {
   chars(text: text) |> length
 }
 
-type DiffScan {
+type CharScan {
   index: Int
   found: Bool
   at: Int
+  rest: List<Char>
+}
+
+type OctetScan {
+  index: Int
+  found: Bool
+  at: Int
+  rest: List<Int>
 }
 
 fn first_difference(b1: String, b2: String) -> Int {
-  let left = chars(text: b1)
-  let right = chars(text: b2)
+  let n1 = scalar_count(text: b1)
   let n2 = scalar_count(text: b2)
-  let scan = fold(left, init: DiffScan { index: 0, found: False, at: 0 }, f: (acc, c) =>
-    if acc.found {
-      acc
-    } else if acc.index >= n2 {
-      acc
-    } else {
-      match list_at_optional(xs: right, index: acc.index) {
-        Absent => DiffScan { index: acc.index + 1, found: True, at: acc.index }
-        Present { value: d } =>
-          if char_eq(a: c, b: d) {
-            DiffScan { index: acc.index + 1, found: False, at: 0 }
-          } else {
-            DiffScan { index: acc.index + 1, found: True, at: acc.index }
-          }
+  let scan = fold(
+    chars(text: b2),
+    init: CharScan { index: 0, found: False, at: 0, rest: chars(text: b1) },
+    f: (acc, b) =>
+      if acc.found {
+        acc
+      } else {
+        match list_head(xs: acc.rest) {
+          Absent => CharScan { index: acc.index + 1, found: True, at: acc.index, rest: acc.rest }
+          Present { value: a } =>
+            if char_eq(a: a, b: b) {
+              match list_tail(xs: acc.rest) {
+                Absent => CharScan { index: acc.index + 1, found: True, at: acc.index, rest: acc.rest }
+                Present { value: rest } => CharScan {
+                  index: acc.index + 1,
+                  found: False,
+                  at: 0,
+                  rest: rest,
+                }
+              }
+            } else {
+              CharScan { index: acc.index + 1, found: True, at: acc.index, rest: acc.rest }
+            }
+        }
       }
-    }
   )
   if scan.found {
     scan.at
-  } else if scalar_count(text: b1) != n2 {
-    let n1 = scalar_count(text: b1)
+  } else if n1 != n2 {
     if n1 < n2 {
       n1
     } else {
@@ -1252,22 +1267,31 @@ fn first_differing_octet(b1: String, b2: String) -> Int {
   let right = bytes_octets(b: utf8_encode_bytes(s: b2))
   let n1 = length(left)
   let n2 = length(right)
-  let scan = fold(left, init: DiffScan { index: 0, found: False, at: 0 }, f: (acc, octet) =>
-    if acc.found {
-      acc
-    } else if acc.index >= n2 {
-      acc
-    } else {
-      match list_at_optional(xs: right, index: acc.index) {
-        Absent => DiffScan { index: acc.index + 1, found: True, at: acc.index }
-        Present { value: other } =>
-          if octet == other {
-            DiffScan { index: acc.index + 1, found: False, at: 0 }
-          } else {
-            DiffScan { index: acc.index + 1, found: True, at: acc.index }
-          }
+  let scan = fold(
+    right,
+    init: OctetScan { index: 0, found: False, at: 0, rest: left },
+    f: (acc, octet) =>
+      if acc.found {
+        acc
+      } else {
+        match list_head(xs: acc.rest) {
+          Absent => OctetScan { index: acc.index + 1, found: True, at: acc.index, rest: acc.rest }
+          Present { value: other } =>
+            if octet == other {
+              match list_tail(xs: acc.rest) {
+                Absent => OctetScan { index: acc.index + 1, found: True, at: acc.index, rest: acc.rest }
+                Present { value: rest } => OctetScan {
+                  index: acc.index + 1,
+                  found: False,
+                  at: 0,
+                  rest: rest,
+                }
+              }
+            } else {
+              OctetScan { index: acc.index + 1, found: True, at: acc.index, rest: acc.rest }
+            }
+        }
       }
-    }
   )
   if scan.found {
     scan.at
