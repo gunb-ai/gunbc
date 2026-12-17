@@ -34,7 +34,6 @@ import v2.compiler.source_authority {
 }
 import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
 import v2.cli.source_root_bindings {
-  SourceRootBindings,
   SourceRootsBound,
   SourceRootsDuplicated,
   SourceRootsUnrecognized,
@@ -58,7 +57,7 @@ import v2.std.decl_index { DeclFact }
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.integer { Int }
 import v2.std.node { Node }
-import v2.std.qualified_name { qualified_name_from_dotted_string }
+import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string }
 import v2.std.text { String }
 
 data krp_subject: String = "v2.std.effect_reach"
@@ -98,7 +97,7 @@ fn krp_is(o: Optional<String>, want: String) -> Bool {
   }
 }
 
-fn krp_is_path(o: Optional<v2.std.qualified_name.QualifiedName>, want: String) -> Bool {
+fn krp_is_path(o: Optional<QualifiedName>, want: String) -> Bool {
   match o {
     Present { value: v } => v == qualified_name_from_dotted_string(dotted: want)
     Absent => false
@@ -156,6 +155,14 @@ fn krp_rows_are_exactly_the_data_members(rows: List<DeclFact>) -> Bool {
       empty: true,
       cons: fn(acc, wanted) { acc && krp_row_present(rows: rows, wanted: wanted) }
     )
+}
+
+fn krp_every_row_is_attributed_to(rows: List<DeclFact>, path: String) -> Bool {
+  fold_list(
+    xs: rows,
+    empty: true,
+    cons: fn(acc, row) { acc && row.rel_path == path }
+  )
 }
 
 fn krp_every_row_is_a_data_item(rows: List<DeclFact>) -> Bool {
@@ -354,6 +361,14 @@ test fn w_keyed_read_hands_the_resolved_initializer_projection_as_compiler_outpu
                       && resolved_initializer_projection_read_at(projections: projections) == acquired_path
                       && krp_every_row_is_a_data_item(
                         rows: resolved_initializer_projection_rows(projections: projections)
+                      )
+                      && krp_every_row_is_attributed_to(
+                        rows: resolved_initializer_projection_rows(projections: projections),
+                        path: resolved_initializer_projection_read_at(projections: projections)
+                      )
+                      && krp_every_row_is_attributed_to(
+                        rows: resolved_initializer_projection_rows(projections: projections),
+                        path: krp_subject_repository_path
                       )
                       && krp_rows_are_exactly_the_data_members(
                         rows: resolved_initializer_projection_rows(projections: projections)
