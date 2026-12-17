@@ -102,6 +102,7 @@ pub mod stage0_command;
 pub use claim_execution::*;
 pub mod fixture_row_route;
 pub mod http_ingress_host;
+mod native_cache_namespace;
 mod required_floor_runner;
 pub(super) mod resolved_program_store;
 pub mod rostered_row_join;
@@ -3154,8 +3155,8 @@ mod cli_run_arg_channel_tests {
         let bound =
             bind_run_args_for_entry(&ctx, "bind_probe", &[("n".to_string(), "2".to_string())])
                 .expect("kernel Int --arg n=2 must bind");
-        let got = run_in_context_with_args(&ctx, "bind_probe", &bound, false)
-            .expect("bound Int 2 must execute");
+        let got =
+            run_in_context_with_args(&ctx, "bind_probe", &bound).expect("bound Int 2 must execute");
         assert!(
             matches!(got, Value::Int(2)),
             "specimen: execute bind_probe after --arg n=2 must yield Int 2, got {got:?}"
@@ -8779,6 +8780,25 @@ impl PanicPayloadKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheNamespaceRefusal {
+    NoBaseRoot,
+    CreateFailed,
+    AlreadyExists,
+    NotEmpty,
+}
+
+impl CacheNamespaceRefusal {
+    pub fn token(&self) -> &'static str {
+        match self {
+            Self::NoBaseRoot => "runner_cache_namespace_no_base_root",
+            Self::CreateFailed => "runner_cache_namespace_create_failed",
+            Self::AlreadyExists => "runner_cache_namespace_already_exists",
+            Self::NotEmpty => "runner_cache_namespace_not_empty",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaimOutcome {
     Pass,
@@ -8858,6 +8878,11 @@ pub enum ClaimOutcome {
     HostEffectRefused {
         operation: String,
         ground: v1_interpreter::EffectRefusalGround,
+    },
+    CacheNamespaceUnobserved {
+        cause: CacheNamespaceRefusal,
+        detail: String,
+        path: String,
     },
     /// THE RUNNER COULD NOT COMPILE THE FIXTURE. The identity is a fixture row
     /// (`gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow`) and the runner -- which
@@ -12521,6 +12546,7 @@ impl CiWitnessVerdict {
             // subject to report. `Failed` here would let an expected-red enrollment agree with a
             // broken harness -- which is the red control this item exists to make unreachable.
             ClaimOutcome::FixtureCheckRefused { .. } => CiWitnessVerdict::RouteGap,
+            ClaimOutcome::CacheNamespaceUnobserved { .. } => CiWitnessVerdict::RouteGap,
             // ENROLLMENT CANNOT DRESS THESE AS KNOWN-RED EITHER: the short-circuit above fires
             // only on `ExpectedRedArm::Held`, and neither of these reaches that arm.
             ClaimOutcome::Panicked { .. } => CiWitnessVerdict::Panicked,
@@ -13283,7 +13309,7 @@ pub fn run_witness_verdict_diagnostic(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
 ) -> String {
-    match v1_interpreter::run_in_context(ctx, function, false) {
+    match v1_interpreter::run_in_context(ctx, function) {
         Ok(Value::Str(ref s)) => s.to_string(),
         Ok(other) => format!(
             "witness_verdict_diagnostic_refused: {function} returned {}, expected String",
@@ -13602,6 +13628,7 @@ fn expected_red_arm(outcome: &ClaimOutcome) -> ExpectedRedArm {
         // enrolled claim with no readable answer is. A runner that could not compile the fixture
         // has not agreed with the roster, and must not be able to.
         ClaimOutcome::FixtureCheckRefused { .. } => ExpectedRedArm::ObservationUnreadable,
+        ClaimOutcome::CacheNamespaceUnobserved { .. } => ExpectedRedArm::ObservationUnreadable,
         ClaimOutcome::Panicked { .. } | ClaimOutcome::NotAttempted { .. } => {
             ExpectedRedArm::Aborted
         }
@@ -14010,7 +14037,7 @@ pub fn run_value(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
 ) -> Result<v1_interpreter::Value, String> {
-    v1_interpreter::run_in_context(ctx, function, false).map_err(|e| format!("{}", e))
+    v1_interpreter::run_in_context(ctx, function).map_err(|e| format!("{}", e))
 }
 
 /// adhoc-c328b166-bca residual-hunt instrumentation dump: printed periodically
@@ -14647,7 +14674,7 @@ pub fn run_named_function(
     }
     let bound = bind_run_args_for_entry(ctx, function, text_args)
         .map_err(NamedFunctionRefusal::ArgumentRefused)?;
-    v1_interpreter::run_in_context_with_args(ctx, function, &bound, true)
+    v1_interpreter::evaluate_entry(ctx, function, &bound)
         .map_err(NamedFunctionRefusal::EvaluationFailed)
 }
 
@@ -16956,6 +16983,7 @@ pub fn claim_outcome_kind(outcome: &ClaimOutcome) -> &'static str {
         ClaimOutcome::HostToolUnresolved { .. } => "HostToolUnresolved",
         ClaimOutcome::HostEffectRefused { .. } => "HostEffectRefused",
         ClaimOutcome::FixtureCheckRefused { .. } => "FixtureCheckRefused",
+        ClaimOutcome::CacheNamespaceUnobserved { .. } => "CacheNamespaceUnobserved",
         ClaimOutcome::Panicked { .. } => "Panicked",
         ClaimOutcome::NotAttempted { .. } => "NotAttempted",
         ClaimOutcome::ExitFailure { .. } => "ExitFailure",
@@ -17562,7 +17590,7 @@ fn call_test_claim_fn_bool(
         (Some(claim_param.to_string()), claim.clone()),
         (Some("frontier".to_string()), frontier.clone()),
     ];
-    match v1_interpreter::run_in_context_with_args(ctx, fn_name, &args, false) {
+    match v1_interpreter::run_in_context_with_args(ctx, fn_name, &args) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(Some(b)),
         Ok(other) => Err(format!(
             "{} returned `{}`, expected Bool",
@@ -17657,7 +17685,7 @@ fn call_floor_row_would_skip(
             v1_interpreter::Value::Bool(runtime_data_dependency_touched),
         ),
     ];
-    match v1_interpreter::run_in_context_with_args(ctx, "floor_row_would_skip", &args, false) {
+    match v1_interpreter::run_in_context_with_args(ctx, "floor_row_would_skip", &args) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         Ok(other) => Err(format!(
             "floor_row_would_skip returned `{}`, expected Bool",
@@ -17712,12 +17740,7 @@ fn call_floor_row_precompute_would_skip(
             v1_interpreter::Value::Int(touched_runtime_dependency_entry_count as i64),
         ),
     ];
-    match v1_interpreter::run_in_context_with_args(
-        ctx,
-        "floor_row_precompute_would_skip",
-        &args,
-        false,
-    ) {
+    match v1_interpreter::run_in_context_with_args(ctx, "floor_row_precompute_would_skip", &args) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         Ok(other) => Err(format!(
             "floor_row_precompute_would_skip returned `{}`, expected Bool",
@@ -25898,7 +25921,7 @@ fn claim_scope_for_with_memos(
     // `module_name` is not the module-path spelling the inventory carries, so the predicate
     // matched nothing and every data declaration was dropped. Functions still worked — they
     // come from `fn_nodes` — so a function-only control would have passed while
-    // `build_initial_env` bound nothing at all. Each module's own registry needs no name
+    // the eager data pass (since deleted) bound nothing at all. Each module's own registry needs no name
     // comparison to be correct, which is why it is the projection used. `fn_nodes` is built
     // through the same precedence-ordered first-write-wins walk (see
     // `build_scope_indexes_with_module_order` below) so bare calls and data bindings agree.
@@ -26444,7 +26467,8 @@ fn witness_eval_verdict_from_claim_outcome(
         // is right: an uncompiled fixture is not an expected red that held.
         ClaimOutcome::Panicked { .. }
         | ClaimOutcome::NotAttempted { .. }
-        | ClaimOutcome::FixtureCheckRefused { .. } => return None,
+        | ClaimOutcome::FixtureCheckRefused { .. }
+        | ClaimOutcome::CacheNamespaceUnobserved { .. } => return None,
     })
 }
 

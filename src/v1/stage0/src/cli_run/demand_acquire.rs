@@ -2021,7 +2021,7 @@ mod tests {
             si,
             crate::v1_interpreter::ExecutionMode::Hermetic,
         );
-        match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[], true) {
+        match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[]) {
             Ok(_) => "ok".to_string(),
             Err(crate::v1_interpreter::InterpError::NoSuchFunction { name }) => {
                 format!("NoSuchFunction:{name}")
@@ -2344,7 +2344,7 @@ mod tests {
                 entry.source_indices,
                 crate::v1_interpreter::ExecutionMode::Hermetic,
             );
-            let value = crate::v1_interpreter::run_in_context(&ctx, "pick", true).unwrap();
+            let value = crate::v1_interpreter::run_in_context(&ctx, "pick").unwrap();
             assert_eq!(ctx.format_value(&value), "7");
         }
         let actual = v1_compiler_compile::emit_resolved_for_target(settled, RenderTarget::Rust);
@@ -2432,7 +2432,7 @@ mod tests {
             si,
             crate::v1_interpreter::ExecutionMode::Hermetic,
         );
-        let value = match crate::v1_interpreter::run_in_context_with_args(&ctx, "main", &[], true) {
+        let value = match crate::v1_interpreter::run_in_context_with_args(&ctx, "main", &[]) {
             Ok(v) => format!("{v:?}"),
             Err(e) => format!("{e:?}"),
         };
