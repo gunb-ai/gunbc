@@ -650,8 +650,9 @@ fn project_emitted_cargo_lock(
         repo_packages
     } {
         let i = pool.len();
+        let name = p.name.clone();
         pool.push(p);
-        by_name.entry(p.name.clone()).or_default().push(i);
+        by_name.entry(name).or_default().push(i);
     }
 
     // Select the closure by walking the version-qualified edges the authorities themselves recorded,
