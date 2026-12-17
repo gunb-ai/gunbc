@@ -1,11 +1,14 @@
 module gunbc.planning.piece.serving_capacity_qualification
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests }
 
 data serving_capacity_qualification: Piece = Piece {
   id: pid(s: "serving-capacity-qualification"),
+  identity: minted(s: "rn_PW3S88PGJQRNEP1YQR05YH1M1K"),
+  owner: FleetOwner,
   name: "Each serving engine is qualified per stream from its own measured readings",
   produces: [changes(module_path: "gunbc.serving.serving_capacity_anchor", decl_name: "serving_capacity_shape"), creates(module_path: "test.claim.serving.serving_capacity_qualification_witness")],
+  delivers: [],
   needs: [],
   checks: [
     owed_tests(module_path: "test.claim.serving.serving_capacity_qualification_witness"),
