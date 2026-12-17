@@ -3,7 +3,7 @@ module gunbc.roadmap.roadmap_standings_document
 import std.types { String, Bool, List, NonEmptyStr }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId }
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
-import gunbc.roadmap.roadmap_page { issue_detail_node_exists, issue_detail_nodes }
+import gunbc.roadmap.roadmap_page { issue_detail_nodes }
 import gunbc.roadmap.roadmap_event_log {
   NodeStandingRow, StandingsObserved, roadmap_node_standing_key, standing_for_node, NodeOpen,
 }
@@ -53,6 +53,9 @@ fn standing_key_under_plan(refusal: String?, log_key: String) -> String {
 fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection) -> List<RoadmapStandingsDocumentRow> {
   let observed = StandingsObserved { rows: rows }
   let mismatched = plan_receipt_mismatched(plan: plan)
+  let plan_node_ids = map(issue_detail_nodes(proj: plan), p => p.node as String)
+  let declared_ids = map(declared, n => n.node as String)
+  let row_ids = map(rows, r => r.node_id)
   let declared_rows = map(declared, n => {
     let refusal = plan_acceptance_refusal(mismatched: mismatched, node: n.node as String)
     RoadmapStandingsDocumentRow {
@@ -62,27 +65,26 @@ fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeS
         Absent => roadmap_node_standing_key(s: NodeOpen)
       }),
       declared: true,
-      issue_page: issue_detail_node_exists(proj: plan, node_id: n.node as String),
+      issue_page: any(plan_node_ids, id => id == (n.node as String)),
       acceptance_refusal: refusal,
     }
   })
   let undeclared_rows = map(
-    filter(rows, r => !any(declared, n => (n.node as String) == r.node_id)),
+    filter(rows, r => !any(declared_ids, id => id == r.node_id)),
     r => RoadmapStandingsDocumentRow {
       node: r.node_id,
       standing_key: roadmap_node_standing_key(s: r.standing),
       declared: false,
-      issue_page: issue_detail_node_exists(proj: plan, node_id: r.node_id),
+      issue_page: any(plan_node_ids, id => id == r.node_id),
       acceptance_refusal: none,
     })
   let plan_only_rows = map(
-    filter(issue_detail_nodes(proj: plan), p =>
-      !any(declared, n => (n.node as String) == (p.node as String)) && !any(rows, r => r.node_id == (p.node as String))),
-    p => RoadmapStandingsDocumentRow {
-      node: p.node as String,
+    filter(plan_node_ids, id => !any(declared_ids, d => d == id) && !any(row_ids, r => r == id)),
+    id => RoadmapStandingsDocumentRow {
+      node: id,
       standing_key: roadmap_node_standing_key(s: NodeOpen),
       declared: false,
-      issue_page: issue_detail_node_exists(proj: plan, node_id: p.node as String),
+      issue_page: true,
       acceptance_refusal: none,
     })
   concat(concat(declared_rows, undeclared_rows), plan_only_rows)
