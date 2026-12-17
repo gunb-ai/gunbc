@@ -1,0 +1,61 @@
+module test.claim.interpreted_serve_parity_difference_scan_witness
+
+import std.types { Int, Bool, String }
+import gunbc.instruments.interpreted_serve_parity_probe {
+  first_difference,
+  first_differing_octet,
+  scalar_count,
+}
+
+fn doubled(times: Int, text: String) -> String {
+  if times <= 0 {
+    text
+  } else {
+    doubled(times - 1, concat(text, text))
+  }
+}
+
+fn body_of(prefix: String, marker: String, suffix: String) -> String {
+  concat(prefix, marker, suffix)
+}
+
+test fn two_empty_bodies_have_no_differing_position() -> Bool {
+  first_difference(b1: "", b2: "") == -1
+}
+
+test fn an_empty_body_against_a_one_scalar_body_differs_at_zero() -> Bool {
+  first_difference(b1: "", b2: "a") == 0 && first_difference(b1: "a", b2: "") == 0
+}
+
+test fn two_independently_built_equal_bodies_have_no_differing_position() -> Bool {
+  first_difference(b1: doubled(10, "a"), b2: doubled(10, "a")) == -1
+}
+
+test fn a_difference_beyond_one_thousand_scalars_is_reported_by_position() -> Bool {
+  let left = doubled(10, "a")
+  first_difference(b1: left, b2: concat(left, "b")) == 1024
+}
+
+test fn a_body_that_is_a_strict_prefix_of_the_other_reports_the_shorter_length() -> Bool {
+  let short = doubled(8, "x")
+  first_difference(b1: short, b2: concat(short, "xyz")) == 256
+    && first_difference(b1: concat(short, "xyz"), b2: short) == 256
+}
+
+test fn a_early_difference_inside_a_long_body_is_reported_at_its_own_position() -> Bool {
+  let tail = doubled(10, "k")
+  first_difference(b1: concat("abcdefgh", tail), b2: concat("abcdefgX", tail)) == 7
+}
+
+test fn the_first_differing_scalar_is_reported_at_its_own_index() -> Bool {
+  let prefix = "the measured body begins here and is the same on both sides up to this point"
+  let suffix = "and continues identically after the single differing scalar to the end of the body"
+  first_difference(b1: body_of(prefix, "q", suffix), b2: body_of(prefix, "r", suffix))
+    == scalar_count(text: prefix)
+}
+
+test fn the_scalar_measure_and_the_octet_measure_disagree_where_the_text_is_multi_byte() -> Bool {
+  let prefix = doubled(2, "é")
+  first_difference(b1: concat(prefix, "a"), b2: concat(prefix, "b")) == 4
+    && first_differing_octet(b1: concat(prefix, "a"), b2: concat(prefix, "b")) == 8
+}
