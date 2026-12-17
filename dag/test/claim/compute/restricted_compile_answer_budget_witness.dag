@@ -3,6 +3,7 @@ module test.claim.compute.restricted_compile_answer_budget_witness
 import std.types { Bool, Int, String, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
+import std.render_repeat_string_bootstrap { repeat_string }
 import gunbc.output_policy {
   AdvisoryDiagnostic, Diagnostic, ClaimResult, Full, Suppressed, channel_decision_for_reader, installed_output_policy_value,
 }
@@ -90,7 +91,7 @@ fn w_module_output(labels: List<String>, located: List<String>) -> String {
 }
 
 fn w_cargo_output() -> String {
-  join(map(range(start: 0, end: w_cargo_lines), _ => w_cargo_line), "\n")
+  concat(repeat_string(s: concat(w_cargo_line, "\n"), n: w_cargo_lines - 1), w_cargo_line)
 }
 
 fn w_framed(body: List<String>, ending: List<String>) -> String {
@@ -123,7 +124,7 @@ test fn a_claims_answer_shaped_like_the_capacity_plan_fits_its_derived_bound() -
 test fn an_advisory_flood_is_suppressed_rather_than_cut() -> Bool {
   let read = restricted_compile_answer_read_channels
   let bound = restricted_compile_answer_bound(shape: CompileAnswerShape)
-  let errors = join(map(range(start: 0, end: w_error_text_bytes / 5), _ => "err:\n"), "")
+  let errors = repeat_string(s: "err:\n", n: w_error_text_bytes / 5)
   let answer = w_framed(body: [w_cargo_output(), errors], ending: ["error", "exit-code", "exited", "101", ""])
   let size = string_length(s: answer)
   w_advisory_flood_bytes > bound
