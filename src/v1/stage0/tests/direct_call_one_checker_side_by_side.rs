@@ -391,7 +391,7 @@ fn classify_refusal(variants: &[&'static str], declared: &Rc<Node>, produced: &R
 fn candidate_verdict_for_site(
     scope: &Rc<InferScope>,
     spelling: &str,
-    typed_args: &Rc<Vec<Rc<Node>>>,
+    typed_args: &Rc<im::Vector<Rc<Node>>>,
 ) -> (Verdict, CallTargetKind) {
     let target = call_target_for_direct_call(scope.clone(), spelling.to_string());
     let kind = match &*target {
@@ -691,7 +691,7 @@ fn measure_files_inner(
                         callee: spelling.clone(),
                         old,
                         old_variants: variants,
-                        one_checker: cand,
+                        one_checker: cand.clone(),
                         bucket,
                         class,
                         arg_span: arg_value_node.span.clone(),
