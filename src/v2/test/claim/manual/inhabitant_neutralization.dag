@@ -142,7 +142,7 @@ fn inhabitant_neutralization_go_int64_to_ts_emit_round_trip_holds() -> Bool {
     Accepted { value: neutralized, diagnostics: _ } =>
       match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: neutralized)) {
         Accepted { value: inferred, diagnostics: _ } =>
-          match emit(tree: inferred, target: ts_target_model()) {
+          match emit(program: inferred, target: ts_target_model()) {
             Accepted { value: source, diagnostics: _ } => source.carried == ts_source_text
             Rejected { diagnostics: _ } => false
           }
@@ -181,7 +181,7 @@ test fn inhabitant_neutralization_emit_after_neutralize_round_trip_holds() -> Bo
     Accepted { value: neutralized, diagnostics: _ } =>
       match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: neutralized)) {
         Accepted { value: inferred, diagnostics: _ } =>
-          match emit(tree: inferred, target: ts_target_model()) {
+          match emit(program: inferred, target: ts_target_model()) {
             Accepted { value: source, diagnostics: _ } => source.carried == ts_source_text
             Rejected { diagnostics: _ } => false
           }
@@ -194,7 +194,7 @@ test fn inhabitant_neutralization_emit_after_neutralize_round_trip_holds() -> Bo
 fn inhabitant_neutralization_raw_emit_still_fails_closed() -> Bool {
   match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: python_emitted_add_fn_node())) {
     Accepted { value: inferred, diagnostics: _ } =>
-      match emit(tree: inferred, target: ts_target_model()) {
+      match emit(program: inferred, target: ts_target_model()) {
         Rejected { diagnostics: _ } => true
         Accepted { value: _, diagnostics: _ } => false
       }
@@ -210,7 +210,7 @@ fn inhabitant_neutralization_same_flavor_python_emit_round_trip_holds() -> Bool 
     Accepted { value: neutralized, diagnostics: _ } =>
       match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: neutralized)) {
         Accepted { value: inferred, diagnostics: _ } =>
-          match emit(tree: inferred, target: python_target_model()) {
+          match emit(program: inferred, target: python_target_model()) {
             Accepted { value: source, diagnostics: _ } => source.carried == python_source_text
             Rejected { diagnostics: _ } => false
           }

@@ -99,7 +99,7 @@ fn pipe_eval_outermost(tree: InferredTree) -> PipeVerdict {
   match list_at_optional(xs: pipe_calls_into_pa(root: tree.root), index: 0) {
     Absent => PipeUnevaluated
     Present { value: call } =>
-      match eval(tree: tree, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: call)) {
+      match eval(program: tree, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: call)) {
         Accepted { value: v, diagnostics: _ } => pipe_value(v: v)
         Rejected { diagnostics: d } => PipeRefused { reason: diagnostics_fatal_reason(d: d) }
       }
