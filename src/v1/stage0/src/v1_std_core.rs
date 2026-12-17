@@ -3461,6 +3461,24 @@ pub fn transport_wall_deadline_key() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
+pub fn transport_silence_bound_key() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "silence_bound".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn transport_heartbeat_key() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "heartbeat".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
 pub fn transport_verb_key() -> String {
     thread_local! {
         static CACHED: String = {
@@ -4136,6 +4154,28 @@ pub fn transport_wall_deadline(
     )
 }
 
+pub fn transport_silence_bound(
+    t: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<Node>> {
+    find_property(
+        t.properties.clone(),
+        transport_silence_bound_key(),
+        source_indices,
+    )
+}
+
+pub fn transport_heartbeat(
+    t: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<Node>> {
+    find_property(
+        t.properties.clone(),
+        transport_heartbeat_key(),
+        source_indices,
+    )
+}
+
 pub fn transport_response_format(
     t: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -4148,7 +4188,7 @@ pub fn transport_response_format(
 }
 
 pub fn is_config_reserved_key(name: String) -> bool {
-    ((((((((((((((((name.clone() == transport_url_key())
+    ((((((((((((((((((name.clone() == transport_url_key())
         || (name.clone() == transport_path_key()))
         || (name.clone() == transport_auth_scheme_key()))
         || (name.clone() == transport_auth_header_key()))
@@ -4160,6 +4200,8 @@ pub fn is_config_reserved_key(name: String) -> bool {
         || (name.clone() == transport_stdin_key()))
         || (name.clone() == transport_stdin_file_key()))
         || (name.clone() == transport_wall_deadline_key()))
+        || (name.clone() == transport_silence_bound_key()))
+        || (name.clone() == transport_heartbeat_key()))
         || (name.clone() == transport_response_format_key()))
         || (name.clone() == transport_headers_key()))
         || (name.clone() == transport_auth_basic_key()))

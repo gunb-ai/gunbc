@@ -1,0 +1,23 @@
+module test.claim.observation_seed_progress_line_witness
+
+import std.types { Bool, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.observation_seed_render { seed_progress_line, shell_effect_begin_line }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data progress_subject_line: String = "◐ started ssh.Session.ExecPortableWords"
+data progress_expected: String = "+1025s ◐ started ssh.Session.ExecPortableWords"
+data progress_under_a_second_expected: String = "+0s ◐ started ssh.Session.ExecPortableWords"
+
+test fn w_seed_progress_line_prefixes_whole_seconds_since_process_start() -> Bool {
+  seed_progress_line(elapsed_ms: 1025400, line: progress_subject_line) == progress_expected
+}
+
+test fn w_seed_progress_line_truncates_below_a_second_to_zero() -> Bool {
+  seed_progress_line(elapsed_ms: 999, line: progress_subject_line) == progress_under_a_second_expected
+}
+
+test fn w_seed_progress_line_wraps_the_rendered_shell_begin_line() -> Bool {
+  seed_progress_line(elapsed_ms: 1025400, line: shell_effect_begin_line(intent: "ssh.Session.ExecPortableWords", overhead_ms: 0, emoji: false)) == progress_expected
+}

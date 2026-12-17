@@ -22,14 +22,15 @@ import gunbc.cli_dispatch_surface { gunbc_remote_build_operation_binding }
 import extdeps.ssh.session {
   SshSessionExecOutcome, SessionCompleted, SessionOverran, SessionWireInconsistent,
   ssh_session_exec_wire_refusal_text,
+  SessionHeardWithinBound, SessionFellSilent, SessionSilenceWireInconsistent, ssh_session_silence_wire_refusal_text,
 }
 import std.measure { Second, second, second_count }
 import std.retry_law { RetryHint, RetryHintNone, RetryHintDelay, RetryHintUnresolved, retry_max_second }
 import std.nat { Nat, nat_to_decimal_string }
-import std.integer { int_to_decimal_string }
+import std.integer { int_to_decimal_string, nat_to_int }
 import std.checked_arithmetic { checked_int_to_nat }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_request_seconds, RestrictedCompileSecondsDerived, restricted_compile_measuring_times }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_kv, json_string, json_array, json_bool, json_int, serialize_json }
+import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_kv, json_string, json_array, json_bool, json_int, json_null, serialize_json }
 import product.host_identity { HostIdentity }
 import product.fabric.work { ExecutionRequirements, isolation_material }
 import product.fabric.isolation { IsolationProfile }
@@ -42,7 +43,7 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   FleetLegKind, FleetBareWordLeg, fleet_ssh_exec_key_leg, ServingProbeLeg, HostBuildLeg, AcceptedWorkLeg, fleet_leg_wall_deadline,
   remote_build_step_budget, serving_probe_cold_answer_read, serving_request_pre_reservation_read,
   OwnerOnlyDirectoryUnreadable, OwnerOnlyDirectoryObserved, create_or_adopt_owner_only_directory,
-  fleet_ssh_exec_key_leg_from_file,
+  fleet_ssh_exec_key_leg_from_file, fleet_ssh_exec_key_leg_from_file_silence_bounded,
 }
 import gunbc.fleet.fleet_ssh_locus {
   FleetSshContextPreparation, FleetSshContextReady, FleetSshContextRefused, ssh_context_from_verified_binding_under,
@@ -79,6 +80,10 @@ import gunbc.target_invocation {
 import gunbc.compute.remote_build_wire {
   remote_build_payload_stage_pool, remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_entry_admitted,
   remote_build_probe_text, remote_build_split_answer, remote_build_probe_accepts_raw_payload, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
+import gunbc.compute.remote_build_wire {
+  RemoteBuildLiveness, RemoteBuildProbeLiveness, ProbeLivenessAdvertised, ProbeLivenessNotAdvertised, ProbeLivenessUnreadable,
+  remote_build_probe_liveness, remote_build_heartbeat_payload_words, remote_build_strip_liveness_lines,
+}
 import gunbc.compute.remote_build {
   RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
   remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words, remote_build_claim_module_words,
@@ -95,7 +100,7 @@ import gunbc.compute.remote_build {
   RemoteBuildOperationDecode,
   remote_build_probe_from_exit, remote_build_probe_answer, remote_build_answer_from_exit,
   ProbeReady, ProbeUnreachable, ProbeCannotServe, ProbeUnrecognized,
-  RemoteBuildRunSnapshot,
+  RemoteBuildRunSnapshot, RemoteBuildReceiptJournal,
   remote_build_isolation_word, remote_build_isolation_of_word, remote_build_shared_os_isolation,
   remote_build_execution_requirements_isolated,
 }
@@ -265,22 +270,33 @@ fn remote_build_client_leg(kind: FleetLegKind, context: FleetSshExecutionContext
   remote_build_client_leg_carrying(kind: kind, context: context, host: host, words: words, payload: none)
 }
 
-fn remote_build_client_leg_carrying(kind: FleetLegKind, context: FleetSshExecutionContext, host: HostIdentity, words: List<String>, payload: RemoteBuildPayload?) -> RemoteBuildLeg {
+fn remote_build_client_leg_carrying(kind: FleetLegKind, context: FleetSshExecutionContext, host: HostIdentity, words: List<String>, payload: RemoteBuildPayload?, silence: Second? = none) -> RemoteBuildLeg {
   match remote_build_client_target(host: host) {
     SshTargetRefused { endpoint, refusal } => RemoteBuildLegNotSent { detail: ssh_target_refusal_text(endpoint: endpoint, refusal: refusal) }
     SshTargetResolved { target } =>
       match portable_remote_words(raws: words) {
         Absent => RemoteBuildLegNotSent { detail: concat("a request word is not a portable remote word: ", join(words, " ")) }
-        Present { value: w } => RemoteBuildLegRan {
-          target: ssh_target_wire(target: target) as String,
-          outcome: match payload {
-            Absent => fleet_ssh_exec_key_leg(
+        Present { value: w } => {
+          let wire = ssh_target_wire(target: target) as String
+          match payload {
+            Absent => RemoteBuildLegRan { target: wire, outcome: fleet_ssh_exec_key_leg(
               context: context, leg: FleetBareWordLeg { target: target, words: w, kind: kind },
-            )
-            Present { value: file } => fleet_ssh_exec_key_leg_from_file(
-              context: context, leg: FleetBareWordLeg { target: target, words: w, kind: kind }, input_file: file.path,
-            )
-          },
+            ) }
+            Present { value: file } =>
+              match silence {
+                Absent => RemoteBuildLegRan { target: wire, outcome: fleet_ssh_exec_key_leg_from_file(
+                  context: context, leg: FleetBareWordLeg { target: target, words: w, kind: kind }, input_file: file.path,
+                ) }
+                Present { value: bound } =>
+                  match fleet_ssh_exec_key_leg_from_file_silence_bounded(
+                    context: context, leg: FleetBareWordLeg { target: target, words: w, kind: kind }, input_file: file.path, silence_bound: bound,
+                  ) {
+                    SessionHeardWithinBound { outcome } => RemoteBuildLegRan { target: wire, outcome: outcome }
+                    SessionFellSilent { bound: tripped } => RemoteBuildLegFellSilent { target: wire, bound: tripped }
+                    SessionSilenceWireInconsistent { fault } => RemoteBuildLegSilenceUnreadable { target: wire, detail: ssh_session_silence_wire_refusal_text(fault: fault) }
+                  }
+              }
+          }
         }
       }
   }
@@ -288,7 +304,45 @@ fn remote_build_client_leg_carrying(kind: FleetLegKind, context: FleetSshExecuti
 
 type RemoteBuildLeg
   = RemoteBuildLegRan { target: String, outcome: SshSessionExecOutcome }
+  | RemoteBuildLegFellSilent { target: String, bound: Second }
+  | RemoteBuildLegSilenceUnreadable { target: String, detail: String }
   | RemoteBuildLegNotSent { detail: String }
+
+type RemoteBuildLegLiveness
+  = LivenessHeartbeatHeld { liveness: RemoteBuildLiveness, heard: Int }
+  | LivenessFellSilent { liveness: RemoteBuildLiveness }
+  | LivenessWallBoundOnly
+
+fn remote_build_liveness_note() -> String {
+  "the host's probe advertises no liveness capability, so this request leg was bounded by its wall deadline only; the host takes the heartbeat side after an approved re-setup"
+}
+
+fn remote_build_leg_liveness_json(l: RemoteBuildLegLiveness) -> JsonValue {
+  match l {
+    LivenessHeartbeatHeld { liveness, heard } => json_object(members: [
+      json_kv(key: "bound", value: json_string(s: "heartbeat")),
+      json_kv(key: "interval_secs", value: json_int(n: nat_to_int(n: second_count(s: liveness.interval)))),
+      json_kv(key: "silence_secs", value: json_int(n: nat_to_int(n: second_count(s: liveness.silence)))),
+      json_kv(key: "heard_lines", value: json_int(n: heard)),
+    ])
+    LivenessFellSilent { liveness } => json_object(members: [
+      json_kv(key: "bound", value: json_string(s: "fell-silent")),
+      json_kv(key: "silence_secs", value: json_int(n: nat_to_int(n: second_count(s: liveness.silence)))),
+    ])
+    LivenessWallBoundOnly => json_object(members: [
+      json_kv(key: "bound", value: json_string(s: "wall-only")),
+      json_kv(key: "note", value: json_string(s: remote_build_liveness_note())),
+    ])
+  }
+}
+
+fn remote_build_silent_since_detail(bound: Second) -> String {
+  join([
+    "silent since the request was fully sent: no line from the host within its declared ",
+    nat_to_decimal_string(value: second_count(s: bound)),
+    "s silence bound, so the leg's process group was killed; the host may still be building, so the outcome is unknown and the walk stops",
+  ], "")
+}
 
 type RemoteBuildHostTry {
   answer: RemoteBuildHostAnswer
@@ -300,13 +354,108 @@ type RemoteBuildDeliveryRecord {
   commit: GitObjectId
   payload_bytes: Int
   staging_cleanup: String?
+  receipt_journal: String?
+  liveness: RemoteBuildLegLiveness
+}
+
+data remote_build_in_flight_state_word: NonEmptyStr = "in-flight"
+data remote_build_probe_leg_word: NonEmptyStr = "probe"
+data remote_build_request_leg_word: NonEmptyStr = "request"
+
+type RemoteBuildOpenLeg {
+  host: HostIdentity
+  leg: NonEmptyStr
+  started_at: EpochSecs?
+  wall: Second
+}
+
+fn remote_build_receipt_journal(receipt_path: String?, pin: RemoteBuildHostPin?) -> RemoteBuildReceiptJournal? {
+  match receipt_path {
+    Absent => none
+    Present { value: path } => Present { value: RemoteBuildReceiptJournal { path: path, roster: remote_build_pinned_candidates(pin: pin) |> map(c => c.host) } }
+  }
+}
+
+fn remote_build_epoch_json(at: EpochSecs?) -> JsonValue {
+  match at {
+    Absent => json_null()
+    Present { value: t } => json_int(n: t as Int)
+  }
+}
+
+fn remote_build_open_leg_json(open: RemoteBuildOpenLeg?) -> JsonValue {
+  match open {
+    Absent => json_null()
+    Present { value: l } => json_object(members: [
+      json_kv(key: "host", value: json_string(s: l.host as String)),
+      json_kv(key: "leg", value: json_string(s: l.leg as String)),
+      json_kv(key: "started_at", value: remote_build_epoch_json(at: l.started_at)),
+      json_kv(key: "wall_secs", value: json_int(n: nat_to_int(n: second_count(s: l.wall)))),
+    ])
+  }
+}
+
+fn remote_build_in_flight_json(request: RemoteBuildRequest, journal: RemoteBuildReceiptJournal, deadline: EpochSecs?, open: RemoteBuildOpenLeg?) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "state", value: json_string(s: remote_build_in_flight_state_word as String)),
+    json_kv(key: "snapshot_commit", value: json_string(s: git_object_id_wire_hex(oid: request.snapshot.worktree_commit) as String)),
+    json_kv(key: "parentless_snapshot", value: json_string(s: git_object_id_wire_hex(oid: request.snapshot.parentless) as String)),
+    json_kv(key: "source_ref", value: json_string(s: remote_build_source_ref_name(r: request.source) as String)),
+    json_kv(key: "operation", value: remote_build_operation_json(op: request.operation)),
+    json_kv(key: "deadline", value: remote_build_epoch_json(at: deadline)),
+    json_kv(key: "roster", value: json_array(elements: journal.roster |> map(h => json_string(s: h as String)))),
+    json_kv(key: "open_leg", value: remote_build_open_leg_json(open: open)),
+  ])
+}
+
+fn remote_build_journal_write(request: RemoteBuildRequest, deadline: EpochSecs?, open: RemoteBuildOpenLeg?) -> String? {
+  match request.journal {
+    Absent => none
+    Present { value: j } => {
+      let w = Filesystem.Write(path: j.path, content: serialize_json(v: remote_build_in_flight_json(request: request, journal: j, deadline: deadline, open: open)))
+      if w.success { none } else { Present { value: join(["the write-ahead receipt could not be written to ", j.path, ": ", w.error], "") } }
+    }
+  }
+}
+
+fn remote_build_wait_deadline_at(deadline: RemoteBuildWaitDeadline?) -> EpochSecs? {
+  match deadline {
+    Absent => none
+    Present { value: d } => Present { value: d.at }
+  }
+}
+
+fn remote_build_journal_open(request: RemoteBuildRequest, deadline: RemoteBuildWaitDeadline?, host: HostIdentity, leg: NonEmptyStr, kind: FleetLegKind) -> String? {
+  remote_build_journal_write(request: request, deadline: remote_build_wait_deadline_at(deadline: deadline), open: Present { value: RemoteBuildOpenLeg {
+    host: host, leg: leg, started_at: remote_build_client_clock_secs(), wall: fleet_leg_wall_deadline(kind: kind),
+  } })
+}
+
+fn remote_build_journal_closed(request: RemoteBuildRequest, deadline: RemoteBuildWaitDeadline?) -> String? {
+  remote_build_journal_write(request: request, deadline: remote_build_wait_deadline_at(deadline: deadline), open: none)
 }
 
 fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildHostTry {
-  match remote_build_client_leg(kind: remote_build_probe_leg_kind(), context: context, host: candidate.host, words: split(s: remote_build_probe_text as String, delimiter: " ")) {
+  let kind = remote_build_probe_leg_kind()
+  match remote_build_journal_open(request: request, deadline: deadline, host: candidate.host, leg: remote_build_probe_leg_word, kind: kind) {
+    Present { value: refused } => RemoteBuildHostTry { answer: HostRefusedRequest { detail: refused }, delivery: none }
+    Absent => {
+      let probe = remote_build_client_leg(kind: kind, context: context, host: candidate.host, words: split(s: remote_build_probe_text as String, delimiter: " "))
+      match remote_build_journal_closed(request: request, deadline: deadline) {
+        Present { value: refused } => RemoteBuildHostTry { answer: HostRefusedRequest { detail: refused }, delivery: none }
+        Absent => remote_build_try_host_probed(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, probe: probe)
+      }
+    }
+  }
+}
+
+fn remote_build_try_host_probed(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?, probe: RemoteBuildLeg) -> RemoteBuildHostTry {
+  match probe {
     RemoteBuildLegNotSent { detail } => RemoteBuildHostTry { answer: HostUnreachable { detail: detail }, delivery: none }
-    RemoteBuildLegRan { target: _, outcome: probe } =>
-      match probe {
+    RemoteBuildLegFellSilent { target: _, bound: _ } => RemoteBuildHostTry { answer: HostUnreachable { detail: "the probe leg carries no silence bound, yet its outcome reported one" }, delivery: none }
+    RemoteBuildLegSilenceUnreadable { target: _, detail } => RemoteBuildHostTry { answer: HostUnreachable { detail: detail }, delivery: none }
+    RemoteBuildLegRan { target: _, outcome: probed } =>
+      match probed {
         SessionOverran { deadline: d } => RemoteBuildHostTry { answer: HostLegOverran { deadline: d }, delivery: none }
         SessionWireInconsistent { fault: f } =>
           RemoteBuildHostTry { answer: HostUnreachable { detail: ssh_session_exec_wire_refusal_text(fault: f) }, delivery: none }
@@ -316,20 +465,34 @@ fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, re
             Absent =>
               if !remote_build_probe_accepts_raw_payload(body: remote_build_split_answer(stdout: o).body) {
                 RemoteBuildHostTry { answer: HostCannotServe { detail: "the ready probe does not advertise the raw byte envelope, the only one a serving host accepts" }, delivery: none }
+              } else if (match remote_build_probe_liveness(body: remote_build_split_answer(stdout: o).body) { ProbeLivenessUnreadable { line: _ } => true  _ => false }) {
+                RemoteBuildHostTry { answer: HostCannotServe { detail: concat("the ready probe's liveness capability is unreadable: ", match remote_build_probe_liveness(body: remote_build_split_answer(stdout: o).body) { ProbeLivenessUnreadable { line } => line  _ => "" }) }, delivery: none }
               } else {
                 match remote_build_leg_source(worktree: worktree, request: request) {
                   LegSourceRefused { detail } => RemoteBuildHostTry { answer: HostRefusedRequest { detail: detail }, delivery: none }
                   LegSourceReady { commit, payload } => {
-                    let request_words = remote_build_request_words(r: remote_build_request_work(r: request, commit: commit))
-                    let answer = remote_build_send_request(kind: remote_build_request_leg_kind(deadline: deadline, now: remote_build_client_clock_secs()), context: context, host: candidate.host, words: remote_build_raw_payload_words(byte_count: payload.size, request_words: request_words), payload: Present { value: payload })
-                    let cleanup = remote_build_release_payload(dir: payload.dir)
-                    RemoteBuildHostTry {
-                      answer: answer,
-                      delivery: Present { value: RemoteBuildDeliveryRecord {
-                        host: candidate.host, commit: commit,
-                        payload_bytes: payload.size,
-                        staging_cleanup: cleanup,
-                      } },
+                    let kind = remote_build_request_leg_kind(deadline: deadline, now: remote_build_client_clock_secs())
+                    match remote_build_journal_open(request: request, deadline: deadline, host: candidate.host, leg: remote_build_request_leg_word, kind: kind) {
+                      Present { value: refused } => {
+                        let unsent_cleanup = remote_build_release_payload(dir: payload.dir)
+                        RemoteBuildHostTry { answer: HostRefusedRequest { detail: match unsent_cleanup { Absent => refused  Present { value: c } => join([refused, "; and the staged payload was not released: ", c], "") } }, delivery: none }
+                      }
+                      Absent => {
+                        let request_words = remote_build_request_words(r: remote_build_request_work(r: request, commit: commit))
+                        let sent = remote_build_send_negotiated(kind: kind, context: context, host: candidate.host, probe: remote_build_probe_liveness(body: remote_build_split_answer(stdout: o).body), request_words: request_words, payload: payload)
+                        let journal = remote_build_journal_closed(request: request, deadline: deadline)
+                        let cleanup = remote_build_release_payload(dir: payload.dir)
+                        RemoteBuildHostTry {
+                          answer: sent.answer,
+                          delivery: Present { value: RemoteBuildDeliveryRecord {
+                            host: candidate.host, commit: commit,
+                            payload_bytes: payload.size,
+                            staging_cleanup: cleanup,
+                            receipt_journal: journal,
+                            liveness: sent.liveness,
+                          } },
+                        }
+                      }
                     }
                   }
                 }
@@ -339,9 +502,60 @@ fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, re
   }
 }
 
+type RemoteBuildSent {
+  answer: RemoteBuildHostAnswer
+  liveness: RemoteBuildLegLiveness
+}
+
+type RemoteBuildRequestLegPlan {
+  words: List<String>
+  silence: Second?
+}
+
+fn remote_build_request_leg_plan(probe: RemoteBuildProbeLiveness, byte_count: Int, request_words: List<String>) -> RemoteBuildRequestLegPlan {
+  match probe {
+    ProbeLivenessAdvertised { liveness } => RemoteBuildRequestLegPlan {
+      words: remote_build_heartbeat_payload_words(byte_count: byte_count, request_words: request_words),
+      silence: Present { value: liveness.silence },
+    }
+    _ => RemoteBuildRequestLegPlan { words: remote_build_raw_payload_words(byte_count: byte_count, request_words: request_words), silence: none }
+  }
+}
+
+fn remote_build_send_negotiated(kind: FleetLegKind, context: FleetSshExecutionContext, host: HostIdentity, probe: RemoteBuildProbeLiveness, request_words: List<String>, payload: RemoteBuildPayload) -> RemoteBuildSent {
+  let plan = remote_build_request_leg_plan(probe: probe, byte_count: payload.size, request_words: request_words)
+  remote_build_sent_of_leg(probe: probe, leg: remote_build_client_leg_carrying(kind: kind, context: context, host: host, words: plan.words, payload: Present { value: payload }, silence: plan.silence))
+}
+
+fn remote_build_sent_of_leg(probe: RemoteBuildProbeLiveness, leg: RemoteBuildLeg) -> RemoteBuildSent {
+  match probe {
+    ProbeLivenessAdvertised { liveness } =>
+      match leg {
+        RemoteBuildLegFellSilent { target: _, bound } =>
+          RemoteBuildSent { answer: HostOutcomeUnknown { detail: remote_build_silent_since_detail(bound: bound) }, liveness: LivenessFellSilent { liveness: liveness } }
+        RemoteBuildLegRan { target: _, outcome: sent } =>
+          match sent {
+            SessionCompleted { exit_code: e, success: _, stdout: o, stderr: er } => {
+              let heard = remote_build_strip_liveness_lines(stdout: o)
+              RemoteBuildSent { answer: remote_build_answer_from_exit(exit_code: e, stdout: heard.answer, stderr: er), liveness: LivenessHeartbeatHeld { liveness: liveness, heard: heard.heard } }
+            }
+            _ => RemoteBuildSent { answer: remote_build_answer_of_leg(leg: leg), liveness: LivenessHeartbeatHeld { liveness: liveness, heard: 0 } }
+          }
+        _ => RemoteBuildSent { answer: remote_build_answer_of_leg(leg: leg), liveness: LivenessHeartbeatHeld { liveness: liveness, heard: 0 } }
+      }
+    _ => RemoteBuildSent { answer: remote_build_answer_of_leg(leg: leg), liveness: LivenessWallBoundOnly }
+  }
+}
+
 fn remote_build_send_request(kind: FleetLegKind, context: FleetSshExecutionContext, host: HostIdentity, words: List<String>, payload: RemoteBuildPayload?) -> RemoteBuildHostAnswer {
-  match remote_build_client_leg_carrying(kind: kind, context: context, host: host, words: words, payload: payload) {
+  remote_build_answer_of_leg(leg: remote_build_client_leg_carrying(kind: kind, context: context, host: host, words: words, payload: payload))
+}
+
+fn remote_build_answer_of_leg(leg: RemoteBuildLeg) -> RemoteBuildHostAnswer {
+  match leg {
     RemoteBuildLegNotSent { detail } => HostRefusedRequest { detail: detail }
+    RemoteBuildLegFellSilent { target: _, bound } => HostOutcomeUnknown { detail: remote_build_silent_since_detail(bound: bound) }
+    RemoteBuildLegSilenceUnreadable { target: _, detail } => HostOutcomeUnknown { detail: detail }
     RemoteBuildLegRan { target: _, outcome: sent } =>
       match sent {
         SessionOverran { deadline: d } =>
@@ -938,16 +1152,16 @@ type RemoteBuildRun
   = RemoteBuildRan { commit: String, snapshot: String, source_ref: String, results: List<RemoteBuildRequestResult> }
   | RemoteBuildNotSent { step: String, detail: String }
 
-fn remote_build_run(worktree: String, commit_text: String, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, identity_file: String?, host: String?, wait_bound: Second? = none) -> RemoteBuildRun {
+fn remote_build_run(worktree: String, commit_text: String, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, identity_file: String?, host: String?, wait_bound: Second? = none, receipt_path: String? = none) -> RemoteBuildRun {
   match remote_build_caller_deadline(wait_bound: wait_bound, started: remote_build_client_clock_secs()) {
     CallerDeadlineUnplaceable { detail } => RemoteBuildNotSent { step: "wait-bound", detail: detail }
     CallerDeadlinePlaced { deadline: caller_deadline } =>
       match remote_build_host_pin(text: host) {
-        Absent => remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: none, caller_deadline: caller_deadline)
+        Absent => remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: none, caller_deadline: caller_deadline, receipt_path: receipt_path)
         Present { value: PinRostered { host: pinned } } =>
-          remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: Present { value: PinRostered { host: pinned } }, caller_deadline: caller_deadline)
+          remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: Present { value: PinRostered { host: pinned } }, caller_deadline: caller_deadline, receipt_path: receipt_path)
         Present { value: PinMeasuring { host: measuring } } =>
-          remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: Present { value: PinMeasuring { host: measuring } }, caller_deadline: caller_deadline)
+          remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: Present { value: PinMeasuring { host: measuring } }, caller_deadline: caller_deadline, receipt_path: receipt_path)
         Present { value: PinOffRoster { pin: refused, roster } } =>
           RemoteBuildNotSent { step: "host-pin", detail: remote_build_pin_refusal(pin: refused, roster: roster) }
       }
@@ -1022,7 +1236,7 @@ fn remote_build_placement_gate(requirements: ExecutionRequirements, pin: RemoteB
   }
 }
 
-fn remote_build_run_pinned(worktree: String, commit_text: String, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, identity_file: String?, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> RemoteBuildRun {
+fn remote_build_run_pinned(worktree: String, commit_text: String, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, identity_file: String?, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none, receipt_path: String? = none) -> RemoteBuildRun {
   match git_object_id_from_untagged_hex(hex: commit_text) {
     Absent => RemoteBuildNotSent { step: "snapshot", detail: concat("the snapshot is not a commit id: ", commit_text) }
     Present { value: commit } =>
@@ -1041,7 +1255,7 @@ fn remote_build_run_pinned(worktree: String, commit_text: String, operations: Li
                     match remote_build_mint_run_snapshot(worktree: worktree, commit: commit) {
                       SnapshotMintRefused { detail } => RemoteBuildNotSent { step: "parentless snapshot", detail: detail }
                       SnapshotMinted { snapshot } =>
-                        remote_build_run_with(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, caller_deadline: caller_deadline)
+                        remote_build_run_with(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, caller_deadline: caller_deadline, journal: remote_build_receipt_journal(receipt_path: receipt_path, pin: pin))
                     }
                 }
               }
@@ -1050,8 +1264,8 @@ fn remote_build_run_pinned(worktree: String, commit_text: String, operations: Li
   }
 }
 
-fn remote_build_run_with(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> RemoteBuildRun {
-  let results = remote_build_request_results(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, caller_deadline: caller_deadline)
+fn remote_build_run_with(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none, journal: RemoteBuildReceiptJournal? = none) -> RemoteBuildRun {
+  let results = remote_build_request_results(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, caller_deadline: caller_deadline, journal: journal)
   remote_build_ran(snapshot: snapshot, source: source, results: results)
 }
 
@@ -1059,9 +1273,9 @@ fn remote_build_request_result_of_driven(operation: RemoteBuildOperation, driven
   RemoteBuildRequestResult { operation: operation, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing, capacity: driven.capacity }
 }
 
-fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> List<RemoteBuildRequestResult> {
+fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none, journal: RemoteBuildReceiptJournal? = none) -> List<RemoteBuildRequestResult> {
   operations |> map(op => {
-    let driven = remote_build_drive(context: context, worktree: worktree, request: RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements }, pin: pin, caller_deadline: caller_deadline)
+    let driven = remote_build_drive(context: context, worktree: worktree, request: RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements, journal: journal }, pin: pin, caller_deadline: caller_deadline)
     remote_build_request_result_of_driven(operation: op, driven: driven)
   })
 }
@@ -1131,7 +1345,7 @@ fn remote_build_run_served(r: RemoteBuildRun) -> Bool {
 }
 
 fn remote_build_payloads_released(results: List<RemoteBuildRequestResult>) -> Bool {
-  all(results, r => all(r.deliveries, d => match d.staging_cleanup { Absent => true  Present { value: _ } => false }))
+  all(results, r => all(r.deliveries, d => match d.staging_cleanup { Absent => true  Present { value: _ } => false } && match d.receipt_journal { Absent => true  Present { value: _ } => false }))
 }
 
 fn remote_build_run_clean(run: RemoteBuildRun) -> Bool {
@@ -1301,6 +1515,8 @@ fn remote_build_delivery_json(d: RemoteBuildDeliveryRecord) -> JsonValue {
     json_kv(key: "commit", value: json_string(s: git_object_id_wire_hex(oid: d.commit) as String)),
     json_kv(key: "delivery", value: json_string(s: remote_build_delivery_bundle_word as String)),
     json_kv(key: "staging_cleanup", value: json_string(s: match d.staging_cleanup { Absent => ""  Present { value: detail } => detail })),
+    json_kv(key: "receipt_journal", value: json_string(s: match d.receipt_journal { Absent => ""  Present { value: detail } => detail })),
+    json_kv(key: "liveness", value: remote_build_leg_liveness_json(l: d.liveness)),
     json_kv(key: "payload_bytes", value: json_string(s: to_string(value: d.payload_bytes))),
   ])
 }
@@ -1392,7 +1608,7 @@ fn remote_compile_cli_bounded(worktree: String, entry: String, receipt_path: Str
         match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
           SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote compile: snapshot refused at ", step, ": ", detail], "") }
           SnapshotResolved { commit } =>
-            remote_build_exit(verb: "gunbc remote compile", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteCompileEntry { entry: entry as FilePath }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound))
+            remote_build_exit(verb: "gunbc remote compile", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteCompileEntry { entry: entry as FilePath }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound, receipt_path: Present { value: receipt_path }))
         }
     }
   }
@@ -1419,11 +1635,28 @@ fn remote_build_operator_cli_entry(operation: String, target: String, receipt_pa
   match outcome {
     ExitSuccess => outcome
     ExitFailure { code: code, reason: why } =>
-      if Filesystem.Read(path: receipt_path).success {
+      if remote_build_receipt_is_final(path: receipt_path) {
         outcome
       } else {
         let w = Filesystem.Write(path: receipt_path, content: remote_build_operator_cli_not_sent_document(reason: why))
         if w.success { outcome } else { ExitFailure { code: code, reason: join([why, "; and the receipt could not be written to ", receipt_path, ": ", w.error], "") } }
+      }
+  }
+}
+
+fn remote_build_receipt_is_final(path: String) -> Bool {
+  let read = Filesystem.Read(path: path)
+  read.success && remote_build_receipt_text_is_final(text: read.content)
+}
+
+fn remote_build_receipt_text_is_final(text: String) -> Bool {
+  match parse_json_document(s: text) {
+    JsonDocumentUnreadable { gap: _ } => false
+    JsonDocumentParsed { value: doc } =>
+      match json_field_string(obj: doc, key: "state") {
+        FieldRead { value: state } => state != (remote_build_in_flight_state_word as String)
+        FieldAbsent => true
+        FieldMalformed { cause: _ } => false
       }
   }
 }
@@ -1987,7 +2220,7 @@ fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: Stri
                         RemoteTestNotSent { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
                         RemoteTestSend { modules, packs: _ } => remote_test_exit(
                           receipt_path: receipt_path,
-                          run: remote_test_rounds(modules: modules, send: operations => remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound)),
+                          run: remote_test_rounds(modules: modules, send: operations => remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound, receipt_path: Present { value: receipt_path })),
                         )
                       }
                   }

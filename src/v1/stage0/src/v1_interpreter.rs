@@ -18998,7 +18998,14 @@ pub(crate) struct ShellResult {
 #[derive(Debug)]
 pub(crate) enum ShellLegExec {
     Completed,
-    Overran { wall_deadline_seconds: Value },
+    Overran {
+        wall_deadline_seconds: Value,
+    },
+    /// The leg's declared `silence_bound` tripped: no stdout byte arrived within the bound after its
+    /// stdin was fully written, so its group was killed. Carries the transport's own `Second`.
+    FellSilent {
+        silence_bound_seconds: Value,
+    },
 }
 
 /// Expand a `ProcessArgvExpansion` into argv words, one word per `CliArgument`.
@@ -20932,8 +20939,30 @@ pub fn group_end() {
 fn trace_emit(channel: OutputChannel, line: &str) {
     match output_decision(channel) {
         OutputDecision::Suppressed => {}
-        OutputDecision::Condensed => eprintln!("{}", paint(&format!("  {line}"), sgr::DIM)),
-        OutputDecision::Full => eprintln!("{}", line),
+        OutputDecision::Condensed => eprintln!(
+            "{}",
+            paint(&format!("  {}", process_progress_line(line)), sgr::DIM)
+        ),
+        OutputDecision::Full => eprintln!("{}", process_progress_line(line)),
+    }
+}
+
+/// Mirror of `gunbc.observation_seed_render.seed_progress_line` (`ci_progress_line` over
+/// `ci_process_elapsed_prefix`): `+<whole seconds since process start>s <line>`. The format has one
+/// authority; this is its byte-equal seed realization, held to the same literals as the .dag claims
+/// in `test.claim.observation_seed_progress_line_witness` by `progress_line_mirror_renders_the_authority_literals`.
+pub fn render_progress_line_mirror(elapsed_ms: u64, line: &str) -> String {
+    format!("+{}s {line}", elapsed_ms / 1_000)
+}
+
+/// Every progress line the seed prints carries the time since this PROCESS started, read from the
+/// one origin the CLI's `main` records as its first act (`pre_entry_phase::record_invocation_start`).
+/// A library consumer that never ran a CLI `main` has no such origin, and its lines go out
+/// unprefixed: an absent origin is not a zero.
+pub fn process_progress_line(line: &str) -> String {
+    match crate::cli_run::pre_entry_phase::process_elapsed_ms() {
+        Some(elapsed_ms) => render_progress_line_mirror(elapsed_ms, line),
+        None => line.to_string(),
     }
 }
 
@@ -21248,6 +21277,180 @@ fn declared_shell_leg_ceiling(
     }
 }
 
+/// A transport field that must evaluate to a positive `std.measure` `Second`: its count.
+fn shell_transport_positive_seconds(
+    ctx: &InterpContext,
+    intent: &str,
+    field: &str,
+    value: &Value,
+) -> InterpResult<u64> {
+    let secs = record_field(ctx, value, "count")
+        .and_then(|v| match v {
+            Value::Int(n) => Some(n),
+            _ => None,
+        })
+        .ok_or_else(|| InterpError::TypeError {
+            msg: format!("{intent}: shell transport {field} must be a Second carrying an integer count, found `{value}`"),
+        })?;
+    if secs <= 0 {
+        return Err(InterpError::TypeError {
+            msg: format!("{intent}: shell transport {field} must be a positive number of seconds, never 0-means-none"),
+        });
+    }
+    Ok(secs as u64)
+}
+
+/// `silence_bound:` on the shell transport (`extdeps.ssh.session`
+/// `ExecPortableWordsFromFileSilenceBounded`), read through v1.std.core's `transport_silence_bound`
+/// exactly as `wall_deadline:` is read by `declared_shell_leg_ceiling`. The field is a `Second`, never
+/// optional: a transport that declares it is bounded. The `Second` itself is echoed back on a trip.
+fn declared_shell_leg_silence_bound(
+    ctx: &InterpContext,
+    intent: &str,
+    transport: &Rc<Node>,
+    param_env: &Rc<Env>,
+) -> InterpResult<Option<(std::time::Duration, Value)>> {
+    let Some(node) = crate::v1_std_core::transport_silence_bound(transport.clone(), ctx.si())
+    else {
+        return Ok(None);
+    };
+    let declared = eval_expr(&node, param_env, ctx)?;
+    let secs = shell_transport_positive_seconds(ctx, intent, "silence_bound", &declared)?;
+    Ok(Some((std::time::Duration::from_secs(secs), declared)))
+}
+
+/// `extdeps.transports.shell` `ShellParentHeartbeat`, decoded: while this process waits on the leg's
+/// child it writes `acknowledgement` once the child has started and `beat` every `interval`, each as
+/// one line on its own stdout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ParentHeartbeat {
+    interval: std::time::Duration,
+    acknowledgement: String,
+    beat: String,
+}
+
+fn shell_heartbeat_line(
+    ctx: &InterpContext,
+    intent: &str,
+    value: &Value,
+    name: &str,
+) -> InterpResult<String> {
+    let field = record_field(ctx, value, name);
+    match &field {
+        Some(Value::Str(text)) if !text.as_str().is_empty() && !text.as_str().contains('\n') => {
+            Ok(text.as_str().to_string())
+        }
+        other => Err(InterpError::TypeError {
+            msg: format!(
+                "{intent}: shell transport heartbeat {name} must be one non-empty line, found `{}`",
+                other
+                    .as_ref()
+                    .map_or_else(|| "nothing".to_string(), |v| v.to_string())
+            ),
+        }),
+    }
+}
+
+/// `heartbeat:` on the shell transport (`gunbc.WitnessBin.RunFromFileHeartbeating`), read through
+/// v1.std.core's `transport_heartbeat`. Every part is required; nothing defaults.
+fn declared_shell_parent_heartbeat(
+    ctx: &InterpContext,
+    intent: &str,
+    transport: &Rc<Node>,
+    param_env: &Rc<Env>,
+) -> InterpResult<Option<ParentHeartbeat>> {
+    let Some(node) = crate::v1_std_core::transport_heartbeat(transport.clone(), ctx.si()) else {
+        return Ok(None);
+    };
+    let declared = eval_expr(&node, param_env, ctx)?;
+    let interval =
+        record_field(ctx, &declared, "interval").ok_or_else(|| InterpError::TypeError {
+            msg: format!("{intent}: shell transport heartbeat carries no interval"),
+        })?;
+    let secs = shell_transport_positive_seconds(ctx, intent, "heartbeat interval", &interval)?;
+    Ok(Some(ParentHeartbeat {
+        interval: std::time::Duration::from_secs(secs),
+        acknowledgement: shell_heartbeat_line(ctx, intent, &declared, "acknowledgement")?,
+        beat: shell_heartbeat_line(ctx, intent, &declared, "beat")?,
+    }))
+}
+
+/// A running parent heartbeat. Dropping it stops the beater and joins it, so no beat line can follow
+/// the answer the caller writes after the wait returns.
+struct ParentHeartbeatRunning {
+    stop: Option<std::sync::mpsc::Sender<()>>,
+    beater: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for ParentHeartbeatRunning {
+    fn drop(&mut self) {
+        drop(self.stop.take());
+        if let Some(beater) = self.beater.take() {
+            let _ = beater.join();
+        }
+    }
+}
+
+/// Write the acknowledgement now, then a beat every interval until dropped. A write that fails means
+/// the reader is gone: the beater stops, and the child's own outcome stays authoritative. A beater
+/// that cannot be started is a typed refusal, never a silent wait the reader would cut.
+fn start_parent_heartbeat(
+    heartbeat: ParentHeartbeat,
+    mut out: Box<dyn std::io::Write + Send>,
+) -> InterpResult<ParentHeartbeatRunning> {
+    let acknowledged = writeln!(out, "{}", heartbeat.acknowledgement).and_then(|()| out.flush());
+    if acknowledged.is_err() {
+        return Ok(ParentHeartbeatRunning {
+            stop: None,
+            beater: None,
+        });
+    }
+    let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    let beater = std::thread::Builder::new()
+        .name("shell-parent-heartbeat".into())
+        .spawn(move || loop {
+            match stopped.recv_timeout(heartbeat.interval) {
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    if writeln!(out, "{}", heartbeat.beat)
+                        .and_then(|()| out.flush())
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+        })
+        .map_err(|e| InterpError::TypeError {
+            msg: format!("the parent heartbeat thread could not be started: {e}"),
+        })?;
+    Ok(ParentHeartbeatRunning {
+        stop: Some(stop),
+        beater: Some(beater),
+    })
+}
+
+/// The silence half of a leg's bounds: the declared bound and the activity the drain records.
+struct LegSilence {
+    bound: std::time::Duration,
+    activity: std::sync::Arc<bounded_shell_host_drain::LegStdoutActivity>,
+}
+
+/// Everything the transport declared about one leg's wait.
+struct LegBounds {
+    deadline: Option<std::time::Duration>,
+    silence: Option<LegSilence>,
+    heartbeat: Option<ParentHeartbeat>,
+}
+
+/// How a bounded wait ended: the child settled on its own, or one of the leg's own bounds killed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LegTrip {
+    Settled,
+    Overran,
+    FellSilent,
+}
+
 /// Arm the process-group kill ONLY when some ceiling actually exists.
 ///
 /// Two independent ceilings can need it: the OUTER whole-receipt witness budget
@@ -21270,12 +21473,22 @@ fn declared_shell_leg_ceiling(
 /// process forked, not how much it evaluated (gunbc.recurring_failure_mode
 /// metered_clock_charges_a_cost_the_budget_does_not_intend_to_bound names the instrument).
 /// `process_group(0)` sets the same group through `POSIX_SPAWN_SETPGROUP` with no fork.
+#[cfg(test)]
 fn configure_shell_process_group_for_wall_kill(
     cmd: &mut std::process::Command,
     ctx: &InterpContext,
     leg_deadline: Option<std::time::Duration>,
 ) {
-    if ctx.witness_wall_deadline.get().is_none() && leg_deadline.is_none() {
+    configure_shell_process_group_for_leg_bounds(cmd, ctx, leg_deadline.is_some());
+}
+
+/// A leg is killable when the outer budget, its wall deadline or its silence bound is armed.
+fn configure_shell_process_group_for_leg_bounds(
+    cmd: &mut std::process::Command,
+    ctx: &InterpContext,
+    leg_bound_armed: bool,
+) {
+    if ctx.witness_wall_deadline.get().is_none() && !leg_bound_armed {
         return;
     }
     #[cfg(unix)]
@@ -21286,7 +21499,7 @@ fn configure_shell_process_group_for_wall_kill(
     }
     #[cfg(not(unix))]
     {
-        let _ = (cmd, ctx, leg_deadline);
+        let _ = (cmd, ctx, leg_bound_armed);
     }
 }
 
@@ -21333,6 +21546,7 @@ fn shell_group_kill_refused(
 /// Streams are drained concurrently with bounded capture policies while the child runs —
 /// never `wait_with_output` (srv1 jq stderr wedge, 2026-08-09). The child is always in its own
 /// process group (configure_shell_process_group_for_wall_kill), so the group kill is total.
+#[cfg(test)]
 fn wait_child_honoring_wall_deadline(
     child: std::process::Child,
     ctx: &InterpContext,
@@ -21341,20 +21555,108 @@ fn wait_child_honoring_wall_deadline(
     stderr_policy: bounded_shell_host_drain::StreamCapturePolicy,
     leg_deadline: Option<std::time::Duration>,
 ) -> InterpResult<(Option<bounded_shell_host_drain::ShellCaptureResult>, bool)> {
-    // Neither bound armed: plain bounded capture, never an overrun.
-    if leg_deadline.is_none() && ctx.witness_wall_deadline.get().is_none() {
+    let (capture, trip) = wait_child_honoring_leg_bounds(
+        child,
+        ctx,
+        argv0,
+        stdout_policy,
+        stderr_policy,
+        LegBounds {
+            deadline: leg_deadline,
+            silence: None,
+            heartbeat: None,
+        },
+    )?;
+    Ok((capture, trip == LegTrip::Overran))
+}
+
+/// Kill a tripped leg's group and settle its drain on the bounded grace. A trip is a value only when
+/// the group was killed; a refused kill is the located refusal.
+fn kill_tripped_leg_and_settle(
+    pid: u32,
+    worker: std::thread::JoinHandle<()>,
+    rx: &std::sync::mpsc::Receiver<std::io::Result<bounded_shell_host_drain::ShellCaptureResult>>,
+    argv0: &str,
+) -> InterpResult<Option<bounded_shell_host_drain::ShellCaptureResult>> {
+    if let Err(refusal) = kill_shell_process_group(pid) {
+        drop(worker);
+        return Err(shell_group_kill_refused(argv0, refusal));
+    }
+    // The drain worker returns once the killed child's pipes close. If it does not return within
+    // the grace (a setsid descendant holding a stream), detach it: the trip is still the value,
+    // with empty streams by construction.
+    match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+        Ok(Ok(output)) => {
+            let _ = worker.join();
+            Ok(Some(output))
+        }
+        _ => {
+            drop(worker);
+            Ok(None)
+        }
+    }
+}
+
+fn wait_child_honoring_leg_bounds(
+    child: std::process::Child,
+    ctx: &InterpContext,
+    argv0: &str,
+    stdout_policy: bounded_shell_host_drain::StreamCapturePolicy,
+    stderr_policy: bounded_shell_host_drain::StreamCapturePolicy,
+    bounds: LegBounds,
+) -> InterpResult<(
+    Option<bounded_shell_host_drain::ShellCaptureResult>,
+    LegTrip,
+)> {
+    let LegBounds {
+        deadline: leg_deadline,
+        silence,
+        heartbeat,
+    } = bounds;
+    // The child has started: acknowledge it and beat until this wait returns (the guard's drop).
+    let _heartbeat = match heartbeat {
+        Some(heartbeat) => Some(start_parent_heartbeat(
+            heartbeat,
+            Box::new(std::io::stdout()),
+        )?),
+        None => None,
+    };
+    // No bound armed: plain bounded capture, never a trip.
+    if leg_deadline.is_none() && silence.is_none() && ctx.witness_wall_deadline.get().is_none() {
         return bounded_shell_host_drain::capture_child_output(child, stdout_policy, stderr_policy)
-            .map(|output| (Some(output), false))
+            .map(|output| (Some(output), LegTrip::Settled))
             .map_err(|e| InterpError::TypeError {
                 msg: format!("failed to wait on '{}': {}", argv0, e),
             });
     }
 
     let pid = child.id();
+    // The leg leads its own group, so a signal aimed at this process does not reach it: enrol it
+    // for the length of this wait, so a terminating launcher can kill it
+    // (`process_group::LIVE_LEG_GROUPS`). A refused enrolment means termination already began;
+    // the leg is killed here rather than left running past its client.
+    let _enrolment = match crate::process_group::LIVE_LEG_GROUPS.enroll(pid) {
+        Ok(enrolment) => enrolment,
+        Err(refused) => {
+            if let Err(refusal) = kill_shell_process_group(refused.pid) {
+                return Err(shell_group_kill_refused(argv0, refusal));
+            }
+            return Err(InterpError::TypeError {
+                msg: format!(
+                    "'{argv0}' was spawned after this process began terminating, so its group was killed"
+                ),
+            });
+        }
+    };
+    let observed = silence.as_ref().map(|s| s.activity.clone());
     let (tx, rx) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
-        let result =
-            bounded_shell_host_drain::capture_child_output(child, stdout_policy, stderr_policy);
+        let result = bounded_shell_host_drain::capture_child_output_observing(
+            child,
+            stdout_policy,
+            stderr_policy,
+            observed,
+        );
         let _ = tx.send(result);
     });
 
@@ -21385,45 +21687,40 @@ fn wait_child_honoring_wall_deadline(
         // PER-LEG bound: its trip is a value. Kill the group, drain, report overran.
         if let Some(leg) = leg_deadline {
             if leg_start.elapsed() >= leg {
-                if let Err(refusal) = kill_shell_process_group(pid) {
-                    // An overrun is a value only when the group was killed; this one was not.
-                    drop(worker);
-                    return Err(shell_group_kill_refused(argv0, refusal));
-                }
-                // The drain worker returns once the killed child's pipes close.
-                let captured = match rx.recv_timeout(std::time::Duration::from_secs(5)) {
-                    Ok(Ok(output)) => {
-                        let _ = worker.join();
-                        Some(output)
-                    }
-                    _ => {
-                        // Drain did not return within the grace period. Detach the worker: it
-                        // holds a reference to the (killed) child's pipes and may never finish
-                        // (e.g. a setsid daemon holding stderr). Dropping the JoinHandle
-                        // detaches; the thread is cleaned up when the process exits.
-                        drop(worker);
-                        // An overrun is a VALUE, not an error. The streams are empty because
-                        // the drain never returned; the caller sees overran=true with the
-                        // deadline intact, never an InterpError.
-                        None
-                    }
-                };
-                return Ok((captured, true));
+                let captured = kill_tripped_leg_and_settle(pid, worker, &rx, argv0)?;
+                return Ok((captured, LegTrip::Overran));
             }
         }
-        // Poll at min(outer remaining, leg remaining, 250ms) so neither bound is overslept.
+        // SILENCE bound: once the input is fully written, no stdout byte within the bound is a
+        // value too. Kill the group, drain, report fell-silent.
+        if let Some(quiet) = silence.as_ref() {
+            if quiet
+                .activity
+                .silent_for()
+                .is_some_and(|q| q >= quiet.bound)
+            {
+                let captured = kill_tripped_leg_and_settle(pid, worker, &rx, argv0)?;
+                return Ok((captured, LegTrip::FellSilent));
+            }
+        }
+        // Poll at min(outer, leg, silence remaining, 250ms) so no bound is overslept.
         let outer_ms = ctx.wall_deadline_remaining_ms().unwrap_or(u64::MAX);
         let leg_ms = leg_deadline.map_or(u64::MAX, |d| {
             let total = d.as_millis() as u64;
             let elapsed = leg_start.elapsed().as_millis() as u64;
             total.saturating_sub(elapsed)
         });
-        let budget = outer_ms.min(leg_ms);
+        let silence_ms = silence.as_ref().map_or(u64::MAX, |quiet| {
+            quiet.activity.silent_for().map_or(u64::MAX, |q| {
+                (quiet.bound.as_millis() as u64).saturating_sub(q.as_millis() as u64)
+            })
+        });
+        let budget = outer_ms.min(leg_ms).min(silence_ms);
         let poll = std::time::Duration::from_millis(budget.min(250).max(1));
         match rx.recv_timeout(poll) {
             Ok(Ok(output)) => {
                 let _ = worker.join();
-                return Ok((Some(output), false));
+                return Ok((Some(output), LegTrip::Settled));
             }
             Ok(Err(e)) => {
                 let _ = worker.join();
@@ -21674,110 +21971,162 @@ fn dispatch_shell(
     // main's behaviour byte for byte.
     let (leg_deadline, leg_deadline_value) =
         declared_shell_leg_ceiling(ctx, &intent, &transport, param_env)?;
-
-    let (capture_opt, overran) =
-        if let Some(stdin_node) = transport_stdin(transport.clone(), ctx.si()) {
-            use std::io::Write;
-            use std::process::Stdio;
-
-            let stdin_val = eval_expr(&stdin_node, param_env, ctx)?;
-            let stdin_bytes = shell_stdin_payload(&stdin_val)?;
-
-            let wall_start = std::time::Instant::now();
-            let mut cmd = std::process::Command::new(&argv[0]);
-            cmd.args(&argv[1..])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
-            let mut child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
-
-            let (stdin_done_tx, stdin_done_rx) = std::sync::mpsc::channel();
-            let stdin_writer = child.stdin.take().map(|mut stdin| {
-                std::thread::spawn(move || {
-                    let wrote = stdin.write_all(&stdin_bytes);
-                    // The completion signal is sent whether or not the write succeeded: the
-                    // settlement below asks only whether the writer is still parked.
-                    let _ = stdin_done_tx.send(());
-                    wrote
-                })
-            });
-
-            let (capture_opt, overran) = wait_child_honoring_wall_deadline(
-                child,
-                ctx,
-                &argv[0],
-                stdout_policy,
-                stderr_policy,
-                leg_deadline,
-            )?;
-
-            if let Some(writer) = stdin_writer {
-                // A stdin-write error (e.g. broken pipe) is not the failure to report: the child
-                // may have exited before consuming all of stdin, ordinary POSIX pipe behavior. The
-                // child's exit_code/stdout/stderr in `output` is authoritative and already flows
-                // to the `exit { .. }` clause of the .dag transport declaration. The settle is
-                // BOUNDED, so an escaped pipe holder cannot strand the outcome the wait returned.
-                settle_shell_stdin_writer(writer, stdin_done_rx, &argv[0])?;
-            }
-            if let Some(ref capture) = capture_opt {
-                render_shell_completion_trace(
-                    expected,
-                    capture.exit_status.code().unwrap_or(-1),
-                    capture.stdout.retained_bytes(),
-                    &capture.stderr.retained,
-                    wall_start.elapsed(),
-                    &argv,
-                    intent,
-                );
-            }
-            (capture_opt, overran)
-        } else {
-            use std::process::Stdio;
-            let wall_start = std::time::Instant::now();
-            let mut cmd = std::process::Command::new(&argv[0]);
-            let input = if let Some(node) =
-                crate::v1_std_core::transport_stdin_file(transport.clone(), ctx.si())
-            {
-                let Value::Str(ref path) = eval_expr(&node, param_env, ctx)? else {
-                    return Err(InterpError::TypeError {
-                        msg: "stdin_file requires a file path".into(),
-                    });
-                };
-                let path = std::path::Path::new(path.as_str());
-                let file = crate::gunbc_file_transport_generated::gunbc_open_child_stdin(path)
-                    .map_err(|err| InterpError::host_io("open child stdin", path, &err))?;
-                Stdio::from(file)
-            } else {
-                Stdio::null()
-            };
-            cmd.args(&argv[1..])
-                .stdin(input)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
-            let child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
-            let (capture_opt, overran) = wait_child_honoring_wall_deadline(
-                child,
-                ctx,
-                &argv[0],
-                stdout_policy,
-                stderr_policy,
-                leg_deadline,
-            )?;
-            if let Some(ref capture) = capture_opt {
-                render_shell_completion_trace(
-                    expected,
-                    capture.exit_status.code().unwrap_or(-1),
-                    capture.stdout.retained_bytes(),
-                    &capture.stderr.retained,
-                    wall_start.elapsed(),
-                    &argv,
-                    intent,
-                );
-            }
-            (capture_opt, overran)
+    // The silence bound and the parent heartbeat are declared by the transport too, and read the
+    // same way; neither declared leaves the dispatch exactly as before they existed.
+    let (silence_bound, silence_bound_value) =
+        match declared_shell_leg_silence_bound(ctx, intent, transport, param_env)? {
+            Some((bound, value)) => (Some(bound), Some(value)),
+            None => (None, None),
         };
+    let heartbeat = declared_shell_parent_heartbeat(ctx, intent, transport, param_env)?;
+    let activity = silence_bound
+        .map(|_| std::sync::Arc::new(bounded_shell_host_drain::LegStdoutActivity::new()));
+    let bounds = LegBounds {
+        deadline: leg_deadline,
+        silence: silence_bound
+            .zip(activity.clone())
+            .map(|(bound, activity)| LegSilence { bound, activity }),
+        heartbeat,
+    };
+    let leg_bound_armed = leg_deadline.is_some() || silence_bound.is_some();
+
+    let (capture_opt, trip) = if let Some(stdin_node) = transport_stdin(transport.clone(), ctx.si())
+    {
+        use std::io::Write;
+        use std::process::Stdio;
+
+        let stdin_val = eval_expr(&stdin_node, param_env, ctx)?;
+        let stdin_bytes = shell_stdin_payload(&stdin_val)?;
+
+        let wall_start = std::time::Instant::now();
+        let mut cmd = std::process::Command::new(&argv[0]);
+        cmd.args(&argv[1..])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        configure_shell_process_group_for_leg_bounds(&mut cmd, ctx, leg_bound_armed);
+        let mut child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
+
+        let (stdin_done_tx, stdin_done_rx) = std::sync::mpsc::channel();
+        let sent = activity.clone();
+        let stdin_writer = child.stdin.take().map(|mut stdin| {
+            std::thread::spawn(move || {
+                let wrote = stdin.write_all(&stdin_bytes);
+                // Closing stdin is the end of the input: the silence clock starts here.
+                drop(stdin);
+                if let Some(sent) = sent {
+                    sent.input_sent();
+                }
+                // The completion signal is sent whether or not the write succeeded: the
+                // settlement below asks only whether the writer is still parked.
+                let _ = stdin_done_tx.send(());
+                wrote
+            })
+        });
+
+        let (capture_opt, trip) = wait_child_honoring_leg_bounds(
+            child,
+            ctx,
+            &argv[0],
+            stdout_policy,
+            stderr_policy,
+            bounds,
+        )?;
+
+        if let Some(writer) = stdin_writer {
+            // A stdin-write error (e.g. broken pipe) is not the failure to report: the child
+            // may have exited before consuming all of stdin, ordinary POSIX pipe behavior. The
+            // child's exit_code/stdout/stderr in `output` is authoritative and already flows
+            // to the `exit { .. }` clause of the .dag transport declaration. The settle is
+            // BOUNDED, so an escaped pipe holder cannot strand the outcome the wait returned.
+            settle_shell_stdin_writer(writer, stdin_done_rx, &argv[0])?;
+        }
+        if let Some(ref capture) = capture_opt {
+            render_shell_completion_trace(
+                expected,
+                capture.exit_status.code().unwrap_or(-1),
+                capture.stdout.retained_bytes(),
+                &capture.stderr.retained,
+                wall_start.elapsed(),
+                &argv,
+                intent,
+            );
+        }
+        (capture_opt, trip)
+    } else {
+        use std::process::Stdio;
+        let wall_start = std::time::Instant::now();
+        let mut cmd = std::process::Command::new(&argv[0]);
+        let input_file = if let Some(node) =
+            crate::v1_std_core::transport_stdin_file(transport.clone(), ctx.si())
+        {
+            let Value::Str(ref path) = eval_expr(&node, param_env, ctx)? else {
+                return Err(InterpError::TypeError {
+                    msg: "stdin_file requires a file path".into(),
+                });
+            };
+            let path = std::path::Path::new(path.as_str());
+            Some(
+                crate::gunbc_file_transport_generated::gunbc_open_child_stdin(path)
+                    .map_err(|err| InterpError::host_io("open child stdin", path, &err))?,
+            )
+        } else {
+            None
+        };
+        // A silence-bounded leg streams its file through a writer, so the end of its input
+        // is observed; every other leg hands the file to the child directly, as before.
+        let (input, streamed) = match (input_file, activity.as_ref()) {
+            (Some(file), Some(_)) => (Stdio::piped(), Some(file)),
+            (Some(file), None) => (Stdio::from(file), None),
+            (None, _) => (Stdio::null(), None),
+        };
+        cmd.args(&argv[1..])
+            .stdin(input)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        configure_shell_process_group_for_leg_bounds(&mut cmd, ctx, leg_bound_armed);
+        let mut child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
+        let (stdin_done_tx, stdin_done_rx) = std::sync::mpsc::channel();
+        let stdin_streamer = match (streamed, child.stdin.take(), activity.clone()) {
+            (Some(mut file), Some(mut stdin), Some(sent)) => Some(std::thread::spawn(move || {
+                let copied = std::io::copy(&mut file, &mut stdin).map(|_| ());
+                drop(stdin);
+                sent.input_sent();
+                let _ = stdin_done_tx.send(());
+                copied
+            })),
+            (_, _, sent) => {
+                // Nothing to stream: the input is complete the moment the child starts.
+                if let Some(sent) = sent {
+                    sent.input_sent();
+                }
+                None
+            }
+        };
+        let (capture_opt, trip) = wait_child_honoring_leg_bounds(
+            child,
+            ctx,
+            &argv[0],
+            stdout_policy,
+            stderr_policy,
+            bounds,
+        )?;
+        if let Some(streamer) = stdin_streamer {
+            settle_shell_stdin_writer(streamer, stdin_done_rx, &argv[0])?;
+        }
+        if let Some(ref capture) = capture_opt {
+            render_shell_completion_trace(
+                expected,
+                capture.exit_status.code().unwrap_or(-1),
+                capture.stdout.retained_bytes(),
+                &capture.stderr.retained,
+                wall_start.elapsed(),
+                &argv,
+                intent,
+            );
+        }
+        (capture_opt, trip)
+    };
 
     let mut result = match capture_opt {
         Some(capture) => {
@@ -21821,12 +22170,14 @@ fn dispatch_shell(
     // so the located leg names the ceiling that tripped; if that value was somehow absent, fall to
     // Null so the ONE .dag decode refuses it as OverrunWithoutDeadline rather than fabricating a
     // green completion or a phantom deadline. The outer whole-receipt budget never sets this.
-    result.leg_exec = if overran {
-        ShellLegExec::Overran {
+    result.leg_exec = match trip {
+        LegTrip::Overran => ShellLegExec::Overran {
             wall_deadline_seconds: leg_deadline_value.unwrap_or(Value::Null),
-        }
-    } else {
-        ShellLegExec::Completed
+        },
+        LegTrip::FellSilent => ShellLegExec::FellSilent {
+            silence_bound_seconds: silence_bound_value.unwrap_or(Value::Null),
+        },
+        LegTrip::Settled => ShellLegExec::Completed,
     };
     Ok(result)
 }
@@ -22252,7 +22603,18 @@ fn shell_evidence_value(result: &ShellResult, from_key: &str) -> Option<Value> {
             ShellLegExec::Overran {
                 wall_deadline_seconds,
             } => Some(wall_deadline_seconds.clone()),
-            ShellLegExec::Completed => None,
+            ShellLegExec::Completed | ShellLegExec::FellSilent { .. } => None,
+        },
+        // Set ONLY by the sink's own silence kill, the `silence_bound` twin of the pair above.
+        "silent" => Some(Value::Bool(matches!(
+            result.leg_exec,
+            ShellLegExec::FellSilent { .. }
+        ))),
+        "silence_bound_seconds" => match &result.leg_exec {
+            ShellLegExec::FellSilent {
+                silence_bound_seconds,
+            } => Some(silence_bound_seconds.clone()),
+            ShellLegExec::Completed | ShellLegExec::Overran { .. } => None,
         },
         _ => None,
     }
@@ -30797,6 +31159,23 @@ mod file_effect_trace_tests {
         }
     }
 
+    /// THE ORACLE PAIR for `render_progress_line_mirror`: the same literals are asserted of the
+    /// .dag authority by `test.claim.observation_seed_progress_line_witness`, so a move on either
+    /// side reds its own test (the pairing `observation_seed_heartbeat_witness` uses for the
+    /// heartbeat mirror). Whole seconds, truncated.
+    #[test]
+    fn progress_line_mirror_renders_the_authority_literals() {
+        let line = "◐ started ssh.Session.ExecPortableWords";
+        assert_eq!(
+            super::render_progress_line_mirror(1_025_400, line),
+            "+1025s ◐ started ssh.Session.ExecPortableWords"
+        );
+        assert_eq!(
+            super::render_progress_line_mirror(999, line),
+            "+0s ◐ started ssh.Session.ExecPortableWords"
+        );
+    }
+
     /// The mirror keeps the operand in every payload state — the property the raw line supplied
     /// and the one a "started <intent>"-only projection would silently drop.
     #[test]
@@ -31506,10 +31885,11 @@ mod wall_deadline_kill_tests {
     use crate::v1_compiler_infer_items::ResolvedGraph;
 
     use super::{
-        configure_shell_process_group_for_wall_kill, declared_shell_leg_ceiling,
-        kill_shell_process_group, map_budget_error_to_witness_refusal, variant_value,
+        configure_shell_process_group_for_leg_bounds, configure_shell_process_group_for_wall_kill,
+        declared_shell_leg_ceiling, kill_shell_process_group, map_budget_error_to_witness_refusal,
+        start_parent_heartbeat, variant_value, wait_child_honoring_leg_bounds,
         wait_child_honoring_wall_deadline, Env, EvaluationClock, ExecutionMode, InterpContext,
-        InterpError, Value,
+        InterpError, LegBounds, LegSilence, LegTrip, ParentHeartbeat, Value,
     };
 
     fn wet_ctx() -> InterpContext {
@@ -31839,6 +32219,154 @@ mod wall_deadline_kill_tests {
         let output = output_opt.expect("non-overrun wait always captures");
         assert!(output.exit_status.success());
         assert!(!overran, "a leg with no deadline can never report overran");
+    }
+
+    fn silence_bounds(
+        bound_ms: u64,
+        activity: &std::sync::Arc<super::bounded_shell_host_drain::LegStdoutActivity>,
+    ) -> LegBounds {
+        LegBounds {
+            deadline: None,
+            silence: Some(LegSilence {
+                bound: std::time::Duration::from_millis(bound_ms),
+                activity: activity.clone(),
+            }),
+            heartbeat: None,
+        }
+    }
+
+    fn spawn_bounded(script: &str) -> std::process::Child {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        configure_shell_process_group_for_leg_bounds(&mut cmd, &wet_ctx(), true);
+        cmd.spawn().expect("spawn sh")
+    }
+
+    /// Red control for `silence_bound`: a child that never writes, whose input is complete, is
+    /// killed on the bound as a VALUE (`FellSilent`), promptly, and its group is gone.
+    #[test]
+    fn a_silent_leg_is_cut_on_its_silence_bound_and_its_group_dies() {
+        let ctx = wet_ctx();
+        let activity =
+            std::sync::Arc::new(super::bounded_shell_host_drain::LegStdoutActivity::new());
+        activity.input_sent();
+        let child = spawn_bounded("exec sleep 30");
+        let pid = child.id();
+        let started = std::time::Instant::now();
+        let (_, trip) = wait_child_honoring_leg_bounds(
+            child,
+            &ctx,
+            "sh",
+            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
+            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            silence_bounds(40, &activity),
+        )
+        .expect("a silence trip is a value, not an error");
+        assert_eq!(trip, LegTrip::FellSilent);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "the trip must land on the 40ms bound, not on the child's 30s"
+        );
+        assert_eq!(
+            unsafe { libc::kill(-(pid as i32), 0) },
+            -1,
+            "the silent leg's process group must be dead"
+        );
+    }
+
+    /// Green control: a child that keeps talking more often than its bound is never cut, even
+    /// though it runs longer than the bound in total.
+    #[test]
+    fn a_talking_leg_outlives_its_silence_bound() {
+        let ctx = wet_ctx();
+        let activity =
+            std::sync::Arc::new(super::bounded_shell_host_drain::LegStdoutActivity::new());
+        activity.input_sent();
+        let child = spawn_bounded("for i in 1 2 3 4 5; do echo beat; sleep 0.015; done");
+        let (output, trip) = wait_child_honoring_leg_bounds(
+            child,
+            &ctx,
+            "sh",
+            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
+            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            silence_bounds(60, &activity),
+        )
+        .expect("a talking leg settles");
+        assert_eq!(trip, LegTrip::Settled);
+        assert!(output
+            .expect("a settled leg captures")
+            .exit_status
+            .success());
+    }
+
+    /// The silence clock starts only when the input is fully written: a leg still being fed is
+    /// not silent, however long the feed takes.
+    #[test]
+    fn the_silence_clock_waits_for_the_input_to_be_written() {
+        let ctx = wet_ctx();
+        let activity =
+            std::sync::Arc::new(super::bounded_shell_host_drain::LegStdoutActivity::new());
+        let child = spawn_bounded("sleep 0.06");
+        let (_, trip) = wait_child_honoring_leg_bounds(
+            child,
+            &ctx,
+            "sh",
+            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
+            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            silence_bounds(20, &activity),
+        )
+        .expect("an unfed leg settles");
+        assert_eq!(trip, LegTrip::Settled);
+    }
+
+    #[derive(Clone, Default)]
+    struct SharedLines(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for SharedLines {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("lines").extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The parent heartbeat acknowledges at once, beats on its interval, and writes nothing after
+    /// it is dropped -- so no beat can follow the answer written after the wait.
+    #[test]
+    fn the_parent_heartbeat_acknowledges_beats_and_stops_on_drop() {
+        let lines = SharedLines::default();
+        let running = start_parent_heartbeat(
+            ParentHeartbeat {
+                interval: std::time::Duration::from_millis(15),
+                acknowledgement: "liveness accepted child-started".into(),
+                beat: "liveness waiting".into(),
+            },
+            Box::new(lines.clone()),
+        )
+        .expect("the beater starts");
+        std::thread::sleep(std::time::Duration::from_millis(55));
+        drop(running);
+        let written = String::from_utf8(lines.0.lock().expect("lines").clone()).expect("utf8");
+        let mut seen = written.lines();
+        assert_eq!(seen.next(), Some("liveness accepted child-started"));
+        let beats: Vec<&str> = seen.collect();
+        assert!(
+            beats.len() >= 2,
+            "expected at least two beats, got {written:?}"
+        );
+        assert!(beats.iter().all(|line| *line == "liveness waiting"));
+        let settled = lines.0.lock().expect("lines").len();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!(
+            lines.0.lock().expect("lines").len(),
+            settled,
+            "no beat after drop"
+        );
     }
 
     /// The incident leg, red control: a 30s `sleep` under a 2s PER-LEG deadline must come back

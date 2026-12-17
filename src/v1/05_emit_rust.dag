@@ -300,8 +300,8 @@ import v1.compiler.emit {
   ShellResultField, ShellResultChannel, ShellChanStdout, ShellChanStderr,
   ShellChanExitSuccess, ShellChanExitCode, ShellChanStdoutLines,
   ShellChanStderrTruncated, ShellChanStderrTotalBytes, ShellChanStderrRetainedBytes,
-  ShellChanOverran, ShellChanWallDeadlineSeconds,
-  ShellChannelNotRealizedByTarget, ShellCapturePolicyInputAbsent, shell_emission_refusal_fact, shell_result_channel_key,
+  ShellChanOverran, ShellChanWallDeadlineSeconds, ShellChanSilent, ShellChanSilenceBoundSeconds,
+  ShellChannelNotRealizedByTarget, ShellCapturePolicyInputAbsent, ShellLegBoundNotRealizedByTarget, shell_leg_bound_declared, shell_emission_refusal_fact, shell_result_channel_key,
   shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy,
   bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal,
   NativeEffectRealizationAdmission, NativeEffectHandlerBound, NativeEffectOutsideProductionDenominator, NativeEffectRealizationUnavailable,
@@ -17067,6 +17067,13 @@ fn emit_exit_arm(prop: Node, result_fields: List<ShellResultField>, source_indic
 }
 
 fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemInfo>, depth: Int, result_fields: List<ShellResultField>, op_node: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
+  match shell_leg_bound_declared(t: transport, source_indices: source_indices) {
+    Present { value: key } => emit_error_expr(message: shell_emission_refusal_fact(refusal: ShellLegBoundNotRealizedByTarget { key: key, target_name: render_target_name(target: Rust) }), target: Rust)
+    Absent => emit_shell_call_realized(op_name: op_name, transport: transport, registry: registry, depth: depth, result_fields: result_fields, op_node: op_node, source_indices: source_indices, env: env, shared_types: shared_types, emit_info: emit_info)
+  }
+}
+
+fn emit_shell_call_realized(op_name: String, transport: Node, registry: Map<String, ItemInfo>, depth: Int, result_fields: List<ShellResultField>, op_node: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
   let argv = transport.children
   let optional_params = op_node.params
     |> fold(init: empty_map(), f: (acc, p) => map_insert(acc, param_node_name_at(n: p, source_indices: source_indices),
@@ -17454,6 +17461,8 @@ fn emit_shell_channel_expr(channel: ShellResultChannel, is_optional: Bool, deadl
       if deadline_taken { "__overran" } else { emit_unrealizable_shell_channel(channel: ShellChanOverran) }
     ShellChanWallDeadlineSeconds =>
       if deadline_taken { "__wall_deadline_seconds" } else { emit_unrealizable_shell_channel(channel: ShellChanWallDeadlineSeconds) }
+    ShellChanSilent => emit_unrealizable_shell_channel(channel: ShellChanSilent)
+    ShellChanSilenceBoundSeconds => emit_unrealizable_shell_channel(channel: ShellChanSilenceBoundSeconds)
   }
   if deadline_taken {
     match channel {

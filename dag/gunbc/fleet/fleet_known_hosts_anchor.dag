@@ -33,6 +33,7 @@ import std.types { Int }
 import extdeps.ssh.session {
   SshSessionExecOutcome, ssh_session_exec_outcome, ssh_session_exec_result_from_password_wire,
   ssh_session_exec_portable_words, ssh_session_exec_portable_words_from_file, ssh_session_exec_portable_words_with_stdin,
+  SshSessionSilenceBoundedOutcome, ssh_session_exec_portable_words_from_file_silence_bounded,
 }
 import extdeps.ssh.password_session { password_file_ssh_exec_portable_words_with_stdin }
 import extdeps.ssh.client_options {
@@ -829,6 +830,18 @@ fn fleet_ssh_exec_key_leg_from_file(
   ssh_session_exec_outcome(result: ssh_session_exec_portable_words_from_file(
     client_args: armed.client_args, input_file: input_file, wall_deadline: armed.wall_deadline,
   ))
+}
+
+fn fleet_ssh_exec_key_leg_from_file_silence_bounded(
+  context: FleetSshExecutionContext,
+  leg: FleetRemoteLeg,
+  input_file: FilePath,
+  silence_bound: Second,
+) -> SshSessionSilenceBoundedOutcome {
+  let armed = fleet_ssh_armed_key_leg(context: context, leg: leg)
+  ssh_session_exec_portable_words_from_file_silence_bounded(
+    client_args: armed.client_args, input_file: input_file, wall_deadline: armed.wall_deadline, silence_bound: silence_bound,
+  )
 }
 
 fn fleet_ssh_exec_key_leg_on_fresh_connection(

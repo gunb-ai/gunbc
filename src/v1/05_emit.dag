@@ -40,7 +40,7 @@ import v1.std.core {
   index_expr, slice_base, slice_start, slice_end, unaryop_operand, expr_has_self_call,
   expr_has_non_tail_self_call, undeclared_transport_node, is_rest_transport, is_shell_transport,
   is_file_transport, is_undeclared_transport, TransportKind, RestTransport, ShellTransport,
-  FileTransport, UndeclaredTransport, classify_transport, transport_stdin_file, transport_verb, transport_base_path, transport_has_auth, field_init_operation_modifier,
+  FileTransport, UndeclaredTransport, classify_transport, transport_stdin_file, transport_silence_bound, transport_heartbeat, transport_silence_bound_key, transport_heartbeat_key, transport_verb, transport_base_path, transport_has_auth, field_init_operation_modifier,
   operation_modifier_name, with_required_cardinality, tuple_type_name, find_child_named,
   Connective, Conj, Disj, NoConnective, Arrow, Required, CardOptional
 }
@@ -1181,6 +1181,8 @@ type ShellResultChannel
   | ShellChanStderrRetainedBytes
   | ShellChanOverran
   | ShellChanWallDeadlineSeconds
+  | ShellChanSilent
+  | ShellChanSilenceBoundSeconds
 
 type ShellResultField {
   channel: ShellResultChannel
@@ -1192,6 +1194,7 @@ type ShellEmissionRefusal
   | ShellChannelNotRealizedByTarget { key: String, target_name: String }
   | ShellCapturePolicyInputAbsent { key: String }
   | ShellArgvExpressionUnrealized { target_name: String }
+  | ShellLegBoundNotRealizedByTarget { key: String, target_name: String }
 
 fn shell_result_channel_of_key(key: String) -> ShellResultChannel? {
   if key == "stdout" { Present { value: ShellChanStdout } }
@@ -1204,6 +1207,8 @@ fn shell_result_channel_of_key(key: String) -> ShellResultChannel? {
   else if key == "stderr_retained_bytes" { Present { value: ShellChanStderrRetainedBytes } }
   else if key == "overran" { Present { value: ShellChanOverran } }
   else if key == "wall_deadline_seconds" { Present { value: ShellChanWallDeadlineSeconds } }
+  else if key == "silent" { Present { value: ShellChanSilent } }
+  else if key == "silence_bound_seconds" { Present { value: ShellChanSilenceBoundSeconds } }
   else { none }
 }
 
@@ -1219,6 +1224,8 @@ fn shell_result_channel_key(c: ShellResultChannel) -> String {
     ShellChanStderrRetainedBytes => "stderr_retained_bytes"
     ShellChanOverran => "overran"
     ShellChanWallDeadlineSeconds => "wall_deadline_seconds"
+    ShellChanSilent => "silent"
+    ShellChanSilenceBoundSeconds => "silence_bound_seconds"
   }
 }
 
@@ -1261,12 +1268,15 @@ fn shell_emission_refusal_fact(refusal: ShellEmissionRefusal) -> String {
   match refusal {
     ShellOutputKeyNotModeled { key: k } =>
       concat("shell transport output key '", k,
-        "' has no modeled channel -- the modeled channels are stdout, stderr, exit_success, success, exists, exit_code, stdout_lines, stderr_truncated, stderr_total_bytes, stderr_retained_bytes, overran and wall_deadline_seconds")
+        "' has no modeled channel -- the modeled channels are stdout, stderr, exit_success, success, exists, exit_code, stdout_lines, stderr_truncated, stderr_total_bytes, stderr_retained_bytes, overran, wall_deadline_seconds, silent and silence_bound_seconds")
     ShellChannelNotRealizedByTarget { key: k, target_name: tn } =>
       concat("shell output channel '", k, "' is a modeled channel that target ", tn,
         " cannot realize -- the compiled path implements no wall-deadline kill and no bounded-capture policy, so answering this channel would assert that an unenforced bound was honoured")
     ShellArgvExpressionUnrealized { target_name: tn } =>
       concat("target ", tn, " cannot evaluate expressions in the declared shell argv")
+    ShellLegBoundNotRealizedByTarget { key: k, target_name: tn } =>
+      concat("shell transport field '", k, "' is realized by the v1 interpreter only; target ", tn,
+        " implements no stdout-silence kill and no parent heartbeat, so running this operation would assert a liveness bound nobody enforces")
     ShellCapturePolicyInputAbsent { key: k } =>
       concat("shell output channel '", k,
         "' is a capture-accounting channel and this operation does not declare a required scalar stderr_capture: WitnessStderrCapturePolicy -- answering it would apply a policy nobody declared")
@@ -2804,6 +2814,16 @@ fn emit_unmodeled_file_transport_refusal_with_cause(op_name: String, target: Ren
       "file transport emission is not modeled for operation '", op_name, "' (target ",
       render_target_name(target: target), ") -- ", file_emission_refusal_fact(refusal: refusal)),
     target: target)
+}
+
+fn shell_leg_bound_declared(t: Node, source_indices: Map<String, NewlineIndex>) -> String? {
+  match transport_silence_bound(t: t, source_indices: source_indices) {
+    Present { value: _ } => Present { value: transport_silence_bound_key }
+    Absent => match transport_heartbeat(t: t, source_indices: source_indices) {
+      Present { value: _ } => Present { value: transport_heartbeat_key }
+      Absent => none
+    }
+  }
 }
 
 fn emit_unbound_operation_refusal(op_name: String, target: RenderTarget) -> String {

@@ -1,0 +1,177 @@
+module test.claim.compute.remote_build_liveness_witness
+
+import std.types { String, Bool, FilePath, EpochSecs }
+import std.optional { Present, Absent }
+import std.measure { second, second_count }
+import extdeps.languages.json.emit { serialize_json }
+import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
+import extdeps.clock { ClockUnixMillisObserved }
+import product.host_identity { HostIdentity }
+import extdeps.ssh.session { SessionCompleted }
+import gunbc.compute.remote_build {
+  RemoteBuildRequest, RemoteBuildRunSnapshot, RemoteCompileEntry, RemoteBuildReceiptJournal,
+  remote_build_execution_requirements,
+}
+import gunbc.compute.remote_build_wire {
+  ProbeLivenessAdvertised, ProbeLivenessNotAdvertised, ProbeLivenessUnreadable,
+  remote_build_probe_liveness, remote_build_liveness_capability, remote_build_door_liveness,
+  remote_build_liveness_acknowledgement_line, remote_build_liveness_beat_line, remote_build_strip_liveness_lines,
+  remote_build_heartbeat_payload_words, remote_build_raw_payload_words, remote_build_raw_payload_capability,
+  remote_build_request_envelope, RemoteBuildRawEnvelope, RemoteBuildEnvelopeRefused,
+}
+import gunbc.compute.remote_build_serve_front_door {
+  remote_build_door_child_wait, DoorWaitsQuietly, DoorWaitsHeartbeating,
+}
+import gunbc.compute.remote_build_client {
+  remote_build_request_leg_plan, remote_build_sent_of_leg, RemoteBuildLeg, RemoteBuildLegRan,
+  LivenessHeartbeatHeld, LivenessFellSilent, LivenessWallBoundOnly, remote_build_leg_liveness_json,
+  remote_build_in_flight_json, RemoteBuildOpenLeg, remote_build_receipt_text_is_final,
+  remote_build_client_source_ref, remote_build_answer_of_leg, RemoteBuildLegFellSilent,
+}
+import gunbc.compute.remote_build { HostOutcomeUnknown, HostRefusedRequest }
+
+data w_door_line: String = "remote-build: the front door is ready on srv4"
+
+fn w_new_door_probe_body() -> String {
+  join([w_door_line, remote_build_raw_payload_capability(), remote_build_liveness_capability(liveness: remote_build_door_liveness)], "\n")
+}
+
+fn w_old_door_probe_body() -> String {
+  join([w_door_line, remote_build_raw_payload_capability()], "\n")
+}
+
+test fn a_new_door_advertises_the_liveness_it_keeps_and_the_client_reads_it_back() -> Bool {
+  match remote_build_probe_liveness(body: w_new_door_probe_body()) {
+    ProbeLivenessAdvertised { liveness } =>
+      second_count(s: liveness.interval) == second_count(s: remote_build_door_liveness.interval)
+        && second_count(s: liveness.silence) == second_count(s: remote_build_door_liveness.silence)
+    _ => false
+  }
+}
+
+test fn an_old_door_advertises_no_liveness_and_a_malformed_line_is_unreadable_not_absent() -> Bool {
+  (match remote_build_probe_liveness(body: w_old_door_probe_body()) { ProbeLivenessNotAdvertised => true  _ => false })
+    && (match remote_build_probe_liveness(body: join([w_door_line, "capability remote-build-liveness-v1 interval=30"], "\n")) { ProbeLivenessUnreadable { line: _ } => true  _ => false })
+    && (match remote_build_probe_liveness(body: join([w_door_line, "capability remote-build-liveness-v1 interval=30 silence=30"], "\n")) { ProbeLivenessUnreadable { line: _ } => true  _ => false })
+    && (match remote_build_probe_liveness(body: join([w_door_line, "capability remote-build-liveness-v1 interval=030 silence=90"], "\n")) { ProbeLivenessUnreadable { line: _ } => true  _ => false })
+}
+
+test fn only_the_heartbeat_word_asks_a_door_to_heartbeat() -> Bool {
+  let request_words = ["remote-build-v2", "work"]
+  let new_words = join(remote_build_heartbeat_payload_words(byte_count: 4, request_words: request_words), " ")
+  let old_words = join(remote_build_raw_payload_words(byte_count: 4, request_words: request_words), " ")
+  (match remote_build_request_envelope(command: new_words) { RemoteBuildRawEnvelope { request, byte_count, heartbeat } => heartbeat && byte_count == 4 && request == "remote-build-v2 work"  RemoteBuildEnvelopeRefused => false })
+    && (match remote_build_request_envelope(command: old_words) { RemoteBuildRawEnvelope { request: _, byte_count: _, heartbeat } => !heartbeat  RemoteBuildEnvelopeRefused => false })
+    && (match remote_build_door_child_wait(envelope: remote_build_request_envelope(command: new_words)) {
+         DoorWaitsHeartbeating { heartbeat } => heartbeat.acknowledgement == remote_build_liveness_acknowledgement_line() && heartbeat.beat == remote_build_liveness_beat_line() && second_count(s: heartbeat.interval) == second_count(s: remote_build_door_liveness.interval)
+         DoorWaitsQuietly => false
+       })
+}
+
+test fn an_old_client_on_a_new_door_gets_a_quiet_wait_and_no_in_band_lines() -> Bool {
+  match remote_build_door_child_wait(envelope: remote_build_request_envelope(command: join(remote_build_raw_payload_words(byte_count: 4, request_words: ["remote-build-v2", "work"]), " "))) {
+    DoorWaitsQuietly => true
+    DoorWaitsHeartbeating { heartbeat: _ } => false
+  }
+}
+
+test fn the_client_strips_only_the_leading_liveness_lines_before_the_answer() -> Bool {
+  let answer = "remote-build-v2 ending=served\n{\"x\": 1}"
+  let stdout = join([remote_build_liveness_acknowledgement_line(), remote_build_liveness_beat_line(), remote_build_liveness_beat_line(), answer], "\n")
+  let stripped = remote_build_strip_liveness_lines(stdout: stdout)
+  let untouched = remote_build_strip_liveness_lines(stdout: join([answer, remote_build_liveness_beat_line()], "\n"))
+  stripped.heard == 3 && stripped.answer == answer
+    && untouched.heard == 0 && untouched.answer == join([answer, remote_build_liveness_beat_line()], "\n")
+}
+
+fn w_served(stdout: String) -> RemoteBuildLeg {
+  RemoteBuildLegRan { target: "srv4", outcome: SessionCompleted { exit_code: 2, success: false, stdout: stdout, stderr: "" } }
+}
+
+data w_refused_answer: String = "remote-build-v2 ending=request-refused\nfake door: refused"
+
+test fn a_new_client_plans_the_heartbeat_word_and_the_host_declared_silence_bound_only_when_advertised() -> Bool {
+  let words = ["remote-build-v2", "work"]
+  let new_host = remote_build_request_leg_plan(probe: remote_build_probe_liveness(body: w_new_door_probe_body()), byte_count: 4, request_words: words)
+  let old_host = remote_build_request_leg_plan(probe: remote_build_probe_liveness(body: w_old_door_probe_body()), byte_count: 4, request_words: words)
+  new_host.words == remote_build_heartbeat_payload_words(byte_count: 4, request_words: words)
+    && (match new_host.silence { Present { value: s } => second_count(s: s) == second_count(s: remote_build_door_liveness.silence)  Absent => false })
+    && old_host.words == remote_build_raw_payload_words(byte_count: 4, request_words: words)
+    && (match old_host.silence { Present { value: _ } => false  Absent => true })
+}
+
+test fn a_new_client_against_an_old_host_is_served_under_the_wall_bound_only_with_a_typed_note() -> Bool {
+  let sent = remote_build_sent_of_leg(probe: remote_build_probe_liveness(body: w_old_door_probe_body()), leg: w_served(stdout: w_refused_answer))
+  (match sent.liveness { LivenessWallBoundOnly => true  _ => false })
+    && (match sent.answer { HostRefusedRequest { detail: _ } => true  _ => false })
+    && serialize_json(v: remote_build_leg_liveness_json(l: sent.liveness)).contains("\"bound\": \"wall-only\"")
+    && serialize_json(v: remote_build_leg_liveness_json(l: sent.liveness)).contains("wall deadline only")
+}
+
+test fn a_heartbeating_door_is_decoded_after_its_liveness_lines_are_stripped() -> Bool {
+  let stdout = join([remote_build_liveness_acknowledgement_line(), remote_build_liveness_beat_line(), w_refused_answer], "\n")
+  let sent = remote_build_sent_of_leg(probe: remote_build_probe_liveness(body: w_new_door_probe_body()), leg: w_served(stdout: stdout))
+  let unstripped = remote_build_sent_of_leg(probe: remote_build_probe_liveness(body: w_old_door_probe_body()), leg: w_served(stdout: stdout))
+  (match sent.liveness { LivenessHeartbeatHeld { liveness: _, heard } => heard == 2  _ => false })
+    && (match sent.answer { HostRefusedRequest { detail: _ } => true  _ => false })
+    && (match unstripped.answer { HostRefusedRequest { detail: _ } => false  _ => true })
+}
+
+test fn a_silent_leg_on_a_new_host_is_an_unknown_outcome_recorded_as_fell_silent() -> Bool {
+  let sent = remote_build_sent_of_leg(probe: remote_build_probe_liveness(body: w_new_door_probe_body()), leg: RemoteBuildLegFellSilent { target: "srv4", bound: remote_build_door_liveness.silence })
+  (match sent.liveness { LivenessFellSilent { liveness: _ } => true  _ => false })
+    && (match sent.answer { HostOutcomeUnknown { detail } => detail.contains("silent since")  _ => false })
+}
+
+test fn a_silent_leg_is_an_unknown_outcome_that_names_the_host_declared_bound() -> Bool {
+  match remote_build_answer_of_leg(leg: RemoteBuildLegFellSilent { target: "srv4", bound: second(count: 150) }) {
+    HostOutcomeUnknown { detail } => detail.contains("silent since") && detail.contains("150s silence bound") && detail.contains("process group was killed")
+    _ => false
+  }
+    && serialize_json(v: remote_build_leg_liveness_json(l: LivenessFellSilent { liveness: remote_build_door_liveness })).contains("\"bound\": \"fell-silent\"")
+}
+
+data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
+data w_parentless_hex: String = "fedcba9876543210fedcba9876543210fedcba98"
+
+fn w_oid(hex: String) -> GitObjectId {
+  match git_object_id_from_untagged_hex(hex: hex) {
+    Present { value: o } => o
+    Absent => w_oid(hex: w_commit_hex)
+  }
+}
+
+fn w_journaled_request() -> RemoteBuildRequest? {
+  match remote_build_client_source_ref(commit: w_oid(hex: w_commit_hex), clock: ClockUnixMillisObserved { millis: 1700000000000 }) {
+    Absent => none
+    Present { value: source } => Present { value: RemoteBuildRequest {
+      snapshot: RemoteBuildRunSnapshot { worktree_commit: w_oid(hex: w_commit_hex), tree: w_oid(hex: w_commit_hex), parentless: w_oid(hex: w_parentless_hex) },
+      source: source, operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath },
+      requirements: remote_build_execution_requirements(architecture: none),
+      journal: Present { value: RemoteBuildReceiptJournal { path: "/nonexistent/receipt", roster: ["srv4" as HostIdentity, "srv14" as HostIdentity] } },
+    } }
+  }
+}
+
+test fn the_write_ahead_record_names_the_open_leg_and_is_not_a_final_receipt() -> Bool {
+  match w_journaled_request() {
+    Absent => false
+    Present { value: request } =>
+      match request.journal {
+        Absent => false
+        Present { value: journal } => {
+          let at: EpochSecs = 1700000100
+          let deadline: EpochSecs = 1700001900
+          let open = serialize_json(v: remote_build_in_flight_json(request: request, journal: journal, deadline: Present { value: deadline }, open: Present { value: RemoteBuildOpenLeg { host: "srv4" as HostIdentity, leg: "request", started_at: Present { value: at }, wall: second(count: 1800) } }))
+          let closed = serialize_json(v: remote_build_in_flight_json(request: request, journal: journal, deadline: Present { value: deadline }, open: none))
+          open.contains("\"state\": \"in-flight\"") && open.contains("\"leg\": \"request\"") && open.contains("\"host\": \"srv4\"")
+            && open.contains("\"wall_secs\": 1800") && open.contains("\"started_at\": 1700000100") && open.contains("\"deadline\": 1700001900")
+            && open.contains(w_parentless_hex) && open.contains("\"srv14\"")
+            && closed.contains("\"open_leg\": null")
+            && !remote_build_receipt_text_is_final(text: open)
+            && remote_build_receipt_text_is_final(text: "{\"served\": false, \"refused_at\": \"arguments\", \"detail\": \"x\"}")
+            && !remote_build_receipt_text_is_final(text: "{\"state\": \"in-fl")
+        }
+      }
+  }
+}

@@ -14868,7 +14868,7 @@ fn report_pre_entry_phases(
         resolve_inclusive,
     );
     for line in take_lines() {
-        eprintln!("{line}");
+        eprintln!("{}", crate::v1_interpreter::process_progress_line(&line));
     }
     report_pre_entry_populations_and_cpu(source_roots, closure_files);
 }
@@ -14896,7 +14896,7 @@ fn report_reuse_pre_entry_phases(
     );
     record("stored_program_load", PhaseScale::Closure, load_inclusive);
     for line in take_lines() {
-        eprintln!("{line}");
+        eprintln!("{}", crate::v1_interpreter::process_progress_line(&line));
     }
     report_pre_entry_populations_and_cpu(source_roots, closure_files);
 }
@@ -14916,7 +14916,10 @@ fn report_pre_entry_populations_and_cpu(source_roots: &[String], closure_files: 
         pre_entry_phase::demand_acquired_modules().map_or("refused".to_string(), |n| n.to_string());
     let closure = closure_files.map_or("refused".to_string(), |n| n.to_string());
     eprintln!(
-        "[pre-entry] population pool_modules={pool_modules} closure_files={closure} demand_acquired_modules={demand}"
+        "{}",
+        crate::v1_interpreter::process_progress_line(&format!(
+            "[pre-entry] population pool_modules={pool_modules} closure_files={closure} demand_acquired_modules={demand}"
+        ))
     );
     // CPU beside wall: a phase whose wall exceeds the process's CPU is waiting, not computing.
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
@@ -14925,10 +14928,13 @@ fn report_pre_entry_populations_and_cpu(source_roots: &[String], closure_files: 
         let usage = unsafe { usage.assume_init() };
         let ms = |t: libc::timeval| t.tv_sec * 1000 + t.tv_usec / 1000;
         eprintln!(
-            "[pre-entry] process_cpu user_ms={} sys_ms={} max_rss_kib={}",
-            ms(usage.ru_utime),
-            ms(usage.ru_stime),
-            peak_rss_vhwm_bytes().map_or("refused".to_string(), |b| (b / 1024).to_string())
+            "{}",
+            crate::v1_interpreter::process_progress_line(&format!(
+                "[pre-entry] process_cpu user_ms={} sys_ms={} max_rss_kib={}",
+                ms(usage.ru_utime),
+                ms(usage.ru_stime),
+                peak_rss_vhwm_bytes().map_or("refused".to_string(), |b| (b / 1024).to_string())
+            ))
         );
     }
 }
@@ -14987,6 +14993,10 @@ pub fn run_bootstrap_dag_operation(
         }
     };
     let receipt_path = receipt_path.to_string_lossy().into_owned();
+    if let Err(cause) = arm_bootstrap_termination_watch(&receipt_path, seed_identity, entry_path) {
+        eprintln!("REFUSED: bootstrap operation at `{entry_path}`: {cause}");
+        std::process::exit(2);
+    }
     public_operands.push((receipt_parameter.to_string(), receipt_path.clone()));
     // THE RUN ROUTE, NOT A SECOND DRIVER. This operation used to resolve the WHOLE TREE
     // (`resolve_entry_graph`) and typecheck every declaration in it before evaluating one
@@ -15084,6 +15094,153 @@ pub fn run_bootstrap_dag_operation(
             );
             std::process::exit(2);
         }
+    }
+}
+
+/// THE TERMINATION RECORD. A bootstrap operation that is told to stop -- SIGTERM from a
+/// supervisor, SIGINT from a terminal -- ends with a final receipt that says so, instead of dying
+/// with whatever the operation last wrote. The record is `{state: "terminated", signal, open_leg,
+/// prior_state}`: `open_leg` is copied from the operation's last write-ahead record when that
+/// record is still in flight (the remote-build client writes one at every leg boundary,
+/// gunbc.compute.remote_build_client remote_build_journal_write), and null otherwise; `prior_state`
+/// names what the receipt held when the signal arrived, so a run that had already written its final
+/// receipt is not mistaken for one that was cut mid-leg. SIGKILL cannot be caught; the write-ahead
+/// record alone covers it.
+fn bootstrap_terminated_record(prior: Option<&str>, signal: i32) -> String {
+    let signal_name = match signal {
+        libc::SIGTERM => "SIGTERM".to_string(),
+        libc::SIGINT => "SIGINT".to_string(),
+        other => format!("signal-{other}"),
+    };
+    let parsed = prior.map(serde_json::from_str::<serde_json::Value>);
+    let (prior_state, open_leg) = match parsed {
+        None => ("absent", serde_json::Value::Null),
+        Some(Err(_)) => ("unreadable", serde_json::Value::Null),
+        Some(Ok(doc)) => match doc.get("state").and_then(|state| state.as_str()) {
+            Some("in-flight") => (
+                "in-flight",
+                doc.get("open_leg")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+            ),
+            Some(_) => ("unreadable", serde_json::Value::Null),
+            None => ("final", serde_json::Value::Null),
+        },
+    };
+    serde_json::json!({
+        "state": "terminated",
+        "signal": signal_name,
+        "open_leg": open_leg,
+        "prior_state": prior_state,
+    })
+    .to_string()
+}
+
+/// Block SIGTERM and SIGINT on this thread BEFORE any other thread exists, then hand them to one
+/// watcher thread that takes them with `sigwait`. The mask is inherited by every thread spawned
+/// later, so no thread can take the default action and kill the process without a record; a child
+/// process does not inherit it, because `Command` resets the child's mask (held by
+/// `process_group` `a_leg_spawned_with_signals_blocked_starts_with_an_empty_mask`). If another
+/// thread is already running the guarantee cannot be made, and the launcher refuses rather than
+/// run with a watcher that a signal could bypass.
+///
+/// On a signal the watcher kills every live leg group (`process_group::LIVE_LEG_GROUPS`), writes
+/// the termination record over the receipt, prints it and exits 128 + the signal number.
+fn arm_bootstrap_termination_watch(
+    receipt_path: &str,
+    seed_identity: &'static str,
+    entry_path: &str,
+) -> Result<(), String> {
+    let mut set: libc::sigset_t = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGTERM);
+        libc::sigaddset(&mut set, libc::SIGINT);
+    }
+    let blocked = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) };
+    if blocked != 0 {
+        return Err(format!(
+            "SIGTERM and SIGINT could not be blocked before evaluation (pthread_sigmask returned {blocked})"
+        ));
+    }
+    let threads = std::fs::read_dir("/proc/self/task")
+        .map(|tasks| tasks.count())
+        .map_err(|e| {
+            format!("this process's threads could not be counted from /proc/self/task: {e}")
+        })?;
+    if threads != 1 {
+        return Err(format!(
+            "{threads} threads were already running when the termination watch was armed, so a \
+             signal could be taken by a thread that never blocked it"
+        ));
+    }
+    let receipt_path = receipt_path.to_string();
+    let entry_path = entry_path.to_string();
+    std::thread::Builder::new()
+        .name("bootstrap-termination-watch".to_string())
+        .spawn(move || {
+            let mut signal: libc::c_int = 0;
+            while unsafe { libc::sigwait(&set, &mut signal) } != 0 {}
+            for (pid, killed) in crate::process_group::LIVE_LEG_GROUPS.terminate() {
+                if let Err(refusal) = killed {
+                    eprintln!("REFUSED: the live leg group {pid} could not be killed: {refusal}");
+                }
+            }
+            let prior = std::fs::read_to_string(&receipt_path).ok();
+            let record = bootstrap_terminated_record(prior.as_deref(), signal);
+            if let Err(error) = std::fs::write(&receipt_path, &record) {
+                eprintln!("REFUSED: the termination record could not be written to `{receipt_path}`: {error}");
+            }
+            println!("{record}");
+            eprintln!(
+                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={entry_path} \
+                 class=BootstrapSuccessorOperation terminal=Terminated(signal={signal})"
+            );
+            std::process::exit(128 + signal);
+        })
+        .map(|_| ())
+        .map_err(|e| format!("the termination watcher thread could not start: {e}"))
+}
+
+#[cfg(test)]
+mod bootstrap_termination_record_tests {
+    use super::bootstrap_terminated_record;
+
+    fn read(record: &str) -> serde_json::Value {
+        serde_json::from_str(record).expect("the termination record is JSON")
+    }
+
+    /// RED if the open leg of an in-flight receipt is not carried into the termination record:
+    /// the leg the client was inside is the one fact a killed run leaves for its operator.
+    #[test]
+    fn an_in_flight_receipt_hands_its_open_leg_to_the_termination_record() {
+        let prior = r#"{"state":"in-flight","snapshot_commit":"ab","open_leg":{"host":"srv4","leg":"request","started_at":1700000000,"wall_secs":1800}}"#;
+        let record = read(&bootstrap_terminated_record(Some(prior), libc::SIGTERM));
+        assert_eq!(record["state"], "terminated");
+        assert_eq!(record["signal"], "SIGTERM");
+        assert_eq!(record["prior_state"], "in-flight");
+        assert_eq!(record["open_leg"]["host"], "srv4");
+        assert_eq!(record["open_leg"]["leg"], "request");
+    }
+
+    #[test]
+    fn a_final_or_absent_receipt_leaves_no_open_leg() {
+        let final_receipt = r#"{"served":true,"snapshot_commit":"ab","requests":[]}"#;
+        let record = read(&bootstrap_terminated_record(
+            Some(final_receipt),
+            libc::SIGINT,
+        ));
+        assert_eq!(record["signal"], "SIGINT");
+        assert_eq!(record["prior_state"], "final");
+        assert!(record["open_leg"].is_null());
+        let none = read(&bootstrap_terminated_record(None, libc::SIGTERM));
+        assert_eq!(none["prior_state"], "absent");
+        let torn = read(&bootstrap_terminated_record(
+            Some("{\"state\":\"in-fl"),
+            libc::SIGTERM,
+        ));
+        assert_eq!(torn["prior_state"], "unreadable");
+        assert!(torn["open_leg"].is_null());
     }
 }
 

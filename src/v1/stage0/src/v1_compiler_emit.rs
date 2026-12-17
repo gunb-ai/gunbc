@@ -180,12 +180,13 @@ pub use crate::v1_std_core::{
     module_items, operation_modifier_name, param_node_default_value, param_node_name_at,
     param_node_type_expr, qualified_last_segment, record_lit_type_name_at, return_value,
     slice_base, slice_end, slice_start, transport_base_path, transport_has_auth,
-    transport_stdin_file, transport_verb, tuple_type_name, unaryop_operand,
-    undeclared_transport_node, with_required_cardinality, CallSemantics, CallTargetIdentity,
-    Cardinality, CompilerDiagnostic, Connective, DeclaredCallableIdentity, DeclaredFuncSig,
-    ErrorNode, ExprData, FieldAccessStyle, FieldSummary, InferredNode, MatchPattern,
-    MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind, StringPart, TextFile, TransportKind,
-    UnaryOpKind, VarBindingKind,
+    transport_heartbeat, transport_heartbeat_key, transport_silence_bound,
+    transport_silence_bound_key, transport_stdin_file, transport_verb, tuple_type_name,
+    unaryop_operand, undeclared_transport_node, with_required_cardinality, CallSemantics,
+    CallTargetIdentity, Cardinality, CompilerDiagnostic, Connective, DeclaredCallableIdentity,
+    DeclaredFuncSig, ErrorNode, ExprData, FieldAccessStyle, FieldSummary, InferredNode,
+    MatchPattern, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind, StringPart, TextFile,
+    TransportKind, UnaryOpKind, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -2832,6 +2833,8 @@ pub enum ShellResultChannel {
     ShellChanStderrRetainedBytes,
     ShellChanOverran,
     ShellChanWallDeadlineSeconds,
+    ShellChanSilent,
+    ShellChanSilenceBoundSeconds,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2847,6 +2850,7 @@ pub enum ShellEmissionRefusal {
     ShellChannelNotRealizedByTarget { key: String, target_name: String },
     ShellCapturePolicyInputAbsent { key: String },
     ShellArgvExpressionUnrealized { target_name: String },
+    ShellLegBoundNotRealizedByTarget { key: String, target_name: String },
 }
 
 pub fn shell_result_channel_of_key(key: String) -> Option<ShellResultChannel> {
@@ -2883,7 +2887,17 @@ pub fn shell_result_channel_of_key(key: String) -> Option<ShellResultChannel> {
                                         if (key.clone() == "wall_deadline_seconds".to_string()) {
                                             Some(ShellResultChannel::ShellChanWallDeadlineSeconds)
                                         } else {
-                                            std::option::Option::None
+                                            if (key.clone() == "silent".to_string()) {
+                                                Some(ShellResultChannel::ShellChanSilent)
+                                            } else {
+                                                if (key.clone()
+                                                    == "silence_bound_seconds".to_string())
+                                                {
+                                                    Some(ShellResultChannel::ShellChanSilenceBoundSeconds)
+                                                } else {
+                                                    std::option::Option::None
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -2919,6 +2933,10 @@ pub fn shell_result_channel_key(c: ShellResultChannel) -> String {
         crate::v1_compiler_emit::ShellResultChannel::ShellChanOverran => "overran".to_string(),
         crate::v1_compiler_emit::ShellResultChannel::ShellChanWallDeadlineSeconds => {
             "wall_deadline_seconds".to_string()
+        }
+        crate::v1_compiler_emit::ShellResultChannel::ShellChanSilent => "silent".to_string(),
+        crate::v1_compiler_emit::ShellResultChannel::ShellChanSilenceBoundSeconds => {
+            "silence_bound_seconds".to_string()
         }
     }
 }
@@ -2964,9 +2982,10 @@ pub fn target_renders_shell_transport(target: RenderTarget) -> bool {
 
 pub fn shell_emission_refusal_fact(refusal: Rc<ShellEmissionRefusal>) -> String {
     match (*refusal.clone()).clone() {
-    crate::v1_compiler_emit::ShellEmissionRefusal::ShellOutputKeyNotModeled { key: k, .. } => v1_rt::concat(v1_rt::concat("shell transport output key '".to_string(), k.clone()), "' has no modeled channel -- the modeled channels are stdout, stderr, exit_success, success, exists, exit_code, stdout_lines, stderr_truncated, stderr_total_bytes, stderr_retained_bytes, overran and wall_deadline_seconds".to_string()),
+    crate::v1_compiler_emit::ShellEmissionRefusal::ShellOutputKeyNotModeled { key: k, .. } => v1_rt::concat(v1_rt::concat("shell transport output key '".to_string(), k.clone()), "' has no modeled channel -- the modeled channels are stdout, stderr, exit_success, success, exists, exit_code, stdout_lines, stderr_truncated, stderr_total_bytes, stderr_retained_bytes, overran, wall_deadline_seconds, silent and silence_bound_seconds".to_string()),
     crate::v1_compiler_emit::ShellEmissionRefusal::ShellChannelNotRealizedByTarget { key: k, target_name: tn, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("shell output channel '".to_string(), k.clone()), "' is a modeled channel that target ".to_string()), tn.clone()), " cannot realize -- the compiled path implements no wall-deadline kill and no bounded-capture policy, so answering this channel would assert that an unenforced bound was honoured".to_string()),
     crate::v1_compiler_emit::ShellEmissionRefusal::ShellArgvExpressionUnrealized { target_name: tn, .. } => v1_rt::concat(v1_rt::concat("target ".to_string(), tn.clone()), " cannot evaluate expressions in the declared shell argv".to_string()),
+    crate::v1_compiler_emit::ShellEmissionRefusal::ShellLegBoundNotRealizedByTarget { key: k, target_name: tn, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("shell transport field '".to_string(), k.clone()), "' is realized by the v1 interpreter only; target ".to_string()), tn.clone()), " implements no stdout-silence kill and no parent heartbeat, so running this operation would assert a liveness bound nobody enforces".to_string()),
     crate::v1_compiler_emit::ShellEmissionRefusal::ShellCapturePolicyInputAbsent { key: k, .. } => v1_rt::concat(v1_rt::concat("shell output channel '".to_string(), k.clone()), "' is a capture-accounting channel and this operation does not declare a required scalar stderr_capture: WitnessStderrCapturePolicy -- answering it would apply a policy nobody declared".to_string()),
 }
 }
@@ -6832,6 +6851,21 @@ pub fn emit_unmodeled_file_transport_refusal_with_cause(
     )
 }
 
+pub fn shell_leg_bound_declared(
+    t: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<String> {
+    match crate::v1_std_core::transport_silence_bound(t.clone(), source_indices.clone()) {
+        Some(_) => Some(transport_silence_bound_key()),
+        std::option::Option::None => {
+            match crate::v1_std_core::transport_heartbeat(t.clone(), source_indices.clone()) {
+                Some(_) => Some(transport_heartbeat_key()),
+                std::option::Option::None => std::option::Option::None,
+            }
+        }
+    }
+}
+
 pub fn emit_unbound_operation_refusal(op_name: String, target: RenderTarget) -> String {
     emit_error_expr(
         v1_rt::concat(
@@ -9782,6 +9816,10 @@ pub struct ShellChanStderrRetainedBytes;
 pub struct ShellChanOverran;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ShellChanWallDeadlineSeconds;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ShellChanSilent;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ShellChanSilenceBoundSeconds;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ExprCatLeaf;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

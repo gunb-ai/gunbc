@@ -5,7 +5,7 @@ import extdeps.uri { Uri, Https }
 import extdeps.ssh.password_session { PasswordSshExecResult }
 import std.types { Bool, FilePath, Int, List, NonEmptyStr, Unit, String }
 import std.measure { Second }
-import std.optional { Absent }
+import std.optional { Absent, Present }
 import std.resources { Network }
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
@@ -39,6 +39,21 @@ type SshSessionExecOutcome
   | SessionWireInconsistent { fault: SshSessionWireFault }
 
 type SshSessionWireFault = OverrunWithoutDeadline | DeadlineWithoutOverrun
+
+type SshSessionSilenceBoundedOutcome
+  = SessionHeardWithinBound { outcome: SshSessionExecOutcome }
+  | SessionFellSilent { bound: Second }
+  | SessionSilenceWireInconsistent { fault: SshSessionSilenceWireFault }
+
+type SshSessionSilenceWireFault = SilentWithoutBound | BoundWithoutSilence | SilentAndOverran
+
+fn ssh_session_silence_wire_refusal_text(fault: SshSessionSilenceWireFault) -> String {
+  match fault {
+    SilentWithoutBound => "ssh session reported silent=true but echoed no silence bound: a tripped silence bound must be echoed as its value"
+    BoundWithoutSilence => "ssh session echoed a silence bound but silent=false: a leg that kept talking does not report a bound it never tripped"
+    SilentAndOverran => "ssh session reported both a silence trip and a wall overrun: one kill ends a leg, so at most one bound can have tripped"
+  }
+}
 
 fn ssh_session_exec_wire_refusal_text(fault: SshSessionWireFault) -> String {
   match fault {
@@ -170,6 +185,34 @@ service ssh.Session {
     }
   }
 
+  operation ExecPortableWordsFromFileSilenceBounded {
+    requires Network
+    input { client_args: List<String>, input_file: FilePath, wall_deadline: Optional<Second>, silence_bound: Second }
+    output {
+      exit_code: Int from "exit_code"
+      success: Bool from "exit_success"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      overran: Bool from "overran"
+      wall_deadline_seconds: Optional<Second> from "wall_deadline_seconds"
+      silent: Bool from "silent"
+      silence_bound_seconds: Optional<Second> from "silence_bound_seconds"
+    }
+    transport shell {
+      argv: ["ssh", client_args]
+      stdin_file: input_file
+      wall_deadline: wall_deadline
+      silence_bound: silence_bound
+    }
+    exit {
+      0 => Unit
+      nonzero => String "ssh portable-words exec with staged stdin under a silence bound failed"
+    }
+    mock_response {
+      0 => { exit_code: 0, success: true, stdout: "", stderr: "", overran: false, silent: false } "hermetic staged file SSH under a silence bound"
+    }
+  }
+
   operation ExecScript {
     requires Network
     input { host: NonEmptyStr, script: String }
@@ -243,6 +286,24 @@ fn ssh_session_exec_portable_words(client_args: List<String>, wall_deadline: Opt
     overran: result.overran,
     wall_deadline_seconds: result.wall_deadline_seconds,
   )
+}
+
+fn ssh_session_exec_portable_words_from_file_silence_bounded(client_args: List<String>, input_file: FilePath, wall_deadline: Optional<Second>, silence_bound: Second) -> SshSessionSilenceBoundedOutcome {
+  let result = ssh.Session.ExecPortableWordsFromFileSilenceBounded(client_args: client_args, input_file: input_file, wall_deadline: wall_deadline, silence_bound: silence_bound)
+  match result.silent {
+    true => match result.silence_bound_seconds {
+      Absent => SessionSilenceWireInconsistent { fault: SilentWithoutBound }
+      Present { value: bound } =>
+        if result.overran { SessionSilenceWireInconsistent { fault: SilentAndOverran } } else { SessionFellSilent { bound: bound } }
+    }
+    false => match result.silence_bound_seconds {
+      Present { value: _ } => SessionSilenceWireInconsistent { fault: BoundWithoutSilence }
+      Absent => SessionHeardWithinBound { outcome: ssh_session_exec_outcome(result: ssh_session_exec_result_from_service(
+        exit_code: result.exit_code, success: result.success, stdout: result.stdout, stderr: result.stderr,
+        overran: result.overran, wall_deadline_seconds: result.wall_deadline_seconds,
+      )) }
+    }
+  }
 }
 
 fn ssh_session_exec_portable_words_with_stdin(client_args: List<String>, stdin_payload: String, wall_deadline: Optional<Second>) -> SshSessionExecResult {

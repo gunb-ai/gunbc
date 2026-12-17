@@ -3,7 +3,7 @@ module extdeps.gunbc
 import std.types { FilePath, Unit }
 import std.shell_stream_capture { WitnessStderrCapturePolicy, BoundedTail }
 import std.measure { byte_size }
-import extdeps.transports.shell { ShellOutcome }
+import extdeps.transports.shell { ShellOutcome, ShellParentHeartbeat }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Uri, Https }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
@@ -152,6 +152,36 @@ service gunbc.WitnessBin {
     transport shell {
       argv: ["env", "-C", "{workdir}", "{bin_path}", args]
       stdin_file: input_file
+    }
+    exit {
+      0 => Unit
+      nonzero => String "Witness binary exited nonzero"
+    }
+  }
+  operation RunFromFileHeartbeating {
+    requires opaque
+    input {
+      workdir: FilePath
+      bin_path: FilePath
+      args: List<String> = []
+      input_file: FilePath
+      heartbeat: ShellParentHeartbeat
+      stderr_capture: WitnessStderrCapturePolicy = BoundedTail { bytes: byte_size(count: 16384) }
+    }
+    output {
+      outcome: ShellOutcome
+      success: Bool from "exit_success"
+      exit_code: Int from "exit_code"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      stderr_truncated: Bool from "stderr_truncated"
+      stderr_total_bytes: Int from "stderr_total_bytes"
+      stderr_retained_bytes: Int from "stderr_retained_bytes"
+    }
+    transport shell {
+      argv: ["env", "-C", "{workdir}", "{bin_path}", args]
+      stdin_file: input_file
+      heartbeat: heartbeat
     }
     exit {
       0 => Unit
