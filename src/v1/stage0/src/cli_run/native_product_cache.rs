@@ -909,7 +909,7 @@ mod tests {
         let config_axis = |k: &ProductKey| {
             k.axes
                 .iter()
-                .find(|(n, _)| n == "build_configuration")
+                .find(|(n, _)| *n == "build_configuration")
                 .map(|(_, v)| v.clone())
                 .expect("build_configuration axis")
         };
