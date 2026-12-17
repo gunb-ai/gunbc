@@ -18,7 +18,7 @@ import extdeps.tailscale.acl {
 import gunbc.serving.router_dev_policy { router_dev_host_roster, router_dev_upstream_ports }
 import gunbc.tailscale_acl_emit { tailscale_acl_policy_json }
 import extdeps.tailscale.acl { TailscaleRouteApprover, tag_site_router }
-import gunbc.fleet.fleet_asset_identity { router_01 }
+import gunbc.fleet.site_router_site { site_routers }
 import gunbc.fleet.site_router_tailnet { site_router_advertised_routes }
 
 fn operator_tailscale_acl_grants() -> List<TailscaleGrant> {
@@ -33,7 +33,7 @@ fn operator_tailscale_acl_grants() -> List<TailscaleGrant> {
 }
 
 fn operator_tailscale_acl_route_approvers() -> List<TailscaleRouteApprover> {
-  map(site_router_advertised_routes(router: router_01), r => TailscaleRouteApprover { route: r, approvers: [tag_site_router] })
+  map(flat_map(site_routers, site => site_router_advertised_routes(site: site)), r => TailscaleRouteApprover { route: r, approvers: [tag_site_router] })
 }
 
 data operator_tailscale_acl_policy: TailscaleAclPolicy = {
