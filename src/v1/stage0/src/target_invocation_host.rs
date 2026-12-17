@@ -1787,7 +1787,6 @@ fn read_interpreted_serve_binding(
                     crate::v1_interpreter::str_value(case),
                 ),
             ],
-            true,
         )
         .map_err(|cause| format!("{BINDINGS} {function} failed: {cause}"))
     };
@@ -2502,7 +2501,6 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             &reuse_lines,
             &arms,
         ),
-        true,
     );
     let standing = match judgment {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
@@ -2614,7 +2612,6 @@ fn interpreted_serve_accepted_report(
         ctx,
         report_name,
         &interpreted_serve_report_args(kind, requests, boot1, boot2, arms),
-        true,
     ) {
         Ok(crate::v1_interpreter::Value::Str(ref text)) => text.to_string(),
         Ok(_) => "<the reader's report answered something other than a String>".to_string(),
@@ -2808,7 +2805,7 @@ fn run_interpreted_serve_parity_witness(
     // same sentence a real door's rows carry. The host does not write it: the model does, in one place, and a
     // canned arm that could not get it is not a canned arm of this instrument.
     let sampling_method =
-        match crate::v1_interpreter::run_in_context_with_args(&ctx, SAMPLING_METHOD, &[], true) {
+        match crate::v1_interpreter::run_in_context_with_args(&ctx, SAMPLING_METHOD, &[]) {
             Ok(crate::v1_interpreter::Value::Str(ref text)) if !text.trim().is_empty() => {
                 text.to_string()
             }
@@ -3040,7 +3037,6 @@ fn run_interpreted_serve_parity_witness(
             &reuse_lines,
             &arms,
         ),
-        true,
     );
     let standing = match judgment {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
