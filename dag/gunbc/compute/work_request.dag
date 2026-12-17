@@ -322,7 +322,12 @@ type WorkInfrastructureRefusal
   | ClaimRequestSubjectUnnameable { entry: String, function: String, reason: String }
   | ToolchainMismatchRefused { field: String, declared: String, observed: String }
   | UnitMemoryGrantExceeded { class: String, granted: Kibibyte, peak_upper: Kibibyte?, grant_was_ceiling: Bool }
+  | UnitTimeGrantExceeded { class: String, granted_seconds_per_command: Int, elapsed_upper_seconds: Int? }
   | UnitEndingUnclassifiable { exit_code: Int, cause: String }
+  | UnitCommandEndedWithoutVerdict { command: String, exit_status: Int, max_rss_kib: Int? }
+  | UnitCommandKilledBySignal { command: String, signal: Int, max_rss_kib: Int? }
+  | UnitCommandRunnerEnded { runner_status: Int, meaning: String }
+  | ClaimModuleMadeNoObservation { entry: String, exit_status: Int, output: String }
   | UnitEndedWithoutResult { result: String, process_end: String }
   | UnitAnswerOverOutputBound { bound: Int, reached: Int }
   | BuildServiceUnreachable { exit_code: Int }
@@ -392,6 +397,11 @@ fn work_outcome_ending(o: WorkOutcome) -> String {
 
 data work_refusal_memory_grant_exceeded_word: NonEmptyStr = "memory-grant-exceeded"
 data work_refusal_claim_module_not_run_word: NonEmptyStr = "claim-module-not-run"
+data work_refusal_time_grant_exceeded_word: NonEmptyStr = "time-grant-exceeded"
+data work_refusal_command_ended_without_verdict_word: NonEmptyStr = "command-ended-without-verdict"
+data work_refusal_command_killed_by_signal_word: NonEmptyStr = "command-killed-by-signal"
+data work_refusal_command_runner_ended_word: NonEmptyStr = "command-runner-ended"
+data work_refusal_claim_module_made_no_observation_word: NonEmptyStr = "claim-module-made-no-observation"
 
 fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
   match r {
@@ -408,7 +418,12 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     ClaimRequestSubjectUnnameable { entry: _, function: _, reason: _ } => "claim-subject-unnameable"
     ToolchainMismatchRefused { field: _, declared: _, observed: _ } => "toolchain-mismatch"
     UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => work_refusal_memory_grant_exceeded_word as String
+    UnitTimeGrantExceeded { class: _, granted_seconds_per_command: _, elapsed_upper_seconds: _ } => work_refusal_time_grant_exceeded_word as String
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => "unit-ending-unclassifiable"
+    UnitCommandEndedWithoutVerdict { command: _, exit_status: _, max_rss_kib: _ } => work_refusal_command_ended_without_verdict_word as String
+    UnitCommandKilledBySignal { command: _, signal: _, max_rss_kib: _ } => work_refusal_command_killed_by_signal_word as String
+    UnitCommandRunnerEnded { runner_status: _, meaning: _ } => work_refusal_command_runner_ended_word as String
+    ClaimModuleMadeNoObservation { entry: _, exit_status: _, output: _ } => work_refusal_claim_module_made_no_observation_word as String
     UnitEndedWithoutResult { result: _, process_end: _ } => "unit-ended-without-result"
     UnitAnswerOverOutputBound { bound: _, reached: _ } => "unit-answer-over-output-bound"
     BuildServiceUnreachable { exit_code: _ } => "build-service-unreachable"
@@ -420,6 +435,13 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     IsolationRequirementDuplicated { guarantee: _ } => "isolation-requirement-duplicated"
     DedicatedKernelRefused { readback: _, detail: _ } => "dedicated-kernel-refused"
     ProviderClosedOnRestrictedHost { host: _ } => "provider-closed-on-restricted-host"
+  }
+}
+
+fn work_refusal_peak_text(max_rss_kib: Int?) -> String {
+  match max_rss_kib {
+    Present { value: k } => join(["Its peak resident set was ", to_string(value: k), " KiB, as GNU time recorded it."], "")
+    Absent => "GNU time recorded no peak resident set for it."
   }
 }
 
@@ -442,6 +464,16 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
     ToolchainMismatchRefused { field, declared, observed } => join(["the observed toolchain does not meet the declared requirement (", field, "): declared ", declared, ", observed ", observed], "")
     UnitEndingUnclassifiable { exit_code, cause } =>
       join(["the unit exited ", to_string(value: exit_code), " and its ending could not be classified, so it is neither reported as failed nor as grant-exceeded: ", cause], "")
+    UnitCommandEndedWithoutVerdict { command, exit_status, max_rss_kib } =>
+      join(["the unit's command exited ", to_string(value: exit_status), " without stating a verdict of its own, so this is not a refusal by the compiler: the process ended without saying why. ",
+        work_refusal_peak_text(max_rss_kib: max_rss_kib), " The command was: ", command], "")
+    UnitCommandKilledBySignal { command, signal, max_rss_kib } =>
+      join(["the unit's command was killed by signal ", to_string(value: signal), ", so it stated no verdict and this is not a refusal by the compiler. ",
+        work_refusal_peak_text(max_rss_kib: max_rss_kib), " The command was: ", command], "")
+    UnitCommandRunnerEnded { runner_status, meaning } =>
+      join(["xargs, which runs each of the unit's commands, exited ", to_string(value: runner_status), ": ", meaning, ". No command's own ending is read from that status, so the result is not reported as the work's failure"], "")
+    ClaimModuleMadeNoObservation { entry, exit_status, output } =>
+      join(["gunbc test exited ", to_string(value: exit_status), " for ", entry, ", which is its own statement that it made no observation, and printed no claim line; what it printed instead was:\n", output], "")
     UnitEndedWithoutResult { result, process_end } =>
       join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from"], "")
     UnitAnswerOverOutputBound { bound, reached } =>
@@ -449,7 +481,7 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
     BuildServiceUnreachable { exit_code } =>
       join(["the build service accepted no connection: the transfer exited ", to_string(value: exit_code), " with an empty answer, so no build unit ran and its seat was released"], "")
     ClaimModuleNotRun { killed_entry } =>
-      join(["this module never started: the module run before it in the same unit, ", killed_entry, ", was killed at the unit's memory limit, and that stopped the unit"], "")
+      join(["this module never started: the module run before it in the same unit, ", killed_entry, ", was stopped at one of the unit's grants (its own refusal names which), and that stopped the unit"], "")
     UnitLaunchRefused { cause } =>
       join(["the unit was never launched: the systemd-run builder refused the invocation, so there is no exit to report: ", systemd_run_option_words_refused_cause_detail(cause: cause)], "")
     SeatStopObservationUnrenderable { detail } =>
@@ -464,6 +496,13 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["the dedicated kernel did not run the work (", readback, "): ", detail], "")
     ProviderClosedOnRestrictedHost { host } =>
       join(["host ", host, " serves only the restricted compile route; its general compute provider is closed, so nothing was checked out, leased or started"], "")
+    UnitTimeGrantExceeded { class, granted_seconds_per_command, elapsed_upper_seconds } =>
+      join(["the unit was stopped at its time grant (the manager ended it with result timeout), so this is not a refusal by the compiler: class ", class,
+        " is granted ", to_string(value: granted_seconds_per_command), " s for each command the unit runs, and the manager arms that timeout again at each command, so the build of gunbc and the compile are each bounded by it rather than the unit as a whole; ",
+        match elapsed_upper_seconds {
+          Present { value: e } => join(["the unit's answer was read ", to_string(value: e), " s after the host launched it (an upper bound on the unit's run, which includes any wait for a build slot)"], "")
+          Absent => "the host could not read its clock at the launch or at the answer, so the unit's run time is unobserved"
+        }], "")
     UnitMemoryGrantExceeded { class, granted, peak_upper, grant_was_ceiling } =>
       join(["the unit was OOM-killed at its memory grant: class ", class, " was granted ", to_string(value: kibibyte_count(k: granted)),
         " KiB and its manager reported a peak of ", match peak_upper { Present { value: k } => join(["at most ", to_string(value: kibibyte_count(k: k)), " KiB"], "")  Absent => "NOTHING (no Memory peak line was reported)" },

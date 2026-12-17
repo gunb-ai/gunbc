@@ -31,7 +31,7 @@ import gunbc.compute.work_request {
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
-  SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitEndedWithoutResult, UnitAnswerOverOutputBound, BuildServiceUnreachable, ClaimModuleNotRun, UnitLaunchRefused,
+  SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitTimeGrantExceeded, UnitEndingUnclassifiable, UnitCommandEndedWithoutVerdict, UnitCommandKilledBySignal, UnitCommandRunnerEnded, ClaimModuleMadeNoObservation, UnitEndedWithoutResult, ClaimModuleNotRun, UnitLaunchRefused, UnitAnswerOverOutputBound, BuildServiceUnreachable,
   SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
@@ -848,7 +848,12 @@ fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBui
     ProviderClosedOnRestrictedHost { host: _ } => ServeHostCannotServe
     DependencyNotSucceeded { dependency_identity: _, ending: _ } => ServeHostCannotServe
     UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => ServeWorkEndedUnsuccessfully
+    UnitTimeGrantExceeded { class: _, granted_seconds_per_command: _, elapsed_upper_seconds: _ } => ServeWorkEndedUnsuccessfully
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => ServeWorkEndedUnsuccessfully
+    UnitCommandEndedWithoutVerdict { command: _, exit_status: _, max_rss_kib: _ } => ServeWorkEndedUnsuccessfully
+    UnitCommandKilledBySignal { command: _, signal: _, max_rss_kib: _ } => ServeWorkEndedUnsuccessfully
+    UnitCommandRunnerEnded { runner_status: _, meaning: _ } => ServeWorkEndedUnsuccessfully
+    ClaimModuleMadeNoObservation { entry: _, exit_status: _, output: _ } => ServeWorkEndedUnsuccessfully
     UnitEndedWithoutResult { result: _, process_end: _ } => ServeWorkEndedUnsuccessfully
     UnitAnswerOverOutputBound { bound: _, reached: _ } => ServeWorkEndedUnsuccessfully
     BuildServiceUnreachable { exit_code: _ } => ServeHostCannotServe
