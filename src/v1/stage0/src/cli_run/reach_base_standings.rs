@@ -44,7 +44,7 @@ pub fn reach_planned_for_event(source_roots: &[String], event_name: &str) -> Res
     let (graph, indices) = resolve_required_lane_graph(&roots, &entry.to_string_lossy())
         .map_err(|e| format!("reach event scope authority resolve: {e}"))?;
     let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
-    match v1_interpreter::run_in_context_with_args(
+    match v1_interpreter::evaluate_entry(
         &ctx,
         "reach_planned_for_event",
         &[(
@@ -325,7 +325,7 @@ mod tests {
         let (graph, indices) =
             resolve_entry_graph(&roots, &entry.to_string_lossy()).expect("authority");
         let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
-        let v = v1_interpreter::run_in_context_with_args(
+        let v = v1_interpreter::evaluate_entry(
             &ctx,
             "v2.workflow.required_floor.reach_claim_verdict",
             &[

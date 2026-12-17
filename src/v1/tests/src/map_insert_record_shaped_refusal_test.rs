@@ -80,7 +80,7 @@ fn with_probe_ctx<R>(body: impl FnOnce(&v1_interpreter::InterpContext) -> R) -> 
 fn record_shaped_map_insert_is_located_type_error() {
     with_probe_ctx(
         |ctx| {
-            match v1_interpreter::run_in_context(ctx, "record_shaped_insert") {
+            match v1_interpreter::evaluate_entry(ctx, "record_shaped_insert", &[]) {
             Err(InterpError::TypeError { msg }) => {
                 assert!(
                     msg.contains("map_insert") && msg.contains("HostRealizedSeam"),
@@ -112,15 +112,12 @@ fn lookup_is_present_zero(ctx: &v1_interpreter::InterpContext, looked: &Value) {
 #[test]
 fn native_inserts_take_the_hamt_arm_and_first_key_lookup_is_sublinear() {
     let (calls8, lookup_steps_8) = with_probe_ctx(|ctx| {
-        let map8 = v1_interpreter::run_in_context(ctx, "map_size_8").expect("map_size_8");
+        let map8 = v1_interpreter::evaluate_entry(ctx, "map_size_8", &[]).expect("map_size_8");
         let calls = ctx.mutation_counters_snapshot().map_insert_calls;
         let before = v1_interpreter::evaluator_steps();
-        let looked = v1_interpreter::run_in_context_with_args(
-            ctx,
-            "lookup_zero",
-            &[(Some("m".to_string()), map8)],
-        )
-        .expect("lookup_zero n=8");
+        let looked =
+            v1_interpreter::evaluate_entry(ctx, "lookup_zero", &[(Some("m".to_string()), map8)])
+                .expect("lookup_zero n=8");
         lookup_is_present_zero(ctx, &looked);
         (
             calls,
@@ -133,15 +130,12 @@ fn native_inserts_take_the_hamt_arm_and_first_key_lookup_is_sublinear() {
     );
 
     let (calls64, lookup_steps_64) = with_probe_ctx(|ctx| {
-        let map64 = v1_interpreter::run_in_context(ctx, "map_size_64").expect("map_size_64");
+        let map64 = v1_interpreter::evaluate_entry(ctx, "map_size_64", &[]).expect("map_size_64");
         let calls = ctx.mutation_counters_snapshot().map_insert_calls;
         let before = v1_interpreter::evaluator_steps();
-        let looked = v1_interpreter::run_in_context_with_args(
-            ctx,
-            "lookup_zero",
-            &[(Some("m".to_string()), map64)],
-        )
-        .expect("lookup_zero n=64");
+        let looked =
+            v1_interpreter::evaluate_entry(ctx, "lookup_zero", &[(Some("m".to_string()), map64)])
+                .expect("lookup_zero n=64");
         lookup_is_present_zero(ctx, &looked);
         (
             calls,

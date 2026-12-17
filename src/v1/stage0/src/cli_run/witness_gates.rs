@@ -259,7 +259,7 @@ pub(crate) fn witness_cost_nanosecond_value(
     let count = i64::try_from(nanos).map_err(|_| {
         format!("[witness-row-cost] REFUSED: measured wall {nanos}ns exceeds the seed Int boundary")
     })?;
-    v1_interpreter::run_in_context_with_args(
+    v1_interpreter::evaluate_entry(
         ctx,
         "nanosecond",
         &[(Some("count".to_string()), v1_interpreter::Value::Int(count))],
@@ -287,7 +287,7 @@ pub(crate) fn witness_cost_eval_durations(
 ) -> Result<v1_interpreter::Value, String> {
     let cpu = witness_cost_nanosecond_value(ctx, cpu_nanos)?;
     let wall = witness_cost_nanosecond_value(ctx, wall_nanos)?;
-    v1_interpreter::run_in_context_with_args(
+    v1_interpreter::evaluate_entry(
         ctx,
         "observation_durations_cpu_and_wall",
         &[
@@ -329,9 +329,9 @@ pub(crate) fn witness_cost_clock_nanos(
     basis_constructor: &str,
 ) -> Result<Option<u128>, String> {
     use v1_interpreter::Value;
-    let basis = v1_interpreter::run_in_context_with_args(ctx, basis_constructor, &[])
+    let basis = v1_interpreter::evaluate_entry(ctx, basis_constructor, &[])
         .map_err(|e| format!("[witness-row-cost] REFUSED: {basis_constructor} failed: {e}"))?;
-    let measured = v1_interpreter::run_in_context_with_args(
+    let measured = v1_interpreter::evaluate_entry(
         ctx,
         "observation_duration_of",
         &[
@@ -375,11 +375,8 @@ pub(crate) fn witness_cost_nanosecond_count(
     value: v1_interpreter::Value,
     field: &str,
 ) -> Result<u128, String> {
-    match v1_interpreter::run_in_context_with_args(
-        ctx,
-        "nanosecond_count",
-        &[(Some("n".to_string()), value)],
-    ) {
+    match v1_interpreter::evaluate_entry(ctx, "nanosecond_count", &[(Some("n".to_string()), value)])
+    {
         Ok(v1_interpreter::Value::Int(n)) if n >= 0 => Ok(n as u128),
         Ok(other) => Err(format!(
             "[witness-row-cost] REFUSED: nanosecond_count({field}) returned {}, expected Nat",

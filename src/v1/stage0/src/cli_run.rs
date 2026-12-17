@@ -2947,7 +2947,7 @@ mod cli_run_arg_channel_tests {
         CliArgAdmission,
     };
     use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
-    use crate::v1_interpreter::{run_in_context_with_args, ExecutionMode, InterpContext, Value};
+    use crate::v1_interpreter::{evaluate_entry, ExecutionMode, InterpContext, Value};
     use std::rc::Rc;
 
     fn spec(items: &[&str]) -> Vec<String> {
@@ -3190,8 +3190,7 @@ mod cli_run_arg_channel_tests {
         let bound =
             bind_run_args_for_entry(&ctx, "bind_probe", &[("n".to_string(), "2".to_string())])
                 .expect("kernel Int --arg n=2 must bind");
-        let got =
-            run_in_context_with_args(&ctx, "bind_probe", &bound).expect("bound Int 2 must execute");
+        let got = evaluate_entry(&ctx, "bind_probe", &bound).expect("bound Int 2 must execute");
         assert!(
             matches!(got, Value::Int(2)),
             "specimen: execute bind_probe after --arg n=2 must yield Int 2, got {got:?}"
@@ -13290,33 +13289,8 @@ pub fn closure_subject_for_entry(index: &MultiEntryIndex, entry: &str) -> Result
     Ok(subject_digest_for_closure(&sources))
 }
 
-pub fn failure_receipt_companion(function: &str) -> FailureReceiptCompanionLookup {
-    test_module_hygiene_bridge::failure_receipt_companion_from_authority(function)
-}
-
 pub fn witness_verdict_diagnostic_companion(function: &str) -> FailureReceiptCompanionLookup {
     test_module_hygiene_bridge::witness_verdict_diagnostic_companion_from_authority(function)
-}
-
-/// Append failure-receipt loudness to a Bool(false) witness detail string.
-pub fn append_failure_receipt_companion_loudness(
-    detail: &mut String,
-    ctx: &v1_interpreter::InterpContext,
-    witness_function: &str,
-) {
-    match failure_receipt_companion(witness_function) {
-        FailureReceiptCompanionLookup::Declared(companion) => {
-            let receipt = run_claim_failure_receipt(ctx, &companion);
-            if !receipt.is_empty() {
-                detail.push_str(" | ");
-                detail.push_str(&receipt);
-            }
-        }
-        FailureReceiptCompanionLookup::AuthorityRefused { cause } => {
-            detail.push_str(" | failure_receipt_companion_refused: ");
-            detail.push_str(&cause);
-        }
-    }
 }
 
 /// Append a typed witness verdict diagnostic when the witness declares a companion.
@@ -13344,7 +13318,7 @@ pub fn run_witness_verdict_diagnostic(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
 ) -> String {
-    match v1_interpreter::run_in_context(ctx, function) {
+    match v1_interpreter::evaluate_entry(ctx, function, &[]) {
         Ok(Value::Str(ref s)) => s.to_string(),
         Ok(other) => format!(
             "witness_verdict_diagnostic_refused: {function} returned {}, expected String",
@@ -14072,7 +14046,7 @@ pub fn run_value(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
 ) -> Result<v1_interpreter::Value, String> {
-    v1_interpreter::run_in_context(ctx, function).map_err(|e| format!("{}", e))
+    v1_interpreter::evaluate_entry(ctx, function, &[]).map_err(|e| format!("{}", e))
 }
 
 /// adhoc-c328b166-bca residual-hunt instrumentation dump: printed periodically
@@ -18156,7 +18130,7 @@ fn call_test_claim_fn_bool(
         (Some(claim_param.to_string()), claim.clone()),
         (Some("frontier".to_string()), frontier.clone()),
     ];
-    match v1_interpreter::run_in_context_with_args(ctx, fn_name, &args) {
+    match v1_interpreter::evaluate_entry(ctx, fn_name, &args) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(Some(b)),
         Ok(other) => Err(format!(
             "{} returned `{}`, expected Bool",
@@ -18251,7 +18225,7 @@ fn call_floor_row_would_skip(
             v1_interpreter::Value::Bool(runtime_data_dependency_touched),
         ),
     ];
-    match v1_interpreter::run_in_context_with_args(ctx, "floor_row_would_skip", &args) {
+    match v1_interpreter::evaluate_entry(ctx, "floor_row_would_skip", &args) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         Ok(other) => Err(format!(
             "floor_row_would_skip returned `{}`, expected Bool",
@@ -18306,7 +18280,7 @@ fn call_floor_row_precompute_would_skip(
             v1_interpreter::Value::Int(touched_runtime_dependency_entry_count as i64),
         ),
     ];
-    match v1_interpreter::run_in_context_with_args(ctx, "floor_row_precompute_would_skip", &args) {
+    match v1_interpreter::evaluate_entry(ctx, "floor_row_precompute_would_skip", &args) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         Ok(other) => Err(format!(
             "floor_row_precompute_would_skip returned `{}`, expected Bool",

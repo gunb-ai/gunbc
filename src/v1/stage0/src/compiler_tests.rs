@@ -2895,9 +2895,9 @@ mod compiler_tests {
                     resolved.source_indices.clone(),
                     crate::v1_interpreter::ExecutionMode::Wet,
                 );
-                let correct = crate::v1_interpreter::run_in_context(&ctx, "correct_order")
+                let correct = crate::v1_interpreter::evaluate_entry(&ctx, "correct_order", &[])
                     .expect("correct_order should run");
-                let swapped = crate::v1_interpreter::run_in_context(&ctx, "swapped_order")
+                let swapped = crate::v1_interpreter::evaluate_entry(&ctx, "swapped_order", &[])
                     .expect("swapped_order should run");
                 assert!(
                     matches!(correct, crate::v1_interpreter::Value::Bool(true)),

@@ -27,8 +27,7 @@ use crate::v1_compiler_infer_env::{lookup_binding_by_name_local, lookup_type};
 use crate::v1_compiler_infer_items::{item_kind, ItemKind, TypedModule};
 use crate::v1_compiler_infer_types::normalize_access_type_node;
 use crate::v1_interpreter::{
-    run_in_context_with_args, sorted_fields, str_value, InterpContext, InterpError, InterpResult,
-    Value,
+    evaluate_entry, sorted_fields, str_value, InterpContext, InterpError, InterpResult, Value,
 };
 use crate::v1_std_core::{
     authored_name_at, field_init_node_name_at, field_init_node_value, field_node_name_at,
@@ -664,7 +663,7 @@ fn projection_node_with_named_edges(
 /// silently-omitted carrier and never an answer-by-name.
 fn mint_introduction_reference(ctx: &InterpContext, dotted: &str) -> Option<Value> {
     let dotted_value = str_value(dotted);
-    let parsed = run_in_context_with_args(
+    let parsed = evaluate_entry(
         ctx,
         "v2.std.qualified_name.qualified_name_from_dotted_string",
         &[(Some("dotted".to_string()), dotted_value)],
@@ -685,7 +684,7 @@ fn mint_introduction_reference(ctx: &InterpContext, dotted: &str) -> Option<Valu
             .map(|(_, v)| v.clone())?,
         _ => return None,
     };
-    run_in_context_with_args(
+    evaluate_entry(
         ctx,
         "v2.std.qualified_name.canonical_introduction_reference",
         &[(Some("t".to_string()), qn)],
