@@ -124,7 +124,6 @@ fn compile_clean_policy_blocks_at(roots: &[String], entry: &str) -> Result<bool,
         &ctx,
         "compile_clean_unlisted_import_use_blocks",
         &[],
-        false,
     ) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         Ok(other) => Err(format!(

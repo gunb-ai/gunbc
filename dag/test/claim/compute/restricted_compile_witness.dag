@@ -5,9 +5,9 @@ import std.optional { Present, Absent }
 import std.algebra { string_contains, skip, take_prefix }
 import std.bytes { utf8_encode_bytes }
 import std.measure { kibibyte_from_byte_size_floor, byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value, HardwareThreadCount }
-import std.nat { Nat, nat_range_inclusive, nat_to_decimal_string }
+import std.nat { Nat, nat_range_inclusive, nat_to_decimal_string, nat_ceil_div }
 import std.measure { kibibyte_count, Kibibyte, ByteSize, Memory, Kibi }
-import std.measure { hertz, hertz_count, second, second_count }
+import std.measure { hertz, hertz_count, second, second_count, clock_tick_count_value }
 import product.capacity.pool { Pool, pool_of, pool_acquire, NoReplenishment, PoolAdvanced, PoolRefused }
 import std.resource_release_law { FencedResource }
 import gunbc.fleet.fleet_host_identity { operator_host_srv14 }
@@ -28,7 +28,7 @@ import gunbc.compute.work_request {
   work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain, WorkSubject, GitTreeProvenance, CompileEntry, WorkSucceeded,
 }
 import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15 }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums, restricted_compile_cpu_ceiling_of,
@@ -46,8 +46,8 @@ import gunbc.compute.restricted_compile_capacity {
 }
 import gunbc.compute.restricted_compile_time_rule {
   RestrictedCompileSlowestClock, RestrictedCompileHostUnclocked, RestrictedCompileNoHost,
-  RestrictedCompileSecondsDerived, RestrictedCompileSecondsUnclocked, RestrictedCompileSecondsAboveLeaseMaximum, RestrictedCompileSecondsUnmeasured,
-  restricted_compile_build_work, restricted_compile_seconds_at, restricted_compile_slowest_clock, restricted_compile_slower,
+  RestrictedCompileSecondsDerived, RestrictedCompileSecondsUnclocked, RestrictedCompileSecondsAboveLeaseMaximum,
+  restricted_compile_build_work, restricted_compile_x86_64_build_work, restricted_compile_time_margin, restricted_compile_seconds_at, restricted_compile_slowest_clock, restricted_compile_slower,
   restricted_compile_host_clock, restricted_compile_build_seconds_for_host, restricted_compile_request_seconds,
   restricted_compile_times_for_host, restricted_compile_times_of, RestrictedCompileTimesDerived, RestrictedCompileTimesRefused, RestrictedCompileTimesMeasuring,
 }
@@ -57,7 +57,7 @@ import gunbc.compute.restricted_compile_source {
   restricted_compile_archive_members,
   RestrictedCompileSourceFile,
 }
-import extdeps.toolchain.types { TargetTriple, Aarch64, X86_64, UnknownVendor, Linux, Gnu }
+import extdeps.toolchain.types { TargetTriple, Aarch64, UnknownVendor, Linux, Gnu }
 import gunbc.compute.restricted_compile_serve {
   restricted_compile_standing_for_host,
   restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileStartRefused, RestrictedCompileNoResult, restricted_compile_answer_succeeded,
@@ -137,15 +137,15 @@ fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> Str
 }
 
 test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool {
-  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_srv1 as String]
+  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_srv15 as String, operator_host_srv1 as String]
     && !(remote_build_restricted_compile_hosts() |> any(h => !remote_build_host_is_restricted_compile_intended(host: h)))
-    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_srv1 as String]
+    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_e2d4b7 as String, operator_host_33d28b as String, operator_host_srv15 as String, operator_host_srv1 as String]
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv4)
     && remote_build_host_is_restricted_compile(host: operator_host_srv4)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_e2d4b7)
-    && !remote_build_host_is_restricted_compile(host: operator_host_e2d4b7)
+    && remote_build_host_is_restricted_compile(host: operator_host_e2d4b7)
     && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv2)
     && !remote_build_host_is_restricted_compile(host: operator_host_srv2)
     && match restricted_compile_standing_for_host(host: operator_host_srv4) { RestrictedCompileApproved { bundle: _, limits: _ } => true  RestrictedCompileUnapproved { reason: _ } => false }
@@ -358,8 +358,15 @@ test fn the_time_rule_derives_todays_limits() -> Bool {
     RestrictedCompileSlowestClock { host, clock } => host as String == operator_host_srv4 as String && hertz_count(h: clock) == 1500000000
     _ => false
   }
-  let build = all(remote_build_restricted_compile_hosts(), h => match restricted_compile_build_seconds_for_host(host: h) { RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 932  _ => false })
-    && match restricted_compile_build_seconds_for_host(host: operator_host_e2d4b7) { RestrictedCompileSecondsUnmeasured { host: _, architecture, read_obligation: _ } => architecture == X86_64  _ => false }
+  let ken_expected = match restricted_compile_host_clock(host: operator_host_e2d4b7) {
+    Absent => none
+    Present { value: c } => nat_ceil_div(a: restricted_compile_time_margin * clock_tick_count_value(t: restricted_compile_x86_64_build_work.cycles), b: hertz_count(h: c))
+  }
+  let build = all([operator_host_srv14, operator_host_srv4, operator_host_srv3], h => match restricted_compile_build_seconds_for_host(host: h) { RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 932  _ => false })
+    && match restricted_compile_build_seconds_for_host(host: operator_host_e2d4b7) {
+      RestrictedCompileSecondsDerived { seconds, clock: _ } => match ken_expected { Present { value: e } => seconds == (e as Int) && seconds != 932  Absent => false }
+      _ => false
+    }
   let request = match restricted_compile_request_seconds() { RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 2135  _ => false }
   let rendered = match restricted_compile_times_for_host(host: operator_host_srv14) {
     RestrictedCompileTimesDerived { times } =>
@@ -1222,7 +1229,7 @@ test fn the_slice_readback_holds_only_the_rendered_ceiling() -> Bool {
     && !restricted_compile_slice_memory_finding(expected: want, read: Present { value: MemoryLimitBytes { bytes: byte_size(count: 14133262737) } }).holds
 }
 
-test fn kens_measuring_setup_reads_back_the_slice_his_pool_renders() -> Bool {
+test fn kens_setup_reads_back_the_slice_his_pool_renders() -> Bool {
   let slots = restricted_compile_slots_for_host(host: operator_host_e2d4b7)
   let ceiling = user_work_slice_memory_max_for_host(host: operator_host_e2d4b7)
   slots == 2
@@ -1231,7 +1238,7 @@ test fn kens_measuring_setup_reads_back_the_slice_his_pool_renders() -> Bool {
       RestrictedCompileUnapproved { reason: _ } => false
       RestrictedCompileApproved { bundle, limits } =>
         match restricted_compile_times_for_host(host: operator_host_e2d4b7) {
-          RestrictedCompileTimesMeasuring { times, host: _, architecture: _, read_obligation: _ } =>
+          RestrictedCompileTimesDerived { times } =>
             match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: slots) {
               RestrictedCompileUnitsRefused { reason: _ } => false
               RestrictedCompileUnitsRendered { units } =>
