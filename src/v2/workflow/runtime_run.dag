@@ -126,14 +126,19 @@ fn runtime_run(program: CheckedProgram, root: Node, context: EvalContext) -> Run
     Present { value: bad } =>
       RuntimeRunCompleted { root: eval_ill_formed_refusal(at: bad), log: runtime_run_log_empty() }
     Absent =>
-      runtime_run_result(
-        step: runtime_run_node(
-          scope: eval_control_scope(tree: tree, context: context),
-          node: root,
-          role: RuntimeRunRoot,
-          log: runtime_run_log_empty()
-        )
-      )
+      match eval_control_scope(program: program, context: context) {
+        Accepted { value: scope, diagnostics: _ } =>
+          runtime_run_result(
+            step: runtime_run_node(
+              scope: scope,
+              node: root,
+              role: RuntimeRunRoot,
+              log: runtime_run_log_empty()
+            )
+          )
+        Rejected { diagnostics: d } =>
+          RuntimeRunCompleted { root: Rejected { diagnostics: d }, log: runtime_run_log_empty() }
+      }
   }
 }
 

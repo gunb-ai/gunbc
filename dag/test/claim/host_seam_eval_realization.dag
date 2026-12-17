@@ -22,13 +22,12 @@ import std.host_seam_realization {
   host_seam_realization_for_declaration
 }
 import v2.compiler.eval {
-  EffectIoEvalAbsent,
   empty_evaluation_environment,
   eval_callee_host_seam_decision,
   eval_callee_host_seam_decision_with_rows,
   eval_host_seam_ambiguity_refusal,
-  eval_runtime,
-  eval_transform_node,
+  eval,
+  inputs_root_only,
   V2EvalHostSeamImplementation,
   V2EvalHostSeamSelection,
   AmbiguousHostSeamImplementations,
@@ -509,22 +508,16 @@ fn dynamic_call_site(
   callee: Node,
   arrow: Node,
   call: Node,
-  args: List<RuntimeValue>
+  _args: List<RuntimeValue>
 ) -> Outcome<RuntimeValue> {
   let interpretation = v2_evaluator_interpretation()
   bind_outcome(
     o: seam_program(callee: callee, arrow: arrow, call: call),
     f: fn(program) {
-      eval_transform_node(
-        node: call,
-        args: args,
-        facts: seam_facts_with(node: seam_result_type(), denotation: none),
+      eval(
         program: program,
         interpretation: interpretation,
-        interpreter: interpretation_behavior_dispatch(interpretation: interpretation, behavior: Transform),
-        environment: empty_evaluation_environment(),
-        runtime: eval_runtime(),
-        effect_io: EffectIoEvalAbsent
+        inputs: inputs_root_only(root: call)
       )
     }
   )
@@ -541,22 +534,16 @@ fn minted_seam_program(callee: Node, call: Node) -> Outcome<CheckedProgram> {
   )
 }
 
-fn dynamic_call_unbound_callee(callee: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
+fn dynamic_call_unbound_callee(callee: Node, _args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
   let interpretation = v2_evaluator_interpretation()
   let call = seam_call_node_with_actuals(callee: callee, args: args)
   bind_outcome(
     o: minted_seam_program(callee: callee, call: call),
     f: fn(program) {
-      eval_transform_node(
-        node: call,
-        args: args,
-        facts: seam_facts_with(node: seam_result_type(), denotation: none),
+      eval(
         program: program,
         interpretation: interpretation,
-        interpreter: interpretation_behavior_dispatch(interpretation: interpretation, behavior: Transform),
-        environment: empty_evaluation_environment(),
-        runtime: eval_runtime(),
-        effect_io: EffectIoEvalAbsent
+        inputs: inputs_root_only(root: call)
       )
     }
   )

@@ -3,6 +3,11 @@ module v2.compiler.eval
 import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
 import std.types { Int, List, Map }
 import std.occurrence_identity { OccurrenceSynthetic }
+import v2.compiler.evaluated_program {
+  EvaluatedProgram,
+  admit_evaluated_program,
+  evaluated_program_tree
+}
 import v2.compiler.checked_program {
   CheckedProgram,
   GroundedProgram,
@@ -1674,7 +1679,7 @@ fn eval_value_node(
   node: Node,
   _args: List<RuntimeValue>,
   _facts: InferredFacts,
-  _tree: InferredTree,
+  _tree: EvaluatedProgram,
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
   _runtime: V4EvaluatorRuntime
@@ -2079,7 +2084,7 @@ fn eval_transform_node(
   node: Node,
   args: List<RuntimeValue>,
   facts: InferredFacts,
-  program: CheckedProgram,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
@@ -2107,7 +2112,7 @@ fn eval_transform_node(
               bind_outcome(
                 o: eval_transform_callee_edge(node: node),
                 f: fn(callee_edge) {
-                  let callee_target = eval_callee_dispatch_node(tree: checked_program_carrier(program: program), callee: callee_edge.target)
+                  let callee_target = eval_callee_dispatch_node(tree: evaluated_program_tree(tree: tree), callee: callee_edge.target)
                   match find_arrow_body_child(root: callee_target) {
                     Accepted { value: body, diagnostics: _ } =>
                       let body_form = classify_arrow_body_form(target: body)
@@ -2131,7 +2136,7 @@ fn eval_transform_node(
                         && arrow_body_admits_eval_entry(form: body_form)
                         && !callee_is_self_relation
                         && !eval_callee_body_is_foreign_without_its_facts(
-                          tree: checked_program_carrier(program: program),
+                          tree: evaluated_program_tree(tree: tree),
                           callee_reference: callee_edge.target
                         ) {
                         bind_outcome(
@@ -2154,7 +2159,7 @@ fn eval_transform_node(
                               RecordConstructBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: checked_program_carrier(program: program),
+                                  tree: tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2163,7 +2168,7 @@ fn eval_transform_node(
                               DeclarationReferenceBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: checked_program_carrier(program: program),
+                                  tree: tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2172,7 +2177,7 @@ fn eval_transform_node(
                               ParameterReferenceBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: checked_program_carrier(program: program),
+                                  tree: tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2181,7 +2186,7 @@ fn eval_transform_node(
                               LexicalReferenceBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: checked_program_carrier(program: program),
+                                  tree: tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2190,7 +2195,7 @@ fn eval_transform_node(
                               ComputationBody { behavior: _ } =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: checked_program_carrier(program: program),
+                                  tree: tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2199,7 +2204,7 @@ fn eval_transform_node(
                               FunctionValueBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: checked_program_carrier(program: program),
+                                  tree: tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2208,7 +2213,7 @@ fn eval_transform_node(
                               UnsupportedArrowBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: checked_program_carrier(program: program),
+                                  tree: tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2219,7 +2224,7 @@ fn eval_transform_node(
                         )
                       } else {
                         match eval_foreign_callee_body_diagnostic(
-                          tree: checked_program_carrier(program: program),
+                          tree: evaluated_program_tree(tree: tree),
                           callee_reference: callee_edge.target
                         ) {
                           Present { value: refusal } => outcome_rejected(d: refusal)
@@ -2278,7 +2283,7 @@ fn eval_transform_node(
 }
 
 type EvalControlScope {
-  tree: InferredTree
+  tree: EvaluatedProgram
   interpretation: InterpretationAlgebra
   environment: EvaluationEnvironment
   runtime: V4EvaluatorRuntime
@@ -2291,14 +2296,25 @@ type EvalControlFrame {
   interpreter: RuntimeBehaviorInterpreter
 }
 
-fn eval_control_scope(tree: InferredTree, context: EvalContext) -> EvalControlScope {
-  EvalControlScope {
-    tree: tree,
-    interpretation: eval_context_interpretation(context: context),
-    environment: empty_evaluation_environment(),
-    runtime: eval_runtime(),
-    effect_io: eval_context_effect_io(context: context)
-  }
+fn eval_control_scope(program: CheckedProgram, context: EvalContext) -> Outcome<EvalControlScope>
+  admit_callers: [
+    decl_ref(module_path: "v2.workflow.runtime_run", decl_name: "runtime_run")
+  ]
+{
+  bind_outcome(
+    o: admit_evaluated_program(tree: checked_program_carrier(program: program)),
+    f: fn(carrier) {
+      outcome_accepted(
+        value: EvalControlScope {
+          tree: carrier,
+          interpretation: eval_context_interpretation(context: context),
+          environment: empty_evaluation_environment(),
+          runtime: eval_runtime(),
+          effect_io: eval_context_effect_io(context: context)
+        }
+      )
+    }
+  )
 }
 
 fn eval_control_node(scope: EvalControlScope, node: Node) -> Outcome<RuntimeValue> {
@@ -2374,7 +2390,7 @@ fn eval_control_complete(frame: EvalControlFrame, value: RuntimeValue) -> Outcom
 
 fn eval_branch_node_eval(
   node: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
@@ -2428,7 +2444,7 @@ fn eval_branch_node(
   node: Node,
   _args: List<RuntimeValue>,
   _facts: InferredFacts,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
@@ -2450,7 +2466,7 @@ fn eval_loop_node(
   node: Node,
   _args: List<RuntimeValue>,
   _facts: InferredFacts,
-  _tree: InferredTree,
+  _tree: EvaluatedProgram,
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime
@@ -2483,7 +2499,7 @@ fn eval_loop_node(
 
 fn eval_bind_node_eval(
   node: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
@@ -2582,7 +2598,7 @@ fn eval_bind_node_eval(
 
 fn eval_statement_effect(
   node: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -2634,7 +2650,7 @@ fn eval_statement_effect(
 fn eval_branch_effect_eval(
   node: Node,
   interpreter: RuntimeBehaviorInterpreter,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -2674,7 +2690,7 @@ fn eval_branch_effect_eval(
 fn eval_branch_selection(
   node: Node,
   interpreter: RuntimeBehaviorInterpreter,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -2709,7 +2725,7 @@ fn eval_bind_node(
   node: Node,
   _args: List<RuntimeValue>,
   _facts: InferredFacts,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
@@ -2729,7 +2745,7 @@ fn eval_bind_node(
 
 fn eval_match_node_eval(
   node: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
@@ -2801,7 +2817,7 @@ fn eval_match_node(
   node: Node,
   _args: List<RuntimeValue>,
   _facts: InferredFacts,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
@@ -2824,7 +2840,7 @@ fn eval_computation_node(
   node: Node,
   args: List<RuntimeValue>,
   facts: InferredFacts,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -2914,7 +2930,7 @@ fn eval_computation_node(
 fn eval_interpret_node(
   node: Node,
   args: List<RuntimeValue>,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -2954,7 +2970,7 @@ fn eval_interpret_node(
 
 fn eval_constant_member_value(
   body: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3118,7 +3134,7 @@ fn eval_append_child_value(
 
 fn eval_fold_init(
   node: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3128,7 +3144,7 @@ fn eval_fold_init(
   EvalFoldState {
     node: node,
     progress: progress,
-    structural: eval_structural_node_for_eval(tree: tree, node: node),
+    structural: eval_structural_node_for_eval(tree: evaluated_program_tree(tree: tree), node: node),
     child_values: Accepted { value: empty_runtime_values(), diagnostics: None },
     value: if count(node.children) == 0 {
       eval_interpret_node(
@@ -3150,7 +3166,7 @@ fn eval_fold_init(
 
 fn eval_fold_control_transfer_state(
   node: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3190,7 +3206,7 @@ fn eval_fold_is_callee_reference_edge(
 
 fn eval_fold_callee_reference_child_state(
   edge: Edge,
-  tree: InferredTree
+  tree: EvaluatedProgram
 ) -> EvalFoldState {
   EvalFoldState {
     node: edge.target,
@@ -3214,7 +3230,7 @@ fn eval_fold_is_closure_argument_edge(
 
 fn eval_fold_closure_argument_child_state(
   edge: Edge,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   environment: EvaluationEnvironment
 ) -> EvalFoldState {
   EvalFoldState {
@@ -3258,7 +3274,7 @@ fn eval_fold_is_reference_leaf_edge(edge: Edge, tree: InferredTree) -> Bool {
   }
 }
 
-fn eval_fold_reference_leaf_child_state(edge: Edge, tree: InferredTree) -> EvalFoldState {
+fn eval_fold_reference_leaf_child_state(edge: Edge, tree: EvaluatedProgram) -> EvalFoldState {
   EvalFoldState {
     node: edge.target,
     progress: Interpreted,
@@ -3273,7 +3289,7 @@ fn eval_fold_reference_leaf_child_state(edge: Edge, tree: InferredTree) -> EvalF
 fn eval_fold_child_for_edge(
   acc: EvalFoldState,
   edge: Edge,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3298,7 +3314,7 @@ fn eval_fold_child_for_edge(
       tree: tree,
       environment: environment
     )
-  } else if eval_fold_is_reference_leaf_edge(edge: edge, tree: tree) {
+  } else if eval_fold_is_reference_leaf_edge(edge: edge, tree: evaluated_program_tree(tree: tree)) {
     eval_fold_reference_leaf_child_state(edge: edge, tree: tree)
   } else {
     eval_fold_tree(
@@ -3315,7 +3331,7 @@ fn eval_fold_child_for_edge(
 fn eval_fold_child_edge_step(
   acc: EvalFoldState,
   edge: Edge,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3343,7 +3359,7 @@ fn eval_fold_child_edge_step(
 
 fn eval_fold_tree(
   n: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3359,7 +3375,7 @@ fn eval_fold_tree(
 fn eval_fold_constant_reference_state(
   node: Node,
   body: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3383,7 +3399,7 @@ fn eval_constant_reference_body(tree: InferredTree, node: Node) -> Optional<Node
 
 fn eval_fold_tree_walk(
   n: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3428,7 +3444,7 @@ fn eval_maybe_complete_node(
   node: Node,
   progress: EvalProgress,
   args: List<RuntimeValue>,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3466,7 +3482,7 @@ fn eval_fold_step(
   acc: EvalFoldState,
   edge: Edge,
   child: EvalFoldState,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3526,7 +3542,7 @@ fn eval_runtime_node_is_control_transfer(node: Node) -> Bool {
 
 fn eval_runtime_control_node(
   node: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3616,7 +3632,7 @@ fn eval_runtime_control_node(
 
 fn eval_runtime_node_via_data_flow_fold(
   node: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3635,7 +3651,7 @@ fn eval_runtime_node_via_data_flow_fold(
 
 fn eval_runtime_node(
   node: Node,
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
@@ -3697,19 +3713,24 @@ fn eval_with_context(
   context: EvalContext,
   inputs: Inputs
 ) -> Outcome<RuntimeValue> {
-  eval_with_context_carrier(
-    tree: checked_program_carrier(program: program),
-    context: context,
-    inputs: inputs
+  bind_outcome(
+    o: admit_evaluated_program(tree: checked_program_carrier(program: program)),
+    f: fn(carrier) {
+      eval_with_context_carrier(
+        tree: carrier,
+        context: context,
+        inputs: inputs
+      )
+    }
   )
 }
 
 fn eval_with_context_carrier(
-  tree: InferredTree,
+  tree: EvaluatedProgram,
   context: EvalContext,
   inputs: Inputs
 ) -> Outcome<RuntimeValue> {
-  match eval_ill_formed_input(tree: tree, inputs: inputs) {
+  match eval_ill_formed_input(tree: evaluated_program_tree(tree: tree), inputs: inputs) {
     Present { value: bad } => eval_ill_formed_refusal(at: bad)
     Absent =>
       eval_runtime_node(
@@ -3724,7 +3745,12 @@ fn eval_with_context_carrier(
 }
 
 fn eval(program: CheckedProgram, interpretation: InterpretationAlgebra, inputs: Inputs) -> Outcome<RuntimeValue> {
-  eval_carrier(tree: checked_program_carrier(program: program), interpretation: interpretation, inputs: inputs)
+  bind_outcome(
+    o: admit_evaluated_program(tree: checked_program_carrier(program: program)),
+    f: fn(carrier) {
+      eval_carrier(tree: carrier, interpretation: interpretation, inputs: inputs)
+    }
+  )
 }
 
 fn eval_grounded(program: GroundedProgram, interpretation: InterpretationAlgebra, inputs: Inputs) -> Outcome<RuntimeValue>
@@ -3732,10 +3758,15 @@ fn eval_grounded(program: GroundedProgram, interpretation: InterpretationAlgebra
     decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "discharge_one")
   ]
 {
-  eval_carrier(tree: grounded_program_carrier(program: program), interpretation: interpretation, inputs: inputs)
+  bind_outcome(
+    o: admit_evaluated_program(tree: grounded_program_carrier(program: program)),
+    f: fn(carrier) {
+      eval_carrier(tree: carrier, interpretation: interpretation, inputs: inputs)
+    }
+  )
 }
 
-fn eval_carrier(tree: InferredTree, interpretation: InterpretationAlgebra, inputs: Inputs) -> Outcome<RuntimeValue> {
+fn eval_carrier(tree: EvaluatedProgram, interpretation: InterpretationAlgebra, inputs: Inputs) -> Outcome<RuntimeValue> {
   match eval_ill_formed_input(tree: tree, inputs: inputs) {
     Present { value: bad } => eval_ill_formed_refusal(at: bad)
     Absent =>
@@ -3751,10 +3782,15 @@ fn eval_carrier(tree: InferredTree, interpretation: InterpretationAlgebra, input
 }
 
 fn eval_node(program: CheckedProgram, inputs: Inputs) -> Outcome<Node> {
-  eval_node_carrier(tree: checked_program_carrier(program: program), inputs: inputs)
+  bind_outcome(
+    o: admit_evaluated_program(tree: checked_program_carrier(program: program)),
+    f: fn(carrier) {
+      eval_node_carrier(tree: carrier, inputs: inputs)
+    }
+  )
 }
 
-fn eval_node_carrier(tree: InferredTree, inputs: Inputs) -> Outcome<Node> {
+fn eval_node_carrier(tree: EvaluatedProgram, inputs: Inputs) -> Outcome<Node> {
   bind_outcome(
     o: eval_carrier(tree: tree, interpretation: eval_default_interpretation(), inputs: inputs),
     f: fn(value) {
@@ -3944,6 +3980,23 @@ fn runtime_value_equality_verdict<S>(
   }
 }
 
+fn run_test_claim_expected(
+  program: CheckedProgram,
+  interpretation: InterpretationAlgebra,
+  rhs: Node
+) -> Outcome<RuntimeValue> {
+  bind_outcome(
+    o: admit_evaluated_program(tree: checked_program_carrier(program: program)),
+    f: fn(carrier) {
+      eval_carrier(
+        tree: carrier,
+        interpretation: interpretation,
+        inputs: inputs_root_only(root: rhs)
+      )
+    }
+  )
+}
+
 fn run_test_claim_runtime_assert(
   claim: TestClaim,
   program: CheckedProgram,
@@ -3953,10 +4006,10 @@ fn run_test_claim_runtime_assert(
 ) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
   match claim {
     EqualsClaim { rhs: rhs, label: _, anchor: _, lhs: _, classification: _ } => {
-      let expected = eval_carrier(
-        tree: checked_program_carrier(program: program),
+      let expected = run_test_claim_expected(
+        program: program,
         interpretation: interpretation,
-        inputs: inputs_root_only(root: rhs)
+        rhs: rhs
       )
       runtime_value_equality_verdict(
         equality: accepted_runtime_value_outcome_equality(a: actual, b: expected),
@@ -3966,10 +4019,10 @@ fn run_test_claim_runtime_assert(
     }
 
     StructuralEqualsClaim { rhs: rhs, label: _, anchor: _, lhs: _, classification: _ } => {
-      let expected = eval_carrier(
-        tree: checked_program_carrier(program: program),
+      let expected = run_test_claim_expected(
+        program: program,
         interpretation: interpretation,
-        inputs: inputs_root_only(root: rhs)
+        rhs: rhs
       )
       runtime_value_equality_verdict(
         equality: accepted_runtime_value_outcome_equality(a: actual, b: expected),
@@ -3978,10 +4031,10 @@ fn run_test_claim_runtime_assert(
       )
     }
     CompilesClaim { expected_value: expected, label: _, anchor: _, input: _, classification: _ } => {
-      let expected_outcome = eval_carrier(
-        tree: checked_program_carrier(program: program),
+      let expected_outcome = run_test_claim_expected(
+        program: program,
         interpretation: interpretation,
-        inputs: inputs_root_only(root: expected)
+        rhs: expected
       )
       runtime_value_equality_verdict(
         equality: accepted_runtime_value_outcome_equality(a: actual, b: expected_outcome),

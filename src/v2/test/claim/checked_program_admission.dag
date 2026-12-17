@@ -747,3 +747,15 @@ test fn grounded_mint_refuses_effect_claims_contract_payload() -> Bool {
     Rejected { diagnostics: _ } => false
   }
 }
+
+data cpa_forged_evaluated_program_source: String = "module cpa_forged_evaluated_program\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.node { Node }\nfn cpa_forge_evaluated(root: Node, facts: PartialFunction<Node, InferredFacts>) -> EvaluatedProgram = EvaluatedProgram { tree: InferredTree { root: root, facts: facts } }\n"
+
+data cpa_forged_evaluated_program_mint_source: String = "module cpa_forged_evaluated_program_mint\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram, admit_evaluated_program }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge_evaluated_mint(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<EvaluatedProgram> = admit_evaluated_program(tree: InferredTree { root: root, facts: facts })\n"
+
+test fn forged_evaluated_program_record_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_evaluated_program_source, wanted: "SoleConstructorViolation") >= 1
+}
+
+test fn forged_evaluated_program_mint_call_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_evaluated_program_mint_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
