@@ -2506,9 +2506,9 @@ fn lookahead_alternatives_overlap(
       let guarded = fold_list(
         xs: Cons { head: left, tail: rest },
         empty: base,
-        cons: fn(acc, alt) { lookahead_max_int(a: acc, b: lookahead_leading_guard_length(expr: alt, ctx: ctx)) }
+        cons: fn(acc, alt) { std.realization_width.int_max(a: acc, b: lookahead_leading_guard_length(expr: alt, ctx: ctx)) }
       )
-      let depth = lookahead_min_int(a: guarded, b: grammar_choice_lookahead_depth_cap())
+      let depth = std.realization_width.int_min(a: guarded, b: grammar_choice_lookahead_depth_cap())
       if depth > base {
         match lookahead_alternatives_overlap_at(left: left, rest: rest, head_keys: heads, depth: depth, ctx: lookahead_context_with_follow(ctx: ctx, follow: follow)) {
           SiteDisjoint => false
@@ -2526,10 +2526,6 @@ type LookaheadSiteRead
   | SiteOverlaps { heads: List<FirstKey>, follow: Optional<List<FirstKey>> }
   | SiteUnknown
 
-fn lookahead_max_int(a: Int, b: Int) -> Int { if a > b { a } else { b } }
-
-fn lookahead_min_int(a: Int, b: Int) -> Int { if a < b { a } else { b } }
-
 fn lookahead_leading_guard_length(expr: GrammarExpr, ctx: LookaheadContext) -> Int {
   match expr {
     Sequence { left: left, right: _ } =>
@@ -2537,7 +2533,7 @@ fn lookahead_leading_guard_length(expr: GrammarExpr, ctx: LookaheadContext) -> I
         Present { value: guard } =>
           match lookahead_guard_strings(expr: guard, visiting: std.algebra.Empty, ctx: ctx) {
             Present { value: strings } =>
-              fold_list(xs: strings, empty: 0, cons: fn(acc, g) { lookahead_max_int(a: acc, b: length(xs: g)) })
+              fold_list(xs: strings, empty: 0, cons: fn(acc, g) { std.realization_width.int_max(a: acc, b: length(xs: g)) })
             Absent => 0
           }
         Absent => 0
