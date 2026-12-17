@@ -1,6 +1,7 @@
 module test.claim.roadmap.roadmap_dispatch_actuator_witness
 
-import gunbc.planning.piece { creates, owed_tests, pid, new_module }
+import gunbc.planning.piece { creates, owed_tests, pid, new_module, rid, minted }
+import gunbc.planning.result { Result }
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptAuditEvents, AttemptDirectoryPublication, AttemptDirectoryRoot, AttemptDirectoryWire, AttemptWorkerEvents, AttemptWorkerLog, attempt_state_directory_text, attempt_state_text , attempt_log_member_text }
 import gunbc.roadmap.dispatch_worker_unit_confinement { ClaudeCodeProvider, CodexDispatchProvider }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnSystemManager }
@@ -35,10 +36,9 @@ import gunbc.roadmap.roadmap_model {
   PrsMerged,
   WorkItemDispatch, NotDispatchable, Dispatchable,
   SectionElement, Group, SectionGroup,
-  NodeParent, AdmittedRoot, RoadmapNodeIdentity,
+  AdmittedRoot, RoadmapNodeIdentity,
 }
 import gunbc.roadmap.roadmap_status { DerivableLine, TicketLine, TicketFields }
-import gunbc.roadmap.roadmap_lineage { lineage_walk, lineage_is_rooted }
 import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.roadmap.roadmap_spawner { next_spawnable, dispatch_brief_template, node_title }
@@ -143,7 +143,6 @@ import gunbc.roadmap.roadmap_alignment {
   alignment_chain,
   AlignmentResolution, AlignmentReady, AlignmentUnresolved,
   AlignmentChained, AlignmentChainLink, AlignmentRowUndeclared,
-  AlignmentWalkUnrooted, AlignmentNestingCyclic,
   alignment_resolve, alignment_resolve_chain, alignment_base_cadence_state, alignment_refusal_reason,
 }
 import std.decl_ref { decl_ref }
@@ -221,19 +220,15 @@ fn fixture_doc(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> RoadmapDoc
   }
 }
 
-fn fixture_ready_resolution(node_id: String, project_ids: List<String>) -> AlignmentResolution {
+fn fixture_ready_resolution(node_id: String, result_ids: List<String>) -> AlignmentResolution {
   alignment_resolve_chain(
     chain: AlignmentChained {
-      task: AlignmentChainLink { node_id: node_id, purpose: "Fixture purpose", boundary: "Fixture boundary", current_approach: "fixture approach", red_control: "fixture red", handback: "fixture handback", displaced_cost: "fixture cost", contribution_to_parent: "fixture contribution" },
-      projects: map(project_ids, pid => AlignmentChainLink {
-        node_id: pid,
-        purpose: join(["Purpose of ", pid], ""),
-        boundary: join(["Boundary of ", pid], ""),
-        current_approach: "fixture approach",
-        red_control: "fixture red",
-        handback: "fixture handback",
-        displaced_cost: "fixture cost",
-        contribution_to_parent: "fixture contribution",
+      task: AlignmentChainLink { node_id: node_id, purpose: "Fixture purpose", boundary: "Fixture boundary", current_approach: "fixture approach", red_control: "fixture red", handback: "fixture handback", displaced_cost: "fixture cost" },
+      results: map(result_ids, id => Result {
+        id: rid(s: id),
+        identity: minted(s: concat("rnfx_", id)),
+        name: join(["Purpose of ", id], ""),
+        checks: [owed_tests(module_path: "test.claim.dispatch_fixture")],
       }),
       root: decl_ref(module_path: "gunbc.design_document", decl_name: "design_document"),
     },
@@ -477,7 +472,7 @@ test fn witness_selected_provider_shapes_codex_tmux_command() -> Bool {
   match dispatch_spawn_commands_for_launch(
     prepared: prepared,
     session_uuid: "uuid-unused-by-codex",
-    resolution: fixture_ready_resolution(node_id: "codex-selected", project_ids: []),
+    resolution: fixture_ready_resolution(node_id: "codex-selected", result_ids: []),
     run: DispatchWorkerFirst,
   ) {
     DispatchSpawnRefused { step: _, detail: _ } => false
@@ -508,7 +503,7 @@ test fn witness_lab_instance_refuses_a_codex_spawn_at_the_custody_host() -> Bool
     executor: CodexWithoutSnapshot,
     effort: ReasoningMedium,
     model: dispatch_codex_default_model,
-    resolution: fixture_ready_resolution(node_id: "ts-dispatch-provider-events", project_ids: []),
+    resolution: fixture_ready_resolution(node_id: "ts-dispatch-provider-events", result_ids: []),
   ) {
     DispatchSpawnRefused { step, detail: _ } => step as String == "codex-credential-custody-host"
     DispatchSpawnReady { commands: _ } => false
@@ -1136,12 +1131,12 @@ test fn witness_verdict_path_bearing_attempt_identity_refuses() -> Bool {
   !path_segment_is_safe(raw: join(["reviewer:", "/state/node-1/att/review/abc123.c.json"], ""))
 }
 
-fn unrooted_specimen_id() -> String { "fixture-unrooted-specimen" }
+fn undeclared_specimen_id() -> String { "fixture-undeclared-specimen" }
 
-fn specimen_row(parent: NodeParent?) -> RoadmapNode {
+fn specimen_row() -> RoadmapNode {
   RoadmapNode {
     identity: "rnfx_R2PE6DBK7RVVR2NHNQN0" as RoadmapNodeIdentity,
-    node: roadmap_dispatch_actuator_nid(s: unrooted_specimen_id()),
+    node: roadmap_dispatch_actuator_nid(s: undeclared_specimen_id()),
     line: TicketLine {
       ticket: TicketFields { headline: "Specimen headline", produces: [creates(module_path: new_module(path: "test.claim.dispatch_fixture"))], needs: [pid(s: "dispatch-parent")], checks: [owed_tests(module_path: new_module(path: "test.claim.dispatch_fixture"))] },
     },
@@ -1149,27 +1144,25 @@ fn specimen_row(parent: NodeParent?) -> RoadmapNode {
     dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
     execution: ExecutionContractUnspecified,
     owner: "",
-    parent: parent,
+    parent: Present { value: AdmittedRoot },
   }
 }
 
-fn unrooted_specimen() -> RoadmapNode { specimen_row(parent: none) }
-
-fn rooted_twin_specimen() -> RoadmapNode { specimen_row(parent: Present { value: AdmittedRoot }) }
-
-fn unrooted_specimen_resolution() -> AlignmentResolution {
+fn undeclared_specimen_resolution() -> AlignmentResolution {
   alignment_resolve_chain(
-    chain: alignment_chain(node_id: unrooted_specimen_id(), nodes: [unrooted_specimen()]),
+    chain: alignment_chain(node_id: undeclared_specimen_id(), nodes: [], reached: []),
     turns_elapsed: 1,
     state: alignment_base_cadence_state(),
   )
 }
 
-test fn the_real_lineage_rule_refuses_an_unrooted_row_and_roots_its_twin() -> Bool {
-  !lineage_is_rooted(w: lineage_walk(node_id: unrooted_specimen_id(), nodes: [unrooted_specimen()]))
-    && lineage_is_rooted(w: lineage_walk(node_id: unrooted_specimen_id(), nodes: [rooted_twin_specimen()]))
+test fn the_real_alignment_rule_refuses_an_undeclared_row_and_resolves_its_declared_twin() -> Bool {
+  (match undeclared_specimen_resolution() {
+    AlignmentReady { chain: _, due_levels: _, rendered_prompt: _ } => false
+    AlignmentUnresolved { cause: _ } => true
+  })
     && (match alignment_resolve_chain(
-      chain: alignment_chain(node_id: unrooted_specimen_id(), nodes: [rooted_twin_specimen()]),
+      chain: alignment_chain(node_id: undeclared_specimen_id(), nodes: [specimen_row()], reached: []),
       turns_elapsed: 1,
       state: alignment_base_cadence_state(),
     ) {
@@ -1179,7 +1172,7 @@ test fn the_real_lineage_rule_refuses_an_unrooted_row_and_roots_its_twin() -> Bo
 }
 
 test fn a_harness_spawn_hands_the_rendered_chain_to_supervision_and_not_to_the_brief() -> Bool {
-  let resolution = fixture_ready_resolution(node_id: "ts-alignment-deep", project_ids: ["arc-near", "arc-far"])
+  let resolution = fixture_ready_resolution(node_id: "ts-alignment-deep", result_ids: ["result-near", "result-far"])
   match resolution {
     AlignmentUnresolved { cause: _ } => false
     AlignmentReady { chain: _, due_levels: _, rendered_prompt } =>
@@ -1199,8 +1192,8 @@ test fn a_harness_spawn_hands_the_rendered_chain_to_supervision_and_not_to_the_b
             TmuxSessionContainer { spawn: _, default_shell: _, remain_on_exit: _, event_pipe: _, provider_start: _ } => false
             SystemdUnitContainer { plan } =>
               any(plan.inner_argv, a => a == join(["supervision_prompt=", rendered_prompt], ""))
-                && rendered_prompt.contains("L1 project intent: arc-far: Purpose of arc-far")
-                && rendered_prompt.contains("L3 task contract: ts-alignment-deep: Fixture purpose")
+                && rendered_prompt.contains("L1 result intent: result-far: Purpose of result-far")
+                && rendered_prompt.contains("L2 task contract: ts-alignment-deep: Fixture purpose")
                 && any(plan.inner_argv, a => a.starts_with("brief=") && !a.contains("Alignment (re-checked"))
                 && any(plan.inner_argv, a => a.starts_with("supervision_dir="))
           }
@@ -1211,18 +1204,18 @@ test fn a_harness_spawn_hands_the_rendered_chain_to_supervision_and_not_to_the_b
 test fn an_unresolved_alignment_refuses_the_real_spawn_fold_with_zero_commands() -> Bool {
   match fx_snapshot_free_plan(
     instance: srv1_lab_dashboard_instance(),
-    node: unrooted_specimen(),
+    node: specimen_row(),
     session_uuid: "00000000-0000-4000-8000-000000000004",
     attempt_key: "feedfacefeedface",
     executor: CodexWithoutSnapshot,
     effort: ReasoningMedium,
     model: dispatch_codex_default_model,
-    resolution: unrooted_specimen_resolution(),
+    resolution: undeclared_specimen_resolution(),
   ) {
     DispatchSpawnRefused { step, detail } =>
       step as String == "alignment"
-        && string_contains(s: detail, pattern: unrooted_specimen_id())
-        && string_contains(s: detail, pattern: "admitted root")
+        && string_contains(s: detail, pattern: undeclared_specimen_id())
+        && string_contains(s: detail, pattern: "no ticket row")
     DispatchSpawnReady { commands: _ } => false
   }
 }

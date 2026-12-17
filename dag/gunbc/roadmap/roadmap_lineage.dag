@@ -125,15 +125,6 @@ fn lineage_walk_in(node_id: String, index: Map<String, RoadmapNode>, fuel: Int) 
   }
 }
 
-fn lineage_is_rooted(w: LineageWalk) -> Bool {
-  match w {
-    LineageRooted { ids: _ } => true
-    LineageNoParent { walked: _, at: _ } => false
-    LineageUndeclared { walked: _, node_id: _ } => false
-    LineageCyclic { node_id: _ } => false
-  }
-}
-
 fn lineage_refusal_detail(w: LineageWalk) -> String {
   match w {
     LineageRooted { ids: _ } => ""
@@ -144,34 +135,4 @@ fn lineage_refusal_detail(w: LineageWalk) -> String {
     LineageCyclic { node_id } =>
       join(["the parent walk revisits ", node_id, "; project nesting is cyclic"], "")
   }
-}
-
-fn lineage_member_ids(nodes: List<RoadmapNode>, project_id: String) -> List<String> {
-  nodes
-    |> filter(n => match n.parent {
-      Absent => false
-      Present { value: p } => match p {
-        MemberOf { project, contribution: _ } => project == project_id
-        AdmittedRoot => false
-        Closes { target: _ } => false
-      }
-    })
-    |> map(n => n.node as String)
-}
-
-fn lineage_has_members(nodes: List<RoadmapNode>, id: String) -> Bool {
-  count(lineage_member_ids(nodes: nodes, project_id: id)) > 0
-}
-
-fn lineage_root_ids(nodes: List<RoadmapNode>) -> List<String> {
-  nodes
-    |> filter(n => match n.parent {
-      Absent => false
-      Present { value: p } => match p {
-        AdmittedRoot => true
-        MemberOf { project: _, contribution: _ } => false
-        Closes { target: _ } => false
-      }
-    })
-    |> map(n => n.node as String)
 }

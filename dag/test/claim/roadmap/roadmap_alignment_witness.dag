@@ -1,22 +1,23 @@
 module test.claim.roadmap.roadmap_alignment_witness
 
-import gunbc.planning.piece { creates, new_module }
+import gunbc.planning.piece { creates, new_module, Piece, Plan, PlanningOwner, pid, rid, minted, native_tests }
+import gunbc.planning.result { Result, plan_with_results }
 
 import gunbc.roadmap.roadmap_alignment_verdict { AlignmentVerdict, Aligned, Misaligned, ExtremelyMisaligned, CatastrophicallyMisaligned, RoutedConflict, alignment_verdict_key }
 import std.types { Bool, String, Int, List, NonEmptyStr }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.decl_ref { DeclarationRef, decl_ref, decl_field_eq, WholeDeclaration }
 import gunbc.roadmap.roadmap_alignment {
-  AlignmentChain, AlignmentChainCyclic, alignment_l0_pointer,
+  AlignmentChain, alignment_l0_pointer,
   AlignmentChainLink,
-  AlignmentChained, AlignmentChainUnrooted, AlignmentChainRowUndeclared,
-  alignment_chain, alignment_chain_for, alignment_chain_in, alignment_index,
+  AlignmentChained, AlignmentChainRowUndeclared,
+  alignment_chain, alignment_chain_for, alignment_chain_in, alignment_index, alignment_results_reaching,
   AlignmentLevel,
-  TaskContractLevel, ProjectIntentLevel, RootPrinciplesLevel,
+  TaskContractLevel, ResultIntentLevel, RootPrinciplesLevel,
   AlignmentResolvedChain,
   alignment_levels, alignment_levels_due,
   AlignmentRefusal,
-  AlignmentWalkUnrooted, AlignmentRowUndeclared, AlignmentNestingCyclic,
+  AlignmentRowUndeclared,
   alignment_refusal_reason,
   AlignmentResolution,
   AlignmentReady, AlignmentUnresolved,
@@ -36,7 +37,7 @@ import gunbc.roadmap.roadmap_alignment {
   alignment_cadence_state_schema,
 }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
-import gunbc.roadmap.roadmap_model {  RoadmapNode, RoadmapNodeId, RoadmapNodeIdentity, Pointer, NotDispatchable, NodeParent, MemberOf, AdmittedRoot }
+import gunbc.roadmap.roadmap_model {  RoadmapNode, RoadmapNodeId, RoadmapNodeIdentity, Pointer, NotDispatchable, AdmittedRoot }
 import gunbc.roadmap.roadmap_status { TicketLine, TicketFields }
 import gunbc.roadmap.roadmap_execution_contract { ExecutionContract, ExecutionContractUnspecified, NotAgentWork }
 
@@ -46,7 +47,7 @@ fn fixture_fields(headline: String, brief: String) -> TicketFields {
   TicketFields { headline: headline, produces: [creates(module_path: new_module(path: brief))], needs: [], checks: [] }
 }
 
-fn fixture_node(id: String, headline: String, brief: String, parent: NodeParent?) -> RoadmapNode {
+fn fixture_node(id: String, headline: String, brief: String) -> RoadmapNode {
   RoadmapNode {
     identity: join(["fixture_identity_", id], "") as RoadmapNodeIdentity,
     node: id as RoadmapNodeId,
@@ -55,65 +56,51 @@ fn fixture_node(id: String, headline: String, brief: String, parent: NodeParent?
     dispatch: NotDispatchable,
     execution: ExecutionContractUnspecified,
     owner: "alignment-fixture",
-    parent: parent,
+    parent: Present { value: AdmittedRoot },
   }
 }
 
-fn under(child: String, project: String) -> NodeParent? {
-  Present { value: MemberOf { project: project, contribution: join(["fixture contribution of ", child, " to ", project], "") as NonEmptyStr } }
-}
-
-fn fixture_root() -> RoadmapNode {
-  fixture_node(id: "gunbc-project-root", headline: "Root project headline", brief: "Root project boundary", parent: Present { value: AdmittedRoot })
-}
-
-fn linear_nodes() -> List<RoadmapNode> {
+fn fixture_nodes() -> List<RoadmapNode> {
   [
-    fixture_node(id: "task-a", headline: "Task A headline", brief: "Task A boundary", parent: under(child: "task-a", project: "arc-one")),
-    fixture_node(id: "arc-one", headline: "Arc One headline", brief: "Arc One boundary", parent: under(child: "arc-one", project: "arc-two")),
-    fixture_node(id: "arc-mid", headline: "Arc Mid headline", brief: "Arc Mid boundary", parent: none),
-    fixture_node(id: "arc-two", headline: "Arc Two headline", brief: "Arc Two boundary", parent: under(child: "arc-two", project: "gunbc-project-root")),
-    fixture_node(id: "lone-task", headline: "Lone headline", brief: "Lone boundary", parent: none),
-    fixture_root(),
+    fixture_node(id: "task-a", headline: "Task A headline", brief: "Task A boundary"),
+    fixture_node(id: "task-b", headline: "Task B headline", brief: "Task B boundary"),
   ]
 }
 
-fn deep_linear_nodes() -> List<RoadmapNode> {
-  [
-    fixture_node(id: "task-a", headline: "Task A headline", brief: "Task A boundary", parent: under(child: "task-a", project: "arc-one")),
-    fixture_node(id: "arc-one", headline: "Arc One headline", brief: "Arc One boundary", parent: under(child: "arc-one", project: "arc-mid")),
-    fixture_node(id: "arc-mid", headline: "Arc Mid headline", brief: "Arc Mid boundary", parent: under(child: "arc-mid", project: "arc-two")),
-    fixture_node(id: "arc-two", headline: "Arc Two headline", brief: "Arc Two boundary", parent: under(child: "arc-two", project: "gunbc-project-root")),
-    fixture_root(),
-  ]
+fn fixture_result(id: String, name: String) -> Result {
+  Result {
+    id: rid(s: id),
+    identity: minted(s: concat("rnfx_", id)),
+    name: name,
+    checks: [native_tests(module_path: "v2.test.claim.fixture", anchor: "fixture_holds")],
+  }
 }
 
-fn missing_arc_nodes() -> List<RoadmapNode> {
-  [
-    fixture_node(id: "task-a", headline: "Task A headline", brief: "Task A boundary", parent: under(child: "task-a", project: "arc-missing")),
-    fixture_root(),
-  ]
+fn result_one() -> Result { fixture_result(id: "result-one", name: "Result One name") }
+
+fn result_two() -> Result { fixture_result(id: "result-two", name: "Result Two name") }
+
+fn fixture_piece(id: String, delivers: List<String>, needs: List<String>) -> Piece {
+  Piece { id: pid(s: id), identity: minted(s: concat("rnfx_piece_", id)), owner: PlanningOwner, name: id, produces: [], delivers: map(delivers, r => rid(s: r)), needs: map(needs, n => pid(s: n)), checks: [] }
 }
 
-fn cyclic_nodes() -> List<RoadmapNode> {
-  [
-    fixture_node(id: "task-a", headline: "Task A headline", brief: "Task A boundary", parent: under(child: "task-a", project: "arc-one")),
-    fixture_node(id: "arc-one", headline: "Arc One headline", brief: "Arc One boundary", parent: under(child: "arc-one", project: "task-a")),
-    fixture_root(),
-  ]
+fn fixture_plan() -> Plan {
+  plan_with_results(pieces: [
+    fixture_piece(id: "top", delivers: ["result-one"], needs: ["base"]),
+    fixture_piece(id: "dependent", delivers: [], needs: ["base"]),
+    fixture_piece(id: "base", delivers: [], needs: []),
+  ], results: [result_one(), result_two()])
 }
 
-test fn a_linear_chain_runs_task_then_projects_then_the_root_pointer() -> Bool {
-  match alignment_chain(node_id: "task-a", nodes: linear_nodes()) {
-    AlignmentChained { task, projects, root } =>
+fn result_ids(reached: List<Result>) -> List<String> { map(reached, r => r.id as String) }
+
+test fn a_chain_runs_the_task_then_the_results_it_reaches_then_the_root_pointer() -> Bool {
+  match alignment_chain(node_id: "task-a", nodes: fixture_nodes(), reached: [result_one()]) {
+    AlignmentChained { task, results: reached, root } =>
       task.node_id == "task-a"
         && task.purpose == "Task A headline"
         && task.boundary == "create Task A boundary"
-        && (map(projects, p => p.node_id)) == ["arc-one", "arc-two", "gunbc-project-root"]
-        && (map(projects, p => p.purpose)) == ["Arc One headline", "Arc Two headline", "Root project headline"]
-        && (map(projects, p => p.boundary)) == ["create Arc One boundary", "create Arc Two boundary", "create Root project boundary"]
-        && task.contribution_to_parent == "fixture contribution of task-a to arc-one"
-        && (map(projects, p => p.contribution_to_parent)) == ["fixture contribution of arc-one to arc-two", "fixture contribution of arc-two to gunbc-project-root", ""]
+        && result_ids(reached: reached) == ["result-one"]
         && root.module_path as String == "gunbc.design_document"
         && root.decl_name as String == "design_document"
         && decl_field_eq(a: root.field, b: WholeDeclaration)
@@ -121,50 +108,34 @@ test fn a_linear_chain_runs_task_then_projects_then_the_root_pointer() -> Bool {
   }
 }
 
-test fn a_parent_edit_re_renders_the_chain_there_is_no_second_list() -> Bool {
-  match alignment_chain(node_id: "task-a", nodes: deep_linear_nodes()) {
-    AlignmentChained { task, projects, root: _ } =>
-      task.node_id == "task-a"
-        && (map(projects, p => p.node_id)) == ["arc-one", "arc-mid", "arc-two", "gunbc-project-root"]
-    _ => false
-  }
+test fn a_piece_reaches_the_results_delivered_through_it_and_a_dependent_is_not_a_goal() -> Bool {
+  let declared = [result_one(), result_two()]
+  result_ids(reached: alignment_results_reaching(given: fixture_plan(), declared: declared, piece: "base")) == ["result-one"]
+    && result_ids(reached: alignment_results_reaching(given: fixture_plan(), declared: declared, piece: "top")) == ["result-one"]
+    && result_ids(reached: alignment_results_reaching(given: fixture_plan(), declared: declared, piece: "dependent")) == []
 }
 
-test fn a_projectless_node_that_is_not_the_admitted_root_refuses_unrooted() -> Bool {
-  match alignment_chain(node_id: "lone-task", nodes: linear_nodes()) {
-    AlignmentChainUnrooted { walked, at } => at == "lone-task" && count(walked) == 0
-    _ => false
-  }
-}
-
-test fn the_admitted_roots_own_chain_resolves_with_no_parent_contribution() -> Bool {
-  match alignment_chain(node_id: "gunbc-project-root", nodes: linear_nodes()) {
-    AlignmentChained { task, projects, root } =>
-      task.node_id == "gunbc-project-root"
-        && task.contribution_to_parent == ""
-        && count(projects) == 0
+test fn a_task_that_reaches_no_result_still_resolves_its_own_contract() -> Bool {
+  match alignment_chain(node_id: "task-b", nodes: fixture_nodes(), reached: []) {
+    AlignmentChained { task, results: reached, root } =>
+      task.node_id == "task-b"
+        && count(reached) == 0
         && root.module_path as String == "gunbc.design_document"
     _ => false
   }
 }
 
 test fn an_undeclared_task_row_refuses_the_chain() -> Bool {
-  match alignment_chain(node_id: "ghost", nodes: linear_nodes()) {
+  match alignment_chain(node_id: "ghost", nodes: fixture_nodes(), reached: []) {
     AlignmentChainRowUndeclared { node_id } => node_id == "ghost"
     _ => false
   }
 }
 
-test fn an_undeclared_arc_row_mid_walk_refuses_rather_than_projecting_nothing() -> Bool {
-  match alignment_chain(node_id: "task-a", nodes: missing_arc_nodes()) {
-    AlignmentChainRowUndeclared { node_id } => node_id == "arc-missing"
-    _ => false
-  }
-}
-
-test fn production_blockers_do_not_invent_project_ownership() -> Bool {
-  match alignment_chain_for(node_id: "ci-parse-publication-guard") {
-    AlignmentChained { task, projects, root: _ } => task.node_id == "ci-parse-publication-guard" && count(projects) > 0 && !any(projects, p => p.node_id == "ci-parse-publication-proof")
+test fn a_real_piece_under_a_delivering_piece_carries_that_result() -> Bool {
+  match alignment_chain_for(node_id: "literal-elaboration") {
+    AlignmentChained { task, results: reached, root: _ } =>
+      task.node_id == "literal-elaboration" && any(reached, r => (r.id as String) == "native-seven-typed")
     _ => false
   }
 }
@@ -389,28 +360,18 @@ test fn an_unknown_verdict_kind_refuses() -> Bool {
   }
 }
 
-fn four_level_resolved() -> AlignmentResolvedChain {
-  AlignmentResolvedChain {
-    task: AlignmentChainLink { node_id: "task-a", purpose: "Task A headline", boundary: "Task A boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-    projects: [
-      AlignmentChainLink { node_id: "arc-one", purpose: "Arc One headline", boundary: "Arc One boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-      AlignmentChainLink { node_id: "arc-mid", purpose: "Arc Mid headline", boundary: "Arc Mid boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-      AlignmentChainLink { node_id: "arc-two", purpose: "Arc Two headline", boundary: "Arc Two boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-    ],
-    root: alignment_root_pointer_fixture(),
-  }
+fn task_a_link() -> AlignmentChainLink {
+  AlignmentChainLink { node_id: "task-a", purpose: "Task A headline", boundary: "Task A boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost" }
 }
 
-fn four_level_chained() -> AlignmentChain {
-  AlignmentChained {
-    task: AlignmentChainLink { node_id: "task-a", purpose: "Task A headline", boundary: "Task A boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-    projects: [
-      AlignmentChainLink { node_id: "arc-one", purpose: "Arc One headline", boundary: "Arc One boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-      AlignmentChainLink { node_id: "arc-mid", purpose: "Arc Mid headline", boundary: "Arc Mid boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-      AlignmentChainLink { node_id: "arc-two", purpose: "Arc Two headline", boundary: "Arc Two boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-    ],
-    root: alignment_root_pointer_fixture(),
-  }
+fn resolved_with(reached: List<Result>) -> AlignmentResolvedChain {
+  AlignmentResolvedChain { task: task_a_link(), results: reached, root: alignment_root_pointer_fixture() }
+}
+
+fn three_level_resolved() -> AlignmentResolvedChain { resolved_with(reached: [result_one()]) }
+
+fn three_level_chained() -> AlignmentChain {
+  AlignmentChained { task: task_a_link(), results: [result_one()], root: alignment_root_pointer_fixture() }
 }
 
 fn alignment_root_pointer_fixture() -> DeclarationRef {
@@ -425,28 +386,29 @@ fn base_state() -> AlignmentCadenceState {
 }
 
 test fn with_base_intervals_the_due_set_grows_by_magnitude() -> Bool {
-  let chain = four_level_resolved()
+  let chain = three_level_resolved()
   count(alignment_levels_due(chain: chain, turns_elapsed: 20, state: base_state())) == 1
     && count(alignment_levels_due(chain: chain, turns_elapsed: 40, state: base_state())) == 1
     && count(alignment_levels_due(chain: chain, turns_elapsed: 200, state: base_state())) == 2
     && count(alignment_levels_due(chain: chain, turns_elapsed: 2000, state: base_state())) == 3
-    && count(alignment_levels_due(chain: chain, turns_elapsed: 20000, state: base_state())) == 4
+    && count(alignment_levels_due(chain: chain, turns_elapsed: 20000, state: base_state())) == 3
+    && count(alignment_levels_due(chain: resolved_with(reached: []), turns_elapsed: 20000, state: base_state())) == 2
 }
 
 test fn turn_zero_is_dispatch_not_a_checkpoint_nothing_is_due() -> Bool {
-  count(alignment_levels_due(chain: four_level_resolved(), turns_elapsed: 0, state: base_state())) == 0
-    && count(alignment_levels_due(chain: four_level_resolved(), turns_elapsed: 0 - 5, state: base_state())) == 0
+  count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 0, state: base_state())) == 0
+    && count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 0 - 5, state: base_state())) == 0
 }
 
 test fn the_task_level_closes_every_due_set() -> Bool {
-  let due = alignment_levels_due(chain: four_level_resolved(), turns_elapsed: 2000, state: base_state())
-  count(due) == 3
+  let due = alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 200, state: base_state())
+  count(due) == 2
     && match due.last() {
       Present { value: TaskContractLevel { link } } => link.node_id == "task-a"
       _ => false
     }
     && match due.first() {
-      Present { value: ProjectIntentLevel { link } } => link.node_id == "arc-mid"
+      Present { value: ResultIntentLevel { results: reached } } => result_ids(reached: reached) == ["result-one"]
       _ => false
     }
 }
@@ -456,8 +418,8 @@ test fn the_adaptive_state_replaces_the_base_interval_a_shortened_level_comes_du
     level_intervals: [20, 196, 2000, 20000],
     last_verdicts: [Aligned, Misaligned { direction: "drift" }, Aligned, Aligned],
   }
-  count(alignment_levels_due(chain: four_level_resolved(), turns_elapsed: 980, state: base_state())) == 1
-    && count(alignment_levels_due(chain: four_level_resolved(), turns_elapsed: 980, state: adaptive)) == 2
+  count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 980, state: base_state())) == 1
+    && count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 980, state: adaptive)) == 2
 }
 
 test fn a_state_that_predates_a_level_starts_that_level_at_its_declared_base() -> Bool {
@@ -465,52 +427,34 @@ test fn a_state_that_predates_a_level_starts_that_level_at_its_declared_base() -
     level_intervals: [10],
     last_verdicts: [Aligned],
   }
-  count(alignment_levels_due(chain: four_level_resolved(), turns_elapsed: 200, state: partial)) == 2
-    && count(alignment_levels_due(chain: four_level_resolved(), turns_elapsed: 20, state: partial)) == 1
-    && count(alignment_levels_due(chain: four_level_resolved(), turns_elapsed: 2000, state: partial)) == 3
+  count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 200, state: partial)) == 2
+    && count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 20, state: partial)) == 1
+    && count(alignment_levels_due(chain: three_level_resolved(), turns_elapsed: 2000, state: partial)) == 3
 }
 
-test fn a_refused_chain_resolves_unresolved_naming_where_the_walk_halted() -> Bool {
+test fn an_undeclared_row_resolves_unresolved_refused_by_name() -> Bool {
+  let refusal_text = alignment_refusal_reason(cause: AlignmentRowUndeclared { node_id: "ghost" })
   match alignment_resolve_chain(
-    chain: alignment_chain(node_id: "lone-task", nodes: linear_nodes()),
+    chain: alignment_chain(node_id: "ghost", nodes: fixture_nodes(), reached: [result_one()]),
     turns_elapsed: 200,
     state: base_state(),
   ) {
     AlignmentUnresolved { cause } =>
       match cause {
-        AlignmentWalkUnrooted { at, walked } => at == "lone-task" && count(walked) == 0
-        AlignmentNestingCyclic { node_id: _ } => false
-        AlignmentRowUndeclared { node_id: _ } => false
+        AlignmentRowUndeclared { node_id } => node_id == "ghost"
       }
     AlignmentReady { chain: _, due_levels: _, rendered_prompt: _ } => false
   }
-}
-
-test fn an_undeclared_referenced_row_resolves_unresolved_refused_by_name() -> Bool {
-  let refusal_text = alignment_refusal_reason(cause: AlignmentRowUndeclared { node_id: "arc-missing" })
-  match alignment_resolve_chain(
-    chain: alignment_chain(node_id: "task-a", nodes: missing_arc_nodes()),
-    turns_elapsed: 200,
-    state: base_state(),
-  ) {
-    AlignmentUnresolved { cause } =>
-      match cause {
-        AlignmentRowUndeclared { node_id } => node_id == "arc-missing"
-        AlignmentNestingCyclic { node_id: _ } => false
-        AlignmentWalkUnrooted { at: _, walked: _ } => false
-      }
-    AlignmentReady { chain: _, due_levels: _, rendered_prompt: _ } => false
-  }
-    && string_contains(s: refusal_text, pattern: "arc-missing")
+    && string_contains(s: refusal_text, pattern: "ghost")
 }
 
 test fn the_ready_resolution_carries_the_chain_the_due_levels_and_the_rendered_prompt() -> Bool {
-  match alignment_resolve_chain(chain: four_level_chained(), turns_elapsed: 200, state: base_state()) {
+  match alignment_resolve_chain(chain: three_level_chained(), turns_elapsed: 200, state: base_state()) {
     AlignmentReady { chain, due_levels, rendered_prompt } =>
       chain.task.node_id == "task-a"
-        && (map(chain.projects, p => p.node_id)) == ["arc-one", "arc-mid", "arc-two"]
+        && result_ids(reached: chain.results) == ["result-one"]
         && count(due_levels) == 2
-        && count(alignment_levels(chain: chain)) == 5
+        && count(alignment_levels(chain: chain)) == 3
         && rendered_prompt != ""
     AlignmentUnresolved { cause: _ } => false
   }
@@ -553,64 +497,48 @@ fn render_lists_ids_in_order(rendered: String, ordered_ids: List<String>) -> Boo
   scan.ok
 }
 
-test fn the_rendered_prompt_carries_every_level_from_the_node_to_the_root_in_order() -> Bool {
-  match alignment_resolve_chain(chain: four_level_chained(), turns_elapsed: 1, state: alignment_base_cadence_state()) {
+test fn the_rendered_prompt_carries_the_root_the_results_and_the_task_in_order() -> Bool {
+  match alignment_resolve_chain(chain: three_level_chained(), turns_elapsed: 1, state: alignment_base_cadence_state()) {
     AlignmentReady { chain: _, due_levels: _, rendered_prompt } =>
       string_contains(s: rendered_prompt, pattern: alignment_l0_pointer)
         && !string_contains(s: rendered_prompt, pattern: "Ask:")
-        && string_contains(s: rendered_prompt, pattern: "L1 project intent: arc-two: Arc Two headline")
-        && string_contains(s: rendered_prompt, pattern: "L2 project intent: arc-mid: Arc Mid headline")
-        && string_contains(s: rendered_prompt, pattern: "L3 project intent: arc-one: Arc One headline")
-        && string_contains(s: rendered_prompt, pattern: "L4 task contract: task-a: Task A headline")
+        && string_contains(s: rendered_prompt, pattern: "L1 result intent: result-one: Result One name")
+        && string_contains(s: rendered_prompt, pattern: "checks: native v2.test.claim.fixture::fixture_holds")
+        && string_contains(s: rendered_prompt, pattern: "L2 task contract: task-a: Task A headline")
         && string_contains(s: rendered_prompt, pattern: "red control: fixture red control")
-        && render_lists_ids_in_order(rendered: rendered_prompt, ordered_ids: ["arc-two", "arc-mid", "arc-one", "task-a"])
+        && !string_contains(s: rendered_prompt, pattern: "contribution to parent")
+        && render_lists_ids_in_order(rendered: rendered_prompt, ordered_ids: ["result-one", "task-a"])
     AlignmentUnresolved { cause: _ } => false
   }
 }
 
-test fn the_root_projects_own_chain_renders_its_row_as_the_top_level() -> Bool {
-  let root_chain = AlignmentResolvedChain {
-    task: AlignmentChainLink { node_id: "gunbc-project-root", purpose: "Root project headline", boundary: "Root project boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-    projects: [],
-    root: alignment_root_pointer_fixture(),
-  }
-  match alignment_resolve_chain(chain: AlignmentChained { task: root_chain.task, projects: [], root: root_chain.root }, turns_elapsed: 1, state: alignment_base_cadence_state()) {
+test fn a_chain_that_reaches_no_result_renders_the_task_directly_under_the_root() -> Bool {
+  match alignment_resolve_chain(chain: AlignmentChained { task: task_a_link(), results: [], root: alignment_root_pointer_fixture() }, turns_elapsed: 1, state: alignment_base_cadence_state()) {
     AlignmentReady { chain: _, due_levels: _, rendered_prompt } =>
-      string_contains(s: rendered_prompt, pattern: "L1 task contract: gunbc-project-root: Root project headline")
-        && string_contains(s: rendered_prompt, pattern: "none -- this level is the admitted root project")
+      string_contains(s: rendered_prompt, pattern: "L1 task contract: task-a: Task A headline")
+        && !string_contains(s: rendered_prompt, pattern: "result intent")
     AlignmentUnresolved { cause: _ } => false
   }
 }
 
-test fn the_chain_fingerprint_moves_when_any_link_moves() -> Bool {
-  let base = alignment_chain_fingerprint(chain: four_level_resolved())
-  let retitled = alignment_chain_fingerprint(chain: AlignmentResolvedChain {
-    task: AlignmentChainLink { node_id: "task-a", purpose: "Task A headline", boundary: "Task A boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-    projects: [
-      AlignmentChainLink { node_id: "arc-one", purpose: "Arc One retitled", boundary: "Arc One boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-      AlignmentChainLink { node_id: "arc-mid", purpose: "Arc Mid headline", boundary: "Arc Mid boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-      AlignmentChainLink { node_id: "arc-two", purpose: "Arc Two headline", boundary: "Arc Two boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-    ],
-    root: alignment_root_pointer_fixture(),
-  })
-  let reordered = alignment_chain_fingerprint(chain: AlignmentResolvedChain {
-    task: AlignmentChainLink { node_id: "task-a", purpose: "Task A headline", boundary: "Task A boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-    projects: [
-      AlignmentChainLink { node_id: "arc-two", purpose: "Arc Two headline", boundary: "Arc Two boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-      AlignmentChainLink { node_id: "arc-mid", purpose: "Arc Mid headline", boundary: "Arc Mid boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-      AlignmentChainLink { node_id: "arc-one", purpose: "Arc One headline", boundary: "Arc One boundary", current_approach: "fixture current state", red_control: "fixture red control", handback: "fixture handback", displaced_cost: "fixture displaced cost", contribution_to_parent: "" },
-    ],
-    root: alignment_root_pointer_fixture(),
-  })
-  base == alignment_chain_fingerprint(chain: four_level_resolved())
-    && base != retitled
+test fn the_chain_fingerprint_moves_when_a_result_moves() -> Bool {
+  let base = alignment_chain_fingerprint(chain: resolved_with(reached: [result_one(), result_two()]))
+  let renamed = alignment_chain_fingerprint(chain: resolved_with(reached: [fixture_result(id: "result-one", name: "Result One renamed"), result_two()]))
+  let reordered = alignment_chain_fingerprint(chain: resolved_with(reached: [result_two(), result_one()]))
+  let dropped = alignment_chain_fingerprint(chain: resolved_with(reached: [result_one()]))
+  base == alignment_chain_fingerprint(chain: resolved_with(reached: [result_one(), result_two()]))
+    && base != renamed
     && base != reordered
+    && base != dropped
     && base != ""
 }
 
-test fn production_resolution_has_no_fabricated_dependency_parents() -> Bool {
-  match alignment_resolve(node_id: "ci-parse-publication-guard", turns_elapsed: 1, state: alignment_base_cadence_state()) {
-    AlignmentReady { chain, due_levels: _, rendered_prompt: _ } => count(chain.projects) > 0 && !any(chain.projects, p => p.node_id == "ci-parse-publication-proof")
+test fn production_resolution_carries_the_declared_result_and_never_a_dependent() -> Bool {
+  match alignment_resolve(node_id: "literal-elaboration", turns_elapsed: 1, state: alignment_base_cadence_state()) {
+    AlignmentReady { chain, due_levels: _, rendered_prompt } =>
+      any(chain.results, r => (r.id as String) == "native-seven-typed")
+        && string_contains(s: rendered_prompt, pattern: "L1 result intent: native-seven-typed")
+        && !string_contains(s: rendered_prompt, pattern: "result intent: native-seven:")
     _ => false
   }
 }
@@ -625,20 +553,19 @@ fn dispatchable_node_ids() -> List<String> {
     |> map(n => n.node as String)
 }
 
-test fn every_dispatchable_node_reaches_the_admitted_root() -> Bool {
+test fn every_dispatchable_node_resolves_its_task_contract() -> Bool {
   let nodes = declared_roadmap_nodes()
   let index = alignment_index(nodes: nodes)
-  let fuel = count(nodes) + 1
   fold(dispatchable_node_ids(), init: true, f: fn(ok, id) {
-    ok && match alignment_chain_in(node_id: id, index: index, fuel: fuel) {
-      AlignmentChained { task: _, projects: _, root: _ } => true
+    ok && match alignment_chain_in(node_id: id, index: index, reached: []) {
+      AlignmentChained { task: _, results: _, root: _ } => true
       _ => false
     }
   })
 }
 
 fn sample_binding() -> AlignmentBinding {
-  AlignmentBinding { attempt_identity: "worker:task-a-deadbeef", fingerprint: alignment_chain_fingerprint(chain: four_level_resolved()) }
+  AlignmentBinding { attempt_identity: "worker:task-a-deadbeef", fingerprint: alignment_chain_fingerprint(chain: three_level_resolved()) }
 }
 
 test fn the_binding_codec_round_trips_the_identity_and_fingerprint() -> Bool {
@@ -673,39 +600,32 @@ test fn a_binding_without_the_schema_wall_refuses() -> Bool {
     })
 }
 
-test fn cyclic_nesting_refuses_instead_of_truncating_the_alignment_chain() -> Bool {
-  match alignment_chain(node_id: "task-a", nodes: cyclic_nodes()) {
-    AlignmentChainCyclic { node_id } => node_id == "task-a"
-    _ => false
-  }
-}
-
 fn link_with(node_id: String, field: String, value: String) -> AlignmentChainLink {
-  let base = AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D", contribution_to_parent: "C" }
+  let base = AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D" }
   if field == "purpose" {
-    AlignmentChainLink { node_id: node_id, purpose: value, boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D", contribution_to_parent: "C" }
+    AlignmentChainLink { node_id: node_id, purpose: value, boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D" }
   } else if field == "boundary" {
-    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: value, current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D", contribution_to_parent: "C" }
+    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: value, current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D" }
   } else if field == "current_approach" {
-    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: value, red_control: "R", handback: "H", displaced_cost: "D", contribution_to_parent: "C" }
+    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: value, red_control: "R", handback: "H", displaced_cost: "D" }
   } else if field == "red_control" {
-    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: value, handback: "H", displaced_cost: "D", contribution_to_parent: "C" }
+    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: value, handback: "H", displaced_cost: "D" }
   } else if field == "handback" {
-    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: value, displaced_cost: "D", contribution_to_parent: "C" }
+    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: value, displaced_cost: "D" }
   } else if field == "displaced_cost" {
-    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: value, contribution_to_parent: "C" }
+    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: value }
   } else {
-    AlignmentChainLink { node_id: node_id, purpose: "P", boundary: "B", current_approach: "A", red_control: "R", handback: "H", displaced_cost: "D", contribution_to_parent: value }
+    base
   }
 }
 
 fn chain_with_task(link: AlignmentChainLink) -> AlignmentResolvedChain {
-  AlignmentResolvedChain { task: link, projects: [], root: alignment_root_pointer_fixture() }
+  AlignmentResolvedChain { task: link, results: [], root: alignment_root_pointer_fixture() }
 }
 
 test fn every_carried_field_moves_the_fingerprint() -> Bool {
   let base = alignment_chain_fingerprint(chain: chain_with_task(link: link_with(node_id: "t", field: "", value: "")))
-  fold(["purpose", "boundary", "current_approach", "red_control", "handback", "displaced_cost", "contribution_to_parent"], init: true, f: fn(ok, field) {
+  fold(["purpose", "boundary", "current_approach", "red_control", "handback", "displaced_cost"], init: true, f: fn(ok, field) {
     ok && base != alignment_chain_fingerprint(chain: chain_with_task(link: link_with(node_id: "t", field: field, value: "MUTATED")))
   })
 }
