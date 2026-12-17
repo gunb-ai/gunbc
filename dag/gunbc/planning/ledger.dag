@@ -2,9 +2,10 @@ module gunbc.planning.ledger
 
 import std.types { String, List, Bool, Int, Set, Map }
 import gunbc.planning.piece { Plan, Piece, PieceId, Approval, Tests, TestsOwed, TestsThatExist, plan_index, reached_from }
+import gunbc.planning.result { Result, deliverers }
 
 type GoalStanding {
-  goal: Piece
+  name: String
   total: Int
   accepted: Int
   ready: List<Piece>
@@ -27,8 +28,7 @@ fn operator_piece(p: Piece) -> Bool {
   })
 }
 
-fn goal_standing(goal: Piece, pieces: List<Piece>, index: Map<String, Piece>, done: Set<String>, withheld: Set<String>, mismatched: Set<String>) -> GoalStanding {
-  let reached = reached_from(index: index, piece: goal.id)
+fn standing_over(name: String, reached: Set<PieceId>, pieces: List<Piece>, done: Set<String>, withheld: Set<String>, mismatched: Set<String>) -> GoalStanding {
   let work = filter(pieces, p => set_contains(reached, p.id) && count(p.checks) > 0)
   let left = filter(work, p => !set_contains(done, p.id as String))
   let ready = filter(left, p =>
@@ -36,7 +36,7 @@ fn goal_standing(goal: Piece, pieces: List<Piece>, index: Map<String, Piece>, do
     && !operator_piece(p: p)
     && all(p.needs, id => set_contains(done, id as String) || set_contains(withheld, id as String)))
   GoalStanding {
-    goal: goal,
+    name: name,
     total: count(work),
     accepted: count(work) - count(left),
     ready: ready,
@@ -45,9 +45,19 @@ fn goal_standing(goal: Piece, pieces: List<Piece>, index: Map<String, Piece>, do
   }
 }
 
-fn goal_ledger(given: Plan, done: Set<String>, withheld: Set<String>, mismatched: Set<String>) -> List<GoalStanding> {
+fn reached_for_result(given: Plan, index: Map<String, Piece>, result: Result) -> Set<PieceId> {
+  fold(deliverers(plan: given, result: result.id), init: empty_set(), f: (acc, deliverer) => {
+    let reached = reached_from(index: index, piece: deliverer.id)
+    fold(given.pieces, init: acc, f: (ids, p) => if set_contains(reached, p.id) { set_insert(ids, p.id) } else { ids })
+  })
+}
+
+fn goal_ledger(given: Plan, results: List<Result>, done: Set<String>, withheld: Set<String>, mismatched: Set<String>) -> List<GoalStanding> {
   let index = plan_index(given: given)
   let used = fold(given.pieces, init: empty_set(), f: (acc, p) => fold(p.needs, init: acc, f: (ids, id) => set_insert(ids, id)))
-  let goals = filter(given.pieces, p => !set_contains(used, p.id) || count(p.checks) == 0)
-  map(goals, goal => goal_standing(goal: goal, pieces: given.pieces, index: index, done: done, withheld: withheld, mismatched: mismatched))
+  let undeclared = filter(given.pieces, p => count(p.delivers) == 0 && (!set_contains(used, p.id) || count(p.checks) == 0))
+  concat(
+    map(results, r => standing_over(name: r.name, reached: reached_for_result(given: given, index: index, result: r), pieces: given.pieces, done: done, withheld: withheld, mismatched: mismatched)),
+    map(undeclared, goal => standing_over(name: goal.name, reached: reached_from(index: index, piece: goal.id), pieces: given.pieces, done: done, withheld: withheld, mismatched: mismatched)),
+  )
 }
