@@ -172,9 +172,11 @@ fn grounded_program_gap(root: Node, facts: PartialFunction<Node, InferredFacts>)
 fn grounded_program_gap_walk(node: Node, state: GroundingGapState, facts: PartialFunction<Node, InferredFacts>) -> GroundingGapState {
   match state.gap {
     Present { value: _ } => state
-    Absent =>
-      let here = grounded_program_gap_check(node: node, state: state, facts: facts)
-      fold_list(xs: node.children, empty: here, cons: fn(acc, edge) => grounded_program_gap_walk(node: edge.target, state: acc, facts: facts))
+    Absent => fold_list(
+      xs: node.children,
+      empty: grounded_program_gap_check(node: node, state: state, facts: facts),
+      cons: fn(acc, edge) { grounded_program_gap_walk(node: edge.target, state: acc, facts: facts) }
+    )
   }
 }
 
