@@ -2993,38 +2993,6 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::Module
     }
 }
 
-impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::NamedImportSelection {
-    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
-        match self {
-            Self::NamedImportSelects { module_path } => {
-                enc.byte(0);
-                module_path.encode(enc);
-            }
-            Self::NamedImportContested { module_paths } => {
-                enc.byte(1);
-                module_paths.encode(enc);
-            }
-        }
-    }
-    fn decode(
-        dec: &mut crate::shared_codec::Decoder<'_>,
-    ) -> Result<Self, crate::shared_codec::DecodeError> {
-        match dec.tag(2, "crate::v1_compiler_infer_env::NamedImportSelection")? {
-            0 => Ok(Self::NamedImportSelects {
-                module_path: crate::shared_codec::SharedCodec::decode(dec)?,
-            }),
-            1 => Ok(Self::NamedImportContested {
-                module_paths: crate::shared_codec::SharedCodec::decode(dec)?,
-            }),
-            t => Err(crate::shared_codec::DecodeError::UnknownTag {
-                at: 0,
-                tag: t,
-                decoding: "crate::v1_compiler_infer_env::NamedImportSelection",
-            }),
-        }
-    }
-}
-
 impl crate::shared_codec::SharedCodec for crate::v1_std_core::NewlineIndex {
     fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
         self.file.encode(enc);
