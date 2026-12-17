@@ -1,0 +1,116 @@
+module test.claim.roadmap.dashboard_build_in_place_sibling_wet_witness
+
+import std.types { String, Bool, NonEmptyStr, CommitSha, FilePath }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
+import extdeps.exec.program { ProgramIdentity, uncataloged_program }
+import extdeps.shell.exec { ProcessOutputPresent, ProcessRefused }
+import gunbc.command_runner { run_shell_command_capture }
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Dev }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, dashboard_instance_apply_workdir }
+import gunbc.roadmap.roadmap_dashboard_instance_apply { dashboard_rename_verified_serve_binary }
+import gunbc.live_deploy.serve_binary_build {
+  ServeBinaryBuild, BuildFromGitCheckout,
+  serve_binary_build_target_dir_under, serve_binary_built_path, serve_binary_staged_path, serve_binary_previous_path,
+}
+import gunbc.live_deploy.release_locus {
+  release_locus_sibling_tree_receipt_path, release_locus_sibling_tree_receipt_staged_path,
+  release_locus_tree_receipt_mint, ReleaseReceiptMinted, ReleaseReceiptMintRefused,
+}
+
+fn rev_b() -> String { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+
+fn sh_ok(script: String, arg: String) -> Bool {
+  match run_shell_command_capture(
+    command: argv_command(program: uncataloged_program(invocation: "sh" as NonEmptyStr), arguments: ["-c", script, "sh", arg]),
+    transport: LocalExec,
+  ) {
+    ProcessRefused { exit_code: _, stderr: _ } => false
+    _ => true
+  }
+}
+
+fn sh_text(script: String, arg: String) -> String {
+  match run_shell_command_capture(
+    command: argv_command(program: uncataloged_program(invocation: "sh" as NonEmptyStr), arguments: ["-c", script, "sh", arg]),
+    transport: LocalExec,
+  ) {
+    ProcessOutputPresent { text: t } => t.trim()
+    _ => ""
+  }
+}
+
+fn sha256_first(path: String) -> String {
+  sh_text(script: "sha256sum \"$1\" | awk '\{print $1}'", arg: path)
+}
+
+fn isolated_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "leaf-b-build-in-place" as NonEmptyStr),
+    instance_id: "leaf-b-build-in-place" as NonEmptyStr,
+    stage: Dev,
+    layout: srv1_host_layout(),
+    root: root as FilePath,
+    serve_function: "leaf_b_build_in_place_serve" as NonEmptyStr,
+    listen_port: 18132,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn minted_body(revision: String, digest: String) -> String {
+  match release_locus_tree_receipt_mint(revision_hex: revision, installed_digest: digest, metadata_digest: "") {
+    ReleaseReceiptMinted { body: body } => body
+    ReleaseReceiptMintRefused { cause: _ } => ""
+  }
+}
+
+test fn the_build_in_place_switch_writes_the_sibling_at_the_same_rename() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-bip-l4.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let instance = isolated_instance(root: root)
+  let serve_binary = instance.serve_binary as String
+  let target_dir = serve_binary_build_target_dir_under(instance_root: root)
+  let build = ServeBinaryBuild {
+    repo_root: join([root, "/source"], ""),
+    revision: rev_b(),
+    target_dir: target_dir,
+    install_path: serve_binary,
+    source_identity: BuildFromGitCheckout,
+    cargo_path: "/usr/bin/cargo",
+  }
+  let built_path = serve_binary_built_path(build: build)
+  let staged_path = serve_binary_staged_path(build: build)
+  let previous_path = serve_binary_previous_path(build: build)
+  let made_dirs = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance))
+    && shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as FilePath)
+    && shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath)
+  let script_body = join(["#!/bin/sh\\necho ", rev_b(), "\\n"], "")
+  let old_bytes = "#!/bin/sh\\necho the-previous-binary\\n"
+  let wrote_old = Filesystem.Write(path: serve_binary, content: old_bytes).success
+  let wrote_built = Filesystem.Write(path: built_path, content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: built_path)
+  let wrote_staged = Filesystem.Write(path: staged_path, content: script_body).success
+    && sh_ok(script: "chmod +x \"$1\"", arg: staged_path)
+  let built_sum = sha256_first(built_path)
+  let verdict = dashboard_rename_verified_serve_binary(
+    instance: instance,
+    build: build,
+    built_sum: built_sum,
+  )
+  let switched = verdict.success
+    && Filesystem.Read(path: serve_binary).content == script_body
+    && Filesystem.Read(path: previous_path).content == old_bytes
+  let sibling_written = Filesystem.Read(path: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)).content == minted_body(revision: rev_b(), digest: built_sum)
+  let staging_consumed = !Filesystem.Read(path: release_locus_sibling_tree_receipt_staged_path(serve_binary: serve_binary)).success
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  made_dirs && wrote_old && wrote_built && wrote_staged && built_sum != "" && switched && sibling_written && staging_consumed && removed.success
+  }
+}

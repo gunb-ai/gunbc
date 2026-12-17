@@ -1,0 +1,274 @@
+module test.claim.live_deploy.release_pair_sibling_receipt_wet_witness
+
+import std.types { String, Bool, NonEmptyStr, CommitSha, FilePath, Int }
+import std.nat { Nat }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
+import extdeps.exec.program { ProgramIdentity, uncataloged_program }
+import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import gunbc.command_runner { run_shell_command_capture }
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Dev }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, dashboard_instance_apply_workdir }
+import gunbc.roadmap.roadmap_belt_tick_cli { belt_release_record_read }
+import gunbc.live_deploy.release_locus {
+  ReleaseTreeReceiptRead, TreeReceiptObserved, ReleaseRevisionBinding, RevisionBoundAtEmission,
+  release_locus_dir,
+  release_locus_sibling_tree_receipt_path, release_locus_sibling_tree_receipt_staged_path,
+  observe_release_tree_receipt, release_locus_tree_receipt_mint, ReleaseReceiptMinted, ReleaseReceiptMintRefused,
+  ReleaseRecordReport, ReleaseRecordMatched, ReleaseRecordMalformed, ReleaseRecordUnreadable,
+}
+import gunbc.live_deploy.release_pair_delivery {
+  release_pair_selector_path,
+  release_pair_selector_next_path,
+}
+import gunbc.live_deploy.release_pair_activation {
+  PairPublicationDecision,
+  PublicationAuthorized,
+  JudgedAgainstCurrent,
+  PairStartupAdmission,
+  StartupAdmissionBound,
+  StartupAdmissionRefused,
+}
+import gunbc.live_deploy.release_pair_activation_exec {
+  exec_pair_receipt_swap_at,
+  exec_launcher_admit,
+  exec_stage_then_switch,
+  ContinuationBoundary,
+  HostLive,
+  PlacementOutcome,
+  PlacementDone,
+  PlacementContinuationRefused,
+  ContinuationRun,
+  ContinuationRefused,
+}
+
+fn sha_head_a() -> String { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+fn sha_head_b() -> String { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+fn hex64_a() -> String { "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0" }
+
+fn head_a() -> CommitSha { sha_head_a() as CommitSha }
+fn head_b() -> CommitSha { sha_head_b() as CommitSha }
+
+fn sh_ok(script: String, arg: String) -> Bool {
+  match run_shell_command_capture(
+    command: argv_command(program: uncataloged_program(invocation: "sh" as NonEmptyStr), arguments: ["-c", script, "sh", arg]),
+    transport: LocalExec,
+  ) {
+    ProcessRefused { exit_code: _, stderr: _ } => false
+    _ => true
+  }
+}
+
+fn sh_text(script: String, arg: String) -> String {
+  match run_shell_command_capture(
+    command: argv_command(program: uncataloged_program(invocation: "sh" as NonEmptyStr), arguments: ["-c", script, "sh", arg]),
+    transport: LocalExec,
+  ) {
+    ProcessOutputPresent { text: t } => t.trim()
+    _ => ""
+  }
+}
+
+fn sha256_first(path: String) -> String {
+  sh_text(script: "sha256sum \"$1\" | awk '\{print $1}'", arg: path)
+}
+
+fn readlink_of(path: String) -> String {
+  sh_text(script: "readlink \"$1\"", arg: path)
+}
+
+fn ln_force(target: String, link: String) -> Bool {
+  sh_ok(script: "mkdir -p \"$(dirname \"$2\")\" && ln -sfn \"$1\" \"$2\"", arg: join([target, "|", link], ""))
+}
+
+fn sibling_read(serve_binary: String) -> ReleaseTreeReceiptRead {
+  let destination = release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  let read = Filesystem.Read(path: destination)
+  observe_release_tree_receipt(success: read.success, body: read.content, error: concat("the claim could not read the sibling receipt: ", read.error) as NonEmptyStr)
+}
+
+fn minted_body(revision: String, digest: String) -> String {
+  match release_locus_tree_receipt_mint(revision_hex: revision, installed_digest: digest, metadata_digest: "") {
+    ReleaseReceiptMinted { body: body } => body
+    ReleaseReceiptMintRefused { cause: _ } => ""
+  }
+}
+
+fn make_executable(path: String) -> Bool {
+  sh_ok(script: "printf '#!/bin/sh\\necho %s\\n' \"$1\" > \"$1\" && chmod +x \"$1\"", arg: path)
+}
+
+fn isolated_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "leaf-b-sibling" as NonEmptyStr),
+    instance_id: "leaf-b-sibling" as NonEmptyStr,
+    stage: Dev,
+    layout: srv1_host_layout(),
+    root: root as FilePath,
+    serve_function: "leaf_b_sibling_serve" as NonEmptyStr,
+    listen_port: 18131,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+test fn the_sibling_receipt_path_sits_beside_the_serve_binary_it_describes() -> Bool {
+  (release_locus_sibling_tree_receipt_path(serve_binary: "/srv/instance/bin/gunbc") == "/srv/instance/bin/.gunbc-tree-receipt")
+    && (release_locus_sibling_tree_receipt_staged_path(serve_binary: "/srv/instance/bin/gunbc") == "/srv/instance/bin/.gunbc-tree-receipt.staged")
+    && (release_locus_sibling_tree_receipt_path(serve_binary: "gunbc") == "")
+}
+
+test fn the_first_leaf_b_deliver_writes_where_the_belt_reads_and_the_launcher_admits() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-sib-l1.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let serve_binary = join([root, "/bin/gunbc"], "")
+  let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b() })
+  let made = shell.Mkdir.Parents(path: root as FilePath)
+  let staged_bin = make_executable(join([locus_b, "/gunbc"], ""))
+  let digest = sha256_first(join([locus_b, "/gunbc"], ""))
+  let old_lane_written = Filesystem.Write(path: join([locus_b, "/.gunbc-tree-receipt"], ""), content: minted_body(revision: sha_head_b(), digest: digest)).success
+  let selector_placed = ln_force(target: locus_b, link: release_pair_selector_path(base_root: root))
+  let pre_admission = match exec_launcher_admit(base_root: root, serve_binary: serve_binary) {
+    StartupAdmissionRefused { cause: _ } => true
+    StartupAdmissionBound { plan: _, revision: _ } => false
+  }
+  let pre_belt = match belt_release_record_read(instance: isolated_instance(root: root)) {
+    ReleaseRecordUnreadable { cause: _ } => true
+    ReleaseRecordMatched { source_revision: _, artifact_digest: _ } => false
+    ReleaseRecordMalformed { cause: _ } => false
+  }
+  let swapped = match exec_pair_receipt_swap_at(
+    boundary: HostLive {},
+    serve_binary: serve_binary,
+    head: head_b(),
+    expected_digest: digest as NonEmptyStr,
+  ) {
+    PlacementDone {} => true
+    PlacementContinuationRefused { cause: _ } => false
+  }
+  let sibling_bytes = match sibling_read(serve_binary: serve_binary) {
+    TreeReceiptObserved { revision: r, installed_digest: d } =>
+      (r as String) == sha_head_b() && (d as String) == digest
+        && Filesystem.Read(path: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)).content == minted_body(revision: sha_head_b(), digest: digest)
+    _ => false
+  }
+  let belt_reads_b = match belt_release_record_read(instance: isolated_instance(root: root)) {
+    ReleaseRecordMatched { source_revision: source, artifact_digest: artifact } =>
+      source == sha_head_b() && artifact == digest
+    _ => false
+  }
+  let admits = match exec_launcher_admit(base_root: root, serve_binary: serve_binary) {
+    StartupAdmissionBound { plan: _, revision: r } => (r as String) == sha_head_b()
+    StartupAdmissionRefused { cause: _ } => false
+  }
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  made.success && staged_bin && digest != "" && old_lane_written && selector_placed
+    && pre_admission && pre_belt && swapped && sibling_bytes && belt_reads_b && admits && removed.success
+  }
+}
+
+test fn the_second_deliver_replaces_the_sibling_riding_the_switch() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-sib-l2.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let serve_binary = join([root, "/bin/gunbc"], "")
+  let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b() })
+  let made = shell.Mkdir.Parents(path: root as FilePath)
+  let staged_bin = make_executable(join([locus_b, "/gunbc"], ""))
+  let digest = sha256_first(join([locus_b, "/gunbc"], ""))
+  let prior = Filesystem.Write(path: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary), content: minted_body(revision: sha_head_a(), digest: hex64_a())).success
+  let swapped = match exec_pair_receipt_swap_at(
+    boundary: HostLive {},
+    serve_binary: serve_binary,
+    head: head_b(),
+    expected_digest: digest as NonEmptyStr,
+  ) {
+    PlacementDone {} => true
+    PlacementContinuationRefused { cause: _ } => false
+  }
+  let now_describes_b = Filesystem.Read(path: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)).content == minted_body(revision: sha_head_b(), digest: digest)
+  let staging_consumed = !Filesystem.Read(path: release_locus_sibling_tree_receipt_staged_path(serve_binary: serve_binary)).success
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  made.success && staged_bin && digest != "" && prior && swapped && now_describes_b && staging_consumed && removed.success
+  }
+}
+
+test fn the_launcher_reads_only_the_sibling_never_the_old_per_revision_lane() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-sib-l3.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let serve_binary = join([root, "/bin/gunbc"], "")
+  let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b() })
+  let made = shell.Mkdir.Parents(path: root as FilePath)
+  let staged_bin = make_executable(join([locus_b, "/gunbc"], ""))
+  let digest = sha256_first(join([locus_b, "/gunbc"], ""))
+  let old_lane_garbage = Filesystem.Write(path: join([locus_b, "/.gunbc-tree-receipt"], ""), content: "the old lane says otherwise").success
+  let swapped = match exec_pair_receipt_swap_at(
+    boundary: HostLive {},
+    serve_binary: serve_binary,
+    head: head_b(),
+    expected_digest: digest as NonEmptyStr,
+  ) {
+    PlacementDone {} => true
+    PlacementContinuationRefused { cause: _ } => false
+  }
+  let selector_placed = ln_force(target: locus_b, link: release_pair_selector_path(base_root: root))
+  let admits_from_sibling = match exec_launcher_admit(base_root: root, serve_binary: serve_binary) {
+    StartupAdmissionBound { plan: _, revision: r } => (r as String) == sha_head_b()
+    StartupAdmissionRefused { cause: _ } => false
+  }
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  made.success && staged_bin && digest != "" && old_lane_garbage && swapped && selector_placed && admits_from_sibling && removed.success
+  }
+}
+
+test fn the_switch_refuses_before_the_selector_moves_when_the_receipt_swap_is_refused() -> Bool {
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-sib-l5.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let root = made_root.path as String
+  let serve_binary = join([root, "/bin/gunbc"], "")
+  let locus_a = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_a() })
+  let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b() })
+  let made = shell.Mkdir.Parents(path: root as FilePath)
+  let selector_a = ln_force(target: locus_a, link: release_pair_selector_path(base_root: root))
+  let staging_b = ln_force(target: locus_b, link: release_pair_selector_next_path(base_root: root))
+  let staged_taken = sh_ok(script: "mkdir -p \"$1/bin\" && mkdir \"$1/bin/.gunbc-tree-receipt.staged\"", arg: root)
+  let marker = join([root, "/RESTARTED"], "")
+  let verdict = exec_stage_then_switch(
+    base_root: root,
+    serve_binary: serve_binary,
+    head: head_b(),
+    expected_digest: hex64_a() as NonEmptyStr,
+    decision: PublicationAuthorized {
+      base_root: root as NonEmptyStr,
+      incoming_locus: locus_b as NonEmptyStr,
+      judged_against: JudgedAgainstCurrent { locus: locus_a as NonEmptyStr },
+    },
+    restart_script: join(["touch ", marker], ""),
+    serve_unit: "leaf-b-sibling-fake.unit" as NonEmptyStr,
+    port: 1,
+  )
+  let refused = match verdict {
+    ContinuationRefused { cause: _ } => true
+    _ => false
+  }
+  let selector_untouched = readlink_of(path: release_pair_selector_path(base_root: root)) == locus_a
+  let staging_untouched = readlink_of(path: release_pair_selector_next_path(base_root: root)) == locus_b
+  let never_restarted = !Filesystem.Read(path: marker).success
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  made.success && selector_a && staging_b && staged_taken && refused && selector_untouched && staging_untouched && never_restarted && removed.success
+  }
+}

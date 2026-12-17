@@ -91,6 +91,7 @@ type ServeBinaryBuildVerdict
   | ServeBinaryRefusedDigestUnread
   | ServeBinaryRefusedInstalledDigestDiffers
   | ServeBinaryRefusedVersionDoesNotNameRevision { version_text: String }
+  | ServeBinaryRefusedReceiptSwap { detail: String }
 
 fn serve_binary_stderr_tail(stderr: String) -> String {
   let t = trim(s: stderr)
@@ -161,5 +162,6 @@ fn serve_binary_refusal_detail(verdict: ServeBinaryBuildVerdict) -> String {
     ServeBinaryRefusedDigestUnread => "serve build refused: a sha256 read failed, so the built and installed binaries cannot be compared"
     ServeBinaryRefusedInstalledDigestDiffers => "serve build refused: the installed binary's digest differs from the built one"
     ServeBinaryRefusedVersionDoesNotNameRevision { version_text } => join(["serve build refused: --version does not name the admitted revision: ", version_text], "")
+    ServeBinaryRefusedReceiptSwap { detail } => join(["serve install refused: the pair receipt could not take its place beside the serve binary at the switch: ", detail], "")
   }
 }

@@ -968,7 +968,7 @@ fn w_readlink_of(path: String) -> String {
 fn w_prepare_stage_scratch() -> Bool {
   w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
-    arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1/serving\" && exit 0 || exit 1", "sh", w_stage_tmp()],
+    arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1/serving\" \"$1/bin\" && exit 0 || exit 1", "sh", w_stage_tmp()],
   ))
 }
 
@@ -978,6 +978,7 @@ test fn witness_exec_stage_refuses_unauthorized_before_any_mutation() -> Bool {
   } else {
     match exec_stage_then_switch(
       base_root: w_stage_tmp(),
+      serve_binary: concat(w_stage_tmp(), "/bin/gunbc"),
       head: w_head_b(),
       expected_digest: hex64_a(),
       decision: PublicationUnauthorized { cause: "test: ancestry refused" as NonEmptyStr },
@@ -1058,6 +1059,7 @@ test fn witness_exec_stage_refuses_mismatched_subject_before_any_mutation() -> B
     }
     match exec_stage_then_switch(
       base_root: w_stage_tmp(),
+      serve_binary: concat(w_stage_tmp(), "/bin/gunbc"),
       head: w_head_b(),
       expected_digest: hex64_a(),
       decision: foreign_root,
@@ -1069,6 +1071,7 @@ test fn witness_exec_stage_refuses_mismatched_subject_before_any_mutation() -> B
         !w_is_symlink(path: release_pair_selector_next_path(base_root: w_stage_tmp()))
           && (match exec_stage_then_switch(
             base_root: w_stage_tmp(),
+            serve_binary: concat(w_stage_tmp(), "/bin/gunbc"),
             head: w_head_b(),
             expected_digest: hex64_a(),
             decision: wrong_locus,
@@ -1090,6 +1093,7 @@ test fn witness_exec_ordinary_authorized_publication_runs_the_composed_leg() -> 
   } else {
     match exec_stage_then_switch(
       base_root: w_stage_tmp(),
+      serve_binary: concat(w_stage_tmp(), "/bin/gunbc"),
       head: w_head_b(),
       expected_digest: hex64_a(),
       decision: PublicationAuthorized {
@@ -1285,7 +1289,7 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
     arguments: [
       "-c",
       concat(
-        "mkdir -p ", locus, " ", source_dir, " ", webroot, " ", shim_dir,
+        "mkdir -p ", locus, " ", source_dir, " ", webroot, " ", shim_dir, " ", base, "/bin",
         " \"$(dirname ", release_pair_selector_path(base_root: base), ")\" && echo MKDIR"),
       "sh"],
   ))
@@ -1333,6 +1337,7 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
   let t0 = if p5 {
     exec_stage_then_switch(
       base_root: base,
+      serve_binary: concat(base, "/bin/gunbc"),
       head: w_head_b(),
       expected_digest: digest as NonEmptyStr,
       decision: PublicationAuthorized {
@@ -1452,6 +1457,8 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
     selector_at_switch: SelectorEstablishedAbsent { path: release_pair_selector_path(base_root: w_base) as NonEmptyStr },
     staging_at_switch: StagingNamesTarget { target: w_locus(head: w_head_b()) },
     rename: ProcessOutputAbsent,
+    receipt_stage: ProcessOutputAbsent,
+    receipt_rename: ProcessOutputAbsent,
     activation: ActivationCrossInvocation { cause: "UNUSED on the publication leg: the credit-first branch is not taken" as NonEmptyStr },
     restart: ProcessOutputAbsent,
     post_restart: ActivationUnobservable { cause: "the restarted unit had not yet produced an identity-bearing observation" as NonEmptyStr },
@@ -1462,6 +1469,8 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
     selector_at_switch: SelectorEstablishedAbsent { path: release_pair_selector_path(base_root: w_base) as NonEmptyStr },
     staging_at_switch: StagingEstablishedAbsent { path: release_pair_selector_next_path(base_root: w_base) as NonEmptyStr },
     rename: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    receipt_stage: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    receipt_rename: ProcessRefused { exit_code: 99, stderr: must_not_run },
     activation: ActivationVerdictRun {
       verdict: ActivationPendingReadiness { reason: "subjects agree; healthz outstanding" as NonEmptyStr },
     },
@@ -1474,6 +1483,8 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
     selector_at_switch: SelectorEstablishedAbsent { path: release_pair_selector_path(base_root: w_base) as NonEmptyStr },
     staging_at_switch: StagingEstablishedAbsent { path: release_pair_selector_next_path(base_root: w_base) as NonEmptyStr },
     rename: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    receipt_stage: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    receipt_rename: ProcessRefused { exit_code: 99, stderr: must_not_run },
     activation: ActivationVerdictRun { verdict: ActivatedWithRevision { revision: w_head_b() } },
     restart: ProcessRefused { exit_code: 99, stderr: must_not_run },
     post_restart: ActivationUnobservable { cause: "UNUSED: an established activation never restarts" as NonEmptyStr },
@@ -1481,6 +1492,7 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
   let leg0 = exec_stage_then_switch_at(
     boundary: publish_boundary,
     base_root: w_base,
+    serve_binary: concat(w_base, "/bin/gunbc"),
     head: w_head_b(),
     expected_digest: digest,
     decision: w_authorized_absent(),

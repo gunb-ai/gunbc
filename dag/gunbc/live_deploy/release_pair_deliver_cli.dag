@@ -927,6 +927,7 @@ fn release_pair_deliver_run_continuation(
 ) -> DeliverStep {
   match exec_run_activation_continuation(
     base_root: base_root,
+    serve_binary: instance.serve_binary as String,
     head: head,
     expected_digest: expected_digest,
     pack_member: pack_member,
@@ -1022,13 +1023,24 @@ fn release_pair_launch_admit_cli() -> ProcessExit {
       if trim(s: base_root) == "" {
         exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT is empty (fail-closed)")
       } else {
-        release_pair_launch_admit_run(base_root: base_root)
+        match shell.Env.Get(name: release_pair_deliver_serve_binary_env).value {
+          Absent =>
+            exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY not set — the receipt that admits a launch sits beside the serve binary it describes (fail-closed)")
+          Present { value: binary } =>
+            if trim(s: binary) == "" {
+              exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY is empty (fail-closed)")
+            } else if !starts_with(s: binary, prefix: "/") {
+              exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
+            } else {
+              release_pair_launch_admit_run(base_root: base_root, serve_binary: binary)
+            }
+        }
       }
   }
 }
 
-fn release_pair_launch_admit_run(base_root: String) -> ProcessExit {
-  match exec_launcher_admit(base_root: base_root) {
+fn release_pair_launch_admit_run(base_root: String, serve_binary: String) -> ProcessExit {
+  match exec_launcher_admit(base_root: base_root, serve_binary: serve_binary) {
     StartupAdmissionRefused { cause: cause } =>
       exit_failure(reason: concat("pair-launch-admit: no admitted launch subject: ", cause))
     StartupAdmissionBound { plan: plan, revision: _ } =>
