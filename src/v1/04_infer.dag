@@ -4037,6 +4037,7 @@ type InhabitanceRefusalReason
   | RefusedStructuredAtScalar
   | RefusedValueAtNever
   | RefusedCallableMismatch
+  | RefusedDistinctConcreteDeclarations
 
 
 type InhabitanceVerdict
@@ -4308,7 +4309,11 @@ fn declared_type_inhabitance(obligation: DeclaredTypeObligation, scope: InferSco
         } else {
           match nominal_product_inhabitance_refusal(declared: declared, produced: produced, scope: scope) {
             Present { value: r } => InhabitanceRefused { reason: r }
-            Absent => InhabitanceUnmodeled
+            Absent =>
+              match distinct_concrete_declaration_inhabitance_refusal(declared: declared, produced: produced, scope: scope) {
+                Present { value: r } => InhabitanceRefused { reason: r }
+                Absent => InhabitanceUnmodeled
+              }
           }
         }
     }
@@ -4756,6 +4761,93 @@ fn nominal_product_inhabitance_refusal(
   }
 }
 
+// The class this arm disposes is recorded in
+// gunbc.recurring_failure_mode.an_argument_whose_inhabitance_is_unmodeled_is_accepted: before it, a pair that
+// no arm judged fell through to InhabitanceUnmodeled, whose disposition (src/v1/00_core.dag
+// fn diagnostic_disposition, GateAdvisoryTypecheck) is declined by fn is_interpreter_blocking_diagnostic -- so
+// the mistyped call argument was COUNTED, not refused, emitted, and rustc on the emitted crate became the judge.
+// This arm judges the pair the rest of the chain cannot reach: two RESOLVED, concrete declaration heads that
+// differ, with no declared relationship between them (no transparent reference, no optional layer, no admitted
+// implicit-safe conversion, no type parameter on either side). Application against nominal in both directions is
+// the instance the corpus reaches today; application against application with different non-collection heads, and
+// nominal against nominal, are covered by the same rule but have no observed specimen, so nothing here is priced
+// on them. Every case this arm cannot justify by NAMING both declarations is an abstention, because a refusal the
+// arm cannot justify is not a refusal -- the discipline the neighbour rows hold themselves to.
+fn distinct_concrete_declaration_inhabitance_refusal(
+  declared: Node,
+  produced: Node,
+  scope: InferScope
+) -> InhabitanceRefusalReason? {
+  let source_indices = scope.type_env.source_indices
+  if !inhabitance_arm_judgeable_concrete_nominal(n: declared, scope: scope) { return none }
+  if !inhabitance_arm_judgeable_concrete_nominal(n: produced, scope: scope) { return none }
+  let declared_ref = match type_reference_declaration_ref(n: declared, source_indices: source_indices, env: scope.type_env) {
+    Present { value: d } => d
+    Absent => return none
+  }
+  let produced_ref = match type_reference_declaration_ref(n: produced, source_indices: source_indices, env: scope.type_env) {
+    Present { value: d } => d
+    Absent => return none
+  }
+  if declaration_ref_eq(a: declared_ref, b: produced_ref) { return none }
+  if inhabitance_arm_declared_transparent_reference(
+    declared: declared, produced: produced,
+    declared_ref: declared_ref, produced_ref: produced_ref, scope: scope) { return none }
+  // No leaf-name abstention here, deliberately. DESIGN forbids keying type compatibility on a leaf name
+  // ("type compatibility keys on the exact declaration a position resolves to, never its leaf name"), and two
+  // distinct declarations may be authored under the same final spelling: refs differ, so the pair is refused
+  // whatever the spelling. src/v1/tests/claim/inhabitance_concrete_versus_nominal.dag holds that with a row of
+  // its own. A same-spelled pair that reaches here because resolution MISTOOK it is a separate finding and must
+  // be named by its specimen, not hidden behind an abstention.
+  Present { value: RefusedDistinctConcreteDeclarations }
+}
+
+// Judgeable means the arm can see a concrete declared type on this side: a non-empty authored name that is not
+// kernel, not optional, not callable, not a coproduct, with no type parameters, no type-variable inference, and
+// no child whose own name failed to resolve. Anything looser than that is the neighbour arms' business, or is
+// genuinely undecidable here, and must reach InhabitanceUnmodeled rather than be refused by this arm.
+fn inhabitance_arm_judgeable_concrete_nominal(n: Node, scope: InferScope) -> Bool {
+  let source_indices = scope.type_env.source_indices
+  let name = authored_name_at(source_indices: source_indices, node: n)
+  if name == "" { return false }
+  if n.return_cardinality == CardOptional { return false }
+  if type_node_is_callable(n: n) { return false }
+  if is_kernel_type(name: name) { return false }
+  if qualified_last_segment(name: name) == "Optional" { return false }
+  if n.connective == Disj { return false }
+  if (n.params |> count) > 0 { return false }
+  if match n.inferred { Present { value: TypeVariable { id: _ } } => true _ => false } { return false }
+  if fold(n.children, init: false, f: fn(acc, e) {
+    acc || authored_name_at(source_indices: source_indices, node: e.target) == ""
+  }) { return false }
+  true
+}
+
+// A transparent reference is a declared alias that simply IS its target: `type Handle = Node` must stay
+// inhabited, so the arm asks whether either side's ALIAS EXPANSION resolves to the OTHER side's declaration.
+// The question is answered with DeclarationRefs, never with the authored strings -- a name comparison here would
+// put the leaf name back into the judgment DESIGN forbids, and would also let two same-spelled declarations in
+// different modules look related when they are not.
+fn inhabitance_arm_declared_transparent_reference(
+  declared: Node,
+  produced: Node,
+  declared_ref: DeclarationRef,
+  produced_ref: DeclarationRef,
+  scope: InferScope
+) -> Bool {
+  if inhabitance_arm_expansion_reaches(n: declared, other: produced_ref, scope: scope) { return true }
+  if inhabitance_arm_expansion_reaches(n: produced, other: declared_ref, scope: scope) { return true }
+  false
+}
+
+fn inhabitance_arm_expansion_reaches(n: Node, other: DeclarationRef, scope: InferScope) -> Bool {
+  let expanded = expand_nominal_alias_rhs(n: n, env: scope.type_env, module_name: scope.module_name)
+  match type_reference_declaration_ref(n: expanded, source_indices: scope.type_env.source_indices, env: scope.type_env) {
+    Present { value: r } => declaration_ref_eq(a: r, b: other)
+    Absent => false
+  }
+}
+
 fn nominal_product_head_name(n: Node, scope: InferScope) -> String {
   let source_indices = scope.type_env.source_indices
   let name = authored_name_at(source_indices: source_indices, node: n)
@@ -5029,6 +5121,8 @@ fn inhabitance_refusal_position_label(
       concat(base, " [RefusedCallableMismatch]")
     RefusedStructuredAtScalar =>
       concat(base, " [RefusedStructuredAtScalar: a declared head that exposes as a kernel scalar is inhabited only by that kernel; the produced value exposes a structured head (a product, or a coproduct including a carrier), which is a different declaration with no route to it]")
+    RefusedDistinctConcreteDeclarations =>
+      concat(base, " [RefusedDistinctConcreteDeclarations: the declared type and the produced type each resolve to a concrete declaration -- non-empty authored name, not kernel, not optional, not callable, not a coproduct, no type parameter and no unresolved child -- and the two declarations differ, with no transparent reference between them, so no value of the produced declaration inhabits the declared one]")
     _ => base
   }
 }

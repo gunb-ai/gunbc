@@ -1,0 +1,133 @@
+module v1.tests.claim.inhabitance_concrete_versus_nominal
+
+// The seed-route half of the first seed/native agreement control for the declared-type inhabitance relation.
+// The class is booked in gunbc.recurring_failure_mode.an_argument_whose_inhabitance_is_unmodeled_is_accepted:
+// before fn distinct_concrete_declaration_inhabitance_refusal, a pair that no arm of
+// v1.compiler.infer::declared_type_inhabitance judged fell through to InhabitanceUnmodeled, whose disposition is
+// GateAdvisoryTypecheck and which fn is_interpreter_blocking_diagnostic therefore declines to block -- so a
+// mistyped call argument was COUNTED rather than REFUSED, was emitted, and rustc on the emitted crate became the
+// judge (three error[E0308] at stage0/src/v2_std_grammar.rs:2720:47 and its two siblings). These rows hold the
+// arm to its word at the position the class is about: the direct call argument.
+//
+// Rows assert the VERDICT KIND (an inhabitance refusal exists, or does not), never an exit code and never one
+// route's reason lexeme: the same fixture is judged on the native route by
+// src/v2/test/claim/inhabitance_concrete_versus_nominal.dag, and the two verdicts agreeing IS the control.
+// The accepted controls exist so the arm cannot pass by refusing everything, and one of them crosses a
+// transparent alias of the very spelling the refused pair uses, so an arm that merely compared spellings would
+// fail this fixture rather than pass it.
+
+import v1.compiler.artifact { Dag }
+import v1.compiler.compile { SourceFile, PipelineResult, compile_sources }
+import v1.std.core { DeclaredTypeNotInhabited }
+import std.types { Bool, String }
+
+data fixture_file: String = "zqxinh_fixture.dag"
+
+// The honest module: one concrete record declaration and one concrete application of a declared template.
+// Nothing here is generic, optional, kernel, callable or a coproduct, which is exactly the ground the arm
+// claims to be able to judge.
+data honest_source: String = "module zqxinh.honest\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn takes_list(xs: List<Int>) -> Int \{\n  0\n\}\n\nfn takes_record_alias(a: ZqxRecordAlias) -> Int \{\n  0\n\}\n\n"
+
+// The specimen, one way round: a value whose declared type is the concrete application List<Int> reaching a
+// parameter declared as the concrete record. The judge must REFUSE it, not count it.
+data list_at_record_formal_source: String = "module zqxinh.bad_one\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn passes_list_to_record() -> Int \{\n  takes_record([1, 2])\n\}\n\n"
+
+// The mirror direction: a value whose declared type is the concrete record reaching a parameter declared as the
+// concrete application. Same rule, same arm, opposite side of the argument.
+data record_at_list_formal_source: String = "module zqxinh.bad_two\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_list(xs: List<Int>) -> Int \{\n  0\n\}\n\nfn passes_record_to_list() -> Int \{\n  takes_list(ZqxRecord \{ value: 1 \})\n\}\n\n"
+
+// Accepted control that keeps the honest case green in both directions.
+data honest_calls_source: String = "module zqxinh.ok\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn takes_list(xs: List<Int>) -> Int \{\n  0\n\}\n\nfn honest_calls() -> Int \{\n  takes_record(ZqxRecord \{ value: 1 \}) + takes_list([1, 2])\n\}\n\n"
+
+// Accepted control across a TRANSPARENT REFERENCE: ZqxRecordAlias is declared to BE ZqxRecord, so a value of
+// ZqxRecord inhabits it and the arm must abstain. This is the row that stops an implementation which compares
+// spellings, rather than declarations, from passing the fixture.
+data transparent_alias_control_source: String = "module zqxinh.alias_ok\n\ntype ZqxRecord \{\n  value: Int\n\}\n\ntype ZqxRecordAlias = ZqxRecord\n\nfn takes_alias(a: ZqxRecordAlias) -> Int \{\n  0\n\}\n\nfn honest_alias_call() -> Int \{\n  takes_alias(ZqxRecord \{ value: 1 \})\n\}\n\n"
+
+// The SAME-SPELLING pair: two DISTINCT declarations whose final spelling is the same string, authored in two
+// modules. The formal names the other module's ZqxShared while the argument is this module's own, so the two
+// positions resolve to different declarations and the arm must refuse whatever the spelling says -- DESIGN
+// forbids keying type compatibility on a leaf name, and two declarations may be authored alike.
+data duplicate_declaration_home_source: String = "module zqxinh.dup_home\n\ntype ZqxShared \{\n  value: Int\n\}\n\nfn reads_home(h: ZqxShared) -> Int \{\n  h.value\n\}\n\n"
+
+data same_spelling_other_module_source: String = "module zqxinh.dup_caller\n\ntype ZqxShared \{\n  value: Int\n\}\n\nfn takes_home(h: zqxinh.dup_home.ZqxShared) -> Int \{\n  0\n\}\n\nfn passes_own_shared() -> Int \{\n  takes_home(ZqxShared \{ value: 1 \})\n\}\n\n"
+
+// The accepted twin of the row above: the SAME caller program, with the formal naming the caller's own
+// declaration instead. One fact differs -- which declaration the formal resolves to -- so the refused row cannot
+// be passing because the cross-module name simply failed to resolve: the twin proves the program is otherwise
+// sound, and it is the cross-module pairing alone that the arm refuses.
+data same_spelling_one_declaration_source: String = "module zqxinh.dup_caller\n\ntype ZqxShared \{\n  value: Int\n\}\n\nfn takes_own(h: ZqxShared) -> Int \{\n  h.value\n\}\n\nfn passes_own_shared() -> Int \{\n  takes_own(ZqxShared \{ value: 1 \})\n\}\n\n"
+
+data duplicate_home_file: String = "zqxinh_home.dag"
+
+data duplicate_caller_file: String = "zqxinh_caller.dag"
+
+fn compile_fixture(source: String) -> PipelineResult {
+  compile_sources(
+    sources: [SourceFile { path: fixture_file, content: source }],
+    target: Dag
+  )
+}
+
+fn compile_fixture_pair(home: String, caller: String) -> PipelineResult {
+  compile_sources(
+    sources: [
+      SourceFile { path: duplicate_home_file, content: home },
+      SourceFile { path: duplicate_caller_file, content: caller }
+    ],
+    target: Dag
+  )
+}
+
+// The verdict kind this fixture is about, read off the diagnostic rather than off an exit code. Counting with a
+// fold (rather than a list plus a count) keeps the fixture free of any algebra import: the row is about whether a
+// refusal EXISTS, which is a Bool question.
+fn any_inhabitant_refusal(result: PipelineResult) -> Bool {
+  fold(result.diagnostics, init: false, f: fn(acc, e) {
+    acc || match e.diagnostic {
+      DeclaredTypeNotInhabited { position: _, expected: _, got: _, span: _ } => true
+      _ => false
+    }
+  })
+}
+
+fn refused(result: PipelineResult) -> Bool {
+  any_inhabitant_refusal(result: result)
+}
+
+fn not_refused(result: PipelineResult) -> Bool {
+  !any_inhabitant_refusal(result: result)
+}
+
+test fn concrete_application_at_a_record_formal_refuses() -> Bool {
+  refused(result: compile_fixture(source: list_at_record_formal_source))
+}
+
+test fn record_value_at_a_concrete_application_formal_refuses() -> Bool {
+  refused(result: compile_fixture(source: record_at_list_formal_source))
+}
+
+test fn honest_concrete_arguments_are_accepted() -> Bool {
+  not_refused(result: compile_fixture(source: honest_calls_source))
+}
+
+test fn transparent_alias_of_the_declared_spelling_is_accepted() -> Bool {
+  not_refused(result: compile_fixture(source: transparent_alias_control_source))
+}
+
+// Two distinct declarations under one spelling are not inhabited: the leaf name is not the judgment.
+test fn distinct_declarations_sharing_a_spelling_refuse() -> Bool {
+  refused(result: compile_fixture_pair(
+    home: duplicate_declaration_home_source,
+    caller: same_spelling_other_module_source
+  ))
+}
+
+// ...and the twin says it is the pairing that refuses, not the program: with the formal naming the caller's own
+// declaration, the identical caller program is accepted.
+test fn one_declaration_under_one_spelling_is_accepted() -> Bool {
+  not_refused(result: compile_fixture_pair(
+    home: duplicate_declaration_home_source,
+    caller: same_spelling_one_declaration_source
+  ))
+}

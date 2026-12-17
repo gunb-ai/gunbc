@@ -1,0 +1,107 @@
+module v2.test.claim.inhabitance_concrete_versus_nominal
+
+// The native-route half of the first seed/native agreement control for the declared-type inhabitance relation.
+// Its twin is src/v1/tests/claim/inhabitance_concrete_versus_nominal.dag, which holds the SEED route to the same
+// rule; the two verdicts on the same fixtures agreeing is the control itself, because the relation exists twice
+// (src/v1/04_infer.dag fn declared_type_inhabitance on the seed route, src/v2/std/inhabitance.dag
+// fn declared_type_inhabitance on the native route) and the seed route was the one that abstained.
+//
+// What the native route ANSWERS for the pairs the seed calls unmodeled, read arm by arm from
+// src/v2/std/inhabitance.dag (a reading, until the rows below execute): fn declared_type_inhabitance tries, in
+// order -- (1) fn inhabitance_optional_produced_at_required_declared, (2) fn
+// inhabitance_optional_layer_judgement (depth mismatch, malformed wrapper), (3) fn
+// declared_type_inhabitance_optional peeling optional layers, (4) fn declared_type_inhabitance_structural,
+// (5) fn declared_type_inhabitance_arrow when BOTH sides are arrows, (6) fn declared_type_inhabitance_exact,
+// (7) fn declared_type_inhabitance_declared_carrier for a refinement carrier. For a concrete pair whose two
+// heads are both resolvable and differ, arm 4 cannot report Undecidable at all: fn
+// inhabitance_pair_undecidable_reason returns Absent whenever fn inhabitance_declaration_heads_differ holds --
+// the relation treats a differing-heads pair as DECIDABLE -- so control reaches arm 6, find_witness rejects, the
+// carrier is Absent, and arm 7 returns the exact refusal. The caller
+// (src/v2/compiler/infer.dag:4448, the direct-call-argument site) then REJECTS with
+// application_argument_does_not_inhabit_diagnostic. So native REFUSES these pairs; it has no Unmodeled verdict
+// to fall into. Its only Undecidable reachable inside the relation is UndecidableGenericFormal, and only when the
+// heads AGREE; the other three reasons (fn undecidable_formal_unresolved, fn
+// undecidable_argument_type_not_derived, fn undecidable_where_predicate_subject_unmodelled) are minted by the
+// caller, not by the relation.
+//
+// One shape where native may ANSWER THE OTHER WAY, and the reason these rows exist: arm 6's judge is
+// ^preservation_rule_exact_structural_equality_zip_fold, whose core is fn node_equal_ignoring_provenance -- a
+// STRUCTURAL comparison, not a DeclarationRef comparison. Two distinct declarations authored with the same field
+// shape could therefore be declared inhabited. fn distinct_declarations_of_identical_shape_refuses below is that
+// case, and it is the native twin of the same-spelled row on the seed side: whichever way it lands, the two
+// routes are asserted over the same question.
+//
+// Rows assert the VERDICT KIND (accepted, or refused) and never an exit code. The refused rows deliberately do
+// NOT pin a reason lexeme: the two routes mint their refusal reasons differently (the seed renders a
+// DeclaredTypeNotInhabited position string, the native route carries a Symbol from find_witness), and pinning one
+// route's lexeme here would make the agreement control a spelling test. Because a rejection of ANY kind would
+// make a refused row hold, no refused row stands alone: fn honest_concrete_arguments_are_accepted is the accepted
+// twin of the two mistyped-call rows (same declarations, both calls correct, differing in exactly the mistyping),
+// so a fixture rejected for an unrelated reason cannot leave the pair of rows holding together.
+//
+// OPEN, and stated rather than hidden: tpb_assemble judges at the assemble/resolve seam. If that seam does not
+// run the inhabitance obligations, the two refused rows are re-expressed against the obligation path (the shape
+// in src/v2/test/claim/compiler/infer_application_argument_inhabitance_witness.dag, calling
+// v2.std.inhabitance::declared_type_inhabitance with position_direct_call_argument) in the same PR -- the verdict
+// kind being asserted does not change, only how the obligation is reached. The first build ticket answers this.
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.types { Bool, String }
+import v2.compiler.resolve { ResolvedTree }
+import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.test.claim.type_param_binder_frame { tpb_accepts, tpb_assemble }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// tpb_assemble resolves the program under the fixed module name p, so every fixture declares `module p`.
+
+data list_at_record_formal_source: String = "module p\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn passes_list_to_record() -> Int \{\n  takes_record([1, 2])\n\}\n\n"
+
+data record_at_list_formal_source: String = "module p\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_list(xs: List<Int>) -> Int \{\n  0\n\}\n\nfn passes_record_to_list() -> Int \{\n  takes_list(ZqxRecord \{ value: 1 \})\n\}\n\n"
+
+data honest_calls_source: String = "module p\n\ntype ZqxRecord \{\n  value: Int\n\}\n\nfn takes_record(r: ZqxRecord) -> Int \{\n  r.value\n\}\n\nfn takes_list(xs: List<Int>) -> Int \{\n  0\n\}\n\nfn honest_calls() -> Int \{\n  takes_record(ZqxRecord \{ value: 1 \}) + takes_list([1, 2])\n\}\n\n"
+
+data transparent_alias_control_source: String = "module p\n\ntype ZqxRecord \{\n  value: Int\n\}\n\ntype ZqxRecordAlias = ZqxRecord\n\nfn takes_alias(a: ZqxRecordAlias) -> Int \{\n  0\n\}\n\nfn honest_alias_call() -> Int \{\n  takes_alias(ZqxRecord \{ value: 1 \})\n\}\n\n"
+
+// Two distinct declarations, same field shape, different names. The same-spelled pair (two modules, one name) is
+// the seed-side row; tpb_assemble resolves a single subject module p with empty imports, so a second same-named
+// declaration cannot be reached from this harness. Identical shape under different names is the case reachable
+// here that asks the same question of arm 6's judge: does it decide by declaration, or by structure alone?
+data identical_shape_distinct_declarations_source: String = "module p\n\ntype ZqxAlpha \{\n  value: Int\n\}\n\ntype ZqxBeta \{\n  value: Int\n\}\n\nfn takes_beta(b: ZqxBeta) -> Int \{\n  b.value\n\}\n\nfn passes_alpha_to_beta() -> Int \{\n  takes_beta(ZqxAlpha \{ value: 1 \})\n\}\n\n"
+
+fn refused(o: Outcome<ResolvedTree>) -> Bool {
+  match o {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: _ } => true
+  }
+}
+
+// The accepted twin of the identical-shape row: same two declarations, the call naming the right one. The pair of
+// rows together is what carries the weight -- one refused row alone would hold under any rejection.
+data identical_shape_honest_call_source: String = "module p\n\ntype ZqxAlpha \{\n  value: Int\n\}\n\ntype ZqxBeta \{\n  value: Int\n\}\n\nfn takes_beta(b: ZqxBeta) -> Int \{\n  b.value\n\}\n\nfn honest_beta_call() -> Int \{\n  takes_beta(ZqxBeta \{ value: 1 \})\n\}\n\n"
+
+test fn concrete_application_at_a_record_formal_refuses() -> Bool {
+  refused(o: tpb_assemble(src: list_at_record_formal_source))
+}
+
+test fn record_value_at_a_concrete_application_formal_refuses() -> Bool {
+  refused(o: tpb_assemble(src: record_at_list_formal_source))
+}
+
+test fn honest_concrete_arguments_are_accepted() -> Bool {
+  tpb_accepts(o: tpb_assemble(src: honest_calls_source))
+}
+
+test fn transparent_alias_of_the_declared_spelling_is_accepted() -> Bool {
+  tpb_accepts(o: tpb_assemble(src: transparent_alias_control_source))
+}
+
+// Read, not yet executed: whether native's exact arm decides by declaration or by structure alone. If this row
+// does not hold while its twin below does, arm 6 keys on structure and the finding goes to my manager.
+test fn distinct_declarations_of_identical_shape_refuse() -> Bool {
+  refused(o: tpb_assemble(src: identical_shape_distinct_declarations_source))
+}
+
+test fn identical_shape_honest_call_is_accepted() -> Bool {
+  tpb_accepts(o: tpb_assemble(src: identical_shape_honest_call_source))
+}
