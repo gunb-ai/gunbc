@@ -1177,14 +1177,7 @@ fn probe_cargo_fetch_command(
 ) -> std::process::Command {
     let mut fetch = std::process::Command::new(build.get_program());
     fetch
-        .args([
-            "fetch",
-            "--color",
-            "never",
-            "--locked",
-            "--offline",
-            "--manifest-path",
-        ])
+        .args(["fetch", "--color", "never", "--locked", "--manifest-path"])
         .arg(crate_dir.join("Cargo.toml"))
         .current_dir(crate_dir);
     for (key, value) in build.get_envs() {
@@ -3471,11 +3464,11 @@ mod tests {
             .collect();
         assert!(
             fetch_args.iter().any(|a| a == "--locked"),
-            "the fetch must resolve from the projected lock, not re-resolve: {fetch_args:?}"
+            "the fetch must pull exactly the projected pins, not re-resolve: {fetch_args:?}"
         );
         assert!(
-            fetch_args.iter().any(|a| a == "--offline"),
-            "the fetch must not touch the network: {fetch_args:?}"
+            !fetch_args.iter().any(|a| a == "--offline"),
+            "the fetch may use the network to reach exactly the pinned versions; it is not --offline: {fetch_args:?}"
         );
         assert_eq!(
             env_of(&fetch, RUSTC_ENV),
