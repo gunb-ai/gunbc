@@ -69,8 +69,9 @@ import gunbc.cli_invoke {
 import gunbc.executor_privileged_operation {
   gunbc_entry_run_argv,
 }
+import gunbc.host.user_session_runtime { user_session_unit_setenv, user_session_runtime_dir }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  dashboard_instance_worker_user, dashboard_instance_spawn_mode,
+  dashboard_instance_worker_user, dashboard_instance_spawn_mode, srv1_dashboard_lab_id,
   HostDashboardInstance, srv1_live_dashboard_instance,
   dashboard_instance_for_instance_root,
   DashboardInstanceForInstanceRoot, DashboardInstanceInstanceRootUnknown,
@@ -329,7 +330,20 @@ fn attempt_system_unit_systemd_run_command(instance: HostDashboardInstance, plan
 data attempt_system_unit_launch_manager_route: UnitLaunchManagerRoute = UnitRunOnSystemManager
 
 fn attempt_system_unit_worker_environment(instance: HostDashboardInstance, plan: DispatchWorkerUnitPlan) -> List<SystemdSetenvBinding> {
-  map(dispatch_worker_git_trust_environment(instance: instance, attempt_worktree: plan.attempt_worktree), g => SystemdSetenvBinding { name: g.name, value: g.value })
+  concat(
+    map(dispatch_worker_git_trust_environment(instance: instance, attempt_worktree: plan.attempt_worktree), g => SystemdSetenvBinding { name: g.name, value: g.value }),
+    attempt_system_unit_lab_worker_session_environment(instance: instance),
+  )
+}
+
+data attempt_system_unit_lab_worker_uid: Int = 1000
+
+fn attempt_system_unit_lab_worker_session_environment(instance: HostDashboardInstance) -> List<SystemdSetenvBinding> {
+  if (instance.instance_id as String) == (srv1_dashboard_lab_id as String) {
+    user_session_unit_setenv(runtime_dir: user_session_runtime_dir(uid: attempt_system_unit_lab_worker_uid))
+  } else {
+    []
+  }
 }
 
 fn attempt_system_unit_systemd_run_command_of(

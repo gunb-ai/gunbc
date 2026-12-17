@@ -503,7 +503,7 @@ fn witness() -> Bool {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    let val_a = v1_interpreter::run_in_context(&ctx, "witness", false)
+    let val_a = v1_interpreter::run_in_context(&ctx, "witness")
         .map_err(|e| format!("witness runs: {e:?}"))?;
     let store_dir = fixture_store_dir("response-drift");
     let store = RecordedFixtureStore::open(&store_dir);
@@ -534,7 +534,7 @@ fn witness() -> Bool {
         resolved_b.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    let val_b = v1_interpreter::run_in_context(&ctx_b, "witness", false)
+    let val_b = v1_interpreter::run_in_context(&ctx_b, "witness")
         .map_err(|e| format!("witness b: {e:?}"))?;
 
     let err = store.record(
@@ -590,7 +590,7 @@ fn witness() -> String {
         resolved.source_indices.clone(),
         ExecutionMode::Hermetic,
     );
-    match v1_interpreter::run_in_context(&ctx, "witness", false) {
+    match v1_interpreter::run_in_context(&ctx, "witness") {
         Ok(Value::Str(ref s)) => {
             ensure!(
                 s.as_ref() == "dry-run-mock",
@@ -618,7 +618,7 @@ fn witness() -> Bool {
         resolved.source_indices.clone(),
         ExecutionMode::Wet,
     );
-    let val = v1_interpreter::run_in_context(&ctx, "witness", false)
+    let val = v1_interpreter::run_in_context(&ctx, "witness")
         .map_err(|e| format!("witness runs: {e:?}"))?;
     let store_dir = fixture_store_dir("value-roundtrip");
     let store = RecordedFixtureStore::open(&store_dir);

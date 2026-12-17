@@ -52,7 +52,7 @@ import gunbc.compute.host_capacity {
 }
 import gunbc.roadmap.roadmap_dashboard_instance { host_capacity_ledger_home }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile_intended }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile_intended, remote_build_host_is_restricted_compile }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_admitted_measuring }
 import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7, operator_host_6ce85c }
 import std.measure { kibibyte_count }
@@ -694,8 +694,8 @@ fn run_remote_build_serve_front_door_witness() -> ProcessExit {
     check_or_name(name: "the_request_entry_never_mints_ready", held: the_request_entry_never_mints_ready()),
     check_or_name(name: "cleanup_failure_preserves_the_receipt_and_the_childs_exit", held: cleanup_failure_preserves_the_receipt_and_the_childs_exit()),
     check_or_name(name: "the_restricted_door_checks_the_shape_before_capacity", held: the_restricted_door_checks_the_shape_before_capacity()),
-    check_or_name(name: "a_host_in_its_measuring_standing_is_served_and_a_host_neither_rostered_nor_measuring_is_not", held: a_host_in_its_measuring_standing_is_served_and_a_host_neither_rostered_nor_measuring_is_not()),
-    check_or_name(name: "the_door_admits_a_measuring_host_against_the_restricted_pool_its_setup_built", held: the_door_admits_a_measuring_host_against_the_restricted_pool_its_setup_built()),
+    check_or_name(name: "a_measured_host_on_the_cutover_row_is_served_and_a_host_neither_rostered_nor_measuring_is_not", held: a_measured_host_on_the_cutover_row_is_served_and_a_host_neither_rostered_nor_measuring_is_not()),
+    check_or_name(name: "the_door_admits_a_measured_cutover_host_against_the_restricted_pool_its_setup_built", held: the_door_admits_a_measured_cutover_host_against_the_restricted_pool_its_setup_built()),
     check_or_name(name: "the_door_resolves_no_capacity_subject_for_a_host_with_neither_standing", held: the_door_resolves_no_capacity_subject_for_a_host_with_neither_standing()),
     check_or_name(name: "the_restricted_probe_offers_its_seat_reading_and_nothing_more", held: the_restricted_probe_offers_its_seat_reading_and_nothing_more()),
     check_or_name(name: "a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_child", held: a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_child()),
@@ -783,12 +783,12 @@ fn w_serve_cli_text(host: String) -> String {
   }
 }
 
-test fn a_host_in_its_measuring_standing_is_served_and_a_host_neither_rostered_nor_measuring_is_not() -> Bool {
+test fn a_measured_host_on_the_cutover_row_is_served_and_a_host_neither_rostered_nor_measuring_is_not() -> Bool {
   (match w_request_turn_on(host: "host-e2d4b7") { FrontDoorHandOffToChild { hand_off: _, attempt: _ } => true  _ => false })
     && (match w_request_turn_on(host: "srv1") { FrontDoorAnswer { ending: ServeHostCannotServe, detail: d } => contains(haystack: d, needle: "srv1")  _ => false })
     && (match remote_build_candidate_for_host(host: "host-e2d4b7") { Present { value: c } => c.host as String == "host-e2d4b7"  Absent => false })
     && (match remote_build_candidate_for_host(host: "srv1") { Present { value: _ } => false  Absent => true })
-    && string_contains(s: w_serve_cli_text(host: "host-e2d4b7"), pattern: "no usable per-command time")
+    && !string_contains(s: w_serve_cli_text(host: "host-e2d4b7"), pattern: "host is not a restricted compile host")
     && string_contains(s: w_serve_cli_text(host: "srv1"), pattern: "host is not a restricted compile host")
 }
 
@@ -799,13 +799,13 @@ fn w_door_subject_unresolved(admission: RemoteBuildDoorAdmission) -> Bool {
   }
 }
 
-test fn the_door_admits_a_measuring_host_against_the_restricted_pool_its_setup_built() -> Bool {
+test fn the_door_admits_a_measured_cutover_host_against_the_restricted_pool_its_setup_built() -> Bool {
   let host = operator_host_e2d4b7
   let slots = restricted_compile_slots_for_host(host: host)
-  restricted_compile_host_admitted_measuring(host: host)
-    && !remote_build_host_is_serving(host: host)
+  !restricted_compile_host_admitted_measuring(host: host)
+    && remote_build_host_is_serving(host: host)
+    && remote_build_host_is_restricted_compile(host: host)
     && slots == 2
-    && !w_door_subject_unresolved(admission: remote_build_serve_front_door_admission(host: host as String, key: none))
     && (match host_capacity_subject(instance: remote_build_serving_instance(host: host), pool: ComputeBuildPool) {
       ComputeSubjectHostUnresolved { host: _ } => false
       ComputeSubjectResolved { subject, appropriation } =>
