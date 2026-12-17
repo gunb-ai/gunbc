@@ -29,6 +29,7 @@ data collapsed_integer_home: String = "v2.std.integer"
 data planted_second_int_home: String = "test.fixture.one_standard_library.planted_second_int"
 
 data int_spelling: String = "Int"
+data uint_spelling: String = "UInt"
 
 data retained_int_home_declaration: DeclarationRef = decl_ref(module_path: "std.integer", decl_name: "Int")
 
@@ -350,6 +351,7 @@ data std_types_home: String = "std.types"
 data unit_spelling: String = "Unit"
 data char_eq_spelling: String = "char_eq"
 data planted_second_unit_home: String = "test.fixture.one_standard_library.planted_second_unit"
+data planted_second_uint_home: String = "test.fixture.one_standard_library.planted_second_uint"
 data planted_second_char_eq_home: String = "test.fixture.one_standard_library.planted_second_char_eq"
 
 fn osl_component(sym: v2.std.node.Symbol) -> v2.std.cardinality.RankingComponent {
@@ -917,6 +919,48 @@ test fn a_planted_char_eq_declaration_is_reported_at_the_planted_home_holds() ->
         && match planted_with_retained {
           OslConceptHasSecondHome { homes: seen, site: _, second: s } =>
             osl_contains_name(names: seen, wanted: planted_second_char_eq_home)
+              && node_same_occurrence(a: s, b: only) == false
+          _ => false
+        }
+    _ => false
+  }
+  })
+}
+
+test fn the_uint_spelling_declares_one_home_at_the_std_integer_home_holds() -> Bool {
+  osl_with_grammar(assertion: fn(prepared, lex) {
+  match osl_concept_verdict(
+    homes: [retained_integer_home, collapsed_integer_home],
+    name: uint_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: h, declaration: _ } => h == retained_integer_home
+    _ => false
+  }
+  })
+}
+
+test fn a_planted_second_uint_declaration_is_refused_at_its_own_declaration_holds() -> Bool {
+  osl_with_grammar(assertion: fn(prepared, lex) {
+  let retained_alone = osl_concept_verdict(
+    homes: [retained_integer_home, collapsed_integer_home],
+    name: uint_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  let planted_with_retained = osl_concept_verdict(
+    homes: [retained_integer_home, planted_second_uint_home],
+    name: uint_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  match retained_alone {
+    OslConceptHasOneHome { home: h, declaration: only } =>
+      h == retained_integer_home
+        && match planted_with_retained {
+          OslConceptHasSecondHome { homes: seen, site: _, second: s } =>
+            osl_contains_name(names: seen, wanted: planted_second_uint_home)
               && node_same_occurrence(a: s, b: only) == false
           _ => false
         }
