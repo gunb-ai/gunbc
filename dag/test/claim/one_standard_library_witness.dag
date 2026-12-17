@@ -8,7 +8,7 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.kernel_spelling { KernelDeclarationHomeAmbiguous, KernelDeclarationHomeDeclared, KernelDeclarationHomeUnlisted, kernel_declaration_home, kernel_spelling_int }
 import std.target_representation { checkpoint_row_migration_for, MigratedToExactBinding, ProvenUniqueKernelBinding, StillBareNameDebt }
 import gunbc.rust_source_type_bindings { checkpoint_row_migration_rows }
-import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
+import v2.compiler.lexical_scope { ModuleRootBinding }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
@@ -60,9 +60,13 @@ type OslConceptVerdict
   | OslConceptHasOneHome { home: String, declaration: Node }
   | OslConceptHasSecondHome { homes: List<String>, site: Locus, second: Node }
 
+fn osl_declares_name(binding: ModuleRootBinding, wanted: String) -> Bool {
+  symbol_lexeme(sym: binding.name) == wanted
+}
+
 fn osl_declarations_named(bindings: List<ModuleRootBinding>, wanted: String) -> List<Node> {
   fold_list(xs: bindings, empty: [], cons: fn(acc, binding) {
-    if symbol_lexeme(sym: binding.name) == wanted && declaration_names_value(declaration: binding.declaration) {
+    if osl_declares_name(binding: binding, wanted: wanted) {
       Cons { head: binding.declaration, tail: acc }
     } else {
       acc
@@ -125,11 +129,7 @@ fn osl_declaration_names(home: String, prepared: PreparedGrammar, lex: PreparedL
     HomeModuleUnread { home: _, file: _, cause: _ } => []
     HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bindings } =>
       fold_list(xs: bindings, empty: [], cons: fn(acc, binding) {
-        if declaration_names_value(declaration: binding.declaration) {
-          Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
-        } else {
-          acc
-        }
+        Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
       })
   }
 }
