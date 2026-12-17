@@ -40,11 +40,23 @@ test data a_forked_nominal_record_keeps_its_authored_use_line: CompileFixtureRow
   row_with_emitted_text(w_forked_nominal_record_keeps_its_use_line(), "src/aiulb_nominal_indirect.rs", ["pub use crate::std_termination::"], [])
 
 fn w_nominal_arm_really_carries_the_second_declaration() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module aiulb_nominal_indirect\n\nimport std.types { Int, List }\nimport std.termination { TerminationProof }\nimport v2.extdeps.languages.ptx { StateSpace }\n\nfn proof_dimension_count(p: TerminationProof) -> Int {\n  count(p.dimensions)\n}\n\nfn state_space_is_ignored(s: StateSpace) -> Int {\n  0\n}\n"))
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        "test.dag",
+        "module aiulb_nominal_indirect\n\nimport std.types { Int, List }\nimport std.termination { TerminationProof }\nimport v2.extdeps.languages.ptx { StateSpace }\n\nfn proof_dimension_count(p: TerminationProof) -> Int {\n  count(p.dimensions)\n}\n\nfn state_space_is_ignored(s: StateSpace) -> Int {\n  0\n}\n"
+      ),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        "second_declarer.dag",
+        "module aiulb_second_declarer\n\nimport std.types { Int }\n\ntype TerminationProof {\n  second: Int\n}\n"
+      )
+    ],
+    "test.dag"
+  )
 }
 
 test data the_nominal_arm_really_carries_the_second_declaration: CompileFixtureRow =
-  row_with_emitted_text(w_nominal_arm_really_carries_the_second_declaration(), "src/v2_std_cardinality.rs", ["TerminationProof"], [])
+  row_with_emitted_text(w_nominal_arm_really_carries_the_second_declaration(), "src/aiulb_second_declarer.rs", ["pub struct TerminationProof"], [])
 
 fn w_nominal_record_alone_keeps_its_use_line() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module aiulb_nominal_alone\n\nimport std.types { Int, List }\nimport std.termination { TerminationProof }\n\nfn proof_dimension_count(p: TerminationProof) -> Int {\n  count(p.dimensions)\n}\n"))
