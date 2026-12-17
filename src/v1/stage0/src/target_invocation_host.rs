@@ -647,7 +647,7 @@ fn run_cli_wire_census(
         None,
         None,
     ) {
-        Ok(loaded) => (loaded.graph, loaded.ctx),
+        Ok(loaded) => (loaded.graph, loaded.ctx, loaded.subject),
         Err(cause) => {
             return InvocationOutcome {
                 termination: Termination::SubjectUnreached,
@@ -946,7 +946,7 @@ fn native_claim_child_deadline_from_binding(
         None,
         None,
     ) {
-        Ok(resolved) => (resolved.graph, resolved.ctx),
+        Ok(resolved) => (resolved.graph, resolved.ctx, resolved.subject),
         Err(cause) => {
             return Err(ungrounded(format!("resolve failed for {READER}: {cause}")));
         }
@@ -1031,7 +1031,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
         None,
         None,
     ) {
-        Ok(resolved) => (resolved.graph, resolved.ctx),
+        Ok(resolved) => (resolved.graph, resolved.ctx, resolved.subject),
         Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
     };
     let plan_value = match crate::v1_interpreter::run_in_context_with_args(&ctx, PLAN, &[]) {
@@ -1327,7 +1327,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
         None,
         None,
     ) {
-        Ok(resolved) => (resolved.graph, resolved.ctx),
+        Ok(resolved) => (resolved.graph, resolved.ctx, resolved.subject),
         Err(cause) => {
             return InvocationOutcome {
                 termination: Termination::SubjectUnreached,
@@ -1433,7 +1433,7 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
         None,
         None,
     )
-    .map(|loaded| (loaded.graph, loaded.ctx))
+    .map(|loaded| (loaded.graph, loaded.ctx, loaded.subject))
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
         crate::v1_interpreter::run_in_context_with_args(
@@ -1533,7 +1533,7 @@ fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> 
         None,
         None,
     )
-    .map(|loaded| (loaded.graph, loaded.ctx))
+    .map(|loaded| (loaded.graph, loaded.ctx, loaded.subject))
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
         crate::v1_interpreter::run_in_context_with_args(
@@ -1687,7 +1687,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         None,
         None,
     ) {
-        Ok(resolved) => (resolved.graph, resolved.ctx),
+        Ok(resolved) => (resolved.graph, resolved.ctx, resolved.subject),
         Err(cause) => {
             return InvocationOutcome {
                 termination: Termination::SubjectUnreached,
@@ -2393,7 +2393,7 @@ fn run_interpreted_serve_parity_witness(
         None,
         None,
     ) {
-        Ok(resolved) => (resolved.graph, resolved.ctx),
+        Ok(resolved) => (resolved.graph, resolved.ctx, resolved.subject),
         Err(cause) => return unreached(format!("resolve failed for {WITNESS}: {cause}")),
     };
     let (_, ctx, _) = match cli_run::load_entry_for_functions(
@@ -2425,7 +2425,7 @@ fn run_interpreted_serve_parity_witness(
         None,
         None,
     ) {
-        Ok(resolved) => (resolved.graph, resolved.ctx),
+        Ok(resolved) => (resolved.graph, resolved.ctx, resolved.subject),
         Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
     };
     let ask_witness = |function: &str, extra: Vec<(&str, crate::v1_interpreter::Value)>| {
@@ -3466,7 +3466,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         None,
         None,
     ) {
-        Ok(resolved) => (resolved.graph, resolved.ctx),
+        Ok(resolved) => (resolved.graph, resolved.ctx, resolved.subject),
         Err(cause) => {
             return InvocationOutcome {
                 termination: Termination::SubjectUnreached,
@@ -6085,7 +6085,7 @@ fn typed_graph_exclusive_bytes_over(
         None,
         None,
     ) {
-        Ok(resolved) => (resolved.graph, resolved.ctx),
+        Ok(resolved) => (resolved.graph, resolved.ctx, resolved.subject),
         Err(cause) => {
             return InvocationOutcome {
                 termination: Termination::SubjectUnreached,
@@ -7679,7 +7679,7 @@ mod registry_rows_identity_tests {
             None,
             None,
         )
-        .map(|loaded| (loaded.graph, loaded.ctx))
+        .map(|loaded| (loaded.graph, loaded.ctx, loaded.subject))
         .expect("resolve instrument_bindings");
         let value =
             crate::v1_interpreter::run_in_context_with_args(&ctx, "instrument_bindings", &[])
