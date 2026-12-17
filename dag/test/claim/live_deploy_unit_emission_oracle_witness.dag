@@ -105,7 +105,7 @@ import gunbc.host.host_layout { belt_spawn_workdir_env_var, publication_answer_d
 import gunbc.spool_queue { SpoolAttemptExit, SpoolAttemptUnit, SpoolPublication, SpoolRole, RolePending, RoleRefused, spool_open, spool_role_path, SpoolKind, spool_role_dirs, spool_watched_roles, spool_declared_roles }
 import gunbc.live_deploy.apply_legs { ApplyLegCommand, ApplyLegInstallDirectory, DeployApplyLeg, deploy_apply_attempt_spool_legs, deploy_apply_publication_legs, deploy_apply_belt_legs, deploy_apply_user_work_slice_unit_file }
 import gunbc.compute.host_capacity { user_work_slice_memory_max_for_host }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv4 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv4 }
 import gunbc.live_deploy.emit { live_deploy_publication_path_unit_file, live_deploy_attempt_unit_drain_path_unit_file }
 
 fn live_spec() -> DeploymentSpec {
@@ -266,8 +266,8 @@ test fn the_apply_plan_renders_the_slice_for_an_uncarved_host_at_its_pool_value(
   match user_work_pool_slots() {
     UserWorkPoolSlotsDerived { slots } => {
       let pool = user_work_slice_memory_max_of(slots: slots)
-      byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv1)) == byte_size_count(b: pool)
-        && match deploy_apply_user_work_slice_unit_file(host: operator_host_srv1) {
+      byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv2)) == byte_size_count(b: pool)
+        && match deploy_apply_user_work_slice_unit_file(host: operator_host_srv2) {
              UserWorkSliceUnitFileRefused { cause: _ } => false
              UserWorkSliceUnitFileReady { file } =>
                slice_has_bytes(file: file, target: pool, as_max: true)
