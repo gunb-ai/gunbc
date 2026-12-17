@@ -8,6 +8,7 @@ import gunbc.source_layout {
   layout_governed_roots, layout_namespace_roots, layout_tree_directory,
 }
 import gunbc.layout_namespace_row { LayoutNamespaceRow }
+import gunbc.source_layout_namespaces { layout_namespaces }
 import gunbc.source_workspace_manifest {
   ComposedWorkspace, DirectoryContents, SourceWorkspaceManifest,
   composed_namespace_conflicts, composed_workspace_is_bound, directory_contents,
@@ -66,9 +67,13 @@ test fn the_manifest_agrees_with_the_layout_authority_it_will_replace() -> Bool 
       left: map(gunbc_source_workspace_manifest.namespace_roots, row => namespace_root_key(row: row)),
       right: map(layout_namespace_roots(), row => namespace_root_key(row: row))
     )
+    && same_members(
+      left: manifest_declared_namespaces(manifest: gunbc_source_workspace_manifest),
+      right: layout_namespaces()
+    )
     && manifest_declares_namespace(
       manifest: gunbc_source_workspace_manifest,
-      namespace: "gunbc.source_layout"
+      namespace: "test.claim"
     )
     && !same_members(
       left: manifest_tree_directories(manifest: supplied_manifest(
