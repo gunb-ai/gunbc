@@ -38,7 +38,6 @@ import v2.extdeps.languages.go {
 }
 import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
   ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
 import v2.test.claim.manual.infer_ground_add {
   infer_receipt_context
 }
@@ -66,6 +65,8 @@ import v2.std.diagnostic {
   node_locus
 }
 import v2.std.node { node_same_occurrence,
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.checked_program { CheckedProgram }
   Arrow,
   Conj,
   Edge,
@@ -276,19 +277,17 @@ fn go_add_inferred_facts_for(node: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn go_add_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  go_add_inferred_facts_for(node: key)
-}
-
-data go_add_inferred_tree: InferredTree = InferredTree {
-  root: go_add_emitted_root,
-  facts: PartialFunction {
-    lookup: go_add_facts_lookup
-  }
+fn go_add_program() -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: claim_resolved_tree_without_declarations(root: go_add_emitted_root)
+  )
 }
 
 fn anchor_go_add_emit_accepts() -> Outcome<Medium<String>> {
-  emit(program: go_add_inferred_tree, target: go_add_target_model)
+  bind_outcome(
+    o: go_add_program(),
+    f: fn(program) { emit(program: program, target: go_add_target_model) }
+  )
 }
 
 fn anchor_go_add_compile_inferred_accepts() -> Outcome<CompileOutput> {

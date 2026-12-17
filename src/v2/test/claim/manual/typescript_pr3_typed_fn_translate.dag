@@ -52,7 +52,8 @@ import v2.std.verification {
   Unit,
   manual_claim_anchor
 }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.checked_program { CheckedProgram }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 data typescript_pr3_emitted_root: Node = ts_pr3_identity_typed_fn_emitted()
@@ -124,18 +125,18 @@ fn typescript_pr3_inferred_facts_for(node: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn typescript_pr3_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  typescript_pr3_inferred_facts_for(node: key)
-}
-
-data typescript_pr3_inferred_tree: InferredTree = InferredTree {
-  root: typescript_pr3_emitted_root,
-  facts: PartialFunction { lookup: typescript_pr3_facts_lookup }
+fn typescript_pr3_program() -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: claim_resolved_tree_without_declarations(root: typescript_pr3_emitted_root)
+  )
 }
 
 fn anchor_typescript_pr3_emit_accepts() -> Outcome<Medium<String>> {
   match typescript_pr3_target_model_for_emit() {
-    Holds { value: target } => emit(program: typescript_pr3_inferred_tree, target: target)
+    Holds { value: target } => bind_outcome(
+    o: typescript_pr3_program(),
+    f: fn(program) { emit(program: program, target: target) }
+  )
     Violates { diagnostic: d } =>
       Rejected { diagnostics: diagnostics_singleton(d: d) }
   }

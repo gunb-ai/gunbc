@@ -13,7 +13,6 @@ import v2.extdeps.languages.dag {
   dag_pick_arrow_domain_conj_node,
   dag_type_atom_node
 }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
 import v2.std.cardinality {
   termination_proof_witness_for_node
 }
@@ -40,6 +39,8 @@ import v2.std.diagnostic {
 }
 import v2.std.compilers.target_model { TargetModel }
 import v2.std.verification {
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.checked_program { CheckedProgram }
   BoolWitness,
   BoolWitnessClaim,
   UnifiedTestClaim
@@ -153,19 +154,17 @@ fn loop_round_trip_inferred_facts_for(node: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn loop_round_trip_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  loop_round_trip_inferred_facts_for(node: key)
-}
-
-data loop_inferred_tree: InferredTree = InferredTree {
-  root: loop_emitted_root,
-  facts: PartialFunction {
-    lookup: loop_round_trip_facts_lookup
-  }
+fn loop_program() -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: claim_resolved_tree_without_declarations(root: loop_emitted_root)
+  )
 }
 
 fn loop_emit_accepts() -> Outcome<Medium<String>> {
-  emit(program: loop_inferred_tree, target: loop_target_model)
+  bind_outcome(
+    o: loop_program(),
+    f: fn(program) { emit(program: program, target: loop_target_model) }
+  )
 }
 
 data loop_emit_receipt: Outcome<Medium<String>> = loop_emit_accepts()

@@ -31,7 +31,6 @@ import v2.extdeps.languages.python {
 }
 import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
   ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
 import v2.test.claim.manual.infer_ground_add {
   infer_receipt_context
 }
@@ -59,6 +58,8 @@ import v2.std.diagnostic {
   node_locus
 }
 import v2.std.node { node_same_occurrence,
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.checked_program { CheckedProgram }
   Arrow,
   Conj,
   Edge,
@@ -219,19 +220,17 @@ fn python_add_inferred_facts_for(node: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn python_add_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  python_add_inferred_facts_for(node: key)
-}
-
-data python_add_inferred_tree: InferredTree = InferredTree {
-  root: python_add_emitted_root,
-  facts: PartialFunction {
-    lookup: python_add_facts_lookup
-  }
+fn python_add_program() -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: claim_resolved_tree_without_declarations(root: python_add_emitted_root)
+  )
 }
 
 fn anchor_python_add_emit_accepts() -> Outcome<Medium<String>> {
-  emit(program: python_add_inferred_tree, target: python_add_target_model)
+  bind_outcome(
+    o: python_add_program(),
+    f: fn(program) { emit(program: program, target: python_add_target_model) }
+  )
 }
 
 fn anchor_python_add_compile_inferred_accepts() -> Outcome<CompileOutput> {

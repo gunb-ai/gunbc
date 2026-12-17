@@ -11,7 +11,6 @@ import v2.extdeps.languages.dag {
   dag_match_target_model,
   dag_type_atom_node
 }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
 import v2.std.cardinality { termination_proof_witness_for_node }
 import std.optional {
   Optional,
@@ -36,6 +35,8 @@ import v2.std.diagnostic {
 }
 import v2.std.compilers.target_model { TargetModel }
 import v2.std.verification {
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.checked_program { CheckedProgram }
   BoolWitness,
   BoolWitnessClaim,
   UnifiedTestClaim
@@ -137,19 +138,17 @@ fn match_bool_inferred_facts_for(node: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn match_bool_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  match_bool_inferred_facts_for(node: key)
-}
-
-data match_bool_inferred_tree: InferredTree = InferredTree {
-  root: match_bool_emitted_root,
-  facts: PartialFunction {
-    lookup: match_bool_facts_lookup
-  }
+fn match_bool_program() -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: claim_resolved_tree_without_declarations(root: match_bool_emitted_root)
+  )
 }
 
 fn match_bool_emit_accepts() -> Outcome<Medium<String>> {
-  emit(program: match_bool_inferred_tree, target: match_bool_target_model)
+  bind_outcome(
+    o: match_bool_program(),
+    f: fn(program) { emit(program: program, target: match_bool_target_model) }
+  )
 }
 
 data match_bool_emit_receipt: Outcome<Medium<String>> = match_bool_emit_accepts()

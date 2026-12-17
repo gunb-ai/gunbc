@@ -18,7 +18,6 @@ import v2.extdeps.languages.c {
 import extdeps.communication.medium { Medium }
 import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
   ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
 import v2.std.cardinality { termination_proof_witness_for_node }
 import std.algebra { empty_map }
 import std.optional {
@@ -44,6 +43,8 @@ import v2.std.diagnostic {
   node_locus
 }
 import v2.std.node { node_same_occurrence,
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.checked_program { CheckedProgram }
   Arrow,
   Conj,
   Edge,
@@ -129,17 +130,17 @@ fn c_add_inferred_facts_for(node: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn c_add_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  c_add_inferred_facts_for(node: key)
-}
-
-data c_add_inferred_tree: InferredTree = InferredTree {
-  root: c_add_emitted_root,
-  facts: PartialFunction { lookup: c_add_facts_lookup }
+fn c_add_program() -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: claim_resolved_tree_without_declarations(root: c_add_emitted_root)
+  )
 }
 
 fn c_add_emit_accepts() -> Outcome<Medium<String>> {
-  emit(program: c_add_inferred_tree, target: c_add_target_model)
+  bind_outcome(
+    o: c_add_program(),
+    f: fn(program) { emit(program: program, target: c_add_target_model) }
+  )
 }
 
 data c_add_emit_receipt: Outcome<Medium<String>> = c_add_emit_accepts()

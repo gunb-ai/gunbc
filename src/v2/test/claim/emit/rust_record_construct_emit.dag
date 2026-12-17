@@ -21,6 +21,9 @@ import std.optional {
 }
 import v2.std.compilers.target_model { TargetModel }
 import v2.std.diagnostic {
+import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.checked_program { CheckedProgram }
   Accepted,
   Diagnostic,
   ExternalContractUnknown,
@@ -33,13 +36,17 @@ import v2.std.diagnostic {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data rust_record_construct_emit_inferred_tree: InferredTree = InferredTree {
-  root: dag_fixture_emitted_rec_fn,
-  facts: PartialFunction { lookup: rust_record_construct_emit_facts_miss }
+fn rust_record_construct_emit_program() -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: claim_resolved_tree_without_declarations(root: dag_fixture_emitted_rec_fn)
+  )
 }
 
 fn rust_record_construct_emit_from_program(target: TargetModel) -> Outcome<Medium<String>> {
-  emit(program: rust_record_construct_emit_inferred_tree, target: target)
+  bind_outcome(
+    o: rust_record_construct_emit_program(),
+    f: fn(program) { emit(program: program, target: target) }
+  )
 }
 
 test fn rust_record_construct_emit_mk_accepts() -> Bool {

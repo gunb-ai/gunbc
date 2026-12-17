@@ -54,6 +54,9 @@ import v2.std.compilers.target_model {
   target_type_expr_emitted_kind
 }
 import v2.std.text { String }
+import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.checked_program { CheckedProgram }
 
 data sg2_mode2_fail_text: String = ""
 data sg2_mode2_expected_instantiation_text: String = "Rc<FooBar<X, Y>>"
@@ -75,22 +78,16 @@ fn sg2_mode2_target() -> TargetModel {
   rust_sg2_mode2_shared_target_model()
 }
 
-fn sg2_mode2_facts_lookup(_key: Node) -> Optional<InferredFacts> {
-  optional_absent()
+fn sg2_mode2_program() -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: claim_resolved_tree_without_declarations(root: rust_sg2_instantiation_source_type_node())
+  )
 }
 
-data sg2_mode2_inferred_tree: InferredTree = InferredTree {
-  root: rust_sg2_instantiation_source_type_node(),
-  facts: PartialFunction {
-    lookup: sg2_mode2_facts_lookup
-  }
-}
-
-data sg2_mode2_perturbed_inferred_tree: InferredTree = InferredTree {
-  root: rust_sg2_foobar_xy_no_rc_source_type_node(),
-  facts: PartialFunction {
-    lookup: sg2_mode2_facts_lookup
-  }
+fn sg2_mode2_perturbed_program() -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: claim_resolved_tree_without_declarations(root: rust_sg2_foobar_xy_no_rc_source_type_node())
+  )
 }
 
 test fn sg2_mode2_translation_rules_empty() -> Bool {
