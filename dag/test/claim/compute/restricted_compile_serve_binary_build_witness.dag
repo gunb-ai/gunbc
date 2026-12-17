@@ -64,6 +64,13 @@ fn w_real_build(host: HostIdentity) -> RestrictedCompileServeBinaryBuild {
 
 data w_x86_bundle_root: String = "/opt/gunbc-compile/bundle/v1-416a20162f34-x86_64-unknown-linux-gnu"
 
+fn w_ken_command_seconds() -> Int {
+  match restricted_compile_times_for_host(host: operator_host_e2d4b7) {
+    RestrictedCompileTimesDerived { times } => times.command_seconds as Int
+    _ => 0
+  }
+}
+
 test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
   let account = remote_build_serving_account(host: operator_host_e2d4b7)
   let instance = remote_build_serving_instance(host: operator_host_e2d4b7)
@@ -81,7 +88,8 @@ test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
             && w_has_containing(words: command, part: concat("User=", account.user.name as String))
             && w_has_containing(words: command, part: concat("WorkingDirectory=", instance.repo_root as String))
             && w_has_containing(words: command, part: "MemorySwapMax=0")
-            && w_has_containing(words: command, part: "RuntimeMaxSec=2320")
+            && w_ken_command_seconds() > 0 && w_ken_command_seconds() < 2320
+            && w_has_containing(words: command, part: concat("RuntimeMaxSec=", to_string(value: w_ken_command_seconds())))
             && w_has_containing(words: command, part: concat(concat("RUSTC=", w_x86_bundle_root), "/rust/bin/rustc"))
             && w_has_containing(words: command, part: "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc")
             && w_has_containing(words: command, part: concat("CARGO_TARGET_DIR=", concat(scratch, "/target")))
@@ -256,8 +264,8 @@ test fn the_bootstrap_cli_prints_kens_build_and_the_gunbc_it_leaves() -> Bool {
   match restricted_compile_bootstrap_cli(host: operator_host_e2d4b7 as String, checkout: w_root_checkout, stage: w_root_stage) {
     CliWirePrintable { bytes, exit } =>
       (match exit { ExitSuccess => true  ExitFailure { code: _, reason: _ } => false })
-        && starts_with(s: bytes, prefix: "MEASURING STANDING: host host-e2d4b7")
-        && string_contains(s: bytes, pattern: "\n'systemd-run' ")
+        && starts_with(s: bytes, prefix: "'systemd-run' ")
+        && !string_contains(s: bytes, pattern: "MEASURING STANDING")
         && string_contains(s: bytes, pattern: concat(concat("\nbuilt: ", w_root_stage), "/target/release/gunbc\n"))
     _ => false
   }

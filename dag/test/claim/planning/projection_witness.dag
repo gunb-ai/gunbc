@@ -2,11 +2,12 @@ module test.claim.planning.projection_witness
 
 import std.types { Bool, String, List }
 import std.algebra { string_contains }
+import std.judgment_contract { length_prefixed_encode }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.planning.plan { plan }
-import gunbc.planning.piece { Piece, pid, owed_tests, native_tests, approval, creates, changes }
-import gunbc.planning.plan_identity { closed_piece_ids, piece_identities }
-import gunbc.planning.plan_as_roadmap { piece_source_hint, plan_roadmap_nodes, plan_roadmap_edges, dispatch_of, execution_of, validations_of, node_of, identity_index, parent_index }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, owed_tests, native_tests, approval, creates, changes }
+import gunbc.planning.plan_identity { piece_identities }
+import gunbc.planning.plan_as_roadmap { piece_source_hint, plan_roadmap_nodes, plan_roadmap_edges, dispatch_of, execution_of, validations_of, node_of, parent_index }
 import gunbc.roadmap.roadmap_status { piece_ticket, line_ticket, ticket_outputs, PlainLine, TicketLine }
 import gunbc.roadmap.roadmap_model { Dispatchable, NotDispatchable, RoadmapNode, node_criteria_digest, roadmap_criteria_digest }
 import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, NotAgentWork, OperatorExclusiveMode, ExecutionContractUnspecified }
@@ -18,18 +19,35 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 test fn the_declared_piece_ids_and_the_history_are_disjoint_and_all_minted() -> Bool {
   let rows = plan_roadmap_nodes()
   let live = fold(plan.pieces, init: empty_set(), f: (acc, p) => set_insert(acc, p.id as String))
-  let keys = fold(piece_identities, init: empty_set(), f: (acc, p) => set_insert(acc, p.identity))
-  count(rows) == count(plan.pieces) + count(closed_piece_ids)
-    && count(rows) == count(piece_identities)
-    && all(closed_piece_ids, id => !set_contains(live, id))
+  let closed = fold(piece_identities, init: empty_set(), f: (acc, p) => set_insert(acc, p.identity))
+  let keys = fold(plan.pieces, init: closed, f: (acc, p) => set_insert(acc, p.identity as String))
+  count(rows) == count(plan.pieces) + count(piece_identities)
+    && count(keys) == count(rows)
+    && all(piece_identities, row => !set_contains(live, row.id))
     && all(rows, n => set_contains(keys, n.identity as String))
+}
+
+fn dependency_pair_key(child: String, parent: String) -> String {
+  concat(length_prefixed_encode(child), parent)
+}
+
+test fn a_dependency_pair_key_never_borrows_a_separator_from_inside_an_id() -> Bool {
+  let pairs = fold(["a|b"], init: empty_set(), f: (acc, child) =>
+    set_insert(acc, dependency_pair_key(child, "c")))
+  set_contains(pairs, dependency_pair_key("a|b", "c"))
+    && !set_contains(pairs, dependency_pair_key("a", "b|c"))
+    && dependency_pair_key("a|b", "c") != dependency_pair_key("a", "b|c")
+    && concat("a|b", "|", "c") == concat("a", "|", "b|c")
 }
 
 test fn unaccepted_tests_gate_the_piece_and_all_dependencies_survive() -> Bool {
   let edges = plan_roadmap_edges()
+  let pairs = fold(edges, init: empty_set(), f: (acc, e) =>
+    set_insert(acc, dependency_pair_key(e.child as String, e.parent as String)))
   count(edges) == fold(plan.pieces, init: 0, f: (n, p) => n + count(p.needs))
     && any(edges, e => (e.child as String) == "ci-parse-publication-guard" && (e.parent as String) == "ci-parse-publication-proof")
-    && all(plan.pieces, p => all(p.needs, n => any(edges, e => (e.child as String) == (p.id as String) && (e.parent as String) == (n as String))))
+    && all(plan.pieces, p => all(p.needs, n =>
+      set_contains(pairs, dependency_pair_key(p.id as String, n as String))))
 }
 
 test fn every_agent_piece_names_one_validation_per_check_on_a_runnable_route() -> Bool {
@@ -49,15 +67,15 @@ test fn every_agent_piece_names_one_validation_per_check_on_a_runnable_route() -
 }
 
 test fn operator_approval_never_launches_an_agent() -> Bool {
-  let p = Piece { id: pid(s: "probe"), name: "Probe", produces: [], needs: [],
+  let p = Piece { id: pid(s: "probe"), identity: minted(s: "rnfx_PROBE"), owner: PlanningOwner, name: "Probe", produces: [], delivers: [], needs: [],
     checks: [approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal")] }
   match dispatch_of(p: p) { NotDispatchable => true  _ => false }
     && match execution_of(p: p) { NotAgentWork { mode: OperatorExclusiveMode } => true  _ => false }
 }
 
 test fn a_missing_check_is_not_ready() -> Bool {
-  let p = Piece { id: pid(s: "probe"), name: "Probe", produces: [], needs: [], checks: [] }
-  let n = node_of(p: p, identities: identity_index(), parents: parent_index(given: plan))
+  let p = Piece { id: pid(s: "probe"), identity: minted(s: "rnfx_PROBE"), owner: PlanningOwner, name: "Probe", produces: [], delivers: [], needs: [], checks: [] }
+  let n = node_of(p: p, parents: parent_index(given: plan))
   count(readiness_dispatch_gaps(node: n)) > 0 && count(readiness_contract_gaps(node: n)) > 0
 }
 
@@ -144,7 +162,7 @@ test fn the_withdrawn_symbol_index_piece_projects_as_closed_without_carriers() -
         && retired_piece_line_is_plain(node: node, content: "symbol-index-declaration-identity")
         && retired_piece_dispatch_is_closed(node: node)
         && retired_piece_execution_is_closed(node: node)
-        && any(closed_piece_ids, id => id == "symbol-index-declaration-identity")
+        && any(piece_identities, row => row.id == "symbol-index-declaration-identity")
         && retired_piece_has_no_needing_dependent(node: "symbol-index-declaration-identity")
   }
 }
@@ -152,6 +170,8 @@ test fn the_withdrawn_symbol_index_piece_projects_as_closed_without_carriers() -
 fn synthetic_projection_control_piece() -> Piece {
   Piece {
     id: pid(s: "synthetic_projection_control"),
+    identity: minted(s: "rnfx_SYNTHETIC"),
+    owner: PlanningOwner,
     name: "The projection control names qualified declarations and owed paths",
     produces: [
       changes(module_path: "v1.compiler.infer_env", decl_name: "symbol_index_track_global_bare"),
@@ -159,6 +179,7 @@ fn synthetic_projection_control_piece() -> Piece {
       creates(module_path: "test.claim.symbol_index_declaration_identity_witness"),
       creates(module_path: "test.claim.module_path_owner_decision_identity_witness"),
     ],
+    delivers: [],
     needs: [],
     checks: [
       owed_tests(module_path: "test.claim.symbol_index_declaration_identity_witness"),
@@ -168,7 +189,7 @@ fn synthetic_projection_control_piece() -> Piece {
 }
 
 test fn a_synthetic_piece_projects_qualified_declarations_and_owed_carriers() -> Bool {
-  let node = node_of(p: synthetic_projection_control_piece(), identities: identity_index(), parents: parent_index(given: plan))
+  let node = node_of(p: synthetic_projection_control_piece(), parents: parent_index(given: plan))
   match node.line {
     TicketLine { ticket: t } =>
       string_contains(s: ticket_outputs(t: t), pattern: "change v1.compiler.infer_env::symbol_index_track_global_bare")
