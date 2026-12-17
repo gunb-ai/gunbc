@@ -2538,13 +2538,8 @@ pub fn merge_heads_compatible(
                     match declared_identity.clone() {
                         Some(agree) => agree.clone(),
                         std::option::Option::None => {
-                            (container_kind_canonical(crate::v1_std_core::authored_name_at(
-                                source_indices.clone(),
-                                existing.clone(),
-                            )) == container_kind_canonical(crate::v1_std_core::authored_name_at(
-                                source_indices.clone(),
-                                actual.clone(),
-                            )))
+                            (canonical_template_name(existing.clone(), source_indices.clone())
+                                == canonical_template_name(actual.clone(), source_indices.clone()))
                         }
                     }
                 }
