@@ -109,6 +109,33 @@ fn interpreter_arms_generated_symbol_exactly_once(symbol: String) -> Bool {
   occurrences_in(haystack: interpreter_arm_text(), needle: concat(concat(generated_dispatch_prefix(), symbol), "(")) == 1
 }
 
+fn first_chunk(text: String, delimiter: String) -> String {
+  string_split_on(s: text, delimiter: delimiter)
+    |> fold(init: "", f: fn(acc, chunk) { if acc != "" { acc } else { chunk } })
+}
+
+fn chunk_beginning_with(text: String, delimiter: String, prefix: String) -> String {
+  string_split_on(s: text, delimiter: delimiter)
+    |> fold(init: "", f: fn(acc, chunk) { chunk_begins_with_prefix(prefix: prefix, acc: acc, chunk: chunk) })
+}
+
+fn free_call_arm_body(name: String) -> String {
+  let marker = concat(concat("free_call.", name), concat("\" { \"", concat(name, "\" } =>")))
+  first_chunk(text: chunk_beginning_with(text: interpreter_arm_text(), delimiter: "arm \"", prefix: marker), delimiter: "},")
+}
+
+fn interpreter_fn_body(fn_name: String) -> String {
+  first_chunk(
+    text: chunk_beginning_with(text: interpreter_arm_text(), delimiter: "\nfn ", prefix: concat(fn_name, "(")),
+    delimiter: "\n}")
+}
+
+fn arm_body_is_extraction_plus_generated_call(body: String, symbol: String) -> Bool {
+  body != ""
+    && occurrences_in(haystack: body, needle: concat(concat(generated_dispatch_prefix(), symbol), "(")) == 1
+    && occurrences_in(haystack: body, needle: "v1_rt::") == 0
+}
+
 test fn the_literal_backed_arms_are_the_eight_text_arms() -> Bool {
   let arms = v1_interpreter_literal_backed_arms()
   count(arms) == 8 && (arms |> all(a => literal_backed_arm_has_one_literal(row: a)))
@@ -187,30 +214,37 @@ test fn the_eight_text_arms_answer_from_generated_dispatch() -> Bool {
 
 test fn free_call_string_length_arm_answers_from_its_generated_literal() -> Bool {
   interpreter_arms_generated_symbol_exactly_once(symbol: "string_length")
+    && arm_body_is_extraction_plus_generated_call(body: free_call_arm_body(name: "string_length"), symbol: "string_length")
 }
 
 test fn free_call_substring_arm_answers_from_its_generated_literal() -> Bool {
   interpreter_arms_generated_symbol_exactly_once(symbol: "substring")
+    && arm_body_is_extraction_plus_generated_call(body: free_call_arm_body(name: "substring"), symbol: "substring")
 }
 
 test fn free_call_char_at_arm_answers_from_its_generated_literal() -> Bool {
   interpreter_arms_generated_symbol_exactly_once(symbol: "char_at")
+    && arm_body_is_extraction_plus_generated_call(body: free_call_arm_body(name: "char_at"), symbol: "char_at")
 }
 
 test fn free_call_string_contains_arm_answers_from_its_generated_literal() -> Bool {
   interpreter_arms_generated_symbol_exactly_once(symbol: "string_contains")
+    && arm_body_is_extraction_plus_generated_call(body: free_call_arm_body(name: "string_contains"), symbol: "string_contains")
 }
 
 test fn free_call_trim_arm_answers_from_its_generated_literal() -> Bool {
   interpreter_arms_generated_symbol_exactly_once(symbol: "trim")
+    && arm_body_is_extraction_plus_generated_call(body: free_call_arm_body(name: "trim"), symbol: "trim")
 }
 
 test fn bridge_concat_separated_arm_answers_from_its_generated_literal() -> Bool {
   interpreter_arms_generated_symbol_exactly_once(symbol: "concat_separated")
+    && arm_body_is_extraction_plus_generated_call(body: interpreter_fn_body(fn_name: "eval_host_text_concat_separated"), symbol: "concat_separated")
 }
 
 test fn bridge_text_concat_arm_answers_from_its_generated_literal() -> Bool {
   interpreter_arms_generated_symbol_exactly_once(symbol: "text_concat")
+    && arm_body_is_extraction_plus_generated_call(body: interpreter_fn_body(fn_name: "eval_host_text_text_concat"), symbol: "text_concat")
 }
 
 test fn char_at_on_a_multibyte_text_answers_the_scalar_at_that_position() -> Bool {
@@ -227,6 +261,7 @@ test fn char_at_past_the_last_scalar_of_a_multibyte_text_is_absent() -> Bool {
 
 test fn bridge_char_at_optional_arm_answers_from_its_generated_literal() -> Bool {
   interpreter_arms_generated_symbol_exactly_once(symbol: "char_at_optional")
+    && arm_body_is_extraction_plus_generated_call(body: interpreter_fn_body(fn_name: "eval_host_text_char_at"), symbol: "char_at_optional")
 }
 
 test fn trim_emitter_definition_is_rendered_from_its_literal() -> Bool {
