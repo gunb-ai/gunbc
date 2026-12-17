@@ -1,0 +1,104 @@
+module test.claim.compute.remote_build_client_job_root_wet_witness
+
+import std.types { Bool, String, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { trim, string_contains }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.ssh.keys { SshPublicKey, Ed25519 }
+import gunbc.compute.remote_build_client {
+  RemoteBuildClientJobRoot, JobRootReady, JobRootRefused,
+  materialize_remote_build_client_job_root, remote_build_client_job_root_under,
+}
+import gunbc.fleet.fleet_known_hosts_anchor { fleet_ssh_attempt_identity, known_hosts_file_rows }
+import gunbc.fleet.fleet_ssh_locus { FleetSshContextReady, FleetSshContextRefused, ssh_context_from_verified_binding_under }
+import gunbc.fleet.fleet_ssh_credential_verify {
+  FleetSshCredentialVerified, FleetSshCredentialIdentityMismatch, FleetSshCredentialDerivationRefused, FleetSshCredentialAdmissionEmpty,
+  classify_derived_public_key_line_any, expected_public_key_line,
+}
+
+data w_attempt_raw: String = "remote-build-job-root-wet-witness"
+
+data w_public_key: SshPublicKey = SshPublicKey {
+  algorithm: Ed25519,
+  material: "AAAAC3NzaC1lZDI1NTE5AAAAIJOBROOTWETWITNESSFIXTUREKEYMATERIAL0" as NonEmptyStr,
+  comment: "remote-build-job-root-wet-witness",
+}
+
+fn w_fresh_receipt_root() -> String {
+  trim(s: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_job_root.XXXXXX" as FilePath).path as String)
+}
+
+fn w_cleared(dir: String) -> Bool {
+  shell.Remove.RecursiveForce(path: dir as FilePath).success
+}
+
+fn w_ready_at(r: RemoteBuildClientJobRoot, path: String) -> Bool {
+  match r { JobRootReady { path: p } => p == path  JobRootRefused { cause: _ } => false }
+}
+
+fn w_refused_for(r: RemoteBuildClientJobRoot, pattern: String) -> Bool {
+  match r { JobRootReady { path: _ } => false  JobRootRefused { cause } => string_contains(s: cause, pattern: pattern) }
+}
+
+test fn the_job_root_materializes_owner_only_under_the_receipt_root_by_real_execution() -> Bool {
+  let receipt_root = w_fresh_receipt_root()
+  let root = remote_build_client_job_root_under(receipt_root: receipt_root)
+  let created = materialize_remote_build_client_job_root(root: root)
+  let adopted = materialize_remote_build_client_job_root(root: root)
+  let mode = shell.Stat.ModeOf(path: root as FilePath)
+  let held = w_ready_at(r: created, path: root) && w_ready_at(r: adopted, path: root) && mode.success && trim(s: mode.stdout) == "700"
+  w_cleared(dir: receipt_root) && held
+}
+
+test fn red_a_regular_file_at_the_job_root_refuses_by_real_execution() -> Bool {
+  let receipt_root = w_fresh_receipt_root()
+  let root = remote_build_client_job_root_under(receipt_root: receipt_root)
+  let written = Filesystem.Write(path: root, content: "not a directory")
+  let held = written.success && w_refused_for(r: materialize_remote_build_client_job_root(root: root), pattern: "is not a directory")
+  w_cleared(dir: receipt_root) && held
+}
+
+test fn red_a_directory_that_is_not_owner_only_refuses_by_real_execution() -> Bool {
+  let receipt_root = w_fresh_receipt_root()
+  let root = remote_build_client_job_root_under(receipt_root: receipt_root)
+  let made = shell.Mkdir.Parents(path: root as FilePath).success && shell.Chmod.WorldWritableDirectory(path: root as FilePath).success
+  let held = made && w_refused_for(r: materialize_remote_build_client_job_root(root: root), pattern: "reads mode 777")
+  w_cleared(dir: receipt_root) && held
+}
+
+test fn the_anchor_and_control_directory_land_under_the_job_root_by_real_execution() -> Bool {
+  let receipt_root = w_fresh_receipt_root()
+  let root = remote_build_client_job_root_under(receipt_root: receipt_root)
+  let held = match materialize_remote_build_client_job_root(root: root) {
+    JobRootRefused { cause: _ } => false
+    JobRootReady { path: job_root } =>
+      match fleet_ssh_attempt_identity(raw: w_attempt_raw) {
+        Absent => false
+        Present { value: attempt } =>
+          match classify_derived_public_key_line_any(
+            identity_file: "/tmp/gunbc-job-root-wet-witness-key" as NonEmptyStr,
+            admitted_keys: [w_public_key],
+            derivation_succeeded: true,
+            derivation_stdout: expected_public_key_line(key: w_public_key),
+            derivation_stderr: "",
+          ) {
+            FleetSshCredentialIdentityMismatch { expected_line: _, observed_line: _ } => false
+            FleetSshCredentialDerivationRefused { cause: _ } => false
+            FleetSshCredentialAdmissionEmpty { observed_line: _ } => false
+            FleetSshCredentialVerified { binding } =>
+              match ssh_context_from_verified_binding_under(attempt: attempt, binding: binding, rows: known_hosts_file_rows(), job_root: Present { value: job_root }) {
+                FleetSshContextRefused { cause: _ } => false
+                FleetSshContextReady { context, receipt: _ } => {
+                  let anchor = context.trust.anchor.path as String
+                  let control = context.multiplex.path as String
+                  starts_with(s: anchor, prefix: concat(job_root, "/"))
+                    && starts_with(s: control, prefix: concat(job_root, "/"))
+                    && Filesystem.Read(path: anchor).success
+                }
+              }
+          }
+      }
+  }
+  w_cleared(dir: receipt_root) && held
+}

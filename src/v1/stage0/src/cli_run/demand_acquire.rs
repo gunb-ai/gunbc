@@ -47,20 +47,89 @@ thread_local! {
 // this recorder sees -- so the store reads THIS receipt rather than keeping a second account of what a
 // resolve read (gunbc.design_argument::single_authority). A process-wide set, not a thread-local one,
 // so a fact recorded on another thread is not lost to the key. `None` when no store is collecting.
-static READ_SET_COLLECTOR: std::sync::Mutex<Option<BTreeSet<(String, String)>>> =
-    std::sync::Mutex::new(None);
+static READ_SET_COLLECTOR: std::sync::Mutex<Option<AcquiredReads>> = std::sync::Mutex::new(None);
+
+/// The read-set facts an acquisition recorded, and for each directory and file what it held when the
+/// acquisition first read it, so a publication can refuse a fact that moved after it was read.
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AcquiredReads {
+    pub facts: BTreeSet<(String, String)>,
+    pub observed: std::collections::BTreeMap<(String, String), String>,
+}
+
+impl AcquiredReads {
+    fn insert(&mut self, kind: &str, path: &str, observation: Option<&str>) {
+        self.facts.insert((kind.to_string(), path.to_string()));
+        if let Some(observation) = observation {
+            self.observed
+                .entry((kind.to_string(), path.to_string()))
+                .or_insert_with(|| observation.to_string());
+        }
+    }
+
+    pub(crate) fn observed(&self, kind: &str, path: &str) -> Option<&str> {
+        self.observed
+            .get(&(kind.to_string(), path.to_string()))
+            .map(String::as_str)
+    }
+}
+
+pub(crate) type ReadFacts = Rc<AcquiredReads>;
+
+thread_local! {
+    static READ_FACT_FRAMES: RefCell<Vec<AcquiredReads>> = const { RefCell::new(Vec::new()) };
+}
+
+struct ReadFactFrame;
+
+impl Drop for ReadFactFrame {
+    fn drop(&mut self) {
+        READ_FACT_FRAMES.with(|frames| {
+            frames.borrow_mut().pop();
+        });
+    }
+}
+
+fn read_fact_frame_open() -> bool {
+    READ_FACT_FRAMES.with(|frames| !frames.borrow().is_empty())
+}
+
+/// Run `f` and hand back, beside its answer, every read-set fact recorded while it ran, whether or not
+/// a receipt is collecting. A cache that keeps an answer keeps these with it and replays them on every
+/// later hit, so an answer served from memory accounts for the reads that produced it.
+pub(crate) fn with_read_facts<T>(f: impl FnOnce() -> T) -> (T, ReadFacts) {
+    READ_FACT_FRAMES.with(|frames| frames.borrow_mut().push(AcquiredReads::default()));
+    let frame = ReadFactFrame;
+    let answer = f();
+    let facts = READ_FACT_FRAMES.with(|frames| frames.borrow_mut().last_mut().map(std::mem::take));
+    drop(frame);
+    (answer, Rc::new(facts.unwrap_or_default()))
+}
+
+/// Record again facts a cached answer was produced from.
+pub(crate) fn read_set_replay(reads: &AcquiredReads) {
+    let out = std::env::var("GUNBC_READ_SET_OUT")
+        .ok()
+        .filter(|o| !o.is_empty());
+    if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
+        return;
+    }
+    for (kind, path) in &reads.facts {
+        read_set_record_acquired(out.clone(), kind, path, reads.observed(kind, path));
+    }
+}
 
 /// Start collecting every read-set fact this process records, until [`read_set_collect_take`].
 pub(crate) fn read_set_collect_begin() {
     if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
-        *slot = Some(BTreeSet::new());
+        *slot = Some(AcquiredReads::default());
     }
 }
 
 /// Stop collecting and hand back the facts as `(kind, workspace-relative path)` pairs. `None` when no
 /// collection was running, or when the collector's lock was poisoned -- a collection that may have lost
 /// facts is never answered as complete.
-pub(crate) fn read_set_collect_take() -> Option<BTreeSet<(String, String)>> {
+pub(crate) fn read_set_collect_take() -> Option<AcquiredReads> {
     READ_SET_COLLECTOR
         .lock()
         .ok()
@@ -78,13 +147,23 @@ pub(crate) fn read_set_recording() -> bool {
 }
 
 pub(crate) fn read_set_record(kind: &str, path: &str) {
+    read_set_record_chain(kind, path, None);
+}
+
+/// Record a source file and the links it was reached through, with the digest of the bytes that
+/// were consumed bound to the file the chain ends at.
+pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
+    read_set_record_chain("file", path, Some(content));
+}
+
+fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
     let out = std::env::var("GUNBC_READ_SET_OUT")
         .ok()
         .filter(|o| !o.is_empty());
-    if out.is_none() && !read_set_collecting() {
+    if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
-    read_set_record_to(out.clone(), kind, path);
+    read_set_record_to(out.clone(), kind, path, consumed);
     let root = workspace_root();
     let original = root.join(path);
     if original
@@ -113,7 +192,12 @@ pub(crate) fn read_set_record(kind: &str, path: &str) {
             _ => current.push(part.as_os_str()),
         }
         if let Ok(target) = current.read_link() {
-            read_set_record_to(out.clone(), "file", &super::module_index_path_key(&current));
+            read_set_record_to(
+                out.clone(),
+                "file",
+                &super::module_index_path_key(&current),
+                None,
+            );
             if !links.insert(current.clone())
                 && original.canonicalize().is_err_and(|e| {
                     !matches!(
@@ -131,15 +215,37 @@ pub(crate) fn read_set_record(kind: &str, path: &str) {
         }
     }
     if !links.is_empty() {
-        read_set_record_to(out, kind, &super::module_index_path_key(&current));
+        read_set_record_to(out, kind, &super::module_index_path_key(&current), consumed);
     }
 }
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
-fn read_set_record_to(out: Option<String>, kind: &str, path: &str) {
+fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
+    let held = read_fact_frame_open() || read_set_collecting();
+    let observation = match kind {
+        "dir" if held => Some(super::resolved_program_store::observe_directory(
+            &workspace_root(),
+            path,
+        )),
+        "file" if held => Some(super::resolved_program_store::file_observation(
+            &workspace_root(),
+            path,
+            consumed,
+        )),
+        _ => None,
+    };
+    read_set_record_acquired(out, kind, path, observation.as_deref());
+}
+
+fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing: Option<&str>) {
+    READ_FACT_FRAMES.with(|frames| {
+        for frame in frames.borrow_mut().iter_mut() {
+            frame.insert(kind, path, listing);
+        }
+    });
     if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
-        if let Some(facts) = slot.as_mut() {
-            facts.insert((kind.to_string(), path.to_string()));
+        if let Some(reads) = slot.as_mut() {
+            reads.insert(kind, path, listing);
         }
     }
     let Some(out) = out.filter(|o| !o.is_empty()) else {
@@ -474,8 +580,10 @@ fn close_over_layout(
 pub(crate) struct DemandAcquisition {
     source_roots: Vec<String>,
     duplicates: CustomRootDuplicate,
+    population: CustomRootPopulation,
     custom: std::collections::HashMap<String, Rc<SourceFile>>,
-    reads: RefCell<std::collections::HashMap<String, LayoutReadAnswer>>,
+    census_facts: ReadFacts,
+    reads: RefCell<std::collections::HashMap<String, (LayoutReadAnswer, ReadFacts)>>,
     frontend: RefCell<BatchFrontend>,
     /// The LAST layout acquisition's edge tables, kept for the running-program
     /// closure (see `AcquiredLayoutClosure::reference_demands`). `settle_with`
@@ -503,10 +611,14 @@ impl DemandAcquisition {
         duplicates: CustomRootDuplicate,
         population: CustomRootPopulation,
     ) -> Result<Self, String> {
+        let (custom, census_facts) =
+            with_read_facts(|| custom_root_census_walk(source_roots, duplicates, population));
         Ok(Self {
             source_roots: source_roots.to_vec(),
             duplicates,
-            custom: custom_root_census_walk(source_roots, duplicates, population)?,
+            population,
+            custom: custom?,
+            census_facts,
             reads: RefCell::default(),
             frontend: RefCell::default(),
             layout_edges: RefCell::default(),
@@ -532,14 +644,37 @@ impl DemandAcquisition {
     }
 
     pub(crate) fn read(&self, name: &str) -> LayoutReadAnswer {
-        if let Some(answer) = self.reads.borrow().get(name) {
-            return answer.clone();
+        let cached = self.reads.borrow().get(name).cloned();
+        if let Some((answer, facts)) = cached {
+            read_set_replay(&facts);
+            return answer;
         }
-        let answer = read_layout_module(&self.source_roots, &self.custom, name, self.duplicates);
+        let (answer, facts) = with_read_facts(|| {
+            read_layout_module(&self.source_roots, &self.custom, name, self.duplicates)
+        });
         self.reads
             .borrow_mut()
-            .insert(name.to_string(), answer.clone());
+            .insert(name.to_string(), (answer.clone(), facts));
         answer
+    }
+
+    /// Record the facts this session's root admission read, which every resolve through it consumed.
+    pub(crate) fn replay_admission_facts(&self) {
+        read_set_replay(&self.census_facts);
+    }
+
+    /// What distinguishes one session's resolves from another's over the same roots: the custom-root
+    /// population it admitted and how it treats a duplicate module.
+    pub(crate) fn admission_identity(&self) -> String {
+        admission_identity(self.population, self.duplicates)
+    }
+
+    pub(crate) fn entry_admission_identity(duplicates: CustomRootDuplicate) -> String {
+        admission_identity(CustomRootPopulation::Modules, duplicates)
+    }
+
+    pub(crate) fn source_roots(&self) -> &[String] {
+        &self.source_roots
     }
 
     pub(super) fn read_fixture_module(&self, module: &str) -> LayoutReadAnswer {
@@ -630,12 +765,12 @@ impl DemandAcquisition {
             super::collect_dag_files_result(root, &mut entries)?;
             for entry in entries {
                 let path = super::module_index_path_key(entry.path());
-                if !entry.is_derived() {
-                    read_set_record("file", &path);
-                }
                 let content = entry
                     .read()
                     .map_err(|e| format!("read {}: {e}", entry.path().display()))?;
+                if !entry.is_derived() {
+                    read_set_record_consumed(&path, &content);
+                }
                 if extract_module_path(&content).is_some() {
                     seeds.push(Rc::new(SourceFile { path, content }));
                 }
@@ -941,7 +1076,6 @@ impl DemandAcquisition {
             String,
             Rc<v1_compiler_compile::SourceFile>,
         > = std::collections::BTreeMap::new();
-        let mut walked: Vec<(String, Rc<v1_compiler_compile::SourceFile>)> = Vec::new();
         for scope in scopes {
             let name = scope.module_segments.join(".");
             if !name.is_empty() {
@@ -951,16 +1085,12 @@ impl DemandAcquisition {
             }
             if scope.beneath {
                 for (module, source) in layout_modules_beneath(&self.source_roots, &name)? {
-                    admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
-                    walked.push((module, source));
+                    admit_claim_candidate(&mut candidates, module, source)?;
                 }
             }
         }
         for (module, source) in &self.custom {
             admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
-        }
-        for (module, source) in walked {
-            self.reads.borrow_mut().insert(module, Ok(Some(source)));
         }
         let selected = candidates
             .into_iter()
@@ -1035,12 +1165,12 @@ fn layout_modules_beneath(
         for acquired in files {
             let path = acquired.path();
             let rel = super::module_index_path_key(path);
-            if !acquired.is_derived() {
-                read_set_record("file", &rel);
-            }
             let content = acquired
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+            if !acquired.is_derived() {
+                read_set_record_consumed(&rel, &content);
+            }
             let Some(declared) = extract_module_path(&content) else {
                 return Err(format!(
                     "cause=ClaimSourceWithoutModule path={rel} -- a source under a selected \
@@ -1161,6 +1291,10 @@ fn custom_root_module_census_under(
     custom_root_census_walk(source_roots, duplicates, CustomRootPopulation::Modules)
 }
 
+fn admission_identity(population: CustomRootPopulation, duplicates: CustomRootDuplicate) -> String {
+    format!("{population:?}/{duplicates:?}")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CustomRootPopulation {
     Modules,
@@ -1189,12 +1323,12 @@ fn custom_root_census_walk(
         for acquired in files {
             let path = acquired.path();
             let rel = super::module_index_path_key(path);
-            if !acquired.is_derived() {
-                read_set_record("file", &rel);
-            }
             let content = acquired
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+            if !acquired.is_derived() {
+                read_set_record_consumed(&rel, &content);
+            }
             let Some(name) = extract_module_path(&content) else {
                 if population == CustomRootPopulation::ClaimSources
                     && path.starts_with(super::claim_root_of(&anchored))
@@ -1469,13 +1603,13 @@ mod tests {
         let out = dir.join("read-set.txt");
         let _ = std::fs::remove_file(&out);
         let dest = Some(out.to_string_lossy().into_owned());
-        super::read_set_record_to(None, "file", "dag/never/recorded.dag");
-        super::read_set_record_to(Some(String::new()), "file", "dag/never/recorded.dag");
+        super::read_set_record_to(None, "file", "dag/never/recorded.dag", None);
+        super::read_set_record_to(Some(String::new()), "file", "dag/never/recorded.dag", None);
         assert!(!out.exists(), "no destination must write nothing");
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag");
-        super::read_set_record_to(dest.clone(), "probe", "dag/b.dag");
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag");
-        super::read_set_record_to(dest, "dir", "dag/gunbc/rung_drop");
+        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
+        super::read_set_record_to(dest.clone(), "probe", "dag/b.dag", None);
+        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
+        super::read_set_record_to(dest, "dir", "dag/gunbc/rung_drop", None);
         let text = std::fs::read_to_string(&out).expect("receipt written");
         assert_eq!(
             text,
@@ -2021,7 +2155,7 @@ mod tests {
             si,
             crate::v1_interpreter::ExecutionMode::Hermetic,
         );
-        match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[], true) {
+        match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[]) {
             Ok(_) => "ok".to_string(),
             Err(crate::v1_interpreter::InterpError::NoSuchFunction { name }) => {
                 format!("NoSuchFunction:{name}")
@@ -2344,7 +2478,7 @@ mod tests {
                 entry.source_indices,
                 crate::v1_interpreter::ExecutionMode::Hermetic,
             );
-            let value = crate::v1_interpreter::run_in_context(&ctx, "pick", true).unwrap();
+            let value = crate::v1_interpreter::run_in_context(&ctx, "pick").unwrap();
             assert_eq!(ctx.format_value(&value), "7");
         }
         let actual = v1_compiler_compile::emit_resolved_for_target(settled, RenderTarget::Rust);
@@ -2432,7 +2566,7 @@ mod tests {
             si,
             crate::v1_interpreter::ExecutionMode::Hermetic,
         );
-        let value = match crate::v1_interpreter::run_in_context_with_args(&ctx, "main", &[], true) {
+        let value = match crate::v1_interpreter::run_in_context_with_args(&ctx, "main", &[]) {
             Ok(v) => format!("{v:?}"),
             Err(e) => format!("{e:?}"),
         };

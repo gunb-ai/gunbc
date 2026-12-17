@@ -40,7 +40,7 @@ import std.checked_arithmetic { nat_magnitude }
 import v2.extdeps.languages.dag { dag_algebra_inhabitance_decls, dag_algebra_inhabitance_row_type_params, DagCanonicalBoolLiteral, DagCanonicalIntLiteral, DagCanonicalSymbolLiteral, DagCanonicalStringLiteral, DagCanonicalFloatLiteral, DagCanonicalLiteral, dag_binding_denotation, dag_kernel_type_declaration_binding_optional, dag_kernel_type_declaration_home, dag_kernel_declaration_path, dag_canonical_literal_from_node, dag_declared_inhabitants_root, dag_declared_inhabitants_subject_field, dag_grammar_production_member_declared_type, parse_production_captured_child_optional, qualified_name_from_module_node, dag_int_literal_magnitude_int_from_node }
 import v2.extdeps.languages.python { python_declared_inhabitants_root, python_declared_inhabitants_subject_field }
 import v2.extdeps.languages.typescript { ts_declared_inhabitants_root, ts_declared_inhabitants_subject_field }
-import v2.std.cardinality { TerminationProof, termination_proof_witness_for_node }
+import v2.std.cardinality { LexicographicDescent, termination_proof_witness_for_node }
 import v2.std.optional_layers {
   OccupancyWrapperMalformed,
   TypeNodeOccupancy,
@@ -160,7 +160,7 @@ fn inferred_facts_canonical_witness(facts: InferredFacts) -> Witness<CanonicalGr
   }
 }
 
-fn inferred_facts_descent(facts: InferredFacts) -> Witness<v2.std.cardinality.TerminationProof> {
+fn inferred_facts_descent(facts: InferredFacts) -> Witness<v2.std.cardinality.LexicographicDescent> {
   facts.descent
 }
 
@@ -415,7 +415,7 @@ fn infer_descent_not_derived_diagnostic(at: Locus) -> Diagnostic {
   }
 }
 
-fn infer_descent_witness_for_node(n: Node) -> Witness<v2.std.cardinality.TerminationProof> {
+fn infer_descent_witness_for_node(n: Node) -> Witness<v2.std.cardinality.LexicographicDescent> {
   match termination_proof_witness_for_node(n: n) {
     Holds { value: proof } => Holds { value: proof }
     Violates { diagnostic: upstream } =>
@@ -442,7 +442,7 @@ fn canonical_grounding_admits_infer_facts(grounding: CanonicalGrounding) -> Bool
 
 fn inferred_facts_construction(
   grounding: CanonicalGrounding,
-  descent: Witness<v2.std.cardinality.TerminationProof>,
+  descent: Witness<v2.std.cardinality.LexicographicDescent>,
 ) -> Outcome<InferredFacts> {
   if canonical_grounding_admits_infer_facts(grounding: grounding) {
     Accepted {
@@ -464,7 +464,7 @@ fn inferred_facts_construction(
 
 fn inferred_facts_from_grounding(
   grounding: CanonicalGrounding,
-  descent: Witness<v2.std.cardinality.TerminationProof>,
+  descent: Witness<v2.std.cardinality.LexicographicDescent>,
 ) -> Outcome<InferredFacts> {
   inferred_facts_construction(grounding: grounding, descent: descent)
 }
@@ -472,7 +472,7 @@ fn inferred_facts_from_grounding(
 fn inferred_facts_not_derived_fact(
   node: Node,
   site: NotDerivedSite,
-  descent: Witness<v2.std.cardinality.TerminationProof>,
+  descent: Witness<v2.std.cardinality.LexicographicDescent>,
   cause: Optional<ConstructTypeAbsentCause>
 ) -> Outcome<InferredFacts> {
   Accepted {
@@ -494,14 +494,14 @@ fn inferred_facts_not_derived_fact(
 fn inferred_facts_not_derived(
   node: Node,
   site: NotDerivedSite,
-  descent: Witness<v2.std.cardinality.TerminationProof>
+  descent: Witness<v2.std.cardinality.LexicographicDescent>
 ) -> Outcome<InferredFacts> {
   inferred_facts_not_derived_fact(node: node, site: site, descent: descent, cause: optional_absent())
 }
 
 fn inferred_facts_not_derived_with_construct_cause(
   node: Node,
-  descent: Witness<v2.std.cardinality.TerminationProof>,
+  descent: Witness<v2.std.cardinality.LexicographicDescent>,
   cause: ConstructTypeAbsentCause
 ) -> Outcome<InferredFacts> {
   inferred_facts_not_derived_fact(
@@ -1129,7 +1129,7 @@ fn infer_declaration_callable_evidence(declared: Node) -> Optional<Node> {
 fn infer_reference_facts_or_frontier(
   o: Outcome<InferredFacts>,
   n: Node,
-  descent_proof: TerminationProof,
+  descent_proof: v2.std.cardinality.LexicographicDescent,
 ) -> Outcome<InferredFacts> {
   match o {
     Accepted { value: facts, diagnostics: d } => Accepted { value: facts, diagnostics: d }
@@ -1141,7 +1141,7 @@ fn infer_reference_facts_or_frontier(
 fn infer_declaration_reference_facts(
   n: Node,
   resolved: ResolvedTree,
-  descent_proof: TerminationProof
+  descent_proof: v2.std.cardinality.LexicographicDescent
 ) -> Outcome<InferredFacts> {
   match declaration_reference_path_optional(node: n) {
     Absent =>
@@ -1155,7 +1155,7 @@ fn infer_declaration_reference_facts(
   }
 }
 
-fn infer_roster_reference_facts(lookup: RosterSignatureLookup, n: Node, descent_proof: TerminationProof) -> Outcome<InferredFacts> {
+fn infer_roster_reference_facts(lookup: RosterSignatureLookup, n: Node, descent_proof: v2.std.cardinality.LexicographicDescent) -> Outcome<InferredFacts> {
   match lookup {
     RosterPrimitiveCallSignature { arrow: callable } =>
       infer_reference_facts_or_frontier(
@@ -1174,7 +1174,7 @@ fn infer_declaration_reference_facts_indexed(
   n: Node,
   resolved: ResolvedTree,
   path: QualifiedName,
-  descent_proof: TerminationProof
+  descent_proof: v2.std.cardinality.LexicographicDescent
 ) -> Outcome<InferredFacts> {
       match infer_resolved_lookup(resolved: resolved, path: path) {
         Absent =>
@@ -1405,7 +1405,7 @@ fn infer_variant_arm_value_reference_facts(
   resolved: ResolvedTree,
   path: QualifiedName,
   declared: Node,
-  descent_proof: TerminationProof
+  descent_proof: v2.std.cardinality.LexicographicDescent
 ) -> Outcome<InferredFacts> {
   match infer_variant_arm_reference_value_joined(
     bindings: resolved.symbol_index,
@@ -1443,7 +1443,7 @@ fn infer_variant_arm_value_reference_facts(
 fn infer_declaration_callable_reference_facts(
   n: Node,
   declared: Node,
-  descent_proof: TerminationProof
+  descent_proof: v2.std.cardinality.LexicographicDescent
 ) -> Outcome<InferredFacts> {
   match infer_declaration_callable_evidence(declared: declared) {
     Absent =>
@@ -1955,7 +1955,7 @@ fn infer_branch_operand_resolved_type(node: Node, facts: InferredFacts) -> Witne
 fn inferred_facts_from_derived_type(
   node: Node,
   derived_type: Node,
-  descent: Witness<v2.std.cardinality.TerminationProof>,
+  descent: Witness<v2.std.cardinality.LexicographicDescent>,
 ) -> Outcome<InferredFacts> {
   bind_outcome(
     o: canonical_grounding_from_derived_type(node: node, derived_type: derived_type),
@@ -3714,7 +3714,7 @@ fn infer_uninhabited_match_expected_type_absent_diagnostic(node: Node) -> Diagno
 fn infer_uninhabited_match_facts(
   node: Node,
   expected: Optional<Node>,
-  descent_proof: v2.std.cardinality.TerminationProof,
+  descent_proof: v2.std.cardinality.LexicographicDescent,
   cd: Diagnostics
 ) -> Outcome<InferredFacts> {
   match expected {

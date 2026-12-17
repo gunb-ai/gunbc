@@ -349,9 +349,9 @@ fn occurrence_resolution_equal(a: OccurrenceResolution, b: OccurrenceResolution)
           (la.binder_site == lb.binder_site) && lexical_binder_standing_equal(a: la.standing, b: lb.standing)
         _ => false
       }
-    BoundToParameter { path: pa } =>
+    BoundToParameter { path: _, identity: ia } =>
       match b {
-        BoundToParameter { path: pb } => pa == pb
+        BoundToParameter { path: _, identity: ib } => resolved_reference_identity_equal(a: ia, b: ib)
         _ => false
       }
     BoundToTypeParameter { canonical: ca } =>
@@ -471,7 +471,7 @@ type LexicalBinding {
 
 type OccurrenceResolution
   = BoundByLexicalBinder { binding: LexicalBinding }
-  | BoundToParameter { path: QualifiedName }
+  | BoundToParameter { path: QualifiedName, identity: ResolvedReferenceIdentity }
   | BoundToTypeParameter { canonical: Symbol }
   | BoundToDeclaration { identity: ResolvedReferenceIdentity }
   | BoundAdmittedKernelName { identity: ResolvedReferenceIdentity }
@@ -1271,6 +1271,25 @@ fn resolved_reference_identity(ctx: ResolveContext, path: QualifiedName) -> Reso
   }
 }
 
+fn resolved_reference_identity_equal(a: ResolvedReferenceIdentity, b: ResolvedReferenceIdentity) -> Bool {
+  match a {
+    ResolvedToKernelSymbol { symbol: sa } =>
+      match b {
+        ResolvedToKernelSymbol { symbol: sb } => sa == sb
+        _ => false
+      }
+    ResolvedToDeclaration { path: pa } =>
+      match b {
+        ResolvedToDeclaration { path: pb } => pa == pb
+        _ => false
+      }
+  }
+}
+
+fn bound_to_parameter(ctx: ResolveContext, path: QualifiedName) -> OccurrenceResolution {
+  BoundToParameter { path: path, identity: resolved_reference_identity(ctx: ctx, path: path) }
+}
+
 fn resolved_reference_node(identity: ResolvedReferenceIdentity, occurrence_id: NodeOccurrenceIdentity) -> Node {
   match identity {
     ResolvedToKernelSymbol { symbol: symbol } => canonical_atom(identity: symbol, occurrence_id: occurrence_id)
@@ -1281,7 +1300,8 @@ fn resolved_reference_node(identity: ResolvedReferenceIdentity, occurrence_id: N
 fn resolved_declaration_path(binding: OccurrenceResolution) -> Optional<QualifiedName> {
   match binding {
     BoundByLexicalBinder { binding: _ } => optional_absent()
-    BoundToParameter { path: _ } => optional_absent()
+    BoundToParameter { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    BoundToParameter { identity: _ } => optional_absent()
     BoundToTypeParameter { canonical: _ } => optional_absent()
     BoundToDeclaration { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
     BoundToDeclaration { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
@@ -1853,7 +1873,7 @@ fn resolve_frame_bound_reference(
             value: resolved_atom_recorded(
               node: parameter_reference_node(qn: path, occurrence_id: n.occurrence_id),
               at: n,
-              binding: BoundToParameter { path: path }
+              binding: bound_to_parameter(ctx: ctx, path: path)
             ),
             diagnostics: pending
           }
@@ -1993,7 +2013,7 @@ fn resolve_atom_not_string_literal(ctx: ResolveContext, n: Node, identity: Symbo
                     value: resolved_atom_recorded(
                       node: parameter_reference_node(qn: path, occurrence_id: n.occurrence_id),
                       at: n,
-                      binding: BoundToParameter { path: path }
+                      binding: bound_to_parameter(ctx: ctx, path: path)
                     ),
                     diagnostics: pending
                   }
@@ -3330,7 +3350,7 @@ fn resolve_binder_site_read(site: NodeOccurrenceIdentity, bindings: List<Occurre
     match entry.record.binding {
       BoundByLexicalBinder { binding: b } =>
         (b.binder_site == site) && (resolve_binding_entry_key_optional(identity: site) != Present { value: entry.reference })
-      BoundToParameter { path: _ } => false
+      BoundToParameter { path: _, identity: _ } => false
       BoundToTypeParameter { canonical: _ } => false
       BoundToDeclaration { identity: _ } => false
       BoundAdmittedKernelName { identity: _identity } => false
