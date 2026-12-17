@@ -2,7 +2,7 @@ module gunbc.roadmap.roadmap_served_observation
 
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptLaunchIdentity, attempt_state_read_at }
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection_for_instance }
-import gunbc.roadmap.roadmap_page { issue_query_snapshot_for_projection }
+import gunbc.roadmap.roadmap_page { issue_query_snapshot_for_projection, issue_detail_nodes }
 import gunbc.site.markup { page_render_refusal_body }
 
 import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsObserved, StandingsUnobserved, RoadmapEventEnvelope, roadmap_acceptance_day }
@@ -353,7 +353,7 @@ fn served_observation_standings_surface_over_read(plan: RoadmapAuthorityProjecti
       match read {
         StandingsAtHead { head, rows } => ServedObservationSurface {
           kind: StandingsJson, status: 200,
-          body: serialize_json(v: roadmap_standings_document_json(log_head: head, observed_at: observed_at, declared: declared_roadmap_nodes(), rows: rows, plan: plan, identity: identity)),
+          body: serialize_json(v: roadmap_standings_document_json(log_head: head, observed_at: observed_at, declared: declared_roadmap_nodes(), rows: rows, plan: plan, issue_page_ids: map(issue_detail_nodes(proj: plan), p => (p.node as String)), identity: identity)),
         }
         StandingsAtHeadUnobserved { step, reason } => ServedObservationSurface {
           kind: StandingsJson, status: 503,

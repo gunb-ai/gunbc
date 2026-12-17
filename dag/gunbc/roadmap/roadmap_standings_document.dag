@@ -3,7 +3,6 @@ module gunbc.roadmap.roadmap_standings_document
 import std.types { String, Bool, List, NonEmptyStr }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId }
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
-import gunbc.roadmap.roadmap_page { issue_detail_nodes }
 import gunbc.roadmap.roadmap_event_log {
   NodeStandingRow, StandingsObserved, roadmap_node_standing_key, standing_for_node, NodeOpen,
 }
@@ -50,10 +49,9 @@ fn standing_key_under_plan(refusal: String?, log_key: String) -> String {
   }
 }
 
-fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection) -> List<RoadmapStandingsDocumentRow> {
+fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection, issue_page_ids: List<String>) -> List<RoadmapStandingsDocumentRow> {
   let observed = StandingsObserved { rows: rows }
   let mismatched = plan_receipt_mismatched(plan: plan)
-  let plan_node_ids = map(issue_detail_nodes(proj: plan), p => p.node as String)
   let declared_ids = map(declared, n => n.node as String)
   let row_ids = map(rows, r => r.node_id)
   let declared_rows = map(declared, n => {
@@ -65,7 +63,7 @@ fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeS
         Absent => roadmap_node_standing_key(s: NodeOpen)
       }),
       declared: true,
-      issue_page: any(plan_node_ids, id => id == (n.node as String)),
+      issue_page: any(issue_page_ids, id => id == (n.node as String)),
       acceptance_refusal: refusal,
     }
   })
@@ -75,11 +73,11 @@ fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeS
       node: r.node_id,
       standing_key: roadmap_node_standing_key(s: r.standing),
       declared: false,
-      issue_page: any(plan_node_ids, id => id == r.node_id),
+      issue_page: any(issue_page_ids, id => id == r.node_id),
       acceptance_refusal: none,
     })
   let plan_only_rows = map(
-    filter(plan_node_ids, id => !any(declared_ids, d => d == id) && !any(row_ids, r => r == id)),
+    filter(issue_page_ids, id => !any(declared_ids, d => d == id) && !any(row_ids, r => r == id)),
     id => RoadmapStandingsDocumentRow {
       node: id,
       standing_key: roadmap_node_standing_key(s: NodeOpen),
@@ -90,7 +88,7 @@ fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeS
   concat(concat(declared_rows, undeclared_rows), plan_only_rows)
 }
 
-fn roadmap_standings_document_json(log_head: NonEmptyStr, observed_at: String, declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection, identity: ServedReleaseIdentity) -> JsonValue {
+fn roadmap_standings_document_json(log_head: NonEmptyStr, observed_at: String, declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection, issue_page_ids: List<String>, identity: ServedReleaseIdentity) -> JsonValue {
   json_object(members: [
     json_kv(key: "schema", value: json_string(s: roadmap_standings_document_schema)),
     json_kv(key: "log_head", value: json_string(s: log_head as String)),
@@ -98,7 +96,7 @@ fn roadmap_standings_document_json(log_head: NonEmptyStr, observed_at: String, d
     json_kv(key: "source_head", value: json_string(s: git_object_id_wire_hex(oid: identity.revision) as String)),
     json_kv(key: "release_identity", value: json_string(s: identity.surface.digest as String)),
     json_kv(key: "standings", value: json_array(elements: map(
-      roadmap_standings_document_rows(declared: declared, rows: rows, plan: plan),
+      roadmap_standings_document_rows(declared: declared, rows: rows, plan: plan, issue_page_ids: issue_page_ids),
       r => json_object(members: concat([
         json_kv(key: "node", value: json_string(s: r.node)),
         json_kv(key: "standing_key", value: json_string(s: r.standing_key)),
