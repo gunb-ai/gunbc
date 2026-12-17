@@ -1,7 +1,5 @@
 module v2.test.claim.emit.emitted_tree_spelling
 
-import v2.compiler.emit { emit, emit_emitted_tree }
-import v2.compiler.infer { infer_descent_witness_for_node, inferred_facts_not_derived }
 import v2.compiler.inferred_tree {
   InferredFacts,
   InferredTree,
@@ -13,9 +11,7 @@ import v2.extdeps.languages.bash_orch_if {
   bash_test_str_eq_target_model
 }
 import std.algebra { PartialFunction }
-import std.optional { Absent, Optional, Present }
 import v2.std.compilers.target_model { TargetModel }
-import v2.std.diagnostic { Accepted, None, NonEmptyDiagnostics, Rejected, diagnostics_fatal_reason }
 import v2.std.node { Node }
 import v2.std.diagnostic { bind_outcome }
 import v2.test.lens_common.orchestration_emit_fixture { orch_fixture_emitted_root }
@@ -89,7 +85,7 @@ fn emitted_tree_spelling_spelling() -> Optional<String> {
 fn emitted_tree_spelling_carrier_spelling(facts: PartialFunction<Node, InferredFacts>) -> Optional<String> {
   match emitted_tree_spelling_target() {
     Present { value: target } =>
-      match emit(tree: emitted_tree_spelling_carrier(facts: facts), target: target) {
+      match emit(program: emitted_tree_spelling_carrier(facts: facts), target: target) {
         Accepted { value: source, diagnostics: d } =>
           if d == None {
             Present { value: source.carried }

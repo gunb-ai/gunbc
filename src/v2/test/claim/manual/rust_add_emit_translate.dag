@@ -16,7 +16,6 @@ import v2.compiler.eval {
   run_test_claim_assert,
   test_claim_typed_input_node
 }
-import v2.compiler.translate { coerce_grounded_node, translate }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
 import v2.extdeps.languages.rust {
   rust_inhabitant_i32_node,
@@ -41,16 +40,12 @@ import v2.extdeps.languages.rust {
   PanicOnOverflow,
   TwoComplementWrap
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import extdeps.communication.medium { Lossless, Medium }
 import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
   ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
 import v2.test.claim.manual.infer_ground_add {
   infer_receipt_context
 }
-import v2.std.cardinality { termination_proof_witness_for_node }
-import std.types { Map }
 import std.algebra { empty_map }
 import std.optional {
   Optional,
@@ -90,8 +85,6 @@ import v2.std.node { node_same_occurrence,
   Symbol,
   TypeNode,
 }
-import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 data rust_add_forbidden_authority_source_text: String = "authority_source_text_fallback_forbidden"
@@ -327,7 +320,7 @@ data rust_add_inferred_tree: InferredTree = InferredTree {
 }
 
 fn anchor_rust_add_emit_accepts() -> Outcome<Medium<String>> {
-  emit(tree: rust_add_inferred_tree, target: rust_add_target_model)
+  emit(program: rust_add_inferred_tree, target: rust_add_target_model)
 }
 
 fn anchor_rust_add_compile_inferred_accepts() -> Outcome<CompileOutput> {

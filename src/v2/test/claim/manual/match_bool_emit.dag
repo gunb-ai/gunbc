@@ -10,8 +10,6 @@ import v2.test.claim.execution.match_bool_round_trip {
   match_bool_inferred_tree
 }
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import extdeps.communication.medium { Lossless, Medium }
 import v2.extdeps.languages.dag {
   dag_fixture_emitted_match_fn,
   dag_match_if_body_fixture,
@@ -20,11 +18,7 @@ import v2.extdeps.languages.dag {
   dag_node_is_kw_true_atom,
   dag_pick_arrow_domain_conj_node
 }
-import v2.compiler.source_authority { source_authority_node_equal }
-import v2.compiler.translate { coerce_grounded_node, translate_emitted_node }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
-import std.types { Map }
-import std.algebra { list_at_optional }
 import std.optional {
   Optional,
   Present,
@@ -37,31 +31,20 @@ import v2.std.diagnostic {
   Rejected,
   bind_outcome
 }
-import v2.std.node { positional_child_target_nodes, Node }
-import v2.std.node_query { find_arrow_body_child }
 import v2.std.compilers.target_model {
   TargetModel,
   target_value_expr_match_gate
 }
-import v2.std.witness { Holds, Witness }
 import v2.std.verification {
   BoolWitness,
   BoolWitnessClaim,
   UnifiedTestClaim
 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn match_bool_emit_facts_lookup(key: Node) -> Optional<InferredFacts> {
   match_bool_inferred_facts_for(node: key)
-}
-
-fn match_bool_emit_inferred_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: match_bool_emit_facts_lookup }
-  }
 }
 
 fn match_bool_emit_producer_tree() -> Outcome<InferredTree> {
@@ -89,8 +72,8 @@ fn match_bool_emit_swapped_producer_tree() -> Outcome<InferredTree> {
 fn match_bool_emit_from_producer(target: TargetModel) -> Outcome<Medium<String>> {
   bind_outcome(
     o: match_bool_emit_producer_tree(),
-    f: fn(tree) {
-      emit(tree: tree, target: target)
+    f: fn(program) {
+      emit(program: program, target: target)
     }
   )
 }
@@ -98,8 +81,8 @@ fn match_bool_emit_from_producer(target: TargetModel) -> Outcome<Medium<String>>
 fn match_bool_emit_swapped_from_producer(target: TargetModel) -> Outcome<Medium<String>> {
   bind_outcome(
     o: match_bool_emit_swapped_producer_tree(),
-    f: fn(tree) {
-      emit(tree: tree, target: target)
+    f: fn(program) {
+      emit(program: program, target: target)
     }
   )
 }

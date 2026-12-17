@@ -1,7 +1,6 @@
 module v2.test.claim.execution.emit_host_match_equals_eval
 
 
-import std.types { List, Map }
 import v2.std.node_query { find_core_child }
 
 import v2.test.claim.complexity_gate.table_fixture_match_subject_producer {
@@ -9,7 +8,6 @@ import v2.test.claim.complexity_gate.table_fixture_match_subject_producer {
   table_fixture_match_arrow_with_body_swapped_arms
 }
 import v2.compiler.emit { emit }
-import extdeps.communication.medium { Lossless, Medium }
 import v2.compiler.emit_host {
   emit_host_octets_byte_string,
   run_test_claim_emit_vs_eval,
@@ -24,7 +22,6 @@ import v2.compiler.eval {
   eval_test_claim_subject,
   inputs_root_only
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
 import v2.extdeps.languages.dag {
   dag_match_if_body_fixture
 }
@@ -34,7 +31,6 @@ import v2.extdeps.languages.rust_execution {
   rust_execution_match_runtime_target
 }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
-import v2.std.cardinality { RankingComponent }
 import std.algebra { list_at_optional }
 import std.optional {
   Optional,
@@ -65,23 +61,7 @@ import v2.std.node {
   TypeNode,
   MatchArmBodyEdge,
 }
-import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
-  BindInterpreter,
-  BranchInterpreter,
-  ControlTransfer,
-  EnvironmentBindingKey,
-  EvaluationEnvironment,
-  InterpretationAlgebra,
-  InterpretationStructureWitness,
-  LoopInterpreter,
-  MatchInterpreter,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeValue,
-  TransformInterpreter,
-  ValueInterpreter
-}
-import v2.std.verdict { verdict_establishes_divergence, verdict_establishes_equivalence, verdict_produced_a_comparison }
+import v2.std.runtime { BindInterpreter, BranchInterpreter, ControlTransfer, EnvironmentBindingKey, EvaluationEnvironment, InterpretationAlgebra, InterpretationStructureWitness, LoopInterpreter, MatchInterpreter, RuntimePrimitive, RuntimePrimitiveValue, RuntimeValue, TransformInterpreter, ValueInterpreter }
 import v2.std.verification {
   EqualsClaim,
   Integration,
@@ -91,8 +71,6 @@ import v2.std.verification {
   Tier3,
   manual_claim_anchor
 }
-import v2.std.witness { Holds, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -404,7 +382,7 @@ test fn emit_host_match_eval_only_accepts() -> Bool {
 test fn emit_host_match_emit_only_accepts() -> Bool {
   match emit_match_eval_producer_tree() {
     Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_execution_match_target()) {
+      match emit(program: program, target: rust_execution_match_target()) {
         Accepted { value: _, diagnostics: _ } => true
         Rejected { diagnostics: _ } => false
       }

@@ -2,9 +2,7 @@ module v2.test.claim.manual.english_emit_add
 
 
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
 import v2.compiler.parse { parse }
-import extdeps.communication.medium { Lossless, Medium }
 import v2.compiler.tokenize { tokenize }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
 import v2.extdeps.languages.english {
@@ -20,7 +18,6 @@ import v2.extdeps.languages.english {
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
 import std.algebra { fold_list }
 import v2.std.cardinality { termination_proof_witness_for_node }
-import std.types { Map }
 import std.optional {
   Optional,
   Present,
@@ -43,15 +40,12 @@ import v2.std.diagnostic {
   node_locus
 }
 import v2.std.grammar { ParseTree }
-import v2.std.node { node_same_occurrence, Edge, Authored, Node, Positional, StructuralLabel }
 import v2.std.compilers.target_model { TargetModel }
 import v2.std.verification {
   BoolWitness,
   BoolWitnessClaim,
   UnifiedTestClaim
 }
-import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -163,7 +157,7 @@ data english_emit_add_inferred_tree: InferredTree = InferredTree {
 }
 
 fn anchor_english_emit_add_accepts() -> Outcome<Medium<String>> {
-  emit(tree: english_emit_add_inferred_tree, target: english_emit_add_target_model)
+  emit(program: english_emit_add_inferred_tree, target: english_emit_add_target_model)
 }
 
 data english_emit_add_receipt: Outcome<Medium<String>> = anchor_english_emit_add_accepts()

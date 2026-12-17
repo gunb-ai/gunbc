@@ -14,7 +14,6 @@ import v2.compiler.eval {
   run_test_claim_assert,
   test_claim_typed_input_node
 }
-import v2.compiler.target_serialize { target_serialize_source_from_model }
 import v2.extdeps.languages.typescript {
   ts_inhabitant_atom,
   ts_binding_spellings,
@@ -22,12 +21,7 @@ import v2.extdeps.languages.typescript {
   ts_task_target_model_witness,
   ts_task_type_alias_emitted
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import extdeps.communication.medium { Lossless, Medium }
 import v2.std.compilers.target_model { TargetModel }
-import v2.std.cardinality { termination_proof_witness_for_node }
-import std.types { Map }
-import std.algebra { empty_map }
 import std.optional {
   Optional,
   Present,
@@ -50,7 +44,6 @@ import v2.std.diagnostic {
   diagnostics_singleton,
   node_locus
 }
-import v2.std.node { node_same_occurrence, Conj, Node, Symbol, TypeNode, content_hash }
 import v2.std.verification {
   CompilesClaim,
   ManualAnchorAbsent,
@@ -60,9 +53,7 @@ import v2.std.verification {
   Unit,
   manual_claim_anchor
 }
-import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 data typescript_record_task_emitted_root: Node = ts_task_type_alias_emitted()
@@ -141,7 +132,7 @@ data typescript_record_task_inferred_tree: InferredTree = InferredTree {
 
 fn anchor_typescript_record_task_emit_accepts() -> Outcome<Medium<String>> {
   match typescript_record_task_target_model_for_emit() {
-    Holds { value: target } => emit(tree: typescript_record_task_inferred_tree, target: target)
+    Holds { value: target } => emit(program: typescript_record_task_inferred_tree, target: target)
     Violates { diagnostic: d } =>
       Rejected { diagnostics: diagnostics_singleton(d: d) }
   }

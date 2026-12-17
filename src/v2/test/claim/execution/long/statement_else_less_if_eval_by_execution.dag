@@ -1,10 +1,5 @@
 module v2.test.claim.execution.long.statement_else_less_if_eval_by_execution
 
-import std.types { List }
-import std.algebra { map_insert }
-import std.optional { Optional, Absent, Present, optional_absent, optional_present }
-import v2.compiler.eval { eval, inputs_root_only }
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected, outcome_accepted, outcome_rejected }
 import v2.std.node {
   BranchThenSlot,
   Branch,
@@ -45,7 +40,6 @@ import v2.test.claim.execution.long.bind_eval_by_execution {
   bind_runtime_int_is_one,
   bind_step_loop
 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -112,7 +106,7 @@ fn sei_eval(arrow: Node) -> Outcome<RuntimeValue> {
   let input = bind_pick_call(callee: arrow)
   match bind_inferred_run_tree(callee: arrow, expected: dag_int_literal_fixture_one()) {
     Accepted { value: tree, diagnostics: _ } =>
-      eval(tree: tree, interpretation: sei_interpretation(), inputs: inputs_root_only(root: input))
+      eval(program: program, interpretation: sei_interpretation(), inputs: inputs_root_only(root: input))
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
   }
 }

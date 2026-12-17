@@ -15,13 +15,11 @@ import v2.extdeps.languages.c {
   c_target_model,
   c_target_model_node
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
 import extdeps.communication.medium { Medium }
 import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
   ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
 import v2.std.cardinality { termination_proof_witness_for_node }
-import std.types { Map }
 import std.algebra { empty_map }
 import std.optional {
   Optional,
@@ -54,8 +52,6 @@ import v2.std.node { node_same_occurrence,
   Symbol,
   TypeNode,
 }
-import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -143,7 +139,7 @@ data c_add_inferred_tree: InferredTree = InferredTree {
 }
 
 fn c_add_emit_accepts() -> Outcome<Medium<String>> {
-  emit(tree: c_add_inferred_tree, target: c_add_target_model)
+  emit(program: c_add_inferred_tree, target: c_add_target_model)
 }
 
 data c_add_emit_receipt: Outcome<Medium<String>> = c_add_emit_accepts()
@@ -188,7 +184,7 @@ test fn c_add_emit_wrong_node_refuses_holds() -> Bool {
     root: c_add_wrong_emitted_root,
     facts: PartialFunction { lookup: c_add_facts_lookup }
   }
-  match emit(tree: wrong_tree, target: c_add_target_model) {
+  match emit(program: wrong_tree, target: c_add_target_model) {
     Accepted { value: source, diagnostics: d } =>
       (source.carried != c_source_text) && (d == None)
     Rejected { diagnostics: _ } => true

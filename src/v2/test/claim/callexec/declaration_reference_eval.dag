@@ -12,14 +12,10 @@ import v2.compiler.eval {
   inputs_root_only
 }
 import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
 import v2.compiler.program_assembly { assemble_program_from_ingest }
 import v2.compiler.source_authority { DagSourceReadWitness }
 import v2.extdeps.languages.dag { dag_language_model }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, contains, fold_list, list_map, list_at_optional }
 import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
 import v2.std.diagnostic {
   Accepted,
   Diagnostic,
@@ -28,23 +24,7 @@ import v2.std.diagnostic {
   Outcome,
   Rejected
 }
-import v2.std.node { node_same_occurrence, positional_child_target_nodes,
-  ParameterReferenceBody,
-  DeclarationReferenceKind,
-  Symbol,
-  symbol_eq,
-  Conj,
-  Authored,
-  Edge,
-  Positional,
-  Node,
-  NodeFold,
-  TypeNode,
-  ComputationNode,
-  Transform,
-  fold_node,
-  NotADeclaration
-}
+import v2.std.node { ParameterReferenceBody, DeclarationReferenceKind, Symbol, symbol_eq, Conj, Authored, Edge, Positional, Node, NodeFold, TypeNode, ComputationNode, Transform, fold_node, NotADeclaration }
 import v2.test.lens_common.infer_fixture {
   ClaimParam,
   claim_int_literal,
@@ -56,12 +36,9 @@ import v2.test.lens_common.infer_fixture {
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.std.qualified_name { declaration_reference_node }
 import v2.std.diagnostic { outcome_accepted }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.types { List }
 
-import v2.std.integer { Int, integer_signed_i32_le_bytes_to_int }
 
-import v2.std.runtime { RuntimePrimitive, RuntimeValue }
 import v2.std.qualified_name {
   parameter_reference_node, qualified_name_last_segment,
   declaration_reference_path_optional,
@@ -479,7 +456,7 @@ fn cref_unbound_callee_route() -> List<Symbol> {
       match cref_supplied_inferred() {
         Absent => [^cref_route_infer_refused]
         Present { value: inferred } =>
-          match eval(tree: inferred, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: inferred.root)) {
+          match eval(program: inferred, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: inferred.root)) {
             Rejected { diagnostics: ds } => cref_reason_list(head: ^cref_route_eval_refused, ds: ds)
             Accepted { value: _, diagnostics: _ } => [^cref_route_executed]
           }

@@ -14,8 +14,7 @@ import v2.extdeps.languages.dag {
   dag_add_binary_body_swapped_operands_fixture
 }
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
+import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness, claim_resolved_tree_without_declarations }
 import v2.extdeps.languages.typescript {
   ts_facts_number,
   ts_inhabitant_atom,
@@ -35,8 +34,6 @@ import v2.extdeps.languages.typescript {
   ts_fn_add_lex,
   ts_fn_add_lex_rules
 }
-import std.algebra { Cons, Empty, list_append, empty_map }
-import v2.std.compilers.lexing { LexRuleSet, LexRules, ModeledLexRules }
 import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
   ProducedDeclUnwired,
   InfixToken,
@@ -45,9 +42,6 @@ import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
   target_operator_realization_node,
   target_operator_realizations_catalog_node,
   value_expr_projection_bundle_node, target_model_emit_transforms_empty}
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.cardinality { termination_proof_witness_for_node }
-import std.types { Map }
 import std.optional {
   Optional,
   Present,
@@ -87,14 +81,14 @@ import v2.std.node { node_same_occurrence,
   NotADeclaration
 }
 import v2.std.verification {
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.checked_program { CheckedProgram }
   BoolWitness,
   BoolWitnessClaim,
   ManualAnchorAbsent,
   UnifiedTestClaim,
   manual_claim_anchor
 }
-import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -390,23 +384,18 @@ fn add_body_ts_facts_lookup(key: Node) -> Optional<InferredFacts> {
   add_body_ts_inferred_facts_for(node: key)
 }
 
-fn add_body_ts_inferred_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: add_body_ts_facts_lookup }
-  }
+fn add_body_ts_program() -> Outcome<CheckedProgram> {
+  bind_outcome(
+    o: table_fixture_add_arrow_with_body(),
+    f: fn(root) {
+      infer_and_discharge(
+        tree: claim_resolved_tree_without_declarations(root: root)
+      )
+    }
+  )
 }
 
-fn add_body_ts_producer_inferred_tree() -> Outcome<InferredTree> {
-  match table_fixture_add_arrow_with_body() {
-    Accepted { value: root, diagnostics: d } =>
-      Accepted {
-        value: add_body_ts_inferred_tree_for(root: root),
-        diagnostics: d
-      }
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-  }
-}
+
 
 fn add_body_ts_producer_swapped_inferred_tree() -> Outcome<InferredTree> {
   match table_fixture_add_arrow_with_body_swapped_operands() {
@@ -419,26 +408,26 @@ fn add_body_ts_producer_swapped_inferred_tree() -> Outcome<InferredTree> {
   }
 }
 
-fn add_body_ts_emit_from_producer_tree(target: TargetModel) -> Outcome<Medium<String>> {
+fn add_body_ts_emit_from_producer_program(target: TargetModel) -> Outcome<Medium<String>> {
   bind_outcome(
     o: add_body_ts_producer_inferred_tree(),
-    f: fn(tree) {
-      emit(tree: tree, target: target)
+    f: fn(program) {
+      emit(program: program, target: target)
     }
   )
 }
 
-fn add_body_ts_emit_from_producer_swapped_tree(target: TargetModel) -> Outcome<Medium<String>> {
+fn add_body_ts_emit_from_producer_swapped_program(target: TargetModel) -> Outcome<Medium<String>> {
   bind_outcome(
     o: add_body_ts_producer_swapped_inferred_tree(),
-    f: fn(tree) {
-      emit(tree: tree, target: target)
+    f: fn(program) {
+      emit(program: program, target: target)
     }
   )
 }
 
 test fn add_body_ts_emit_add_fn_accepts_holds() -> Bool {
-  match add_body_ts_emit_from_producer_tree(target: ts_target_model()) {
+  match add_body_ts_emit_from_producer_program(target: ts_target_model()) {
     Accepted { value: source, diagnostics: d } =>
       (source.carried == ts_source_text) && (d == None)
     Rejected { diagnostics: _ } => false
@@ -446,7 +435,7 @@ test fn add_body_ts_emit_add_fn_accepts_holds() -> Bool {
 }
 
 test fn add_body_ts_emit_operand_swap_discriminates() -> Bool {
-  match add_body_ts_emit_from_producer_swapped_tree(target: ts_target_model()) {
+  match add_body_ts_emit_from_producer_swapped_program(target: ts_target_model()) {
     Accepted { value: source, diagnostics: d } =>
       (source.carried == add_body_ts_emit_operand_swap_source_text) &&
       (source.carried != ts_source_text) &&
@@ -456,7 +445,7 @@ test fn add_body_ts_emit_operand_swap_discriminates() -> Bool {
 }
 
 test fn add_body_ts_emit_catalog_minus_discriminates() -> Bool {
-  match add_body_ts_emit_from_producer_tree(target: add_body_ts_target_model_minus_catalog()) {
+  match add_body_ts_emit_from_producer_program(target: add_body_ts_target_model_minus_catalog()) {
     Accepted { value: source, diagnostics: d } =>
       (source.carried == add_body_ts_emit_catalog_minus_source_text) &&
       (source.carried != ts_source_text) &&
@@ -466,7 +455,7 @@ test fn add_body_ts_emit_catalog_minus_discriminates() -> Bool {
 }
 
 test fn add_body_ts_emit_missing_catalog_rejects() -> Bool {
-  match add_body_ts_emit_from_producer_tree(
+  match add_body_ts_emit_from_producer_program(
     target: add_body_ts_target_model_missing_operator_catalog()
   ) {
     Rejected { diagnostics: _ } => true

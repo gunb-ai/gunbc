@@ -2,7 +2,6 @@ module v2.test.claim.execution.long.emit_host_classical_not_ingested_equals_eval
 
 
 import v2.std.member_declaration_kind { no_member_declaration_kinds }
-import std.types { List, Map }
 import v2.compiler.refinement_discharge { infer_and_discharge }
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.compiler.emit { emit }
@@ -20,10 +19,8 @@ import v2.compiler.eval {
   inputs_root_only
 }
 import extdeps.communication.medium { Medium }
-import v2.compiler.infer { InferredFacts, InferredTree, inferred_facts_witness_for_node, infer }
 import v2.compiler.normalize { normalize }
 import v2.compiler.parse { parse_module }
-import v2.compiler.resolve { ResolvedTree, resolve }
 import v2.std.symbol_index { empty_symbol_index }
 import v2.compiler.tokenize { tokenize }
 import v2.extdeps.languages.dag {
@@ -33,13 +30,10 @@ import v2.extdeps.languages.dag {
   dag_match_body_from_arms,
   dag_type_atom_node
 }
-import v2.extdeps.languages.rust { rust_emit_host_runtime_primitive_type_node, rust_target_model_staging }
 import v2.extdeps.languages.rust_fixtures {
   rust_classical_not_ingested_target_model_staging,
   rust_match_target_model_staging
 }
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations, claim_inferred_facts_from_nodes }
-import v2.std.cardinality { RankingComponent }
 import std.algebra { list_at_optional }
 import std.optional {
   Absent,
@@ -70,25 +64,9 @@ import v2.std.node {
   TypeNode,
   MatchArmBodyEdge,
 }
-import v2.std.node_query { find_arrow_body_child, find_core_child }
-import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
-  BindInterpreter,
-  BranchInterpreter,
-  ControlTransfer,
-  EnvironmentBindingKey,
-  EvaluationEnvironment,
-  InterpretationAlgebra,
-  InterpretationStructureWitness,
-  LoopInterpreter,
-  MatchInterpreter,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeValue,
-  TransformInterpreter,
-  ValueInterpreter
-}
-import v2.std.verdict { verdict_establishes_divergence, verdict_establishes_equivalence }
+import v2.std.runtime { BindInterpreter, BranchInterpreter, ControlTransfer, EnvironmentBindingKey, EvaluationEnvironment, InterpretationAlgebra, InterpretationStructureWitness, LoopInterpreter, MatchInterpreter, RuntimePrimitive, RuntimePrimitiveValue, RuntimeValue, TransformInterpreter, ValueInterpreter }
 import v2.std.verification {
+import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
   EqualsClaim,
   Integration,
   ManualAnchorAbsent,
@@ -97,7 +75,6 @@ import v2.std.verification {
   Tier3,
   manual_claim_anchor
 }
-import v2.std.witness { Holds, Witness }
 
 data ingested_classical_not_source: String = "module m\n\nfn classical_not(x: Int) -> Int {\n  match x {\n    true => false,\n    false => true\n  }\n}\n"
 
@@ -506,7 +483,7 @@ test fn ingested_classical_not_eval_subgraph_canonical_octet_zero_holds() -> Boo
 test fn ingested_classical_not_emit_octet_bridge_shape_holds() -> Bool {
   match ingested_emit_shape_frontier_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
     Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_classical_not_ingested_target_model_staging()) {
+      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: source, pattern: "!= ")
             && string_contains(s: source, pattern: "true => 0")
@@ -520,7 +497,7 @@ test fn ingested_classical_not_emit_octet_bridge_shape_holds() -> Bool {
 test fn ingested_classical_not_emit_source_arm_shape_holds() -> Bool {
   match ingested_emit_shape_frontier_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
     Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_classical_not_ingested_target_model_staging()) {
+      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: source, pattern: "pub fn classical_not(x")
             || string_contains(s: source, pattern: "fn classical_not(x")
@@ -533,7 +510,7 @@ test fn ingested_classical_not_emit_source_arm_shape_holds() -> Bool {
 test fn ingested_classical_not_canonical_emit_accepts_holds() -> Bool {
   match ingested_canonical_inferred_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
     Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_classical_not_ingested_target_model_staging()) {
+      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: source, pattern: "fn classical_not(x")
             && string_contains(s: source, pattern: "!= ")
@@ -563,7 +540,7 @@ test fn ingested_classical_not_arrow_has_match_rejected_producer_refuses_holds()
 fn ingested_classical_not_staging_emit_accepts_arrow(arrow: Outcome<ResolvedTree>) -> Bool {
   match ingested_staging_inferred_tree_from_arrow(arrow: arrow) {
     Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_classical_not_ingested_target_model_staging()) {
+      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: Medium { carried: emitted, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: emitted, pattern: "fn classical_not(x")
             && string_contains(s: emitted, pattern: "!= ")
@@ -610,7 +587,7 @@ test fn emit_host_classical_not_ingested_swapped_refuses_holds() -> Bool {
 test fn ingested_classical_not_emit_accepts_holds() -> Bool {
   match ingested_emit_shape_frontier_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
     Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_classical_not_ingested_target_model_staging()) {
+      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: _, diagnostics: _ } => true
         Rejected { diagnostics: _ } => false
       }

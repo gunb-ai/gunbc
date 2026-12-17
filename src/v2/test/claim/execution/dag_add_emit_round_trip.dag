@@ -2,9 +2,6 @@ module v2.test.claim.execution.dag_add_emit_round_trip
 
 
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.translate { coerce_grounded_node, translate_emitted_node }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
 import v2.extdeps.languages.dag {
   dag_inhabitant_atom,
@@ -17,7 +14,6 @@ import v2.extdeps.languages.dag {
 }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
 import v2.std.cardinality { termination_proof_witness_for_node }
-import std.types { Map }
 import std.optional {
   Optional,
   Present,
@@ -29,7 +25,6 @@ import v2.std.constraints {
   CanonicalGrounding,
   CanonicalGroundingWitness
 }
-import v2.std.coercion { CoercionQuality, Exact, Identity, Widened }
 import v2.std.diagnostic {
   Accepted,
   Diagnostic,
@@ -40,16 +35,13 @@ import v2.std.diagnostic {
   Unavailable,
   node_locus
 }
-import v2.std.node { node_same_occurrence, Node }
 import v2.std.compilers.target_model { TargetModel }
-import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness }
 
 import v2.std.verification {
   BoolWitness,
   BoolWitnessClaim,
   UnifiedTestClaim
 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 data dag_add_emitted_root: Node = dag_fixture_emitted_add_fn
@@ -156,7 +148,7 @@ data dag_add_inferred_tree: InferredTree = InferredTree {
 }
 
 fn anchor_dag_add_emit_accepts() -> Outcome<Medium<String>> {
-  emit(tree: dag_add_inferred_tree, target: dag_add_target_model)
+  emit(program: dag_add_inferred_tree, target: dag_add_target_model)
 }
 
 data dag_add_emit_receipt: Outcome<Medium<String>> = anchor_dag_add_emit_accepts()
