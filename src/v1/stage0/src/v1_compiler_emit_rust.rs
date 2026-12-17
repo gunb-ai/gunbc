@@ -21,9 +21,9 @@ pub use crate::gunbc_rust_emitted_edge::{module_to_filename};
 pub use crate::gunbc_rust_source_type_bindings::{rust_host_option_carrier_declarations};
 pub use crate::gunbc_stage0_stage0_crate_layout_generated::{generated_pub_mod_block};
 pub use crate::gunbc_stage0_stage0_crate_partition_generated::{GeneratedPartitionCrateRow, generated_partition_crate_rows};
+pub use crate::gunbc_stage0_stage0_emitted_edge_admission::{stage0_generated_partition_rows_to_owner_inputs, stage0_partition_module_owner_package_name, Stage0PartitionModuleOwner};
 pub use crate::gunbc_stage0_stage0_emitted_population_manifest::{emitted_population_manifest_basename, emitted_population_manifest_line_prefix, emitted_population_manifest_line_separator};
 pub use crate::gunbc_stage0_stage0_executable_assembly_generated::{generated_host_shell_partition_dependencies};
-pub use crate::gunbc_stage0_stage0_partition_package_graph::{stage0_partition_row_is_module_bearing_package};
 pub use crate::gunbc_structural_realization_bindings::{structural_ordering_rows, kernel_grounding_rows, kernel_mint_declaration_rows, kernel_optional_mint_name};
 pub use crate::std_algebra::{trim, AlgebraFieldTemplate};
 pub use crate::std_coercion::{TypeDeclarationProvenance, TypeRealizationDecision};
@@ -77,6 +77,7 @@ use crate::gunbc_cli_dispatch_surface::CliOptionArity::{CliAtMostOne, CliRepeate
 use crate::gunbc_cli_dispatch_surface::CliOptionValue::{CliMillisecondValue, CliPortValue, CliTextValue, CliToggleValue};
 use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::{CandidateSurvived, CandidateOwnModule, CandidateVariantDelegatedToParent, CandidateVariantParentUnresolved, CandidateRegistryAbsent, CandidateLeafAmbiguous, CandidateExportProofFailed};
 use crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::{RuntimePrelude, ReexportFacade};
+use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::{Stage0PartitionModuleOwnerAmbiguous, Stage0PartitionModuleOwnerMissing, Stage0PartitionModuleOwnerOwned};
 use crate::std_coercion::TypeDeclarationProvenance::{CorpusDeclared, KernelMinted, DeclarationIdentityAbsent};
 use crate::std_coercion::TypeRealizationDecision::*;
 use crate::std_decl_ref::DeclField::{WholeDeclaration};
@@ -8533,19 +8534,6 @@ pub fn order_partial_lib_rs_mod_names(mod_names: Rc<Vec<String>>) -> Rc<Vec<Stri
     )
 }
 
-pub fn lib_rs_module_is_partition_owned(
-    partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
-    mod_name: String,
-) -> bool {
-    {
-        let mut __found = false;
-        for row in partition_rows.iter().cloned() {
-            if (crate::gunbc_stage0_stage0_partition_package_graph::stage0_partition_row_is_module_bearing_package(row.clone()) && { let mut __found = false; for m in row.modules.clone().iter().cloned() { if (m.clone() == mod_name.clone()) { __found = true; break; } } __found }) { __found = true; break; }
-        }
-        __found
-    }
-}
-
 pub fn stage0_package_name_to_crate_ident(package_name: String) -> String {
     v1_rt::replace(package_name.clone(), "-".to_string(), "_".to_string())
 }
@@ -8587,9 +8575,11 @@ pub fn emit_lib_rs_from_paths(
             Rc::new({
                 let mut __result = Vec::new();
                 for n in file_derived_names.iter().cloned() {
-                    if !lib_rs_module_is_partition_owned(partition_rows.clone(), n.clone()) {
-                        __result.push(n);
-                    }
+                    if match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_partition_module_owner_package_name(n.clone(), crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_generated_partition_rows_to_owner_inputs(partition_rows.clone()))).clone() {
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: _, .. } => false,
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerMissing { module_basename: _, .. } => true,
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerAmbiguous { .. } => true,
+} { __result.push(n); }
                 }
                 __result
             })
