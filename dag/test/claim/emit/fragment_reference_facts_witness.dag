@@ -1,0 +1,116 @@
+module test.claim.emit.fragment_reference_facts_witness
+
+import std.types { Bool, Int, List, Map, String }
+import std.algebra { empty_map, map_insert }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v1.std.core { TextFile }
+import v1.compiler.emit_rust {
+  emitted_fragment_crate_targets,
+  fragment_crate_targets_for,
+  inline_path_edges_from_targets,
+  emitted_fragment_edges,
+  ModuleEmission
+}
+import gunbc.rust_emitted_edge {
+  EmittedEdge,
+  emitted_edge_target_module,
+  inline_path_reference_edge
+}
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  row_count,
+  selector_classes,
+  selector_all_rows,
+  severity_blocking,
+  cmp_at_least,
+  manifest_fixture,
+  inline_fixture_module_at,
+  measure_occurrences
+}
+import gunbc.planning.piece.ci_emit_fragment_facts { ci_emit_fragment_facts }
+import gunbc.planning.piece { Check, Tests, CheckSubject, TestsThatExist }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn edge_pairs(edges: List<EmittedEdge>) -> List<String> {
+  edges |> flat_map(e =>
+    emitted_edge_target_module(edge: e) |> map(t => concat(e.from, "->", t)))
+}
+
+fn basename_set(names: List<String>) -> Map<String, Bool> {
+  names |> fold(init: empty_map(), f: (acc, n) => map_insert(acc, n, true))
+}
+
+fn emission(basename: String, targets: List<String>) -> ModuleEmission {
+  ModuleEmission {
+    file: TextFile { path: concat("src/", basename, ".rs"), content: "" },
+    reference_rows: [],
+    fragment_crate_targets: targets,
+    emitted_edges: [],
+    module_refusals: []
+  }
+}
+
+data crate_path_subject: String = "// Generated header naming crate::comment_target::X\nuse crate::use_line_target::Foo;\nfn body() -> Int {\n  let s = \"prefix.crate::string_target::Bar\";\n  let a = crate::real_target::f();\n  let c = crate::other_target::h();\n  a + c\n}\n"
+
+test fn fragment_carries_crate_targets_read_from_code_only() -> Bool {
+  let targets = emitted_fragment_crate_targets(content: crate_path_subject)
+  targets == ["real_target", "other_target"]
+}
+
+test fn fragment_crate_targets_are_deduplicated_in_first_use_order() -> Bool {
+  let targets = fragment_crate_targets_for(fragments: ["// crate::dup_target::A\nfn k() -> Int { crate::dup_target::f() }", "fn k2() -> Int { crate::dup_target::g() + crate::last_target::h() }\n"])
+  targets == ["dup_target", "last_target"]
+}
+
+test fn inline_edges_keep_only_real_sibling_modules() -> Bool {
+  let edges = inline_path_edges_from_targets(targets: ["fx_a", "fx_b", "self_mod", "absent"], from: "self_mod", module_basenames: basename_set(["fx_a", "fx_b", "self_mod"]))
+  edge_pairs(edges: edges) == ["self_mod->fx_a", "self_mod->fx_b"]
+}
+
+test fn inline_edges_emit_the_inline_path_reference_provenance() -> Bool {
+  let edges = inline_path_edges_from_targets(targets: ["fx_a"], from: "self_mod", module_basenames: basename_set(["fx_a"]))
+  edges == [inline_path_reference_edge(from: "self_mod", to_module: "fx_a")]
+}
+
+test fn the_consumer_reads_the_carried_facts_from_the_emission() -> Bool {
+  let edges = emitted_fragment_edges(emissions: [emission("fx_a", ["fx_b", "fx_a", "absent_target"])], generated_files: [], module_basenames: basename_set(["fx_a", "fx_b"]))
+  edges == [inline_path_reference_edge(from: "fx_a", to_module: "fx_b")]
+}
+
+test fn generated_files_keep_their_existing_order_behind_the_carried_edges() -> Bool {
+  let edges = emitted_fragment_edges(
+    emissions: [emission("fx_a", ["fx_b"])],
+    generated_files: [TextFile { path: "src/gen_one.rs", content: "fn g1() -> Int { crate::fx_a::f() }\n" }, TextFile { path: "src/gen_two.rs", content: "fn g2() -> Int { crate::fx_b::f() }\n" }],
+    module_basenames: basename_set(["fx_a", "fx_b", "gen_one", "gen_two"]))
+  edge_pairs(edges: edges) == ["fx_a->fx_b", "gen_one->fx_a", "gen_two->fx_b"]
+}
+
+data fx_variants_source: String = "module fxsig.variants\ntype FxSigTagged = FxSigColour | FxSigPlain\n"
+data fx_colour_source: String = "module fxsig.colour\nimport std.types { Int }\ntype FxSigColour {\n  code: Int\n}\n"
+data fx_consumer_source: String = "module fxsig.entry\nimport std.types { Int }\nimport fxsig.variants { FxSigTagged }\nfn use_colour(c: FxSigColour) -> Int { 0 }\nfn use_tagged(t: FxSigTagged) -> Int { 0 }\n"
+
+fn collision_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("fxsig/variants.dag", fx_variants_source),
+      inline_fixture_module_at("fxsig/colour.dag", fx_colour_source),
+      inline_fixture_module_at("fxsig/entry.dag", fx_consumer_source)
+    ],
+    "fxsig/entry.dag"
+  )
+}
+
+test fn a_signature_only_name_that_spells_a_variant_keeps_its_registry_diagnostics() -> CompileFixtureRow {
+  row_count(collision_manifest(), selector_classes(["ReferenceDerivedImportExportUnproven"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+}
+
+test fn the_plan_projection_points_at_this_witness() -> Bool {
+  let anchored = filter(ci_emit_fragment_facts.checks, c => match c {
+    Tests { route: _, subject: TestsThatExist { anchor: a } } =>
+      (a.module_path as String) == "test.claim.emit.fragment_reference_facts_witness"
+    _ => false
+  })
+  count(anchored) == 8
+}

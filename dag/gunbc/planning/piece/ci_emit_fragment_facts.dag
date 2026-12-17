@@ -1,16 +1,30 @@
 module gunbc.planning.piece.ci_emit_fragment_facts
 
-import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests }
 import gunbc.planning.piece.ci_emit_type_surfaces { ci_emit_type_surfaces }
 
 data ci_emit_fragment_facts: Piece = Piece {
   id: pid(s: "ci-emit-fragment-facts"),
-  name: "Each emitted fragment carries the use facts its consumers read",
+  name: "Crate-path edge facts ride the emission instead of a rescan of assembled text",
   produces: [
-    changes(module_path: "v1.compiler.emit_rust", decl_name: "reference_derived_use_line_plan"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_module_full"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_rust_selected"),
     changes(module_path: "v1.compiler.emit_rust", decl_name: "emitted_inline_path_edges"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emitted_fragment_crate_targets"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "fragment_crate_targets_for"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "inline_path_edges_from_targets"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emitted_fragment_edges"),
     creates(module_path: "test.claim.emit.fragment_reference_facts_witness"),
   ],
   needs: [ci_emit_type_surfaces.id],
-  checks: [owed_tests(module_path: "test.claim.emit.fragment_reference_facts_witness")],
+  checks: [
+    seed_tests(module_path: "test.claim.emit.fragment_reference_facts_witness", anchor: "fragment_carries_crate_targets_read_from_code_only"),
+    seed_tests(module_path: "test.claim.emit.fragment_reference_facts_witness", anchor: "fragment_crate_targets_are_deduplicated_in_first_use_order"),
+    seed_tests(module_path: "test.claim.emit.fragment_reference_facts_witness", anchor: "inline_edges_keep_only_real_sibling_modules"),
+    seed_tests(module_path: "test.claim.emit.fragment_reference_facts_witness", anchor: "inline_edges_emit_the_inline_path_reference_provenance"),
+    seed_tests(module_path: "test.claim.emit.fragment_reference_facts_witness", anchor: "the_consumer_reads_the_carried_facts_from_the_emission"),
+    seed_tests(module_path: "test.claim.emit.fragment_reference_facts_witness", anchor: "generated_files_keep_their_existing_order_behind_the_carried_edges"),
+    seed_tests(module_path: "test.claim.emit.fragment_reference_facts_witness", anchor: "a_signature_only_name_that_spells_a_variant_keeps_its_registry_diagnostics"),
+    seed_tests(module_path: "test.claim.emit.fragment_reference_facts_witness", anchor: "the_plan_projection_points_at_this_witness"),
+  ],
 }
