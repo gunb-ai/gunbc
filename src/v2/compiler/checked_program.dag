@@ -21,7 +21,6 @@ import v2.std.diagnostic {
   outcome_rejected
 }
 import v2.std.node { Hash, Node, Symbol, content_hash }
-import v2.std.witness { Holds, Violates, Witness }
 
 type GroundedProgram sole_constructor {
   root: Node,
@@ -34,7 +33,7 @@ type DischargeComplete sole_constructor {
 
 type CheckedProgram sole_constructor {
   grounded: GroundedProgram,
-  discharged: Witness<DischargeComplete>,
+  discharged: DischargeComplete,
 }
 
 type GroundingGapState {
@@ -44,7 +43,11 @@ type GroundingGapState {
 
 fn admit_grounded_program(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram>
   admit_callers: [
-    decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge")
+    decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge"),
+    decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_enriched"),
+    decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_rescoped_to_partition"),
+    decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_subtree_reprojected"),
+    decl_ref(module_path: "v2.test.claim.checked_program_admission", decl_name: "cpa_grounded_from")
   ]
 {
   match grounded_program_gap(root: root, facts: facts) {
@@ -61,29 +64,31 @@ fn discharge_complete_mint(discharged: List<RefinementObligation>) -> DischargeC
   DischargeComplete { discharged: discharged }
 }
 
-fn admit_checked_program(grounded: GroundedProgram, discharged: Witness<DischargeComplete>) -> Outcome<CheckedProgram>
+fn admit_checked_program(grounded: GroundedProgram, discharged: DischargeComplete) -> Outcome<CheckedProgram>
   admit_callers: [
-    decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge")
+    decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge"),
+    decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_enriched"),
+    decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_rescoped_to_partition"),
+    decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_subtree_reprojected"),
   ]
 {
-  match discharged {
-    Holds { value: _ } => outcome_accepted(value: CheckedProgram { grounded: grounded, discharged: discharged })
-    Violates { diagnostic: d } => outcome_rejected(d: d)
-  }
+  outcome_accepted(value: CheckedProgram { grounded: grounded, discharged: discharged })
 }
 
 fn checked_program_enriched(
   program: CheckedProgram,
   facts: PartialFunction<Node, InferredFacts>
-) -> CheckedProgram
+) -> Outcome<CheckedProgram>
   admit_callers: [
-    decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge")
+    decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge"),
+    decl_ref(module_path: "v2.test.claim.checked_program_admission", decl_name: "cpa_enrich")
   ]
 {
-  CheckedProgram {
-    grounded: GroundedProgram { root: program.grounded.root, facts: facts },
+  mint_checked_over_grounded(
+    root: program.grounded.root,
+    facts: facts,
     discharged: program.discharged
-  }
+  )
 }
 
 fn checked_program_rescoped_to_partition(
@@ -92,27 +97,24 @@ fn checked_program_rescoped_to_partition(
   facts: PartialFunction<Node, InferredFacts>
 ) -> Outcome<CheckedProgram>
   admit_callers: [
-    decl_ref(module_path: "v2.compiler.program_partition", decl_name: "partition_checked_program")
+    decl_ref(module_path: "v2.compiler.program_partition", decl_name: "partition_checked_program"),
+    decl_ref(module_path: "v2.test.claim.checked_program_admission", decl_name: "cpa_rescope")
   ]
 {
-  match grounded_program_gap(root: root, facts: facts) {
-    Present { value: d } => outcome_rejected(d: d)
-    Absent =>
-      outcome_accepted(
-        value: CheckedProgram {
-          grounded: GroundedProgram { root: root, facts: facts },
-          discharged: program.discharged
-        }
-      )
-  }
+  mint_checked_over_grounded(root: root, facts: facts, discharged: program.discharged)
 }
 
-fn checked_program_subtree_reprojected(program: CheckedProgram, root: Node) -> CheckedProgram
+fn checked_program_subtree_reprojected(program: CheckedProgram, root: Node) -> Outcome<CheckedProgram>
   admit_callers: [
-    decl_ref(module_path: "v2.compiler.compile", decl_name: "run_required_lens_gates_on_subtree")
+    decl_ref(module_path: "v2.compiler.compile", decl_name: "run_required_lens_gates_on_subtree"),
+    decl_ref(module_path: "v2.test.claim.checked_program_admission", decl_name: "cpa_reproject")
   ]
 {
-  CheckedProgram { grounded: GroundedProgram { root: root, facts: program.grounded.facts }, discharged: program.discharged }
+  mint_checked_over_grounded(
+    root: root,
+    facts: program.grounded.facts,
+    discharged: program.discharged
+  )
 }
 
 fn checked_program_root(program: CheckedProgram) -> Node {
@@ -123,8 +125,12 @@ fn checked_program_facts(program: CheckedProgram) -> PartialFunction<Node, Infer
   program.grounded.facts
 }
 
-fn checked_program_discharge(program: CheckedProgram) -> Witness<DischargeComplete> {
+fn checked_program_discharge(program: CheckedProgram) -> DischargeComplete {
   program.discharged
+}
+
+fn discharge_complete_obligations(complete: DischargeComplete) -> List<RefinementObligation> {
+  complete.discharged
 }
 
 fn grounded_program_root(program: GroundedProgram) -> Node {
@@ -141,6 +147,18 @@ fn checked_program_carrier(program: CheckedProgram) -> InferredTree {
 
 fn grounded_program_carrier(program: GroundedProgram) -> InferredTree {
   InferredTree { root: program.root, facts: program.facts }
+}
+
+fn mint_checked_over_grounded(
+  root: Node,
+  facts: PartialFunction<Node, InferredFacts>,
+  discharged: DischargeComplete
+) -> Outcome<CheckedProgram> {
+  match admit_grounded_program(root: root, facts: facts) {
+    Accepted { value: grounded, diagnostics: _ } =>
+      admit_checked_program(grounded: grounded, discharged: discharged)
+    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+  }
 }
 
 fn grounded_program_gap(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Optional<Diagnostic> {

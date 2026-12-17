@@ -32,7 +32,6 @@ import v2.std.diagnostic {
   outcome_rejected
 }
 import v2.std.node { Node }
-import v2.std.witness { Holds }
 
 fn discharge_refinement_obligations(t: ObligatedInferredTree, grounded: GroundedProgram) -> Outcome<DischargeComplete> {
   discharge_each(grounded: grounded, remaining: t.obligations, discharged: [])
@@ -108,16 +107,14 @@ fn infer_and_discharge(tree: ResolvedTree) -> Outcome<CheckedProgram> {
             o: discharge_refinement_obligations(t: obligated, grounded: grounded),
             f: fn(complete) {
               bind_outcome(
-                o: admit_checked_program(grounded: grounded, discharged: Holds { value: complete }),
+                o: admit_checked_program(grounded: grounded, discharged: complete),
                 f: fn(checked) {
-                  outcome_accepted(
-                    value: checked_program_enriched(
-                      program: checked,
-                      facts: infer_record_refinement_carriers(
-                        index: tree.resolved_declarations,
-                        tree: checked_program_carrier(program: checked)
-                      ).facts
-                    )
+                  checked_program_enriched(
+                    program: checked,
+                    facts: infer_record_refinement_carriers(
+                      index: tree.resolved_declarations,
+                      tree: checked_program_carrier(program: checked)
+                    ).facts
                   )
                 }
               )

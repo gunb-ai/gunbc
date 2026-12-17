@@ -662,9 +662,9 @@ fn run_required_lens_gates_on_subtree(
       n: checked_program_root(program: program),
       algebra: NodeFold {
         init: fn(n0) {
-          run_required_lens_gates(
-            program: checked_program_subtree_reprojected(program: program, root: n0),
-            lenses: lenses
+          bind_outcome(
+            o: checked_program_subtree_reprojected(program: program, root: n0),
+            f: fn(subtree) { run_required_lens_gates(program: subtree, lenses: lenses) }
           )
         },
         step: fn(acc, _, child) {
