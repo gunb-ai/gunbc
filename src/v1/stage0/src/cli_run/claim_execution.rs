@@ -179,12 +179,7 @@ pub fn run_claim_measured(
     } else {
         None
     };
-    // ONE CLAIM IS ONE DEMAND-SHARE ROOT: a value shared by demand key lives for this evaluation
-    // and is released on every exit, so a second claim starts from an empty table.
-    let outcome = {
-        let _root = v1_interpreter::DemandShareRoot::enter(ctx, function);
-        run_claim(ctx, function)
-    };
+    let outcome = run_claim(ctx, function);
     drop(cache_namespace);
     // CPU consumed by THIS (witness-eval) thread — the budget metric, so the completion-side
     // check matches the cooperative stride-poll and neither fires on cold-I/O or contention
@@ -301,7 +296,7 @@ pub fn run_claim_measured(
 /// variant, `NoMainFunction`, because `run_in_context` reported EVERY missing named
 /// function that way; that variant is deleted and the one honest arm now covers it.
 pub fn run_claim_failure_receipt(ctx: &v1_interpreter::InterpContext, function: &str) -> String {
-    match v1_interpreter::run_in_context(ctx, function, false) {
+    match v1_interpreter::run_in_context(ctx, function) {
         Ok(Value::Str(ref s)) => s.to_string(),
         Ok(other) => format!(
             "failure_receipt_refused: {function} returned {}, expected String",
@@ -332,7 +327,7 @@ pub(crate) fn run_claim_evaluation(
     function: &str,
 ) -> Result<v1_interpreter::InterpResult<v1_interpreter::Value>, (String, PanicPayloadKind)> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        v1_interpreter::run_in_context(ctx, function, false)
+        v1_interpreter::evaluate_entry(ctx, function, &[])
     }))
     .map_err(classify_claim_panic)
 }
