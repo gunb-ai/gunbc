@@ -330,8 +330,10 @@ test fn no_deploy_row_out_commits_the_memory_budget() -> Bool {
   all(
     fleet_runner_host_deploys,
     d =>
-      d.runner_count <= memory_admitted_total_width(host: d.host_label as HostIdentity)
-        && d.runner_count > 0
+      match memory_admitted_total_width(host: d.host_label as HostIdentity) {
+        RunnerWidthUnresolved { cause: _ } => false
+        RunnerWidthDerived { slots: total } => d.runner_count <= total && d.runner_count > 0
+      }
   )
 }
 
