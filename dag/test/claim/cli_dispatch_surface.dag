@@ -9,6 +9,8 @@ import extdeps.languages.rust.emit {
   rust_value_binding_candidate,
   fresh_rust_value_binding_name
 }
+import std.algebra { string_contains }
+import gunbc.cli_dispatch_surface_emit { emit_gunbc_cli_dispatch_generated_for_rows }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -85,6 +87,27 @@ test fn generated_dispatch_executor_name_shifts_when_a_modeled_field_collides() 
     }
   ]
   fresh_rust_value_binding_name(blocked: dispatch_local_binding_names(rows: rows), prefix: prefix) == Present { value: shifted }
+}
+
+test fn generated_dispatch_threads_shifted_executor_name_to_definition_and_use() -> Bool {
+  let prefix = gunbc_cli_dispatch_executor_binding_prefix()
+  let collision = rust_value_binding_candidate(prefix: prefix, index: 0)
+  let shifted = rust_value_binding_candidate(prefix: prefix, index: 1)
+  let rows = [
+    CliSubcommandRow {
+      verb: "fixture",
+      variant: "Fixture",
+      doc: [],
+      operands: [],
+      options: [option_row(long: collision, emission: CarriedByGeneratedDispatch)],
+      realization: CliRetainedHostKernel,
+      emission: CarriedByGeneratedDispatch
+    }
+  ]
+  let render = emit_gunbc_cli_dispatch_generated_for_rows(rows: rows)
+  string_contains(s: render, pattern: concat(shifted, ": &H"))
+    && string_contains(s: render, pattern: concat("=> ", shifted, ".retained_host_kernel("))
+    && !string_contains(s: render, pattern: concat(collision, ": &H"))
 }
 
 test fn generated_dispatch_executor_name_is_bounded_deterministic_and_duplicate_stable() -> Bool {
