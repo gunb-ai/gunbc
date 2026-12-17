@@ -1,0 +1,142 @@
+module test.claim.host_seam_simd_kernel_pair_witness
+
+fn int_kernel_decl() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "extdeps.languages.simd.kernel", decl_name: "contiguous_loop_elementwise_kernel")
+}
+
+fn float_kernel_decl() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "extdeps.languages.simd.kernel", decl_name: "contiguous_loop_elementwise_float_kernel")
+}
+
+fn int_kernel_primitive() -> std.primitive_projection.PrimitiveIdentity {
+  std.primitive_projection.primitive_identity_slug(name: "contiguous_loop_elementwise_kernel")
+}
+
+fn float_kernel_primitive() -> std.primitive_projection.PrimitiveIdentity {
+  std.primitive_projection.primitive_identity_slug(name: "contiguous_loop_elementwise_float_kernel")
+}
+
+fn bridge_row_count_for(primitive: std.primitive_projection.PrimitiveIdentity) -> Int {
+  extdeps.languages.rust.emit.rust_host_bridge_shapes()
+    |> fold(init: 0, f: fn(n, shape) {
+      if std.host_seam_realization.host_seam_primitive_eq(left: shape.primitive, right: primitive) { n + 1 } else { n }
+    })
+}
+
+test fn the_int_kernel_identity_carries_exactly_one_bridge_row() -> Bool {
+  bridge_row_count_for(primitive: int_kernel_primitive()) == 1
+}
+
+test fn the_float_kernel_identity_carries_exactly_one_bridge_row() -> Bool {
+  bridge_row_count_for(primitive: float_kernel_primitive()) == 1
+}
+
+test fn the_int_kernel_seam_selection_returns_its_wrapper_bridge() -> Bool {
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: int_kernel_decl()) {
+    extdeps.languages.rust.emit.SeamRealized { bridge: bridge } =>
+      std.primitive_projection.primitive_identity_runtime_name(identity: bridge.primitive) == "contiguous_loop_elementwise_kernel"
+        && bridge.bridge_name == "host_contiguous_loop_elementwise_kernel"
+        && bridge.passes_by_ref == false
+        && bridge.wraps_result == false
+        && bridge.declaration.module_path == "extdeps.languages.simd.kernel"
+        && bridge.declaration.decl_name == "contiguous_loop_elementwise_kernel"
+    _ => false
+  }
+}
+
+test fn the_float_kernel_seam_selection_returns_its_wrapper_bridge() -> Bool {
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: float_kernel_decl()) {
+    extdeps.languages.rust.emit.SeamRealized { bridge: bridge } =>
+      std.primitive_projection.primitive_identity_runtime_name(identity: bridge.primitive) == "contiguous_loop_elementwise_float_kernel"
+        && bridge.bridge_name == "host_contiguous_loop_elementwise_float_kernel"
+        && bridge.passes_by_ref == false
+        && bridge.wraps_result == false
+        && bridge.declaration.module_path == "extdeps.languages.simd.kernel"
+        && bridge.declaration.decl_name == "contiguous_loop_elementwise_float_kernel"
+    _ => false
+  }
+}
+
+fn unbridged_identity() -> std.primitive_projection.PrimitiveIdentity {
+  std.primitive_projection.primitive_identity_slug(name: "sc267_pair_witness_identity_without_any_bridge_row")
+}
+
+fn unbridged_probe_decl() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "test.fixture.sc267_pair", decl_name: "unbridged_probe")
+}
+
+fn unbridged_projection_rows() -> List<std.primitive_projection.PrimitiveProjection> {
+  [std.primitive_projection.PrimitiveProjection {
+    primitive: unbridged_identity(),
+    declaration: unbridged_probe_decl(),
+    fidelity: std.primitive_projection.HostRealizedSeam,
+  }]
+}
+
+test fn a_host_realized_identity_without_a_bridge_row_is_refused_as_unrealizable() -> Bool {
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
+    declaration: unbridged_probe_decl(),
+    projection_rows: unbridged_projection_rows(),
+  ) {
+    extdeps.languages.rust.emit.HostSeamRealizationAbsent { declaration: refused, primitive: refused_primitive } =>
+      refused.module_path == "test.fixture.sc267_pair"
+        && refused.decl_name == "unbridged_probe"
+        && std.primitive_projection.primitive_identity_runtime_name(identity: refused_primitive)
+          == "sc267_pair_witness_identity_without_any_bridge_row"
+    _ => false
+  }
+}
+
+fn refusal_message_text() -> String {
+  extdeps.languages.rust.emit.rust_host_seam_missing_realization_refusal_message(
+    declaration: int_kernel_decl(),
+    primitive: int_kernel_primitive(),
+  )
+}
+
+test fn the_missing_realization_refusal_names_the_identity_roster_and_the_cure() -> Bool {
+  std.algebra.string_contains(s: refusal_message_text(), pattern: "extdeps.languages.simd.kernel.contiguous_loop_elementwise_kernel")
+    && std.algebra.string_contains(s: refusal_message_text(), pattern: "rust_host_bridge_shapes")
+    && std.algebra.string_contains(s: refusal_message_text(), pattern: "src/v1/runtime_rust.dag")
+    && std.algebra.string_contains(s: refusal_message_text(), pattern: "This is a refusal, not a realization.")
+}
+
+test fn both_kernels_are_rostered_as_host_realized_seams() -> Bool {
+  std.host_seam_realization.host_seam_declaration_is_host_realized(declaration: int_kernel_decl())
+    && std.host_seam_realization.host_seam_declaration_is_host_realized(declaration: float_kernel_decl())
+}
+
+fn int_kernel_call_fixture() -> String {
+  "module test.claim.sc267_pair_int_kernel_call\nimport std.types { Int, List }\nimport extdeps.languages.simd.kernel { contiguous_loop_elementwise_kernel }\n\nfn probe() -> List<Int> {\n  contiguous_loop_elementwise_kernel(op_codes: [1, 2, 3], a: [1, 2], b: [3, 4], c: [5, 6])\n}\n"
+}
+
+fn float_kernel_call_fixture() -> String {
+  "module test.claim.sc267_pair_float_kernel_call\nimport std.types { Float, Int, List }\nimport std.numerical_contract { FmaContractionPolicy }\nimport extdeps.languages.simd.kernel { contiguous_loop_elementwise_float_kernel }\n\nfn probe(policy: FmaContractionPolicy) -> List<Float> {\n  contiguous_loop_elementwise_float_kernel(op_codes: [1, 2, 3], fma_contraction_policy: policy, a: [1.0], b: [2.0], c: [3.0])\n}\n"
+}
+
+test fn the_int_kernel_call_emits_its_bridge_to_the_wrapper_body() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(int_kernel_call_fixture())),
+    "src/test_claim_sc267_pair_int_kernel_call.rs",
+    ["v1_rt::host_contiguous_loop_elementwise_kernel("],
+    ["v1_rt::unrealized_host_seam::<", "compile_error!(", "crate::extdeps_languages_simd_kernel::contiguous_loop_elementwise_kernel("]
+  )
+}
+
+test fn the_float_kernel_call_emits_its_bridge_to_the_wrapper_body() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(float_kernel_call_fixture())),
+    "src/test_claim_sc267_pair_float_kernel_call.rs",
+    ["v1_rt::host_contiguous_loop_elementwise_float_kernel("],
+    ["v1_rt::unrealized_host_seam::<", "compile_error!(", "crate::extdeps_languages_simd_kernel::contiguous_loop_elementwise_float_kernel("]
+  )
+}
+
+test fn the_integer_kernel_returns_the_known_relu_mul_add_answers() -> Bool {
+  contiguous_loop_elementwise_kernel(op_codes: [1, 2, 3], a: [1, 2, 3], b: [2, 2, 2], c: [-5, 0, 5]) == [0, 4, 11]
+}
+
+test fn the_float_kernel_returns_the_known_answers_under_both_contraction_policies() -> Bool {
+  contiguous_loop_elementwise_float_kernel(op_codes: [1, 2, 3], fma_contraction_policy: std.numerical_contract.FmaContractionRefused, a: [1.0, 2.0, 3.0], b: [2.0, 2.0, 2.0], c: [-5.0, 0.0, 5.0]) == [0.0, 4.0, 11.0]
+    && contiguous_loop_elementwise_float_kernel(op_codes: [1, 2, 3], fma_contraction_policy: std.numerical_contract.FmaContractionPermitted, a: [1.0, 2.0, 3.0], b: [2.0, 2.0, 2.0], c: [-5.0, 0.0, 5.0]) == [0.0, 4.0, 11.0]
+}
