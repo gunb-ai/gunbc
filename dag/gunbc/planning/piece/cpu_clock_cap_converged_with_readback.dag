@@ -1,12 +1,15 @@
 module gunbc.planning.piece.cpu_clock_cap_converged_with_readback
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests }
 import gunbc.planning.piece.fleet_operating_envelope_selection { fleet_operating_envelope_selection }
 
 data cpu_clock_cap_converged_with_readback: Piece = Piece {
   id: pid(s: "cpu-clock-cap-converged-with-readback"),
+  identity: minted(s: "rn_1NDJP48NGQTRJ4GKC13PXXC5Q1"),
+  owner: FleetOwner,
   name: "A convergence leg writes each host's selected CPU clock cap with a readback",
   produces: [creates(module_path: "test.claim.fleet.cpu_clock_cap_converge_witness"), changes(module_path: "gunbc.fleet.fleet_fan_tier_policy", decl_name: "cpu_clock_cap_desired_state_frontier")],
+  delivers: [],
   needs: [fleet_operating_envelope_selection.id],
   checks: [
     owed_tests(module_path: "test.claim.fleet.cpu_clock_cap_converge_witness"),
