@@ -34,7 +34,7 @@ import gunbc.auth.approval_gate {
   approval_instant_now, approval_expires_at, approval_poll_ticks, approval_gate_from_outcome,
   approval_request_window, approval_poll_tick_budget, approval_poll_step_timeout_minutes,
   approval_poll_overrun_ticks, approval_poll_no_post_decision_work
-  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused,
+  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused, approval_submit_timeout,
 }
 import gunbc.auth.approval_request_client { stored_request_from_authorization }
 import gunbc.auth.approval_keyring_pins { approval_submission_mac_key_path_env }
@@ -73,7 +73,6 @@ fn srv1_root_mutation_select_value_env(index: Int) -> String {
 }
 
 data srv1_root_mutation_poll_cadence: Second = second(count: 15)
-data srv1_root_mutation_submit_timeout: Second = second(count: 30)
 data srv1_root_mutation_prelude_allowance: Second = second(count: 300)
 data srv1_root_mutation_step_margin: Second = second(count: 180)
 
@@ -261,7 +260,7 @@ fn srv1_root_mutation_file_and_wait(request: AuthorizationRequest<Srv1RootMutati
       match approval_file_stored_request(
         stored: stored_request_from_authorization(request: request, issued_at: issued, expires_at: expires),
         body_file_name: srv1_root_mutation_submit_body_file_name,
-        submit_timeout: srv1_root_mutation_submit_timeout,
+        submit_timeout: approval_submit_timeout,
       ) {
         ApprovalFilingRefused { reason: r } => exit_failure(reason: concat("srv1 root mutation: not filed; no root step runs: ", r))
         ApprovalFiled => srv1_root_mutation_after_gate(

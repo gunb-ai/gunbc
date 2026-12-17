@@ -54,7 +54,8 @@ import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.remote_build { RemoteBuildHostAnswer, HostCannotServe, remote_build_answer_from_exit }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, remote_build_raw_payload_capability, remote_build_probe_accepts_raw_payload, RestrictedCompileShape, RestrictedShapeRefused }
 import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
-import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work, restricted_compile_host_admitted_measuring }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work, restricted_compile_host_admitted_measuring, RestrictedCompileHostMeasuring }
+import extdeps.toolchain.types { X86_64 }
 import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
 import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
 import gunbc.compute.test_run {
@@ -158,7 +159,7 @@ fn w_run(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
 }
 
 fn w_result(step: RemoteBuildStep, standing: RemoteBuildDelivery?) -> RemoteBuildRequestResult {
-  remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: step, deliveries: [], reattach: ReattachNotOpened, standing: standing, capacity: remote_build_no_capacity_wait() })
+  remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: step, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: standing, capacity: remote_build_no_capacity_wait() })
 }
 
 fn w_open_capacity_result(host: HostIdentity, standing: RemoteBuildDelivery) -> RemoteBuildRequestResult {
@@ -725,7 +726,8 @@ test fn a_host_in_its_measuring_standing_is_not_offered_to_a_client() -> Bool {
   match w_route_request(dedicated: false) {
     Absent => false
     Present { value: compile } => {
-      let measuring = match remote_build_host_route_placement_on(request: compile, host: operator_host_e2d4b7, restricted: true, work: restricted_compile_host_work(host: operator_host_e2d4b7)) {
+      let measuring_work = RestrictedCompileHostMeasuring { host: operator_host_e2d4b7, architecture: X86_64, read_obligation: "witness: the launch check of the first x86_64 host" }
+      let measuring = match remote_build_host_route_placement_on(request: compile, host: operator_host_e2d4b7, restricted: true, work: measuring_work) {
         Present { value: HostRouteDoesNotServe { detail } } => string_contains(s: detail, pattern: "MEASURING STANDING") && string_contains(s: detail, pattern: "X86_64")
         _ => false
       }
@@ -733,8 +735,8 @@ test fn a_host_in_its_measuring_standing_is_not_offered_to_a_client() -> Bool {
         Absent => true
         Present { value: _ } => false
       }
-      let off_the_row = w_client_offers(r: compile, host: operator_host_e2d4b7)
-      measuring && measured && off_the_row
+      let ken_measured = w_client_offers(r: compile, host: operator_host_e2d4b7)
+      measuring && measured && ken_measured
     }
   }
 }
@@ -854,7 +856,7 @@ test fn red_an_unreadable_allowance_excludes_that_host_with_its_cause() -> Bool 
   let b = operator_host_srv4
   let w = w_first_round(attempts: [RemoteBuildAttempt { host: a, answer: w_full(retry: w_unreadable()) }, RemoteBuildAttempt { host: b, answer: w_full(retry: w_seconds(n: 600)) }])
   let excluded = match w { CapacityWaitThenRewalk { wake: _, eligible: _, waiting: _, excluded } => excluded  _ => [] }
-  let receipt = serialize_json(v: remote_build_run_json(r: w_run(results: [remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: RemoteBuildNoHostAvailable { attempts: [] }, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: RemoteBuildCapacityWaits { waits: 1, waited: second(count: 600), ending: CapacityWaitBoundSpent { wait: second(count: 600), detail: "no further walk" }, excluded: excluded } })])))
+  let receipt = serialize_json(v: remote_build_run_json(r: w_run(results: [remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: RemoteBuildNoHostAvailable { attempts: [] }, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: RemoteBuildCapacityWaits { waits: 1, waited: second(count: 600), ending: CapacityWaitBoundSpent { wait: second(count: 600), detail: "no further walk" }, excluded: excluded } })])))
   w_eligible(w: w) == [b as String] && w_wake(w: w) == 1600
     && w_excluded_unreadable(w: w) == [a as String]
     && receipt.contains("\"cause\": \"hint-unreadable\"") && receipt.contains(join(["\"host\": \"", a as String, "\""], ""))
@@ -907,20 +909,20 @@ test fn only_a_capacity_answer_offers_a_wait_and_an_unread_clock_ends_it_typed()
 
 test fn the_receipt_names_the_capacity_wait_only_when_a_host_answered_full() -> Bool {
   let full = RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: w_full(retry: RetryHintNone) }] }
-  let quiet = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })
-  let spent = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: RemoteBuildCapacityWaits { waits: 2, waited: second(count: 1064), ending: CapacityWaitBoundSpent { wait: second(count: 532), detail: "no further walk" }, excluded: [] } })
+  let quiet = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })
+  let spent = remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: full, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: RemoteBuildCapacityWaits { waits: 2, waited: second(count: 1064), ending: CapacityWaitBoundSpent { wait: second(count: 532), detail: "no further walk" }, excluded: [] } })
   let a = serialize_json(v: remote_build_run_json(r: w_run(results: [quiet])))
   let b = serialize_json(v: remote_build_run_json(r: w_run(results: [spent])))
   !a.contains("capacity_wait")
     && b.contains("\"capacity_wait\"") && b.contains("\"ended\": \"bound-spent\"") && b.contains("\"waits\": \"2\"") && b.contains("\"waited_seconds\": \"1064\"")
 }
 
-test fn a_measuring_pin_admits_only_a_host_in_its_measuring_standing_and_no_walk_reaches_it() -> Bool {
+test fn a_measured_host_pins_on_the_roster_and_the_walk_reaches_it() -> Bool {
   let unpinned = remote_build_pinned_candidates(pin: none) |> map(c => c.host as String)
-  let measuring = match remote_build_host_pin(text: operator_host_e2d4b7 as String) {
-    Present { value: PinMeasuring { host } } =>
+  let ken = match remote_build_host_pin(text: operator_host_e2d4b7 as String) {
+    Present { value: PinRostered { host } } =>
       host == operator_host_e2d4b7
-        && (remote_build_pinned_candidates(pin: Present { value: PinMeasuring { host: host } }) |> map(c => c.host as String)) == [operator_host_e2d4b7 as String]
+        && (remote_build_pinned_candidates(pin: Present { value: PinRostered { host: host } }) |> map(c => c.host as String)) == [operator_host_e2d4b7 as String]
     _ => false
   }
   let measured = match remote_build_host_pin(text: operator_host_srv14 as String) {
@@ -931,10 +933,11 @@ test fn a_measuring_pin_admits_only_a_host_in_its_measuring_standing_and_no_walk
     Present { value: PinOffRoster { pin: p, roster: r } } => string_contains(s: remote_build_pin_refusal(pin: p, roster: r), pattern: "measuring standing")
     _ => false
   }
-  measuring && measured && unintended
-    && !any(unpinned, h => h == operator_host_e2d4b7 as String)
-    && restricted_compile_host_admitted_measuring(host: operator_host_e2d4b7)
+  ken && measured && unintended
+    && any(unpinned, h => h == operator_host_e2d4b7 as String)
+    && !restricted_compile_host_admitted_measuring(host: operator_host_e2d4b7)
     && !restricted_compile_host_admitted_measuring(host: operator_host_srv14)
+    && count(remote_build_measuring_candidates(host: operator_host_e2d4b7)) == 0
     && count(remote_build_measuring_candidates(host: operator_host_srv14)) == 0
     && count(remote_build_measuring_candidates(host: "srv1" as HostIdentity)) == 0
 }

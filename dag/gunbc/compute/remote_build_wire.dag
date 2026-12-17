@@ -103,6 +103,59 @@ fn remote_build_probe_accepts_raw_payload(body: String) -> Bool {
   count(split(s: body, delimiter: "\n") |> filter(line => line == remote_build_raw_payload_capability())) == 1
 }
 
+data remote_build_seat_reading_word: NonEmptyStr = "seats"
+
+type RemoteBuildSeatReading {
+  held: Nat
+  seats: Nat
+}
+
+fn remote_build_seat_reading_line(reading: RemoteBuildSeatReading) -> String {
+  join([remote_build_seat_reading_word as String, nat_to_decimal_string(value: reading.held), nat_to_decimal_string(value: reading.seats)], " ")
+}
+
+type RemoteBuildSeatReadingDecode
+  = SeatReadingRead { reading: RemoteBuildSeatReading }
+  | SeatReadingAbsent
+  | SeatReadingMalformed { detail: String }
+
+fn remote_build_seat_count_word(word: String) -> Nat? {
+  match parse_int(s: word) {
+    Absent => none
+    Present { value: n } => if int_to_decimal_string(value: n) == word { checked_int_to_nat(n: n) } else { none }
+  }
+}
+
+fn remote_build_probe_seat_reading(body: String) -> RemoteBuildSeatReadingDecode {
+  let lines = split(s: body, delimiter: "\n") |> filter(line => starts_with(s: line, prefix: concat(remote_build_seat_reading_word as String, " ")))
+  match lines |> first {
+    Absent => SeatReadingAbsent
+    Present { value: line } =>
+      if count(lines) != 1 {
+        SeatReadingMalformed { detail: "the probe carries more than one seat reading" }
+      } else {
+        let words = split(s: line, delimiter: " ")
+        let held = match words |> skip(n: 1) |> first { Present { value: w } => remote_build_seat_count_word(word: w)  Absent => none }
+        let seats = match words |> skip(n: 2) |> first { Present { value: w } => remote_build_seat_count_word(word: w)  Absent => none }
+        match held {
+          Absent => SeatReadingMalformed { detail: concat("the seat reading's held count is not a count: ", line) }
+          Present { value: h } =>
+            match seats {
+              Absent => SeatReadingMalformed { detail: concat("the seat reading's seat count is not a count: ", line) }
+              Present { value: s } =>
+                if count(words) != 3 {
+                  SeatReadingMalformed { detail: concat("the seat reading carries words beyond its two counts: ", line) }
+                } else if h > s {
+                  SeatReadingMalformed { detail: concat("the seat reading holds more seats than the pool has: ", line) }
+                } else {
+                  SeatReadingRead { reading: RemoteBuildSeatReading { held: h, seats: s } }
+                }
+            }
+        }
+      }
+  }
+}
+
 fn remote_build_raw_payload_words(byte_count: Int, request_words: List<String>) -> List<String> {
   concat([remote_build_raw_payload_word as String, int_to_decimal_string(value: byte_count)], request_words)
 }
