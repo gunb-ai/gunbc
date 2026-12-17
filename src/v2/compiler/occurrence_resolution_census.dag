@@ -86,7 +86,7 @@ fn resolved_identity_target(identity: ResolvedReferenceIdentity) -> String {
 fn occurrence_resolution_source(binding: OccurrenceResolution) -> BindingSourceClass {
   match binding {
     BoundByLexicalBinder { binding: _ } => SourceLexicalBinder
-    BoundToParameter { path: _ } => SourceParameter
+    BoundToParameter { path: _, identity: _ } => SourceParameter
     BoundToTypeParameter { canonical: _ } => SourceTypeParameter
     BoundToDeclaration { identity: _ } => SourceDeclared
     BoundAdmittedKernelName { identity: _ } => SourceAdmittedKernelName
@@ -101,7 +101,7 @@ fn occurrence_resolution_source(binding: OccurrenceResolution) -> BindingSourceC
 fn occurrence_resolution_target(binding: OccurrenceResolution) -> String {
   match binding {
     BoundByLexicalBinder { binding: _ } => "lexical"
-    BoundToParameter { path: p } => qualified_name_to_dotted_string(qn: p)
+    BoundToParameter { path: p, identity: _ } => qualified_name_to_dotted_string(qn: p)
     BoundToTypeParameter { canonical: c } => symbol_lexeme(sym: c)
     BoundToDeclaration { identity: i } => resolved_identity_target(identity: i)
     BoundAdmittedKernelName { identity: i } => resolved_identity_target(identity: i)
@@ -272,7 +272,7 @@ fn declaration_reference_unrecorded(tree: ResolvedTree, n: Node) -> Bool {
 fn occurrence_resolution_is_module_level(binding: OccurrenceResolution) -> Bool {
   match binding {
     BoundByLexicalBinder { binding: _ } => false
-    BoundToParameter { path: _ } => false
+    BoundToParameter { path: _, identity: _ } => false
     BoundToTypeParameter { canonical: _ } => false
     BoundToDeclaration { identity: _ } => true
     BoundAdmittedKernelName { identity: _ } => true

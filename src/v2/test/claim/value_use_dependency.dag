@@ -632,7 +632,7 @@ fn vudd_parameter_record_disposed(d: ValueUseDependencies, tree: ResolvedTree, i
   match map_lookup(m: tree.occurrence_resolutions, key: id) {
     Present { value: record } =>
       match record.binding {
-        BoundToParameter { path: _ } => vudd_parameter_input_at(d: d, id: id)
+        BoundToParameter { path: _, identity: _ } => vudd_parameter_input_at(d: d, id: id)
         BoundToTypeParameter { canonical: _ } => true
         BoundToDeclaration { identity: _ } => true
         BoundAdmittedKernelName { identity: _identity } => true
@@ -661,7 +661,7 @@ fn vudd_has_parameter_input(d: ValueUseDependencies) -> Bool {
 
 fn vudd_input_is_parameter(row: ValueUseInput) -> Bool {
   match row.binding {
-    BoundToParameter { path: _ } => true
+    BoundToParameter { path: _, identity: _ } => true
     BoundToTypeParameter { canonical: _ } => false
     BoundToDeclaration { identity: _ } => false
     BoundAdmittedKernelName { identity: _identity } => false
@@ -677,7 +677,7 @@ fn vudd_input_is_parameter(row: ValueUseInput) -> Bool {
 fn vudd_input_is_non_lexical(row: ValueUseInput) -> Bool {
   match row.binding {
     BoundByLexicalBinder { binding: _ } => false
-    BoundToParameter { path: _ } => true
+    BoundToParameter { path: _, identity: _ } => true
     BoundToTypeParameter { canonical: _ } => true
     BoundToDeclaration { identity: _ } => true
     BoundAdmittedKernelName { identity: _identity } => true

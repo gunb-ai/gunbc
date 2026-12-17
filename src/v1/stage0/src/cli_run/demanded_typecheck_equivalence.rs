@@ -1203,7 +1203,6 @@ fn main_wet_one_evaluates_service_surface_on_the_run_grain() {
                 &ctx,
                 "main_wet_one",
                 &bound,
-                true,
             );
             eprintln!(
                 "MAIN_WET ok={} err={:?}",
@@ -2260,7 +2259,7 @@ fn with_frame_reference_run(
                 source_indices.clone(),
                 crate::v1_interpreter::ExecutionMode::Hermetic,
             );
-            check(crate::v1_interpreter::run_in_context(&ctx, root, false));
+            check(crate::v1_interpreter::run_in_context(&ctx, root));
         })
         .unwrap()
         .join()

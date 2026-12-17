@@ -737,6 +737,77 @@ mod compiler_tests {
     }
 
     #[test]
+    fn product_fields_are_not_generic_arguments() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic;
+        use std::rc::Rc;
+
+        let check = |body: &str| {
+            let file = SourceFile {
+                path: "p.dag".into(),
+                content: format!("module p\ntype Path<N> {{ value: N }}\ntype Ref<N> {{ path: Path<N> }}\n{body}\n"),
+            };
+            compile_to_resolved(Rc::new(im::vector![Rc::new(file)]))
+        };
+        let ok = check("fn wrap(x: Path<Int>) -> Ref<Int> { Ref { path: x } }");
+        assert!(ok.diagnostics.is_empty(), "{:?}", ok.diagnostics);
+        let wrong = check("fn change(x: Ref<Int>) -> Ref<Bool> { x }");
+        assert!(
+            wrong.diagnostics.iter().any(|d| matches!(
+                d.diagnostic.as_ref(),
+                CompilerDiagnostic::TypeMismatch { .. }
+                    | CompilerDiagnostic::DeclaredTypeNotInhabited { .. }
+            )),
+            "{:?}",
+            wrong.diagnostics
+        );
+    }
+
+    #[test]
+    fn product_owners_survive_import_order_at_declared_uses() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic;
+        use std::rc::Rc;
+
+        for imports in [
+            "import a { UserId }\nimport b",
+            "import b\nimport a { UserId }",
+        ] {
+            for site in [
+                "fn test() -> T { supplier.issue() }",
+                "fn take(id: T) -> Int { 1 }\nfn test() -> Int { take(id: supplier.issue()) }",
+                "type Form { id: T }\nfn test() -> Form { Form { id: supplier.issue() } }",
+                "fn test() -> Int { let id: T = supplier.issue()\n 1 }",
+                "data k: T = supplier.issue()",
+                "fn test(id: T = supplier.issue()) -> Int { 1 }",
+            ] {
+                for required in ["a.UserId", "b.UserId", "Int"] {
+                    let file = |path: &str, content: String| {
+                        Rc::new(SourceFile {
+                            path: path.into(),
+                            content,
+                        })
+                    };
+                    let sources = im::vector![
+                        file("a.dag", "module a\ntype UserId { number: Int }\n".into()),
+                        file("b.dag", "module b\ntype UserId { number: Int }\n".into()),
+                        file("supplier.dag", "module supplier\nimport a { UserId }\nfn issue() -> a.UserId { a.UserId { number: 1 } }\n".into()),
+                        file("p.dag", format!("module p\nimport supplier {{ issue }}\n{imports}\n{}\n", site.replace(" T", &format!(" {required}")))),
+                    ];
+                    let checked = compile_to_resolved(Rc::new(sources));
+                    let ok = if required == "a.UserId" {
+                        checked.diagnostics.is_empty()
+                    } else {
+                        checked.diagnostics.iter().any(|d| matches!(d.diagnostic.as_ref(),
+                            CompilerDiagnostic::TypeMismatch { span, .. } | CompilerDiagnostic::DeclaredTypeNotInhabited { span, .. } if span.file == "p.dag"))
+                    };
+                    assert!(ok, "{imports} {site} {required} {:?}", checked.diagnostics);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn record_construction_checks_keep_source_and_declaration_order() {
         use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
         use crate::v1_std_core::CompilerDiagnostic::{FieldNotFound, MissingField};
@@ -1078,6 +1149,68 @@ mod compiler_tests {
             "a crate that renders no clap CLI must not declare clap; got: {:?}",
             without_cli
         );
+    }
+
+    #[test]
+    fn qualified_signature_keeps_the_declared_owner_across_import_orders() {
+        use crate::v1_compiler_artifact::RenderTarget;
+        use crate::v1_compiler_compile::{
+            compile_to_resolved, emit_resolved_for_target, SourceFile,
+        };
+        use std::rc::Rc;
+
+        for (imports, name) in [
+            ("import a", "a.UserId"),
+            ("import a\nimport b { UserId }", "a.UserId"),
+            ("import b { UserId }\nimport a", "a.UserId"),
+            ("import a\nimport b", "UserId"),
+        ] {
+            let file = |path: &str, content: String| {
+                Rc::new(SourceFile {
+                    path: path.into(),
+                    content,
+                })
+            };
+            let sources = im::vector![
+                file("a.dag", "module a\ntype UserId { number: Int }\n".into()),
+                file("b.dag", "module b\ntype UserId { number: Int }\n".into()),
+                file("p.dag", format!("module p\n{imports}\nfn read(id: {name}) -> {name} {{ id }}\nfn issue() -> a.UserId {{ a.UserId {{ number: 1 }} }}\n")),
+            ];
+            let resolved = compile_to_resolved(Rc::new(sources));
+            let emitted = emit_resolved_for_target(resolved, RenderTarget::Rust);
+            if name == "UserId" {
+                assert!(
+                    emitted.files.is_empty()
+                        && emitted.diagnostics.iter().any(|d| {
+                            let msg =
+                                crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone());
+                            msg.contains("ambiguous") && msg.contains("UserId")
+                        }),
+                    "{imports} {:?}",
+                    emitted.diagnostics
+                );
+            } else {
+                assert!(
+                    emitted.diagnostics.is_empty(),
+                    "{imports} {:?}",
+                    emitted.diagnostics
+                );
+                let rust = &emitted
+                    .files
+                    .iter()
+                    .find(|f| f.path == "src/p.rs")
+                    .unwrap()
+                    .content;
+                assert!(
+                    rust.contains("fn read(id: crate::a::UserId) -> crate::a::UserId"),
+                    "{imports}\n{rust}"
+                );
+                assert!(
+                    rust.lines().any(|s| s.trim() == "crate::a::UserId {"),
+                    "{imports}\n{rust}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1442,6 +1575,73 @@ mod compiler_tests {
             .expect("failed to spawn thread")
             .join();
         result.expect("record_field_under_an_optional_expected_keeps_its_declared_type panicked");
+    }
+
+    #[test]
+    fn callable_components_check_product_owners_after_substitution() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic;
+        use std::rc::Rc;
+        let common = "module p\ntype Key { v: Int }\ntype Other { v: Int }\ntype Alias = Key\nfn key(x: Int) -> Key { Key { v: x } }\nfn identity<T>(x: T) -> T { x }\n";
+        for (result, expression, valid) in [
+            ("Int", "key(x: x)", false),
+            ("Key", "1", false),
+            ("Other", "key(x: x)", false),
+            ("Int", "identity(x: key(x: x))", false),
+            ("Key", "identity(x: key(x: x))", true),
+            ("Alias", "key(x: x)", true),
+            ("Key", "key(x: x)", true),
+            ("Int", "x", true),
+        ] {
+            for signature in [
+                format!("fn test(x: Int) -> {result} {{ {expression} }}"),
+                format!("fn test() -> fn(Int) -> {result} {{ x => {expression} }}"),
+            ] {
+                let file = SourceFile {
+                    path: "p.dag".into(),
+                    content: format!("{common}{signature}\n"),
+                };
+                let checked = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));
+                if valid {
+                    assert!(
+                        checked.diagnostics.is_empty(),
+                        "{signature} {:?}",
+                        checked.diagnostics
+                    );
+                } else {
+                    assert!(
+                        checked.diagnostics.iter().any(|d| matches!(
+                            d.diagnostic.as_ref(),
+                            CompilerDiagnostic::TypeMismatch { .. }
+                                | CompilerDiagnostic::DeclaredTypeNotInhabited { .. }
+                        )),
+                        "{signature} {:?}",
+                        checked.diagnostics
+                    );
+                }
+            }
+        }
+        for actual in ["Key", "Int", "Other"] {
+            let content = format!("{common}fn take(x: {actual}) -> Int {{ 1 }}\nfn test() -> fn(Key) -> Int {{ take }}\n");
+            let file = SourceFile {
+                path: "p.dag".into(),
+                content,
+            };
+            let checked = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));
+            if actual == "Key" {
+                assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+            } else {
+                assert!(
+                    checked.diagnostics.iter().any(|d| matches!(
+                        d.diagnostic.as_ref(),
+                        CompilerDiagnostic::TypeMismatch { .. }
+                            | CompilerDiagnostic::DeclaredTypeNotInhabited { .. }
+                    )),
+                    "{actual} {:?}",
+                    checked.diagnostics
+                );
+            }
+        }
     }
 
     #[test]
@@ -2097,6 +2297,82 @@ mod compiler_tests {
     }
 
     #[test]
+    fn borrowed_result_uses_the_suppliers_qualified_imports() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::{CompilerDiagnostic, InferredNode};
+        use std::rc::Rc;
+
+        for (imports, result, expected) in [
+            ("import a", "a.UserId", Some("UserId")),
+            ("import a { UserId }", "a.UserId", Some("UserId")),
+            ("import a\nimport b { UserId }", "a.UserId", Some("UserId")),
+            ("import a { UserId, Id }", "a.Id", Some("Id")),
+            ("import a { Other }", "a.UserId", None),
+            ("import b { UserId }", "a.UserId", None),
+            ("import a", "a.Unknown", None),
+        ] {
+            let file = |path: &str, content: String| {
+                Rc::new(SourceFile {
+                    path: path.into(),
+                    content,
+                })
+            };
+            let sources = im::vector![
+                file("a.dag", "module a\ntype UserId { number: Int }\ntype Other { x: Int }\ntype Id = UserId\n".into()),
+                file("b.dag", "module b\ntype UserId { number: Int }\n".into()),
+                file("supplier.dag", format!("module supplier\n{imports}\nfn issue() -> {result} {{ a.UserId {{ number: 1 }} }}\n")),
+                file("p.dag", "module p\nimport a\nfn test() -> a.UserId { supplier.issue() }\n".into()),
+            ];
+            let checked = compile_to_resolved(Rc::new(sources));
+            if let Some(owner) = expected {
+                assert!(
+                    checked.diagnostics.is_empty(),
+                    "{imports} {:?}",
+                    checked.diagnostics
+                );
+                let caller = checked
+                    .graph
+                    .as_ref()
+                    .unwrap()
+                    .modules
+                    .iter()
+                    .find(|m| m.type_env.module_path == "p")
+                    .unwrap();
+                let call = caller.items.last().unwrap().body.as_ref().unwrap();
+                let Some(InferredNode::Resolved { node }) = call.inferred.as_deref() else {
+                    panic!("{imports} {result}")
+                };
+                let declaration = node
+                    .declaration
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("{imports} {result}"));
+                assert_eq!(
+                    (
+                        declaration.module_path.as_str(),
+                        declaration.decl_name.as_str()
+                    ),
+                    ("a", owner)
+                );
+            } else {
+                assert!(
+                    checked
+                        .diagnostics
+                        .iter()
+                        .any(|d| match d.diagnostic.as_ref() {
+                            CompilerDiagnostic::UnlistedImportUse { name, .. } =>
+                                name == "a.UserId" && result == "a.UserId",
+                            CompilerDiagnostic::UnresolvedType { name, .. } =>
+                                name == "a.Unknown" && result == "a.Unknown",
+                            _ => false,
+                        }),
+                    "{imports} {result} {:?}",
+                    checked.diagnostics
+                );
+            }
+        }
+    }
+
+    #[test]
     fn unlisted_import_use_witness() {
         // Discriminating witness for the selective-import fail-closed mask
         // (resolve_node_bounded masked boundary). module_b references `Widget`
@@ -2619,9 +2895,9 @@ mod compiler_tests {
                     resolved.source_indices.clone(),
                     crate::v1_interpreter::ExecutionMode::Wet,
                 );
-                let correct = crate::v1_interpreter::run_in_context(&ctx, "correct_order", false)
+                let correct = crate::v1_interpreter::run_in_context(&ctx, "correct_order")
                     .expect("correct_order should run");
-                let swapped = crate::v1_interpreter::run_in_context(&ctx, "swapped_order", false)
+                let swapped = crate::v1_interpreter::run_in_context(&ctx, "swapped_order")
                     .expect("swapped_order should run");
                 assert!(
                     matches!(correct, crate::v1_interpreter::Value::Bool(true)),
@@ -6896,6 +7172,95 @@ mod compiler_tests {
             "an unimported Optional is the kernel's:\n{receipt}"
         );
         assert!(!receipt.contains("LeafAmbiguous:Optional"), "{receipt}");
+    }
+
+    #[test]
+    fn optional_patterns_keep_the_scrutinee_declaration() {
+        use crate::std_target_representation::{VariantParentIdentity, VariantParentKey};
+        use crate::v1_compiler_artifact::RenderTarget;
+        use crate::v1_compiler_compile::{
+            compile_to_resolved, emit_resolved_for_target, SourceFile,
+        };
+        use crate::v1_std_core::{arm_pattern, match_arm_nodes, MatchPattern};
+        use std::rc::Rc;
+
+        for (declaration, subject, owner, present, absent) in [
+            (
+                "",
+                "Int?",
+                "std.optional",
+                "Some(",
+                "std::option::Option::None",
+            ),
+            (
+                "",
+                "Optional<Int>",
+                "std.optional",
+                "Some(",
+                "std::option::Option::None",
+            ),
+            (
+                "type Optional = Present { value: Int } | Absent",
+                "Optional",
+                "p",
+                "crate::p::Optional::Present",
+                "crate::p::Optional::Absent",
+            ),
+        ] {
+            let content = format!("module p\n{declaration}\nfn read(c: {subject}) -> Int {{ match c {{ Present {{ value: v }} => v Absent => 0 }} }}\n");
+            let file = SourceFile {
+                path: "p.dag".into(),
+                content,
+            };
+            let result = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));
+            assert!(
+                result.diagnostics.is_empty(),
+                "{subject} {:?}",
+                result.diagnostics
+            );
+            let read = result.graph.as_ref().unwrap().modules[0]
+                .items
+                .last()
+                .unwrap();
+            let arms = match_arm_nodes(read.body.clone().unwrap());
+            assert_eq!(arms.len(), 2);
+            for arm in arms.iter() {
+                let pat = arm_pattern(arm.clone());
+                let MatchPattern::VariantPattern {
+                    parent_identity, ..
+                } = pat.as_ref()
+                else {
+                    panic!("{pat:?}")
+                };
+                let VariantParentIdentity::VariantParentIdentified { key } =
+                    parent_identity.as_ref()
+                else {
+                    panic!("{pat:?}")
+                };
+                let VariantParentKey::VariantParentDeclaration { declaration } = key.as_ref()
+                else {
+                    panic!("{pat:?}")
+                };
+                assert_eq!(declaration.module_path, owner, "{subject}");
+                assert_eq!(declaration.decl_name, "Optional");
+            }
+            let emitted = emit_resolved_for_target(result, RenderTarget::Rust);
+            assert!(
+                emitted.diagnostics.is_empty(),
+                "{subject} {:?}",
+                emitted.diagnostics
+            );
+            let rust = &emitted
+                .files
+                .iter()
+                .find(|f| f.path == "src/p.rs")
+                .unwrap()
+                .content;
+            assert!(
+                rust.contains(present) && rust.contains(absent),
+                "{subject}\n{rust}"
+            );
+        }
     }
 
     // A COPRODUCT NAMED Optional EMITS AS ITS OWN ENUM. still-raven-321's fixture,

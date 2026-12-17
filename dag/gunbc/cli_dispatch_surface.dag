@@ -99,8 +99,13 @@ type CliBootstrapReceiptChannel {
   path: String
 }
 
+type CliBootstrapSourceOrigin
+  = CallerWorktreeSources {}
+  | RunningBinarySources {}
+
 type CliBootstrapDagOperationBinding {
   operation: AdmittedBootstrapOperationIdentity
+  source_origin: CliBootstrapSourceOrigin
   source_roots: List<String>
   public_operands: List<CliBootstrapOperandBinding>
   public_options: List<CliBootstrapOptionBinding>
@@ -206,6 +211,7 @@ fn gunbc_fleet_converge_operation_ref() -> DeclarationRef {
 fn gunbc_fleet_converge_operation_binding() -> CliBootstrapDagOperationBinding {
   CliBootstrapDagOperationBinding {
     operation: GunbcFleetConvergeOperation {},
+    source_origin: CallerWorktreeSources {},
     source_roots: ["dag", "src/v2"],
     public_operands: [],
     public_options: [
@@ -233,6 +239,7 @@ fn gunbc_remote_build_operation_ref() -> DeclarationRef {
 fn gunbc_remote_build_operation_binding() -> CliBootstrapDagOperationBinding {
   CliBootstrapDagOperationBinding {
     operation: GunbcRemoteBuildOperation {},
+    source_origin: RunningBinarySources {},
     source_roots: ["dag", "src/v2"],
     public_operands: [
       CliBootstrapOperandBinding { parameter: "operation", operand_field: "operation" },
@@ -252,6 +259,7 @@ fn gunbc_remote_build_operation_binding() -> CliBootstrapDagOperationBinding {
 fn gunbc_build_operation_binding() -> CliBootstrapDagOperationBinding {
   CliBootstrapDagOperationBinding {
     operation: GunbcProductBuildBootstrapOperation {},
+    source_origin: CallerWorktreeSources {},
     source_roots: ["dag", "src/v2"],
     public_operands: [
       CliBootstrapOperandBinding { parameter: "program", operand_field: "program" },
@@ -808,6 +816,20 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
             "Judge each held claim's eval steps by the required floor's step standing for",
             "its identity, read from the corpus, and print the standing on its line.",
             "Claim-route only.",
+          ],
+          emission: CarriedByGeneratedDispatch
+        },
+        CliOptionRow {
+          field: "local",
+          long: "local",
+          value: CliToggleValue {},
+          arity: CliRequired {},
+          doc: [
+            "Run here instead of on a remote-build serving host. Without it, //test/claim",
+            "targets run as `gunbc remote test` does, and a remote refusal is the answer:",
+            "there is no local fallback. Also local: --wet, --record, a run under",
+            "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),",
+            "or GUNBC_TEST_ROUTE=local.",
           ],
           emission: CarriedByGeneratedDispatch
         }

@@ -1,12 +1,15 @@
 module gunbc.planning.piece.fleet_hardware_error_health
 
-import gunbc.planning.piece { Piece, pid, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, seed_tests }
 import gunbc.planning.piece.fleet_health_1_admitted_baselines { fleet_health_1_admitted_baselines }
 
 data fleet_hardware_error_health: Piece = Piece {
   id: pid(s: "fleet-hardware-error-health"),
+  identity: minted(s: "rn_V54M649EVNX2A5M0G2G61A4V91"),
+  owner: FleetOwner,
   name: "Every host hardware error class is observed, with an uncorrectable one alerting",
   produces: [],
+  delivers: [],
   needs: [fleet_health_1_admitted_baselines.id],
   checks: [seed_tests(module_path: "test.claim.fleet.fleet_health_observe_witness", anchor: "appended_entries_are_those_after_the_openings_newest_and_are_classified"), seed_tests(module_path: "test.claim.host_health_assessment_witness", anchor: "a_clean_host_with_every_signal_established_is_satisfied")],
 }

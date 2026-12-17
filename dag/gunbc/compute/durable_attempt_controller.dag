@@ -30,7 +30,7 @@ import product.fabric.work_restore {
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, AttemptState, AttemptReserved, AttemptLaunching, AttemptTerminal, AttemptWorkEnded,
   attempt_lineage_cites_its_cause,
-  AttemptPayloadCodec, AttemptFencedCodec, AttemptPayloadReading, AttemptPayloadHeld, AttemptPayloadAbsent,
+  AttemptPayloadCodec, AttemptFencedCodec, AttemptPayloadReading, AttemptPayloadHeld, attempt_claim_epoch_identity, AttemptPayloadAbsent,
   AttemptPayloadUnreadable, AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   AttemptFencedAction, AttemptFencedPreparation, AttemptOwnerChange, attempt_fenced_prepare, attempt_record_wire,
   attempt_record_decode, attempt_record_with_state, attempt_member, attempt_member_int, attempt_payload_read,
@@ -44,7 +44,6 @@ import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, J
 
 type ControllerAttempt sole_constructor {
   request: NonEmptyStr
-  attempt_key: ExecutionAttemptKey
   work_wire: NonEmptyStr
   record: AttemptRecord
   claim: DurableHoldSubject?
@@ -68,9 +67,8 @@ fn controller_store(root: NonEmptyStr, principal: NonEmptyStr) -> ControllerStor
 
 fn controller_attempt_wire(r: ControllerAttempt) -> String {
   serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: "gunbc.controller_attempt/1")),
+    json_kv(key: "schema", value: json_string(s: "gunbc.controller_attempt/2")),
     json_kv(key: "request", value: json_string(s: r.request as String)),
-    json_kv(key: "attempt_key", value: json_string(s: r.attempt_key as String)),
     json_kv(key: "work", value: json_string(s: r.work_wire as String)),
     json_kv(key: "attempt", value: json_string(s: attempt_record_wire(r: r.record))),
     json_kv(key: "claim_kind", value: json_string(s: match r.claim { Absent => "free" Present { value: _ } => "held" })),
@@ -86,8 +84,17 @@ fn controller_work_binding_broken(work_id: FabricIdentity<NonEmptyStr, WorkKey>,
   !fabric_identity_eq(left: work_id, right: attempt_work)
 }
 
-fn controller_attempt_decode(text: String, principal: NonEmptyStr) -> ControllerAttempt? {
-  let undecodable: ControllerAttempt? = none
+type ControllerAttemptReading
+  = ControllerAttemptReadable { attempt: ControllerAttempt }
+  | ControllerAttemptLegacySchema { schema: String }
+  | ControllerAttemptUnreadable
+
+fn controller_attempt_readable(r: ControllerAttempt) -> ControllerAttemptReading {
+  ControllerAttemptReadable { attempt: r }
+}
+
+fn controller_attempt_wire_read(text: String, principal: NonEmptyStr) -> ControllerAttemptReading {
+  let undecodable: ControllerAttemptReading = ControllerAttemptUnreadable
   let no_cancellation: NonEmptyStr? = none
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: _ } => undecodable
@@ -98,9 +105,6 @@ fn controller_attempt_decode(text: String, principal: NonEmptyStr) -> Controller
       match attempt_member(doc: doc, key: "request") {
         Absent => undecodable
         Present { value: request } =>
-      match attempt_member(doc: doc, key: "attempt_key") {
-        Absent => undecodable
-        Present { value: attempt_key } =>
       match attempt_member(doc: doc, key: "work") {
         Absent => undecodable
         Present { value: wire } =>
@@ -126,7 +130,7 @@ fn controller_attempt_decode(text: String, principal: NonEmptyStr) -> Controller
           Present { value: waiting } => match attempt_member(doc: doc, key: "cancellation") {
             Absent => undecodable
             Present { value: cancellation } =>
-      if schema != "gunbc.controller_attempt/1" || request == "" || attempt_key == "" { undecodable } else {
+      if schema == "gunbc.controller_attempt/1" { ControllerAttemptLegacySchema { schema: schema } } else if schema != "gunbc.controller_attempt/2" || request == "" { undecodable } else {
         match work_restore(wire: wire, expected_principal: principal) {
           WorkRestoreRefused { cause: _ } => undecodable
           WorkRestored { work } => match attempt_record_decode(text: attempt) {
@@ -134,14 +138,15 @@ fn controller_attempt_decode(text: String, principal: NonEmptyStr) -> Controller
             Present { value: record } =>
               if controller_work_binding_broken(work_id: work.id, attempt_work: record.attempt.work) { undecodable } else
               if kind == "free" && hold == "" && owner == "" && epoch == 0 {
-                Present { value: ControllerAttempt { request: request as NonEmptyStr, attempt_key: attempt_key as ExecutionAttemptKey, work_wire: wire as NonEmptyStr, record: record, waiting: waiting, cancellation: if cancellation == "" { no_cancellation } else { Present { value: cancellation as NonEmptyStr } }, claim: none } }
+                controller_attempt_readable(r: ControllerAttempt { request: request as NonEmptyStr, work_wire: wire as NonEmptyStr, record: record, waiting: waiting, cancellation: if cancellation == "" { no_cancellation } else { Present { value: cancellation as NonEmptyStr } }, claim: none })
               } else if kind == "held" && hold != "" && owner != "" {
                 match cas_generation(n: epoch) {
                   Absent => undecodable
-                  Present { value: generation } => Present { value: ControllerAttempt { request: request as NonEmptyStr, attempt_key: attempt_key as ExecutionAttemptKey, work_wire: wire as NonEmptyStr, record: record, waiting: waiting, cancellation: if cancellation == "" { no_cancellation } else { Present { value: cancellation as NonEmptyStr } },
-                    claim: Present { value: DurableHoldSubject { hold: hold as DurableHoldRef, holder: owner as DurableHoldOwnerRef, generation: generation } } } }
+                  Present { value: generation } => controller_attempt_readable(r: ControllerAttempt { request: request as NonEmptyStr, work_wire: wire as NonEmptyStr, record: record, waiting: waiting, cancellation: if cancellation == "" { no_cancellation } else { Present { value: cancellation as NonEmptyStr } },
+                    claim: Present { value: DurableHoldSubject { hold: hold as DurableHoldRef, holder: owner as DurableHoldOwnerRef, generation: generation } } })
                 }
               } else { undecodable }
+            }
           }
         }
       }
@@ -153,20 +158,29 @@ fn controller_attempt_decode(text: String, principal: NonEmptyStr) -> Controller
       }
       }
       }
-      } } } }
+      }
+      }
+  }
+}
+
+fn controller_attempt_decode(text: String, principal: NonEmptyStr) -> ControllerAttempt? {
+  match controller_attempt_wire_read(text: text, principal: principal) {
+    ControllerAttemptReadable { attempt } => Present { value: attempt }
+    _ => none
   }
 }
 
 fn controller_reference(r: ControllerAttempt) -> String { attempt_record_reference(r: r.record) }
 fn controller_state(r: ControllerAttempt) -> AttemptState { r.record.state }
+fn controller_attempt_identity(r: ControllerAttempt) -> FabricIdentity<NonEmptyStr, ExecutionAttemptKey> { r.record.attempt.id }
 fn controller_opened(r: ControllerAttempt) -> EpochSecs { r.record.opened_at }
 fn controller_deadline(r: ControllerAttempt) -> EpochSecs { r.record.launch_deadline }
 fn controller_claim(r: ControllerAttempt) -> DurableHoldSubject? { r.claim }
 fn controller_with_state(r: ControllerAttempt, state: AttemptState) -> ControllerAttempt {
-  ControllerAttempt { request: r.request, attempt_key: r.attempt_key, work_wire: r.work_wire, record: attempt_record_with_state(r: r.record, state: state), claim: r.claim, waiting: r.waiting, cancellation: r.cancellation }
+  ControllerAttempt { request: r.request, work_wire: r.work_wire, record: attempt_record_with_state(r: r.record, state: state), claim: r.claim, waiting: r.waiting, cancellation: r.cancellation }
 }
 fn controller_with_claim(r: ControllerAttempt, claim: DurableHoldSubject?) -> ControllerAttempt {
-  ControllerAttempt { request: r.request, attempt_key: r.attempt_key, work_wire: r.work_wire, record: r.record, claim: claim, waiting: r.waiting, cancellation: r.cancellation }
+  ControllerAttempt { request: r.request, work_wire: r.work_wire, record: r.record, claim: claim, waiting: r.waiting, cancellation: r.cancellation }
 }
 fn controller_payload_codec(principal: NonEmptyStr) -> AttemptPayloadCodec<ControllerAttempt> {
   AttemptPayloadCodec {
@@ -192,7 +206,7 @@ fn controller_bound_codec(delegation: ControllerDelegation) -> AttemptPayloadCod
   }
 }
 fn controller_fenced_codec(delegation: ControllerDelegation, change: fn(ControllerAttempt) -> ControllerAttempt?) -> AttemptFencedCodec<ControllerAttempt> {
-  AttemptFencedCodec { payload: controller_bound_codec(delegation: delegation), claim_of: controller_claim, with_claim: controller_with_claim, change: change, advance: controller_advance }
+  AttemptFencedCodec { payload: controller_bound_codec(delegation: delegation), claim_of: controller_claim, with_claim: controller_with_claim, change: change, advance: controller_advance, epoch_of: fn(r, c) { attempt_claim_epoch_identity(record: r.record, claim: c) } }
 }
 
 type ControllerDelegation sole_constructor {
@@ -207,7 +221,7 @@ fn controller_delegation_key(request: HostAcceptedRequest) -> NonEmptyStr {
   serialize_content_hash(hash: content_hash_of_value(value: host_request_identity_wire(identity: request.identity) as NonEmptyStr)) as NonEmptyStr
 }
 
-fn controller_delegate(store: ControllerStore, request: HostAcceptedRequest, attempt_key: ExecutionAttemptKey, proposed: AttemptRecord) -> ControllerDelegationResult {
+fn controller_delegate(store: ControllerStore, request: HostAcceptedRequest, proposed: AttemptRecord) -> ControllerDelegationResult {
   if (request.identity.principal as String) != (store.principal as String) {
     ControllerDelegationRefused { detail: "accepted request is outside the independently configured principal" }
   } else { match work_restore(wire: request.payload as String, expected_principal: store.principal) {
@@ -219,7 +233,7 @@ fn controller_delegate(store: ControllerStore, request: HostAcceptedRequest, att
       if !attempt_lineage_cites_its_cause(attempt: proposed.attempt) {
         ControllerDelegationRefused { detail: "the proposed attempt is a retry whose cause receipt does not name its prior; refused before publication, both durable records stay absent" }
       } else {
-      let initial = ControllerAttempt { request: host_request_identity_wire(identity: request.identity) as NonEmptyStr, attempt_key: attempt_key, work_wire: request.payload,
+      let initial = ControllerAttempt { request: host_request_identity_wire(identity: request.identity) as NonEmptyStr, work_wire: request.payload,
         record: AttemptRecord { attempt: proposed.attempt, unit: proposed.unit, granted: proposed.granted,
           opened_at: proposed.opened_at, launch_deadline: proposed.launch_deadline, state: AttemptReserved, owner: proposed.owner }, claim: none, waiting: none, cancellation: none }
       let bytes = controller_attempt_wire(r: initial) as NonEmptyStr
@@ -294,7 +308,7 @@ fn controller_event_prepare(delegation: ControllerDelegation, lease: HeldLease, 
 }
 
 fn controller_attempt_immutable_wire(r: ControllerAttempt) -> String {
-  controller_attempt_wire(r: ControllerAttempt { request: r.request, attempt_key: r.attempt_key, work_wire: r.work_wire,
+  controller_attempt_wire(r: ControllerAttempt { request: r.request, work_wire: r.work_wire,
     record: attempt_record_with_state(r: r.record, state: AttemptReserved), claim: none, waiting: none, cancellation: none })
 }
 
@@ -340,21 +354,21 @@ fn controller_event_apply(r: ControllerAttempt, event: ControllerEvent) -> Contr
     ControllerCapacityWaiting { source } => match r.record.state {
       AttemptReserved => match r.cancellation {
         Present { value: _ } => none
-        Absent => Present { value: ControllerAttempt { request: r.request, attempt_key: r.attempt_key, work_wire: r.work_wire, record: r.record, claim: r.claim, waiting: Present { value: source }, cancellation: none } }
+        Absent => Present { value: ControllerAttempt { request: r.request, work_wire: r.work_wire, record: r.record, claim: r.claim, waiting: Present { value: source }, cancellation: none } }
       }
       _ => none
     }
     ControllerCapacityReleased { report } => match r.waiting {
       Absent => none
       Present { value: w } => if durable_hold_ref_equal(left: w.hold, right: report.hold.hold) && durable_hold_owner_equal(left: w.holder, right: report.hold.holder) && cas_generation_count(g: w.generation) == cas_generation_count(g: report.hold.generation) && (match report.completion { SectionObservedComplete { observation: _ } => true _ => false }) {
-        Present { value: ControllerAttempt { request: r.request, attempt_key: r.attempt_key, work_wire: r.work_wire, record: r.record, claim: r.claim, waiting: none, cancellation: r.cancellation } }
+        Present { value: ControllerAttempt { request: r.request, work_wire: r.work_wire, record: r.record, claim: r.claim, waiting: none, cancellation: r.cancellation } }
       } else { refused }
     }
     ControllerCancel { reason } => match r.record.state {
       AttemptTerminal { verdict: _, detail: _ } => none
-      AttemptReserved => Present { value: ControllerAttempt { request: r.request, attempt_key: r.attempt_key, work_wire: r.work_wire,
+      AttemptReserved => Present { value: ControllerAttempt { request: r.request, work_wire: r.work_wire,
         record: attempt_record_with_state(r: r.record, state: AttemptTerminal { verdict: AttemptWorkEnded { ending: WorkEndedCancelled }, detail: reason as String }), claim: r.claim, waiting: none, cancellation: Present { value: reason } } }
-      AttemptLaunching => Present { value: ControllerAttempt { request: r.request, attempt_key: r.attempt_key, work_wire: r.work_wire,
+      AttemptLaunching => Present { value: ControllerAttempt { request: r.request, work_wire: r.work_wire,
         record: r.record, claim: r.claim, waiting: none, cancellation: Present { value: reason } } }
     }
   }

@@ -1,13 +1,18 @@
 module gunbc.planning.piece.gunbhub_authoritative_cutover
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SourceIntentOwner, creates, owed_tests }
+import gunbc.planning.piece.gunbhub_working_mirror { gunbhub_working_mirror }
+import gunbc.planning.piece.gunbhub_secrets_withheld_unless_authorized { gunbhub_secrets_withheld_unless_authorized }
 import gunbc.planning.piece.gunbhub_simple_frontend { gunbhub_simple_frontend }
 import gunbc.planning.piece.first_change_landed_through_gunbc_scm { first_change_landed_through_gunbc_scm }
 
 data gunbhub_authoritative_cutover: Piece = Piece {
   id: pid(s: "gunbhub-authoritative-cutover"),
+  identity: minted(s: "rn_308N4SS4YMT39PCHRQ4ENPCCSH"),
+  owner: SourceIntentOwner,
   name: "Changes land through gunbhub; GitHub receives only a one-way mirror",
   produces: [creates(module_path: "test.claim.gunbhub_authoritative_cutover_witness")],
-  needs: [gunbhub_simple_frontend.id, first_change_landed_through_gunbc_scm.id],
+  delivers: [],
+  needs: [gunbhub_simple_frontend.id, first_change_landed_through_gunbc_scm.id, gunbhub_working_mirror.id, gunbhub_secrets_withheld_unless_authorized.id],
   checks: [owed_tests(module_path: "test.claim.gunbhub_authoritative_cutover_witness")],
 }
