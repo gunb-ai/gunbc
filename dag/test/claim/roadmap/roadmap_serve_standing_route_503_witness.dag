@@ -1,0 +1,19 @@
+module test.claim.roadmap.roadmap_serve_standing_route_503_witness
+
+import std.types { Bool }
+import test.claim.roadmap.roadmap_serve_standing_route_fixture { issue_route_get }
+import test.claim.roadmap.roadmap_serve_standing_fixture {
+  specimen_id, plan_refused, fixture_plan_refusal,
+}
+
+test fn the_served_issue_route_answers_503_naming_id_and_cause_when_the_plan_refuses() -> Bool {
+  let r = issue_route_get(
+    plan: fn() { plan_refused() },
+    path: concat("/issue/", specimen_id),
+  )
+  r.status == 503
+    && string_contains(s: r.body, pattern: specimen_id)
+    && string_contains(s: r.body, pattern: fixture_plan_refusal)
+    && string_contains(s: r.body, pattern: "the authority projection is refused")
+    && r.status != 404
+}

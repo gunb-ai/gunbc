@@ -1,0 +1,25 @@
+module test.claim.roadmap.roadmap_serve_standing_route_fixture
+
+import std.types { String }
+import gunbc.roadmap.roadmap_serve {
+  roadmap_serve_handle_over, DailyBodyRenderedUnderThisPlan, ServeWireResponse,
+}
+import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection }
+import gunbc.roadmap.roadmap_dashboard_instance { srv2_preview_dashboard_instance }
+import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
+import gunbc.auth.request_authentication { IngressUnattested }
+
+fn issue_route_get(plan: fn() -> RoadmapAuthorityProjection, path: String) -> ServeWireResponse {
+  roadmap_serve_handle_over(
+    instance: srv2_preview_dashboard_instance(),
+    plan: plan,
+    daily_body: DailyBodyRenderedUnderThisPlan,
+    method: "GET",
+    path: path,
+    body: "",
+    tailscale_identity: "",
+    ingress: IngressUnattested,
+    request_headers: [],
+    release_revision: deploy_witness_release_revision,
+  )
+}
