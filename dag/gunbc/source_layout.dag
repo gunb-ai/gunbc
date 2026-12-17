@@ -2,8 +2,9 @@ module gunbc.source_layout
 
 import std.optional { Optional }
 import std.coercion { unicode_scalar_unfold }
-import std.types { Bool, List, String }
-import std.algebra { collection_concat_shape }
+import std.types { Bool, Char, List, String }
+import std.algebra { Cons, Empty, collection_concat_shape, for_all }
+import std.unicode.char_class { unicode_char_code_point }
 
 type LayoutTree
   = LayoutTreeV2
@@ -33,24 +34,31 @@ fn layout_namespace_roots() -> List<LayoutNamespaceRoot> {
 }
 
 fn layout_name_segment_is_identifier(segment: String) -> Bool {
-  let scalars = unicode_scalar_unfold(s: segment)
-  (scalars |> any(c => true))
-    && !(scalars |> any(c => !(((c >= 65) && (c <= 90)) || ((c >= 97) && (c <= 122)) || c == 95 || ((c >= 48) && (c <= 57)))))
-    && !starts_with(s: segment, prefix: "0")
-    && !starts_with(s: segment, prefix: "1")
-    && !starts_with(s: segment, prefix: "2")
-    && !starts_with(s: segment, prefix: "3")
-    && !starts_with(s: segment, prefix: "4")
-    && !starts_with(s: segment, prefix: "5")
-    && !starts_with(s: segment, prefix: "6")
-    && !starts_with(s: segment, prefix: "7")
-    && !starts_with(s: segment, prefix: "8")
-    && !starts_with(s: segment, prefix: "9")
+  match unicode_scalar_unfold(s: segment) {
+    Empty => false
+    Cons { head: first, tail: rest } =>
+      layout_char_is_identifier_start(c: first)
+        && for_all(xs: rest, predicate: fn(c) { layout_char_is_identifier_continue(c: c) })
+  }
+}
+
+fn layout_char_is_identifier_start(c: Char) -> Bool {
+  let cp = unicode_char_code_point(c: c)
+  (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 95
+}
+
+fn layout_char_is_identifier_continue(c: Char) -> Bool {
+  let cp = unicode_char_code_point(c: c)
+  layout_char_is_identifier_start(c: c) || (cp >= 48 && cp <= 57)
 }
 
 fn layout_module_name_is_dotted_identifiers(name: String) -> Bool {
-  let segments = std.host_text.string_split_on(s: name, delimiter: ".")
-  (segments |> any(s => true)) && !(segments |> any(s => !layout_name_segment_is_identifier(segment: s)))
+  match std.host_text.string_split_on(s: name, delimiter: ".") {
+    Empty => false
+    Cons { head: first, tail: rest } =>
+      layout_name_segment_is_identifier(segment: first)
+        && for_all(xs: rest, predicate: fn(s) { layout_name_segment_is_identifier(segment: s) })
+  }
 }
 
 fn layout_module_storage_path(module: String) -> Optional<String> {
