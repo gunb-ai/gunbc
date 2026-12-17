@@ -4,12 +4,12 @@ import std.types { Bool, String, List }
 import std.algebra { string_contains }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.planning.plan { plan }
-import gunbc.planning.piece { Piece, pid, owed_tests, native_tests, approval, creates }
+import gunbc.planning.piece { Piece, pid, owed_tests, native_tests, approval, creates, changes }
 import gunbc.planning.plan_identity { closed_piece_ids, piece_identities }
 import gunbc.planning.plan_as_roadmap { piece_source_hint, plan_roadmap_nodes, plan_roadmap_edges, dispatch_of, execution_of, validations_of, node_of, identity_index, parent_index }
-import gunbc.roadmap.roadmap_status { piece_ticket, line_ticket, ticket_outputs }
-import gunbc.roadmap.roadmap_model { Dispatchable, NotDispatchable, node_criteria_digest, roadmap_criteria_digest }
-import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, NotAgentWork, OperatorExclusiveMode }
+import gunbc.roadmap.roadmap_status { piece_ticket, line_ticket, ticket_outputs, PlainLine, TicketLine }
+import gunbc.roadmap.roadmap_model { Dispatchable, NotDispatchable, RoadmapNode, node_criteria_digest, roadmap_criteria_digest }
+import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, NotAgentWork, OperatorExclusiveMode, ExecutionContractUnspecified }
 import gunbc.roadmap.roadmap_readiness { readiness_contract_gaps, readiness_dispatch_gaps }
 import gunbc.instruments.claim_operand { ClaimOperandUnnameable, claim_identity_operand, validation_identity_operand, ClaimOperand }
 
@@ -110,20 +110,75 @@ test fn worker_paths_follow_the_corpus_layout_and_seed_hints_are_omitted() -> Bo
     && all(plan_roadmap_nodes(), n => all(n.carriers, c => c.path != "" && c.path != "src/v1/infer_env.dag" && c.path != "src/v1/infer_occurrence_binding.dag"))
 }
 
-test fn the_brief_for_the_symbol_index_piece_keeps_qualified_declarations_and_owed_paths() -> Bool {
+fn retired_piece_line_is_plain(node: RoadmapNode, content: String) -> Bool {
+  match node.line {
+    PlainLine { content: line_content } => line_content == content
+    _ => false
+  }
+}
+
+fn retired_piece_dispatch_is_closed(node: RoadmapNode) -> Bool {
+  match node.dispatch {
+    NotDispatchable => true
+    _ => false
+  }
+}
+
+fn retired_piece_execution_is_closed(node: RoadmapNode) -> Bool {
+  match node.execution {
+    ExecutionContractUnspecified => true
+    _ => false
+  }
+}
+
+fn retired_piece_has_no_needing_dependent(node: String) -> Bool {
+  all(plan.pieces, p => !any(p.needs, needed => (needed as String) == node))
+}
+
+test fn the_withdrawn_symbol_index_piece_projects_as_closed_without_carriers() -> Bool {
   match filter(plan_roadmap_nodes(), n => n.node == "symbol-index-declaration-identity").first() {
     Absent => false
-    Present { value: n } => match line_ticket(item: n.line) {
-      Absent => false
-      Present { value: t } =>
-        string_contains(s: ticket_outputs(t: t), pattern: "change v1.compiler.infer_env::symbol_index_track_global_bare")
-          && string_contains(s: ticket_outputs(t: t), pattern: "change v1.compiler.infer_occurrence_binding::module_path_owner_binding_decide")
-          && count(n.carriers) == 4
-          && any(n.carriers, c => c.label == "creates" && c.path == "dag/test/claim/symbol_index_declaration_identity_witness.dag")
-          && any(n.carriers, c => c.label == "creates" && c.path == "dag/test/claim/module_path_owner_decision_identity_witness.dag")
-          && any(n.carriers, c => c.label == "owed" && c.path == "dag/test/claim/symbol_index_declaration_identity_witness.dag")
-          && any(n.carriers, c => c.label == "owed" && c.path == "dag/test/claim/module_path_owner_decision_identity_witness.dag")
-          && !any(n.carriers, c => starts_with(s: c.path, prefix: "src/v1/"))
-    }
+    Present { value: node } =>
+      (node.identity as String) == "rn_AG0D1S90K5GEQ6YVEUZTL28WPW"
+        && count(node.carriers) == 0
+        && retired_piece_line_is_plain(node: node, content: "symbol-index-declaration-identity")
+        && retired_piece_dispatch_is_closed(node: node)
+        && retired_piece_execution_is_closed(node: node)
+        && any(closed_piece_ids, id => id == "symbol-index-declaration-identity")
+        && retired_piece_has_no_needing_dependent(node: "symbol-index-declaration-identity")
+  }
+}
+
+fn synthetic_projection_control_piece() -> Piece {
+  Piece {
+    id: pid(s: "synthetic_projection_control"),
+    name: "The projection control names qualified declarations and owed paths",
+    produces: [
+      changes(module_path: "v1.compiler.infer_env", decl_name: "symbol_index_track_global_bare"),
+      changes(module_path: "v1.compiler.infer_occurrence_binding", decl_name: "module_path_owner_binding_decide"),
+      creates(module_path: "test.claim.symbol_index_declaration_identity_witness"),
+      creates(module_path: "test.claim.module_path_owner_decision_identity_witness"),
+    ],
+    needs: [],
+    checks: [
+      owed_tests(module_path: "test.claim.symbol_index_declaration_identity_witness"),
+      owed_tests(module_path: "test.claim.module_path_owner_decision_identity_witness"),
+    ],
+  }
+}
+
+test fn a_synthetic_piece_projects_qualified_declarations_and_owed_carriers() -> Bool {
+  let node = node_of(p: synthetic_projection_control_piece(), identities: identity_index(), parents: parent_index(given: plan))
+  match node.line {
+    TicketLine { ticket: t } =>
+      string_contains(s: ticket_outputs(t: t), pattern: "change v1.compiler.infer_env::symbol_index_track_global_bare")
+        && string_contains(s: ticket_outputs(t: t), pattern: "change v1.compiler.infer_occurrence_binding::module_path_owner_binding_decide")
+        && count(node.carriers) == 4
+        && any(node.carriers, c => c.label == "creates" && c.path == "dag/test/claim/symbol_index_declaration_identity_witness.dag")
+        && any(node.carriers, c => c.label == "creates" && c.path == "dag/test/claim/module_path_owner_decision_identity_witness.dag")
+        && any(node.carriers, c => c.label == "owed" && c.path == "dag/test/claim/symbol_index_declaration_identity_witness.dag")
+        && any(node.carriers, c => c.label == "owed" && c.path == "dag/test/claim/module_path_owner_decision_identity_witness.dag")
+        && !any(node.carriers, c => starts_with(s: c.path, prefix: "src/v1/"))
+    _ => false
   }
 }
