@@ -14562,8 +14562,8 @@ pub fn load_entry_for_functions(
         }
         Err(refusal) => return Err(refusal),
     };
-    let subject = loaded.subject;
-    let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode);
+    let subject = loaded.subject.clone();
+    let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, fixture_store);
     Ok((graph, ctx, subject))
 }
 
@@ -14574,13 +14574,14 @@ fn enter_loaded_program(
     loaded: LoadedProgram,
     source_roots: &[String],
     execution_mode: v1_interpreter::ExecutionMode,
+    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> (
     Rc<v1_compiler_compile::ResolvedGraph>,
     v1_interpreter::InterpContext,
 ) {
     let started = std::time::Instant::now();
     let ctx = make_eval_context_with_fixture_store(
-        &loaded.graph,
+        loaded.graph.as_ref(),
         loaded.source_indices.clone(),
         execution_mode,
         fixture_store,
@@ -14955,8 +14956,8 @@ fn load_entry_from_binary_slice(
                         lookup: resolve_started.elapsed(),
                     },
                 };
-                let subject = loaded.subject;
-                let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode);
+                let subject = loaded.subject.clone();
+                let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, None);
                 return Ok((graph, ctx, subject));
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
@@ -15000,8 +15001,8 @@ fn load_entry_from_binary_slice(
     resolved_program_store::remove_exported_slice(&exported);
     match resolved {
         Ok(loaded) => {
-            let subject = loaded.subject;
-            let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode);
+            let subject = loaded.subject.clone();
+            let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, None);
             Ok((graph, ctx, subject))
         }
         Err(refusal @ LoadEntryRefusal::Resolve(_)) => {
@@ -17720,7 +17721,7 @@ fn run_claims(
             .join(FLOOR_DISCOVERY_PRODUCER_ENTRY.0)
             .to_string_lossy()
             .to_string();
-        let discovery = load_entry_for_functions(
+        let (_discovery_graph, discovery_ctx, _discovery_subject) = load_entry_for_functions(
             &session,
             ProgramEntry::Path(&anchored),
             &FLOOR_DISCOVERY_FUNCTIONS,
@@ -17738,7 +17739,7 @@ fn run_claims(
             format!("floor discovery authority resolve: {cause}")
         })?;
         floor_discovery_rows_over_sources(
-            &discovery.ctx,
+            &discovery_ctx,
             acquisition,
             selected.iter().map(|(_, sf)| sf),
         )
