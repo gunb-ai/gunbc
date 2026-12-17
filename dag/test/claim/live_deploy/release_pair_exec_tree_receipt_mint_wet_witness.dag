@@ -29,18 +29,19 @@ fn wet_receipt_read_at(base_root: String, revision: String) -> ReleaseTreeReceip
 
 test fn the_exec_receipt_route_writes_through_the_one_mint_and_reads_back() -> Bool {
   let revision = "1111111111111111111111111111111111111111"
-  let digest = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  let admitted_spelling = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  let canonical_digest = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
   let scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-rpa-receipt-mint.XXXXXX").path
   let _ = shell.Mkdir.Parents(path: release_locus_dir(root: scratch, revision: RevisionBoundAtEmission { revision: wet_commit_sha(revision) }) as FilePath)
-  let outcome = exec_write_receipt_new(base_root: scratch, head: wet_commit_sha(revision), expected_digest: digest as NonEmptyStr, needed: true)
+  let outcome = exec_write_receipt_new(base_root: scratch, head: wet_commit_sha(revision), expected_digest: admitted_spelling as NonEmptyStr, needed: true)
   let written = match outcome { PlacementDone {} => true  _ => false }
   let read = wet_receipt_read_at(base_root: scratch, revision: revision)
   let round_trip = match read {
-    TreeReceiptObserved { revision: r, installed_digest: d } => (r as String) == revision && (d as String) == digest
+    TreeReceiptObserved { revision: r, installed_digest: d } => (r as String) == revision && (d as String) == canonical_digest
     _ => false
   }
   let byte_identity = match read {
-    TreeReceiptObserved { revision: _, installed_digest: _ } => Filesystem.Read(path: release_locus_tree_receipt_path(root: scratch, revision: RevisionBoundAtEmission { revision: wet_commit_sha(revision) })).content == wet_minted_body(revision: revision, digest: digest)
+    TreeReceiptObserved { revision: _, installed_digest: _ } => Filesystem.Read(path: release_locus_tree_receipt_path(root: scratch, revision: RevisionBoundAtEmission { revision: wet_commit_sha(revision) })).content == wet_minted_body(revision: revision, digest: canonical_digest)
     _ => false
   }
   let _ = shell.Remove.RecursiveForce(path: scratch as FilePath)
