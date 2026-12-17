@@ -26,7 +26,7 @@ import extdeps.languages.json.parse {
   JsonString, JsonNumber,
 }
 import std.temporal_effect { HeldLease, LeaseEpoch, HeldLeaseObservedState, LeaseRunningExpected, EffectAttemptIntent, authorization_request_for_attempt }
-import std.scoped_authorization { OperatorGrant, AuthorizationPermitted, AuthorizationRefused, AuthorizationRefusalCause, AuthorizationIntentMismatch, authorize_granted }
+import std.scoped_authorization { OperatorGrant, AuthorizationPermitted, AuthorizationRefused, AuthorizationRefusalCause, authorize_granted }
 import std.durable_exclusive_hold {
   DurableHoldSubject, DurableHoldRef, DurableHoldOwnerRef, DurableHoldHolderReport,
   durable_hold_recovery_assess, HoldRecoveryEligible, HoldRecoveryRefused,
@@ -1156,6 +1156,8 @@ type EffectAttemptAdmission
   | EffectAttemptRefusedMissingAuthorization { kind: EffectAttemptKind }
   | EffectAttemptRefusedKindMismatch { bound: EffectAttemptKind, presenting: EffectAttemptKind }
   | EffectAttemptRefusedByAuthorization { cause: AuthorizationRefusalCause }
+  | EffectAttemptRefusedIntentMismatch { requested: ContentHash, granted: ContentHash }
+  | EffectAttemptRefusedTargetMismatch { bound: NonEmptyStr, presenting: NonEmptyStr }
 
 fn effect_attempt_kind_tag(kind: EffectAttemptKind) -> String {
   match kind {
@@ -1175,21 +1177,23 @@ fn effect_attempt_admit(bound: EffectAttemptBinding, presenting: EffectAttemptPr
     Absent => EffectAttemptRefusedMissingAuthorization { kind: bound.kind }
     Present { value: grant } => {
       let request = authorization_request_for_attempt(
-        intent: presenting.intent,
-        escalation_id: grant.escalation_id,
-        scopes: grant.scopes,
-        subject: presenting.work_attempt.principal,
-        purpose: effect_attempt_kind_tag(kind: presenting.kind) as NonEmptyStr,
-        destructive: match presenting.kind { EffectCancellation => true _ => false },
+        intent: bound.intent,
+        escalation_id: bound.authorization.escalation_id,
+        scopes: bound.authorization.scopes,
+        subject: bound.work_attempt.principal,
+        purpose: effect_attempt_kind_tag(kind: bound.kind) as NonEmptyStr,
+        destructive: match bound.kind { EffectCancellation => true _ => false },
       )
       match authorize_granted(grant: grant, request: request, observed_at: observed_at) {
+        AuthorizationRefused { cause: c } => EffectAttemptRefusedByAuthorization { cause: c }
         AuthorizationPermitted { grant: _ } =>
-          if (bound.intent.target as String) != (presenting.intent.target as String) {
-            EffectAttemptRefusedByAuthorization { cause: AuthorizationIntentMismatch { requested: presenting.intent.intent_hash, granted: bound.intent.intent_hash } }
+          if !((presenting.intent.attempt_id as String) == (bound.intent.attempt_id as String) && match compare_content_hash(left: presenting.intent.intent_hash, right: bound.intent.intent_hash) { ContentHashEqual => true _ => false }) {
+            EffectAttemptRefusedIntentMismatch { requested: presenting.intent.intent_hash, granted: bound.intent.intent_hash }
+          } else if (presenting.intent.target as String) != (bound.intent.target as String) {
+            EffectAttemptRefusedTargetMismatch { bound: bound.intent.target, presenting: presenting.intent.target }
           } else {
             EffectAttemptAdmitted { kind: bound.kind, intent_hash: bound.intent.intent_hash }
           }
-        AuthorizationRefused { cause: c } => EffectAttemptRefusedByAuthorization { cause: c }
       }
     }
   } }
