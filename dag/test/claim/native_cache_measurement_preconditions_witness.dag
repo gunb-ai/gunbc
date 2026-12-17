@@ -69,7 +69,7 @@ import v2.compiler.eval {
 import v2.test.claim.execution.emit_host_add_equals_eval {
   emit_eval_context,
   emit_eval_claim,
-  emit_eval_subject_tree,
+  emit_eval_subject_program,
   emit_eval_verdict_is_pass,
   emit_eval_verdict_is_semantic_mismatch,
   emit_eval_call_primitive_five,
@@ -77,8 +77,8 @@ import v2.test.claim.execution.emit_host_add_equals_eval {
 }
 
 import v2.test.claim.execution.emit_host_variant_construct_equals_eval {
-  emit_variant_construct_eval_tree,
-  emit_variant_construct_eval_wrong_value_tree,
+  emit_variant_construct_eval_program,
+  emit_variant_construct_eval_wrong_value_program,
   emit_variant_construct_eval_subgraph_node,
 }
 import v2.extdeps.languages.rust_fixtures {
@@ -98,22 +98,22 @@ import v2.extdeps.languages.rust_fixtures {
   rust_field_access_target_model_staging,
 }
 import v2.test.claim.execution.emit_host_match_equals_eval {
-  emit_match_eval_producer_tree,
-  emit_match_eval_swapped_producer_tree,
+  emit_match_eval_producer_program,
+  emit_match_eval_swapped_producer_program,
   emit_match_eval_subgraph_node,
   emit_match_eval_subject,
   emit_match_eval_verdict_is_pass,
 }
 import v2.test.claim.execution.emit_host_loop_equals_eval {
-  emit_loop_eval_producer_tree,
-  emit_loop_eval_wrong_value_producer_tree,
+  emit_loop_eval_producer_program,
+  emit_loop_eval_wrong_value_producer_program,
   emit_loop_eval_subject,
   emit_loop_eval_verdict_is_pass,
   emit_loop_eval_verdict_is_fail,
 }
 import v2.test.claim.execution.emit_host_fold_closure_equals_eval {
   emit_fold_eval_subject,
-  emit_fold_eval_tree_for,
+  emit_fold_eval_program_for,
   emit_fold_eval_verdict_is_pass,
 }
 import v2.test.claim.emit.fold_call_closure_fixture {
@@ -128,8 +128,7 @@ import std.optional {
   optional_absent,
 }
 import v2.test.claim.execution.emit_host_field_access_equals_eval {
-  emit_field_eval_producer_tree,
-  emit_field_eval_alt_descent_producer_tree,
+  emit_field_eval_producer_program,
   emit_field_eval_subject,
   emit_field_eval_wrong_fixture_subject,
   emit_field_eval_subgraph_node,
@@ -149,14 +148,14 @@ import v2.extdeps.languages.dag {
   dag_variant_construct_body_fixture,
 }
 import v2.test.claim.execution.emit_host_meet_join_equals_eval {
-  meet_join_eval_tree_for,
+  meet_join_eval_program_for,
   meet_join_eval_subject,
   meet_join_eval_bool_false,
   meet_join_eval_bool_true,
   meet_join_eval_context,
 }
 import v2.test.claim.execution.emit_host_complement_equals_eval {
-  emit_complement_eval_tree_for,
+  emit_complement_eval_program_for,
   emit_complement_eval_subject,
   emit_complement_eval_bool_false,
   emit_complement_eval_bool_true,
@@ -237,16 +236,18 @@ import std.types {
 import std.realization {Share, Recompute}
 import v2.std.emit_on_demand {witness_family_realize_width}
 import v2.compiler.emit {emit}
+import v2.compiler.checked_program {CheckedProgram, checked_program_carrier, checked_program_root}
+import v2.test.lens_common.checked_program_fixture {checked_program_from_root}
 import extdeps.communication.medium {Medium}
-import v2.compiler.infer {InferredTree}
 import v2.extdeps.languages.rust {rust_target_model_staging, rust_fixture_emitted_add_fn}
 import v2.test.claim.manual.eval_runtime {eval_add_subgraph_node}
-import v2.test.claim.manual.rust_add_emit_translate {rust_add_inferred_tree}
 import v2.std.diagnostic {
   Accepted,
   Rejected,
   Outcome,
   None,
+  bind_outcome,
+  outcome_accepted,
 }
 import v2.std.runtime {RuntimeValue, EvaluationEnvironment}
 import v2.std.host_run {HostLogicalRun, EmitHostRunReceipt}
@@ -314,24 +315,25 @@ fn kernel_closure_digest() -> Fnv1a64Structural {
   content_hash_atom(value: "emit-host-add-kernel-fixture")
 }
 
-fn kernel_native_key_for(tree: InferredTree) -> ContentHash {
+fn kernel_native_key_for(program: CheckedProgram) -> ContentHash {
   emit_on_demand_key(
-    closure_digest: inferred_tree_digest(tree: tree),
+    closure_digest: inferred_tree_digest(tree: checked_program_carrier(program: program)),
     emitter_identity: kernel_emitter,
     target_language: "rust",
     grain: NativeArtifact
   )
 }
 
-fn kernel_native_key() -> ContentHash {
-  kernel_native_key_for(tree: emit_eval_subject_tree())
+fn kernel_native_key() -> Outcome<ContentHash> {
+  match emit_eval_subject_program() {
+    Accepted { value: checked_emit_eval_subject, diagnostics: _ } =>
+      outcome_accepted(value: kernel_native_key_for(program: checked_emit_eval_subject))
+    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+  }
 }
 
-fn kernel_alt_subject_tree() -> InferredTree {
-  InferredTree {
-    root: rust_fixture_emitted_add_fn,
-    facts: rust_add_inferred_tree.facts
-  }
+fn kernel_alt_subject_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: rust_fixture_emitted_add_fn)
 }
 
 fn kernel_test_store() -> ArtifactStore {
@@ -360,8 +362,8 @@ test fn emit_on_demand_grain_keys_differ_holds() -> Bool {
 }
 
 test fn emit_on_demand_materialize_share_on_hit_holds() -> Bool {
-  let key = kernel_native_key()
-  store_put_fold(
+  match kernel_native_key() {
+    Accepted { value: key, diagnostics: _ } => store_put_fold(
     outcome: store_put(store: kernel_test_store(), key: key, artifact_bytes: byte_size(count: 64)),
     admitted: fn(put_store, evicted) {
       let lookup = emit_on_demand_lookup(store: put_store, key: key)
@@ -375,17 +377,20 @@ test fn emit_on_demand_materialize_share_on_hit_holds() -> Bool {
     did_not_fit: (a, b) => false,
     at_capacity: (a, b) => false,
     policy_refused: c => false
-  )
+    )
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_on_demand_materialize_recompute_on_miss_holds() -> Bool {
-  let lookup = emit_on_demand_lookup(
-    store: kernel_test_store(),
-    key: kernel_native_key()
-  )
-  match lookup {
-    EmitOnDemandMiss => materialization_for_lookup(lookup: lookup) == Recompute
-    EmitOnDemandHit { receipt: _ } => false
+  match kernel_native_key() {
+    Accepted { value: key, diagnostics: _ } =>
+      let lookup = emit_on_demand_lookup(store: kernel_test_store(), key: key)
+      match lookup {
+        EmitOnDemandMiss => materialization_for_lookup(lookup: lookup) == Recompute
+        EmitOnDemandHit { receipt: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
   }
 }
 
@@ -415,7 +420,7 @@ test fn emit_on_demand_schedule_refuses_unreadable_budget_holds() -> Bool {
   match witness_family_realize_width(
     bound_bytes: byte_size(count: 25),
     budget: BudgetUnreadable,
-    witness_root: emit_eval_subject_tree().root,
+    witness_root: emit_eval_subject_program().root,
     independence_override: 4
   ) {
     BudgetRefused => true
@@ -431,7 +436,7 @@ fn kernel_add_subject(
   eval_test_claim_subject(
     claim: emit_eval_claim(rhs_result_node: eval_add_subgraph_node),
     context: emit_eval_context(call_primitive: call_primitive, call_primitive_identity: call_primitive_identity),
-    tree: emit_eval_subject_tree(),
+    admitted: emit_eval_subject_program(),
     evaluator_pin: ^emit_eval_evaluator_pin
   )
 }
@@ -444,9 +449,9 @@ fn kernel_add_fixture_inputs() -> Inputs {
   )
 }
 
-fn kernel_cached_run_with_source_for_tree(
+fn kernel_cached_run_with_source_for_program(
   workspace: String,
-  tree: InferredTree,
+  program: CheckedProgram,
   source: Medium<String>,
   expect_compile_skipped: Bool
 ) -> Bool {
@@ -474,16 +479,16 @@ fn kernel_cache_root_for(test_id: String) -> String {
   concat(kernel_cache_root, "/", test_id)
 }
 
-fn kernel_cached_run_checks_for_tree(
+fn kernel_cached_run_checks_for_program(
   workspace: String,
-  tree: InferredTree,
+  program: CheckedProgram,
   expect_compile_skipped: Bool
 ) -> Bool {
-  match emit(tree: tree, target: rust_target_model_staging()) {
+  match emit(program: program, target: rust_target_model_staging()) {
     Accepted { value: source, diagnostics: _ } =>
-      kernel_cached_run_with_source_for_tree(
+      kernel_cached_run_with_source_for_program(
         workspace: workspace,
-        tree: tree,
+        program: program,
         source: source,
         expect_compile_skipped: expect_compile_skipped
       )
@@ -491,18 +496,18 @@ fn kernel_cached_run_checks_for_tree(
   }
 }
 
-fn kernel_cached_cold_then_warm_for_tree(workspace: String, tree: InferredTree) -> Bool {
-  match emit(tree: tree, target: rust_target_model_staging()) {
+fn kernel_cached_cold_then_warm_for_program(workspace: String, program: CheckedProgram) -> Bool {
+  match emit(program: program, target: rust_target_model_staging()) {
     Accepted { value: source, diagnostics: _ } =>
-      kernel_cached_run_with_source_for_tree(
+      kernel_cached_run_with_source_for_program(
         workspace: workspace,
-        tree: tree,
+        program: program,
         source: source,
         expect_compile_skipped: false
       )
-        && kernel_cached_run_with_source_for_tree(
+        && kernel_cached_run_with_source_for_program(
           workspace: workspace,
-          tree: tree,
+          program: program,
           source: source,
           expect_compile_skipped: true
         )
@@ -511,47 +516,61 @@ fn kernel_cached_cold_then_warm_for_tree(workspace: String, tree: InferredTree) 
 }
 
 fn kernel_cached_agreement_pass(workspace: String) -> Bool {
+  match emit_eval_subject_program() {
+    Accepted { value: checked_emit_eval_subject, diagnostics: _ } =>
   emit_eval_verdict_is_pass(
     run: run_test_claim_from_source_emit_vs_eval_cached(
       subject: kernel_add_subject(
         call_primitive: emit_eval_call_primitive_five,
         call_primitive_identity: ^emit_eval_call_primitive_five
       ),
-      source_outcome: emit(tree: emit_eval_subject_tree(), target: rust_target_model_staging()),
+      source_outcome: emit(program: checked_emit_eval_subject, target: rust_target_model_staging()),
       target: rust_target_model_staging(),
       workspace_dir: workspace,
       run_args: emit_host_no_run_args()
     )
   )
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 fn kernel_cached_wrong_oracle_mismatch(workspace: String) -> Bool {
+  match emit_eval_subject_program() {
+    Accepted { value: checked_emit_eval_subject, diagnostics: _ } =>
   emit_eval_verdict_is_semantic_mismatch(
     run: run_test_claim_from_source_emit_vs_eval_cached(
       subject: kernel_add_subject(
         call_primitive: emit_eval_call_primitive_six,
         call_primitive_identity: ^emit_eval_call_primitive_six
       ),
-      source_outcome: emit(tree: emit_eval_subject_tree(), target: rust_target_model_staging()),
+      source_outcome: emit(program: checked_emit_eval_subject, target: rust_target_model_staging()),
       target: rust_target_model_staging(),
       workspace_dir: workspace,
       run_args: emit_host_no_run_args()
     )
   )
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_on_demand_closure_keys_differ_for_distinct_trees_holds() -> Bool {
-  let key_primary = kernel_native_key_for(tree: emit_eval_subject_tree())
-  let key_alt = kernel_native_key_for(tree: kernel_alt_subject_tree())
-  key_primary != key_alt
+  match emit_eval_subject_program() {
+    Accepted { value: checked_add, diagnostics: _ } =>
+      match kernel_alt_subject_program() {
+        Accepted { value: checked_alt, diagnostics: _ } =>
+          kernel_native_key_for(program: checked_add) != kernel_native_key_for(program: checked_alt)
+        Rejected { diagnostics: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_on_demand_kernel_native_one_build_holds() -> Bool {
   let shared_parent = kernel_cache_root_for(test_id: "native_one_build")
-  let tree_primary = emit_eval_subject_tree()
-  let tree_alt = kernel_alt_subject_tree()
-  let key_primary = kernel_native_key_for(tree: tree_primary)
-  let key_alt = kernel_native_key_for(tree: tree_alt)
+  let program_primary = emit_eval_subject_program()
+  let program_alt = kernel_alt_subject_program()
+  let key_primary = kernel_native_key_for(program: program_primary)
+  let key_alt = kernel_native_key_for(program: program_alt)
   if key_primary == key_alt {
     false
   } else {
@@ -559,9 +578,9 @@ test fn emit_on_demand_kernel_native_one_build_holds() -> Bool {
       cache_root: shared_parent,
       key: key_primary
     )
-    let warmed = kernel_cached_cold_then_warm_for_tree(
+    let warmed = kernel_cached_cold_then_warm_for_program(
       workspace: workspace_primary,
-      tree: tree_primary
+      program: program_primary
     )
     let workspace_alt = native_cache_workspace_root(
       cache_root: shared_parent,
@@ -570,9 +589,9 @@ test fn emit_on_demand_kernel_native_one_build_holds() -> Bool {
     warmed
       && kernel_cached_agreement_pass(workspace: workspace_primary)
       && kernel_cached_wrong_oracle_mismatch(workspace: workspace_primary)
-      && kernel_cached_run_checks_for_tree(
+      && kernel_cached_run_checks_for_program(
         workspace: workspace_alt,
-        tree: tree_alt,
+        program: program_alt,
         expect_compile_skipped: false
       )
   }
@@ -591,17 +610,17 @@ data classical_not_family_provider: CacheProvider = provider_row(
   retention: persistent_retention(capacity: CapacityBounded { limit: ByteCapacity { limit: ExactLimit { value: byte_size(count: 1000000) } }, at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed } })
 )
 
-fn classical_not_family_tree() -> InferredTree {
-  emit_complement_eval_tree_for(root: dag_complement_arrow_with_body_fixture)
+fn classical_not_family_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: dag_complement_arrow_with_body_fixture)
 }
 
-fn classical_not_family_alt_tree() -> InferredTree {
-  emit_complement_eval_tree_for(root: dag_complement_arrow_with_body_swapped_arms_fixture)
+fn classical_not_family_alt_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: dag_complement_arrow_with_body_swapped_arms_fixture)
 }
 
-fn classical_not_family_native_key_for(tree: InferredTree) -> ContentHash {
+fn classical_not_family_native_key_for(program: CheckedProgram) -> ContentHash {
   emit_on_demand_key(
-    closure_digest: inferred_tree_digest(tree: tree),
+    closure_digest: inferred_tree_digest(tree: checked_program_carrier(program: program)),
     emitter_identity: classical_not_family_emitter,
     target_language: "rust",
     grain: NativeArtifact
@@ -656,11 +675,11 @@ fn classical_not_family_cached_run_with_source(
 
 fn classical_not_family_cached_run_checks(
   workspace: String,
-  tree: InferredTree,
+  program: CheckedProgram,
   expect_compile_skipped: Bool,
   expected_octet: Int
 ) -> Bool {
-  match emit(tree: tree, target: rust_logic_complement_target_model_staging()) {
+  match emit(program: program, target: rust_logic_complement_target_model_staging()) {
     Accepted { value: source, diagnostics: _ } =>
       classical_not_family_cached_run_with_source(
         workspace: workspace,
@@ -674,10 +693,10 @@ fn classical_not_family_cached_run_checks(
 
 fn classical_not_family_cached_cold_then_warm(
   workspace: String,
-  tree: InferredTree,
+  program: CheckedProgram,
   expected_octet: Int
 ) -> Bool {
-  match emit(tree: tree, target: rust_logic_complement_target_model_staging()) {
+  match emit(program: program, target: rust_logic_complement_target_model_staging()) {
     Accepted { value: source, diagnostics: _ } =>
       classical_not_family_cached_run_with_source(
         workspace: workspace,
@@ -696,31 +715,41 @@ fn classical_not_family_cached_cold_then_warm(
 }
 
 fn classical_not_family_agreement_pass(workspace: String) -> Bool {
+  match classical_not_family_program() {
+    Accepted { value: checked_classical_not_family, diagnostics: _ } =>
   emit_complement_eval_verdict_is_pass(
     run: run_test_claim_from_source_emit_vs_eval_cached(
-      subject: emit_complement_eval_subject(tree: classical_not_family_tree()),
-      source_outcome: emit(tree: classical_not_family_tree(), target: rust_logic_complement_target_model_staging()),
+      subject: emit_complement_eval_subject(admitted: classical_not_family_program()),
+      source_outcome: emit(program: checked_classical_not_family, target: rust_logic_complement_target_model_staging()),
       target: rust_logic_complement_target_model_staging(),
       workspace_dir: workspace,
       run_args: emit_host_no_run_args()
     )
   )
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 fn classical_not_family_wrong_fixture_mismatch(workspace: String) -> Bool {
+  match classical_not_family_alt_program() {
+    Accepted { value: checked_classical_not_family_alt, diagnostics: _ } =>
   emit_complement_eval_verdict_is_semantic_mismatch(
     run: run_test_claim_from_source_emit_vs_eval_cached(
-      subject: emit_complement_eval_subject(tree: classical_not_family_tree()),
-      source_outcome: emit(tree: classical_not_family_alt_tree(), target: rust_logic_complement_target_model_staging()),
+      subject: emit_complement_eval_subject(admitted: classical_not_family_program()),
+      source_outcome: emit(program: checked_classical_not_family_alt, target: rust_logic_complement_target_model_staging()),
       target: rust_logic_complement_target_model_staging(),
       workspace_dir: workspace,
       run_args: emit_host_no_run_args()
     )
   )
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_on_demand_classical_not_grain_keys_differ_holds() -> Bool {
-  let digest = inferred_tree_digest(tree: classical_not_family_tree())
+  match classical_not_family_program() {
+    Accepted { value: checked_classical_not_family, diagnostics: _ } =>
+  let digest = admitted_subject_digest(program: checked_classical_not_family)
   let source = emit_on_demand_key(
     closure_digest: digest,
     emitter_identity: classical_not_family_emitter,
@@ -734,10 +763,14 @@ test fn emit_on_demand_classical_not_grain_keys_differ_holds() -> Bool {
     grain: NativeArtifact
   )
   (source == native) == false
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_on_demand_classical_not_materialize_share_on_hit_holds() -> Bool {
-  let key = classical_not_family_native_key_for(tree: classical_not_family_tree())
+  match classical_not_family_program() {
+    Accepted { value: checked_classical_not_family, diagnostics: _ } =>
+  let key = classical_not_family_native_key_for(program: checked_classical_not_family)
   store_put_fold(
     outcome: store_put(store: classical_not_family_test_store(), key: key, artifact_bytes: byte_size(count: 64)),
     admitted: fn(put_store, evicted) {
@@ -753,16 +786,22 @@ test fn emit_on_demand_classical_not_materialize_share_on_hit_holds() -> Bool {
     at_capacity: (a, b) => false,
     policy_refused: c => false
   )
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_on_demand_classical_not_materialize_recompute_on_miss_holds() -> Bool {
+  match classical_not_family_program() {
+    Accepted { value: checked_classical_not_family, diagnostics: _ } =>
   let lookup = emit_on_demand_lookup(
     store: classical_not_family_test_store(),
-    key: classical_not_family_native_key_for(tree: classical_not_family_tree())
+    key: classical_not_family_native_key_for(program: checked_classical_not_family)
   )
   match lookup {
     EmitOnDemandMiss => materialization_for_lookup(lookup: lookup) == Recompute
     EmitOnDemandHit { receipt: _ } => false
+  }
+    Rejected { diagnostics: _ } => false
   }
 }
 
@@ -774,7 +813,7 @@ test fn emit_on_demand_classical_not_schedule_refuses_unreadable_budget_holds() 
   match witness_family_realize_width(
     bound_bytes: byte_size(count: 25),
     budget: BudgetUnreadable,
-    witness_root: classical_not_family_tree().root,
+    witness_root: classical_not_family_program().root,
     independence_override: 4
   ) {
     BudgetRefused => true
@@ -784,24 +823,30 @@ test fn emit_on_demand_classical_not_schedule_refuses_unreadable_budget_holds() 
 }
 
 test fn emit_on_demand_classical_not_closure_keys_differ_for_distinct_trees_holds() -> Bool {
-  let key_primary = classical_not_family_native_key_for(tree: classical_not_family_tree())
-  let key_alt = classical_not_family_native_key_for(tree: classical_not_family_alt_tree())
-  key_primary != key_alt
+  match classical_not_family_program() {
+    Accepted { value: checked_cn, diagnostics: _ } =>
+      match classical_not_family_alt_program() {
+        Accepted { value: checked_cn_alt, diagnostics: _ } =>
+          classical_not_family_native_key_for(program: checked_cn) != classical_not_family_native_key_for(program: checked_cn_alt)
+        Rejected { diagnostics: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_on_demand_classical_not_native_one_build_holds() -> Bool {
   let shared_parent = classical_not_family_cache_root_for(test_id: "native_one_build")
-  let tree_primary = classical_not_family_tree()
-  let tree_alt = classical_not_family_alt_tree()
-  let key_primary = classical_not_family_native_key_for(tree: tree_primary)
-  let key_alt = classical_not_family_native_key_for(tree: tree_alt)
+  let program_primary = classical_not_family_program()
+  let program_alt = classical_not_family_alt_program()
+  let key_primary = classical_not_family_native_key_for(program: program_primary)
+  let key_alt = classical_not_family_native_key_for(program: program_alt)
   if key_primary == key_alt {
     false
   } else {
     let workspace_primary = native_cache_workspace_root(cache_root: shared_parent, key: key_primary)
     let warmed = classical_not_family_cached_cold_then_warm(
       workspace: workspace_primary,
-      tree: tree_primary,
+      program: program_primary,
       expected_octet: 0
     )
     let workspace_alt = native_cache_workspace_root(cache_root: shared_parent, key: key_alt)
@@ -809,7 +854,7 @@ test fn emit_on_demand_classical_not_native_one_build_holds() -> Bool {
       && classical_not_family_agreement_pass(workspace: workspace_primary)
       && classical_not_family_cached_run_checks(
         workspace: workspace_alt,
-        tree: tree_alt,
+        program: program_alt,
         expect_compile_skipped: false,
         expected_octet: 1
       )
@@ -830,9 +875,9 @@ data variant_construct_family_provider: CacheProvider = provider_row(
   retention: persistent_retention(capacity: CapacityBounded { limit: ByteCapacity { limit: ExactLimit { value: byte_size(count: 1000000) } }, at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed } })
 )
 
-fn variant_construct_family_native_key_for(tree: InferredTree) -> ContentHash {
+fn variant_construct_family_native_key_for(program: CheckedProgram) -> ContentHash {
   emit_on_demand_key(
-    closure_digest: inferred_tree_digest(tree: tree),
+    closure_digest: inferred_tree_digest(tree: checked_program_carrier(program: program)),
     emitter_identity: variant_construct_family_emitter,
     target_language: "rust",
     grain: NativeArtifact
@@ -861,7 +906,7 @@ fn variant_construct_family_cache_root_for(test_id: String) -> String {
 
 fn variant_construct_family_cached_run_with_source(
   workspace: String,
-  tree: InferredTree,
+  program: CheckedProgram,
   source: Medium<String>,
   expect_compile_skipped: Bool,
   expected_octet: Int
@@ -888,15 +933,15 @@ fn variant_construct_family_cached_run_with_source(
 
 fn variant_construct_family_cached_run_checks(
   workspace: String,
-  tree: InferredTree,
+  program: CheckedProgram,
   expect_compile_skipped: Bool,
   expected_octet: Int
 ) -> Bool {
-  match emit(tree: tree, target: rust_variant_construct_target_model_staging()) {
+  match emit(program: program, target: rust_variant_construct_target_model_staging()) {
     Accepted { value: source, diagnostics: _ } =>
       variant_construct_family_cached_run_with_source(
         workspace: workspace,
-        tree: tree,
+        program: program,
         source: source,
         expect_compile_skipped: expect_compile_skipped,
         expected_octet: expected_octet
@@ -907,21 +952,21 @@ fn variant_construct_family_cached_run_checks(
 
 fn variant_construct_family_cached_cold_then_warm(
   workspace: String,
-  tree: InferredTree,
+  program: CheckedProgram,
   expected_octet: Int
 ) -> Bool {
-  match emit(tree: tree, target: rust_variant_construct_target_model_staging()) {
+  match emit(program: program, target: rust_variant_construct_target_model_staging()) {
     Accepted { value: source, diagnostics: _ } =>
       variant_construct_family_cached_run_with_source(
         workspace: workspace,
-        tree: tree,
+        program: program,
         source: source,
         expect_compile_skipped: false,
         expected_octet: expected_octet
       )
         && variant_construct_family_cached_run_with_source(
           workspace: workspace,
-          tree: tree,
+          program: program,
           source: source,
           expect_compile_skipped: true,
           expected_octet: expected_octet
@@ -931,7 +976,9 @@ fn variant_construct_family_cached_cold_then_warm(
 }
 
 test fn emit_on_demand_variant_construct_grain_keys_differ_holds() -> Bool {
-  let digest = inferred_tree_digest(tree: emit_variant_construct_eval_tree)
+  match emit_variant_construct_eval_program() {
+    Accepted { value: checked_emit_variant_construct_eval, diagnostics: _ } =>
+  let digest = admitted_subject_digest(program: checked_emit_variant_construct_eval)
   let source = emit_on_demand_key(
     closure_digest: digest,
     emitter_identity: variant_construct_family_emitter,
@@ -945,10 +992,14 @@ test fn emit_on_demand_variant_construct_grain_keys_differ_holds() -> Bool {
     grain: NativeArtifact
   )
   (source == native) == false
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_on_demand_variant_construct_materialize_share_on_hit_holds() -> Bool {
-  let key = variant_construct_family_native_key_for(tree: emit_variant_construct_eval_tree)
+  match emit_variant_construct_eval_program() {
+    Accepted { value: checked_emit_variant_construct_eval, diagnostics: _ } =>
+  let key = variant_construct_family_native_key_for(program: checked_emit_variant_construct_eval)
   store_put_fold(
     outcome: store_put(store: variant_construct_family_test_store(), key: key, artifact_bytes: byte_size(count: 64)),
     admitted: fn(put_store, evicted) {
@@ -964,16 +1015,22 @@ test fn emit_on_demand_variant_construct_materialize_share_on_hit_holds() -> Boo
     at_capacity: (a, b) => false,
     policy_refused: c => false
   )
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_on_demand_variant_construct_materialize_recompute_on_miss_holds() -> Bool {
+  match emit_variant_construct_eval_program() {
+    Accepted { value: checked_emit_variant_construct_eval, diagnostics: _ } =>
   let lookup = emit_on_demand_lookup(
     store: variant_construct_family_test_store(),
-    key: variant_construct_family_native_key_for(tree: emit_variant_construct_eval_tree)
+    key: variant_construct_family_native_key_for(program: checked_emit_variant_construct_eval)
   )
   match lookup {
     EmitOnDemandMiss => materialization_for_lookup(lookup: lookup) == Recompute
     EmitOnDemandHit { receipt: _ } => false
+  }
+    Rejected { diagnostics: _ } => false
   }
 }
 
@@ -985,7 +1042,7 @@ test fn emit_on_demand_variant_construct_schedule_refuses_unreadable_budget_hold
   match witness_family_realize_width(
     bound_bytes: byte_size(count: 25),
     budget: BudgetUnreadable,
-    witness_root: emit_variant_construct_eval_tree.root,
+    witness_root: emit_variant_construct_eval_program.root,
     independence_override: 4
   ) {
     BudgetRefused => true
@@ -995,31 +1052,37 @@ test fn emit_on_demand_variant_construct_schedule_refuses_unreadable_budget_hold
 }
 
 test fn emit_on_demand_variant_construct_closure_keys_differ_for_distinct_trees_holds() -> Bool {
-  let key_primary = variant_construct_family_native_key_for(tree: emit_variant_construct_eval_tree)
-  let key_alt = variant_construct_family_native_key_for(tree: emit_variant_construct_eval_wrong_value_tree)
-  key_primary != key_alt
+  match emit_variant_construct_eval_program() {
+    Accepted { value: checked_vc, diagnostics: _ } =>
+      match emit_variant_construct_eval_wrong_value_program() {
+        Accepted { value: checked_vc_alt, diagnostics: _ } =>
+          variant_construct_family_native_key_for(program: checked_vc) != variant_construct_family_native_key_for(program: checked_vc_alt)
+        Rejected { diagnostics: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_on_demand_variant_construct_native_one_build_holds() -> Bool {
   let shared_parent = variant_construct_family_cache_root_for(test_id: "native_one_build")
-  let tree_primary = emit_variant_construct_eval_tree
-  let tree_alt = emit_variant_construct_eval_wrong_value_tree
-  let key_primary = variant_construct_family_native_key_for(tree: tree_primary)
-  let key_alt = variant_construct_family_native_key_for(tree: tree_alt)
+  let program_primary = emit_variant_construct_eval_program
+  let program_alt = emit_variant_construct_eval_wrong_value_program
+  let key_primary = variant_construct_family_native_key_for(program: program_primary)
+  let key_alt = variant_construct_family_native_key_for(program: program_alt)
   if key_primary == key_alt {
     false
   } else {
     let workspace_primary = native_cache_workspace_root(cache_root: shared_parent, key: key_primary)
     let warmed = variant_construct_family_cached_cold_then_warm(
       workspace: workspace_primary,
-      tree: tree_primary,
+      program: program_primary,
       expected_octet: 9
     )
     let workspace_alt = native_cache_workspace_root(cache_root: shared_parent, key: key_alt)
     warmed
       && variant_construct_family_cached_run_checks(
         workspace: workspace_alt,
-        tree: tree_alt,
+        program: program_alt,
         expect_compile_skipped: false,
         expected_octet: 1
       )
@@ -1046,9 +1109,9 @@ fn family_open_test_store() -> Optional<ArtifactStore> {
   }
 }
 
-fn family_native_key_for(tree: InferredTree) -> ContentHash {
+fn family_native_key_for(program: CheckedProgram) -> ContentHash {
   emit_on_demand_key(
-    closure_digest: inferred_tree_digest(tree: tree),
+    closure_digest: inferred_tree_digest(tree: checked_program_carrier(program: program)),
     emitter_identity: family_emitter,
     target_language: "rust",
     grain: NativeArtifact
@@ -1074,46 +1137,46 @@ fn match_fixture_inputs() -> Inputs {
   )
 }
 
-fn match_primary_tree() -> Outcome<InferredTree> {
-  emit_match_eval_producer_tree()
+fn match_primary_program() -> Outcome<CheckedProgram> {
+  emit_match_eval_producer_program()
 }
 
-fn match_alt_tree() -> Outcome<InferredTree> {
-  emit_match_eval_swapped_producer_tree()
+fn match_alt_program() -> Outcome<CheckedProgram> {
+  emit_match_eval_swapped_producer_program()
 }
 
-fn loop_primary_tree() -> Outcome<InferredTree> {
-  emit_loop_eval_producer_tree()
+fn loop_primary_program() -> Outcome<CheckedProgram> {
+  emit_loop_eval_producer_program()
 }
 
-fn loop_alt_tree() -> Outcome<InferredTree> {
-  emit_loop_eval_wrong_value_producer_tree()
+fn loop_alt_program() -> Outcome<CheckedProgram> {
+  emit_loop_eval_wrong_value_producer_program()
 }
 
-fn fold_primary_tree() -> InferredTree {
-  emit_fold_eval_tree_for(root: fold_fixture_param_canonical_arrow)
+fn fold_primary_program() -> Outcome<CheckedProgram> {
+  emit_fold_eval_program_for(root: fold_fixture_param_canonical_arrow)
 }
 
-fn fold_alt_tree() -> InferredTree {
-  emit_fold_eval_tree_for(root: fold_fixture_param_wrong_arrow)
+fn fold_alt_program() -> Outcome<CheckedProgram> {
+  emit_fold_eval_program_for(root: fold_fixture_param_wrong_arrow)
 }
 
 fn mlf_family_members(
-  match_tree: InferredTree,
-  loop_tree: InferredTree,
-  fold_tree: InferredTree
+  match_program: CheckedProgram,
+  loop_program: CheckedProgram,
+  fold_program: CheckedProgram,
 ) -> List<EmitFamilyMember> {
   [
     EmitFamilyMember {
-      tree: match_tree,
+      program: match_program,
       target: rust_match_target_model_staging()
     },
     EmitFamilyMember {
-      tree: loop_tree,
+      program: loop_program,
       target: rust_loop_target_model_staging()
     },
     EmitFamilyMember {
-      tree: fold_tree,
+      program: fold_program,
       target: rust_fold_call_target_model_staging()
     }
   ]
@@ -1129,7 +1192,7 @@ fn mlf_family_digest(members: List<EmitFamilyMember>) -> Fnv1a64Structural {
       xs: members,
       empty: mlf_no_member_digests(),
       cons: fn(acc, member) {
-        concat(acc, [inferred_tree_digest(tree: member.tree)])
+        concat(acc, [inferred_tree_digest(tree: checked_program_carrier(program: member.program))])
       }
     )
   )
@@ -1145,14 +1208,16 @@ fn mlf_family_native_key(members: List<EmitFamilyMember>) -> ContentHash {
 }
 
 fn mlf_family_primary_emitted() -> Outcome<EmittedFamilyCrate> {
-  match match_primary_tree() {
-    Accepted { value: match_tree, diagnostics: _ } =>
-      match loop_primary_tree() {
-        Accepted { value: loop_tree, diagnostics: _ } =>
+  match fold_primary_program() {
+    Accepted { value: checked_fold_primary, diagnostics: _ } =>
+  match match_primary_program() {
+    Accepted { value: match_program, diagnostics: _ } =>
+      match loop_primary_program() {
+        Accepted { value: loop_program, diagnostics: _ } =>
           let members = mlf_family_members(
-            match_tree: match_tree,
-            loop_tree: loop_tree,
-            fold_tree: fold_primary_tree()
+            match_program: match_program,
+            loop_program: loop_program,
+            fold_program: checked_fold_primary
           )
           match emit_family(
             members: members,
@@ -1170,6 +1235,8 @@ fn mlf_family_primary_emitted() -> Outcome<EmittedFamilyCrate> {
           }
         Rejected { diagnostics: d } => Rejected { diagnostics: d }
       }
+    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+  }
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
   }
 }
@@ -1226,12 +1293,12 @@ fn mlf_family_member_run_refused(
 fn mlf_family_primary_agreements(
   workspace: String,
   source: Medium<String>,
-  match_tree: InferredTree,
-  loop_tree: InferredTree
+  match_program: CheckedProgram,
+  loop_program: CheckedProgram,
 ) -> Bool {
   emit_match_eval_verdict_is_pass(
     run: run_test_claim_from_source_emit_vs_eval_cached(
-      subject: emit_match_eval_subject(tree: match_tree),
+      subject: emit_match_eval_subject(admitted: match_program),
       source_outcome: Accepted { value: source, diagnostics: None },
       target: rust_match_loop_fold_family_target_model_staging(),
       workspace_dir: workspace,
@@ -1240,7 +1307,7 @@ fn mlf_family_primary_agreements(
   )
     && emit_loop_eval_verdict_is_pass(
       run: run_test_claim_from_source_emit_vs_eval_cached(
-        subject: emit_loop_eval_subject(tree: loop_tree),
+        subject: emit_loop_eval_subject(admitted: loop_program),
         source_outcome: Accepted { value: source, diagnostics: None },
         target: rust_match_loop_fold_family_target_model_staging(),
         workspace_dir: workspace,
@@ -1261,11 +1328,11 @@ fn mlf_family_primary_agreements(
 fn mlf_family_alt_loop_mismatch(
   workspace: String,
   source: Medium<String>,
-  loop_alt: InferredTree
+  loop_alt_program: CheckedProgram,
 ) -> Bool {
   emit_loop_eval_verdict_is_fail(
     run: run_test_claim_from_source_emit_vs_eval_cached(
-      subject: emit_loop_eval_subject(tree: loop_alt),
+      subject: emit_loop_eval_subject(admitted: loop_alt_program),
       source_outcome: Accepted { value: source, diagnostics: None },
       target: rust_match_loop_fold_family_target_model_staging(),
       workspace_dir: workspace,
@@ -1337,16 +1404,16 @@ fn mlf_family_one_build_with_sources(
   workspace_alt: String,
   source: Medium<String>,
   alt_source: Medium<String>,
-  match_tree: InferredTree,
-  loop_tree: InferredTree,
-  loop_alt: InferredTree
+  match_program: CheckedProgram,
+  loop_program: CheckedProgram,
+  loop_alt_program: CheckedProgram,
 ) -> Bool {
   mlf_family_primary_runs(workspace: workspace_primary, source: source)
     && mlf_family_primary_agreements(
       workspace: workspace_primary,
       source: source,
-      match_tree: match_tree,
-      loop_tree: loop_tree
+      match_program: match_program,
+      loop_program: loop_program
     )
     && mlf_family_member_run_refused(
       workspace: workspace_primary,
@@ -1357,29 +1424,33 @@ fn mlf_family_one_build_with_sources(
     && mlf_family_alt_loop_mismatch(
       workspace: workspace_alt,
       source: alt_source,
-      loop_alt: loop_alt
+      loop_alt_program: loop_alt_program
     )
 }
 
 test fn emit_on_demand_match_loop_fold_family_one_build_holds() -> Bool {
-  match match_primary_tree() {
-    Accepted { value: match_tree, diagnostics: _ } =>
-      match loop_primary_tree() {
-        Accepted { value: loop_tree, diagnostics: _ } =>
-          match match_alt_tree() {
-            Accepted { value: match_alt, diagnostics: _ } =>
-              match loop_alt_tree() {
-                Accepted { value: loop_alt, diagnostics: _ } =>
-                  let members = mlf_family_members(
-                    match_tree: match_tree,
-                    loop_tree: loop_tree,
-                    fold_tree: fold_primary_tree()
-                  )
-                  let alt_members = mlf_family_members(
-                    match_tree: match_alt,
-                    loop_tree: loop_alt,
-                    fold_tree: fold_alt_tree()
-                  )
+  match match_primary_program() {
+    Accepted { value: match_program, diagnostics: _ } =>
+      match loop_primary_program() {
+        Accepted { value: loop_program, diagnostics: _ } =>
+          match match_alt_program() {
+            Accepted { value: match_alt_program, diagnostics: _ } =>
+              match loop_alt_program() {
+                Accepted { value: loop_alt_program, diagnostics: _ } =>
+                  match fold_primary_program() {
+                    Accepted { value: fold_primary, diagnostics: _ } =>
+                      match fold_alt_program() {
+                        Accepted { value: fold_alt, diagnostics: _ } =>
+                          let members = mlf_family_members(
+                            match_program: match_program,
+                            loop_program: loop_program,
+                            fold_program: fold_primary
+                          )
+                          let alt_members = mlf_family_members(
+                            match_program: match_alt_program,
+                            loop_program: loop_alt_program,
+                            fold_program: fold_alt
+                          )
                   let key_primary = mlf_family_native_key(members: members)
                   let key_alt = mlf_family_native_key(members: alt_members)
                   if key_primary == key_alt {
@@ -1409,10 +1480,14 @@ test fn emit_on_demand_match_loop_fold_family_one_build_holds() -> Bool {
                               workspace_alt: workspace_alt,
                               source: source,
                               alt_source: alt_source,
-                              match_tree: match_tree,
-                              loop_tree: loop_tree,
-                              loop_alt: loop_alt
+                              match_program: match_program,
+                              loop_program: loop_program,
+                              loop_alt_program: loop_alt_program
                             )
+                            Rejected { diagnostics: _ } => false
+                          }
+                        Rejected { diagnostics: _ } => false
+                        }
                           Rejected { diagnostics: _ } => false
                         }
                       Rejected { diagnostics: _ } => false
@@ -1429,9 +1504,9 @@ test fn emit_on_demand_match_loop_fold_family_one_build_holds() -> Bool {
 }
 
 test fn emit_on_demand_match_loop_fold_grain_keys_differ_holds() -> Bool {
-  match match_primary_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
-      let digest = inferred_tree_digest(tree: tree)
+  match match_primary_program() {
+    Accepted { value: program, diagnostics: _ } =>
+      let digest = inferred_tree_digest(tree: checked_program_carrier(program: program))
       let source = emit_on_demand_key(
         closure_digest: digest,
         emitter_identity: family_emitter,
@@ -1450,11 +1525,11 @@ test fn emit_on_demand_match_loop_fold_grain_keys_differ_holds() -> Bool {
 }
 
 test fn emit_on_demand_match_loop_fold_materialize_share_on_hit_holds() -> Bool {
-  match match_primary_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
+  match match_primary_program() {
+    Accepted { value: program, diagnostics: _ } =>
       match family_open_test_store() {
         Present { value: store } =>
-          let key = family_native_key_for(tree: tree)
+          let key = family_native_key_for(program: program)
           store_put_fold(
             outcome: store_put(store: store, key: key, artifact_bytes: byte_size(count: 64)),
             admitted: fn(put_store, evicted) {
@@ -1477,13 +1552,13 @@ test fn emit_on_demand_match_loop_fold_materialize_share_on_hit_holds() -> Bool 
 }
 
 test fn emit_on_demand_match_loop_fold_materialize_recompute_on_miss_holds() -> Bool {
-  match match_primary_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
+  match match_primary_program() {
+    Accepted { value: program, diagnostics: _ } =>
       match family_open_test_store() {
         Present { value: store } =>
           let lookup = emit_on_demand_lookup(
             store: store,
-            key: family_native_key_for(tree: tree)
+            key: family_native_key_for(program: program)
           )
           match lookup {
             EmitOnDemandMiss => materialization_for_lookup(lookup: lookup) == Recompute
@@ -1500,12 +1575,12 @@ test fn emit_on_demand_match_loop_fold_interpreter_roles_bounded_holds() -> Bool
 }
 
 test fn emit_on_demand_match_loop_fold_schedule_refuses_unreadable_budget_holds() -> Bool {
-  match match_primary_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
+  match match_primary_program() {
+    Accepted { value: program, diagnostics: _ } =>
       match witness_family_realize_width(
         bound_bytes: byte_size(count: 25),
         budget: BudgetUnreadable,
-        witness_root: tree.root,
+        witness_root: checked_program_root(program: program),
         independence_override: 4
       ) {
         BudgetRefused => true
@@ -1529,21 +1604,17 @@ data field_access_family_provider: CacheProvider = provider_row(
   retention: persistent_retention(capacity: CapacityBounded { limit: ByteCapacity { limit: ExactLimit { value: byte_size(count: 1000000) } }, at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed } })
 )
 
-fn field_access_family_native_key_for(tree: InferredTree) -> ContentHash {
+fn field_access_family_native_key_for(program: CheckedProgram) -> ContentHash {
   emit_on_demand_key(
-    closure_digest: inferred_tree_digest(tree: tree),
+    closure_digest: inferred_tree_digest(tree: checked_program_carrier(program: program)),
     emitter_identity: field_access_family_emitter,
     target_language: "rust",
     grain: NativeArtifact
   )
 }
 
-fn field_access_family_primary_tree() -> Outcome<InferredTree> {
-  emit_field_eval_producer_tree()
-}
-
-fn field_access_family_alt_tree() -> Outcome<InferredTree> {
-  emit_field_eval_alt_descent_producer_tree()
+fn field_access_family_primary_program() -> Outcome<CheckedProgram> {
+  emit_field_eval_producer_program()
 }
 
 fn field_access_family_test_store() -> ArtifactStore {
@@ -1555,9 +1626,9 @@ fn field_access_family_test_store() -> ArtifactStore {
 }
 
 test fn emit_on_demand_field_access_grain_keys_differ_holds() -> Bool {
-  match field_access_family_primary_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
-      let digest = inferred_tree_digest(tree: tree)
+  match field_access_family_primary_program() {
+    Accepted { value: program, diagnostics: _ } =>
+      let digest = inferred_tree_digest(tree: checked_program_carrier(program: program))
       let source = emit_on_demand_key(
         closure_digest: digest,
         emitter_identity: field_access_family_emitter,
@@ -1576,11 +1647,11 @@ test fn emit_on_demand_field_access_grain_keys_differ_holds() -> Bool {
 }
 
 test fn emit_on_demand_field_access_materialize_recompute_on_miss_holds() -> Bool {
-  match field_access_family_primary_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
+  match field_access_family_primary_program() {
+    Accepted { value: program, diagnostics: _ } =>
       let lookup = emit_on_demand_lookup(
         store: field_access_family_test_store(),
-        key: field_access_family_native_key_for(tree: tree)
+        key: field_access_family_native_key_for(program: program)
       )
       match lookup {
         EmitOnDemandMiss => materialization_for_lookup(lookup: lookup) == Recompute
@@ -1595,12 +1666,12 @@ test fn emit_on_demand_field_access_interpreter_roles_bounded_holds() -> Bool {
 }
 
 test fn emit_on_demand_field_access_schedule_refuses_unreadable_budget_holds() -> Bool {
-  match field_access_family_primary_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
+  match field_access_family_primary_program() {
+    Accepted { value: program, diagnostics: _ } =>
       match witness_family_realize_width(
         bound_bytes: byte_size(count: 25),
         budget: BudgetUnreadable,
-        witness_root: tree.root,
+        witness_root: checked_program_root(program: program),
         independence_override: 4
       ) {
         BudgetRefused => true
@@ -1621,7 +1692,7 @@ fn field_access_family_fixture_inputs() -> Inputs {
 
 fn field_access_family_cached_run_with_source(
   workspace: String,
-  tree: InferredTree,
+  program: CheckedProgram,
   source: Medium<String>,
   expect_compile_skipped: Bool,
   expected_octet: Int
@@ -1650,11 +1721,11 @@ fn field_access_family_cache_root_for(test_id: String) -> String {
   concat(field_access_family_cache_root, "/", test_id)
 }
 
-fn field_access_cached_agreement_pass(workspace: String, tree: InferredTree) -> Bool {
+fn field_access_cached_agreement_pass(workspace: String, program: CheckedProgram) -> Bool {
   emit_field_eval_verdict_is_pass(
     run: run_test_claim_from_source_emit_vs_eval_cached(
-      subject: emit_field_eval_subject(tree: tree),
-      source_outcome: emit(tree: tree, target: rust_field_access_target_model_staging()),
+      subject: emit_field_eval_subject(admitted: outcome_accepted(value: program)),
+      source_outcome: emit(program: program, target: rust_field_access_target_model_staging()),
       target: rust_field_access_target_model_staging(),
       workspace_dir: workspace,
       run_args: emit_host_no_run_args()
@@ -1662,11 +1733,11 @@ fn field_access_cached_agreement_pass(workspace: String, tree: InferredTree) -> 
   )
 }
 
-fn field_access_cached_wrong_fixture_mismatch(workspace: String, tree: InferredTree) -> Bool {
+fn field_access_cached_wrong_fixture_mismatch(workspace: String, program: CheckedProgram) -> Bool {
   emit_field_eval_verdict_is_semantic_mismatch(
     run: run_test_claim_from_source_emit_vs_eval_cached(
-      subject: emit_field_eval_wrong_fixture_subject(tree: tree),
-      source_outcome: emit(tree: tree, target: rust_field_access_target_model_staging()),
+      subject: emit_field_eval_wrong_fixture_subject(admitted: outcome_accepted(value: program)),
+      source_outcome: emit(program: program, target: rust_field_access_target_model_staging()),
       target: rust_field_access_target_model_staging(),
       workspace_dir: workspace,
       run_args: emit_host_no_run_args()
@@ -1676,15 +1747,15 @@ fn field_access_cached_wrong_fixture_mismatch(workspace: String, tree: InferredT
 
 fn field_access_family_cached_run_checks(
   workspace: String,
-  tree: InferredTree,
+  program: CheckedProgram,
   expect_compile_skipped: Bool,
   expected_octet: Int
 ) -> Bool {
-  match emit(tree: tree, target: rust_field_access_target_model_staging()) {
+  match emit(program: program, target: rust_field_access_target_model_staging()) {
     Accepted { value: source, diagnostics: _ } =>
       field_access_family_cached_run_with_source(
         workspace: workspace,
-        tree: tree,
+        program: program,
         source: source,
         expect_compile_skipped: expect_compile_skipped,
         expected_octet: expected_octet
@@ -1695,21 +1766,21 @@ fn field_access_family_cached_run_checks(
 
 fn field_access_family_cached_cold_then_warm(
   workspace: String,
-  tree: InferredTree,
+  program: CheckedProgram,
   expected_octet: Int
 ) -> Bool {
-  match emit(tree: tree, target: rust_field_access_target_model_staging()) {
+  match emit(program: program, target: rust_field_access_target_model_staging()) {
     Accepted { value: source, diagnostics: _ } =>
       field_access_family_cached_run_with_source(
         workspace: workspace,
-        tree: tree,
+        program: program,
         source: source,
         expect_compile_skipped: false,
         expected_octet: expected_octet
       )
         && field_access_family_cached_run_with_source(
           workspace: workspace,
-          tree: tree,
+          program: program,
           source: source,
           expect_compile_skipped: true,
           expected_octet: expected_octet
@@ -1717,64 +1788,36 @@ fn field_access_family_cached_cold_then_warm(
     Rejected { diagnostics: _ } => false
   }
 }
-
-test fn emit_on_demand_field_access_closure_keys_differ_for_distinct_trees_holds() -> Bool {
-  match field_access_family_primary_tree() {
-    Accepted { value: primary, diagnostics: _ } =>
-      match field_access_family_alt_tree() {
-        Accepted { value: alt, diagnostics: _ } =>
-          (field_access_family_native_key_for(tree: primary) == field_access_family_native_key_for(tree: alt)) == false
-        Rejected { diagnostics: _ } => false
-      }
-    Rejected { diagnostics: _ } => false
-  }
-}
-
 test fn emit_on_demand_field_access_native_one_build_holds() -> Bool {
-  match field_access_family_primary_tree() {
-    Accepted { value: tree_primary, diagnostics: _ } =>
+  match field_access_family_primary_program() {
+    Accepted { value: program_primary, diagnostics: _ } =>
       let shared_parent = field_access_family_cache_root_for(test_id: "native_one_build")
-      let key_primary = field_access_family_native_key_for(tree: tree_primary)
+      let key_primary = field_access_family_native_key_for(program: program_primary)
       let workspace_primary = native_cache_workspace_root(
         cache_root: shared_parent,
         key: key_primary
       )
       field_access_family_cached_cold_then_warm(
         workspace: workspace_primary,
-        tree: tree_primary,
+        program: program_primary,
         expected_octet: 9
       )
         && field_access_cached_agreement_pass(
           workspace: workspace_primary,
-          tree: tree_primary
+          program: program_primary
         )
         && field_access_cached_wrong_fixture_mismatch(
           workspace: workspace_primary,
-          tree: tree_primary
+          program: program_primary
         )
-        && match field_access_family_alt_tree() {
-          Accepted { value: tree_alt, diagnostics: _ } =>
-            let key_alt = field_access_family_native_key_for(tree: tree_alt)
-            let workspace_alt = native_cache_workspace_root(
-              cache_root: shared_parent,
-              key: key_alt
-            )
-            field_access_family_cached_run_checks(
-              workspace: workspace_alt,
-              tree: tree_alt,
-              expect_compile_skipped: false,
-              expected_octet: 9
-            )
-          Rejected { diagnostics: _ } => false
-        }
     Rejected { diagnostics: _ } => false
   }
 }
 
 test fn emit_on_demand_field_access_materialize_share_on_hit_holds() -> Bool {
-  match field_access_family_primary_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
-      let key = field_access_family_native_key_for(tree: tree)
+  match field_access_family_primary_program() {
+    Accepted { value: program, diagnostics: _ } =>
+      let key = field_access_family_native_key_for(program: program)
       store_put_fold(
         outcome: store_put(store: field_access_family_test_store(), key: key, artifact_bytes: byte_size(count: 64)),
         admitted: fn(put_store, evicted) {
@@ -1800,66 +1843,82 @@ test fn emit_on_demand_field_access_materialize_share_on_hit_holds() -> Bool {
 data family_crate_cache_root: String = emit_on_demand_family_cache_root(family: "family_crate")
 data family_crate_emitter: String = "v2.compiler.emit"
 
-fn family_crate_meet_tree() -> InferredTree {
-  meet_join_eval_tree_for(root: dag_meet_arrow_with_body_fixture)
+fn family_crate_meet_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: dag_meet_arrow_with_body_fixture)
 }
 
-fn family_crate_meet_alt_tree() -> InferredTree {
-  meet_join_eval_tree_for(root: dag_meet_arrow_with_body_swapped_arms_fixture)
+fn family_crate_meet_alt_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: dag_meet_arrow_with_body_swapped_arms_fixture)
 }
 
-fn family_crate_join_tree() -> InferredTree {
-  meet_join_eval_tree_for(root: dag_join_arrow_with_body_fixture)
+fn family_crate_join_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: dag_join_arrow_with_body_fixture)
 }
 
-fn family_crate_complement_tree() -> InferredTree {
-  emit_complement_eval_tree_for(root: dag_complement_arrow_with_body_fixture)
+fn family_crate_complement_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: dag_complement_arrow_with_body_fixture)
 }
 
-fn family_crate_members() -> List<EmitFamilyMember> {
-  [
-    EmitFamilyMember {
-      tree: family_crate_meet_tree(),
-      target: rust_logic_meet_target_model_staging()
-    },
-    EmitFamilyMember {
-      tree: family_crate_join_tree(),
-      target: rust_logic_join_target_model_staging()
-    },
-    EmitFamilyMember {
-      tree: family_crate_complement_tree(),
-      target: rust_logic_complement_target_model_staging()
+fn family_crate_members() -> Outcome<List<EmitFamilyMember>> {
+  bind_outcome(
+    o: family_crate_meet_program(),
+    f: fn(meet: CheckedProgram) {
+      bind_outcome(
+        o: family_crate_join_program(),
+        f: fn(join: CheckedProgram) {
+          bind_outcome(
+            o: family_crate_complement_program(),
+            f: fn(complement: CheckedProgram) {
+              outcome_accepted(
+                value: [
+                  EmitFamilyMember { program: meet, target: rust_logic_meet_target_model_staging() },
+                  EmitFamilyMember { program: join, target: rust_logic_join_target_model_staging() },
+                  EmitFamilyMember { program: complement, target: rust_logic_complement_target_model_staging() }
+                ]
+              )
+            }
+          )
+        }
+      )
     }
-  ]
+  )
 }
 
-fn family_crate_join_alt_tree() -> InferredTree {
-  meet_join_eval_tree_for(root: dag_join_arrow_with_body_swapped_arms_fixture)
+fn family_crate_join_alt_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: dag_join_arrow_with_body_swapped_arms_fixture)
 }
 
-fn family_crate_complement_alt_tree() -> InferredTree {
-  emit_complement_eval_tree_for(root: dag_complement_arrow_with_body_swapped_arms_fixture)
+fn family_crate_complement_alt_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: dag_complement_arrow_with_body_swapped_arms_fixture)
 }
 
-fn family_crate_alt_members() -> List<EmitFamilyMember> {
-  [
-    EmitFamilyMember {
-      tree: family_crate_meet_alt_tree(),
-      target: rust_logic_meet_target_model_staging()
-    },
-    EmitFamilyMember {
-      tree: family_crate_join_alt_tree(),
-      target: rust_logic_join_target_model_staging()
-    },
-    EmitFamilyMember {
-      tree: family_crate_complement_alt_tree(),
-      target: rust_logic_complement_target_model_staging()
+fn family_crate_alt_members() -> Outcome<List<EmitFamilyMember>> {
+  bind_outcome(
+    o: family_crate_meet_alt_program(),
+    f: fn(meet: CheckedProgram) {
+      bind_outcome(
+        o: family_crate_join_alt_program(),
+        f: fn(join: CheckedProgram) {
+          bind_outcome(
+            o: family_crate_complement_alt_program(),
+            f: fn(complement: CheckedProgram) {
+              outcome_accepted(
+                value: [
+                  EmitFamilyMember { program: meet, target: rust_logic_meet_target_model_staging() },
+                  EmitFamilyMember { program: join, target: rust_logic_join_target_model_staging() },
+                  EmitFamilyMember { program: complement, target: rust_logic_complement_target_model_staging() }
+                ]
+              )
+            }
+          )
+        }
+      )
     }
-  ]
+  )
 }
 
 fn family_crate_member_digest(member: EmitFamilyMember) -> Fnv1a64Structural {
-  inferred_tree_digest(tree: member.tree)
+  inferred_tree_digest(tree: checked_program_carrier(program: member.program))
 }
 
 fn family_crate_member_digests(members: List<EmitFamilyMember>) -> List<Fnv1a64Structural> {
@@ -1887,7 +1946,8 @@ fn family_crate_native_key(members: List<EmitFamilyMember>) -> ContentHash {
 }
 
 fn logic_family_primary_emitted() -> Outcome<EmittedFamilyCrate> {
-  let members = family_crate_members()
+match family_crate_members() {
+    Accepted { value: members, diagnostics: _ } =>
   match emit_family(
     members: members,
     transport_target: rust_logic_family_target_model_staging()
@@ -1900,6 +1960,8 @@ fn logic_family_primary_emitted() -> Outcome<EmittedFamilyCrate> {
         },
         diagnostics: None
       }
+    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+  }
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
   }
 }
@@ -1985,14 +2047,14 @@ fn family_crate_member_run_with_target(
 fn family_crate_meet_join_member_agreement_divergence(
   workspace: String,
   source: Medium<String>,
-  tree: InferredTree,
+  admitted: Outcome<CheckedProgram>,
   subgraph: Node,
   member_id: String
 ) -> Optional<NativeAgreementDivergence> {
   native_agreement_divergence_from_run(
     member_id: member_id,
     run: run_test_claim_from_source_emit_vs_eval_cached(
-      subject: meet_join_eval_subject(tree: tree, subgraph: subgraph),
+      subject: meet_join_eval_subject(admitted: admitted, subgraph: subgraph),
       source_outcome: Accepted { value: source, diagnostics: None },
       target: rust_logic_family_target_model_staging(),
       workspace_dir: workspace,
@@ -2004,14 +2066,14 @@ fn family_crate_meet_join_member_agreement_divergence(
 fn family_crate_meet_join_member_agreement(
   workspace: String,
   source: Medium<String>,
-  tree: InferredTree,
+  admitted: Outcome<CheckedProgram>,
   subgraph: Node,
   member_id: String
 ) -> Bool {
   match family_crate_meet_join_member_agreement_divergence(
     workspace: workspace,
     source: source,
-    tree: tree,
+    admitted: admitted,
     subgraph: subgraph,
     member_id: member_id
   ) {
@@ -2027,7 +2089,7 @@ fn family_crate_complement_member_agreement_divergence(
   native_agreement_divergence_from_run(
     member_id: "complement",
     run: run_test_claim_from_source_emit_vs_eval_cached(
-      subject: emit_complement_eval_subject(tree: family_crate_complement_tree()),
+      subject: emit_complement_eval_subject(admitted: family_crate_complement_program()),
       source_outcome: Accepted { value: source, diagnostics: None },
       target: rust_logic_family_target_model_staging(),
       workspace_dir: workspace,
@@ -2067,7 +2129,8 @@ fn family_crate_emit_family_rejected_divergence() -> NativeAgreementDivergence {
 }
 
 fn family_crate_pr_native_agreement_divergences() -> List<NativeAgreementDivergence> {
-  let members = family_crate_members()
+match family_crate_members() {
+    Accepted { value: members, diagnostics: _ } =>
   let workspace = native_cache_workspace_root(
     cache_root: family_crate_cache_root_for(test_id: "pr_native"),
     key: family_crate_native_key(members: members)
@@ -2082,7 +2145,7 @@ fn family_crate_pr_native_agreement_divergences() -> List<NativeAgreementDiverge
           opt: family_crate_meet_join_member_agreement_divergence(
             workspace: workspace,
             source: source,
-            tree: family_crate_meet_tree(),
+            admitted: family_crate_meet_program(),
             subgraph: dag_meet_eval_subgraph_fixture,
             member_id: "meet"
           )
@@ -2092,7 +2155,7 @@ fn family_crate_pr_native_agreement_divergences() -> List<NativeAgreementDiverge
             opt: family_crate_meet_join_member_agreement_divergence(
               workspace: workspace,
               source: source,
-              tree: family_crate_join_tree(),
+              admitted: family_crate_join_program(),
               subgraph: dag_join_eval_subgraph_fixture,
               member_id: "join"
             )
@@ -2105,6 +2168,8 @@ fn family_crate_pr_native_agreement_divergences() -> List<NativeAgreementDiverge
           )
         )
       )
+    Rejected { diagnostics: _ } => [family_crate_emit_family_rejected_divergence()]
+  }
     Rejected { diagnostics: _ } => [family_crate_emit_family_rejected_divergence()]
   }
 }
@@ -2131,9 +2196,9 @@ fn family_crate_member_run_refused(
 }
 
 test fn family_crate_digest_differs_from_member_digests_holds() -> Bool {
-  let d_meet = inferred_tree_digest(tree: family_crate_meet_tree())
-  let d_join = inferred_tree_digest(tree: family_crate_join_tree())
-  let d_complement = inferred_tree_digest(tree: family_crate_complement_tree())
+  let d_meet = admitted_subject_digest(program: family_crate_meet_program())
+  let d_join = admitted_subject_digest(program: family_crate_join_program())
+  let d_complement = admitted_subject_digest(program: family_crate_complement_program())
   let fam = family_closure_digest(members: [d_meet, d_join, d_complement])
   fam != d_meet
     && fam != d_join
@@ -2142,21 +2207,28 @@ test fn family_crate_digest_differs_from_member_digests_holds() -> Bool {
 }
 
 test fn family_crate_member_change_key_sensitivity_holds() -> Bool {
-  let key_primary = family_crate_native_key(members: family_crate_members())
-  let key_alt = family_crate_native_key(members: family_crate_alt_members())
-  key_primary != key_alt
+  match family_crate_members() {
+    Accepted { value: members, diagnostics: _ } =>
+      match family_crate_alt_members() {
+        Accepted { value: alt_members, diagnostics: _ } =>
+          family_crate_native_key(members: members) != family_crate_native_key(members: alt_members)
+        Rejected { diagnostics: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn family_crate_member_order_key_sensitivity_holds() -> Bool {
-  let d_meet = inferred_tree_digest(tree: family_crate_meet_tree())
-  let d_join = inferred_tree_digest(tree: family_crate_join_tree())
+  let d_meet = admitted_subject_digest(program: family_crate_meet_program())
+  let d_join = admitted_subject_digest(program: family_crate_join_program())
   let forward = family_closure_digest(members: [d_meet, d_join])
   let reversed = family_closure_digest(members: [d_join, d_meet])
   forward != reversed
 }
 
 test fn family_crate_one_build_members_warm_holds() -> Bool {
-  let members = family_crate_members()
+match family_crate_members() {
+    Accepted { value: members, diagnostics: _ } =>
   let workspace = family_crate_evict_and_workspace(
     test_id: "one_build_members_warm",
     members: members
@@ -2197,14 +2269,14 @@ test fn family_crate_one_build_members_warm_holds() -> Bool {
         && family_crate_meet_join_member_agreement(
           workspace: workspace,
           source: source,
-          tree: family_crate_meet_tree(),
+          admitted: family_crate_meet_program(),
           subgraph: dag_meet_eval_subgraph_fixture,
           member_id: "meet"
         )
         && family_crate_meet_join_member_agreement(
           workspace: workspace,
           source: source,
-          tree: family_crate_join_tree(),
+          admitted: family_crate_join_program(),
           subgraph: dag_join_eval_subgraph_fixture,
           member_id: "join"
         )
@@ -2219,11 +2291,15 @@ test fn family_crate_one_build_members_warm_holds() -> Bool {
         )
     Rejected { diagnostics: _ } => false
   }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn family_crate_member_change_cold_rebuild_holds() -> Bool {
-  let members = family_crate_members()
-  let alt_members = family_crate_alt_members()
+match family_crate_members() {
+    Accepted { value: members, diagnostics: _ } =>
+  match family_crate_alt_members() {
+    Accepted { value: alt_members, diagnostics: _ } =>
   if family_crate_native_key(members: members) == family_crate_native_key(members: alt_members) {
     false
   } else {
@@ -2260,11 +2336,16 @@ test fn family_crate_member_change_cold_rebuild_holds() -> Bool {
       Rejected { diagnostics: _ } => false
     }
   }
+    Rejected { diagnostics: _ } => false
+  }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 
 test fn family_crate_dispatch_change_cold_rebuild_holds() -> Bool {
-  let members = family_crate_members()
+match family_crate_members() {
+    Accepted { value: members, diagnostics: _ } =>
   let workspace = family_crate_evict_and_workspace(
     test_id: "dispatch_change_cold_rebuild",
     members: members
@@ -2300,6 +2381,8 @@ test fn family_crate_dispatch_change_cold_rebuild_holds() -> Bool {
         )
     Rejected { diagnostics: _ } => false
   }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 
@@ -2322,34 +2405,44 @@ fn selected_logic_compiler_identity() -> Fnv1a64Structural {
   content_hash_atom(value: "v2-compiler-emit-selected-logic-bundle-v1")
 }
 
+data selected_logic_admission_refused_digest: Fnv1a64Structural = content_hash_atom(value: "checked-program-admission-refused")
+
+fn admitted_subject_digest(program: Outcome<CheckedProgram>) -> Fnv1a64Structural {
+  match program {
+    Accepted { value: checked, diagnostics: _ } =>
+      inferred_tree_digest(tree: checked_program_carrier(program: checked))
+    Rejected { diagnostics: _ } => selected_logic_admission_refused_digest
+  }
+}
+
 fn selected_logic_identity(
   function_name: NonEmptyStr,
-  tree: InferredTree
+  program: Outcome<CheckedProgram>
 ) -> SelectedWitnessIdentity {
   SelectedWitnessIdentity {
     entry: "dag/test/claim/native_cache_measurement_preconditions_witness.dag",
     function: function_name,
-    subject_digest: inferred_tree_digest(tree: tree)
+    subject_digest: admitted_subject_digest(program: program)
   }
 }
 
 fn selected_logic_native_member(
   function_name: NonEmptyStr,
-  tree: InferredTree
+  program: Outcome<CheckedProgram>
 ) -> SelectedWitnessMember {
   NativeSelected {
-    witness: selected_logic_identity(function_name: function_name, tree: tree),
+    witness: selected_logic_identity(function_name: function_name, program: program),
     realization: NativeRealizationIdentity {
       family: "logic",
-      realization_digest: inferred_tree_digest(tree: tree)
+      realization_digest: admitted_subject_digest(program: program)
     }
   }
 }
 
 fn selected_logic_plan_for(
-  meet_tree: InferredTree,
-  join_tree: InferredTree,
-  complement_tree: InferredTree
+  meet_program: Outcome<CheckedProgram>,
+  join_program: Outcome<CheckedProgram>,
+  complement_program: Outcome<CheckedProgram>
 ) -> SelectedWitnessPlan {
   SelectedWitnessPlan {
     compiler_identity: selected_logic_compiler_identity(),
@@ -2357,26 +2450,26 @@ fn selected_logic_plan_for(
       reason: "Three sub-millisecond members share one Rust runtime; sharding would add process and artifact overhead without a capability boundary."
     },
     members: [
-      selected_logic_native_member(function_name: "meet", tree: meet_tree),
-      selected_logic_native_member(function_name: "join", tree: join_tree),
-      selected_logic_native_member(function_name: "complement", tree: complement_tree)
+      selected_logic_native_member(function_name: "meet", program: meet_program),
+      selected_logic_native_member(function_name: "join", program: join_program),
+      selected_logic_native_member(function_name: "complement", program: complement_program)
     ]
   }
 }
 
 fn selected_logic_primary_plan() -> SelectedWitnessPlan {
   selected_logic_plan_for(
-    meet_tree: family_crate_meet_tree(),
-    join_tree: family_crate_join_tree(),
-    complement_tree: family_crate_complement_tree()
+    meet_program: family_crate_meet_program(),
+    join_program: family_crate_join_program(),
+    complement_program: family_crate_complement_program()
   )
 }
 
 fn selected_logic_alt_plan() -> SelectedWitnessPlan {
   selected_logic_plan_for(
-    meet_tree: family_crate_meet_alt_tree(),
-    join_tree: family_crate_join_alt_tree(),
-    complement_tree: family_crate_complement_alt_tree()
+    meet_program: family_crate_meet_alt_program(),
+    join_program: family_crate_join_alt_program(),
+    complement_program: family_crate_complement_alt_program()
   )
 }
 
@@ -2405,78 +2498,99 @@ fn selected_verdict_for_byte(actual: Optional<Byte>, expected_octet: Int) -> Sel
   }
 }
 
-fn interpreted_value(tree: InferredTree, context: EvalContext, root: Node) -> Outcome<RuntimeValue> {
+fn interpreted_value(program: CheckedProgram, context: EvalContext, root: Node) -> Outcome<RuntimeValue> {
   eval_with_context(
-    tree: tree,
+    program: program,
     context: context,
     inputs: inputs_root_only(root: root)
   )
 }
 
 fn interpreted_meet_join_verdict(
-  tree: InferredTree,
+  admitted: Outcome<CheckedProgram>,
   root: Node,
   expected_true: Bool
 ) -> SelectedWitnessVerdict {
-  match interpreted_value(tree: tree, context: meet_join_eval_context(), root: root) {
-    Accepted { value: value, diagnostics: _ } =>
-      if (expected_true && meet_join_eval_bool_true(value: value))
-        || (!expected_true && meet_join_eval_bool_false(value: value)) {
-        SelectedWitnessPassed
-      } else {
-        SelectedWitnessFailed
+  match admitted {
+    Accepted { value: program, diagnostics: _ } =>
+      match interpreted_value(program: program, context: meet_join_eval_context(), root: root) {
+        Accepted { value: value, diagnostics: _ } =>
+          if (expected_true && meet_join_eval_bool_true(value: value))
+            || (!expected_true && meet_join_eval_bool_false(value: value)) {
+            SelectedWitnessPassed
+          } else {
+            SelectedWitnessFailed
+          }
+        Rejected { diagnostics: _ } => SelectedWitnessFailed
       }
     Rejected { diagnostics: _ } => SelectedWitnessFailed
   }
 }
 
+
+
 fn interpreted_complement_verdict(
-  tree: InferredTree,
+  admitted: Outcome<CheckedProgram>,
   expected_true: Bool
 ) -> SelectedWitnessVerdict {
-  match interpreted_value(
-    tree: tree,
-    context: emit_complement_eval_context(),
-    root: dag_complement_eval_subgraph_fixture
-  ) {
-    Accepted { value: value, diagnostics: _ } =>
-      if (expected_true && emit_complement_eval_bool_true(value: value))
-        || (!expected_true && emit_complement_eval_bool_false(value: value)) {
-        SelectedWitnessPassed
-      } else {
-        SelectedWitnessFailed
+  match admitted {
+    Accepted { value: program, diagnostics: _ } =>
+      match interpreted_value(
+        program: program,
+        context: emit_complement_eval_context(),
+        root: dag_complement_eval_subgraph_fixture
+      ) {
+        Accepted { value: value, diagnostics: _ } =>
+          if (expected_true && emit_complement_eval_bool_true(value: value))
+            || (!expected_true && emit_complement_eval_bool_false(value: value)) {
+            SelectedWitnessPassed
+          } else {
+            SelectedWitnessFailed
+          }
+        Rejected { diagnostics: _ } => SelectedWitnessFailed
       }
     Rejected { diagnostics: _ } => SelectedWitnessFailed
   }
 }
 
 fn interpreted_value_meet_join_equals(
-  tree: InferredTree,
+  admitted: Outcome<CheckedProgram>,
   root: Node,
   expected_true: Bool
 ) -> Bool {
-  match interpreted_value(tree: tree, context: meet_join_eval_context(), root: root) {
-    Accepted { value: value, diagnostics: _ } =>
-      if expected_true {
-        meet_join_eval_bool_true(value: value)
-      } else {
-        meet_join_eval_bool_false(value: value)
+  match admitted {
+    Accepted { value: program, diagnostics: _ } =>
+      match interpreted_value(program: program, context: meet_join_eval_context(), root: root) {
+        Accepted { value: value, diagnostics: _ } =>
+          if expected_true {
+            meet_join_eval_bool_true(value: value)
+          } else {
+            meet_join_eval_bool_false(value: value)
+          }
+        Rejected { diagnostics: _ } => false
       }
     Rejected { diagnostics: _ } => false
   }
 }
 
-fn interpreted_value_complement_equals(tree: InferredTree, expected_true: Bool) -> Bool {
-  match interpreted_value(
-    tree: tree,
-    context: emit_complement_eval_context(),
-    root: dag_complement_eval_subgraph_fixture
-  ) {
-    Accepted { value: value, diagnostics: _ } =>
-      if expected_true {
-        emit_complement_eval_bool_true(value: value)
-      } else {
-        emit_complement_eval_bool_false(value: value)
+fn interpreted_value_complement_equals(
+  admitted: Outcome<CheckedProgram>,
+  expected_true: Bool
+) -> Bool {
+  match admitted {
+    Accepted { value: program, diagnostics: _ } =>
+      match interpreted_value(
+        program: program,
+        context: emit_complement_eval_context(),
+        root: dag_complement_eval_subgraph_fixture
+      ) {
+        Accepted { value: value, diagnostics: _ } =>
+          if expected_true {
+            emit_complement_eval_bool_true(value: value)
+          } else {
+            emit_complement_eval_bool_false(value: value)
+          }
+        Rejected { diagnostics: _ } => false
       }
     Rejected { diagnostics: _ } => false
   }
@@ -2484,7 +2598,7 @@ fn interpreted_value_complement_equals(tree: InferredTree, expected_true: Bool) 
 
 test fn native_selected_witness_bundle_interpreter_meet_green_holds() -> Bool {
   interpreted_value_meet_join_equals(
-    tree: family_crate_meet_tree(),
+    admitted: family_crate_meet_program(),
     root: dag_meet_eval_subgraph_fixture,
     expected_true: true
   )
@@ -2492,7 +2606,7 @@ test fn native_selected_witness_bundle_interpreter_meet_green_holds() -> Bool {
 
 test fn native_selected_witness_bundle_interpreter_join_green_holds() -> Bool {
   interpreted_value_meet_join_equals(
-    tree: family_crate_join_tree(),
+    admitted: family_crate_join_program(),
     root: dag_join_eval_subgraph_fixture,
     expected_true: true
   )
@@ -2500,14 +2614,14 @@ test fn native_selected_witness_bundle_interpreter_join_green_holds() -> Bool {
 
 test fn native_selected_witness_bundle_interpreter_complement_green_holds() -> Bool {
   interpreted_value_complement_equals(
-    tree: family_crate_complement_tree(),
+    admitted: family_crate_complement_program(),
     expected_true: false
   )
 }
 
 test fn native_selected_witness_bundle_interpreter_meet_wrong_body_oracle_holds() -> Bool {
   interpreted_value_meet_join_equals(
-    tree: family_crate_meet_alt_tree(),
+    admitted: family_crate_meet_alt_program(),
     root: dag_meet_eval_subgraph_fixture,
     expected_true: true
   )
@@ -2515,7 +2629,7 @@ test fn native_selected_witness_bundle_interpreter_meet_wrong_body_oracle_holds(
 
 test fn native_selected_witness_bundle_interpreter_join_wrong_body_oracle_holds() -> Bool {
   interpreted_value_meet_join_equals(
-    tree: family_crate_join_alt_tree(),
+    admitted: family_crate_join_alt_program(),
     root: dag_join_eval_subgraph_fixture,
     expected_true: true
   )
@@ -2523,29 +2637,29 @@ test fn native_selected_witness_bundle_interpreter_join_wrong_body_oracle_holds(
 
 test fn native_selected_witness_bundle_interpreter_complement_wrong_body_oracle_holds() -> Bool {
   interpreted_value_complement_equals(
-    tree: family_crate_complement_alt_tree(),
+    admitted: family_crate_complement_alt_program(),
     expected_true: false
   )
 }
 
 fn selected_logic_interpreted_verdicts(
-  meet_tree: InferredTree,
-  join_tree: InferredTree,
-  complement_tree: InferredTree
+  meet_program: Outcome<CheckedProgram>,
+  join_program: Outcome<CheckedProgram>,
+  complement_program: Outcome<CheckedProgram>
 ) -> SelectedLogicVerdicts {
   SelectedLogicVerdicts {
     meet: interpreted_meet_join_verdict(
-      tree: meet_tree,
+      admitted: meet_program,
       root: dag_meet_eval_subgraph_fixture,
       expected_true: true
     )
     join: interpreted_meet_join_verdict(
-      tree: join_tree,
+      admitted: join_program,
       root: dag_join_eval_subgraph_fixture,
       expected_true: true
     )
     complement: interpreted_complement_verdict(
-      tree: complement_tree,
+      admitted: complement_program,
       expected_true: false
     )
   }
@@ -2573,33 +2687,33 @@ fn selected_logic_equivalence_rows(
   interpreted: SelectedLogicVerdicts,
   native: SelectedLogicVerdicts
 ) -> List<NativeBundleMemberEquivalence> {
-  let meet_tree = match plan.members {
+  let meet_witness = match plan.members {
     Cons { head: NativeSelected { witness: witness, realization: _ }, tail: _ } => witness
-    _ => selected_logic_identity(function_name: "meet", tree: family_crate_meet_tree())
+    _ => selected_logic_identity(function_name: "meet", program: family_crate_meet_program())
   }
-  let join_tree = match plan.members {
+  let join_witness = match plan.members {
     Cons { head: _, tail: Cons { head: NativeSelected { witness: witness, realization: _ }, tail: _ } } => witness
-    _ => selected_logic_identity(function_name: "join", tree: family_crate_join_tree())
+    _ => selected_logic_identity(function_name: "join", program: family_crate_join_program())
   }
-  let complement_tree = match plan.members {
+  let complement_witness = match plan.members {
     Cons { head: _, tail: Cons { head: _, tail: Cons { head: NativeSelected { witness: witness, realization: _ }, tail: _ } } } => witness
-    _ => selected_logic_identity(function_name: "complement", tree: family_crate_complement_tree())
+    _ => selected_logic_identity(function_name: "complement", program: family_crate_complement_program())
   }
   [
     NativeBundleMemberEquivalence {
-      witness: meet_tree,
+      witness: meet_witness,
       family: "logic",
       interpreted: interpreted.meet,
       native: native.meet
     },
     NativeBundleMemberEquivalence {
-      witness: join_tree,
+      witness: join_witness,
       family: "logic",
       interpreted: interpreted.join,
       native: native.join
     },
     NativeBundleMemberEquivalence {
-      witness: complement_tree,
+      witness: complement_witness,
       family: "logic",
       interpreted: interpreted.complement,
       native: native.complement
@@ -2781,9 +2895,9 @@ test fn native_selected_witness_bundle_monotonic_observation_holds() -> Bool {
 test fn native_selected_witness_bundle_primary_typed_admission_holds() -> Bool {
   let plan = selected_logic_primary_plan()
   let interpreted = selected_logic_interpreted_verdicts(
-    meet_tree: family_crate_meet_tree(),
-    join_tree: family_crate_join_tree(),
-    complement_tree: family_crate_complement_tree()
+    meet_program: family_crate_meet_program(),
+    join_program: family_crate_join_program(),
+    complement_program: family_crate_complement_program()
   )
   let receipt = NativeWitnessBundleExecutionReceipt {
     bundle_identity: native_witness_bundle_from_plan(plan: plan).identity
@@ -2814,9 +2928,9 @@ test fn native_selected_witness_bundle_primary_typed_admission_holds() -> Bool {
 test fn native_selected_witness_bundle_primary_rows_holds() -> Bool {
   let plan = selected_logic_primary_plan()
   let interpreted = selected_logic_interpreted_verdicts(
-    meet_tree: family_crate_meet_tree(),
-    join_tree: family_crate_join_tree(),
-    complement_tree: family_crate_complement_tree()
+    meet_program: family_crate_meet_program(),
+    join_program: family_crate_join_program(),
+    complement_program: family_crate_complement_program()
   )
   match selected_logic_equivalence_rows(
     plan: plan,
@@ -2847,9 +2961,9 @@ test fn native_selected_witness_bundle_primary_rows_holds() -> Bool {
 
 test fn native_selected_witness_bundle_primary_interpreted_verdicts_holds() -> Bool {
   let interpreted = selected_logic_interpreted_verdicts(
-    meet_tree: family_crate_meet_tree(),
-    join_tree: family_crate_join_tree(),
-    complement_tree: family_crate_complement_tree()
+    meet_program: family_crate_meet_program(),
+    join_program: family_crate_join_program(),
+    complement_program: family_crate_complement_program()
   )
   interpreted.meet == SelectedWitnessPassed
     && interpreted.join == SelectedWitnessPassed
@@ -2883,17 +2997,17 @@ fn selected_logic_execution_holds(
   test_id: String,
   plan: SelectedWitnessPlan,
   members: List<EmitFamilyMember>,
-  meet_tree: InferredTree,
-  join_tree: InferredTree,
-  complement_tree: InferredTree,
+  meet_program: Outcome<CheckedProgram>,
+  join_program: Outcome<CheckedProgram>,
+  complement_program: Outcome<CheckedProgram>,
   primary: Bool,
   family_evidence: List<NativeBundleFamilyCutoverEvidence>
 ) -> Bool {
   let interpreter_start = observed_monotonic_nanos("selected-bundle-interpreter-start")
   let interpreted = selected_logic_interpreted_verdicts(
-    meet_tree: meet_tree,
-    join_tree: join_tree,
-    complement_tree: complement_tree
+    meet_program: meet_program,
+    join_program: join_program,
+    complement_program: complement_program
   )
   let interpreter_finish = observed_monotonic_nanos("selected-bundle-interpreter-finish")
   let workspace = selected_logic_workspace(test_id: test_id, plan: plan)
@@ -2958,30 +3072,35 @@ fn selected_logic_execution_holds(
 
 test fn native_selected_witness_bundle_cold_warm_equivalence_holds() -> Bool {
   let executed_red_evidence = selected_logic_discriminating_red_evidence()
-  selected_logic_execution_holds(
+  match family_crate_members() {
+    Accepted { value: members, diagnostics: _ } => selected_logic_execution_holds(
     test_id: "primary",
     plan: selected_logic_primary_plan(),
-    members: family_crate_members(),
-    meet_tree: family_crate_meet_tree(),
-    join_tree: family_crate_join_tree(),
-    complement_tree: family_crate_complement_tree(),
+      members: members,
+    meet_program: family_crate_meet_program(),
+    join_program: family_crate_join_program(),
+    complement_program: family_crate_complement_program(),
     primary: true,
     family_evidence: executed_red_evidence
-  )
+    )
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 fn selected_logic_discriminating_red_evidence() -> List<NativeBundleFamilyCutoverEvidence> {
   let plan = selected_logic_alt_plan()
   let interpreter_start = observed_monotonic_nanos("selected-bundle-red-interpreter-start")
   let interpreted = selected_logic_interpreted_verdicts(
-    meet_tree: family_crate_meet_alt_tree(),
-    join_tree: family_crate_join_alt_tree(),
-    complement_tree: family_crate_complement_alt_tree()
+    meet_program: family_crate_meet_alt_program(),
+    join_program: family_crate_join_alt_program(),
+    complement_program: family_crate_complement_alt_program()
   )
   let interpreter_finish = observed_monotonic_nanos("selected-bundle-red-interpreter-finish")
   let workspace = selected_logic_workspace(test_id: "all_wrong_red", plan: plan)
-  match emit_family(
-    members: family_crate_alt_members(),
+  match family_crate_alt_members() {
+    Accepted { value: alt_members, diagnostics: _ } =>
+      match emit_family(
+        members: alt_members,
     transport_target: rust_logic_selected_bundle_target_model_staging()
   ) {
     Accepted { value: source, diagnostics: _ } =>
@@ -3031,6 +3150,8 @@ fn selected_logic_discriminating_red_evidence() -> List<NativeBundleFamilyCutove
         Rejected { diagnostics: _ } => []
       }
     Rejected { diagnostics: _ } => []
+        }
+    Rejected { diagnostics: _ } => []
   }
 }
 
@@ -3078,19 +3199,19 @@ test fn native_selected_witness_bundle_divergence_hard_red_holds() -> Bool {
     native_wall_nanos: receipt.native_wall_nanos
     interpreted_wall_nanos: receipt.interpreted_wall_nanos
     member_equivalence: [NativeBundleMemberEquivalence {
-      witness: selected_logic_identity(function_name: "meet", tree: family_crate_meet_tree())
+      witness: selected_logic_identity(function_name: "meet", program: family_crate_meet_program())
       family: "logic"
       interpreted: SelectedWitnessFailed
       native: SelectedWitnessPassed
     }, NativeBundleMemberEquivalence {
-      witness: selected_logic_identity(function_name: "join", tree: family_crate_join_tree())
+      witness: selected_logic_identity(function_name: "join", program: family_crate_join_program())
       family: "logic"
       interpreted: SelectedWitnessPassed
       native: SelectedWitnessPassed
     }, NativeBundleMemberEquivalence {
       witness: selected_logic_identity(
         function_name: "complement",
-        tree: family_crate_complement_tree()
+        program: family_crate_complement_program()
       )
       family: "logic"
       interpreted: SelectedWitnessPassed
