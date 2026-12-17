@@ -4,12 +4,15 @@ import std.types { Bool, String, List, NonEmptyStr, Int, CommitSha }
 import std.algebra { Cons }
 import std.integer { int_to_decimal_string }
 import std.algebra { trim, list_init }
+import std.optional { Absent, Present }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.tools.gnu_coreutils { mkdir_parents_command, rm_recursive_force_command, pwd_command }
 import extdeps.tools.findutils { find_regular_file_size_mtime_command }
 import extdeps.exec.command { ArgvCommand }
 import gunbc.host_command_binding { LocalCommandHost, HostCommandOutcome, HostCommandDone, host_command }
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, approval_broker_release_locus_executables }
+import gunbc.live_deploy.release_locus { ReceiptParseAdmitted, ReceiptParseRefused, RevisionBoundAtEmission, approval_broker_release_locus_executables, release_locus_parse_receipt }
+import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
+import std.content_hash { content_hash_validate_lower_hex_length }
 import gunbc.host.host_effect_realize {
   tree_install_in_realm,
   TreeInstallStaged,
@@ -22,6 +25,33 @@ import gunbc.host.host_effect_realize {
 
 data install_pair_small: Int = 5250
 data install_pair_large: Int = 10500
+
+data receipt_fold_count: Int = 2
+
+data receipt_fold_revision: String = "deadbeefcafebabe000000000000000000000000"
+
+fn receipt_fold_claim(path: String) -> Bool {
+  Filesystem.WriteCreateNewWithMode(path: path, content: "", mode: 420).success
+}
+
+fn receipt_fold_verdict(staging_root: String, source_root: String, executables: List<String>) -> ApprovalBrokerTreeInstallVerdict {
+  let locus = join([staging_root, "/release"], "")
+  let realm = TreeInstallStaged { staging_root: staging_root as NonEmptyStr, archive_owner: "root" as NonEmptyStr }
+  tree_install_in_realm(
+    realm: realm,
+    spine: [staging_root],
+    locus: locus,
+    source_root: source_root,
+    revision: RevisionBoundAtEmission { revision: receipt_fold_revision as CommitSha },
+    executables: executables,
+    permitted_extras: [],
+    transport: one_transport_route(transport: LocalShell),
+  )
+}
+
+fn receipt_fold_read_path(staging_root: String) -> String {
+  join([staging_root, "/release/", release_locus_tree_receipt_name], "")
+}
 
 data production_min_entries: Int = 10296
 
@@ -143,6 +173,54 @@ fn install_planted_tree(count: Int) -> Int {
 
 test fn install_fold_converges_at_small_size() -> Bool {
   install_planted_tree(count: install_pair_small) == install_pair_small
+}
+
+test fn install_fold_writes_a_receipt_the_one_parser_reads() -> Bool {
+  let staging_root = "/tmp/gunbc-install-fold-receipt-staging"
+  let source_root = "/tmp/gunbc-install-fold-receipt-source"
+  let claimed_staging = receipt_fold_claim(path: staging_root)
+  let claimed_source = receipt_fold_claim(path: source_root)
+  let ok_stage = claimed_staging && claimed_source
+    && remove_tree(path: staging_root) && make_dir(path: staging_root)
+    && remove_tree(path: source_root)
+  let planted = ok_stage && plant_release_tree(source_root: source_root, count: receipt_fold_count)
+  let verdict = receipt_fold_verdict(staging_root: staging_root, source_root: source_root, executables: approval_broker_release_locus_executables)
+  let converged = match verdict {
+    TreeInstallConverged { installed_digest: _, files_installed: n } => n == receipt_fold_count
+    TreeInstallRefused { step: _s, reason: _r } => false
+  }
+  let read = Filesystem.Read(path: receipt_fold_read_path(staging_root: staging_root))
+  let parses = match release_locus_parse_receipt(body: read.content) {
+    ReceiptParseAdmitted { revision: r, installed_digest: d, metadata_digest: md } =>
+      (r as String) == receipt_fold_revision
+        && content_hash_validate_lower_hex_length(text: d as String, expected_hex_digits: 64)
+        && match md {
+          Present { value: m } => content_hash_validate_lower_hex_length(text: m as String, expected_hex_digits: 64)
+          Absent => false
+        }
+    ReceiptParseRefused { cause: _reason } => false
+  }
+  let cleaned = remove_tree(path: staging_root) && remove_tree(path: source_root)
+  planted && converged && read.success && parses && cleaned
+}
+
+test fn install_fold_refusal_writes_no_receipt() -> Bool {
+  let staging_root = "/tmp/gunbc-install-fold-refusal-staging"
+  let source_root = "/tmp/gunbc-install-fold-refusal-source"
+  let claimed_staging = receipt_fold_claim(path: staging_root)
+  let claimed_source = receipt_fold_claim(path: source_root)
+  let ok_stage = claimed_staging && claimed_source
+    && remove_tree(path: staging_root) && make_dir(path: staging_root)
+    && remove_tree(path: source_root)
+  let planted = ok_stage && plant_release_tree(source_root: source_root, count: receipt_fold_count)
+  let verdict = receipt_fold_verdict(staging_root: staging_root, source_root: source_root, executables: ["absent-required-binary"])
+  let refused = match verdict {
+    TreeInstallConverged { installed_digest: _, files_installed: _n } => false
+    TreeInstallRefused { step: _s, reason: _r } => true
+  }
+  let read = Filesystem.Read(path: receipt_fold_read_path(staging_root: staging_root))
+  let cleaned = remove_tree(path: staging_root) && remove_tree(path: source_root)
+  planted && refused && !read.success && cleaned
 }
 
 test fn install_fold_converges_at_large_size() -> Bool {
