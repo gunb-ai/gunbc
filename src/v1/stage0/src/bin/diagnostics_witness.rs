@@ -554,6 +554,122 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
     }
 }
 
+/// EVERY REFUSAL IS SITED AT ITS OWN AUTHORED TOKEN, AND NEVER AT THE MODULE HEAD
+/// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
+///
+/// The case above refuses ONE ambiguous spelling. This one authors the same ambiguous spelling at
+/// two separate occurrences, so the siting rule is shown to be a rule about tokens and not a
+/// one-per-module coincidence: every refusal the compiler reports must land on a standalone
+/// authored `Leaf` token of the entry module, on that token's exact bytes, and no refusal may be
+/// stamped with the module head. How many rows the walk emits for repeated spellings inside one
+/// module is walk-internal and deliberately NOT pinned here -- the count is reported by the probe
+/// and pinned separately once the walk's own granularity is known.
+fn ambiguous_reference_refusals_are_sited_per_token() {
+    let peer_a =
+        "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
+    let peer_b =
+        "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
+    let entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn first_probe(x: Leaf) -> Int { x.field }\n\nfn second_probe(y: Leaf) -> Int { y.field }\n\ndata entry_count: Int = 0\n";
+    let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
+    assert!(
+        sites.len() >= 2,
+        "the fixture must author the ambiguous spelling at two distinct occurrences, got {sites:?}"
+    );
+    let result = compile_multi(&[
+        ("ambloc/a.dag", peer_a),
+        ("ambloc/b.dag", peer_b),
+        ("ambloc/entry.dag", entry),
+    ]);
+    let refusals: Vec<&ErrorNode> = result
+        .diagnostics
+        .iter()
+        .map(|d| &**d)
+        .filter(|d| {
+            matches!(
+                &*d.diagnostic,
+                CompilerDiagnostic::AmbiguousReference { .. }
+            )
+        })
+        .collect();
+    assert!(
+        !refusals.is_empty(),
+        "an ambiguous bare spelling must still refuse, got: {:?}",
+        diagnostic_messages(&result)
+    );
+    for refusal in refusals.iter() {
+        let message = diagnostic_to_message(refusal.diagnostic.clone());
+        let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
+        assert_ne!(
+            (line, col),
+            (1, 1),
+            "a refusal sited at the module head is the defect this case retires: {message}"
+        );
+        let span = diagnostic_to_span(refusal.diagnostic.clone());
+        assert_eq!(
+            &entry[span.start as usize..span.end as usize],
+            "Leaf",
+            "every refusal must be sited on the bare spelling's own bytes, got ({:?}, {}, {}) -> {:?}: {message}",
+            span.file,
+            span.start,
+            span.end,
+            &entry[span.start as usize..span.end as usize]
+        );
+        assert!(
+            sites.contains(&(line, col)),
+            "every refusal must sit at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}: {message}"
+        );
+    }
+}
+
+/// A LOCAL BINDER NAMED LIKE AN AMBIGUOUS GLOBAL IS NOT AN AMBIGUITY
+/// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
+///
+/// Bare names are lexical: a parameter or a `let` that spells the same name two modules also
+/// exports must still bind to the local scope, and must not be refused because two modules export
+/// that spelling. This is the negative control that keeps the refusal a refusal of an unresolved
+/// BARE READ, and stops it from reaching into scope-bound occurrences.
+fn ambiguous_global_name_shadowed_by_local_binder_compiles_clean() {
+    let peer_a =
+        "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
+    let peer_b =
+        "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
+    let imports = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n";
+    for (label, entry) in [
+        (
+            "parameter_named_like_the_ambiguous_global",
+            format!("{imports}\nfn entry_probe(Leaf: Int) -> Int {{ Leaf + 1 }}\n\ndata entry_count: Int = entry_probe(1)\n"),
+        ),
+        (
+            "let_named_like_the_ambiguous_global",
+            format!("{imports}\nfn entry_probe() -> Int {{ let Leaf = 3; Leaf + 1 }}\n\ndata entry_count: Int = entry_probe()\n"),
+        ),
+    ] {
+        let result = compile_multi(&[
+            ("ambloc/a.dag", peer_a),
+            ("ambloc/b.dag", peer_b),
+            ("ambloc/entry.dag", entry.as_str()),
+        ]);
+        let refusals: Vec<String> = result
+            .diagnostics
+            .iter()
+            .filter(|d| matches!(&*(&**d).diagnostic, CompilerDiagnostic::AmbiguousReference { .. }))
+            .map(|d| diagnostic_to_message((&**d).diagnostic.clone()))
+            .collect();
+        assert!(
+            refusals.is_empty(),
+            "{label}: a local binder must win over two global declarers, got: {refusals:?}"
+        );
+        let hard: Vec<String> = diagnostic_messages(&result)
+            .into_iter()
+            .filter(|m| !m.starts_with("complexity: "))
+            .collect();
+        assert!(
+            hard.is_empty(),
+            "{label}: a local binder named like an ambiguous global must compile clean, got: {hard:?}"
+        );
+    }
+}
+
 /// AN UNSITED AMBIGUOUS LEAF IS A WALK DEFECT, NOT AN AMBIGUITY IN THE PROGRAM
 /// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
 ///
@@ -750,6 +866,14 @@ fn suite_cases(suite: &str) -> Result<Vec<WitnessCase>, String> {
             (
                 "ambiguous_reference_refusal_is_sited_at_the_occurrence",
                 ambiguous_reference_refusal_is_sited_at_the_occurrence,
+            ),
+            (
+                "ambiguous_reference_refusals_are_sited_per_token",
+                ambiguous_reference_refusals_are_sited_per_token,
+            ),
+            (
+                "ambiguous_global_name_shadowed_by_local_binder_compiles_clean",
+                ambiguous_global_name_shadowed_by_local_binder_compiles_clean,
             ),
             (
                 "unsited_ambiguous_leaf_is_refused_as_a_walk_defect",
