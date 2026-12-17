@@ -217,6 +217,14 @@ data srv3_width_cut_2026_11_18_interruption_authorization: InterruptionAuthoriza
   operator_reason: "operator decision 2026-11-18 (escalation msg_69d4410c-b034-4683-a9b7-1581a2767212, decided msg_c20ceb2b-75c7-4ab0-a8a7-ec30cd24703c), scoped to srv3 surplus internal CI slots 14-21: the retirees of the cut to 13 (remote-build build-pool carve and the earlier engine charge) may be interrupted; the decision does not extend to srv3's committed slots, its sessions or its serving engine" as NonEmptyStr,
 }
 
+data srv3_width_cut_2026_12_17_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
+  scope: [
+    "actions-runner@srv3-12.service" as NonEmptyStr,
+    "actions-runner@srv3-13.service" as NonEmptyStr,
+  ],
+  operator_reason: "operator rulings of 2026-12-17, relayed by the lead of the remote-build program (paraphrased, not verbatim): srv3's live CI workers above the model's width are retired, a slot with a job in flight is never stopped, and srv3 goes from CI width 11 to 10, and to 9 for the per-build grant window. This row names the retirees at the width this revision commits (11, gunbc.design_ruling remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16): slots 12 and 13, which srv3_width_cut_2026_11_18_interruption_authorization (the cut to 13, slots 14-21) never named, so the retirement witness's grant-coverage claim was red for srv3 from gunb-ai/gunbc#17181, when the derived width reached 11. Slots 10 and 11 join this row with the change that commits srv3's width below 11; naming them here would grant a mask over committed members. The decision does not extend to srv3's committed slots, its sessions or its serving engine" as NonEmptyStr,
+}
+
 fn host_drain_unit_scope(host: HostIdentity) -> List<NonEmptyStr> {
   match gunbc_runner_committed_width(host: host) {
     RunnerWidthDerived { slots: w } =>
@@ -279,16 +287,16 @@ fn host_fabric_interruption_scope(host: HostIdentity) -> List<NonEmptyStr> {
 }
 
 type WidthDecisionAuthorization
-  = WidthDecisionNamed { authorization: InterruptionAuthorization }
+  = WidthDecisionNamed { authorizations: List<InterruptionAuthorization> }
   | WidthDecisionUnnamed
 
 fn host_width_interruption_authorization(host: HostIdentity) -> WidthDecisionAuthorization {
   if (host as String) == (operator_host_srv1 as String) {
-    WidthDecisionNamed { authorization: srv1_width_interruption_authorization }
+    WidthDecisionNamed { authorizations: [srv1_width_interruption_authorization] }
   } else if (host as String) == (operator_host_srv3 as String) {
-    WidthDecisionNamed { authorization: srv3_width_cut_2026_11_18_interruption_authorization }
+    WidthDecisionNamed { authorizations: [srv3_width_cut_2026_11_18_interruption_authorization, srv3_width_cut_2026_12_17_interruption_authorization] }
   } else if (host as String) == (operator_host_srv4 as String) {
-    WidthDecisionNamed { authorization: srv4_transition_interruption_authorization }
+    WidthDecisionNamed { authorizations: [srv4_transition_interruption_authorization] }
   } else {
     WidthDecisionUnnamed
   }
@@ -296,7 +304,7 @@ fn host_width_interruption_authorization(host: HostIdentity) -> WidthDecisionAut
 
 fn host_width_interruption_scope(host: HostIdentity) -> List<NonEmptyStr> {
   match host_width_interruption_authorization(host: host) {
-    WidthDecisionNamed { authorization: a } => a.scope
+    WidthDecisionNamed { authorizations: aa } => flat_map(aa, a => a.scope)
     WidthDecisionUnnamed => []
   }
 }
@@ -309,15 +317,19 @@ fn host_fabric_interruption_reason(host: HostIdentity) -> Optional<NonEmptyStr> 
   }
 }
 
+fn width_decision_reason(authorizations: List<InterruptionAuthorization>) -> String {
+  join(map(authorizations, a => a.operator_reason as String), " | ")
+}
+
 fn host_interruption_reason(host: HostIdentity) -> Optional<NonEmptyStr> {
   let fabric_part = host_fabric_interruption_reason(host: host)
   match host_width_interruption_authorization(host: host) {
     WidthDecisionUnnamed => fabric_part
-    WidthDecisionNamed { authorization: a } =>
+    WidthDecisionNamed { authorizations: aa } =>
       match fabric_part {
-        Absent {} => Present { value: a.operator_reason }
+        Absent {} => Present { value: width_decision_reason(authorizations: aa) as NonEmptyStr }
         Present { value: f } =>
-          Present { value: join([a.operator_reason as String, " | ", f as String], "") as NonEmptyStr }
+          Present { value: join([width_decision_reason(authorizations: aa), " | ", f as String], "") as NonEmptyStr }
       }
   }
 }
