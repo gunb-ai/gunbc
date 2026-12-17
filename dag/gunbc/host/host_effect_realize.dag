@@ -117,6 +117,8 @@ import gunbc.live_deploy.release_locus {
   approval_broker_helper_root_principal,
   HelperLocus,
   helper_release_locus_record,
+  ReleaseReceiptMinted, ReleaseReceiptMintRefused,
+  release_locus_tree_receipt_mint,
 }
 import gunbc.live_deploy.emit {
   approval_broker_slice_unit_file,
@@ -139,7 +141,9 @@ import gunbc.runner.release_images_location { release_images_dir_name }
 import gunbc.live_deploy.spec { gunbc_device_crypto_sidecar_unit_name, gunbc_device_crypto_sidecar_unit_path }
 import gunbc.auth.approval_device_crypto_realization { approval_device_crypto_deployed_digest_env_name, device_crypto_gate, approval_device_crypto_realization }
 import gunbc.auth.approval_device_crypto_client { device_crypto_sidecar_readback, device_crypto_readback_expectation, SidecarReplied, SidecarReplyFailed }
-import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
+import gunbc.cli_run_workspace_root_scaffold {
+  release_locus_tree_receipt_name,
+}
 import std.algebra { TotalOrder, Ordering, Less, Greater, Equal }
 import extdeps.dns.domain_name { DnsLabel }
 import std.effects { IdempotencyEvidence }
@@ -1510,6 +1514,7 @@ fn provision_build_cache_reconcile(
   )
 }
 
+
 type CodexRuntimeStepResult
   = CodexRuntimeStepRan { observed: ShellExecObserved }
   | CodexRuntimeStepRefused { reason: String }
@@ -1842,6 +1847,8 @@ fn realize_provision_codex_runtime(
   }
 }
 
+
+
 type Srv3HostPredicate
   = Srv3PredicateHolds
   | Srv3PredicateFails
@@ -1884,6 +1891,7 @@ data srv3_nonroot_workdir_unobservable_reason: String = "typed_argv_exec over ss
 fn srv3_argv_with_bin(bin_path: String, args: List<String>) -> List<String> {
   list_append(left: [bin_path], right: args)
 }
+
 
 fn srv3_transport_witness_bin_success(
   transport: HostEffectTransport,
@@ -2982,6 +2990,9 @@ fn realize_os_install_actuator_toolchain_ensure(
   }
 }
 
+
+
+
 fn build_cache_provision_read_back_fails_closed() -> Bool {
   let owned = ServerManagedUnitOwned { unit: "sccache-server.service" as NonEmptyStr }
   build_cache_read_back_refuses_capture(
@@ -3095,6 +3106,7 @@ fn build_cache_classifier_covers_every_cited_fragment() -> Bool {
         },
   )
 }
+
 
 fn provision_build_cache_host_arch(effect_intent: HostEffectIntent) -> Architecture? {
   match effect_intent.target {
@@ -3286,6 +3298,7 @@ fn provision_build_cache_witness_intent() -> HostEffectIntent {
     privilege_denial: none,
   }
 }
+
 
 fn provision_build_cache_arch_unknown_host_fixture() -> ComputeHost {
   ComputeHost {
@@ -3952,6 +3965,7 @@ fn reconcile_ssh_argv_exec_outcome(
   }
 }
 
+
 fn run_typed_argv_transport(
   argv: List<String>,
   transport: HostEffectTransport,
@@ -4297,6 +4311,7 @@ fn realize_nbd_proxy_session_on_host(
   }
 }
 
+
 fn live_deploy_apply_candidate_locus_refusal(transport: HostEffectTransport) -> Optional<String> {
   match transport {
     LocalShell => none
@@ -4370,6 +4385,7 @@ fn observe_slot_population_over_host_effect_transport(
       )
   }
 }
+
 
 type LiveDeployPreambleStep
   = ScratchAcquire
@@ -6660,9 +6676,18 @@ fn approval_broker_tree_receipt_write(
     TreeDigestComputed { hex: digest } =>
       match tree_digest_lines(lines: metadata_lines, transport: transport) {
         TreeDigestRefused { reason: r } => TreeInstallRefused { step: TreeStepDigest, reason: join(["metadata digest: ", r], "") }
-        TreeDigestComputed { hex: metadata_digest } => {
-          let body = tree_receipt_body(revision: revision, installed_digest: digest, metadata_digest: metadata_digest)
-          match tree_realm_file_write(realm: realm, mode: install_file_shared_mode, source: "/dev/stdin", dest: join([locus, "/", release_locus_tree_receipt_name], "")) {
+        TreeDigestComputed { hex: metadata_digest } =>
+          match release_locus_tree_receipt_mint(
+            revision_hex: release_revision_execstart_text(binding: revision),
+            installed_digest: digest,
+            metadata_digest: metadata_digest,
+          ) {
+            ReleaseReceiptMintRefused { cause } => TreeInstallRefused {
+              step: TreeStepReceipt,
+              reason: join(["the tree receipt mint refused the pair it was handed: ", cause], ""),
+            }
+            ReleaseReceiptMinted { body } =>
+              match tree_realm_file_write(realm: realm, mode: install_file_shared_mode, source: "/dev/stdin", dest: join([locus, "/", release_locus_tree_receipt_name], "")) {
             TreeRealmWriteOutside { path: p } => TreeInstallRefused { step: TreeStepReceipt, reason: join(["the staged tree install refuses to write ", p, ": it is outside the staging root"], "") }
             TreeRealmWriteReady { commands: cs } =>
               fold(cs, init: TreeInstallConverged { installed_digest: digest, files_installed: files }, f: (v, c) => match v {
@@ -6698,10 +6723,6 @@ fn tree_digest_lines(lines: String, transport: HostEffectElevationRoute) -> Tree
         Present { value: d } => TreeDigestComputed { hex: d.hex as String }
       }
   }
-}
-
-fn tree_receipt_body(revision: ReleaseRevisionBinding, installed_digest: String, metadata_digest: String) -> String {
-  join(["candidate_revision=", release_revision_execstart_text(binding: revision), "\ninstalled_digest=", installed_digest, "\nmetadata_digest=", metadata_digest, "\n"], "")
 }
 
 type DarkInstallStep
@@ -8044,6 +8065,7 @@ type BuildCacheReadResult
   = BuildCacheReadRan { observed: ShellExecObserved }
   | BuildCacheReadRefused { reason: String }
 
+
 fn build_cache_host_read_observed(
   command: ArgvCommand,
   transport: HostEffectTransport,
@@ -8115,6 +8137,7 @@ fn build_cache_path_kind_read(
       }
   }
 }
+
 
 type HostRemoveTarget
   = RemoveForce { paths: FreeSemigroup<NonEmptyStr> }
@@ -8617,7 +8640,9 @@ fn host_remove_on_host(
   }
 }
 
+
 data owner_facts_unread_detail: NonEmptyStr = "no single listening owner resolved at the endpoint, so the owner's cgroup, start time, principal and executable were not read"
+
 
 fn build_cache_listen_inode_read(
   instance: BuildCacheInstance,
@@ -8657,6 +8682,7 @@ fn build_cache_fd_holder_read(
       }
   }
 }
+
 
 fn build_cache_socket_inode_at_path(path: NonEmptyStr, transport: HostEffectTransport) -> NonEmptyStr? {
   match build_cache_host_read_observed(command: stat_inode_command(path: path as String), transport: transport) {
@@ -8750,6 +8776,7 @@ fn build_cache_reads_without_owner(
   }
 }
 
+
 fn build_cache_unlink_then_ensure(
   instance: BuildCacheInstance,
   preflight: EndpointPreflight,
@@ -8809,6 +8836,7 @@ fn build_cache_unlink_then_ensure(
       }
   }
 }
+
 
 fn build_cache_stats_read_present(
   command: ArgvCommand,
@@ -8902,6 +8930,7 @@ fn build_cache_ensure_step(
       )
   }
 }
+
 
 fn compile_pool_observation_subject(placement: CompilePoolPlacement) -> NonEmptyStr {
   match placement {
@@ -9286,6 +9315,7 @@ fn build_cache_already_converged(
     applied: effect_intent,
   }
 }
+
 
 type MicrovmControllerInstallStep
   = MicrovmControllerArgvStep {

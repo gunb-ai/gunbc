@@ -32,6 +32,7 @@
 // src/extdeps_version.rs
 // src/extdeps_version_semver.rs
 // src/gunbc_cli_dispatch_generated.rs
+// src/gunbc_cli_dispatch_host_generated.rs
 // src/gunbc_cli_dispatch_surface.rs
 // src/gunbc_crate_partition.rs
 // src/gunbc_emitted_crate_workspace.rs
@@ -110,6 +111,7 @@
 // src/std_workspace_artifact.rs
 // src/v1_compiler_annotation_bind.rs
 // src/v1_compiler_artifact.rs
+// src/v1_compiler_closure_stub_v2_std_integer_rust.rs
 // src/v1_compiler_closure_stub_v2_std_text_rust.rs
 // src/v1_compiler_coercion.rs
 // src/v1_compiler_compile.rs

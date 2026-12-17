@@ -2,7 +2,7 @@ module v2.test.claim.self_host.rust_module_emission_population
 
 import v2.compiler.refinement_discharge { infer_and_discharge }
 import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, length }
+import std.algebra { Cons, Empty, empty_map, length }
 import v2.compiler.target_carriers { emit_module_decl_separator }
 import v2.compiler.emit_produced { produced_decl_conjs_in_tree }
 import v2.compiler.name_resolve { Admission, ResolutionSubject }
@@ -15,16 +15,38 @@ import v2.compiler.self_host.candidate_generation {
   ProducerReceiptRejected,
   observe_provenanced_rust_emission_from_ingest
 }
-import v2.compiler.self_host.v2_emitter_direct_rust_door_contract {
-  direct_rust_door_missing_rules_target
-}
 import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
 import v2.extdeps.languages.dag { dag_language_model }
-import v2.extdeps.languages.rust { rust_source_text, rust_target_model }
+import v2.extdeps.languages.rust { rust_fn_add_lex, rust_source_text, rust_target_model }
 import v2.std.artifact { Artifact, SourceFile }
-import v2.std.compilers.target_model { TargetModel }
+import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
+import v2.std.node { Node, TypeNode, Conj }
+import std.occurrence_identity { OccurrenceSynthetic }
+import v2.std.compilers.target_model {
+  PrimitiveRealizationsUnwired,
+  ProducedDeclUnwired,
+  TargetModel,
+  target_model_emit_transforms_empty,
+}
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.text { String }
+
+data population_missing_rules_bundle: Node = Node {
+  kind: TypeNode { connective: Conj },
+  children: [],
+  occurrence_id: OccurrenceSynthetic
+}
+
+data population_missing_rules_target: TargetModel = TargetModel {
+  primitive_realizations: PrimitiveRealizationsUnwired,
+  produced_decl_support: ProducedDeclUnwired,
+  bundle: population_missing_rules_bundle,
+  lex: rust_fn_add_lex(),
+  binding_spellings: empty_map(),
+  token_class_emit_transforms: target_model_emit_transforms_empty,
+  authority_source_text: "",
+  runtime_row: target_emit_host_runtime_row_unconfigured,
+}
 
 data population_module_path: String = "src/v2/test/claim/self_host/rust_module_emission_population.dag"
 
@@ -119,7 +141,7 @@ fn population_declarationless_refuses() -> Bool {
 fn population_unwired_two_declaration_refuses() -> Bool {
   population_refused_at_emission(
     src: population_src_add_then_add2,
-    target: direct_rust_door_missing_rules_target
+    target: population_missing_rules_target
   )
 }
 
